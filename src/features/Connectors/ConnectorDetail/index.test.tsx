@@ -46,6 +46,10 @@ const mocks = vi.hoisted(() => ({
     useFetchUninstalledBuiltinTools: vi.fn(),
     updateToolPermission: vi.fn(),
   },
+  feishu: {
+    disconnect: vi.fn(),
+    start: vi.fn(),
+  },
   manageable: {
     canManage: true,
     canManageCredentials: true,
@@ -62,6 +66,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 vi.mock('@lobechat/const', async (importOriginal) => ({
+  getCliConnectorById: (await importOriginal<typeof LobeConst>()).getCliConnectorById,
   hasCallableMcpEndpoint: (await importOriginal<typeof LobeConst>()).hasCallableMcpEndpoint,
   getComposioAppByIdentifier: () => undefined,
   getLobehubSkillProviderById: () => undefined,
@@ -83,6 +88,12 @@ vi.mock('@/store/tool', () => ({
   },
 }));
 
+// The overview reads a LobeHub Skill row; the real selectors drag in the
+// replica / user store chain, and these connectors are not LobeHub Skills.
+vi.mock('@/store/tool/slices/lobehubSkillStore/selectors', () => ({
+  lobehubSkillStoreSelectors: { getServerByIdentifier: () => () => undefined },
+}));
+
 vi.mock('@/store/tool/selectors', () => ({
   builtinToolSelectors: {
     isBuiltinToolInstalled: (identifier: string) => (state: typeof mocks.toolState) =>
@@ -99,6 +110,17 @@ vi.mock('@/store/tool/slices/connector', () => ({
     connectorToolsGrouped: () => (state: typeof mocks.toolState) => state.connectorTools,
     isSyncing: () => (state: typeof mocks.toolState) => state.syncing,
   },
+}));
+
+vi.mock('../FeishuCliConnect/useFeishuCliConnection', () => ({
+  useFeishuCliConnection: () => ({ disconnect: mocks.feishu.disconnect, state: 'connected' }),
+}));
+
+vi.mock('../FeishuCliConnect/useFeishuCliConnect', () => ({
+  useFeishuCliConnect: () => ({
+    modal: <div data-testid="feishu-cli-modal" />,
+    start: mocks.feishu.start,
+  }),
 }));
 
 vi.mock('../CustomConnectorModal', () => ({
@@ -300,77 +322,26 @@ describe('ConnectorDetail', () => {
     expect(screen.queryByText('connector.authError')).not.toBeInTheDocument();
   });
 
-  it('shows an uninstalled built-in tool as uninstalled, matching the list', () => {
-    mocks.toolState.connectors[0] = {
-      id: 'connector-1',
-      identifier: 'lobe-web-browsing',
-      name: 'Web Browsing',
-      sourceType: ConnectorSourceType.builtin,
-    };
-    mocks.toolState.uninstalledBuiltinTools = ['lobe-web-browsing'];
-
-    const { unmount } = render(<ConnectorDetail connectorId="connector-1" />);
-
-    expect(screen.getByText('tools.builtins.uninstalled')).toBeInTheDocument();
-    expect(screen.queryByText('connector.enabled')).not.toBeInTheDocument();
-
-    unmount();
-    mocks.toolState.uninstalledBuiltinTools = [];
-    render(<ConnectorDetail connectorId="connector-1" />);
-
-    expect(screen.getByText('connector.enabled')).toBeInTheDocument();
-  });
-
-  it('offers Install instead of Uninstall for an uninstalled built-in tool', () => {
-    mocks.toolState.connectors[0] = {
-      id: 'connector-1',
-      identifier: 'lobe-web-browsing',
-      name: 'Web Browsing',
-      sourceType: ConnectorSourceType.builtin,
-    };
-    mocks.toolState.uninstalledBuiltinTools = ['lobe-web-browsing'];
-
-    render(<ConnectorDetail connectorId="connector-1" />);
-
-    expect(screen.queryByRole('button', { name: 'Uninstall' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'connectorMarket.action.install' }));
-    expect(mocks.toolState.installBuiltinTool).toHaveBeenCalledWith('lobe-web-browsing');
-  });
-
-  it('does not name an authorizer for an uninstalled built-in', () => {
-    mocks.toolState.connectors[0] = {
-      authorizedByName: 'Avery',
-      id: 'connector-1',
-      identifier: 'lobe-web-browsing',
-      name: 'Web Browsing',
-      sourceType: ConnectorSourceType.builtin,
-    };
-    mocks.toolState.uninstalledBuiltinTools = ['lobe-web-browsing'];
-
-    const { unmount } = render(<ConnectorDetail connectorId="connector-1" />);
-    expect(screen.queryByText('connector.overview.authorizedBy')).not.toBeInTheDocument();
-    expect(screen.queryByText('Avery')).not.toBeInTheDocument();
-    unmount();
-
-    // Once installed, the built-in keeps its authorizer.
-    mocks.toolState.uninstalledBuiltinTools = [];
-    render(<ConnectorDetail connectorId="connector-1" />);
-    expect(screen.getByText('connector.overview.authorizedBy')).toBeInTheDocument();
-    expect(screen.getByText('Avery')).toBeInTheDocument();
-  });
-
-  it('loads the built-in install state when the detail is opened without the list', () => {
-    mocks.toolState.connectors[0] = {
-      id: 'connector-1',
-      identifier: 'lobe-web-browsing',
-      name: 'Web Browsing',
-      sourceType: ConnectorSourceType.builtin,
-    };
-
-    render(<ConnectorDetail connectorId="connector-1" />);
-
-    expect(mocks.toolState.useFetchUninstalledBuiltinTools).toHaveBeenCalledWith(true);
-  });
+  it.each([true, false])(
+    'omits library install actions for a bundled tool (previously installed: %s)',
+    (installed) => {
+      mocks.toolState.connectors[0] = {
+        authorizedByName: 'Avery',
+        id: 'connector-1',
+        identifier: 'lobe-calculator',
+        name: 'Calculator',
+        sourceType: ConnectorSourceType.builtin,
+      };
+      mocks.toolState.uninstalledBuiltinTools = installed ? [] : ['lobe-calculator'];
+      render(<ConnectorDetail connectorId="connector-1" />);
+      expect(screen.queryByRole('button', { name: 'Uninstall' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'connectorMarket.action.install' }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText('connector.overview.status')).not.toBeInTheDocument();
+      expect(screen.queryByText('connector.overview.authorizedBy')).not.toBeInTheDocument();
+    },
+  );
 
   it('shows accounts only for an OAuth connector, each naming its own authorizer', () => {
     mocks.toolState.connectors[0] = {
@@ -405,5 +376,46 @@ describe('ConnectorDetail', () => {
     expect(screen.getByTestId('connector-accounts')).toHaveTextContent('2');
     expect(screen.queryByText('connector.overview.authorizedBy')).not.toBeInTheDocument();
     expect(screen.queryByText('Avery')).not.toBeInTheDocument();
+  });
+
+  describe('Feishu CLI connector', () => {
+    beforeEach(() => {
+      mocks.toolState.connectors[0] = {
+        authKind: 'oauth2',
+        id: 'connector-1',
+        identifier: 'feishu',
+        isEnabled: true,
+        name: 'Feishu',
+        sourceType: ConnectorSourceType.builtin,
+        status: 'connected',
+      };
+    });
+
+    // Its row has an oauth2 credential slot but no MCP server: the MCP account
+    // flows and a tool sync would fail with "no MCP server URL".
+    it('reconnects through its own flow instead of MCP OAuth or a tool sync', () => {
+      render(<ConnectorDetail connectorId="connector-1" />);
+
+      expect(screen.queryByTestId('connector-accounts')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument();
+      expect(screen.getByTestId('feishu-cli-modal')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'connector.feishuCli.reconnect' }));
+      expect(mocks.feishu.start).toHaveBeenCalled();
+      expect(mocks.toolState.syncBuiltinTool).not.toHaveBeenCalled();
+      expect(screen.getByText('connector.connected')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'tools.lobehubSkill.disconnect' }),
+      ).toBeInTheDocument();
+    });
+
+    it('reports an expired grant and asks to reconnect', () => {
+      mocks.toolState.connectors[0] = { ...mocks.toolState.connectors[0], status: 'error' };
+
+      render(<ConnectorDetail connectorId="connector-1" />);
+
+      expect(screen.getByText('connector.feishuCli.expiredTag')).toBeInTheDocument();
+      expect(screen.getByText('connector.feishuCli.state.expired')).toBeInTheDocument();
+      expect(screen.queryByText('connector.authError')).not.toBeInTheDocument();
+    });
   });
 });

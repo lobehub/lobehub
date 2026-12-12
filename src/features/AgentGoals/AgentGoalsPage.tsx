@@ -11,14 +11,16 @@ import {
   ScrollShadow,
   SearchBar,
   Segmented,
+  Spin,
   Text,
 } from '@lobehub/ui';
 import { LayoutGridIcon, ListIcon, PlusIcon, RefreshCwIcon, SearchXIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import GoalSkeleton, { GoalListRowsSkeleton } from '@/components/Skeleton/Goal';
-import AgentBreadcrumb from '@/features/AgentBreadcrumb';
+import { AgentGoalsAndTasksTabs } from '@/features/AgentTasks/AgentGoalsAndTasksTabs';
 import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -121,6 +123,7 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
   const { pageTitleFontSize } = useDensityTokens();
   const navigate = useWorkspaceAwareNavigate();
   const cacheScope = useCacheScope();
+  const activeWorkspaceId = useActiveWorkspaceId();
   const isGlobal = !agentId && !projectId;
   const agentFilter = useGoalStore((s) => s.goalListAgentFilter);
   const setAgentFilter = useGoalStore((s) => s.setGoalListAgentFilter);
@@ -223,6 +226,7 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
     !isArchivedProbePending &&
     archivedView !== undefined &&
     archivedView.goals.length === 0;
+  const isListPending = isLoading || isArchivedProbePending;
   const summary = useMemo(() => {
     const total = listView?.total ?? goals.length;
     // An aggregate that has not answered is unknown, not zero. Falling back to
@@ -294,16 +298,28 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
     <Flexbox flex={1} height={'100%'}>
       <NavHeader
         left={
-          agentId ? (
-            <AgentBreadcrumb agentId={agentId} title={t('goalList.title')} />
+          agentId || isGlobal ? (
+            <AgentGoalsAndTasksTabs
+              agentId={agentId}
+              showMine={isGlobal && !!activeWorkspaceId}
+              view={'goals'}
+            />
           ) : (
             <Text weight={600}>{t('goalList.title')}</Text>
           )
         }
         right={
-          <Button icon={PlusIcon} size={'small'} type={'fill'} onClick={() => openCreateGoal()}>
-            {t('goalPage.create')}
-          </Button>
+          !isListPending &&
+          !hasNoGoals && (
+            <Button
+              icon={PlusIcon}
+              size={'small'}
+              variant={'secondary'}
+              onClick={() => openCreateGoal()}
+            >
+              {t('goalPage.create')}
+            </Button>
+          )
         }
       />
       <WideScreenContainer
@@ -314,7 +330,7 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
         paddingInline={16}
         wrapperStyle={{ flex: 1, overflowY: 'auto' }}
       >
-        {isLoading || isArchivedProbePending ? (
+        {isListPending ? (
           <GoalSkeleton chrome={'body'} />
         ) : error && listView === undefined ? (
           // Only a read that left nothing to show becomes the page: a failed
@@ -380,6 +396,8 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
                     {t('goalPage.listTitle')}
                   </Text>
                   <span className={styles.countBadge}>{visibleGoalCount}</span>
+                  {/* Persisted rows paint first; this shows the tab is still re-reading so stale rows are not mistaken for current ones. */}
+                  {tabSync.isValidating && !isTabPending && <Spin size={'small'} />}
                 </Flexbox>
                 {/* On a phone the filters can outgrow the row; the edge fade shows it scrolls. */}
                 <ScrollShadow
@@ -453,6 +471,22 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
                   />
                 </ScrollShadow>
               </Flexbox>
+              {/* The cached rows stay, but a failed re-read must not leave them looking fresh. */}
+              {Boolean(tabSync.error) && !isTabUnresolved && !tabSync.isValidating && (
+                <Flexbox horizontal align={'center'} gap={8}>
+                  <Text fontSize={13} type={'warning'}>
+                    {t('goalList.loadError')}
+                  </Text>
+                  <Button
+                    icon={RefreshCwIcon}
+                    size={'small'}
+                    type={'text'}
+                    onClick={() => void refreshGoals(scopeId)}
+                  >
+                    {t('goalList.retry')}
+                  </Button>
+                </Flexbox>
+              )}
               <div className={viewMode === 'card' ? styles.list : styles.listRows}>
                 {isTabError ? (
                   <GoalLoadError onRetry={() => void refreshGoals(scopeId)} />

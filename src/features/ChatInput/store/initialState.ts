@@ -10,6 +10,11 @@ import { type ChatInputProps } from '@lobehub/editor/react';
 import { type ActionKeys } from '@/features/ChatInput';
 
 export type SendButtonHandler = (params: {
+  /**
+   * Sent with the alternate send key (Cmd/Ctrl+Enter where Enter sends), which
+   * the host offers through `resolveAlternateSend`.
+   */
+  alternate?: boolean;
   clearContent: () => void;
   editor: IEditor;
   getEditorData: () => Record<string, any> | undefined;
@@ -21,6 +26,11 @@ export type VoiceMessageSendHandler = (recording: VoiceMessageRecording) => bool
 export interface SendButtonProps {
   disabled?: boolean;
   generating: boolean;
+  /**
+   * The host already shows the run elsewhere (e.g. the conversation status tray),
+   * so the send area skips its own running spinner.
+   */
+  hideRunningIndicator?: boolean;
   /**
    * A send was committed but has not reached the agent yet (the message and its
    * topic are still being created). Send shows as loading instead of Stop: there
@@ -58,6 +68,11 @@ export interface ContextWindow {
     accounting: MessageContextAccounting;
     /** Provider-reported input tokens of that request, when known. */
     inputTokens?: number;
+    /**
+     * The runtime estimated `inputTokens` itself because the provider reported no usage
+     * (`metadata.usageEstimated`), so it is not the model's own count.
+     */
+    inputTokensEstimated?: boolean;
     /**
      * Messages added since: the recorded reply itself and everything after it.
      * Absent when a history count re-truncates every request; the recorded
@@ -113,8 +128,19 @@ export interface PublicState {
    * send is queued (Send shows loading) and commits once every upload settles,
    * with whatever the composer holds by then. Only hosts whose `onSend` leaves
    * failed uploads out of the message should enable this.
+   *
+   * A function decides per send: `false` hands the send to `onSend` at once with
+   * its uploads still running, for a host that sends them as they finish.
    */
-  queueSendWhileUploading?: boolean;
+  queueSendWhileUploading?: boolean | ((params: { editorData?: Record<string, any> }) => boolean);
+  /**
+   * Whether Cmd/Ctrl+Enter sends the alternate way now (`alternate` on
+   * `onSend`), where Enter sends and Cmd/Ctrl+Enter would otherwise break the
+   * line. A conversation offers it while a run is going: the message then
+   * takes the opposite Follow-up behavior. Unset or `false`: the key breaks
+   * the line as before.
+   */
+  resolveAlternateSend?: () => boolean;
   /**
    * Live send gate consulted by `handleSendButton` instead of
    * `sendButtonProps.disabled`. The disabled flag mirrors editor content

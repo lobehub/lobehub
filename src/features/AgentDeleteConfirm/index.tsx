@@ -3,6 +3,7 @@ import { Alert, Button, createModal, ModalFooter, Skeleton, useModalContext } fr
 import { t } from 'i18next';
 import { type ReactNode, Suspense, use, useState } from 'react';
 
+import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { agentService, type RemoveAgentOptions } from '@/services/agent';
 
 interface ConfirmRemoveAgentOptions {
@@ -103,10 +104,9 @@ const ConfirmLayout = ({ content, onConfirm }: ConfirmLayoutProps) => {
       <ModalFooter>
         <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
         <Button
-          danger
           disabled={!onConfirm}
           loading={deleting}
-          type={'primary'}
+          variant={'destructive'}
           onClick={handleConfirm}
         >
           {t('delete', { ns: 'common' })}
@@ -116,13 +116,20 @@ const ConfirmLayout = ({ content, onConfirm }: ConfirmLayoutProps) => {
   );
 };
 
-interface LoadedConfirmProps {
-  impact: Promise<AgentDeleteImpact | null>;
+const PERSONAL_DELETE_IMPACT: AgentDeleteImpact = {
+  createdByOther: false,
+  creatorName: null,
+  foreignTopicCount: 0,
+  hasForeignContent: false,
+};
+
+interface ConfirmContentProps {
+  impact: AgentDeleteImpact | null;
   onConfirm: ConfirmRemoveAgentOptions['onConfirm'];
 }
 
-const LoadedConfirm = ({ impact, onConfirm }: LoadedConfirmProps) => {
-  const state = getRemoveAgentConfirmState(use(impact));
+const ConfirmContent = ({ impact, onConfirm }: ConfirmContentProps) => {
+  const state = getRemoveAgentConfirmState(impact);
 
   // Someone else's agent: both facts go into one error alert, so the creator
   // and the other members' topics cannot be skimmed past as routine copy.
@@ -145,32 +152,77 @@ const LoadedConfirm = ({ impact, onConfirm }: LoadedConfirmProps) => {
   );
 };
 
+interface LoadedConfirmProps {
+  impact: Promise<AgentDeleteImpact | null>;
+  onConfirm: ConfirmRemoveAgentOptions['onConfirm'];
+}
+
+const LoadedConfirm = ({ impact, onConfirm }: LoadedConfirmProps) => (
+  <ConfirmContent impact={use(impact)} onConfirm={onConfirm} />
+);
+
+/**
+ * How long the dialog waits for the impact lookup before it gives up and shows
+ * the impact-unknown copy. The lookup scans the agent's topics and messages and
+ * can run into the function timeout on large agents; without a bound the
+ * dialog would sit on its placeholder with Delete disabled for good.
+ */
+export const AGENT_DELETE_IMPACT_TIMEOUT_MS = 8000;
+
+/**
+ * Look up what deleting `agentId` would take down, settling as `null` when the
+ * lookup fails, throws synchronously, or outlives `timeoutMs`. `null` is the
+ * "can't tell" state: the dialog warns that every topic goes and acknowledges
+ * nothing, so the server guard still decides for non-owners.
+ */
+export const lookupAgentDeleteImpact = (
+  agentId: string,
+  timeoutMs: number = AGENT_DELETE_IMPACT_TIMEOUT_MS,
+): Promise<AgentDeleteImpact | null> =>
+  new Promise<AgentDeleteImpact | null>((resolve) => {
+    const timer = setTimeout(() => {
+      console.error('[confirmRemoveAgent] impact lookup timed out', { agentId, timeoutMs });
+      resolve(null);
+    }, timeoutMs);
+    const settle = (value: AgentDeleteImpact | null) => {
+      clearTimeout(timer);
+      resolve(value);
+    };
+
+    // Built inside a promise executor so a lookup that throws synchronously
+    // still settles as "failed".
+    new Promise<AgentDeleteImpact>((resolveLookup) =>
+      resolveLookup(agentService.getAgentDeleteImpact(agentId)),
+    ).then(settle, (error) => {
+      console.error('[confirmRemoveAgent]', error);
+      settle(null);
+    });
+  });
+
 /**
  * Open the shared agent deletion confirmation. Every delete entry point (the
  * sidebar, the mobile list, the agent profile) goes through here so authors
  * and workspace owners read the same warning about other members' topics.
  *
- * The dialog opens right away, bound to `agentId`: its mask keeps the user on
- * the agent they started from instead of a late dialog surfacing over another
- * one. It shows a placeholder with Delete disabled until the impact lookup
- * settles (see `getRemoveAgentConfirmState`).
+ * Personal scope has no other members, so it skips the impact lookup and shows
+ * the plain confirmation immediately with Delete enabled. Inside a workspace,
+ * the dialog still opens right away, bound to `agentId`: its mask keeps the
+ * user on the agent they started from instead of a late dialog surfacing over
+ * another one. It shows a placeholder with Delete disabled until the impact
+ * lookup settles (see `getRemoveAgentConfirmState`), which takes at most
+ * `AGENT_DELETE_IMPACT_TIMEOUT_MS`.
  */
 export const confirmRemoveAgent = ({ agentId, onConfirm }: ConfirmRemoveAgentOptions): void => {
-  // Built inside a promise executor so a lookup that throws synchronously
-  // still settles as "failed" and the dialog opens with the impact-unknown copy.
-  const impact = new Promise<AgentDeleteImpact>((resolve) =>
-    resolve(agentService.getAgentDeleteImpact(agentId)),
-  ).catch((error) => {
-    console.error('[confirmRemoveAgent]', error);
-    return null;
-  });
+  const content = getActiveWorkspaceId() ? (
+    <Suspense fallback={<ConfirmLayout content={<Skeleton.Text rows={2} />} />}>
+      <LoadedConfirm impact={lookupAgentDeleteImpact(agentId)} onConfirm={onConfirm} />
+    </Suspense>
+  ) : (
+    <ConfirmContent impact={PERSONAL_DELETE_IMPACT} onConfirm={onConfirm} />
+  );
 
   createModal({
-    content: (
-      <Suspense fallback={<ConfirmLayout content={<Skeleton.Text rows={2} />} />}>
-        <LoadedConfirm impact={impact} onConfirm={onConfirm} />
-      </Suspense>
-    ),
+    content,
     styles: { content: { padding: 0 } },
     title: t('delete', { ns: 'common' }),
     width: 420,

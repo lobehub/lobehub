@@ -76,7 +76,7 @@ const McpItem = memo<DiscoverMcpItem>(
   }) => {
     const { t } = useTranslation('discover');
     const navigate = useWorkspaceAwareNavigate();
-    const link = urlJoin('/community/mcp', identifier);
+    const link = urlJoin('/marketplace/mcp', identifier);
 
     const handleClick = useCallback(() => {
       discoverService
@@ -193,7 +193,7 @@ const McpItem = memo<DiscoverMcpItem>(
             justify={'space-between'}
           >
             <Flexbox horizontal align={'center'} gap={4}>
-              <Icon icon={ClockIcon} size={14} />
+              <Icon icon={ClockIcon} />
               <PublishedTime date={updatedAt} xstyle={styles.secondaryDesc} />
             </Flexbox>
             <Flexbox horizontal align={'center'} gap={8}>

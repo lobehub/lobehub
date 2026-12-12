@@ -66,6 +66,22 @@ describe('GatewayConnectionService system_info_request', () => {
     });
   });
 
+  /** @example The server keeps a relayed result's MCP Apps view only for a client that serves it. */
+  it('reports that its tunneled MCP calls support MCP Apps views', async () => {
+    getShellInfoMock.mockResolvedValue({ displayName: 'zsh' });
+    const client = createClient();
+
+    await (service as any).handleSystemInfoRequest(client, { requestId: 'req-apps' });
+
+    expect(client.sendSystemInfoResponse).toHaveBeenCalledWith({
+      requestId: 'req-apps',
+      result: {
+        success: true,
+        systemInfo: expect.objectContaining({ supportedMcpFeatures: ['apps'] }),
+      },
+    });
+  });
+
   /** @example A capable bundled CLI enables native app-server runs on a Desktop gateway connection. */
   it('advertises the native runtimes reported by the bundled execution CLI', async () => {
     // ROOT CAUSE:
@@ -74,7 +90,9 @@ describe('GatewayConnectionService system_info_request', () => {
     // Probe that bundled runtime instead of a potentially older global lh binary.
     getShellInfoMock.mockResolvedValue({ displayName: 'zsh' });
     execFileMock.mockResolvedValue({
-      stdout: JSON.stringify({ supportedAgentRuntimes: ['codex-app-server-v1'] }),
+      stdout: JSON.stringify({
+        supportedAgentRuntimes: ['codex-app-server-v1', 'codex-collaboration-mode-v1', 'future'],
+      }),
     });
     const client = createClient();
     await service['handleSystemInfoRequest'](client, {
@@ -86,7 +104,15 @@ describe('GatewayConnectionService system_info_request', () => {
       expect.objectContaining({
         result: {
           success: true,
-          systemInfo: expect.objectContaining({ supportedAgentRuntimes: ['codex-app-server-v1'] }),
+          // The Plan switch capability passes through; one this build does not know does not.
+          systemInfo: expect.objectContaining({
+            supportedAgentRuntimes: [
+              'codex-app-server-v1',
+              'codex-collaboration-mode-v1',
+              'codex-account-routing-v1',
+              'deny-tool-permissions-v1',
+            ],
+          }),
         },
       }),
     );
@@ -124,7 +150,13 @@ describe('GatewayConnectionService system_info_request', () => {
         requestId: 'third',
         result: {
           success: true,
-          systemInfo: expect.objectContaining({ supportedAgentRuntimes: ['codex-app-server-v1'] }),
+          systemInfo: expect.objectContaining({
+            supportedAgentRuntimes: [
+              'codex-app-server-v1',
+              'codex-account-routing-v1',
+              'deny-tool-permissions-v1',
+            ],
+          }),
         },
       }),
     );
@@ -194,7 +226,10 @@ describe('GatewayConnectionService system_info_request', () => {
         requestId: 'second',
         result: {
           success: true,
-          systemInfo: expect.objectContaining({ supportedAgentRuntimes: [] }),
+          // Only the desktop's own Codex account routing is left.
+          systemInfo: expect.objectContaining({
+            supportedAgentRuntimes: ['codex-account-routing-v1', 'deny-tool-permissions-v1'],
+          }),
         },
       }),
     );
@@ -215,7 +250,10 @@ describe('GatewayConnectionService system_info_request', () => {
       expect.objectContaining({
         result: {
           success: true,
-          systemInfo: expect.objectContaining({ supportedAgentRuntimes: [] }),
+          // Only the desktop's own Codex account routing is left.
+          systemInfo: expect.objectContaining({
+            supportedAgentRuntimes: ['codex-account-routing-v1', 'deny-tool-permissions-v1'],
+          }),
         },
       }),
     );

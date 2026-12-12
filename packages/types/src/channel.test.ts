@@ -1,37 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  EXTERNAL_AGENT_CONFIGS,
   LocalExecutionHeterogeneousAgentTypeSchema,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
 } from './agent/heterogeneousAgent';
-import { isChannelRuntime, isRemoteChannelRuntime } from './channel';
+import { CHANNEL_RUNTIMES } from './channel';
 
-describe('isChannelRuntime', () => {
-  it('accepts LobeHub native execution', () => {
-    expect(isChannelRuntime('native')).toBe(true);
-  });
-
-  it('accepts every runtime that executes on its user machine', () => {
+describe('CHANNEL_RUNTIMES', () => {
+  it('seats native execution, every local runtime and every external agent', () => {
+    expect(CHANNEL_RUNTIMES).toContain('native');
     for (const type of LocalExecutionHeterogeneousAgentTypeSchema.options)
-      expect(isChannelRuntime(type)).toBe(true);
-    expect(isChannelRuntime('kimi-code')).toBe(true);
-    expect(isChannelRuntime('deepseek-harness')).toBe(true);
+      expect(CHANNEL_RUNTIMES).toContain(type);
+    for (const { type } of EXTERNAL_AGENT_CONFIGS) expect(CHANNEL_RUNTIMES).toContain(type);
   });
 
-  it('accepts every remote-task runtime', () => {
-    for (const { type } of REMOTE_HETEROGENEOUS_AGENT_CONFIGS) {
-      expect(isChannelRuntime(type)).toBe(true);
-      expect(isRemoteChannelRuntime(type)).toBe(true);
-    }
-  });
-
-  it('marks only remote-task runtimes as remote', () => {
-    expect(isRemoteChannelRuntime('native')).toBe(false);
-    for (const type of LocalExecutionHeterogeneousAgentTypeSchema.options)
-      expect(isRemoteChannelRuntime(type)).toBe(false);
-  });
-
-  it('rejects unknown runtimes', () => {
-    expect(isChannelRuntime('unknown-cli')).toBe(false);
+  it('lists each runtime once', () => {
+    expect(new Set(CHANNEL_RUNTIMES).size).toBe(CHANNEL_RUNTIMES.length);
   });
 });

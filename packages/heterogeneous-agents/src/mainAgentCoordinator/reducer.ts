@@ -3,6 +3,8 @@ import type { AgentInterventionRequestData } from '@lobechat/agent-gateway-clien
 import { isEchoedErrorText } from '../errors/echo';
 import type { SubagentIntent, SubagentReduceCtx } from '../subagentCoordinator';
 import { getEventScope, reduceSubagentRuns } from '../subagentCoordinator';
+import type { HeteroResyncChannel } from '../textSnapshot';
+import { applyTextSnapshot, isSequencedSnapshot, spliceHasGap } from '../textSnapshot';
 import type { ToolCallPayload } from '../types';
 import type {
   MainAgentIntent,
@@ -166,6 +168,9 @@ const openTurn = (state: MainAgentRunState, data: any, ctx: MainAgentReduceCtx):
   next.accReasoning = '';
   next.lastReasoningSnapshotSeq = 0;
   next.lastTextSnapshotSeq = 0;
+  // The producer restarts its snapshots on a new message, so a gap on the
+  // previous one no longer matters.
+  next.resyncSnapshots = [];
   next.turnMetadata = {};
   next.toolState = emptyToolState();
   return { intents, state: next };
@@ -200,16 +205,45 @@ const streamInit = (state: MainAgentRunState, data: any): ReduceResult => {
   };
 };
 
+/**
+ * Mark a snapshot channel as needing a full `replace` from the producer (or as
+ * healed). Returns a new array so state copies never share it.
+ */
+const withResync = (
+  state: MainAgentRunState,
+  channel: HeteroResyncChannel,
+  needed: boolean,
+): HeteroResyncChannel[] => {
+  const rest = (state.resyncSnapshots ?? []).filter((c) => c !== channel);
+  return needed ? [...rest, channel] : rest;
+};
+
 const reduceTextChunk = (state: MainAgentRunState, data: any): ReduceResult => {
   const next = copyState(state);
-  const snapshotMode = data?.snapshotMode;
-  const snapshotSeq = typeof data?.snapshotSeq === 'number' ? data.snapshotSeq : undefined;
-
-  if (snapshotMode === 'replace' && snapshotSeq !== undefined) {
+  // `replace` carries the whole text, `splice` the part from its offset on; both
+  // are idempotent under redelivery, and the seq guard drops stale ones. The
+  // offset is applied to `accContent`, which `refreshMainStateFromDb` restores
+  // from the persisted message (batch-flushed) on a cold replica.
+  if (isSequencedSnapshot(data)) {
+    const snapshotSeq = data.snapshotSeq as number;
     if (snapshotSeq <= state.lastTextSnapshotSeq) return { intents: [], state }; // stale snapshot
+    // A splice that starts beyond the text held (a cold replica whose persisted
+    // row lags the producer's offset) cannot be applied: appending would silently
+    // drop the missing middle and persist it. Skip it and flag the channel; the
+    // server's pre-check dry-runs the batch through here and applies none of it,
+    // so this is the defensive floor. The seq stays put so a `replace` is not stale.
+    if (data.snapshotMode === 'splice' && spliceHasGap(state.accContent, data.snapshotOffset)) {
+      next.resyncSnapshots = withResync(state, 'text', true);
+      return { intents: [], state: next };
+    }
+    next.resyncSnapshots = withResync(state, 'text', false);
     next.lastTextSnapshotSeq = snapshotSeq;
     next.turnMetadata = { ...next.turnMetadata, heteroTextSnapshotSeq: snapshotSeq };
-    next.accContent = data.content;
+    next.accContent = applyTextSnapshot(state.accContent, {
+      content: data.content,
+      mode: data.snapshotMode,
+      offset: data.snapshotOffset,
+    });
   } else {
     if (!data?.content) return { intents: [], state };
     next.accContent = state.accContent + data.content;
@@ -225,17 +259,25 @@ const reduceTextChunk = (state: MainAgentRunState, data: any): ReduceResult => {
 
 const reduceReasoningChunk = (state: MainAgentRunState, data: any): ReduceResult => {
   const next = copyState(state);
-  const snapshotMode = data?.snapshotMode;
-  const snapshotSeq = typeof data?.snapshotSeq === 'number' ? data.snapshotSeq : undefined;
-
-  // Mirrors `reduceTextChunk`: `replace` snapshots are idempotent under batch
-  // redelivery (a raw delta re-append would durably duplicate reasoning on a
-  // cold-replica retry), and the seq guard drops stale/out-of-order ones.
-  if (snapshotMode === 'replace' && snapshotSeq !== undefined) {
+  // Mirrors `reduceTextChunk`: `replace`/`splice` snapshots are idempotent under
+  // batch redelivery (a raw delta re-append would durably duplicate reasoning on
+  // a cold-replica retry), and the seq guard drops stale/out-of-order ones.
+  if (isSequencedSnapshot(data)) {
+    const snapshotSeq = data.snapshotSeq as number;
     if (snapshotSeq <= state.lastReasoningSnapshotSeq) return { intents: [], state }; // stale snapshot
+    // See `reduceTextChunk`: a gapped splice is skipped and the channel flagged.
+    if (data.snapshotMode === 'splice' && spliceHasGap(state.accReasoning, data.snapshotOffset)) {
+      next.resyncSnapshots = withResync(state, 'reasoning', true);
+      return { intents: [], state: next };
+    }
+    next.resyncSnapshots = withResync(state, 'reasoning', false);
     next.lastReasoningSnapshotSeq = snapshotSeq;
     next.turnMetadata = { ...next.turnMetadata, heteroReasoningSnapshotSeq: snapshotSeq };
-    next.accReasoning = data.reasoning;
+    next.accReasoning = applyTextSnapshot(state.accReasoning, {
+      content: data.reasoning,
+      mode: data.snapshotMode,
+      offset: data.snapshotOffset,
+    });
   } else {
     if (!data?.reasoning) return { intents: [], state };
     next.accReasoning = state.accReasoning + data.reasoning;

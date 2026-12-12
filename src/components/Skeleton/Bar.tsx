@@ -3,7 +3,7 @@
 import { cssVar, Skeleton } from '@lobehub/ui';
 
 export interface SkeletonBarProps {
-  height: number;
+  height: number | string;
   radius?: number | string;
   width?: number | string;
 }

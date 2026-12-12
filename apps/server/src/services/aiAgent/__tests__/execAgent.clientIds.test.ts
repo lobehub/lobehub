@@ -95,6 +95,7 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       armScheduledRun: vi.fn().mockResolvedValue(undefined),
       create: mockTopicCreate,
       findById: vi.fn().mockResolvedValue(undefined),
@@ -237,7 +238,7 @@ describe('AiAgentService.execAgent - client-minted ids', () => {
     'snapshots the model and reasoning for a precreated %s topic',
     async (kind) => {
       const hintsSpy = vi.spyOn(modelHints, 'resolveModelExtendParamsForUser').mockResolvedValue({
-        modelHasReasoningExtendParams: true,
+        modelHasReasoningControls: true,
         modelExtendParams: ['reasoningEffort'],
       });
 
@@ -265,7 +266,7 @@ describe('AiAgentService.execAgent - client-minted ids', () => {
 
   it('snapshots an explicit model override when scheduling', async () => {
     const hintsSpy = vi.spyOn(modelHints, 'resolveModelExtendParamsForUser').mockResolvedValue({
-      modelHasReasoningExtendParams: true,
+      modelHasReasoningControls: true,
       modelExtendParams: ['reasoningEffort'],
     });
     await service.scheduleAgentRun({

@@ -17,6 +17,9 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { messageService } from '@/services/message';
 import { useChatStore } from '@/store/chat';
 import { densityVars } from '@/styles/densityVars';
@@ -40,6 +43,7 @@ const TopicDoctorContent = memo<TopicDoctorContentProps>(({ agentId, topicId }) 
   const refreshMessages = useChatStore((s) => s.refreshMessages);
 
   const [repairing, setRepairing] = useState(false);
+  const [repairError, setRepairError] = useState<InlineErrorState | null>(null);
 
   const { data, error, isLoading, mutate } = useSWR(['topic-doctor', agentId, topicId], () =>
     messageService.diagnoseTopic({ agentId, topicId }),
@@ -52,7 +56,7 @@ const TopicDoctorContent = memo<TopicDoctorContentProps>(({ agentId, topicId }) 
   if (error || !data)
     return (
       <Flexbox align={'center'} gap={12} paddingBlock={24}>
-        <Icon color={cssVar.colorError} icon={CircleAlert} size={32} />
+        <Icon color={cssVar.colorError} icon={CircleAlert} size={ICON_DISPLAY_SIZE.sm} />
         <Text>{t('doctor.checkFailed')}</Text>
         <Button onClick={() => mutate()}>{t('retry', { ns: 'common' })}</Button>
       </Flexbox>
@@ -63,7 +67,7 @@ const TopicDoctorContent = memo<TopicDoctorContentProps>(({ agentId, topicId }) 
   if (issues.length === 0)
     return (
       <Flexbox align={'center'} gap={12} paddingBlock={24}>
-        <Icon color={cssVar.colorSuccess} icon={CircleCheck} size={32} />
+        <Icon color={cssVar.colorSuccess} icon={CircleCheck} size={ICON_DISPLAY_SIZE.sm} />
         <Text>{t('doctor.healthy')}</Text>
       </Flexbox>
     );
@@ -97,13 +101,15 @@ const TopicDoctorContent = memo<TopicDoctorContentProps>(({ agentId, topicId }) 
 
   const handleRepair = async () => {
     setRepairing(true);
+    setRepairError(null);
     try {
       const { restoredMessageIds } = await messageService.repairTopic({ agentId, topicId });
       await refreshMessages({ agentId: agentId ?? undefined, topicId });
       toast.success(t('doctor.repaired', { count: restoredMessageIds.length }));
       close();
-    } catch {
-      toast.error(t('doctor.repairFailed'));
+    } catch (error) {
+      console.error('[TopicDoctor] Failed to repair topic:', error);
+      setRepairError(toInlineError(t('doctor.repairFailedRetry'), error));
     } finally {
       setRepairing(false);
     }
@@ -139,13 +145,17 @@ const TopicDoctorContent = memo<TopicDoctorContentProps>(({ agentId, topicId }) 
         ))}
       </Flexbox>
 
+      {repairError && (
+        <InlineErrorText detail={repairError.detail}>{repairError.summary}</InlineErrorText>
+      )}
+
       <Flexbox horizontal gap={8} justify={'flex-end'}>
         <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
         <Button
           disabled={patch.length === 0}
           icon={Stethoscope}
           loading={repairing}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleRepair}
         >
           {t('doctor.repair')}

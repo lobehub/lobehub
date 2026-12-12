@@ -3,6 +3,7 @@ import { ChevronDownIcon, InfinityIcon, ListTodoIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { densityVars } from '@/styles/densityVars';
 
@@ -142,7 +143,7 @@ const ModeSelect = memo<ModeSelectProps>(({ onChange, value }) => {
             key={key}
             role={'menuitemradio'}
             title={disabled ? createContentReason : undefined}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => handleSelect(key)}
           >
             <Flexbox horizontal align={'center'} className={styles.optionContent} gap={12}>
@@ -153,7 +154,7 @@ const ModeSelect = memo<ModeSelectProps>(({ onChange, value }) => {
                 justify={'center'}
                 width={32}
               >
-                <Icon icon={icon} size={16} />
+                <Icon icon={icon} size={ICON_SIZE.md} />
               </Flexbox>
               <Flexbox className={styles.optionText} flex={1}>
                 <div className={styles.optionTitle}>{t(`dashboard.mode.${key}`)}</div>
@@ -184,10 +185,15 @@ const ModeSelect = memo<ModeSelectProps>(({ onChange, value }) => {
       }}
       onOpenChange={setOpen}
     >
-      <Button aria-expanded={open} aria-haspopup={'menu'} className={styles.button} type={'text'}>
-        <Icon icon={current.icon} size={14} />
+      <Button
+        aria-expanded={open}
+        aria-haspopup={'menu'}
+        className={styles.button}
+        variant={'ghost'}
+      >
+        <Icon icon={current.icon} />
         <span>{t(`dashboard.mode.${value}`)}</span>
-        <Icon icon={ChevronDownIcon} size={12} />
+        <Icon icon={ChevronDownIcon} />
       </Button>
     </Popover>
   );

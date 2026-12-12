@@ -1,3 +1,4 @@
+import { showsBuiltinStreamingWhilePending } from '@lobechat/builtin-tools/displayControls';
 import { getBuiltinStreaming } from '@lobechat/builtin-tools/streamings';
 import { type ChatToolResult, type ToolIntervention } from '@lobechat/types';
 import { safeParsePartialJSON } from '@lobechat/utils';
@@ -62,7 +63,22 @@ const Render = memo<RenderProps>(
 
     // Pending interventions are rendered in the bottom InterventionBar, not inline
     if (!timedOut && toolMessageId && intervention?.status === 'pending' && !disableEditing) {
-      return null;
+      // …except content that belongs to the reply (a plan to approve): it
+      // stays here while the bar holds only the decision.
+      const PendingStreaming =
+        showsBuiltinStreamingWhilePending(identifier, apiName, requestArgs) &&
+        getBuiltinStreaming(identifier, apiName);
+      if (!PendingStreaming) return null;
+
+      return (
+        <PendingStreaming
+          apiName={apiName}
+          args={safeParsePartialJSON(requestArgs)}
+          identifier={identifier}
+          messageId={messageId}
+          toolCallId={toolCallId}
+        />
+      );
     }
 
     if (timedOut) {

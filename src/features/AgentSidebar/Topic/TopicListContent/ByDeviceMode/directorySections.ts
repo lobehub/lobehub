@@ -18,6 +18,11 @@ const DIRECTORY_SECTION_PREFIX = 'directory:';
 const PATH_SECTION_PREFIX = 'path:';
 
 export interface DirectorySection extends GroupedTopic {
+  /**
+   * The device a plain folder section's newest topic ran on — a bare path only
+   * holds on that machine. Project directory sections carry their own device.
+   */
+  deviceId?: string;
   /** The project directory the section stands for, when its topics are bound to one. */
   directoryId?: string;
   /** The folder the section's newest topic works in. */
@@ -56,12 +61,14 @@ export const groupTopicsByDirectory = (topics: ChatTopic[]): DirectorySection[] 
       loose.push(topic);
       continue;
     }
+    const deviceId = directoryId ? undefined : (topic.metadata?.boundDeviceId ?? undefined);
     const existing = sections.get(id);
     if (existing) {
       existing.children.push(topic);
       existing.path ??= path;
+      existing.deviceId ??= deviceId;
     } else {
-      sections.set(id, { children: [topic], directoryId, id, path });
+      sections.set(id, { children: [topic], deviceId, directoryId, id, path });
     }
   }
 

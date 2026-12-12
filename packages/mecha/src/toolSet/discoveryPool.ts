@@ -1,7 +1,9 @@
+import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
 import { LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
 import { RemoteDeviceManifest } from '@lobechat/builtin-tool-remote-device';
+import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { runtimeManagedToolIds } from '@lobechat/builtin-tools';
 import type { GenerateToolsParams, LobeToolManifest } from '@lobechat/context-engine';
 import {
@@ -52,19 +54,39 @@ export const resolveInvocationToolIds = (request: InvocationToolIdsRequest): str
   ];
 };
 
-/** Build the initial invocation set. Subsequent explicit activations use the full eligible pool. */
+/**
+ * Build the initial invocation set. Subsequent explicit activations use the full eligible pool.
+ *
+ * Core capabilities stay callable on the first step when the run's enable rules
+ * allow them. Readiness, permissions, the execution target and attachment size
+ * are still decided by resolveToolRules before generating the actual functions.
+ */
 export const initialToolSelection = (
   toolIds: string[] | undefined,
   chatConfig?: Pick<LobeAgentChatConfig, 'enableAgentMode' | 'toolMode'> | null,
   skipDefaultTools?: boolean,
 ): Pick<GenerateToolsParams, 'toolIds' | 'excludeDefaultToolIds' | 'skipDefaultTools'> => {
   const deferCapabilities = !skipDefaultTools && resolveToolMode(chatConfig) === 'agent';
+  if (!deferCapabilities) {
+    return {
+      excludeDefaultToolIds: undefined,
+      skipDefaultTools: skipDefaultTools || undefined,
+      toolIds,
+    };
+  }
+  const deferredRuntimeToolIds = runtimeManagedToolIds.filter(
+    (id) =>
+      ![
+        WebBrowsingManifest.identifier,
+        LocalSystemManifest.identifier,
+        CloudSandboxManifest.identifier,
+        AttachmentsManifest.identifier,
+      ].includes(id),
+  );
   return {
-    excludeDefaultToolIds: deferCapabilities ? runtimeManagedToolIds : undefined,
-    skipDefaultTools: skipDefaultTools || undefined,
-    toolIds: deferCapabilities
-      ? toolIds?.filter((id) => !runtimeManagedToolIds.includes(id))
-      : toolIds,
+    excludeDefaultToolIds: deferredRuntimeToolIds,
+    skipDefaultTools: undefined,
+    toolIds: toolIds?.filter((id) => !deferredRuntimeToolIds.includes(id)),
   };
 };
 

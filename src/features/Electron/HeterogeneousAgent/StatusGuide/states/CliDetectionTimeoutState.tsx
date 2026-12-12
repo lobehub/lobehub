@@ -2,6 +2,8 @@ import { cssVar, Flexbox, Highlighter, Text } from '@lobehub/ui';
 import { ClockAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import GuideActions from '../GuideActions';
 import GuideShell from '../GuideShell';
 import type { HeterogeneousAgentGuideStateProps } from '../types';
@@ -18,7 +20,7 @@ const CliDetectionTimeoutState = ({
 
   return (
     <GuideShell
-      icon={<ClockAlert color={cssVar.colorWarning} size={20} />}
+      icon={<ClockAlert color={cssVar.colorWarning} size={ICON_SIZE.xl} />}
       title={t('cliDetectionTimeoutGuide.title', { name: config.title })}
       variant={variant}
       actions={

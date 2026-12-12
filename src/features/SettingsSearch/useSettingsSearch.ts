@@ -1,10 +1,11 @@
-import { isDesktop, LOBEHUB_SKILL_PROVIDERS } from '@lobechat/const';
+import { isDesktop } from '@lobechat/const';
 import type { IconProps } from '@lobehub/ui';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { SUPPORTED_MESSENGER_PLATFORMS } from '@/features/Messenger/constants';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { SettingsTabs } from '@/store/global/initialState';
 import {
   featureFlagsSelectors,
@@ -13,6 +14,7 @@ import {
 } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { authSelectors, userProfileSelectors } from '@/store/user/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 import { getPlatform } from '@/utils/platform';
 
 import {
@@ -134,8 +136,7 @@ export const useSettingsSearch = (
   } = scope;
   const { hideDocs, showAiImage } = useServerConfigStore(featureFlagsSelectors);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  const enableChannels = useServerConfigStore(serverConfigSelectors.enableChannels);
-  const enableGatewayMode = useServerConfigStore(serverConfigSelectors.enableGatewayMode);
+  const enableChannels = useChannelsEnabled();
   const enableComposio = useServerConfigStore(serverConfigSelectors.enableComposio);
   const disableEmailPassword = useServerConfigStore(serverConfigSelectors.disableEmailPassword);
   const isLogin = useUserStore(authSelectors.isLogin);
@@ -153,11 +154,11 @@ export const useSettingsSearch = (
       enableBusinessFeatures: !!enableBusinessFeatures,
       enableChannels,
       enableComposio: !!enableComposio,
-      enableGatewayMode: !!enableGatewayMode,
       hasEmail,
       hideDocs: !!hideDocs,
       isDesktop,
       isLogin: !!isLogin,
+      isMobile: isMobileSurface(),
       isWindows: getPlatform() === 'Windows',
       showAiImage: !!showAiImage,
     };
@@ -187,21 +188,27 @@ export const useSettingsSearch = (
     const withoutOwnedKeywords = (tab: SettingsSearchTab, keywords: string[]) =>
       ownerTabs.has(tab) ? keywords : keywords.filter((keyword) => !ownedKeywords.has(keyword));
 
+    const indexedUrls = new Set<string>();
     for (const group of categoryGroups) {
       for (const item of group.items) {
-        // The same tab may appear in multiple groups (e.g. APIKey in Agent and
+        // The same page may appear in multiple groups (e.g. APIKey in Agent and
         // System when dev mode is on); index only the first occurrence,
         // matching the sidebar's top-to-bottom order — otherwise one query
-        // shows duplicate results pointing at the same page.
-        if (visibleTabs.has(item.key)) continue;
-
+        // shows duplicate results pointing at the same page. Dedupe by URL,
+        // not key: one key can name two pages (a workspace lists the personal
+        // Notifications page beside its own Notifications tab).
         const url = item.href ?? getTabUrl(item.key);
-        visibleTabs.set(item.key, {
-          groupTitle: group.title,
-          icon: item.icon,
-          label: item.label,
-          url,
-        });
+        if (indexedUrls.has(url)) continue;
+        indexedUrls.add(url);
+
+        // Item-level entries attach to the first page listed for their tab.
+        if (!visibleTabs.has(item.key))
+          visibleTabs.set(item.key, {
+            groupTitle: group.title,
+            icon: item.icon,
+            label: item.label,
+            url,
+          });
 
         const texts = Array.from(
           new Set([
@@ -270,32 +277,12 @@ export const useSettingsSearch = (
         });
       }
 
-    // Builtin OAuth connectors (Notion, GitHub, …): searching a connector name
-    // should land on the connector page. The page has no per-connector deep
-    // link, so these navigate to the tab itself. Availability ultimately
-    // depends on the Market API, but this static catalog is what the page
-    // renders from.
-    const connectorTab = getItemTab(SettingsTabs.Connector);
-    if (connectorTab)
-      for (const connector of LOBEHUB_SKILL_PROVIDERS) {
-        entries.push({
-          breadcrumb: `${connectorTab.groupTitle} › ${connectorTab.label}`,
-          haystack: [connector.label.toLowerCase(), connector.id.toLowerCase()],
-          icon: connectorTab.icon,
-          key: `connector-${connector.id}`,
-          label: connector.label,
-          pinyinBase: [],
-          tab: SettingsTabs.Connector,
-          url: connectorTab.url,
-        });
-      }
-
     // Model providers rank last: builtin names/ids (e.g. "OpenAI") link straight
     // to the provider detail page. Custom providers need an async store fetch and
     // are intentionally not indexed.
     const providerTab = getItemTab(SettingsTabs.Provider);
     if (providerTab)
-      for (const provider of DEFAULT_MODEL_PROVIDER_LIST) {
+      for (const provider of getDefaultModelProviderList()) {
         entries.push({
           breadcrumb: `${providerTab.groupTitle} › ${providerTab.label}`,
           haystack: [provider.name.toLowerCase(), provider.id.toLowerCase()],
@@ -320,7 +307,6 @@ export const useSettingsSearch = (
     enableBusinessFeatures,
     enableChannels,
     enableComposio,
-    enableGatewayMode,
     hasEmail,
     hideDocs,
     isLogin,

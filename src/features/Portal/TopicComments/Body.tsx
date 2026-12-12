@@ -88,7 +88,7 @@ const Body = memo(() => {
         ) : (
           hasMore && (
             <Center paddingBlock={12}>
-              <Button loading={isLoadingMore} type={'text'} onClick={() => void loadMore()}>
+              <Button loading={isLoadingMore} variant={'ghost'} onClick={() => void loadMore()}>
                 {t('topicComment.loadMore')}
               </Button>
             </Center>

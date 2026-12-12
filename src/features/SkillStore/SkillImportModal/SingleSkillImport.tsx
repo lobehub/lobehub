@@ -6,6 +6,8 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { ICON_SIZE } from '@/const/iconSize';
+import { usePermission } from '@/hooks/usePermission';
 import { lambdaClient } from '@/libs/trpc/client/lambda';
 import { uploadService } from '@/services/upload';
 import { useToolStore } from '@/store/tool';
@@ -23,27 +25,34 @@ const uploadArchive = async (file: File) => {
     });
     return record.id;
   } catch (error) {
+    // lobe-design-ignore DETAIL-DANGER-NO-CONFIRM: internal S3 orphan cleanup when DB metadata creation fails, not a user action
     await uploadService.releaseUpload(data.path);
     throw error;
   }
 };
 
+export type SingleSkillImportSource = 'url' | 'file';
+
 interface SingleSkillImportProps {
+  autoFocus?: boolean;
   canCreate: boolean;
   loading: boolean;
   onLoadingChange: (loading: boolean) => void;
-  source: 'url' | 'file';
+  source: SingleSkillImportSource;
 }
 
 export const SingleSkillImport = ({
+  autoFocus,
   canCreate,
   loading,
   onLoadingChange,
   source,
 }: SingleSkillImportProps) => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'common']);
+  const { reason } = usePermission('create_content');
   const { close } = useModalContext();
   const inputId = useId();
+  const hintId = useId();
   const [url, setUrl] = useState('');
   const [file, setFile] = useState<File>();
   const [fileId, setFileId] = useState<string>();
@@ -104,17 +113,19 @@ export const SingleSkillImport = ({
       {isLink ? (
         <Flexbox gap={8}>
           <label htmlFor={inputId}>
-            <Text strong as="span">
+            <Text as="span" weight={500}>
               {t('agentSkillModal.url.label')}
             </Text>
           </label>
           <Input
-            aria-describedby={inputId + '-hint'}
+            aria-describedby={hintId}
             aria-invalid={invalidUrl}
+            autoFocus={autoFocus}
             disabled={loading || !canCreate}
             id={inputId}
             placeholder={t('agentSkillModal.url.urlPlaceholder')}
             prefix={<Icon icon={Link} />}
+            type="url"
             value={url}
             onPressEnter={submit}
             onChange={(event) => {
@@ -125,7 +136,7 @@ export const SingleSkillImport = ({
           />
           <Text
             fontSize={13}
-            id={inputId + '-hint'}
+            id={hintId}
             role={invalidUrl ? 'alert' : undefined}
             type={invalidUrl ? 'danger' : 'secondary'}
           >
@@ -134,10 +145,10 @@ export const SingleSkillImport = ({
         </Flexbox>
       ) : (
         <Flexbox gap={8}>
-          <Text strong>{t('agentSkillModal.upload.label')}</Text>
           <Upload
             dragger
             accept=".zip,.skill"
+            aria-describedby={hintId}
             disabled={loading || !canCreate}
             maxCount={1}
             onDropCapture={(event) => checkFileTypes(event.dataTransfer.files)}
@@ -152,7 +163,7 @@ export const SingleSkillImport = ({
             }}
           >
             <Flexbox align="center" gap={6} padding={12}>
-              <Icon icon={file ? FileArchive : FileUp} size={24} />
+              <Icon icon={file ? FileArchive : FileUp} size={ICON_SIZE.xxl} />
               <Text strong align="center" wordBreak="break-word">
                 {file?.name ?? t('agentSkillModal.upload.choose')}
               </Text>
@@ -165,6 +176,7 @@ export const SingleSkillImport = ({
           </Upload>
           <Text
             fontSize={13}
+            id={hintId}
             role={invalidFile ? 'alert' : undefined}
             type={invalidFile ? 'danger' : 'secondary'}
           >
@@ -180,8 +192,17 @@ export const SingleSkillImport = ({
           variant="inline"
         />
       )}
-      <Flexbox horizontal justify="flex-end">
-        <Button disabled={!canCreate || !ready} loading={loading} type="primary" onClick={submit}>
+      <Flexbox horizontal gap={8} justify="flex-end">
+        <Button disabled={loading} onClick={close}>
+          {t('common:cancel')}
+        </Button>
+        <Button
+          disabled={!canCreate || !ready}
+          loading={loading}
+          title={!canCreate ? reason : undefined}
+          variant="primary"
+          onClick={submit}
+        >
           {t(loading ? 'agentSkillModal.importing' : 'agentSkillModal.title')}
         </Button>
       </Flexbox>

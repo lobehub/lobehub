@@ -140,5 +140,6 @@ export const agentUsageResource = defineReplica<AgentUsageParams, AgentUsageStat
   name: 'agentUsage',
   persist: { maxEntries: 20 },
   storage: 'indexedDB',
-  version: 1,
+  // Older entries combined the sources and cannot be attributed to either billing type.
+  version: 2,
 });

@@ -55,7 +55,7 @@ export const CheckRowMeta = memo<CheckRowMetaProps>(
                 gap={3}
                 style={{ color: cssVar.colorTextTertiary, fontSize: 12 }}
               >
-                <Icon icon={icon} size={13} />
+                <Icon icon={icon} />
                 {counts[key] > 1 ? counts[key] : null}
               </Flexbox>
             </Tooltip>
@@ -69,7 +69,7 @@ export const CheckRowMeta = memo<CheckRowMetaProps>(
               gap={3}
               style={{ color: cssVar.colorTextTertiary, fontSize: 12 }}
             >
-              <Icon icon={MessageSquare} size={13} />
+              <Icon icon={MessageSquare} />
               {checkThreadCount}
             </Flexbox>
           </Tooltip>
@@ -99,7 +99,7 @@ export const CheckRowMeta = memo<CheckRowMetaProps>(
                 onRound(check.introducedAtRound);
               }}
             >
-              <Icon icon={Repeat} size={12} /> {check.revisions}
+              <Icon icon={Repeat} /> {check.revisions}
             </span>
           </Tooltip>
         )}
@@ -126,7 +126,7 @@ export const CheckRowMeta = memo<CheckRowMetaProps>(
               decision === 'notRun' && styles.decisionNotRun,
             )}
           >
-            {DecisionIcon && <Icon icon={DecisionIcon} size={14} />}
+            {DecisionIcon && <Icon icon={DecisionIcon} />}
             {t(DECISION_LABEL_KEY[decision])}
           </span>
         </Tooltip>

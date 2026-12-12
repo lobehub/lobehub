@@ -8,7 +8,7 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
     // ---- Resource Library Files (highest priority — most user files live here) ----
     {
       description:
-        "List files from the user's resource library. This is where most user-uploaded files live (images, PDFs, documents, etc.). Files here are NOT in any knowledge base yet. Supports filtering by category and search query. **Use this first when the user asks about their files.**",
+        "List files from the user's resource library. This is where most user-uploaded files live (images, PDFs, documents, etc.). Files already added to a knowledge base are NOT listed here — use viewKnowledgeBase for those. Supports filtering by category and search query. **Use this first when looking for a file in the user's library.**",
       name: KnowledgeBaseApiName.listFiles,
       parameters: {
         properties: {
@@ -58,7 +58,7 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
     // ---- Knowledge Base Visibility ----
     {
       description:
-        'List all knowledge bases available to the current user. Returns name, description, and metadata for each knowledge base. Use this only when the user explicitly asks about knowledge bases.',
+        'List all knowledge bases available to the current user. Returns name, description, and metadata for each knowledge base. Use this when the user asks about knowledge bases, or to find a library file that listFiles did not return.',
       name: KnowledgeBaseApiName.listKnowledgeBases,
       parameters: {
         properties: {},
@@ -210,6 +210,35 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
           },
         },
         required: ['knowledgeBaseId', 'title', 'content'],
+        type: 'object',
+      },
+    },
+    {
+      description:
+        'Edit an existing text/markdown document in a knowledge base in place: replace its content, rename it, or move it under another folder. The document keeps its ID, so existing references stay valid — use this instead of creating a new document to revise one; createDocument only creates new documents. Get the documentId from documents[].documentId in searchKnowledgeBase results or from the item list of viewKnowledgeBase. Provide at least one of title, content or parentId; omitted fields are left unchanged, so to only rename or move a document, do not send content. Only documents created as notes (custom/document) can be edited; uploaded files such as parsed PDFs cannot.',
+      name: KnowledgeBaseApiName.updateDocument,
+      parameters: {
+        properties: {
+          content: {
+            description:
+              'New full text or markdown content. It replaces the whole current body, so read the document first with readKnowledge and send the complete revised text. Omit to keep the current content.',
+            type: 'string',
+          },
+          documentId: {
+            description: 'The ID of the document to edit (docs_*).',
+            type: 'string',
+          },
+          parentId: {
+            description:
+              'Optional ID of a folder or document in the same knowledge base to move this document under. Omit to keep its current location.',
+            type: 'string',
+          },
+          title: {
+            description: 'New title of the document. Omit to keep the current title.',
+            type: 'string',
+          },
+        },
+        required: ['documentId'],
         type: 'object',
       },
     },

@@ -23,6 +23,7 @@ import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProviderIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAiInfraStore } from '@/store/aiInfra/store';
 import { type AiProviderDetailItem, type UpdateAiProviderParams } from '@/types/aiProvider';
@@ -164,7 +165,7 @@ const SettingContent = memo<SettingContentProps>(({ initialValues, id }) => {
                 const iconProvider = value === 'router' ? 'newapi' : (value as string);
                 return (
                   <Flexbox horizontal align={'center'} gap={8}>
-                    <ProviderIcon provider={iconProvider} size={18} />
+                    <ProviderIcon provider={iconProvider} size={ICON_SIZE.lg} />
                     {label}
                   </Flexbox>
                 );
@@ -183,7 +184,7 @@ const SettingContent = memo<SettingContentProps>(({ initialValues, id }) => {
         <Button danger disabled={loading} onClick={handleDelete}>
           {t('delete', { ns: 'common' })}
         </Button>
-        <Button loading={loading} type={'primary'} onClick={() => form.submit()}>
+        <Button loading={loading} variant={'primary'} onClick={() => form.submit()}>
           {t('update', { ns: 'common' })}
         </Button>
       </ModalFooter>

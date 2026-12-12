@@ -231,7 +231,7 @@ const connectedConnectors = (s: ToolStore): ConnectorWithTools[] =>
   (s.connectors ?? []).filter((c) => c.status === 'connected');
 
 /** User-added custom connectors (sourceType 'custom'), e.g. OAuth MCP servers. */
-const customConnectors = (s: ToolStore): ConnectorWithTools[] =>
+const customConnectors = (s: ToolStoreState): ConnectorWithTools[] =>
   (s.connectors ?? []).filter((c) => c.sourceType === 'custom');
 
 /**

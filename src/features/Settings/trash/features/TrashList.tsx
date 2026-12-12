@@ -9,7 +9,6 @@ import type {
   TrashVisibility,
 } from '@lobechat/types';
 import {
-  Avatar,
   Button,
   Center,
   confirmModal,
@@ -33,7 +32,10 @@ import { Trash2Icon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { loadTrashPurgeNotice } from '@/business/client/loadTrashPurgeNotice';
+import Avatar from '@/components/Avatar';
 import LiteTable, { type LiteTableColumn } from '@/components/LiteTable';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { useCacheScope } from '@/libs/swr/useCacheScope';
@@ -79,7 +81,9 @@ const segmentedStyles = { item: { height: controlHeight.small } };
 const styles = stylex.create({
   container: {
     overflow: 'hidden',
-    paddingBlock: densityTokens['--lobe-density-card-padding'],
+    // No top padding: the retention note above already owns the gap, so the card
+    // inset only pushed the filters down off the table's own row baseline.
+    paddingBlockEnd: densityTokens['--lobe-density-card-padding'],
     borderRadius: cssVar.borderRadius,
     backgroundColor: cssVar.colorBgContainer,
     backgroundImage: 'none',
@@ -91,7 +95,6 @@ const styles = stylex.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingBlockEnd: densityTokens['--lobe-density-card-padding'],
-    paddingInline: '24px',
   },
   muted: {
     color: cssVar.colorTextSecondary,
@@ -274,10 +277,24 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
     toast.success(t('trash.restore.success'));
   };
 
-  const handlePurge = (item: TrashItem) => {
+  const handlePurge = async (item: TrashItem) => {
+    let notice: Awaited<ReturnType<typeof loadTrashPurgeNotice>>;
+    try {
+      notice = await loadTrashPurgeNotice({ isWorkspace, target: { items: [item] } });
+    } catch {
+      reportFailure();
+      return;
+    }
     confirmModal({
       cancelText: tc('cancel'),
-      content: t('trash.purgeConfirm.content', { title: item.title || t('trash.untitled') }),
+      content: (
+        <Flexbox gap={8}>
+          <span>
+            {t('trash.purgeConfirm.content', { title: item.title || t('trash.untitled') })}
+          </span>
+          {notice}
+        </Flexbox>
+      ),
       okButtonProps: { danger: true },
       okText: t('trash.actions.purge'),
       onOk: async () => {
@@ -298,11 +315,18 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
     });
   };
 
-  const handleEmpty = () => {
+  const handleEmpty = async () => {
     // Fixed for the whole sweep: switching the view while it runs never widens it.
     const view: TrashViewFilter = { ...filter };
     const count = filterCount ?? 0;
     const filtered = view.projectId !== undefined || !!view.resourceType;
+    let notice: Awaited<ReturnType<typeof loadTrashPurgeNotice>>;
+    try {
+      notice = await loadTrashPurgeNotice({ isWorkspace, target: { view } });
+    } catch {
+      reportFailure();
+      return;
+    }
     confirmModal({
       cancelText: tc('cancel'),
       content: (
@@ -316,6 +340,7 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
               })}
             </Text>
           )}
+          {notice}
         </Flexbox>
       ),
       okButtonProps: { danger: true },
@@ -378,7 +403,7 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
                 style={{ borderRadius: 6, flex: 'none', opacity: 0.7 }}
                 width={NAME_ICON_SIZE}
               >
-                <Icon icon={TypeIcon} size={18} />
+                <Icon icon={TypeIcon} size={ICON_SIZE.lg} />
               </Center>
             )}
             <Flexbox flex={1} style={{ minWidth: 0 }}>
@@ -465,8 +490,8 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
               danger
               disabled={busy}
               size={'small'}
-              type={'text'}
-              onClick={() => handlePurge(item)}
+              variant={'ghost'}
+              onClick={() => void handlePurge(item)}
             >
               {t('trash.actions.purge')}
             </Button>
@@ -547,7 +572,7 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
             disabled={!canEmpty}
             icon={Trash2Icon}
             size={mobile ? 'small' : undefined}
-            onClick={handleEmpty}
+            onClick={() => void handleEmpty()}
           >
             {emptyLabel(filter, filterCount)}
           </Button>
@@ -594,7 +619,7 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
           <Button
             loading={isLoadingMore}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => loadMore(filter).catch(reportFailure)}
           >
             {t('trash.actions.loadMore')}

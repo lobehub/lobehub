@@ -5,8 +5,11 @@ import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import TaskPriorityTag from '@/features/AgentTasks/features/TaskPriorityTag';
 import TaskStatusTag from '@/features/AgentTasks/features/TaskStatusTag';
+import { openArtboard } from '@/features/Artboard/openArtboard';
+import { openCollectionModal } from '@/features/CollectionModal/loader';
 import { getWorkTypeDescriptor, isSafeExternalUrl } from '@/features/Work/descriptors';
 import { useResourceDeletedPrompt } from '@/features/Work/useResourceDeletedPrompt';
 import { useChatStore } from '@/store/chat';
@@ -95,6 +98,9 @@ const WorkVersionHistoryCard = memo<{ work: WorkListItem }>(({ work }) => {
   const handleTitleClick = (() => {
     if (!openTarget) return undefined;
     switch (openTarget.kind) {
+      case 'artboard': {
+        return () => void openArtboard(openTarget.artboardId);
+      }
       case 'document': {
         return resourceDeleted
           ? () => promptResourceDeleted(work)
@@ -111,6 +117,9 @@ const WorkVersionHistoryCard = memo<{ work: WorkListItem }>(({ work }) => {
       }
       case 'filePreview': {
         return () => openFilePreview({ fileId: openTarget.fileId });
+      }
+      case 'collection': {
+        return () => void openCollectionModal(openTarget);
       }
       case 'task': {
         return resourceDeleted
@@ -130,12 +139,16 @@ const WorkVersionHistoryCard = memo<{ work: WorkListItem }>(({ work }) => {
         onClick={() => setExpanded((value) => !value)}
       >
         <span {...stylex.props(styles.toggle)}>
-          <ToggleIcon size={12} />
+          <ToggleIcon size={'1em'} />
         </span>
         {work.type === 'task' ? (
           <>
-            <TaskPriorityTag disableDropdown priority={work.task.priority} size={14} />
-            <TaskStatusTag disableDropdown size={14} status={toTaskStatus(work.task.status)} />
+            <TaskPriorityTag disableDropdown priority={work.task.priority} size={ICON_SIZE.xs} />
+            <TaskStatusTag
+              disableDropdown
+              size={ICON_SIZE.xs}
+              status={toTaskStatus(work.task.status)}
+            />
           </>
         ) : (
           <span {...stylex.props(styles.icon)}>

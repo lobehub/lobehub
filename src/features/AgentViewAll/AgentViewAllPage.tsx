@@ -27,11 +27,13 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
 import { useWorkspaceMembers } from '@/business/client/hooks/useWorkspaceMembers';
 import {
   AgentViewAllRowsSkeleton,
   AgentViewAllSidebarSectionSkeleton,
 } from '@/components/Skeleton/AgentViewAll';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useKeepSidebarGroupsListed } from '@/features/HomeSidebar/Body/Agent/List/useAgentList';
 import { useWorkspaceSidebarItemIds } from '@/features/HomeSidebar/Body/Agent/List/useWorkspaceAgentSections';
 import { AgentModalProvider } from '@/features/HomeSidebar/Body/Agent/ModalProvider';
@@ -51,11 +53,13 @@ import { useInterfaceDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
 
 import AgentCard, { AgentCardGrid } from './AgentCard';
-import AgentRow, { type AgentRowAuthor } from './AgentRow';
+import AgentRow from './AgentRow';
+import { buildAuthorMap } from './buildAuthorMap';
 import { flattenAgentBuckets } from './flattenBuckets';
 import { groupItemsByFolder } from './groupByFolder';
 import ListConfig from './ListConfig';
 import { type AgentListViewOptions, normalizeAgentListViewOptions } from './listViewOptions';
+import RecommendedAgentsSection from './RecommendedAgentsSection';
 import SidebarAgentsSection from './SidebarAgentsSection';
 
 type SegmentValue = 'private' | 'workspace';
@@ -84,6 +88,8 @@ const groupHeaderStyles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 8px;
     padding-inline: ${densityVars.contentGap};
     border-radius: ${cssVar.borderRadiusLG};
+
+    font-size: 13px;
 
     transition: background 0.15s;
   `,
@@ -123,7 +129,6 @@ const GroupHeader = memo<GroupHeaderProps>(
         <Icon
           color={cssVar.colorTextSecondary}
           icon={collapsed ? ChevronRightIcon : ChevronDownIcon}
-          size={14}
         />
         {avatar ? (
           <Avatar avatar={avatar} size={20} />
@@ -226,6 +231,7 @@ const AgentViewAllPage = memo(() => {
 
   const isInit = useHomeStore(homeAgentListSelectors.isAgentListInit);
   const pinnedAgents = useHomeStore(homeAgentListSelectors.pinnedAgents, isEqual);
+  const recommendedIds = useHomeStore(homeAgentListSelectors.recommendedAgentIds, isEqual);
   const agentGroups = useHomeStore(homeAgentListSelectors.agentGroups, isEqual);
   const ungroupedAgents = useHomeStore(homeAgentListSelectors.ungroupedAgents, isEqual);
   const privatePinnedAgents = useHomeStore(homeAgentListSelectors.privatePinnedAgents, isEqual);
@@ -257,6 +263,15 @@ const AgentViewAllPage = memo(() => {
   );
 
   const items = activeWorkspaceId && segment === 'private' ? privateItems : workspaceItems;
+
+  // The workspace's recommended Agents, in the owners'/admins' order; ids of
+  // rows that no longer exist (or turned private) are skipped.
+  const recommendedItems = useMemo(() => {
+    if (!activeWorkspaceId) return [];
+    const byId = new Map(workspaceItems.map((item) => [item.id, item]));
+    return recommendedIds.flatMap((id) => byId.get(id) ?? []);
+  }, [activeWorkspaceId, recommendedIds, workspaceItems]);
+  const { allowed: canEditRecommended } = usePermission('manage_settings');
 
   // "In sidebar" overview data: everything visible in the sidebar across BOTH
   // the workspace and private buckets — the block answers "what's in my
@@ -303,18 +318,17 @@ const AgentViewAllPage = memo(() => {
 
   // Creator column: resolve each item's userId against the member roster.
   const members = useWorkspaceMembers();
-  const authorByUserId = useMemo(() => {
-    const map = new Map<string, AgentRowAuthor>();
-    for (const member of members) {
-      const profile = member.user;
-      if (!profile) continue;
-      map.set(member.userId, {
-        avatar: profile.avatar,
-        name: profile.fullName || profile.username || profile.email || undefined,
-      });
-    }
-    return map;
-  }, [members]);
+  // Members who left the workspace are only in the include-deleted list; fetch
+  // it just for the author column / grouping so their Agents keep a real author.
+  const { data: allMembers } = useFetchWorkspaceMembers({
+    enabled: showAuthor,
+    includeDeleted: true,
+  });
+  const authorByUserId = useMemo(
+    () =>
+      buildAuthorMap(members, allMembers ?? [], (name) => t('agentViewAll.author.left', { name })),
+    [members, allMembers, t],
+  );
 
   // A persisted author sort/grouping can outlive the tab that offers it
   // (picked on the workspace tab, then the user opens Private where the
@@ -347,13 +361,15 @@ const AgentViewAllPage = memo(() => {
   );
 
   const filteredItems = useMemo(() => {
-    const query = keyword.trim().toLowerCase();
+    // Case and spacing are ignored, so "lobeai" still finds "Lobe AI".
+    const fold = (value?: string | null) => value?.toLowerCase().replaceAll(/\s+/g, '') ?? '';
+    const query = fold(keyword);
     let matched = query
       ? items.filter(
           (item) =>
-            item.name?.toLowerCase().includes(query) ||
-            item.title?.toLowerCase().includes(query) ||
-            item.description?.toLowerCase().includes(query),
+            fold(item.name).includes(query) ||
+            fold(item.title).includes(query) ||
+            fold(item.description).includes(query),
         )
       : items;
 
@@ -384,7 +400,8 @@ const AgentViewAllPage = memo(() => {
       if (!activeWorkspaceId || segment === 'private') return null;
       const buckets = new Map<string, SidebarAgentItem[]>();
       for (const item of filteredItems) {
-        const key = item.userId ?? '';
+        // Every author we can't resolve shares one bucket, not one per user id.
+        const key = item.userId && authorByUserId.has(item.userId) ? item.userId : '';
         const bucket = buckets.get(key);
         if (bucket) bucket.push(item);
         else buckets.set(key, [item]);
@@ -514,10 +531,10 @@ const AgentViewAllPage = memo(() => {
         key={item.id}
         owner={showAuthor && item.userId ? authorByUserId.get(item.userId) : undefined}
         sidebarHidden={!isListed(item)}
-        onToggleSidebar={workspaceSidebarIds?.fixed.has(item.id) ? undefined : handleToggleSidebar}
+        onToggleSidebar={handleToggleSidebar}
       />
     ),
-    [showAuthor, authorByUserId, handleToggleSidebar, isListed, workspaceSidebarIds],
+    [showAuthor, authorByUserId, handleToggleSidebar, isListed],
   );
 
   const renderRow = useCallback(
@@ -528,48 +545,36 @@ const AgentViewAllPage = memo(() => {
         key={item.id}
         showAuthor={showAuthor}
         sidebarHidden={!isListed(item)}
-        onToggleSidebar={workspaceSidebarIds?.fixed.has(item.id) ? undefined : handleToggleSidebar}
+        onToggleSidebar={handleToggleSidebar}
       />
     ),
-    [showAuthor, authorByUserId, handleToggleSidebar, isListed, workspaceSidebarIds],
+    [showAuthor, authorByUserId, handleToggleSidebar, isListed],
   );
 
   const { allowed: canCreate, reason: createBlockedReason } = usePermission('create_content');
-  const {
-    createAgentMenuItem,
-    createConnectAgentMenuItem,
-    createGroupChatMenuItem,
-    createMarketAgentMenuItem,
-  } = useCreateMenuItems();
+  const { createAgentMenuItem, createGroupChatMenuItem, createMarketAgentMenuItem } =
+    useCreateMenuItems();
 
-  // Creating from the Private tab lands the item in the private bucket, so
-  // the new row appears in the list the user is currently looking at.
+  // Each tab starts creation in its own bucket, so the new row appears in the
+  // list the user is currently looking at. The create dialogs still show the
+  // choice and let the user change it.
   const createOptions = useMemo(
     () =>
-      activeWorkspaceId && segment === 'private' ? { visibility: 'private' as const } : undefined,
+      activeWorkspaceId
+        ? { visibility: segment === 'private' ? ('private' as const) : ('public' as const) }
+        : undefined,
     [activeWorkspaceId, segment],
   );
 
-  // Same menu as the sidebar's create button: agent / group chat / external
-  // CLI agents / platform agent, all inheriting the segment's visibility. The
-  // sidebar's "add from Agent list" entry is omitted — it navigates to this
-  // very page.
+  // Omit "add from Agent list": it navigates to this page.
   const createMenuItems = useMemo(() => {
-    const connectItem = createConnectAgentMenuItem(createOptions);
     return [
       createAgentMenuItem(createOptions),
       createGroupChatMenuItem(createOptions),
-      ...(connectItem ? [{ type: 'divider' as const }, connectItem] : []),
       { type: 'divider' as const },
       createMarketAgentMenuItem(),
     ];
-  }, [
-    createAgentMenuItem,
-    createConnectAgentMenuItem,
-    createGroupChatMenuItem,
-    createMarketAgentMenuItem,
-    createOptions,
-  ]);
+  }, [createAgentMenuItem, createGroupChatMenuItem, createMarketAgentMenuItem, createOptions]);
 
   return (
     <Flexbox flex={1} height={'100%'}>
@@ -596,13 +601,19 @@ const AgentViewAllPage = memo(() => {
         paddingInline={16}
         wrapperStyle={{ flex: 1, overflowY: 'auto' }}
       >
+        {isInit &&
+          !keyword.trim() &&
+          (recommendedItems.length > 0 || (!!activeWorkspaceId && canEditRecommended)) && (
+            <RecommendedAgentsSection
+              canEdit={canEditRecommended}
+              isListed={isListed}
+              items={recommendedItems}
+              onToggleSidebar={handleToggleSidebar}
+            />
+          )}
         {!isInit && !keyword.trim() && <AgentViewAllSidebarSectionSkeleton />}
         {isInit && !keyword.trim() && sidebarItems.length > 0 && (
-          <SidebarAgentsSection
-            fixedIds={workspaceSidebarIds?.fixed}
-            items={sidebarItems}
-            onToggleSidebar={handleToggleSidebar}
-          />
+          <SidebarAgentsSection items={sidebarItems} onToggleSidebar={handleToggleSidebar} />
         )}
         <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
           {/* The workspace/private split only exists inside a workspace;
@@ -654,13 +665,13 @@ const AgentViewAllPage = memo(() => {
             {canCreate ? (
               <DropdownMenu items={createMenuItems}>
                 <Button icon={PlusIcon}>
-                  <Icon icon={ChevronDownIcon} size={14} />
+                  <Icon icon={ChevronDownIcon} size={ICON_SIZE.sm} />
                 </Button>
               </DropdownMenu>
             ) : (
               <Tooltip title={createBlockedReason}>
                 <Button disabled icon={PlusIcon}>
-                  <Icon icon={ChevronDownIcon} size={14} />
+                  <Icon icon={ChevronDownIcon} size={ICON_SIZE.sm} />
                 </Button>
               </Tooltip>
             )}

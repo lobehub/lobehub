@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import UnreadDot from '@/components/UnreadDot';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
 import { useEntityMarkdown } from '@/features/EntityLink';
 import { homeType } from '@/features/Home/components/homeType';
@@ -78,6 +79,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 11px;
     padding-inline: ${ROW_PADDING_INLINE}px;
     transition: background ${cssVar.motionDurationFast};
+
+    html[data-density='compact'] & {
+      padding-block: 8px;
+    }
 
     &:hover {
       background: ${cssVar.colorFillQuaternary};
@@ -208,7 +213,7 @@ const UnreadTopicItem = memo<UnreadTopicItemProps>(({ bare, topic, onFollowUpSen
         <Icon
           color={cssVar.colorTextQuaternary}
           icon={expanded ? ChevronDownIcon : ChevronRightIcon}
-          size={14}
+          size={ICON_SIZE.sm}
         />
       </Flexbox>
 
@@ -234,14 +239,14 @@ const UnreadTopicItem = memo<UnreadTopicItemProps>(({ bare, topic, onFollowUpSen
             </Flexbox>
           ) : (
             <Flexbox horizontal align={'center'} justify={'space-between'}>
-              <Button size={'small'} type={'text'} onClick={viewChat}>
+              <Button size={'small'} variant={'ghost'} onClick={viewChat}>
                 {t('inbox.unread.viewChat')}
               </Button>
               <Button
                 disabled={!agentId}
                 icon={MessageSquarePlus}
                 size={'small'}
-                type={'fill'}
+                variant={'secondary'}
                 onClick={() => setReplying(true)}
                 onFocus={preloadRunReplyEditor}
                 onPointerEnter={preloadRunReplyEditor}

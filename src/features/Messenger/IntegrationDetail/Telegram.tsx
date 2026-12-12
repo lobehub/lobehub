@@ -23,7 +23,7 @@ interface TelegramDetailProps {
   appId?: string;
   botUsername?: string;
   name: string;
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 // Telegram is the only remaining global-token bot with no install audit list,
@@ -68,7 +68,7 @@ const TelegramDetail = memo<TelegramDetailProps>(({ appId, botUsername, name, on
     <Button
       disabled={!canCreate || !canEdit}
       icon={<Icon icon={LinkIcon} />}
-      type="primary"
+      variant="primary"
       onClick={handleOpenLink}
     >
       {t('messenger.linkCta')}

@@ -7,13 +7,12 @@ import { ChevronRight, CircleAlert, CircleDashed } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { goalStatusKey } from '@/features/AgentGoals/goalPresentation';
 import GoalStatusGlyph from '@/features/AgentGoals/GoalStatusGlyph';
 import type { GoalListItem } from '@/services/goal';
 import { useChatStore } from '@/store/chat';
 import { goalSelectors, useGoalStore } from '@/store/goal';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 import { densityTokens } from '@/styles/density.stylex';
 
 import { dataSelectors, messageStateSelectors, useConversationStore } from '../../store';
@@ -87,11 +86,11 @@ const LinkedGoalRow = memo<{
       }}
     >
       {confirmed ? (
-        <GoalStatusGlyph size={14} status={goal.status} />
+        <GoalStatusGlyph size={ICON_SIZE.xs} status={goal.status} />
       ) : failed ? (
-        <Icon color={cssVar.colorWarning} icon={CircleAlert} size={14} />
+        <Icon color={cssVar.colorWarning} icon={CircleAlert} size={ICON_SIZE.xs} />
       ) : (
-        <Icon color={cssVar.colorTextQuaternary} icon={CircleDashed} size={14} />
+        <Icon color={cssVar.colorTextQuaternary} icon={CircleDashed} size={ICON_SIZE.xs} />
       )}
       <Text ellipsis fontSize={12} style={{ flex: 1, minWidth: 0 }} weight={500}>
         {goal.title}
@@ -122,7 +121,7 @@ const LinkedGoalRow = memo<{
             ? t('goalTask.status.planning')
             : t(goalStatusKey(goal.status))}
       </Text>
-      <Icon color={cssVar.colorTextQuaternary} icon={ChevronRight} size={14} />
+      <Icon color={cssVar.colorTextQuaternary} icon={ChevronRight} size={ICON_SIZE.xs} />
     </Flexbox>
   );
 });
@@ -135,12 +134,11 @@ interface LinkedGoalTrayProps {
 
 /**
  * The goals this conversation planned, floating above the composer with their
- * live status (behind the `enableGoals` lab). The conversation is the
+ * live status. The conversation is the
  * goal's planning conversation, so its progress belongs here — clicking a row
  * opens the whole goal in the Portal, beside the chat that shaped it.
  */
 const LinkedGoalTray = memo<LinkedGoalTrayProps>(({ topAttached }) => {
-  const enabled = useUserStore(labPreferSelectors.enableGoals);
   const topicId = useConversationStore((s) => s.context.topicId);
   const displayMessages = useConversationStore(dataSelectors.displayMessages);
   const useFetchTopicGoals = useGoalStore((s) => s.useFetchTopicGoals);
@@ -152,27 +150,21 @@ const LinkedGoalTray = memo<LinkedGoalTrayProps>(({ topAttached }) => {
       messageStateSelectors.isAIGenerating(s),
     ),
   );
-  const { error, revalidate } = useFetchTopicGoals(
-    enabled ? topicId : undefined,
-    goalRequestGenerating,
-  );
+  const { error, revalidate } = useFetchTopicGoals(topicId, goalRequestGenerating);
   const topicGoals = useGoalStore(goalSelectors.topicGoals(topicId));
   const confirmed = useGoalStore(goalSelectors.topicGoalsConfirmed(topicId));
   const confirmState = linkedGoalConfirmState(confirmed, error);
   const retry = useCallback(() => void revalidate(), [revalidate]);
   // Server-confirmed rows only, in both directions: a goal still pending in a
   // tool result may not exist yet, and a cached empty list proves nothing.
-  useMarkSidebarTopicGoal(
-    enabled ? topicId : undefined,
-    confirmed ? !!topicGoals?.length : undefined,
-  );
+  useMarkSidebarTopicGoal(topicId, confirmed ? !!topicGoals?.length : undefined);
 
   const goals = useMemo(
     () => selectLinkedGoals(topicGoals, displayMessages),
     [topicGoals, displayMessages],
   );
 
-  if (!enabled || !topicId || goals.length === 0) return null;
+  if (!topicId || goals.length === 0) return null;
 
   return (
     <Flexbox {...stylex.props(styles.container, topAttached && styles.containerTopAttached)}>

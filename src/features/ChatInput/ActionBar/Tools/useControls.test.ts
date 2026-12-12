@@ -1,3 +1,5 @@
+import { getUnavailableBuiltinToolIds } from '@lobechat/builtin-tools';
+import { getBuiltinOverrides } from '@lobechat/types';
 import type { ItemType } from '@lobehub/ui';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { createElement, Fragment } from 'react';
@@ -12,6 +14,7 @@ import {
 import { useControls } from './useControls';
 
 const mocks = vi.hoisted(() => ({
+  agentCreatedAt: undefined as string | undefined,
   agentId: 'agent-1',
   navigate: vi.fn(),
   builtinSkills: [
@@ -21,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   ],
   checked: [] as string[],
   connectors: [] as Array<{
+    createdAt?: string;
     identifier: string;
     isEnabled?: boolean;
     metadata: { mountedByAgentId?: string };
@@ -32,7 +36,8 @@ const mocks = vi.hoisted(() => ({
   lobehubEnabled: false,
   lobehubSkillServers: [] as LobehubSkillServer[],
   chatMode: false,
-  plugins: [] as { identifier: string; mode: string }[],
+  uninstalled: [] as string[],
+  plugins: [] as { builtinOverride?: true; identifier: string; mode: string }[],
   skills: [
     { id: 'market-row', identifier: 'excel-analysis', name: 'Excel Analysis', source: 'market' },
     { id: 'user-row', identifier: 'custom-writing', name: 'Custom Writing', source: 'user' },
@@ -60,9 +65,17 @@ vi.mock('@/features/Connectors/CustomConnectorModal/useConnectorConfigure', () =
 vi.mock('@/hooks/useFetchInstalledPlugins', () => ({ useFetchInstalledPlugins: vi.fn() }));
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ allowed: true }) }));
 vi.mock('@/store/agent', () => ({
-  useAgentStore: Object.assign((selector: (state: unknown) => unknown) => selector({}), {
-    getState: () => ({}),
-  }),
+  useAgentStore: Object.assign(
+    (selector: (state: unknown) => unknown) =>
+      selector({
+        agentMap: mocks.agentCreatedAt
+          ? { [mocks.agentId]: { createdAt: mocks.agentCreatedAt } }
+          : {},
+      }),
+    {
+      getState: () => ({}),
+    },
+  ),
 }));
 vi.mock('@/store/agent/selectors', () => ({
   agentByIdSelectors: {
@@ -91,6 +104,7 @@ vi.mock('@/store/tool', () => ({
       composioServers: mocks.composioServers,
       connectors: mocks.connectors,
       isConnectorsInit: true,
+      uninstalledBuiltinTools: mocks.uninstalled,
       lobehubSkillServers: mocks.lobehubSkillServers,
       useFetchAgentSkills: vi.fn(),
       useFetchLobehubSkillConnections: vi.fn(),
@@ -104,16 +118,16 @@ vi.mock('@/store/tool/selectors', () => ({
     getUserAgentSkills: () => mocks.skills.filter((skill) => skill.source === 'user'),
   },
   builtinToolSelectors: {
-    fixedDisplayMetaList: () => () => [{ identifier: 'lobe-skills', meta: { title: 'Skills' } }],
+    fixedDisplayMetaList: () => () => [{ identifier: 'builtin-skills', meta: { title: 'Skills' } }],
     installedBuiltinSkills: () => mocks.builtinSkills,
     // The real metadata inventory mixes tools and skill manifests.
     metaList: () => [
-      { identifier: 'builtin-tool', meta: { title: 'Builtin Tool' } },
+      { identifier: 'lobe-calculator', meta: { title: 'Builtin Tool' } },
       ...mocks.builtinSkills,
       ...mocks.skills,
     ],
     metaListIncludingHidden: () => [
-      { identifier: 'builtin-tool', meta: { title: 'Builtin Tool' } },
+      { identifier: 'lobe-calculator', meta: { title: 'Builtin Tool' } },
       ...mocks.builtinSkills,
       ...mocks.skills,
     ],
@@ -139,7 +153,7 @@ const leafKeys = (items: ItemType[]): string[] =>
     return [String(item.key)];
   });
 
-const toolIds = ['builtin-tool', 'community-mcp', 'custom-mcp'];
+const toolIds = ['lobe-calculator', 'community-mcp', 'custom-mcp'];
 const libraryIds = [
   'excel-analysis',
   'custom-writing',
@@ -151,6 +165,7 @@ const libraryIds = [
 describe('chat input tool picker', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.agentCreatedAt = undefined;
     mocks.agentId = 'agent-1';
     mocks.checked = [];
     mocks.connectors = [];
@@ -159,6 +174,7 @@ describe('chat input tool picker', () => {
     mocks.lobehubEnabled = false;
     mocks.lobehubSkillServers = [];
     mocks.plugins = [];
+    mocks.uninstalled = [];
     mocks.chatMode = false;
   });
 
@@ -166,7 +182,7 @@ describe('chat input tool picker', () => {
 
   it.each([
     { id: 'gmail', pin: false },
-    { id: 'builtin-tool', pin: false },
+    { id: 'lobe-calculator', pin: false },
   ])('offers the applicable activation actions on the $id row', async ({ id, pin }) => {
     mocks.composioEnabled = true;
     mocks.composioServers = [{ identifier: 'gmail', status: ComposioServerStatus.ACTIVE }];
@@ -181,38 +197,106 @@ describe('chat input tool picker', () => {
     render(createElement(Row));
     fireEvent.contextMenu(screen.getByRole('button', { name: 'tools.skillActivateMode.title' }));
 
-    expect(await screen.findByRole('button', { name: 'tools.loading.onDemand' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'tools.loading.never' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'tools.status.enabled' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'tools.status.disabled' })).toBeTruthy();
     expect(!!screen.queryByRole('button', { name: 'tools.activation.action.pin' })).toBe(pin);
   });
 
   it('does not list the fixed skill loader as a configurable tool, even with a legacy disable', () => {
-    mocks.plugins = [{ identifier: 'lobe-skills', mode: 'disabled' }];
+    mocks.plugins = [{ identifier: 'builtin-skills', mode: 'disabled' }];
     const { result } = renderHook(() => useControls());
-    act(() => result.current.marketHeader.props.onSearchChange('lobe-skills'));
-    expect(leafKeys(result.current.marketItems)).not.toContain('lobe-skills');
+    act(() => result.current.marketHeader.props.onSearchChange('builtin-skills'));
+    expect(leafKeys(result.current.marketItems)).not.toContain('builtin-skills');
+  });
+
+  it('keeps an uninstalled calculator selectable and re-enables it for just the edited agent', async () => {
+    const id = 'lobe-calculator';
+    const previous = [{ identifier: id, mode: 'auto' as const }];
+    mocks.plugins = previous;
+    mocks.uninstalled = [id];
+    const { result, rerender } = renderHook(() => useControls());
+    const option = () => result.current.toolOptions.find((row) => row.id === id);
+    expect(option()?.enabled).toBe(false);
+
+    await act(() => result.current.setPolicy(id, 'auto'));
+    const { plugins } = mocks.updateConfig.mock.lastCall![0];
+    mocks.plugins = plugins;
+    rerender();
+    expect(option()?.enabled).toBe(true);
+    for (const toolMode of ['agent', 'chat'] as const) {
+      expect(
+        getUnavailableBuiltinToolIds([id], { toolMode }, [id], getBuiltinOverrides(plugins)),
+      ).not.toContain(id);
+      expect(
+        getUnavailableBuiltinToolIds([id], { toolMode }, [id], getBuiltinOverrides(previous)),
+      ).toContain(id);
+    }
+    await act(() => result.current.setPolicy(id, 'disabled'));
+    mocks.plugins = mocks.updateConfig.mock.lastCall![0].plugins;
+    rerender();
+    expect(option()?.enabled).toBe(false);
   });
 
   it.each(['lobe-image-generation', 'lobe-video-generation'])(
-    're-enables %s as a pin in either mode, so a later switch to Chat keeps it callable',
+    're-enables %s as mode auto with builtinOverride in either mode',
     async (id) => {
       mocks.plugins = [{ identifier: id, mode: 'disabled' }];
       const { result } = renderHook(() => useControls());
 
-      // Agent mode: Chat requires a pin, and switching modes does not rewrite plugins.
       mocks.chatMode = false;
       await act(() => result.current.setPolicy(id, 'auto'));
       expect(mocks.updateConfig).toHaveBeenLastCalledWith({
-        plugins: [{ identifier: id, mode: 'pinned' }],
+        plugins: [{ builtinOverride: true, identifier: id, mode: 'auto' }],
       });
 
       mocks.chatMode = true;
       await act(() => result.current.setPolicy(id, 'auto'));
       expect(mocks.updateConfig).toHaveBeenLastCalledWith({
-        plugins: [{ identifier: id, mode: 'pinned' }],
+        plugins: [{ builtinOverride: true, identifier: id, mode: 'auto' }],
       });
     },
   );
+
+  it.each([
+    { isEnabled: true, status: 'disconnected' },
+    { isEnabled: false, status: 'connected' },
+  ])('offers connection management until the MCP is usable ($status, $isEnabled)', (state) => {
+    const connector = {
+      ...state,
+      identifier: 'stripe-mcp',
+      metadata: {},
+      sourceType: 'custom' as const,
+    };
+    mocks.connectors = [connector];
+    mocks.plugins = [{ identifier: connector.identifier, mode: 'auto' }];
+
+    const { result, rerender } = renderHook(() => useControls());
+    const option = () => result.current.toolOptions.find(({ id }) => id === connector.identifier);
+    expect(option()?.unavailableMcp).toEqual(connector);
+    expect(option()?.enabled).toBe(false);
+
+    mocks.connectors = [{ ...connector, isEnabled: true, status: 'connected' }];
+    rerender();
+    expect(option()?.unavailableMcp).toBeUndefined();
+    expect(option()?.enabled).toBe(true);
+
+    mocks.plugins = [{ identifier: connector.identifier, mode: 'disabled' }];
+    rerender();
+    expect(option()?.unavailableMcp).toBeUndefined();
+    expect(option()?.enabled).toBe(false);
+  });
+
+  it('writes an explicit auto entry when re-enabling a connector in agent mode', async () => {
+    mocks.composioEnabled = true;
+    mocks.composioServers = [{ identifier: 'gmail', status: ComposioServerStatus.ACTIVE }];
+    mocks.plugins = [{ identifier: 'gmail', mode: 'disabled' }];
+    const { result } = renderHook(() => useControls());
+
+    await act(() => result.current.setPolicy('gmail', 'auto'));
+    expect(mocks.updateConfig).toHaveBeenLastCalledWith({
+      plugins: [{ identifier: 'gmail', mode: 'auto' }],
+    });
+  });
 
   it('only shows connectors with connection records and keeps rows needing authorization', () => {
     mocks.composioEnabled = true;
@@ -253,8 +337,8 @@ describe('chat input tool picker', () => {
     for (const identifier of ['google-drive', 'notion', 'twitter'])
       expect(keys).not.toContain(identifier);
 
-    act(() => result.current.marketHeader.props.onSearchChange('builtin-tool'));
-    expect(leafKeys(result.current.marketItems)).toEqual(['builtin-tool']);
+    act(() => result.current.marketHeader.props.onSearchChange('lobe-calculator'));
+    expect(leafKeys(result.current.marketItems)).toEqual(['lobe-calculator']);
     act(() => result.current.marketHeader.props.onSearchChange(''));
     expect(leafKeys(result.current.marketItems)).toContain('slack');
     act(() => result.current.marketHeader.props.onSearchChange('Google Drive'));
@@ -290,7 +374,7 @@ describe('chat input tool picker', () => {
     expect(ids).not.toContain('lent-elsewhere');
   });
 
-  it('counts a newly connected library tool without a plugin entry and leaves the pending tool off', () => {
+  it('leaves a user-defined MCP off until the agent turns it on, and a pending one off either way', () => {
     mocks.connectors = [
       {
         identifier: 'ready',
@@ -308,16 +392,53 @@ describe('chat input tool picker', () => {
       },
     ];
 
-    const { result } = renderHook(() => useControls());
-    const activeIds = result.current.toolOptions.filter((row) => row.enabled).map((row) => row.id);
-    expect(activeIds).toContain('ready');
-    expect(activeIds).not.toContain('pending');
+    const activeIds = () =>
+      renderHook(() => useControls())
+        .result.current.toolOptions.filter((row) => row.enabled)
+        .map((row) => row.id);
+
+    expect(activeIds()).not.toContain('ready');
+
+    mocks.plugins = [
+      { identifier: 'ready', mode: 'auto' },
+      { identifier: 'pending', mode: 'auto' },
+    ];
+    expect(activeIds()).toContain('ready');
+    expect(activeIds()).not.toContain('pending');
+  });
+
+  it('keeps a pre-cutoff user-defined MCP enabled on a pre-cutoff agent while leaving a new MCP off', () => {
+    mocks.agentCreatedAt = '2026-11-25T00:00:00Z';
+    mocks.connectors = [
+      {
+        createdAt: '2026-11-20T00:00:00Z',
+        identifier: 'legacy-ready',
+        isEnabled: true,
+        metadata: {},
+        sourceType: 'custom',
+        status: 'connected',
+      },
+      {
+        createdAt: '2026-12-07T00:00:00Z',
+        identifier: 'new-ready',
+        isEnabled: true,
+        metadata: {},
+        sourceType: 'custom',
+        status: 'connected',
+      },
+    ];
+
+    const activeIds = renderHook(() => useControls())
+      .result.current.toolOptions.filter((row) => row.enabled)
+      .map((row) => row.id);
+
+    expect(activeIds).toContain('legacy-ready');
+    expect(activeIds).not.toContain('new-ready');
   });
 
   it('derives the profile summary from the same unfiltered options as chat', () => {
     const { result } = renderHook(() => useControls());
     const active = leafKeys(result.current.marketItems);
-    expect(result.current.activeTools.map((item) => item.id)).toEqual(active);
     act(() => result.current.marketHeader.props.onFilterChange('disabled'));
     const disabled = leafKeys(result.current.marketItems);
     expect(disabled).toContain('lobe-web-browsing');
@@ -329,7 +450,9 @@ describe('chat input tool picker', () => {
     );
     expect(result.current.totalCount).toBe(active.length + disabled.length);
     act(() => result.current.marketHeader.props.onSearchChange('no such tool'));
-    expect(result.current.activeTools.map((item) => item.id)).toEqual(active);
+    expect(
+      result.current.toolOptions.filter((tool) => tool.enabled).map((tool) => tool.id),
+    ).toEqual(active);
   });
 
   it('offers only tool management in the footer, without an add-tools action', () => {
@@ -389,4 +512,39 @@ describe('chat input tool picker', () => {
       expect(leafKeys(result.current.marketItems)).toEqual([]);
     },
   );
+
+  it('hides the status filter, row controls, and extra tags and groups enabled tools by category when enabledOnly is true', () => {
+    mocks.plugins = [{ identifier: 'alpha', mode: 'disabled' }];
+    const { result } = renderHook(() => useControls({ enabledOnly: true }));
+
+    expect(result.current.marketHeader.props.showFilter).toBe(false);
+    expect(leafKeys(result.current.marketItems)).not.toContain('alpha');
+    expect(leafKeys(result.current.marketItems)).not.toContain('lobe-web-browsing');
+    expect(result.current.enabledSections.map((section) => section.key)).toEqual([
+      'builtin',
+      'community',
+      'custom',
+    ]);
+    const firstRow = result.current.enabledSections[0].items[0] as {
+      label?: { props?: Record<string, unknown> };
+    };
+    expect(firstRow.label?.props?.trailing).toBeUndefined();
+    expect(firstRow.label?.props?.onContextMenu).toBeUndefined();
+
+    act(() => result.current.marketHeader.props.onSearchChange('alpha'));
+    expect(result.current.marketItems).toEqual([]);
+    expect(result.current.enabledSections).toEqual([]);
+  });
+
+  it('keeps the configure control reachable for a legacy custom MCP in enabledOnly mode', () => {
+    const { result } = renderHook(() => useControls({ enabledOnly: true }));
+    const customSection = result.current.enabledSections.find(
+      (section) => section.key === 'custom',
+    );
+    const row = customSection?.items.find((item) => String(item.key) === 'custom-mcp') as
+      { label?: { props?: Record<string, unknown> } } | undefined;
+
+    expect(row?.label?.props?.trailing).toBeDefined();
+    expect(row?.label?.props?.onContextMenu).toBeDefined();
+  });
 });

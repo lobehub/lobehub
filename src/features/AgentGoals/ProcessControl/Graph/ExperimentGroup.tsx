@@ -74,8 +74,8 @@ const ExperimentGroup = ({ data }: NodeProps) => {
             onToggle();
           }}
         >
-          <Icon icon={ChevronDown} size={14} />
-          <Icon icon={ContainerIcon} size={14} />
+          <Icon icon={ChevronDown} />
+          <Icon icon={ContainerIcon} />
           <span className={styles.title}>
             {isBatch
               ? `${t('goalProcess.kind.batch')} · ${view.node.title}`
@@ -107,8 +107,8 @@ const ExperimentGroup = ({ data }: NodeProps) => {
         </Flexbox>
       </Flexbox>
       <Flexbox horizontal gap={12} paddingBlock={6} paddingInline={16}>
-        <Flexbox horizontal align={'center'} gap={5}>
-          <Icon color={status.color} icon={status.icon} size={13} />
+        <Flexbox horizontal align={'center'} gap={5} style={{ fontSize: 12 }}>
+          <Icon color={status.color} icon={status.icon} />
           <Text fontSize={12} style={{ color: status.color }}>
             {t(`goalExperiment.status.${nodeStatus}`)}
           </Text>

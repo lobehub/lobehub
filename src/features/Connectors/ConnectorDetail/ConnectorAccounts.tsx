@@ -16,10 +16,11 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import Avatar from '@/components/Avatar';
+import InlineErrorText from '@/components/InlineErrorText';
+import { ICON_SIZE } from '@/const/iconSize';
 import type { ConnectorLinkSummary, ConnectorWithTools } from '@/store/tool/slices/connector';
 import { densityTokens } from '@/styles/density.stylex';
 
-import { InlineErrorText } from '../ConnectorActionErrorText';
 import { getAccountDetails, getAccountsSectionModel, getRowBusyAction } from './accountsModel';
 import ManageTooltip from './ManageTooltip';
 import Section from './Section';
@@ -71,7 +72,7 @@ const styles = stylex.create({
 /** An account without a picture keeps one shared glyph, never initials of its name. */
 const AccountGlyph = () => (
   <Center {...stylex.props(styles.glyph)}>
-    <Icon icon={UserRoundIcon} size={16} />
+    <Icon icon={UserRoundIcon} size={ICON_SIZE.md} />
   </Center>
 );
 
@@ -232,7 +233,7 @@ const ConnectorAccounts = ({ canManage, connector, disabledReason }: ConnectorAc
         icon={<Icon icon={PlusIcon} />}
         loading={busy?.kind === 'connect'}
         size={'small'}
-        type={model.add.primary ? 'primary' : 'default'}
+        variant={model.add.primary ? 'primary' : 'outline'}
         onClick={() => void connect()}
       >
         {model.add.kind === 'connect'

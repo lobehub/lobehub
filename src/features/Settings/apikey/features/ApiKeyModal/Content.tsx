@@ -41,6 +41,7 @@ const styles = stylex.create({
     flex: '1',
     fontFamily: cssVar.fontFamilyCode,
     fontSize: '12px',
+    textWrap: 'balance',
     wordBreak: 'break-all',
   },
   successIcon: { color: cssVar.colorSuccess },
@@ -116,11 +117,7 @@ const ApiKeyModalContent: FC<ApiKeyModalContentProps> = ({ onSubmit }) => {
     return (
       <Flexbox gap={16}>
         <Flexbox horizontal align={'center'} gap={8}>
-          <Icon
-            className={stylex.props(styles.successIcon).className}
-            icon={CheckCircle2}
-            size={18}
-          />
+          <Icon className={stylex.props(styles.successIcon).className} icon={CheckCircle2} />
           <Text style={{ fontWeight: 500 }}>{t('apikey.created.title')}</Text>
         </Flexbox>
         <Flexbox
@@ -135,7 +132,7 @@ const ApiKeyModalContent: FC<ApiKeyModalContentProps> = ({ onSubmit }) => {
         <Text style={{ fontSize: 12 }} type={'secondary'}>
           {t('apikey.created.hint')}
         </Text>
-        <Button block type={'primary'} onClick={() => close()}>
+        <Button block variant={'primary'} onClick={() => close()}>
           {t('apikey.created.done')}
         </Button>
       </Flexbox>
@@ -201,7 +198,7 @@ const ApiKeyModalContent: FC<ApiKeyModalContentProps> = ({ onSubmit }) => {
           disabled={scopeMissing || customDateMissing}
           htmlType={'submit'}
           loading={loading}
-          type={'primary'}
+          variant={'primary'}
         >
           {t('apikey.form.submit')}
         </Button>

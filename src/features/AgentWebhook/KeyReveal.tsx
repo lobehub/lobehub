@@ -89,7 +89,7 @@ const NewKey = (props: KeyRevealProps) => {
   return (
     <Flexbox gap={16}>
       <KeyReveal {...props} />
-      <Button block type={'primary'} onClick={() => close()}>
+      <Button block variant={'primary'} onClick={() => close()}>
         {t('webhook.created.done')}
       </Button>
     </Flexbox>

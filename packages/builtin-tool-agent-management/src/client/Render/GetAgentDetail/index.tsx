@@ -91,7 +91,7 @@ export const GetAgentDetailRender = memo<
       )}
       {config?.systemRole && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>System Prompt</div>
+          <div {...stylex.props(styles.label)}>System prompt</div>
           <Block paddingBlock={8} paddingInline={12} variant={'outlined'} width="100%">
             <Markdown fontSize={13} variant={'chat'}>
               {config.systemRole}

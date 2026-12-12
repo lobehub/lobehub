@@ -52,7 +52,7 @@ const ReadOnlyTodoItem = memo<ReadOnlyTodoItemProps>(({ text, status }) => {
   if (isProcessing) {
     return (
       <div {...stylex.props(styles.itemRow, styles.processingRow)}>
-        <Icon icon={CircleArrowRight} size={17} style={{ color: cssVar.colorInfo }} />
+        <Icon icon={CircleArrowRight} style={{ color: cssVar.colorInfo }} />
         <span {...stylex.props(styles.textProcessing)}>{text}</span>
       </div>
     );

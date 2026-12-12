@@ -6,7 +6,7 @@ import { ArrowRightIcon, LockIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { GITHUB_RETURN_TO } from '@/features/Integrations/Github/installHref';
+import { buildConnectorPagePath } from '@/features/Integrations/connectorPage';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { densityVars } from '@/styles/densityVars';
 
@@ -22,7 +22,6 @@ const styles = createStaticStyles(({ css }) => ({
     min-width: 0;
   `,
   label: css`
-    font-size: 12px;
     font-weight: 500;
     color: ${cssVar.colorTextSecondary};
   `,
@@ -107,7 +106,7 @@ const GithubRepositoryPicker = memo<GithubRepositoryPickerProps>(({ onChange, on
 
   const connectGithub = () => {
     onLeave?.();
-    navigate(GITHUB_RETURN_TO);
+    navigate(buildConnectorPagePath('github'));
   };
 
   const { data, isLoading, isValidating, retry, state } = useGithubRepositories();
@@ -167,7 +166,7 @@ const GithubRepositoryPicker = memo<GithubRepositoryPickerProps>(({ onChange, on
                     ? 'environments.github.openIntegrations'
                     : 'environments.github.reviewAccess',
               )}
-          {guide.action !== 'retry' && <Icon icon={ArrowRightIcon} size={12} />}
+          {guide.action !== 'retry' && <Icon icon={ArrowRightIcon} />}
         </Button>
       )}
     </div>
@@ -176,8 +175,8 @@ const GithubRepositoryPicker = memo<GithubRepositoryPickerProps>(({ onChange, on
   if (guide && (state !== 'error' || repositories.length === 0))
     return (
       <Flexbox gap={6}>
-        <Flexbox horizontal align={'center'} gap={6}>
-          <Github size={13} />
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+          <Github size="1em" />
           <span className={styles.label}>{t('environments.github.label')}</span>
         </Flexbox>
         {guideContent}
@@ -186,8 +185,8 @@ const GithubRepositoryPicker = memo<GithubRepositoryPickerProps>(({ onChange, on
 
   return (
     <Flexbox gap={8}>
-      <Flexbox horizontal align={'center'} gap={6}>
-        <Github size={13} />
+      <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+        <Github size="1em" />
         <span className={styles.label}>{t('environments.github.label')}</span>
         <Text fontSize={11} type={'secondary'}>
           {t('environments.github.optional')}
@@ -230,9 +229,7 @@ const GithubRepositoryPicker = memo<GithubRepositoryPickerProps>(({ onChange, on
               label: (
                 <span className={styles.option}>
                   <span className={styles.optionName}>{repository.name}</span>
-                  {repository.isPrivate && (
-                    <Icon className={styles.private} icon={LockIcon} size={12} />
-                  )}
+                  {repository.isPrivate && <Icon className={styles.private} icon={LockIcon} />}
                 </span>
               ),
               value: repository.name,

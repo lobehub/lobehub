@@ -7,6 +7,8 @@ import type {
   DeviceCopyAssetForPublishResult,
   DeviceDirectoryBrowseResult,
   DeviceExternalAssetForPublishResult,
+  DeviceFileExportBytes,
+  DeviceFileExportParams,
   DeviceListClaudeCodeMemoryResult,
   DeviceListProjectSkillsResult,
   DeviceLocalFilePreviewResult,
@@ -249,6 +251,27 @@ export async function getLocalFilePreview(
   }
 }
 
+/** No preview fallback: legacy clients do not enforce both export roots. */
+export async function readFileForExport(
+  getClient: DeviceClientGetter,
+  {
+    deviceId,
+    userId,
+    workspaceId,
+    ...params
+  }: DeviceFileExportParams & { deviceId: string; userId: string; workspaceId?: string },
+): Promise<DeviceFileExportBytes> {
+  const result = await getClient()?.invokeRpc<DeviceFileExportBytes>(
+    { deviceId, timeout: 30_000, userId, workspaceId },
+    { method: 'readFileForExport', params },
+  );
+  if (!result?.success || !result.data)
+    throw new Error(
+      'Cannot export this file. Check the selected device is online, its client is up to date, and the file is inside the approved directory and at most 20 MiB.',
+    );
+  return result.data;
+}
+
 export async function copyAssetForPublish(
   getClient: DeviceClientGetter,
   params: {
@@ -286,6 +309,8 @@ export async function readExternalAssetForPublish(
   getClient: DeviceClientGetter,
   params: {
     deviceId: string;
+    /** Refused on the device before it reads, by clients that know the field. */
+    maxBytes?: number;
     path: string;
     timeout?: number;
     userId: string;
@@ -293,14 +318,25 @@ export async function readExternalAssetForPublish(
     workspaceId?: string;
   },
 ): Promise<DeviceExternalAssetForPublishResult> {
-  const { userId, deviceId, path, workingDirectory, timeout = 30_000, workspaceId } = params;
+  const {
+    userId,
+    deviceId,
+    maxBytes,
+    path,
+    workingDirectory,
+    timeout = 30_000,
+    workspaceId,
+  } = params;
   const client = getClient();
   if (!client) return { error: 'Device gateway not configured', success: false };
 
   try {
     const result = await client.invokeRpc<DeviceExternalAssetForPublishResult>(
       { deviceId, timeout, userId, workspaceId },
-      { method: 'readExternalAssetForPublish', params: { path, workingDirectory } },
+      {
+        method: 'readExternalAssetForPublish',
+        params: { ...(maxBytes !== undefined && { maxBytes }), path, workingDirectory },
+      },
     );
     if (!result.success || !result.data) {
       return { error: result.error || 'Failed to read external publish asset', success: false };

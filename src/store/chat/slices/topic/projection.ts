@@ -13,6 +13,7 @@ export interface TopicListParams {
   excludeStatuses?: string[];
   excludeTriggers?: string[];
   groupId?: string;
+  includeTriggers?: string[];
   isInbox?: boolean;
   onlyMine?: boolean;
   pageSize: number;
@@ -45,6 +46,7 @@ export const normalizeTopicListParams = (
     excludeStatuses,
     excludeTriggers,
     groupId,
+    includeTriggers,
     isInbox,
     onlyMine,
     pageSize,
@@ -59,6 +61,7 @@ export const normalizeTopicListParams = (
     excludeStatuses: excludeStatuses?.length ? excludeStatuses : undefined,
     excludeTriggers: excludeTriggers?.length ? excludeTriggers : undefined,
     groupId,
+    includeTriggers: includeTriggers?.length ? includeTriggers : undefined,
     isInbox,
     onlyMine: onlyMine || undefined,
     pageSize: pageSize || DEFAULT_TOPIC_PAGE_SIZE,
@@ -85,9 +88,19 @@ export const topicListResource = definePagedReplica<TopicListParams, ChatTopic, 
   key: ({ agentId, groupId }) => topicMapKey({ agentId, groupId }),
   name: 'topicList',
   paging: topicPaging,
-  query: ({ excludeStatuses, excludeTriggers, isInbox, onlyMine, sortBy, withDetails }) => ({
+  query: ({
     excludeStatuses,
     excludeTriggers,
+    includeTriggers,
+    isInbox,
+    onlyMine,
+    sortBy,
+    withDetails,
+  }) => ({
+    excludeStatuses,
+    excludeTriggers,
+    // Omitted when unset so pages persisted before the source filter still match.
+    ...(includeTriggers ? { includeTriggers } : {}),
     isInbox: Boolean(isInbox),
     // Omitted when off so pages persisted before the filter existed still match.
     onlyMine: onlyMine || undefined,
@@ -102,6 +115,7 @@ export const topicListResource = definePagedReplica<TopicListParams, ChatTopic, 
 export const topicListViewFields = ({
   excludeStatuses,
   excludeTriggers,
+  includeTriggers,
   isInbox,
   onlyMine,
   sortBy,
@@ -109,6 +123,7 @@ export const topicListViewFields = ({
 }: TopicListParams): Partial<TopicData> => ({
   excludeStatuses,
   excludeTriggers,
+  includeTriggers,
   isInbox: Boolean(isInbox),
   onlyMine,
   sortBy,
@@ -126,11 +141,13 @@ export const topicListFilterOf = (
   data: TopicData | undefined,
 ): SendMessageServerParams['topicFilter'] => {
   if (!data) return undefined;
-  const { excludeStatuses, excludeTriggers, onlyMine } = data;
-  if (!excludeStatuses?.length && !excludeTriggers?.length && !onlyMine) return undefined;
+  const { excludeStatuses, excludeTriggers, includeTriggers, onlyMine } = data;
+  if (!excludeStatuses?.length && !excludeTriggers?.length && !includeTriggers?.length && !onlyMine)
+    return undefined;
   return {
     ...(excludeStatuses?.length ? { excludeStatuses } : {}),
     ...(excludeTriggers?.length ? { excludeTriggers } : {}),
+    ...(includeTriggers?.length ? { includeTriggers } : {}),
     ...(onlyMine ? { onlyMine } : {}),
   };
 };

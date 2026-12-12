@@ -26,10 +26,14 @@ export * from './modelFacts';
  */
 export const initialTopicMetadataSchema = z.object({
   /**
-   * Claude Code permission mode the composer chip showed (Better Coding
-   * Experience); the topic's first dispatched run starts in it.
+   * Claude Code permission mode the composer chip showed; the topic's first dispatched run starts in it.
    */
   heteroPermissionMode: z.enum(HETERO_PERMISSION_MODES).optional(),
+  /**
+   * Codex Plan switch the composer showed; the
+   * topic's first native turn sends `plan` / `default` from it.
+   */
+  heteroPlanMode: z.boolean().optional(),
   repos: z.array(z.string()).optional(),
   /**
    * Cloud-sandbox placement the composer chose before any topic existed — an
@@ -401,6 +405,14 @@ export interface ExecAgentParams {
   replacesOperationId?: string;
   /** The agent slug to run (either agentId or slug is required) */
   slug?: string;
+  /**
+   * The device the user sent this message from: the desktop app's own gateway
+   * device id, sent with every target. Kept only when the sender owns the
+   * device, then stamped on the user message (`metadata.sourceDevice`); the
+   * `auto` target routes to it while it is online. Unlike `localDeviceId` it
+   * never changes the target or pins the run.
+   */
+  sourceDeviceId?: string;
   /**
    * The operation the launcher's run belongs to, when another agent started this
    * run. Every runtime hands its process its own `LOBEHUB_OPERATION_ID` but

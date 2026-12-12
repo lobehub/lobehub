@@ -6,6 +6,7 @@ import { TriangleAlertIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   getCiVisual,
   getPullRequestState,
@@ -18,7 +19,7 @@ import { sectionStyles } from './sectionStyles';
 import { statusTint } from './statusTint';
 
 interface PullRequestRowProps {
-  /** Better Coding Experience: the row's "⋯" menu, after the CI pill. */
+  /** The row's "⋯" menu, after the CI pill. */
   actions?: ReactNode;
   onClick: () => void;
   pullRequest: DeviceGitLinkedPullRequest;
@@ -51,7 +52,7 @@ const PullRequestRow = memo<PullRequestRowProps>(
                       aria-label={t('workingPanel.overview.pr.unvouched')}
                       color={cssVar.colorWarning}
                       icon={TriangleAlertIcon}
-                      size={14}
+                      size={ICON_SIZE.sm}
                     />
                   </Tooltip>
                 )}
@@ -61,7 +62,7 @@ const PullRequestRow = memo<PullRequestRowProps>(
                     sectionStyles.pillTone(ci.color, statusTint(ci.color)),
                   )}
                 >
-                  <Icon icon={ci.icon} size={12} />
+                  <Icon icon={ci.icon} />
                   {shouldShowCiLabel(ciStatus)
                     ? t(
                         `workingPanel.overview.ci.${ciStatus as 'failure' | 'pending'}` as 'workingPanel.overview.ci.failure',

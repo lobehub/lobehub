@@ -1,7 +1,8 @@
-import type { AgentSenderMetadata, ChatImageItem, FollowUpMode } from '@lobechat/types';
-import { RequestTrigger } from '@lobechat/types';
+import type { AgentSenderMetadata, ChatImageItem } from '@lobechat/types';
+import { channelRunMetadata, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { isModelImageFileType } from '@/database/models/message/attachments';
 import { getFileProxyUrl } from '@/server/services/file';
@@ -16,6 +17,11 @@ import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 import type { ComposerRunContext } from '../composerRun';
 import { buildUserTurnMetadata } from '../pipeline/userTurnMetadata';
+import {
+  createFollowUpModeResolver,
+  type FollowUpModeResolver,
+  takeLeadingSteers,
+} from './entryFollowUpMode';
 import {
   ackFollowUps,
   checkFollowUpAccess,
@@ -43,7 +49,7 @@ export interface HeteroSteerDelivery {
   drainId: string;
   editorData?: unknown;
   entryId: string;
-  /** Every follow-up merged into this delivery, when there were several (Steer mode). */
+  /** Every follow-up merged into this delivery, when there were several. */
   entryIds?: string[];
   fileIds?: string[];
   groupId?: string;
@@ -136,9 +142,8 @@ const fitsSession = (entry: QueuedFollowUp, acceptsImages: boolean | undefined) 
  * attachment, a tool selection…) stops the take, and it and everything behind
  * it wait for the run to end.
  *
- * In Steer mode (`mode: 'steer'`) every leading follow-up that can join, from
- * one author, goes as one merged message; otherwise one goes per delivery.
- * Either way the agent reads it when it is ready (Claude Code: at its next
+ * Every leading follow-up that can join, from one author, goes as one merged
+ * message. The agent reads it when it is ready (Claude Code: at its next
  * tool boundary), so a running tool is never cut short.
  *
  * Images pasted into the body go along as `imageList` when the session takes
@@ -154,13 +159,14 @@ export const takeHeteroSteer = async (
     acceptsImageAttachments?: boolean;
     acceptsImages?: boolean;
     agentId: string | null;
-    mode?: FollowUpMode;
     operationId: string;
+    /** Each follow-up's Follow-up behavior; defaults to the owner's setting. */
+    resolveMode?: FollowUpModeResolver;
     scope: SteerQueueScope;
   },
 ): Promise<HeteroSteerMessage | undefined> => {
   const { acceptsImageAttachments, acceptsImages, agentId, operationId, scope } = params;
-  const merging = params.mode === 'steer';
+  const resolveMode = params.resolveMode ?? createFollowUpModeResolver(ctx.db, ctx.userId);
 
   const drained = await drainOwnFollowUps(ctx, scope, operationId);
   if (drained.entries.length === 0) return;
@@ -189,9 +195,9 @@ export const takeHeteroSteer = async (
   const canGo = (entry: QueuedFollowUp) =>
     canSteerHeteroRun(entry, agentId, acceptsImages && acceptsImageAttachments) &&
     fitsSession(entry, acceptsImages);
-  const firstHeld = drained.entries.findIndex((entry) => !canGo(entry));
-  const ready = firstHeld === -1 ? drained.entries : drained.entries.slice(0, firstHeld);
-  const candidates = merging ? takeSameSenderFollowUps(ready).taken : ready.slice(0, 1);
+  // In queue order, up to the first follow-up sent in Queue mode or that cannot go.
+  const ready = await takeLeadingSteers(drained.entries, resolveMode, canGo);
+  const candidates = takeSameSenderFollowUps(ready).taken;
 
   // Resolve only the files this poll could deliver. The metadata lookup checks
   // file ownership without parsing documents that must wait for another turn.
@@ -236,12 +242,7 @@ export const takeHeteroSteer = async (
     }
   }
   const rest = drained.entries.filter((entry) => !joining.includes(entry));
-  await returnFollowUps(
-    scope,
-    drained,
-    rest,
-    merging ? 'waits for the next join' : 'delivered one at a time',
-  );
+  await returnFollowUps(scope, drained, rest, 'waits for the next join');
 
   const messageId = queuedUserMessageId(ctx.userId, joining, request);
 
@@ -250,6 +251,18 @@ export const takeHeteroSteer = async (
       console.error('[takeHeteroSteer] dropped %d follow-ups: access revoked', joining.length);
       await ackFollowUps(scope, drained);
       return;
+    }
+
+    if (joining[0].agentSender) {
+      const recorded = await new AgentOperationModel(
+        ctx.db,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).mergeMetadata(operationId, channelRunMetadata({ requesterAuthored: false }));
+      if (!recorded) {
+        await returnFollowUps(scope, drained, joining, 'operation unavailable');
+        return;
+      }
     }
 
     // Lapsed back after an earlier delivery: the session already has it.

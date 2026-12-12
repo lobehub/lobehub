@@ -7,6 +7,7 @@ import { Check, MessageSquare, X } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { sx } from '@/styles/sx';
 
 import { type EvidenceOverlay, overlayColor } from './overlay';
@@ -99,7 +100,7 @@ export const AnnotationFace = memo<{ name?: string; size?: number; src?: string 
       );
     const initial = name?.trim().slice(0, 1);
     if (initial) return <span {...stylex.props(styles.pinInitial)}>{initial.toUpperCase()}</span>;
-    return <Icon icon={MessageSquare} size={12} />;
+    return <Icon icon={MessageSquare} size={ICON_SIZE.xs} />;
   },
 );
 
@@ -141,7 +142,7 @@ export const OverlayRect = memo<OverlayRectProps>(
             onClick={() => onToggle(index)}
           >
             {annotation.resolved ? (
-              <Icon icon={Check} size={12} />
+              <Icon icon={Check} size={ICON_SIZE.xs} />
             ) : (
               <AnnotationFace
                 name={annotation.authorName}
@@ -182,7 +183,7 @@ export const OverlayNoteContent = memo<OverlayNoteContentProps>(({ label, onClos
         type={'button'}
         onClick={onClose}
       >
-        <Icon icon={X} size={12} />
+        <Icon icon={X} size={ICON_SIZE.xs} />
       </button>
       {opened.panel ?? (
         <Flexbox gap={4}>

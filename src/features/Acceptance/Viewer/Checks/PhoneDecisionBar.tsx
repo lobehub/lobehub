@@ -92,7 +92,7 @@ const PhoneDecisionBar = memo<PhoneDecisionBarProps>(
           disabled={reviewPending && !accepting}
           icon={<Icon icon={Check} />}
           loading={accepting}
-          type={'primary'}
+          variant={'primary'}
           onClick={onAccept}
         >
           {t('acceptance.review.accept')}

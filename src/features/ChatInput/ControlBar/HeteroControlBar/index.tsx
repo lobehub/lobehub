@@ -13,9 +13,13 @@ import { ActivityIcon, CircleAlertIcon, RadioTowerIcon, TimerResetIcon } from 'l
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AccountPoolQuotaMenu from '@/business/client/accountPool/AccountPoolQuotaMenu';
+import { useAccountPoolRouting } from '@/business/client/accountPool/useAccountPoolRouting';
 import ChatInputCredits from '@/business/client/features/ChatInputCredits';
+import { useHeteroQuotaMenu } from '@/business/client/heteroQuota/useHeteroQuotaMenu';
 import { SkeletonBar } from '@/components/Skeleton';
 import DeviceSwitcher from '@/features/ChatInput/ControlBar/DeviceSwitcher';
+import DeviceWakeHint from '@/features/ChatInput/ControlBar/DeviceWakeHint';
 import WorkspaceControls from '@/features/ChatInput/ControlBar/WorkspaceControls';
 import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
@@ -24,10 +28,9 @@ import { resolveExecutionTarget } from '@/helpers/executionTarget';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 
 import PermissionModeSelector from './PermissionMode';
+import PlanModeSwitch from './PlanMode';
 import {
   AntigravityQuotaMenu,
   ClaudeCodeQuotaMenu,
@@ -153,7 +156,12 @@ const HeteroControlBarSkeleton = ({ showRight }: { showRight?: boolean }) => (
   </Flexbox>
 );
 
-const HeteroControlBar = memo(() => {
+interface HeteroControlBarProps {
+  /** The selected cloud machine is waking up; says so next to the device chip. */
+  deviceWaking?: boolean;
+}
+
+const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
   const { t: tChat } = useTranslation('chat');
   const agentId = useAgentId();
   const topicId = useTopicId();
@@ -172,11 +180,15 @@ const HeteroControlBar = memo(() => {
   const { agencyConfig, workspaceScoped } = useEffectiveAgencyConfig(agentId, { topicId });
 
   const heteroProvider = agencyConfig?.heterogeneousProvider;
-  const betterCoding = useUserStore(labPreferSelectors.enableBetterCodingExperience);
-  // Claude Code under the lab picks how it asks before acting, per topic.
+  // Claude Code picks how it asks before acting, per topic.
   const permissionModeChip =
-    betterCoding && heteroProvider?.type === 'claude-code' && agentId ? (
+    heteroProvider?.type === 'claude-code' && agentId ? (
       <PermissionModeSelector agentId={agentId} topicId={topicId} />
+    ) : null;
+  // Codex gets a Plan switch beside its unchanged full access.
+  const planModeSwitch =
+    heteroProvider?.type === 'codex' && agentId ? (
+      <PlanModeSwitch agentId={agentId} topicId={topicId} />
     ) : null;
   const executionTarget = resolveExecutionTarget(agencyConfig, {
     clientExecutionAvailable: isDesktop,
@@ -189,15 +201,36 @@ const HeteroControlBar = memo(() => {
   // so the remaining-quota chip in the corner would be stale or empty.
   const isSubscriptionAuth = (heteroProvider?.authMode ?? 'subscription') === 'subscription';
   const shouldShowApiCredits = heteroProvider?.authMode === 'api';
+  // A pool-bound agent's runs take a pool account on whichever device holds
+  // it, so its quota is the pool's, not this device's login.
+  const { routed: poolRouted } = useAccountPoolRouting(agencyConfig);
+  const accountPoolQuotaMenu =
+    poolRouted && isSubscriptionAuth && agentId && agencyConfig?.accountPoolId && heteroProvider ? (
+      <AccountPoolQuotaMenu
+        agentId={agentId}
+        poolId={agencyConfig.accountPoolId}
+        providerType={heteroProvider.type}
+      />
+    ) : null;
   // An explicit bound device (including web's device-upgraded "local" pick)
   // samples quota through the gateway; `auto` has no concrete device to ask
   // and the cloud sandbox has no sampler, so both stay quota-less.
   const quotaDeviceId = executionTarget === 'device' ? agencyConfig?.boundDeviceId : undefined;
+  // Runs the deployment pays for with its own allowance show that allowance, not the device login's.
+  const deploymentQuotaMenu = useHeteroQuotaMenu({
+    agentId,
+    deviceId: quotaDeviceId,
+    executionTarget,
+    providerType: heteroProvider?.type,
+  });
+  const poolQuotaMenu = accountPoolQuotaMenu ?? (isSubscriptionAuth ? deploymentQuotaMenu : null);
   const shouldShowClaudeQuota =
+    !poolQuotaMenu &&
     isSubscriptionAuth &&
     heteroProvider?.type === 'claude-code' &&
     (isLocalHeteroExecution || !!quotaDeviceId);
   const shouldShowCodexQuota =
+    !poolQuotaMenu &&
     isSubscriptionAuth &&
     heteroProvider?.type === 'codex' &&
     (isLocalHeteroExecution || !!quotaDeviceId);
@@ -227,9 +260,18 @@ const HeteroControlBar = memo(() => {
         className={stylex.props(styles.bar).className}
         justify={'space-between'}
       >
-        <DeviceSwitcher agentId={agentId} />
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.leftGroup).className}
+          gap={4}
+        >
+          <DeviceSwitcher agentId={agentId} />
+          {deviceWaking && <DeviceWakeHint />}
+        </Flexbox>
         <Flexbox horizontal align={'center'} gap={4}>
           {permissionModeChip}
+          {planModeSwitch}
           {shouldShowApiCredits && <ChatInputCredits />}
         </Flexbox>
       </Flexbox>
@@ -256,10 +298,12 @@ const HeteroControlBar = memo(() => {
           className={stylex.props(styles.leftGroup).className}
           gap={4}
         >
-          <WorkspaceControls alwaysShowWorkspace agentId={agentId} />
+          <WorkspaceControls alwaysShowWorkspace agentId={agentId} deviceWaking={deviceWaking} />
         </Flexbox>
         {(permissionModeChip ||
+          planModeSwitch ||
           shouldShowApiCredits ||
+          poolQuotaMenu ||
           (shouldShowClaudeQuota && quotaDeviceId) ||
           (shouldShowCodexQuota && quotaDeviceId) ||
           (shouldShowKimiCodeQuota && quotaDeviceId) ||
@@ -271,7 +315,9 @@ const HeteroControlBar = memo(() => {
             gap={4}
           >
             {permissionModeChip}
+            {planModeSwitch}
             {shouldShowApiCredits && <ChatInputCredits />}
+            {poolQuotaMenu}
             {shouldShowAntigravityQuota && quotaDeviceId && (
               <AntigravityQuotaMenu
                 command={heteroProvider?.command}
@@ -302,7 +348,7 @@ const HeteroControlBar = memo(() => {
 
   const fullAccessBadge = (
     <div {...stylex.props(styles.fullAccess)}>
-      <Icon icon={CircleAlertIcon} size={14} />
+      <Icon icon={CircleAlertIcon} />
       <span {...stylex.props(styles.fullAccessLabel)}>{tChat('heteroAgent.fullAccess.label')}</span>
     </div>
   );
@@ -337,7 +383,7 @@ const HeteroControlBar = memo(() => {
       })}
     >
       <div {...stylex.props(styles.sdkRuntime, sdkRuntimeClassName)}>
-        <Icon icon={sdkRuntimeIcon} size={14} />
+        <Icon icon={sdkRuntimeIcon} />
         <span {...stylex.props(styles.fullAccessLabel)}>
           {tChat(`heteroAgent.claudeSdkRuntime.state.${runtimeStatus.state}`)}
         </span>
@@ -358,7 +404,7 @@ const HeteroControlBar = memo(() => {
         className={stylex.props(styles.leftGroup).className}
         gap={4}
       >
-        <WorkspaceControls alwaysShowWorkspace agentId={agentId} />
+        <WorkspaceControls alwaysShowWorkspace agentId={agentId} deviceWaking={deviceWaking} />
       </Flexbox>
       <Flexbox
         horizontal
@@ -387,7 +433,9 @@ const HeteroControlBar = memo(() => {
         {shouldShowClaudeQuota && (
           <ClaudeCodeQuotaMenu deviceId={quotaDeviceId} env={heteroProvider?.env} />
         )}
+        {poolQuotaMenu}
         {sdkRuntimeBadge}
+        {planModeSwitch}
         {permissionModeChip ?? (
           <Tooltip title={tChat('heteroAgent.fullAccess.tooltip')}>{fullAccessBadge}</Tooltip>
         )}

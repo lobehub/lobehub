@@ -13,6 +13,7 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useUserStore } from '@/store/user';
 import { preferenceSelectors } from '@/store/user/selectors';
 import { densityVars } from '@/styles/densityVars';
@@ -112,7 +113,7 @@ const Automation = memo(() => {
               return (
                 <Flexbox horizontal align="center" className={styles.row} gap={14} key={key}>
                   <span className={styles.icon}>
-                    <Icon icon={ICONS[key]} size={16} />
+                    <Icon icon={ICONS[key]} size={ICON_SIZE.md} />
                   </span>
                   <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                     <Text strong>{t(`github.${group.id}.${key}.title` as any)}</Text>

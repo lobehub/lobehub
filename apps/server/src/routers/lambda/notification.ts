@@ -1,3 +1,4 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
@@ -9,6 +10,7 @@ import {
   resolveNavigationCounts,
   resolveUnreadCount,
 } from '@/server/services/notification/inboxCounts';
+import { notifyUsers } from '@/server/services/user/notify';
 
 const notificationProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -24,9 +26,17 @@ const notificationProcedure = wsCompatProcedure.use(serverDatabase).use(async (o
     },
   });
 });
-const notificationWriteProcedure = notificationProcedure.use(
-  withScopedPermission('message:create'),
-);
+/**
+ * Every inbox write tells the user's other tabs and devices to re-read their badge and inbox,
+ * so a notification read on the phone clears the desktop bell without waiting for a poll.
+ */
+const notificationWriteProcedure = notificationProcedure
+  .use(withScopedPermission('message:create'))
+  .use(async (opts) => {
+    const result = await opts.next();
+    if (result.ok) await notifyUsers(REALTIME_USER_TOPICS.notifications, [opts.ctx.userId]);
+    return result;
+  });
 
 export const notificationRouter = router({
   archive: notificationWriteProcedure

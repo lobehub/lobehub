@@ -19,6 +19,11 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
     background: color-mix(in srgb, ${cssVar.colorBgContainer} 72%, transparent);
     backdrop-filter: saturate(150%) blur(12px);
+
+    html[data-density='compact'] & {
+      padding-block: 10px;
+      border-radius: 12px;
+    }
   `,
   // The whole heading is the hit target, not just the chevron — a 14px glyph is
   // a poor thing to ask someone to aim at, and the label is already there.
@@ -62,7 +67,7 @@ const RailCard = memo<RailCardProps>(
     const { contentGap } = useDensityTokens();
 
     const heading = (
-      <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+      <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12, minWidth: 0 }}>
         <Text ellipsis className={homeType.sectionLabel}>
           {title}
         </Text>
@@ -73,7 +78,6 @@ const RailCard = memo<RailCardProps>(
             className={'home-rail-card-chevron'}
             color={cssVar.colorTextQuaternary}
             icon={collapsed ? ChevronRightIcon : ChevronDownIcon}
-            size={14}
           />
         )}
       </Flexbox>

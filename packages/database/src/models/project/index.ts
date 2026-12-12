@@ -20,7 +20,6 @@ import { topics } from '../../schemas/topic';
 import { works } from '../../schemas/work';
 import type { LobeChatDatabase } from '../../type';
 import { isUserKnowledgeBase } from '../../utils/knowledgeBaseType';
-import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { topicRunStartedAtColumn } from '../../utils/topicRunStartedAt';
 import { notChannelTopic } from '../../utils/topicVisibility';
 import {
@@ -365,6 +364,24 @@ export class ProjectModel {
     }));
   }
 
+  /**
+   * The projects this agent leads by name (`coordinatorAgentId` set to it), readable here and
+   * not archived. Projects falling back to LobeAI are left out: they never named a lead.
+   */
+  async listCoordinatedBy(agentId: string, limit = 2) {
+    return this.db
+      .select({ id: projects.id, name: projects.name })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.coordinatorAgentId, agentId),
+          ne(projects.status, 'archived'),
+          this.readable(),
+        ),
+      )
+      .limit(limit);
+  }
+
   async findById(id: string) {
     const [project] = await this.db
       .select()
@@ -508,6 +525,22 @@ export class ProjectModel {
     });
   }
 
+  /**
+   * Make another user the creator of a workspace project the caller can see.
+   * Whether the caller may hand it over, and whether the new owner can hold it,
+   * is decided by the caller — see `ProjectOwnershipRepository`.
+   */
+  async transferOwner(id: string, userId: string) {
+    const workspaceId = normalizeWorkspaceId(this.workspaceId);
+    if (!workspaceId) return null;
+    const [project] = await this.db
+      .update(projects)
+      .set({ updatedAt: new Date(), userId })
+      .where(and(eq(projects.id, id), eq(projects.workspaceId, workspaceId), this.readable()))
+      .returning({ id: projects.id, userId: projects.userId });
+    return project ?? null;
+  }
+
   async update(id: string, input: UpdateProjectInput) {
     const [project] = await this.db
       .update(projects)
@@ -576,17 +609,6 @@ export class ProjectModel {
         ),
       )
       .orderBy(...coordinatorFirst, asc(projectAgents.sortOrder), asc(projectAgents.createdAt));
-  }
-
-  /**
-   * TODO(2026-12-31): remove this runtime backfill. Topics filed before their
-   * agents joined the project on write still leave those agents out of the
-   * members; opening the member list brings them in. Read-only viewers only
-   * look, so their visit changes nothing.
-   */
-  async joinTopicAgents(projectId: string) {
-    if (this.options.readOnly || !(await this.findById(projectId))) return;
-    await joinTopicAgentsToProjects(this.db, { projectId });
   }
 
   async findAccessibleAgent(db: LobeChatDatabase, agentId: string) {

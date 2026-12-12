@@ -65,7 +65,7 @@ const TitleSection = memo(() => {
           disabled={!canEdit}
           icon={<Icon icon={SmilePlus} />}
           size="small"
-          type="text"
+          variant="ghost"
           style={{
             opacity: isHoveringTitle ? 1 : 0,
             transition: `opacity ${cssVar.motionDurationMid} ${cssVar.motionEaseInOut}`,

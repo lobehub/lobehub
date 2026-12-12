@@ -75,16 +75,73 @@ const makeDeps = (): DeviceControlDeps => ({
 });
 
 vi.mock('../antigravityQuota', () => ({
-  getAntigravityQuota: vi.fn(async () => ({ status: 'ok', groups: [] })),
+  getAntigravityQuota: vi.fn(async () => ({ groups: [], status: 'ok' })),
 }));
 
 describe('executeDeviceRpc', () => {
+  it('exports unchanged non-document bytes from a nested cwd without invoking a host preview', async () => {
+    const cwd = await mkdtemp(path.join(root, 'nested-'));
+    const file = path.join(cwd, 'export.csv');
+    const bytes = Buffer.from([0xff, 0xfe, 65, 0]);
+    await writeFile(file, bytes);
+    const deps = makeDeps();
+    expect(
+      await executeDeviceRpc(
+        'readFileForExport',
+        { approvedRoot: root, path: file, workingDirectory: cwd },
+        deps,
+      ),
+    ).toMatchObject({ base64: bytes.toString('base64') });
+    expect(deps.getLocalFilePreview).not.toHaveBeenCalled();
+  });
+
+  it('rejects an exported file when a cwd ancestor resolves outside the approved root', async () => {
+    const nested = await mkdtemp(path.join(deviceHome, 'nested-'));
+    await writeFile(path.join(nested, 'report.csv'), 'private');
+    const alias = path.join(root, 'outside-cwd');
+    await symlink(deviceHome, alias, 'dir');
+    const cwd = path.join(alias, path.basename(nested));
+    await expect(
+      executeDeviceRpc(
+        'readFileForExport',
+        { approvedRoot: root, path: path.join(cwd, 'report.csv'), workingDirectory: cwd },
+        makeDeps(),
+      ),
+    ).rejects.toThrow('outside the approved workspace');
+  });
+
+  it('refuses a symlink into another directory in the same approved project', async () => {
+    const cwd = await mkdtemp(path.join(root, 'selected-'));
+    const file = path.join(cwd, 'other.txt');
+    await symlink(path.join(root, 'AGENTS.md'), file);
+    await expect(
+      executeDeviceRpc(
+        'readFileForExport',
+        { approvedRoot: root, path: file, workingDirectory: cwd },
+        makeDeps(),
+      ),
+    ).rejects.toThrow('outside the approved workspace');
+  });
+
+  it('applies the existing protected file RPC path guard to exports', async () => {
+    const protectedDir = await mkdtemp(path.join(root, 'protected-'));
+    const file = path.join(protectedDir, 'entry');
+    await writeFile(file, 'protected');
+    await expect(
+      executeDeviceRpc(
+        'readFileForExport',
+        { approvedRoot: root, path: file, workingDirectory: root },
+        { ...makeDeps(), agentCredentialRootDir: protectedDir },
+      ),
+    ).rejects.toThrow();
+  });
+
   it('routes Antigravity quota RPCs through the shared host sampler', async () => {
     const params = { command: '/custom/agy', env: { AGY_PROFILE: 'fixture' }, force: true };
     expect(DEVICE_RPC_METHODS).toContain('getAntigravityQuota');
     await expect(executeDeviceRpc('getAntigravityQuota', params, makeDeps())).resolves.toEqual({
-      status: 'ok',
       groups: [],
+      status: 'ok',
     });
     expect(getAntigravityQuota).toHaveBeenCalledWith(params);
   });
@@ -438,6 +495,29 @@ describe('executeDeviceRpc', () => {
       executeDeviceRpc(
         'listMcpTools',
         { params: { name: 'x', type: 'http', url: 'http://x' } },
+        makeDeps(),
+      ),
+    ).rejects.toThrow(MCP_UNSUPPORTED_MESSAGE);
+  });
+
+  it("routes an MCP App view's resource read to the host MCP client", async () => {
+    const deps = makeDeps();
+    const resource = { contents: [{ text: '<p>view</p>', uri: 'ui://app/view' }] };
+    deps.readMcpUiResource = vi.fn(async () => resource);
+    const params = {
+      params: { args: ['server.mjs'], command: 'node', name: 'app', type: 'stdio' as const },
+      uri: 'ui://app/view',
+    };
+
+    await expect(executeDeviceRpc('readMcpUiResource', params, deps)).resolves.toEqual(resource);
+    expect(deps.readMcpUiResource).toHaveBeenCalledWith(params);
+  });
+
+  it('rejects an MCP App resource read on a client that runs no MCP servers', async () => {
+    await expect(
+      executeDeviceRpc(
+        'readMcpUiResource',
+        { params: { name: 'x', type: 'http', url: 'http://x' }, uri: 'ui://x' },
         makeDeps(),
       ),
     ).rejects.toThrow(MCP_UNSUPPORTED_MESSAGE);
@@ -905,7 +985,12 @@ describe('deviceRpcClients', () => {
     'checkAppUpdate',
     'installAppUpdate',
   ];
-  const cliOnly = ['getCliUpdateState', 'checkCliUpdate', 'restartCli'];
+  const cliOnly = [
+    'getCliUpdateState',
+    'checkCliUpdate',
+    'restartCli',
+    'runManagedCredentialCommand',
+  ];
 
   it.each(desktopOnly)('routes %s, which the CLI rejects, to the desktop', (method) => {
     expect(deviceRpcClients(method)).toEqual(['desktop']);

@@ -1,10 +1,11 @@
-import { hasCallableMcpEndpoint } from '@lobechat/const';
+import { hasCallableMcpEndpoint, isOptInMcpConnector } from '@lobechat/const';
 import { getConnectorMode, upsertConnectorEnabled, upsertPluginMode } from '@lobechat/types';
 import { confirmModal, toast } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { createAgentSkillStoreModal } from '@/features/AgentSkillStore';
+import { MARKETPLACE_INSTALLED_CONNECTORS_PATH } from '@/features/Marketplace/paths';
 import { useItemDetailStore } from '@/features/ProfileEditor/itemDetailStore';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAgentStore } from '@/store/agent';
@@ -15,7 +16,7 @@ import type { ConnectorWithTools } from '@/store/tool/slices/connector/types';
 
 /** Where the library lists the agent's own connections, opened on one of them. */
 export const ownConnectionSettingsPath = (connectorId: string) =>
-  `/settings/connector?open=${encodeURIComponent(`agent-connector:${connectorId}`)}`;
+  `${MARKETPLACE_INSTALLED_CONNECTORS_PATH}?open=${encodeURIComponent(`agent-connector:${connectorId}`)}`;
 
 /**
  * A Composio connection is an account held by Composio; a copy would point two connections at
@@ -110,7 +111,12 @@ export const useOwnConnection = (agentId: string) => {
 
         const config = readConfig();
         const enabled =
-          getConnectorMode(config?.plugins, own.identifier, config?.chatConfig) === 'auto';
+          getConnectorMode(
+            config?.plugins,
+            own.identifier,
+            config?.chatConfig,
+            isOptInMcpConnector(own),
+          ) === 'auto';
         await detachConnectorFromAgent(own.id, agentId, 'delete');
         // Deleting an agent's connection also takes its tool off the agent. The tool is still
         // in the library, so put the switch back where it was.

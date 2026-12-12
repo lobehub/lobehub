@@ -32,6 +32,7 @@ export const TRPC_CODE_TO_STATUS: Record<string, number> = {
   NOT_FOUND: 404,
   PAYLOAD_TOO_LARGE: 413,
   PRECONDITION_FAILED: 412,
+  SERVICE_UNAVAILABLE: 503,
   TIMEOUT: 408,
   TOO_MANY_REQUESTS: 429,
   UNAUTHORIZED: 401,
@@ -238,6 +239,18 @@ export abstract class BaseController {
    */
   protected getAuthData(c: Context): any | null {
     return c.get('authData') || null;
+  }
+
+  protected getApiKeyId(c: Context): string | undefined {
+    if (this.getAuthType(c) !== 'apikey') return undefined;
+    const apiKeyId = this.getAuthData(c)?.apiKeyId;
+    return apiKeyId == null ? undefined : String(apiKeyId);
+  }
+
+  protected getOAuthClientId(c: Context): string | undefined {
+    if (this.getAuthType(c) !== 'oidc') return undefined;
+    const clientId = this.getAuthData(c)?.client_id;
+    return typeof clientId === 'string' && clientId ? clientId : undefined;
   }
 
   /**

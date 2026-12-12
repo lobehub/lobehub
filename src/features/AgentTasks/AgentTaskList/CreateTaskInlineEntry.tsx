@@ -15,12 +15,15 @@ import {
   toast,
 } from '@lobehub/ui';
 import { $getRoot } from 'lexical';
-import { ChevronDown, ChevronUp, Paperclip, TagIcon } from 'lucide-react';
+import { ChevronDown, ChevronUp, ClockIcon, Paperclip, TagIcon, XIcon } from 'lucide-react';
 import { type KeyboardEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import GeneratingBorder from '@/components/GeneratingBorder';
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { createGoalModal } from '@/features/AgentGoals/CreateGoalModal';
 import { EditorCanvas } from '@/features/EditorCanvas';
 import {
@@ -37,13 +40,21 @@ import { useGlobalStore } from '@/store/global';
 import { getTaskStoreState, useTaskStore } from '@/store/task';
 import { taskLabelSelectors } from '@/store/task/selectors';
 import { useUserStore } from '@/store/user';
-import { labPreferSelectors, userProfileSelectors } from '@/store/user/selectors';
+import { userProfileSelectors } from '@/store/user/selectors';
 import { shinyTextStyles } from '@/styles';
+import { useDensityTokens } from '@/styles/density';
 
+import ScheduleChip from '../CreateTaskModal/ScheduleChip';
+import {
+  createDefaultScheduleDraft,
+  type ScheduleDraft,
+  toScheduledCreateParams,
+} from '../CreateTaskModal/scheduleDraft';
 import AssigneeAgentSelector from '../features/AssigneeAgentSelector';
 import AssigneeAvatar from '../features/AssigneeAvatar';
 import AssigneeMemberSelector from '../features/AssigneeMemberSelector';
 import AssigneeUserAvatar from '../features/AssigneeUserAvatar';
+import { useTaskChipMetrics } from '../features/taskDensity';
 import TaskExecutionControls from '../features/TaskExecutionControls';
 import TaskPriorityTag from '../features/TaskPriorityTag';
 import TaskProjectPickerChip from '../features/TaskProjectPickerChip';
@@ -114,6 +125,8 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
     variant = 'default',
   } = props;
   const isHero = variant === 'hero';
+  const taskChip = useTaskChipMetrics();
+  const tokens = useDensityTokens();
   const { t } = useTranslation('chat');
   const { allowed: canCreateTask, reason } = usePermission('create_content');
 
@@ -126,6 +139,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
     useDefaultMemberAssignee();
   const navigate = useWorkspaceAwareNavigate();
   const taskListOriginState = useTaskListOriginState();
+  const [schedule, setSchedule] = useState<ScheduleDraft>();
   const [priority, setPriority] = useState(0);
   const [labels, setLabels] = useState<TaskLabelRef[]>([]);
   const isLabelsInit = useTaskStore(taskLabelSelectors.isLabelsInit);
@@ -144,6 +158,8 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
   const assigneeUserId = resolveMemberAssignee(memberChoice, defaultMemberAssignee);
   const isMemberPending = memberChoice === undefined && isDefaultMemberPending;
   const [instruction, setInstruction] = useState('');
+  /** Create failure, shown above the footer buttons: the composer keeps the draft so the user can retry. */
+  const [submitError, setSubmitError] = useState<InlineErrorState | null>(null);
   const [hasAttachments, setHasAttachments] = useState(false);
   // Where this task will run, if not simply wherever the assignee agent runs.
   // Undefined = inherit; it is only sent when the user actually pinned
@@ -156,7 +172,6 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
   // Reading the draft is what submit does now. It only stops for confirmation
   // when it found something the user alone can settle, so the escape hatch is
   // the dropdown's "create directly" rather than a setting nobody would find.
-  const canCreateGoal = useUserStore(labPreferSelectors.enableGoals);
   const [analysis, setAnalysis] = useState<TaskIntentAnalysis | null>(null);
   const [intentTitle, setIntentTitle] = useState('');
   const [intentAnswers, setIntentAnswers] = useState<ClarificationAnswers>({});
@@ -272,6 +287,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
     // hydration only — it must not keep the previous scope's selection).
     editor.cleanDocument?.();
     setPriority(0);
+    setSchedule(undefined);
     // Labels belong to a workspace: one picked in the previous scope would be a
     // foreign id here and fail the create.
     setLabels([]);
@@ -286,6 +302,9 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
     if (!draft) return;
     try {
       if (draft.markdown) editor.setDocument?.('markdown', draft.markdown);
+      if (agentId && !parentTaskId && draft.schedule?.pattern && draft.schedule.timezone) {
+        setSchedule(draft.schedule);
+      }
       if (typeof draft.priority === 'number') setPriority(draft.priority);
       if (!lockAssignee && draft.assigneeAgentId) setAssigneeAgentId(draft.assigneeAgentId);
       // Re-validated rather than trusted: the draft is a browser string that a
@@ -328,6 +347,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
     editor,
     isMembersLoading,
     lockAssignee,
+    parentTaskId,
     projectId,
     setProjectChoice,
   ]);
@@ -366,6 +386,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
         markdown,
         priority,
         projectId: projectChoice,
+        schedule,
         visibility,
       },
       draftHasTextRef.current,
@@ -382,6 +403,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
     memberChoice,
     priority,
     projectChoice,
+    schedule,
     visibility,
   ]);
 
@@ -397,6 +419,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
     if (!canCreateTask) return;
     const lexicalEditor = editor?.getLexicalEditor?.();
     if (!lexicalEditor) return;
+    setSubmitError(null);
     lexicalEditor.getEditorState().read(() => {
       setInstruction($getRoot().getTextContent());
     });
@@ -409,6 +432,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
 
   const resetComposer = useCallback(() => {
     setPriority(0);
+    setSchedule(undefined);
     setLabels([]);
     // A restore still waiting for the registry belongs to the draft just sent.
     pendingDraftLabelIdsRef.current = undefined;
@@ -471,14 +495,17 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
       // `createTask` keeps its rejecting contract (other callers rely on `catch`);
       // handle the composer's own failure here so it isn't silent, keeping the
       // draft intact (the reset only runs on success).
+      setSubmitError(null);
       try {
+        const config = execution ? { execution: toTaskExecutionConfigPatch(execution) } : undefined;
         const result = await createTask({
           assigneeAgentId,
           assigneeUserId,
           // Only present when the user pinned a run location / directory. Left
           // out otherwise so the task inherits the assignee agent entirely,
           // which is what tasks did before they could carry a selection.
-          ...(execution ? { config: { execution: toTaskExecutionConfigPatch(execution) } } : {}),
+          ...(config && { config }),
+          ...(schedule && toScheduledCreateParams(schedule, config)),
           editorData: draft.editorJson,
           instruction: draft.instruction,
           ...pickedLabelIds(labels, pendingDraftLabelIdsRef.current),
@@ -510,7 +537,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                 <Button
                   size={'small'}
                   style={{ paddingInline: 0 }}
-                  type={'text'}
+                  variant={'ghost'}
                   onClick={() =>
                     navigate(
                       taskDetailPath(
@@ -534,7 +561,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
             identifier: result.identifier,
           });
         }
-      } catch {
+      } catch (error) {
         // Nothing was created, so the draft is still the user's work: put it
         // back on disk to match the text the composer is still showing.
         if (draftStorageKey && persistedDraft !== null) {
@@ -544,7 +571,8 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
             /* storage unavailable — persistence is best-effort */
           }
         }
-        toast.error(t('createTask.createFailed'));
+        console.error(error);
+        setSubmitError(toInlineError(t('createTask.createFailedRetry'), error));
       }
     },
     [
@@ -563,6 +591,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
       priority,
       taskListOriginState,
       resetComposer,
+      schedule,
       visibility,
     ],
   );
@@ -572,6 +601,10 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
     const draft = readDraft();
     if (!draft) return;
 
+    if (schedule) {
+      await submitDraft(draft);
+      return;
+    }
     setIsAnalyzing(true);
     try {
       const result = await taskService.analyzeIntent({
@@ -596,7 +629,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
     } finally {
       setIsAnalyzing(false);
     }
-  }, [assigneeMeta?.title, canCreateTask, isMemberPending, readDraft, submitDraft]);
+  }, [assigneeMeta?.title, canCreateTask, isMemberPending, readDraft, schedule, submitDraft]);
 
   /**
    * The escape hatch, one click away in the submit dropdown: create the task
@@ -753,7 +786,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
           <ActionIcon
             icon={ChevronUp}
             size={'small'}
-            style={{ position: 'absolute', right: 8, top: 8, zIndex: 1 }}
+            style={{ position: 'absolute', right: tokens.spaceSm, top: tokens.spaceSm, zIndex: 1 }}
             title={t('createTask.collapse')}
             onClick={handleCollapse}
           />
@@ -767,7 +800,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
             onBack={() => setAnalysis(null)}
             onConfirm={handleConfirmIntent}
             onSkip={handleSkipIntent}
-            onSwitchToGoal={canCreateGoal ? handleSwitchToGoal : undefined}
+            onSwitchToGoal={handleSwitchToGoal}
             onTitleChange={setIntentTitle}
           />
         )}
@@ -776,12 +809,14 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
         <Flexbox
           style={{
             display: isReviewing ? 'none' : undefined,
-            fontSize: isHero ? 16 : 14,
+            fontSize: isHero ? tokens.pageTitleFontSize : tokens.fontSize,
             // Cap the editor so a long draft scrolls inside the box instead of
             // growing the composer until it pushes the task list below the fold.
             maxHeight: isHero ? 360 : 200,
             overflowY: 'auto',
-            padding: isHero ? '12px 16px 0' : '8px 40px 0 16px',
+            padding: isHero
+              ? `${tokens.contentGap}px ${tokens.cardPadding}px 0`
+              : `${tokens.spaceSm}px ${tokens.cardPadding + 24}px 0 ${tokens.cardPadding}px`,
           }}
         >
           <EditorCanvas
@@ -790,13 +825,18 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
             floatingToolbar={false}
             placeholder={placeholder ?? t('createTask.instructionPlaceholder')}
             style={{
-              fontSize: isHero ? 16 : 14,
+              fontSize: isHero ? tokens.pageTitleFontSize : tokens.fontSize,
               minHeight: isHero ? 80 : undefined,
-              paddingBottom: 12,
+              paddingBottom: tokens.contentGap,
             }}
             onContentChange={handleContentChange}
           />
         </Flexbox>
+        {submitError && (
+          <div style={{ padding: `0 ${tokens.cardPadding}px ${tokens.spaceSm}px` }}>
+            <InlineErrorText detail={submitError.detail}>{submitError.summary}</InlineErrorText>
+          </div>
+        )}
         <Flexbox
           horizontal
           align={'center'}
@@ -804,23 +844,14 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
           style={{
             borderTop: `1px solid ${cssVar.colorBorderSecondary}`,
             display: isReviewing ? 'none' : undefined,
-            paddingBlock: 8,
-            paddingInline: '8px 16px',
+            paddingBlock: tokens.spaceSm,
+            paddingInline: `${tokens.spaceSm}px ${tokens.cardPadding}px`,
           }}
         >
           <Flexbox horizontal align={'center'} gap={2} wrap={'wrap'}>
             <TaskPriorityTag priority={priority} onChange={setPriority}>
-              <Block
-                clickable
-                horizontal
-                align="center"
-                gap={6}
-                height={24}
-                paddingBlock={3}
-                paddingInline={8}
-                variant={'borderless'}
-              >
-                <TaskPriorityTag disableDropdown priority={priority} size={14} />
+              <Block clickable horizontal align="center" {...taskChip.chip} variant={'borderless'}>
+                <TaskPriorityTag disableDropdown priority={priority} size={ICON_SIZE.xs} />
                 <Text fontSize={12}>
                   {priority === 0
                     ? t('taskDetail.priority.none')
@@ -832,21 +863,12 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
             </TaskPriorityTag>
 
             <TaskLabelPicker value={labels} onChange={setLabels}>
-              <Block
-                clickable
-                horizontal
-                align="center"
-                gap={6}
-                height={24}
-                paddingBlock={3}
-                paddingInline={8}
-                variant={'borderless'}
-              >
+              <Block clickable horizontal align="center" {...taskChip.chip} variant={'borderless'}>
                 {labels.length > 0 ? (
                   <TaskLabelChips labels={labels} max={3} />
                 ) : (
                   <>
-                    <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={14} />
+                    <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={ICON_SIZE.xs} />
                     <Text fontSize={12}>{t('taskLabel.label')}</Text>
                   </>
                 )}
@@ -867,20 +889,17 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                   clickable
                   horizontal
                   align="center"
-                  gap={6}
-                  height={24}
-                  paddingBlock={3}
-                  paddingInline={8}
+                  {...taskChip.chip}
                   variant={'borderless'}
                 >
                   {assigneeUserId ? (
                     <>
-                      <AssigneeUserAvatar size={18} userId={assigneeUserId} />
+                      <AssigneeUserAvatar size={taskChip.avatarSize} userId={assigneeUserId} />
                       <Text fontSize={12}>{memberMeta?.title}</Text>
                     </>
                   ) : (
                     <>
-                      <UnassignedAssigneeIcon kind={'human'} size={14} />
+                      <UnassignedAssigneeIcon kind={'human'} size={ICON_SIZE.sm} />
                       <Text color={cssVar.colorTextDescription} fontSize={12}>
                         {t('createTask.member')}
                       </Text>
@@ -891,16 +910,8 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
             )}
 
             {lockAssignee ? (
-              <Block
-                horizontal
-                align="center"
-                gap={6}
-                height={24}
-                paddingBlock={3}
-                paddingInline={8}
-                variant={'borderless'}
-              >
-                <AssigneeAvatar agentId={assigneeAgentId} size={18} />
+              <Block horizontal align="center" {...taskChip.chip} variant={'borderless'}>
+                <AssigneeAvatar agentId={assigneeAgentId} size={taskChip.avatarSize} />
                 <Text fontSize={12}>{assigneeMeta?.title}</Text>
               </Block>
             ) : (
@@ -913,20 +924,17 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                   clickable
                   horizontal
                   align="center"
-                  gap={6}
-                  height={24}
-                  paddingBlock={3}
-                  paddingInline={8}
+                  {...taskChip.chip}
                   variant={'borderless'}
                 >
                   {assigneeAgentId ? (
                     <>
-                      <AssigneeAvatar agentId={assigneeAgentId} size={18} />
+                      <AssigneeAvatar agentId={assigneeAgentId} size={taskChip.avatarSize} />
                       <Text fontSize={12}>{assigneeMeta?.title}</Text>
                     </>
                   ) : (
                     <>
-                      <UnassignedAssigneeIcon kind={'agent'} size={14} />
+                      <UnassignedAssigneeIcon kind={'agent'} size={ICON_SIZE.sm} />
                       <Text color={cssVar.colorTextDescription} fontSize={12}>
                         {t('createTask.assignee')}
                       </Text>
@@ -944,6 +952,26 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
               onChange={setExecution}
             />
 
+            {agentId &&
+              !parentTaskId &&
+              (schedule ? (
+                <Flexbox horizontal align={'center'}>
+                  <ScheduleChip value={schedule} onChange={setSchedule} />
+                  <ActionIcon
+                    icon={XIcon}
+                    size={'small'}
+                    title={t('createTask.removeSchedule')}
+                    onClick={() => setSchedule(undefined)}
+                  />
+                </Flexbox>
+              ) : (
+                <ActionIcon
+                  icon={ClockIcon}
+                  size={'small'}
+                  title={t('taskSchedule.title')}
+                  onClick={() => setSchedule(createDefaultScheduleDraft())}
+                />
+              ))}
             <ActionIcon
               icon={Paperclip}
               size={'small'}
@@ -970,7 +998,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                 }
                 onChange={setVisibility}
               >
-                <TaskVisibilityChipLabel height={24} paddingBlock={3} visibility={visibility} />
+                <TaskVisibilityChipLabel {...taskChip.chip} visibility={visibility} />
               </TaskVisibilityTag>
             )}
 
@@ -984,7 +1012,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                 // it only reads on a light surface. Dropping the filled style while
                 // reading also matches what is happening: the button has handed the
                 // draft off and is no longer the thing to press.
-                type={isAnalyzing ? 'default' : 'primary'}
+                variant={isAnalyzing ? 'outline' : 'primary'}
                 disabled={
                   !canCreateTask ||
                   isCreating ||
@@ -1000,7 +1028,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                   // than as the button having gone inert.
                   <span className={shinyTextStyles.shinyText}>{t('taskIntent.analyzing')}</span>
                 ) : (
-                  t('createTask.submit')
+                  t(schedule ? 'createTask.submitScheduled' : 'createTask.submit')
                 )}
               </Button>
               {/* The escape hatch sits on the button it bypasses, so a user who

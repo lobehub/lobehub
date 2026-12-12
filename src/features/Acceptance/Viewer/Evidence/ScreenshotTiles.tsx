@@ -6,6 +6,8 @@ import * as stylex from '@stylexjs/stylex';
 import { Check } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { comparisonMedia } from '../../Report/EvidenceComparisonCard';
 import { useOptionalAcceptanceScope } from '../AcceptanceScope';
 import { commentAnchorId } from '../Comments/anchor';
@@ -135,7 +137,7 @@ export const ScreenshotTiles = memo<ScreenshotTilesProps>(
             onClick={() => toggleNote(index)}
           >
             {annotation.resolved ? (
-              <Icon icon={Check} size={12} />
+              <Icon icon={Check} size={ICON_SIZE.xs} />
             ) : (
               <AnnotationFace name={annotation.authorName} src={annotation.authorAvatar} />
             )}

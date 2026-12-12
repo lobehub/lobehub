@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Avatar,
   createStaticStyles,
   cx,
   type DropdownItem,
@@ -14,6 +13,8 @@ import { type ReactNode } from 'react';
 import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css, cssVar: cv }) => ({
@@ -107,7 +108,7 @@ const styles = createStaticStyles(({ css, cssVar: cv }) => ({
     max-width: 120px;
 
     font-size: 13px;
-    line-height: 1.2;
+    line-height: 1.3;
     text-overflow: ellipsis;
     white-space: nowrap;
   `,
@@ -115,6 +116,7 @@ const styles = createStaticStyles(({ css, cssVar: cv }) => ({
 
 export interface ChromeTabItem {
   avatar?: string;
+  backgroundColor?: string;
   icon?: ReactNode;
   id: string;
   isExternal?: boolean;
@@ -169,11 +171,15 @@ const ChromeTabs = memo<ChromeTabsProps>(
               onClick={() => onChange(item.id)}
             >
               <Flexbox horizontal align="center" gap={6}>
-                {item.icon ? (
-                  item.icon
-                ) : item.avatar ? (
-                  <Avatar avatar={item.avatar} size={18} />
-                ) : null}
+                {item.icon || (
+                  <AgentAvatar
+                    agentId={item.id}
+                    avatar={item.avatar}
+                    background={item.backgroundColor}
+                    name={item.title}
+                    size={18}
+                  />
+                )}
                 <span className={styles.tabTitle}>{item.title}</span>
                 {item.isExternal && (
                   <span className={styles.externalTag}>{t('group.profile.external')}</span>
@@ -195,7 +201,7 @@ const ChromeTabs = memo<ChromeTabsProps>(
                 className={cx(styles.addButton, addDisabled && styles.addButtonDisabled)}
                 title={addDisabled ? addDisabledReason : undefined}
               >
-                <Plus size={16} />
+                <Plus size={ICON_SIZE.md} />
               </div>
             </DropdownMenu>
           ) : (
@@ -207,7 +213,7 @@ const ChromeTabs = memo<ChromeTabsProps>(
                   onAdd?.();
                 }}
               >
-                <Plus size={16} />
+                <Plus size={ICON_SIZE.md} />
               </div>
             </Tooltip>
           ))}

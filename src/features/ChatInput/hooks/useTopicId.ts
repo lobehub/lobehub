@@ -14,9 +14,9 @@ import { useChatInputStore } from '../store';
  * `activeTopicId`, so reading the global id there would bind the composer to an
  * unrelated topic and let its controls write to it.
  *
- * Hosts without a conversation of their own (the Home composer, standalone
- * editors) provide nothing, and fall back to the global active topic the way
- * they always have.
+ * Composers that always start a new conversation (Home, a project overview)
+ * publish `null` too. Hosts that provide nothing (standalone editors) fall back
+ * to the global active topic the way they always have.
  */
 export const useTopicId = (): string | null => {
   const topicIdFromChatInput = useChatInputStore((s) => s.topicId);

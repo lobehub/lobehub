@@ -32,12 +32,14 @@ import { MessageWriteMutations } from './write';
  */
 export class MessageModel {
   findById: MessageLookupQueries['findById'];
+  findReasoningByIds: MessageLookupQueries['findReasoningByIds'];
   findShareVisitorMessageIds: MessageLookupQueries['findShareVisitorMessageIds'];
   findByClientId: MessageLookupQueries['findByClientId'];
   findLatestAssistantMessageByThread: MessageLookupQueries['findLatestAssistantMessageByThread'];
   findLatestUserTurnHop: MessageLookupQueries['findLatestUserTurnHop'];
   findVerifyMessageByOperationId: MessageLookupQueries['findVerifyMessageByOperationId'];
   findLatestAssistantByOperationId: MessageLookupQueries['findLatestAssistantByOperationId'];
+  listToolStatesByOperationId: MessageLookupQueries['listToolStatesByOperationId'];
   listLatestTurnAssistantContents: MessageLookupQueries['listLatestTurnAssistantContents'];
   getThreadParentMessages: MessageLookupQueries['getThreadParentMessages'];
   findMessageQueriesById: MessageLookupQueries['findMessageQueriesById'];
@@ -47,6 +49,7 @@ export class MessageModel {
   searchByKeyword: MessageKeywordSearchQueries['searchByKeyword'];
 
   queryByIds: MessageByIdsQueries['queryByIds'];
+  queryCompressedGroupMembers: MessageByIdsQueries['queryCompressedGroupMembers'];
 
   queryWithWhere: MessagePageQueries['queryWithWhere'];
 
@@ -62,6 +65,7 @@ export class MessageModel {
   countApproximate: MessageAnalyticsQueries['countApproximate'];
   countGroupByTopic: MessageAnalyticsQueries['countGroupByTopic'];
   topicMessageStats: MessageAnalyticsQueries['topicMessageStats'];
+  topicStatsFromCounts: MessageAnalyticsQueries['topicStatsFromCounts'];
   hasTopicMessages: MessageAnalyticsQueries['hasTopicMessages'];
   findFirstAssistantInTopic: MessageAnalyticsQueries['findFirstAssistantInTopic'];
   countWords: MessageAnalyticsQueries['countWords'];
@@ -77,6 +81,7 @@ export class MessageModel {
   createMessageQuery: MessageWriteMutations['createMessageQuery'];
   update: MessageWriteMutations['update'];
   updateMetadata: MessageWriteMutations['updateMetadata'];
+  updateStreamedContent: MessageWriteMutations['updateStreamedContent'];
 
   updatePluginState: MessagePluginStore['updatePluginState'];
   updateMessagePlugin: MessagePluginStore['updateMessagePlugin'];
@@ -89,6 +94,7 @@ export class MessageModel {
   listToolCallsInTopics: MessagePluginStore['listToolCallsInTopics'];
   listMessagePluginsForOperation: MessagePluginStore['listMessagePluginsForOperation'];
   listMessagePluginsByIds: MessagePluginStore['listMessagePluginsByIds'];
+  getInterventionSnapshot: MessagePluginStore['getInterventionSnapshot'];
   findToolMessageIdByToolCallId: MessagePluginStore['findToolMessageIdByToolCallId'];
 
   updateToolMessage: MessageToolMutations['updateToolMessage'];
@@ -154,12 +160,14 @@ export class MessageModel {
     this.annotations = annotations;
 
     this.findById = lookups.findById;
+    this.findReasoningByIds = lookups.findReasoningByIds;
     this.findShareVisitorMessageIds = lookups.findShareVisitorMessageIds;
     this.findByClientId = lookups.findByClientId;
     this.findLatestAssistantMessageByThread = lookups.findLatestAssistantMessageByThread;
     this.findLatestUserTurnHop = lookups.findLatestUserTurnHop;
     this.findVerifyMessageByOperationId = lookups.findVerifyMessageByOperationId;
     this.findLatestAssistantByOperationId = lookups.findLatestAssistantByOperationId;
+    this.listToolStatesByOperationId = lookups.listToolStatesByOperationId;
     this.listLatestTurnAssistantContents = lookups.listLatestTurnAssistantContents;
     this.getThreadParentMessages = lookups.getThreadParentMessages;
     this.findMessageQueriesById = lookups.findMessageQueriesById;
@@ -168,6 +176,7 @@ export class MessageModel {
     this.searchInTopic = lookups.searchInTopic;
     this.searchByKeyword = keywordSearch.searchByKeyword;
     this.queryByIds = byIds.queryByIds;
+    this.queryCompressedGroupMembers = byIds.queryCompressedGroupMembers;
     this.queryWithWhere = page.queryWithWhere;
     this.queryLastUserMessageByTopics = conversation.queryLastUserMessageByTopics;
     this.query = conversation.query;
@@ -180,6 +189,7 @@ export class MessageModel {
     this.countApproximate = analytics.countApproximate;
     this.countGroupByTopic = analytics.countGroupByTopic;
     this.topicMessageStats = analytics.topicMessageStats;
+    this.topicStatsFromCounts = analytics.topicStatsFromCounts;
     this.hasTopicMessages = analytics.hasTopicMessages;
     this.findFirstAssistantInTopic = analytics.findFirstAssistantInTopic;
     this.countWords = analytics.countWords;
@@ -194,6 +204,7 @@ export class MessageModel {
     this.createMessageQuery = writes.createMessageQuery;
     this.update = writes.update;
     this.updateMetadata = writes.updateMetadata;
+    this.updateStreamedContent = writes.updateStreamedContent;
     this.updatePluginState = plugins.updatePluginState;
     this.updateMessagePlugin = plugins.updateMessagePlugin;
     // The approval claim locks and writes message roots and plugin rows in one
@@ -208,6 +219,7 @@ export class MessageModel {
     this.listToolCallsInTopics = plugins.listToolCallsInTopics;
     this.listMessagePluginsForOperation = plugins.listMessagePluginsForOperation;
     this.listMessagePluginsByIds = plugins.listMessagePluginsByIds;
+    this.getInterventionSnapshot = plugins.getInterventionSnapshot;
     this.findToolMessageIdByToolCallId = plugins.findToolMessageIdByToolCallId;
     this.updateToolMessage = tools.updateToolMessage;
     this.updateToolArguments = tools.updateToolArguments;
@@ -258,7 +270,7 @@ export class MessageModel {
   };
 }
 
-export { HumanApprovalAlreadyResolvedError } from './plugin';
+export { HumanApprovalAlreadyResolvedError, HumanApprovalTargetNotFoundError } from './plugin';
 export type {
   MessageKeywordSearchItem,
   MessageKeywordSearchParams,

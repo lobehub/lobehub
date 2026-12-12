@@ -31,11 +31,10 @@ export const GroupFeedbackTrail = memo<{
             key={`${entry.createdAt}-${entry.roundIndex}`}
             style={stale ? { opacity: 0.55 } : undefined}
           >
-            <Flexbox horizontal align={'center'} gap={6}>
+            <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
               <Icon
                 color={stale ? cssVar.colorTextQuaternary : cssVar.colorError}
                 icon={MessageSquareText}
-                size={13}
               />
               <Text
                 style={{

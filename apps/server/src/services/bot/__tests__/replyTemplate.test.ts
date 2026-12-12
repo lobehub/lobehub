@@ -417,6 +417,24 @@ describe('replyTemplate', () => {
       expect(zh).not.toContain('Agent 执行失败');
     });
 
+    it.each(['ManagedDeviceEnded', 'ManagedDeviceFrozen'])(
+      'keeps the device guidance for %s instead of the legacy tier',
+      (type) => {
+        const output = renderAgentError(type, undefined, 'op-managed');
+        expect(output).toContain("Couldn't reach the device this agent runs on");
+        expect(output).not.toContain('Agent Execution Failed');
+      },
+    );
+
+    it('tells the user the model is above their workspace tier', () => {
+      const output = renderAgentError('WorkspaceModelRestricted', undefined, 'op-restricted');
+      expect(output).toContain('Model above your tier');
+      expect(output).not.toContain('Agent Execution Failed');
+
+      const zh = renderAgentError('WorkspaceModelRestricted', undefined, 'op-restricted', 'zh-CN');
+      expect(zh).toContain('模型超出了你的可用档位');
+    });
+
     it('classifies a legacy envelope before choosing IM copy', () => {
       const output = renderAgentError('ProviderBizError', 'insufficient quota', 'op-quota');
       expect(output).toContain('Provider quota exhausted');

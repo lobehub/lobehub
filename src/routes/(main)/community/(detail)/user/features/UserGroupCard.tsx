@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Avatar,
   Block,
   DropdownMenu,
   Flexbox,
@@ -29,7 +28,9 @@ import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
+import Avatar from '@/components/Avatar';
 import PublishedTime from '@/components/PublishedTime';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { densityTokens } from '@/styles/density.stylex';
@@ -116,7 +117,7 @@ const UserGroupCard = memo<UserGroupCardProps>(
     const link = qs.stringifyUrl(
       {
         query: { source: 'new' },
-        url: urlJoin('/community/group_agent', identifier),
+        url: urlJoin('/marketplace/group_agent', identifier),
       },
       { skipNull: true },
     );
@@ -178,7 +179,7 @@ const UserGroupCard = memo<UserGroupCardProps>(
           <div onClick={stopPropagation}>
             <DropdownMenu items={menuItems as any}>
               <div {...stylex.props(styles.moreButton)}>
-                <Icon icon={MoreVerticalIcon} size={16} style={{ cursor: 'pointer' }} />
+                <Icon icon={MoreVerticalIcon} size={ICON_SIZE.md} style={{ cursor: 'pointer' }} />
               </div>
             </DropdownMenu>
           </div>
@@ -308,7 +309,7 @@ const UserGroupCard = memo<UserGroupCardProps>(
             justify={'space-between'}
           >
             <Flexbox horizontal align={'center'} gap={4}>
-              <Icon icon={ClockIcon} size={14} />
+              <Icon icon={ClockIcon} />
               <PublishedTime date={createdAt} xstyle={styles.secondaryDesc} />
             </Flexbox>
             {category && t(`category.groupAgent.${category}` as any, { defaultValue: category })}

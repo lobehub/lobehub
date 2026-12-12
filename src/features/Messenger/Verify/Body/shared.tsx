@@ -1,11 +1,14 @@
 'use client';
 
-import { Block, Button, createStaticStyles, Flexbox, Icon, Select, Text, toast } from '@lobehub/ui';
+import { Block, Button, createStaticStyles, Flexbox, Icon, Select, Text } from '@lobehub/ui';
 import { AlertTriangleIcon, CheckCircle2Icon, LinkIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
+import InlineErrorText from '@/components/InlineErrorText';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
+import { marketplaceAppPath } from '@/features/Marketplace/paths';
 import { messengerService } from '@/services/messenger';
 import { messengerActions, messengerSelectors, useMessengerStore } from '@/store/messenger';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
@@ -35,9 +38,7 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     border-radius: 14px;
 
     background: ${cssVar.colorBgContainer};
-    box-shadow:
-      0 1px 2px rgb(0 0 0 / 6%),
-      0 4px 12px rgb(0 0 0 / 4%);
+    box-shadow: ${cssVar.boxShadowTertiary};
   `,
   card: css`
     width: 100%;
@@ -82,8 +83,8 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     white-space: nowrap;
   `,
   successBubble: css`
-    color: #fff;
-    background: #22c55e;
+    color: ${cssVar.colorTextLightSolid};
+    background: ${cssVar.colorSuccess};
   `,
   warningBlock: css`
     padding-block: ${densityVars.contentGap};
@@ -99,20 +100,20 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
 
 const ChainBubble = () => (
   <div className={styles.chainBubble}>
-    <Icon icon={LinkIcon} size={16} />
+    <Icon icon={LinkIcon} size={ICON_SIZE.md} />
   </div>
 );
 
 const PlatformBubble = ({ platform }: { platform: MessengerPlatform }) => (
   <div className={styles.bubble}>
-    <PlatformBrandIcon platform={platform} size={platform === 'telegram' ? 36 : 32} />
+    <PlatformBrandIcon platform={platform} size={ICON_DISPLAY_SIZE.sm} />
   </div>
 );
 
 export const IconRow = memo<{ platform: MessengerPlatform }>(({ platform }) => (
   <div className={styles.iconRow}>
     <div className={styles.bubble}>
-      <ProductLogo size={36} type="3d" />
+      <ProductLogo size={ICON_DISPLAY_SIZE.sm} type="3d" />
     </div>
     <ChainBubble />
     <PlatformBubble platform={platform} />
@@ -193,6 +194,8 @@ export const ConfirmCard = memo<ConfirmCardProps>(
     );
 
     const [confirming, setConfirming] = useState(false);
+    /** Link failure (already mapped to localized copy), shown above the confirm button so the user's agent pick stays in view. */
+    const [confirmError, setConfirmError] = useState('');
 
     // Default-select the first agent (inbox is pinned to the top) once the
     // server confirms a scope's list, and drop a pick that list no longer has.
@@ -227,12 +230,13 @@ export const ConfirmCard = memo<ConfirmCardProps>(
 
     const handleConfirm = async () => {
       if (!selectedAgentId || !isAgentsConfirmed) return;
+      setConfirmError('');
       setConfirming(true);
       try {
         await messengerService.confirmLink({ initialAgentId: selectedAgentId, randomId });
         onSuccess();
       } catch (error) {
-        toast.error(getMessengerErrorMessage(error, t, 'verify.error.generic'));
+        setConfirmError(getMessengerErrorMessage(error, t, 'verify.error.generic'));
       } finally {
         setConfirming(false);
       }
@@ -260,13 +264,13 @@ export const ConfirmCard = memo<ConfirmCardProps>(
         {blockingNotice && (
           <Block className={styles.warningBlock} style={{ width: '100%' }} variant={'outlined'}>
             <Flexbox horizontal gap={12}>
-              <Icon className={styles.warningIcon} icon={AlertTriangleIcon} size={20} />
+              <Icon className={styles.warningIcon} icon={AlertTriangleIcon} />
               <Flexbox gap={8} style={{ flex: 1 }}>
                 <Text strong>{blockingNotice.title}</Text>
                 <Text style={{ fontSize: 13 }} type="secondary">
                   {blockingNotice.description}
                 </Text>
-                <Button block href={blockingNotice.ctaHref} type="default">
+                <Button block href={blockingNotice.ctaHref}>
                   {blockingNotice.ctaLabel}
                 </Button>
               </Flexbox>
@@ -287,6 +291,7 @@ export const ConfirmCard = memo<ConfirmCardProps>(
                     setScope((next as string | null) ?? PERSONAL_SCOPE);
                     // Re-default to the new scope's inbox agent.
                     setSelectedAgentId(undefined);
+                    setConfirmError('');
                   }}
                 />
               </Flexbox>
@@ -300,14 +305,21 @@ export const ConfirmCard = memo<ConfirmCardProps>(
                   placeholder={t('verify.confirm.defaultAgentPlaceholder')}
                   value={selectedAgentId}
                   workspaceId={scopeWorkspaceId}
-                  onChange={setSelectedAgentId}
+                  onChange={(id) => {
+                    setSelectedAgentId(id);
+                    setConfirmError('');
+                  }}
                 />
               )}
               <Text style={{ fontSize: 12 }} type="secondary">
-                {t('verify.confirm.defaultAgentHint')}
+                {t('verify.confirm.defaultAgentMarketplaceHint')}
               </Text>
             </Flexbox>
           </Flexbox>
+        )}
+
+        {confirmError && (
+          <InlineErrorText style={{ width: '100%' }}>{confirmError}</InlineErrorText>
         )}
 
         <Button
@@ -315,7 +327,7 @@ export const ConfirmCard = memo<ConfirmCardProps>(
           disabled={isBlocked || !selectedAgentId || !isAgentsConfirmed}
           loading={confirming}
           size="large"
-          type="primary"
+          variant="primary"
           onClick={handleConfirm}
         >
           {t('verify.confirm.cta')}
@@ -340,7 +352,7 @@ export const SuccessCard = memo<SuccessCardProps>(({ openBotUrl, platform, platf
     <Flexbox align="center" className={styles.card} gap={24}>
       <div className={styles.iconRow}>
         <div className={`${styles.bubble} ${styles.successBubble}`}>
-          <Icon icon={CheckCircle2Icon} size={32} />
+          <Icon icon={CheckCircle2Icon} size={ICON_DISPLAY_SIZE.sm} />
         </div>
       </div>
       <Heading
@@ -349,17 +361,17 @@ export const SuccessCard = memo<SuccessCardProps>(({ openBotUrl, platform, platf
       />
       <Flexbox gap={12} style={{ width: '100%' }}>
         {openBotUrl && (
-          <Button block href={openBotUrl} size="large" target="_blank" type="primary">
+          <Button block href={openBotUrl} size="large" target="_blank" variant="primary">
             {t('verify.success.openBot', { platform: platformLabel })}
           </Button>
         )}
         {/* Mirror the Slack/Discord install callback's landing page so every
-            platform's flow ends back on its Messenger settings tab. */}
+            platform's flow ends back on its Marketplace app. */}
         <Button
           block
-          href={`/settings/messenger/${platform}`}
+          href={marketplaceAppPath(platform)}
           size="large"
-          type={openBotUrl ? 'default' : 'primary'}
+          variant={openBotUrl ? 'outline' : 'primary'}
         >
           {t('verify.success.backToLobeHub')}
         </Button>

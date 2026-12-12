@@ -37,13 +37,13 @@ const lobehub = createLobeHub({
 });
 ```
 
-Options: `apiKey`, `accessToken` (a function returning the current token, which takes precedence over `apiKey`), `baseURL` (default `https://app.lobehub.com`), and any client option such as a custom `fetch` or `headers`.
+Options: `apiKey`, `accessToken` (a function returning the current token, which takes precedence over `apiKey`), `baseURL` (default `https://app.lobehub.com`), `workspaceId`, `maxRetries` (default 2), `timeout` (milliseconds per attempt, default 600000, `0` disables), `throwOnError`, and any client option such as a custom `fetch` or `headers`.
 
 ### Call Methods
 
-Resources follow the API's top-level paths (`agents`, `topics`, `messages`, `files`, `knowledgeBases`, `tasks`, `goals`, `responses`, …). Methods are `list`, `get`, `create`, `update`, and `delete`, plus named actions such as `files.uploadBatch`, `tasks.run`, and `users.me`.
+Resources follow the API's top-level paths (`agents`, `topics`, `messages`, `files`, `knowledgeBases`, `tasks`, `goals`, `responses`, `runs`, `text`, `objects`, `images`, `videos`, `generations`, …). Method names come from each operation's `operationId`: `list`, `get`, `create`, `update`, and `delete`, plus named actions such as `files.uploadBatch`, `tasks.run`, and `users.me`. Each method's JSDoc names the API key scopes it needs.
 
-Methods do not throw on HTTP errors. They return `{ data, error, response }`, where `data` is the full response envelope:
+Methods do not throw on HTTP errors by default. They return `{ data, error, request, response }`, where `data` is the full response envelope:
 
 ```ts
 const { data, error } = await lobehub.agents.get({ path: { id: 'agt_xxx' } });
@@ -58,44 +58,104 @@ const created = await lobehub.topics.create({
 });
 ```
 
-Send `X-Workspace-Id` per call, or set it once with `headers`:
+Set `workspaceId` to act inside a Workspace: every request then carries `X-Workspace-Id`. A per-call header still wins.
 
 ```ts
 import { createLobeHub } from '@lobehub/sdk';
 
-const team = createLobeHub({
-  apiKey: process.env.LOBEHUB_TOKEN!,
-  headers: { 'X-Workspace-Id': 'ws_xxx' },
-});
+const team = createLobeHub({ apiKey: process.env.LOBEHUB_API_KEY!, workspaceId: 'ws_xxx' });
+await team.agents.list();
+
+await team.agents.list({ headers: { 'X-Workspace-Id': 'ws_other' } });
+```
+
+A personal API key cannot send the header (`403` `workspace_mismatch`). A Workspace API key is bound to its Workspace, so `workspaceId` can be omitted and, when set, must name that Workspace.
+
+### Handle Errors
+
+An error answer comes back as a `LobeHubAPIError` with `status`, `code`, `message`, `details`, `requestId`, `headers`, and the raw `body`. Branch on `code` (see [Error Codes](/docs/development/api/conventions#error-codes)). A request that gets no answer fails with `LobeHubConnectionError`, or `LobeHubTimeoutError` when `timeout` runs out.
+
+```ts
+import { LobeHubAPIError } from '@lobehub/sdk';
+
+const { error } = await lobehub.agents.get({ path: { id } });
+if (error instanceof LobeHubAPIError && error.code === 'not_found') {
+  // error.status, error.code, error.message, error.details, error.requestId
+}
+```
+
+Pass `throwOnError: true` per call or to `createLobeHub` to reject with the error instead; `data` is then typed as always present.
+
+### Retries and Timeouts
+
+Requests that are safe to resend are retried up to `maxRetries` times (default 2) on `408`, `429`, `5xx`, and network errors, with exponential backoff (about 0.5 s, 1 s, 2 s, … up to 8 s, with ±25% jitter) or exactly the server's `Retry-After`. When `Retry-After` is longer than 60 seconds, the SDK returns the error without waiting. Safe means `GET`, `HEAD`, `OPTIONS`, `PUT`, `DELETE`, or a `POST` sent with `idempotencyKey`; a plain `POST`, a `PATCH`, and a streaming request are never resent. A keyed `POST` resent while the first attempt is still running gets `409` `idempotency_conflict`, which the SDK waits out and retries.
+
+`timeout` bounds the wait for each attempt's response headers. Both settings work on the client and per call:
+
+```ts
+const lobehub = createLobeHub({ apiKey, maxRetries: 4, timeout: 30_000 });
+
+await lobehub.agents.list({ maxRetries: 0, timeout: 5000 });
+
+await lobehub.agents.create({ body: { title: 'Researcher' }, idempotencyKey: crypto.randomUUID() });
+```
+
+### Paginate Lists
+
+`paginate` follows `nextCursor` across pages and yields the items (`items`, or the endpoint's own key such as `agents`). Query parameters other than `cursor` are sent with every page.
+
+```ts
+for await (const agent of lobehub.paginate(lobehub.agents.list, { query: { limit: 100 } })) {
+  console.log(agent.id);
+}
 ```
 
 ### Stream a Response
 
-```ts
-const { response } = await lobehub.responses.create({
-  body: { model: 'agt_xxx', input: 'Summarize my week', stream: true },
-  parseAs: 'stream',
-});
-if (!response?.ok || !response.body) throw new Error(`Stream failed: ${response?.status}`);
+`responses.stream` starts a response with `stream: true` and yields typed OpenResponses events. `finalResponse()` drains the stream and resolves with the final response object; `abort()`, or breaking out of the loop, closes the connection.
 
-const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-let buffer = '';
-while (true) {
-  const { done, value } = await reader.read();
-  if (done) break;
-  buffer += value;
-  const frames = buffer.split('\n\n');
-  buffer = frames.pop()!;
-  for (const frame of frames) {
-    const data = frame.split('\n').find((line) => line.startsWith('data: '));
-    if (!data) continue;
-    const event = JSON.parse(data.slice(6));
-    if (event.type === 'response.output_text.delta') process.stdout.write(event.delta);
-  }
+```ts
+const stream = lobehub.responses.stream({ model: 'agt_xxx', input: 'Summarize my week' });
+for await (const event of stream) {
+  if (event.type === 'response.output_text.delta') process.stdout.write(event.delta);
 }
+
+const response = await lobehub.responses.stream({ model: 'agt_xxx', input: 'Hi' }).finalResponse();
 ```
 
 Event types are listed in [Streaming](/docs/development/api/streaming#with-streaming).
+
+### Agent Runs
+
+`runs.create` starts an Agent run in the background and answers `202` with the run id; `runs.get` reads its status, usage, and result. Three helpers sit on top:
+
+- `runs.stream(id)` yields typed run events, replaying from the first event (or `after`), reconnecting with `Last-Event-ID` when the server closes the connection early, and ending at `run.completed`, `run.failed`, `run.cancelled`, or `run.waiting`. `finalEvent()` drains it.
+- `runs.createAndStream(body)` starts a run and returns its stream.
+- `runs.wait(id)` polls until the run finishes or waits on you, following `continuedByRunId` into the run that continues after an intervention.
+
+```ts
+const stream = await lobehub.runs.createAndStream({
+  agentId: 'agt_xxx',
+  input: 'Clean up the stale branches',
+});
+for await (const event of stream) {
+  if (event.type === 'message.delta') process.stdout.write(event.data.delta);
+}
+```
+
+Runs need the `run:read` / `run:write` scopes; starting or resuming one also needs `model:invoke`.
+
+### Generations
+
+`text.generate` and `objects.generate` run one completion and answer at once. `images.generate` and `videos.generate` start image and video generations. `generations.wait` polls a generation until it is `success` or `error` and rejects with `GenerationWaitTimeoutError` after `timeout` (10 minutes by default).
+
+```ts
+const { data } = await lobehub.videos.generate({
+  body: { model: 'seedance-1-0-pro', prompt: 'Waves at sunset', provider: 'volcengine' },
+});
+const video = await lobehub.generations.wait(data!.data.generations[0].id);
+if (video.status === 'success') console.log(video.asset?.url);
+```
 
 ### Sign In with OIDC and PKCE
 
@@ -135,46 +195,6 @@ const lobehub = createLobeHub({
 ```
 
 A `LobeHubOAuthError` with `code: 'invalid_grant'` means the user has to sign in again.
-
-### Coming Soon in the TypeScript SDK
-
-[#23246](https://github.com/lobehub/lobehub/pull/23246) adds:
-
-```ts
-import { createLobeHub, LobeHubAPIError } from '@lobehub/sdk';
-
-const lobehub = createLobeHub({
-  apiKey: process.env.LOBEHUB_API_KEY!,
-  workspaceId: 'ws_xxx', // sent as X-Workspace-Id
-  maxRetries: 2, // default
-  timeout: 600_000, // default, ms per attempt
-});
-
-// typed errors
-const { error } = await lobehub.agents.get({ path: { id } });
-if (error instanceof LobeHubAPIError && error.code === 'not_found') {
-  // error.status, error.code, error.message, error.details, error.requestId
-}
-
-// a POST that is safe to retry
-await lobehub.agents.create({ body: { title: 'Researcher' }, idempotencyKey: crypto.randomUUID() });
-
-// walk every page
-for await (const agent of lobehub.paginate(lobehub.agents.list, { query: { limit: 100 } })) {
-  console.log(agent.id);
-}
-
-// typed stream events
-const stream = lobehub.responses.stream({ model: 'agt_xxx', input: 'Summarize my week' });
-for await (const event of stream) {
-  if (event.type === 'response.output_text.delta') process.stdout.write(event.delta);
-}
-
-// upload from a path, Blob, File, or bytes
-await lobehub.files.upload('./report.pdf', { knowledgeBaseId: 'kb_xxx' });
-```
-
-It also exports `LobeHubConnectionError` and `LobeHubTimeoutError`, lets you pass `throwOnError: true` to throw instead of returning `error`, and documents each method's API key scopes.
 
 ## Python SDK
 
@@ -249,16 +269,10 @@ curl https://app.lobehub.com/api/v1/files \
   -F "knowledgeBaseId=kb_xxx"
 ```
 
-```ts
-import { readFile } from 'node:fs/promises';
+In the TypeScript SDK, `files.upload` takes a local file path (Node, Bun, Deno), a `File`, a `Blob`, or raw bytes, plus the other upload fields. The file name defaults to the `File` name or the path's base name; pass `name` and `type` for raw bytes.
 
-const bytes = await readFile('./report.pdf');
-const { data, error } = await lobehub.files.create({
-  body: {
-    file: new File([bytes], 'report.pdf', { type: 'application/pdf' }),
-    knowledgeBaseId: 'kb_xxx',
-  },
-});
+```ts
+const { data, error } = await lobehub.files.upload('./report.pdf', { knowledgeBaseId: 'kb_xxx' });
 if (!error) console.log(data.data.file.id);
 ```
 

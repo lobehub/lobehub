@@ -77,6 +77,7 @@ export interface CustomPluginParams {
      */
     boundDeviceId?: string;
   };
+  name?: string;
   useProxy?: boolean;
 }
 

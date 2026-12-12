@@ -139,7 +139,7 @@ const Body = memo(() => {
               data-portal-all-dashboards
               icon={LayoutDashboardIcon}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => openDashboard(undefined, widget.projectId)}
             >
               {t('portal.goToDashboards')}

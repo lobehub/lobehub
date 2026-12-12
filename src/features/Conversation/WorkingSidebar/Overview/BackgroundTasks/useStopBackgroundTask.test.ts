@@ -103,3 +103,36 @@ describe('useStopBackgroundTask', () => {
     expect(result.current.canStop).toBe(false);
   });
 });
+
+describe('useStopBackgroundTask for shell commands', () => {
+  beforeEach(() => {
+    stopHeteroBackgroundTask.mockReset();
+  });
+
+  it('stops a shell command without a run to route through', async () => {
+    const stopShell = vi.fn(async () => undefined);
+    const { result, onFailure } = setup({ operationId: undefined, route: 'shell', stopShell });
+
+    expect(result.current.canStop).toBe(true);
+    await act(() => result.current.stop());
+
+    expect(stopShell).toHaveBeenCalledTimes(1);
+    expect(stopHeteroBackgroundTask).not.toHaveBeenCalled();
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it('reports a shell command that could not be stopped', async () => {
+    const stopShell = vi.fn(async () => 'failed' as const);
+    const { result, onFailure } = setup({ operationId: undefined, route: 'shell', stopShell });
+
+    await act(() => result.current.stop());
+
+    expect(onFailure).toHaveBeenCalledWith('failed');
+    expect(result.current.stopping).toBe(false);
+  });
+
+  it('cannot stop a shell command without a way to reach it', () => {
+    const { result } = setup({ operationId: undefined, route: 'shell' });
+    expect(result.current.canStop).toBe(false);
+  });
+});

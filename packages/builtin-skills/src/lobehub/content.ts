@@ -55,9 +55,11 @@ run commands.
 | \`lh kb\` | Knowledge base management (create, upload, organize) | \`references/kb\` |
 | \`lh file\` | File management | \`references/file\` |
 | \`lh artifact\` | Publish local HTML or Canvas, with persistent bindings and retry recovery | \`references/artifact\` |
+| \`lh work\` | Show files and links you produced as Work cards under your reply (create, update) | \`references/work\` |
 | \`lh memory\` | User memory management (identity, activity, preference) | \`references/memory\` |
 | \`lh search\` / \`lh recall\` | Search local resources or the web / recall past work in a time window | \`references/search\` |
 | \`lh gen\` | Content generation (text, image, video, TTS, ASR) | \`references/generate\` |
+| \`lh emoji\` | The user's custom emojis / stickers: draw one or a set, add images, list, remove | \`references/emoji\` |
 | \`lh project\` | Projects | \`references/project\` |
 | \`lh task\` | Tasks, dependencies and task documents | \`references/task\` |
 | \`lh goal\` | Long-running goal graphs | \`references/goal\` |
@@ -68,9 +70,10 @@ run commands.
 | \`lh connector\` / \`lh mcp\` | MCP connectors: add an MCP server (URL or stdio), sync its tools, refresh, remove | \`references/connector\` |
 | \`lh webhook\` | Custom webhooks: URLs any system calls to wake an agent (create, rename, edit, pause, test, new key, calls, post results to a Channel) | \`references/webhook\` |
 | \`lh automation\` | Automations: MCP Events subscriptions an agent made in a conversation (list, view, rename, check, delete) | \`references/automation\` |
-| \`lh legacy-plugin\` | Legacy 1.0 plugin management | \`references/plugin\` |
+| \`lh legacy-plugin\` | Legacy 1.0 plugins (read-only list/search/uninstall) | \`references/plugin\` |
 | \`lh bot\` | Bot integration management (Discord, Slack, Telegram, etc.) | \`references/bot\` |
 | \`lh quota\` | Subscription quota (5h / weekly windows) of the Claude Code / Codex / Kimi Code accounts agents run on | \`references/quota\` |
+| \`lh device\` | The user's connected machines: list them, run commands on one (\`lh device exec\`) | \`references/device\` |
 | \`lh widget\` / \`lh dashboard\` | Monitoring widgets (sandboxed scripts) and the dashboards they sit on | \`references/dashboard\` |
 | \`lh eval\` | Evaluation workflow management | \`references/eval\` |
 | \`lh whoami\` / \`lh usage\` / \`lh user\` / \`lh notification\` / \`lh migrate\` | Account, usage, settings, notification settings and imports (top-level commands, not a \`config\` module) | \`references/config\` |

@@ -23,6 +23,7 @@ import { buildHostContext } from './bridge';
 import { availableDisplayModes, requestedDisplayMode, resolveDisplayMode } from './displayMode';
 import { buildAppFrameDocument, VIEW_FRAME_SANDBOX } from './frameDocument';
 import { retireAppFrame } from './frameRetire';
+import { useMcpAppInvocationSource } from './useMcpAppIdentity';
 import { APP_IFRAME_ALLOW, buildAppCsp, pickAppResource } from './utils';
 
 const DEFAULT_HEIGHT = 320;
@@ -52,6 +53,7 @@ export interface McpAppViewProps {
   apiName: string;
   /** Raw JSON arguments of the tool call. */
   arguments?: string;
+  conversationScope?: string;
   /** Rendered instead when the view can't be loaded. */
   fallback: ReactNode;
   /**
@@ -82,6 +84,12 @@ export interface McpAppViewProps {
     preferred?: 'inline' | 'fullscreen';
     retireOnRemove: () => boolean;
   };
+  /**
+   * The device the server relayed the result from (`mcpApp.relayDeviceId`):
+   * the view is read, and calls, through the server, on that device.
+   */
+  relayDeviceId?: string;
+  relayWorkspaceId?: string;
   resourceUri: string;
   /** Tool call result envelope (`{ content, state, success }`). */
   result: { content: string; state?: any };
@@ -98,12 +106,16 @@ const McpAppView = memo<McpAppViewProps>(
   ({
     apiName,
     arguments: args,
+    conversationScope,
     fallback,
     identifier,
     host,
     linkId,
+    messageId,
     presentation,
     onThisDevice = false,
+    relayDeviceId,
+    relayWorkspaceId,
     resourceUri,
     result,
     server,
@@ -119,12 +131,15 @@ const McpAppView = memo<McpAppViewProps>(
     const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
     const [appModes, setAppModes] = useState<McpAppDisplayMode[]>();
     const { t } = useTranslation('plugin');
+    const sourceInvocation = useMcpAppInvocationSource(messageId, toolCallId);
 
     const useFetchMcpAppResource = useToolStore((s) => s.useFetchMcpAppResource);
     const { data, error, isLoading } = useFetchMcpAppResource(identifier, resourceUri, {
       agentId,
       linkId,
       onThisDevice,
+      relayDeviceId,
+      relayWorkspaceId,
       server,
       toolArguments: args,
       topicId,
@@ -178,6 +193,7 @@ const McpAppView = memo<McpAppViewProps>(
     const latest = useLatest({
       agentId,
       args,
+      conversationScope,
       display,
       lifecycle,
       presentation,
@@ -186,9 +202,12 @@ const McpAppView = memo<McpAppViewProps>(
       isDark,
       linkId,
       onThisDevice,
+      relayDeviceId,
+      relayWorkspaceId,
       result,
       sendMessage,
       server,
+      sourceInvocation,
       t,
       topicId,
     });

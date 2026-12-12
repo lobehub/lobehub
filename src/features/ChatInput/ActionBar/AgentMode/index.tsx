@@ -5,6 +5,7 @@ import {
   ChevronDownIcon,
   FolderIcon,
   InfinityIcon,
+  LockIcon,
   MessageCircleIcon,
   SearchIcon,
   TerminalIcon,
@@ -15,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useBusinessAgentModeSync } from '@/business/client/hooks/useBusinessAgentMode';
 import { SkeletonBar } from '@/components/Skeleton';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import { useEffectiveAgentMode } from '@/features/ChatInput/hooks/useEffectiveAgentMode';
@@ -122,12 +124,19 @@ const AgentMode = memo(() => {
   const { allowed: canCreateContent, reason } = usePermission('create_content');
   const { canUseResource, isAccessLoading, isGroupContext } = useChatInputResourceAccess();
 
-  const { canSelectAgentMode, currentMode, isAgentModeUnavailable, isPreferenceLoading } =
-    useEffectiveAgentMode(agentId);
-  const disabled = !canCreateContent || !canUseResource;
+  const {
+    canSelectAgentMode,
+    currentMode,
+    isAgentModeUnavailable,
+    isPreferenceLoading,
+    isModeLocked,
+  } = useEffectiveAgentMode(agentId);
+  const disabled = !canCreateContent || !canUseResource || isModeLocked;
   const disabledReason = !canCreateContent
     ? reason
-    : t(isGroupContext ? 'input.viewOnlyGroup' : 'input.viewOnlyAgent');
+    : isModeLocked
+      ? t('chatMode.locked')
+      : t(isGroupContext ? 'input.viewOnlyGroup' : 'input.viewOnlyAgent');
   const CurrentIcon = currentMode === 'agent' ? InfinityIcon : MessageCircleIcon;
 
   const handleSelect = useCallback(
@@ -155,7 +164,7 @@ const AgentMode = memo(() => {
       <div {...stylex.props(styles.agentTooltipTitle)}>{t('chatMode.agent')}</div>
       {AGENT_CAPS.map(({ key, icon }) => (
         <div {...stylex.props(styles.agentTooltipCap)} key={key}>
-          <Icon icon={icon} size={12} />
+          <Icon icon={icon} />
           {t(`chatMode.agentCap.${key}`)}
         </div>
       ))}
@@ -193,7 +202,7 @@ const AgentMode = memo(() => {
           justify="center"
           width={32}
         >
-          <Icon icon={InfinityIcon} size={16} />
+          <Icon icon={InfinityIcon} size={ICON_SIZE.md} />
         </Flexbox>
         <Flexbox flex={1}>
           <div {...stylex.props(styles.optionTitle)}>{t('chatMode.agent')}</div>
@@ -217,7 +226,7 @@ const AgentMode = memo(() => {
           justify="center"
           width={32}
         >
-          <Icon icon={MessageCircleIcon} size={16} />
+          <Icon icon={MessageCircleIcon} size={ICON_SIZE.md} />
         </Flexbox>
         <Flexbox flex={1}>
           <div {...stylex.props(styles.optionTitle)}>{t('chatMode.chat')}</div>
@@ -229,9 +238,9 @@ const AgentMode = memo(() => {
 
   const button = (
     <div {...stylex.props(styles.button, disabled && styles.buttonDisabled)}>
-      <Icon icon={CurrentIcon} size={14} />
+      <Icon icon={CurrentIcon} />
       <span>{t(`chatMode.${currentMode}`)}</span>
-      <Icon icon={ChevronDownIcon} size={12} />
+      <Icon icon={isModeLocked ? LockIcon : ChevronDownIcon} />
     </div>
   );
 

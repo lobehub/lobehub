@@ -80,7 +80,8 @@ vi.mock('@/store/user', () => ({
   useUserStore: (selector: (s: unknown) => unknown) => selector({}),
 }));
 vi.mock('@/store/user/selectors', () => ({
-  labPreferSelectors: { enableGoals: () => false, enableProjects: () => true },
+  labPreferSelectors: { enableProjects: () => true },
+  userGeneralSettingsSelectors: { interfaceDensity: () => 'loose' },
   userProfileSelectors: { userId: () => 'u1' },
 }));
 vi.mock('@/styles', () => ({ shinyTextStyles: {} }));

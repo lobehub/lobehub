@@ -53,4 +53,60 @@ describe('resolvePrompt — dispatch envelope', () => {
       resumeFallbackPrompt: [{ text: 'history + hi', type: 'text' }],
     });
   });
+
+  it('takes the Codex Plan switch', async () => {
+    const resolved = await resolvePrompt({
+      inputJson: await inputFile({
+        collaborationMode: 'plan',
+        content: [{ text: 'hi', type: 'text' }],
+      }),
+    });
+    expect(resolved.collaborationMode).toBe('plan');
+  });
+
+  it('ignores a collaboration mode it does not know', async () => {
+    const resolved = await resolvePrompt({
+      inputJson: await inputFile({
+        collaborationMode: 'execute',
+        content: [{ text: 'hi', type: 'text' }],
+      }),
+    });
+    expect(resolved.collaborationMode).toBeUndefined();
+  });
+
+  it('takes the appended system prompt and keeps it out of the turn', async () => {
+    const resolved = await resolvePrompt({
+      inputJson: await inputFile({
+        content: [{ text: 'hi', type: 'text' }],
+        systemPrompt: 'Answer in Chinese.',
+      }),
+    });
+    expect(resolved).toMatchObject({
+      prompt: [{ text: 'hi', type: 'text' }],
+      systemPrompt: 'Answer in Chinese.',
+    });
+  });
+
+  it('takes the permission denial switch only when it is exactly true', async () => {
+    const take = async (denyToolPermissions: unknown) =>
+      (
+        await resolvePrompt({
+          inputJson: await inputFile({
+            content: [{ text: 'hi', type: 'text' }],
+            denyToolPermissions,
+          }),
+        })
+      ).denyToolPermissions;
+    expect(await take(true)).toBe(true);
+    expect(await take('true')).toBeUndefined();
+  });
+
+  it('ignores a blank or non-string system prompt', async () => {
+    for (const systemPrompt of ['  ', 42]) {
+      const resolved = await resolvePrompt({
+        inputJson: await inputFile({ content: [{ text: 'hi', type: 'text' }], systemPrompt }),
+      });
+      expect(resolved.systemPrompt).toBeUndefined();
+    }
+  });
 });

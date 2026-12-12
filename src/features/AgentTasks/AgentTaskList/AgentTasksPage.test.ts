@@ -3,6 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { TaskListItem } from '@/store/task/slices/list/initialState';
 
 import {
+  resolveMyTaskScope,
+  resolveTaskCollection,
+  taskCollectionParam,
+} from '../shared/taskCollection';
+import {
   clampCollectionPage,
   collectionGroupsByProject,
   getMyTaskViewOptions,
@@ -11,8 +16,7 @@ import {
   getTaskPageHeaderVisibility,
   PAGINATED_COLLECTION_PINNED_OPTIONS,
   resolveHeaderEmptyHero,
-  resolveMyTaskScope,
-  resolveTaskCollection,
+  resolveHeaderRefreshing,
   resolveTaskCollectionView,
 } from './AgentTasksPage';
 import {
@@ -27,6 +31,55 @@ const taskUpdatedAt = (id: string, updatedAt: string): TaskListItem =>
   ({ id, identifier: id, status: 'backlog', updatedAt: new Date(updatedAt) }) as TaskListItem;
 
 describe('AgentTasksPage', () => {
+  describe('resolveHeaderRefreshing', () => {
+    const base = {
+      boardRevalidating: false,
+      collectionRevalidating: false,
+      isBoardView: false,
+      isCalendarView: false,
+      isEmptyHero: false,
+      isMineBoard: false,
+      isOrdinaryCollection: true,
+      listRevalidating: false,
+    };
+
+    it('follows the list request in the ordinary list view', () => {
+      expect(resolveHeaderRefreshing({ ...base, listRevalidating: true })).toBe(true);
+      expect(resolveHeaderRefreshing({ ...base, boardRevalidating: true })).toBe(false);
+    });
+
+    it('follows the board request in the ordinary board view', () => {
+      const board = { ...base, isBoardView: true };
+      expect(resolveHeaderRefreshing({ ...board, boardRevalidating: true })).toBe(true);
+      expect(resolveHeaderRefreshing({ ...board, listRevalidating: true })).toBe(false);
+    });
+
+    it('follows the list request while the empty hero replaces the board', () => {
+      const hero = { ...base, isBoardView: true, isEmptyHero: true };
+      expect(resolveHeaderRefreshing({ ...hero, listRevalidating: true })).toBe(true);
+      expect(resolveHeaderRefreshing({ ...hero, boardRevalidating: true })).toBe(false);
+    });
+
+    it('stays idle on the scheduled calendar', () => {
+      expect(
+        resolveHeaderRefreshing({
+          ...base,
+          collectionRevalidating: true,
+          isCalendarView: true,
+          isOrdinaryCollection: false,
+        }),
+      ).toBe(false);
+    });
+
+    it('follows the paginated collection, or the board on "My tasks" board', () => {
+      const other = { ...base, isOrdinaryCollection: false };
+      expect(resolveHeaderRefreshing({ ...other, collectionRevalidating: true })).toBe(true);
+      expect(
+        resolveHeaderRefreshing({ ...other, boardRevalidating: true, isMineBoard: true }),
+      ).toBe(true);
+    });
+  });
+
   describe('resolveHeaderEmptyHero', () => {
     it('keeps the view options reachable when only archived tasks remain', () => {
       expect(
@@ -81,12 +134,23 @@ describe('AgentTasksPage', () => {
         }),
       ).toEqual({
         ...DEFAULT_TASK_LIST_VIEW_OPTIONS,
-        groupBy: 'automationMode',
+        groupBy: 'none',
+        subGroupBy: 'none',
         completedTasks: 'all',
         orderBy: 'updatedAt',
         orderDirection: 'asc',
         showSubTasks: true,
       });
+    });
+
+    it('lists scheduled tasks without group headers, whatever grouping is stored', () => {
+      const options = getScheduledTaskViewOptions({
+        ...DEFAULT_TASK_LIST_VIEW_OPTIONS,
+        groupBy: 'status',
+        subGroupBy: 'priority',
+      });
+      expect(options.groupBy).toBe('none');
+      expect(options.subGroupBy).toBe('none');
     });
 
     it('renders a page newest-first, like the server paginates it', () => {
@@ -100,17 +164,14 @@ describe('AgentTasksPage', () => {
   describe('collectionGroupsByProject', () => {
     const project = { ...DEFAULT_TASK_LIST_VIEW_OPTIONS, groupBy: 'project' as const };
 
-    it('ignores a stored project grouping on the scheduled tab, which replaces it', () => {
+    it('ignores a stored project grouping on the scheduled tab, which is ungrouped', () => {
       expect(collectionGroupsByProject('scheduled', project)).toBe(false);
-    });
-
-    it('still counts a project sub-grouping on the scheduled tab, which keeps it', () => {
       expect(
         collectionGroupsByProject('scheduled', {
           ...DEFAULT_TASK_LIST_VIEW_OPTIONS,
           subGroupBy: 'project',
         }),
-      ).toBe(true);
+      ).toBe(false);
     });
 
     it('counts it on the tabs that render the stored grouping', () => {
@@ -191,9 +252,24 @@ describe('AgentTasksPage', () => {
       expect(resolveTaskCollectionView('tasks', 'list')).toBe('list');
     });
 
-    it('keeps the scheduled roll-up a list — it is offered no switch', () => {
-      expect(resolveTaskCollectionView('scheduled', 'kanban')).toBe('list');
-      expect(resolveTaskCollectionView('scheduled', 'list')).toBe('list');
+    it('keeps the scheduled tab off the board, which it does not offer', () => {
+      expect(resolveTaskCollectionView('scheduled', 'kanban', 'list')).toBe('list');
+      expect(resolveTaskCollectionView('scheduled', 'list', 'list')).toBe('list');
+    });
+
+    it('opens the scheduled tab on its calendar unless the table was picked', () => {
+      expect(resolveTaskCollectionView('scheduled', 'list')).toBe('calendar');
+      expect(resolveTaskCollectionView('scheduled', 'kanban', 'calendar')).toBe('calendar');
+      expect(resolveTaskCollectionView('scheduled', 'list', 'list')).toBe('list');
+    });
+
+    it('keeps the ordinary tabs on list / board: only recurring tasks have a time', () => {
+      expect(resolveTaskCollectionView('tasks', 'list', 'calendar')).toBe('list');
+      expect(resolveTaskCollectionView('mine', 'kanban', 'calendar')).toBe('board');
+    });
+
+    it('falls back to the table on a narrow screen', () => {
+      expect(resolveTaskCollectionView('scheduled', 'list', 'calendar', false)).toBe('list');
     });
   });
 
@@ -229,6 +305,33 @@ describe('AgentTasksPage', () => {
     it('falls back to ordinary tasks for absent or unknown values', () => {
       expect(resolveTaskCollection(new URLSearchParams())).toBe('tasks');
       expect(resolveTaskCollection(new URLSearchParams('collection=unknown'))).toBe('tasks');
+    });
+
+    it('lands on "My tasks" where the tab is offered', () => {
+      expect(resolveTaskCollection(new URLSearchParams(), { allowMine: true })).toBe('mine');
+      expect(
+        resolveTaskCollection(new URLSearchParams('collection=all'), { allowMine: true }),
+      ).toBe('tasks');
+      // Links written before "My tasks" became the default still open the ordinary list.
+      expect(
+        resolveTaskCollection(new URLSearchParams('collection=tasks'), { allowMine: true }),
+      ).toBe('tasks');
+      expect(
+        resolveTaskCollection(new URLSearchParams('collection=scheduled'), { allowMine: true }),
+      ).toBe('scheduled');
+    });
+
+    it('round-trips every tab through its URL param', () => {
+      for (const allowMine of [true, false]) {
+        const tabs = allowMine
+          ? (['mine', 'tasks', 'scheduled'] as const)
+          : (['tasks', 'scheduled'] as const);
+        for (const tab of tabs) {
+          const param = taskCollectionParam(tab, { allowMine });
+          const params = new URLSearchParams(param ? { collection: param } : {});
+          expect(resolveTaskCollection(params, { allowMine })).toBe(tab);
+        }
+      }
     });
 
     it('opens "My tasks" only where the tab is offered', () => {

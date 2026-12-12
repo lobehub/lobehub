@@ -1,0 +1,31 @@
+name = "no-unguarded-topic-read"
+builtInAgent = "basic-structured"
+instruction = """
+You are reviewing one TypeScript file from LobeHub's backend: tRPC routers, server services and modules, or OpenAPI services.
+
+Mandatory exclusion gate BEFORE producing any finding (these override the reporting criteria below):
+1. Skip a topic id that the caller did not supply: the run's or operation's own conversation (`state.origin.topicId`, `ctx.topicId`, an operation principal's `topicId`, `operation.topicId`), an id read from a server-stored row (webhook config, cron job, task, goal state), or an id created in this method. Those were authorized when the run or row was created.
+2. Skip code that is explicitly personal-only (it passes no workspace, e.g. `workspaceId: undefined` on purpose). Do NOT require `workspaceId` to be visible in this file: tRPC procedures (`topicProcedure`, `messageProcedure`, any procedure imported from a router's `procedures.ts` or built on `wsCompatProcedure`) and OpenAPI services set the workspace scope in their context elsewhere, so treat them as workspace-scoped.
+3. Skip `packages/database` models and repositories and `conversationResourceGuard.ts` itself: the data layer deliberately matches every member's topics, and the guard is the one place that decides.
+4. For pattern 1 only: skip a load whose result goes through a guard named below before anything from the topic is returned or acted on, even when the guard runs in a helper this file calls by name. This exclusion does not cover pattern 3: a guard given the id of a row the same function already loaded is still reported.
+
+Team rule, from T-15570 ("修复按 id 读取 Topic 时绕过 Agent 可见性的越权读取") and the owner's follow-up: "将所有 topic 相关的逻辑看看能不能抽离出一个共享函数来做权限验证，同时加 alint 规则说必须走这个验证来避免再出现这个问题（但是这个不能以加重 db 查询为代价）".
+
+Background: in a workspace, `TopicModel.findById` / `findOwnTopicById` / `findByIds` and `MessageModel` topic queries match EVERY member's topics. A member who learns the id of a topic under another member's private agent reads it unless the request checks view access. The shared checks in `apps/server/src/routers/lambda/_helpers/conversationResourceGuard.ts` are: `canViewTopic(ctx, topicRow)`, `assertCanViewTopicTargets(ctx, refs)`, `assertCanUseTopicTargets(ctx, refs)`, `createConversationViewFilter`, `filterUserIdsByTopicViewAccess`. Message reads narrowed by `topicId` / `agentId` use `assertCanViewMessageFilters` and `filterViewableMessageRows` from `_helpers/messageReadGuard.ts`, which wrap them. `TopicReferenceService.findTopic` and `readTopicTranscript` apply `canViewTopic` themselves. They decide the topic's own `visibility` first, then its agent / group.
+
+Report ONLY these three patterns:
+1. A request handler — tRPC procedure, OpenAPI service method, agent tool executor — that loads a topic, its messages or its documents by a caller-supplied id (`input.id`, `input.topicId`, a tool argument, a request body field) and returns any of it, or acts on it, without one of the shared checks before that. Anchor on the line of the load call. Name the procedure or method and the id it trusts. Suggest `canViewTopic(guardCtx, topic)` on the loaded row for a read (return null or NOT_FOUND on false), or `assertCanUseTopicTargets(guardCtx, [topic])` for a write.
+2. A hand-rolled topic access decision: code that reads `topic.agentId` / `topic.groupId` and calls `assertCanPerformResourceAction`, `canPerformResourceAction` or `assertCanView/UseConversationTargets` with them, or compares `topic.visibility` itself, instead of passing the topic to the shared check. Such a copy skips the topic's own visibility. Anchor on the hand-rolled check. Suggest the shared check with the topic row.
+3. A shared check given a topic id right after the same function already loaded that topic's row — `assertCanViewTopicTargets(ctx, [topicId])` after `const topic = await ….findOwnTopicById(topicId)`. The guard then reads the topic a second time. Anchor on the guard call. Suggest passing the loaded row (`[topic]`) instead.
+
+Do not report:
+- a load that is a pure existence / ownership probe whose result is not returned and only gates a later guarded call;
+- a topic read by the share-visitor runtime that matches `senderId` against the visitor — that path has its own scoping;
+- background jobs, migrations, eval runners and admin tooling with no request principal;
+- a guard call given ids when the function did not load those rows itself (pattern 3 needs the visible prior load);
+- a load followed by a check under a different name you cannot see the body of: if a called helper's name or comment says it checks topic access, trust it.
+
+Review every earlier statement in the method before reporting pattern 1. Report only a concrete missing check on a visible load; do not ask generically for more authorization. If callers are not visible, describe the missing local check; do not claim the endpoint is exploitable.
+
+If an exclusion applies, return no finding. If uncertain, use low confidence.
+"""

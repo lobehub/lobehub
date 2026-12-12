@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useWorkspaceMemberProfiles } from '@/business/client/hooks/useWorkspaceMemberProfiles';
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
 import AuthorChip from '@/features/HomeInbox/AuthorChip';
 import { useInterfaceDensity } from '@/styles/density';
@@ -54,7 +55,7 @@ const styles = stylex.create({
     textAlign: 'start',
   },
   // 4px + 20px avatar + 4px = the 28px compact section header.
-  agentCompact: { paddingBlock: 4 },
+  agentCompact: { fontSize: 13, paddingBlock: 4 },
   moreButton: {
     backgroundColor: 'transparent',
     borderStyle: 'none',
@@ -115,6 +116,7 @@ const styles = stylex.create({
     borderBlockStartWidth: 1,
     paddingBlock: 6,
   },
+  laneCompact: { paddingBlock: 2 },
   lanes: { position: 'relative' },
   meta: { color: cssVar.colorTextTertiary, fontSize: 12 },
   row: { height: 28 },
@@ -282,7 +284,7 @@ const Bar = ({
                 <Icon
                   color={cssVar.colorBgContainer}
                   icon={RUN_STATUS_VISUALS.needs_human.icon}
-                  size={14}
+                  size={ICON_SIZE.sm}
                 />
               </span>
             </span>
@@ -369,7 +371,10 @@ const Lane = ({
   const agentTitle = lane.title || meta?.title || t('team.agent.untitled');
 
   return (
-    <div {...stylex.props(styles.lane)} data-testid={'team-board-lane'}>
+    <div
+      {...stylex.props(styles.lane, compact && styles.laneCompact)}
+      data-testid={'team-board-lane'}
+    >
       <button
         aria-expanded={!collapsed}
         data-testid={'team-board-lane-toggle'}
@@ -380,7 +385,6 @@ const Lane = ({
         <Icon
           color={cssVar.colorTextQuaternary}
           icon={collapsed ? ChevronRightIcon : ChevronDownIcon}
-          size={14}
         />
         <AgentAvatar
           agentId={lane.agentId}

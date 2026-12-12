@@ -41,6 +41,7 @@ import {
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
 import { useMenuContentLifecycle } from '../useMenuContentLifecycle';
@@ -103,6 +104,9 @@ const styles = stylex.create({
 
 const getCatalogErrorKey = (name: string) => {
   switch (name) {
+    case 'auth_required': {
+      return 'heteroAgent.cliModel.antigravityAuthRequired';
+    }
     case 'cli_not_found': {
       return 'heteroAgent.cliModel.cliNotFound';
     }
@@ -198,7 +202,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
         })}
       >
         <span {...stylex.props(styles.triggerLabel)}>{triggerModelLabel}</span>
-        <Icon icon={ChevronDownIcon} size={12} />
+        <Icon icon={ChevronDownIcon} />
       </div>
     );
 
@@ -218,7 +222,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
           <Input
             autoFocus
             placeholder={t('heteroAgent.cliModel.search')}
-            prefix={<Icon icon={SearchIcon} size={14} />}
+            prefix={<Icon icon={SearchIcon} />}
             size="small"
             value={search}
             variant="borderless"
@@ -252,7 +256,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
               </DropdownMenuItemLabelGroup>
               {currentModel === HETEROGENEOUS_AGENT_DEFAULT_SELECTION && (
                 <DropdownMenuItemExtra className={stylex.props(styles.check).className}>
-                  <Icon icon={CheckIcon} size={14} />
+                  <Icon icon={CheckIcon} size={ICON_SIZE.sm} />
                 </DropdownMenuItemExtra>
               )}
             </DropdownMenuItemContent>
@@ -270,7 +274,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
             <div {...stylex.props(styles.empty)}>
               {t(getCatalogErrorKey(error.name))}
               <br />
-              <Button size="small" type="text" onClick={() => void mutate()}>
+              <Button variant="ghost" onClick={() => void mutate()}>
                 {t('heteroAgent.cliModel.retry')}
               </Button>
             </div>
@@ -309,7 +313,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
                       </DropdownMenuItemLabelGroup>
                       {item.id === currentModel && (
                         <DropdownMenuItemExtra className={stylex.props(styles.check).className}>
-                          <Icon icon={CheckIcon} size={14} />
+                          <Icon icon={CheckIcon} size={ICON_SIZE.sm} />
                         </DropdownMenuItemExtra>
                       )}
                     </DropdownMenuItemContent>
@@ -347,12 +351,10 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
                 </DropdownMenuItemLabel>
               )}
               <DropdownMenuItemExtra className={stylex.props(styles.submenuMeta).className}>
-                {currentModel === HETEROGENEOUS_AGENT_DEFAULT_SELECTION
-                  ? t('heteroAgent.modelSelector.default')
-                  : currentModel}
+                {triggerModelLabel}
               </DropdownMenuItemExtra>
               <DropdownMenuSubmenuArrow>
-                <Icon icon={ChevronRightIcon} size={12} />
+                <Icon icon={ChevronRightIcon} size={ICON_SIZE.xs} />
               </DropdownMenuSubmenuArrow>
             </DropdownMenuItemContent>
           </DropdownMenuSubmenuTrigger>

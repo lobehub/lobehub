@@ -8,8 +8,11 @@ import { PaletteIcon } from 'lucide-react';
 import { memo, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { isDefaultAgentAvatar } from '@/components/AgentAvatar/resolve';
+import AgentAvatar from '@/components/AgentAvatar';
+import { createAgentCharacterTab } from '@/components/AgentAvatar/pickerTab';
+import { usableBackground } from '@/components/Avatar/fallback';
 import EmojiPicker from '@/components/EmojiPicker';
+import { ICON_SIZE } from '@/const/iconSize';
 import BackgroundSwatches from '@/features/AgentSetting/AgentMeta/BackgroundSwatches';
 import { usePermission } from '@/hooks/usePermission';
 import SupervisorAvatar from '@/routes/(main)/group/features/GroupAvatar';
@@ -150,6 +153,8 @@ const AgentHeader = memo<AgentHeaderProps>(({ readOnly, disabled: disabledProp }
     );
   }
 
+  const avatarBackground = usableBackground(agentMeta.backgroundColor);
+
   return (
     <Flexbox
       gap={16}
@@ -165,33 +170,30 @@ const AgentHeader = memo<AgentHeaderProps>(({ readOnly, disabled: disabledProp }
       <EmojiPicker
         allowDelete={!disabled && !!agentMeta.avatar}
         allowUpload={!disabled}
+        background={avatarBackground}
         loading={uploading}
         locale={locale}
         open={disabled ? false : undefined}
         shape={'square'}
         size={72}
         value={agentMeta.avatar}
-        background={
-          agentMeta.backgroundColor && agentMeta.backgroundColor !== 'rgba(0,0,0,0)'
-            ? agentMeta.backgroundColor
-            : undefined
-        }
-        customRender={
-          !isDefaultAgentAvatar(agentMeta.avatar)
-            ? undefined
-            : () => {
-                return (
-                  <Block clickable height={72} width={72}>
-                    <SupervisorAvatar size={72} />
-                  </Block>
-                );
-              }
-        }
+        customRender={() => (
+          <Block clickable height={72} width={72}>
+            <AgentAvatar
+              agentId={agentId}
+              avatar={agentMeta.avatar}
+              background={avatarBackground}
+              name={agentMeta.title}
+              size={72}
+            />
+          </Block>
+        )}
         customTabs={[
+          createAgentCharacterTab(agentId),
           {
             label: (
               <Tooltip title={t('settingAgent.backgroundColor.title', { ns: 'setting' })}>
-                <Icon icon={PaletteIcon} size={{ size: 20, strokeWidth: 2.5 }} />
+                <Icon icon={PaletteIcon} size={{ size: ICON_SIZE.xl, strokeWidth: 2.5 }} />
               </Tooltip>
             ),
             render: () => (

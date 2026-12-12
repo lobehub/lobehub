@@ -31,6 +31,14 @@ export interface TaskDetailSliceState {
    * explicit reload signal instead of comparing against live, unsaved content.
    */
   taskInstructionRevisionMap: Record<string, number>;
+  /** Persisted `identifier → id` rows (the view of `taskRefIdReplica`). */
+  taskRefIdMap: Record<string, string>;
+  /** Replica bookkeeping of `taskRefIdMap`. */
+  taskRefIdReplica: ReplicaState<string>;
+  /**
+   * In-memory `ref → id` index (identifiers, aliases and ids). Persisted
+   * identifiers are read back through `taskRefIdMap`.
+   */
   taskRefIndex: Record<string, string>;
   // Save status is scoped per task id (mirrors `taskDetailMap`). A store-wide
   // field would leak one task's `failed` state across navigation, since
@@ -42,6 +50,8 @@ export const initialTaskDetailSliceState: TaskDetailSliceState = {
   isCreatingTask: false,
   isDeletingTask: false,
   taskDetailMap: {},
+  taskRefIdMap: {},
+  taskRefIdReplica: createReplicaState(),
   taskRefIndex: {},
   taskDetailReplica: createReplicaState(),
   taskInstructionRevisionMap: {},

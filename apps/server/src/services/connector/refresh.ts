@@ -154,7 +154,11 @@ export const scheduleStaleConnectorToolsRefresh = (
         after(async () => {
           try {
             // Device-routed connectors were skipped above: none tunnels here
-            const { toolCount } = await syncConnectorToolsById(id, { ...ctx, serverDB: undefined });
+            const { toolCount } = await syncConnectorToolsById(
+              id,
+              { ...ctx, serverDB: undefined },
+              { refreshCatalog: true },
+            );
             log('auto-refreshed connector %s: %d tools', id, toolCount);
           } catch (err) {
             // Remote unreachable / auth failure / etc. — best-effort background

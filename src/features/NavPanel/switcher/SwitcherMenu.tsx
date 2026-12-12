@@ -108,7 +108,7 @@ const SwitcherMenu = memo<SwitcherMenuProps>(
             autoFocus
             className={styles.searchInput}
             placeholder={searchPlaceholder}
-            prefix={<Icon color={cssVar.colorTextTertiary} icon={SearchIcon} size={14} />}
+            prefix={<Icon color={cssVar.colorTextTertiary} icon={SearchIcon} />}
             size={'small'}
             value={query}
             variant={'borderless'}

@@ -19,6 +19,7 @@ import { useDensityTokens, useHeaderActionSize } from '@/styles/density';
 import { isModifierClick } from '@/utils/navigation';
 
 import BackButton from './components/BackButton';
+import { SIDEBAR_HEADER_PADDING_INLINE } from './constants';
 import { useNavItemMetrics } from './density';
 import ToggleLeftPanelButton from './ToggleLeftPanelButton';
 
@@ -129,11 +130,11 @@ const SideBarHeaderLayout = memo<SideBarHeaderLayoutProps>(
         flex={'none'}
         height={headerHeight + topInset}
         justify={'space-between'}
-        paddingInline={6}
+        paddingInline={SIDEBAR_HEADER_PADDING_INLINE}
         style={{ paddingBlockStart: topInset }}
       >
         {leftContent}
-        <Flexbox horizontal align={'center'} gap={2} justify={'flex-end'}>
+        <Flexbox horizontal align={'center'} flex={'none'} gap={2} justify={'flex-end'}>
           {showTogglePanelButton && <ToggleLeftPanelButton />}
           {right}
         </Flexbox>

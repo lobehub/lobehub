@@ -9,8 +9,13 @@ import {
   SELF_FEEDBACK_INTENT_IDENTIFIER,
   shouldExposeSelfFeedbackIntentTool,
 } from '@lobechat/builtin-tool-self-iteration';
-import { getUnavailableBuiltinToolIds, runtimeManagedToolIds } from '@lobechat/builtin-tools';
+import {
+  AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS,
+  getUnavailableBuiltinToolIds,
+  runtimeManagedToolIds,
+} from '@lobechat/builtin-tools';
 import { getFeatureDisabledToolIds } from '@lobechat/builtin-tools/featureGates';
+import { isOptInCustomPlugin } from '@lobechat/const';
 import type {
   AgentGroupConfig,
   LobeToolManifest,
@@ -30,7 +35,13 @@ import {
   resolveInvocationToolIds,
 } from '@lobechat/mecha';
 import type { BuiltinToolResolveContext, FrozenCredentialFacts } from '@lobechat/types';
-import { getActivePluginIds, manifestBaseIdentifier, resolveToolMode } from '@lobechat/types';
+import {
+  getActivePluginIds,
+  getOptedInPluginIds,
+  manifestBaseIdentifier,
+  normalizeBuiltinToolIdentifier,
+  resolveToolMode,
+} from '@lobechat/types';
 import debug from 'debug';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
@@ -47,6 +58,7 @@ import { isAgentSignalEnabledForUser } from '@/server/services/agentSignal/featu
 import { resolveUnsupportedMessageApis } from '@/server/services/bot/platforms/messageCapabilities';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
+import { buildPluginMcpParams } from '@/server/services/mcp/pluginParams';
 
 import { buildAllowedBuiltinTools } from '../../deviceToolRegistry';
 import { applyFrozenEvalManifests } from '../../evalGate/frozenManifests';
@@ -64,7 +76,11 @@ import {
 import { resolveDevicePlan } from './devicePlan';
 import { resolveModelContext, startModelMetadataRead } from './modelFacts';
 import { readCredentialFacts, startToolReads } from './reads';
-import { resolveOperationGroup, resolveTurnScopedPluginIds } from './turnContext';
+import {
+  collectSelectedToolIds,
+  resolveOperationGroup,
+  resolveTurnScopedPluginIds,
+} from './turnContext';
 import type { ToolDiscoveryDeps, ToolDiscoveryInput, ToolDiscoveryResult } from './types';
 
 export type { ToolDiscoveryDeps, ToolDiscoveryInput, ToolDiscoveryResult } from './types';
@@ -148,6 +164,12 @@ export const discoverTools = async (
   const toolSourceMap: Record<string, ToolSource> = {};
   const toolExecutorMap: Record<string, ToolExecutor> = {};
   let onlineDevices: DeviceAttachment[] = [];
+  // Managed cloud devices without a live connection: always online for the
+  // model (listed in the device tool's prompt), not for routing.
+  let sleepingCloudDevices: DeviceAttachment[] = [];
+  // The caller's own personal devices a workspace run offers the model in the
+  // device tool's prompt; never part of routing's online set.
+  let selectablePersonalDevices: DeviceAttachment[] = [];
   let activeDeviceId: string | undefined;
   let activeDeviceScope: 'personal' | 'workspace' | undefined;
   let executionPlan: ExecutionPlan | undefined;
@@ -178,30 +200,56 @@ export const discoverTools = async (
   let composioManifests: LobeToolManifest[] = [];
   let connectorManifests: ReturnType<typeof buildConnectorManifests> = [];
 
-  // `selectedToolIds` are the user's @-mention picks for this turn; merged in
-  // (deduped) alongside the agent's pinned plugins and any internal
-  // `additionalPluginIds` so a mentioned-but-not-pinned tool (e.g. a custom MCP
-  // connector) is both queried for manifests and enabled by the tools engine.
+  // `selectedToolIds` are the user's @-mention picks for this turn plus any
+  // selections persisted on earlier user turns in the topic; merged in
+  // (deduped) alongside the agent's configured plugins and any internal
+  // `additionalPluginIds` so a mentioned-but-not-enabled tool (e.g. a custom MCP
+  // connector or `lobe-agent-management` from an earlier @agent mention) stays
+  // enabled across follow-up turns in the same conversation.
+  let historyMessagesCache: any[] | undefined;
+  const readHistoryMessages = async () => {
+    historyMessagesCache ??= await loadHistoryMessages();
+    return historyMessagesCache;
+  };
   const isGoalTurn = isGoalPrompt(prompt);
+  const isInGroupMember = appContext?.orchestrationRole === 'member' && !appContext?.threadId;
+  const historyMessages =
+    disableTools || exclusivePluginIds || isGoalTurn || isInGroupMember
+      ? []
+      : await readHistoryMessages();
+  const effectiveSelectedToolIds = collectSelectedToolIds(historyMessages, selectedToolIds, {
+    hasMentionedAgents,
+    isGroupConversation: !!appContext?.groupId,
+    isInGroupMember,
+    resolvedAgentId,
+  });
+  const toolMode = resolveToolMode(agentConfig.chatConfig);
+  const configuredPluginIds =
+    toolMode === 'agent'
+      ? getActivePluginIds(agentConfig?.plugins)
+      : getOptedInPluginIds(agentConfig?.plugins);
+  // Skills ids saved before the rename (`lobe-skills`) resolve to the current
+  // one; agent configs already do so through `parsePluginEntry`.
   let agentPlugins: string[] = exclusivePluginIds
-    ? [...new Set(exclusivePluginIds)]
+    ? [...new Set(exclusivePluginIds.map(normalizeBuiltinToolIdentifier))]
     : isGoalTurn
       ? [GoalIdentifier]
       : [
           ...new Set([
-            // An agent that pinned the goal or dashboard tool before its
+            // An agent that enabled the goal or dashboard tool before its
             // rename still carries the legacy id; resolve it to the current one.
-            ...getActivePluginIds(agentConfig?.plugins).map((id) =>
+            ...configuredPluginIds.map((id) =>
               isGoalIdentifier(id)
                 ? GoalIdentifier
                 : isDashboardIdentifier(id)
                   ? DashboardIdentifier
                   : id,
             ),
-            ...(additionalPluginIds || []),
-            ...(selectedToolIds || []),
-            ...(hasMentionedAgents ? ['lobe-agent-management'] : []),
-            ...(shareGate ? getShareGrantActivatedPluginIds(shareGate) : []),
+            ...[
+              ...(additionalPluginIds || []),
+              ...effectiveSelectedToolIds,
+              ...(shareGate ? getShareGrantActivatedPluginIds(shareGate) : []),
+            ].map(normalizeBuiltinToolIdentifier),
           ]),
         ];
 
@@ -221,15 +269,13 @@ export const discoverTools = async (
   // Connected tools are discoverable by default in ordinary agent runs.
   // An exact toolset (verify agent, goal supervisor) names
   // its tools itself, so the agent's switches do not apply to it.
-  const optedInIds = [...getActivePluginIds(agentConfig?.plugins), ...(ctx.autoSkillIds ?? [])];
-  const discoverByDefault =
-    resolveToolMode(agentConfig.chatConfig) === 'agent' && !evalConnectorSnapshots;
-  const connectorActivation =
+  const optedInIds = [...getOptedInPluginIds(agentConfig?.plugins), ...(ctx.autoSkillIds ?? [])];
+  const discoverByDefault = toolMode === 'agent' && !evalConnectorSnapshots;
+  const connectorActivationRequest =
     exclusivePluginIds || isGoalTurn
       ? undefined
-      : resolveConnectorActivation({
+      : {
           disabledIds: disabledPluginIds,
-          discoverByDefault,
           hasActivator: hasConnectorActivator(
             agentConfig.chatConfig,
             agentPlugins,
@@ -238,12 +284,18 @@ export const discoverTools = async (
           optedInIds,
           turnIds: [
             ...(additionalPluginIds || []),
-            ...(selectedToolIds || []),
+            ...effectiveSelectedToolIds.filter((id) => id !== 'lobe-agent-management'),
             ...(shareGate ? getShareGrantActivatedPluginIds(shareGate) : []),
             // An eval binds its connectors to the run by snapshot.
             ...boundConnectorIds,
           ],
-        });
+        };
+  const connectorActivation =
+    connectorActivationRequest &&
+    resolveConnectorActivation({ ...connectorActivationRequest, discoverByDefault });
+  // The rule for a user-defined MCP: the same request without default discovery.
+  const optInConnectorActivation =
+    connectorActivationRequest && resolveConnectorActivation(connectorActivationRequest);
   // The connectors resolved straight into the invocation set. One that is on
   // is found on demand instead, so it is read with the discoverable ones.
   const injectedConnectorCandidateIds = connectorActivation
@@ -277,8 +329,12 @@ export const discoverTools = async (
     : startToolReads(deps, {
         agentConfig,
         attachedFileIds,
+        // The builtins a share run always gets are never connectors; leaving
+        // them out keeps an ungranted share from reading connector rows.
         candidateIds: injectedConnectorCandidateIds.filter(
-          (identifier) => !boundConnectorIds.has(identifier),
+          (identifier) =>
+            !boundConnectorIds.has(identifier) &&
+            !AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS.has(identifier),
         ),
         // Bound eval tools must not auto-discover unrelated credential-bearing
         // connectors. This limits reads only; progressive activation remains enabled.
@@ -287,6 +343,7 @@ export const discoverTools = async (
         isGoalTurn,
         // A share run reads what the share grants instead.
         disabledPluginIds,
+        optedInIds: new Set(optedInIds),
         optedInExtensionIds:
           connectorActivation && !shareGate && !discoverByDefault
             ? new Set(optedInIds.filter((identifier) => !disabledPluginIds.includes(identifier)))
@@ -296,6 +353,7 @@ export const discoverTools = async (
         resolvedAgentId,
         shareGate,
         shareGrantedExtensionIds,
+        sourceDeviceId: ctx.userMessageMetadata?.sourceDevice?.id,
         topicId: ctx.topicId,
       });
 
@@ -323,11 +381,16 @@ export const discoverTools = async (
     // A share run is cut to its grants above instead.
     const isConnectorOn = (identifier: string) =>
       !connectorActivation || !!shareGate || connectorActivation.isAllowed(identifier);
+    // A user-defined MCP is on only when the agent turned it on or the turn
+    // brings it in, whatever the mode: default discovery does not reach it.
+    const isOptInConnectorOn = (identifier: string) =>
+      !optInConnectorActivation || !!shareGate || optInConnectorActivation.isAllowed(identifier);
     const installedPlugins = (await toolReads.installedPlugins).filter(
       (p) =>
         !boundConnectorIds.has(p.identifier) &&
         !disabledPluginIdSet.has(p.identifier) &&
         isConnectorOn(p.identifier) &&
+        (!isOptInCustomPlugin(p, agentConfig.createdAt) || isOptInConnectorOn(p.identifier)) &&
         (!shareGrantedExtensionIds || shareGrantedExtensionIds.has(p.identifier)),
     );
     log(
@@ -401,9 +464,14 @@ export const discoverTools = async (
     // PENDING/EXPIRED row through here exposes the full tool schema with no
     // Composio source, so every call falls to the builtin executor and fails
     // as "not implemented".
-    let pluginsWithoutConnectors = installedPlugins.filter(
-      (p) => !connectorIdentifierSet.has(p.identifier) && !p.customParams?.composio,
-    );
+    let pluginsWithoutConnectors = installedPlugins
+      .filter((p) => !connectorIdentifierSet.has(p.identifier) && !p.customParams?.composio)
+      .map((plugin) => {
+        const mcpParams = buildPluginMcpParams(plugin);
+        return mcpParams && plugin.manifest
+          ? { ...plugin, manifest: { ...plugin.manifest, type: 'mcp' as const, mcpParams } }
+          : plugin;
+      });
     log('execAgent: got %d connector manifests', connectorManifests.length);
 
     // 5b. Get model abilities from model-bank for function calling support check
@@ -457,7 +525,15 @@ export const discoverTools = async (
     const gatewayConfigured = deviceGateway.isConfigured;
     const agentBoundDeviceId = agentConfig.agencyConfig?.boundDeviceId;
     const boundDeviceId = topicBoundDeviceId || agentBoundDeviceId;
-    onlineDevices = await toolReads.devicePool;
+    let soleOwnDeviceId: string | undefined;
+    let selectablePersonal: DeviceAttachment[] | undefined;
+    ({
+      online: onlineDevices,
+      selectablePersonal,
+      sleepingCloud: sleepingCloudDevices,
+      soleOwnDeviceId,
+    } = await toolReads.devicePool);
+    selectablePersonalDevices = selectablePersonal ?? [];
     const deviceOnline = onlineDevices.length > 0;
 
     const toolsContext: ServerAgentToolsContext = {
@@ -498,8 +574,9 @@ export const discoverTools = async (
           attachedFileTypes: await toolReads.attachedFileTypes,
           externalFileTypes: rawExternalFileTypes,
           isBotConversation,
+          isProjectConversation: !!appContext?.projectId,
           isProjectCoordinator: projectScope.isCoordinator,
-          loadHistoryMessages,
+          loadHistoryMessages: readHistoryMessages,
           modelMediaCapabilities,
         })),
       ]),
@@ -543,6 +620,7 @@ export const discoverTools = async (
       boundDeviceId,
       gatewayConfigured,
       onlineDevices,
+      soleOwnDeviceId,
     });
     executionPlan = devicePlan.executionPlan;
     activeDeviceId = devicePlan.activeDeviceId;
@@ -843,7 +921,11 @@ export const discoverTools = async (
   if (canUseDevice && toolManifestMap[RemoteDeviceManifest.identifier]) {
     toolManifestMap[RemoteDeviceManifest.identifier] = {
       ...toolManifestMap[RemoteDeviceManifest.identifier],
-      systemRole: generateSystemPrompt(onlineDevices),
+      systemRole: generateSystemPrompt([
+        ...onlineDevices,
+        ...sleepingCloudDevices,
+        ...selectablePersonalDevices,
+      ]),
     };
   }
 
@@ -873,6 +955,7 @@ export const discoverTools = async (
     agentPlugins,
     builtinModels,
     composioManifests,
+    configuredPluginIds,
     connectorManifests,
     connectorOwnershipNote,
     executionPlan,

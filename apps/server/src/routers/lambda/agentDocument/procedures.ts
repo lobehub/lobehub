@@ -10,7 +10,7 @@ import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { createDocumentWorkRegistrar } from '@/server/services/agentDocuments/documentWork';
 import { AgentDocumentVfsService } from '@/server/services/agentDocumentVfs';
 import { AgentDocumentVfsError } from '@/server/services/agentDocumentVfs/errors';
-import { SkillManagementDocumentService } from '@/server/services/skillManagement';
+import { SkillManagementService } from '@/server/services/skillManagement';
 import { SystemAgentService } from '@/server/services/systemAgent';
 
 const agentDocumentVfsErrorToTRPCCode = (
@@ -60,7 +60,7 @@ export const agentDocumentProcedure = wsCompatProcedure.use(serverDatabase).use(
       agentDocumentModel: new AgentDocumentModel(ctx.serverDB, ctx.userId, wsId),
       agentDocumentService: new AgentDocumentsService(ctx.serverDB, ctx.userId, wsId),
       agentDocumentVfsService: new AgentDocumentVfsService(ctx.serverDB, ctx.userId, wsId),
-      skillManagementService: new SkillManagementDocumentService(ctx.serverDB, ctx.userId, wsId),
+      skillManagementService: new SkillManagementService(ctx.serverDB, ctx.userId, wsId),
       systemAgentService: new SystemAgentService(ctx.serverDB, ctx.userId, wsId),
       documentWorkRegistrar: createDocumentWorkRegistrar({
         db: ctx.serverDB,

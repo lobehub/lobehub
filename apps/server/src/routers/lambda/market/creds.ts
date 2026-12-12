@@ -4,11 +4,13 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { z } from 'zod';
 
+import { type CredentialChange, onCredentialChanged } from '@/business/server/credentialVault';
 import { withRbacPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { cloudWorkspaceAuth } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { marketUserInfo, requireMarketAuth, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { MarketService } from '@/server/services/market';
+import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import {
   getSandboxProviderKind,
   MarketSandboxProvider,
@@ -18,6 +20,10 @@ import {
   mergeCredsEnvListing,
   resolveInjectedEnvVarsByKey,
 } from '@/server/services/sandbox/credsEnv';
+import { SandboxExecutionBlockedError } from '@/server/services/sandbox/errors';
+import { resolveCredKey } from '@/server/utils/credKey';
+
+import { throwSandboxExecutionBlocked } from '../_helpers/sandboxExecutionBlocked';
 
 const log = debug('lambda-router:market:creds');
 
@@ -70,6 +76,26 @@ const credsProcedure = publicProcedure
 const credsManageProcedure = credsProcedure.use(withRbacPermission('workspace:update:all'));
 
 /**
+ * Tell the deployment a credential was deleted or its values replaced. Runs after the change
+ * succeeded and never fails it.
+ */
+const notifyCredentialChanged = async (
+  ctx: { userId?: string | null; workspaceId?: string | null },
+  change: Pick<CredentialChange, 'credentialId' | 'key' | 'reason'>,
+) => {
+  if (!ctx.userId) return;
+  try {
+    await onCredentialChanged({
+      ...change,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId ?? undefined,
+    });
+  } catch (error) {
+    log('onCredentialChanged error: %O', error);
+  }
+};
+
+/**
  * The active workspace's organization, for share operations that act on one
  * of a credential's shares. Outside a workspace no org is sent, which Market
  * accepts while the credential has a single share.
@@ -85,7 +111,8 @@ export const credsRouter = router({
         description: z.string().optional(),
         fileHashId: z.string().length(64),
         fileName: z.string().min(1),
-        key: z.string().min(1).max(100),
+        /** Generated from the name when omitted; only agents and skills pass a fixed key. */
+        key: z.string().max(100).optional(),
         name: z.string().min(1).max(255),
       }),
     )
@@ -93,7 +120,10 @@ export const credsRouter = router({
       log('createFile input: %O', { ...input, fileHashId: '[HIDDEN]' });
 
       try {
-        const result = await ctx.marketService.market.creds.createFile(input);
+        const result = await ctx.marketService.market.creds.createFile({
+          ...input,
+          key: resolveCredKey(input),
+        });
         log('createFile success: id=%d', result.id);
         return result;
       } catch (error) {
@@ -111,7 +141,8 @@ export const credsRouter = router({
     .input(
       z.object({
         description: z.string().optional(),
-        key: z.string().min(1).max(100),
+        /** Generated from the name when omitted; only agents and skills pass a fixed key. */
+        key: z.string().max(100).optional(),
         name: z.string().min(1).max(255),
         type: z.enum(['kv-env', 'kv-header']),
         values: z.record(z.string(), z.string()),
@@ -121,7 +152,10 @@ export const credsRouter = router({
       log('createKV input: %O', { ...input, values: '[HIDDEN]' });
 
       try {
-        const result = await ctx.marketService.market.creds.createKV(input);
+        const result = await ctx.marketService.market.creds.createKV({
+          ...input,
+          key: resolveCredKey(input),
+        });
         log('createKV success: id=%d', result.id);
         return result;
       } catch (error) {
@@ -139,7 +173,8 @@ export const credsRouter = router({
     .input(
       z.object({
         description: z.string().optional(),
-        key: z.string().min(1).max(100),
+        /** Generated from the name when omitted; only agents and skills pass a fixed key. */
+        key: z.string().max(100).optional(),
         name: z.string().min(1).max(255),
         oauthConnectionId: z.number(),
       }),
@@ -148,7 +183,10 @@ export const credsRouter = router({
       log('createOAuth input: %O', input);
 
       try {
-        const result = await ctx.marketService.market.creds.createOAuth(input);
+        const result = await ctx.marketService.market.creds.createOAuth({
+          ...input,
+          key: resolveCredKey(input),
+        });
         log('createOAuth success: id=%d', result.id);
         return result;
       } catch (error) {
@@ -170,6 +208,7 @@ export const credsRouter = router({
       try {
         const result = await ctx.marketService.market.creds.delete(input.id);
         log('delete success');
+        await notifyCredentialChanged(ctx, { credentialId: input.id, reason: 'deleted' });
         return result;
       } catch (error) {
         log('delete error: %O', error);
@@ -190,6 +229,7 @@ export const credsRouter = router({
       try {
         const result = await ctx.marketService.market.creds.deleteByKey(input.key);
         log('deleteByKey success');
+        await notifyCredentialChanged(ctx, { key: input.key, reason: 'deleted' });
         return result;
       } catch (error) {
         log('deleteByKey error: %O', error);
@@ -394,6 +434,7 @@ export const credsRouter = router({
         const sandbox =
           input.sandbox && ctx.userId
             ? await resolveSandboxSessionConfig({
+                forExecution: true,
                 // Direct client call, so the caller is always acting as themselves.
                 isShareVisitorRun: false,
                 serverDB: ctx.serverDB,
@@ -462,6 +503,7 @@ export const credsRouter = router({
         return { ...result, envVarsByKey };
       } catch (error) {
         log('inject error: %O', error);
+        if (error instanceof SandboxExecutionBlockedError) throwSandboxExecutionBlocked(error);
         throw new TRPCError({
           cause: error,
           code: 'INTERNAL_SERVER_ERROR',
@@ -539,28 +581,9 @@ export const credsRouter = router({
    * server-mode runs read the same list.
    */
   listForContext: credsProcedure.query(async ({ ctx }) => {
-    const result = ctx.workspaceId
-      ? await ctx.marketService.market.organizations.creds({ workspaceId: ctx.workspaceId }).list()
-      : await ctx.marketService.market.creds.list();
-    const creds = (result.data ?? []) as Array<{
-      description?: string;
-      key: string;
-      name: string;
-      ownerDisplayName?: string;
-      ownerType?: 'organization' | 'user';
-      type: string;
-    }>;
+    const creds = await listCredentialFacts(ctx.marketService.market, ctx.workspaceId);
     log('listForContext success: %d credentials (workspace=%s)', creds.length, ctx.workspaceId);
-    return {
-      data: creds.map((cred) => ({
-        description: cred.description,
-        key: cred.key,
-        name: cred.name,
-        ownerDisplayName: cred.ownerDisplayName,
-        ownerType: cred.ownerType,
-        type: cred.type,
-      })),
-    };
+    return { data: creds };
   }),
 
   listOAuthConnections: credsManageProcedure.query(async ({ ctx }) => {
@@ -626,6 +649,8 @@ export const credsRouter = router({
       try {
         const result = await ctx.marketService.market.creds.update(id, data);
         log('update success');
+        if (data.values)
+          await notifyCredentialChanged(ctx, { credentialId: id, reason: 'rotated' });
         return result;
       } catch (error) {
         log('update error: %O', error);

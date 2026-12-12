@@ -32,16 +32,15 @@ export { GoalContextSyntheticInjector } from './GoalContextSyntheticInjector';
 export { GroupAgentBuilderContextInjector } from './GroupAgentBuilderContextInjector';
 export { GroupContextInjector } from './GroupContextInjector';
 export { HistorySummaryProvider } from './HistorySummary';
+export { A2UI_TOOL_ID, InlineVisualsProvider } from './InlineVisualsProvider';
 export { KnowledgeInjector } from './KnowledgeInjector';
 export { LocalSystemToolSnapshotInjector } from './LocalSystemToolSnapshotInjector';
 export { ModelInfoProvider } from './ModelInfoProvider';
-export { OnboardingActionHintInjector } from './OnboardingActionHintInjector';
-export { OnboardingContextInjector } from './OnboardingContextInjector';
-export { OnboardingSyntheticStateInjector } from './OnboardingSyntheticStateInjector';
 export { PlanInjector } from './PlanInjector';
 export { ProjectContextInjector } from './ProjectContextInjector';
 export { ProjectInstructionsInjector } from './ProjectInstructionsInjector';
 export { RuntimeAdditionalContextProvider } from './RuntimeAdditionalContextProvider';
+export { SandboxChangesInjector } from './SandboxChangesInjector';
 export {
   formatSelectedSkills,
   formatSelectedSkillsContext,
@@ -52,6 +51,7 @@ export {
   formatSelectedToolsContext,
   SelectedToolInjector,
 } from './SelectedToolInjector';
+export { SkillChangesInjector } from './SkillChangesInjector';
 export { selectActivatedSkills, SkillContextProvider } from './SkillContextProvider';
 export {
   extractSkillImportRoutes,
@@ -59,12 +59,27 @@ export {
   SKILL_STORE_TOOL_ID,
   SkillImportRouteInjector,
 } from './SkillImportRouteInjector';
+export {
+  diffSkillIndex,
+  formatSkillChanges,
+  noteSkillChanges,
+  resolveSkillIndex,
+  reusablePinnedSkillIndex,
+  skillChangesByMessage,
+  skillsFromSnapshot,
+  takeSkillIndexSnapshot,
+} from './SkillIndexSnapshot';
+export { SourceDeviceInjector } from './SourceDeviceInjector';
 export { SystemDateProvider } from './SystemDateProvider';
 export { SystemRoleInjector } from './SystemRoleInjector';
 export { TaskManagerContextInjector } from './TaskManagerContextInjector';
 export { TodoInjector } from './TodoInjector';
 export { ToolDiscoveryProvider } from './ToolDiscoveryProvider';
-export { selectToolPromptManifests, ToolSystemRoleProvider } from './ToolSystemRole';
+export {
+  renderToolInstructions,
+  selectToolPromptManifests,
+  ToolSystemRoleProvider,
+} from './ToolSystemRole';
 export { TopicReferenceContextInjector } from './TopicReferenceContextInjector';
 export { UserMemoryInjector } from './UserMemoryInjector';
 export { WorkspaceContextInjector } from './WorkspaceContextInjector';
@@ -126,14 +141,10 @@ export type {
   GroupMemberInfo as GroupContextMemberInfo,
 } from './GroupContextInjector';
 export type { HistorySummaryConfig } from './HistorySummary';
+export type { InlineVisualsProviderConfig } from './InlineVisualsProvider';
 export type { KnowledgeInjectorConfig } from './KnowledgeInjector';
 export type { LocalSystemToolSnapshotInjectorConfig } from './LocalSystemToolSnapshotInjector';
 export type { ModelInfoProviderConfig } from './ModelInfoProvider';
-export type {
-  OnboardingContext,
-  OnboardingContextInjectorConfig,
-  OnboardingUserInfo,
-} from './OnboardingContextInjector';
 export type { Plan, PlanInjectorConfig } from './PlanInjector';
 export type { ProjectContextInjectorConfig } from './ProjectContextInjector';
 export type {
@@ -141,10 +152,26 @@ export type {
   ProjectInstructionsInjectorConfig,
 } from './ProjectInstructionsInjector';
 export type { RuntimeAdditionalContextProviderConfig } from './RuntimeAdditionalContextProvider';
+export type {
+  SandboxChangesByMessage,
+  SandboxChangesInjectorConfig,
+} from './SandboxChangesInjector';
 export type { SelectedSkillInjectorConfig } from './SelectedSkillInjector';
 export type { SelectedToolInjectorConfig } from './SelectedToolInjector';
+export type { SkillChangesInjectorConfig } from './SkillChangesInjector';
 export type { SkillContextProviderConfig, SkillMeta } from './SkillContextProvider';
 export type { SkillImportRoute, SkillImportRouteInjectorConfig } from './SkillImportRouteInjector';
+export type {
+  ResolvedSkillIndex,
+  ResolveSkillIndexInput,
+  SkillChangesByMessage,
+  SkillIndexChange,
+  SkillIndexChangeKind,
+  SkillIndexNote,
+  SkillIndexRow,
+  SkillIndexSnapshot,
+} from './SkillIndexSnapshot';
+export type { SourceDeviceInjectorConfig } from './SourceDeviceInjector';
 export type { SystemDateProviderConfig } from './SystemDateProvider';
 export type { SystemRoleInjectorConfig } from './SystemRoleInjector';
 export type { TaskManagerContextInjectorConfig } from './TaskManagerContextInjector';

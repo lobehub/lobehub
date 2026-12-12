@@ -8,7 +8,7 @@ import type { LobeChatDatabase } from '@/database/type';
 
 export type ProjectReviewScope = Pick<
   typeof projects.$inferSelect,
-  'id' | 'name' | 'userId' | 'workspaceId'
+  'id' | 'name' | 'userId' | 'visibility' | 'workspaceId'
 >;
 
 export type ProjectReviewRole = ProjectMemberRole;
@@ -22,6 +22,7 @@ export async function findProjectReviewScope(
       id: projects.id,
       name: projects.name,
       userId: projects.userId,
+      visibility: projects.visibility,
       workspaceId: projects.workspaceId,
     })
     .from(projects)

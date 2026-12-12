@@ -95,7 +95,7 @@ const MessengerVerifyPage = memo(() => {
       <Flexbox align="center" className={styles.card} gap={32}>
         {platform && <IconRow platform={platform} />}
         <Heading subtitle={t('verify.signInRequired')} title={t('verify.confirm.title')} />
-        <Button block href={signInUrl} size="large" type="primary">
+        <Button block href={signInUrl} size="large" variant="primary">
           {t('verify.signInCta')}
         </Button>
       </Flexbox>

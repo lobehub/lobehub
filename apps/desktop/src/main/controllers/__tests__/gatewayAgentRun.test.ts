@@ -13,6 +13,8 @@ const createDeps = (ctr: Partial<GatewayAgentRunDeps['heterogeneousAgentCtr']> =
       ...ctr,
     },
     platformTasks: new Map(),
+    // Never read this machine's real credential store.
+    resolveAgentCredential: vi.fn().mockResolvedValue({ kind: 'none' }),
   }) as unknown as GatewayAgentRunDeps;
 
 const request = (extra: Record<string, unknown> = {}) =>
@@ -33,7 +35,23 @@ describe('executeGatewayAgentRun', () => {
     expect(await executeGatewayAgentRun(request(), deps)).toEqual({ status: 'accepted' });
     expect(deps.heterogeneousAgentCtr.listClaudeCodeAccounts).not.toHaveBeenCalled();
     expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
-      expect.objectContaining({ accountEnv: {}, jwt: 'dispatch-jwt' }),
+      expect.objectContaining({
+        accountEnv: {
+          CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1',
+          CLAUDE_CODE_ENTRYPOINT: 'lobehub',
+        },
+        jwt: 'dispatch-jwt',
+      }),
+    );
+  });
+
+  it('passes the Claude Code launch source opt-out to the embedded CLI', async () => {
+    const deps = createDeps();
+
+    await executeGatewayAgentRun(request({ claudeCodeEntrypoint: '' }), deps);
+
+    expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
+      expect.objectContaining({ accountEnv: { CLAUDE_CODE_ENTRYPOINT: '' } }),
     );
   });
 
@@ -69,7 +87,13 @@ describe('executeGatewayAgentRun', () => {
     );
 
     expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
-      expect.objectContaining({ accountEnv: { CLAUDE_CONFIG_DIR: '/profiles/acc-pinned' } }),
+      expect.objectContaining({
+        accountEnv: {
+          CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1',
+          CLAUDE_CODE_ENTRYPOINT: 'lobehub',
+          CLAUDE_CONFIG_DIR: '/profiles/acc-pinned',
+        },
+      }),
     );
   });
 
@@ -95,5 +119,71 @@ describe('executeGatewayAgentRun', () => {
       status: 'rejected',
     });
     expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).not.toHaveBeenCalled();
+  });
+
+  it('runs a Codex run on the account the pool pinned when this desktop is signed in to it', async () => {
+    const deps = {
+      ...createDeps(),
+      readCodexIdentity: vi.fn().mockResolvedValue({ externalAccountId: 'seat-a' }),
+    };
+    const routing = { candidates: [{ externalAccountId: 'seat-a' }], mode: 'pinned' };
+
+    expect(
+      await executeGatewayAgentRun(
+        request({ agentType: 'codex', codexAccountRouting: routing }),
+        deps,
+      ),
+    ).toEqual({ status: 'accepted' });
+    expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountEnv: {},
+        // An inherited API key would outrank the pool's subscription login.
+        accountUnsetEnv: ['CODEX_API_KEY', 'OPENAI_API_KEY'],
+        agentType: 'codex',
+      }),
+    );
+  });
+
+  it('rejects a Codex run pinned to an account this desktop is not signed in to', async () => {
+    const deps = {
+      ...createDeps(),
+      readCodexIdentity: vi.fn().mockResolvedValue({ externalAccountId: 'seat-a' }),
+    };
+
+    const ack = await executeGatewayAgentRun(
+      request({
+        agentType: 'codex',
+        codexAccountRouting: {
+          candidates: [{ externalAccountId: 'seat-b', name: 'b@example.com' }],
+          mode: 'pinned',
+        },
+      }),
+      deps,
+    );
+
+    expect(ack).toEqual({ reason: expect.stringContaining('b@example.com'), status: 'rejected' });
+    expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).not.toHaveBeenCalled();
+  });
+
+  it('lets an installed Codex credential outrank the pool routing', async () => {
+    const readCodexIdentity = vi.fn();
+    const deps = {
+      ...createDeps(),
+      readCodexIdentity,
+      resolveAgentCredential: vi
+        .fn()
+        .mockResolvedValue({ env: { CODEX_API_KEY: 'k' }, kind: 'spawn' }),
+    };
+
+    expect(
+      await executeGatewayAgentRun(
+        request({
+          agentType: 'codex',
+          codexAccountRouting: { candidates: [{ externalAccountId: 'seat-b' }], mode: 'pinned' },
+        }),
+        deps,
+      ),
+    ).toEqual({ status: 'accepted' });
+    expect(readCodexIdentity).not.toHaveBeenCalled();
   });
 });

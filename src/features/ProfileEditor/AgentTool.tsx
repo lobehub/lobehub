@@ -1,13 +1,22 @@
 'use client';
 
-import { isOnDemandBuiltinTool, onDemandBuiltinToolIds } from '@lobechat/builtin-tools';
-import { getConnectorCatalog } from '@lobechat/const';
-import { getImplicitBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import {
+  getLegacyDisabledBuiltinToolIds,
+  isOnDemandBuiltinTool,
+  onDemandBuiltinToolIds,
+} from '@lobechat/builtin-tools';
+import { CLI_CONNECTORS, getConnectorCatalog } from '@lobechat/const';
+import {
+  getImplicitBuiltinSkillIds,
+  legacyBuiltinSkillIds,
+} from '@lobechat/mecha/builtinSkillGate';
+import {
+  getBuiltinOverrides,
   getDisabledPluginIds,
   getOptedInPluginIds,
   parsePluginEntry,
   resolveToolMode,
+  setBuiltinPluginMode,
   upsertConnectorEnabled,
   upsertPluginMode,
 } from '@lobechat/types';
@@ -20,6 +29,7 @@ import React, { memo, Suspense, useCallback, useEffect, useMemo, useState } from
 import { useTranslation } from 'react-i18next';
 
 import MarketSkillIcon from '@/components/MarketSkillIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import ActionDropdown from '@/features/ChatInput/ActionBar/components/ActionDropdown';
 import ComposioServerItem from '@/features/ChatInput/ActionBar/Tools/ComposioServerItem';
 import ComposioSkillIcon, {
@@ -30,11 +40,12 @@ import LobehubSkillServerItem from '@/features/ChatInput/ActionBar/Tools/Lobehub
 import MarketAgentSkillPopoverContent from '@/features/ChatInput/ActionBar/Tools/MarketAgentSkillPopoverContent';
 import ToolItem from '@/features/ChatInput/ActionBar/Tools/ToolItem';
 import ToolItemDetailPopover from '@/features/ChatInput/ActionBar/Tools/ToolItemDetailPopover';
+import { useConnectedCliConnectors } from '@/features/ChatInput/ActionBar/Tools/useCliConnectorItems';
 import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';
-import { createSkillStoreModal } from '@/features/SkillStore';
 import {
   getConnectedConnectorIds,
   getConnectorIdentifiers,
+  getOptInConnectorIds,
 } from '@/helpers/toolEngineering/connectorActivation';
 import { useFetchInstalledPlugins } from '@/hooks/useFetchInstalledPlugins';
 import { usePermission } from '@/hooks/usePermission';
@@ -49,6 +60,10 @@ import {
   pluginSelectors,
 } from '@/store/tool/selectors';
 import { agentSkillListResource } from '@/store/tool/slices/agentSkills/projection';
+import {
+  legacyDisabledBuiltinSkillsForRun,
+  runtimeUninstalledBuiltinTools,
+} from '@/store/tool/slices/builtin/projection';
 import type { LobeToolMetaWithAvailability } from '@/store/tool/slices/builtin/selectors';
 import { connectorSelectors } from '@/store/tool/slices/connector';
 
@@ -130,7 +145,6 @@ const AgentTool = memo<AgentToolProps>(
     const activeAgentId = useAgentStore((s) => s.activeAgentId);
     const effectiveAgentId = agentId || activeAgentId || '';
     const config = useAgentStore(agentSelectors.getAgentConfigById(effectiveAgentId), isEqual);
-    const isManualSkillMode = config?.chatConfig?.skillActivateMode === 'manual';
     // Workspace General access on this agent. A private agent is creator-only and
     // has no shared access row, so skip the query for it (same shape as the
     // prompt editor's gate). Only the automatic stale-plugin cleanup below reads
@@ -145,7 +159,12 @@ const AgentTool = memo<AgentToolProps>(
 
     // A connector is two-state: this page turns it on (found on demand) or off, never pinned.
     const connectorIdList = useToolStore(getConnectorIdentifiers, isEqual);
-    const connectorIds = useMemo(() => new Set(connectorIdList), [connectorIdList]);
+    // A CLI connector (Feishu) switches like any connected app, though no store lists it.
+    const connectorIds = useMemo(
+      () => new Set([...connectorIdList, ...CLI_CONNECTORS.map((c) => c.identifier)]),
+      [connectorIdList],
+    );
+    const connectedCliConnectors = useConnectedCliConnectors();
     const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
     const installedPluginList = useToolStore(pluginSelectors.installedPluginMetaList, isEqual);
 
@@ -157,21 +176,34 @@ const AgentTool = memo<AgentToolProps>(
     );
     const profileBuiltinList = useToolStore(
       useAllMetaList
-        ? builtinToolSelectors.installedProfileConfigurableMetaList({
-            isManualMode: isManualSkillMode,
-          })
+        ? builtinToolSelectors.installedProfileConfigurableMetaList
         : builtinToolSelectors.metaList,
       isEqual,
     );
-    const connectedIds = useToolStore(
-      (s) => getConnectedConnectorIds(s, effectiveAgentId),
-      isEqual,
+    const createdAt = useAgentStore((s) => s.agentMap?.[effectiveAgentId]?.createdAt);
+    // A user-defined MCP is left out unless this agent predates opt-in along with the MCP.
+    const storeConnectedIds = useToolStore((s) => {
+      const optIn = new Set(getOptInConnectorIds(s, effectiveAgentId, createdAt));
+      return getConnectedConnectorIds(s, effectiveAgentId).filter((id) => !optIn.has(id));
+    }, isEqual);
+    const connectedIds = useMemo(
+      () => [...storeConnectedIds, ...connectedCliConnectors.map((c) => c.identifier)],
+      [storeConnectedIds, connectedCliConnectors],
     );
     const installedBuiltinSkills = useToolStore(
       builtinToolSelectors.installedBuiltinSkills,
       isEqual,
     );
-    const createdAt = useAgentStore((s) => s.agentMap[effectiveAgentId]?.createdAt);
+    const legacyDisabledBuiltins = useToolStore(
+      (state) => [
+        ...legacyDisabledBuiltinSkillsForRun(state, config?.plugins),
+        ...getLegacyDisabledBuiltinToolIds(
+          runtimeUninstalledBuiltinTools(state),
+          getBuiltinOverrides(config?.plugins),
+        ),
+      ],
+      isEqual,
+    );
     const implicitSkills = getImplicitBuiltinSkillIds(createdAt, config?.chatConfig);
     const implicitToolIds = useMemo(
       () =>
@@ -192,16 +224,18 @@ const AgentTool = memo<AgentToolProps>(
         implicitSkills,
       ],
     );
+    const disabledToolIds = useMemo(
+      () => new Set([...getDisabledPluginIds(config?.plugins), ...legacyDisabledBuiltins]),
+      [config?.plugins, legacyDisabledBuiltins],
+    );
     const enabledIds = useMemo(() => {
       const ids = new Set([...implicitToolIds, ...getOptedInPluginIds(config?.plugins)]);
-      for (const id of getDisabledPluginIds(config?.plugins)) ids.delete(id);
+      for (const id of disabledToolIds) ids.delete(id);
       return ids;
-    }, [implicitToolIds, config?.plugins]);
+    }, [implicitToolIds, config?.plugins, disabledToolIds]);
 
     const nonProfileConfigurableBuiltinToolIds = useToolStore(
-      builtinToolSelectors.nonProfileConfigurableBuiltinToolIds({
-        isManualMode: isManualSkillMode,
-      }),
+      builtinToolSelectors.nonProfileConfigurableBuiltinToolIds,
       isEqual,
     );
     const nonProfileConfigurableBuiltinToolIdentifiers = useMemo(
@@ -303,12 +337,13 @@ const AgentTool = memo<AgentToolProps>(
         await updateAgentConfigById(effectiveAgentId, {
           plugins:
             isOnDemandBuiltinTool(pluginId) ||
-            connectorIds.has(pluginId) ||
-            implicitSkills.includes(pluginId)
-              ? upsertConnectorEnabled(config?.plugins, pluginId, shouldEnable)
-              : shouldEnable && allSkillIdentifiers.has(pluginId)
-                ? upsertConnectorEnabled(config?.plugins, pluginId, true)
-                : upsertPluginMode(config?.plugins, pluginId, shouldEnable ? 'pinned' : 'auto'),
+            installedBuiltinSkills.some((skill) => skill.identifier === pluginId)
+              ? setBuiltinPluginMode(config?.plugins, pluginId, shouldEnable ? 'auto' : 'disabled')
+              : connectorIds.has(pluginId) || implicitSkills.includes(pluginId)
+                ? upsertConnectorEnabled(config?.plugins, pluginId, shouldEnable)
+                : shouldEnable && allSkillIdentifiers.has(pluginId)
+                  ? upsertConnectorEnabled(config?.plugins, pluginId, true)
+                  : upsertPluginMode(config?.plugins, pluginId, shouldEnable ? 'pinned' : 'auto'),
         });
       },
       [
@@ -317,6 +352,7 @@ const AgentTool = memo<AgentToolProps>(
         enabledIds,
         connectorIds,
         implicitSkills,
+        installedBuiltinSkills,
         allSkillIdentifiers,
         config?.plugins,
         updateAgentConfigById,
@@ -418,13 +454,19 @@ const AgentTool = memo<AgentToolProps>(
               ),
               popoverContent: (
                 <ToolItemDetailPopover
-                  icon={<ComposioSkillIcon icon={type.icon} label={type.label} size={36} />}
                   identifier={type.identifier}
                   sourceLabel={type.author}
                   title={type.label}
                   description={t(`tools.composio.servers.${type.identifier}.description` as any, {
                     defaultValue: type.description,
                   })}
+                  icon={
+                    <ComposioSkillIcon
+                      icon={type.icon}
+                      label={type.label}
+                      size={ICON_DISPLAY_SIZE.sm}
+                    />
+                  }
                 />
               ),
             }))
@@ -454,13 +496,19 @@ const AgentTool = memo<AgentToolProps>(
               ),
               popoverContent: (
                 <ToolItemDetailPopover
-                  icon={<LobehubSkillIcon icon={provider.icon} label={provider.label} size={36} />}
                   identifier={provider.id}
                   sourceLabel={provider.author}
                   title={provider.label}
                   description={t(`tools.lobehubSkill.providers.${provider.id}.description` as any, {
                     defaultValue: provider.description,
                   })}
+                  icon={
+                    <LobehubSkillIcon
+                      icon={provider.icon}
+                      label={provider.label}
+                      size={ICON_DISPLAY_SIZE.sm}
+                    />
+                  }
                 />
               ),
             }))
@@ -479,7 +527,11 @@ const AgentTool = memo<AgentToolProps>(
         if (!canEdit) return;
 
         const identifier = typeof pluginId === 'string' ? pluginId : pluginId?.identifier;
-        if (connectorIds.has(identifier) && !implicitToolIds.includes(identifier)) {
+        if (
+          (connectorIds.has(identifier) ||
+            installedBuiltinSkills.some((s) => s.identifier === identifier)) &&
+          !implicitToolIds.includes(identifier)
+        ) {
           await updateAgentConfigById(effectiveAgentId, {
             plugins: upsertPluginMode(config?.plugins, identifier, 'auto'),
           });
@@ -525,7 +577,7 @@ const AgentTool = memo<AgentToolProps>(
                     style={{ flex: 'none', marginInlineEnd: 0 }}
                   />
                 ) : (
-                  <Icon icon={SkillsIcon} size={36} />
+                  <Icon icon={SkillsIcon} size={ICON_DISPLAY_SIZE.sm} />
                 )
               }
               title={t(`tools.builtins.${skill.identifier}.title` as any, {
@@ -594,7 +646,7 @@ const AgentTool = memo<AgentToolProps>(
           popoverContent: (
             <ToolItemDetailPopover
               description={skill.description}
-              icon={<Icon icon={SkillsIcon} size={36} />}
+              icon={<Icon icon={SkillsIcon} size={ICON_DISPLAY_SIZE.sm} />}
               identifier={skill.identifier}
               sourceLabel={t('skillStore.tabs.custom')}
               title={skill.name}
@@ -711,7 +763,7 @@ const AgentTool = memo<AgentToolProps>(
               title={item.title}
               icon={
                 isMcp ? (
-                  <Icon icon={McpIcon} size={36} />
+                  <Icon icon={McpIcon} size={ICON_DISPLAY_SIZE.sm} />
                 ) : (
                   <Avatar
                     avatar={item.avatar}
@@ -768,7 +820,7 @@ const AgentTool = memo<AgentToolProps>(
             popoverContent: (
               <ToolItemDetailPopover
                 description={connector.mcpServerUrl ?? ''}
-                icon={<Icon icon={McpIcon} size={36} />}
+                icon={<Icon icon={McpIcon} size={ICON_DISPLAY_SIZE.sm} />}
                 identifier={connector.identifier}
                 sourceLabel={t('skillStore.tabs.custom')}
                 title={connector.name || connector.identifier}
@@ -832,7 +884,7 @@ const AgentTool = memo<AgentToolProps>(
         loading={updating}
         size={'small'}
         style={variant === 'list' ? undefined : { color: cssVar.colorTextSecondary }}
-        type={'text'}
+        variant={'ghost'}
       >
         {kind === 'tools'
           ? t('settingAgent.agentTools.add')
@@ -845,7 +897,8 @@ const AgentTool = memo<AgentToolProps>(
     // ──────────────────────────────────────────────
     // Build the set of all valid identifiers known to the system
     const validIdentifiers = useMemo(() => {
-      const all = new Set(onDemandBuiltinToolIds);
+      // A desktop-only skill is still a valid saved preference when editing on the web.
+      const all = new Set([...onDemandBuiltinToolIds, ...legacyBuiltinSkillIds]);
 
       // 1. Builtin tools (includes Composio metas)
       for (const tool of knownBuiltinList) all.add(tool.identifier);
@@ -947,25 +1000,16 @@ const AgentTool = memo<AgentToolProps>(
       kind,
       allSkillIdentifiers,
     ]);
-    const disabledToolIds = useMemo(
-      () =>
-        new Set(
-          (config?.plugins ?? [])
-            .map((entry) => parsePluginEntry(entry))
-            .filter((entry) => entry.mode === 'disabled')
-            .map((entry) => entry.identifier),
-        ),
-      [config?.plugins],
-    );
     const setPluginEnabled = (pluginId: string, enabled: boolean) => {
       if (!canEdit || !effectiveAgentId) return;
       return updateAgentConfigById(effectiveAgentId, {
         plugins:
-          allSkillIdentifiers.has(pluginId) ||
-          connectorIds.has(pluginId) ||
-          isOnDemandBuiltinTool(pluginId)
-            ? upsertConnectorEnabled(config?.plugins, pluginId, enabled)
-            : upsertPluginMode(config?.plugins, pluginId, enabled ? 'pinned' : 'disabled'),
+          isOnDemandBuiltinTool(pluginId) ||
+          installedBuiltinSkills.some((skill) => skill.identifier === pluginId)
+            ? setBuiltinPluginMode(config?.plugins, pluginId, enabled ? 'auto' : 'disabled')
+            : allSkillIdentifiers.has(pluginId) || connectorIds.has(pluginId)
+              ? upsertConnectorEnabled(config?.plugins, pluginId, enabled)
+              : upsertPluginMode(config?.plugins, pluginId, enabled ? 'pinned' : 'disabled'),
       });
     };
 
@@ -1023,10 +1067,6 @@ const AgentTool = memo<AgentToolProps>(
               items={pickerItems}
               toolsOnly={kind === 'tools'}
               onClose={() => setDropdownOpen(false)}
-              onOpenStore={() => {
-                setDropdownOpen(false);
-                createSkillStoreModal();
-              }}
             />
           )}
           positionerProps={{

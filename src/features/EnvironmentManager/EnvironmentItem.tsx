@@ -20,7 +20,9 @@ import { EyeOffIcon, GlobeIcon, MoreHorizontalIcon, Trash2Icon } from 'lucide-re
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import PrivateLockIcon from '@/components/PrivateLockIcon';
 import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
@@ -254,7 +256,7 @@ const EnvironmentItem = memo<EnvironmentItemProps>((props) => {
       }}
     >
       <div className={cx(styles.iconTile, compact && styles.iconTileCompact)}>
-        <Github size={20} />
+        <Github size={ICON_SIZE.xl} />
       </div>
 
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
@@ -280,6 +282,7 @@ const EnvironmentItem = memo<EnvironmentItemProps>((props) => {
           >
             {environment.name}
           </Text>
+          {environment.workspaceId && environment.visibility === 'private' && <PrivateLockIcon />}
           {environment.description && (
             /* Shrinks a thousand times more readily than the name, the same
                  way the repository yields to the facts on the line below. */

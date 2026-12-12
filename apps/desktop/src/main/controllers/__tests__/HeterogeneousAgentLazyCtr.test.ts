@@ -6,9 +6,9 @@ import type { RemoteServerAuth } from '@/modules/heterogeneousAgent/fileStorePor
 import HeterogeneousAgentCtr from '../HeterogeneousAgentCtr';
 
 const implementationMocks = vi.hoisted(() => ({
-  quota: vi.fn(async (..._args: unknown[]) => ({ status: 'ok', groups: [] })),
   afterAppReady: vi.fn(),
   constructor: vi.fn<(app: App, remoteServerAuth?: RemoteServerAuth) => void>(),
+  quota: vi.fn(async (..._args: unknown[]) => ({ groups: [], status: 'ok' })),
   startSession: vi.fn(async (..._args: unknown[]) => ({ sessionId: 'session-1' })),
 }));
 
@@ -44,13 +44,13 @@ describe('HeterogeneousAgentCtr lazy implementation', () => {
     const controller = new HeterogeneousAgentCtr(app);
     await controller.getAntigravityQuota({
       command: '/custom/agy',
-      force: true,
       env: { HTTPS_PROXY: 'profile-proxy' },
+      force: true,
     });
     expect(implementationMocks.quota).toHaveBeenCalledWith({
       command: '/custom/agy',
+      env: { HTTPS_PROXY: 'profile-proxy', PATH: '/base/bin' },
       force: true,
-      env: { PATH: '/base/bin', HTTPS_PROXY: 'profile-proxy' },
     });
     expect(implementationMocks.constructor).not.toHaveBeenCalled();
   });

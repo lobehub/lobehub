@@ -7,6 +7,9 @@ import { ArrowUp, type LucideProps, RotateCcw, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+import { useUserStore } from '@/store/user';
+import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 import { sx } from '@/styles/sx';
 
 import { ChatInputAction } from '../ActionBar/components/ChatInputAction';
@@ -26,7 +29,7 @@ import { useVoiceMessageRecorder } from './useVoiceMessageRecorder';
 
 const VoiceMessageIcon = ({
   ref,
-  size = 24,
+  size = ICON_SIZE.xxl,
   strokeWidth = 2,
   ...rest
 }: LucideProps & { ref?: React.RefObject<SVGSVGElement | null> }) => (
@@ -127,7 +130,7 @@ export const VoiceMessageControl = memo<VoiceMessageControlProps>(
           type="button"
           onClick={onCancel}
         >
-          <Icon icon={X} size={17} />
+          <Icon icon={X} size={ICON_SIZE.md} />
         </button>
 
         <div {...stylex.props(styles.pill)} data-testid="voice-message-pill">
@@ -185,7 +188,7 @@ export const VoiceMessageControl = memo<VoiceMessageControlProps>(
                 <SendDots hidden={expanded} />
               </span>
               <span {...stylex.props(styles.sendArrow, sendOpen && styles.sendArrowHidden)}>
-                <Icon icon={isRetry ? RotateCcw : ArrowUp} size={18} />
+                <Icon icon={isRetry ? RotateCcw : ArrowUp} size={ICON_SIZE.lg} />
               </span>
             </button>
           </Tooltip>
@@ -205,6 +208,7 @@ VoiceMessageControl.displayName = 'VoiceMessageControl';
 
 const VoiceMessage = memo(() => {
   const { t } = useTranslation('chat');
+  const enableVoiceMessage = useUserStore(userGeneralSettingsSelectors.enableVoiceMessage);
   const agentId = useAgentId();
   const { model, provider } = useEffectiveModel(agentId);
   const fallbackCanRecordVoiceMessage = useVoiceMessageCapability(model, provider, agentId);
@@ -222,7 +226,8 @@ const VoiceMessage = memo(() => {
     s.sendButtonProps,
     s.setActiveAudioInputMode,
   ]);
-  const canRecordVoiceMessage = injectedCanRecordVoiceMessage ?? fallbackCanRecordVoiceMessage;
+  const canRecordVoiceMessage =
+    enableVoiceMessage && (injectedCanRecordVoiceMessage ?? fallbackCanRecordVoiceMessage);
   const isGenerating = Boolean(sendButtonProps?.generating);
   const canUseVoiceMessage = canRecordVoiceMessage && !isGenerating;
   const recorder = useVoiceMessageRecorder();
@@ -265,8 +270,8 @@ const VoiceMessage = memo(() => {
   }, [recorder, setActiveAudioInputMode]);
 
   useEffect(() => {
-    if (isGenerating && isActive) discard();
-  }, [discard, isActive, isGenerating]);
+    if ((isGenerating || !enableVoiceMessage) && isActive) discard();
+  }, [discard, enableVoiceMessage, isActive, isGenerating]);
 
   const commitRecording = useCallback(
     async (captured?: VoiceMessageRecording) => {

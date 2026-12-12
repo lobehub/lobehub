@@ -3,8 +3,7 @@
 import { FilePathDisplay } from '@lobechat/shared-tool-ui/components';
 import { inspectorTextStyles, shinyTextStyles } from '@lobechat/shared-tool-ui/styles';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Icon } from '@lobehub/ui';
-import { cssVar, cx } from '@lobehub/ui';
+import { cssVar, cx, Icon } from '@lobehub/ui';
 import { Check, X } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -31,9 +30,9 @@ export const ExportFileInspector = memo<BuiltinInspectorProps<ExportFileArgs, Ex
         {!isLoading && pluginState !== undefined && (
           <span style={{ marginInlineStart: 4 }}>
             {pluginState.success ? (
-              <Icon color={cssVar.colorSuccess} icon={Check} size={14} />
+              <Icon color={cssVar.colorSuccess} icon={Check} />
             ) : (
-              <Icon color={cssVar.colorError} icon={X} size={14} />
+              <Icon color={cssVar.colorError} icon={X} />
             )}
           </span>
         )}

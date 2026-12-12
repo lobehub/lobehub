@@ -14,11 +14,16 @@ import type { AnthropicCompatibleFactoryOptions } from '../../anthropicCompatibl
 import type { AnthropicCompatibleRuntimeContext } from '../../anthropicCompatible/context';
 import { readableFromAsyncIterable } from '../../streams/protocol';
 import {
+  anchorToolsInToolResults,
+  readChannelToolResultAnchoring,
+} from '../../toolResultAnchoring';
+import {
   initializeAnthropicDiagnostics,
   observeAnthropicStream,
   recordAnthropicNonStreamingResponse,
   recordAnthropicResponseMetadata,
 } from './diagnostics';
+import { prepareAnthropicToolChanges } from './inlineToolChanges';
 import { transformMessageToStream } from './nonStreamToStream';
 import { AnthropicStream, type AnthropicStreamOptions } from './stream';
 
@@ -28,7 +33,8 @@ export const chatViaMessages = async (
   payload: ChatStreamPayload,
   options?: ChatMethodOptions,
 ): Promise<Response> => {
-  if (!factory.chatCompletion?.handlePayload) {
+  const handlePayload = factory.chatCompletion?.handlePayload;
+  if (!handlePayload) {
     throw new Error('Anthropic-compatible runtime requires chatCompletion.handlePayload');
   }
 
@@ -37,7 +43,23 @@ export const chatViaMessages = async (
 
   log('chat called with model: %s, stream: %s', payload.model, payload.stream ?? true);
 
-  const postPayload = await factory.chatCompletion.handlePayload(payload, runtime._options);
+  const anchored =
+    options?.toolActivationPlan &&
+    (readChannelToolResultAnchoring(runtime._options) ??
+      factory.chatCompletion?.anchorToolsInToolResults?.({
+        baseURL: runtime.baseURL,
+        model: payload.model,
+        options: runtime._options,
+      }))
+      ? await anchorToolsInToolResults(payload, options.toolActivationPlan)
+      : payload;
+  const build = (input: ChatStreamPayload) => handlePayload(input, runtime._options);
+  const { body: postPayload, headers } = await prepareAnthropicToolChanges(
+    runtime,
+    anchored,
+    options,
+    build,
+  );
   const shouldStream = postPayload.stream ?? payload.stream ?? true;
   const finalPayload = { ...postPayload, stream: shouldStream };
   const requestPayload = runtime.withMappedRequestModel(finalPayload, payload.model);
@@ -81,7 +103,7 @@ export const chatViaMessages = async (
     sentAt: providerRequestStartedAt,
   });
   const responsePromise = runtime.client.messages.create(providerRequestPayload, {
-    headers: options?.requestHeaders,
+    headers,
     signal: options?.signal,
   });
   /**

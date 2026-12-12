@@ -26,7 +26,7 @@ export const ExecScriptInspector = memo<BuiltinInspectorProps<ExecScriptParams, 
         return (
           <div className={inspectorTextStyles.root}>
             <span className={shinyTextStyles.shinyText}>
-              {t('builtins.lobe-skills.apiName.execScript')}
+              {t('builtins.builtin-skills.apiName.execScript')}
             </span>
           </div>
         );
@@ -34,7 +34,7 @@ export const ExecScriptInspector = memo<BuiltinInspectorProps<ExecScriptParams, 
       return (
         <div className={inspectorTextStyles.root}>
           <span className={shinyTextStyles.shinyText}>
-            {t('builtins.lobe-skills.apiName.execScript')}:{' '}
+            {t('builtins.builtin-skills.apiName.execScript')}:{' '}
           </span>
           <span className={highlightTextStyles.primary}>{description}</span>
         </div>
@@ -52,7 +52,7 @@ export const ExecScriptInspector = memo<BuiltinInspectorProps<ExecScriptParams, 
       <div className={inspectorTextStyles.root}>
         <span style={{ marginInlineStart: 2 }}>
           <span className={cx(isLoading && shinyTextStyles.shinyText)}>
-            {t('builtins.lobe-skills.apiName.execScript')}:{' '}
+            {t('builtins.builtin-skills.apiName.execScript')}:{' '}
           </span>
           {description && <span className={highlightTextStyles.primary}>{description}</span>}
           {isLoading ? null : isStillRunning ? (
@@ -62,13 +62,13 @@ export const ExecScriptInspector = memo<BuiltinInspectorProps<ExecScriptParams, 
               <Check
                 className={stylex.props(styles.statusIcon).className}
                 color={cssVar.colorSuccess}
-                size={14}
+                size="1em"
               />
             ) : (
               <X
                 className={stylex.props(styles.statusIcon).className}
                 color={cssVar.colorError}
-                size={14}
+                size="1em"
               />
             )
           ) : null}

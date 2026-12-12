@@ -1,6 +1,7 @@
 'use client';
 
 import type { TaskTemplateConnectorReference } from '@lobechat/const';
+import { getOptedInPluginIds } from '@lobechat/types';
 import {
   ActionIcon,
   Alert,
@@ -19,6 +20,7 @@ import { PlusIcon, XIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
 import {
   ConnectorConnectionMarketAuthRequiredError,
@@ -27,7 +29,7 @@ import {
 } from '@/features/RecommendTaskTemplates/useConnectorConnection';
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
 import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors } from '@/store/agent/selectors';
+import { agentSelectors } from '@/store/agent/selectors';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useToolStore } from '@/store/tool';
 import { ComposioServerStatus, composioStoreSelectors } from '@/store/tool/slices/composioStore';
@@ -57,7 +59,7 @@ const MARKET_AUTH_TOOLS = [
     authType: 'market',
     avatar: '💻',
     identifier: 'lobe-cloud-sandbox',
-    label: 'Cloud Sandbox',
+    label: 'Cloud sandbox',
   },
 ] satisfies PendingMarketTool[];
 
@@ -225,7 +227,7 @@ const ComposioToolAuthItem = memo<ComposioToolAuthItemProps>(({ tool, onAuthComp
     if (typeof tool.icon === 'string') {
       return <Avatar alt={tool.label} avatar={tool.icon} size={20} style={{ flex: 'none' }} />;
     }
-    return <Icon fill={cssVar.colorText} icon={tool.icon} size={20} />;
+    return <Icon fill={cssVar.colorText} icon={tool.icon} size={ICON_SIZE.xl} />;
   };
 
   const isLoading = isConnecting || isWaitingAuth;
@@ -258,7 +260,7 @@ const ComposioToolAuthItem = memo<ComposioToolAuthItemProps>(({ tool, onAuthComp
         icon={PlusIcon}
         loading={isLoading}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={handleAuthorize}
       >
         {isLoading ? t('toolAuth.authorizing') : t('toolAuth.authorize')}
@@ -311,7 +313,7 @@ const LobehubToolAuthItem = ({ tool }: LobehubToolAuthItemProps) => {
     typeof tool.icon === 'string' ? (
       <Avatar alt={tool.label} avatar={tool.icon} size={20} style={{ flex: 'none' }} />
     ) : (
-      <Icon fill={cssVar.colorText} icon={tool.icon} size={20} />
+      <Icon fill={cssVar.colorText} icon={tool.icon} size={ICON_SIZE.xl} />
     );
 
   return (
@@ -342,7 +344,7 @@ const LobehubToolAuthItem = ({ tool }: LobehubToolAuthItemProps) => {
         icon={PlusIcon}
         loading={isConnecting}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={(event) => {
           event.stopPropagation();
           void handleAuthorize();
@@ -407,7 +409,7 @@ const MarketToolAuthItem = memo<MarketToolAuthItemProps>(({ tool }) => {
         icon={PlusIcon}
         loading={isLoading}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={handleSignIn}
       >
         {isLoading ? t('toolAuth.authorizing') : t('toolAuth.signIn')}
@@ -422,7 +424,10 @@ const ToolAuthAlert = memo(() => {
   const { t } = useTranslation('chat');
 
   const agentId = useConversationStore(contextSelectors.agentId);
-  const plugins = useAgentStore(agentByIdSelectors.getAgentPluginsById(agentId), isEqual);
+  const plugins = useAgentStore(
+    (s) => getOptedInPluginIds(agentSelectors.getAgentConfigById(agentId)(s)?.plugins),
+    isEqual,
+  );
   const isComposioEnabled = useServerConfigStore(serverConfigSelectors.enableComposio);
   const isLobehubSkillEnabled = useServerConfigStore(serverConfigSelectors.enableLobehubSkill);
   const composioServers = useToolStore(composioStoreSelectors.getServers, isEqual);

@@ -10,18 +10,24 @@ import type {
 } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 
+import { getAntigravitySpawnEnv } from '../adapters/antigravity/launch';
+import { parseAntigravityModelCatalog } from '../adapters/antigravity/models';
+import { listCodexModels } from '../adapters/codex/models';
+import { listCopilotAcpModels } from '../adapters/copilot/session';
+import {
+  detectDshCommand,
+  DSH_COMMAND,
+  listDshAcpModels,
+} from '../adapters/deepseekHarness/session';
+import { listDroidAcpModels } from '../adapters/droid/session';
+import { listTraeAcpModels } from '../adapters/trae/session';
+import { isHeterogeneousAgentAuthRequired } from '../config';
+import { AcpRpcResponseError } from '../core/acp/stdioClient';
 import { getHeterogeneousTypeLabel } from '../labels';
-import { AcpRpcResponseError } from '../spawn/acpStdioClient';
 import { resolveCliSpawnPlan } from '../spawn/cliSpawn';
-import { listCopilotAcpModels } from '../spawn/copilotAcpSession';
-import { listDroidAcpModels } from '../spawn/droidAcpSession';
-import { detectDshCommand, DSH_COMMAND, listDshAcpModels } from '../spawn/dshAcpSession';
 import type { ResolvedHeteroCommand } from '../spawn/resolveCliCommand';
 import { resolveHeteroSpawnCommand } from '../spawn/resolveCliCommand';
-import { listTraeAcpModels } from '../spawn/traeAcpSession';
 import { resolveHeteroSpawnCwd } from '../spawn/workingDirectory';
-import { parseAntigravityModelCatalog } from './antigravity';
-import { listCodexModels } from './codex';
 
 const execFilePromise = promisify(execFile);
 // Large catalogs (including Devin's model variants and metadata) exceed 256 KiB.
@@ -314,6 +320,7 @@ const getCatalogErrorMessage = (
   type: ListHeterogeneousAgentModelsParams['type'],
 ): string => {
   const name = getHeterogeneousTypeLabel(type) ?? type;
+  if (code === 'auth_required') return `Sign in to the ${name} CLI on the execution device`;
   if (code === 'cli_not_found') return `${name} CLI was not found`;
   if (code === 'timeout') return `${name} model discovery timed out`;
 
@@ -366,10 +373,11 @@ export const listHeterogeneousAgentModels = async (
   ]
     .filter(Boolean)
     .join(path.delimiter);
-  const env = {
+  const mergedEnv = {
     ...callerEnv,
     ...(mergedPath ? { PATH: mergedPath } : {}),
   };
+  const env = params.type === 'antigravity' ? getAntigravitySpawnEnv(mergedEnv) : mergedEnv;
 
   try {
     if (params.type === 'codex') {
@@ -447,11 +455,11 @@ export const listHeterogeneousAgentModels = async (
               : params.type === 'pi'
                 ? buildPiCatalogArgs(params.args)
                 : ['--list-models'];
-    const spawnPlan = await resolveCliSpawnPlan(resolved.command, args);
+    const spawnPlan = await resolveCliSpawnPlan(resolved.command, args, env as NodeJS.ProcessEnv);
     const { stderr, stdout } = await execFilePromise(spawnPlan.command, spawnPlan.args, {
       cwd,
       encoding: 'utf8',
-      env: env as NodeJS.ProcessEnv,
+      env: spawnPlan.env ?? (env as NodeJS.ProcessEnv),
       maxBuffer: MODEL_CATALOG_MAX_BUFFER,
       timeout: MODEL_CATALOG_TIMEOUT_MS,
       windowsHide: true,
@@ -496,7 +504,12 @@ export const listHeterogeneousAgentModels = async (
       updatedAt,
     };
   } catch (error) {
-    const code = classifyCatalogError(error);
+    const { stderr } = getErrorRecord(error);
+    const code =
+      params.type === 'antigravity' &&
+      isHeterogeneousAgentAuthRequired(params.type, String(stderr ?? ''))
+        ? 'auth_required'
+        : classifyCatalogError(error);
     return {
       error: { code, message: getCatalogErrorMessage(code, params.type) },
       status: 'error',

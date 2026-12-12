@@ -2,17 +2,22 @@
 import { type LobeChatDatabase } from '@lobechat/database';
 import {
   acceptances,
+  agents,
+  projectAgents,
+  projects,
   users,
   verifyRuns,
   workspaceMembers,
   workspaces,
 } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
+import { PROJECT_CREATOR_TRANSFER_FIRST, PROJECT_PRIVATE_TRANSFER } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ProjectModel } from '@/database/models/project';
+import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import {
   cleanupTestUser,
   createTestUser,
@@ -254,6 +259,218 @@ describe('ProjectReviewService', () => {
       await expect(as(adminId).listMembers(projectId)).rejects.toMatchObject({ code: 'FORBIDDEN' });
     });
 
+    it('flags role overrides left behind by members who are no longer in the workspace', async () => {
+      await as(ownerId).setMemberRole(projectId, memberId, 'admin');
+      await db
+        .update(workspaceMembers)
+        .set({ deletedAt: new Date() })
+        .where(eq(workspaceMembers.userId, memberId));
+
+      const result = await as(ownerId).listMembers(projectId);
+      expect(result.creatorLeft).toBe(false);
+      expect(result.members).toEqual([
+        expect.objectContaining({ left: true, user: null, userId: memberId }),
+      ]);
+      // The account still names who is being removed.
+      await db.update(users).set({ fullName: 'Former Teammate' }).where(eq(users.id, memberId));
+      expect((await as(ownerId).listMembers(projectId)).members[0].formerProfile).toMatchObject({
+        name: 'Former Teammate',
+      });
+      // A leftover row grants nothing.
+      await expect(as(memberId).listMembers(projectId)).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+    });
+  });
+
+  describe('transfer and removal', () => {
+    const leave = (userId: string) =>
+      new WorkspaceMemberModel(db, ownerId).removeMember(workspaceId, userId);
+    const ownerOf = async (id: string) =>
+      (await db.select({ userId: projects.userId }).from(projects).where(eq(projects.id, id)))[0]
+        .userId;
+
+    it('hands the project to an active member, and the creator who left can be dropped only then', async () => {
+      await leave(ownerId);
+      expect((await as(adminId).listMembers(projectId)).creatorLeft).toBe(true);
+
+      await expect(as(adminId).removeMember(projectId, ownerId)).rejects.toMatchObject({
+        code: 'PRECONDITION_FAILED',
+        message: PROJECT_CREATOR_TRANSFER_FIRST,
+      });
+
+      await expect(as(adminId).transferProject(projectId, memberId)).resolves.toMatchObject({
+        id: projectId,
+        userId: memberId,
+      });
+      expect(await ownerOf(projectId)).toBe(memberId);
+      const after = await as(adminId).listMembers(projectId);
+      expect(after.creatorLeft).toBe(false);
+      // The former creator has no project record left, so nothing of them remains to remove.
+      expect(after.members).toEqual([]);
+    });
+
+    it('keeps the previous creator on their existing project role', async () => {
+      await as(ownerId).setMemberRole(projectId, ownerId, 'viewer');
+      await as(ownerId).transferProject(projectId, adminId);
+      expect((await as(adminId).listMembers(projectId)).members).toEqual([
+        expect.objectContaining({ left: false, role: 'viewer', userId: ownerId }),
+      ]);
+    });
+
+    it('lets an active creator hand over their own project without the admin role', async () => {
+      const own = await new ProjectModel(db, memberId, workspaceId).create({
+        identifier: 'MINE',
+        name: 'Mine',
+      });
+      await expect(as(memberId).transferProject(own.id, adminId)).resolves.toMatchObject({
+        userId: adminId,
+      });
+      // Once handed over, the member is no longer allowed to move it again.
+      await expect(as(memberId).transferProject(own.id, memberId)).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+    });
+
+    it('ignores the per-user indexes, which only bind personal projects', async () => {
+      await new ProjectModel(db, memberId).create({ identifier: 'SITE', name: 'Personal SITE' });
+      await expect(as(ownerId).transferProject(projectId, memberId)).resolves.toMatchObject({
+        userId: memberId,
+      });
+    });
+
+    it('rejects a transfer to someone outside the workspace, someone who left, or the creator', async () => {
+      await expect(as(ownerId).transferProject(projectId, guestId)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+      await leave(memberId);
+      await expect(as(ownerId).transferProject(projectId, memberId)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+      await expect(as(ownerId).transferProject(projectId, ownerId)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+      expect(await ownerOf(projectId)).toBe(ownerId);
+    });
+
+    it('refuses a workspace viewer, who could not edit the project or hand it back', async () => {
+      await db
+        .update(workspaceMembers)
+        .set({ role: 'viewer' })
+        .where(eq(workspaceMembers.userId, memberId));
+      await expect(as(ownerId).transferProject(projectId, memberId)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+      expect(await ownerOf(projectId)).toBe(ownerId);
+    });
+
+    it('refuses a private project, whose private resources would stay with the creator', async () => {
+      await db.update(projects).set({ visibility: 'private' }).where(eq(projects.id, projectId));
+      await expect(as(ownerId).transferProject(projectId, memberId)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+        message: PROJECT_PRIVATE_TRANSFER,
+      });
+      expect(await ownerOf(projectId)).toBe(ownerId);
+    });
+
+    it('refuses a public project that still binds a private agent', async () => {
+      const [agent] = await db
+        .insert(agents)
+        .values({ title: 'Helper', userId: ownerId, visibility: 'private', workspaceId })
+        .returning();
+      await db.insert(projectAgents).values({ agentId: agent.id, projectId, workspaceId });
+      await expect(as(ownerId).transferProject(projectId, memberId)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+        message: PROJECT_PRIVATE_TRANSFER,
+      });
+      expect(await ownerOf(projectId)).toBe(ownerId);
+    });
+
+    it('lists who a creator without the admin role can hand their project to', async () => {
+      const own = await new ProjectModel(db, memberId, workspaceId).create({
+        identifier: 'MINE',
+        name: 'Mine',
+      });
+      await expect(as(memberId).listMembers(own.id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await db
+        .update(workspaceMembers)
+        .set({ role: 'viewer' })
+        .where(eq(workspaceMembers.userId, adminId));
+
+      const candidates = await as(memberId).listTransferCandidates(own.id);
+      // Active, not a viewer, not the owner; outsiders never appear.
+      expect(candidates.map((person) => person.userId)).toEqual([ownerId]);
+      await expect(as(adminId).listTransferCandidates(own.id)).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(as(guestId).listTransferCandidates(own.id)).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+    });
+
+    it('does not transfer a personal project', async () => {
+      const personal = await new ProjectModel(db, ownerId).create({
+        identifier: 'MEP',
+        name: 'Personal',
+      });
+      await expect(as(ownerId).transferProject(personal.id, memberId)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+      await expect(as(ownerId).removeMember(personal.id, memberId)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+    });
+
+    it('removes a member who left and refuses active members or missing records', async () => {
+      await as(ownerId).setMemberRole(projectId, memberId, 'admin');
+      await expect(as(ownerId).removeMember(projectId, memberId)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+      await db
+        .update(workspaceMembers)
+        .set({ deletedAt: new Date() })
+        .where(eq(workspaceMembers.userId, memberId));
+
+      await expect(as(ownerId).removeMember(projectId, memberId)).resolves.toMatchObject({
+        userId: memberId,
+      });
+      expect((await as(ownerId).listMembers(projectId)).members).toEqual([]);
+      await expect(as(ownerId).removeMember(projectId, memberId)).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+    });
+
+    it('refuses to remove the creator even while they are still in the workspace', async () => {
+      await expect(as(adminId).removeMember(projectId, ownerId)).rejects.toMatchObject({
+        code: 'PRECONDITION_FAILED',
+      });
+    });
+
+    it('requires the project admin role to transfer or remove', async () => {
+      await as(ownerId).setMemberRole(projectId, memberId, 'admin');
+      await db
+        .update(workspaceMembers)
+        .set({ deletedAt: new Date() })
+        .where(eq(workspaceMembers.userId, memberId));
+      await as(ownerId).setMemberRole(projectId, adminId, 'member');
+
+      await expect(as(adminId).transferProject(projectId, adminId)).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(as(adminId).removeMember(projectId, memberId)).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(as(guestId).transferProject(projectId, guestId)).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(as(guestId).removeMember(projectId, memberId)).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      expect(await ownerOf(projectId)).toBe(ownerId);
+    });
+  });
+
+  describe('scoping', () => {
     it('keeps a project override scoped to its project', async () => {
       const service = as(ownerId);
       await service.setMemberRole(projectId, memberId, 'admin');

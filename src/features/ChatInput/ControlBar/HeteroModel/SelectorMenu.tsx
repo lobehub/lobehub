@@ -15,6 +15,7 @@ import {
   DropdownMenuRoot,
   DropdownMenuTrigger,
   renderDropdownMenuItems,
+  Tooltip,
 } from '@lobehub/ui';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -28,6 +29,10 @@ import { useTargetModelCatalog } from './useTargetModelCatalog';
 interface SelectorMenuProps {
   agentId?: string;
   capability: HeteroSelectorCapability;
+  /** Shows the current values without opening; `permissionReason` says why on hover. */
+  disabled?: boolean;
+  /** Why the model cannot change here; see `buildSelectorView`. */
+  modelLocked?: string;
   patch: (selection: HeteroSelection) => Promise<void>;
   permissionReason?: string;
   provider: HeterogeneousProviderConfig;
@@ -36,41 +41,58 @@ interface SelectorMenuProps {
 }
 
 const SelectorMenu = memo<SelectorMenuProps>(
-  ({ agentId, capability, patch, permissionReason, provider, topicPin, topicScoped }) => {
+  ({
+    agentId,
+    capability,
+    disabled,
+    modelLocked,
+    patch,
+    permissionReason,
+    provider,
+    topicPin,
+    topicScoped,
+  }) => {
     const { t } = useTranslation('chat');
     const [open, setOpen] = useState(false);
     const { data } = useTargetModelCatalog({
       agentId,
-      enabled: !!capability.speed,
+      enabled: !!capability.speed || provider.type === 'antigravity',
       open,
       type: provider.type as ListHeterogeneousAgentModelsParams['type'],
     });
     const models = data?.models;
 
     const view = useMemo(
-      () => buildSelectorView({ capability, models, provider, t, topicPin, topicScoped }),
-      [capability, models, provider, t, topicPin, topicScoped],
+      () =>
+        buildSelectorView({ capability, modelLocked, models, provider, t, topicPin, topicScoped }),
+      [capability, modelLocked, models, provider, t, topicPin, topicScoped],
     );
 
     const select = useCallback(
       (key: string, value: string) => {
-        if (key === 'model' && capability.model)
+        if (key === 'model' && modelLocked) return;
+        if (key === 'model' && capability.model) {
+          const selection = resolveModelSwitchSelection({
+            capability: { ...capability, model: capability.model },
+            effort: view.legacyEffort ?? capability.effort?.resolve(provider),
+            models: models ?? [],
+            speed: view.speed,
+            value,
+          });
           return void patch(
-            resolveModelSwitchSelection({
-              capability: { ...capability, model: capability.model },
-              effort: capability.effort?.resolve(provider),
-              models,
-              speed: view.speed,
-              value,
-            }),
+            view.legacyEffort ? { effort: view.legacyEffort, ...selection } : selection,
           );
+        }
 
         if (key === 'mode') return void patch({ mode: value as HeterogeneousAgentMode });
         if (key === 'speed') return void patch({ speed: value as HeterogeneousSpeedMode });
 
-        void patch({ effort: value as HeterogeneousReasoningEffort });
+        void patch({
+          effort: value as HeterogeneousReasoningEffort,
+          ...(view.legacyEffort ? { model: view.model } : {}),
+        });
       },
-      [capability, models, patch, provider, view.speed],
+      [capability, modelLocked, models, patch, provider, view.legacyEffort, view.model, view.speed],
     );
 
     const items = view.dimensions.map((dimension) =>
@@ -82,6 +104,20 @@ const SelectorMenu = memo<SelectorMenuProps>(
         valueLabel: dimension.valueLabel,
       }),
     );
+
+    if (disabled)
+      return (
+        <Tooltip title={permissionReason}>
+          <Trigger
+            aria-disabled
+            ariaLabel={view.ariaLabel}
+            fast={view.isFastSpeed}
+            secondaryText={view.triggerLabel.secondaryText}
+            style={{ cursor: 'default' }}
+            text={view.triggerLabel.text}
+          />
+        </Tooltip>
+      );
 
     return (
       <DropdownMenuRoot open={open} onOpenChange={setOpen}>

@@ -3,48 +3,78 @@ import { describe, expect, it } from 'vitest';
 import { resolveImplicitMode } from './librarySkillPolicy';
 import { resolveActivationSets } from './useActivationSets';
 
-const resolve = (rawPlugins: Parameters<typeof resolveActivationSets>[0]['rawPlugins']) =>
+const resolve = (
+  rawPlugins: Parameters<typeof resolveActivationSets>[0]['rawPlugins'],
+  discoverBuiltins = true,
+) =>
   resolveActivationSets({
     connectedConnectorIds: ['gmail', 'slack', 'linear'],
     connectorIds: ['gmail', 'slack', 'linear'],
-    librarySkillIds: ['excalidraw'],
-    // What `getActivePluginIds` yields: the entries that carry a pin.
-    pinnedIds: (rawPlugins ?? []).flatMap((entry) =>
-      typeof entry === 'string' ? [entry] : entry.mode === 'pinned' ? [entry.identifier] : [],
-    ),
+    discoverBuiltins,
     rawPlugins,
   });
 
 describe('resolveActivationSets', () => {
-  it('puts inherited connectors under Auto and keeps library skills off', () => {
-    const { checkedSet, disabledIdSet } = resolve([]);
+  it('puts inherited connectors and configurable builtins under Auto in agent mode', () => {
+    const { disabledIdSet } = resolve([]);
 
-    expect([...disabledIdSet]).toEqual(['excalidraw']);
+    expect([...disabledIdSet]).toEqual([]);
     expect(disabledIdSet.has('lobe-creds')).toBe(false);
-    expect(checkedSet.size).toBe(0);
   });
 
-  it('lists a connector that is on under Auto: neither Pinned nor Disabled', () => {
-    const { checkedSet, disabledIdSet } = resolve([{ identifier: 'gmail', mode: 'auto' }]);
+  it('lists a user-defined MCP under Disabled until the agent turns it on', () => {
+    const resolveWithCustom = (rawPlugins: Parameters<typeof resolve>[0]) =>
+      resolveActivationSets({
+        connectedConnectorIds: ['gmail', 'my-mcp'],
+        connectorIds: ['gmail', 'my-mcp'],
+        optInConnectorIds: ['my-mcp'],
+        rawPlugins,
+      });
 
-    expect(checkedSet.has('gmail')).toBe(false);
+    const untouched = resolveWithCustom([]);
+    expect([...untouched.disabledIdSet]).toEqual(['my-mcp']);
+    expect(untouched.optInIds.has('my-mcp')).toBe(true);
+
+    const turnedOn = resolveWithCustom([{ identifier: 'my-mcp', mode: 'auto' }]);
+    expect(turnedOn.disabledIdSet.has('my-mcp')).toBe(false);
+  });
+
+  it('lists a connector that is on under Auto', () => {
+    const { disabledIdSet } = resolve([{ identifier: 'gmail', mode: 'auto' }]);
+
     expect(disabledIdSet.has('gmail')).toBe(false);
   });
 
-  it('never lists a connector under Pinned, even one pinned before the two-state switch', () => {
-    const { checkedSet, disabledIdSet } = resolve(['gmail', 'lobe-image-generation']);
+  it('treats legacy pinned entries as Auto (not Disabled)', () => {
+    const { disabledIdSet } = resolve(['gmail', 'lobe-image-generation']);
 
-    expect(checkedSet.has('gmail')).toBe(false);
     expect(disabledIdSet.has('gmail')).toBe(false);
-    // Legacy pins on configurable builtins also mean on demand.
-    expect(checkedSet.has('lobe-image-generation')).toBe(false);
     expect(disabledIdSet.has('lobe-image-generation')).toBe(false);
+  });
+
+  it('switches Feishu (a CLI connector) like a connected app: on in agent mode, off in chat', () => {
+    expect(resolve([]).disabledIdSet.has('feishu')).toBe(false);
+    expect(resolve([{ identifier: 'feishu', mode: 'disabled' }]).disabledIdSet.has('feishu')).toBe(
+      true,
+    );
+    expect(resolve([], false).disabledIdSet.has('feishu')).toBe(true);
+    expect(
+      resolve([{ identifier: 'feishu', mode: 'auto' }], false).disabledIdSet.has('feishu'),
+    ).toBe(false);
   });
 
   it('keeps an explicitly disabled connector under Disabled', () => {
     const { disabledIdSet } = resolve([{ identifier: 'slack', mode: 'disabled' }]);
 
     expect(disabledIdSet.has('slack')).toBe(true);
+  });
+
+  it('treats connectors as opt-in when discoverBuiltins is false (custom / chat mode)', () => {
+    const { disabledIdSet, optInIds } = resolve([{ identifier: 'gmail', mode: 'auto' }], false);
+
+    expect(disabledIdSet.has('gmail')).toBe(false);
+    expect(disabledIdSet.has('slack')).toBe(true);
+    expect(resolveImplicitMode('slack', optInIds)).toBe('disabled');
   });
 
   it('inherits Auto for a connector in agent mode', () => {

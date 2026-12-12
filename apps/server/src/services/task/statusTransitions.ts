@@ -5,6 +5,7 @@ import type { TaskContext, TaskItem, TaskSchedulerContext, TaskStatus } from '@l
 import { TRPCError } from '@trpc/server';
 import pMap from 'p-map';
 
+import { onTaskSettled } from '@/business/server/task/onTaskSettled';
 import { taskActivityActor, TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 
@@ -20,6 +21,8 @@ const INTERRUPT_CONCURRENCY = 5;
 
 export interface UpdateStatusResult {
   allSubtasksDone?: boolean;
+  /** Cancellation was requested by the task's own run and lands when it ends. */
+  cancellationDeferred?: boolean;
   checkpointTriggered?: boolean;
   /** Completion was requested by the task's own run and lands when it ends. */
   completionDeferred?: boolean;
@@ -42,6 +45,23 @@ export interface UpdateStatusCascadeResult {
   updatedSubtasks: string[];
   updatedSubtaskTasks?: { id: string; identifier: string }[];
 }
+
+/**
+ * Completed / canceled follow-up through the `@/business` slot (default impl
+ * is a no-op). A failure is logged and never fails the transition.
+ */
+const notifyTaskSettled = async (
+  deps: TaskServiceDeps,
+  status: TaskStatus,
+  taskIds: string[],
+): Promise<void> => {
+  if ((status !== 'completed' && status !== 'canceled') || taskIds.length === 0) return;
+  try {
+    await onTaskSettled({ status, taskIds, userId: deps.userId, workspaceId: deps.workspaceId });
+  } catch (error) {
+    console.error('[TaskService] task-settled follow-up failed (non-fatal):', error);
+  }
+};
 
 /**
  * Transition a task to a new status, cascading the side effects:
@@ -94,16 +114,21 @@ export async function updateStatus(
   if (resolved.status === 'running' && status !== 'running') {
     const topics = await deps.taskTopicModel.findByTaskId(resolved.id);
 
-    if (
-      status === 'completed' &&
-      operationId &&
-      topics.some((t) => t.status === 'running' && t.operationId === operationId)
-    ) {
+    const ownRun =
+      operationId && topics.some((t) => t.status === 'running' && t.operationId === operationId);
+
+    if (status === 'completed' && ownRun) {
       await deps.taskModel.updateContext(resolved.id, {
         completion: { requestedByOperationId: operationId },
       });
       return { completionDeferred: true, paused: [], task: resolved, unlocked: [] };
     }
+
+    // Cancelling the task the caller is executing would interrupt the caller's
+    // own run mid-tool-call and surface as a rejected tool use. Stop the other
+    // running topics now and record the intent; onTopicComplete cancels the task
+    // once the caller's run has ended.
+    const deferOwnCancel = status === 'canceled' && !!ownRun;
 
     const aiAgentService = new AiAgentService(deps.db, deps.userId, {
       workspaceId: deps.workspaceId,
@@ -111,6 +136,7 @@ export async function updateStatus(
 
     for (const t of topics) {
       if (t.status !== 'running' || !t.topicId) continue;
+      if (deferOwnCancel && t.operationId === operationId) continue;
 
       // Interrupt the remote operation first; if it fails, skip cancellation
       // to avoid desynchronizing DB state from a still-running operation.
@@ -124,6 +150,13 @@ export async function updateStatus(
       }
 
       await deps.taskTopicModel.cancelIfRunning(resolved.id, t.topicId);
+    }
+
+    if (deferOwnCancel) {
+      await deps.taskModel.updateContext(resolved.id, {
+        cancellation: { requestedByOperationId: operationId },
+      });
+      return { cancellationDeferred: true, paused: [], task: resolved, unlocked: [] };
     }
   }
 
@@ -152,6 +185,7 @@ export async function updateStatus(
   if (startedMeanwhile) {
     return { paused: [], skippedRunning: true, task: startedMeanwhile, unlocked: [] };
   }
+  if (resolved.status !== status) await notifyTaskSettled(deps, status, [task.id]);
 
   // Stamp the schedule run-count window each time the user (re)starts a
   // scheduled task. The cron dispatcher itself flips a task running →
@@ -159,13 +193,22 @@ export async function updateStatus(
   // resetting when the previous status was NOT 'running'. This lets
   // `runScheduleTick` enforce `config.schedule.maxExecutions` by counting
   // task_topics created since this timestamp.
+  //
+  // The same restart clears the failure fuse: resuming a task the fuse paused
+  // gives it a fresh run of attempts. Kept, the counter re-paused the task on
+  // its first failure after the resume, and the schedule table kept reading
+  // "stopped" while the task was due to run.
   if (
     status === 'scheduled' &&
     task.automationMode === 'schedule' &&
     resolved.status !== 'running'
   ) {
     await deps.taskModel.updateContext(task.id, {
-      scheduler: { scheduleStartedAt: new Date().toISOString() },
+      scheduler: {
+        consecutiveFailures: 0,
+        pauseCause: null,
+        scheduleStartedAt: new Date().toISOString(),
+      },
     });
   }
 
@@ -375,6 +418,11 @@ export async function updateStatusCascade(
 
   const task = updatedTasks.find(({ id }) => id === resolved.id);
   if (!task) throw new TRPCError({ code: 'NOT_FOUND', message: 'Task not found' });
+  await notifyTaskSettled(
+    deps,
+    input.status,
+    targetTasks.filter((before) => before.status !== input.status).map(({ id }) => id),
+  );
 
   const unlocked: string[] = [];
   const paused: string[] = [];

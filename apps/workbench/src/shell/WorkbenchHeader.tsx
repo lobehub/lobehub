@@ -22,7 +22,7 @@ export const WorkbenchHeader = ({ children }: WorkbenchHeaderProps) => {
     <Flexbox horizontal align={'center'} gap={8} width={'100%'}>
       <WorkbenchBrandLink />
       <div {...stylex.props(styles.title)}>{children}</div>
-      <Button className={stylex.props(styles.cta).className} href={'/'} type={'primary'}>
+      <Button className={stylex.props(styles.cta).className} href={'/'} variant={'primary'}>
         {t('actions.goToApp', { name: BRANDING_NAME })}
       </Button>
     </Flexbox>

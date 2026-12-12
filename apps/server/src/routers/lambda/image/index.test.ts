@@ -21,6 +21,8 @@ const {
   mockInsertValues,
   mockIsLobeHubModelAvailable,
   mockResolveBusinessModelMapping,
+  mockLoadModels,
+  mockBusinessFeatures,
 } = vi.hoisted(() => ({
   mockServerDB: {
     transaction: vi.fn(),
@@ -38,6 +40,8 @@ const {
   mockInsertValues: [] as unknown[],
   mockIsLobeHubModelAvailable: vi.fn(),
   mockResolveBusinessModelMapping: vi.fn(),
+  mockLoadModels: vi.fn(),
+  mockBusinessFeatures: { value: true },
 }));
 
 // Mock debug
@@ -114,7 +118,9 @@ vi.mock('@/business/server/image-generation/chargeAfterGenerate', () => ({
 // is false in the OSS default const package.
 vi.mock('@lobechat/business-const', async (importOriginal) => ({
   ...((await importOriginal()) as any),
-  ENABLE_BUSINESS_FEATURES: true,
+  get ENABLE_BUSINESS_FEATURES() {
+    return mockBusinessFeatures.value;
+  },
 }));
 
 vi.mock('@lobechat/business-model-runtime', async (importOriginal) => ({
@@ -124,6 +130,7 @@ vi.mock('@lobechat/business-model-runtime', async (importOriginal) => ({
 }));
 
 vi.mock('@lobechat/business-model-bank/model-config', () => ({
+  loadModels: (...args: unknown[]) => mockLoadModels(...args),
   isLobeHubModelAvailable: (
     ...args: [
       string,
@@ -187,6 +194,8 @@ describe('imageRouter', () => {
         resolvedModelId: model,
       }),
     );
+    mockLoadModels.mockResolvedValue([]);
+    mockBusinessFeatures.value = true;
     mockChargeBeforeGenerate.mockResolvedValue(undefined);
     mockGetKeyFromFullUrl.mockResolvedValue(null);
     mockGetFullFileUrl.mockResolvedValue(null);
@@ -253,6 +262,54 @@ describe('imageRouter', () => {
   });
 
   describe('createImage', () => {
+    it('preserves passthrough GIF size for an unrelated custom model', async () => {
+      const params = { prompt: 'custom GIF fixture', outputFormat: 'gif', size: '768x768' };
+      const caller = imageRouter.createCaller(createMockCtx());
+
+      await caller.createImage(
+        createDefaultInput({ model: 'custom-gif-model', provider: 'fal', params }),
+      );
+
+      expect((mockInsertValues[0] as { config: unknown }).config).toEqual(params);
+      expect(mockAsyncCallerCreateImage.mock.lastCall?.[0].params).toEqual(params);
+    });
+
+    it.each(['gif', 'png'])(
+      'records only effective dimensions for %s API submissions',
+      async (outputFormat) => {
+        const params = {
+          prompt: 'synthetic image fixture',
+          outputFormat,
+          size: '1536x1024',
+          frameCount: 9,
+        };
+        mockGetAiProviderModelList.mockResolvedValue([
+          {
+            id: 'gpt-image-2.6-flare',
+            parameters: {
+              prompt: { default: '' },
+              outputFormat: { default: 'png', enum: ['png', 'gif'] },
+              size: { default: '1024x1024', enum: ['1024x1024', '1536x1024'] },
+              frameCount: { default: 9 },
+            },
+            type: 'image',
+          },
+        ]);
+        const caller = imageRouter.createCaller(createMockCtx());
+
+        await caller.createImage(
+          createDefaultInput({ model: 'gpt-image-2.6-flare', provider: 'openai', params }),
+        );
+
+        const expectedConfig =
+          outputFormat === 'gif' ? { prompt: params.prompt, outputFormat, frameCount: 9 } : params;
+        expect(mockInsertValues[0]).toMatchObject({ config: expectedConfig });
+        expect((mockInsertValues[0] as { config: unknown }).config).toEqual(expectedConfig);
+        expect(mockAsyncCallerCreateImage.mock.lastCall?.[0].params).toEqual(expectedConfig);
+        expect(params.size).toBe('1536x1024');
+      },
+    );
+
     describe('default model selection', () => {
       const imageModel = (providerId: string, id: string) => ({
         abilities: {},
@@ -412,6 +469,106 @@ describe('imageRouter', () => {
       expect(mockGetAiProviderModelList).toHaveBeenCalledWith('lobehub', { type: 'image' });
       expect(mockChargeBeforeGenerate).not.toHaveBeenCalled();
       expect(mockServerDB.transaction).not.toHaveBeenCalled();
+    });
+
+    it('should reject an unpriced lookup param value before charging', async () => {
+      mockLoadModels.mockResolvedValue([
+        {
+          id: 'alibaba/qwen-image-3',
+          pricing: {
+            units: [
+              {
+                lookup: { prices: { '1K': 0.04, '2K': 0.075 }, pricingParams: ['resolution'] },
+                name: 'imageGeneration',
+                strategy: 'lookup',
+                unit: 'image',
+              },
+            ],
+          },
+          providerId: 'fal',
+        },
+      ]);
+      const caller = imageRouter.createCaller(createMockCtx());
+
+      await expect(
+        caller.createImage(
+          createDefaultInput({
+            model: 'alibaba/qwen-image-3',
+            params: { prompt: 'a cat', resolution: '1k' },
+            provider: 'fal',
+          }),
+        ),
+      ).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+        message: 'Unsupported resolution "1k" for alibaba/qwen-image-3. Supported values: 1K, 2K',
+      });
+
+      expect(mockChargeBeforeGenerate).not.toHaveBeenCalled();
+      expect(mockServerDB.transaction).not.toHaveBeenCalled();
+    });
+
+    it('should not reject unpriced lookup values when business features are disabled', async () => {
+      mockLoadModels.mockResolvedValue([
+        {
+          id: 'grok-imagine-image-2.0',
+          pricing: {
+            units: [
+              {
+                lookup: {
+                  prices: { low_1k: 0.04, medium_1k: 0.06 },
+                  pricingParams: ['quality', 'resolution'],
+                },
+                name: 'imageGeneration',
+                strategy: 'lookup',
+                unit: 'image',
+              },
+            ],
+          },
+          providerId: 'xai',
+        },
+      ]);
+      mockBusinessFeatures.value = false;
+      const caller = imageRouter.createCaller(createMockCtx());
+
+      await caller.createImage(
+        createDefaultInput({
+          model: 'grok-imagine-image-2.0',
+          params: { prompt: 'a cat', quality: 'auto', resolution: '1k' },
+          provider: 'xai',
+        }),
+      );
+
+      expect(mockChargeBeforeGenerate).toHaveBeenCalledTimes(1);
+    });
+
+    it('should charge when the lookup param value is priced', async () => {
+      mockLoadModels.mockResolvedValue([
+        {
+          id: 'alibaba/qwen-image-3',
+          pricing: {
+            units: [
+              {
+                lookup: { prices: { '1K': 0.04, '2K': 0.075 }, pricingParams: ['resolution'] },
+                name: 'imageGeneration',
+                strategy: 'lookup',
+                unit: 'image',
+              },
+            ],
+          },
+          providerId: 'fal',
+        },
+      ]);
+      const caller = imageRouter.createCaller(createMockCtx());
+
+      await caller.createImage(
+        createDefaultInput({
+          model: 'alibaba/qwen-image-3',
+          params: { prompt: 'a cat', resolution: '2K' },
+          provider: 'fal',
+        }),
+      );
+
+      expect(mockChargeBeforeGenerate).toHaveBeenCalledTimes(1);
     });
 
     it('should accept params declared by the model', async () => {

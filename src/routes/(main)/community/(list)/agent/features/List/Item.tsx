@@ -1,4 +1,4 @@
-import { Avatar, Block, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
+import { Block, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ClockIcon } from 'lucide-react';
@@ -7,6 +7,7 @@ import React, { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
+import Avatar from '@/components/Avatar';
 import PublishedTime from '@/components/PublishedTime';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
@@ -64,7 +65,7 @@ const AssistantItem = memo<DiscoverAssistantItem>(
     const navigate = useWorkspaceAwareNavigate();
     const { source } = useQuery() as { source?: AssistantMarketSource };
     const isGroupAgent = type === 'agent-group';
-    const basePath = isGroupAgent ? '/community/group_agent' : '/community/agent';
+    const basePath = isGroupAgent ? '/marketplace/group_agent' : '/marketplace/agent';
     const link = qs.stringifyUrl(
       {
         query: { source },
@@ -217,7 +218,7 @@ const AssistantItem = memo<DiscoverAssistantItem>(
             justify={'space-between'}
           >
             <Flexbox horizontal align={'center'} gap={4}>
-              <Icon icon={ClockIcon} size={14} />
+              <Icon icon={ClockIcon} />
               <PublishedTime
                 date={updatedAt || createdAt}
                 template={'MMM DD, YYYY'}

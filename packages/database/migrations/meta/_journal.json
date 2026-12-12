@@ -1575,6 +1575,132 @@
       "when": 1795115161849,
       "tag": "0224_agent_deliveries_and_contact_request_source",
       "breakpoints": true
+    },
+    {
+      "idx": 225,
+      "version": "7",
+      "when": 1795165712823,
+      "tag": "0225_artboard_boards_drop_old_sources",
+      "breakpoints": true
+    },
+    {
+      "idx": 226,
+      "version": "7",
+      "when": 1795232920077,
+      "tag": "0226_agent_share_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 227,
+      "version": "7",
+      "when": 1795445232107,
+      "tag": "0227_channel_agent_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 228,
+      "version": "7",
+      "when": 1795457259109,
+      "tag": "0228_channel_message_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 229,
+      "version": "7",
+      "when": 1795513372316,
+      "tag": "0229_agent_operations_waiting_for_human_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 230,
+      "version": "7",
+      "when": 1795541757594,
+      "tag": "0230_custom_emoji_and_reactions",
+      "breakpoints": true
+    },
+    {
+      "idx": 231,
+      "version": "7",
+      "when": 1795708868265,
+      "tag": "0231_widen_token_totals_to_bigint",
+      "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1795768777251,
+      "tag": "0232_bot_provider_last_active_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 233,
+      "version": "7",
+      "when": 1795900453676,
+      "tag": "0233_agent_interventions_resolution_id_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 234,
+      "version": "7",
+      "when": 1796039260419,
+      "tag": "0234_agent_account_pools",
+      "breakpoints": true
+    },
+    {
+      "idx": 235,
+      "version": "7",
+      "when": 1796276552388,
+      "tag": "0235_channel_section_sort_and_pair_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1796289852817,
+      "tag": "0236_channel_avatar",
+      "breakpoints": true
+    },
+    {
+      "idx": 237,
+      "version": "7",
+      "when": 1796380002788,
+      "tag": "0237_push_tokens_app",
+      "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1796466050708,
+      "tag": "0238_channel_sync_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1796664934408,
+      "tag": "0239_agent_skill_registry",
+      "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1796704503542,
+      "tag": "0240_trash_purge_fk_lookup_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1796807984619,
+      "tag": "0241_channel_member_names_message_favorites",
+      "breakpoints": true
+    },
+    {
+      "idx": 242,
+      "version": "7",
+      "when": 1797016375694,
+      "tag": "0242_topics_add_visibility",
+      "breakpoints": true
     }
   ],
   "version": "6"

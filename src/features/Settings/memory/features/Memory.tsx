@@ -49,7 +49,7 @@ const MemorySetting = memo(() => {
             {t('memory.enabled.title')}
             {reason && (
               <Tooltip title={reason}>
-                <Icon icon={CircleHelpIcon} size={14} style={{ cursor: 'help' }} />
+                <Icon icon={CircleHelpIcon} style={{ cursor: 'help' }} />
               </Tooltip>
             )}
           </Flexbox>

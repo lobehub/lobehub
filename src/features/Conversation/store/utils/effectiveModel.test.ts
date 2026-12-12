@@ -71,6 +71,21 @@ describe('getEffectiveConversationModel', () => {
     });
   });
 
+  it('reads the pin of a topic that is only loaded by id', () => {
+    useAgentStore.setState({
+      agentMap: { [AGENT_ID]: { chatConfig: {}, model: 'text-model', provider: 'openai' } },
+    } as any);
+    useChatStore.setState({
+      topicDataMap: {},
+      topicDetailMap: { [TOPIC_ID]: { id: TOPIC_ID, model: 'vision-model', provider: 'google' } },
+    } as any);
+
+    expect(getEffectiveConversationModelConfig({ agentId: AGENT_ID, topicId: TOPIC_ID })).toEqual({
+      model: 'vision-model',
+      provider: 'google',
+    });
+  });
+
   it('falls back to the agent default when the topic has no model recorded', () => {
     useAgentStore.setState({
       agentMap: { [AGENT_ID]: { chatConfig: {}, model: 'gpt-5.2' } },

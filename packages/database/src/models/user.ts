@@ -1,5 +1,7 @@
+import { mergeDismissedCards } from '@lobechat/const/dismissedCards';
 import { mergeIslandDismissals } from '@lobechat/const/goal';
 import type {
+  FavoriteModel,
   HeteroPermissionMode,
   HeteroPermissionModeDir,
   NotificationSettings,
@@ -12,7 +14,12 @@ import type {
   UserSettings,
   WidgetDryRunGrant,
 } from '@lobechat/types';
-import { applyHeteroPermissionModeDir, applyWorktreeModeDir } from '@lobechat/types';
+import {
+  applyFavoriteModel,
+  applyHeteroPermissionModeDir,
+  applyHeteroPlanModeDir,
+  applyWorktreeModeDir,
+} from '@lobechat/types';
 import { mergeNotificationSettings } from '@lobechat/utils/mergeNotificationSettings';
 import { TRPCError } from '@trpc/server';
 import dayjs from 'dayjs';
@@ -24,7 +31,9 @@ import { today } from '@/utils/time';
 
 import type { NewUser, UserItem, UserSettingsItem } from '../schemas';
 import {
+  agentAccountPools,
   agents,
+  channelMessages,
   channels,
   chatGroups,
   goals,
@@ -83,6 +92,9 @@ export type ListUsersForMemoryExtractorOptions = {
 export type ListUsersForHourlyMemoryExtractorOptions = ListUsersForMemoryExtractorOptions;
 
 export interface UserInfoForAIGeneration {
+  /** Only a saved user choice may become a chat instruction. */
+  preferredReplyLanguage?: string;
+  /** Resolved locale for generators that require a concrete output language. */
   responseLanguage: string;
   userName: string;
 }
@@ -154,6 +166,7 @@ export class UserModel {
       .select({
         avatar: users.avatar,
         agentOnboarding: users.agentOnboarding,
+        createdAt: users.createdAt,
         email: users.email,
         firstName: users.firstName,
         fullName: users.fullName,
@@ -215,6 +228,7 @@ export class UserModel {
     return {
       avatar: state.avatar || undefined,
       agentOnboarding: state.agentOnboarding || undefined,
+      createdAt: state.createdAt,
       email: state.email || undefined,
       firstName: state.firstName || undefined,
       fullName: state.fullName || undefined,
@@ -580,6 +594,31 @@ export class UserModel {
     })) ?? [];
 
   /**
+   * Add keys to `preference.dismissedCards` and return the stored list. Same row lock as every
+   * other preference writer, so neither two clients closing cards at once nor a concurrent
+   * preference save can drop a key.
+   */
+  addDismissedCards = async (keys: string[]): Promise<string[]> =>
+    (await this.mutatePreference((prev) => {
+      const current = prev.dismissedCards ?? [];
+      const next = mergeDismissedCards(current, keys);
+      return {
+        next: next === current ? prev : { ...prev, dismissedCards: next },
+        result: next,
+      };
+    })) ?? [];
+
+  /**
+   * Star or unstar a model of the model switch panel; returns the stored list. Same row lock as
+   * every other preference writer, so two clients starring at once both keep their star.
+   */
+  setFavoriteModel = async (item: FavoriteModel, favorite: boolean): Promise<FavoriteModel[]> =>
+    (await this.mutatePreference((prev) => {
+      const favoriteModels = applyFavoriteModel(prev.favoriteModels, item, favorite);
+      return { next: { ...prev, favoriteModels }, result: favoriteModels };
+    })) ?? [];
+
+  /**
    * Personal-mode "New worktree" switch for one directory; returns the stored
    * list. Same row lock as every other preference writer, and the cap is
    * applied here (see `applyWorktreeModeDir`).
@@ -588,6 +627,16 @@ export class UserModel {
     (await this.mutatePreference((prev) => {
       const worktreeModeDirs = applyWorktreeModeDir(prev.worktreeModeDirs, key, enabled);
       return { next: { ...prev, worktreeModeDirs }, result: worktreeModeDirs };
+    })) ?? [];
+
+  /**
+   * Personal-mode Codex Plan switch remembered for one directory; returns the
+   * stored list, capped here like the worktree switch.
+   */
+  setHeteroPlanModeDir = async (key: string, enabled: boolean): Promise<string[]> =>
+    (await this.mutatePreference((prev) => {
+      const heteroPlanModeDirs = applyHeteroPlanModeDir(prev.heteroPlanModeDirs, key, enabled);
+      return { next: { ...prev, heteroPlanModeDirs }, result: heteroPlanModeDirs };
     })) ?? [];
 
   /**
@@ -720,6 +769,17 @@ export class UserModel {
             or(isNull(channels.workspaceId), isNotNull(channels.agentId)),
           ),
         );
+      await applyRemainingTimeout();
+      // A group's history outlives its authors, but a digest was written for this user alone.
+      await tx
+        .delete(channelMessages)
+        .where(and(eq(channelMessages.userId, id), eq(channelMessages.kind, 'digest')));
+      await applyRemainingTimeout();
+      // Personal account pools go with their owner; a workspace pool is shared
+      // capacity and stays, the user cascade only clears its `user_id`.
+      await tx
+        .delete(agentAccountPools)
+        .where(and(eq(agentAccountPools.userId, id), isNull(agentAccountPools.workspaceId)));
       await applyRemainingTimeout();
       // Personal task labels go with their owner; workspace labels stay and the
       // user cascade only clears their `user_id`.
@@ -1081,6 +1141,7 @@ export class UserModel {
     const general = user?.general as UserGeneralConfig | undefined;
 
     return {
+      preferredReplyLanguage: general?.responseLanguage || undefined,
       responseLanguage: general?.responseLanguage || 'en-US',
       userName: user?.fullName || user?.firstName || 'User',
     };

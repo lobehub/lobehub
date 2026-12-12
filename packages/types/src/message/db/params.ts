@@ -33,6 +33,8 @@ export interface QueryMessageParams {
   before?: { createdAt: Date; id: string };
   current?: number;
   groupId?: string | null;
+  /** Same opt-in as `includeFileWorks`, for `artboard` work summaries. */
+  includeArtboardWorks?: boolean;
   /**
    * Opt-in for `file` work summaries embedded in the message payload. Absent →
    * the legacy set, so already-deployed clients (whose descriptor table lacks
@@ -40,6 +42,13 @@ export interface QueryMessageParams {
    * clients set it. Ignored when `skipWorks` is set.
    */
   includeFileWorks?: boolean;
+  /**
+   * Project away `reasoning.content` (and protocol replay fields like
+   * `signature` / `responseItems`) in SQL for settled messages, keeping only
+   * `duration`, `isMultimodal`, and `contentOmitted: true`. Opt-in for UI
+   * list readers that lazy-load reasoning on expand (`message.getReasonings`).
+   */
+  omitReasoningContent?: boolean;
   pageSize?: number;
   sessionId?: string | null;
   /**
@@ -58,8 +67,29 @@ export interface QueryMessageParams {
    * initial page load and the terminal agent_runtime_end refetch instead.
    */
   skipWorks?: boolean;
+  /**
+   * Drop the oldest rows of an over-`pageSize` topic in multiples of this many
+   * rows instead of keeping exactly the newest `pageSize`. The loaded window
+   * then holds between `pageSize - stableHeadChunkSize + 1` and `pageSize` rows,
+   * and its oldest row stays the same while the topic grows by fewer than
+   * `stableHeadChunkSize` rows. For readers that send the window to a model on
+   * every step, such as the agent runtime: a head that moves with every new
+   * round invalidates the provider's prompt cache for the whole history. Must be
+   * below `pageSize`; ignored for `before`/`current` paging.
+   */
+  stableHeadChunkSize?: number;
   threadId?: string | null;
   topicId?: string | null;
+  /**
+   * Select each tool row's `pluginState` already reduced, in SQL, by the keys
+   * the UI view-model projection (`@lobechat/tool-view-model`) drops: command
+   * output, document text, file bodies, grep matches, crawled page bodies.
+   * Projecting the result gives exactly what projecting a full read gives, and
+   * the model context never reads those keys. Only for readers whose UI
+   * consumers all project, such as the agent runtime's protocol-2 step reads;
+   * a client that renders unprojected rows would lose them.
+   */
+  viewModelPluginState?: boolean;
 }
 
 /**

@@ -69,9 +69,9 @@ export const McpEventsManifest: BuiltinToolManifest = {
           },
           deliverTo: {
             type: 'string',
-            enum: ['thread', 'channel'],
+            enum: ['topic', 'channel', 'thread'],
             description:
-              "Only when this conversation is a Channel Thread: 'thread' (default) posts each event's result to this Thread, 'channel' to the Channel's main timeline. Omit elsewhere.",
+              "Omit to post to this Channel or Thread, or to the Agent's direct Channel from an ordinary topic when available. Use 'topic' to keep results in the run's Topic, 'channel' for the Channel's main timeline, or 'thread' inside a Thread.",
           },
           instructions: {
             type: 'string',
