@@ -15,11 +15,6 @@ import { takeWorkIntent } from '@/utils/clientWorkIntentStash';
 import { registerClientWorkFromIntent } from '../registerClientWorkFromIntent';
 import type { ClientMessageTransport } from './ClientMessageTransport';
 
-const TOOL_PRICING: Record<string, number> = {
-  'lobe-web-browsing/craw': 0.002,
-  'lobe-web-browsing/search': 0.001,
-};
-
 export const TOOL_CANCELLED_CONTENT = 'Tool execution was cancelled by user.';
 
 /** Client tool adapter backed by optimistic messages and local tool executors. */
@@ -33,10 +28,6 @@ export class ClientToolTransport implements ToolTransport {
     private readonly operationId: string,
     private readonly messages: ClientMessageTransport,
   ) {}
-
-  getCost(toolName: string) {
-    return TOOL_PRICING[toolName] ?? 0;
-  }
 
   async run(call: ChatToolPayload, context: ToolRunContext): Promise<ToolRunExecution> {
     const store = this.get();
