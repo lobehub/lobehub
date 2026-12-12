@@ -1,6 +1,7 @@
 import isEqual from 'fast-deep-equal';
 import { useMemo } from 'react';
 
+import { mergeChannelRunTopicsIntoTimeGroups } from '@/features/ChannelRunTopics/mergeIntoTopicList';
 import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -12,11 +13,14 @@ import { preferenceSelectors } from '@/store/user/selectors';
 
 import { useScopedSidebarTopics } from '../useScopedTopics';
 import { useAgentTopicGroupMode } from './useAgentTopicGroupMode';
+import { useSidebarChannelRunTopics } from './useSidebarChannelRunTopics';
 
 /**
  * The sidebar's top-level topic groups — the agent's own list, or the
  * project-scoped one when a scope is mounted. The accordion and its
  * expand/collapse-all toggle read the same groups, so their ids always match.
+ * In time mode with the 「Channel」 source picked, the Agent's Channel runs sit
+ * in the time groups among its own topics.
  */
 export const useSidebarTopicGroups = () => {
   const topicPageSize = useGlobalStore(systemStatusSelectors.topicPageSize);
@@ -61,8 +65,17 @@ export const useSidebarTopicGroups = () => {
   );
   const agentGroups = useChatStore(groupSelector, isEqual);
 
+  const { placement, topics: channelRunTopics } = useSidebarChannelRunTopics();
+  const groups = useMemo(
+    () =>
+      placement === 'inline' && topicGroupMode === 'byTime'
+        ? mergeChannelRunTopicsIntoTimeGroups(agentGroups, channelRunTopics, topicSortBy)
+        : agentGroups,
+    [agentGroups, channelRunTopics, placement, topicGroupMode, topicSortBy],
+  );
+
   return {
-    groups: scoped.scope ? scoped.groups : agentGroups,
+    groups: scoped.scope ? scoped.groups : groups,
     scoped,
     topicGroupMode,
   };

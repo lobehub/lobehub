@@ -12,14 +12,14 @@ import { useTranslation } from 'react-i18next';
 
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 
-import TopicItem from '../../List/Item';
 import { type GroupItemComponentProps } from '../GroupedAccordion';
+import TopicRows from '../TopicRows';
 import { formatTimeGroupId } from './timeGroupTitle';
 
 const GroupItem = memo<GroupItemComponentProps>(({ group }) => {
   const sectionTriggerStyle = useSectionTriggerStyle();
   const { t } = useTranslation('topic');
-  const { id, title, children } = group;
+  const { id, title, children, rows } = group;
 
   const timeTitle = useMemo(
     () => formatTimeGroupId(id) ?? t(`groupTitle.byTime.${id}` as any),
@@ -39,20 +39,7 @@ const GroupItem = memo<GroupItemComponentProps>(({ group }) => {
       </AccordionHeader>
       <AccordionPanel contentStyle={{ padding: 0 }}>
         <Flexbox gap={1} paddingBlock={1}>
-          {children.map((topic) => (
-            <TopicItem
-              fav={topic.favorite}
-              hasGoal={topic.hasGoal}
-              id={topic.id}
-              key={topic.id}
-              metadata={topic.metadata}
-              runStartedAt={topic.runStartedAt}
-              status={topic.status}
-              title={topic.title}
-              trigger={topic.trigger}
-              userId={topic.userId}
-            />
-          ))}
+          <TopicRows rows={rows} topics={children} />
         </Flexbox>
       </AccordionPanel>
     </AccordionItem>

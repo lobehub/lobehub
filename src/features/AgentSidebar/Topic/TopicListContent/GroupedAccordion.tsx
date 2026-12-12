@@ -5,12 +5,12 @@ import { MoreHorizontal } from 'lucide-react';
 import { type ComponentType, memo, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { type SidebarTopicGroup } from '@/features/ChannelRunTopics/mergeIntoTopicList';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useTopicGroupCollapse } from '@/hooks/useTopicGroupCollapse';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
-import { type GroupedTopic } from '@/types/topic';
 
 import { useScrollActiveTopicIntoView } from '../hooks/useScrollActiveTopicIntoView';
 import { useSidebarTopicGroups } from '../hooks/useSidebarTopicGroups';
@@ -18,7 +18,8 @@ import { useNavigateToAgentTopics } from '../hooks/useTopicNavigation';
 
 export interface GroupItemComponentProps {
   expanded: boolean;
-  group: GroupedTopic;
+  /** `rows` is set in time mode when the Agent's Channel runs fall in the group. */
+  group: SidebarTopicGroup;
 }
 
 interface GroupedAccordionProps {
