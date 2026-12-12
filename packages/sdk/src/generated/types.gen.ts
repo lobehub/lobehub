@@ -14409,17 +14409,17 @@ export type PostApiV1ExportsResponses = {
     202: {
         data: {
             /**
-             * Signed URL that downloads the file. Fetch the export again for a fresh one.
+             * Signed URL that downloads the file, once `completed`. Fetch the export again for a fresh one.
              */
-            downloadUrl: string;
+            downloadUrl: string | null;
             /**
-             * When `downloadUrl` stops working (ISO 8601)
+             * When `downloadUrl` stops working (ISO 8601); `null` until `completed`
              */
-            expiresAt: string;
+            expiresAt: string | null;
             /**
-             * Suggested file name
+             * Suggested file name; `null` until `completed`
              */
-            filename: string;
+            filename: string | null;
             /**
              * `json` — the whole account (or, with `X-Workspace-Id`, workspace) as a re-importable dump; `pdf` — the given Markdown rendered as a PDF.
              */
@@ -14429,13 +14429,13 @@ export type PostApiV1ExportsResponses = {
              */
             id: string;
             /**
-             * File size in bytes
+             * File size in bytes; `null` until `completed`
              */
-            size: number;
+            size: number | null;
             /**
-             * Always `completed` today; reserved for exports that finish in the background.
+             * `pdf` exports are `completed` at once. A `json` export is built in the background: poll `GET /exports/{id}` while it is `processing`; `failed` means it did not finish and a new one can be started.
              */
-            status: 'completed';
+            status: 'processing' | 'completed' | 'failed';
         };
         message?: string;
         success: true;
@@ -14503,17 +14503,17 @@ export type GetApiV1ExportsByIdResponses = {
     200: {
         data: {
             /**
-             * Signed URL that downloads the file. Fetch the export again for a fresh one.
+             * Signed URL that downloads the file, once `completed`. Fetch the export again for a fresh one.
              */
-            downloadUrl: string;
+            downloadUrl: string | null;
             /**
-             * When `downloadUrl` stops working (ISO 8601)
+             * When `downloadUrl` stops working (ISO 8601); `null` until `completed`
              */
-            expiresAt: string;
+            expiresAt: string | null;
             /**
-             * Suggested file name
+             * Suggested file name; `null` until `completed`
              */
-            filename: string;
+            filename: string | null;
             /**
              * `json` — the whole account (or, with `X-Workspace-Id`, workspace) as a re-importable dump; `pdf` — the given Markdown rendered as a PDF.
              */
@@ -14523,13 +14523,13 @@ export type GetApiV1ExportsByIdResponses = {
              */
             id: string;
             /**
-             * File size in bytes
+             * File size in bytes; `null` until `completed`
              */
-            size: number;
+            size: number | null;
             /**
-             * Always `completed` today; reserved for exports that finish in the background.
+             * `pdf` exports are `completed` at once. A `json` export is built in the background: poll `GET /exports/{id}` while it is `processing`; `failed` means it did not finish and a new one can be started.
              */
-            status: 'completed';
+            status: 'processing' | 'completed' | 'failed';
         };
         message?: string;
         success: true;

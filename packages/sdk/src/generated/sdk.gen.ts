@@ -1772,7 +1772,7 @@ export class Exports extends HeyApiClient {
     /**
      * Export account or workspace data
      *
-     * Exports your data and stores the file for download. `format: "json"` dumps the whole account — or, with `X-Workspace-Id`, the workspace (owner only) — in the shape `POST /imports` accepts with `source: "export"`; `format: "pdf"` renders the given Markdown. The file is stored privately and kept for 24 hours: the response carries a signed `downloadUrl`, `GET /exports/{id}` returns a fresh one until the export expires, then answers 404. Needs a full-access API key because the dump contains stored credentials. 503 when the server has no file storage.
+     * Exports your data and stores the file privately for download. `format: "json"` dumps the whole account — or, with `X-Workspace-Id`, the workspace (owner only) — in the shape `POST /imports` accepts with `source: "export"`. It is built in the background, the same export as Settings → Data: the response is `processing` (or the export already running), and `GET /exports/{id}` reports it until it is `completed` with a signed `downloadUrl`. Only the newest `json` export is kept. `format: "pdf"` renders the given Markdown and is `completed` at once; it is kept for 24 hours. Needs a full-access API key because the dump contains stored credentials. 503 when the server has no file storage.
      *
      * **API key scopes:** a full-access API key (`*`).
      */
@@ -1788,7 +1788,7 @@ export class Exports extends HeyApiClient {
     /**
      * Get an export
      *
-     * Status of an export and a fresh signed `downloadUrl`. An export is visible only to the caller who made it, in the workspace it was made in; any other id answers 404.
+     * Status of an export and, once `completed`, a fresh signed `downloadUrl`. An export is visible only to the caller who made it, in the workspace it was made in; any other id, a `json` export replaced by a newer one, or a `pdf` past its 24 hours answers 404.
      *
      * **API key scopes:** a full-access API key (`*`).
      */

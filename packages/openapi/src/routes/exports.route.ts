@@ -31,9 +31,9 @@ const fullAccess = requireApiKeyScope(API_KEY_FULL_ACCESS_SCOPE);
 const EXPORT_EXAMPLE = {
   downloadUrl: 'https://files.lobehub.com/exports/…?X-Amz-Signature=…',
   expiresAt: '2026-01-15T09:30:00.000Z',
-  filename: 'lobehub-export-exp_V1StGXR8Z5jdHi6B.json',
+  filename: '2026-01-15-09-20_LobeHub-data.json',
   format: 'json' as const,
-  id: 'exp_V1StGXR8Z5jdHi6B',
+  id: '3f2c8b1e-7d4a-4c1f-9b2e-5a6d7c8e9f01',
   size: 48_213,
   status: 'completed' as const,
 };
@@ -44,7 +44,7 @@ ExportsRoutes.post(
   routeDoc({
     data: ExportSchema,
     description:
-      'Exports your data and stores the file for download. `format: "json"` dumps the whole account — or, with `X-Workspace-Id`, the workspace (owner only) — in the shape `POST /imports` accepts with `source: "export"`; `format: "pdf"` renders the given Markdown. The file is stored privately and kept for 24 hours: the response carries a signed `downloadUrl`, `GET /exports/{id}` returns a fresh one until the export expires, then answers 404. Needs a full-access API key because the dump contains stored credentials. 503 when the server has no file storage.',
+      'Exports your data and stores the file privately for download. `format: "json"` dumps the whole account — or, with `X-Workspace-Id`, the workspace (owner only) — in the shape `POST /imports` accepts with `source: "export"`. It is built in the background, the same export as Settings → Data: the response is `processing` (or the export already running), and `GET /exports/{id}` reports it until it is `completed` with a signed `downloadUrl`. Only the newest `json` export is kept. `format: "pdf"` renders the given Markdown and is `completed` at once; it is kept for 24 hours. Needs a full-access API key because the dump contains stored credentials. 503 when the server has no file storage.',
     errors: [404, 503],
     operationId: 'exports.create',
     requestExample: example(CreateExportRequestSchema, { format: 'json' }),
@@ -65,7 +65,7 @@ ExportsRoutes.get(
   routeDoc({
     data: ExportSchema,
     description:
-      'Status of an export and a fresh signed `downloadUrl`. An export is visible only to the caller who made it, in the workspace it was made in; any other id answers 404.',
+      'Status of an export and, once `completed`, a fresh signed `downloadUrl`. An export is visible only to the caller who made it, in the workspace it was made in; any other id, a `json` export replaced by a newer one, or a `pdf` past its 24 hours answers 404.',
     errors: [404, 503],
     operationId: 'exports.get',
     responseExample: EXPORT_EXAMPLE,

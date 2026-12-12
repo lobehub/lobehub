@@ -12,10 +12,33 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const holder = vi.hoisted(() => {
   process.env.S3_BUCKET ??= 'test-bucket';
   process.env.KEY_VAULTS_SECRET ??= Buffer.alloc(32, 7).toString('base64');
-  return { serverDB: undefined as unknown, store: new Map<string, Buffer>() };
+  return {
+    after: [] as (() => Promise<unknown>)[],
+    serverDB: undefined as unknown,
+    store: new Map<string, Buffer>(),
+  };
 });
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => holder.serverDB }));
+
+vi.mock('@/server/utils/scheduleAfterResponse', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  // Background work runs when a test drains it, as it would after the response.
+  after: (work: () => Promise<unknown>) => {
+    holder.after.push(work);
+  },
+}));
+
+vi.mock('@/server/routers/async', () => ({
+  createAsyncCaller: async ({ userId }: { userId: string }) => ({
+    dataExport: {
+      run: async ({ taskId, workspaceId }: { taskId: string; workspaceId?: string }) => {
+        const { DataExportService } = await import('@/server/services/dataExport');
+        await new DataExportService(holder.serverDB as never, userId, workspaceId).run(taskId);
+      },
+    },
+  }),
+}));
 
 vi.mock('@/server/services/file', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -36,6 +59,21 @@ vi.mock('@/server/services/file', async (importOriginal) => ({
     uploadBuffer = async (key: string, buffer: Buffer) => {
       holder.store.set(key, buffer);
       return { key };
+    };
+    uploadStream = async (
+      key: string,
+      chunks: AsyncIterable<string | Uint8Array>,
+      _type: string,
+      options?: object,
+    ) => {
+      const parts: Buffer[] = [];
+      for await (const chunk of chunks) parts.push(Buffer.from(chunk));
+      const buffer = Buffer.concat(parts);
+      holder.store.set(key, buffer);
+      return { key, size: buffer.length };
+    };
+    deleteFile = async (key: string) => {
+      holder.store.delete(key);
     };
   },
 }));
@@ -95,6 +133,7 @@ const call = (
 const json = async (res: Response) => (await res.json()) as any;
 
 beforeEach(async () => {
+  holder.after.length = 0;
   holder.store.clear();
   await serverDB.delete(files);
   await serverDB.delete(agents);
@@ -129,10 +168,16 @@ beforeEach(async () => {
     ]);
 });
 
+/** Run the work queued after the responses so far: the background `json` export. */
+const drainBackgroundWork = async () => {
+  while (holder.after.length > 0) await holder.after.shift()!();
+};
+
 const exportDump = async () => {
   const res = await call('/exports', { body: { format: 'json' }, key: KEYS.owner, method: 'POST' });
   const { id } = (await json(res)).data;
-  return JSON.parse(holder.store.get(`exports/${OWNER}/personal/${id}.json`)!.toString());
+  await drainBackgroundWork();
+  return JSON.parse(holder.store.get(`exports/${OWNER}/${id}.json`)!.toString());
 };
 
 describe('authentication and API-key scopes', () => {

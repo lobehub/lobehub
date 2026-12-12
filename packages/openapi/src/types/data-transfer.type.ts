@@ -21,27 +21,45 @@ export const CreateExportRequestSchema = z.discriminatedUnion('format', [
 
 export type CreateExportRequest = z.infer<typeof CreateExportRequestSchema>;
 
+const UUID_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
 export const ExportIdParamSchema = z.object({
   id: z
     .string()
-    .regex(/^exp_[\w-]{8,64}$/, 'Invalid export id')
+    .refine((id) => /^exp_[\w-]{8,64}$/.test(id) || UUID_PATTERN.test(id), 'Invalid export id')
     .describe('Export id returned by `POST /exports`'),
 });
+
+/** A `json` export is a background task and its id is the task's UUID. */
+export const isBackgroundExportId = (id: string) => UUID_PATTERN.test(id);
 
 export type ExportIdParam = z.infer<typeof ExportIdParamSchema>;
 
 export const ExportSchema = z.object({
   downloadUrl: z
     .string()
-    .describe('Signed URL that downloads the file. Fetch the export again for a fresh one.'),
-  expiresAt: z.string().describe('When `downloadUrl` stops working (ISO 8601)'),
-  filename: z.string().describe('Suggested file name'),
+    .nullable()
+    .describe(
+      'Signed URL that downloads the file, once `completed`. Fetch the export again for a fresh one.',
+    ),
+  expiresAt: z
+    .string()
+    .nullable()
+    .describe('When `downloadUrl` stops working (ISO 8601); `null` until `completed`'),
+  filename: z.string().nullable().describe('Suggested file name; `null` until `completed`'),
   format: ExportFormatSchema,
   id: z.string().describe('Export id, bound to the caller and the workspace it was made in'),
-  size: z.number().int().nonnegative().describe('File size in bytes'),
+  size: z
+    .number()
+    .int()
+    .nonnegative()
+    .nullable()
+    .describe('File size in bytes; `null` until `completed`'),
   status: z
-    .enum(['completed'])
-    .describe('Always `completed` today; reserved for exports that finish in the background.'),
+    .enum(['processing', 'completed', 'failed'])
+    .describe(
+      '`pdf` exports are `completed` at once. A `json` export is built in the background: poll `GET /exports/{id}` while it is `processing`; `failed` means it did not finish and a new one can be started.',
+    ),
 });
 
 export type ExportResult = z.infer<typeof ExportSchema>;

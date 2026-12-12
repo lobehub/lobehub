@@ -1,3 +1,4 @@
+import type { DataExportView } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { TRPCError } from '@trpc/server';
 
@@ -16,6 +17,16 @@ import type {
   ExportResult,
   ImportResult,
 } from '../types/data-transfer.type';
+import { isBackgroundExportId } from '../types/data-transfer.type';
+
+/** How long the signed link of a finished `json` export stays valid (set by the exporter). */
+const BACKGROUND_DOWNLOAD_URL_TTL_SECONDS = 10 * 60;
+
+const BACKGROUND_EXPORT_STATUS = {
+  error: 'failed',
+  processing: 'processing',
+  success: 'completed',
+} as const satisfies Record<DataExportView['status'], ExportResult['status']>;
 
 /** How long a download link stays valid. */
 const DOWNLOAD_URL_TTL_SECONDS = 60 * 60;
@@ -177,32 +188,51 @@ export class DataTransferService extends BaseService {
     };
   }
 
+  /**
+   * A `json` export is the app's own background export (`exporter.startExport`): it is
+   * built into storage after the response and only the newest one is kept, so a
+   * finished one is looked up as the caller's latest export.
+   */
+  private async describeBackgroundExport(view: DataExportView): Promise<ExportResult> {
+    const status = BACKGROUND_EXPORT_STATUS[view.status];
+    const base = { format: 'json' as const, id: view.id, status };
+    if (status !== 'completed') {
+      return { ...base, downloadUrl: null, expiresAt: null, filename: null, size: null };
+    }
+
+    const { fileName, url } = await exporterRouter
+      .createCaller(this.ctx)
+      .getExportDownloadUrl({ id: view.id });
+    return {
+      ...base,
+      downloadUrl: url,
+      expiresAt: new Date(Date.now() + BACKGROUND_DOWNLOAD_URL_TTL_SECONDS * 1000).toISOString(),
+      filename: fileName,
+      size: view.fileSize ?? null,
+    };
+  }
+
   async createExport(request: CreateExportRequest): Promise<ExportResult> {
     this.assertStorage();
 
     try {
       const exporter = exporterRouter.createCaller(this.ctx);
-      const id = newExportId();
-
-      let buffer: Buffer;
-      let filename: string;
 
       if (request.format === 'json') {
-        const dump = await exporter.exportData();
-        buffer = Buffer.from(JSON.stringify(dump));
-        filename = `lobehub-export-${id}.json`;
-      } else {
-        // `sessionId` is part of the tRPC input but unused by the renderer.
-        const { pdf } = await exporter.exportPdf({
-          content: request.content,
-          sessionId: '',
-          title: request.title,
-        });
-        buffer = Buffer.from(pdf, 'base64');
-        filename = `${safeFileName(request.title ?? 'export')}.pdf`;
+        return await this.describeBackgroundExport(await exporter.startExport());
       }
 
-      // Private even when `S3_SET_ACL` makes uploads public-read: the dump must
+      const id = newExportId();
+      // `sessionId` is part of the tRPC input but unused by the renderer.
+      const { pdf } = await exporter.exportPdf({
+        content: request.content,
+        sessionId: '',
+        title: request.title,
+      });
+      const buffer = Buffer.from(pdf, 'base64');
+      const filename = `${safeFileName(request.title ?? 'export')}.pdf`;
+
+      // Private even when `S3_SET_ACL` makes uploads public-read: the file must
       // only be reachable through the signed link below.
       await this.fileService.uploadBuffer(
         this.exportKey(id, request.format),
@@ -220,6 +250,17 @@ export class DataTransferService extends BaseService {
 
   async getExport(id: string): Promise<ExportResult> {
     this.assertStorage();
+
+    if (isBackgroundExportId(id)) {
+      try {
+        const latest = await exporterRouter.createCaller(this.ctx).getLatestExport();
+        // Only the newest export is kept; an older id's file is already gone.
+        if (!latest || latest.id !== id) throw this.createNotFoundError('Export not found');
+        return await this.describeBackgroundExport(latest);
+      } catch (error) {
+        this.fail(error, 'Get export');
+      }
+    }
 
     if (isExpired(id)) {
       await this.sweepExpiredExports();

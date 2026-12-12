@@ -39832,13 +39832,15 @@ paths:
     post:
       operationId: exports.create
       description: >-
-        Exports your data and stores the file for download. `format: "json"`
-        dumps the whole account — or, with `X-Workspace-Id`, the workspace
-        (owner only) — in the shape `POST /imports` accepts with `source:
-        "export"`; `format: "pdf"` renders the given Markdown. The file is
-        stored privately and kept for 24 hours: the response carries a signed
-        `downloadUrl`, `GET /exports/{id}` returns a fresh one until the export
-        expires, then answers 404. Needs a full-access API key because the dump
+        Exports your data and stores the file privately for download. `format:
+        "json"` dumps the whole account — or, with `X-Workspace-Id`, the
+        workspace (owner only) — in the shape `POST /imports` accepts with
+        `source: "export"`. It is built in the background, the same export as
+        Settings → Data: the response is `processing` (or the export already
+        running), and `GET /exports/{id}` reports it until it is `completed`
+        with a signed `downloadUrl`. Only the newest `json` export is kept.
+        `format: "pdf"` renders the given Markdown and is `completed` at once;
+        it is kept for 24 hours. Needs a full-access API key because the dump
         contains stored credentials. 503 when the server has no file storage.
 
 
@@ -39857,15 +39859,22 @@ paths:
                     type: object
                     properties:
                       downloadUrl:
-                        type: string
-                        description: Signed URL that downloads the file. Fetch the export again for a
-                          fresh one.
+                        description: Signed URL that downloads the file, once `completed`. Fetch the
+                          export again for a fresh one.
+                        type:
+                          - string
+                          - "null"
                       expiresAt:
-                        type: string
-                        description: When `downloadUrl` stops working (ISO 8601)
+                        description: When `downloadUrl` stops working (ISO 8601); `null` until
+                          `completed`
+                        type:
+                          - string
+                          - "null"
                       filename:
-                        type: string
-                        description: Suggested file name
+                        description: Suggested file name; `null` until `completed`
+                        type:
+                          - string
+                          - "null"
                       format:
                         type: string
                         enum:
@@ -39878,16 +39887,22 @@ paths:
                         type: string
                         description: Export id, bound to the caller and the workspace it was made in
                       size:
-                        type: integer
-                        minimum: 0
-                        maximum: 9007199254740991
-                        description: File size in bytes
+                        anyOf:
+                          - type: integer
+                            minimum: 0
+                            maximum: 9007199254740991
+                          - type: "null"
+                        description: File size in bytes; `null` until `completed`
                       status:
                         type: string
                         enum:
+                          - processing
                           - completed
-                        description: Always `completed` today; reserved for exports that finish in the
-                          background.
+                          - failed
+                        description: "`pdf` exports are `completed` at once. A `json` export is built in
+                          the background: poll `GET /exports/{id}` while it is
+                          `processing`; `failed` means it did not finish and a
+                          new one can be started."
                     required:
                       - downloadUrl
                       - expiresAt
@@ -39913,9 +39928,9 @@ paths:
                 data:
                   downloadUrl: https://files.lobehub.com/exports/…?X-Amz-Signature=…
                   expiresAt: 2026-01-15T09:30:00.000Z
-                  filename: lobehub-export-exp_V1StGXR8Z5jdHi6B.json
+                  filename: 2026-01-15-09-20_LobeHub-data.json
                   format: json
-                  id: exp_V1StGXR8Z5jdHi6B
+                  id: 3f2c8b1e-7d4a-4c1f-9b2e-5a6d7c8e9f01
                   size: 48213
                   status: completed
                 success: true
@@ -40079,9 +40094,10 @@ paths:
     get:
       operationId: exports.get
       description: >-
-        Status of an export and a fresh signed `downloadUrl`. An export is
-        visible only to the caller who made it, in the workspace it was made in;
-        any other id answers 404.
+        Status of an export and, once `completed`, a fresh signed `downloadUrl`.
+        An export is visible only to the caller who made it, in the workspace it
+        was made in; any other id, a `json` export replaced by a newer one, or a
+        `pdf` past its 24 hours answers 404.
 
 
         **API key scopes:** a full-access API key (`*`).
@@ -40099,15 +40115,22 @@ paths:
                     type: object
                     properties:
                       downloadUrl:
-                        type: string
-                        description: Signed URL that downloads the file. Fetch the export again for a
-                          fresh one.
+                        description: Signed URL that downloads the file, once `completed`. Fetch the
+                          export again for a fresh one.
+                        type:
+                          - string
+                          - "null"
                       expiresAt:
-                        type: string
-                        description: When `downloadUrl` stops working (ISO 8601)
+                        description: When `downloadUrl` stops working (ISO 8601); `null` until
+                          `completed`
+                        type:
+                          - string
+                          - "null"
                       filename:
-                        type: string
-                        description: Suggested file name
+                        description: Suggested file name; `null` until `completed`
+                        type:
+                          - string
+                          - "null"
                       format:
                         type: string
                         enum:
@@ -40120,16 +40143,22 @@ paths:
                         type: string
                         description: Export id, bound to the caller and the workspace it was made in
                       size:
-                        type: integer
-                        minimum: 0
-                        maximum: 9007199254740991
-                        description: File size in bytes
+                        anyOf:
+                          - type: integer
+                            minimum: 0
+                            maximum: 9007199254740991
+                          - type: "null"
+                        description: File size in bytes; `null` until `completed`
                       status:
                         type: string
                         enum:
+                          - processing
                           - completed
-                        description: Always `completed` today; reserved for exports that finish in the
-                          background.
+                          - failed
+                        description: "`pdf` exports are `completed` at once. A `json` export is built in
+                          the background: poll `GET /exports/{id}` while it is
+                          `processing`; `failed` means it did not finish and a
+                          new one can be started."
                     required:
                       - downloadUrl
                       - expiresAt
@@ -40155,9 +40184,9 @@ paths:
                 data:
                   downloadUrl: https://files.lobehub.com/exports/…?X-Amz-Signature=…
                   expiresAt: 2026-01-15T09:30:00.000Z
-                  filename: lobehub-export-exp_V1StGXR8Z5jdHi6B.json
+                  filename: 2026-01-15-09-20_LobeHub-data.json
                   format: json
-                  id: exp_V1StGXR8Z5jdHi6B
+                  id: 3f2c8b1e-7d4a-4c1f-9b2e-5a6d7c8e9f01
                   size: 48213
                   status: completed
                 success: true
@@ -40286,7 +40315,6 @@ paths:
           name: id
           schema:
             type: string
-            pattern: ^exp_[\w-]{8,64}$
           required: true
           description: Export id returned by `POST /exports`
         - $ref: "#/components/parameters/WorkspaceId"

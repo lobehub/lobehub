@@ -10,16 +10,65 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *
  * Two switches are faked: the business build flag (so one file covers both
  * the self-hosted `501` answers and the cloud agent-share path) and the
- * per-user agent-share rollout flag. Everything else runs as in production.
+ * per-user agent-share rollout flag. The Agent Share router ships only with
+ * the deployment that has sharing, so its slot is replaced by an in-memory
+ * stand-in with the same procedures and ownership refusal. Everything else
+ * runs as in production.
  */
 Object.assign(process.env, { NODE_ENV: process.env.NODE_ENV ?? 'test' });
 process.env.KEY_VAULTS_SECRET ??= Buffer.alloc(32, 7).toString('base64');
 
-const holder = vi.hoisted(() => ({ business: false, serverDB: undefined as unknown }));
+const holder = vi.hoisted(() => ({
+  agentShares: new Map<
+    string,
+    { id: string; shareConfig: { slug: null }; userViewCount: number; visibility: string }
+  >(),
+  business: false,
+  serverDB: undefined as unknown,
+}));
 
 vi.mock('@/database/core/db-adaptor', () => ({
   getServerDB: async () => holder.serverDB,
 }));
+
+vi.mock('@/business/server/lambda-routers/agentShare', async () => {
+  const { TRPCError } = await import('@trpc/server');
+  return {
+    agentShareRouter: {
+      createCaller: (ctx: { userId: string }) => {
+        const owned = async (agentId: string) => {
+          const { agents } = await import('@/database/schemas');
+          const { eq } = await import('drizzle-orm');
+          const db = holder.serverDB as any;
+          const [agent] = await db.select().from(agents).where(eq(agents.id, agentId));
+          if (agent?.userId !== ctx.userId) throw new TRPCError({ code: 'FORBIDDEN' });
+        };
+        const setVisibility = async (agentId: string, visibility: string) => {
+          await owned(agentId);
+          const share = holder.agentShares.get(agentId) ?? {
+            id: `ags_${agentId}`,
+            shareConfig: { slug: null },
+            userViewCount: 0,
+            visibility,
+          };
+          holder.agentShares.set(agentId, { ...share, visibility });
+          return holder.agentShares.get(agentId);
+        };
+        return {
+          disableShare: ({ agentId }: { agentId: string }) => setVisibility(agentId, 'private'),
+          enableShare: ({ agentId, visibility }: { agentId: string; visibility: string }) =>
+            setVisibility(agentId, visibility),
+          getShareStatus: async ({ agentId }: { agentId: string }) => {
+            await owned(agentId);
+            return holder.agentShares.get(agentId) ?? null;
+          },
+          updateVisibility: ({ agentId, visibility }: { agentId: string; visibility: string }) =>
+            setVisibility(agentId, visibility),
+        };
+      },
+    },
+  };
+});
 
 vi.mock('@lobechat/business-const', async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
@@ -99,6 +148,7 @@ const enable = (resourceType: string, resourceId: string, key: string = KEYS.own
 beforeEach(async () => {
   holder.business = false;
   await serverDB.delete(topicShares);
+  holder.agentShares.clear();
   await serverDB.delete(agentShares);
   await serverDB.delete(topics);
   await serverDB.delete(agents);

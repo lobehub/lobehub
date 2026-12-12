@@ -13,6 +13,7 @@ const holder = vi.hoisted(() => {
   process.env.S3_BUCKET ??= 'test-bucket';
   process.env.KEY_VAULTS_SECRET ??= Buffer.alloc(32, 7).toString('base64');
   return {
+    after: [] as (() => Promise<unknown>)[],
     downloadTtls: [] as number[],
     metadataError: undefined as Error | undefined,
     serverDB: undefined as unknown,
@@ -22,6 +23,31 @@ const holder = vi.hoisted(() => {
 });
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => holder.serverDB }));
+
+vi.mock('@/server/utils/scheduleAfterResponse', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  // Background work runs when a test drains it, as it would after the response.
+  after: (work: () => Promise<unknown>) => {
+    holder.after.push(work);
+  },
+}));
+
+vi.mock('@/server/routers/async', () => ({
+  createAsyncCaller: async ({ userId }: { userId: string }) => ({
+    dataExport: {
+      run: async ({ taskId, workspaceId }: { taskId: string; workspaceId?: string }) => {
+        const { DataExportService } = await import('@/server/services/dataExport');
+        await new DataExportService(holder.serverDB as never, userId, workspaceId).run(taskId);
+      },
+    },
+  }),
+}));
+
+// Rendering is not under test here; the stored bytes are.
+vi.mock('@/server/services/pdfExport', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  generatePdfFromMarkdown: async (content: string) => Buffer.from(`%PDF-fake ${content}`),
+}));
 
 vi.mock('@/server/services/file', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -52,6 +78,22 @@ vi.mock('@/server/services/file', async (importOriginal) => ({
       holder.store.set(key, buffer);
       holder.uploadOptions.set(key, options);
       return { key };
+    };
+    uploadStream = async (
+      key: string,
+      chunks: AsyncIterable<string | Uint8Array>,
+      _type: string,
+      options?: object,
+    ) => {
+      const parts: Buffer[] = [];
+      for await (const chunk of chunks) parts.push(Buffer.from(chunk));
+      const buffer = Buffer.concat(parts);
+      holder.store.set(key, buffer);
+      holder.uploadOptions.set(key, options);
+      return { key, size: buffer.length };
+    };
+    deleteFile = async (key: string) => {
+      holder.store.delete(key);
     };
   },
 }));
@@ -111,6 +153,7 @@ const call = (
 const json = async (res: Response) => (await res.json()) as any;
 
 beforeEach(async () => {
+  holder.after.length = 0;
   holder.metadataError = undefined;
   holder.store.clear();
   holder.uploadOptions.clear();
@@ -174,8 +217,15 @@ describe('authentication and API-key scopes', () => {
   });
 });
 
-describe('POST /exports', () => {
-  it('stores a JSON dump of the caller and answers 202 with a download link', async () => {
+/** Run the work queued after the responses so far: the background `json` export. */
+const drainBackgroundWork = async () => {
+  while (holder.after.length > 0) await holder.after.shift()!();
+};
+
+const PDF = { content: '# Notes\n\nHello', format: 'pdf', title: 'Notes' };
+
+describe('POST /exports with format json', () => {
+  it('starts a background export, then reports it completed with a download link', async () => {
     await serverDB
       .insert(agents)
       .values({ id: 'agt_r12_owner', title: 'Owner agent', userId: OWNER });
@@ -189,41 +239,100 @@ describe('POST /exports', () => {
       method: 'POST',
     });
     expect(res.status).toBe(202);
-    const data = ExportSchema.parse((await json(res)).data);
-    expect(data).toMatchObject({ format: 'json', status: 'completed' });
-    expect(data.id).toMatch(/^exp_/);
-    expect(data.downloadUrl).toContain(`exports/${OWNER}/personal/${data.id}.json`);
+    const started = ExportSchema.parse((await json(res)).data);
+    expect(started).toMatchObject({ downloadUrl: null, format: 'json', status: 'processing' });
 
-    const stored = JSON.parse(
-      holder.store.get(`exports/${OWNER}/personal/${data.id}.json`)!.toString(),
-    );
-    expect(data.size).toBe(holder.store.get(`exports/${OWNER}/personal/${data.id}.json`)!.length);
+    await drainBackgroundWork();
+
+    const done = await call(`/exports/${started.id}`, { key: KEYS.owner });
+    expect(done.status).toBe(200);
+    const data = ExportSchema.parse((await json(done)).data);
+    expect(data).toMatchObject({ format: 'json', id: started.id, status: 'completed' });
+
+    const fileKey = `exports/${OWNER}/${started.id}.json`;
+    expect(data.downloadUrl).toContain(fileKey);
+    expect(data.size).toBe(holder.store.get(fileKey)!.length);
+    const stored = JSON.parse(holder.store.get(fileKey)!.toString());
     expect(stored.data.agents.map((row: { id: string }) => row.id)).toEqual(['agt_r12_owner']);
     expect(typeof stored.schemaHash).toBe('string');
     // Never public-read, even where S3_SET_ACL grants it to ordinary uploads.
-    expect(holder.uploadOptions.get(`exports/${OWNER}/personal/${data.id}.json`)).toEqual({
-      private: true,
+    expect(holder.uploadOptions.get(fileKey)).toMatchObject({ private: true });
+  });
+
+  it('returns the export already running instead of starting another', async () => {
+    const first = await call('/exports', {
+      body: { format: 'json' },
+      key: KEYS.owner,
+      method: 'POST',
     });
+    const second = await call('/exports', {
+      body: { format: 'json' },
+      key: KEYS.owner,
+      method: 'POST',
+    });
+    expect((await json(second)).data.id).toBe((await json(first)).data.id);
+  });
+
+  it('answers 404 for another user, outside the workspace, and once a newer export replaces it', async () => {
+    const start = async (key: string, workspaceId?: string) => {
+      const res = await call('/exports', {
+        body: { format: 'json' },
+        key,
+        method: 'POST',
+        workspaceId,
+      });
+      expect(res.status).toBe(202);
+      const id = (await json(res)).data.id as string;
+      await drainBackgroundWork();
+      return id;
+    };
+
+    const personal = await start(KEYS.owner);
+    expect((await call(`/exports/${personal}`, { key: KEYS.stranger })).status).toBe(404);
+
+    const workspaceExport = await start(KEYS.workspace, WORKSPACE);
+    expect((await call(`/exports/${workspaceExport}`, { key: KEYS.owner })).status).toBe(404);
+    expect(
+      (await call(`/exports/${workspaceExport}`, { key: KEYS.workspace, workspaceId: WORKSPACE }))
+        .status,
+    ).toBe(200);
+
+    const newer = await start(KEYS.owner);
+    expect(newer).not.toBe(personal);
+    expect((await call(`/exports/${personal}`, { key: KEYS.owner })).status).toBe(404);
+    expect((await call(`/exports/${newer}`, { key: KEYS.owner })).status).toBe(200);
+  });
+});
+
+describe('POST /exports with format pdf', () => {
+  it('stores the rendered PDF privately and answers 202 with a download link', async () => {
+    const res = await call('/exports', { body: PDF, key: KEYS.owner, method: 'POST' });
+    expect(res.status).toBe(202);
+    const data = ExportSchema.parse((await json(res)).data);
+    expect(data).toMatchObject({ filename: 'Notes.pdf', format: 'pdf', status: 'completed' });
+    expect(data.id).toMatch(/^exp_/);
+
+    const key = `exports/${OWNER}/personal/${data.id}.pdf`;
+    expect(data.downloadUrl).toContain(key);
+    expect(data.size).toBe(holder.store.get(key)!.length);
+    expect(holder.store.get(key)!.toString()).toContain('%PDF-fake');
+    expect(holder.uploadOptions.get(key)).toEqual({ private: true });
   });
 
   it("deletes the caller's expired exports and leaves fresh ones and other users' alone", async () => {
     const day = 24 * 60 * 60 * 1000;
     const stale = `exp_${(Date.now() - 2 * day).toString(36)}_aaaaaaaaaaaaaaaa`;
     const fresh = `exp_${(Date.now() - 60_000).toString(36)}_bbbbbbbbbbbbbbbb`;
-    holder.store.set(`exports/${OWNER}/${WORKSPACE}/${stale}.json`, Buffer.from('{}'));
-    holder.store.set(`exports/${OWNER}/personal/${fresh}.json`, Buffer.from('{}'));
-    holder.store.set(`exports/${STRANGER}/personal/${stale}.json`, Buffer.from('{}'));
+    holder.store.set(`exports/${OWNER}/${WORKSPACE}/${stale}.pdf`, Buffer.from('%PDF'));
+    holder.store.set(`exports/${OWNER}/personal/${fresh}.pdf`, Buffer.from('%PDF'));
+    holder.store.set(`exports/${STRANGER}/personal/${stale}.pdf`, Buffer.from('%PDF'));
 
-    const res = await call('/exports', {
-      body: { format: 'json' },
-      key: KEYS.owner,
-      method: 'POST',
-    });
+    const res = await call('/exports', { body: PDF, key: KEYS.owner, method: 'POST' });
     expect(res.status).toBe(202);
 
-    expect(holder.store.has(`exports/${OWNER}/${WORKSPACE}/${stale}.json`)).toBe(false);
-    expect(holder.store.has(`exports/${OWNER}/personal/${fresh}.json`)).toBe(true);
-    expect(holder.store.has(`exports/${STRANGER}/personal/${stale}.json`)).toBe(true);
+    expect(holder.store.has(`exports/${OWNER}/${WORKSPACE}/${stale}.pdf`)).toBe(false);
+    expect(holder.store.has(`exports/${OWNER}/personal/${fresh}.pdf`)).toBe(true);
+    expect(holder.store.has(`exports/${STRANGER}/personal/${stale}.pdf`)).toBe(true);
   });
 
   it('rejects an unknown format and a PDF without content', async () => {
@@ -244,14 +353,9 @@ describe('POST /exports', () => {
   });
 });
 
-describe('GET /exports/:id', () => {
+describe('GET /exports/:id for a PDF', () => {
   const createExport = async (key: string, workspaceId?: string) => {
-    const res = await call('/exports', {
-      body: { format: 'json' },
-      key,
-      method: 'POST',
-      workspaceId,
-    });
+    const res = await call('/exports', { body: PDF, key, method: 'POST', workspaceId });
     expect(res.status).toBe(202);
     return (await json(res)).data.id as string;
   };
@@ -260,22 +364,22 @@ describe('GET /exports/:id', () => {
     const id = await createExport(KEYS.owner);
     const res = await call(`/exports/${id}`, { key: KEYS.owner });
     expect(res.status).toBe(200);
-    expect(ExportSchema.parse((await json(res)).data)).toMatchObject({ format: 'json', id });
+    expect(ExportSchema.parse((await json(res)).data)).toMatchObject({ format: 'pdf', id });
   });
 
   it('answers 404 for an export past its retention and deletes it', async () => {
     const stale = `exp_${(Date.now() - 2 * 24 * 60 * 60 * 1000).toString(36)}_cccccccccccccccc`;
-    holder.store.set(`exports/${OWNER}/personal/${stale}.json`, Buffer.from('{}'));
+    holder.store.set(`exports/${OWNER}/personal/${stale}.pdf`, Buffer.from('%PDF'));
 
     expect((await call(`/exports/${stale}`, { key: KEYS.owner })).status).toBe(404);
-    expect(holder.store.has(`exports/${OWNER}/personal/${stale}.json`)).toBe(false);
+    expect(holder.store.has(`exports/${OWNER}/personal/${stale}.pdf`)).toBe(false);
   });
 
   it('never signs a link that outlives the export retention', async () => {
     // 23h59m into the 24h window: the signed lifetime must be the minute that
     // is left, not another full hour.
     const nearExpiry = `exp_${(Date.now() - (23 * 60 * 60 * 1000 + 59 * 60 * 1000)).toString(36)}_dddddddddddddddd`;
-    holder.store.set(`exports/${OWNER}/personal/${nearExpiry}.json`, Buffer.from('{}'));
+    holder.store.set(`exports/${OWNER}/personal/${nearExpiry}.pdf`, Buffer.from('%PDF'));
 
     const res = await call(`/exports/${nearExpiry}`, { key: KEYS.owner });
     expect(res.status).toBe(200);
@@ -284,7 +388,7 @@ describe('GET /exports/:id', () => {
     const ttl = holder.downloadTtls.at(-1)!;
     expect(ttl).toBeLessThanOrEqual(60);
     expect(ttl).toBeGreaterThan(0);
-    expect(new Date(data.expiresAt).getTime() - Date.now()).toBeLessThanOrEqual(61_000);
+    expect(new Date(data.expiresAt!).getTime() - Date.now()).toBeLessThanOrEqual(61_000);
   });
 
   it('reports a storage failure as an error, not as a missing export', async () => {
@@ -301,7 +405,7 @@ describe('GET /exports/:id', () => {
     expect((await call(`/exports/${id}`, { key: KEYS.stranger })).status).toBe(404);
 
     const workspaceExport = await createExport(KEYS.workspace, WORKSPACE);
-    expect(holder.store.has(`exports/${OWNER}/${WORKSPACE}/${workspaceExport}.json`)).toBe(true);
+    expect(holder.store.has(`exports/${OWNER}/${WORKSPACE}/${workspaceExport}.pdf`)).toBe(true);
     expect((await call(`/exports/${workspaceExport}`, { key: KEYS.owner })).status).toBe(404);
     expect(
       (await call(`/exports/${workspaceExport}`, { key: KEYS.workspace, workspaceId: WORKSPACE }))
@@ -327,7 +431,8 @@ describe('export → import round trip', () => {
       method: 'POST',
     });
     const { id } = (await json(exported)).data;
-    const dump = JSON.parse(holder.store.get(`exports/${OWNER}/personal/${id}.json`)!.toString());
+    await drainBackgroundWork();
+    const dump = JSON.parse(holder.store.get(`exports/${OWNER}/${id}.json`)!.toString());
 
     const res = await call('/imports', {
       body: { ...dump, source: 'export' },
