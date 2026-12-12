@@ -12,7 +12,6 @@ const process = (
 ) =>
   new MessagesEngine({
     contextReplay: { invocationId },
-    enableSystemDate: false,
     messages,
     model: 'gpt-4',
     provider: 'openai',
@@ -44,44 +43,65 @@ describe('durable context replay', () => {
     expect(JSON.stringify(branch.messages)).not.toContain('Original persona');
   });
 
-  it('reuses a committed invocation when the wall clock crosses midnight', async () => {
+  it('renders each persisted send time the same on every later invocation', async () => {
+    const stamped = (id: string, time: string) =>
+      ({
+        ...user(id),
+        metadata: { sentAt: { time, timezone: 'Asia/Singapore' } },
+      }) as UIChatMessage;
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-25T15:59:00Z'));
-    const first = await process('a1', [user('u1')], {
-      enableSystemDate: true,
-      timezone: 'Asia/Singapore',
-    });
-    vi.setSystemTime(new Date('2026-11-25T16:01:00Z'));
-    const retry = await process('a1', [user('u1')], {
-      contextReplay: {
-        invocationId: 'a1',
-        committedSnapshot: first.metadata.contextReplaySnapshot,
-      },
-      enableSystemDate: true,
-      timezone: 'Asia/Singapore',
-    });
-    expect(retry.messages).toEqual(first.messages);
-  });
-
-  it('appends a new date for a new invocation without rewriting the previous prefix', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-25T15:59:00Z'));
-    const first = await process('a1', [user('u1')], {
-      enableSystemDate: true,
-      timezone: 'Asia/Singapore',
-    });
+    const first = await process('a1', [stamped('u1', '2026-11-25T23:59:00+08:00')]);
     const previous = {
       id: 'a1',
       content: 'answer',
       role: 'assistant',
       metadata: { contextReplay: first.metadata.contextReplaySnapshot },
     } as UIChatMessage;
-    vi.setSystemTime(new Date('2026-11-25T16:01:00Z'));
-    const next = await process('a2', [user('u1'), previous, user('u2')], {
-      enableSystemDate: true,
-      timezone: 'Asia/Singapore',
-    });
+    vi.setSystemTime(new Date('2026-11-26T08:00:00Z'));
+    const next = await process('a2', [
+      stamped('u1', '2026-11-25T23:59:00+08:00'),
+      previous,
+      stamped('u2', '2026-11-26T16:00:00+08:00'),
+    ]);
+
     expect(next.messages.slice(0, first.messages.length)).toEqual(first.messages);
-    expect(JSON.stringify(next.messages.slice(first.messages.length))).toContain('2026-11-26');
+    expect(JSON.stringify(first.messages)).toContain(
+      '<sent_at time=\\"2026-11-25T23:59:00+08:00\\" weekday=\\"Wednesday\\"',
+    );
+    expect(JSON.stringify(next.messages.slice(first.messages.length))).toContain(
+      '2026-11-26T16:00:00+08:00',
+    );
+    // The wall clock no longer reaches the prompt: only the stamped times do.
+    expect(JSON.stringify(next.messages)).not.toContain('Current date');
+  });
+
+  it('keeps replaying the date an earlier invocation recorded', async () => {
+    const previous = {
+      id: 'a1',
+      content: 'answer',
+      role: 'assistant',
+      metadata: {
+        contextReplay: {
+          changes: [
+            {
+              key: 'SystemDateProvider',
+              messages: [{ content: 'Current date: 2026-11-25 (UTC)', role: 'user' }],
+              sourceIds: [],
+            },
+          ],
+          invocationId: 'a1',
+          sessionKey: 'openai:gpt-4:default:agent',
+          sourceIds: [],
+          system: [{ content: 'Original persona', role: 'system' }],
+          version: 1,
+        },
+      },
+    } as UIChatMessage;
+    const next = await process('a2', [user('u1'), previous, user('u2')]);
+
+    expect(JSON.stringify(next.messages)).toContain(
+      '<runtime_context source=\\"SystemDateProvider\\">\\nCurrent date: 2026-11-25 (UTC)',
+    );
   });
 });

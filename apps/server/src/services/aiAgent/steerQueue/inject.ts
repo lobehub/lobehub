@@ -1,4 +1,5 @@
 import type { AgentState } from '@lobechat/agent-runtime';
+import { buildSentAt } from '@lobechat/prompts';
 import { channelRunMetadata, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
@@ -9,6 +10,7 @@ import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import type { ComposerRunContext } from '../composerRun';
 import { createUserTurnAnchor } from '../pipeline/resolveUserMessageParentId';
 import { buildUserTurnMetadata } from '../pipeline/userTurnMetadata';
+import { followUpsSentAt } from '../sentAt';
 import { createFollowUpModeResolver, takeLeadingSteers } from './entryFollowUpMode';
 import {
   ackFollowUps,
@@ -168,6 +170,8 @@ export const injectQueuedFollowUp = async (
       groupId,
       metadata: buildUserTurnMetadata({
         agentSender,
+        // Sent when typed, in the run's timezone, not when the run took it.
+        sentAt: buildSentAt(followUpsSentAt(joining), state.world?.userTimezone),
         steer: true,
         trigger: request.trigger ?? RequestTrigger.Chat,
       }),

@@ -26,6 +26,7 @@ import {
 } from '@/server/services/redis/steerQueue';
 
 import { type ComposerRunContext, type ComposerRunRequest, startComposerRun } from '../composerRun';
+import { followUpsSentAt } from '../sentAt';
 import {
   createFollowUpModeResolver,
   entryFollowUpMode,
@@ -456,6 +457,8 @@ export const startQueuedFollowUp = async (
         // A drained follow-up starts its own turn — it did not steer the run
         // it waited behind, so the user message stays unmarked.
         queuedSuccessor: true,
+        // It was sent when queued, not when the run it waited behind ended.
+        sentAt: followUpsSentAt(entries),
       },
     );
     log(

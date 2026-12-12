@@ -39,6 +39,7 @@ import { resolveContext } from '@/server/routers/lambda/_helpers/resolveContext'
 import { toRuntimeErrorCause } from '@/server/routers/lambda/_helpers/runtimeErrorCause';
 import { resolveAgentReference } from '@/server/services/agent/resolveReference';
 import { agentDefaultConversationMode } from '@/server/services/aiAgent/pipeline/agentDefaultConversationMode';
+import { resolveUserSentAt } from '@/server/services/aiAgent/sentAt';
 import { AiChatService } from '@/server/services/aiChat';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 import { FileService } from '@/server/services/file';
@@ -317,6 +318,9 @@ export const aiChatRouter = router({
         preloadCount: input.preloadMessages?.length ?? 0,
       });
       log('sendMessageInServer called for agentId: %s', input.agentId);
+      // When the user sent this message, stamped on its row; the sender's
+      // timezone is read while the topic and thread are set up.
+      const sentAtPromise = resolveUserSentAt(ctx.serverDB, ctx.userId);
       log(
         'topicId: %s, newTopic: %O, newThread: %O',
         input.topicId,
@@ -549,6 +553,7 @@ export const aiChatRouter = router({
                 : undefined),
             }
           : undefined;
+      const sentAt = await sentAtPromise;
 
       const createMessagePairPromise = runTimedStage(
         timingContext,
@@ -560,7 +565,7 @@ export const aiChatRouter = router({
             editorData: input.newUserMessage.editorData,
             files: input.newUserMessage.files,
             groupId: input.groupId,
-            metadata: { ...userMessageMetadata, conversationMode },
+            metadata: { ...userMessageMetadata, conversationMode, sentAt },
             parentId,
             role: 'user',
             sessionId,
