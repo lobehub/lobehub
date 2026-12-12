@@ -3,6 +3,7 @@ import { createStaticStyles } from '@lobehub/ui';
 import { BrandLoading, LobeHubText } from '@lobehub/ui/brand';
 import * as stylex from '@stylexjs/stylex';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { isCustomBranding } from '@/const/version';
 
 import CircleLoading from '../CircleLoading';
@@ -103,7 +104,7 @@ const BrandTextLoading = ({ debugId }: BrandTextLoadingProps) => {
   return (
     <div className={fallback.container}>
       <div aria-label="Loading" className={fallback.brand} role="status">
-        <BrandLoading size={40} text={LobeHubText} />
+        <BrandLoading size={ICON_DISPLAY_SIZE.md} text={LobeHubText} />
       </div>
       {showDebug && (
         <div {...stylex.props(stylesAtomic['debug'])}>

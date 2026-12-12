@@ -6,6 +6,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FileUploadErrorActions } from '@/business/client/features/FileUploadErrorActions';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatInputUploadKey } from '@/features/ChatInput/hooks/useChatInputUpload';
 import { useEventCallback } from '@/hooks/useEventCallback';
 import { useFileStore } from '@/store/file';
@@ -91,17 +92,17 @@ const ContextItem = memo<FileItemProps>((props) => {
                 <Icon
                   aria-label={t('upload.preview.status.success')}
                   icon={CircleCheckIcon}
-                  size={12}
+                  size={ICON_SIZE.xs}
                   style={{ color: cssVar.colorSuccess }}
                 />
               ) : indicator === 'busy' ? (
-                <UploadIndicator label={t('upload.preview.status.uploading')} size={12} />
+                <UploadIndicator label={t('upload.preview.status.uploading')} size={ICON_SIZE.xs} />
               ) : (
                 <Icon
                   aria-label={error || t('upload.preview.status.error')}
                   icon={CircleAlertIcon}
                   role={'img'}
-                  size={12}
+                  size={ICON_SIZE.xs}
                   style={{ color: cssVar.colorError }}
                 />
               )}

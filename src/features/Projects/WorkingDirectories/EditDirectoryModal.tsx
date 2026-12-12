@@ -115,7 +115,7 @@ function EditDirectoryContent({
         <Button
           disabled={!deviceId || !path.trim() || unchanged}
           loading={pending}
-          type="primary"
+          variant="primary"
           onClick={save}
         >
           {t('save', { ns: 'common' })}

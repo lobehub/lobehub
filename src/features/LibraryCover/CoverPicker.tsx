@@ -107,7 +107,7 @@ const CoverPicker = memo<CoverPickerProps>(({ onChange, seed, value }) => {
           {t('docs.cover.upload')}
         </Button>
         {value ? (
-          <Button size={'small'} type={'text'} onClick={() => onChange(null)}>
+          <Button size={'small'} variant={'ghost'} onClick={() => onChange(null)}>
             {t('docs.cover.reset')}
           </Button>
         ) : (

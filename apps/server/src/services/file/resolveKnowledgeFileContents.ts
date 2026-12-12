@@ -63,7 +63,7 @@ export interface KnowledgeFileItem {
   content?: string | null;
   enabled?: boolean | null;
   fileType?: string | null;
-  id?: string;
+  id?: string | null;
   name?: string | null;
   originalCharCount?: number;
 }
@@ -82,11 +82,11 @@ const isMediaFileType = (fileType?: string | null): boolean => {
  * the model would get a truncated preview with no way to read the rest.
  */
 export const mayBeOversizedKnowledgeFile = (file: KnowledgeFileItem): boolean => {
-  if (file.enabled !== true) return false;
+  if (file.enabled !== true || !file.id) return false;
   if (typeof file.content === 'string') {
     return isOversizedFileContent(file.content.length, file.originalCharCount);
   }
-  return !!file.id && !isMediaFileType(file.fileType);
+  return !isMediaFileType(file.fileType);
 };
 
 interface ResolveKnowledgeArgs {
@@ -114,7 +114,10 @@ export const resolveKnowledgeFileContents = async ({
   userId,
   workspaceId,
 }: ResolveKnowledgeArgs): Promise<FileContent[]> => {
-  const enabledFiles = (files ?? []).filter((file) => file.enabled === true);
+  // Inaccessible mounts have no ID. Passing one to context replay resets history.
+  const enabledFiles = (files ?? []).filter(
+    (file): file is KnowledgeFileItem & { id: string } => file.enabled === true && !!file.id,
+  );
   if (enabledFiles.length === 0) return [];
 
   let documentService: DocumentService | undefined;
@@ -170,7 +173,7 @@ export const resolveKnowledgeFileContents = async ({
     enabledFiles.map(async (file): Promise<FileContent> => {
       const base: FileContent = {
         content: file.content ?? '',
-        fileId: file.id ?? '',
+        fileId: file.id,
         filename: file.name ?? '',
         originalChars: file.originalCharCount,
       };
@@ -179,7 +182,7 @@ export const resolveKnowledgeFileContents = async ({
       // no text to extract (the attachment path skips them the same way); and
       // without a file id or a user id there is no document scope to parse
       // under, so those keep the previous shape.
-      if (typeof file.content === 'string' || !file.id || !userId || isMedia) return base;
+      if (typeof file.content === 'string' || !userId || isMedia) return base;
 
       let pending = requestParses.get(file.id);
       if (!pending) {

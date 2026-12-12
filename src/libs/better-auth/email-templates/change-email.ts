@@ -2,6 +2,8 @@ import { BRANDING_NAME, COPYRIGHT_FULL } from '@lobechat/business-const';
 
 import { getEmailSupportHtml, getEmailSupportText } from '@/libs/email/support';
 
+import { getEmailBrandMarkHtml } from './brand';
+
 /**
  * Change email verification template
  * Sent to users when they request to change their email address
@@ -36,7 +38,7 @@ export const getChangeEmailVerificationTemplate = (params: {
     <!-- Logo -->
     <div style="text-align: center; margin-bottom: 32px;">
       <div style="display: inline-flex; align-items: center; justify-content: center; background-color: #ffffff; border-radius: 12px; padding: 8px 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
-        <span style="font-size: 24px; line-height: 1; margin-right: 10px;">🤯</span>
+        ${getEmailBrandMarkHtml()}
         <span style="font-size: 18px; font-weight: 700; color: #000000; letter-spacing: -0.5px;">${BRANDING_NAME}</span>
       </div>
     </div>

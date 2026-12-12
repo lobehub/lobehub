@@ -1,14 +1,24 @@
+import { isManagedCloudDevice } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import type { WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
 import type { DeviceModel } from '@/database/models/device';
 import { isPathWithinRoot } from '@/server/services/deviceGateway';
 
+/**
+ * Registration edits are limited to the enrolling member and workspace owners.
+ * A public managed cloud device is shared platform infrastructure, so a
+ * workspace admin may manage it too; pass `row` to let that rule apply.
+ */
 export const canEditWorkspaceDevice = (
   role: WorkspaceRole | undefined,
   actorUserId: string,
   enrollerUserId: string,
-): boolean => role === 'owner' || enrollerUserId === actorUserId;
+  row?: { identitySource?: string | null; visibility?: 'private' | 'public' | null },
+): boolean =>
+  role === 'owner' ||
+  enrollerUserId === actorUserId ||
+  (role === 'admin' && !!row && isManagedCloudDevice(row) && row.visibility === 'public');
 
 /**
  * Using a workspace device (as opposed to editing its registration) is open to
@@ -17,18 +27,19 @@ export const canEditWorkspaceDevice = (
 export const canOperateWorkspaceDevice = (
   role: WorkspaceRole | undefined,
   actorUserId: string,
-  row: { userId: string; visibility: 'private' | 'public' },
+  row: { identitySource?: string | null; userId: string; visibility: 'private' | 'public' },
 ): boolean =>
   (row.visibility === 'public' && !!role && role !== 'viewer') ||
-  canEditWorkspaceDevice(role, actorUserId, row.userId);
+  canEditWorkspaceDevice(role, actorUserId, row.userId, row);
 
 /** Throw unless the caller may edit this workspace device's registration. */
 export const assertWorkspaceDeviceEditable = (
   role: WorkspaceRole | undefined,
   actorUserId: string,
   enrollerUserId: string,
+  row?: Parameters<typeof canEditWorkspaceDevice>[3],
 ): void => {
-  if (canEditWorkspaceDevice(role, actorUserId, enrollerUserId)) return;
+  if (canEditWorkspaceDevice(role, actorUserId, enrollerUserId, row)) return;
   throw new TRPCError({
     code: 'FORBIDDEN',
     message: 'Only the enrolling member or a workspace owner can modify this device.',

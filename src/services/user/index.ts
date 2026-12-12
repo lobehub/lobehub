@@ -1,7 +1,6 @@
-import type { OnboardingUserInfo } from '@lobechat/context-engine';
-import { type MarkdownPatchHunk } from '@lobechat/markdown-patch';
 import type {
   ConfirmOnboardingUnderstandingInput,
+  FavoriteModel,
   HeteroPermissionMode,
   HeteroPermissionModeDir,
   OnboardingUnderstandingPollingResult,
@@ -14,7 +13,6 @@ import { type PartialDeep } from 'type-fest';
 
 import { lambdaClient } from '@/libs/trpc/client';
 import {
-  type SaveUserQuestionInput,
   type SSOProvider,
   type UserGuide,
   type UserInitializationState,
@@ -57,35 +55,8 @@ export class UserService {
     return lambdaClient.user.getUserSSOProviders.query();
   };
 
-  getOnboardingAgentContext = async (): Promise<{
-    personaContent: string | null;
-    phaseGuidance: string;
-    soulContent: string | null;
-    userInfo?: OnboardingUserInfo;
-  }> => {
-    return lambdaClient.user.getOnboardingAgentContext.query();
-  };
-
-  saveUserQuestion = async (params: SaveUserQuestionInput) => {
-    return lambdaClient.user.saveUserQuestion.mutate(
-      params as Parameters<typeof lambdaClient.user.saveUserQuestion.mutate>[0],
-    );
-  };
-
   finishOnboarding = async () => {
     return lambdaClient.user.finishOnboarding.mutate({});
-  };
-
-  readOnboardingDocument = async (type: 'soul' | 'persona') => {
-    return lambdaClient.user.readOnboardingDocument.query({ type });
-  };
-
-  updateOnboardingDocument = async (type: 'soul' | 'persona', content: string) => {
-    return lambdaClient.user.updateOnboardingDocument.mutate({ content, type });
-  };
-
-  patchOnboardingDocument = async (type: 'soul' | 'persona', hunks: MarkdownPatchHunk[]) => {
-    return lambdaClient.user.patchOnboardingDocument.mutate({ hunks, type });
   };
 
   retryOnboardingUnderstandingSource = async (
@@ -134,6 +105,10 @@ export class UserService {
   updatePreference = async (preference: Partial<UserPreference>) => {
     return lambdaClient.user.updatePreference.mutate(preference);
   };
+
+  /** Star or unstar a model of the model switch panel; resolves to the stored list. */
+  setFavoriteModel = async (item: FavoriteModel, favorite: boolean): Promise<FavoriteModel[]> =>
+    lambdaClient.user.setFavoriteModel.mutate({ ...item, favorite });
 
   /** Personal-mode "New worktree" switch for one directory; resolves to the stored list. */
   setWorktreeModeDir = async (key: string, enabled: boolean): Promise<string[]> => {

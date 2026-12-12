@@ -3,7 +3,9 @@ import { index, route, type RouteConfig } from '@react-router/dev/routes';
 export default [
   index('routes/homeRedirect.tsx'),
   route('signin', 'routes/signin.tsx'),
+  route('signin/:app', 'routes/appSignin.tsx'),
   route('signup', 'routes/signup.tsx'),
+  route('signup/:app', 'routes/appSignup.tsx'),
   route('verify-email', 'routes/verifyEmail.tsx'),
   route('reset-password', 'routes/resetPassword.tsx'),
   route('auth-error', 'routes/authError.tsx'),

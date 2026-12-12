@@ -9,9 +9,17 @@ export interface ContextReplaySegment {
   sourceIds: string[];
 }
 
-/** One logical LLM invocation's immutable delta; stored before dispatch, never in Redis state. */
+/**
+ * The persisted execution choice a run started under: the topic's device pin,
+ * the agent's bound device and the agent's execution target. Dispatch compares
+ * it with the current persisted values to detect a change the user made after
+ * the run started — never with the device the run was routed to, which can
+ * legitimately differ (offline fallback, `auto` pick, wake-up, mid-run pick).
+ */
 export interface ContextReplayExecutionBinding {
   agentDeviceId: string | null;
+  /** Absent on snapshots written before it was recorded: "unknown", not "none". */
+  executionTarget?: 'auto' | 'device' | 'local' | 'none' | 'sandbox' | null;
   topicDeviceId: string | null;
 }
 
@@ -67,7 +75,11 @@ const ReplayMessageSchema = z.object({
 
 export const ContextReplaySnapshotSchema = z.object({
   executionBinding: z
-    .object({ agentDeviceId: z.string().nullable(), topicDeviceId: z.string().nullable() })
+    .object({
+      agentDeviceId: z.string().nullable(),
+      executionTarget: z.enum(['auto', 'device', 'local', 'none', 'sandbox']).nullable().optional(),
+      topicDeviceId: z.string().nullable(),
+    })
     .optional(),
   historyStartId: z.string().optional(),
   invalidated: z.boolean().optional(),

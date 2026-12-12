@@ -56,7 +56,7 @@ const styles = createStaticStyles(({ css }) => ({
     gap: 8px;
     align-items: baseline;
 
-    padding-block: 14px 6px;
+    padding-block: ${densityVars.spaceLg} 6px;
     padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorSplit};
 
@@ -80,7 +80,7 @@ const styles = createStaticStyles(({ css }) => ({
     overflow-y: auto;
     flex: 1;
     min-height: 0;
-    padding-block: 0 20px;
+    padding-block: 0 ${densityVars.space2xl};
   `,
 }));
 
@@ -227,7 +227,7 @@ const HistoryPanel = memo(() => {
               className={styles.headerButton}
               icon={ArrowLeftIcon}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setRightPanelMode('copilot')}
             >
               {t('pageEditor.history.backToCopilot', { ns: 'file' })}

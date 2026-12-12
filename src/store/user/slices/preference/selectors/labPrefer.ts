@@ -19,10 +19,6 @@ export const labPreferSelectors = {
   enableHeteroSessionImport: (s: UserState): boolean =>
     s.preference.lab?.enableHeteroSessionImport ?? false,
   enableImessage: (s: UserState): boolean => s.preference.lab?.enableImessage ?? false,
-  enableMessageTextSelectionActions: (s: UserState): boolean =>
-    s.preference.lab?.enableMessageTextSelectionActions ??
-    DEFAULT_PREFERENCE.lab?.enableMessageTextSelectionActions ??
-    false,
   enablePageCollab: (s: UserState): boolean => s.preference.lab?.enablePageCollab ?? false,
   enableOAuthApps: (s: UserState): boolean => s.preference.lab?.enableOAuthApps ?? false,
   enableSelfLearning: (s: UserState): boolean => s.preference.lab?.enableSelfLearning ?? false,

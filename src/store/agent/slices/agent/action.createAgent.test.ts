@@ -11,6 +11,15 @@ import { useUserStore } from '@/store/user';
 
 import { useAgentStore } from '../../store';
 
+const constState = vi.hoisted(() => ({ isDesktop: false }));
+
+vi.mock('@lobechat/const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get isDesktop() {
+    return constState.isDesktop;
+  },
+}));
+
 vi.mock('@/services/agent', () => ({
   AVAILABLE_AGENTS_CONTEXT_QUERY_LIMIT: 12,
   agentService: {
@@ -231,6 +240,31 @@ describe('AgentSlice Actions', () => {
       });
 
       expect(vi.mocked(agentService.createAgent).mock.calls[0][0].config?.name).toBe('Ada');
+    });
+
+    describe('sandbox default', () => {
+      const createAgent = async () => {
+        const { result } = renderHook(() => useAgentStore());
+        await act(async () => {
+          await result.current.createAgent({ config: { title: 'New Agent' } });
+        });
+        return vi.mocked(agentService.createAgent).mock.calls[0][0];
+      };
+
+      beforeEach(() => {
+        constState.isDesktop = false;
+        vi.mocked(agentService.createAgent).mockResolvedValue({ agentId: 'agent-2' });
+      });
+
+      it('asks for the cloud sandbox on web', async () => {
+        expect((await createAgent()).defaultToSandbox).toBe(true);
+      });
+
+      it('does not ask for it on desktop', async () => {
+        constState.isDesktop = true;
+
+        expect((await createAgent()).defaultToSandbox).toBe(false);
+      });
     });
   });
 });

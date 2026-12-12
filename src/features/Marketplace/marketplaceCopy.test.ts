@@ -79,7 +79,7 @@ describe('Marketplace page copy', () => {
     expect(readNs('en-US', 'discover')).toMatchObject({
       'tab.apps': 'Apps',
       'tab.assistant': 'Agents',
-      'tab.mcp': 'MCP Servers',
+      'tab.mcp': 'MCP servers',
       'tab.skill': 'Skills',
     });
   });

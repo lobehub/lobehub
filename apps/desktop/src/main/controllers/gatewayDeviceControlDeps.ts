@@ -53,6 +53,7 @@ export const createDesktopDeviceControlDeps = (app: App): DeviceControlDeps => {
     installAgentCredential: (params) => installAgentCredential(params, credentialStore()),
     removeAgentCredential: (params) => removeAgentCredential(params, credentialStore()),
     getLocalFilePreview: (params) => localFileCtr().getLocalFilePreview(params),
+    isExportRootApproved: (root) => app.localFileProtocolManager.hasApprovedWorkspaceRoot(root),
     readExternalAssetForPublish: (params) => localFileCtr().readExternalAssetForPublish(params),
     copyAssetForPublish: (params) => localFileCtr().copyAssetForPublish(params),
     getProjectFileIndex: (params) => localFileCtr().getProjectFileIndex(params),

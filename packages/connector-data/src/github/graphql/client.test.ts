@@ -65,6 +65,28 @@ describe('GitHub GraphQL execute', () => {
     expect(options.throttle.onSecondaryRateLimit()).toBe(false);
   });
 
+  it('returns the authenticated user, turning an int64 `bigint` id into a string', async () => {
+    const transport = createOctokitTransport('test-token');
+    const { rest } = octokit.mock.results.at(-1)!.value as {
+      rest: { users: { getAuthenticated: ReturnType<typeof vi.fn> } };
+    };
+
+    rest.users.getAuthenticated.mockResolvedValueOnce({ data: { id: 42, login: 'neko' } });
+    await expect(transport.getAuthenticatedUser()).resolves.toEqual({ id: 42, login: 'neko' });
+
+    const second = createOctokitTransport('test-token');
+    const { rest: restTwo } = octokit.mock.results.at(-1)!.value as {
+      rest: { users: { getAuthenticated: ReturnType<typeof vi.fn> } };
+    };
+    restTwo.users.getAuthenticated.mockResolvedValueOnce({
+      data: { id: BigInt('9007199254740993'), login: 'neko' },
+    });
+    await expect(second.getAuthenticatedUser()).resolves.toEqual({
+      id: '9007199254740993',
+      login: 'neko',
+    });
+  });
+
   it('retries a transient request and validates the successful response', async () => {
     vi.useFakeTimers();
     const request = vi

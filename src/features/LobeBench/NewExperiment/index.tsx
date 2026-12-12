@@ -582,7 +582,7 @@ const NewExperiment = memo(() => {
             <Button
               disabled={starting || (!!launch && !isResumableLaunch(launch))}
               loading={starting}
-              type={'primary'}
+              variant={'primary'}
               onClick={() => (launch && isResumableLaunch(launch) ? runLaunch(launch) : start())}
             >
               {starting
@@ -689,7 +689,7 @@ const NewExperiment = memo(() => {
                       disabled={starting}
                       loading={starting}
                       size={'small'}
-                      type={'primary'}
+                      variant={'primary'}
                       onClick={() => runLaunch(launch)}
                     >
                       {outcome && !outcome.error && outcome.unconfirmed.length > 0
@@ -941,7 +941,7 @@ const NewExperiment = memo(() => {
               <Button
                 disabled={!canStart || starting}
                 loading={starting || checkingProviders}
-                type={'primary'}
+                variant={'primary'}
                 onClick={confirmStart}
               >
                 {t('lobeBench.new.start')}

@@ -210,7 +210,12 @@ const FeedbackContent = memo<FeedbackContentProps>(({ initialValues }) => {
       )}
       <Flexbox horizontal gap={8} justify="flex-end">
         <Button onClick={handleCancel}>{t('cancel')}</Button>
-        <Button icon={<Icon icon={Send} />} loading={loading} type="primary" onClick={handleSubmit}>
+        <Button
+          icon={<Icon icon={Send} />}
+          loading={loading}
+          variant="primary"
+          onClick={handleSubmit}
+        >
           {t('feedback.submit')}
         </Button>
       </Flexbox>

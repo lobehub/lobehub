@@ -16,7 +16,7 @@ import { CalculatorIdentifier } from '@lobechat/builtin-tool-calculator';
 import {
   LobeAgentApiName,
   LobeAgentIdentifier,
-  systemPromptWithoutSubAgent,
+  systemPromptForShareVisitor,
 } from '@lobechat/builtin-tool-lobe-agent';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import {
@@ -31,6 +31,7 @@ import {
   SkillsIdentifier,
   SkillsManifest,
 } from '@lobechat/builtin-tool-skills';
+import { ChannelApiName, ChannelIdentifier } from '@lobechat/const';
 import { generateToolsFromManifest } from '@lobechat/context-engine';
 import { describe, expect, it } from 'vitest';
 
@@ -256,10 +257,45 @@ describe('applyShareGateToToolSet', () => {
 
     const manifest = toolSet.manifestMap[LobeAgentIdentifier];
     expect(manifest.api.map((api) => api.name)).toEqual([LobeAgentApiName.analyzeMedia]);
-    expect(manifest.systemRole).toBe(systemPromptWithoutSubAgent);
+    expect(manifest.systemRole).toBe(systemPromptForShareVisitor);
+    // Visitors are never granted lobe-task, so the prompt must not point at it.
+    expect(manifest.systemRole).not.toContain('lobe-task');
     expect(toolSet.tools!.map((tool: any) => tool.function.name)).toEqual([
       toolName(LobeAgentIdentifier, LobeAgentApiName.analyzeMedia),
     ]);
+  });
+
+  it('keeps only the visitor Channel APIs, including ones the shared name list does not know', () => {
+    const toolSet = buildToolSet([
+      {
+        apis: [
+          { name: ChannelApiName.readMessages },
+          { name: ChannelApiName.readMessage },
+          { name: ChannelApiName.listChannels },
+          { name: ChannelApiName.postMessage },
+          { name: ChannelApiName.sendMessage },
+          // Served by a deployment's own Channel tool, absent from `ChannelApiName`.
+          { name: 'archiveThread' },
+          { name: 'requestCredential' },
+        ],
+        identifier: ChannelIdentifier,
+      },
+    ]);
+
+    applyShareGateToToolSet(toolSet, buildGate());
+
+    const visitorApis = [
+      ChannelApiName.listChannels,
+      ChannelApiName.postMessage,
+      ChannelApiName.readMessage,
+      ChannelApiName.readMessages,
+    ];
+    expect(toolSet.manifestMap[ChannelIdentifier].api.map((api) => api.name).sort()).toEqual(
+      visitorApis,
+    );
+    expect(toolSet.tools!.map((tool: any) => tool.function.name).sort()).toEqual(
+      visitorApis.map((apiName) => toolName(ChannelIdentifier, apiName)).sort(),
+    );
   });
 
   it('drops a memory tool without allowReadMemory and strips its writes with it', () => {
@@ -353,7 +389,7 @@ describe('applyShareGateToToolSet', () => {
     expect(Object.keys(listDocumentsTool!.function.parameters.properties)).toEqual([]);
   });
 
-  // `lobe-skills` is an always-on builtin, so it reaches the tool set without
+  // `builtin-skills` is an always-on builtin, so it reaches the tool set without
   // ever appearing in the owner's `toolGrants`. Its opt-in is the SKILL list:
   // the gate derives a synthetic tool grant from `skillGrants`, then narrows it
   // to the two read APIs. Regression for the bug where the tool was simply
@@ -370,7 +406,7 @@ describe('applyShareGateToToolSet', () => {
     return toolSet;
   };
 
-  it('keeps lobe-skills with only its read APIs once the owner grants any skill', () => {
+  it('keeps builtin-skills with only its read APIs once the owner grants any skill', () => {
     const toolSet = buildSkillsToolSet();
 
     applyShareGateToToolSet(toolSet, buildGate({ skillGrants: ['pdf-report'] }));
@@ -392,7 +428,7 @@ describe('applyShareGateToToolSet', () => {
     );
   });
 
-  it('drops lobe-skills entirely when the owner revoked every skill', () => {
+  it('drops builtin-skills entirely when the owner revoked every skill', () => {
     const toolSet = buildSkillsToolSet();
 
     applyShareGateToToolSet(toolSet, buildGate({ skillGrants: [] }));
@@ -402,7 +438,7 @@ describe('applyShareGateToToolSet', () => {
     expect(toolSet.tools).toEqual([]);
   });
 
-  it('drops lobe-skills on a share that grants nothing at all', () => {
+  it('drops builtin-skills on a share that grants nothing at all', () => {
     const toolSet = buildSkillsToolSet();
 
     applyShareGateToToolSet(toolSet, buildGate());
@@ -411,7 +447,7 @@ describe('applyShareGateToToolSet', () => {
     expect(toolSet.enabledToolIds).toEqual([]);
   });
 
-  it('does not let an ordinary tool grant turn lobe-skills on', () => {
+  it('does not let an ordinary tool grant turn builtin-skills on', () => {
     // The skill list is the only opt-in. Granting some unrelated tool says
     // nothing about skills, so the Skills tool stays out of the visitor's set.
     const toolSet = buildSkillsToolSet();
@@ -734,7 +770,7 @@ describe('applyShareGateToToolSet — lobe-activator', () => {
     // Both are denied to visitors, so the prompt must not send the model there.
     expect(systemRole).not.toContain('lobe-skill-store');
     expect(systemRole).not.toContain('lobe-creds');
-    // A tool-only share has no `lobe-skills`, so no `activateSkill` either.
+    // A tool-only share has no `builtin-skills`, so no `activateSkill` either.
     expect(systemRole).not.toContain('activateSkill');
   });
 

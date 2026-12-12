@@ -74,6 +74,7 @@ function readVersion(css) {
 }
 
 let inflight;
+let skipWait = false;
 
 async function fetchAndApply() {
   try {
@@ -107,7 +108,10 @@ async function fetchAndApply() {
 }
 
 function update() {
-  if (!inflight) inflight = fetchAndApply().finally(() => (inflight = undefined));
+  if (!inflight) inflight = fetchAndApply().then((ok) => {
+    skipWait = !ok;
+    return ok;
+  }).finally(() => (inflight = undefined));
   return inflight;
 }
 
@@ -118,6 +122,10 @@ function update() {
  * class names until the update event's CSS arrives.
  */
 export async function waitForStylexCss(version) {
+  if (skipWait) {
+    void update();
+    return;
+  }
   const deadline = Date.now() + WAIT_TIMEOUT;
   while (appliedVersion() < version && Date.now() < deadline) {
     // A request already in flight may predate this version; await it, then
@@ -125,7 +133,11 @@ export async function waitForStylexCss(version) {
     // the cap even while a request is still pending.
     const remaining = new Promise((resolve) => setTimeout(resolve, deadline - Date.now(), false));
     // A response without a version cannot prove progress; stop rather than poll.
-    if (!(await Promise.race([update(), remaining])) || appliedVersion() === -1) return;
+    if (!(await Promise.race([update(), remaining]))) {
+      skipWait = true;
+      return;
+    }
+    if (appliedVersion() === -1) return;
   }
 }
 

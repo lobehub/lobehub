@@ -47,7 +47,7 @@ const ComposioAuthItem = memo<ComposioAuthItemProps>(({ server }) => {
     }
 
     const IconComponent = serverType.icon;
-    return <IconComponent size={14} />;
+    return <IconComponent size="1em" />;
   };
 
   return (

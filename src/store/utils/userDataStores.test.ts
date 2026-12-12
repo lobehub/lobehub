@@ -9,6 +9,7 @@ const resourcePermissionReset = vi.hoisted(() => vi.fn());
 const sandboxReset = vi.hoisted(() => vi.fn());
 const statsReset = vi.hoisted(() => vi.fn());
 const workReset = vi.hoisted(() => vi.fn());
+const channelReset = vi.hoisted(() => vi.fn());
 const fakeStore = vi.hoisted(() => () => ({
   getState: () => {
     const reset = vi.fn();
@@ -21,6 +22,7 @@ vi.mock('react-dom', () => ({ unstable_batchedUpdates: (fn: () => void) => fn() 
 vi.mock('@/store/chat/slices/agentRun/actions/transports/gateway/muxRegistry', () => ({
   resetGatewayMuxRegistry,
 }));
+vi.mock('@/business/client/channel/storeHooks', () => ({ resetChannelUserData: channelReset }));
 vi.mock('@/store/agent', () => ({ useAgentStore: fakeStore() }));
 vi.mock('@/store/agentGroup', () => ({ useAgentGroupStore: fakeStore() }));
 vi.mock('@/store/agentQuota', () => ({ useAgentQuotaStore: fakeStore() }));
@@ -50,6 +52,9 @@ vi.mock('@/store/userMemory', () => ({ useUserMemoryStore: fakeStore() }));
 vi.mock('@/store/video', () => ({ useVideoStore: fakeStore() }));
 vi.mock('@/store/work', () => ({ workActions: { reset: workReset } }));
 
+// Loading the real store graph takes seconds: pay it at collection, not inside the test timeout.
+const { stores } = await import('./userDataStores');
+
 describe('stores.reset', () => {
   beforeEach(() => {
     resetGatewayMuxRegistry.mockClear();
@@ -61,10 +66,10 @@ describe('stores.reset', () => {
     sandboxReset.mockClear();
     statsReset.mockClear();
     workReset.mockClear();
+    channelReset.mockClear();
   });
 
-  it('tears down the gateway mux registry before wiping the user-data stores', async () => {
-    const { stores } = await import('./userDataStores');
+  it('tears down the gateway mux registry before wiping the user-data stores', () => {
     const order: string[] = [];
     resetGatewayMuxRegistry.mockImplementation(() => order.push('mux'));
 
@@ -84,6 +89,8 @@ describe('stores.reset', () => {
     // Another identity must not paint the previous one's usage numbers.
     expect(statsReset).toHaveBeenCalledTimes(1);
     expect(workReset).toHaveBeenCalledTimes(1);
+    // Channel lists and drafts belong to the old identity too.
+    expect(channelReset).toHaveBeenCalledTimes(1);
     for (const reset of storeResets) expect(reset).toHaveBeenCalledTimes(1);
     expect(order[0]).toBe('mux');
   });

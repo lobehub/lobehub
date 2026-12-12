@@ -178,7 +178,7 @@ const Overview = memo(() => {
             <Button
               className={stylex.props(styles.more).className}
               style={{ paddingInline: 6 }}
-              type={'text'}
+              variant={'ghost'}
               onClick={handleMoreRelated}
             >
               <span>{t('skills.details.related.more')}</span>

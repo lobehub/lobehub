@@ -1,10 +1,9 @@
 import type {
+  ExternalAgentType,
   HeterogeneousAgentType,
   LocalHeterogeneousAgentType,
   LocalRuntimeHeterogeneousAgentType,
-  RemoteHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
-import { DroidIcon } from '@lobechat/heterogeneous-agents/client';
 import type { ConnectableAgentDescriptor } from '@lobechat/heterogeneous-agents/connectAgent';
 import { CONNECTABLE_AGENT_DESCRIPTORS } from '@lobechat/heterogeneous-agents/connectAgent';
 import {
@@ -27,13 +26,16 @@ import {
   Trae,
 } from '@lobehub/icons';
 
+import { DroidIcon, ExternalAgentIcon } from '@/features/HeterogeneousAgent/clientConfig';
+
 export type {
   BuildConnectAgentConfigOptions,
   ConnectAgentProfile,
 } from '@lobechat/heterogeneous-agents/connectAgent';
 export {
   buildConnectAgentConfig,
-  buildPlatformAgencyConfig,
+  buildExternalAgencyConfig,
+  registeredExternalAgentDescriptor,
 } from '@lobechat/heterogeneous-agents/connectAgent';
 
 /**
@@ -52,6 +54,7 @@ export interface ConnectableProvider extends ConnectableAgentDescriptor {
     | typeof DeepSeek
     | typeof DroidIcon
     | typeof Devin
+    | typeof ExternalAgentIcon
     | typeof GithubCopilot
     | typeof Grok
     | typeof HermesAgent
@@ -81,7 +84,8 @@ const CLI_BRANDS: Record<LocalHeterogeneousAgentType, ConnectableProvider['brand
   'trae': Trae,
 };
 
-const PLATFORM_BRANDS: Record<RemoteHeterogeneousAgentType, ConnectableProvider['brand']> = {
+const EXTERNAL_BRANDS: Record<ExternalAgentType, ConnectableProvider['brand']> = {
+  external: ExternalAgentIcon,
   hermes: HermesAgent,
   openclaw: OpenClaw,
 };
@@ -92,7 +96,7 @@ const RUNTIME_BRANDS: Record<LocalRuntimeHeterogeneousAgentType, ConnectableProv
 
 const BRANDS = {
   ...CLI_BRANDS,
-  ...PLATFORM_BRANDS,
+  ...EXTERNAL_BRANDS,
   ...RUNTIME_BRANDS,
 } satisfies Record<ConnectableAgentDescriptor['type'], ConnectableProvider['brand']>;
 
@@ -102,3 +106,11 @@ export const CONNECTABLE_PROVIDERS: ConnectableProvider[] = CONNECTABLE_AGENT_DE
 
 export const getConnectableProvider = (type: HeterogeneousAgentType) =>
   CONNECTABLE_PROVIDERS.find((provider) => provider.type === type);
+
+/** A registered external agent as a row the wizard and the driver picker render. */
+export const toConnectableProvider = (
+  descriptor: ConnectableAgentDescriptor,
+): ConnectableProvider => ({
+  ...descriptor,
+  brand: BRANDS[descriptor.type],
+});

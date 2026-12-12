@@ -23,7 +23,7 @@ const AddButton = ({
           icon={Plus}
           loading={loading}
           style={{ marginTop: 8 }}
-          type={'fill'}
+          variant={'secondary'}
           onClick={() => create({ groupId, visibility })}
         >
           {t('newAgent')}

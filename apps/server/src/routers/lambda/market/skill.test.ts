@@ -46,9 +46,9 @@ vi.mock('@/server/services/market', () => ({
   }),
 }));
 
-const createCaller = async () => {
+const createCaller = async (ctx: Record<string, unknown> = { userId: 'user-1' }) => {
   const { skillRouter } = await import('./skill');
-  return skillRouter.createCaller({ userId: 'user-1' } as any);
+  return skillRouter.createCaller(ctx as any);
 };
 
 const rawDetail = {
@@ -258,6 +258,45 @@ describe('skillRouter.getSkillList error mapping', () => {
     expect(error).toBeInstanceOf(TRPCError);
     expect(error.code).toBe('INTERNAL_SERVER_ERROR');
     expect(error.message).toBe('Failed to fetch skill list');
+  });
+});
+
+describe('skillRouter.getSkillList without a caller identity', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  /**
+   * Market's skill list requires a caller identity. A request with no LobeHub
+   * session carries neither a trusted-client token nor a Market token, so
+   * Market answers 401 "Missing bearer token", which mapMarketError keeps as a
+   * 500. The caller is just signed out: answer 401 before calling Market.
+   */
+  it('rejects an anonymous caller with UNAUTHORIZED without calling Market', async () => {
+    const caller = await createCaller({ userId: null });
+
+    const error = await caller.getSkillList({ page: 1 }).catch((e) => e);
+
+    expect(error).toBeInstanceOf(TRPCError);
+    expect(error.code).toBe('UNAUTHORIZED');
+    expect(mockSearchSkill).not.toHaveBeenCalled();
+  });
+
+  it('still calls Market for an anonymous caller that has a Market token', async () => {
+    const page = { items: [], totalCount: 0 };
+    mockSearchSkill.mockResolvedValue(page);
+    const caller = await createCaller({ marketAccessToken: 'market-token', userId: null });
+
+    expect(await caller.getSkillList({ page: 1 })).toEqual(page);
+    expect(mockSearchSkill).toHaveBeenCalledWith({ page: 1 });
+  });
+
+  it('leaves the public skill endpoints open to anonymous callers', async () => {
+    mockGetSkillCategories.mockResolvedValue([]);
+    const caller = await createCaller({ userId: null });
+
+    expect(await caller.getSkillCategories()).toEqual([]);
+    expect(mockGetSkillCategories).toHaveBeenCalledTimes(1);
   });
 });
 

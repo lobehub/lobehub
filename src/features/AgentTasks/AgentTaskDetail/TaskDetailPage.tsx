@@ -78,7 +78,7 @@ const TaskDetailPage = memo<TaskDetailPageProps>(({ taskId, showTaskAgentPanelTo
             title={t('taskDetail.notFound.title')}
             extra={
               <WorkspaceLink escape={taskListTarget.escape} to={taskListTarget.to}>
-                <Button type={'primary'}>{t('taskDetail.notFound.backToTasks')}</Button>
+                <Button variant={'primary'}>{t('taskDetail.notFound.backToTasks')}</Button>
               </WorkspaceLink>
             }
           />

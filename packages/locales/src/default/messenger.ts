@@ -154,7 +154,7 @@ export default {
   'messenger.push.resource.oversizeMeta': 'over the {{limit}} {{platform}} limit',
   'messenger.push.resource.placeholder': 'Add a message (optional)…',
   'messenger.push.retry': 'Try again',
-  'messenger.push.sectionTitle': 'Message Push',
+  'messenger.push.sectionTitle': 'Message push',
   'messenger.push.send': 'Send to {{platform}}',
   'messenger.push.sentToast': 'Sent to {{platform}}.',
   'messenger.push.sentWindowedToast':
@@ -214,7 +214,7 @@ export default {
     '{{count}} queued message(s) will be delivered automatically after you message the bot in WeChat.',
   'messenger.wechat.push.queuedToast':
     'The send window is closed — your message is queued. Say anything to the bot in WeChat to receive it.',
-  'messenger.wechat.push.sectionTitle': 'Message Push',
+  'messenger.wechat.push.sectionTitle': 'Message push',
   'messenger.wechat.push.send': 'Send to WeChat',
   'messenger.wechat.push.sentToast': 'Pushed to WeChat ({{remaining}} sends left in this window).',
   'messenger.wechat.push.title': 'Proactive push',
@@ -237,7 +237,7 @@ export default {
     'WeChat ended this login session. Rescan to reconnect without changing the active agent.',
   'messenger.wechat.runtime.sessionExpiredTitle': 'WeChat session expired',
   'messenger.wechat.selectAgentHint':
-    'WeChat is connected. Select an Agent to receive new messages.',
+    'WeChat is connected. Select an agent to receive new messages.',
   'messenger.wechat.setupTitle': 'Connect WeChat',
   'messenger.wechat.upgradeCta': 'View plans',
   'verify.confirm.conflict.description':

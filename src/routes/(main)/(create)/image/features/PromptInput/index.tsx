@@ -22,6 +22,7 @@ import {
   GenerationPromptInput,
   GenerationVisibilitySelector,
   InlineImageReference,
+  useGenerationModelAction,
   useImageGenerationModelNotice,
 } from '@/routes/(main)/(create)/features/GenerationInput';
 import {
@@ -36,6 +37,7 @@ import {
   SeedNumberInput,
   SizeSelect,
   StepsSliderInput,
+  ThinkingLevelSelect,
 } from '@/routes/(main)/(create)/image/features/ConfigPanel';
 import ImageModelItem from '@/routes/(main)/(create)/image/features/ConfigPanel/components/ModelSelect/ImageModelItem';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
@@ -51,6 +53,7 @@ import {
 } from '@/store/image/slices/generationConfig/hooks';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/slices/auth/selectors';
+import { useDensityTokens } from '@/styles/density';
 
 import PromptTitle from './Title';
 import { useImageReferenceUpload } from './useImageReferenceUpload';
@@ -174,6 +177,7 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
   const isSupportQuality = useImageStore(isSupportedParamSelector('quality'));
   const isSupportResolution = useImageStore(isSupportedParamSelector('resolution'));
   const isSupportSize = useImageStore(isSupportedParamSelector('size'));
+  const isSupportThinkingLevel = useImageStore(isSupportedParamSelector('thinkingLevel'));
   const isSupportSeed = useImageStore(isSupportedParamSelector('seed'));
   const isSupportSteps = useImageStore(isSupportedParamSelector('steps'));
   const isSupportCfg = useImageStore(isSupportedParamSelector('cfg'));
@@ -191,6 +195,8 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
   );
   const { notice: modelNotice, isModelUnavailable } = useImageGenerationModelNotice();
   const { showDimensionControl } = useDimensionControl();
+  const { modelAction, modelIconSize } = useGenerationModelAction();
+  const { space4xl } = useDensityTokens();
 
   useFetchAiImageConfig();
 
@@ -289,7 +295,7 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
     : undefined;
 
   return (
-    <Flexbox gap={32} width={'100%'}>
+    <Flexbox gap={space4xl} width={'100%'}>
       {showTitle && <PromptTitle />}
       <GenerationModelNotice notice={modelNotice} ns={'image'} />
       <GenerationPromptInput
@@ -341,11 +347,8 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
               }}
             >
               <ActionIcon
-                icon={<ModelIcon model={currentModel ?? ''} size={22} />}
-                size={{
-                  blockSize: 36,
-                  size: 20,
-                }}
+                icon={<ModelIcon model={currentModel ?? ''} size={modelIconSize} />}
+                size={modelAction}
               />
             </ModelSwitchPanel>
             <ConfigAction
@@ -396,6 +399,12 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
                     <Flexbox gap={6}>
                       <Text fontSize={12}>{t('config.steps.label')}</Text>
                       <StepsSliderInput />
+                    </Flexbox>
+                  )}
+                  {isSupportThinkingLevel && (
+                    <Flexbox gap={6}>
+                      <Text fontSize={12}>{t('config.thinkingLevel.label')}</Text>
+                      <ThinkingLevelSelect />
                     </Flexbox>
                   )}
                   {isSupportCfg && (

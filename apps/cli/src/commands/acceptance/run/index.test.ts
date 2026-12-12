@@ -37,7 +37,7 @@ describe('acceptance publication with missing evidence', () => {
 
     expect(process.exitCode).toBe(1);
     expect(result()).toMatchObject({
-      acceptanceUrl: 'https://app.lobehub.com/acceptance/acceptance-1',
+      acceptanceUrl: 'https://lobehub.com/acceptance/acceptance-1',
       evidence: 1,
       failedEvidence: [
         { checkItemId: 'screen', checkResultId: 'result-screen', reason: 'storage_quota' },
@@ -50,7 +50,7 @@ describe('acceptance publication with missing evidence', () => {
         reason: 'storage_quota',
         upgradeUrl: 'https://lobehub.com/settings/plans',
       },
-      roundUrl: 'https://app.lobehub.com/acceptance/acceptance-1?r=2',
+      roundUrl: 'https://lobehub.com/acceptance/acceptance-1?r=2',
     });
     expect(result().failedEvidence[0].retryCommand).toContain('evidence upload');
     expect(finalCheck()).toMatchObject({
@@ -182,7 +182,7 @@ describe('acceptance publication with missing evidence', () => {
     await run('ingest', h.dir);
 
     expect(h.printed.join('\n')).toContain('Partially published');
-    expect(h.printed.join('\n')).toContain('https://app.lobehub.com/acceptance/acceptance-1?r=2');
+    expect(h.printed.join('\n')).toContain('https://lobehub.com/acceptance/acceptance-1?r=2');
     expect(h.printed.join('\n')).toContain('evidence upload');
     expect(h.printed.join('\n')).toContain('POSIX shell');
     expect(h.printed.join('\n')).toContain('retryArgs');

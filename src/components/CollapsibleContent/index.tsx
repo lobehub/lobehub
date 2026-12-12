@@ -145,7 +145,7 @@ const CollapsibleContent = memo<CollapsibleContentProps>(
               type="button"
               onClick={toggle}
             >
-              {collapsed ? <ChevronDownIcon size={14} /> : <ChevronUpIcon size={14} />}
+              {collapsed ? <ChevronDownIcon size="1em" /> : <ChevronUpIcon size="1em" />}
               {collapsed ? t('messageLongCollapse.expand') : t('messageLongCollapse.collapse')}
             </button>
           </div>

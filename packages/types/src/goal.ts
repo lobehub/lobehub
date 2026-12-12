@@ -500,8 +500,8 @@ export interface GoalConfig {
    * result page reads it as 修改中 only while the Goal is open again.
    */
   changeRequest?: GoalChangeRequest;
-
   exploration?: GoalExplorationConfig;
+
   manager?: GoalManagerPolicy;
   managerState?: GoalManagerState;
   /**
@@ -519,6 +519,12 @@ export interface GoalConfig {
   model?: string;
   /** The score this goal optimises, when it has one; see {@link GoalObjective}. */
   objective?: GoalObjective;
+  /**
+   * What the user typed when creating the goal (markdown, attachment links
+   * included), before AI drafting rewrote it into `requirement`. Written once
+   * at creation; planning never touches it, unlike the problem node text.
+   */
+  originalInput?: string;
   /** Who the current pause belongs to; cleared when the goal runs again. */
   pausedBy?: GoalPauseReason;
   /** Coordinator-owned lease for initial decomposition; not a user policy. */
@@ -547,6 +553,16 @@ export interface GoalConfig {
   /** Durable supervisor topic and bounded incident ledger. */
   supervisorState?: GoalSupervisionState;
   /**
+   * Coordinator-owned: how long the stalled-goal sweep leaves this goal alone
+   * after consecutive sweep advances that changed nothing. Cleared by any other
+   * advance; never accepted as client configuration.
+   */
+  sweepBackoff?: {
+    misses: number;
+    /** Epoch milliseconds before which the sweep skips this goal. */
+    until: number;
+  };
+  /**
    * Who executes the Tasks the coordinator creates, when that is not the goal's
    * own agent. The goal's `agentId` supervises and plans; this only routes work.
    * Unset means the goal's agent does its own Tasks.
@@ -567,7 +583,7 @@ export interface GoalConfig {
 /** Creation accepts planning options, never a runtime receipt. */
 export type GoalCreateConfig = Omit<
   GoalConfig,
-  'managerState' | 'report' | 'rolloutState' | 'supervisorState' | 'understanding'
+  'managerState' | 'report' | 'rolloutState' | 'supervisorState' | 'sweepBackoff' | 'understanding'
 >;
 
 /**

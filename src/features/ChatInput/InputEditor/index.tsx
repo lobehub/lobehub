@@ -523,7 +523,7 @@ const InputEditor = memo<{
       });
     } else if (option.metadata?.type === 'skill' || option.metadata?.type === 'tool') {
       const payload: InsertActionTagPayload = {
-        category: option.metadata.actionCategory as 'skill' | 'tool',
+        category: option.metadata.actionCategory as 'skill' | 'agentSkill' | 'tool',
         label: String(option.label),
         type: String(option.metadata.actionType),
       };
@@ -598,6 +598,19 @@ const InputEditor = memo<{
     [restoreDraft, storeApi],
   );
 
+  // Focus once on mount, like the editor's `autoFocus`, but without scrolling to
+  // the input. `autoFocus` calls a plain `focus()`, so the browser brings the input
+  // back into view. On Home this editor replaces a loading placeholder once its
+  // chunk arrives, and a page the user had already scrolled jumped back to the top.
+  const autoFocusedRef = useRef(false);
+  useEffect(() => {
+    if (autoFocusedRef.current) return;
+    const root = editor?.getRootElement();
+    if (!root) return;
+    autoFocusedRef.current = true;
+    root.focus({ preventScroll: true });
+  }, [editor]);
+
   const ghostMarkdown = inputHistory.ghostMarkdown;
 
   return (
@@ -613,7 +626,6 @@ const InputEditor = memo<{
         onSelect={inputHistory.confirm}
       />
       <Editor
-        autoFocus
         pasteAsPlainText
         className={className}
         content={initialContent}
@@ -699,6 +711,12 @@ const InputEditor = memo<{
           }
           if (shouldSendOnEnter(e)) {
             send();
+            return true;
+          }
+          // Where Enter sends, Cmd/Ctrl+Enter breaks the line — unless the host
+          // offers the alternate send now (a conversation with a run going).
+          if (isCommandPressed(e) && storeApi.getState().resolveAlternateSend?.()) {
+            send({ alternate: true });
             return true;
           }
         }}

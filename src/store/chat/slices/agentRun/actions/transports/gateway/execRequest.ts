@@ -1,5 +1,5 @@
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import type {
   ChatTopic,
   ChatTopicMetadata,
@@ -49,6 +49,11 @@ import { resolveNewThreadIntent } from '../../dispatch/newThreadIntent';
  * the device. Resolving a device for `sandbox` / `none` / `device` targets
  * would wrongly route the run to this machine.
  *
+ * Every target also sends `sourceDeviceId`: where the user is typing, not a
+ * routing override. The server stamps it on the user message once it checks the
+ * device is the sender's, the `auto` target routes to it while it is online, and
+ * the model is told which machine the message came from.
+ *
  * Desktop-only and best-effort: any failure falls back to the server-side
  * device-resolution heuristics. We don't pre-check online status here — an
  * offline id simply fails the server's `onlineDevices` guard and stays unrouted.
@@ -56,15 +61,19 @@ import { resolveNewThreadIntent } from '../../dispatch/newThreadIntent';
 export const resolveDesktopDeviceHints = async (
   agentId?: string,
   topic?: ChatTopic,
-): Promise<{ deviceId?: string; localDeviceId?: string }> => {
+): Promise<{ deviceId?: string; localDeviceId?: string; sourceDeviceId?: string }> => {
   if (!isDesktop || !agentId) return {};
+
+  const cachedDeviceId = getElectronStoreState().gatewayDeviceInfo?.deviceId;
+  const source = cachedDeviceId ? { sourceDeviceId: cachedDeviceId } : {};
 
   const agentState = getAgentStoreState();
   // Chat mode means "no execution environment" — never resolve a device, even
   // when the target is `local`. The server enforces this too (it auto-activates
   // a single online device), but skipping the deviceId round-trip here avoids
-  // sending an id the server would only discard.
-  if (chatConfigByIdSelectors.isChatModeById(agentId)(agentState)) return {};
+  // sending an id the server would only discard. Where the user is typing is
+  // still worth telling the model.
+  if (chatConfigByIdSelectors.isChatModeById(agentId)(agentState)) return source;
 
   const agent = agentByIdSelectors.getAgentById(agentId)(agentState);
   // Legacy agents may be identified only by `model: '<cli-type>'` (no stored
@@ -120,9 +129,9 @@ export const resolveDesktopDeviceHints = async (
       workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
     },
     getTopicBoundDeviceId(topic, agentId),
-    getElectronStoreState().gatewayDeviceInfo?.deviceId,
+    cachedDeviceId,
   );
-  const isPlatformTask = isRemoteHeterogeneousType(agencyConfig?.heterogeneousProvider?.type ?? '');
+  const isPlatformTask = isExternalAgentType(agencyConfig?.heterogeneousProvider?.type ?? '');
   const executionTarget = resolveExecutionTarget(agencyConfig, {
     clientExecutionAvailable: true,
     // this request goes through the device-gateway
@@ -133,16 +142,26 @@ export const resolveDesktopDeviceHints = async (
   // Platform hints are capability claims, not routing overrides. Always send
   // this desktop best-effort and let the server's authoritative execution plan
   // decide whether the effective target may consume it.
-  if (!isPlatformTask && executionTarget !== 'local') return {};
+  if (!isPlatformTask && executionTarget !== 'local') {
+    if (cachedDeviceId) return source;
+    // The gateway has not reported its id to the store yet: ask it once, so an
+    // `auto` send right after launch still names this machine.
+    try {
+      const info = await gatewayConnectionService.getDeviceInfo();
+      return info?.deviceId ? { sourceDeviceId: info.deviceId } : {};
+    } catch {
+      return {};
+    }
+  }
 
   try {
     const info = await gatewayConnectionService.getDeviceInfo();
-    if (!info?.deviceId) return {};
+    if (!info?.deviceId) return source;
     return isPlatformTask
-      ? { localDeviceId: info.deviceId }
-      : { deviceId: info.deviceId, localDeviceId: info.deviceId };
+      ? { localDeviceId: info.deviceId, sourceDeviceId: info.deviceId }
+      : { deviceId: info.deviceId, localDeviceId: info.deviceId, sourceDeviceId: info.deviceId };
   } catch {
-    return {};
+    return source;
   }
 };
 

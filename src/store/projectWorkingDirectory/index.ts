@@ -3,6 +3,13 @@ import { shallow } from 'zustand/shallow';
 import { createWithEqualityFn, type UseBoundStoreWithEqualityFn } from 'zustand/traditional';
 
 import {
+  liveRefreshInterval,
+  type RealtimeTopic,
+  RUN_LIVE_REFRESH_MS,
+  useRealtimeStatus,
+  useRealtimeTopic,
+} from '@/libs/realtime';
+import {
   createReplicaSlice,
   createReplicaState,
   recordLens,
@@ -35,6 +42,7 @@ export type {
 
 /** Poll cadence for the project topic list while a conversation is in flight. */
 export const PROJECT_TOPICS_POLL_INTERVAL = 5000;
+const ANY_RUN: RealtimeTopic = { kind: 'operation' };
 
 /** Statuses the server can still move on its own. */
 const IN_FLIGHT_STATUSES = new Set(['running', 'waitingForHuman']);
@@ -324,9 +332,14 @@ export const useProjectDirectoryStore: UseBoundStoreWithEqualityFn<
       const shouldPoll = useProjectDirectoryStore((state) =>
         projectId ? hasInFlightTopic(state.projectTopicsMap[projectId]) : false,
       );
+      const realtime = useRealtimeStatus();
       const sync = projectTopics.useSync(projectId, {
-        refreshInterval: shouldPoll ? PROJECT_TOPICS_POLL_INTERVAL : 0,
+        refreshInterval: shouldPoll
+          ? liveRefreshInterval(realtime, PROJECT_TOPICS_POLL_INTERVAL, RUN_LIVE_REFRESH_MS)
+          : 0,
       });
+      // While a listed topic runs, its run ending is what changes the row: re-read on it.
+      useRealtimeTopic(shouldPoll ? ANY_RUN : null, () => sync.revalidate());
       const hasData = useProjectDirectoryStore((state) =>
         projectId ? state.projectTopicsMap[projectId] !== undefined : false,
       );

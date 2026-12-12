@@ -26,6 +26,7 @@ const {
     isFocused: vi.fn().mockReturnValue(true),
     isFullScreen: vi.fn().mockReturnValue(false),
     isMaximized: vi.fn().mockReturnValue(false),
+    isMinimized: vi.fn().mockReturnValue(false),
     isVisible: vi.fn().mockReturnValue(true),
     loadFile: vi.fn().mockResolvedValue(undefined),
     loadURL: vi.fn().mockResolvedValue(undefined),
@@ -762,6 +763,37 @@ describe('Browser', () => {
 
         leaveHandler();
         expect(mockBrowserWindow.setVibrancy).toHaveBeenLastCalledWith('sidebar');
+      });
+    });
+
+    describe('visibility events', () => {
+      it.each([
+        ['hide', false, false, false],
+        ['minimize', true, true, false],
+        ['show', true, false, true],
+        ['restore', true, false, true],
+      ])('should broadcast visibility on %s', (event, isVisible, isMinimized, visible) => {
+        mockBrowserWindow.isVisible.mockReturnValue(isVisible);
+        mockBrowserWindow.isMinimized.mockReturnValue(isMinimized);
+        mockBrowserWindow.on.mock.calls.find((call) => call[0] === event)?.[1]();
+        const sent = { visible };
+        expect(mockBrowserWindow.webContents.send).toHaveBeenLastCalledWith(
+          'windowVisibilityChanged',
+          sent,
+        );
+      });
+
+      it('should tell a freshly loaded page whether its window is hidden', () => {
+        mockBrowserWindow.isVisible.mockReturnValue(false);
+        const call = mockBrowserWindow.webContents.on.mock.calls.find(
+          (c) => c[0] === 'did-finish-load',
+        );
+        call?.[1]();
+        const sent = { visible: false };
+        expect(mockBrowserWindow.webContents.send).toHaveBeenLastCalledWith(
+          'windowVisibilityChanged',
+          sent,
+        );
       });
     });
 

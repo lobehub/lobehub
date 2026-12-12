@@ -11,7 +11,7 @@ const readWorksheet = async (workbook: Workbook) => {
 };
 
 describe('readWorkbook', () => {
-  it('keeps sparse worksheet rows at their physical row positions', async () => {
+  it('keeps sparse rows and columns at their physical positions', async () => {
     const workbook = new Workbook();
     const worksheet = workbook.addWorksheet('Sparse');
 
@@ -20,11 +20,13 @@ describe('readWorkbook', () => {
     worksheet.getCell('A3').value = 'third';
     worksheet.getCell('A4').value = 'fourth';
     worksheet.getCell('A6').value = 'sixth';
+    worksheet.getCell('D1').value = 68;
 
     const sheet = await readWorksheet(workbook);
 
     expect(sheet.rows.map((row) => row.r)).toEqual([1, 2, 3, 4, 6]);
     expect(sheet.rows.at(-1)?.cells[0].t).toBe('sixth');
+    expect(sheet.rows[0].cells.map((cell) => cell.t)).toEqual(['first', '', '', '68']);
   });
 
   it('formats percentage cells by scaling the stored value', async () => {

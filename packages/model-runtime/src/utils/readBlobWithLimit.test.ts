@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { readBlobWithLimit } from './readBlobWithLimit';
+import { readBlobWithLimit, RemoteBinaryTooLargeError } from './readBlobWithLimit';
 
 const streamOf = (chunks: Uint8Array[], onCancel?: () => void) =>
   new ReadableStream<Uint8Array>({
@@ -15,6 +15,14 @@ const streamOf = (chunks: Uint8Array[], onCancel?: () => void) =>
   });
 
 describe('readBlobWithLimit', () => {
+  it('rejects with a typed RangeError carrying the byte cap', async () => {
+    const error = await readBlobWithLimit(new Response(new Uint8Array(6)), 5).catch((e) => e);
+
+    expect(error).toBeInstanceOf(RemoteBinaryTooLargeError);
+    expect(error).toBeInstanceOf(RangeError);
+    expect(error.maxBytes).toBe(5);
+  });
+
   it('returns the full body with its content type when under the cap', async () => {
     const response = new Response(new Uint8Array([1, 2, 3, 4]), {
       headers: { 'content-type': 'image/png' },

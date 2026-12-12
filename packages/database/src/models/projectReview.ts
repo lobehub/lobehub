@@ -118,6 +118,29 @@ export class ProjectMemberModel {
     return rows.map(({ member }) => member);
   }
 
+  /**
+   * Every role override of the project, flagging the people who no longer hold
+   * an active membership of its workspace. Leaving a workspace normally deletes
+   * these rows; the flag lets an admin clear any that remain. A flagged row
+   * grants nothing: `findActive` still requires an active membership.
+   */
+  async listWithDepartures(projectId: string) {
+    const rows = await this.db
+      .select({ activeMemberId: workspaceMembers.userId, member: projectMembers })
+      .from(projectMembers)
+      .leftJoin(
+        workspaceMembers,
+        and(
+          eq(workspaceMembers.workspaceId, projectMembers.workspaceId),
+          eq(workspaceMembers.userId, projectMembers.userId),
+          isNull(workspaceMembers.deletedAt),
+        ),
+      )
+      .where(eq(projectMembers.projectId, projectId))
+      .orderBy(asc(projectMembers.createdAt));
+    return rows.map(({ activeMemberId, member }) => ({ ...member, left: !activeMemberId }));
+  }
+
   async findById(id: string) {
     const [member] = await this.db
       .select()

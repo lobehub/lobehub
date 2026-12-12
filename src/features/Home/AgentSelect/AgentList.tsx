@@ -41,6 +41,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     text-align: center;
   `,
   header: css`
+    margin-block-end: 4px;
     padding: 0;
   `,
   item: css`
@@ -60,7 +61,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     }
   `,
   searchBar: css`
-    padding-block: 4px;
+    padding-block: ${densityVars.space2xs};
     padding-inline: ${densityVars.contentGap};
     border-block-end: 1px solid ${cssVar.colorSplit};
   `,
@@ -150,7 +151,7 @@ const AgentList = memo<AgentListProps>(({ activeAgentId, error, onRetry, onSelec
           <Input
             autoFocus
             placeholder={t('navPanel.searchAgent')}
-            prefix={<Icon icon={SearchIcon} size={14} />}
+            prefix={<Icon icon={SearchIcon} />}
             size={'small'}
             style={{ paddingInline: 0 }}
             value={search}

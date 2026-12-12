@@ -75,7 +75,7 @@ const Field = ({ editable, label, muted, onSave, placeholder, value }: FieldProp
               setEditing(true);
             }}
           >
-            <Icon icon={PencilIcon} size={12} />
+            <Icon icon={PencilIcon} />
             {t('rules.field.edit')}
           </span>
         )}
@@ -94,7 +94,7 @@ const Field = ({ editable, label, muted, onSave, placeholder, value }: FieldProp
             </Button>
             <Button
               size={'small'}
-              type={'primary'}
+              variant={'primary'}
               onClick={async () => {
                 if (!onSave) return setEditing(false);
                 if (await onSave(draft.trim())) setEditing(false);

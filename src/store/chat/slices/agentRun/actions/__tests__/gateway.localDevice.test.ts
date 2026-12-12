@@ -299,14 +299,16 @@ describe('GatewayActionImpl · local device activation (本机)', () => {
     // preset this machine's deviceId — only a `local` target does.
     it('does not resolve a deviceId when a non-local runtime mode is selected', async () => {
       mockEnv.isDesktop = true;
+      mockGateway.getDeviceInfo.mockResolvedValue({ deviceId: 'this-desktop' });
       mockRuntime.isLocal = false;
 
       await send();
 
-      expect(mockGateway.getDeviceInfo).not.toHaveBeenCalled();
-      expect(vi.mocked(aiAgentService.execAgentTask).mock.calls.at(-1)?.[0]).not.toHaveProperty(
-        'deviceId',
-      );
+      // Only where the user is typing is sent, never a routing override.
+      const request = vi.mocked(aiAgentService.execAgentTask).mock.calls.at(-1)?.[0];
+      expect(request).toHaveProperty('sourceDeviceId', 'this-desktop');
+      expect(request).not.toHaveProperty('deviceId');
+      expect(request).not.toHaveProperty('localDeviceId');
     });
 
     // Regression guard (chat mode → no execution environment): chat mode must
@@ -360,6 +362,7 @@ describe('GatewayActionImpl · local device activation (本机)', () => {
 
     it('does not preset this desktop for a workspace member remote override', async () => {
       mockEnv.isDesktop = true;
+      mockGateway.getDeviceInfo.mockResolvedValue({ deviceId: 'this-desktop' });
       mockAgentStore.state.agentMap['agent-1'] = {
         agencyConfig: { executionTarget: 'local' },
         userId: 'workspace-owner',
@@ -373,10 +376,11 @@ describe('GatewayActionImpl · local device activation (本机)', () => {
 
       await send();
 
-      expect(mockGateway.getDeviceInfo).not.toHaveBeenCalled();
-      expect(vi.mocked(aiAgentService.execAgentTask).mock.calls.at(-1)?.[0]).not.toHaveProperty(
-        'deviceId',
-      );
+      // Only where the user is typing is sent, never a routing override.
+      const request = vi.mocked(aiAgentService.execAgentTask).mock.calls.at(-1)?.[0];
+      expect(request).toHaveProperty('sourceDeviceId', 'this-desktop');
+      expect(request).not.toHaveProperty('deviceId');
+      expect(request).not.toHaveProperty('localDeviceId');
     });
 
     it('sends a distinct local device hint for a local platform agent', async () => {

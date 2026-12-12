@@ -12,6 +12,9 @@ import * as isolatedWorker from './isolatedWorker';
 const { uploadLocalFileMock } = vi.hoisted(() => ({ uploadLocalFileMock: vi.fn() }));
 
 vi.mock('../utils/uploadLocalFile', () => ({ uploadLocalFile: uploadLocalFileMock }));
+vi.mock('@lobechat/heterogeneous-agents/heteroExecProcess', () => ({
+  findOperationProcessGroups: vi.fn(async () => []),
+}));
 
 const auth = { serverUrl: 'https://lobehub.example.com', token: 'jwt', tokenType: 'jwt' as const };
 
@@ -97,6 +100,10 @@ describe('executeToolCall', () => {
 
       expect(uploadLocalFileMock).not.toHaveBeenCalled();
       expect(result.content).toContain('upload unavailable');
+      // A managed device never has tool credentials: name that, so the model
+      // stops re-reading the same image.
+      expect(result.content).toContain('this device cannot upload image previews');
+      expect(result.content).toContain('Retrying will not help');
     });
   });
 
@@ -191,23 +198,14 @@ describe('executeToolCall', () => {
     expect(result.error).toContain('Unknown tool API');
   });
 
-  it('should expose cancellation confirmation as structured state', async () => {
+  it('should confirm the stop of an operation no process on the device belongs to', async () => {
     const result = await executeToolCall(
       'cancelHeteroTask',
-      JSON.stringify({ taskId: 'missing-operation' }),
+      JSON.stringify({ heteroType: 'claude-code', taskId: 'missing-operation' }),
     );
 
-    expect(result).toEqual({
-      content: JSON.stringify({
-        message: 'No task found with taskId: missing-operation',
-        success: false,
-      }),
-      state: {
-        message: 'No task found with taskId: missing-operation',
-        success: false,
-      },
-      success: false,
-    });
+    const state = { exited: true, reason: 'not_found', success: true, taskId: 'missing-operation' };
+    expect(result).toEqual({ content: JSON.stringify(state), state, success: true });
   });
 
   it('should carry structured state on file reads', async () => {

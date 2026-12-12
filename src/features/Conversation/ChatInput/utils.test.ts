@@ -12,6 +12,7 @@ import {
   getConversationSendButtonProps,
   getInputTokenRatioAnchor,
   getQueuedHintKey,
+  getSendFollowUpMode,
   partitionSendableUploads,
   putQueuedMessageInEditor,
   toChatInputMessages,
@@ -473,5 +474,17 @@ describe('putQueuedMessageInEditor', () => {
     putQueuedMessageInEditor(editor, { content: 'text' });
 
     expect(editor.setDocument).toHaveBeenCalledWith('markdown', 'text');
+  });
+});
+
+describe('getSendFollowUpMode', () => {
+  it('sends with the opposite Follow-up behavior on the alternate send key', () => {
+    expect(getSendFollowUpMode(true, 'queue')).toBe('steer');
+    expect(getSendFollowUpMode(true, 'steer')).toBe('queue');
+  });
+
+  it('leaves a normal send to the setting', () => {
+    expect(getSendFollowUpMode(false, 'queue')).toBeUndefined();
+    expect(getSendFollowUpMode(undefined, 'steer')).toBeUndefined();
   });
 });

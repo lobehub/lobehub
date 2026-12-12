@@ -110,6 +110,7 @@ vi.mock('@/store/user', () => ({
 
 vi.mock('@/store/user/selectors', () => ({
   labPreferSelectors: { enableProjects: () => state.enabled },
+  userGeneralSettingsSelectors: { interfaceDensity: () => 'loose' },
 }));
 
 vi.mock('react-i18next', () => ({

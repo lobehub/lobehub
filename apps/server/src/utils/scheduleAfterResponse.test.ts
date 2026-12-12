@@ -5,6 +5,7 @@ import {
   after,
   afterUnscoped,
   flushScheduledWork,
+  holdUntilSettled,
   runWithScheduledWorkScope,
 } from './scheduleAfterResponse';
 
@@ -160,5 +161,31 @@ describe('scheduled work scope', () => {
 
     await sleep(100);
     expect(finished).toBe(true);
+  });
+});
+
+describe('holdUntilSettled', () => {
+  it('leaves the promise alone where no host can hold it', async () => {
+    const work = Promise.resolve('done');
+
+    expect(() => holdUntilSettled(work)).not.toThrow();
+    await expect(work).resolves.toBe('done');
+  });
+
+  it('does not turn a rejection into an unhandled one', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+
+    try {
+      const work = Promise.reject(new Error('step failed'));
+      holdUntilSettled(work);
+      // The caller still sees the rejection.
+      await expect(work).rejects.toThrow('step failed');
+      await sleep(10);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
   });
 });

@@ -1,7 +1,6 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
-import { getHeterogeneousAgentClientConfig } from '@lobechat/heterogeneous-agents/client';
 import type { HeterogeneousProviderConfig } from '@lobechat/types';
 import {
   ActionIcon,
@@ -22,6 +21,7 @@ import type { ReactNode } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { getHeterogeneousAgentClientConfig } from '@/features/HeterogeneousAgent/clientConfig';
 import { electronSystemService } from '@/services/electron/system';
 import { densityTokens } from '@/styles/density.stylex';
 
@@ -131,8 +131,8 @@ export const DeviceCliStatusCard = memo<DeviceCliStatusCardProps>(({ deviceId, p
       }
       case 'unavailable': {
         return (
-          <Flexbox horizontal align="center" gap={8}>
-            <Icon color="var(--lobe-color-error)" icon={XCircle} size={16} />
+          <Flexbox horizontal align="center" gap={8} style={{ fontSize: 13 }}>
+            <Icon color="var(--lobe-color-error)" icon={XCircle} />
             <Text {...stylex.props(styles.metaText)}>
               {t('heterogeneousStatus.device.unavailable', params)}
             </Text>
@@ -170,7 +170,7 @@ export const DeviceCliStatusCard = memo<DeviceCliStatusCardProps>(({ deviceId, p
                   </Text>
                 }
               >
-                <Button size={'small'} type={'text'}>
+                <Button size={'small'} variant={'ghost'}>
                   {t('heterogeneousStatus.device.showDetails')}
                 </Button>
               </Popover>
@@ -191,7 +191,7 @@ export const DeviceCliStatusCard = memo<DeviceCliStatusCardProps>(({ deviceId, p
       <Flexbox horizontal align="flex-start" gap={12} justify="space-between">
         <Flexbox flex={1} gap={8} style={{ minWidth: 0 }}>
           <Flexbox horizontal align="center" gap={8}>
-            {AgentIcon && <AgentIcon size={16} />}
+            {AgentIcon && <AgentIcon size={'1em'} />}
             <Text strong>{`${displayName} CLI`}</Text>
           </Flexbox>
           <Flexbox horizontal align="center" gap={8} wrap={'wrap'}>
@@ -229,7 +229,7 @@ export const DeviceCliStatusCard = memo<DeviceCliStatusCardProps>(({ deviceId, p
           )}
           <Flexbox horizontal justify="flex-end">
             <Button
-              icon={<ExternalLink size={14} />}
+              icon={<ExternalLink size="1em" />}
               size="small"
               onClick={() => openExternal(install.docsUrl)}
             >

@@ -1,5 +1,6 @@
 import type {
   ConversationContext,
+  FollowUpBehavior,
   MessageMapScope,
   MessageMetadata,
   UploadFileItem,
@@ -356,6 +357,12 @@ export interface QueuedMessage {
   files?: string[];
   /** Snapshot of file previews (id, name, mime, url) for tray rendering and optimistic resume */
   filesPreview?: QueuedFile[];
+  /**
+   * The Follow-up behavior this message was sent with (Cmd/Ctrl+Enter sends
+   * with the opposite of the setting). Unset: the setting decides, read at
+   * each decision like before.
+   */
+  followUpMode?: FollowUpBehavior;
   /** Mirrors SendMessageParams.forceRuntime so a queued task-topic follow-up
    *  keeps its gateway pin when the queue drains. */
   forceRuntime?: 'client' | 'gateway' | 'hetero';

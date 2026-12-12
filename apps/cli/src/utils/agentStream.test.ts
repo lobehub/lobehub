@@ -218,6 +218,30 @@ describe('streamAgentEvents', () => {
     expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('"agent_runtime_end"'));
   });
 
+  it('prints one JSON line per event as it arrives with jsonl, and no final array', async () => {
+    const promise = streamAgentEvents({
+      gatewayUrl: 'https://gw.test.com',
+      json: true,
+      jsonl: true,
+      operationId: 'op-1',
+    });
+
+    await flush();
+
+    emit({ data: null, type: 'agent_runtime_init' });
+    await flush();
+    // The first event is already on stdout while the run is still going.
+    const live = consoleSpy.mock.calls.map((c) => String(c[0]));
+    expect(live).toHaveLength(1);
+    expect(JSON.parse(live[0]).type).toBe('agent_runtime_init');
+
+    end({ stepCount: 1 });
+    await promise;
+
+    const lines = consoleSpy.mock.calls.map((c) => JSON.parse(String(c[0])));
+    expect(lines.map((e) => e.type)).toEqual(['agent_runtime_init', 'agent_runtime_end']);
+  });
+
   it('should reject on auth failure', async () => {
     // Override mock to return auth_failed instead of auth_success
     (globalThis as any).WebSocket = class extends MockWebSocket {

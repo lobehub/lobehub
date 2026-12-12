@@ -1,3 +1,4 @@
+import { ToolCallIdTooLongError } from '@lobechat/utils/toolCallIdIssue';
 import { TRPCError } from '@trpc/server';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -36,6 +37,18 @@ const drizzleQueryError = (cause?: unknown) =>
   );
 
 /** Every message in the cause chain — what the server log prints via `cause`. */
+/** What `MessageModel.create` throws when the tool call id overflows its index. */
+const toolCallIdTooLong = (toolCallId: string) =>
+  new ToolCallIdTooLongError(toolCallId, {
+    cause: drizzleQueryError(
+      postgresError({
+        code: '54000',
+        message:
+          'index row size 4128 exceeds btree version 4 maximum 2704 for index "message_plugins_tool_call_id_idx"',
+      }),
+    ),
+  });
+
 const collectChainMessages = (error: unknown): string[] => {
   const messages: string[] = [];
   let current: unknown = error;
@@ -219,6 +232,42 @@ describe('databaseError middleware', () => {
       expect(loggedLines).toContain('Failed query:');
     } finally {
       logged.mockRestore();
+    }
+  });
+
+  it('answers a tool call id too long to store with 400 and its advice', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      // heteroIngest wraps whatever the persistence layer threw in a generic 500.
+      const error = await callWith(
+        new TRPCError({
+          cause: toolCallIdTooLong(`call_1__thought__${'QUJD'.repeat(1500)}`),
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Failed query: insert into "message_plugins" …',
+        }),
+      );
+
+      expect(error.code).toBe('BAD_REQUEST');
+      expect(error.message).toContain('thought_signature_in_tool_call_id: false');
+      expect(error.message).not.toContain('Failed query');
+      expect(warned.mock.calls.flat().join(' ')).toContain('reason=embedded_thought_signature');
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it('keeps the neutral explanation for an id that is only too long', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      const error = await callWith(toolCallIdTooLong(`call_${'x'.repeat(6000)}`));
+
+      expect(error.code).toBe('BAD_REQUEST');
+      expect(error.message).toContain('too long to store');
+      expect(error.message).not.toMatch(/Gemini|LiteLLM/);
+    } finally {
+      warned.mockRestore();
     }
   });
 

@@ -15,12 +15,12 @@ const known = { presenceUnknown: false };
 describe('getDeviceOptionState', () => {
   // Regression: a sleeping managed device was disabled like an offline
   // machine, so the run fell back to the cloud sandbox and never woke it.
-  it('lets the user pick a sleeping managed device, and the bound run wakes it', () => {
+  it('lets the user pick a sleeping managed device without showing a manual wake button', () => {
     expect(getDeviceOptionState(sleepingManaged, known)).toEqual({
       offlineLabelKey: 'heteroAgent.executionTarget.wakesWhenUsed',
       reconnectLabelKey: 'heteroAgent.executionTarget.wake',
       selectable: true,
-      showReconnect: true,
+      showReconnect: false,
     });
 
     // Picking the row binds the device. The server lists the bound device as

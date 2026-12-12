@@ -1,4 +1,5 @@
 import { type AgentState, getLlmCallCount, normalizeAgentState } from '@lobechat/agent-runtime';
+import type { FollowUpBehavior } from '@lobechat/types';
 import debug from 'debug';
 
 import { type AgentOperationMetadata, type StepResult } from './AgentStateManager';
@@ -17,7 +18,7 @@ export class InMemoryAgentStateManager implements IAgentStateManager {
   private stepLocks: Map<string, { expiresAt: number; ownerId: string }> = new Map();
   private inlineResumes: Map<string, string> = new Map();
   private interrupted: Set<string> = new Set();
-  private queuedMessages: Set<string> = new Set();
+  private queuedMessages = new Map<string, FollowUpBehavior | undefined>();
 
   private executionLockKey(operationId: string): string {
     return `agent_runtime_operation_lock:${operationId}`;
@@ -113,7 +114,6 @@ export class InMemoryAgentStateManager implements IAgentStateManager {
     operationId: string,
     data: {
       acceptsMemberRuntimeEnd?: boolean;
-      agentConfig?: any;
       mirrorToOperationId?: string;
       modelRuntimeConfig?: any;
       streamOwnerUserId?: string;
@@ -123,7 +123,6 @@ export class InMemoryAgentStateManager implements IAgentStateManager {
   ): Promise<void> {
     const metadata: AgentOperationMetadata = {
       acceptsMemberRuntimeEnd: data.acceptsMemberRuntimeEnd,
-      agentConfig: data.agentConfig,
       createdAt: new Date().toISOString(),
       lastActiveAt: new Date().toISOString(),
       mirrorToOperationId: data.mirrorToOperationId,
@@ -148,13 +147,21 @@ export class InMemoryAgentStateManager implements IAgentStateManager {
     return this.interrupted.has(operationId);
   }
 
-  async setQueuedMessages(operationId: string, pending: boolean): Promise<void> {
-    if (pending) this.queuedMessages.add(operationId);
+  async setQueuedMessages(
+    operationId: string,
+    pending: boolean,
+    followUpMode?: FollowUpBehavior,
+  ): Promise<void> {
+    if (pending) this.queuedMessages.set(operationId, followUpMode);
     else this.queuedMessages.delete(operationId);
   }
 
   async hasQueuedMessages(operationId: string): Promise<boolean> {
     return this.queuedMessages.has(operationId);
+  }
+
+  async getQueuedMessagesMode(operationId: string): Promise<FollowUpBehavior | undefined> {
+    return this.queuedMessages.get(operationId);
   }
 
   async deleteAgentOperation(operationId: string): Promise<void> {

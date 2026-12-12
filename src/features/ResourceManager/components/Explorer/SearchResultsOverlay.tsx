@@ -9,6 +9,7 @@ import type { VirtuosoHandle } from 'react-virtuoso';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AsyncError from '@/components/AsyncError';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useGlobalStore } from '@/store/global';
 import {
@@ -121,7 +122,10 @@ const SearchResultsOverlay = memo(() => {
       ) : data.length === 0 ? (
         <Center height="100%">
           <Flexbox align="center" gap={8}>
-            <SearchIcon size={32} style={{ color: cssVar.colorTextQuaternary as string }} />
+            <SearchIcon
+              size={ICON_DISPLAY_SIZE.sm}
+              style={{ color: cssVar.colorTextQuaternary as string }}
+            />
             <span style={{ color: cssVar.colorTextDescription as string, fontSize: 14 }}>
               {t('FileManager.search.noResults')}
             </span>

@@ -4,6 +4,8 @@ import * as stylex from '@stylexjs/stylex';
 import { PinIcon, XIcon } from 'lucide-react';
 import { memo, type MouseEvent, type ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 /**
  * Room the trailing pin badge or close button needs at the tab's end. Pinned
  * tabs always reserve it; the active tab reserves it for its close button so the
@@ -163,14 +165,14 @@ const WorkspaceTab = memo<WorkspaceTabProps>(
         >
           <span className={stylex.props(styles.trigger).className}>
             <span className={stylex.props(styles.icon).className}>
-              {iconNode ?? <Icon icon={icon} size={14} />}
+              {iconNode ?? <Icon icon={icon} />}
             </span>
             <span className={stylex.props(styles.label).className}>{label}</span>
           </span>
         </button>
         {pinned ? (
           <span aria-label={pinnedLabel} {...stylex.props(styles.pinned)} role="img">
-            <Icon icon={PinIcon} size={12} />
+            <Icon icon={PinIcon} size={ICON_SIZE.xs} />
           </span>
         ) : showClose ? (
           // Only the selected tab exposes a close button, so dense strips of
@@ -182,7 +184,7 @@ const WorkspaceTab = memo<WorkspaceTabProps>(
             type="button"
             onClick={onClose}
           >
-            <Icon icon={XIcon} size={12} />
+            <Icon icon={XIcon} size={ICON_SIZE.xs} />
           </button>
         ) : null}
       </div>

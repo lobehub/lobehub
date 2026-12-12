@@ -260,15 +260,25 @@ export const selectRouteOptions = async (
   model: string,
   routeContext: RouteAttemptContext,
 ) => {
-  const { allowedApiTypes, metadata, pinnedRoute, pricingContext } = routeContext;
+  const { allowedApiTypes, metadata, method, pinnedRoute, pricingContext } = routeContext;
   const pinned = await resolvePinnedRoute(deps, model, pinnedRoute);
   const matchedRouter =
     pinned?.router ?? (await resolveMatchedRouter(deps, model, pricingContext, metadata));
-  const eligibleRouterOptions = normalizeRouterOptions(deps, matchedRouter).filter(
+  const eligibleByApiType = normalizeRouterOptions(deps, matchedRouter).filter(
     (option) => !allowedApiTypes || allowedApiTypes.has(option.apiType ?? matchedRouter.apiType),
   );
-  if (eligibleRouterOptions.length === 0) {
+  if (eligibleByApiType.length === 0) {
     throw new TypeError(`No provider route supports raw audio input for model ${model}`);
+  }
+  const eligibleRouterOptions = pinned
+    ? eligibleByApiType
+    : eligibleByApiType.filter((option) => !option.unsupportedMethods?.includes(method));
+  if (eligibleRouterOptions.length === 0) {
+    throw AgentRuntimeError.chat({
+      error: new Error(`No provider route supports ${method} for model ${model}`),
+      errorType: AgentRuntimeErrorType.CapabilityNotSupported,
+      provider: deps.id,
+    });
   }
   const routerOptions = pinned
     ? [pinned.option]

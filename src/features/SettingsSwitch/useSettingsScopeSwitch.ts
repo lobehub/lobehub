@@ -15,16 +15,24 @@ interface UseSettingsScopeSwitchOptions<Group extends ScopedSettingsGroup> {
   groups: Group[];
   /** `personal` for `/settings/*`, the workspace slug for `/:slug/settings/*`. */
   spaceKey: string;
+  /**
+   * Whether the sidebar splits into the two sets. Off for the personal
+   * `/settings/*`, which lists every group and shows no switch card; on (the
+   * default) for a workspace's `/:slug/settings/*`.
+   */
+  split?: boolean;
   tabUrl: (tab: Group['items'][number]['key']) => string;
 }
 
 interface SettingsScopeSwitch<Group> {
-  /** The set the active tab belongs to; the sidebar shows only its groups. */
+  /** The set the active tab belongs to; a split sidebar shows only its groups. */
   scope: SettingsScope;
+  /** The groups the sidebar lists: the active set's, or every group when not split. */
   scopeGroups: Group[];
+  split: boolean;
   /** The other set, which the switch card opens. */
   switchScope: SettingsScope;
-  /** Undefined when the other set has no visible tab. */
+  /** Undefined when the sidebar is not split or the other set has no visible tab. */
   switchUrl?: string;
 }
 
@@ -36,11 +44,15 @@ export const useSettingsScopeSwitch = <Group extends ScopedSettingsGroup>({
   activeTab,
   groups,
   spaceKey,
+  split = true,
   tabUrl,
 }: UseSettingsScopeSwitchOptions<Group>): SettingsScopeSwitch<Group> => {
   const scope = getActiveSettingsScope(groups, activeTab);
   const switchScope = otherSettingsScope(scope);
-  const scopeGroups = useMemo(() => filterGroupsByScope(groups, scope), [groups, scope]);
+  const scopeGroups = useMemo(
+    () => (split ? filterGroupsByScope(groups, scope) : groups),
+    [groups, scope, split],
+  );
   const isListed = scopeGroups.some((group) =>
     group.items.some((item) => !item.href && item.key === activeTab),
   );
@@ -50,11 +62,12 @@ export const useSettingsScopeSwitch = <Group extends ScopedSettingsGroup>({
   }, [activeTab, isListed, scope, spaceKey]);
 
   // Read on every render (cheap) so the card follows the tab remembered above.
-  const switchTab = getSettingsScopeEntryTab(spaceKey, switchScope, groups);
+  const switchTab = split ? getSettingsScopeEntryTab(spaceKey, switchScope, groups) : undefined;
 
   return {
     scope,
     scopeGroups,
+    split,
     switchScope,
     switchUrl: switchTab ? tabUrl(switchTab) : undefined,
   };

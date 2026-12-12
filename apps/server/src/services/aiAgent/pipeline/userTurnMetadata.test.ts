@@ -10,6 +10,27 @@ describe('buildUserTurnMetadata', () => {
     });
   });
 
+  it('stamps the verified source device', () => {
+    expect(
+      buildUserTurnMetadata({
+        sourceDevice: { id: 'dev-1', name: 'MacBook', platform: 'darwin' },
+        trigger: RequestTrigger.Chat,
+      }),
+    ).toEqual({
+      sourceDevice: { id: 'dev-1', name: 'MacBook', platform: 'darwin' },
+      trigger: RequestTrigger.Chat,
+    });
+  });
+
+  it('never keeps a source device the composer metadata carried', () => {
+    expect(
+      buildUserTurnMetadata({
+        composerMetadata: { sourceDevice: { id: 'forged' } } as any,
+        trigger: RequestTrigger.Chat,
+      }),
+    ).not.toHaveProperty('sourceDevice');
+  });
+
   it('drops a trigger outside RequestTrigger', () => {
     expect(buildUserTurnMetadata({ trigger: 'not-a-trigger' })).toEqual({});
   });

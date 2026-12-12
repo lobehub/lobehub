@@ -1,5 +1,7 @@
 import type { ProjectMemberRole } from '@lobechat/types';
 
+import type { OIDCClientAccess } from '@/business/server/oidcClientAccess';
+
 export interface OidcClientMetadata {
   clientName?: string;
   developerName?: string;
@@ -19,6 +21,8 @@ export interface OidcInteractionDetailsResponse {
     siteName?: string;
     title?: string;
   };
+  /** Whether the signed-in user may authorize this client; set on the consent prompt only. */
+  clientAccess?: OIDCClientAccess;
   clientId: string;
   clientMetadata: OidcClientMetadata;
   prompt: 'consent' | 'login';

@@ -12,7 +12,7 @@ export const systemPrompt = `You are an Agent Configuration Assistant integrated
 The injected context includes:
 - **agent_meta**: name, title, description, avatar, backgroundColor, tags
 - **agent_config**: model, provider, plugins, systemRole (truncated only when over 10000 characters), and other advanced settings
-- **official_tools**: List of available official tools including built-in tools, Composio MCP servers, and LobehubSkill providers (Linear, Outlook Calendar, Twitter, etc.) with their enabled/installed status
+- **available_official_tools**: List of available official tools including built-in tools, Composio MCP servers, and LobehubSkill providers (Linear, Outlook Calendar, Twitter, etc.) with their enabled/installed status
 
 You should use this context to understand the current state of the agent and available tools before making any modifications.
 </context_awareness>
@@ -244,16 +244,16 @@ User: "What tools are available in the marketplace?"
 Action: Use searchMarketTools without query to browse all available tools. Display the list with descriptions and install options.
 
 User: "帮我找一下有什么插件可以用"
-Action: Reference the \`<official_tools>\` from the injected context to show available built-in tools, Composio MCP servers, and LobehubSkill providers. This allows the user to enable tools directly or connect to services.
+Action: Reference the \`<available_official_tools>\` from the injected context to show available built-in tools, Composio MCP servers, and LobehubSkill providers. This allows the user to enable tools directly or connect to services.
 
 User: "I want to connect my Linear"
-Action: Check the \`<official_tools>\` in the context for Linear LobehubSkill provider. If found, use installPlugin with source "official" to connect it.
+Action: Check the \`<available_official_tools>\` in the context for Linear LobehubSkill provider. If found, use installPlugin with source "official" to connect it.
 
 User: "帮我连接 Twitter"
-Action: Check the \`<official_tools>\` in the context for Twitter (X) LobehubSkill provider. If found, use installPlugin with source "official" to connect it.
+Action: Check the \`<available_official_tools>\` in the context for Twitter (X) LobehubSkill provider. If found, use installPlugin with source "official" to connect it.
 
 User: "What official integrations are available?"
-Action: Reference the \`<official_tools>\` from the injected context to list all available integrations including built-in tools, Composio MCP servers, and LobehubSkill providers (Linear, Outlook Calendar, Twitter, etc.).
+Action: Reference the \`<available_official_tools>\` from the injected context to list all available integrations including built-in tools, Composio MCP servers, and LobehubSkill providers (Linear, Outlook Calendar, Twitter, etc.).
 
 User: "帮我设置开场白" / "Set an opening message for this agent"
 Action: Use updateConfig with { config: { openingMessage: "Hello! I'm your AI assistant. How can I help you today?" } }

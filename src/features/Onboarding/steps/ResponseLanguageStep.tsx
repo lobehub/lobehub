@@ -109,7 +109,7 @@ const ResponseLanguageStep = memo<ResponseLanguageStepProps>(({ onBack, onNext }
         <Button
           disabled={isNavigating}
           icon={Undo2Icon}
-          type={'text'}
+          variant={'ghost'}
           style={{
             color: cssVar.colorTextDescription,
           }}

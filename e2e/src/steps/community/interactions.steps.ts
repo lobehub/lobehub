@@ -44,7 +44,7 @@ When('I open the MCP catalog from the Marketplace sidebar', async function (this
       timeout: WAIT_TIMEOUT,
     },
   );
-  await this.page.getByRole('link', { exact: true, name: 'MCP Servers' }).click();
+  await this.page.getByRole('link', { exact: true, name: 'MCP servers' }).click();
 });
 
 When('I open the MCP category {string}', async function (this: CustomWorld, category: string) {
@@ -277,7 +277,7 @@ Then('I should see the model detail content', async function (this: CustomWorld)
   // Model detail page should have tabs like "Overview", "Model Parameters"
   // Wait for these specific elements to appear
   const modelTabs = this.page.locator(
-    'text=/Overview|Model Parameters|Related Recommendations|Configuration Guide/',
+    'text=/Overview|Model parameters|Related recommendations|Configuration guide/',
   );
 
   console.log('   📍 Waiting for model detail content to load...');

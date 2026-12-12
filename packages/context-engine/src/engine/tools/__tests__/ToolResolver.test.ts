@@ -372,7 +372,7 @@ describe('ToolResolver', () => {
       });
     });
 
-    it('should clear manifest systemRole when only part of the manifest is offered to the model', () => {
+    it('should keep the systemRole and name the removed APIs when only part of the manifest is offered', () => {
       const manifestWithSystemRole: LobeToolManifest = {
         ...mockLocalSystemManifest,
         systemRole: 'Use all local-system tools.',
@@ -389,10 +389,45 @@ describe('ToolResolver', () => {
       expect(result.promptManifestMap['local-system']).toEqual(
         expect.objectContaining({
           api: [expect.objectContaining({ name: 'read_file' })],
-          systemRole: undefined,
+          systemRole: expect.stringMatching(
+            /^Use all local-system tools\.\n\n<unavailable_apis>Not available in this run: `run_command`\./,
+          ),
         }),
       );
+      expect(result.promptManifestMap['local-system']?.systemRole).not.toContain('`read_file`');
       expect(result.manifestMap['local-system']?.systemRole).toBe('Use all local-system tools.');
+    });
+
+    it('should keep a manifest untouched when every API is offered', () => {
+      const manifestWithSystemRole: LobeToolManifest = {
+        ...mockLocalSystemManifest,
+        systemRole: 'Use all local-system tools.',
+      };
+      const opSet = makeOperationToolSet([manifestWithSystemRole]);
+      const allowed = manifestWithSystemRole.api.map((api) =>
+        toolNameResolver.generate(
+          manifestWithSystemRole.identifier,
+          api.name,
+          manifestWithSystemRole.type,
+        ),
+      );
+
+      const result = resolver.resolve(opSet, emptyDelta, [], allowed);
+
+      expect(result.promptManifestMap['local-system']).toBe(manifestWithSystemRole);
+    });
+
+    it('should leave a manifest without a systemRole without one after a partial filter', () => {
+      const opSet = makeOperationToolSet([mockLocalSystemManifest]);
+      const allowedToolName = toolNameResolver.generate(
+        mockLocalSystemManifest.identifier,
+        'read_file',
+        mockLocalSystemManifest.type,
+      );
+
+      const result = resolver.resolve(opSet, emptyDelta, [], [allowedToolName]);
+
+      expect(result.promptManifestMap['local-system']?.systemRole).toBeUndefined();
     });
 
     it('should return empty prompt manifests when an explicit empty allowlist is provided', () => {

@@ -106,7 +106,7 @@ function McpElicitationBatch({ pending }: { pending: PendingMcpElicitation }) {
           <Button
             disabled={busy || pending.resolving || !canUseResource}
             loading={busy}
-            type="primary"
+            variant="primary"
             onClick={() => resolve()}
           >
             {t('mcpElicitation.retry')}
@@ -249,7 +249,7 @@ function McpRequestForm({
       <Flexbox horizontal gap={8} wrap="wrap">
         <Button
           disabled={disabled || (request.mode === 'url' && !opened)}
-          type="primary"
+          variant="primary"
           onClick={accept}
         >
           {t(

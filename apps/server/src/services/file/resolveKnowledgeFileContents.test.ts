@@ -223,7 +223,10 @@ describe('resolveKnowledgeFileContents', () => {
   it('skips parsing when the file id or the user id is missing', async () => {
     const withoutFileId = await resolveKnowledgeFileContents({
       db,
-      files: [{ content: null, enabled: true, name: 'orphan.md' }],
+      files: [
+        { content: null, enabled: true, name: 'orphan.md' },
+        { content: 'inaccessible', enabled: true, id: null, name: 'unavailable.md' },
+      ],
       userId: 'u1',
     });
     const withoutUserId = await resolveKnowledgeFileContents({
@@ -231,7 +234,7 @@ describe('resolveKnowledgeFileContents', () => {
       files: [{ content: null, enabled: true, id: 'f1', name: 'a.md' }],
     });
 
-    expect(withoutFileId).toEqual([{ content: '', fileId: '', filename: 'orphan.md' }]);
+    expect(withoutFileId).toEqual([]);
     expect(withoutUserId).toEqual([{ content: '', fileId: 'f1', filename: 'a.md' }]);
     expect(mockParseFile).not.toHaveBeenCalled();
   });

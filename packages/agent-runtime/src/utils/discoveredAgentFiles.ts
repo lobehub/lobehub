@@ -221,9 +221,12 @@ export const applyAgentFileDiscovery = <
   return { ...result, content: content ? `${block}\n\n${content}` : block, state };
 };
 
-/** Whether this step's tools include `lobe-skills`, which owns `activateSkill`. */
+/**
+ * Whether this step's tools include `builtin-skills` (literal copy of
+ * `SkillsIdentifier`), which owns `activateSkill`.
+ */
 export const hasSkillsTool = (manifestMap: Record<string, unknown> | undefined): boolean =>
-  !!manifestMap && 'lobe-skills' in manifestMap;
+  !!manifestMap && 'builtin-skills' in manifestMap;
 
 /**
  * The result as the model will see it, for the host's `afterToolCall` control

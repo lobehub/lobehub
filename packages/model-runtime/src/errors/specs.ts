@@ -361,6 +361,18 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Upstream rejected the request for exceeding its per-request image count limit.',
   },
+  [AgentRuntimeErrorType.InputFileTooLarge]: {
+    code: AgentRuntimeErrorType.InputFileTooLarge,
+    numericId: 4008,
+    category: 'request',
+    severity: 'info',
+    attribution: 'user',
+    httpStatus: 400,
+    retryable: false,
+    routeFallback: false,
+    countAsFailure: false,
+    description: 'A user-attached file exceeds the size limit for inlining into the model request.',
+  },
   // —— Cloud-only (tier 9) ——
   [ChatErrorType.LobeHubModelDeprecated]: {
     code: ChatErrorType.LobeHubModelDeprecated,
@@ -472,7 +484,8 @@ export const ERROR_CODE_SPECS: SpecMap = {
     httpStatus: 504,
     retryable: false,
     countAsFailure: true,
-    description: 'Gateway watchdog killed an idle agent operation.',
+    description:
+      'The platform abandoned an agent operation that stopped making progress: the gateway inactivity watchdog, a stale lease the reaper reclaimed, or a running row whose state was lost (`AbandonOperationService`).',
   },
   [AgentRuntimeErrorType.ConversationParentMissing]: {
     code: AgentRuntimeErrorType.ConversationParentMissing,

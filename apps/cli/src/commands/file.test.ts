@@ -92,11 +92,7 @@ describe('file command', () => {
       await program.parseAsync(['node', 'test', 'file', 'list', '--json']);
 
       expect(consoleSpy).toHaveBeenCalledWith(
-        JSON.stringify(
-          [{ ...items[0], appUrl: 'https://app.lobehub.com/resource/file/f1' }],
-          null,
-          2,
-        ),
+        JSON.stringify([{ ...items[0], appUrl: 'https://lobehub.com/resource/file/f1' }], null, 2),
       );
     });
 
