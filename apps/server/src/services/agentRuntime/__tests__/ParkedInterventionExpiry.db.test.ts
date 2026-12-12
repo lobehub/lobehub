@@ -11,6 +11,7 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { GroupMemberAnchorNotFoundError } from '../AgentRuntimeService/groupMember';
 import {
   EXPIRED_TOOL_CONTENT,
   PARKED_INTERVENTION_TTL_MS,
@@ -273,6 +274,26 @@ describe('ParkedInterventionExpiry (real database)', () => {
     expect(second.expired).toBe(1);
     expect(runtime.completeGroupActionMember).toHaveBeenCalledTimes(2);
     expect((await snapshot()).operation.status).toBe('interrupted');
+  });
+
+  it('ends a group member whose supervisor message is gone instead of retrying it every tick', async () => {
+    const bridge = { groupToolMessageId: 'msg_group_tool', parentOperationId: 'op_supervisor' };
+    await seedParkedRun({ metadata: { groupMemberBridge: bridge } });
+    runtime.loadGroupMemberBridge.mockResolvedValue({ agentId: 'agt_member', bridge });
+    runtime.completeGroupActionMember.mockRejectedValueOnce(
+      new GroupMemberAnchorNotFoundError('msg_group_tool', 'op_supervisor'),
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = await new ParkedInterventionExpiry(db).sweep();
+
+    expect(result).toMatchObject({ expired: 1, failed: 0 });
+    expect((await snapshot()).operation.status).toBe('interrupted');
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('ending the run without reporting to its supervisor'),
+      operationId,
+      expect.stringContaining('msg_group_tool'),
+    );
   });
 
   it('does not touch the group bridge for a run that is not a member', async () => {

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hookDispatcher } from '../../hooks';
 import { AgentRuntimeService } from '..';
+import { GroupMemberAnchorNotFoundError } from '../groupMember';
 import { buildPersistedToolChain, setUpService } from './testUtils';
 
 vi.mock('@lobechat/model-runtime', (...args) =>
@@ -521,6 +522,58 @@ describe('AgentRuntimeService', () => {
           reason: 'done',
         }),
       ).rejects.toThrow(/failed to backfill anchor/);
+      expect(resumeSpy).not.toHaveBeenCalled();
+    });
+
+    it('throws GroupMemberAnchorNotFoundError when the anchor is gone', async () => {
+      updateToolMessage.mockResolvedValue({ notFound: true, success: false });
+
+      await expect(
+        service.completeGroupActionMember({
+          anchorMessageId: 'grp-tool-1',
+          expectedMembers: 1,
+          finalState: memberState as any,
+          groupToolMessageId: 'grp-tool-1',
+          mode: 'in_group',
+          onComplete: 'resume',
+          operationId: 'child-1',
+          parentOperationId: 'parent-1',
+          reason: 'done',
+        }),
+      ).rejects.toBeInstanceOf(GroupMemberAnchorNotFoundError);
+      expect(resumeSpy).not.toHaveBeenCalled();
+    });
+
+    it('throws GroupMemberAnchorNotFoundError when the group tool message is gone', async () => {
+      (service as any).serverDB.query = {
+        messagePlugins: { findFirst: vi.fn() },
+        messages: {
+          findMany: vi.fn().mockResolvedValue([
+            { content: 'a', id: 'anchor-0', role: 'tool' },
+            { content: 'b', id: 'anchor-1', role: 'tool' },
+          ]),
+        },
+      };
+      updateToolMessage.mockImplementation(async (id: string) =>
+        id === 'grp-tool-1' ? { notFound: true, success: false } : { success: true },
+      );
+
+      await expect(
+        service.completeGroupActionMember({
+          anchorMessageId: 'anchor-1',
+          expectedMembers: 2,
+          finalState: memberState as any,
+          groupToolMessageId: 'grp-tool-1',
+          mode: 'in_group',
+          onComplete: 'resume',
+          operationId: 'child-2',
+          parentOperationId: 'parent-1',
+          reason: 'done',
+        }),
+      ).rejects.toMatchObject({
+        messageId: 'grp-tool-1',
+        name: 'GroupMemberAnchorNotFoundError',
+      });
       expect(resumeSpy).not.toHaveBeenCalled();
     });
   });
