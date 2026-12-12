@@ -1,0 +1,56 @@
+---
+title: Using OpenRelay in LobeHub
+description: >-
+  Add an OpenRelay API key to LobeHub and chat with Kimi K3.1 Pro, DeepSeek V4.1
+  Flash, GLM-5.3-Flash and Gemma 4 31B.
+tags:
+  - LobeHub
+  - OpenRelay
+  - API Key
+  - Web UI
+---
+
+# Using OpenRelay in LobeHub
+
+[OpenRelay](https://openrelay.inc) serves Kimi K3.1 Pro, DeepSeek V4.1 Flash, GLM-5.3-Flash and Gemma 4 31B through an OpenAI-compatible API at `https://inference.openrelay.inc/v1`, together with the `bge-m3` embedding model.
+
+This guide walks through using OpenRelay in LobeHub:
+
+<Steps>
+  ### Step 1: Create an OpenRelay API key
+
+  - Sign up and log in to the [OpenRelay console](https://app.openrelay.inc).
+  - OpenRelay bills per token from a prepaid balance. A new account needs a deposit before its first request.
+  - Create an API key. Keys start with `or_`.
+
+  <Callout type={'warning'}>
+    Store the key securely and do not share it.
+  </Callout>
+
+  ### Step 2: Configure OpenRelay in LobeHub
+
+  - Open **App Settings → AI Providers** and select `OpenRelay`.
+  - Turn the provider on and paste your API key.
+  - Click **Check** under **Connectivity Check**. It sends a short request to `openrelay/gemma-4-31b`, so it passes only once the balance is funded.
+
+  Requests go from the LobeHub server to OpenRelay, not from the browser. The model list is built in, so there is no **Fetch models** button.
+
+  ### Step 3: Choose a model
+
+  Pick one of these models for your assistant:
+
+  | Model ID                        | Context window | Max output | Image input                | Reasoning                                         |
+  | ------------------------------- | -------------- | ---------- | -------------------------- | ------------------------------------------------- |
+  | `openrelay/kimi-k3.1-pro`       | 262,144        | 262,144    | Yes                        | On by default. Effort: none (off), low, high, max |
+  | `openrelay/deepseek-v4.1-flash` | 393,216        | 384,000    | Yes (JPEG, PNG, GIF, WebP) | On by default. Effort: none (off), low, high, max |
+  | `openrelay/glm-5.3-flash`       | 262,144        | 131,072    | Yes                        | Always on                                         |
+  | `openrelay/gemma-4-31b`         | 256,000        | 32,768     | No (text only)             | Off by default. Effort: none (off) or high (on)   |
+
+  All four support tool calling and JSON schema output. Kimi K3.1 Pro rejects `frequency_penalty` and `presence_penalty`, so LobeHub hides those two settings for it.
+
+  <Callout type={'info'}>
+    Prompt caching is automatic. Cached prompt tokens are billed at the lower cached-input rate; there is nothing to configure. See [OpenRelay pricing](https://docs.openrelay.inc/docs/inference/pricing) for current prices.
+  </Callout>
+</Steps>
+
+You're now ready to chat with OpenRelay models in LobeHub. For self-hosted deployments, the server-side variables are listed under [OpenRelay environment variables](/docs/self-hosting/environment-variables/model-provider#openrelay).

@@ -57,6 +57,7 @@ export enum ModelProvider {
   OpenAI = 'openai',
   OpenCodeCodingPlan = 'opencodecodingplan',
   OpenCodeZen = 'opencodezen',
+  OpenRelay = 'openrelay',
   OpenRouter = 'openrouter',
   Perplexity = 'perplexity',
   PPIO = 'ppio',
