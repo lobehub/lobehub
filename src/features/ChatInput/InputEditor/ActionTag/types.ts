@@ -10,8 +10,13 @@
  * 5. AgentSkill   — Agent-document skill bundle from `agentDocumentService`; the runtime
  *                   resolves the chip's identifier (`agent-document:<filename>`) against
  *                   the agent's document store at preload time.
+ * 6. Credential   — A saved vault credential, inserted from the composer's vault menu.
+ *                   The chip holds the key and display name only, never the value; it
+ *                   serializes as `<credential key="..." name="..." />` and selects the
+ *                   credentials tool so the run can use it through `lobe-creds`.
  */
-export type ActionTagCategory = 'command' | 'skill' | 'tool' | 'projectSkill' | 'agentSkill';
+export type ActionTagCategory =
+  'command' | 'skill' | 'tool' | 'projectSkill' | 'agentSkill' | 'credential';
 
 // Built-in commands: client-side intercepted, never sent to AI.
 // `goal` is the exception — it has no client handler; it serializes back to the

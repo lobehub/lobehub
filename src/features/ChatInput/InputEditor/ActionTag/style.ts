@@ -43,6 +43,14 @@ export const styles = stylex.create({
     outlineColor: { default: null, [SELECTED]: cssVar.purple },
     outlineOffset: { default: null, [SELECTED]: '1px' },
   },
+  credentialTag: {
+    color: cssVar.colorWarning,
+    borderRadius: { default: null, [SELECTED]: cssVar.borderRadius },
+    outlineStyle: { default: null, [SELECTED]: 'solid' },
+    outlineWidth: { default: null, [SELECTED]: '2px' },
+    outlineColor: { default: null, [SELECTED]: cssVar.colorWarning },
+    outlineOffset: { default: null, [SELECTED]: '1px' },
+  },
   projectSkillTag: {
     color: cssVar.colorSuccess,
     borderRadius: { default: null, [SELECTED]: cssVar.borderRadius },
