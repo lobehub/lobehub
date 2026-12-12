@@ -335,6 +335,50 @@ describe('useConversationScroll — pin behavior', () => {
     expect(result.current.spacerHeight).toBe(550);
   });
 
+  it('reserves room only below the last row when the reply spans several rows', async () => {
+    const offsets = [0, 100, 200, 350, 450];
+    const sizes = [100, 100, 150, 100, 200];
+    const { result, rerender } = renderScrollHook({
+      dataSource: ['m0', 'm1'],
+      fixture: {
+        virtuaScrollMethods: {
+          getItemOffset: (index) => offsets[index],
+          getItemSize: (index) => sizes[index],
+          getViewportSize: () => 800,
+        },
+      },
+      isSecondLastMessageFromUser: false,
+    });
+
+    rerender({
+      dataSource: ['m0', 'm1', userId, assistantId],
+      isSecondLastMessageFromUser: true,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(32);
+    });
+    expect(result.current.spacerHeight).toBe(550);
+
+    // A second assistant message joins the same turn below the first one.
+    rerender({
+      dataSource: ['m0', 'm1', userId, assistantId, 'assistant-2'],
+      fixture: {
+        displayMessages: [
+          { id: userId, role: 'user' },
+          { id: assistantId, role: 'assistant' },
+          { id: 'assistant-2', role: 'assistant' },
+        ],
+      },
+      isSecondLastMessageFromUser: false,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(32);
+    });
+
+    // user top 200 → second reply bottom 650: only 800 - 450 is left to fill.
+    expect(result.current.spacerHeight).toBe(350);
+  });
+
   it.each(['assistant', 'assistantGroup', 'agentCouncil', 'supervisor'] as const)(
     'remeasures a regenerated %s reply as it grows',
     async (role) => {
