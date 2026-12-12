@@ -42,13 +42,15 @@ const call = {
   workspaceId: 'workspace-1',
 };
 
+// Only a private workspace agent's owner still routes by a personal pick; a
+// public Workspace Agent has one shared target (see the last test).
 beforeEach(() => {
   agentPolicy.mockResolvedValue({
     agencyConfig: { boundDeviceId: 'shared-device', executionTarget: 'none' },
     chatConfig: {},
     plugins: [],
-    userId: 'owner',
-    visibility: 'public',
+    userId: 'member',
+    visibility: 'private',
     workspaceId: 'workspace-1',
   });
   preference.mockResolvedValue({
@@ -58,8 +60,20 @@ beforeEach(() => {
   });
 });
 
-it("dispatches a device tool on the member's own device override", async () => {
+it("dispatches a device tool on the private agent owner's own device override", async () => {
   await expect(assertCurrentToolDispatch(call)).resolves.toBeUndefined();
+});
+
+it("rejects a device tool routed by a member's stale override on a public Workspace Agent", async () => {
+  agentPolicy.mockResolvedValue({
+    agencyConfig: { boundDeviceId: 'shared-device', executionTarget: 'none' },
+    chatConfig: {},
+    plugins: [],
+    userId: 'owner',
+    visibility: 'public',
+    workspaceId: 'workspace-1',
+  });
+  await expect(assertCurrentToolDispatch(call)).rejects.toThrow(/device/i);
 });
 
 it('still rejects a device tool after the member switches to another device', async () => {

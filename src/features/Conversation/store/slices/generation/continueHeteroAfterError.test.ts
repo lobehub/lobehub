@@ -280,8 +280,9 @@ describe('continueHeteroAfterError', () => {
     expect(executorParams().message).toBe(USER_MESSAGE.content);
   });
 
-  it('resumes locally when a workspace member overrides the shared device with this desktop', async () => {
+  it('resumes locally when a private workspace agent owner overrides the shared device with this desktop', async () => {
     mockIsWorkspaceAgent = true;
+    mockAgentVisibility = 'private';
     mockSharedExecutionTarget = 'device';
     mockWorkspaceOverride = {
       boundDeviceId: 'personal-device',

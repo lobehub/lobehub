@@ -1125,6 +1125,9 @@ export default {
   'heteroAgent.executionTarget.onlineConnections_one': 'Online · {{count}} connection',
   'heteroAgent.executionTarget.onlineConnections_other': 'Online · {{count}} connections',
   'heteroAgent.executionTarget.presenceChecking': 'Checking status…',
+  'heteroAgent.executionTarget.sharedLocalUnavailable':
+    "Can't be shared with the workspace — publish this device to the workspace first",
+  'heteroAgent.executionTarget.sharedNotice': 'Switching here applies to everyone in the workspace',
   'heteroAgent.executionTarget.switchProjectTopic.content':
     'This topic will run in the project directory "{{directory}}" on {{device}}. Its next turn starts a fresh session there.',
   'heteroAgent.executionTarget.reconnect': 'Reconnect',

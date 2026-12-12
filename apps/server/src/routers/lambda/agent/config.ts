@@ -1,19 +1,27 @@
 import { DEFAULT_AGENT_CONFIG, INBOX_SESSION_ID } from '@lobechat/const';
-import { AGENT_PERMISSION_POLICY_KEYS, AgentPluginModeSchema } from '@lobechat/types';
+import {
+  AGENT_PERMISSION_POLICY_KEYS,
+  AgentPluginModeSchema,
+  isSharedExecutionTargetAgent,
+  SHARED_EXECUTION_TARGETS,
+} from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
+import { DeviceModel } from '@/database/models/device';
 import { UserModel } from '@/database/models/user';
 import { router } from '@/libs/trpc/lambda';
 import {
   InboxNotProvisionedError,
   resolveAgentReference,
 } from '@/server/services/agent/resolveReference';
+import { resolveCanManage } from '@/server/services/aiAgent/pipeline/resolveRunAgentConfig';
 import { assertCanEditResource } from '@/server/services/resourcePermission';
 import { isWorkspacePrimaryOwner } from '@/server/services/workspacePermission';
 
+import { assertCanUseConversationTargets } from '../_helpers/conversationResourceGuard';
 import { getResourceConfigAccess, redactAgentConfig } from '../_helpers/resourceConfigGuard';
 import { agentProcedure } from './procedures';
 
@@ -172,6 +180,100 @@ export const configRouter = router({
     .mutation(async ({ input, ctx }) =>
       ctx.agentModel.setPluginMode(input.identifier, input.mode, input.agentIds),
     ),
+  /**
+   * Set the ONE execution target of a public Workspace Agent — the device
+   * switcher's write path. That target is workspace-wide: every member's runs,
+   * member cards and presence follow the shared row, so a pick here changes it
+   * for everyone (personal overrides no longer apply; see
+   * `isSharedExecutionTargetAgent`).
+   *
+   * Deliberately narrower than `updateAgentConfig`: anyone who may use the
+   * agent may switch it while its selection policy is `member`, without edit
+   * access to the rest of the config; under `fixed` only its author or a
+   * Workspace admin may. Only shared targets are accepted — `local` and
+   * devices that are not public in the workspace would send every member's
+   * requests to one person's machine.
+   */
+  updateAgentExecutionTarget: agentProcedure
+    .input(
+      z.object({
+        agentId: z.string(),
+        boundDeviceId: z.string().optional(),
+        executionTarget: z.enum(SHARED_EXECUTION_TARGETS),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const { agentId } = await resolveAgentReference(
+        input.agentId,
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      );
+      await assertCanUseConversationTargets(
+        {
+          db: ctx.serverDB,
+          grantedPermissions: (ctx as { workspacePermissionCodes?: string[] })
+            .workspacePermissionCodes,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        },
+        [{ agentId }],
+      );
+
+      const agent = await ctx.agentModel.getAgentToolPolicy(agentId);
+      if (!agent) throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
+      if (!isSharedExecutionTargetAgent(agent)) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Only a public Workspace Agent has a shared execution target.',
+        });
+      }
+
+      if (agent.agencyConfig?.executionTargetSelectionPolicy === 'fixed') {
+        const canManage = await resolveCanManage(
+          { db: ctx.serverDB, userId: ctx.userId },
+          agent,
+          agent.workspaceId ?? undefined,
+          true,
+        );
+        if (!canManage) {
+          throw new TRPCError({
+            cause: { data: { code: 'SharedExecutionTargetLocked' } },
+            code: 'FORBIDDEN',
+            message: "Only the agent's author or a Workspace admin may change its device.",
+          });
+        }
+      }
+
+      if (input.executionTarget === 'device') {
+        if (!input.boundDeviceId) {
+          throw new TRPCError({
+            cause: { data: { code: 'FixedAgentRequiresDeviceTarget' } },
+            code: 'BAD_REQUEST',
+            message: 'A device target requires a bound device.',
+          });
+        }
+        const device = await new DeviceModel(
+          ctx.serverDB,
+          ctx.userId,
+          agent.workspaceId ?? undefined,
+        ).findWorkspaceDeviceById(input.boundDeviceId);
+        if (device?.visibility !== 'public') {
+          throw new TRPCError({
+            cause: { data: { code: 'FixedAgentRequiresPublicWorkspaceDevice' } },
+            code: 'PRECONDITION_FAILED',
+            message: 'A shared device target must be a public device of the same workspace.',
+          });
+        }
+      }
+
+      return ctx.agentService.updateAgentConfig(agentId, {
+        agencyConfig: {
+          executionTarget: input.executionTarget,
+          ...(input.executionTarget === 'device' ? { boundDeviceId: input.boundDeviceId } : {}),
+        },
+      });
+    }),
   updateAgentConfig: agentProcedure
     .use(withScopedPermission('agent:update'))
     .input(

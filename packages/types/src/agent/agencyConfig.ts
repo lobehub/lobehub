@@ -909,17 +909,49 @@ export interface AgentAgencyConfigContext {
 }
 
 /**
+ * Whether an agent's execution target is one workspace-wide setting.
+ *
+ * A public Workspace Agent has exactly one device selection: the shared
+ * `agencyConfig` on the agent row. Whoever is allowed to change it writes that
+ * row, and every member's runs, member cards and presence dots follow it.
+ * Per-user `agentDeviceOverrides` are ignored for such agents (rows written
+ * before this rule are left dormant, not migrated).
+ *
+ * Private Workspace Agents (one runner, their owner) and personal agents keep
+ * their per-user semantics.
+ */
+export const isSharedExecutionTargetAgent = (context: {
+  visibility?: 'private' | 'public' | null;
+  workspaceId?: string | null;
+}): boolean => !!context.workspaceId && context.visibility !== 'private';
+
+/**
+ * Execution targets a shared (public Workspace) agent row may hold. `local`
+ * means "the caller's own machine" and would send every member's requests to
+ * one person's computer, so it is never shared.
+ */
+export const SHARED_EXECUTION_TARGETS = ['auto', 'device', 'none', 'sandbox'] as const;
+
+export type SharedExecutionTarget = (typeof SHARED_EXECUTION_TARGETS)[number];
+
+export const isSharedExecutionTarget = (
+  target: DeviceExecutionTarget | undefined,
+): target is SharedExecutionTarget =>
+  !!target && (SHARED_EXECUTION_TARGETS as readonly string[]).includes(target);
+
+/**
  * Resolve an Agent's effective agency config in its ownership context.
  *
- * Member execution-target policies apply only after a Workspace Agent is
- * public. The caller's per-user override, however, merges for EVERY workspace
- * agent — member, manager, or private owner alike: a `local` / this-machine
- * pick is inherently per-user (the shared row must never carry a personal
- * device — the server rejects it), so managers and private-agent owners store
- * that pick in the same `agentDeviceOverrides` slot members use. The owner
- * path bypasses the `fixed` short-circuit (the policy constrains members, not
- * the owner) and keeps stripping the stored selection policy, which is
- * retained only as the policy that takes effect once the Agent is published.
+ * - Public Workspace Agent: the shared row is the only selection — the
+ *   caller's per-user override is ignored for members and managers alike
+ *   (see {@link isSharedExecutionTargetAgent}). Managers get the stored
+ *   selection policy stripped, as before; members keep it so a `fixed`
+ *   policy still locks their picker.
+ * - Private Workspace Agent: its single runner is the owner, whose own
+ *   override (`local` / this-machine pick) still merges over the row; the
+ *   stored selection policy is retained only as the policy that takes effect
+ *   once the Agent is published, so it is stripped here.
+ * - Personal agent: the row as-is (no override ever exists).
  */
 export const resolveAgentAgencyConfig = (
   agencyConfig: LobeAgentAgencyConfig | null | undefined,
@@ -933,18 +965,29 @@ export const resolveAgentAgencyConfig = (
   context: AgentAgencyConfigContext,
 ): LobeAgentAgencyConfig | undefined => {
   const base = normalizeAgencyConfigHeterogeneousProvider(agencyConfig);
-  const isPublicWorkspaceAgent =
-    !!context.workspaceId && context.visibility !== 'private' && context.canManage !== true;
+  const shared = isSharedExecutionTargetAgent(context);
 
-  if (isPublicWorkspaceAgent) return resolveAgencyConfig(base, override);
+  if (shared && context.canManage !== true) return base;
 
-  const merged = context.workspaceId ? applyAgencyConfigOverride(base, override) : base;
+  const merged = context.workspaceId && !shared ? applyAgencyConfigOverride(base, override) : base;
 
   if (!merged?.executionTargetSelectionPolicy) return merged;
 
-  const { executionTargetSelectionPolicy, ...ownerConfig } = merged;
-  return executionTargetSelectionPolicy ? ownerConfig : merged;
+  const { executionTargetSelectionPolicy: _policy, ...ownerConfig } = merged;
+  return ownerConfig;
 };
+
+/**
+ * The per-user device override that still applies to this agent, or
+ * `undefined` when the agent's target is workspace-wide
+ * ({@link isSharedExecutionTargetAgent}). Callers that inspect the override
+ * directly (e.g. "is this member on their own pick?") must go through this so
+ * they agree with {@link resolveAgentAgencyConfig}.
+ */
+export const applicableAgentDeviceOverride = <T>(
+  override: T | null | undefined,
+  context: { visibility?: 'private' | 'public' | null; workspaceId?: string | null },
+): T | undefined => (isSharedExecutionTargetAgent(context) ? undefined : (override ?? undefined));
 
 /**
  * Apply per-device replacement semantics to a `workingDirByDevice` patch.

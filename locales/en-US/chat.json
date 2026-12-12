@@ -1730,6 +1730,8 @@
   "heteroAgent.executionTarget.sandboxUnsupported": "{{name}} currently runs only on a local or connected device",
   "heteroAgent.executionTarget.selectRequired.desc": "Choose where this agent runs in the environment menu below, then send.",
   "heteroAgent.executionTarget.selectRequired.title": "No execution environment selected",
+  "heteroAgent.executionTarget.sharedLocalUnavailable": "Can't be shared with the workspace — publish this device to the workspace first",
+  "heteroAgent.executionTarget.sharedNotice": "Switching here applies to everyone in the workspace",
   "heteroAgent.executionTarget.switchProjectTopic.content": "This topic will run in the project directory \"{{directory}}\" on {{device}}. Its next turn starts a fresh session there.",
   "heteroAgent.executionTarget.switchTopic.content": "This topic has been running on {{name}}, where its working directory and agent session are kept. After switching, its next turn starts a fresh session in the new environment. New topics will use this choice too.",
   "heteroAgent.executionTarget.switchTopic.ok": "Switch",
