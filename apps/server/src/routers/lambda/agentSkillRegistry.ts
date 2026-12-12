@@ -1,3 +1,4 @@
+import { SKILL_CHANGE_TYPES } from '@lobechat/builtin-tool-skills';
 import type { SkillVersionOrigin } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -106,6 +107,7 @@ export const agentSkillRegistryRouter = router({
         ...targetSchema,
         baseVersion: z.number().int().optional(),
         body: z.string().optional(),
+        changeType: z.enum(SKILL_CHANGE_TYPES).optional(),
         description: z.string().optional(),
         files: z
           .object({
