@@ -200,6 +200,7 @@
   "cliAuthGuide.actions.openSystemTools": "Otwórz narzędzia systemowe",
   "cliAuthGuide.afterLogin": "Po ponownym zalogowaniu lub odświeżeniu poświadczeń spróbuj ponownie wysłać wiadomość. Możesz też ponownie wykryć w Narzędziach systemowych.",
   "cliAuthGuide.cloudAfterUpdate": "Claude Code odrzucił dane uwierzytelniające chmury. Wygeneruj nowy token za pomocą `claude setup-token`, zaktualizuj go w profilu agenta, a następnie spróbuj ponownie wysłać wiadomość.",
+  "cliAuthGuide.cloudAfterUpdateOther": "{{name}} odrzucił poświadczenie chmurowe. Zaktualizuj je w profilu agenta, a następnie spróbuj ponownie wysłać wiadomość.",
   "cliAuthGuide.desc": "{{name}} nie może kontynuować, ponieważ sesja logowania wygasła lub poświadczenia są nieprawidłowe.",
   "cliAuthGuide.errorDetails": "Szczegóły błędu",
   "cliAuthGuide.runCommand": "Uruchom to w Terminalu",

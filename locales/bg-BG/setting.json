@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "Етикети",
   "settingAgent.export.untitled": "Безименен агент",
   "settingAgent.export.untitledFileName": "профил-на-агент",
+  "settingAgent.heteroDefaults.desc": "С какво започват новите разговори. Всеки разговор може да превключи самостоятелно. По подразбиране се следва собствената конфигурация на CLI.",
+  "settingAgent.heteroDefaults.title": "Модел и разсъждения по подразбиране",
   "settingAgent.identity.create": "Създайте",
   "settingAgent.identity.createFailed": "Агентът не можа да бъде създаден, моля, опитайте отново",
   "settingAgent.identity.done": "Готово",

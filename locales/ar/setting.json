@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "العلامات",
   "settingAgent.export.untitled": "وكيل بدون عنوان",
   "settingAgent.export.untitledFileName": "ملف تعريف الوكيل",
+  "settingAgent.heteroDefaults.desc": "ما تبدأ به المحادثات الجديدة. يمكن للمحادثة التبديل بمفردها. يتبع الافتراضي إعدادات CLI الخاصة به.",
+  "settingAgent.heteroDefaults.title": "النموذج والاستدلال الافتراضيان",
   "settingAgent.identity.create": "إنشاء",
   "settingAgent.identity.createFailed": "تعذّر إنشاء الوكيل، حاول مرة أخرى",
   "settingAgent.identity.done": "تم",

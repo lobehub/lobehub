@@ -200,6 +200,7 @@
   "cliAuthGuide.actions.openSystemTools": "開啟系統工具",
   "cliAuthGuide.afterLogin": "重新登入或刷新憑證後，請再嘗試您的訊息。您也可以在系統工具中重新偵測。",
   "cliAuthGuide.cloudAfterUpdate": "Claude Code 拒絕了雲端憑證。請使用 `claude setup-token` 生成新憑證，更新代理配置檔案，然後重試您的訊息。",
+  "cliAuthGuide.cloudAfterUpdateOther": "{{name}} 拒絕了雲端憑證。請在代理設定檔中更新，然後重試您的訊息。",
   "cliAuthGuide.desc": "{{name}} 無法繼續，因為登入階段已過期或憑證無效。",
   "cliAuthGuide.errorDetails": "錯誤詳細資訊",
   "cliAuthGuide.runCommand": "請在終端機執行以下指令",

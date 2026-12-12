@@ -200,6 +200,7 @@
   "cliAuthGuide.actions.openSystemTools": "Abrir herramientas del sistema",
   "cliAuthGuide.afterLogin": "Después de volver a iniciar sesión o actualizar las credenciales, vuelve a intentar tu mensaje. También puedes detectar de nuevo en Herramientas del sistema.",
   "cliAuthGuide.cloudAfterUpdate": "Claude Code rechazó las credenciales de nube. Genera un nuevo token con `claude setup-token`, actualízalo en el perfil del agente y luego intenta enviar tu mensaje nuevamente.",
+  "cliAuthGuide.cloudAfterUpdateOther": "{{name}} rechazó la credencial de la nube. Actualízala en el perfil del agente y luego vuelve a intentar tu mensaje.",
   "cliAuthGuide.desc": "{{name}} no pudo continuar porque la sesión de inicio de sesión expiró o las credenciales no son válidas.",
   "cliAuthGuide.errorDetails": "Detalles del error",
   "cliAuthGuide.runCommand": "Ejecuta esto en la Terminal",

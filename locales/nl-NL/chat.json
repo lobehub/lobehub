@@ -200,6 +200,7 @@
   "cliAuthGuide.actions.openSystemTools": "Systeemhulpmiddelen openen",
   "cliAuthGuide.afterLogin": "Nadat je opnieuw bent ingelogd of je gegevens hebt vernieuwd, probeer je bericht opnieuw. Je kunt ook opnieuw detecteren in Systeemhulpmiddelen.",
   "cliAuthGuide.cloudAfterUpdate": "Claude Code heeft de cloudreferentie afgewezen. Genereer een nieuwe token met `claude setup-token`, werk deze bij in het agentprofiel en probeer je bericht opnieuw.",
+  "cliAuthGuide.cloudAfterUpdateOther": "{{name}} heeft de cloudreferentie geweigerd. Werk deze bij in het agentprofiel en probeer je bericht opnieuw.",
   "cliAuthGuide.desc": "{{name}} kon niet doorgaan omdat de aanmeldsessie is verlopen of de inloggegevens ongeldig zijn.",
   "cliAuthGuide.errorDetails": "Foutdetails",
   "cliAuthGuide.runCommand": "Voer dit uit in Terminal",

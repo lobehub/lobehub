@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "Tag",
   "settingAgent.export.untitled": "Agente senza titolo",
   "settingAgent.export.untitledFileName": "profilo-agente",
+  "settingAgent.heteroDefaults.desc": "Impostazioni iniziali delle nuove conversazioni. Una conversazione può cambiarle autonomamente. Il valore predefinito segue la configurazione del CLI.",
+  "settingAgent.heteroDefaults.title": "Modello e ragionamento predefiniti",
   "settingAgent.identity.create": "Crea",
   "settingAgent.identity.createFailed": "Impossibile creare l'agente, riprova",
   "settingAgent.identity.done": "Fatto",

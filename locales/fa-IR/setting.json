@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "برچسب‌ها",
   "settingAgent.export.untitled": "عامل بدون عنوان",
   "settingAgent.export.untitledFileName": "پروفایل-عامل",
+  "settingAgent.heteroDefaults.desc": "مکالمات جدید با آن شروع می‌شوند. هر مکالمه می‌تواند به‌صورت مستقل تغییر کند. مقدار پیش‌فرض از پیکربندی خود CLI پیروی می‌کند.",
+  "settingAgent.heteroDefaults.title": "مدل و استدلال پیش‌فرض",
   "settingAgent.identity.create": "ایجاد",
   "settingAgent.identity.createFailed": "ساخت عامل ممکن نشد، لطفاً دوباره تلاش کنید",
   "settingAgent.identity.done": "انجام شد",

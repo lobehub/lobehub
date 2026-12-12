@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "Tags",
   "settingAgent.export.untitled": "Naamloze agent",
   "settingAgent.export.untitledFileName": "agent-profiel",
+  "settingAgent.heteroDefaults.desc": "Waarmee nieuwe gesprekken beginnen. Een gesprek kan dit zelf wijzigen. Standaard volgt de eigen configuratie van de CLI.",
+  "settingAgent.heteroDefaults.title": "Standaardmodel en redenering",
   "settingAgent.identity.create": "Aanmaken",
   "settingAgent.identity.createFailed": "Kan de agent niet aanmaken, probeer het opnieuw",
   "settingAgent.identity.done": "Klaar",

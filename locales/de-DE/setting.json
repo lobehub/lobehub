@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "Tags",
   "settingAgent.export.untitled": "Unbenannter Agent",
   "settingAgent.export.untitledFileName": "agent-profile",
+  "settingAgent.heteroDefaults.desc": "Womit neue Gespräche starten. Ein Gespräch kann eigenständig wechseln. Standard folgt der eigenen Konfiguration der CLI.",
+  "settingAgent.heteroDefaults.title": "Standardmodell und Reasoning",
   "settingAgent.identity.create": "Erstellen",
   "settingAgent.identity.createFailed": "Der Agent konnte nicht erstellt werden, bitte versuche es erneut",
   "settingAgent.identity.done": "Fertig",

@@ -200,6 +200,7 @@
   "cliAuthGuide.actions.openSystemTools": "افتح أدوات النظام",
   "cliAuthGuide.afterLogin": "بعد تسجيل الدخول مرة أخرى أو تحديث بيانات الاعتماد، أعد محاولة إرسال رسالتك. يمكنك أيضًا إعادة الكشف من أدوات النظام.",
   "cliAuthGuide.cloudAfterUpdate": "رفض Claude Code بيانات اعتماد السحابة. قم بإنشاء رمز جديد باستخدام `claude setup-token`، وقم بتحديثه في ملف تعريف الوكيل، ثم حاول إرسال رسالتك مرة أخرى.",
+  "cliAuthGuide.cloudAfterUpdateOther": "رفض {{name}} بيانات اعتماد السحابة. قم بتحديثها في ملف تعريف الوكيل، ثم أعد محاولة إرسال رسالتك.",
   "cliAuthGuide.desc": "تعذر على {{name}} المتابعة لأن جلسة تسجيل الدخول انتهت أو بيانات الاعتماد غير صالحة.",
   "cliAuthGuide.errorDetails": "تفاصيل الخطأ",
   "cliAuthGuide.runCommand": "شغّل هذا في الطرفية",

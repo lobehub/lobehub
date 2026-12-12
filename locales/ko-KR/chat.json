@@ -200,6 +200,7 @@
   "cliAuthGuide.actions.openSystemTools": "시스템 도구 열기",
   "cliAuthGuide.afterLogin": "다시 로그인하거나 인증 정보를 새로 고친 후 메시지를 다시 시도하세요. 시스템 도구에서 재감지도 가능합니다.",
   "cliAuthGuide.cloudAfterUpdate": "Claude Code가 클라우드 자격 증명을 거부했습니다. `claude setup-token`을 사용하여 새 토큰을 생성하고 에이전트 프로필에 업데이트한 후 메시지를 다시 시도하세요.",
+  "cliAuthGuide.cloudAfterUpdateOther": "{{name}}이(가) 클라우드 인증 정보를 거부했습니다. 에이전트 프로필에서 이를 업데이트한 후 메시지를 다시 시도하세요.",
   "cliAuthGuide.desc": "{{name}}의 로그인 세션이 만료되었거나 인증 정보가 유효하지 않아 계속할 수 없습니다.",
   "cliAuthGuide.errorDetails": "오류 세부 정보",
   "cliAuthGuide.runCommand": "터미널에서 실행",

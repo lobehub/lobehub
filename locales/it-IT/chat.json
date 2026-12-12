@@ -200,6 +200,7 @@
   "cliAuthGuide.actions.openSystemTools": "Apri strumenti di sistema",
   "cliAuthGuide.afterLogin": "Dopo aver effettuato nuovamente l'accesso o aver aggiornato le credenziali, riprova il tuo messaggio. Puoi anche riattivare il rilevamento negli Strumenti di sistema.",
   "cliAuthGuide.cloudAfterUpdate": "Claude Code ha rifiutato le credenziali cloud. Genera un nuovo token con `claude setup-token`, aggiornalo nel profilo dell'agente, quindi riprova a inviare il messaggio.",
+  "cliAuthGuide.cloudAfterUpdateOther": "{{name}} ha rifiutato la credenziale cloud. Aggiornala nel profilo dell'agente, quindi riprova a inviare il messaggio.",
   "cliAuthGuide.desc": "{{name}} non può continuare perché la sessione di accesso è scaduta o le credenziali non sono valide.",
   "cliAuthGuide.errorDetails": "Dettagli errore",
   "cliAuthGuide.runCommand": "Esegui questo comando nel Terminale",

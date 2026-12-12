@@ -200,6 +200,7 @@
   "cliAuthGuide.actions.openSystemTools": "Ouvrir les outils système",
   "cliAuthGuide.afterLogin": "Après vous être reconnecté ou avoir actualisé les identifiants, réessayez votre message. Vous pouvez aussi ré‑détecter dans les outils système.",
   "cliAuthGuide.cloudAfterUpdate": "Claude Code a rejeté les identifiants cloud. Générez un nouveau jeton avec `claude setup-token`, mettez-le à jour dans le profil de l'agent, puis réessayez votre message.",
+  "cliAuthGuide.cloudAfterUpdateOther": "{{name}} a refusé l'identifiant cloud. Mettez-le à jour dans le profil de l'agent, puis réessayez votre message.",
   "cliAuthGuide.desc": "{{name}} n’a pas pu continuer car la session de connexion a expiré ou les identifiants ne sont pas valides.",
   "cliAuthGuide.errorDetails": "Détails de l’erreur",
   "cliAuthGuide.runCommand": "Exécutez ceci dans le Terminal",

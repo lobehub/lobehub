@@ -200,6 +200,7 @@
   "cliAuthGuide.actions.openSystemTools": "Systemwerkzeuge öffnen",
   "cliAuthGuide.afterLogin": "Melden Sie sich erneut an oder aktualisieren Sie Ihre Anmeldeinformationen und versuchen Sie dann erneut, Ihre Nachricht zu senden. Sie können auch in den Systemwerkzeugen erneut erkennen.",
   "cliAuthGuide.cloudAfterUpdate": "Claude Code hat die Cloud-Anmeldeinformationen abgelehnt. Generieren Sie ein neues Token mit `claude setup-token`, aktualisieren Sie es im Agentenprofil und versuchen Sie es erneut.",
+  "cliAuthGuide.cloudAfterUpdateOther": "{{name}} hat die Cloud-Anmeldeinformationen abgelehnt. Aktualisieren Sie sie im Agent-Profil und versuchen Sie dann erneut, Ihre Nachricht zu senden.",
   "cliAuthGuide.desc": "{{name}} konnte nicht fortfahren, da die Anmeldungssitzung abgelaufen oder die Anmeldeinformationen ungültig sind.",
   "cliAuthGuide.errorDetails": "Fehlerdetails",
   "cliAuthGuide.runCommand": "Führen Sie dies im Terminal aus",
