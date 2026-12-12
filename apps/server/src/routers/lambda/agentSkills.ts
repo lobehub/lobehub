@@ -489,7 +489,7 @@ export const agentSkillsRouter = router({
     }),
 
   importFromZip: skillWriteProcedure
-    .input(z.object({ zipFileId: z.string() }))
+    .input(z.object({ overwrite: z.boolean().optional(), zipFileId: z.string() }))
     .mutation(async ({ ctx, input }) => {
       try {
         return await ctx.skillImporter.importFromZip(input);

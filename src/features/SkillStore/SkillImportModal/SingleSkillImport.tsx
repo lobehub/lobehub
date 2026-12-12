@@ -1,5 +1,15 @@
 import { formatSize } from '@lobechat/utils/format';
-import { Button, Flexbox, Icon, Input, Text, toast, Upload, useModalContext } from '@lobehub/ui';
+import {
+  Button,
+  confirmModal,
+  Flexbox,
+  Icon,
+  Input,
+  Text,
+  toast,
+  Upload,
+  useModalContext,
+} from '@lobehub/ui';
 import { sha256 } from 'js-sha256';
 import { FileArchive, FileUp, Link } from 'lucide-react';
 import { useId, useState } from 'react';
@@ -11,6 +21,8 @@ import { usePermission } from '@/hooks/usePermission';
 import { lambdaClient } from '@/libs/trpc/client/lambda';
 import { uploadService } from '@/services/upload';
 import { useToolStore } from '@/store/tool';
+
+import { importSkillPackage, NEEDS_OVERWRITE } from './importSkillPackage';
 
 const uploadArchive = async (file: File) => {
   const { data } = await uploadService.uploadFileToS3(file, { directory: 'skills' });
@@ -75,7 +87,9 @@ export const SingleSkillImport = ({
     setInvalidFile(true);
   };
 
-  const submit = async () => {
+  // `replaceFileId` is the uploaded package the user confirmed may replace the
+  // installed skill of the same name.
+  const submit = async (replaceFileId?: string) => {
     if (!ready || loading || !canCreate) return;
     if (
       isLink &&
@@ -91,9 +105,23 @@ export const SingleSkillImport = ({
       if (isLink) {
         result = await fromUrl({ url: url.trim() });
       } else if (file) {
-        const zipFileId = fileId ?? (await uploadArchive(file));
+        const zipFileId = replaceFileId ?? fileId ?? (await uploadArchive(file));
         setFileId(zipFileId);
-        result = await fromZip({ zipFileId });
+        const outcome = await importSkillPackage(fromZip, {
+          overwrite: !!replaceFileId,
+          zipFileId,
+        });
+        if (outcome === NEEDS_OVERWRITE) {
+          confirmModal({
+            content: t('agentSkillModal.upload.overwriteBody', { file: file.name }),
+            okButtonProps: { danger: true },
+            okText: t('agentSkillModal.upload.overwrite'),
+            onOk: () => void submit(zipFileId),
+            title: t('agentSkillModal.upload.overwriteTitle'),
+          });
+          return;
+        }
+        result = outcome;
       }
       toast.success(
         result
@@ -127,7 +155,7 @@ export const SingleSkillImport = ({
             prefix={<Icon icon={Link} />}
             type="url"
             value={url}
-            onPressEnter={submit}
+            onPressEnter={() => submit()}
             onChange={(event) => {
               setUrl(event.target.value);
               setInvalidUrl(false);
@@ -201,7 +229,7 @@ export const SingleSkillImport = ({
           loading={loading}
           title={!canCreate ? reason : undefined}
           variant="primary"
-          onClick={submit}
+          onClick={() => submit()}
         >
           {t(loading ? 'agentSkillModal.importing' : 'agentSkillModal.title')}
         </Button>
