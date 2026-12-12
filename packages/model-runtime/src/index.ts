@@ -87,6 +87,7 @@ export { LobeStepfunAI } from './providers/stepfun';
 export { LobeStraicoAI } from './providers/straico';
 export { LobeStreamLakeAI } from './providers/streamlake';
 export { LobeSuperGrokAI } from './providers/superGrok';
+export { LobeSynap402AI } from './providers/synap402';
 export { LobeTogetherAI } from './providers/togetherai';
 export { LobeTypeSafeAI } from './providers/typesafe';
 export { LobeVolcengineAI } from './providers/volcengine';

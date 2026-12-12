@@ -1,0 +1,45 @@
+---
+title: Using Synap402 in LobeHub
+description: >-
+  Learn how to get a Synap402 API key and use Synap402's open-weight models
+  for conversations in LobeHub.
+tags:
+  - LobeHub
+  - Synap402
+  - OpenAI-compatible
+  - Open Source Models
+  - API Key
+---
+
+# Using Synap402 in LobeHub
+
+[Synap402](https://synap402.com) is an OpenAI-compatible API for open-weight models, served on dedicated GPUs. LobeHub ships two of its models, `qwen3-coder-30b` and `gpt-oss-20b`. Both have a 131,072-token context window.
+
+<Steps>
+  ### Step 1: Get an API Key
+
+  - Sign in at [synap402.com](https://synap402.com/login.html) with Google or with an email code.
+  - Open the [API keys page](https://synap402.com/account.html#keys) and create a key. Keys start with `sk-pool-`.
+  - Copy the key and keep it private.
+
+  ### Step 2: Configure Synap402 in LobeHub
+
+  - Open **App Settings → AI Providers**.
+  - Select `Synap402` in the provider list and turn on its switch.
+  - Paste your API key. Leave the API proxy address empty to use the default, `https://synap402.com/v1`.
+  - Run **Connection Check**. It uses `qwen3-coder-30b`, so it also works with a free key.
+
+  ### Step 3: Start a Conversation
+
+  - Choose `Qwen3 Coder 30B A3B` or `GPT OSS 20B` for your assistant and start chatting.
+</Steps>
+
+## Free Tier and Paid Usage
+
+A new account gets a free daily allowance on `qwen3-coder-30b`. The current limits are listed on the [free tier page](https://synap402.com/free.html). Other models need prepaid credits, which you can buy on the [pricing page](https://synap402.com/pricing.html#payg). Usage is billed per token at the rates on the [models page](https://synap402.com/models.html).
+
+## Connection Problems
+
+- **401 Unauthorized:** the key was not recognised. It is usually cut off or has extra characters from pasting; a full key starts with `sk-pool-`. Otherwise create a new key on the API keys page.
+- **402 Payment Required:** no API key was sent, or the key has no credits for this model. A free key only serves `qwen3-coder-30b`.
+- **503 Service Unavailable:** no GPU is serving that model at the moment. Try again shortly, or switch to the other model.
