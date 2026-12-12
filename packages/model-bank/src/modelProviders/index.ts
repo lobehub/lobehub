@@ -13,6 +13,7 @@ import AzureAIProvider from './azureai';
 import BaichuanProvider from './baichuan';
 import BailianCodingPlanProvider from './bailianCodingPlan';
 import BedrockProvider from './bedrock';
+import BF16Provider from './bf16';
 import BflProvider from './bfl';
 import CerebrasProvider from './cerebras';
 import ChatGPTProvider from './chatGPT';
@@ -174,6 +175,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   XiaomiMiMoProvider,
   AiHubMixProvider,
   OpenRouterProvider,
+  BF16Provider,
   FalProvider,
   ElevenLabsProvider,
   FishAudioProvider,
@@ -339,6 +341,7 @@ export { default as AzureAIProviderCard } from './azureai';
 export { default as BaichuanProviderCard } from './baichuan';
 export { default as BailianCodingPlanProviderCard } from './bailianCodingPlan';
 export { default as BedrockProviderCard } from './bedrock';
+export { default as BF16ProviderCard } from './bf16';
 export { default as BflProviderCard } from './bfl';
 export { default as CerebrasProviderCard } from './cerebras';
 export { default as ChatGPTProviderCard } from './chatGPT';

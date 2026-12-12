@@ -1,0 +1,49 @@
+---
+title: Using bf16.ai in LobeHub
+description: >-
+  Connect bf16.ai in LobeHub to access uncensored open-weight language and multimodal models with
+  smart routing through a unified OpenAI-compatible API.
+tags:
+  - bf16.ai
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using bf16.ai in LobeHub
+
+[bf16.ai](https://bf16.ai) is a third-party, pay-as-you-go AI API platform providing unified OpenAI-compatible chat completions access (`https://api.bf16.ai/v1`) to uncensored open-weight language and multimodal models alongside smart-routing aliases (`bf16/auto`, `bf16/auto:fast`, `bf16/auto:coding`, `bf16/auto:reasoning`). Usage is billed per token in USD; see [bf16.ai Pricing](https://bf16.ai/pricing) and the [Models Catalog](https://bf16.ai/models) for current rates and availability.
+
+<Callout type={'info'}>
+  `bf16` is the provider's brand name and does not indicate a specific numeric weight precision for
+  served models. Some catalog entries use quantized formats as labeled in their model IDs.
+</Callout>
+
+<Steps>
+  ### Create a bf16.ai API key
+
+  - Sign in at [bf16.ai](https://bf16.ai) and add balance if required for your account.
+  - Open the [API Keys dashboard](https://bf16.ai/dashboard/keys), create a new key, and copy it.
+
+  ### Configure bf16.ai in LobeHub
+
+  - Open **Settings → Provider** and select **bf16.ai**.
+  - Turn on the provider toggle and paste your API key.
+  - Leave **API Proxy URL** empty to use the default OpenAI-compatible endpoint `https://api.bf16.ai/v1`.
+  - Click **Check** to verify connectivity (uses `qwen/qwen4-35b-a3b-uncensored` by default).
+
+  ### Choose or fetch models
+
+  - Default bundled models are pre-populated with context windows, output limits, capability flags, and pricing.
+  - Click **Fetch models** after entering a valid API key to sync the latest model list from `GET /v1/models` (note: `https://api.bf16.ai/v1/models` is also publicly readable without authentication when queried directly, while LobeHub initializes the provider with your configured key).
+  - Select a `bf16.ai` model in the chat model selector to start chatting.
+</Steps>
+
+## Server-side configuration
+
+For self-hosted deployments, set `BF16_API_KEY` to enable **bf16.ai** with a shared server key. Optional `BF16_PROXY_URL` and `BF16_MODEL_LIST` variables override the default base URL and bundled model list. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#bf16ai).
+
+## Troubleshooting
+
+- **401 Unauthorized**: The API key is missing, invalid, or revoked. Note that sending an invalid `Authorization: Bearer` token to `GET /v1/models` also returns `401`. Verify or regenerate your key on the [API Keys dashboard](https://bf16.ai/dashboard/keys).
+- **Insufficient balance / quota errors**: Check your account credit balance at [bf16.ai](https://bf16.ai).
+- **Model not found**: Click **Fetch models** in provider settings or check the [Models Catalog](https://bf16.ai/models) to confirm the model ID is active.

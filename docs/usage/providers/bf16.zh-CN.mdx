@@ -1,0 +1,47 @@
+---
+title: 在 LobeHub 中使用 bf16.ai
+description: >-
+  在 LobeHub 中接入 bf16.ai，通过统一的 OpenAI 兼容 API 使用多款无审查开源权重语言与多模态模型及智能路由。
+tags:
+  - bf16.ai
+  - 服务商配置
+  - 配置指南
+---
+
+# 在 LobeHub 中使用 bf16.ai
+
+[bf16.ai](https://bf16.ai) 是一个按 token 用量计费的第三方 AI API 平台，通过统一的 OpenAI 兼容对话接口（`https://api.bf16.ai/v1`）提供多款无审查开源权重语言与多模态模型，以及智能路由别名（`bf16/auto`、`bf16/auto:fast`、`bf16/auto:coding`、`bf16/auto:reasoning`）。计费以美元按 token 结算，实时价格与可用模型请查阅 [bf16.ai 定价页面](https://bf16.ai/pricing) 与 [模型目录](https://bf16.ai/models)。
+
+<Callout type={'info'}>
+  `bf16` 为服务商品牌名称，不代表所有托管模型均采用特定数值精度；部分模型采用量化格式，具体以模型 ID 标注为准。
+</Callout>
+
+<Steps>
+  ### 创建 bf16.ai API Key
+
+  - 访问 [bf16.ai](https://bf16.ai) 登录账户，并按需充值余额。
+  - 打开 [API Keys 控制台](https://bf16.ai/dashboard/keys)，创建一个新的 API Key 并复制保存。
+
+  ### 在 LobeHub 中配置 bf16.ai
+
+  - 打开 **设置 → AI 服务商**，选择 **bf16.ai**。
+  - 开启服务商开关并粘贴你的 API Key。
+  - **API 代理地址** 留空即可使用默认的 OpenAI 兼容端点 `https://api.bf16.ai/v1`。
+  - 点击 **检查** 验证连通性（默认使用 `qwen/qwen4-35b-a3b-uncensored` 进行检测）。
+
+  ### 选择或获取模型
+
+  - 列表已预置常用模型的上下文窗口、输出上限、能力标签与价格元数据。
+  - 填写有效 API Key 后，点击 **获取模型列表** 可通过 `GET /v1/models` 同步最新可用模型（直接请求 `https://api.bf16.ai/v1/models` 亦支持无密钥公开读取，但在 LobeHub 中初始化该服务商需要有效的 API Key）。
+  - 在对话界面的模型选择器中选择 `bf16.ai` 下的模型即可开始使用。
+</Steps>
+
+## 服务端配置
+
+自托管部署可通过设置 `BF16_API_KEY` 启用 **bf16.ai** 并为所有用户共享服务端密钥，并可选配置 `BF16_PROXY_URL` 与 `BF16_MODEL_LIST` 覆盖默认请求地址和内置模型列表。详见 [模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider#bf16ai)。
+
+## 常见问题
+
+- **401 Unauthorized**：API Key 缺失、错误或已撤销。注意向 `GET /v1/models` 发送无效的 `Authorization: Bearer` 令牌同样会返回 `401`。请前往 [API Keys 控制台](https://bf16.ai/dashboard/keys) 核对或重新生成密钥。
+- **余额或配额不足**：请登录 [bf16.ai](https://bf16.ai) 检查账户余额。
+- **模型不存在**：请在服务商设置中点击 **获取模型列表** 刷新目录，或在 [模型目录](https://bf16.ai/models) 中确认模型 ID 处于可用状态。
