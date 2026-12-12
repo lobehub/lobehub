@@ -907,6 +907,9 @@ export default {
   'plans.workspace.freeMembers': 'Up to 3 members (including you)',
   'plans.target': 'Target plan',
   'plans.unlimited': 'Unlimited',
+  'plans.walletHint.action': 'Switch to One-time',
+  'plans.walletHint.desc':
+    'Auto-renewal accepts cards only. To pay with Alipay or WeChat Pay, choose One-time.',
   'plansModal.cloudHost.desc':
     "A cloud host keeps your agent's files between sessions, runs while you are away and sleeps when idle. Plus, Pro and Max include cloud host time.",
   'plansModal.cloudHost.title': 'Run your agent on a cloud host',

@@ -887,6 +887,8 @@
   "plans.usageHero.agentRunCredit.title": "{{runs}}/mo",
   "plans.usageHero.comparedTo": "more usage than {{plan}}",
   "plans.usageHero.comparedTo5h": "5-hour limit of {{plan}}",
+  "plans.walletHint.action": "Switch to One-time",
+  "plans.walletHint.desc": "Auto-renewal accepts cards only. To pay with Alipay or WeChat Pay, choose One-time.",
   "plans.workspace.features.adminControls": "Centralized billing and role management",
   "plans.workspace.features.apiKey": "Workspace API keys",
   "plans.workspace.features.auditLog": "Audit logs",

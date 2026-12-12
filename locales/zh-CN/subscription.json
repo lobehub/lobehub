@@ -887,6 +887,8 @@
   "plans.usageHero.agentRunCredit.title": "{{runs}} 次/月",
   "plans.usageHero.comparedTo": "倍于 {{plan}} 的用量",
   "plans.usageHero.comparedTo5h": "{{plan}} 的 5 小时额度",
+  "plans.walletHint.action": "切换到一次性",
+  "plans.walletHint.desc": "自动续费仅支持银行卡，使用支付宝 / 微信支付请选择一次性付款",
   "plans.workspace.features.adminControls": "集中计费和角色权限管理",
   "plans.workspace.features.apiKey": "工作区 API 密钥",
   "plans.workspace.features.auditLog": "审计日志",
