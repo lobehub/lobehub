@@ -147,6 +147,7 @@ export function registerDeviceCommand(program: Command) {
       const hasWorkspaceRows = devices.some((d: any) => d.scope === 'workspace');
       const rows = devices.map((d: any) => [
         d.deviceId || '',
+        d.friendlyName || '-',
         d.hostname || '',
         d.platform || '',
         ...(hasWorkspaceRows
@@ -158,6 +159,7 @@ export function registerDeviceCommand(program: Command) {
 
       printTable(rows, [
         'DEVICE ID',
+        'NAME',
         'HOSTNAME',
         'PLATFORM',
         ...(hasWorkspaceRows ? ['SCOPE', 'OWNER'] : []),
