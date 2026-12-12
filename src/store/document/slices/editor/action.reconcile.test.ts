@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheScope } from '@/libs/replica';
 import { documentService } from '@/services/document';
@@ -76,6 +76,13 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
     });
     // Reset editor separately (store internal state)
     useDocumentStore.setState({ editor: undefined });
+  });
+
+  // Several cases here switch to fake timers. Restoring them here keeps one
+  // failing case from leaving a frozen clock behind, which turns every later
+  // `waitFor` in this file into a timeout.
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe('reconcileRemote', () => {
@@ -648,6 +655,12 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5000);
+      });
+      // The debounced autosave is fire-and-forget: the request goes out one
+      // microtask after the timer fires. Await the save it started so the count
+      // below cannot race that hop.
+      await act(async () => {
+        await result.current.getPendingSave('doc-1');
       });
       expect(documentService.updateDocument).toHaveBeenCalledTimes(3);
       expect(result.current.documents['doc-1']).toMatchObject({
