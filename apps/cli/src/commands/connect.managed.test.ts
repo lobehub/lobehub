@@ -3,6 +3,7 @@ import type * as DeviceGatewayClientModule from '@lobechat/device-gateway-client
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as ApiClientModule from '../api/client';
 import { resolveToken } from '../auth/resolveToken';
 import { appendLog } from '../daemon/manager';
 import type * as DeviceRegister from '../device/register';
@@ -102,6 +103,16 @@ vi.mock('@lobechat/device-control', async (importOriginal) => ({
       stop: vi.fn().mockResolvedValue(undefined),
     };
   }),
+}));
+
+// The managed token only opens the gateway: nothing may call the lambda API with it.
+const drainWorktreeCleanups = vi.hoisted(() => vi.fn(async () => ({ scheduled: true })));
+const createLambdaClientMock = vi.hoisted(() =>
+  vi.fn(() => ({ device: { drainWorktreeCleanups: { mutate: drainWorktreeCleanups } } })),
+);
+vi.mock('../api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiClientModule>()),
+  createLambdaClient: createLambdaClientMock,
 }));
 
 let handlers: Record<string, (...args: any[]) => any> = {};
@@ -446,6 +457,16 @@ describe('connect --managed', () => {
     expect(activity.options.isBusy()).toBe(false);
     client.activeTunnelCount = 1;
     expect(activity.options.isBusy()).toBe(true);
+  });
+
+  it('does not drain worktree cleanups over the gateway-only managed token', async () => {
+    await run();
+
+    handlers.connected();
+    handlers.connected();
+
+    expect(drainWorktreeCleanups).not.toHaveBeenCalled();
+    expect(createLambdaClientMock).not.toHaveBeenCalled();
   });
 
   it('does not report Codex logins over the gateway-only managed token', async () => {
