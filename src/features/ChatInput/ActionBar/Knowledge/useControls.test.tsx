@@ -1,5 +1,11 @@
+import {
+  DropdownMenuPopup,
+  DropdownMenuPortal,
+  DropdownMenuPositioner,
+  DropdownMenuRoot,
+} from '@lobehub/ui';
 import { fireEvent, render, renderHook, screen } from '@testing-library/react';
-import type { ReactElement } from 'react';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useControls } from './useControls';
@@ -25,6 +31,19 @@ vi.mock('@/store/agent/selectors', () => ({
 
 vi.mock('../../hooks/useAgentId', () => ({ useAgentId: () => 'agent-1' }));
 
+// The footer is a real menu item, so it only renders inside an open menu popup —
+// the same place the Attachments submenu mounts it.
+const renderInMenu = (node: ReactNode) =>
+  render(
+    <DropdownMenuRoot open>
+      <DropdownMenuPortal>
+        <DropdownMenuPositioner>
+          <DropdownMenuPopup>{node}</DropdownMenuPopup>
+        </DropdownMenuPositioner>
+      </DropdownMenuPortal>
+    </DropdownMenuRoot>,
+  );
+
 describe('useControls', () => {
   beforeEach(() => {
     mockFiles.current = [];
@@ -42,8 +61,8 @@ describe('useControls', () => {
     expect(result.current.items).toHaveLength(0);
     expect(result.current.footer).not.toBeNull();
 
-    render(result.current.footer as ReactElement);
-    fireEvent.click(screen.getByRole('button', { name: 'knowledgeBase.related.browse' }));
+    renderInMenu(result.current.footer);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'knowledgeBase.related.browse' }));
 
     expect(openAttachKnowledgeModal).toHaveBeenCalledTimes(1);
   });
@@ -57,8 +76,8 @@ describe('useControls', () => {
     expect(result.current.items).toHaveLength(1);
     expect(result.current.enabledCount).toBe(1);
 
-    render(result.current.footer as ReactElement);
-    fireEvent.click(screen.getByRole('button', { name: 'knowledgeBase.viewMore' }));
+    renderInMenu(result.current.footer);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'knowledgeBase.viewMore' }));
 
     expect(openAttachKnowledgeModal).toHaveBeenCalledTimes(1);
   });
