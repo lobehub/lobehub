@@ -79,7 +79,6 @@ const afterActivation = (): UIChatMessage[] =>
 
 const createParams = (overrides: Partial<MessagesEngineParams>): MessagesEngineParams => ({
   capabilities: { isCanUseFC: () => true },
-  enableSystemDate: false,
   messages: [],
   model: 'gpt-6.1-sol',
   provider: 'openai',

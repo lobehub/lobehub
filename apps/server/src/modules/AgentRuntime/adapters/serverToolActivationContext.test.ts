@@ -113,7 +113,7 @@ it.each([AgentDocumentsManifest, AgentAccountManifest])(
   },
 );
 
-it('preserves SystemDateProvider in both initial and canonical system prompts when activating web-browsing', async () => {
+it('keeps the clock out of both initial and canonical system prompts when activating web-browsing', async () => {
   const activator = LobeActivatorManifest as LobeToolManifest;
   const webBrowsing = WebBrowsingManifest as LobeToolManifest;
   const operationToolSet = {
@@ -172,8 +172,9 @@ it('preserves SystemDateProvider in both initial and canonical system prompts wh
   const delta = await createToolActivationResolver(state, after, next, canonical.messages)?.();
 
   expect(delta?.system?.initial).toBe(initial.messages[0].content);
-  expect(delta?.system?.initial).toContain('Current date:');
-  expect(delta?.system?.current).toContain('Current date:');
+  // The send time rides on each user message; no system prompt renders the wall clock.
+  expect(delta?.system?.initial).not.toContain('Current date:');
+  expect(delta?.system?.current).not.toContain('Current date:');
   expect(canonical.messages[1]).toEqual(initial.messages[1]);
 });
 

@@ -80,8 +80,8 @@ export function createToolActivationResolver(
     }
     if (additions.length === 0) return { additions };
 
-    // Reuse the authorized snapshot. `<available_tools>` and `SystemDateProvider`
-    // stay stable across mid-operation tool activations, so only the leading system
+    // Reuse the authorized snapshot. `<available_tools>` stays stable across
+    // mid-operation tool activations, so only the leading system
     // message needs to be projected back to its pre-activation tool instructions.
     const enabled = resolved.enabledToolIds.filter((id) => !deferred.has(id));
     const baseline = await serverMessagesEngine({

@@ -385,6 +385,37 @@ describe('prepareHeteroRun — overlapping reads', () => {
     expect(prepared.heteroParams.jwt).toBe('jwt');
   });
 
+  it("opens the CLI's turn with when the user sent it, ahead of the device it came from", async () => {
+    const { deps, messageModel, topicModel } = createDeps();
+    deps.getMarketService.mockRejectedValue(new Error('market down'));
+    messageModel.query.mockResolvedValue([]);
+    topicModel.findById.mockResolvedValue({ metadata: {} });
+    mocks.getResumeSessionId.mockResolvedValue(undefined);
+    mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      {
+        ...ctx,
+        userMessageMetadata: {
+          sentAt: { time: '2026-12-11T23:52:07+08:00', timezone: 'Asia/Shanghai' },
+          sourceDevice: { id: 'dev-1' },
+        },
+      },
+      input,
+      'op-1',
+      inSandbox,
+    );
+
+    const systemContext = prepared.heteroParams.systemContext as string;
+    expect(systemContext).toContain(
+      '<sent_at time="2026-12-11T23:52:07+08:00" weekday="Friday" timezone="Asia/Shanghai" />',
+    );
+    expect(systemContext.indexOf('<sent_at')).toBeLessThan(
+      systemContext.indexOf('<sent_from_device'),
+    );
+  });
+
   it.each([
     { env: undefined, entrypoint: 'lobehub' },
     { env: { CLAUDE_CODE_ENTRYPOINT: 'custom' }, entrypoint: 'lobehub' },
