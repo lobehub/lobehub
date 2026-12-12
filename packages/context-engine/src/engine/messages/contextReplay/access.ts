@@ -23,12 +23,46 @@ const withholdableSourceTypes = new Set([
 export const isWithholdableContextSource = (source: string) =>
   withholdableSourceTypes.has(source.split(':')[0]);
 
+export type ContextHistoryResetReason = 'invalidated_snapshot' | 'requested' | 'revoked_source';
+
+/**
+ * How much history the replay check let through. Hosts log it: a reset or a history boundary
+ * silently drops every earlier turn, and from the outside it only shows as an agent that
+ * forgot the conversation.
+ */
+export interface ContextReplayHistoryReport {
+  /** An earlier reset's `historyStartId` cut the history before this turn's check ran. */
+  boundaryApplied: boolean;
+  /** User messages before the latest one that did not reach this turn. */
+  droppedUserMessages: number;
+  /** Messages up to and including the latest user message, after the check. */
+  historyAfter: number;
+  /** Messages up to and including the latest user message, as the host passed them. */
+  historyBefore: number;
+  invalidatedSnapshots: number;
+  reasons: ContextHistoryResetReason[];
+  reset: boolean;
+  /** Sources that forced the reset; withheld ones only drop their own content. */
+  revokedSources: string[];
+}
+
+declare module '../../../types' {
+  interface PipelineContextMetadataOverrides {
+    contextReplayHistory?: ContextReplayHistoryReport;
+  }
+}
+
+const historyThroughLatestUser = (messages: UIChatMessage[]) => {
+  const index = messages.findLastIndex((message) => message.role === 'user');
+  return index >= 0 ? messages.slice(0, index + 1) : messages;
+};
+
 /** Coarse dependencies deliberately include the entire visible input ancestry. */
-export const prepareContextReplay = async (
+export const prepareContextReplayWithReport = async (
   params: MessagesEngineParams,
-): Promise<MessagesEngineParams> => {
+): Promise<{ params: MessagesEngineParams; report?: ContextReplayHistoryReport }> => {
   const replay = params.contextReplay;
-  if (!replay) return params;
+  if (!replay) return { params };
   const prior = contextReplaySnapshots(params.messages);
   const boundary =
     replay.committedSnapshot?.historyStartId ??
@@ -216,8 +250,13 @@ export const prepareContextReplay = async (
       'Context source access changed; start a new invocation instead of retrying revoked input',
     );
   }
-  const reset =
-    replay.resetHistory || revoked.size > 0 || historical.some((snapshot) => snapshot.invalidated);
+  const invalidatedSnapshots = historical.filter((snapshot) => snapshot.invalidated).length;
+  const reasons: ContextHistoryResetReason[] = [
+    ...(replay.resetHistory ? (['requested'] as const) : []),
+    ...(revoked.size > 0 ? (['revoked_source'] as const) : []),
+    ...(invalidatedSnapshots > 0 ? (['invalidated_snapshot'] as const) : []),
+  ];
+  const reset = reasons.length > 0;
   const latestUserIndex = visibleMessages.findLastIndex((message) => message.role === 'user');
   const latestUser = latestUserIndex >= 0 ? visibleMessages[latestUserIndex] : undefined;
   // A reset drops the history before the latest user turn but keeps that turn's own
@@ -357,5 +396,21 @@ export const prepareContextReplay = async (
       ),
     },
   };
-  return updated;
+  const before = historyThroughLatestUser(params.messages);
+  const after = historyThroughLatestUser(messages);
+  const userCount = (list: UIChatMessage[]) =>
+    list.filter((message) => message.role === 'user').length;
+  return {
+    params: updated,
+    report: {
+      boundaryApplied: start > 0,
+      droppedUserMessages: Math.max(0, userCount(before) - userCount(after)),
+      historyAfter: after.length,
+      historyBefore: before.length,
+      invalidatedSnapshots,
+      reasons,
+      reset,
+      revokedSources: [...revoked],
+    },
+  };
 };

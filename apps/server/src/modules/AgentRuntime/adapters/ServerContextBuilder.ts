@@ -6,6 +6,7 @@ import type {
 import { tryCountRequestPayloadTokens } from '@lobechat/context-engine';
 
 import { revokedContextSources } from '@/server/services/contextReplay';
+import { reportContextHistoryInvalidated } from '@/server/services/contextReplay/telemetry';
 import { createPhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimeExecutorContext } from '../context';
@@ -67,6 +68,7 @@ export class ServerContextBuilder implements ContextBuilder {
     return {
       ...(result.contextReplaySnapshot && {
         beforeDispatch: async () => {
+          const topicId = this.ctx.topicId ?? input.state.origin?.topicId;
           const revoked = await revokedContextSources(
             {
               db: this.ctx.serverDB,
@@ -75,11 +77,23 @@ export class ServerContextBuilder implements ContextBuilder {
               agentId: input.state.origin?.editingAgentId ?? input.state.origin?.agentId,
               shareVisitor:
                 input.state.principal?.actor?.shareVisitor ?? this.ctx.agentShareVisitor,
-              topicId: this.ctx.topicId ?? input.state.origin?.topicId,
+              topicId,
             },
             result.contextReplaySnapshot!.sourceIds,
           );
-          if (revoked.length) throw new Error('Context source access revoked before dispatch');
+          if (revoked.length) {
+            reportContextHistoryInvalidated({
+              operationId: this.ctx.operationId,
+              outcome: 'aborted',
+              path: 'dispatch',
+              revokedSources: revoked,
+              stepIndex: this.ctx.stepIndex,
+              topicId,
+              userId: this.ctx.userId!,
+              workspaceId: this.ctx.workspaceId,
+            });
+            throw new Error('Context source access revoked before dispatch');
+          }
         },
       }),
       contextAccounting,

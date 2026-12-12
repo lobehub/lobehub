@@ -26,6 +26,7 @@ import type { WorkTypeOptIn } from '@/database/models/work/registry';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 
 import { loadContextReplays, revokedContextSources } from '../contextReplay';
+import { reportContextHistoryInvalidated } from '../contextReplay/telemetry';
 import { FileService } from '../file';
 import { TrashService } from '../trash';
 import { resolveMessageFileUrls } from './resolveMessageFileUrls';
@@ -600,7 +601,7 @@ export class MessageService {
       agentId: resolvedAgentId,
       topicId: options.topicId ?? undefined,
     };
-    const { snapshots } = await loadContextReplays(
+    const { invalidation, snapshots } = await loadContextReplays(
       access,
       history.map((message) => message.id),
     );
@@ -609,6 +610,15 @@ export class MessageService {
       contextReplayFileIds(history).map((id) => `file:${id}`),
     );
     if (Object.values(snapshots).some((snapshot) => snapshot.invalidated) || revokedFiles.length) {
+      reportContextHistoryInvalidated({
+        invalidation,
+        outcome: 'aborted',
+        path: 'compression',
+        revokedSources: revokedFiles,
+        topicId: access.topicId,
+        userId: access.userId,
+        workspaceId: access.workspaceId,
+      });
       throw new Error('Compression source access has been revoked');
     }
 
