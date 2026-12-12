@@ -88,7 +88,7 @@ const GenerationListItemRenderer = memo<GenerationListItemRendererProps>(
                 />
               </DropdownMenuSubmenuTrigger>
               <DropdownMenuPortal>
-                <DropdownMenuPositioner anchor={null} placement="right" sideOffset={12}>
+                <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={12}>
                   <DropdownMenuPopup className={modelSwitchPanelStyles.detailPopup}>
                     <ModelDetailPanel
                       enabledList={enabledList}

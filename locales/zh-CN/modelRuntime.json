@@ -41,7 +41,7 @@
   "NoAvailableChannel": "抱歉，代理或路由器没有可用的通道来请求此模型。请切换通道/密钥配置或稍后重试。",
   "OllamaBizError": "请求Ollama服务时发生错误，请根据以下信息进行排查或重试。",
   "OllamaServiceUnavailable": "Ollama服务不可用。请检查Ollama是否正常运行或Ollama的跨域配置是否正确设置。",
-  "OperationInactivityTimeout": "代理操作闲置时间过长，已被终止。请重试请求。",
+  "OperationInactivityTimeout": "这次运行长时间没有进展，已被系统中止。已完成的部分会保留，可以继续或重试。",
   "PermissionDenied": "抱歉，您没有权限访问此服务。请检查您的密钥是否具有必要的访问权限。",
   "ProviderBaseURLBlocked": "{{provider}} 的服务地址指向私有或本地网络，出于安全原因服务端不允许访问。该地址只能从你自己的设备访问，请改用可公网访问的服务地址。",
   "ProviderBizError": "请求{{provider}}服务时发生错误，请根据以下信息进行排查或重试。",

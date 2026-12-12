@@ -9,6 +9,24 @@ const INSUFFICIENT_BUDGET_ERROR_TYPES = new Set<string>([
   ChatErrorType.SubscriptionPlanLimit,
 ]);
 
+/**
+ * The error type of a thrown admission refusal for an account out of usage, or
+ * `undefined` for any other error. `TRPCError` carries the type as its message
+ * (the run fee hold), a model-runtime error payload as `errorType`.
+ *
+ * Use when:
+ * - A queue worker (QStash message or Upstash Workflow) must answer a refusal
+ *   that a redelivery cannot fix with a 2xx instead of a 500
+ */
+export const getInsufficientBudgetErrorType = (error: unknown): string | undefined => {
+  if (!error || typeof error !== 'object') return undefined;
+  const { errorType, message } = error as { errorType?: unknown; message?: unknown };
+  if (typeof message === 'string' && INSUFFICIENT_BUDGET_ERROR_TYPES.has(message)) return message;
+  if (typeof errorType === 'string' && INSUFFICIENT_BUDGET_ERROR_TYPES.has(errorType))
+    return errorType;
+  return undefined;
+};
+
 export interface RunFailureClassification {
   /** Normalized error category (`ChatMessageError.category`), e.g. `quota`. */
   errorCategory?: string;

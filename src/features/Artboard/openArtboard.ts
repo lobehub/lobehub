@@ -1,6 +1,7 @@
 // The Share build stubs this specifier; a relative path would bypass the stub.
 import { openArtboardFullscreen } from '@/features/Artboard/Gallery/loader';
 import { artboardService } from '@/services/artboard';
+import { useChatStore } from '@/store/chat';
 
 import { openBoardPanel } from './Conversation/openBoardPanel';
 import { mutateArtboard } from './data/useArtboard';
@@ -23,11 +24,23 @@ const conversationTopicOf = async (artboardId: string) => {
   }
 };
 
-export const openArtboard = async (artboardId: string) => {
+interface OpenArtboardOptions {
+  /**
+   * The surface renders portal views beside itself (a Channel, any agent
+   * conversation): a board from elsewhere opens there instead of covering the
+   * whole window.
+   */
+  portal?: boolean;
+}
+
+export const openArtboard = async (artboardId: string, { portal }: OpenArtboardOptions = {}) => {
   if (!isArtboardEnabled()) return;
   const topicId = await conversationTopicOf(artboardId);
-  if (!artboardOpensInPanel(window.location.pathname, topicId))
-    return openArtboardFullscreen(artboardId);
-  await loadArtboardTool();
-  openBoardPanel(artboardId);
+  if (artboardOpensInPanel(window.location.pathname, topicId)) {
+    await loadArtboardTool();
+    openBoardPanel(artboardId);
+    return;
+  }
+  if (portal) return useChatStore.getState().openArtboardView(artboardId);
+  return openArtboardFullscreen(artboardId);
 };

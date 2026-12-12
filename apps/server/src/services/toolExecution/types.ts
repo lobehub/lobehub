@@ -7,12 +7,14 @@ import {
   type ChatToolPayload,
   type ChatTopicBotContext,
   type ClientSecretPayload,
+  type ContextReplayExecutionBinding,
   type DeviceUnavailableErrorData,
   type EvalMemoryReference,
   type ExecSubAgentParams,
   type ExecutionPlan,
   type StepActivatedSkill,
   type StepContextTodoItem,
+  type UserInterventionConfig,
   type WorkRegistrationIntent,
 } from '@lobechat/types';
 
@@ -319,6 +321,12 @@ export interface ToolExecutionContext {
    */
   execSubAgent?: (params: ExecSubAgentParams) => Promise<unknown>;
   /**
+   * The persisted execution binding this run started under
+   * (`state.binding.executionBinding`). Dispatch compares it with the current
+   * binding to refuse calls only after a real mid-run device/target change.
+   */
+  executionBinding?: ContextReplayExecutionBinding;
+  /**
    * The run's resolved execution plan. Lets a runtime explain a gate the plan
    * imposes (e.g. a device-locked run has no device picker) instead of the
    * gated tool just looking missing.
@@ -426,6 +434,13 @@ export interface ToolExecutionContext {
   /** Topic ID for sandbox session management */
   topicId?: string;
   userId?: string;
+  /**
+   * The run's approval policy, as the runtime gate read it for this call. A
+   * tool whose effect is itself a grant (`authorizeDeviceCredential`) reads it
+   * to tell a call the policy let through from one a person approved. Absent
+   * outside an agent run, which such a tool must treat as "ask a person".
+   */
+  userInterventionConfig?: UserInterventionConfig;
   /**
    * Device-bound working directory resolved when the operation was created
    * (`resolveDeviceWorkingDirectory`: topic override > workingDirByDevice >

@@ -1,10 +1,13 @@
 import type * as ModelBankModule from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as ManagedDeviceWakeModule from '@/server/services/deviceGateway/managedDeviceWake';
+
 import { AiAgentService } from '../index';
 
 const {
   mockCreateOperation,
+  mockFindWakeableManagedDevices,
   mockGetAgentConfig,
   mockGetScopedOnlineDevices,
   mockGetUserSettings,
@@ -13,6 +16,7 @@ const {
   mockReserveShareVisitorTopic,
 } = vi.hoisted(() => ({
   mockCreateOperation: vi.fn(),
+  mockFindWakeableManagedDevices: vi.fn(),
   mockDispatchHeteroAgent: vi.fn(),
   mockReserveShareVisitorTopic: vi.fn(),
   mockGetAgentConfig: vi.fn(),
@@ -26,6 +30,11 @@ vi.mock('../pipeline/heteroDispatch', () => ({ dispatchHeteroAgent: mockDispatch
 
 vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
   getScopedOnlineDevices: mockGetScopedOnlineDevices,
+}));
+
+vi.mock('@/server/services/deviceGateway/managedDeviceWake', async (importOriginal) => ({
+  ...(await importOriginal<typeof ManagedDeviceWakeModule>()),
+  findWakeableManagedDevices: mockFindWakeableManagedDevices,
 }));
 
 vi.mock('@/libs/trusted-client', () => ({
@@ -213,6 +222,7 @@ describe('AiAgentService.execAgent - share visitors and heterogeneous agents', (
     mockReserveShareVisitorTopic.mockResolvedValue({ id: 'topic-1' });
     mockGetUserSettings.mockResolvedValue({});
     mockGetScopedOnlineDevices.mockResolvedValue([]);
+    mockFindWakeableManagedDevices.mockResolvedValue([]);
     mockGetAgentConfig.mockResolvedValue(
       agentConfig({
         boundDeviceId: 'device-1',
@@ -257,6 +267,31 @@ describe('AiAgentService.execAgent - share visitors and heterogeneous agents', (
     expect(mockGetScopedOnlineDevices).toHaveBeenCalledWith({}, 'creator-1', undefined);
     expect(mockMessageCreate).not.toHaveBeenCalled();
     expect(mockCreateOperation).not.toHaveBeenCalled();
+  });
+
+  // A managed cloud device sleeps when idle. The dispatch wakes it, so the gate
+  // must let the run reach the dispatch.
+  it('lets a granted visitor through when the bound cloud device is asleep', async () => {
+    mockGetScopedOnlineDevices.mockResolvedValue([
+      { deviceId: 'device-1', managed: true, online: false },
+    ]);
+    mockFindWakeableManagedDevices.mockResolvedValue([{ deviceId: 'device-1', scope: 'personal' }]);
+
+    const error = await run(true).then(
+      () => undefined,
+      (e: unknown) => e as { message?: string },
+    );
+    expect(error?.message).not.toBe('ShareHeteroDeviceUnavailable');
+    expect(mockFindWakeableManagedDevices).toHaveBeenCalledWith(
+      { db: {}, userId: 'creator-1', workspaceId: undefined },
+      [undefined, 'device-1'],
+      [],
+    );
+    expect(mockDispatchHeteroAgent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ requestedDeviceId: 'device-1' }),
+    );
   });
 
   it('lets a granted visitor through when the bound device is online', async () => {

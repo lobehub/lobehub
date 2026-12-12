@@ -305,8 +305,8 @@ const TaskCalendar = memo<TaskCalendarProps>(
           </Text>
         </Flexbox>
         {(data?.truncated || planTruncated) && (
-          <Flexbox horizontal align={'center'} gap={6}>
-            <Info color={cssVar.colorWarning} size={12} />
+          <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+            <Info color={cssVar.colorWarning} size="1em" />
             <Text fontSize={12} type={'secondary'}>
               {t('taskList.calendar.truncated')}
             </Text>

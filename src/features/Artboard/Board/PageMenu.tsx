@@ -15,6 +15,7 @@ const styles = stylex.create({
     borderRadius: sidebarRow.radius,
     display: 'flex',
     flexShrink: 1,
+    fontSize: sidebarRow.textFontSize,
     gap: 8,
     height: sidebarRow.controlHeight,
     minWidth: 0,
@@ -57,19 +58,13 @@ const PageMenu = ({ className }: { className?: string }) => {
 
   const label = (
     <>
-      <Icon
-        color={cssVar.colorTextTertiary}
-        icon={LayersIcon}
-        size={16}
-        {...stylex.props(styles.icon)}
-      />
+      <Icon color={cssVar.colorTextTertiary} icon={LayersIcon} {...stylex.props(styles.icon)} />
       <span {...stylex.props(styles.title)}>{board.artboard.title}</span>
       {multiPage && <span {...stylex.props(styles.page)}>{current.name}</span>}
       {multiPage && (
         <Icon
           color={cssVar.colorTextTertiary}
           icon={ChevronsUpDownIcon}
-          size={14}
           {...stylex.props(styles.icon)}
         />
       )}

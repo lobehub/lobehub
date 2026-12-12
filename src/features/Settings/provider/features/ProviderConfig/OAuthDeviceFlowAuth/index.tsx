@@ -251,7 +251,7 @@ const OAuthDeviceFlowAuth = memo<OAuthDeviceFlowAuthProps>(
         return (
           <div {...stylex.props(styles.content)}>
             <Flexbox horizontal align="center" gap={8}>
-              <Icon color={cssVar.colorError} icon={UnplugIcon} size={20} />
+              <Icon color={cssVar.colorError} icon={UnplugIcon} />
               <Text as={'span'} className={stylex.props(styles.errorText).className}>
                 {t(errorKey as any)}
               </Text>

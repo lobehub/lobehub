@@ -1,10 +1,5 @@
 'use client';
 
-import type {
-  AgentTemplate,
-  MarketplaceCategory,
-} from '@lobechat/builtin-tool-web-onboarding/agentMarketplace';
-import { getTemplatesByCategoryPriority } from '@lobechat/builtin-tool-web-onboarding/agentMarketplace';
 import { Button, cssVar, Flexbox, Text } from '@lobehub/ui';
 import { Undo2Icon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,6 +16,7 @@ import {
 } from '@/services/onboardingMetrics';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import type { AgentTemplate, MarketplaceCategory } from '@/types/agentTemplate';
 import { resolvePostOnboardingTargetUrl } from '@/utils/onboardingRedirect';
 
 import LobeMessage from '../../components/LobeMessage';
@@ -29,6 +25,7 @@ import AgentCard from './AgentCard';
 import CategoryFilter, { type ActiveCategory } from './CategoryFilter';
 import AgentPickerSkeleton from './Skeleton';
 import { styles } from './style';
+import { getTemplatesByCategoryPriority } from './templatePriority';
 
 interface AgentPickerStepProps {
   onBack: () => void;

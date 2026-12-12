@@ -16,12 +16,29 @@ describe('buildClaudeCodePermissionArgs', () => {
     ]);
   });
 
-  it.each(['default', 'acceptEdits', 'auto', 'plan', 'bypassPermissions'] as const)(
-    'starts in %s, asks over stdio and permits a later switch to bypass',
+  it('runs a picked bypass exactly as without a mode, with nothing asking the host', () => {
+    // Claude Code asks for its own safety checks even in bypass; over stdio
+    // that became a card no one answers, holding unattended runs for hours.
+    expect(buildClaudeCodePermissionArgs({ isRoot: false, mode: 'bypassPermissions' })).toEqual([
+      '--permission-mode',
+      'bypassPermissions',
+    ]);
+    expect(buildClaudeCodePermissionArgs({ isRoot: true, mode: 'bypassPermissions' })).toEqual([
+      '--permission-mode',
+      'acceptEdits',
+      '--allowed-tools',
+      'Bash,Read,Write,Edit,MultiEdit,WebSearch,mcp__*',
+    ]);
+  });
+
+  it.each(['default', 'acceptEdits', 'auto', 'plan'] as const)(
+    'starts in %s, allows the question tool, asks over stdio and permits a later switch to bypass',
     (mode) => {
       expect(buildClaudeCodePermissionArgs({ isRoot: false, mode })).toEqual([
         '--permission-mode',
         mode,
+        '--allowed-tools',
+        'mcp__lobe_cc__ask_user_question',
         '--permission-prompt-tool',
         'stdio',
         '--allow-dangerously-skip-permissions',
@@ -29,20 +46,12 @@ describe('buildClaudeCodePermissionArgs', () => {
     },
   );
 
-  it('falls back to plain acceptEdits for bypass as root, pre-approving nothing', () => {
-    // An allow rule would outlive a later switch to a stricter mode.
-    expect(buildClaudeCodePermissionArgs({ isRoot: true, mode: 'bypassPermissions' })).toEqual([
-      '--permission-mode',
-      'acceptEdits',
-      '--permission-prompt-tool',
-      'stdio',
-    ]);
-  });
-
   it('never permits skipping permissions as root', () => {
     expect(buildClaudeCodePermissionArgs({ isRoot: true, mode: 'plan' })).toEqual([
       '--permission-mode',
       'plan',
+      '--allowed-tools',
+      'mcp__lobe_cc__ask_user_question',
       '--permission-prompt-tool',
       'stdio',
     ]);
@@ -57,13 +66,6 @@ describe('buildClaudeCodePermissionArgs — no host to answer', () => {
         mode,
       ]);
     }
-    expect(
-      buildClaudeCodePermissionArgs({
-        hostPrompts: false,
-        isRoot: true,
-        mode: 'bypassPermissions',
-      }),
-    ).toEqual(['--permission-mode', 'acceptEdits']);
   });
 });
 

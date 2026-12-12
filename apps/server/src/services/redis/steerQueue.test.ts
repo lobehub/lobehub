@@ -24,8 +24,10 @@ const createFakeRedis = () => {
     const [id, behind] = item.slice(0, item.indexOf('\n')).split('\t');
     return { behind, id };
   };
-  const takes = (item: string, op: string) => ['*', op].includes(header(item).behind);
-  const unbind = (item: string) => `${header(item).id}\t*${item.slice(item.indexOf('\n'))}`;
+  const takes = (item: string, op: string) => ['*', op, `=${op}`].includes(header(item).behind);
+  const held = (item: string) => header(item).behind?.startsWith('=');
+  const unbind = (item: string) =>
+    held(item) ? item : `${header(item).id}\t*${item.slice(item.indexOf('\n'))}`;
   const inFlight = (key: string) =>
     [...batchesOf(key).values()].reduce((n, batch) => n + batch.items.length, 0);
   // Whether the scripts' `pushFront` renews the queue TTL, read off their source.
@@ -71,12 +73,15 @@ const createFakeRedis = () => {
     }
     if (script.includes('reclaimLapsed(KEYS[1], KEYS[3]')) {
       const [, , pkey] = keys;
-      const [op, drainId, now, lease, , ...ended] = args;
+      const [op, drainId, now, lease, , withHeld, ...ended] = args;
       reclaim(key, pkey, Number(now));
       const existing = batchesOf(pkey).get(drainId);
       if (existing) return existing.items;
       const current = listOf(key);
-      const owned = (item: string) => takes(item, op) || ended.includes(header(item).behind);
+      const owned = (item: string) =>
+        held(item)
+          ? withHeld === '1' && header(item).behind === `=${op}`
+          : takes(item, op) || ended.includes(header(item).behind);
       const out = current.filter(owned);
       if (out.length === 0) return [];
       for (const item of out) setOf(keys[1]).add(header(item).id);
@@ -99,11 +104,21 @@ const createFakeRedis = () => {
       else batch.items = kept;
       return returned.length;
     }
+    if (script.includes('table.insert(items, item)')) {
+      const [op, now] = args;
+      let items: string[] = [];
+      for (const batch of batchesOf(keys[1]).values()) {
+        if (batch.expiry > Number(now)) continue;
+        items = [...batch.items.filter((item) => !held(item) || takes(item, op)), ...items];
+      }
+      return [...items, ...list.filter((item) => takes(item, op))];
+    }
     if (script.includes('local count = 0')) {
       const [op, now] = args;
       const lapsed = [...batchesOf(keys[1]).values()]
         .filter((batch) => batch.expiry <= Number(now))
-        .reduce((n, batch) => n + batch.items.length, 0);
+        .flatMap((batch) => batch.items)
+        .filter((item) => !held(item) || takes(item, op)).length;
       return list.filter((item) => takes(item, op)).length + lapsed;
     }
     if (script.includes('return inFlight(KEYS[1])')) return inFlight(key);
@@ -158,6 +173,34 @@ describe('redisService.steerQueue', () => {
       'follow_ups:v1:u2:tpc-1:main',
     ]);
     expect(redis.ttls.get('follow_ups:v1:u1:tpc-1:main')).toBe(24 * 60 * 60);
+  });
+
+  it('peeks at what a run would take, in order, leaving it queued and another run’s alone', async () => {
+    await q.append(scope, entry('a'), 'op-1');
+    await q.append(scope, entry('b'), 'op-2');
+    await q.append(scope, entry('c'), 'op-1');
+
+    await expect(q.peek(scope, 'op-1')).resolves.toEqual([entry('a'), entry('c')]);
+    await expect(q.peek(scope, 'op-2')).resolves.toEqual([entry('b')]);
+    expect(await ids()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('peeks at a lapsed batch first, as the drain will return it to the head', async () => {
+    vi.useFakeTimers({ now: 0 });
+    await q.append(scope, entry('steer'), 'op-1');
+    await q.drain(scope, 'op-1', [], 'd1');
+    await q.append(scope, entry('later'), 'op-1');
+
+    // Still leased: on its way into the run, so not the next one to take.
+    await expect(q.peek(scope, 'op-1')).resolves.toEqual([entry('later')]);
+
+    vi.setSystemTime(10 * 60 * 1000);
+    await expect(q.peek(scope, 'op-1')).resolves.toEqual([entry('steer'), entry('later')]);
+    // As the drain then takes them.
+    await expect(q.drain(scope, 'op-1', [], 'd2')).resolves.toEqual([
+      entry('steer'),
+      entry('later'),
+    ]);
   });
 
   it('drains what was queued behind the finishing run into a batch, once, in order', async () => {
@@ -271,6 +314,48 @@ describe('redisService.steerQueue', () => {
     await expect(q.length(scope, 'op-1')).resolves.toBe(1);
     await expect(q.drain(scope, 'op-1', [], 'd1')).resolves.toEqual([entry('behind-1')]);
     expect(await ids()).toEqual(['behind-2']);
+  });
+
+  it('holds a join-only entry for its own run: no hand-back, successor or orphan drain takes it', async () => {
+    await q.append(scope, { ...entry('steer'), joinOnly: true }, 'op-1');
+    await q.append(scope, entry('typed'), 'op-1');
+
+    // Not ended-run bookkeeping: nobody else may take it, ended or not.
+    await expect(q.boundOperations(scope)).resolves.toEqual({ operationIds: ['op-1'], total: 2 });
+    // The run-end hand-back leaves it.
+    await expect(q.drain(scope, 'op-1', [], 'd1', { joinOnly: false })).resolves.toEqual([
+      entry('typed'),
+    ]);
+    // Another run, even one told op-1 ended, never takes it.
+    await expect(q.drain(scope, 'op-2', ['op-1'], 'd2')).resolves.toEqual([]);
+    // Its own run's read does.
+    await expect(q.drain(scope, 'op-1', [], 'd3')).resolves.toEqual([
+      { ...entry('steer'), joinOnly: true },
+    ]);
+  });
+
+  it('counts a lapsed join-only entry only for the run that holds it', async () => {
+    vi.useFakeTimers({ now: 0 });
+    await q.append(scope, { ...entry('steer'), joinOnly: true }, 'op-1');
+    await q.drain(scope, 'op-1', [], 'd1');
+    vi.setSystemTime(10 * 60 * 1000);
+
+    // No other run may read it as waiting for it: it would stop to take nothing.
+    await expect(q.length(scope, 'op-2')).resolves.toBe(0);
+    await expect(q.length(scope, 'op-1')).resolves.toBe(1);
+  });
+
+  it('keeps a returned join-only entry held by its run, for its writer to take out', async () => {
+    await q.append(scope, { ...entry('steer'), joinOnly: true }, 'op-1');
+    await q.drain(scope, 'op-1', [], 'd1');
+
+    await q.settle(scope, 'd1', ['steer']);
+
+    expect(await ids()).toEqual(['steer']);
+    await expect(q.length(scope, 'op-2')).resolves.toBe(0);
+    await expect(q.drain(scope, 'op-2', ['op-1'], 'd2')).resolves.toEqual([]);
+    await expect(q.remove(scope, 'steer')).resolves.toBe(true);
+    expect(await ids()).toEqual([]);
   });
 
   it('lets the next run take follow-ups behind a run confirmed ended, and only those', async () => {

@@ -1,5 +1,6 @@
 export * from './audio';
 export * from './base64';
+export * from './checkToolArguments';
 export * from './chunkers';
 export * from './client/cookie';
 export * from './dedupeBy';

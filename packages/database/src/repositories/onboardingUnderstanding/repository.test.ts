@@ -87,7 +87,6 @@ const installTopic = async (input?: { id?: string; ownerId?: string; workspaceId
       model: 'keep-me',
       onboardingSession: {
         lastActiveAt: '2026-07-20T00:00:00.000Z',
-        phase: 'user_identity',
         startedAt: '2026-07-20T00:00:00.000Z',
         version: 7,
       },

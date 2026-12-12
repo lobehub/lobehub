@@ -28,8 +28,6 @@
   "features.imessage.title": "iMessage-kanaal",
   "features.inAppBrowser.desc": "Toon het browsertabblad in het zijpaneel van het gesprek: een ingebouwde browser die zoekresultaten direct opent en agenten zichtbaar laat browsen.",
   "features.inAppBrowser.title": "In-App Browser",
-  "features.messageTextSelectionActions.desc": "Toon een snelle actie bij het selecteren van tekst in chatberichten zodat de geselecteerde tekst kan worden toegevoegd aan de context van het volgende gesprek.",
-  "features.messageTextSelectionActions.title": "Acties voor Tekstselectie in Berichten",
   "features.oauthApps.desc": "Toon OAuth-appbeheer in persoonlijke en werkruimte-instellingen. Deze functie is standaard verborgen.",
   "features.oauthApps.title": "OAuth-apps",
   "features.pageCollab.desc": "Bewerk werkruimtepagina's samen in realtime en zie wie er nog meer op de pagina is. Als dit uit staat, worden pagina's nog steeds normaal opgeslagen en zijn wijzigingen van teamgenoten na een vernieuwing zichtbaar.",

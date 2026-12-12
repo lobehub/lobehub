@@ -1,17 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { describePoolScheduleFailure } from './accountPool';
+import type * as AccountPoolSlot from '@/business/server/accountPool';
+
 import { resolveHeteroRouting } from './routing';
 
-const { schedule } = vi.hoisted(() => ({ schedule: vi.fn() }));
+const { schedule, withoutClosed } = vi.hoisted(() => ({
+  schedule: vi.fn(),
+  withoutClosed: vi.fn(),
+}));
 
+vi.mock('@/business/server/accountPool', () => ({
+  scheduleAccountPoolRun: schedule,
+  withoutClosedAccountPool: withoutClosed,
+}));
 vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
   findWakeableManagedDevices: vi.fn().mockResolvedValue([]),
 }));
-vi.mock('@/server/services/agentQuota/accountPool', () => ({
-  AgentAccountPoolService: vi.fn(function () {
-    return { schedule };
-  }),
+vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
+  getScopedOnlineDevices: vi.fn().mockResolvedValue([{ deviceId: 'only-box', online: true }]),
 }));
 
 const resolveDeviceWorkspaceId = vi.fn();
@@ -48,11 +54,14 @@ const assignment = {
 
 beforeEach(() => {
   schedule.mockReset();
+  schedule.mockResolvedValue(undefined);
+  withoutClosed.mockReset();
+  withoutClosed.mockImplementation(async (_scope, agentConfig) => agentConfig);
   resolveDeviceWorkspaceId.mockReset();
   findTopic.mockReset();
 });
 
-describe('resolveHeteroRouting — account pool', () => {
+describe('resolveHeteroRouting — account pool slot', () => {
   it('dispatches to the device the pool scheduled, over the bound and requested device', async () => {
     schedule.mockResolvedValue({ assignment, ok: true });
     resolveDeviceWorkspaceId.mockResolvedValue('ws');
@@ -63,10 +72,16 @@ describe('resolveHeteroRouting — account pool', () => {
       input,
     );
 
-    expect(schedule).toHaveBeenCalledWith('pool-1', {
-      preferDeviceId: 'topic-device',
-      provider: 'claude-code',
-    });
+    expect(schedule).toHaveBeenCalledWith(
+      deps,
+      expect.objectContaining({
+        agencyConfig: poolAgent.agencyConfig,
+        deviceAccessReason: 'first-party',
+        heteroType: 'claude-code',
+        shared: false,
+      }),
+    );
+    expect(await schedule.mock.calls[0][1].preferDeviceId()).toBe('topic-device');
     expect(routing.deviceHeteroPlan).toEqual({
       deviceId: 'pool-box',
       kind: 'device',
@@ -78,8 +93,33 @@ describe('resolveHeteroRouting — account pool', () => {
     expect(routing.poolFailure).toBeUndefined();
   });
 
-  it('leaves the run unrouted with the pool’s reason when nothing is available', async () => {
-    const failure = { ok: false, reason: 'exhausted', resetsAt: 1_800_000_000_000 };
+  it('wakes the asleep managed device the pool picked, keeping the pool’s account', async () => {
+    const wake = { deviceId: 'pool-cloud', scope: 'workspace', workspaceId: 'ws' };
+    const asleep = { ...assignment, deviceId: 'pool-cloud', wake };
+    schedule.mockResolvedValue({ assignment: asleep, ok: true });
+    resolveDeviceWorkspaceId.mockResolvedValue('ws');
+
+    const routing = await resolveHeteroRouting(
+      deps,
+      { agentConfig: poolAgent, canUseDevice: true, deviceAccessReason: 'first-party' },
+      input,
+    );
+
+    expect(routing.deviceHeteroPlan).toEqual({
+      deviceId: 'pool-cloud',
+      kind: 'device-wakeable',
+      target: 'device',
+    });
+    expect(routing.wakeableCliDevices).toEqual([wake]);
+    expect(routing.poolAssignment).toEqual(asleep);
+  });
+
+  it('leaves the run unrouted with the pool’s failure when nothing is available', async () => {
+    const failure = {
+      detail: 'Every account in the pool is out of quota.',
+      errorData: { code: 'ACCOUNT_POOL_UNAVAILABLE', poolId: 'pool-1', reason: 'exhausted' },
+      ok: false,
+    };
     schedule.mockResolvedValue(failure);
 
     const routing = await resolveHeteroRouting(
@@ -91,49 +131,9 @@ describe('resolveHeteroRouting — account pool', () => {
     expect(routing.deviceHeteroPlan?.kind).toBe('device-unrouted');
     expect(routing.cliDeviceId).toBeUndefined();
     expect(routing.poolFailure).toEqual(failure);
-    expect(describePoolScheduleFailure(failure as any)).toContain('2027-01-15 08:00 UTC');
-  });
-
-  it('fails the run when the scheduler cannot read the pool', async () => {
-    schedule.mockRejectedValue(new Error('db down'));
-
-    const routing = await resolveHeteroRouting(
-      deps,
-      { agentConfig: poolAgent, canUseDevice: true, deviceAccessReason: 'first-party' },
-      input,
-    );
-
-    expect(routing.poolFailure).toEqual({ ok: false, poolId: 'pool-1', reason: 'error' });
-  });
-
-  it('keeps device routing for an agent without a pool, a non-Claude agent, or a denied sender', async () => {
-    const unbound = await resolveHeteroRouting(
-      deps,
-      { agentConfig: { agencyConfig: { executionTarget: 'device' } }, canUseDevice: true } as any,
-      input,
-    );
-    expect(unbound.deviceHeteroPlan).toMatchObject({ deviceId: 'topic-device', kind: 'device' });
-
-    const codex = await resolveHeteroRouting(
-      deps,
-      { agentConfig: poolAgent, canUseDevice: true, deviceAccessReason: 'first-party' },
-      { ...input, heteroType: 'codex' },
-    );
-    expect(codex.poolAssignment).toBeUndefined();
-
-    const denied = await resolveHeteroRouting(
-      deps,
-      { agentConfig: poolAgent, canUseDevice: false },
-      input,
-    );
-    expect(denied.poolAssignment).toBeUndefined();
-    expect(denied.deviceHeteroPlan?.kind).not.toBe('device');
-
-    expect(schedule).not.toHaveBeenCalled();
   });
 
   it('prefers the device the topic already runs on when no device was requested', async () => {
-    schedule.mockResolvedValue({ assignment, ok: true });
     findTopic.mockResolvedValue({ metadata: { boundDeviceId: 'topic-box' } });
 
     await resolveHeteroRouting(
@@ -147,77 +147,55 @@ describe('resolveHeteroRouting — account pool', () => {
       { ...input, requestedDeviceId: undefined },
     );
 
+    expect(await schedule.mock.calls[0][1].preferDeviceId()).toBe('topic-box');
     expect(findTopic).toHaveBeenCalledWith('tpc-1');
-    expect(schedule).toHaveBeenCalledWith('pool-1', {
-      preferDeviceId: 'topic-box',
-      provider: 'claude-code',
-    });
   });
 
-  it('does not use the pool for a caller whose access reason is unknown', async () => {
+  it('never asks the pool for a sender denied the device or a remote agent', async () => {
+    const denied = await resolveHeteroRouting(
+      deps,
+      { agentConfig: poolAgent, canUseDevice: false },
+      input,
+    );
+    expect(denied.poolAssignment).toBeUndefined();
+    expect(denied.deviceHeteroPlan?.kind).not.toBe('device');
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it('keeps device routing when no pool places the run', async () => {
     const routing = await resolveHeteroRouting(
       deps,
-      { agentConfig: poolAgent, canUseDevice: true },
+      { agentConfig: poolAgent, canUseDevice: true, deviceAccessReason: 'first-party' },
       input,
     );
 
-    expect(schedule).not.toHaveBeenCalled();
     expect(routing.poolAssignment).toBeUndefined();
+    expect(routing.poolFailure).toBeUndefined();
+    expect(routing.deviceHeteroPlan).toMatchObject({ deviceId: 'topic-device', kind: 'device' });
   });
+});
 
-  it('keeps a share visitor and a granted bot channel on the agent’s own device', async () => {
-    const visitor = await resolveHeteroRouting(
-      deps,
-      {
-        agentConfig: poolAgent,
-        canUseDevice: true,
-        deviceAccessReason: 'share-visitor-granted',
-        shareGate: { canUseDevice: true } as any,
-      },
-      input,
-    );
-    const channel = await resolveHeteroRouting(
-      deps,
-      { agentConfig: poolAgent, canUseDevice: true, deviceAccessReason: 'bot-channel-granted' },
-      input,
-    );
+describe('resolveHeteroRouting — open-source account pool default', () => {
+  it('ignores a stored pool binding and falls back to the sole online device', async () => {
+    const actual = await vi.importActual<typeof AccountPoolSlot>('@/business/server/accountPool');
+    withoutClosed.mockImplementation(actual.withoutClosedAccountPool);
+    schedule.mockImplementation(actual.scheduleAccountPoolRun);
+    resolveDeviceWorkspaceId.mockResolvedValue(undefined);
 
-    expect(schedule).not.toHaveBeenCalled();
-    for (const routing of [visitor, channel]) {
-      expect(routing.poolAssignment).toBeUndefined();
-      expect(routing.deviceHeteroPlan).toMatchObject({ deviceId: 'topic-device', kind: 'device' });
-    }
-  });
-
-  it('schedules for the owner’s own bot', async () => {
-    schedule.mockResolvedValue({ assignment, ok: true });
-
-    const routing = await resolveHeteroRouting(
-      deps,
-      { agentConfig: poolAgent, canUseDevice: true, deviceAccessReason: 'bot-owner' },
-      input,
-    );
-
-    expect(routing.poolAssignment).toEqual(assignment);
-  });
-
-  it('lets an env that picks its own login keep the device binding', async () => {
     const routing = await resolveHeteroRouting(
       deps,
       {
         agentConfig: {
-          ...poolAgent,
-          agencyConfig: {
-            ...poolAgent.agencyConfig,
-            heterogeneousProvider: { env: { CLAUDE_CONFIG_DIR: '/tmp/x' }, type: 'claude-code' },
-          },
-        },
+          agencyConfig: { accountPoolId: 'pool-1', heterogeneousProvider: { type: 'claude-code' } },
+          userId: 'creator',
+        } as any,
         canUseDevice: true,
+        deviceAccessReason: 'first-party',
       },
-      input,
+      { ...input, requestedDeviceId: undefined },
     );
 
-    expect(schedule).not.toHaveBeenCalled();
     expect(routing.poolAssignment).toBeUndefined();
+    expect(routing.cliDeviceId).toBe('only-box');
   });
 });

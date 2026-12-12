@@ -1,5 +1,4 @@
 import { type AgentState, selectToolSourceMap } from '@lobechat/agent-runtime';
-import { formatWebOnboardingStateMessage } from '@lobechat/builtin-tool-web-onboarding/utils';
 import {
   resolveUninstalledBuiltinTools,
   type UninstalledBuiltinToolsScope,
@@ -19,6 +18,7 @@ import {
   getOptedInPluginIds,
   isLiveAgentAccount,
   ordinaryDocumentAccessScope,
+  type ProviderConfig,
 } from '@lobechat/types';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
@@ -26,7 +26,6 @@ import { composioEnv } from '@/config/composio';
 import { AgentModel } from '@/database/models/agent';
 import { AgentAccountModel } from '@/database/models/agentAccount';
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
-import { AiModelModel } from '@/database/models/aiModel';
 import { ChatGroupModel } from '@/database/models/chatGroup';
 import { ConnectorModel } from '@/database/models/connector';
 import { FileModel } from '@/database/models/file';
@@ -35,19 +34,22 @@ import { PluginModel } from '@/database/models/plugin';
 import { TopicModel } from '@/database/models/topic';
 import { TopicDocumentModel } from '@/database/models/topicDocument';
 import { UserModel } from '@/database/models/user';
-import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import { WorkspaceModel } from '@/database/models/workspace';
+import { AiInfraRepos } from '@/database/repositories/aiInfra';
 import { appEnv } from '@/envs/app';
+import { getServerGlobalConfig } from '@/server/globalConfig';
 import { loadConnectedComposioIds } from '@/server/modules/AgentRuntime/adapters/composioConnectedIds';
 import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
 import { buildPostProcessUrl, log } from '@/server/modules/AgentRuntime/executorHelpers';
 import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/resolveModelMediaCapabilities';
+import { canViewTopic } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
+import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { AgentInboxService } from '@/server/services/agentIdentity/inbox';
+import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
 import { MarketService } from '@/server/services/market';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
-import { OnboardingService } from '@/server/services/onboarding';
 import { resolveSandboxSessionConfig } from '@/server/services/sandbox';
 import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
 
@@ -176,6 +178,17 @@ export const createServerContextFactProviders = ({
     findTopic: async (topicId) => {
       const topic = await new TopicModel(db, userId, ctx.workspaceId).findById(topicId);
       if (!topic) return null;
+      // The run's own conversation was authorized when the run started. Any
+      // other topic is one a message names (`<refer_topic>`), and workspace
+      // ownership matches every member's topics — so it must be one this user
+      // may view.
+      const isRunTopic = topicId === (state.origin?.topicId ?? ctx.topicId);
+      if (
+        !isRunTopic &&
+        !(await canViewTopic({ db, userId, workspaceId: ctx.workspaceId }, topic))
+      ) {
+        return null;
+      }
       return {
         agentId: topic.agentId,
         groupId: topic.groupId,
@@ -187,9 +200,8 @@ export const createServerContextFactProviders = ({
     },
 
     getAgentDefinition: async (agentId) => {
-      const config = (await new AgentModel(db, userId, ctx.workspaceId).getAgentConfigById(
-        agentId,
-      )) as Record<string, any> | null;
+      const row = await new AgentModel(db, userId, ctx.workspaceId).getAgentConfigById(agentId);
+      const config = (row && (await applyPlatformAgentOverlay(row))) as Record<string, any> | null;
       if (!config) return null;
       return {
         ...config,
@@ -214,42 +226,6 @@ export const createServerContextFactProviders = ({
           title: member.title,
         })),
         title: group.title,
-      };
-    },
-
-    getOnboardingContext: async () => {
-      const onboardingService = new OnboardingService(db, userId);
-      const docService = new AgentDocumentsService(db, userId, workspaceId);
-      const personaModel = new UserPersonaModel(db, userId);
-
-      const [onboardingState, soulDoc, persona, userInfo] = await Promise.all([
-        onboardingService.getState(),
-        onboardingService
-          .getInboxAgentId()
-          .then((inboxAgentId) =>
-            inboxAgentId ? docService.getDocumentByFilename(inboxAgentId, 'SOUL.md') : null,
-          )
-          .catch((error) => {
-            log('Failed to fetch SOUL.md for onboarding context: %O', error);
-            return null;
-          }),
-        personaModel.getLatestPersonaDocument().catch((error) => {
-          log('Failed to fetch user persona for onboarding context: %O', error);
-          return null;
-        }),
-        onboardingService.getInitialUserInfo().catch((error) => {
-          log('Failed to fetch initial user info for onboarding context: %O', error);
-          return undefined;
-        }),
-      ]);
-
-      return {
-        discoveryUserMessageCount: onboardingState.discoveryUserMessageCount,
-        personaContent: persona?.persona ?? null,
-        phaseGuidance: formatWebOnboardingStateMessage(onboardingState),
-        remainingDiscoveryExchanges: onboardingState.remainingDiscoveryExchanges,
-        soulContent: soulDoc?.content ?? null,
-        userInfo,
       };
     },
 
@@ -411,50 +387,57 @@ export const createServerContextFactProviders = ({
       return [...plugins.values()];
     },
 
+    // Same source as the chat model picker: providers the workspace has enabled
+    // (builtin defaults included, so LobeHub's own models are listed even with no
+    // saved row), their enabled chat models, and the user's model access policy.
+    // Reading saved `ai_models` rows alone listed models of disabled providers and
+    // years-old rows, and left out the default models nobody had toggled.
     listEnabledProviders: async () => {
-      const [allUserModels, builtinModels] = await Promise.all([
-        new AiModelModel(db, userId).getAllModels(),
+      const [{ aiProvider }, builtinModels] = await Promise.all([
+        getServerGlobalConfig(),
         loadModels(),
       ]);
-      const providerMap = new Map<
-        string,
-        {
-          id: string;
-          models: { abilities?: any; description?: string; id: string; name: string }[];
-          name: string;
-        }
-      >();
-      for (const userModel of allUserModels) {
-        if (!userModel.enabled || userModel.type !== 'chat') continue;
-        const modelInfo = builtinModels.find(
-          (m) => m.id === userModel.id && m.providerId === userModel.providerId,
-        );
-        if (!providerMap.has(userModel.providerId)) {
-          providerMap.set(userModel.providerId, {
-            id: userModel.providerId,
-            models: [],
-            name: userModel.providerId,
-          });
-        }
-        providerMap.get(userModel.providerId)!.models.push({
-          // Same resolution as the run itself, so the list can't promise media
-          // the run would drop: an empty row falls back to the card, a non-empty
-          // one replaces it.
-          abilities: {
-            ...userModel.abilities,
-            ...resolveModelMediaCapabilities({
-              builtinModels,
-              model: userModel.id,
-              provider: userModel.providerId,
-              userAbilities: userModel.abilities,
+      const repos = new AiInfraRepos(
+        db,
+        userId,
+        aiProvider as Record<string, ProviderConfig>,
+        workspaceId,
+      );
+      const { enabledAiModels, enabledChatAiProviders } = await getUserScopedAiProviderRuntimeState(
+        userId,
+        () => repos.getAiProviderRuntimeState(),
+      );
+
+      return enabledChatAiProviders
+        .map((provider) => ({
+          id: provider.id,
+          models: enabledAiModels
+            .filter((model) => model.providerId === provider.id && model.type === 'chat')
+            .map((model) => {
+              const modelInfo = builtinModels.find(
+                (m) => m.id === model.id && m.providerId === model.providerId,
+              );
+              return {
+                // Same resolution as the run itself, so the list can't promise media
+                // the run would drop: an empty row falls back to the card, a non-empty
+                // one replaces it.
+                abilities: {
+                  ...model.abilities,
+                  ...resolveModelMediaCapabilities({
+                    builtinModels,
+                    model: model.id,
+                    provider: model.providerId,
+                    userAbilities: model.abilities,
+                  }),
+                },
+                description: modelInfo?.description,
+                id: model.id,
+                name: model.displayName || modelInfo?.displayName || model.id,
+              };
             }),
-          },
-          description: modelInfo?.description,
-          id: userModel.id,
-          name: userModel.displayName || modelInfo?.displayName || userModel.id,
-        });
-      }
-      return [...providerMap.values()];
+          name: provider.name || provider.id,
+        }))
+        .filter((provider) => provider.models.length > 0);
     },
 
     listRecentAgents: async (limit) =>

@@ -107,9 +107,9 @@ const Body = memo(() => {
 
   return (
     <Flexbox className={styles.body} gap={16}>
-      <Flexbox horizontal align={'center'} gap={10}>
-        <Icon color={checkMeta.color} icon={checkMeta.icon} size={18} style={{ flex: 'none' }} />
-        <Text fontSize={16} weight={600}>
+      <Flexbox horizontal align={'center'} gap={10} style={{ fontSize: 16 }}>
+        <Icon color={checkMeta.color} icon={checkMeta.icon} style={{ flex: 'none' }} />
+        <Text weight={600}>
           C{check.seq} · {check.title}
         </Text>
       </Flexbox>

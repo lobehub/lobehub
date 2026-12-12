@@ -22,7 +22,8 @@ import { type ListItem } from '../../types';
 import { menuKey, resolveModelDisabledReason } from '../../utils';
 import ModelDetailPanel from '../ModelDetailPanel';
 import { DisabledModelReason } from './DisabledModelReason';
-import { ModelRowRender } from './ModelRowRender';
+import { FAVORITE_ROW_MARKER } from './FavoriteToggle';
+import { ModelRowRender, type RowFavorite } from './ModelRowRender';
 import { MultipleProvidersModelItem } from './MultipleProvidersModelItem';
 
 interface ListItemRendererProps {
@@ -33,6 +34,8 @@ interface ListItemRendererProps {
   getDisabledReason?: (modelId: string, providerId: string) => string | undefined;
   /** Badge text of a restricted model */
   getRestrictedLabel?: (modelId: string, providerId: string) => string;
+  /** Star of a model's row; absent where the panel offers no Favorites tab. */
+  getRowFavorite?: (modelId: string, providerId: string) => RowFavorite | undefined;
   isModelRestricted?: (modelId: string, providerId: string) => boolean;
   item: ListItem;
   newLabel: string;
@@ -49,6 +52,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
     activeSecondaryText,
     getDisabledReason,
     getRestrictedLabel,
+    getRowFavorite,
     isModelRestricted,
     item,
     newLabel,
@@ -114,6 +118,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
                 className={cx(
                   menuSharedStyles.item,
                   styles.rowTrigger,
+                  FAVORITE_ROW_MARKER,
                   isActive && styles.menuItemActive,
                   disabledReason && styles.rowDisabled,
                 )}
@@ -134,6 +139,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
                   activeEffortLabel={activeSecondaryText}
                   badge={item.type === 'featured-model-item' ? item.badge : undefined}
                   disabled={!!disabledReason}
+                  favorite={getRowFavorite?.(item.model.id, item.provider.id)}
                   isActive={isActive}
                   model={item.model}
                   newLabel={newLabel}
@@ -146,7 +152,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
                 />
               </DropdownMenuSubmenuTrigger>
               <DropdownMenuPortal>
-                <DropdownMenuPositioner anchor={null} placement="right" sideOffset={12}>
+                <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={12}>
                   <DropdownMenuPopup className={styles.detailPopup}>
                     {disabledReason && <DisabledModelReason reason={disabledReason} />}
                     <ModelDetailPanel model={item.model.id} provider={item.provider.id} />
@@ -178,6 +184,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
                 className={cx(
                   menuSharedStyles.item,
                   styles.rowTrigger,
+                  FAVORITE_ROW_MARKER,
                   isActive && styles.menuItemActive,
                   disabledReason && styles.rowDisabled,
                 )}
@@ -197,6 +204,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
                 <ModelRowRender
                   activeEffortLabel={activeSecondaryText}
                   disabled={!!disabledReason}
+                  favorite={getRowFavorite?.(item.data.model.id, singleProvider.id)}
                   isActive={isActive}
                   model={item.data.model}
                   newLabel={newLabel}
@@ -210,7 +218,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
                 />
               </DropdownMenuSubmenuTrigger>
               <DropdownMenuPortal>
-                <DropdownMenuPositioner anchor={null} placement="right" sideOffset={16}>
+                <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={16}>
                   <DropdownMenuPopup className={styles.detailPopup}>
                     {disabledReason && <DisabledModelReason reason={disabledReason} />}
                     <ModelDetailPanel model={item.data.model.id} provider={singleProvider.id} />
@@ -231,6 +239,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
               data={item.data}
               getDisabledReason={getDisabledReason}
               getRestrictedLabel={getRestrictedLabel}
+              getRowFavorite={getRowFavorite}
               isModelRestricted={isModelRestricted}
               newLabel={newLabel}
               onBeforeModelSelect={onBeforeModelSelect}

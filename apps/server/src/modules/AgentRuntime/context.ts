@@ -1,4 +1,4 @@
-import { type AgentState } from '@lobechat/agent-runtime';
+import { type AgentState, type SandboxContextSnapshot } from '@lobechat/agent-runtime';
 import type { SkillIndexSnapshot } from '@lobechat/context-engine';
 import type { AgentDocumentIndexSnapshot } from '@lobechat/context-engine/agent-document';
 import {
@@ -59,6 +59,14 @@ export interface RuntimeExecutorContext {
    * the same index and change notes and keep the prompt-cache prefix.
    */
   bindAgentDocumentIndex?: (snapshot: AgentDocumentIndexSnapshot) => void;
+  /**
+   * Receives the sandbox-context snapshot a step pinned (the run's first step,
+   * a mid-run compression, or a fact resolved for the first time).
+   * `executeStep` writes it into `binding.sandboxContext` of the state it
+   * saves, so later steps render the same cloud-sandbox prompt blocks and keep
+   * the prompt-cache prefix.
+   */
+  bindSandboxContext?: (snapshot: SandboxContextSnapshot) => void;
   /**
    * Receives the skill-index snapshot a step pinned (the run's first step, or
    * a mid-run compression). `executeStep` writes it into `binding.skillIndex`

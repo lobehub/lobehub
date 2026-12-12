@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { useTaskStore } from '@/store/task';
 
@@ -81,7 +82,7 @@ interface TaskPriorityTagProps {
 }
 
 const TaskPriorityTag = memo<TaskPriorityTagProps>(
-  ({ children, disableDropdown, onChange, size = 16, priority, taskIdentifier }) => {
+  ({ children, disableDropdown, onChange, size = ICON_SIZE.md, priority, taskIdentifier }) => {
     const [loading, setLoading] = useState(false);
     const [open, setOpen] = useState(false);
     const { t } = useTranslation('chat');
@@ -137,12 +138,7 @@ const TaskPriorityTag = memo<TaskPriorityTagProps>(
           const isCurrent = level === currentLevel;
           return {
             extra: renderMenuExtra(String(index + 1), isCurrent),
-            icon: (
-              <IconRender
-                color={isUrgentLevel ? cssVar.orange : cssVar.colorTextSecondary}
-                size={16}
-              />
-            ),
+            icon: <IconRender color={isUrgentLevel ? cssVar.orange : cssVar.colorTextSecondary} />,
             key,
             label: t(`taskDetail.${value.labelKey}` as never, { defaultValue: value.label }),
             onClick: ({ domEvent }: MenuInfo) => {

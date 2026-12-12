@@ -4,6 +4,9 @@ import { Block, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import type { LucideIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 
+import { useDensityTokens } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
+
 import AccordionArrowIcon from '../shared/AccordionArrowIcon';
 
 interface TaskSectionHeaderProps {
@@ -25,11 +28,14 @@ interface TaskSectionHeaderProps {
  */
 const TaskSectionHeader = memo<TaskSectionHeaderProps>(
   ({ count, extra, icon, isOpen = true, onToggle, title }) => {
+    const { smallIconSize } = useDensityTokens();
     const hasCount = count !== undefined && count !== null && count !== false && count !== '';
     const content = (
       <>
-        <Icon color={cssVar.colorTextDescription} icon={icon} size={16} />
-        <Text weight={500}>{title}</Text>
+        <Icon color={cssVar.colorTextDescription} icon={icon} size={smallIconSize} />
+        <Text color={cssVar.colorTextSecondary} style={{ fontSize: 'inherit' }} weight={600}>
+          {title}
+        </Text>
         {hasCount &&
           (typeof count === 'string' || typeof count === 'number' ? (
             <Text color={cssVar.colorTextDescription} fontSize={12}>
@@ -54,8 +60,14 @@ const TaskSectionHeader = memo<TaskSectionHeaderProps>(
         paddingBlock={4}
         paddingInline={8}
         role={'button'}
-        style={{ cursor: 'pointer', marginInlineStart: -8, minWidth: 0, width: 'fit-content' }}
         variant={'borderless'}
+        style={{
+          cursor: 'pointer',
+          fontSize: densityVars.fontSize,
+          marginInlineStart: -8,
+          minWidth: 0,
+          width: 'fit-content',
+        }}
         onClick={onToggle}
       >
         {content}
@@ -67,7 +79,7 @@ const TaskSectionHeader = memo<TaskSectionHeaderProps>(
         gap={8}
         paddingBlock={4}
         paddingInline={8}
-        style={{ marginInlineStart: -8, minWidth: 0 }}
+        style={{ fontSize: densityVars.fontSize, marginInlineStart: -8, minWidth: 0 }}
       >
         {content}
       </Flexbox>

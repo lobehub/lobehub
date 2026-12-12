@@ -283,9 +283,40 @@ export const buildManagedCodexConfig = (userConfig: string | undefined) => {
   return `${CODEX_CREDENTIAL_STORE_PIN}\n${kept.join('\n').replace(/^\n+/, '')}`.trimEnd() + '\n';
 };
 
+/** The provider id a Codex relay run is pointed at in its managed config. */
+export const CODEX_RELAY_PROVIDER_ID = 'lobehub_relay';
+
+/** A model relay a Codex run uses instead of a login (see `AgentRunOpenAIRelaySecret`). */
+export interface CodexRelayProvider {
+  /** Relay API root, already validated (HTTPS, or HTTP to loopback; no credentials or query). */
+  baseUrl: string;
+  /** Env variable the run token is passed in; the config names it, never holds it. */
+  envKey: string;
+}
+
+/**
+ * The managed config of a relay run: the user's settings without their auth and provider keys
+ * (`buildManagedCodexConfig`), with the relay selected as the run's only provider.
+ */
+export const buildCodexRelayConfig = (userConfig: string | undefined, relay: CodexRelayProvider) =>
+  [
+    // Top-level keys must precede the first table.
+    `model_provider = "${CODEX_RELAY_PROVIDER_ID}"`,
+    buildManagedCodexConfig(userConfig).trimEnd(),
+    '',
+    `[model_providers.${CODEX_RELAY_PROVIDER_ID}]`,
+    'name = "LobeHub"',
+    `base_url = ${JSON.stringify(relay.baseUrl)}`,
+    `env_key = ${JSON.stringify(relay.envKey)}`,
+    'wire_api = "responses"',
+    '',
+  ].join('\n');
+
 export const seedCodexProfile = async (
   managedHome: string,
   { env, homeDir = os.homedir() }: SeedProfileOptions,
+  /** Point the profile at a model relay instead of the `auth.json` login. */
+  relay?: CodexRelayProvider,
 ) => {
   const configured = env.CODEX_HOME?.trim();
   const userHome =
@@ -295,7 +326,10 @@ export const seedCodexProfile = async (
     () => undefined,
   );
   // Not best-effort: without the pin a keyring default could hide auth.json.
-  await writePrivate(path.join(managedHome, 'config.toml'), buildManagedCodexConfig(userConfig));
+  await writePrivate(
+    path.join(managedHome, 'config.toml'),
+    relay ? buildCodexRelayConfig(userConfig, relay) : buildManagedCodexConfig(userConfig),
+  );
 
   await linkEntries(userHome, managedHome, CODEX_LINKED_ENTRIES);
 };

@@ -10,6 +10,7 @@ import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
+import { useDensityTokens } from '@/styles/density';
 
 interface FieldProps {
   children: ReactNode;
@@ -17,13 +18,19 @@ interface FieldProps {
   label: string;
 }
 
-const Field = memo<FieldProps>(({ label, hint, children }) => (
-  <Flexbox gap={6}>
-    <Text type={'secondary'}>{label}</Text>
-    {children}
-    {hint}
-  </Flexbox>
-));
+const Field = memo<FieldProps>(({ label, hint, children }) => {
+  const tokens = useDensityTokens();
+
+  return (
+    <Flexbox gap={tokens.spaceXs}>
+      <Text fontSize={tokens.fontSize} lineHeight={`${tokens.lineHeight}px`} type={'secondary'}>
+        {label}
+      </Text>
+      {children}
+      {hint}
+    </Flexbox>
+  );
+});
 
 /** The field values and setters both the edit and the create form expose. */
 export interface IdentityFieldsForm {
@@ -45,12 +52,10 @@ interface IdentityFieldsProps {
   /** Focus the name when the form appears; off where the form is part of a page. @default true */
   autoFocus?: boolean;
   form: IdentityFieldsForm;
+  /** Creation only asks for a name; the profile owns the other fields. */
+  nameOnly?: boolean;
   /** Overrides the slug placeholder, e.g. to say an empty slug is generated. */
   slugPlaceholder?: string;
-  /** Show the description; off where it is left for later. @default true */
-  withDescription?: boolean;
-  /** Show the slug; off where an empty slug is generated. @default true */
-  withSlug?: boolean;
 }
 
 /** Matches the `agents.description` column width. */
@@ -58,14 +63,7 @@ const DESCRIPTION_MAX_LENGTH = 1000;
 
 /** Name / role / description / slug, shared by the edit and the create form. */
 const IdentityFields = memo<IdentityFieldsProps>(
-  ({
-    agentId,
-    autoFocus = true,
-    form,
-    slugPlaceholder,
-    withDescription = true,
-    withSlug = true,
-  }) => {
+  ({ agentId, autoFocus = true, form, nameOnly, slugPlaceholder }) => {
     const { t } = useTranslation('setting');
     const locale = useGlobalStore(globalGeneralSelectors.currentLanguage);
     const { setName } = form;
@@ -84,24 +82,30 @@ const IdentityFields = memo<IdentityFieldsProps>(
       setName(randomAgentName(locale, takenNames));
     }, [agentId, locale, setName]);
 
+    const nameField = (
+      <Field label={t('settingAgent.personalName.label')}>
+        <Input
+          aria-label={t('settingAgent.personalName.label')}
+          autoFocus={autoFocus}
+          placeholder={t('settingAgent.personalName.placeholder')}
+          value={form.name}
+          suffix={
+            <ActionIcon
+              icon={DicesIcon}
+              size={'small'}
+              title={t('settingAgent.personalName.roll')}
+              onClick={rollName}
+            />
+          }
+          onChange={(e) => form.setName(e.target.value)}
+        />
+      </Field>
+    );
+    if (nameOnly) return nameField;
+
     return (
       <>
-        <Field label={t('settingAgent.personalName.label')}>
-          <Input
-            autoFocus={autoFocus}
-            placeholder={t('settingAgent.personalName.placeholder')}
-            value={form.name}
-            suffix={
-              <ActionIcon
-                icon={DicesIcon}
-                size={'small'}
-                title={t('settingAgent.personalName.roll')}
-                onClick={rollName}
-              />
-            }
-            onChange={(e) => form.setName(e.target.value)}
-          />
-        </Field>
+        {nameField}
         <Field label={t('settingAgent.role.label')}>
           <Input
             placeholder={t('settingAgent.role.placeholder')}
@@ -111,29 +115,27 @@ const IdentityFields = memo<IdentityFieldsProps>(
         </Field>
         {/* Other agents read this when they list agents to pick a teammate, so
           the hint says who the text is for. */}
-        {withDescription && (
-          <Field
-            label={t('settingAgent.description.label')}
-            hint={
-              <Text style={{ fontSize: 12 }} type={'secondary'}>
-                {t('settingAgent.description.hint')}
-              </Text>
-            }
-          >
-            <TextArea
-              autoSize={{ maxRows: 6, minRows: 2 }}
-              maxLength={DESCRIPTION_MAX_LENGTH}
-              placeholder={t('settingAgent.description.inputPlaceholder')}
-              value={form.description}
-              onChange={(e) => form.setDescription(e.target.value)}
-            />
-          </Field>
-        )}
+        <Field
+          label={t('settingAgent.description.label')}
+          hint={
+            <Text style={{ fontSize: 12 }} type={'secondary'}>
+              {t('settingAgent.description.hint')}
+            </Text>
+          }
+        >
+          <TextArea
+            autoSize={{ maxRows: 6, minRows: 2 }}
+            maxLength={DESCRIPTION_MAX_LENGTH}
+            placeholder={t('settingAgent.description.inputPlaceholder')}
+            value={form.description}
+            onChange={(e) => form.setDescription(e.target.value)}
+          />
+        </Field>
         {/* A builtin agent's identifier is not an editable field at all, so it is
           not dressed as one: a disabled input still reads as "a control you
           can't use right now" and needs a sentence explaining itself. Rendering
           the bare marker states the fact and needs no caption. */}
-        {!withSlug ? null : form.slugLocked ? (
+        {form.slugLocked ? (
           <Field label={t('settingAgent.slug.label')}>
             <Text code style={{ alignSelf: 'flex-start', color: cssVar.colorTextSecondary }}>
               <span style={{ color: cssVar.colorTextTertiary }}>@</span>

@@ -1,3 +1,4 @@
+import { type FavoriteModel, favoriteModelKey } from '@lobechat/types';
 import { modelMappings } from '@lobehub/icons';
 import dayjs from 'dayjs';
 import { useMemo } from 'react';
@@ -40,8 +41,7 @@ const getModelSeries = (modelId: string): unknown => {
 };
 
 /**
- * Pins at most {@link MAX_PINNED_NEW_MODELS} new models to the top and keeps the remaining items
- * in catalog order.
+ * Picks at most {@link MAX_PINNED_NEW_MODELS} new models to list ahead of the rest.
  *
  * The pinned models are chosen newest-first, so a busy week keeps today's launch over one from
  * days earlier. They are then grouped by vendor series: series are ordered by their newest model,
@@ -50,9 +50,9 @@ const getModelSeries = (modelId: string): unknown => {
  * first and Claude Sonnet 5.5 fourth); ordering purely by `displayOrder` would let whichever
  * vendor sits earliest in the catalog outrank a newer launch.
  *
- * Items flagged by `isLast` sink below everything else and are never pinned.
+ * Items flagged by `isLast` are never pinned.
  */
-const sortWithPinnedNewModels = <T>(
+const pickPinnedNewModels = <T>(
   items: T[],
   getModel: (item: T) => { id: string; releasedAt?: string },
   isLast?: (item: T) => boolean,
@@ -72,34 +72,70 @@ const sortWithPinnedNewModels = <T>(
     seriesNewest.set(series, Math.max(seriesNewest.get(series) ?? 0, releasedAtOf(item)));
   }
   // Same-newness series fall back to catalog order via stable sort.
-  const pinned = items
+  return items
     .filter((item) => pinnedSet.has(item))
     .toSorted(
       (a, b) =>
         seriesNewest.get(getModelSeries(getModel(b).id))! -
         seriesNewest.get(getModelSeries(getModel(a).id))!,
     );
+};
 
-  const rest = items.filter((item) => !pinnedSet.has(item));
+/**
+ * Orders a list: pinned new models first, then starred models, then the rest in catalog order,
+ * with `isLast` items at the bottom even when starred. New models stay above stars so a launch
+ * still reaches the top of a list the user has starred models in.
+ */
+const sortModels = <T>(
+  items: T[],
+  getModel: (item: T) => { id: string; releasedAt?: string },
+  { isLast, isStarred }: { isLast?: (item: T) => boolean; isStarred?: (item: T) => boolean } = {},
+): T[] => {
+  const pinned = pickPinnedNewModels(items, getModel, isLast);
+  const pinnedSet = new Set(pinned);
+  const rank = (item: T) => (isLast?.(item) ? 2 : isStarred?.(item) ? 0 : 1);
 
   return [
     ...pinned,
-    ...(isLast ? rest.toSorted((a, b) => Number(isLast(a)) - Number(isLast(b))) : rest),
+    ...items.filter((item) => !pinnedSet.has(item)).toSorted((a, b) => rank(a) - rank(b)),
   ];
 };
+
+/**
+ * Rail tab listing exactly the models the user starred, across every provider. Not a valid
+ * provider id (provider ids are kebab-case), so it never collides with a
+ * custom provider.
+ */
+export const FAVORITES_TAB = '__favorites__';
 
 type SortModelLast = (modelId: string, providerId: string) => boolean;
 
 interface ProviderCatalogOptions {
+  /**
+   * Models the user starred. Set to offer the Favorites tab and star order; `undefined` (the
+   * generation lists) leaves both out.
+   */
+  favoriteModels?: FavoriteModel[];
   /** Models listed first in their provider's list, ahead of the pinned new models. */
   featuredModels?: FeaturedModel[];
   sortModelLast?: SortModelLast;
 }
 
 interface ListViewOptions {
-  /** Provider of the current model, which opens when the caller has not picked one. */
+  /**
+   * Provider of the current model, which opens when the caller has not picked a tab that still
+   * lists models and no starred model is listed.
+   */
   currentProvider?: string;
-  /** Rail provider the caller picked. Ignored while searching, which spans every provider. */
+  /**
+   * Rail tab picked in an earlier opening of the panel, used when {@link provider} is unset. Unlike
+   * a current pick, a saved Favorites pick does not keep the tab without stars.
+   */
+  lastProvider?: string;
+  /**
+   * Rail tab the caller picked in the open panel: a provider id or {@link FAVORITES_TAB}. Ignored
+   * while searching, which spans every provider, and when the tab no longer lists models.
+   */
   provider?: string;
   searchKeyword?: string;
 }
@@ -107,8 +143,18 @@ interface ListViewOptions {
 export type BuildListItemsOptions = ProviderCatalogOptions & ListViewOptions;
 
 export interface ModelListView {
-  /** The provider whose models `items` lists; `undefined` while searching. */
+  /**
+   * The rail tab whose models `items` lists, a provider id or {@link FAVORITES_TAB};
+   * `undefined` while searching.
+   */
   activeProvider?: string;
+  /** In the Favorites tab, whether the user has no star listed, for the empty-state hint. */
+  favoritesEmpty?: boolean;
+  /**
+   * Whether the rail offers the Favorites tab: only while a starred model is listed, or while the
+   * open panel shows it, so taking back the last star leaves its empty state in place.
+   */
+  hasFavoritesTab: boolean;
   items: ListItem[];
   /** Rail entries: every provider with at least one listed model, lobehub first. */
   providers: ProviderSummary[];
@@ -121,7 +167,13 @@ type FeaturedListItem = Extract<ListItem, { type: 'featured-model-item' }>;
  * Built once per catalog, so typing and switching providers only filter or look it up.
  */
 export interface ProviderCatalog {
+  /**
+   * Starred models, featured ones included, in rail order, then each provider's list order;
+   * `undefined` without the tab.
+   */
+  favoriteItems?: ListItem[];
   featuredItems: FeaturedListItem[];
+  isFavorite: (modelId: string, providerId: string) => boolean;
   isFeatured: (modelId: string, providerId: string) => boolean;
   /** Each rail provider's list, keyed by provider id. */
   lists: Map<string, ListItem[]>;
@@ -147,7 +199,7 @@ const toProviderSummary = ({
 /** Returns `undefined` when no provider has a model to list. */
 export const buildProviderCatalog = (
   sourceList: EnabledProviderWithModels[],
-  { featuredModels = [], sortModelLast }: ProviderCatalogOptions = {},
+  { favoriteModels, featuredModels = [], sortModelLast }: ProviderCatalogOptions = {},
 ): ProviderCatalog | undefined => {
   // The enabled lists already drop providers without models of the list's type; a host passing
   // its own list may not, and a rail of empty providers would leave a blank panel.
@@ -155,6 +207,11 @@ export const buildProviderCatalog = (
 
   const isFeatured = (modelId: string, providerId: string) =>
     featuredModels.some((item) => item.modelId === modelId && item.providerId === providerId);
+  const favoriteKeys = new Set(
+    favoriteModels?.map((item) => favoriteModelKey(item.provider, item.model)),
+  );
+  const isFavorite = (modelId: string, providerId: string) =>
+    favoriteKeys.has(favoriteModelKey(providerId, modelId));
   const featuredItems = featuredModels.flatMap((featured): FeaturedListItem[] => {
     const provider = sourceList.find((item) => item.id === featured.providerId);
     const model = provider?.children.find((item) => item.id === featured.modelId);
@@ -170,10 +227,12 @@ export const buildProviderCatalog = (
 
   const listOf = (providerItem: EnabledProviderWithModels): ListItem[] => {
     const summary = toProviderSummary(providerItem);
-    const models = sortWithPinnedNewModels(
+    const isLast =
+      sortModelLast && ((model: { id: string }) => sortModelLast(model.id, providerItem.id));
+    const models = sortModels(
       providerItem.children.filter((model) => !isFeatured(model.id, providerItem.id)),
       (model) => model,
-      sortModelLast && ((model) => sortModelLast(model.id, providerItem.id)),
+      { isLast, isStarred: (model) => isFavorite(model.id, providerItem.id) },
     );
 
     return [
@@ -194,16 +253,66 @@ export const buildProviderCatalog = (
     .filter((providerItem) => lists.has(providerItem.id))
     .map(toProviderSummary);
 
-  return { featuredItems, isFeatured, lists, providers, sortModelLast, sortedProviders };
+  const favoriteItems =
+    favoriteModels &&
+    providers.flatMap(({ id }) =>
+      (lists.get(id) ?? []).filter((item) => {
+        const { model, provider } = getItemModel(item);
+        return isFavorite(model, provider);
+      }),
+    );
+
+  return {
+    favoriteItems,
+    featuredItems,
+    isFavorite,
+    isFeatured,
+    lists,
+    providers,
+    sortModelLast,
+    sortedProviders,
+  };
+};
+
+/** Model and provider ids of a provider-list row, which always holds a single provider. */
+const getItemModel = (item: ListItem): { model: string; provider: string } => {
+  switch (item.type) {
+    case 'featured-model-item': {
+      return { model: item.model.id, provider: item.provider.id };
+    }
+    case 'model-item-single':
+    case 'model-item-multiple': {
+      return { model: item.data.model.id, provider: item.data.providers[0]?.id ?? '' };
+    }
+    case 'no-provider': {
+      return { model: '', provider: '' };
+    }
+  }
 };
 
 export const buildListView = (
   catalog: ProviderCatalog | undefined,
-  { currentProvider, provider: pickedProvider, searchKeyword = '' }: ListViewOptions = {},
+  {
+    currentProvider,
+    lastProvider,
+    provider: pickedProvider,
+    searchKeyword = '',
+  }: ListViewOptions = {},
 ): ModelListView => {
-  if (!catalog) return { items: [{ type: 'no-provider' }], providers: [] };
+  if (!catalog) return { hasFavoritesTab: false, items: [{ type: 'no-provider' }], providers: [] };
 
-  const { featuredItems, isFeatured, lists, providers, sortModelLast, sortedProviders } = catalog;
+  const {
+    favoriteItems,
+    featuredItems,
+    isFavorite,
+    isFeatured,
+    lists,
+    providers,
+    sortModelLast,
+    sortedProviders,
+  } = catalog;
+  const hasFavoritesTab =
+    !!favoriteItems && (favoriteItems.length > 0 || pickedProvider === FAVORITES_TAB);
   const keyword = searchKeyword.toLowerCase().trim();
   const matchesSearch = (text: string): boolean => !keyword || text.toLowerCase().includes(keyword);
 
@@ -224,12 +333,15 @@ export const buildListView = (
         entry.providers.push(toProviderSummary(providerItem));
       }
     }
-    const sorted = sortWithPinnedNewModels(
-      [...modelMap.values()],
-      (item) => item.model,
+    const isLast =
       sortModelLast &&
-        ((item) => item.providers.every((provider) => sortModelLast(item.model.id, provider.id))),
-    );
+      ((item: ModelWithProviders) =>
+        item.providers.every((provider) => sortModelLast(item.model.id, provider.id)));
+    const sorted = sortModels([...modelMap.values()], (item) => item.model, {
+      isLast,
+      // Same provider as the row's star: the one a click on a merged row picks.
+      isStarred: (item) => !!item.providers[0] && isFavorite(item.model.id, item.providers[0].id),
+    });
 
     return {
       items: [
@@ -239,16 +351,41 @@ export const buildListView = (
         ),
         ...sorted.map(toListItem),
       ],
+      hasFavoritesTab,
+      providers,
+    };
+  }
+
+  // A pick whose tab is gone (a disabled provider, Favorites without stars, or Favorites in a
+  // generation list) counts as no pick, so the panel falls back to the current model's provider.
+  const pick = pickedProvider ?? lastProvider;
+  const picked =
+    pick === FAVORITES_TAB
+      ? hasFavoritesTab
+        ? pick
+        : undefined
+      : pick && lists.has(pick)
+        ? pick
+        : undefined;
+
+  // A tab the user picked stays open even when its last star is taken back, so the row does not
+  // jump away under the cursor; unpicked, the panel opens on the stars when any is listed.
+  if (favoriteItems && hasFavoritesTab && (picked === FAVORITES_TAB || !picked)) {
+    return {
+      activeProvider: FAVORITES_TAB,
+      hasFavoritesTab,
+      favoritesEmpty: favoriteItems.length === 0,
+      items: favoriteItems,
       providers,
     };
   }
 
   const activeProvider =
-    [pickedProvider, currentProvider].find((id): id is string => !!id && lists.has(id)) ??
-    providers[0]?.id;
+    picked ?? (currentProvider && lists.has(currentProvider) ? currentProvider : providers[0]?.id);
 
   return {
     activeProvider,
+    hasFavoritesTab,
     items: (activeProvider && lists.get(activeProvider)) || [],
     providers,
   };
@@ -274,16 +411,24 @@ export const useBuildListItems = (
   enabledList: EnabledProviderWithModels[],
   options: BuildListItemsOptions,
 ): ModelListView => {
-  const { currentProvider, featuredModels, provider, searchKeyword, sortModelLast } = options;
+  const {
+    currentProvider,
+    favoriteModels,
+    featuredModels,
+    lastProvider,
+    provider,
+    searchKeyword,
+    sortModelLast,
+  } = options;
 
   // Sorting every provider's models is the expensive part; keep it out of the per-keystroke memo.
   const catalog = useMemo(
-    () => buildProviderCatalog(enabledList, { featuredModels, sortModelLast }),
-    [enabledList, featuredModels, sortModelLast],
+    () => buildProviderCatalog(enabledList, { favoriteModels, featuredModels, sortModelLast }),
+    [enabledList, favoriteModels, featuredModels, sortModelLast],
   );
 
   return useMemo(
-    () => buildListView(catalog, { currentProvider, provider, searchKeyword }),
-    [catalog, currentProvider, provider, searchKeyword],
+    () => buildListView(catalog, { currentProvider, lastProvider, provider, searchKeyword }),
+    [catalog, currentProvider, lastProvider, provider, searchKeyword],
   );
 };

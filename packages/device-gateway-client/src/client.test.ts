@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GatewayClient } from './client';
+import { HttpsProxyAgent } from 'https-proxy-agent';
 
 // Flag to control mock WS behavior
 let mockWsShouldThrow = false;
@@ -1106,6 +1107,48 @@ describe('GatewayClient', () => {
 
       expect(client.connectionStatus).toBe('disconnected');
       expect(disconnectedCb).toHaveBeenCalled();
+    });
+  });
+
+  describe('HTTPS_PROXY support', () => {
+    const savedEnv: Record<string, string | undefined> = {};
+
+    beforeEach(() => {
+      for (const key of ['HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy']) {
+        savedEnv[key] = process.env[key];
+        delete process.env[key];
+      }
+    });
+
+    afterEach(() => {
+      for (const [key, val] of Object.entries(savedEnv)) {
+        if (val === undefined) delete process.env[key];
+        else process.env[key] = val;
+      }
+    });
+
+    it('attaches an HttpsProxyAgent when HTTPS_PROXY is set', () => {
+      process.env.HTTPS_PROXY = 'http://proxy.internal:3128';
+      client.connect();
+
+      const opts = mockWsInstances.at(-1)?.options as { agent?: unknown } | undefined;
+      expect(opts?.agent).toBeInstanceOf(HttpsProxyAgent);
+    });
+
+    it('omits agent when HTTPS_PROXY is unset', () => {
+      client.connect();
+
+      const opts = mockWsInstances.at(-1)?.options as { agent?: unknown } | undefined;
+      expect(opts?.agent).toBeUndefined();
+    });
+
+    it('omits agent when gateway host matches NO_PROXY', () => {
+      process.env.HTTPS_PROXY = 'http://proxy.internal:3128';
+      process.env.NO_PROXY = 'gateway.test.com';
+      client.connect();
+
+      const opts = mockWsInstances.at(-1)?.options as { agent?: unknown } | undefined;
+      expect(opts?.agent).toBeUndefined();
     });
   });
 });

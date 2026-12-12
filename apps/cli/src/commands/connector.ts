@@ -4,6 +4,7 @@ import { isLocalOrPrivateUrl } from '@lobechat/utils/url';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
+import { getChannelApi } from '../api/channel';
 import { getTrpcClient } from '../api/client';
 import { resolveServerUrl } from '../settings';
 import { confirm, outputJson, printTable, truncate } from '../utils/format';
@@ -299,7 +300,9 @@ export const confirmSharedStdioCommand: ConfirmLocalCommand = async (detail, par
 /**
  * Refresh a connector's tools. Server-reachable connectors use
  * `connector.syncTools`; machine-local ones are listed on this machine and
- * reported through `connector.syncToolsFromClientById`.
+ * reported through `connector.syncToolsFromClientById`. One with no MCP server
+ * (a marketplace-hosted or built-in integration) has nothing to list, so no
+ * request is made.
  */
 export async function syncConnectorTools(
   client: TrpcClient,
@@ -307,6 +310,12 @@ export async function syncConnectorTools(
   connector: ConnectorEndpoint,
   options: { confirmLocalCommand?: ConfirmLocalCommand } = {},
 ): Promise<{ local: boolean; toolCount: number }> {
+  if (!connector.mcpServerUrl && connector.mcpConnectionType !== 'stdio') {
+    throw new Error(
+      'This connector has no MCP server URL to refresh tools from: its tools are provided by the marketplace or a built-in integration. Refresh it in the LobeHub app instead.',
+    );
+  }
+
   if (!isMachineLocalConnector(connector)) {
     const { toolCount } = await client.connector.syncTools.mutate({ id });
     return { local: false, toolCount };
@@ -529,10 +538,10 @@ export function registerConnectorCommand(program: Command) {
           fail(new Error('--auth must be none or oauth'));
         if ((options.name || options.auth) && !options.url)
           fail(new Error('--name and --auth only apply with --url'));
-        const client = await getTrpcClient();
+        const channel = await getChannelApi();
         let result: { messageId: string; name: string; source: string };
         try {
-          result = await client.channel.requestConnector.mutate({
+          result = await channel.requestConnector.mutate({
             auth: options.auth as 'none' | 'oauth' | undefined,
             identifier,
             name: options.name,

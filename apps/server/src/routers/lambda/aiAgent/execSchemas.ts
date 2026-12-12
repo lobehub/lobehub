@@ -192,6 +192,11 @@ export const ExecAgentFieldsSchema = z.object({
       taskId: z.string().nullish(),
       threadId: z.string().nullish(),
       topicId: z.string().nullish(),
+      /**
+       * The Goal the Goal page side conversation is opened on: the server
+       * builds the goal overview from it for built-in and external agents.
+       */
+      viewedGoal: z.object({ goalId: z.string() }).optional(),
     })
     .optional(),
   /** Whether to auto-start execution after creating operation */
@@ -208,6 +213,12 @@ export const ExecAgentFieldsSchema = z.object({
   requireDevice: z.boolean().optional(),
   /** Current desktop device hint, honored only for an effective local target */
   localDeviceId: z.string().optional(),
+  /**
+   * The device the user sends from (the desktop app's gateway device id), for
+   * any target. Stamped on the user message when the sender owns it; the
+   * `auto` target prefers it while it is online.
+   */
+  sourceDeviceId: z.string().max(64).optional(),
   /** Optional existing message IDs to include in context */
   existingMessageIds: z.array(z.string()).optional().default([]),
   /** File IDs of already-uploaded attachments to attach to the new user message */
@@ -337,6 +348,9 @@ export const ExecAgentFieldsSchema = z.object({
     .string()
     .refine((value) => value !== RequestTrigger.Bot, {
       message: 'The bot trigger is reserved for authenticated server-side bot ingress',
+    })
+    .refine((value) => value !== RequestTrigger.Webhook, {
+      message: 'The webhook trigger is reserved for server-side webhook ingress',
     })
     .optional(),
   /**

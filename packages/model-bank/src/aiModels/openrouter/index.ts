@@ -1,7 +1,9 @@
 import type { AIChatModelCard } from '../../types/aiModel';
+import { openrouterCnVendorModels } from './cnVendors';
 import { openrouterDecisionModels } from './decision';
 import { openrouterGoogleModels } from './google';
 import { openrouterGpt62Models } from './gpt62';
+import { openrouterGpt63Models } from './gpt63';
 import { openrouterLegacyChatModels } from './legacyChat';
 
 // https://openrouter.ai/docs/api-reference/list-available-models
@@ -109,7 +111,9 @@ const openrouterChatModels: AIChatModelCard[] = [
     settings: { extendParams: ['disableContextCaching'], searchImpl: 'params' },
     type: 'chat',
   },
+  ...openrouterGpt63Models,
   ...openrouterGpt62Models,
+  ...openrouterCnVendorModels,
   {
     abilities: {
       functionCall: true,

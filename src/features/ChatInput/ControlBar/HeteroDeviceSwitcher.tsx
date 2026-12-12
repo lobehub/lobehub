@@ -3,7 +3,7 @@
 import { isDesktop } from '@lobechat/const';
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
 import type { DeviceExecutionTarget, DeviceListItem } from '@lobechat/types';
-import { isManagedCloudDevice } from '@lobechat/types';
+import { agentDisplayName, isManagedCloudDevice } from '@lobechat/types';
 import { Button, Flexbox, Icon, Popover, Tag, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -18,11 +18,14 @@ import {
 import { memo, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
 import InstantSwitch from '@/components/InstantSwitch';
+import { ICON_SIZE } from '@/const/iconSize';
 import { DOWNLOAD_URL } from '@/const/url';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import { useLocalSandboxCapability } from '@/features/ChatInput/hooks/useLocalSandboxCapability';
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
+import { resolveAgentManagedDeviceVisibility } from '@/features/DeviceManager/BindAgent';
 import DeviceLoadMeter, { useDeviceLoad } from '@/features/DeviceManager/DeviceLoadMeter';
 import {
   devicePoolForAgent,
@@ -47,6 +50,7 @@ import { localFileService } from '@/services/electron/localFileService';
 import { useAgentStore } from '@/store/agent';
 import { useDeviceList } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useTopicId } from '../hooks/useTopicId';
 import { formatLockedControlTooltip } from '../utils/lockedControlTooltip';
@@ -57,18 +61,13 @@ import { getDevicePoolStatus } from './devicePoolStatus';
 import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import { LOCAL_SANDBOX_ENTRY_ENABLED } from './localSandboxEntry';
 import OptionRow from './OptionRow';
-import { getManagedDeviceWakeRefusal, reconnectDevice } from './reconnectDevice';
+import { reconnectDevice } from './reconnectDevice';
+import { showManagedDeviceWakeError } from './showManagedDeviceWakeError';
 import { isThisComputerDevice, splitThisComputerDevices } from './thisComputerDevices';
 import { useSandboxNetworkToggle } from './useSandboxNetworkToggle';
 import { useSandboxOptions } from './useSandboxOptions';
 import { isPersistentSelection } from './useSandboxPlacement';
 import { useTopicAwareTargetSelect } from './useTopicAwareTargetSelect';
-
-/** Toast for each wake refusal the user can act on. */
-const WAKE_REFUSAL_MESSAGE_KEYS = {
-  funds: 'heteroAgent.executionTarget.wakeNoDeviceTime',
-  quota: 'heteroAgent.executionTarget.wakeRunningLimit',
-} as const;
 
 const styles = stylex.create({
   button: {
@@ -115,7 +114,7 @@ const styles = stylex.create({
     transition: 'color 0.2s',
   },
   empty: {
-    paddingBlock: '8px',
+    paddingBlock: densityTokens['--lobe-density-space-sm'],
     paddingInline: '8px',
     fontSize: '12px',
     color: cssVar.colorTextQuaternary,
@@ -125,7 +124,7 @@ const styles = stylex.create({
     display: 'flex',
     gap: '8px',
     alignItems: 'center',
-    paddingBlock: '6px',
+    paddingBlock: densityTokens['--lobe-density-space-xs'],
     paddingInline: '8px',
     borderRadius: cssVar.borderRadius,
     textDecoration: 'none',
@@ -157,7 +156,7 @@ const styles = stylex.create({
     gap: '6px',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBlock: '4px',
+    paddingBlock: densityTokens['--lobe-density-space2xs'],
     paddingInline: '8px',
   },
   headerInfo: {
@@ -208,12 +207,20 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   const agentWorkspaceId = useAgentStore((s) => s.agentMap[agentId]?.workspaceId);
   const isWorkspaceAgent = Boolean(agentWorkspaceId);
   const agentVisibility = useAgentStore((s) => s.agentMap[agentId]?.visibility);
+  const agentDefaultDeviceName = useAgentStore((s) =>
+    s.agentMap[agentId] ? agentDisplayName(s.agentMap[agentId], '') || undefined : undefined,
+  );
   // The stored (shared) policy, not the effective one: the effective config
   // drops the policy for a private Agent's owner, for whom it is dormant.
   const sharedSelectionPolicy = useAgentStore(
     (s) => s.agentMap[agentId]?.agencyConfig?.executionTargetSelectionPolicy,
   );
   const { canManageAgent } = useAgentManagementAccess(agentId);
+  const createManagedVisibility = resolveAgentManagedDeviceVisibility({
+    agentVisibility,
+    canManageAgent,
+    isWorkspaceAgent,
+  });
 
   // Shared config merged with the caller's per-agent override —
   // the hook eagerly fetches the `workspaceUserSettings` bucket on mount so
@@ -282,21 +289,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         if (outcome === 'starting') toast.info(t('heteroAgent.executionTarget.wakeStarting'));
       } catch (error) {
         console.error('Device reconnect failed:', error);
-        const refusal = managed ? getManagedDeviceWakeRefusal(error) : undefined;
-        toast.error(
-          t(
-            refusal
-              ? WAKE_REFUSAL_MESSAGE_KEYS[refusal]
-              : managed
-                ? 'heteroAgent.executionTarget.wakeFailed'
-                : 'heteroAgent.executionTarget.reconnectFailed',
-          ),
-        );
+        if (managed) showManagedDeviceWakeError(error, t, navigate);
+        else toast.error(t('heteroAgent.executionTarget.reconnectFailed'));
       } finally {
         setReconnectingDeviceId(undefined);
       }
     },
-    [localMachineDeviceIds, refreshDevices, t],
+    [localMachineDeviceIds, navigate, refreshDevices, t],
   );
 
   // A member's explicit target override may resolve `local`; without one the
@@ -477,7 +476,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     },
   );
   const { personal, privateWorkspace, workspace } = groupExecutionTargetDevices(otherDevices);
-  const privateDevices = isWorkspaceAgent ? privateWorkspace : [];
+  const privateDevices = isWorkspaceAgent
+    ? privateWorkspace.filter((d) => !isManagedCloudDevice(d))
+    : [];
   // A manager's pick on a published fixed Agent writes the shared contract,
   // which the server only accepts with a public device
   // (`FixedAgentRequiresPublicWorkspaceDevice`): say so on the rows rather
@@ -493,7 +494,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       ? t('setting:settingAgent.devicePolicy.privateDeviceFixed')
       : undefined;
   const workspaceDevices = isWorkspaceAgent ? workspace : [];
+  const workspaceCloudDevices = isWorkspaceAgent
+    ? [...privateWorkspace, ...workspace].filter(isManagedCloudDevice)
+    : [];
+  const workspaceOwnDevices = workspaceDevices.filter((d) => !isManagedCloudDevice(d));
   const personalOnlyDevices = isWorkspaceAgent ? [] : personal;
+  const personalCloudDevices = personalOnlyDevices.filter(isManagedCloudDevice);
+  const personalOwnDevices = personalOnlyDevices.filter((d) => !isManagedCloudDevice(d));
   // Workspace agents always render the Private / Workspace group split (even
   // when one side is empty — the labels tell the user which pool they're
   // looking at). Personal mode stays flat.
@@ -514,18 +521,15 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     rowCount: deviceRows.length,
   });
   const isPoolEmpty = poolStatus === 'empty';
+  const hasCloudMachine = deviceRows.some(isManagedCloudDevice);
+  const showCloudMachineCard =
+    !hasCloudMachine && poolStatus !== 'loading' && poolStatus !== 'error';
   // On web with no device, the prominent download card below replaces the small
   // header link — avoid showing the same CTA twice. Workspace agents get the
   // enroll hint instead: downloading the desktop app wouldn't help until the
   // machine is enrolled into the workspace pool.
   const showWebDownloadCard = !isDesktop && !isWorkspaceAgent && isPoolEmpty;
   const showWorkspaceEnrollHint = isWorkspaceAgent && isPoolEmpty;
-  // This machine is never "another device", so a pool holding only its own rows
-  // still gets the hint to connect a second machine.
-  const showNoOtherDevicesHint =
-    isDesktop &&
-    !isWorkspaceAgent &&
-    (isPoolEmpty || (poolStatus === 'devices' && otherDevices.length === 0));
   const isThisComputerBound =
     isDesktop && !!boundDevice && isThisComputerDevice(boundDevice, localMachineDeviceIds);
 
@@ -571,11 +575,17 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     // A fenced run looks identical to an unfenced one until a command fails, so
     // the chip — the only always-visible surface — has to say which it is.
     if (canShowExecutionTargetSelector && localSandboxEnabled) {
-      chipIcon = <Icon icon={ShieldCheckIcon} size={14} />;
+      chipIcon = <Icon icon={ShieldCheckIcon} />;
       chipLabel = t('heteroAgent.executionTarget.localSandbox');
     }
   } else if (chipExecutionTarget === 'device') {
-    chipIcon = <ExecutionTargetIcon devicePlatform={boundDevice?.platform} target={'device'} />;
+    chipIcon = (
+      <ExecutionTargetIcon
+        devicePlatform={boundDevice?.platform}
+        isCloud={!!boundDevice && isManagedCloudDevice(boundDevice)}
+        target={'device'}
+      />
+    );
     chipLabel = canShowExecutionTargetSelector
       ? (boundDevice?.friendlyName ??
         boundDevice?.hostname ??
@@ -633,8 +643,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     d: DeviceListItem,
     {
       blockedReason,
+      showEnroller,
       thisComputer = false,
-    }: { blockedReason?: string; thisComputer?: boolean } = {},
+    }: { blockedReason?: string; showEnroller?: boolean; thisComputer?: boolean } = {},
   ) => (
     <DeviceOptionRow
       active={isActive('device', d.deviceId)}
@@ -644,6 +655,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       // Users pick a machine, not a transport: this one is "This computer".
       label={thisComputer ? t('heteroAgent.executionTarget.local') : undefined}
       reconnecting={reconnectingDeviceId === d.deviceId}
+      showEnroller={showEnroller}
       tags={tagsFor(isActive('device', d.deviceId))}
       onReconnect={() => void handleReconnectDevice(d)}
       onSelect={() => void handleSelect('device', d.deviceId)}
@@ -659,7 +671,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           </span>
           <Tooltip title={t('heteroAgent.executionTarget.infoTooltip')}>
             <span {...stylex.props(styles.headerInfo)}>
-              <Icon icon={InfoIcon} size={12} />
+              <Icon icon={InfoIcon} size={ICON_SIZE.xs} />
             </span>
           </Tooltip>
         </Flexbox>
@@ -672,7 +684,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
               navigate('/settings/devices');
             }}
           >
-            <Icon icon={SettingsIcon} size={11} />
+            <Icon icon={SettingsIcon} />
             <span>{t('heteroAgent.executionTarget.manage')}</span>
           </button>
         ) : (
@@ -682,7 +694,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
             rel="noreferrer"
             target="_blank"
           >
-            <Icon icon={ExternalLinkIcon} size={11} />
+            <Icon icon={ExternalLinkIcon} />
             <span>{t('heteroAgent.executionTarget.downloadDesktop')}</span>
           </a>
         )}
@@ -712,8 +724,11 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       {/* The first level is one plain list with no section labels: the choices
           that run nowhere in particular (no device, auto), the sandboxes, then
           a row per device group whose choices open beside it. A
-          heterogeneous agent has neither of the first two rows. */}
-      {isHetero ? null : (
+          heterogeneous agent has neither of the first two rows. "No device" is
+          not offered as a choice any more — an agent always has somewhere to
+          run by default. It stays listed only while it is the current target
+          (an earlier explicit pick, or a host without a sandbox). */}
+      {isHetero || !isActive('none') ? null : (
         <OptionRow
           compact
           active={isActive('none')}
@@ -773,7 +788,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           compact
           active={isLocalSandboxActive}
           disabled={!canUseLocalSandbox}
-          icon={<Icon icon={ShieldCheckIcon} size={14} />}
+          icon={<Icon icon={ShieldCheckIcon} size={ICON_SIZE.xs} />}
           label={t('heteroAgent.executionTarget.localSandbox')}
           tags={tagsFor(isLocalSandboxActive)}
           desc={
@@ -800,7 +815,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
                 />
                 <Tooltip title={t('heteroAgent.executionTarget.localSandboxNetworkTip')}>
                   <span {...stylex.props(styles.extraInfo)}>
-                    <Icon icon={InfoIcon} size={12} />
+                    <Icon icon={InfoIcon} size={ICON_SIZE.xs} />
                   </span>
                 </Tooltip>
               </>
@@ -817,6 +832,21 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       ) : null}
       {/* Devices sit one level down too, a row per group: the list keeps
           growing, and the environments above should not scroll away with it. */}
+      {showDeviceGroups && workspaceCloudDevices.length > 0 ? (
+        <DeviceGroupSubmenu
+          activeDeviceId={activeDeviceId}
+          devices={workspaceCloudDevices}
+          kind={'cloud'}
+          label={t('heteroAgent.executionTarget.cloudMachinesGroup')}
+          renderDevice={(d) =>
+            renderDeviceRow(d, {
+              blockedReason: d.visibility === 'private' ? privateDeviceBlockedReason : undefined,
+              // A shared cloud machine is someone's, like a shared device.
+              showEnroller: d.visibility !== 'private',
+            })
+          }
+        />
+      ) : null}
       {showDeviceGroups && privateDevices.length > 0 ? (
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
@@ -826,19 +856,29 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           renderDevice={(d) => renderDeviceRow(d, { blockedReason: privateDeviceBlockedReason })}
         />
       ) : null}
-      {showDeviceGroups && workspaceDevices.length > 0 ? (
+      {showDeviceGroups && workspaceOwnDevices.length > 0 ? (
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
-          devices={workspaceDevices}
+          devices={workspaceOwnDevices}
           kind={'workspace'}
           label={t('heteroAgent.executionTarget.workspaceGroup')}
+          // Members share this pool, so each machine says whose it is.
+          renderDevice={(d) => renderDeviceRow(d, { showEnroller: true })}
+        />
+      ) : null}
+      {!showDeviceGroups && personalCloudDevices.length > 0 ? (
+        <DeviceGroupSubmenu
+          activeDeviceId={activeDeviceId}
+          devices={personalCloudDevices}
+          kind={'cloud'}
+          label={t('heteroAgent.executionTarget.cloudMachinesGroup')}
           renderDevice={renderDeviceRow}
         />
       ) : null}
-      {!showDeviceGroups && personalOnlyDevices.length > 0 ? (
+      {!showDeviceGroups && personalOwnDevices.length > 0 ? (
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
-          devices={personalOnlyDevices}
+          devices={personalOwnDevices}
           kind={'devices'}
           renderDevice={renderDeviceRow}
           label={t(
@@ -874,6 +914,21 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           })}
         </div>
       ) : null}
+      {/* Highlight Cloud Machine whenever the user has none yet — positioned
+          above desktop download on web so cloud conversion leads the flow. */}
+      {showCloudMachineCard ? (
+        <ManagedDeviceCreateEntry
+          defaultName={agentDefaultDeviceName}
+          placement={'menu'}
+          scope={isWorkspaceAgent ? 'workspace' : 'personal'}
+          surface={'chat_switcher'}
+          visibility={createManagedVisibility}
+          onBeforeOpen={() => setOpen(false)}
+          onCreated={(created) => {
+            void handleSelect('device', created.deviceId);
+          }}
+        />
+      ) : null}
       {/* On web with no remote device, guide the user to the desktop app (which
           unlocks local execution + `lh connect`) rather than a muted dead-end. */}
       {showWebDownloadCard ? (
@@ -884,7 +939,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           target="_blank"
         >
           <div {...stylex.props(styles.optionIcon)}>
-            <Icon icon={MonitorDownIcon} size={14} />
+            <Icon icon={MonitorDownIcon} size={ICON_SIZE.xs} />
           </div>
           <div {...stylex.props(styles.optionMeta)}>
             <div {...stylex.props(styles.optionTitle)}>
@@ -897,12 +952,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           <Icon
             className={stylex.props(styles.downloadCardArrow).className}
             icon={ExternalLinkIcon}
-            size={13}
+            size={ICON_SIZE.xs}
           />
         </a>
-      ) : null}
-      {showNoOtherDevicesHint ? (
-        <div {...stylex.props(styles.empty)}>{t('heteroAgent.executionTarget.noDevices')}</div>
       ) : null}
     </Flexbox>
   );
@@ -912,7 +964,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       {chipIcon}
       <span {...stylex.props(styles.buttonLabel)}>{chipLabel}</span>
       {load && <DeviceLoadMeter load={load} />}
-      {canShowExecutionTargetSelector ? <Icon icon={ChevronDownIcon} size={12} /> : null}
+      {canShowExecutionTargetSelector ? <Icon icon={ChevronDownIcon} /> : null}
     </div>
   );
 

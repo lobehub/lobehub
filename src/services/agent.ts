@@ -87,6 +87,8 @@ const normalizeMarketAgentModel = (config?: PartialDeep<AgentItem>): PartialDeep
 
 export interface CreateAgentParams {
   config?: PartialDeep<AgentItem>;
+  /** Run a plain agent with no execution target in the cloud sandbox when the user can use one. */
+  defaultToSandbox?: boolean;
   groupId?: string;
   /**
    * `private` keeps the agent visible only to its creator within the active
@@ -168,6 +170,7 @@ class AgentService {
 
     return lambdaClient.agent.createAgent.mutate({
       config: normalizedConfig as any,
+      defaultToSandbox: params.defaultToSandbox,
       groupId: params.groupId,
       visibility: params.visibility,
     });
@@ -379,6 +382,12 @@ class AgentService {
   updateAgentPinned = async (agentId: string, pinned: boolean) => {
     return lambdaClient.agent.updateAgentPinned.mutate({ id: agentId, pinned });
   };
+
+  /** The platform agents this deployment offers; empty in the open-source build. */
+  listPlatformAgents = async () => lambdaClient.agent.listPlatformAgents.query();
+
+  /** Add a platform agent to the current scope; returns the existing one when already added. */
+  addPlatformAgent = async (id: string) => lambdaClient.agent.addPlatformAgent.mutate({ id });
 
   /**
    * Duplicate an agent.

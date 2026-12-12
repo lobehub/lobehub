@@ -9,21 +9,22 @@ import {
   markGatewayMuxUnavailable,
   onGatewayMuxRegistryReset,
 } from '@/store/chat/slices/agentRun/actions/transports/gateway/muxRegistry';
-import { useUserStore } from '@/store/user';
+import { getUserStoreState, useUserStore } from '@/store/user';
 
+import { coalesceRefresh } from './coalesce';
 import { type RealtimeEvent, RealtimeHub, type RealtimeStatus, type RealtimeTopic } from './hub';
 
-export type { RealtimeEvent, RealtimeStatus, RealtimeTopic } from './hub';
+export { coalesceRefresh } from './coalesce';
+export type { RealtimeEvent, RealtimeOperationEvent, RealtimeStatus, RealtimeTopic } from './hub';
 export { RealtimeHub } from './hub';
-export { liveRefreshInterval, REALTIME_SAFETY_REFRESH_MS } from './policy';
+export { liveRefreshInterval, REALTIME_SAFETY_REFRESH_MS, RUN_LIVE_REFRESH_MS } from './policy';
 
-const isSignedIn = (s: ReturnType<typeof useUserStore.getState>) =>
-  s.isUserStateInit && !!s.isSignedIn;
+const isSignedIn = (s: ReturnType<typeof getUserStoreState>) => s.isUserStateInit && !!s.isSignedIn;
 
 /** The signed-in user's own socket; share visitors never get user-level notices. */
 const ownerIdentity = (): GatewayMuxIdentity | undefined => {
   // The socket mints its token from the session; dialing without one only burns the auth budget.
-  if (!isSignedIn(useUserStore.getState()) || !canUseGatewayProtocolV2()) return;
+  if (!isSignedIn(getUserStoreState()) || !canUseGatewayProtocolV2()) return;
   const gatewayUrl = getGatewayServerConfig()?.agentGatewayUrl;
   if (!gatewayUrl) return;
   const identity = { gatewayUrl };
@@ -81,23 +82,23 @@ export const useRealtimeStatus = (): RealtimeStatus => {
 };
 
 /**
- * Run `handler` when `topic` changes or the socket resyncs after a drop. Pass `null` to stay
- * idle. The handler may change between renders without resubscribing.
+ * Run `handler` when `topic` changes or the socket resyncs. Pass `null` to stay idle. The handler
+ * may change between renders without resubscribing. When it returns a promise, notices that land
+ * while it runs fold into one trailing call, so a burst never stacks refetches.
  */
 export const useRealtimeTopic = (
   topic: RealtimeTopic | null,
-  handler: (event: RealtimeEvent) => void,
+  handler: (event: RealtimeEvent) => Promise<unknown> | void,
 ): void => {
   const latest = useRef(handler);
   latest.current = handler;
-  const kind = topic?.kind;
-  const key = topic ? (topic.kind === 'channel' ? topic.channelId : topic.topic) : undefined;
+  // Subscribe by value: callers pass fresh topic literals on every render.
+  const key = topic ? JSON.stringify(topic) : undefined;
 
   useEffect(() => {
-    if (!kind) return;
+    if (!key) return;
     attach();
-    const scoped: RealtimeTopic =
-      kind === 'channel' ? { channelId: key, kind } : { kind, topic: key! };
-    return realtimeHub.subscribe(scoped, (event) => latest.current(event));
-  }, [kind, key]);
+    const run = coalesceRefresh((event: RealtimeEvent) => latest.current(event));
+    return realtimeHub.subscribe(JSON.parse(key) as RealtimeTopic, run);
+  }, [key]);
 };

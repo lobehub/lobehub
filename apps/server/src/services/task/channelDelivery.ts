@@ -1,5 +1,6 @@
 import { A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
 import type {
+  RunChannelPostResult,
   TaskChannelDelivery,
   TaskChannelDeliveryInput,
   TaskDeliveryContext,
@@ -8,18 +9,17 @@ import { readTaskChannelDelivery, readTaskDeliveryContext } from '@lobechat/type
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
-import { TopicTrigger } from '@/const/topic';
-import { AgentOperationModel } from '@/database/models/agentOperation';
-import { TaskModel } from '@/database/models/task';
-import type { LobeChatDatabase } from '@/database/type';
-import type { RunChannelPostResult } from '@/server/services/inboundWebhook/channelDelivery';
 import {
   assertChannelDelivery,
   CHANNEL_DELIVERY_INSTRUCTION,
   ChannelDeliveryError,
   channelOriginOfRun,
   postRunAnswerToChannel,
-} from '@/server/services/inboundWebhook/channelDelivery';
+} from '@/business/server/channel/runDelivery';
+import { TopicTrigger } from '@/const/topic';
+import { AgentOperationModel } from '@/database/models/agentOperation';
+import { TaskModel } from '@/database/models/task';
+import type { LobeChatDatabase } from '@/database/type';
 
 const log = debug('lobe-server:task:channel-delivery');
 

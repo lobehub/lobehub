@@ -8,6 +8,8 @@ import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Plus } fr
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import {
   type AcceptanceCheck,
   type CheckReviewInput,
@@ -131,7 +133,7 @@ const AcceptanceFocusReview = ({
         >
           <Button
             aria-label={t('acceptance.focus.back')}
-            icon={<Icon icon={ArrowLeft} size={md ? undefined : 16} />}
+            icon={<Icon icon={ArrowLeft} size={md ? undefined : ICON_SIZE.md} />}
             size={'small'}
             variant={'ghost'}
             style={{
@@ -146,7 +148,7 @@ const AcceptanceFocusReview = ({
           {!md && (
             <Button
               aria-expanded={outlineOpen}
-              icon={<Icon icon={outlineOpen ? ChevronUp : ChevronDown} size={16} />}
+              icon={<Icon icon={outlineOpen ? ChevronUp : ChevronDown} />}
               iconPosition={'end'}
               variant={'ghost'}
               style={{
@@ -167,7 +169,7 @@ const AcceptanceFocusReview = ({
               aria-label={t('acceptance.focus.previous')}
               className={stylex.props(styles.phoneStep).className}
               disabled={currentIndex <= 0}
-              icon={<Icon icon={ChevronLeft} size={20} />}
+              icon={<Icon icon={ChevronLeft} size={ICON_SIZE.xl} />}
               variant={'ghost'}
               onClick={() => onSelectCheck(orderedChecks[currentIndex - 1].id)}
             />
@@ -177,7 +179,7 @@ const AcceptanceFocusReview = ({
               aria-label={t('acceptance.focus.next')}
               className={stylex.props(styles.phoneStep).className}
               disabled={currentIndex >= orderedChecks.length - 1}
-              icon={<Icon icon={ChevronRight} size={20} />}
+              icon={<Icon icon={ChevronRight} size={ICON_SIZE.xl} />}
               variant={'ghost'}
               onClick={() => onSelectCheck(orderedChecks[currentIndex + 1].id)}
             />

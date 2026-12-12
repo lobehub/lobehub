@@ -1,4 +1,18 @@
-import type { GatewayMuxClient, GatewayMuxStatus } from '@lobechat/agent-gateway-client';
+import {
+  type GatewayMuxClient,
+  type GatewayMuxStatus,
+  isLlmRelayChannelId,
+  type MuxOpLifecycleMessage,
+} from '@lobechat/agent-gateway-client';
+
+/**
+ * A run's notice can reach the client before its database row reflects it (the server announces
+ * the run, then writes its marker). Every run event is therefore delivered twice: at once, and
+ * again after this delay, so a read that raced the write is repaired without waiting for a poll.
+ */
+export const RUN_SETTLE_DELAY_MS = 1500;
+/** Runs whose last status is remembered for de-duplication; the oldest are forgotten first. */
+const MAX_TRACKED_RUNS = 500;
 
 /**
  * - `live`: the per-user gateway socket is up, so server-side changes arrive as invalidations
@@ -15,11 +29,24 @@ export type RealtimeTopic =
   /** A Channel's public view changed; omit `channelId` to hear every Channel. */
   | { channelId?: string; kind: 'channel' }
   /** Something of the user's own changed, named by the server's `notifyUsers(topic)`. */
-  | { kind: 'user'; topic: string };
+  | { kind: 'user'; topic: string }
+  /**
+   * One of the user's Agent runs changed status (started, finished, failed...). Narrow it with
+   * `topicId`; omit it to hear every run.
+   */
+  | { kind: 'operation'; topicId?: string };
+
+export interface RealtimeOperationEvent {
+  kind: 'operation';
+  meta?: MuxOpLifecycleMessage['meta'];
+  operationId: string;
+  status: MuxOpLifecycleMessage['status'];
+}
 
 export type RealtimeEvent =
   | { channelId: string; kind: 'channel' }
   | { kind: 'user'; topic: string }
+  | RealtimeOperationEvent
   /**
    * The socket came up (or back after a drop). Notices are not replayed, so every view re-reads.
    */
@@ -38,6 +65,8 @@ const matches = (topic: RealtimeTopic, event: RealtimeEvent): boolean => {
   if (event.kind === 'resync') return true;
   if (topic.kind === 'channel')
     return event.kind === 'channel' && (!topic.channelId || topic.channelId === event.channelId);
+  if (topic.kind === 'operation')
+    return event.kind === 'operation' && (!topic.topicId || topic.topicId === event.meta?.topicId);
   return event.kind === 'user' && event.topic === topic.topic;
 };
 
@@ -56,6 +85,8 @@ export class RealtimeHub {
   #detach: (() => void) | undefined;
   #handlers = new Set<{ handler: Handler; topic: RealtimeTopic }>();
   #mux: GatewayMuxClient | undefined;
+  #runStatus = new Map<string, MuxOpLifecycleMessage['status']>();
+  #settleTimers = new Set<ReturnType<typeof setTimeout>>();
   #status: RealtimeStatus = 'off';
   #statusListeners = new Set<() => void>();
 
@@ -67,10 +98,17 @@ export class RealtimeHub {
 
   /** Attach to the current socket (dialing it if needed). Idempotent and cheap. */
   ensure = (): void => {
-    const mux = this.source.resolve();
+    let mux: GatewayMuxClient | undefined;
+    try {
+      mux = this.source.resolve();
+    } catch (error) {
+      // Push is an optimization: failing to resolve the socket leaves views on plain polling.
+      console.error('[realtime] could not resolve the gateway socket', error);
+    }
     if (mux === this.#mux) return;
     this.#detach?.();
     this.#detach = undefined;
+    this.#forgetRuns();
     this.#mux = mux;
     if (!mux || mux.isUnavailable) {
       this.#setStatus('off');
@@ -81,6 +119,7 @@ export class RealtimeHub {
       mux.on('status_changed', (status) => this.#onStatus(status)),
       mux.on('channel_changed', ({ channelId }) => this.#emit({ channelId, kind: 'channel' })),
       mux.on('user_changed', ({ topic }) => this.#emit({ kind: 'user', topic })),
+      mux.on('lifecycle', (lifecycle) => this.#onLifecycle(lifecycle)),
       mux.on('unavailable', () => {
         this.source.onUnavailable?.(mux);
         this.#detach?.();
@@ -114,6 +153,7 @@ export class RealtimeHub {
   reset = (): void => {
     this.#detach?.();
     this.#detach = undefined;
+    this.#forgetRuns();
     this.#mux = undefined;
     this.#setStatus('off');
   };
@@ -127,6 +167,36 @@ export class RealtimeHub {
     const resumed = next === 'live' && this.#status !== 'live';
     this.#setStatus(next);
     if (resumed) this.#emit({ kind: 'resync' });
+  }
+
+  /**
+   * The hub repeats a run's status on every stored change; views care about transitions only,
+   * so a repeat is dropped. A run that is `gone` is forgotten.
+   */
+  #onLifecycle({ meta, operationId, status }: MuxOpLifecycleMessage) {
+    // A one-shot relay channel (a single LLM call outside any run) is not one of the user's runs.
+    if (isLlmRelayChannelId(operationId)) return;
+    const previous = this.#runStatus.get(operationId);
+    this.#runStatus.delete(operationId);
+    if (status !== 'gone') {
+      this.#runStatus.set(operationId, status);
+      if (this.#runStatus.size > MAX_TRACKED_RUNS)
+        this.#runStatus.delete(this.#runStatus.keys().next().value!);
+    }
+    if (previous === status) return;
+    const event: RealtimeOperationEvent = { kind: 'operation', meta, operationId, status };
+    this.#emit(event);
+    const timer = setTimeout(() => {
+      this.#settleTimers.delete(timer);
+      this.#emit(event);
+    }, RUN_SETTLE_DELAY_MS);
+    this.#settleTimers.add(timer);
+  }
+
+  #forgetRuns() {
+    for (const timer of this.#settleTimers) clearTimeout(timer);
+    this.#settleTimers.clear();
+    this.#runStatus.clear();
   }
 
   #setStatus(status: RealtimeStatus) {

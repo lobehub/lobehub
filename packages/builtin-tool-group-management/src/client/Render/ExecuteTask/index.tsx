@@ -46,7 +46,7 @@ const ExecuteTaskRender = memo<BuiltinRenderProps<ExecuteTaskParams, ExecuteTask
             className={stylex.props(styles.timeout).className}
             gap={4}
           >
-            <Clock size={14} />
+            <Clock size="1em" />
             <span>
               {timeoutMinutes} {t('agentGroupManagement.executeTask.intervention.timeoutUnit')}
             </span>

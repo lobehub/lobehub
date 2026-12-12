@@ -111,7 +111,7 @@ const ImageGenerationInspector = memo<
 
   return (
     <div className={cx(inspectorTextStyles.root, styles.root)}>
-      <Icon className={styles.icon} size={14} />
+      <Icon className={styles.icon} size="1em" />
       <span className={cx(styles.label, isRunning && shinyTextStyles.shinyText)}>{label}</span>
       {isGenerateImage && prompt && (
         <span className={cx(highlightTextStyles.primary, styles.prompt)}>{prompt}</span>

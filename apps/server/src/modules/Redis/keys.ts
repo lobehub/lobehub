@@ -240,9 +240,8 @@ export const RedisKeys = {
    * Run lease scope — see {@link RedisKeyNamespace.AGENT_RUN}.
    */
   agentRun: {
-    managedCredentialCommand: (digest: string): string => `managed_credential_command:v1:${digest}`,
-    contextReplay: (userId: string, messageId: string): string =>
-      `context_replay:v1:${userId}:${messageId}`,
+    managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
+    managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
     /**
      * One user's in-flight run leases (field = holder id, value = expiry in ms).
      * Full key: agentRun:run_slots:v1:{userId}
@@ -259,6 +258,19 @@ export const RedisKeys = {
      * Full key: agentRun:task_run_delivery:v1:{operationId}
      */
     taskRunDelivery: (operationId: string): string => `task_run_delivery:v1:${operationId}`,
+  },
+  /**
+   * Context-replay snapshots, kept in the `agentRun` namespace. A scope of its own so its
+   * circuit opens only on its own failures: a failed run-lease or task-delivery command must
+   * not hide the snapshots every later step replays its context from.
+   */
+  contextReplay: {
+    /**
+     * The replay snapshot one agent step committed.
+     * Full key: agentRun:context_replay:v1:{userId}:{messageId}
+     */
+    snapshot: (userId: string, messageId: string): string =>
+      `context_replay:v1:${userId}:${messageId}`,
   },
   /**
    * Steer queue scope — see {@link RedisKeyNamespace.AGENT_STEER}.
@@ -370,6 +382,11 @@ export const RedisKeys = {
      * Full key: integrations:linear_oauth_state:v1:{state}
      */
     linearOAuthState: (state: string): string => `linear_oauth_state:v1:${state}`,
+    /**
+     * What a public post on X said when it was last read, or that it was unavailable.
+     * Full key: integrations:tweet:v1:{tweetId}
+     */
+    tweet: (tweetId: string): string => `tweet:v1:${tweetId}`,
   },
   /**
    * Lobechat core scope - for application-level caching
@@ -387,6 +404,12 @@ export const RedisKeys = {
      */
     skillIndex: (topicId: string, threadId: string | undefined, agentId: string): string =>
       `skill_index:v1:${topicId}:${threadId ?? 'main'}:${agentId}`,
+    /**
+     * The cloud-sandbox facts (placement, uploaded files) one conversation's system prompt renders from, and their change notes.
+     * Full key: lobechat:sandbox_context:v1:{topicId}:{threadId|main}:{agentId}
+     */
+    sandboxContext: (topicId: string, threadId: string | undefined, agentId: string): string =>
+      `sandbox_context:v1:${topicId}:${threadId ?? 'main'}:${agentId}`,
     /**
      * Digest of the body the last projection of a page's collaboration room wrote.
      * Full key: lobechat:page_projection:v1:{documentId}
@@ -490,6 +513,7 @@ export const RedisKeyScopeNamespace = {
   inboundWebhook: RedisKeyNamespace.INBOUND_WEBHOOK,
   agentIdentity: RedisKeyNamespace.AGENT_IDENTITY,
   agentRun: RedisKeyNamespace.AGENT_RUN,
+  contextReplay: RedisKeyNamespace.AGENT_RUN,
   agentSignal: RedisKeyNamespace.AGENT_SIGNAL,
   agentSteer: RedisKeyNamespace.AGENT_STEER,
   agentTrace: RedisKeyNamespace.AGENT_TRACE,

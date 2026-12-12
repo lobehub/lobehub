@@ -1,3 +1,8 @@
+import type {
+  RoutedSubscriptionAccount,
+  SubscriptionAccountRouting,
+} from '../../quota/accountRouting';
+
 /**
  * Boolean-ish flags that route Claude Code to a third-party provider (AWS
  * Bedrock / Mantle / Google Vertex), billed there with no Anthropic
@@ -50,46 +55,11 @@ export const claudeCodeAgentEnvPicksLogin = (
   CLAUDE_CODE_AGENT_LOGIN_ENV_KEYS.some((key) => agentEnv?.[key]?.trim()) ||
   claudeCodeRoutesExternally(agentEnv);
 
-/**
- * Whether an agent's runs are placed by a subscription account pool: a Claude
- * Code agent bound to one (`accountPoolId`) whose env does not pick its own
- * login. Such a run takes its account and device from the pool, so the agent's
- * own `boundDeviceId` neither gates nor routes it. The dispatcher, the
- * availability read and the composer all decide by this one rule.
- */
-export const isAccountPoolRouted = (
-  agencyConfig:
-    | {
-        accountPoolId?: string | null;
-        heterogeneousProvider?: { env?: Record<string, string | undefined>; type?: string };
-      }
-    | null
-    | undefined,
-): boolean =>
-  !!agencyConfig?.accountPoolId &&
-  agencyConfig.heterogeneousProvider?.type === 'claude-code' &&
-  !claudeCodeAgentEnvPicksLogin(agencyConfig.heterogeneousProvider.env);
+/** One account the server routed a Claude Code device run to. */
+export type ClaudeCodeRoutedAccount = RoutedSubscriptionAccount;
 
-/** One account the server routed a device run to. */
-export interface ClaudeCodeRoutedAccount {
-  externalAccountId: string;
-  /** Display name for errors: the account label, else its email. */
-  name?: string;
-}
-
-/**
- * The account choice the server sends with a device run. The server knows the
- * agent's bindings and every account's quota; only the device knows which of
- * those accounts it holds a login for, so it makes the final pick.
- *
- * - `pinned`: the run must use `candidates[0]`, or not run at all.
- * - `balanced`: the run uses the first candidate (best headroom first) the
- *   device holds a login for.
- */
-export interface ClaudeCodeAccountRouting {
-  candidates: ClaudeCodeRoutedAccount[];
-  mode: 'balanced' | 'pinned';
-}
+/** The Claude Code account choice sent with a device run; see {@link SubscriptionAccountRouting}. */
+export type ClaudeCodeAccountRouting = SubscriptionAccountRouting;
 
 interface RoutableLogin {
   identity: { externalAccountId?: string | null };

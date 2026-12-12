@@ -10,6 +10,7 @@ import { BlockList, isIP } from 'node:net';
 
 import dayjs from 'dayjs';
 import { delay, retry } from 'es-toolkit';
+import { decodeJwt } from 'jose';
 import { z } from 'zod';
 
 const MANAGED_DEVICE_ID_ENV = 'LOBEHUB_MANAGED_DEVICE_ID';
@@ -240,7 +241,7 @@ export function readManagedTokenPrincipal(
 ): { userId: string; workspaceId?: undefined } | { userId?: undefined; workspaceId: string } {
   let payload: { sub?: unknown; workspace_id?: unknown };
   try {
-    payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+    payload = decodeJwt(token);
   } catch {
     throw new Error('The managed device token is not a JWT.');
   }

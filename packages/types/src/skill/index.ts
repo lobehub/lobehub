@@ -79,6 +79,42 @@ export type BuiltinSkillManifest = Pick<
 
 export type SkillSource = 'builtin' | 'market' | 'user';
 
+// ===== Skill Registry (ownership, versions, bindings) =====
+
+/**
+ * Who can see a library skill inside its workspace; ignored in personal mode.
+ * A skill owned by one agent (`ownerAgentId`) mirrors that agent's visibility.
+ */
+export const SKILL_VISIBILITY = ['private', 'public'] as const;
+export type SkillVisibility = (typeof SKILL_VISIBILITY)[number];
+
+/**
+ * How an agent bound to a library skill picks its version: `latest` follows
+ * every new version, `pinned` stays on `pinnedVersion`.
+ */
+export const SKILL_BINDING_VERSION_POLICY = ['latest', 'pinned'] as const;
+export type SkillBindingVersionPolicy = (typeof SKILL_BINDING_VERSION_POLICY)[number];
+
+/**
+ * The upstream a skill was forked from, at the exact version it was copied
+ * from — the base of a later three-way merge with newer upstream versions.
+ */
+export type SkillForkSource =
+  | { kind: 'skill'; skillId: string; version: number }
+  | { identifier: string; kind: 'market'; version: string }
+  | { commit: string; kind: 'github'; owner: string; path: string; repo: string };
+
+/** Where a skill version came from, for history and audit surfaces. */
+export interface SkillVersionOrigin {
+  /** The agent that wrote it from a conversation, when one did. */
+  agentId?: string;
+  /** For `rollback`: the version whose content this one republishes. */
+  fromVersion?: number;
+  kind: 'agent' | 'editor' | 'fork' | 'import' | 'migration' | 'rollback' | 'system';
+  /** The operation the write ran in, when one did. */
+  operationId?: string;
+}
+
 // ===== Parsed Skill =====
 
 export interface ParsedSkill {
@@ -156,14 +192,19 @@ export interface SkillItem {
   editorData?: Record<string, any> | null;
   id: string;
   identifier: string;
+  /** Newest published version; null for a skill written before versions existed. */
+  latestVersion?: number | null;
   manifest: SkillManifest;
   name: string;
+  /** The agent this skill belongs to; null for a library skill. */
+  ownerAgentId?: string | null;
   resources?: Record<string, SkillResourceMeta> | null;
   source: SkillSource;
   updatedAt: Date;
   upstream?: GitHubSkillUpstream | null;
   /** Creator attribution — drives the workspace row-level manage gate. */
   userId?: string | null;
+  visibility?: SkillVisibility;
   zipFileHash?: string | null;
 }
 
@@ -174,13 +215,18 @@ export interface SkillListItem {
   description?: string | null;
   id: string;
   identifier: string;
+  /** Newest published version; null for a skill written before versions existed. */
+  latestVersion?: number | null;
   manifest: SkillManifest;
   name: string;
+  /** The agent this skill belongs to; null for a library skill. */
+  ownerAgentId?: string | null;
   source: SkillSource;
   updatedAt: Date;
   upstream?: GitHubSkillUpstream | null;
   /** Creator attribution — drives the workspace row-level manage gate. */
   userId?: string | null;
+  visibility?: SkillVisibility;
   zipFileHash?: string | null;
 }
 

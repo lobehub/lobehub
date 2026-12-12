@@ -49,7 +49,6 @@ describe('useFollowUpActionStore', () => {
       chips: [{ label: 'a', message: 'a' }],
     });
     await useFollowUpActionStore.getState().fetchFor(KEY_A, {
-      hint: { kind: 'onboarding', phase: 'discovery' },
       modelConfig: MODEL_CONFIG,
       threadId: 'thd-1',
       topicId: TOPIC_A,
@@ -57,7 +56,6 @@ describe('useFollowUpActionStore', () => {
 
     expect(spy).toHaveBeenCalledWith(
       {
-        hint: { kind: 'onboarding', phase: 'discovery' },
         modelConfig: MODEL_CONFIG,
         threadId: 'thd-1',
         topicId: TOPIC_A,

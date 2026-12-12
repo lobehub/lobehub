@@ -13,10 +13,10 @@ import type {
   KnowledgeConfig,
   LobeToolManifest,
   ModelCapabilityChecker,
-  OnboardingContext,
   PlanTodoConfig,
   ProjectInstructionFile,
   RevokedDocumentReads,
+  SandboxChangesByMessage,
   SkillChangesByMessage,
   SkillMeta,
   ToolDiscoveryConfig,
@@ -111,6 +111,8 @@ export interface ContextToolsSnapshot {
   enabledSkills?: SkillMeta[];
   enabledToolIds?: string[];
   manifests?: LobeToolManifest[];
+  /** Change notes for the cloud-sandbox prompt blocks, keyed by the user message each belongs to. */
+  sandboxChanges?: SandboxChangesByMessage;
   /** Skills the user pinned for this request. */
   selectedSkills?: RuntimeSelectedSkill[];
   /** Tools the user pinned for this request. */
@@ -131,6 +133,7 @@ export interface ContextWorldSnapshot {
   discordContext?: DiscordContext;
   evalContext?: EvalContext;
   group?: AgentGroupConfig;
+  inlineVisuals?: boolean;
   projectInstructions?: ProjectInstructionFile[];
   /** `none`: leave out every injector that is LobeHub's own runtime prompt. */
   runtimePrompt?: 'none';
@@ -140,8 +143,8 @@ export interface ContextWorldSnapshot {
 
 /**
  * Facts gathered fresh for this step because they move while the run executes:
- * the plan, referenced topics, the page being edited, builder / onboarding
- * state. The host decides how to fetch them; the core only places them.
+ * the plan, referenced topics, the page being edited, builder state. The host
+ * decides how to fetch them; the core only places them.
  */
 export interface ContextStepSnapshot {
   /**
@@ -154,7 +157,6 @@ export interface ContextStepSnapshot {
   agentManagementContext?: AgentManagementContext;
   documentReferences?: DocumentReferenceItem[];
   groupAgentBuilderContext?: GroupAgentBuilderContext;
-  onboardingContext?: OnboardingContext;
   planTodo?: PlanTodoConfig;
   topicReferences?: TopicReferenceItem[];
   workspaceContext?: WorkspaceContext;

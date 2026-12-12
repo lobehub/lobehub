@@ -3,6 +3,10 @@ import { type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mapFeatureFlagsEnvToState } from '@/config/featureFlags';
+import {
+  MARKETPLACE_INSTALLED_MCP_PATH,
+  MARKETPLACE_INSTALLED_SKILLS_PATH,
+} from '@/features/Marketplace/paths';
 import { SettingsTabs } from '@/store/global/initialState';
 import { initServerConfigStore, Provider } from '@/store/serverConfig/store';
 import { useUserStore } from '@/store/user';
@@ -78,6 +82,7 @@ describe('settings useCategory', () => {
       [SettingsGroupKey.Subscription, 'space'],
       [SettingsGroupKey.Agent, 'space'],
       [SettingsGroupKey.Resource, 'space'],
+      [SettingsGroupKey.Connection, 'space'],
       [SettingsGroupKey.Data, 'space'],
       // Low-frequency, so it closes the personal sidebar's one list.
       [SettingsGroupKey.System, 'account'],
@@ -102,8 +107,8 @@ describe('settings useCategory', () => {
       SettingsTabs.Usage,
       SettingsTabs.Billing,
     ]);
-    // Every Connection entry is behind the webhook flag, so the group is gone.
-    expect(groupKeys(SettingsGroupKey.Connection)).toBeUndefined();
+    // Connection keeps the MCP shortcut even when webhook-gated entries are hidden.
+    expect(groupKeys(SettingsGroupKey.Connection)).toEqual([SettingsTabs.Mcp]);
     expect(groupKeys(SettingsGroupKey.Data)).toEqual([
       SettingsTabs.Stats,
       SettingsTabs.Storage,
@@ -111,15 +116,24 @@ describe('settings useCategory', () => {
     ]);
 
     // Every tab has exactly one home.
-    const allKeys = result.current.flatMap((group) => group.items.map((item) => item.key));
+    const allItems = result.current.flatMap((group) => group.items);
+    const allKeys = allItems.map((item) => item.key);
     expect(new Set(allKeys).size).toBe(allKeys.length);
 
-    // Entries that moved out of settings must not come back: skills and
-    // connectors live in Plugins, Messenger left settings, and credentials
-    // share the Environments page.
+    // Skills and MCP act as outbound shortcuts into Plugins.
+    expect(allItems.find((item) => item.key === SettingsTabs.Skill)).toMatchObject({
+      external: true,
+      href: MARKETPLACE_INSTALLED_SKILLS_PATH,
+    });
+    expect(allItems.find((item) => item.key === SettingsTabs.Mcp)).toMatchObject({
+      external: true,
+      href: MARKETPLACE_INSTALLED_MCP_PATH,
+    });
+
+    // Entries that moved out of settings must not come back as settings tabs:
+    // Messenger left settings, and credentials share the Environments page.
     for (const removed of ['messenger', 'integrations', SettingsTabs.Creds])
       expect(allKeys).not.toContain(removed);
-    expect(getItemKeys()).not.toContain(SettingsTabs.Skill);
     expect(getItemKeys()).not.toContain(SettingsTabs.Connector);
 
     // The sandbox drives moved to Docs → Sandbox Storage; settings keep only the
@@ -132,25 +146,32 @@ describe('settings useCategory', () => {
     expect(keys).not.toContain('drive');
   });
 
-  it('lists the business tab under Runtime, labelled by its slot, only where the slot supplies it', () => {
-    const resourceItems = () =>
+  it('lists the business tab right after Plans, labelled by its slot, only where the slot supplies it', () => {
+    const groupItems = (key: SettingsGroupKey) =>
       renderHook(() => useCategory(), { wrapper: createWrapper(true, true) }).result.current.find(
-        (group) => group.key === SettingsGroupKey.Resource,
+        (group) => group.key === key,
       )?.items;
 
-    expect(resourceItems()?.map((item) => item.key)).not.toContain(SettingsTabs.CodingPlans);
+    expect(groupItems(SettingsGroupKey.Subscription)?.map((item) => item.key)).not.toContain(
+      SettingsTabs.CodingPlans,
+    );
 
     mocks.codingPlans = true;
-    const items = resourceItems();
+    const items = groupItems(SettingsGroupKey.Subscription);
     expect(items?.map((item) => item.key)).toEqual([
-      SettingsTabs.Devices,
-      SettingsTabs.SubscriptionAccounts,
+      SettingsTabs.Plans,
       SettingsTabs.CodingPlans,
-      SettingsTabs.Environments,
+      SettingsTabs.Usage,
+      SettingsTabs.Billing,
     ]);
     expect(items?.find((item) => item.key === SettingsTabs.CodingPlans)?.label).toBe(
       'Business tab',
     );
+    expect(groupItems(SettingsGroupKey.Resource)?.map((item) => item.key)).toEqual([
+      SettingsTabs.Devices,
+      SettingsTabs.SubscriptionAccounts,
+      SettingsTabs.Environments,
+    ]);
   });
 
   it('keeps Provider and hides Messenger and OAuth Apps by default', () => {

@@ -64,7 +64,7 @@ export const EditLocalFileInspector = memo<EditLocalFileInspectorProps>(
     if (linesAdded > 0) {
       statsParts.push(
         <Text code as={'span'} color={cssVar.colorSuccess} fontSize={12} key="added">
-          <Icon icon={Plus} size={12} />
+          <Icon icon={Plus} />
           {linesAdded}
         </Text>,
       );
@@ -72,7 +72,7 @@ export const EditLocalFileInspector = memo<EditLocalFileInspectorProps>(
     if (linesDeleted > 0) {
       statsParts.push(
         <Text code as={'span'} color={cssVar.colorError} fontSize={12} key="deleted">
-          <Icon icon={Minus} size={12} />
+          <Icon icon={Minus} />
           {linesDeleted}
         </Text>,
       );

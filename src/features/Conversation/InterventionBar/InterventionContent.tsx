@@ -10,10 +10,12 @@ import UserInterventionErrorBoundary from './UserInterventionErrorBoundary';
 interface InterventionContentProps {
   actionsPortalTarget: HTMLDivElement | null;
   intervention: PendingIntervention;
+  /** See `BuiltinInterventionProps.showsConversation`. */
+  showsConversation?: boolean;
 }
 
 const InterventionContent = memo<InterventionContentProps>(
-  ({ intervention, actionsPortalTarget }) => {
+  ({ intervention, actionsPortalTarget, showsConversation }) => {
     if (intervention.mcpElicitation)
       return (
         <McpElicitationForm
@@ -48,6 +50,7 @@ const InterventionContent = memo<InterventionContentProps>(
             id={intervention.toolMessageId}
             identifier={intervention.identifier}
             requestArgs={intervention.requestArgs}
+            showsConversation={showsConversation}
             toolCallId={intervention.toolCallId}
           />
         </UserInterventionErrorBoundary>

@@ -95,4 +95,33 @@ describe('client run and the Follow-up behavior', () => {
     mode.value = 'queue';
     await expect(firstStepSeesQueue()).resolves.toBeFalsy();
   });
+
+  const queueHeadSentAs = (followUpMode: 'queue' | 'steer') =>
+    act(() => {
+      useChatStore.setState({
+        queuedMessages: {
+          [messageMapKey(context)]: [
+            {
+              content: 'queued',
+              createdAt: Date.now(),
+              followUpMode,
+              id: 'q1',
+              interruptMode: 'soft',
+            },
+          ],
+        },
+      });
+    });
+
+  it('hands the turn back for a message sent to steer in Queue mode', async () => {
+    mode.value = 'queue';
+    queueHeadSentAs('steer');
+    await expect(firstStepSeesQueue()).resolves.toBe(true);
+  });
+
+  it('lets the run finish for a message sent to queue in Steer mode', async () => {
+    mode.value = 'steer';
+    queueHeadSentAs('queue');
+    await expect(firstStepSeesQueue()).resolves.toBeFalsy();
+  });
 });

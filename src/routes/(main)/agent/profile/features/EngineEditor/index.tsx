@@ -2,7 +2,6 @@
 
 import {
   HETEROGENEOUS_TYPE_LABELS,
-  isRemoteHeterogeneousType,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
 import { Alert, Button, Flexbox, Text } from '@lobehub/ui';
@@ -15,26 +14,26 @@ import { useTranslation } from 'react-i18next';
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import AgentDriverSelect from '@/features/AgentDriver';
-import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
+import HeteroDefaultSelection, {
+  useHasHeteroDefaultSelection,
+} from '@/features/HeterogeneousAgent/DefaultSelection';
 import ReasoningEffortSelect from '@/features/ModelSelect/ReasoningEffortSelect';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
-import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 
-import WorkspaceAgentDevicePolicy from '../ProfileEditor/WorkspaceAgentDevicePolicy';
 import { WorkspaceAgentModelPolicy } from '../ProfileEditor/WorkspaceAgentModelPolicy';
 
 const EngineEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
   const form = useForm();
-  const navigate = useWorkspaceAwareNavigate();
-  const { allowed: canEdit } = usePermission('edit_own_content');
+  const { allowed: canEdit, reason: editDeniedReason } = usePermission('edit_own_content');
   const agentId = useAgentStore((s) => s.activeAgentId || '');
   const config = useAgentStore(agentSelectors.getAgentConfigById(agentId), isEqual);
   const { isShared } = useAgentShareSupported(agentId);
@@ -53,10 +52,6 @@ const EngineEditor = memo(() => {
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
   const heterogeneousProvider = config?.agencyConfig?.heterogeneousProvider;
-  const isRemoteHetero =
-    isHeterogeneous &&
-    !!heterogeneousProvider &&
-    isRemoteHeterogeneousType(heterogeneousProvider.type);
   const driverName = heterogeneousProvider
     ? HETEROGENEOUS_TYPE_LABELS[heterogeneousProvider.type]
     : t('settingAgent.driver.harness');
@@ -79,24 +74,40 @@ const EngineEditor = memo(() => {
           )}
         </Text>
       </Flexbox>
-      <AgentDriverSelect
-        agentId={agentId}
-        canEdit={canEdit && !isRemoteHetero && !isWorkspaceAgent}
-      />
+      <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
     </Flexbox>
   );
 
-  const environmentHint = (
-    <Flexbox horizontal align={'center'} gap={4}>
-      <Text type={'secondary'}>{t('settingAgent.engine.heteroHint', { name: driverName })}</Text>
-      <Button
-        size={'small'}
-        variant={'ghost'}
-        onClick={() => navigate(buildAgentProfileTabPath(agentId, 'environment'))}
-      >
-        {t('tab.environment', { ns: 'chat' })}
-      </Button>
-    </Flexbox>
+  const hasHeteroDefaults = useHasHeteroDefaultSelection(agentId);
+  // Same Form shape as the built-in model rows below, so both drivers read alike.
+  const heteroDefaultsForm = (
+    <Form
+      collapsible={false}
+      form={form}
+      itemsType={'group'}
+      variant={'filled'}
+      items={[
+        {
+          children: [
+            {
+              children: (
+                <HeteroDefaultSelection
+                  agentId={agentId}
+                  canEdit={canEdit}
+                  readOnlyReason={editDeniedReason}
+                />
+              ),
+              desc: t('settingAgent.heteroDefaults.desc'),
+              label: t('settingAgent.heteroDefaults.title'),
+              layout: 'horizontal' as const,
+              minWidth: undefined,
+            },
+          ],
+          title: configTitle,
+        } satisfies FormGroupItem,
+      ]}
+      {...FORM_STYLE}
+    />
   );
 
   const configHeading = (
@@ -142,9 +153,9 @@ const EngineEditor = memo(() => {
                       }}
                     >
                       <Button disabled={!canEdit}>
-                        <ModelIcon model={config?.model} size={20} />
+                        <ModelIcon model={config?.model} size={ICON_SIZE.xl} />
                         {selectedModel?.displayName || config?.model}
-                        <ChevronDown size={14} />
+                        <ChevronDown size="1em" />
                       </Button>
                     </ModelSwitchPanel>
                   ),
@@ -186,20 +197,21 @@ const EngineEditor = memo(() => {
         </Text>
         <Text type={'secondary'}>{t('settingAgent.engine.desc')}</Text>
       </Flexbox>
-      {!isWorkspaceAgent ? driverForm : null}
-      {isHeterogeneous ? null : isWorkspaceAgent ? (
+      {driverForm}
+      {isHeterogeneous ? (
+        hasHeteroDefaults ? (
+          heteroDefaultsForm
+        ) : null
+      ) : isWorkspaceAgent ? (
         <>
           {configHeading}
           <Flexbox horizontal gap={8} wrap={'wrap'}>
             <WorkspaceAgentModelPolicy agentId={agentId} />
-            <WorkspaceAgentDevicePolicy agentId={agentId} />
           </Flexbox>
         </>
       ) : (
         modelForm
       )}
-      {/* Where it runs lives on its own page for every driver, so say so here. */}
-      {environmentHint}
     </Flexbox>
   );
 });

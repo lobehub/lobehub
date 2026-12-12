@@ -126,6 +126,11 @@
   "responseLanguage.title": "¿En qué idioma deberíamos comunicarnos?",
   "responseLanguage.title2": "Comencemos con el idioma, construyamos una verdadera comprensión.",
   "responseLanguage.title3": "Déjame hablar claro y entenderte mejor~",
+  "scenario.personal.desc": "Solo para mí — configurar mi propio asistente",
+  "scenario.personal.title": "Personal",
+  "scenario.team.desc": "Crear un espacio de trabajo y configurar mi equipo juntos",
+  "scenario.team.title": "Equipo o empresa",
+  "scenario.title": "¿Cómo lo usarás principalmente?",
   "telemetry.agreement": "Todos los datos recopilados son anónimos y se utilizan únicamente para mejorar la experiencia del producto. Al continuar, confirmas que entiendes y aceptas los <terms>Términos y Condiciones</terms> y la <privacy>Política de Privacidad</privacy>.",
   "telemetry.desc": "Soy tu asistente personal—aquí para ayudarte a pensar, crear y gestionar Agentes y Grupos.",
   "telemetry.next": "Empecemos",
@@ -146,5 +151,13 @@
   "username.placeholder": "Escribe tu nombre...",
   "username.title": "Por cierto, ¿cómo debería llamarte?",
   "username.title2": "¡Conozcámonos primero!",
-  "username.title3": "Así podremos charlar de forma más natural a partir de ahora~"
+  "username.title3": "Así podremos charlar de forma más natural a partir de ahora~",
+  "workspaceCreate.addDescription": "Añadir una descripción",
+  "workspaceCreate.customized.description": "Descripción",
+  "workspaceCreate.desc": "Un espacio de trabajo es donde tu equipo comparte agentes, archivos y conocimiento. Puedes cambiar el nombre más tarde.",
+  "workspaceCreate.hint": "Empieza gratis. Puedes invitar a compañeros de equipo y elegir un plan en los siguientes pasos.",
+  "workspaceCreate.limitReached": "Has alcanzado el límite de espacios de trabajo gratuitos. Mejora uno existente o elimina uno para crear otro.",
+  "workspaceCreate.placeholder": "p. ej., Equipo de Diseño Acme",
+  "workspaceCreate.submit": "Crear espacio de trabajo",
+  "workspaceCreate.title": "¿Cómo deberíamos llamar a tu equipo?"
 }

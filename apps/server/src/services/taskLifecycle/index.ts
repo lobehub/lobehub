@@ -55,6 +55,7 @@ import { postTaskRunToChannel } from '@/server/services/task/channelDelivery';
 import { TaskResultBridgeService } from '@/server/services/taskResultBridge';
 import { createTaskSchedulerModule } from '@/server/services/taskScheduler';
 
+import { cancelOnOwnRunEnd, hasRequest } from './ownRunRequests';
 import { resolveAutomationPauseCause } from './pauseCause';
 import { RUN_REPORT_LOOKBACK, selectEarlierRunReport } from './runReport';
 import {
@@ -113,12 +114,12 @@ export class TaskLifecycleService {
   private db: LobeChatDatabase;
   private messageModel: MessageModel;
   private systemAgentService: SystemAgentService;
-  private taskModel: TaskModel;
+  readonly taskModel: TaskModel;
   private taskTopicModel: TaskTopicModel;
   private topicModel: TopicModel;
-  private userId: string;
+  readonly userId: string;
 
-  private workspaceId?: string;
+  readonly workspaceId?: string;
 
   constructor(db: LobeChatDatabase, userId: string, workspaceId?: string) {
     this.db = db;
@@ -181,6 +182,9 @@ export class TaskLifecycleService {
       // 1. Update topic status
       if (topicId && !(await this.settleRunRow(taskId, topicId, params.operationId, 'completed')))
         return;
+
+      // 1b. The run asked to cancel its own task: cancel now, skip the delivery steps.
+      if (await cancelOnOwnRunEnd(this, currentTask, params.operationId)) return;
 
       // 2. Generate handoff summary + topic title (best-effort LLM synthesis).
       //    It also says which output the run delivered: its earlier report when
@@ -300,12 +304,7 @@ export class TaskLifecycleService {
       }
 
       if (currentTask) {
-        const completionRequestedByCurrentOperation =
-          (
-            currentTask.context as {
-              completion?: { requestedByOperationId?: string | null };
-            } | null
-          )?.completion?.requestedByOperationId === params.operationId;
+        const completionRequestedByCurrentOperation = hasRequest(currentTask, params.operationId);
 
         if (currentTask.automationMode && completionRequestedByCurrentOperation) {
           log('automation task=%s retired by its own tick — end condition met', taskIdentifier);
@@ -427,6 +426,8 @@ export class TaskLifecycleService {
         ))
       )
         return;
+      // A cancel the run asked for still applies when the run then fails.
+      if (await cancelOnOwnRunEnd(this, currentTask, params.operationId)) return;
 
       const errorText = errorMessage || 'Unknown error';
 

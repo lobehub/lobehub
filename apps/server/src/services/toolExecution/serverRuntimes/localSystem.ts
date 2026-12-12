@@ -3,6 +3,7 @@ import {
   LocalSystemIdentifier,
   LocalSystemManifest,
 } from '@lobechat/builtin-tool-local-system';
+import { withShellBackgroundTask } from '@lobechat/tool-runtime';
 
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
 import {
@@ -19,6 +20,7 @@ import {
   withoutScanRequest,
   withScanRequest,
 } from './agentFileDiscovery';
+import { uploadDeviceImageRead } from './deviceImageRead';
 import { buildNoActiveDeviceResult, REMOTE_DEVICE_TOOL_IDENTIFIER } from './noActiveDevice';
 import { resolveContentWorkspaceId, resolveRunWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
@@ -247,6 +249,31 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
           requested: !!scanRequest,
           run: context.agentFiles ?? { instructionPaths: [], knownDirs: [], skillNames: [] },
         });
+
+        if (api.name === LocalSystemApiName.runCommand && typeof finalArgs?.command === 'string')
+          result = {
+            ...result,
+            state: withShellBackgroundTask(result.state, {
+              command: finalArgs.command,
+              description: finalArgs.description,
+              host: {
+                deviceId: context.activeDeviceId!,
+                kind: 'device',
+                ...(deviceWorkspaceId && { workspaceId: deviceWorkspaceId }),
+              },
+            }),
+          };
+
+        if (api.name === LocalSystemApiName.readFile)
+          result = await uploadDeviceImageRead(result, {
+            args: finalArgs,
+            cwd: finalArgs?.cwd,
+            deviceId: context.activeDeviceId!,
+            deviceWorkspaceId,
+            getContentWorkspaceId,
+            serverDB: context.serverDB,
+            userId: context.userId!,
+          });
 
         return withoutDeviceReplay(result);
       };

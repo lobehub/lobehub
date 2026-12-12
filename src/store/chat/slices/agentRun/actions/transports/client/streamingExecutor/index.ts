@@ -69,7 +69,7 @@ import { getUserStoreState } from '@/store/user/store';
 
 import { getSendConversationMode } from '../../../entries/conversationLifecycle/sendConversationMode';
 import { buildRunLifecycle } from '../../../lifecycle/buildRunLifecycle';
-import { getFollowUpMode } from '../../../lifecycle/followUpMode';
+import { headSteers } from '../../../lifecycle/queuedFollowUpMode';
 import type { RunParkedReason, RunScope } from '../../../lifecycle/types';
 import { buildViewedTaskPrompt } from '../../viewedTaskPrompt';
 import { steerQueuedFollowUps } from '.././clientSteer';
@@ -318,11 +318,9 @@ export class StreamingExecutorActionImpl {
     };
 
     // Build modelRuntimeConfig for compression and other runtime features
+    // No `compressionModel`: an explicit one would override the cache-aware
+    // choice, so cold compression resolves the Flash tier through the transport.
     const modelRuntimeConfig = {
-      compressionModel: {
-        model: agentConfigData.model,
-        provider: agentConfigData.provider!,
-      },
       model: agentConfigData.model,
       provider: agentConfigData.provider!,
     };
@@ -647,7 +645,7 @@ export class StreamingExecutorActionImpl {
       modelOverride: params.modelOverride,
       chatConfigOverride: params.chatConfigOverride,
     });
-    // A run with no skill to offer starts without the skill APIs of lobe-skills.
+    // A run with no skill to offer starts without the skill APIs of builtin-skills.
     const {
       state: initialAgentState,
       context: initialAgentContext,
@@ -676,7 +674,6 @@ export class StreamingExecutorActionImpl {
     const modelRuntimeConfig = {
       model,
       provider: provider!,
-      compressionModel: { model, provider: provider! },
     };
     // ===========================================
     // Step 2: Create and Execute Agent Runtime
@@ -760,8 +757,8 @@ export class StreamingExecutorActionImpl {
       // Accumulate activated skills from activateSkill messages
       const activatedSkills = selectActivatedSkillsFromMessages(currentDBMessages);
       // Steer joins what can join right here; Queue lets the run finish first.
-      const followUpMode = getFollowUpMode();
-      if (followUpMode === 'steer') {
+      // Each message says which it was sent with (`followUpModeOf`).
+      if (headSteers(this.#get().queuedMessages[contextKey])) {
         const steered = await steerQueuedFollowUps(this.#get, {
           context,
           contextKey,
@@ -771,8 +768,8 @@ export class StreamingExecutorActionImpl {
         });
         if (steered) ({ nextContext, state } = steered);
       }
-      const hasQueuedMessages =
-        followUpMode !== 'queue' && (this.#get().queuedMessages[contextKey]?.length ?? 0) > 0;
+      // A steering head that could not join takes the turn back for it.
+      const hasQueuedMessages = headSteers(this.#get().queuedMessages[contextKey]);
       const stepContext = computeStepContext({
         activatedSkills,
         activatedToolIds,

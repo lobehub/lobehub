@@ -123,7 +123,7 @@ const codexCommand = (
   toolCallId,
 });
 
-/** lobe-skills runCommand / execScript shell call (script body shares the `command` field). */
+/** builtin-skills runCommand / execScript shell call (script body shares the `command` field). */
 const skillsCommand = (
   toolCallId: string,
   command: string,
@@ -136,7 +136,7 @@ const skillsCommand = (
 ): FileEditToolCallRecord => ({
   apiName: extra.apiName ?? 'execScript',
   arguments: JSON.stringify({ command, description: 'run a script' }),
-  identifier: 'lobe-skills',
+  identifier: 'builtin-skills',
   state: {
     ...(extra.executionEnv === undefined ? {} : { executionEnv: extra.executionEnv }),
     exitCode: extra.exitCode ?? 0,
@@ -862,7 +862,7 @@ describe('scanOperationFileEdits', () => {
       ]);
     });
 
-    it('detects a DEVICE-routed lobe-skills execScript inline `.save()` as one modified entry', () => {
+    it('detects a DEVICE-routed builtin-skills execScript inline `.save()` as one modified entry', () => {
       const command = [
         "python3 - <<'EOF'",
         'from pptx import Presentation',
@@ -885,7 +885,7 @@ describe('scanOperationFileEdits', () => {
       ]);
     });
 
-    it('detects a DEVICE-routed lobe-skills runCommand output flag too', () => {
+    it('detects a DEVICE-routed builtin-skills runCommand output flag too', () => {
       const result = scanOperationFileEdits([
         skillsCommand('t1', 'marp slides.md -o deck.pptx', {
           apiName: 'runCommand',
@@ -895,7 +895,7 @@ describe('scanOperationFileEdits', () => {
       expect(result.map((r) => r.path)).toEqual(['deck.pptx']);
     });
 
-    it('ignores SANDBOX-routed and env-less lobe-skills shell calls (executionEnv gate)', () => {
+    it('ignores SANDBOX-routed and env-less builtin-skills shell calls (executionEnv gate)', () => {
       const command = 'python -c "doc.save(\'/work/report.docx\')"';
       // Sandbox delivery rides exportFile registration — never the command scan.
       expect(
@@ -905,7 +905,7 @@ describe('scanOperationFileEdits', () => {
       expect(scanOperationFileEdits([skillsCommand('t2', command)])).toEqual([]);
     });
 
-    it('skips a failed DEVICE-routed lobe-skills call (non-zero exitCode)', () => {
+    it('skips a failed DEVICE-routed builtin-skills call (non-zero exitCode)', () => {
       const result = scanOperationFileEdits([
         skillsCommand('t1', 'python -c "doc.save(\'/work/report.docx\')"', {
           executionEnv: 'device',
@@ -916,13 +916,13 @@ describe('scanOperationFileEdits', () => {
       expect(result).toEqual([]);
     });
 
-    it('ignores non-shell lobe-skills apiNames (exportFile / readReference)', () => {
+    it('ignores non-shell builtin-skills apiNames (exportFile / readReference)', () => {
       expect(
         scanOperationFileEdits([
           {
             apiName: 'exportFile',
             arguments: JSON.stringify({ path: '/work/deck.pptx' }),
-            identifier: 'lobe-skills',
+            identifier: 'builtin-skills',
             state: { executionEnv: 'device', success: true },
             toolCallId: 't1',
           },

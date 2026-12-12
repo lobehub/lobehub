@@ -9,6 +9,7 @@ import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
+import { STOPPED_TOOL_CONTENT } from '@/server/services/aiAgent/helpers/agentFactory';
 
 import type { FunctionCallOutputItem, OutputItem } from '../types/responses.type';
 
@@ -279,6 +280,57 @@ export const resumeParkedClientTools = async ({
     parentOperationId: operationId,
   });
   return resumed ? { callIds, operationId } : { callIds, held: true, operationId };
+};
+
+export const stopParkedClientTools = async ({
+  agentRuntimeService,
+  db,
+  operationId,
+  topicId,
+  userId,
+  workspaceId,
+}: ResolveParkedParams & { operationId: string }): Promise<{ callIds: string[] } | undefined> => {
+  const parked = await resolveParkedCallerRun({
+    agentRuntimeService,
+    db,
+    topicId,
+    userId,
+    workspaceId,
+  });
+  if (!parked || parked.operationId !== operationId) return;
+  const { callerCalls, operation, operationModel, state } = parked;
+  if (!(await operationModel.tryResumeFromAsyncTool(operationId))) return;
+
+  // A parked run has no loop left to persist an interrupt: answer its calls and settle its row
+  // here, or the row stays waiting and keeps the topic busy for every later run.
+  const messageModel = new MessageModel(db, userId, workspaceId);
+  const agentId = state.origin?.agentId ?? operation.agentId ?? undefined;
+  for (const tool of callerCalls) {
+    const parentId = findCallingAssistantId(state, tool.id);
+    const existingId = await messageModel.findToolMessageIdByToolCallId(tool.id, parentId);
+    if (existingId) {
+      await messageModel.updateToolMessage(existingId, { content: STOPPED_TOOL_CONTENT });
+      continue;
+    }
+    await messageModel.create({
+      agentId,
+      content: STOPPED_TOOL_CONTENT,
+      groupId: state.origin?.groupId ?? undefined,
+      parentId,
+      plugin: tool as any,
+      role: 'tool',
+      threadId: state.origin?.threadId ?? undefined,
+      tool_call_id: tool.id,
+      topicId,
+    });
+  }
+  await agentRuntimeService.interruptOperation(operationId);
+  await operationModel.recordCompletion(operationId, {
+    completedAt: new Date(),
+    completionReason: 'interrupted',
+    status: 'interrupted',
+  });
+  return { callIds: callerCalls.map((tool) => tool.id) };
 };
 
 /**

@@ -11,6 +11,7 @@ import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';
 import { useToolStore } from '@/store/tool';
 import { agentSkillsSelectors } from '@/store/tool/selectors';
+import { useDensityTokens } from '@/styles/density';
 
 import BackLink from './BackLink';
 import MarketCard from './MarketCard';
@@ -64,7 +65,7 @@ const Section = ({ children, title }: { children: ReactNode; title: string }) =>
 const ExternalLinkText = ({ href, label }: { href: string; label: string }) => (
   <a href={href} rel={'noreferrer'} target={'_blank'} {...stylex.props(styles.link)}>
     <Text ellipsis>{label}</Text>
-    <Icon icon={ExternalLink} size={14} />
+    <Icon icon={ExternalLink} />
   </a>
 );
 
@@ -94,16 +95,17 @@ const SkillDetail = memo<{ identifier: string; onBack?: () => void }>(({ identif
   const description = detail?.description ?? local?.description ?? '';
   const github = detail?.github?.url;
   const skillAgents = useSkillAgents(identifier, installed);
+  const { heroIconSize, space3xl, titleFontSize } = useDensityTokens();
 
   return (
     <Flexbox gap={12}>
       {onBack && <BackLink onClick={onBack} />}
-      <Flexbox gap={24}>
+      <Flexbox gap={space3xl}>
         <Flexbox horizontal align={'center'} gap={16}>
-          <SkillIcon category={detail?.category} size={56} />
+          <SkillIcon category={detail?.category} size={heroIconSize} />
           <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={8}>
-              <Text ellipsis fontSize={18} weight={600}>
+              <Text ellipsis fontSize={titleFontSize} weight={600}>
                 {name}
               </Text>
               {installed && (

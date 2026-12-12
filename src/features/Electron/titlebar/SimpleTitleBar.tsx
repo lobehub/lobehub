@@ -5,6 +5,7 @@ import { Flexbox } from '@lobehub/ui';
 import { type FC } from 'react';
 
 import { ProductLogo } from '@/components/Branding/ProductLogo';
+import { ICON_SIZE } from '@/const/iconSize';
 import { electronStylish } from '@/styles/electron';
 import { getPlatform, isMacOS } from '@/utils/platform';
 
@@ -35,7 +36,7 @@ const SimpleTitleBar: FC = () => {
       width={'100%'}
     >
       {showWinControl && <div style={{ width: WINDOW_CONTROL_WIDTH }} />}
-      <ProductLogo size={16} type={'text'} />
+      <ProductLogo size={ICON_SIZE.md} type={'text'} />
       {showWinControl && <WinControl />}
     </Flexbox>
   );

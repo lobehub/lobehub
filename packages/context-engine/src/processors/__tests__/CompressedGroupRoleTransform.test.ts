@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PipelineContext } from '../../types';
-import { CompressedGroupRoleTransformProcessor } from '../CompressedGroupRoleTransform';
+import {
+  COMPRESSED_HISTORY_PREAMBLE,
+  CompressedGroupRoleTransformProcessor,
+} from '../CompressedGroupRoleTransform';
 
 describe('CompressedGroupRoleTransformProcessor', () => {
   const createContext = (messages: any[]): PipelineContext => ({
@@ -11,7 +14,7 @@ describe('CompressedGroupRoleTransformProcessor', () => {
     metadata: {},
   });
 
-  it('should transform compressedGroup messages to user messages with wrapped content', async () => {
+  it('frames the summary as an earlier-history snapshot in a user message', async () => {
     const processor = new CompressedGroupRoleTransformProcessor();
     const context = createContext([
       { content: 'Summary of earlier chat', id: 'g1', role: 'compressedGroup' },
@@ -21,11 +24,48 @@ describe('CompressedGroupRoleTransformProcessor', () => {
 
     expect(result.messages).toHaveLength(1);
     expect(result.messages[0]).toMatchObject({
-      content:
-        '<compressed_history_summary>\nSummary of earlier chat\n</compressed_history_summary>',
+      content: [
+        '<compressed_history_summary>',
+        COMPRESSED_HISTORY_PREAMBLE,
+        '',
+        '<summary>',
+        'Summary of earlier chat',
+        '</summary>',
+        '</compressed_history_summary>',
+      ].join('\n'),
       id: 'g1',
       role: 'user',
     });
+    expect(COMPRESSED_HISTORY_PREAMBLE).toContain('not a new message from the user');
+  });
+
+  it('lists the resources from metadata after the summary, outside the summary text', async () => {
+    const processor = new CompressedGroupRoleTransformProcessor();
+    const context = createContext([
+      {
+        content: 'Summary',
+        id: 'g1',
+        metadata: {
+          resources: {
+            modifiedFiles: ['/repo/src/b.ts'],
+            readFiles: ['/repo/src/a.ts'],
+            skills: ['pdf'],
+            urls: ['https://example.com/doc'],
+          },
+        },
+        role: 'compressedGroup',
+      },
+    ]);
+
+    const result = await processor.process(context);
+    const content = result.messages[0].content as string;
+
+    expect(content.indexOf('</summary>')).toBeLessThan(content.indexOf('<earlier_resources>'));
+    expect(content).toContain('Files read:\n- /repo/src/a.ts');
+    expect(content).toContain('Files modified:\n- /repo/src/b.ts');
+    expect(content).toContain('Web pages:\n- https://example.com/doc');
+    expect(content).toMatch(/Skills activated \([^)]*\):\n- pdf/);
+    expect(content.endsWith('</earlier_resources>\n</compressed_history_summary>')).toBe(true);
   });
 
   it('should turn empty or undefined content into an empty string without a wrapper', async () => {

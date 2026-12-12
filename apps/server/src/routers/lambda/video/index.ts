@@ -43,6 +43,7 @@ import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { FileService } from '@/server/services/file';
+import { assertFfmpegAvailable } from '@/server/services/generation/ffmpeg';
 import { getVideoAvgLatencies, getVideoLatencyKey } from '@/server/services/generation/latency';
 import { processBackgroundVideoPolling } from '@/server/services/generation/videoBackgroundPolling';
 import { fillVideoPricingDefaults } from '@/server/services/generation/videoPricingDefaults';
@@ -413,6 +414,10 @@ export const videoRouter = router({
 
       // Step 2: Call model runtime to submit video generation task
       try {
+        // The finished video is processed with ffmpeg; without it, fail here instead of after the
+        // provider has generated and billed a video the deployment cannot process.
+        await assertFfmpegAvailable();
+
         const modelRuntime = await initModelRuntimeFromDB(serverDB, userId, provider, wsId);
 
         const callbackBaseUrl = appEnv.WEBHOOK_PROXY_URL || appEnv.APP_URL;

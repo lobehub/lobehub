@@ -12,6 +12,25 @@ import type {
 import { generateToolsFromManifest } from './utils';
 
 /**
+ * Keep a partly filtered tool's instructions and name the APIs this step does not offer.
+ * The instructions also carry what the model cannot get elsewhere (the creds list, how a
+ * device runs commands); dropping them because they also describe a removed API left a
+ * headless run guessing credential keys. The function schemas still decide what is callable.
+ */
+const narrowSystemRole = (
+  manifest: LobeToolManifest,
+  offered: LobeToolManifest['api'],
+): string | undefined => {
+  if (!manifest.systemRole) return manifest.systemRole;
+  const offeredNames = new Set(offered.map(({ name }) => name));
+  const missing = manifest.api.filter(({ name }) => !offeredNames.has(name));
+  return [
+    manifest.systemRole,
+    `<unavailable_apis>Not available in this run: ${missing.map(({ name }) => `\`${name}\``).join(', ')}. Do not call them or tell the user to use them; skip any instruction above that needs them.</unavailable_apis>`,
+  ].join('\n\n');
+};
+
+/**
  * Unified tool resolution engine.
  *
  * Single entry-point that merges operation-level tools with step-level
@@ -87,11 +106,10 @@ export class ToolResolver {
         );
 
         if (api.length > 0) {
-          promptManifestMap[identifier] = {
-            ...manifest,
-            api,
-            ...(api.length < manifest.api.length && { systemRole: undefined }),
-          };
+          promptManifestMap[identifier] =
+            api.length < manifest.api.length
+              ? { ...manifest, api, systemRole: narrowSystemRole(manifest, api) }
+              : manifest;
         }
       }
     }

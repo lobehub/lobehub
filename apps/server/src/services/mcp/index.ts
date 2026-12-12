@@ -250,13 +250,17 @@ export class MCPService {
      * List on a session that announces MCP Apps (the user's `mcp_apps` flag):
      * a server may list the tools only its views call just to such a client.
      */
-    { mcpApps = false, mcpEvents = false }: MCPClientOptions = {},
+    {
+      mcpApps = false,
+      mcpEvents = false,
+      refreshCatalog = false,
+    }: MCPClientOptions & { refreshCatalog?: boolean } = {},
   ): Promise<McpTool[]> {
     return this.withSessionRetry(
       params,
       'listing tools',
       async (client) => {
-        const result = await client.listTools();
+        const result = await client.listTools({ refreshCatalog });
         log(`Tools listed successfully, result count: %d`, result.length);
         return result;
       },

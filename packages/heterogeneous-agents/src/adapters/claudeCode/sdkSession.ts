@@ -34,10 +34,12 @@ import { CLAUDE_CODE_DISALLOWED_TOOLS } from './disallowedTools';
 import {
   askThroughBridge,
   buildSetPermissionModeRequest,
+  CLAUDE_CODE_ALWAYS_ALLOWED_TOOLS,
   decideClaudeCodePermission,
   fromCanUseTool,
   isRunningAsRoot,
   PermissionModeReporter,
+  refusePromptlessModeSwitch,
   resolveClaudeCodePermissionMode,
 } from './permission';
 import { readClaudeCodeSessionCost } from './sessionCost';
@@ -295,6 +297,15 @@ export class ClaudeAgentSdkSession {
     return !!this.options.permissionMode && !!this.options.askUserBridge;
   }
 
+  /** The query gets `canUseTool`: a mode that asks, with a bridge to ask on. */
+  private get asksHost(): boolean {
+    return (
+      this.permissionPrompts &&
+      resolveClaudeCodePermissionMode(this.options.permissionMode!, this.isRoot).mode !==
+        'bypassPermissions'
+    );
+  }
+
   async run(): Promise<void> {
     this.emitStatus('starting');
     this.armInactivityTimer();
@@ -371,10 +382,14 @@ export class ClaudeAgentSdkSession {
    * confirms with a `status` record, which the mode report follows.
    *
    * @returns the mode the session took (`acceptEdits` for a bypass pick as root)
-   * @throws When no query is running any more.
+   * @throws When no query is running any more, or when it launched without
+   *   `canUseTool` and `mode` would ask (see `refusePromptlessModeSwitch`).
    */
   async setPermissionMode(mode: HeteroPermissionMode): Promise<HeteroPermissionMode> {
     if (!this.queryHandle) throw new Error('The Claude Code session is no longer running');
+    // `canUseTool` is fixed at launch: without it a mode that asks could ask no one.
+    const refusal = this.asksHost ? undefined : refusePromptlessModeSwitch(mode);
+    if (refusal) throw new Error(refusal);
     const taken = buildSetPermissionModeRequest(mode, this.isRoot).mode;
     // Report against the pick: as root a bypass pick runs as acceptEdits.
     this.modeReporter?.requested(mode, this.isRoot);
@@ -439,22 +454,25 @@ export class ClaudeAgentSdkSession {
   }
 
   /**
-   * Lab off: every action allowed, as before. Lab on: start in the picked mode
+   * No mode, or `bypassPermissions` off root: every action allowed, as before
+   * the permission layer, with no `canUseTool`, so Claude Code's own safety
+   * asks never become a card. Otherwise: start in the picked mode
    * (`acceptEdits` as root, which cannot bypass) and ask through `canUseTool`.
    * Skipping permissions stays allowed off root so a later switch to
    * `bypassPermissions` takes (see `buildClaudeCodePermissionArgs`).
    */
   private buildPermissionOptions(): Pick<
     ClaudeAgentSdkOptions,
-    'allowDangerouslySkipPermissions' | 'canUseTool' | 'permissionMode'
+    'allowDangerouslySkipPermissions' | 'allowedTools' | 'canUseTool' | 'permissionMode'
   > {
     const bridge = this.options.askUserBridge;
-    if (!this.permissionPrompts || !bridge) {
+    if (!this.asksHost || !bridge) {
       return { allowDangerouslySkipPermissions: true, permissionMode: 'bypassPermissions' };
     }
 
     return {
       allowDangerouslySkipPermissions: !this.isRoot,
+      allowedTools: [...CLAUDE_CODE_ALWAYS_ALLOWED_TOOLS],
       canUseTool: async (toolName, input, extra) => {
         const request = fromCanUseTool(extra.requestId ?? extra.toolUseID, toolName, input, {
           ...extra,

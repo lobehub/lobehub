@@ -51,6 +51,18 @@ describe('ClaudeAgentSdkSession permission modes', () => {
     expect(options.permissionMode).toBe('bypassPermissions');
     expect(options.allowDangerouslySkipPermissions).toBe(true);
     expect(options.canUseTool).toBeUndefined();
+    expect(options.allowedTools).toBeUndefined();
+  });
+
+  it('bypasses every prompt in a picked bypass, with no canUseTool', async () => {
+    // Claude Code still asks for its own safety checks in bypass; a card there
+    // would hold an unattended run until someone noticed.
+    const options = await optionsFor({
+      askUserBridge: new AskUserBridge('op'),
+      permissionMode: 'bypassPermissions',
+    });
+    expect(options.permissionMode).toBe('bypassPermissions');
+    expect(options.canUseTool).toBeUndefined();
   });
 
   it('starts in the picked mode and asks through canUseTool', async () => {
@@ -62,6 +74,8 @@ describe('ClaudeAgentSdkSession permission modes', () => {
     // Permits a later switch to bypass (the chip, a plan approval).
     expect(options.allowDangerouslySkipPermissions).toBe(true);
     expect(typeof options.canUseTool).toBe('function');
+    // The question tool asks the user itself; a permission card first would ask twice.
+    expect(options.allowedTools).toEqual(['mcp__lobe_cc__ask_user_question']);
   });
 
   it('answers canUseTool from the card, with no inactivity timeout while it waits', async () => {
@@ -154,5 +168,36 @@ describe('ClaudeAgentSdkSession permission modes', () => {
     release();
     await running;
     await expect(session.setPermissionMode('plan')).rejects.toThrow('no longer running');
+  });
+
+  it('refuses a switch to a mode that asks when it launched in bypass, without canUseTool', async () => {
+    const setPermissionMode = vi.fn();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    sdkQueryMock.mockImplementation(() => ({
+      async *[Symbol.asyncIterator]() {
+        await held;
+        yield* [];
+      },
+      close: vi.fn(),
+      setPermissionMode,
+    }));
+    const session = new ClaudeAgentSdkSession(
+      baseOptions({ askUserBridge: new AskUserBridge('op'), permissionMode: 'bypassPermissions' }),
+    );
+    const running = session.run();
+    await vi.waitFor(() => expect(sdkQueryMock).toHaveBeenCalled());
+
+    await expect(session.setPermissionMode('default')).rejects.toThrow(
+      'cannot switch to a mode that asks',
+    );
+    expect(setPermissionMode).not.toHaveBeenCalled();
+    await session.setPermissionMode('bypassPermissions');
+    expect(setPermissionMode).toHaveBeenCalledWith('bypassPermissions');
+
+    release();
+    await running;
   });
 });

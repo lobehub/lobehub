@@ -16,6 +16,7 @@ import {
 } from '@/server/services/agentSignal/services/receiptService';
 import { DocumentService } from '@/server/services/document';
 import { updateDocumentThroughRoom } from '@/server/services/pageCollab/bodyWriter';
+import { SkillRegistryError, SkillRegistryService } from '@/server/services/skillRegistry';
 
 type RollbackPersistedStatus = 'conflict' | 'failed' | 'not_found' | 'rolled_back' | 'unsupported';
 type RollbackTerminalStatus = RollbackPersistedStatus | 'already_rolled_back';
@@ -196,10 +197,70 @@ const rollbackMemoryReceipt = async (
 };
 
 /**
+ * Undoes a registry skill refine by publishing the version before it again as
+ * a new version (origin `rollback`). The refine's version must still be the
+ * latest: a version published since then makes the undo a `conflict`.
+ */
+const rollbackRegistrySkillReceipt = async (
+  receipt: AgentSignalReceipt,
+  input: RollbackAgentSignalReceiptInput,
+  context: AgentSignalReceiptRollbackContext,
+  skill: { skillId: string; skillVersion: number },
+): Promise<AgentSignalReceiptRollbackResult> => {
+  if (receipt.metadata?.rollbackStatus !== 'available' || skill.skillVersion < 2) {
+    return toResult(input, 'unsupported', 'This skill change cannot be undone');
+  }
+
+  try {
+    await new SkillRegistryService(
+      context.db,
+      context.userId,
+      context.workspaceId,
+    ).rollbackAgentSkill({
+      agentId: receipt.agentId,
+      baseVersion: skill.skillVersion,
+      note: `Undid the Agent Signal change of version ${skill.skillVersion}.`,
+      skillId: skill.skillId,
+      toVersion: skill.skillVersion - 1,
+    });
+  } catch (error) {
+    if (error instanceof SkillRegistryError && error.code === 'STALE') {
+      // A duplicate undo that lost the race sees its own rollback as the newer version.
+      const latest = await getAgentSignalReceipt(input.receiptId);
+      if (latest?.metadata?.rollbackStatus === 'rolled_back') {
+        return toResult(input, 'already_rolled_back');
+      }
+
+      await persistRollbackStatus(input, 'conflict');
+      return toResult(input, 'conflict', 'The skill was changed after this update');
+    }
+    if (
+      error instanceof SkillRegistryError &&
+      (error.code === 'NOT_FOUND' || error.code === 'AGENT_NOT_FOUND')
+    ) {
+      await persistRollbackStatus(input, 'not_found');
+      return toResult(input, 'not_found', 'Skill no longer exists');
+    }
+
+    console.error('[AgentSignal] Failed to undo registry skill receipt:', {
+      error,
+      receiptId: input.receiptId,
+    });
+    await persistRollbackStatus(input, 'failed');
+    return toResult(input, 'failed', error instanceof Error ? error.message : 'Undo failed');
+  }
+
+  await persistRollbackStatus(input, 'rolled_back');
+  return toResult(input, 'rolled_back');
+};
+
+/**
  * Undoes one Agent Signal receipt owned by the caller.
  *
  * Use when:
  * - A skill receipt exposes `documentId` + `historyId`: restores the document history snapshot.
+ * - A skill receipt exposes `skillId` + `skillVersion` (registry skill): republishes the version
+ *   before the refine.
  * - A memory receipt records a `create` write: deletes the created memory.
  *
  * Expects:
@@ -226,6 +287,11 @@ export const rollbackAgentSignalReceipt = async (
 
   if (receipt.kind === 'memory') {
     return rollbackMemoryReceipt(receipt, input, context);
+  }
+
+  const { skillId, skillVersion } = receipt.metadata ?? {};
+  if (skillId && skillVersion) {
+    return rollbackRegistrySkillReceipt(receipt, input, context, { skillId, skillVersion });
   }
 
   const documentService = new DocumentService(context.db, context.userId, context.workspaceId);

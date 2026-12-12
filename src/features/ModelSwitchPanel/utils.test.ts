@@ -72,8 +72,10 @@ describe('getInputPriceMultiplier', () => {
 
 describe('formatPriceMultiplier', () => {
   it.each([
-    [0.0125, '0.013'],
+    [0.004, '0.01'],
+    [0.0125, '0.01'],
     [0.05, '0.05'],
+    [0.0812, '0.08'],
     [0.3, '0.3'],
     [1, '1'],
     [1.25, '1.25'],

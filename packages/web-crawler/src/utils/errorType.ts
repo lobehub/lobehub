@@ -69,6 +69,22 @@ export class NetworkConnectionError extends Error {
   }
 }
 
+/** Converting the fetched HTML to markdown failed (thrown inside the parser, or its thread died). */
+export class HtmlParseError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'HtmlParseError';
+  }
+}
+
+/** Converting the fetched HTML ran past its time limit; the parser thread was terminated. */
+export class HtmlParseTimeoutError extends HtmlParseError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'HtmlParseTimeoutError';
+  }
+}
+
 export class TimeoutError extends Error {
   constructor(message: string) {
     super(message);

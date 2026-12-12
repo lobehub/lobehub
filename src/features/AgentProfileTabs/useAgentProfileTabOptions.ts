@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useHasActiveWorkspace } from '@/business/client/hooks/useHasActiveWorkspace';
+import { useAgentDeliveriesSupported } from '@/business/client/useAgentDeliveriesSupported';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { useShowAgentIdentity } from '@/features/AgentMail/useShowAgentIdentity';
 import { useAgentGraphSupported } from '@/features/AgentSettingsPage/useAgentGraphSupported';
@@ -39,6 +40,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
   // One flag switches on everything that wakes an agent from outside: its list and its webhooks.
   const webhookSupported = useServerConfigStore(serverConfigSelectors.enableWebhook);
   const isHeterogeneous = useAgentStore(agentByIdSelectors.isAgentHeterogeneousById(agentId));
+  const isHosted = useAgentStore(agentByIdSelectors.isAgentHostedById(agentId));
   const instructionSupported = useAgentStore(
     agentByIdSelectors.isAgentSystemRoleAppliedById(agentId),
   );
@@ -51,6 +53,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
   const graphSupported = agentGraphSupported && !isMobileSurface();
   const openingSupported = !isMobileSurface();
   const permissionSupported = hasActiveWorkspace && !isMobileSurface();
+  const deliveriesSupported = useAgentDeliveriesSupported(agentId) && !isMobileSurface();
 
   return useMemo(
     () =>
@@ -58,14 +61,18 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         active,
         automationsSupported: webhookSupported,
         canConfigure,
+        deliveriesSupported,
         graphSupported,
+        hosted: isHosted,
         instructionSupported,
         labels: {
           'automations': t('tab.automations'),
           'channel': t('tab.integration'),
+          'deliveries': t('tab.deliveries'),
           'engine': t('tab.engine'),
           'environment': t('tab.environment'),
           'graph': t('agentTab.graph', { ns: 'setting' }),
+          'inbox': t('tab.inbox'),
           'instruction': t('tab.instruction'),
           'knowledge': t('tab.knowledge'),
           'mail': t('tab.mail'),
@@ -94,9 +101,11 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
       active,
       canConfigure,
       canManageShare,
+      deliveriesSupported,
       graphSupported,
       instructionSupported,
       isHeterogeneous,
+      isHosted,
       mailSupported,
       openingSupported,
       permissionSupported,

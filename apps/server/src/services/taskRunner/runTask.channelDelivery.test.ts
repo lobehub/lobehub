@@ -86,7 +86,7 @@ describe('TaskRunnerService.runTask Channel delivery', () => {
     mocks.getAgentAgencyConfig.mockResolvedValue({ heterogeneousProvider: { type: 'codex' } });
   });
 
-  it('tells a run whose results post to a Channel so, and gives it the card tool', async () => {
+  it('gives a run of a stored Channel delivery the card tool and no Channel instruction', async () => {
     setupTask({
       delivery: { channelId: 'chn_1', threadId: null },
       model: 'codex',
@@ -97,7 +97,8 @@ describe('TaskRunnerService.runTask Channel delivery', () => {
 
     const [params] = mocks.execAgent.mock.calls[0];
     expect(params.additionalPluginIds).toContain('lobe-a2ui');
-    expect(params.instructions).toContain('posted as your message in the Channel');
+    // Without collaboration channels the delivery instruction is empty.
+    expect(params.instructions ?? '').toBe('');
   });
 
   it('adds nothing for a task without a Channel delivery', async () => {

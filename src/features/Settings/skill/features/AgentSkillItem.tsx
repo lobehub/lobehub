@@ -17,6 +17,7 @@ import { lazy, memo, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import MarketSkillIcon from '@/components/MarketSkillIcon';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import {
   GitHubSkillUpdate,
   GitHubSkillUpdateIndicator,
@@ -114,7 +115,7 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
           ...(skill.zipFileHash
             ? [
                 {
-                  icon: <DownloadIcon size={16} />,
+                  icon: <DownloadIcon size="1em" />,
                   key: 'download',
                   label: tc('download'),
                   onClick: handleDownload,
@@ -125,7 +126,7 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
           {
             danger: true,
             disabled: !canEdit,
-            icon: <Trash2 size={16} />,
+            icon: <Trash2 size="1em" />,
             key: 'uninstall',
             label: tp('store.actions.uninstall'),
             onClick: handleUninstall,
@@ -162,7 +163,7 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
     return (
       <SkillListRow
         active={isSelected}
-        icon={() => renderIcon(20, 40)}
+        icon={() => renderIcon(ICON_SIZE.xl, ICON_DISPLAY_SIZE.md)}
         summary={skill.description}
         title={title}
         extra={
@@ -203,7 +204,7 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
     return (
       <NavItem
         active={isSelected}
-        icon={() => renderIcon(18)}
+        icon={() => renderIcon(ICON_SIZE.lg)}
         role="button"
         slots={{ titleSuffix: tracked && <GitHubSkillUpdateIndicator id={skill.id} /> }}
         tabIndex={0}
@@ -240,7 +241,7 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
           style={{ cursor: onSelect ? undefined : 'pointer' }}
           onClick={onSelect ? undefined : handleOpenDetail}
         >
-          <div {...stylex.props(styles.icon)}>{renderIcon(16)}</div>
+          <div {...stylex.props(styles.icon)}>{renderIcon(ICON_SIZE.sm)}</div>
           <span {...stylex.props(styles.title)}>{title}</span>
         </Flexbox>
       </Flexbox>

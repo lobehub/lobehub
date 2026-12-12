@@ -355,6 +355,7 @@ export const registryRouter = router({
           managedPhase: isManagedCloudDevice(d) ? phases[d.deviceId] : undefined,
           metadata: d.metadata,
           online: channels.length > 0,
+          ownedByCaller: d.userId === ctx.userId,
           platform: d.platform ?? live?.platform ?? null,
           registered: true,
           scope,
@@ -395,6 +396,9 @@ export const registryRouter = router({
           identitySource: null,
           lastSeen: channels[0]?.connectedAt ?? new Date().toISOString(),
           online: true,
+          // Ghosts only survive in the personal pool (workspace presence must
+          // be backed by a row), and a personal socket is always the caller's.
+          ownedByCaller: scope === 'personal',
           platform: channels[0]?.platform ?? null,
           registered: false,
           scope,

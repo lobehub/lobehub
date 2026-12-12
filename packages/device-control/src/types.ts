@@ -46,7 +46,7 @@ export interface WorkspaceInstructionsItem {
   content: string;
   /** Absolute path of the file; the working directory or one of its parents. */
   path: string;
-  source: 'AGENTS.md' | 'CLAUDE.md';
+  source: 'AGENTS.md' | 'AGENTS.override.md' | 'CLAUDE.md';
 }
 
 export interface InitWorkspaceResult {
@@ -69,9 +69,10 @@ export interface DiscoverAgentFilesParams {
   path: string;
   /**
    * The run's working directory, where a walk below it stops. A target
-   * outside it is walked up to its own repository root instead.
+   * outside it, or every target when omitted (`lh device exec`, which has no
+   * run), is walked up to its own repository root instead.
    */
-  root: string;
+  root?: string;
 }
 
 /**
@@ -204,6 +205,12 @@ export interface CopyAssetForPublishResult {
 }
 
 export interface ExternalAssetForPublishParams {
+  /**
+   * Refuse a larger file before reading it, so a caller with a lower limit
+   * (a 20 MiB export) does not pull the bytes over the gateway only to drop
+   * them. Never raises the publish ceiling. Older clients ignore it.
+   */
+  maxBytes?: number;
   path: string;
   workingDirectory: string;
 }
@@ -467,6 +474,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
    * response still reaches the caller; rejects when nothing is downloaded.
    */
   installAppUpdate?: () => Promise<InstallAppUpdateResult>;
+  /** Electron's additional approval for the canonical project or selected directory. */
+  isExportRootApproved?: (realRoot: string) => boolean;
   /** Query a heterogeneous CLI's model catalog on this execution host. */
   listHeterogeneousAgentModels?: (
     params: ListHeterogeneousAgentModelsParams,

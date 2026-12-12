@@ -21,6 +21,7 @@ export class ResponsesController extends BaseController {
       const db = await this.getDatabase();
       const service = new ResponsesService(db, userId, this.getWorkspaceId(c), {
         apiKeyId: this.getApiKeyId(c),
+        oauthClientId: this.getOAuthClientId(c),
       });
 
       if (body.stream) {

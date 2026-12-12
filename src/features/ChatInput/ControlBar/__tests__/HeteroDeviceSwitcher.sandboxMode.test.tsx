@@ -46,6 +46,9 @@ vi.mock('../localSandboxEntry', () => ({
   },
 }));
 
+vi.mock('@/business/client/features/ManagedDeviceCreateEntry', () => ({
+  default: () => <div data-testid="managed-device-create-entry" />,
+}));
 vi.mock('@/features/ChatInput/hooks/useChatInputResourceAccess', () => ({
   useChatInputResourceAccess: () => ({ canUseResource: true }),
 }));
@@ -227,11 +230,23 @@ describe('HeteroDeviceSwitcher — first level', () => {
   it('shows the first-level rows by title only', () => {
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
 
-    expect(screen.getByText('heteroAgent.executionTarget.none')).toBeTruthy();
     expect(screen.getByText('heteroAgent.executionTarget.auto')).toBeTruthy();
     expect(screen.queryByText('heteroAgent.executionTarget.noneDesc')).toBeNull();
     expect(screen.queryByText('heteroAgent.executionTarget.autoDesc')).toBeNull();
     expect(screen.queryByText('heteroAgent.executionTarget.sandboxDesc')).toBeNull();
+  });
+
+  it('does not offer "no device" as a choice', () => {
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.queryByText('heteroAgent.executionTarget.none')).toBeNull();
+  });
+
+  it('keeps "no device" listed while it is the current target', () => {
+    state.agencyConfig = { executionTarget: 'none' };
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.getAllByText('heteroAgent.executionTarget.none')).toHaveLength(2);
   });
 
   it('lists the cloud sandbox after auto and before the device groups', () => {
@@ -374,5 +389,12 @@ describe('HeteroDeviceSwitcher — local sandbox entry on desktop', () => {
     expect(screen.getByText(LOCAL_SANDBOX)).toBeInTheDocument();
     expect(screen.getByText(SET_UP)).toBeInTheDocument();
     expect(state.useLocalSandboxCapability).toHaveBeenCalledWith(true);
+  });
+
+  it('ends with the cloud machine card without rendering the no-other-devices hint', () => {
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.getByTestId('managed-device-create-entry')).toBeInTheDocument();
+    expect(screen.queryByText('heteroAgent.executionTarget.noDevices')).toBeNull();
   });
 });

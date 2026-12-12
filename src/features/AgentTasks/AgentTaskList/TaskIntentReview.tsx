@@ -38,6 +38,7 @@ const styles = createStaticStyles(({ css }) => ({
     padding-inline: ${densityVars.contentGap};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
+    font-size: 13px;
   `,
   head: css`
     padding-block: ${densityVars.contentGap} 0;
@@ -158,8 +159,8 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
   return (
     <>
       <Flexbox className={styles.head} gap={6}>
-        <Flexbox horizontal align={'center'} gap={6}>
-          <Icon color={cssVar.colorTextDescription} icon={Sparkles} size={13} />
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorTextDescription} icon={Sparkles} />
           <Text fontSize={12} type={'secondary'}>
             {t('taskIntent.reviewStep')}
           </Text>
@@ -179,7 +180,7 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
 
         {showGoalExit && (
           <Flexbox horizontal align={'center'} className={styles.goalCallout} gap={12}>
-            <Icon color={cssVar.colorTextSecondary} icon={Target} size={16} />
+            <Icon color={cssVar.colorTextSecondary} icon={Target} />
             <Flexbox flex={1} gap={2}>
               <Text fontSize={13} weight={500}>
                 {t('taskIntent.goalCallout.title')}
