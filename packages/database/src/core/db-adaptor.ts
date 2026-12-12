@@ -1,5 +1,2 @@
-import { getDBInstance } from './web-server';
-
+export { serverDB } from './server-db';
 export { getServerDB } from './web-server';
-
-export const serverDB = getDBInstance();

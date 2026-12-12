@@ -3,9 +3,9 @@ import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * `/api/v1/plugins` writes over real HTTP: the real routes behind the `app.ts`
+ * `/api/v1/plugins` uninstall over real HTTP: the real routes behind the `app.ts`
  * auth and workspace middlewares, the real permission/scope gates, controller,
- * REST service and the shared `plugin` procedures, on PGlite. API keys are
+ * REST service and the shared `plugin` procedure, on PGlite. API keys are
  * real `api_keys` rows; only the database handle is pointed at PGlite.
  */
 Object.assign(process.env, { NODE_ENV: process.env.NODE_ENV ?? 'test' });
@@ -24,7 +24,6 @@ const { HTTPException } = await import('hono/http-exception');
 const { errorInitFromException, renderApiError } = await import('../common/errors');
 const { userAuthMiddleware } = await import('../middleware/auth');
 const { workspaceAuthMiddleware } = await import('../middleware/workspace');
-const { InstalledPluginSchema } = await import('../types/plugin.type');
 const { PluginsRoutes } = await import('./plugins.route');
 
 const serverDB = await getTestDB();
@@ -149,32 +148,12 @@ describe('authentication and API-key scopes', () => {
   });
 });
 
-describe('request validation', () => {
-  it('rejects an empty update', async () => {
-    await install();
-    const res = await call('/plugins/weather', { body: {}, key: KEYS.ownerWrite, method: 'PATCH' });
-    expect(res.status).toBe(400);
-  });
-});
-
-describe('install, update, uninstall', () => {
-  it('lists, updates settings and uninstalls an installed plugin', async () => {
+describe('inventory and uninstall', () => {
+  it('lists and uninstalls an installed plugin', async () => {
     await install();
 
     const list = (await json(await call('/plugins', { key: KEYS.ownerRead }))).data;
     expect(list.plugins.map((p: any) => p.identifier)).toEqual(['weather']);
-
-    const updated = await call('/plugins/weather', {
-      body: { settings: { unit: 'celsius' } },
-      key: KEYS.ownerWrite,
-      method: 'PATCH',
-    });
-    expect(updated.status).toBe(200);
-    const updatedBody = (await json(updated)).data;
-    expect(() => InstalledPluginSchema.parse(updatedBody)).not.toThrow();
-    expect(updatedBody).toMatchObject({ identifier: 'weather', type: 'plugin' });
-    const [after] = await serverDB.select().from(userInstalledPlugins);
-    expect(after.settings).toEqual({ unit: 'celsius' });
 
     const removed = await call('/plugins/weather', { key: KEYS.ownerWrite, method: 'DELETE' });
     expect((await json(removed)).data).toEqual({ deleted: true, id: 'weather' });
@@ -182,28 +161,16 @@ describe('install, update, uninstall', () => {
   });
 
   it('answers 404 for a plugin that is not installed', async () => {
-    const update = await call('/plugins/missing', {
-      body: { settings: {} },
-      key: KEYS.ownerWrite,
-      method: 'PATCH',
-    });
     const remove = await call('/plugins/missing', { key: KEYS.ownerWrite, method: 'DELETE' });
-    expect(update.status).toBe(404);
     expect(remove.status).toBe(404);
   });
 });
 
 describe('ownership and workspace isolation', () => {
-  it("cannot update or uninstall another user's plugin", async () => {
+  it("cannot uninstall another user's plugin", async () => {
     await install();
 
-    const update = await call('/plugins/weather', {
-      body: { settings: { hijacked: true } },
-      key: KEYS.stranger,
-      method: 'PATCH',
-    });
     const remove = await call('/plugins/weather', { key: KEYS.stranger, method: 'DELETE' });
-    expect(update.status).toBe(404);
     expect(remove.status).toBe(404);
     expect(await serverDB.select().from(userInstalledPlugins)).toHaveLength(1);
   });

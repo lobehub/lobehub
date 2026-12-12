@@ -163,7 +163,6 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
             <Actions
               assistantMessageId={assistantMessageId}
               canToggleCustomToolRender={canToggleCustomToolRender}
-              identifier={identifier}
               setShowCustomToolRender={setShowCustomToolRender}
               setShowDebug={setShowDebug}
               showCustomToolRender={showCustomToolRender}
@@ -202,7 +201,6 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
               <Actions
                 assistantMessageId={assistantMessageId}
                 canToggleCustomToolRender={canToggleCustomToolRender}
-                identifier={identifier}
                 setShowCustomToolRender={setShowCustomToolRender}
                 setShowDebug={setShowDebug}
                 showCustomToolRender={showCustomToolRender}
