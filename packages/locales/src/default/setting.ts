@@ -1046,6 +1046,10 @@ export default {
   'devices.errors.boundToFixedAgent':
     "This device is set as the fixed run device for one or more workspace agents. Change those agents' run device settings first.",
   'devices.fallbackBadge': 'Unstable identity',
+  'devices.fixedAgents.desc':
+    'These workspace agents use this device as their fixed run device. Change their run device first.',
+  'devices.fixedAgents.hidden_one': '1 more agent you don’t have access to',
+  'devices.fixedAgents.hidden_other': '{{count}} more agents you don’t have access to',
   'devices.fallbackTooltip':
     "This device couldn't be identified by its machine ID, so reinstalling the app may create a duplicate entry.",
   'devices.health.cpu': 'CPU',
@@ -1137,6 +1141,7 @@ export default {
   'devices.managed.status.sleepingHint': 'Sleeping · wakes when an agent needs it',
   'devices.managed.status.starting': 'Starting',
   'devices.managed.status.stopping': 'Going to sleep',
+  'devices.remove.blockedTitle': 'This device can’t be removed yet',
   'devices.remove.confirm': 'Remove this device?',
   'devices.remove.confirmDesc':
     'This disconnects the device from your account. It does not sign the device out, and it can re-register on next connect.',
@@ -1212,6 +1217,7 @@ export default {
   'devices.title': 'My devices',
   'devices.summary_one': '{{count}} device',
   'devices.summary_other': '{{count}} devices',
+  'devices.visibility.makePrivateBlockedTitle': 'This device can’t be made private yet',
   'devices.visibility.publish': 'Publish to workspace',
   'devices.visibility.publishConfirmTitle': 'Publish this device to the workspace?',
   'devices.visibilityTabs.private': 'Private',

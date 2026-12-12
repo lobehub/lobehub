@@ -33,6 +33,7 @@ import PrivateLockIcon from '@/components/PrivateLockIcon';
 import UserAvatar from '@/components/UserAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
+import { deviceService } from '@/services/device';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { densityVars } from '@/styles/densityVars';
@@ -46,6 +47,8 @@ import {
 import { useDeviceMetricSeries } from './DeviceHealth/shared';
 import UsageMeter, { UsageMeterGroup, UsageMeterSkeleton } from './DeviceHealth/UsageMeter';
 import { latestUsageView } from './DeviceHealth/viewState';
+import { runUnlessPinnedByFixedAgents } from './fixedAgentGuard';
+import { openFixedAgentsBlockModal } from './FixedAgentsBlockModal';
 import { getDeviceIcon, getPlatformLabel } from './getDeviceIcon';
 import ManagedDeviceBadge from './ManagedDeviceBadge';
 import { getManagedDeviceStatus, presenceDotColor } from './managedDeviceStatus';
@@ -210,7 +213,18 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
       title: t('devices.visibility.publishConfirmTitle'),
     });
 
-  const handleMakePrivate = () =>
+  // A workspace agent pinning this device as its fixed run device blocks both
+  // making it private and removing it. Look that up before the confirm, so
+  // the dialog names the agents to change instead of failing on confirm.
+  const unlessPinnedByFixedAgents = (blockedTitle: string, proceed: () => void) =>
+    runUnlessPinnedByFixedAgents({
+      device,
+      fetchBindings: (deviceId) => deviceService.getFixedAgentBindings(deviceId),
+      onBlocked: (bindings) => openFixedAgentsBlockModal({ bindings, title: blockedTitle }),
+      proceed,
+    });
+
+  const confirmMakePrivate = () =>
     confirmModal({
       content: <VisibilityConfirmContent variant={'makePrivate'} />,
       okButtonProps: { danger: true },
@@ -220,6 +234,9 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
       },
       title: tCommon('makePrivate.confirm.title'),
     });
+
+  const handleMakePrivate = () =>
+    unlessPinnedByFixedAgents(t('devices.visibility.makePrivateBlockedTitle'), confirmMakePrivate);
 
   // Only persisted workspace rows carry a visibility to toggle — ghosts
   // (unregistered) and personal devices don't. The toggle is enroller-only
@@ -264,7 +281,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
       ]
     : [];
 
-  const handleRemove = () =>
+  const confirmRemove = () =>
     confirmModal({
       content: isCurrent
         ? `${t(removeConfirmDescKey(device))}\n\n${t('devices.remove.currentSessionWarning')}`
@@ -276,6 +293,9 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
       },
       title: t('devices.remove.confirm'),
     });
+
+  const handleRemove = () =>
+    unlessPinnedByFixedAgents(t('devices.remove.blockedTitle'), confirmRemove);
 
   const enrollerName =
     device.enroller?.fullName ||

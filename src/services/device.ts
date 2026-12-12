@@ -54,6 +54,11 @@ class DeviceService {
     return client.device.wakeManagedDevice.mutate({ deviceId });
   }
 
+  /** Fixed workspace agents pinning a workspace device (blocks remove / make private). */
+  getFixedAgentBindings(deviceId: string) {
+    return lambdaClient.device.getFixedAgentBindings.query({ deviceId });
+  }
+
   /** Update user-editable fields of a workspace-enrolled device (workspace-scoped write). */
   updateWorkspaceDevice(input: Parameters<DeviceClient['updateWorkspaceDevice']['mutate']>[0]) {
     return lambdaClient.device.updateWorkspaceDevice.mutate(input);
