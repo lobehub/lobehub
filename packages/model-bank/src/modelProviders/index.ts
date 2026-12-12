@@ -22,6 +22,7 @@ import CometAPIProvider from './cometapi';
 import ComfyUIProvider from './comfyui';
 import DeepSeekProvider from './deepseek';
 import DoubaoSpeechProvider from './doubaospeech';
+import EdenAIProvider from './edenai';
 import ElevenLabsProvider from './elevenlabs';
 import FalProvider from './fal';
 import FireworksAIProvider from './fireworksai';
@@ -103,6 +104,7 @@ export const LOBE_DEFAULT_MODEL_LIST: ChatModelCard[] = [
   ZhiPuProvider.chatModels,
   BedrockProvider.chatModels,
   DeepSeekProvider.chatModels,
+  EdenAIProvider.chatModels,
   GoogleProvider.chatModels,
   GroqProvider.chatModels,
   GithubProvider.chatModels,
@@ -158,6 +160,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   OpenAIProvider,
   ChatGPTProvider,
   DeepSeekProvider,
+  EdenAIProvider,
   XinferenceProvider,
   MoonshotProvider,
   BedrockProvider,
@@ -348,6 +351,7 @@ export { default as CometAPIProviderCard } from './cometapi';
 export { default as ComfyUIProviderCard } from './comfyui';
 export { default as DeepSeekProviderCard } from './deepseek';
 export { default as DoubaoSpeechProviderCard } from './doubaospeech';
+export { default as EdenAIProviderCard } from './edenai';
 export { default as ElevenLabsProviderCard } from './elevenlabs';
 export { default as FalProviderCard } from './fal';
 export { default as FireworksAIProviderCard } from './fireworksai';

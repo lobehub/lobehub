@@ -19,6 +19,7 @@ import { LobeCometAPIAI } from './providers/cometapi';
 import { LobeComfyUI } from './providers/comfyui';
 import { LobeDeepSeekAI } from './providers/deepseek';
 import { LobeDoubaoSpeechAI } from './providers/doubaospeech';
+import { LobeEdenAIAI } from './providers/edenai';
 import { LobeElevenLabsAI } from './providers/elevenlabs';
 import { LobeFalAI } from './providers/fal';
 import { LobeFireworksAI } from './providers/fireworksai';
@@ -112,6 +113,7 @@ export const providerRuntimeMap = {
   comfyui: LobeComfyUI,
   deepseek: LobeDeepSeekAI,
   doubaospeech: LobeDoubaoSpeechAI,
+  edenai: LobeEdenAIAI,
   elevenlabs: LobeElevenLabsAI,
   fal: LobeFalAI,
   fireworksai: LobeFireworksAI,

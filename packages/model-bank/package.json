@@ -33,6 +33,7 @@
     "./comfyui": "./src/aiModels/comfyui.ts",
     "./deepseek": "./src/aiModels/deepseek.ts",
     "./doubaospeech": "./src/aiModels/doubaospeech.ts",
+    "./edenai": "./src/aiModels/edenai.ts",
     "./elevenlabs": "./src/aiModels/elevenlabs.ts",
     "./fal": "./src/aiModels/fal.ts",
     "./fireworksai": "./src/aiModels/fireworksai.ts",
