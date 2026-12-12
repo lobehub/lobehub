@@ -102,10 +102,15 @@ const REPORT_ATTEMPTS = 3;
 /** How long the end of a run waits for control handlers still running. */
 const CONTROL_SETTLE_MS = 10_000;
 
-/** The server predates steer delivery, or refuses it for this run: stop asking. */
+/**
+ * The server predates steer delivery, refuses it for this run, or the run has
+ * already ended on the server (`CONFLICT`): stop asking.
+ */
 const isPermanentRefusal = (error: unknown) => {
   const code = (error as { data?: { code?: string } } | undefined)?.data?.code;
-  return code === 'NOT_FOUND' || code === 'FORBIDDEN' || code === 'BAD_REQUEST';
+  return (
+    code === 'NOT_FOUND' || code === 'FORBIDDEN' || code === 'BAD_REQUEST' || code === 'CONFLICT'
+  );
 };
 
 const isUserMessageReplay = (event: { data?: any; type: string }) =>
