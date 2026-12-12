@@ -729,9 +729,11 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     void metricsSampler?.flush();
     // Back online: the server runs the worktree cleanups that waited for this
     // device (topics archived or trashed while it was offline) over the gateway.
+    // Not on a managed device: its token only opens the gateway, and the lambda
+    // API rejects it, so the call could only fail.
     const connectedDeviceId = client.currentDeviceId;
-    if (connectedDeviceId)
-      void createLambdaClient(auth, managed ? managedWorkspaceId : workspaceId)
+    if (connectedDeviceId && !managed)
+      void createLambdaClient(auth, workspaceId)
         .device.drainWorktreeCleanups.mutate({ deviceId: connectedDeviceId })
         .catch((err) => info(`Worktree cleanup drain failed: ${(err as Error).message}`));
     if (connectedDeviceId) void loginReporters?.report({ deviceId: connectedDeviceId });
