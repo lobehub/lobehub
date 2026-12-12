@@ -278,6 +278,15 @@ export interface ChatTopicMetadata {
    * the user turns it off (the switch, or Execute plan).
    */
   heteroPlanMode?: boolean;
+  /**
+   * The deployment-supplied account this topic's heterogeneous runs use on one
+   * device (gateway `deviceId`), instead of that device's own CLI login. `null`
+   * is an explicit choice of the device's own login. Applies only while runs go
+   * to that device; on any other device the agent's default for it applies.
+   * Absent until the topic's first run there, which records the agent's default
+   * for the device (see `resolveDeviceAgentRunAccountDefault`).
+   */
+  heteroRunAccount?: { accountId: string | null; deviceId: string };
   /** Latest Task run's dispatched settings; no args, credentials or system context. */
   heteroRuntimeConfig?: {
     /** Per-field configuration and provenance captured before dispatch. */

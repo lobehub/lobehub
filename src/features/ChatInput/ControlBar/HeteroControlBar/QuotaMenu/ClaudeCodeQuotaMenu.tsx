@@ -344,7 +344,13 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
       title={t('heteroAgent.claudeQuota.title')}
       tooltip={t('heteroAgent.claudeQuota.tooltip')}
       renderFooter={() =>
-        agentId ? <AccountPoolQuotaPicker agentId={agentId} providerType="claude-code" /> : null
+        agentId ? (
+          <AccountPoolQuotaPicker
+            agentId={agentId}
+            deviceId={deviceId}
+            providerType="claude-code"
+          />
+        ) : null
       }
       renderHeader={(quota) => (
         <QuotaAccountSwitcher

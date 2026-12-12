@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   mutateWorkspaceDeviceWorkingDirs: vi.fn(),
   isRunningOnTopic: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
+  resolveDeviceAgentRunAccountDefault: vi.fn(),
   resolveDeviceAgentRunCredential: vi.fn(),
   resolveDeviceDispatchAuthorizationFailure: vi.fn(),
   selectCodexDeviceDispatch: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('@/server/utils/scheduleAfterResponse', () => ({
 }));
 
 vi.mock('@/business/server/deviceAgentRunCredential', () => ({
+  resolveDeviceAgentRunAccountDefault: mocks.resolveDeviceAgentRunAccountDefault,
   resolveDeviceAgentRunCredential: mocks.resolveDeviceAgentRunCredential,
 }));
 
@@ -91,6 +93,7 @@ const run: HeteroRun = {
 const createDeps = () => {
   const topicModel = {
     patchRunningOperation: vi.fn().mockResolvedValue(true),
+    updateMetadata: vi.fn().mockResolvedValue([]),
   };
   const deps = {
     bindTopicWorkingDirectory: vi.fn().mockResolvedValue(undefined),
@@ -133,6 +136,7 @@ beforeEach(() => {
   mocks.findByDeviceId.mockResolvedValue(undefined);
   mocks.mutateWorkspaceDeviceWorkingDirs.mockResolvedValue([]);
   mocks.isRunningOnTopic.mockResolvedValue(true);
+  mocks.resolveDeviceAgentRunAccountDefault.mockResolvedValue(undefined);
   mocks.resolveDeviceAgentRunCredential.mockResolvedValue(undefined);
   mocks.resolveDeviceDispatchAuthorizationFailure.mockResolvedValue(undefined);
   mocks.selectCodexDeviceDispatch.mockResolvedValue({ kind: 'exec' });
@@ -289,6 +293,87 @@ describe('run credential', () => {
       userId: 'user-1',
     });
     expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(expect.objectContaining({ runCredential }));
+  });
+
+  /** The topic's metadata as the row lock reads it while the default is recorded. */
+  const lockedTopic = (topicModel: { updateMetadata: any }, metadata: Record<string, unknown>) =>
+    topicModel.updateMetadata.mockImplementation(
+      async (_id: string, _patch: unknown, options: { onlyIf: (m: unknown) => boolean }) =>
+        options.onlyIf(metadata) ? [{ id: 'topic-1' }] : [],
+    );
+
+  it('asks for the credential of the account the topic chose for this device', async () => {
+    mocks.resolveDeviceAgentRunAccountDefault.mockResolvedValue('acct-default');
+    const { deps, topicModel } = createDeps();
+    // Chosen after the run was prepared (the device was still waking): the locked read sees it.
+    lockedTopic(topicModel, { heteroRunAccount: { accountId: 'acct-b', deviceId: 'managed-a' } });
+
+    await dispatch(deps, { agentType: 'claude-code' });
+    await runScheduledWork();
+
+    expect(mocks.resolveDeviceAgentRunCredential).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'acct-b', deviceId: 'managed-a' }),
+    );
+  });
+
+  it("keeps a topic that chose the device's own login on it, whatever the default", async () => {
+    mocks.resolveDeviceAgentRunAccountDefault.mockResolvedValue('acct-default');
+    const { deps, topicModel } = createDeps();
+    lockedTopic(topicModel, { heteroRunAccount: { accountId: null, deviceId: 'managed-a' } });
+
+    await dispatch(deps, { agentType: 'claude-code' });
+    await runScheduledWork();
+
+    expect(mocks.resolveDeviceAgentRunCredential.mock.calls[0][0]).not.toHaveProperty('accountId');
+  });
+
+  it("records the agent's default for a device the topic has not chosen an account on", async () => {
+    mocks.resolveDeviceAgentRunAccountDefault.mockResolvedValue('acct-default');
+    const { deps, topicModel } = createDeps();
+    // A choice for another device does not carry over.
+    lockedTopic(topicModel, {
+      heteroRunAccount: { accountId: 'acct-other', deviceId: 'managed-b' },
+    });
+
+    await dispatch(deps, { agentType: 'claude-code' });
+    await runScheduledWork();
+
+    expect(mocks.resolveDeviceAgentRunAccountDefault).toHaveBeenCalledWith({
+      agentId: 'agent-1',
+      agentType: 'claude-code',
+      deviceId: 'managed-a',
+      userId: 'user-1',
+    });
+    expect(topicModel.updateMetadata).toHaveBeenCalledWith(
+      'topic-1',
+      { heteroRunAccount: { accountId: 'acct-default', deviceId: 'managed-a' } },
+      expect.objectContaining({ onlyIf: expect.any(Function) }),
+    );
+    expect(mocks.resolveDeviceAgentRunCredential).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'acct-default' }),
+    );
+  });
+
+  it('touches no topic for a run the deployment supplies no account to', async () => {
+    const { deps, topicModel } = createDeps();
+
+    await dispatch(deps, { agentType: 'claude-code' });
+    await runScheduledWork();
+
+    expect(topicModel.updateMetadata).not.toHaveBeenCalled();
+    expect(mocks.resolveDeviceAgentRunCredential.mock.calls[0][0]).not.toHaveProperty('accountId');
+  });
+
+  it('still dispatches on the device login when the default lookup fails', async () => {
+    mocks.resolveDeviceAgentRunAccountDefault.mockRejectedValue(new Error('db down'));
+    const { deps, topicModel } = createDeps();
+
+    await dispatch(deps, { agentType: 'claude-code' });
+    await runScheduledWork();
+
+    expect(topicModel.updateMetadata).not.toHaveBeenCalled();
+    expect(mocks.resolveDeviceAgentRunCredential.mock.calls[0][0]).not.toHaveProperty('accountId');
+    expect(mocks.dispatchAgentRun).toHaveBeenCalled();
   });
 
   it('sends no credential field when the deployment supplies none', async () => {
