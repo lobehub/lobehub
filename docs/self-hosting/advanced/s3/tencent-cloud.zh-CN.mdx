@@ -63,3 +63,25 @@ tags:
 
 - 对于对象存储，你可以选择设置 CDN 加速，以提高不同区域的访问速度，提高并发的同时减少下行费用。
 - 创建 API 密钥时，推荐使用角色管理，以提高安全性。
+
+## 清理删除失败残留的文件
+
+在 [#14927](https://github.com/lobehub/lobehub/issues/14927) 修复之前，COS 会以 `InvalidRequest: Missing required header for this request: Content-MD5` 拒绝批量删除：文件记录已经删掉，对象却留在存储桶里。升级后不会再产生新的残留；已有的残留用镜像自带的清理命令（自该修复发布的版本起提供）删除：
+
+1. 先列出将被删除的文件，这一步不会删除任何内容：
+
+   ```bash
+   docker exec lobehub /bin/node /app/s3-orphan-cleanup.cjs
+   ```
+
+   每行是 `对象 key<TAB>字节数<TAB>最后修改时间`，最后输出数量和总大小的汇总。
+
+2. 核对清单后执行删除：
+
+   ```bash
+   docker exec lobehub /bin/node /app/s3-orphan-cleanup.cjs --apply --yes
+   ```
+
+   汇总中的 `deleted` 是删除数量；存储桶拒绝删除的 key 会列在 `failed` 中，此时命令以状态码 1 退出。
+
+清理命令读取容器里的 `DATABASE_URL` 和 `S3_*` 变量，只处理 `NEXT_PUBLIC_S3_FILE_PATH` 下的上传文件（`files/<小时>/<uuid>.<扩展名>`），且要求文件超过 24 小时（可用 `--min-age-hours` 调整），并且没有任何文件记录、去重后的全局文件或进行中的上传仍在使用。生成的图片、工具输出等存储桶中的其他对象不会被处理。其他 S3 兼容存储也可以同样使用。
