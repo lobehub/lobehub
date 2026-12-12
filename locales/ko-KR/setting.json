@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "태그",
   "settingAgent.export.untitled": "제목 없는 에이전트",
   "settingAgent.export.untitledFileName": "agent-profile",
+  "settingAgent.heteroDefaults.desc": "새 대화가 시작될 때 적용되는 기본값입니다. 대화별로 직접 전환할 수 있습니다. 기본값은 CLI 자체 구성 설정을 따릅니다.",
+  "settingAgent.heteroDefaults.title": "기본 모델 및 추론",
   "settingAgent.identity.create": "생성",
   "settingAgent.identity.createFailed": "에이전트를 만들지 못했습니다. 다시 시도하세요",
   "settingAgent.identity.done": "완료",

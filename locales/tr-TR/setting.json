@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "Etiketler",
   "settingAgent.export.untitled": "Başlıksız Ajan",
   "settingAgent.export.untitledFileName": "ajan-profili",
+  "settingAgent.heteroDefaults.desc": "Yeni konuşmaların neyle başlayacağı. Bir konuşma kendi başına geçiş yapabilir. Varsayılan, CLI'nin kendi yapılandırmasını izler.",
+  "settingAgent.heteroDefaults.title": "Varsayılan model ve akıl yürütme",
   "settingAgent.identity.create": "Oluştur",
   "settingAgent.identity.createFailed": "Ajan oluşturulamadı, lütfen tekrar deneyin",
   "settingAgent.identity.done": "Tamamlandı",

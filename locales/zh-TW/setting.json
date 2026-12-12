@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "標籤",
   "settingAgent.export.untitled": "未命名代理",
   "settingAgent.export.untitledFileName": "代理檔案",
+  "settingAgent.heteroDefaults.desc": "新對話的起始設定。對話可以自行切換。預設會遵循 CLI 自身的設定。",
+  "settingAgent.heteroDefaults.title": "預設模型與推理",
   "settingAgent.identity.create": "建立",
   "settingAgent.identity.createFailed": "無法建立代理，請再試一次",
   "settingAgent.identity.done": "完成",

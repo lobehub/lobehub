@@ -200,6 +200,7 @@
   "cliAuthGuide.actions.openSystemTools": "システムツールを開く",
   "cliAuthGuide.afterLogin": "再度サインインするか資格情報を更新した後、メッセージを再試行してください。システムツールで再検出することもできます。",
   "cliAuthGuide.cloudAfterUpdate": "Claude Codeがクラウド資格情報を拒否しました。`claude setup-token`で新しいトークンを生成し、エージェントプロファイルに更新してからメッセージを再試行してください。",
+  "cliAuthGuide.cloudAfterUpdateOther": "{{name}} がクラウド認証情報を拒否しました。エージェントプロフィールで更新してから、メッセージを再試行してください。",
   "cliAuthGuide.desc": "{{name}} はサインインセッションの有効期限が切れたか、資格情報が無効なため続行できません。",
   "cliAuthGuide.errorDetails": "エラー詳細",
   "cliAuthGuide.runCommand": "これをターミナルで実行",

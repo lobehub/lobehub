@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "Tagi",
   "settingAgent.export.untitled": "Agent bez nazwy",
   "settingAgent.export.untitledFileName": "profil-agenta",
+  "settingAgent.heteroDefaults.desc": "Od czego zaczynają nowe rozmowy. Rozmowa może przełączyć się samodzielnie. Domyślnie używana jest własna konfiguracja CLI.",
+  "settingAgent.heteroDefaults.title": "Domyślny model i rozumowanie",
   "settingAgent.identity.create": "Utwórz",
   "settingAgent.identity.createFailed": "Nie udało się utworzyć agenta. Spróbuj ponownie",
   "settingAgent.identity.done": "Gotowe",

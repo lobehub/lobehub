@@ -200,6 +200,7 @@
   "cliAuthGuide.actions.openSystemTools": "Mở Công cụ Hệ thống",
   "cliAuthGuide.afterLogin": "Sau khi đăng nhập lại hoặc làm mới thông tin xác thực, hãy thử gửi lại tin nhắn. Bạn cũng có thể tái phát hiện trong Công cụ Hệ thống.",
   "cliAuthGuide.cloudAfterUpdate": "Claude Code đã từ chối thông tin xác thực đám mây. Tạo mã thông báo mới bằng `claude setup-token`, cập nhật trong hồ sơ tác nhân, sau đó thử lại tin nhắn của bạn.",
+  "cliAuthGuide.cloudAfterUpdateOther": "{{name}} đã từ chối thông tin xác thực đám mây. Cập nhật nó trong hồ sơ tác nhân, sau đó thử lại tin nhắn của bạn.",
   "cliAuthGuide.desc": "{{name}} không thể tiếp tục vì phiên đăng nhập đã hết hạn hoặc thông tin xác thực không hợp lệ.",
   "cliAuthGuide.errorDetails": "Chi tiết lỗi",
   "cliAuthGuide.runCommand": "Chạy lệnh này trong Terminal",

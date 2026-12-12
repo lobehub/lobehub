@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "Теги",
   "settingAgent.export.untitled": "Безымянный агент",
   "settingAgent.export.untitledFileName": "профиль-агента",
+  "settingAgent.heteroDefaults.desc": "С чего начинаются новые беседы. Беседа может переключить это самостоятельно. По умолчанию используется собственная конфигурация CLI.",
+  "settingAgent.heteroDefaults.title": "Модель и рассуждение по умолчанию",
   "settingAgent.identity.create": "Создать",
   "settingAgent.identity.createFailed": "Не удалось создать агента, попробуйте еще раз",
   "settingAgent.identity.done": "Готово",

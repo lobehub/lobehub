@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "タグ",
   "settingAgent.export.untitled": "無題のエージェント",
   "settingAgent.export.untitledFileName": "agent-profile",
+  "settingAgent.heteroDefaults.desc": "新しい会話の開始時に使用する設定です。会話ごとに個別に切り替えられます。デフォルトはCLI自体の設定に従います。",
+  "settingAgent.heteroDefaults.title": "デフォルトのモデルと推論",
   "settingAgent.identity.create": "作成",
   "settingAgent.identity.createFailed": "エージェントを作成できませんでした。もう一度お試しください",
   "settingAgent.identity.done": "完了",

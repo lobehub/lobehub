@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "Tags",
   "settingAgent.export.untitled": "Agente Sem Título",
   "settingAgent.export.untitledFileName": "perfil-do-agente",
+  "settingAgent.heteroDefaults.desc": "O que as novas conversas usam no início. Uma conversa pode alternar por conta própria. O padrão segue a configuração do próprio CLI.",
+  "settingAgent.heteroDefaults.title": "Modelo e raciocínio padrão",
   "settingAgent.identity.create": "Criar",
   "settingAgent.identity.createFailed": "Não foi possível criar o agente, tente novamente",
   "settingAgent.identity.done": "Concluído",

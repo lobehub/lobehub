@@ -200,6 +200,7 @@
   "cliAuthGuide.actions.openSystemTools": "Sistem Araçlarını Aç",
   "cliAuthGuide.afterLogin": "Yeniden oturum açtıktan veya kimlik bilgilerini yeniledikten sonra mesajınızı tekrar deneyin. Ayrıca Sistem Araçları’nda yeniden algılama yapabilirsiniz.",
   "cliAuthGuide.cloudAfterUpdate": "Claude Code bulut kimlik bilgisini reddetti. Yeni bir jeton oluşturmak için `claude setup-token` komutunu çalıştırın, bunu ajan profilinde güncelleyin ve ardından mesajınızı tekrar deneyin.",
+  "cliAuthGuide.cloudAfterUpdateOther": "{{name}} bulut kimlik bilgisini reddetti. Ajan profilinde güncelleyin, ardından mesajınızı yeniden deneyin.",
   "cliAuthGuide.desc": "{{name}}, oturum süresi dolduğu veya kimlik bilgileri geçersiz olduğu için devam edemiyor.",
   "cliAuthGuide.errorDetails": "Hata ayrıntıları",
   "cliAuthGuide.runCommand": "Bunu Terminal’de çalıştırın",

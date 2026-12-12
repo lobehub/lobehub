@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "Thẻ",
   "settingAgent.export.untitled": "Tác nhân chưa có tiêu đề",
   "settingAgent.export.untitledFileName": "hồ-sơ-tác-nhân",
+  "settingAgent.heteroDefaults.desc": "Cuộc trò chuyện mới bắt đầu với những gì. Mỗi cuộc trò chuyện có thể tự chuyển đổi. Mặc định tuân theo cấu hình riêng của CLI.",
+  "settingAgent.heteroDefaults.title": "Mô hình và suy luận mặc định",
   "settingAgent.identity.create": "Tạo",
   "settingAgent.identity.createFailed": "Không thể tạo tác nhân, vui lòng thử lại",
   "settingAgent.identity.done": "Hoàn tất",
