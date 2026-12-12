@@ -16,6 +16,7 @@ import {
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
+import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
@@ -308,6 +309,9 @@ const authorizeOperationCallback = async (
     });
   } catch (error) {
     if (!(error instanceof HeteroOperationPrincipalError)) throw error;
+    // A run that already ended is an expected answer to a late callback, not a
+    // fault: keep it out of the error log.
+    if (error.status === 409) markSilentTRPCErrorLog(error);
     throw new TRPCError({
       cause: error,
       code: error.status === 401 ? 'UNAUTHORIZED' : error.status === 409 ? 'CONFLICT' : 'FORBIDDEN',
