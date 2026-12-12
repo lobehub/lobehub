@@ -321,6 +321,76 @@ describe('DeviceModel', () => {
       expect(await deviceModel.hasFixedAgentBinding('fixed-device')).toBe(false);
     });
 
+    it('lists the fixed agents pinning a device, naming only those the caller can see', async () => {
+      const fixedConfig = {
+        boundDeviceId: 'pinned-device',
+        executionTarget: 'device' as const,
+        executionTargetSelectionPolicy: 'fixed' as const,
+      };
+      await serverDB.insert(agents).values([
+        {
+          agencyConfig: fixedConfig,
+          id: 'own-public',
+          title: 'Own public',
+          userId,
+          workspaceId: wsId,
+        },
+        {
+          agencyConfig: fixedConfig,
+          id: 'own-private',
+          title: 'Own private',
+          userId,
+          visibility: 'private',
+          workspaceId: wsId,
+        },
+        {
+          agencyConfig: fixedConfig,
+          id: 'teammate-public',
+          title: 'Teammate public',
+          userId: otherUserId,
+          workspaceId: wsId,
+        },
+        {
+          agencyConfig: fixedConfig,
+          id: 'teammate-private',
+          title: 'Teammate private',
+          userId: otherUserId,
+          visibility: 'private',
+          workspaceId: wsId,
+        },
+        {
+          // member-choice agent on the same device does not pin it
+          agencyConfig: { ...fixedConfig, executionTargetSelectionPolicy: 'member' as const },
+          id: 'member-choice',
+          title: 'Member choice',
+          userId,
+          workspaceId: wsId,
+        },
+      ]);
+
+      const wsModel = new DeviceModel(serverDB, userId, wsId);
+      const result = await wsModel.listFixedAgentBindings('pinned-device');
+
+      expect(result.agents.map((agent) => agent.id).sort()).toEqual([
+        'own-private',
+        'own-public',
+        'teammate-public',
+      ]);
+      expect(result.agents.find((agent) => agent.id === 'own-private')).toMatchObject({
+        title: 'Own private',
+        visibility: 'private',
+      });
+      expect(result.hiddenCount).toBe(1);
+      expect(await wsModel.listFixedAgentBindings('other-device')).toEqual({
+        agents: [],
+        hiddenCount: 0,
+      });
+      expect(await deviceModel.listFixedAgentBindings('pinned-device')).toEqual({
+        agents: [],
+        hiddenCount: 0,
+      });
+    });
+
     it('ignores a stale device id on a fixed non-device target', async () => {
       await serverDB.insert(agents).values({
         agencyConfig: {

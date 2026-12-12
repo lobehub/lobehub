@@ -55,6 +55,20 @@ const wsWritableProcedure = wsProcedure.use(requireWorkspaceRole('member'));
 
 export const workspaceRouter = router({
   /**
+   * The fixed workspace agents pinning this device, so the remove / make-private
+   * dialogs can name them up front instead of failing on confirm. Any member
+   * may read it; a teammate's private agent is only counted, never described
+   * (see `DeviceModel.listFixedAgentBindings`).
+   */
+  getFixedAgentBindings: wsProcedure
+    .use(serverDatabase)
+    .input(z.object({ deviceId: z.string() }))
+    .query(async ({ ctx, input }) =>
+      new DeviceModel(ctx.serverDB, ctx.userId, ctx.workspaceId).listFixedAgentBindings(
+        input.deviceId,
+      ),
+    ),
+  /**
    * Mint a short-lived connect token for enrolling a WORKSPACE-owned device.
    * Workspace members (and owners) can call — enrolling a machine into the
    * shared pool is self-service so members don't have to chase an owner to
