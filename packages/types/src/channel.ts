@@ -685,6 +685,12 @@ export interface ChannelListItem {
    */
   displayTitle: string;
   /**
+   * Server-computed: the caller sits in this workspace group as an external member, a person
+   * from outside the workspace a member brought in. They archive only the Threads they opened.
+   * Absent on older payloads.
+   */
+  external?: boolean;
+  /**
    * The caller hid the conversation from their list; new activity brings it back. Set by the
    * Channel list. Personal: other members never see it.
    */
@@ -903,6 +909,12 @@ export type ChannelReplyJob = Pick<
 >;
 
 export interface ChannelPublicThread {
+  /**
+   * The person who opened the Thread; an external member of the Channel may archive only the
+   * Threads they opened. Null for Threads opened before this was recorded; absent in views cached
+   * before that.
+   */
+  createdByUserId?: string | null;
   followerMemberIds: string[];
   id: string;
   /**
