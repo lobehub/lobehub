@@ -39,6 +39,7 @@ import InfiniAIProvider from './infiniai';
 import InternLMProvider from './internlm';
 import JinaProvider from './jina';
 import KimiCodingPlanProvider from './kimiCodingPlan';
+import LLMTRProvider from './llmtr';
 import LMStudioProvider from './lmstudio';
 import LobeBaseProvider from './lobebase';
 import LobeHubProvider from './lobehub';
@@ -174,6 +175,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   XiaomiMiMoProvider,
   AiHubMixProvider,
   OpenRouterProvider,
+  LLMTRProvider,
   FalProvider,
   ElevenLabsProvider,
   FishAudioProvider,
@@ -365,6 +367,7 @@ export { default as InfiniAIProviderCard } from './infiniai';
 export { default as InternLMProviderCard } from './internlm';
 export { default as JinaProviderCard } from './jina';
 export { default as KimiCodingPlanProviderCard } from './kimiCodingPlan';
+export { default as LLMTRProviderCard } from './llmtr';
 export { default as LMStudioProviderCard } from './lmstudio';
 export { default as LobeBaseProviderCard } from './lobebase';
 export { default as LobeHubProviderCard } from './lobehub';
