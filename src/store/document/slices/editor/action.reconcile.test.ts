@@ -653,12 +653,12 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
         saveStatus: 'idle',
       });
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(5000);
+      // The re-armed autosave is fire-and-forget behind the debounce. Flush it
+      // explicitly instead of racing the fake clock, then await the save it
+      // started, so the count below is about the re-arm and not about timers.
+      act(() => {
+        result.current.flushSave('doc-1');
       });
-      // The debounced autosave is fire-and-forget: the request goes out one
-      // microtask after the timer fires. Await the save it started so the count
-      // below cannot race that hop.
       await act(async () => {
         await result.current.getPendingSave('doc-1');
       });
