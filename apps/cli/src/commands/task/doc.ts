@@ -45,7 +45,9 @@ export function registerDocCommands(task: Command) {
     );
 
   dc.command('pin <id> <documentId>')
-    .description('Pin an existing document to a task')
+    .description(
+      'Pin an existing document to a task (documentId starts with docs_; for agent documents use their documentId, not id)',
+    )
     .action(async (id: string, documentId: string) => {
       const client = await getTrpcClient();
       await client.task.pinDocument.mutate({ documentId, pinnedBy: 'user', taskId: id });
