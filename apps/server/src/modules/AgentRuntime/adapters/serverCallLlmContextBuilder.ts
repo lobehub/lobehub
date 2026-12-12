@@ -23,6 +23,7 @@ import {
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
 import {
+  type ContextReplayHistoryReset,
   type ContextReplaySnapshot,
   RequestTrigger,
   type ResolveToolActivationContext,
@@ -318,7 +319,7 @@ export const buildServerCallLlmContext = async ({
             ids,
           ),
         committedSnapshot: snapshots[contextReplay.invocationId],
-        onHistoryReset: (reset) =>
+        onHistoryReset: (reset: ContextReplayHistoryReset) =>
           logContextLoss({
             agentId,
             event: 'history_reset',
