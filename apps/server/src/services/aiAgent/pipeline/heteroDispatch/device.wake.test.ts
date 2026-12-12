@@ -28,8 +28,11 @@ vi.mock('@/server/utils/scheduleAfterResponse', () => ({
 }));
 
 vi.mock('@/business/server/deviceAgentRunCredential', () => ({
-  resolveDeviceAgentRunAccountDefault: mocks.resolveDeviceAgentRunAccountDefault,
   resolveDeviceAgentRunCredential: mocks.resolveDeviceAgentRunCredential,
+}));
+
+vi.mock('@/business/server/deviceAgentRunAccount', () => ({
+  resolveDeviceAgentRunAccountDefault: mocks.resolveDeviceAgentRunAccountDefault,
 }));
 
 vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({

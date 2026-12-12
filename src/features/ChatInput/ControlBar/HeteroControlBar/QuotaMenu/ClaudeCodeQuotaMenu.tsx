@@ -6,6 +6,7 @@ import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AccountPoolQuotaPicker from '@/business/client/accountPool/AccountPoolQuotaPicker';
+import HeteroQuotaDeviceFooter from '@/business/client/heteroQuota/HeteroQuotaDeviceFooter';
 import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { useSingleton } from '@/hooks/useSingleton';
 import { agentQuotaService } from '@/services/agentQuota';
@@ -345,11 +346,16 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
       tooltip={t('heteroAgent.claudeQuota.tooltip')}
       renderFooter={() =>
         agentId ? (
-          <AccountPoolQuotaPicker
-            agentId={agentId}
-            deviceId={deviceId}
-            providerType="claude-code"
-          />
+          <>
+            <AccountPoolQuotaPicker agentId={agentId} providerType="claude-code" />
+            {deviceId && (
+              <HeteroQuotaDeviceFooter
+                agentId={agentId}
+                deviceId={deviceId}
+                providerType="claude-code"
+              />
+            )}
+          </>
         ) : null
       }
       renderHeader={(quota) => (

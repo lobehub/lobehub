@@ -4,7 +4,7 @@ import debug from 'debug';
 import {
   type DeviceAgentRunAccountDefaultRequest,
   resolveDeviceAgentRunAccountDefault,
-} from '@/business/server/deviceAgentRunCredential';
+} from '@/business/server/deviceAgentRunAccount';
 import type { TopicModel } from '@/database/models/topic';
 
 const log = debug('lobe-server:ai-agent-service');
@@ -47,7 +47,7 @@ export const resolveTopicRunAccount = async (params: {
       },
     );
     const { choice } = locked;
-    const chosen = choice?.deviceId === request.deviceId ? choice.accountId : fallback;
+    const chosen = choice && choice.deviceId === request.deviceId ? choice.accountId : fallback;
     return chosen ?? undefined;
   } catch (error) {
     log('execAgent: run account default failed: %O', error);
