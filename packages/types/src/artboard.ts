@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { ArtboardBoardSnapshot, ArtboardSnapshotEntry } from './artboardSnapshot';
+
 export const ARTBOARD_PHASES = ['discuss', 'finalized'] as const;
 export type ArtboardPhase = (typeof ARTBOARD_PHASES)[number];
 
@@ -32,7 +34,10 @@ export type ArtboardCommentAnchor =
 
 export interface ArtboardEdgeMetadata {}
 
-export interface ArtboardMetadata {}
+export interface ArtboardMetadata {
+  /** Screenshots of HTML pages, keyed by artboardSnapshotKey(page path, width). */
+  snapshots?: Record<string, ArtboardSnapshotEntry>;
+}
 export interface ArtboardPageMetadata {}
 export interface ArtboardRoundMetadata {
   batchId?: string;
@@ -91,6 +96,11 @@ export interface ArtboardGroupView {
 }
 
 export interface ArtboardBoardView {
+  /**
+   * The page plays media, loops an animation, draws on a canvas or changes its DOM from script;
+   * known only once it has a snapshot.
+   */
+  dynamic?: boolean;
   expected: string | null;
   flowNodeId: string | null;
   groupId: string | null;
@@ -99,6 +109,11 @@ export interface ArtboardBoardView {
   // Page coordinates, also for a board inside a group.
   rect: ArtboardRect;
   roundId: string | null;
+  /**
+   * A screenshot of an HTML board at its width; null when there is none yet. While it is null or
+   * stale, show the page itself.
+   */
+  snapshot?: ArtboardBoardSnapshot | null;
   // null for a decision board.
   source: ArtboardBoardSource | null;
   title: string;

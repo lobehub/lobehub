@@ -1,8 +1,20 @@
 import { randomUUID } from 'node:crypto';
 
 import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
-import type { ArtboardItem, ArtboardOp } from '@lobechat/types';
-import { checkFinalizeReadiness } from '@lobechat/types';
+import type {
+  ArtboardItem,
+  ArtboardOp,
+  ArtboardSnapshotEntry,
+  ArtboardSnapshotRecordInput,
+} from '@lobechat/types';
+import {
+  ARTBOARD_SNAPSHOT_DIR,
+  artboardSnapshotKey,
+  checkFinalizeReadiness,
+  extractArtboardCssRefs,
+  extractArtboardHtmlRefs,
+  isArtboardSnapshotPath,
+} from '@lobechat/types';
 import pMap from 'p-map';
 
 import { AcceptanceModel } from '@/database/models/acceptance';
@@ -164,7 +176,7 @@ export class ArtboardService {
     return row;
   }
 
-  private async content(id: string) {
+  private async content(id: string, metadata?: ArtboardRow['metadata']) {
     const [structure, openThreads, files] = await Promise.all([
       this.structure.getStructure(id),
       this.comments.listThreads(id, { unresolvedOnly: true }),
@@ -175,10 +187,12 @@ export class ArtboardService {
       structure,
       openThreads,
       new Map(files.map((file) => [file.path, file.hash])),
+      metadata,
     );
   }
 
-  private item = async (row: ArtboardRow) => toArtboardItem(row, await this.content(row.id));
+  private item = async (row: ArtboardRow) =>
+    toArtboardItem(row, await this.content(row.id, row.metadata));
 
   private items = (rows: ArtboardRow[]) =>
     pMap(rows, this.item, { concurrency: ARTBOARD_SOURCE_CONCURRENCY });
@@ -320,6 +334,75 @@ export class ArtboardService {
   private async storeFiles(id: string, plan: ArtboardFilePlan) {
     await this.files.apply(id, plan);
     return this.artboards.touch(id);
+  }
+
+  /**
+   * Record screenshots already written under ARTBOARD_SNAPSHOT_DIR. Each is fingerprinted with
+   * the version of its page and of the same-artboard files the page loads, so any later change to
+   * one of them marks it stale. With `versions` (read before capture) a file is fingerprinted at
+   * the version the browser loaded, so one written in between already shows as stale.
+   */
+  async recordSnapshots(
+    id: string,
+    records: ArtboardSnapshotRecordInput[],
+    versions?: Record<string, string>,
+  ) {
+    await this.require(id);
+    const hashes = new Map((await this.files.list(id)).map((file) => [file.path, file.hash]));
+    const entries: Record<string, ArtboardSnapshotEntry> = {};
+    const takenAt = new Date().toISOString();
+    const versionOf = (path: string) => (versions ? versions[path] : hashes.get(path)) ?? '';
+    const textOf = async (path: string) => {
+      try {
+        return (await this.files.read(id, path)).content;
+      } catch {
+        return undefined;
+      }
+    };
+
+    for (const record of records) {
+      if (!isArtboardSnapshotPath(record.path) || !hashes.has(record.path))
+        throw new ArtboardServiceError(
+          'invalid',
+          `"${record.path}" is not a written snapshot: upload it under ${ARTBOARD_SNAPSHOT_DIR} first.`,
+        );
+      const html = hashes.has(record.source) ? await textOf(record.source) : undefined;
+      if (html === undefined)
+        throw new ArtboardServiceError(
+          'not_found',
+          `Artboard "${id}" has no page "${record.source}".`,
+        );
+      const deps = new Set(extractArtboardHtmlRefs(record.source, html));
+      // Stylesheets pull in their own images, fonts and further stylesheets: follow every
+      // @import chain, each stylesheet once.
+      const queue = [...deps].filter((dep) => dep.endsWith('.css'));
+      const visited = new Set<string>();
+      while (queue.length) {
+        const sheet = queue.shift()!;
+        if (visited.has(sheet) || !hashes.has(sheet)) continue;
+        visited.add(sheet);
+        const css = await textOf(sheet);
+        if (!css) continue;
+        for (const nested of extractArtboardCssRefs(sheet, css)) {
+          deps.add(nested);
+          if (nested.endsWith('.css') && !visited.has(nested)) queue.push(nested);
+        }
+      }
+      const fingerprint: Record<string, string> = { [record.source]: versionOf(record.source) };
+      for (const dep of deps) if (!isArtboardSnapshotPath(dep)) fingerprint[dep] = versionOf(dep);
+      entries[artboardSnapshotKey(record.source, record.w, record.vh)] = {
+        dynamic: record.dynamic,
+        fingerprint,
+        h: record.h,
+        path: record.path,
+        takenAt,
+        vh: record.vh,
+        w: record.w,
+      };
+    }
+
+    await this.artboards.mergeSnapshots(id, entries);
+    return { recorded: Object.keys(entries) };
   }
 
   async listFiles(id: string) {
