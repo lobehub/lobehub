@@ -1,3 +1,7 @@
+import {
+  LEARNING_LOG_PATH,
+  LEARNING_LOG_TEMPLATE,
+} from '@lobechat/builtin-tool-skills/executionRuntime';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
@@ -221,7 +225,11 @@ describe('skillsRuntime skill authoring', () => {
       agentId: 'agent-1',
       body: '## Steps',
       description: 'Weekly report',
-      files: [{ content: 'print(1)', path: 'scripts/collect.py' }],
+      // The authoring view seeds the self-update ledger beside the author's own files.
+      files: [
+        { content: 'print(1)', path: 'scripts/collect.py' },
+        { content: LEARNING_LOG_TEMPLATE, path: LEARNING_LOG_PATH },
+      ],
       name: 'weekly-report',
       note: undefined,
       origin: { agentId: 'agent-1', kind: 'agent', operationId: 'op-1' },
