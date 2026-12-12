@@ -211,6 +211,8 @@ export default {
     'Image generation is temporarily paused due to repeated safety rejections. Try again later with safer prompts.',
   'response.ProviderImageContentModerationCooldownUntil':
     'Image generation is temporarily paused due to repeated safety rejections and is expected to resume at {{time}}. Revise your prompt before retrying.',
+  'response.ProviderImageContentModerationGroupCooldownUntil':
+    '{{group}} image models are paused due to repeated safety rejections and are expected to resume at {{time}}. Revise your prompt, or switch to another image model for now.',
   'response.ProviderImageContentModerationCooldownExpired':
     'This generation was paused due to content safety restrictions. Its waiting period has ended. Revise your prompt and try again.',
   'response.DeviceGatewayNotConfigured':

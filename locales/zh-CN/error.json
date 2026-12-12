@@ -128,6 +128,7 @@
   "response.ProviderImageContentModerationCooldown": "因多次触发内容安全限制，图片生成已暂时暂停。请调整提示词，稍后重试。",
   "response.ProviderImageContentModerationCooldownExpired": "此次生成因内容安全限制暂停，本次等待期已结束。请调整提示词后重试。",
   "response.ProviderImageContentModerationCooldownUntil": "因多次触发内容安全限制，图片生成已暂时暂停，预计于 {{time}} 恢复。请调整提示词后重试。",
+  "response.ProviderImageContentModerationGroupCooldownUntil": "因多次触发内容安全限制，{{group}} 生图模型已暂停，预计于 {{time}} 恢复。可以调整提示词，或先换其他生图模型。",
   "response.ProviderImageContentModerationWarning": "检测到多次生图安全拦截。继续使用相似提示词可能会暂时暂停生图能力。",
   "response.ProviderImageContentModerationWarningChat": "检测到多次安全拦截，再被拦截可能会暂停生图模型的使用。可以调整内容，或切换到其他模型 / Agent 处理。",
   "response.QuotaLimitReachedCloud": "当前模型服务负载较高，请稍后重试或切换其他模型。",
