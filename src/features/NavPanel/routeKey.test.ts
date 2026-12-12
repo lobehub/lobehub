@@ -34,6 +34,10 @@ describe('resolveNavPanelKey', () => {
     ['/lobe-team/project/project-1/library/kb-1', 'lobe-team', 'project'],
     ['/lobe-team/image', 'lobe-team', 'image'],
     ['/lobe-team/video', 'lobe-team', 'video'],
+    // An artboard's own page is full screen; the bare path only redirects.
+    ['/artboards/art-1', null, 'fullscreen'],
+    ['/lobe-team/artboards/art-1', 'lobe-team', 'fullscreen'],
+    ['/artboards', null, 'home'],
   ])('maps %s to %s', (pathname, activeWorkspaceSlug, expected) => {
     expect(resolveNavPanelKey(pathname, activeWorkspaceSlug)).toBe(expected);
   });

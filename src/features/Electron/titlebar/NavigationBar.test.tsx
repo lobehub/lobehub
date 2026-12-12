@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import NavigationBar from './NavigationBar';
 
 const mocks = vi.hoisted(() => ({
+  isFullscreenRoute: false,
   isMac: false,
   handlers: new Map<string, () => void>(),
   leftPanelVisible: false,
@@ -23,6 +24,9 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
 }));
 
 vi.mock('@/features/NavPanel/ToggleLeftPanelButton', () => ({ default: () => null }));
+vi.mock('@/features/NavPanel/useShowLeftPanel', () => ({
+  useIsFullscreenRoute: () => mocks.isFullscreenRoute,
+}));
 vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
   useWorkspaceAwareNavigate: () => mocks.navigate,
 }));
@@ -64,6 +68,7 @@ vi.mock('./TrayMenu/useTrayMenuSync', () => ({ useTrayMenuSync: vi.fn() }));
 describe('NavigationBar tray broadcasts', () => {
   beforeEach(() => {
     mocks.handlers.clear();
+    mocks.isFullscreenRoute = false;
     mocks.isMac = false;
     mocks.leftPanelVisible = false;
     mocks.leftPanelWidth = 0;
@@ -100,6 +105,15 @@ describe('NavigationBar tray broadcasts', () => {
     const expanded = render(<NavigationBar />);
 
     expect(expanded.container.querySelector('.root')).toHaveStyle({ width: '268px' });
+  });
+
+  it('collapses with the hidden sidebar on a full screen route', () => {
+    mocks.leftPanelVisible = true;
+    mocks.leftPanelWidth = 280;
+    mocks.isFullscreenRoute = true;
+    const { container } = render(<NavigationBar />);
+
+    expect(container.querySelector('.root')).toHaveStyle({ width: '150px' });
   });
 
   it('follows the sidebar width without a transition while it is being resized', () => {
