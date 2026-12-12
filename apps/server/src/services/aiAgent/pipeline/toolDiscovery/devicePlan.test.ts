@@ -138,10 +138,14 @@ describe('resolveDevicePlan — managed cloud devices', () => {
       kind: 'device-wakeable',
       target: 'device',
     });
-    expect(mocks.wakeManagedDevice).toHaveBeenCalledWith('user-1', {
-      deviceId: 'managed-a',
-      scope: 'personal',
-    });
+    expect(mocks.wakeManagedDevice).toHaveBeenCalledWith(
+      'user-1',
+      {
+        deviceId: 'managed-a',
+        scope: 'personal',
+      },
+      { source: 'run_prewake' },
+    );
     // The waking device is bound by the operation, never probed on the request path.
     expect(result.activeDeviceId).toBeUndefined();
     expect(result.activeDeviceScope).toBe('personal');
