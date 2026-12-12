@@ -1,4 +1,5 @@
 import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
+import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { GoalIdentifier, hasUnfinishedGoalProposal } from '@lobechat/builtin-tool-goal';
 import { LobeAgentManifest } from '@lobechat/builtin-tool-lobe-agent';
 import { MessageToolIdentifier } from '@lobechat/builtin-tool-message';
@@ -44,6 +45,10 @@ const extractEditorTurnToolIds = (
     record.actionType.length > 0
   ) {
     out.push(record.actionType);
+  }
+  // An attached vault credential selects the credentials tool, as the composer does.
+  if (record.type === 'action-tag' && record.actionCategory === 'credential') {
+    out.push(CredsIdentifier);
   }
   if (
     includeAgentMentions &&
