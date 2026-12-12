@@ -35,6 +35,7 @@ export enum ModelProvider {
   Hunyuan = 'hunyuan',
   InfiniAI = 'infiniai',
   InternLM = 'internlm',
+  IteraCompute = 'iteracompute',
   Jina = 'jina',
   KimiCodingPlan = 'kimicodingplan',
   LMStudio = 'lmstudio',
