@@ -34,4 +34,9 @@ export const useGenerationTopicContext = () => {
   return ctx;
 };
 
+export const useIsActiveGenerationTopic = (id: string) => {
+  const { useStore } = useGenerationTopicContext();
+  return useStore((s) => s.activeGenerationTopicId === id);
+};
+
 export const GenerationTopicStoreProvider = GenerationTopicContext.Provider;
