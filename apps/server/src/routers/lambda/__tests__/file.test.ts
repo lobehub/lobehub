@@ -246,6 +246,16 @@ vi.mock('@/database/models/file', () => ({
 
 const mockKnowledgeBaseFindById = vi.fn();
 
+// Generation bookkeeping on delete has its own tests (remove.test.ts, generation.layers.test.ts)
+vi.mock('@/database/models/generation', () => ({
+  GenerationModel: vi.fn(function () {
+    return {
+      detachLayerFiles: vi.fn().mockResolvedValue([]),
+      findOwnedStorageKeysByFileIds: vi.fn().mockResolvedValue([]),
+    };
+  }),
+}));
+
 vi.mock('@/database/models/knowledgeBase', () => ({
   KnowledgeBaseModel: vi.fn(function () {
     return {

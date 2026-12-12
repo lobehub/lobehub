@@ -14277,6 +14277,12 @@ components:
           type:
             - number
             - "null"
+        layers:
+          description: 'Layers of a layer decomposition (`params.imageTask: "layers"`),
+            background first; `url` is their composite.'
+          type: array
+          items:
+            $ref: "#/components/schemas/GenerationLayer"
         thumbnailUrl:
           description: Resized preview URL.
           type:
@@ -14294,6 +14300,29 @@ components:
       required:
         - coverUrl
         - duration
+        - height
+        - thumbnailUrl
+        - url
+        - width
+      additionalProperties: false
+    GenerationLayer:
+      type: object
+      properties:
+        height:
+          type:
+            - number
+            - "null"
+        thumbnailUrl:
+          type: string
+          description: Resized preview URL.
+        url:
+          type: string
+          description: Full-size layer URL (transparent PNG, except the background layer).
+        width:
+          type:
+            - number
+            - "null"
+      required:
         - height
         - thumbnailUrl
         - url

@@ -9,6 +9,8 @@ import type { DeletedGeneration } from '../../types/generation';
 
 interface StoredGenerationAsset {
   coverUrl?: string | null;
+  /** Layer decomposition layers, each a `files` row of its own (`fileId`) */
+  layers?: { fileId?: string | null; thumbnailUrl?: string | null; url?: string | null }[] | null;
   thumbnailUrl?: string | null;
   url?: string | null;
 }
@@ -16,7 +18,8 @@ interface StoredGenerationAsset {
 /**
  * Deletes generation batches and topics together with the files their generations produced.
  *
- * A generation's main asset is also a `files` row (`GenerationModel.createAssetAndFile`), and
+ * A generation's main asset and each decomposition layer are also `files` rows
+ * (`GenerationModel.createAssetAndFile`), and
  * storage usage sums those rows. Removing only the stored object leaves the row counted forever,
  * and may delete bytes another `files` row still shares through `global_files`. The batch / topic
  * and the file rows are separate aggregates, so the unit of work lives here: the model deletes its
@@ -77,6 +80,11 @@ export class GenerationDeletionRepo {
       if (stored?.url) keys.add(stored.url);
       if (stored?.thumbnailUrl) keys.add(stored.thumbnailUrl);
       if (stored?.coverUrl) keys.add(stored.coverUrl);
+      for (const layer of stored?.layers ?? []) {
+        if (layer.fileId) fileIds.add(layer.fileId);
+        if (layer.url) keys.add(layer.url);
+        if (layer.thumbnailUrl) keys.add(layer.thumbnailUrl);
+      }
     }
 
     if (fileIds.size > 0) {

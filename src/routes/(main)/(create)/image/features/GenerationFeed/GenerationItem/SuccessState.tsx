@@ -1,7 +1,9 @@
 'use client';
 
-import { Block } from '@lobehub/ui';
+import { Block, Icon, Tag } from '@lobehub/ui';
+import { Layers } from 'lucide-react';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import ImageItem from '@/components/ImageItem';
 
@@ -19,10 +21,15 @@ export const SuccessState = memo<SuccessStateProps>(
     aspectRatio,
     onDelete,
     onDownload,
+    onOpenLayers,
     onCopySeed,
     onShare,
     seedTooltip,
   }) => {
+    const { t } = useTranslation('image');
+    const layerCount =
+      generation.asset && 'layers' in generation.asset ? (generation.asset.layers?.length ?? 0) : 0;
+
     return (
       <Block
         align={'center'}
@@ -43,6 +50,12 @@ export const SuccessState = memo<SuccessStateProps>(
             src: generation.asset!.url,
           }}
         />
+        {onOpenLayers && layerCount > 0 && (
+          // Always visible, unlike the hover actions, so a layered result reads as one
+          <Tag className={styles.layerBadge} icon={<Icon icon={Layers} />} onClick={onOpenLayers}>
+            {t('generation.layers.badge', { count: layerCount })}
+          </Tag>
+        )}
         <ActionButtons
           showDownload
           seedTooltip={seedTooltip}
@@ -50,6 +63,7 @@ export const SuccessState = memo<SuccessStateProps>(
           onCopySeed={onCopySeed}
           onDelete={onDelete}
           onDownload={onDownload}
+          onOpenLayers={onOpenLayers}
           onShare={onShare}
         />
       </Block>
