@@ -1,5 +1,5 @@
 import type { ContextReplaySnapshot, UIChatMessage } from '@lobechat/types';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { MessagesEngine } from './MessagesEngine';
 import type { MessagesEngineParams } from './types';
@@ -31,6 +31,61 @@ const webTool = {
 } as never;
 
 describe('context replay after source changes', () => {
+  it('reports a history reset once, with the source that forced it', async () => {
+    const first = await run();
+    const onHistoryReset = vi.fn();
+    const next = await run({
+      contextReplay: {
+        invocationId: 'a2',
+        onHistoryReset,
+        validateSources: async (ids) => ids.filter((id) => id === 'file:'),
+      },
+      // A mount the caller cannot see, as it reached the engine before the builder filtered it.
+      knowledge: { fileContents: [{ content: 'MOUNTED', fileId: '', filename: 'a.md' }] },
+      messages: [user('u1'), assistant(first.metadata.contextReplaySnapshot), user('u2')],
+    });
+    expect(JSON.stringify(next.messages)).not.toContain('EARLIER ANSWER');
+    expect(onHistoryReset).toHaveBeenCalledTimes(1);
+    expect(onHistoryReset).toHaveBeenCalledWith({
+      invalidatedSnapshots: 0,
+      keptMessages: 1,
+      requested: false,
+      revokedSourceIds: ['file:'],
+      totalMessages: 3,
+    });
+  });
+
+  it('counts the snapshots the host invalidated on load as the reset cause', async () => {
+    const first = await run();
+    const onHistoryReset = vi.fn();
+    await run({
+      contextReplay: { invocationId: 'a2', onHistoryReset },
+      messages: [
+        user('u1'),
+        assistant({
+          ...first.metadata.contextReplaySnapshot!,
+          changes: [],
+          invalidated: true,
+          sourceIds: [],
+        }),
+        user('u2'),
+      ],
+    });
+    expect(onHistoryReset).toHaveBeenCalledWith(
+      expect.objectContaining({ invalidatedSnapshots: 1, keptMessages: 1, revokedSourceIds: [] }),
+    );
+  });
+
+  it('reports nothing when only a withholdable source is gone', async () => {
+    const first = await run({ toolsConfig: { manifests: [webTool] } });
+    const onHistoryReset = vi.fn();
+    await run({
+      contextReplay: { invocationId: 'a2', onHistoryReset },
+      messages: [user('u1'), assistant(first.metadata.contextReplaySnapshot), user('u2')],
+    });
+    expect(onHistoryReset).not.toHaveBeenCalled();
+  });
+
   it('keeps the conversation when a tool is no longer enabled', async () => {
     const first = await run({ toolsConfig: { manifests: [webTool] } });
     expect(first.metadata.contextReplaySnapshot?.sourceIds).toContain('tool:web');

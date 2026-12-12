@@ -39,12 +39,30 @@ export interface ContextReplaySnapshot {
   version: 1;
 }
 
+/** What a history reset dropped and why; reported to the host as it is decided. */
+export interface ContextReplayHistoryReset {
+  /** Snapshots in the visible history the host invalidated when loading them. */
+  invalidatedSnapshots: number;
+  /** Top-level messages the model still sees, out of `totalMessages`. */
+  keptMessages: number;
+  /** The host asked for it (`resetHistory`), rather than a lost source forcing it. */
+  requested: boolean;
+  /** Sources whose lost access forced the reset. */
+  revokedSourceIds: string[];
+  totalMessages: number;
+}
+
 export interface ContextReplayInput {
   actorId?: string;
   committedSnapshot?: ContextReplaySnapshot;
   executionBinding?: ContextReplayExecutionBinding;
   historyStartId?: string;
   invocationId: string;
+  /**
+   * Called once when this build drops the history before the latest user turn. The request
+   * can still succeed with that shorter context, so this is the only record of the loss.
+   */
+  onHistoryReset?: (reset: ContextReplayHistoryReset) => void;
   resetHistory?: boolean;
   /** Current access decisions, checked again even when retrying a committed snapshot. */
   revokedSourceIds?: string[];
