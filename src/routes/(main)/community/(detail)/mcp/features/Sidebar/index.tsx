@@ -5,6 +5,7 @@ import { isDesktop } from '@/const/version';
 import { useDetailContext } from '@/features/MCPPluginDetail/DetailProvider';
 import { canInstallMcpOnWeb } from '@/helpers/mcpDeployment';
 import { useQuery } from '@/hooks/useQuery';
+import { useServerConfigStore } from '@/store/serverConfig';
 import { McpNavKey } from '@/types/discover';
 
 import ActionButton from './ActionButton';
@@ -20,7 +21,12 @@ import TocList from './TocList';
  */
 const InstallEntry = () => {
   const { deploymentOptions, haveCloudEndpoint } = useDetailContext();
-  const installable = isDesktop || canInstallMcpOnWeb(deploymentOptions, haveCloudEndpoint);
+  const deviceGatewayConfigured = useServerConfigStore(
+    (s) => !!s.serverConfig.deviceGatewayConfigured,
+  );
+  const installable =
+    isDesktop ||
+    canInstallMcpOnWeb(deploymentOptions, haveCloudEndpoint, { deviceGatewayConfigured });
 
   return installable ? (
     <Flexbox>

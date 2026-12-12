@@ -1,4 +1,4 @@
-import { isDeviceOnlyMcpEndpoint } from '@lobechat/utils/mcpEndpoint';
+import { shouldConnectViaDevice } from '@lobechat/utils/mcpEndpoint';
 
 /** The parts of a Market deployment option the install decision reads. */
 export interface McpDeploymentOptionLike {
@@ -46,14 +46,19 @@ export const pickMcpDeploymentOptions = <T extends McpDeploymentOptionLike>(
 
 /**
  * Whether the web app can install this Market MCP server: the Market hosts it
- * (a cloud endpoint), or it publishes an HTTP endpoint the server can reach.
- * A pure stdio package, or an HTTP endpoint on localhost / a private network,
- * runs only on the user's own computer (the desktop app, or a device connected
- * with `lh connect`).
+ * (a cloud endpoint), or it publishes an HTTP endpoint the server connects to
+ * itself. A pure stdio package runs only on the user's own computer (the
+ * desktop app, or a device connected with `lh connect`).
+ *
+ * An HTTP endpoint follows the server's routing rule (`shouldConnectViaDevice`):
+ * with a device gateway, a localhost / private-network address goes through the
+ * user's device, so it counts as local-only; without one (a self-hosted server)
+ * the server connects to it in-process, since it may share that LAN.
  */
 export const canInstallMcpOnWeb = (
   deploymentOptions: McpDeploymentOptionLike[] | null | undefined,
-  haveCloudEndpoint?: unknown,
+  haveCloudEndpoint: unknown,
+  { deviceGatewayConfigured }: { deviceGatewayConfigured: boolean },
 ): boolean => {
   const { hasCloudEndpoint, httpOption } = pickMcpDeploymentOptions(
     deploymentOptions,
@@ -62,5 +67,8 @@ export const canInstallMcpOnWeb = (
   if (hasCloudEndpoint) return true;
   if (!httpOption?.connection?.url) return false;
 
-  return !isDeviceOnlyMcpEndpoint({ type: 'http', url: httpOption.connection.url });
+  return !shouldConnectViaDevice(
+    { type: 'http', url: httpOption.connection.url },
+    { deviceGatewayConfigured },
+  );
 };

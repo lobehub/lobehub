@@ -28,27 +28,43 @@ describe('pickMcpDeploymentOptions', () => {
 });
 
 describe('canInstallMcpOnWeb', () => {
+  const gateway = { deviceGatewayConfigured: true };
+  const noGateway = { deviceGatewayConfigured: false };
+  const privateUrls = [
+    'http://localhost:3000/mcp',
+    'http://127.0.0.1:8080/mcp',
+    'http://192.168.1.5/mcp',
+  ];
+
   it('allows a public http endpoint', () => {
-    expect(canInstallMcpOnWeb([stdio, http('https://mcp.example.com/mcp')])).toBe(true);
+    expect(canInstallMcpOnWeb([stdio, http('https://mcp.example.com/mcp')], false, gateway)).toBe(
+      true,
+    );
   });
 
   it('allows a stdio package the Market hosts', () => {
-    expect(canInstallMcpOnWeb([stdio], true)).toBe(true);
+    expect(canInstallMcpOnWeb([stdio], true, gateway)).toBe(true);
   });
 
-  it('rejects a pure stdio package', () => {
-    expect(canInstallMcpOnWeb([stdio])).toBe(false);
-    expect(canInstallMcpOnWeb([stdio], false)).toBe(false);
+  it('rejects a pure stdio package, with or without a device gateway', () => {
+    expect(canInstallMcpOnWeb([stdio], undefined, gateway)).toBe(false);
+    expect(canInstallMcpOnWeb([stdio], false, noGateway)).toBe(false);
   });
 
-  it('rejects an http endpoint on localhost or a private network', () => {
-    expect(canInstallMcpOnWeb([http('http://localhost:3000/mcp')])).toBe(false);
-    expect(canInstallMcpOnWeb([http('http://127.0.0.1:8080/mcp')])).toBe(false);
-    expect(canInstallMcpOnWeb([http('http://192.168.1.5/mcp')])).toBe(false);
+  it('treats a private-network http endpoint as local-only when a device gateway routes it', () => {
+    for (const url of privateUrls) {
+      expect(canInstallMcpOnWeb([http(url)], false, gateway)).toBe(false);
+    }
+  });
+
+  it('allows a private-network http endpoint without a device gateway (self-hosted on that LAN)', () => {
+    for (const url of privateUrls) {
+      expect(canInstallMcpOnWeb([http(url)], false, noGateway)).toBe(true);
+    }
   });
 
   it('rejects missing deployment options', () => {
-    expect(canInstallMcpOnWeb(undefined)).toBe(false);
-    expect(canInstallMcpOnWeb([])).toBe(false);
+    expect(canInstallMcpOnWeb(undefined, false, noGateway)).toBe(false);
+    expect(canInstallMcpOnWeb([], false, noGateway)).toBe(false);
   });
 });
