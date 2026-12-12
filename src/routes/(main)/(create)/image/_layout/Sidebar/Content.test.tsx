@@ -1,6 +1,14 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { type ReactNode, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { create } from 'zustand';
+
+import GridItem from '@/routes/(main)/(create)/features/GenerationLayout/Body/List/Item/GridItem';
+import ListItem from '@/routes/(main)/(create)/features/GenerationLayout/Body/List/Item/ListItem';
+import {
+  GenerationTopicStoreProvider,
+  type GenerationTopicStoreSlice,
+} from '@/routes/(main)/(create)/features/GenerationLayout/Body/List/StoreContext';
 
 import ImageSidebarContent from './Content';
 
@@ -12,6 +20,12 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
   useActiveWorkspaceId: () => mocks.activeWorkspaceId,
+}));
+
+vi.mock('@/libs/swr/useCacheScope', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getCacheScope: () => 'user:personal',
+  isScopeTrusted: () => true,
 }));
 
 vi.mock('@/features/NavPanel/SideBarLayout', () => {
@@ -114,4 +128,86 @@ describe('ImageSidebarContent', () => {
     expect(screen.queryByText(/topic.privateTitle/)).not.toBeInTheDocument();
     expect(screen.queryByText(/topic.workspaceTitle/)).not.toBeInTheDocument();
   });
+});
+
+describe('generation topic covers', () => {
+  it.each([
+    { Item: GridItem, media: 'image', view: 'grid' },
+    { Item: ListItem, media: 'image', view: 'list' },
+    { Item: GridItem, media: 'video', view: 'grid' },
+    { Item: ListItem, media: 'video', view: 'list' },
+  ] as const)(
+    'restores two expired $media covers in $view without remounting the sidebar',
+    async ({ Item, media }) => {
+      const ids = ['first', 'second'];
+      const signedCover = (id: string, date: string) =>
+        `https://storage.example.com/${id}.webp?X-Amz-Date=${date}&X-Amz-Expires=7200&X-Amz-Signature=test`;
+      const expired = (id: string) => signedCover(id, '20200101T000000Z');
+      const renewed = (id: string) => signedCover(id, '20990101T000000Z');
+      const { promise: pendingRefresh, resolve: finishRefresh } = Promise.withResolvers<void>();
+      const now = new Date();
+      const useStore = create<GenerationTopicStoreSlice>((set) => ({
+        activeGenerationTopicId: null,
+        generationTopics: ids.map((id) => ({
+          coverUrl: expired(id),
+          createdAt: now,
+          id,
+          title: id,
+          updatedAt: now,
+        })),
+        loadingGenerationTopicIds: [],
+        openNewGenerationTopic: vi.fn(),
+        refreshGenerationTopics: vi.fn(async () => {
+          await pendingRefresh;
+          set((state) => ({
+            generationTopics: state.generationTopics.map((topic) => ({
+              ...topic,
+              coverUrl: renewed(topic.id),
+            })),
+          }));
+        }),
+        removeGenerationTopic: vi.fn(),
+        setGenerationTopicVisibility: vi.fn(),
+        setNewGenerationTopicVisibility: vi.fn(),
+        switchGenerationTopic: vi.fn(),
+        useFetchGenerationTopics: vi.fn(),
+      }));
+
+      function TopicCovers() {
+        const topics = useStore((state) => state.generationTopics);
+        return (
+          <GenerationTopicStoreProvider value={{ namespace: media, useStore }}>
+            <div data-testid="topic-covers">
+              {topics.map((topic) => (
+                <Item
+                  isActive={false}
+                  isLoading={false}
+                  isUpdating={false}
+                  key={topic.id}
+                  topic={topic}
+                  onClick={vi.fn()}
+                  onDelete={vi.fn()}
+                />
+              ))}
+            </div>
+          </GenerationTopicStoreProvider>
+        );
+      }
+
+      render(<TopicCovers />);
+      const sidebar = screen.getByTestId('topic-covers');
+      const images = () => Array.from(sidebar.querySelectorAll('img'));
+      expect(images().map((image) => image.src)).toEqual(ids.map(expired));
+
+      for (const image of images()) fireEvent.error(image);
+      expect(images()).toHaveLength(0);
+      const { refreshGenerationTopics } = useStore.getState();
+      expect(refreshGenerationTopics).toHaveBeenCalledTimes(1);
+
+      await act(async () => finishRefresh());
+      expect(screen.getByTestId('topic-covers')).toBe(sidebar);
+      expect(images().map((image) => image.src)).toEqual(ids.map(renewed));
+      expect(refreshGenerationTopics).toHaveBeenCalledTimes(1);
+    },
+  );
 });
