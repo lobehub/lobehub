@@ -688,7 +688,11 @@ export const dispatchToWakingCliDevice = async (
     target: heteroPlan.target,
   };
 
-  if (!(await traceHeteroStage('wake_device', () => wakeManagedDevice(deps.userId, device)))) {
+  if (
+    !(await traceHeteroStage('wake_device', () =>
+      wakeManagedDevice(deps.userId, device, { source: 'hetero_dispatch' }),
+    ))
+  ) {
     log(
       'execAgent: wake refused for managed device %s, dispatching op=%s now',
       heteroPlan.deviceId,
@@ -703,6 +707,7 @@ export const dispatchToWakingCliDevice = async (
     try {
       const online = await waitForManagedDeviceOnline(deps.userId, device, {
         shouldStop: isStopped,
+        source: 'hetero_dispatch',
       });
       if (await isStopped()) {
         log(

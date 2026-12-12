@@ -146,7 +146,9 @@ describe('dispatchToWakingCliDevice', () => {
 
     await expect(dispatch(deps)).resolves.toBeUndefined();
 
-    expect(mocks.wakeManagedDevice).toHaveBeenCalledWith('user-1', device);
+    expect(mocks.wakeManagedDevice).toHaveBeenCalledWith('user-1', device, {
+      source: 'hetero_dispatch',
+    });
     expect(mocks.waitForManagedDeviceOnline).not.toHaveBeenCalled();
     expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
 
@@ -155,7 +157,7 @@ describe('dispatchToWakingCliDevice', () => {
     expect(mocks.waitForManagedDeviceOnline).toHaveBeenCalledWith(
       'user-1',
       device,
-      expect.objectContaining({ shouldStop: expect.any(Function) }),
+      expect.objectContaining({ shouldStop: expect.any(Function), source: 'hetero_dispatch' }),
     );
     expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({ deviceId: 'managed-a' }),

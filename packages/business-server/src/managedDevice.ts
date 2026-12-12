@@ -58,6 +58,16 @@ export interface ManagedDeviceProvider {
    */
   onVisibilityChanged?: (change: ManagedDeviceVisibilityChange) => Promise<void>;
   /**
+   * Low-cardinality labels a deployment attaches to managed-device wake
+   * metrics (for example, device tier or product class). Must return only
+   * bounded enum values, never user or device identifiers. Optional: a
+   * provider without it adds no extra labels.
+   */
+  resolveWakeMetricAttributes?: (
+    scope: ManagedDeviceScope,
+    deviceId: string,
+  ) => Promise<Record<string, string> | undefined> | Record<string, string> | undefined;
+  /**
    * Ask a managed device to run. Resolves when the request is accepted, not
    * when the device is online. Callers watch device presence for that.
    * A refusal the user can act on throws an error carrying `wakeRefusal`
