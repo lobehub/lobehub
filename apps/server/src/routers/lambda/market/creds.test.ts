@@ -420,6 +420,21 @@ describe('credsRouter inject routes to the topic sandbox', () => {
     );
     expect(mockMarketSandboxProvider).not.toHaveBeenCalled();
   });
+
+  it('answers a topic on a retired drive with PRECONDITION_FAILED, not a 500', async () => {
+    const { SandboxExecutionBlockedError } = await import('@/server/services/sandbox/errors');
+    mockResolveSandboxSessionConfig.mockRejectedValue(
+      new SandboxExecutionBlockedError('This sandbox drive is no longer writable.'),
+    );
+    const { credsRouter } = await import('./creds');
+
+    const caller = credsRouter.createCaller({ userId: 'user-1' } as any);
+    await expect(caller.inject({ keys: ['FOO'], topicId: 'topic-1' })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      message: 'This sandbox drive is no longer writable.',
+    });
+    expect(mockCredsInject).not.toHaveBeenCalled();
+  });
 });
 
 describe('credsRouter reports a deleted or replaced credential to the deployment', () => {

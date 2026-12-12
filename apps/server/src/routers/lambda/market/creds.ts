@@ -20,7 +20,10 @@ import {
   mergeCredsEnvListing,
   resolveInjectedEnvVarsByKey,
 } from '@/server/services/sandbox/credsEnv';
+import { SandboxExecutionBlockedError } from '@/server/services/sandbox/errors';
 import { resolveCredKey } from '@/server/utils/credKey';
+
+import { throwSandboxExecutionBlocked } from '../_helpers/sandboxExecutionBlocked';
 
 const log = debug('lambda-router:market:creds');
 
@@ -500,6 +503,7 @@ export const credsRouter = router({
         return { ...result, envVarsByKey };
       } catch (error) {
         log('inject error: %O', error);
+        if (error instanceof SandboxExecutionBlockedError) throwSandboxExecutionBlocked(error);
         throw new TRPCError({
           cause: error,
           code: 'INTERNAL_SERVER_ERROR',
