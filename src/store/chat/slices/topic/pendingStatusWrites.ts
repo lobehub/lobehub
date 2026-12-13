@@ -45,15 +45,17 @@ export class PendingTopicStatusWrites {
       this.#writes.delete(item.id);
       return item;
     }
+    // While a terminal pin holds, the row's live-run signal predates the local
+    // run end even when the status already matches (a list read in flight
+    // while this tab followed a run started elsewhere returns `active` plus
+    // the marker's run start): it must not read as running elsewhere
+    // (`isTopicRunningOnServer`).
+    const clearRunSignal = pending.status !== 'running' && item.runStartedAt != null;
     if (item.status === pending.status) {
       if (source === 'server') this.#writes.delete(item.id);
-      return item;
+      return clearRunSignal ? { ...item, runStartedAt: null } : item;
     }
-    // The row predates the write, so its live-run signal does too: a local
-    // run end must not leave the row reading as running elsewhere
-    // (`isTopicRunningOnServer`).
-    if (pending.status !== 'running' && item.runStartedAt != null)
-      return { ...item, runStartedAt: null, status: pending.status };
+    if (clearRunSignal) return { ...item, runStartedAt: null, status: pending.status };
     return { ...item, status: pending.status };
   };
 

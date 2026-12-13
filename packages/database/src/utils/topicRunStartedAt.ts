@@ -29,8 +29,9 @@ import type { LobeChatDatabase } from '../type';
  * starts on its own (`lh topic send`, an API call, a wake-up) only sets the
  * topic's `metadata.runningOperation` marker until some client opens it. For
  * those rows the column is the start of the operation the marker names, and
- * only while that operation is a live top-level run — a marker a killed
- * process left behind ages out like it does for `isRunningOperationAlive`.
+ * only while that operation is a live top-level run (or, with no operation row
+ * at all, the marker's own fresh stamp) — a marker a killed process left
+ * behind ages out like it does for `isRunningOperationAlive`.
  * Clients read a non-null value on an `active` row as "running elsewhere".
  *
  * CASE-gated so only rows that are actually running pay for the lookup — and
@@ -73,10 +74,22 @@ export const topicRunStartedAtColumn = (db: LobeChatDatabase) => {
       ),
     )
     .limit(1);
+  // No operation row at all behind the marker: `recordStart` can fail
+  // non-fatally while the marker write still lands. Like
+  // `isRunningOperationAlive`, trust the marker's own stamp while it is fresh.
+  // The nested CASE checks the shape before casting — a malformed stamp must
+  // not fail the whole list query.
+  const markerStamp = sql`${topics.metadata} -> 'runningOperation' ->> 'startedAt'`;
+  const markerStampAt = sql`CASE WHEN ${markerStamp} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})$' THEN (${markerStamp})::timestamptz END`;
+  const orphanMarkerStartedAt = sql`CASE
+    WHEN NOT EXISTS (SELECT 1 FROM ${agentOperations} WHERE ${agentOperations.id} = ${markerOperationId})
+      AND ${markerStampAt} > now() - make_interval(secs => ${ABANDONED_OPERATION_TTL_MS / 1000})
+    THEN ${markerStampAt}
+  END`;
 
   return sql<Date | null>`CASE
     WHEN ${topics.status} = 'running' THEN COALESCE((${operationStartedAt}), ${stampedStartedAt})
-    WHEN COALESCE(${topics.status}, 'active') = 'active' AND COALESCE(${markerOperationId}, '') <> '' THEN (${markerStartedAt})
+    WHEN COALESCE(${topics.status}, 'active') = 'active' AND COALESCE(${markerOperationId}, '') <> '' THEN COALESCE((${markerStartedAt}), ${orphanMarkerStartedAt})
     ELSE NULL
   END`
     .mapWith(agentOperations.startedAt)

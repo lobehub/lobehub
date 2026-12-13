@@ -29,6 +29,15 @@ describe('PendingTopicStatusWrites', () => {
     expect(writes.apply(fetched, 'server')).toMatchObject({ runStartedAt: null, status: 'active' });
   });
 
+  it('drops the live-run signal of a fetched row whose status already matches the pin', () => {
+    const writes = new PendingTopicStatusWrites();
+    writes.pin('topic-1', 'active');
+
+    const fetched = { ...row('active'), runStartedAt: '2026-01-01T00:00:00Z' } as ChatTopic;
+
+    expect(writes.apply(fetched, 'server')).toMatchObject({ runStartedAt: null, status: 'active' });
+  });
+
   it('keeps the run start under a running pin', () => {
     const writes = new PendingTopicStatusWrites();
     writes.pin('topic-1', 'running');

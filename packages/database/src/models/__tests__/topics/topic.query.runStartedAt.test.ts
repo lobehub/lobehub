@@ -78,12 +78,47 @@ describe('TopicModel.query runStartedAt', () => {
       runningOperation: { assistantMessageId: 'msg', operationId },
     });
     await serverDB.insert(topics).values([
-      { agentId, id: 't-live', metadata: marker('op-live'), status: 'active', title: 'live', userId },
+      {
+        agentId,
+        id: 't-live',
+        metadata: marker('op-live'),
+        status: 'active',
+        title: 'live',
+        userId,
+      },
       { agentId, id: 't-null', metadata: marker('op-null'), title: 'null status', userId },
-      { agentId, id: 't-ended', metadata: marker('op-ended'), status: 'active', title: 'ended', userId },
-      { agentId, id: 't-stale', metadata: marker('op-stale'), status: 'active', title: 'stale', userId },
-      { agentId, id: 't-gone', metadata: marker('op-missing'), status: 'active', title: 'gone', userId },
-      { agentId, id: 't-unread', metadata: marker('op-unread'), status: 'unread', title: 'unread', userId },
+      {
+        agentId,
+        id: 't-ended',
+        metadata: marker('op-ended'),
+        status: 'active',
+        title: 'ended',
+        userId,
+      },
+      {
+        agentId,
+        id: 't-stale',
+        metadata: marker('op-stale'),
+        status: 'active',
+        title: 'stale',
+        userId,
+      },
+      {
+        agentId,
+        id: 't-gone',
+        metadata: marker('op-missing'),
+        status: 'active',
+        title: 'gone',
+        userId,
+      },
+      {
+        agentId,
+        id: 't-unread',
+        metadata: marker('op-unread'),
+        status: 'unread',
+        title: 'unread',
+        userId,
+      },
       { agentId, id: 't-idle', status: 'active', title: 'idle', userId },
     ]);
     const startedAt = new Date('2026-01-08T00:00:00Z');
@@ -114,5 +149,62 @@ describe('TopicModel.query runStartedAt', () => {
     // Attention statuses keep their own meaning.
     expect(byId['t-unread'].runStartedAt).toBeNull();
     expect(byId['t-idle'].runStartedAt).toBeNull();
+  });
+
+  // `recordStart` can fail non-fatally while the marker write still lands, so
+  // the marker may name an operation that has no row at all.
+  it('falls back to a fresh marker stamp when no operation row exists', async () => {
+    const fresh = new Date(Date.now() - 60_000);
+    const marker = (operationId: string, startedAt?: string) => ({
+      runningOperation: { assistantMessageId: 'msg', operationId, startedAt },
+    });
+    await serverDB.insert(topics).values([
+      {
+        agentId,
+        id: 't-orphan',
+        metadata: marker('op-x1', fresh.toISOString()),
+        status: 'active',
+        title: 'orphan',
+        userId,
+      },
+      {
+        agentId,
+        id: 't-orphan-old',
+        metadata: marker('op-x2', new Date(Date.now() - 7 * 60 * 60 * 1000).toISOString()),
+        status: 'active',
+        title: 'old',
+        userId,
+      },
+      {
+        agentId,
+        id: 't-orphan-bad',
+        metadata: marker('op-x3', 'not a date'),
+        status: 'active',
+        title: 'bad',
+        userId,
+      },
+      // A row that exists but has ended still wins over the stamp.
+      {
+        agentId,
+        id: 't-x-ended',
+        metadata: marker('op-x-ended', fresh.toISOString()),
+        status: 'active',
+        title: 'ended',
+        userId,
+      },
+    ]);
+    await serverDB
+      .insert(agentOperations)
+      .values([
+        { id: 'op-x-ended', startedAt: fresh, status: 'completed', topicId: 't-x-ended', userId },
+      ]);
+
+    const { items } = await topicModel.query({ agentId });
+    const byId = Object.fromEntries(items.map((t) => [t.id, t]));
+
+    expect(new Date(byId['t-orphan'].runStartedAt as Date).getTime()).toBe(fresh.getTime());
+    expect(byId['t-orphan-old'].runStartedAt).toBeNull();
+    expect(byId['t-orphan-bad'].runStartedAt).toBeNull();
+    expect(byId['t-x-ended'].runStartedAt).toBeNull();
   });
 });

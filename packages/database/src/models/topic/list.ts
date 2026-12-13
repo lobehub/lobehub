@@ -46,15 +46,24 @@ export const LAST_MESSAGE_PREVIEW_LENGTH = 2000;
 // into the top `pending` bucket, so they must float to the top here too —
 // otherwise such a topic could fall off the first page and vanish from the
 // pending group.
-export const STATUS_SORT_RANK = sql`CASE ${topics.status}
-  WHEN 'waitingForHuman' THEN 0
-  WHEN 'failed' THEN 1
-  WHEN 'unread' THEN 2
-  WHEN 'running' THEN 3
-  WHEN 'scheduled' THEN 4
-  WHEN 'active' THEN 5
-  WHEN 'completed' THEN 6
-  WHEN 'archived' THEN 7
+//
+// An `active` (or status-less) topic carrying a `runningOperation` marker ranks
+// with `running`: a run the server started on its own leaves the status
+// `active`, and the client buckets it as running when the run is live (see
+// `isTopicRunningOnServer`). Ranking on the marker alone keeps the sort free of
+// per-row lookups; a stale marker only lifts an idle row within the page. No
+// jsonb null test here — see the note on `TopicModel`.
+export const STATUS_SORT_RANK = sql`CASE
+  WHEN ${topics.status} = 'waitingForHuman' THEN 0
+  WHEN ${topics.status} = 'failed' THEN 1
+  WHEN ${topics.status} = 'unread' THEN 2
+  WHEN ${topics.status} = 'running' THEN 3
+  WHEN COALESCE(${topics.status}, 'active') = 'active'
+    AND COALESCE(${topics.metadata} -> 'runningOperation' ->> 'operationId', '') <> '' THEN 3
+  WHEN ${topics.status} = 'scheduled' THEN 4
+  WHEN ${topics.status} = 'active' THEN 5
+  WHEN ${topics.status} = 'completed' THEN 6
+  WHEN ${topics.status} = 'archived' THEN 7
   ELSE 5 END`;
 
 // Favorites always float to the top; the rest are ordered by the requested
