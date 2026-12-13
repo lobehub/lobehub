@@ -112,10 +112,8 @@ describe('headless editor snapshots on the worker', () => {
 
       await expect(snapshot).rejects.toBeInstanceOf(loaded.HeadlessEditorUnavailableError);
       await expect(snapshot).rejects.toMatchObject({ reason: 'timeout' });
-      // The next document converts on a fresh thread.
-      await expect(loaded.createMarkdownEditorSnapshot('# Next')).resolves.toMatchObject({
-        content: expect.stringContaining('# Next'),
-      });
+      // Recovery on a fresh thread is covered in `headlessEditorWorker/pool.test.ts`: here every
+      // conversion, a cold thread start included, has the same 200 ms deadline.
     },
     LARGE_DOCUMENT_TEST_TIMEOUT_MS,
   );
