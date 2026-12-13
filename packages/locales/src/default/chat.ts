@@ -283,6 +283,7 @@ export default {
   'agentDeliveries.column.cost': 'Cost',
   'agentDeliveries.column.delivery': 'Delivery',
   'agentDeliveries.column.duration': 'Working time',
+  'agentDeliveries.column.requester': 'Requested by',
   'agentDeliveries.column.result': 'Result',
   'agentDeliveries.column.settledAt': 'Delivered at',
   'agentDeliveries.empty':
@@ -300,8 +301,6 @@ export default {
   'agentDeliveries.summary.firstPassDesc': '{{firstPass}} of {{rounded}} measured',
   'agentDeliveries.summary.medianDuration': 'Typical working time',
   'agentDeliveries.untitled': 'Untitled delivery',
-  'agentDeliveries.visibility.requested':
-    'Showing the deliveries you asked for. Workspace owners and admins see every one.',
   'agentBuilder.installPlugin.authRequired': 'Cloud MCP requires sign-in to continue',
   'agentBuilder.installPlugin.cancel': 'Cancel',
   'agentBuilder.installPlugin.clickApproveToConnect':
