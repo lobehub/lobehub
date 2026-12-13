@@ -330,7 +330,11 @@ export class TaskRunnerService {
       const agentRef = task.assigneeAgentId!;
       const isSlug = !agentRef.startsWith('agt_');
 
+      // A Task run executes server-side and nobody streams it from the result,
+      // so no caller (`task.run`, the REST runs route, ticks, goals) needs the
+      // gateway token `execAgent` would otherwise sign and hand back.
       const aiAgentService = new AiAgentService(this.db, this.userId, {
+        withholdGatewayToken: true,
         workspaceId: this.workspaceId,
       });
       const taskIdentifier = task.identifier;
@@ -582,8 +586,10 @@ export class TaskRunnerService {
 
       await this.taskModel.updateHeartbeat(task.id);
 
+      // Never echo a gateway token, whichever dispatch path produced the result.
+      const { token: _token, ...started } = result;
       return {
-        ...result,
+        ...started,
         taskId: task.id,
         taskIdentifier: task.identifier,
       };
