@@ -2423,6 +2423,10 @@ export default {
   'taskSchedule.maxExecutionsPlaceholder': 'Unlimited',
   'taskSchedule.minutes': 'Minutes',
   'taskSchedule.nextRun': 'Next run',
+  'taskSchedule.notification': 'Notifications',
+  'taskSchedule.notifyOnSuccess': 'Notify me when a run succeeds',
+  'taskSchedule.notifyOnSuccessDesc':
+    'Turn off to stop success notifications for this task. Failed runs still notify you.',
   'taskSchedule.nextRun.format': 'MMM D HH:mm',
   'taskSchedule.scheduleType.daily': 'Daily',
   'taskSchedule.scheduleType.hourly': 'Hourly',
@@ -3807,6 +3811,7 @@ export default {
   'taskList.scheduled.runs.outcome.failed': 'Failed',
   'taskList.scheduled.runs.outcome.interrupted': 'Interrupted',
   'taskList.scheduled.runs.outcome.running': 'Running',
+  'taskList.scheduled.runs.outcome.skipped': 'Skipped (nothing to do)',
   'taskList.scheduled.runs.outcome.succeeded': 'Succeeded',
   'taskList.scheduled.runs.tooltip': 'Run #{{seq}} · {{outcome}} · {{time}}',
   'taskList.scheduled.state.awaitingHuman': 'Waiting for your reply',

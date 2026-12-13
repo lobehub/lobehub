@@ -1,7 +1,13 @@
 import { AcceptanceEvidenceIdentifier } from '@lobechat/builtin-tool-acceptance-evidence';
 import { BriefIdentifier } from '@lobechat/builtin-tool-brief';
 import { INBOX_SESSION_ID } from '@lobechat/const';
-import type { ChatTopicMetadata, ExecAgentResult, TaskItem, TaskRunTrigger } from '@lobechat/types';
+import type {
+  ChatTopicMetadata,
+  ExecAgentResult,
+  TaskContext,
+  TaskItem,
+  TaskRunTrigger,
+} from '@lobechat/types';
 import {
   getHeterogeneousTaskModelProvider,
   readTaskExecutionConfig,
@@ -231,11 +237,16 @@ export class TaskRunnerService {
       const blockingRuns = existingTopics.filter(
         (t) => t.status === 'running' && (!continueTopicId || t.topicId === continueTopicId),
       );
+      // A run that reported its automation tick had nothing to do settles
+      // `skipped` here too, as its lost completion hook would have.
+      const skippedOperationId = task.automationMode
+        ? ((task.context as TaskContext | null)?.skip?.requestedByOperationId ?? undefined)
+        : undefined;
       for (const row of blockingRuns) {
         await clearBlockingRun(
           { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
           row,
-          { continuing: !!continueTopicId },
+          { continuing: !!continueTopicId, skippedOperationId },
         );
       }
 
