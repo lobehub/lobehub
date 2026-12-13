@@ -201,11 +201,13 @@ export class WebBrowsingDocumentService {
       // no editor data, and the first LiteXML read stores the snapshot it builds.
       // The empty-result guard needs the editor, so a body it exists for (one
       // that opens with markup) is not saved without it.
-      let snapshot = await snapshotCrawledContent(persistedContent);
-      if (!snapshot) {
-        if (MARKUP_BODY_PATTERN.test(persistedContent)) throw editorUnavailableError();
-        snapshot = { content: persistedContent, editorData: undefined };
+      const editorSnapshot = await snapshotCrawledContent(persistedContent);
+      if (!editorSnapshot && MARKUP_BODY_PATTERN.test(persistedContent)) {
+        throw editorUnavailableError();
       }
+      const snapshot: { content: string; editorData?: Record<string, any> } = editorSnapshot ?? {
+        content: persistedContent,
+      };
       const created = await this.documentModel.create({
         content: snapshot.content,
         description,

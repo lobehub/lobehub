@@ -69,12 +69,12 @@ describe('WebBrowsingDocumentService.upsertCrawledDocument when the editor is un
     expect(mocks.documentModel.create).toHaveBeenCalledWith(
       expect.objectContaining({
         content: '# Big page\n\nbody',
-        editorData: undefined,
         source: 'https://example.com/big',
         totalCharCount: '# Big page\n\nbody'.length,
         totalLineCount: 3,
       }),
     );
+    expect(mocks.documentModel.create.mock.calls[0][0].editorData).toBeUndefined();
     expect(mocks.topicDocumentModel.associate).toHaveBeenCalledWith({
       documentId: 'doc-1',
       topicId: 'topic-1',
