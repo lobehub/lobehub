@@ -17,6 +17,19 @@ const headers = {
   }),
 };
 
+/**
+ * QStash endpoint override shared by every client in this module.
+ *
+ * Trigger, serve and cancellation clients must resolve the endpoint identically: a run created
+ * through one endpoint has its step continuations published by another client, and stays at
+ * `RUN_STARTED` with only the `init` step done when they disagree. See #16636 / #15497.
+ *
+ * NOTICE: the SDK reads `baseUrl`; a `url` key on the client config is ignored.
+ */
+export const qstashEndpoint = process.env.QSTASH_URL
+  ? { baseUrl: process.env.QSTASH_URL }
+  : {};
+
 const normalizeLabel = (label?: string | string[]): string | undefined =>
   Array.isArray(label) ? label.join(',') : label;
 
@@ -144,6 +157,7 @@ export class OtelWorkflowClient extends WorkflowClient {
 export const qstashClient = new OtelQstashClient({
   headers,
   token: process.env.QSTASH_TOKEN!,
+  ...qstashEndpoint,
 });
 
 /**
@@ -153,6 +167,7 @@ export const qstashClient = new OtelQstashClient({
 export const workflowClient = new OtelWorkflowClient({
   headers,
   token: process.env.QSTASH_TOKEN!,
+  ...qstashEndpoint,
 });
 
 /**
