@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
+import { isManagedCloudDevice } from '@lobechat/types';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import type { TrpcClient } from '../../api/client';
 import { getTrpcClient } from '../../api/client';
+import { requestDeviceWake, type WakeableDeviceRow } from '../../api/deviceWake';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
 import { resolveLocalDeviceId } from '../../utils/device';
 import { outputJson } from '../../utils/format';
@@ -21,6 +23,11 @@ export interface ConversationSendResult {
    * running turn (`queued`).
    */
   delivery: 'created' | 'queued' | 'started';
+  /**
+   * The sleeping cloud device the send woke to run on; the agent starts once it
+   * is online.
+   */
+  deviceWaking?: string;
   operationId?: string;
   threadId?: string;
   topicId: string;
@@ -120,11 +127,17 @@ export const sendToConversation = async (
 /**
  * The device a new conversation runs on: an id from `lh device list`, or
  * `local` for the device this CLI is connected as. It has to be online — a run
- * is never moved to another machine behind the caller's back.
+ * is never moved to another machine behind the caller's back — unless it is a
+ * sleeping cloud device, which is woken: the server holds the run until the
+ * device is online.
  *
  * @throws with a message fit for the user when the device cannot be used
  */
-const resolveTargetDevice = async (client: TrpcClient, device: string): Promise<string> => {
+const resolveTargetDevice = async (
+  client: TrpcClient,
+  device: string,
+  workspaceRef?: string,
+): Promise<{ deviceId: string; waking: boolean }> => {
   const deviceId = device === 'local' ? resolveLocalDeviceId() : device;
   if (!deviceId) {
     throw new Error(
@@ -132,22 +145,22 @@ const resolveTargetDevice = async (client: TrpcClient, device: string): Promise<
     );
   }
 
-  const devices = (await client.device.listDevices.query()) as {
-    deviceId?: string;
-    online?: boolean;
-  }[];
+  const devices = (await client.device.listDevices.query()) as WakeableDeviceRow[];
   const matched = devices.find((candidate) => candidate.deviceId === deviceId);
   if (!matched) {
     throw new Error(`Device "${deviceId}" was not found. Check 'lh device list' and try again.`);
   }
-  if (!matched.online) {
-    throw new Error(
-      device === 'local'
-        ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
-        : `Device "${deviceId}" is not online. Bring it online and try again.`,
-    );
+  if (matched.online) return { deviceId, waking: false };
+
+  if (isManagedCloudDevice(matched)) {
+    await requestDeviceWake(client, matched, workspaceRef);
+    return { deviceId, waking: true };
   }
-  return deviceId;
+  throw new Error(
+    device === 'local'
+      ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
+      : `Device "${deviceId}" is not online. Bring it online and try again.`,
+  );
 };
 
 /**
@@ -170,6 +183,8 @@ export const sendToNewConversation = async (
     /** The parent topic; overrides `LOBEHUB_TOPIC_ID`. */
     parentTopicId?: string;
     title?: string;
+    /** The workspace context `client` was made for; routes a device wake. */
+    workspaceRef?: string;
   },
 ): Promise<ConversationSendResult> => {
   const agentId = params.agentId ?? process.env.LOBEHUB_AGENT_ID;
@@ -194,8 +209,11 @@ export const sendToNewConversation = async (
     // Nobody is at the new conversation's composer to approve tool calls.
     userInterventionConfig: { approvalMode: 'headless' },
   };
+  let deviceWaking: string | undefined;
   if (params.device) {
-    request.deviceId = await resolveTargetDevice(client, params.device);
+    const target = await resolveTargetDevice(client, params.device, params.workspaceRef);
+    request.deviceId = target.deviceId;
+    if (target.waking) deviceWaking = target.deviceId;
     // The server refuses (nothing written) when the agent's effective execution
     // target would drop the device, instead of running the work elsewhere.
     request.requireDevice = true;
@@ -222,6 +240,7 @@ export const sendToNewConversation = async (
   return {
     agentId,
     delivery: 'created',
+    ...(deviceWaking && { deviceWaking }),
     operationId: started.operationId,
     topicId: started.topicId,
   };
@@ -238,7 +257,7 @@ export const NEW_CONVERSATION_OPTIONS_HELP = {
   agentId:
     'Agent of the new conversation (default: the agent running this command, LOBEHUB_AGENT_ID)',
   device:
-    'Device the new conversation runs on — an id from `lh device list`, or "local" for this machine; later turns stay on it',
+    'Device the new conversation runs on — an id from `lh device list`, or "local" for this machine; later turns stay on it. A sleeping cloud device is woken',
   title: 'Title of the new conversation (default: taken from the message)',
 };
 
@@ -268,6 +287,13 @@ export const reportConversationSend = async (
         ? `${pc.green('✓')} Sent to ${pc.bold(result.topicId)}; its agent is working on it (operation ${pc.dim(result.operationId ?? 'n/a')}).`
         : `${pc.green('✓')} Sent to ${pc.bold(result.topicId)}; it is busy, so its agent takes the message right after the current turn.`,
   );
+  if (result.deviceWaking) {
+    console.log(
+      pc.dim(
+        `Cloud device ${result.deviceWaking} was asleep and is starting; the agent begins once it is online.`,
+      ),
+    );
+  }
   console.log(
     pc.dim(
       'The answer arrives in that conversation. If it replies to you, the reply wakes this one.',
@@ -328,11 +354,12 @@ after a few rounds, so a person can step in.`,
           workspace?: string;
         },
       ) => {
-        const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
+        const workspaceRef = await resolveWorkspaceRef(options.workspace);
+        const client = await getTrpcClient(workspaceRef);
         await reportConversationSend(() => {
           if (options.new) {
             if (topicId) throw new Error('Pass either <topicId> or --new, not both.');
-            return sendToNewConversation(client, { ...options });
+            return sendToNewConversation(client, { ...options, workspaceRef });
           }
           if (!topicId) {
             throw new Error('Pass the <topicId> to send to, or --new to open a new conversation.');

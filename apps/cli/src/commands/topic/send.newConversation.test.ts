@@ -9,14 +9,17 @@ const { client, mockGetTrpcClient, mockResolveLocalDeviceId } = vi.hoisted(() =>
   client: {
     agentSteerQueue: { append: { mutate: vi.fn() } },
     aiAgent: { execAgent: { mutate: vi.fn() } },
-    device: { listDevices: { query: vi.fn() } },
+    device: { listDevices: { query: vi.fn() }, wakeManagedDevice: { mutate: vi.fn() } },
     topic: { getTopicDetail: { query: vi.fn() } },
   },
   mockGetTrpcClient: vi.fn(),
   mockResolveLocalDeviceId: vi.fn(),
 }));
 
-vi.mock('../../api/client', () => ({ getTrpcClient: mockGetTrpcClient }));
+vi.mock('../../api/client', () => ({
+  getPersonalTrpcClient: mockGetTrpcClient,
+  getTrpcClient: mockGetTrpcClient,
+}));
 vi.mock('../../api/workspaceRef', () => ({ resolveWorkspaceRef: vi.fn(async () => undefined) }));
 vi.mock('../../utils/device', () => ({ resolveLocalDeviceId: mockResolveLocalDeviceId }));
 
@@ -51,6 +54,13 @@ describe('sending into a new conversation', () => {
     client.device.listDevices.query.mockResolvedValue([
       { deviceId: 'dev-mac', online: true },
       { deviceId: 'dev-off', online: false },
+      {
+        deviceId: 'dev-cloud',
+        identitySource: 'managed-cloud-device',
+        managedPhase: 'suspended',
+        online: false,
+        scope: 'personal',
+      },
     ]);
     mockResolveLocalDeviceId.mockReturnValue('dev-mac');
     logged = [];
@@ -159,6 +169,55 @@ describe('sending into a new conversation', () => {
     expect(exit).toHaveBeenCalledTimes(2);
     expect(errorLogged()).toContain('"dev-off" is not online');
     expect(errorLogged()).toContain('"dev-gone" was not found');
+  });
+
+  describe('a sleeping cloud device', () => {
+    it('wakes it and opens the conversation on it, without a separate `lh device wake`', async () => {
+      client.device.wakeManagedDevice.mutate.mockResolvedValue({ success: true });
+
+      await run('topic', 'send', '--new', '-c', 'Run the suite', '--device', 'dev-cloud', '--json');
+
+      expect(client.device.wakeManagedDevice.mutate).toHaveBeenCalledWith({
+        deviceId: 'dev-cloud',
+      });
+      // The server holds a run on a waking cloud device until it is online.
+      expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ deviceId: 'dev-cloud', requireDevice: true }),
+      );
+      expect(exit).not.toHaveBeenCalled();
+      expect(JSON.parse(logged[0])).toMatchObject({
+        delivery: 'created',
+        deviceWaking: 'dev-cloud',
+        topicId: 'tpc-new',
+      });
+    });
+
+    it('says the device is starting', async () => {
+      client.device.wakeManagedDevice.mutate.mockResolvedValue({ success: true });
+
+      await run('message', 'send', '-c', 'Run the suite', '--device', 'dev-cloud');
+
+      expect(logged.join('\n')).toContain('dev-cloud was asleep and is starting');
+    });
+
+    it('opens nothing when the wake is refused, and says why', async () => {
+      client.device.wakeManagedDevice.mutate.mockRejectedValue(
+        new Error('MANAGED_DEVICE_FUNDS_EXHAUSTED'),
+      );
+
+      await run('topic', 'send', '--new', '-c', 'x', '--device', 'dev-cloud');
+
+      expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(errorLogged()).toContain('No cloud machine runtime left');
+    });
+
+    it('does not wake a device that is already online', async () => {
+      await run('topic', 'send', '--new', '-c', 'x', '--device', 'dev-mac', '--json');
+
+      expect(client.device.wakeManagedDevice.mutate).not.toHaveBeenCalled();
+      expect(JSON.parse(logged[0])).not.toHaveProperty('deviceWaking');
+    });
   });
 
   // ROOT CAUSE:

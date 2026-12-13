@@ -1,11 +1,10 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { isManagedCloudDevice, type ManagedDevicePhase } from '@lobechat/types';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
-import { getPersonalTrpcClient, getTrpcClient } from '../api/client';
-import { resolveWorkspaceId } from '../api/workspace';
+import { getTrpcClient } from '../api/client';
+import { requestDeviceWake, type WakeableDeviceRow } from '../api/deviceWake';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
 import { outputJson } from '../utils/format';
 import { log } from '../utils/logger';
@@ -16,29 +15,7 @@ export const WAKE_POLL_INTERVAL_MS = 3000;
 /** A cloud device can take up to two minutes to start. */
 const DEFAULT_WAKE_TIMEOUT_SECONDS = 120;
 
-/** Phases from which the provider cannot bring a cloud device online. */
-const UNWAKEABLE_PHASES: readonly ManagedDevicePhase[] = ['deleting', 'failed'];
-
-/**
- * The codes `device.wakeManagedDevice` answers when the user can act on the
- * refusal (`MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES` on the server).
- */
-const REFUSAL_MESSAGES: Record<string, string> = {
-  MANAGED_DEVICE_FUNDS_EXHAUSTED:
-    'No cloud machine runtime left. Upgrade your plan or add balance to wake this machine.',
-  MANAGED_DEVICE_QUOTA_EXCEEDED:
-    'Your plan runs no more cloud machines at once. Let another machine sleep first.',
-};
-
 type WakeStatus = 'already_online' | 'online' | 'starting';
-
-interface DeviceRow {
-  deviceId: string;
-  identitySource?: string | null;
-  managedPhase?: ManagedDevicePhase;
-  online?: boolean;
-  scope?: string;
-}
 
 interface WakeOptions {
   json?: boolean;
@@ -79,8 +56,8 @@ export function registerDeviceWakeCommand(device: Command) {
 
       // The list carries the row's scope, kind and phase. With --workspace the
       // caller asked for the workspace pool only, as `list` and `delete` do.
-      const listDevices = async (): Promise<DeviceRow[]> => {
-        const all = (await client.device.listDevices.query()) as DeviceRow[];
+      const listDevices = async (): Promise<WakeableDeviceRow[]> => {
+        const all = (await client.device.listDevices.query()) as WakeableDeviceRow[];
         return options.workspace ? all.filter((d) => d.scope === 'workspace') : all;
       };
 
@@ -100,28 +77,10 @@ export function registerDeviceWakeCommand(device: Command) {
         return report('already_online', `${pc.green('✓')} ${pc.bold(deviceId)} is already online.`);
       }
 
-      if (!isManagedCloudDevice(row)) {
-        return fail(
-          `"${deviceId}" is not a cloud device, so it cannot be woken remotely. Open the LobeHub desktop app or run 'lh connect' on that machine.`,
-        );
-      }
-
-      if (row.managedPhase && UNWAKEABLE_PHASES.includes(row.managedPhase)) {
-        return fail(`Cloud device "${deviceId}" is ${row.managedPhase} and cannot be woken.`);
-      }
-
-      // A personal row listed under a workspace context is only accepted
-      // without the workspace header, so route the write by the row's scope.
-      const wakeClient =
-        row.scope !== 'workspace' && resolveWorkspaceId(workspaceRef)
-          ? await getPersonalTrpcClient()
-          : client;
-
       try {
-        await wakeClient.device.wakeManagedDevice.mutate({ deviceId });
+        await requestDeviceWake(client, row, workspaceRef);
       } catch (error) {
-        const message = (error as Error).message;
-        return fail(REFUSAL_MESSAGES[message] ?? `Could not wake "${deviceId}": ${message}`);
+        return fail((error as Error).message);
       }
 
       if (!options.wait) {
@@ -136,7 +95,7 @@ export function registerDeviceWakeCommand(device: Command) {
       const deadline = Date.now() + options.timeout * 1000;
       while (Date.now() < deadline) {
         await sleep(WAKE_POLL_INTERVAL_MS);
-        let rows: DeviceRow[] | undefined;
+        let rows: WakeableDeviceRow[] | undefined;
         try {
           rows = await listDevices();
         } catch (error) {

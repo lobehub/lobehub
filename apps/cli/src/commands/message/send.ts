@@ -50,9 +50,12 @@ written by that agent, and the receiver answers with 'lh message reply'.`,
           workspace?: string;
         },
       ) => {
-        const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
+        const workspaceRef = await resolveWorkspaceRef(options.workspace);
+        const client = await getTrpcClient(workspaceRef);
         await reportConversationSend(() => {
-          if (!options.topicId) return sendToNewConversation(client, { ...options });
+          if (!options.topicId) {
+            return sendToNewConversation(client, { ...options, workspaceRef });
+          }
           if (options.agentId || options.device || options.title) {
             throw new Error(
               '--agent-id, --device and --title only apply to a new conversation; drop --topic-id to open one.',
