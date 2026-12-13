@@ -26,16 +26,24 @@ export const parseSSOProviders = (providersEnv?: string): string[] => {
  * default; operators opt providers in through `AUTH_TRUSTED_SSO_PROVIDERS`, and only providers
  * that are also enabled in `AUTH_SSO_PROVIDERS` are kept.
  *
+ * Both lists are mapped to the provider IDs Better Auth registers (aliases such as
+ * `microsoft-entra-id` become `microsoft`), since Better Auth matches trusted providers by ID.
+ *
  * @param enabledProviders - Providers parsed from `AUTH_SSO_PROVIDERS`
  * @param trustedProvidersEnv - Raw `AUTH_TRUSTED_SSO_PROVIDERS` value
+ * @param resolveProviderId - Maps a configured name or alias to its provider ID
  */
 export const resolveTrustedSSOProviders = (
   enabledProviders: string[],
   trustedProvidersEnv?: string,
+  resolveProviderId: (provider: string) => string | undefined = (provider) => provider,
 ): string[] => {
-  const enabled = new Set(enabledProviders);
+  const toProviderIds = (providers: string[]) =>
+    providers.map(resolveProviderId).filter((id): id is string => Boolean(id));
 
-  return [...new Set(parseSSOProviders(trustedProvidersEnv))].filter((provider) =>
-    enabled.has(provider),
+  const enabled = new Set(toProviderIds(enabledProviders));
+
+  return [...new Set(toProviderIds(parseSSOProviders(trustedProvidersEnv)))].filter((id) =>
+    enabled.has(id),
   );
 };

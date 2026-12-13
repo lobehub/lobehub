@@ -26,7 +26,7 @@ import { changeEmailUniqueness } from '@/libs/better-auth/plugins/change-email-u
 import { deferredSessionRefresh } from '@/libs/better-auth/plugins/deferred-session-refresh';
 import { emailWhitelist } from '@/libs/better-auth/plugins/email-whitelist';
 import { sessionOptions } from '@/libs/better-auth/session-options';
-import { initBetterAuthSSOProviders } from '@/libs/better-auth/sso';
+import { initBetterAuthSSOProviders, resolveSSOProviderId } from '@/libs/better-auth/sso';
 import {
   createSecondaryStorage,
   getPasskeyOrigins,
@@ -125,6 +125,7 @@ const enabledSSOProviders = parseSSOProviders(authEnv.AUTH_SSO_PROVIDERS);
 const trustedSSOProviders = resolveTrustedSSOProviders(
   enabledSSOProviders,
   authEnv.AUTH_TRUSTED_SSO_PROVIDERS,
+  resolveSSOProviderId,
 );
 
 const { socialProviders, genericOAuthProviders } = initBetterAuthSSOProviders();

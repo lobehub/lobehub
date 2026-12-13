@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
   const authHandler = vi.fn(async () => new Response(null));
@@ -110,6 +110,9 @@ vi.mock('@/libs/better-auth/sso', () => ({
     genericOAuthProviders: [],
     socialProviders: {},
   })),
+  resolveSSOProviderId: vi.fn((provider: string) =>
+    provider === 'microsoft-entra-id' ? 'microsoft' : provider,
+  ),
 }));
 
 vi.mock('@/libs/better-auth/utils/config', () => ({
@@ -139,6 +142,12 @@ const createResponseWithCookie = (cookie: string) => {
 
 describe('defineConfig', () => {
   const originalEnv = process.env;
+
+  // The first import transforms the whole auth module graph, which can exceed the default
+  // per-test timeout when other suites run in parallel; warm it once up front.
+  beforeAll(async () => {
+    await import('./define-config');
+  }, 30_000);
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -191,6 +200,17 @@ describe('defineConfig', () => {
 
       const options = mocks.betterAuth.mock.calls[0][0];
       expect(options.account.accountLinking.trustedProviders).toEqual(['github']);
+    });
+
+    it('matches provider aliases by the provider ID Better Auth registers', async () => {
+      mocks.authEnv.AUTH_SSO_PROVIDERS = 'microsoft-entra-id,google';
+      mocks.authEnv.AUTH_TRUSTED_SSO_PROVIDERS = 'microsoft';
+      const { defineConfig } = await import('./define-config');
+
+      defineConfig({ plugins: [] });
+
+      const options = mocks.betterAuth.mock.calls[0][0];
+      expect(options.account.accountLinking.trustedProviders).toEqual(['microsoft']);
     });
   });
 

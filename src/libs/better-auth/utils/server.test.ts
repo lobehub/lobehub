@@ -76,6 +76,21 @@ describe('resolveTrustedSSOProviders', () => {
     expect(resolveTrustedSSOProviders(['google'], 'google，keycloak')).toEqual(['google']);
   });
 
+  it('compares providers by resolved provider ID and drops unknown names', () => {
+    const resolve = (provider: string) =>
+      ({ 'google': 'google', 'microsoft': 'microsoft', 'microsoft-entra-id': 'microsoft' })[
+        provider
+      ];
+
+    expect(
+      resolveTrustedSSOProviders(['microsoft-entra-id'], 'microsoft-entra-id', resolve),
+    ).toEqual(['microsoft']);
+    expect(resolveTrustedSSOProviders(['microsoft-entra-id'], 'microsoft', resolve)).toEqual([
+      'microsoft',
+    ]);
+    expect(resolveTrustedSSOProviders(['google'], 'google,unknown', resolve)).toEqual(['google']);
+  });
+
   it('removes duplicate entries', () => {
     expect(resolveTrustedSSOProviders(['google'], 'google, google')).toEqual(['google']);
   });
