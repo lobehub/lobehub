@@ -379,7 +379,7 @@ describe('SkillManagementService', () => {
         .where(eq(agentSkillVersions.skillId, registry.bundle.agentDocumentId));
       expect(versions.map((version) => [version.version, version.note])).toEqual(
         expect.arrayContaining([
-          [1, null],
+          [1, 'Created by Agent Signal.'],
           [2, 'Refined by Agent Signal.'],
         ]),
       );
