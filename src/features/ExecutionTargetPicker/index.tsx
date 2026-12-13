@@ -146,18 +146,24 @@ export const isSharedExecutionTarget = (
 export const executionTargetValue = (target: DeviceExecutionTarget, deviceId?: string) =>
   target === 'device' && deviceId ? `device:${deviceId}` : `target:${target}`;
 
+/** The targets a picker can choose: `none` is never one of them. */
+export type PickableExecutionTarget = Exclude<DeviceExecutionTarget, 'none'>;
+
+const PICKABLE_FIXED_TARGETS = new Set<string>(['auto', 'local', 'sandbox']);
+
 export const parseExecutionTargetValue = (
   value: string,
-): { deviceId?: string; target: DeviceExecutionTarget } | undefined => {
+): { deviceId?: string; target: PickableExecutionTarget } | undefined => {
   if (value.startsWith('device:')) {
     const deviceId = value.slice('device:'.length);
     return deviceId ? { deviceId, target: 'device' } : undefined;
   }
 
   if (!value.startsWith('target:')) return undefined;
-  const target = value.slice('target:'.length) as DeviceExecutionTarget;
-  // `none` is never a choice a picker can make.
-  return ['auto', 'local', 'sandbox'].includes(target) ? { target } : undefined;
+  const target = value.slice('target:'.length);
+  return PICKABLE_FIXED_TARGETS.has(target)
+    ? { target: target as Exclude<PickableExecutionTarget, 'device'> }
+    : undefined;
 };
 
 export interface ExecutionTargetSelection {
