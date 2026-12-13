@@ -11,8 +11,13 @@ const POLL_PLUGIN = {
   toolCallId: 'call_1',
 };
 
-const buildDeps = (plugin: unknown = POLL_PLUGIN, backfillSuccess = true) => {
+const buildDeps = (
+  plugin: unknown = POLL_PLUGIN,
+  backfillSuccess = true,
+  backfillNotFound = false,
+) => {
   const updateToolMessage = vi.fn(async (_id: string, _payload: any) => ({
+    ...(backfillNotFound && { notFound: true }),
     success: backfillSuccess,
   }));
   const tryResumeParentFromAsyncTool = vi.fn(async () => true);
@@ -302,6 +307,22 @@ describe('completeDeferredShell', () => {
         result: { content: 'ok', success: true, toolCallId: 'call_1' },
       }),
     ).rejects.toThrow(/failed to backfill/);
+    expect(tryResumeParentFromAsyncTool).not.toHaveBeenCalled();
+  });
+
+  it('reports a placeholder deleted before the write as gone instead of throwing', async () => {
+    // `updateToolMessage` matched no row: the message (or its topic) was
+    // deleted. A throw would surface as a 5xx and the device would resend the
+    // same result until it expires; this failure is permanent.
+    const { deps, tryResumeParentFromAsyncTool } = buildDeps(POLL_PLUGIN, false, true);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const outcome = await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      result: { content: 'ok', success: true, toolCallId: 'call_1' },
+    });
+
+    expect(outcome).toEqual({ handled: false, reason: 'placeholder_gone' });
     expect(tryResumeParentFromAsyncTool).not.toHaveBeenCalled();
   });
 });

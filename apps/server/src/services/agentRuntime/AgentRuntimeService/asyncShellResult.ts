@@ -107,6 +107,13 @@ export type CompleteDeferredShellOutcome =
    * caller must keep the result instead of acknowledging it away.
    */
   | { handled: false; reason: 'placeholder_missing' }
+  /**
+   * The placeholder was found, but the write could not match it any more: the
+   * tool message is gone (deleted with its message or topic) or no longer in
+   * this run's scope. Permanent — a resend can never land, so the caller must
+   * stop the delivery instead of asking for it again.
+   */
+  | { handled: false; reason: 'placeholder_gone' }
   | { handled: true; resumed: boolean };
 
 /**
@@ -175,7 +182,9 @@ const findPlaceholder = async (deps: AsyncShellResultDeps, toolCallId: string) =
  * tool result racing the queue path, `not_deferred_shell`) or for one whose
  * placeholder has not been written yet (`placeholder_missing`). The two are not
  * interchangeable: the first can be dropped, the second is the only copy of the
- * command's answer and the caller has to keep it.
+ * command's answer and the caller has to keep it. `placeholder_gone` means the
+ * placeholder was deleted before the write landed: nothing can take the answer
+ * any more, so the caller acknowledges it as permanently undeliverable.
  */
 export async function completeDeferredShell(
   deps: AsyncShellResultDeps,
@@ -265,7 +274,19 @@ export async function completeDeferredShell(
     ...(controlled.blocked && { replacePluginState: true }),
   });
 
+  if (backfill.notFound) {
+    // The row the lookup just returned no longer matches the scoped write:
+    // deleted in between, or outside this run's user/workspace. Retrying cannot
+    // change either, so report it instead of throwing — a throw becomes a 5xx,
+    // and the device would keep resending the same result until it expires.
+    console.warn(
+      `async shell: tool message ${plugin.id} is gone, dropping the result (op=${operationId}, tool=${result.toolCallId})`,
+    );
+    return { handled: false, reason: 'placeholder_gone' };
+  }
+
   if (!backfill.success) {
+    // A transient failure (the write threw, e.g. a database timeout).
     // Leave the operation parked: the verify watchdog and the caller's retry
     // both need the placeholder unchanged, and a partial write would look
     // fulfilled to the barrier.
