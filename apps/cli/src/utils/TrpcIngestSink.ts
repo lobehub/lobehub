@@ -15,7 +15,7 @@ import {
 import { CoalescingBatchIngester } from './CoalescingBatchIngester';
 import { log } from './logger';
 import { MaskingBatchIngester, SecretMasker } from './secretMasker';
-import { isServerOutageError } from './serverOutage';
+import { describeUploadFailure, isServerOutageError } from './serverOutage';
 
 /**
  * `IngestSink` implementation that forwards batches to the server via tRPC
@@ -88,6 +88,18 @@ export class TrpcIngestSink implements IngestSink {
         await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
       }
     }
+  }
+
+  /**
+   * The run's error detail for an upload that failed for good. When the agent
+   * itself finished cleanly and only a server outage outlasted the retries, say
+   * so: the work is done, its output was lost, and retrying is the fix — not
+   * the raw `Unexpected token '<'` the edge's error page parsed into.
+   */
+  describeIngestFailure(error: unknown, agentFinishedCleanly: boolean): string {
+    if (agentFinishedCleanly && isServerOutageError(error))
+      return `The agent finished, but its output could not be uploaded: ${describeUploadFailure(error)}. Retry to run it again.`;
+    return error instanceof Error ? error.message : String(error);
   }
 
   async ingest(events: AgentStreamEvent[]): Promise<IngestAck> {

@@ -68,6 +68,17 @@ describe('heterogeneous completion delivery', () => {
     expect(calls).toBeLessThan(20);
   });
 
+  it('explains a finished run whose output a server outage kept from uploading', () => {
+    const { sink } = setup();
+    const htmlPage = new SyntaxError(`Unexpected token '<', "<!DOCTYPE "... is not valid JSON`);
+    const detail = sink.describeIngestFailure(htmlPage, true);
+    expect(detail).toContain('The agent finished, but its output could not be uploaded');
+    expect(detail).not.toContain('DOCTYPE');
+    // A failing agent, or a failure that is not an outage, keeps its own message.
+    expect(sink.describeIngestFailure(htmlPage, false)).toBe(htmlPage.message);
+    expect(sink.describeIngestFailure(new Error('Denied'), true)).toBe('Denied');
+  });
+
   it('does not retry an authorization rejection', async () => {
     const { mutate, sink } = setup();
     const error = Object.assign(new Error('Denied'), { data: { code: 'UNAUTHORIZED' } });

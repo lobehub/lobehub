@@ -44,7 +44,6 @@ import { HeteroTraceRecorder } from '../../utils/HeteroTraceRecorder';
 import { log } from '../../utils/logger';
 import { createOperationHeartbeat } from '../../utils/OperationHeartbeat';
 import { createOperationTokenRenewal } from '../../utils/OperationTokenRenewal';
-import { describeUploadFailure, isServerOutageError } from '../../utils/serverOutage';
 import { createLocalTraceStore } from '../../utils/traceStore';
 import { createServerIngester, errorTail, TrpcIngestSink } from '../../utils/TrpcIngestSink';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
@@ -1106,19 +1105,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
     try {
       await serverIngester.drain();
     } catch (err) {
-      log.error(
-        'Failed to flush events to server:',
-        err instanceof Error ? err.message : String(err),
-      );
-      // A server outage that outlasted the retries is not the agent failing:
-      // say the work finished and only its upload was lost, so the user knows
-      // retrying is the fix — not the raw `Unexpected token '<'` parse error.
-      ingestErrorMessage =
-        isServerOutageError(err) && code === 0 && !result.sawTerminalError
-          ? `The agent finished, but its output could not be uploaded: ${describeUploadFailure(err)}. Retry to run it again.`
-          : err instanceof Error
-            ? err.message
-            : String(err);
+      ingestErrorMessage = sink.describeIngestFailure(err, code === 0 && !result.sawTerminalError);
+      log.error('Failed to flush events to server:', String((err as Error)?.message ?? err));
       result = { ...result, ingestError: true };
     }
   }
