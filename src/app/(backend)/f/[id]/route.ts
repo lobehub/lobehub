@@ -21,7 +21,10 @@ type Params = Promise<{ id: string }>;
  *
  * Features:
  * - Query database to get file record (without userId filter for public access)
- * - Generate a temporary S3 presigned preview URL
+ * - Previews redirect to the file service's storage URL: `S3_PUBLIC_DOMAIN`
+ *   when the bucket is declared public (`S3_SET_ACL=1`), otherwise a cached
+ *   presigned preview URL
+ * - Downloads (`?download=1`) redirect to a presigned attachment URL
  * - Return 302 redirect
  *
  * Non-enterprise links remain public by id. The proxy URL is
@@ -72,10 +75,20 @@ const fileProxy = async (req: Request, segmentData: { params: Params }) => {
     const fileService = new FileService(db, file.userId);
 
     const isDownload = new URL(req.url).searchParams.get('download') === '1';
+    // Previews go through getFullFileUrl so a public bucket keeps serving from
+    // S3_PUBLIC_DOMAIN: browsers read images from it under its CORS rules, and
+    // the S3 endpoint may not be reachable or allowed for them (#15503).
     const redirectUrl = isDownload
       ? await fileService.createDownloadUrl(file.url, file.name)
-      : await fileService.createCachedPreSignedUrlForPreview(file.url);
-    log('Web S3 presigned URL generated (%s)', isDownload ? 'download' : 'preview');
+      : await fileService.getFullFileUrl(file.url);
+
+    // Native documents live in the database and have no storage object.
+    if (!redirectUrl) {
+      log('File has no storage object: %s', id);
+      return new Response('File not found', { status: 404 });
+    }
+
+    log('Storage URL resolved (%s)', isDownload ? 'download' : 'preview');
 
     // Return 302 redirect
     return Response.redirect(redirectUrl, 302);

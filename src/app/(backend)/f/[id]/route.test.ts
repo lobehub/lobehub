@@ -51,27 +51,29 @@ describe('file proxy route', () => {
       url: 'files/user-id/image.png',
       userId: 'owner-user-id',
     } as FileItem);
-    fileServiceMocks.instance.createCachedPreSignedUrlForPreview.mockResolvedValue(
-      'https://s3.example.com/presigned-preview-url',
+    fileServiceMocks.instance.getFullFileUrl.mockResolvedValue(
+      'https://files.example.com/files/user-id/image.png',
     );
     fileServiceMocks.instance.createDownloadUrl.mockResolvedValue(
       'https://s3.example.com/presigned-download-url',
     );
   });
 
-  it('should redirect to a cached presigned preview URL instead of a public full file URL', async () => {
+  it('should redirect previews to the storage URL the file service resolves', async () => {
     const response = await GET(new Request('https://lobehub.com/f/file-id'), {
       params: Promise.resolve({ id: 'file-id' }),
     });
 
     expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe('https://s3.example.com/presigned-preview-url');
+    expect(response.headers.get('location')).toBe(
+      'https://files.example.com/files/user-id/image.png',
+    );
     expect(FileModel.getFileById).toHaveBeenCalledWith(db, 'file-id');
     expect(FileService).toHaveBeenCalledWith(db, 'owner-user-id');
-    expect(fileServiceMocks.instance.createCachedPreSignedUrlForPreview).toHaveBeenCalledWith(
+    expect(fileServiceMocks.instance.getFullFileUrl).toHaveBeenCalledWith(
       'files/user-id/image.png',
     );
-    expect(fileServiceMocks.instance.getFullFileUrl).not.toHaveBeenCalled();
+    expect(fileServiceMocks.instance.createCachedPreSignedUrlForPreview).not.toHaveBeenCalled();
   });
 
   it('should redirect download requests to a content-disposition attachment URL', async () => {
@@ -85,6 +87,16 @@ describe('file proxy route', () => {
       'files/user-id/image.png',
       'image.png',
     );
-    expect(fileServiceMocks.instance.createCachedPreSignedUrlForPreview).not.toHaveBeenCalled();
+    expect(fileServiceMocks.instance.getFullFileUrl).not.toHaveBeenCalled();
+  });
+
+  it('should answer 404 when the record has no storage object', async () => {
+    fileServiceMocks.instance.getFullFileUrl.mockResolvedValue('');
+
+    const response = await GET(new Request('https://lobehub.com/f/file-id'), {
+      params: Promise.resolve({ id: 'file-id' }),
+    });
+
+    expect(response.status).toBe(404);
   });
 });

@@ -101,6 +101,23 @@ We need to configure an S3 storage service in the server-side database to store 
   After configuration, click save.
 </Steps>
 
+## Serve files from a custom domain
+
+To have browsers and model providers read files from your own domain instead of presigned `r2.cloudflarestorage.com` URLs:
+
+1. In the bucket settings, under **Public access → Custom Domains**, connect a domain such as `files.example.com`. Every object becomes readable at `https://files.example.com/<key>`.
+2. Keep the CORS rule above: it also applies to the custom domain, and its `AllowedOrigins` must include your app origin.
+3. Add to your environment and restart:
+
+   ```shell
+   S3_PUBLIC_DOMAIN=https://files.example.com
+   S3_SET_ACL=1
+   ```
+
+   R2 has no per-object ACLs and does not act on the `public-read` header `S3_SET_ACL=1` adds; the custom domain is what makes the files public. For LobeHub, `S3_SET_ACL=1` is the switch that turns on `S3_PUBLIC_DOMAIN`.
+
+To verify, open an image attachment: `https://<your app>/f/<file id>` should answer `302` with `Location: https://files.example.com/files/...`. Downloads keep a presigned R2 URL so the original file name is preserved.
+
 ## Overview of Environment Variables
 
 <Callout type={'warning'}>

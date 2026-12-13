@@ -65,6 +65,13 @@ LobeHub supports multimodal AI sessions, including the ability to upload unstruc
 - Default: `-` (disabled; the ACL is only set when explicitly configured to `1`)
 - Example: `1`
 
+### `S3_PUBLIC_DOMAIN`
+
+- Type: Optional
+- Description: Public origin that serves the bucket, such as a custom domain, a CDN or an R2 public bucket domain. Used only together with `S3_SET_ACL=1`. File links stay `<APP_URL>/f/<file id>`; that link then redirects previews to `<S3_PUBLIC_DOMAIN>/<key>` (`<S3_PUBLIC_DOMAIN>/<bucket>/<key>` with `S3_ENABLE_PATH_STYLE=1`) instead of a presigned `S3_ENDPOINT` URL. Downloads (`/f/<file id>?download=1`) always use a presigned `S3_ENDPOINT` URL so the file name is kept. The domain must allow your app origin in its CORS rules, because browsers read images from it.
+- Default: `-` (presigned `S3_ENDPOINT` URLs)
+- Example: `https://files.example.com`
+
 ### `S3_ENABLE_PATH_STYLE`
 
 - Type: Optional
