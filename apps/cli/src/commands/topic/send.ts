@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
+import { isManagedCloudDevice, type ManagedDevicePhase } from '@lobechat/types';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
@@ -22,6 +23,11 @@ export interface ConversationSendResult {
    * running turn (`queued`).
    */
   delivery: 'created' | 'queued' | 'started';
+  /**
+   * The new conversation's cloud device was asleep: the server wakes it when it
+   * routes the run there, and the agent starts once it is online.
+   */
+  deviceAsleep?: string;
   operationId?: string;
   threadId?: string;
   topicId: string;
@@ -118,14 +124,22 @@ export const sendToConversation = async (
   };
 };
 
+/** Phases from which the provider cannot bring a cloud device online. */
+const UNWAKEABLE_PHASES: readonly ManagedDevicePhase[] = ['deleting', 'failed'];
+
 /**
  * The device a new conversation runs on: an id from `lh device list`, or
  * `local` for the device this CLI is connected as. It has to be online — a run
- * is never moved to another machine behind the caller's back.
+ * is never moved to another machine behind the caller's back — unless it is a
+ * sleeping cloud device, which the server wakes when it routes the run there,
+ * holding the run until the device is online.
  *
  * @throws with a message fit for the user when the device cannot be used
  */
-const resolveTargetDevice = async (client: TrpcClient, device: string): Promise<string> => {
+const resolveTargetDevice = async (
+  client: TrpcClient,
+  device: string,
+): Promise<{ asleep: boolean; deviceId: string }> => {
   const deviceId = device === 'local' ? resolveLocalDeviceId() : device;
   if (!deviceId) {
     throw new Error(
@@ -135,20 +149,30 @@ const resolveTargetDevice = async (client: TrpcClient, device: string): Promise<
 
   const devices = (await client.device.listDevices.query()) as {
     deviceId?: string;
+    identitySource?: string | null;
+    managedPhase?: ManagedDevicePhase;
     online?: boolean;
   }[];
   const matched = devices.find((candidate) => candidate.deviceId === deviceId);
   if (!matched) {
     throw new Error(`Device "${deviceId}" was not found. Check 'lh device list' and try again.`);
   }
-  if (!matched.online) {
-    throw new Error(
-      device === 'local'
-        ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
-        : `Device "${deviceId}" is not online. Bring it online and try again.`,
-    );
+  if (matched.online) return { asleep: false, deviceId };
+
+  // A sleeping cloud device is not woken here: the server wakes it only once it
+  // has routed the run to it, after refusing what it would not run there (an
+  // agent fixed to another target), and with the run owner's own access.
+  if (isManagedCloudDevice(matched)) {
+    if (matched.managedPhase && UNWAKEABLE_PHASES.includes(matched.managedPhase)) {
+      throw new Error(`Cloud device "${deviceId}" is ${matched.managedPhase} and cannot be woken.`);
+    }
+    return { asleep: true, deviceId };
   }
-  return deviceId;
+  throw new Error(
+    device === 'local'
+      ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
+      : `Device "${deviceId}" is not online. Bring it online and try again.`,
+  );
 };
 
 /**
@@ -216,8 +240,11 @@ export const sendToNewConversation = async (
     // Nobody is at the new conversation's composer to approve tool calls.
     userInterventionConfig: { approvalMode: 'headless' },
   };
+  let deviceAsleep: string | undefined;
   if (params.device) {
-    request.deviceId = await resolveTargetDevice(client, params.device);
+    const target = await resolveTargetDevice(client, params.device);
+    request.deviceId = target.deviceId;
+    if (target.asleep) deviceAsleep = target.deviceId;
     // The server refuses (nothing written) when the agent's effective execution
     // target would drop the device, instead of running the work elsewhere.
     request.requireDevice = true;
@@ -252,6 +279,7 @@ export const sendToNewConversation = async (
   return {
     agentId,
     delivery: 'created',
+    ...(deviceAsleep && { deviceAsleep }),
     operationId: started.operationId,
     topicId: started.topicId,
   };
@@ -270,7 +298,7 @@ export const NEW_CONVERSATION_OPTIONS_HELP = {
     'Agent of the new conversation (default: the agent running this command, LOBEHUB_AGENT_ID)',
   cwd: 'Working directory of the new conversation — an absolute path on the device it runs on, e.g. a repo checkout; later turns keep it',
   device:
-    'Device the new conversation runs on — an id from `lh device list`, or "local" for this machine; later turns stay on it',
+    'Device the new conversation runs on — an id from `lh device list`, or "local" for this machine; later turns stay on it. A sleeping cloud device is woken',
   title: 'Title of the new conversation (default: taken from the message)',
 };
 
@@ -300,6 +328,13 @@ export const reportConversationSend = async (
         ? `${pc.green('✓')} Sent to ${pc.bold(result.topicId)}; its agent is working on it (operation ${pc.dim(result.operationId ?? 'n/a')}).`
         : `${pc.green('✓')} Sent to ${pc.bold(result.topicId)}; it is busy, so its agent takes the message right after the current turn.`,
   );
+  if (result.deviceAsleep) {
+    console.log(
+      pc.dim(
+        `Cloud device ${result.deviceAsleep} is asleep; it is woken when the run is routed to it, and the agent begins once it is online.`,
+      ),
+    );
+  }
   console.log(
     pc.dim(
       'The answer arrives in that conversation. If it replies to you, the reply wakes this one.',
