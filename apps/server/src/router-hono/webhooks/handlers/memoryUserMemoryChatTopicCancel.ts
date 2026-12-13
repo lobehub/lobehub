@@ -18,6 +18,7 @@ import {
 } from '@/database/models/asyncTask';
 import { asyncTasks } from '@/database/schemas';
 import { getServerDB } from '@/database/server';
+import { qstashEndpoint } from '@/libs/qstash';
 
 const cancelPayloadSchema = z.object({
   // Optional human-readable cancellation reason.
@@ -36,10 +37,10 @@ const getWorkflowClient = () => {
   const token = process.env.QSTASH_TOKEN;
   if (!token) throw new Error('QSTASH_TOKEN is required to cancel workflow runs');
 
-  // NOTICE: `baseUrl`, not `url` — the SDK ignores a `url` key on the client config.
+  // NOTICE: `qstashEndpoint` keeps cancellation on the endpoint that owns the runs.
   const config: ConstructorParameters<typeof WorkflowClient>[0] = {
     token,
-    ...(process.env.QSTASH_URL ? { baseUrl: process.env.QSTASH_URL } : {}),
+    ...qstashEndpoint,
   };
 
   return new WorkflowClient(config);
