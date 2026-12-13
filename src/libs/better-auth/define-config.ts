@@ -26,14 +26,14 @@ import { changeEmailUniqueness } from '@/libs/better-auth/plugins/change-email-u
 import { deferredSessionRefresh } from '@/libs/better-auth/plugins/deferred-session-refresh';
 import { emailWhitelist } from '@/libs/better-auth/plugins/email-whitelist';
 import { sessionOptions } from '@/libs/better-auth/session-options';
-import { initBetterAuthSSOProviders } from '@/libs/better-auth/sso';
+import { initBetterAuthSSOProviders, resolveSSOProviderId } from '@/libs/better-auth/sso';
 import {
   createSecondaryStorage,
   getPasskeyOrigins,
   getTrustedOrigins,
 } from '@/libs/better-auth/utils/config';
 import { expireLegacyHostOnlyCookies } from '@/libs/better-auth/utils/host-only-cookies';
-import { parseSSOProviders } from '@/libs/better-auth/utils/server';
+import { parseSSOProviders, resolveTrustedSSOProviders } from '@/libs/better-auth/utils/server';
 import { clearMismatchedOIDCSession } from '@/libs/oidc-provider/session-cleanup';
 import { EmailService } from '@/server/services/email';
 import { UserService } from '@/server/services/user';
@@ -117,6 +117,16 @@ const MAGIC_LINK_EXPIRES_IN = 900;
 const OTP_EXPIRES_IN = 300;
 const enableMagicLink = authEnv.AUTH_ENABLE_MAGIC_LINK;
 const enabledSSOProviders = parseSSOProviders(authEnv.AUTH_SSO_PROVIDERS);
+/**
+ * Providers whose sign-ins may join an existing account by email even when the provider does
+ * not confirm that email. Empty unless the operator opts in, so a provider joins an account
+ * only with an email address it reports as verified.
+ */
+const trustedSSOProviders = resolveTrustedSSOProviders(
+  enabledSSOProviders,
+  authEnv.AUTH_TRUSTED_SSO_PROVIDERS,
+  resolveSSOProviderId,
+);
 
 const { socialProviders, genericOAuthProviders } = initBetterAuthSSOProviders();
 
@@ -141,7 +151,7 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
       accountLinking: {
         allowDifferentEmails: true,
         enabled: true,
-        trustedProviders: enabledSSOProviders,
+        trustedProviders: trustedSSOProviders,
       },
     },
 
