@@ -19,6 +19,7 @@ import {
   UploadFileSchema,
 } from '@/types/files';
 
+import { assertKnowledgeBaseBrowsable } from '../_helpers/knowledgeBaseAccess';
 import { fileProcedure, resolveAccessibleParentDocument } from './procedures';
 
 const isStoredObjectAvailable = async (fileService: FileService, url: string): Promise<boolean> => {
@@ -141,6 +142,13 @@ export const uploadRouter = router({
         if (!knowledgeBase) {
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Knowledge base not found' });
         }
+        // Filing into a library is the same act as `addFilesToKnowledgeBase`,
+        // so it needs the same access to the library's contents.
+        await assertKnowledgeBaseBrowsable(ctx, input.knowledgeBaseId, {
+          userId: knowledgeBase.userId,
+          visibility: knowledgeBase.visibility ?? null,
+          workspaceId: knowledgeBase.workspaceId ?? null,
+        });
         knowledgeBaseVisibility = knowledgeBase.visibility;
       }
 
