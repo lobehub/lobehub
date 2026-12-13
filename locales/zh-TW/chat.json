@@ -54,6 +54,7 @@
   "agentDeliveries.summary.firstPassRate": "首次通過率",
   "agentDeliveries.summary.medianDuration": "一般工作時間",
   "agentDeliveries.untitled": "未命名交付",
+  "agentDeliveries.visibility.requested": "顯示您所要求的交付。工作區擁有者與管理員可看到全部。",
   "agentDocument.backToAgent": "返回 {{name}}",
   "agentDocument.backToChat": "返回聊天",
   "agentDocument.emptyDescription": "從右側面板選擇一份文件，或建立新文件以開始使用。",

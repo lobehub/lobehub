@@ -54,6 +54,7 @@
   "agentDeliveries.summary.firstPassRate": "Taux de réussite au premier essai",
   "agentDeliveries.summary.medianDuration": "Temps de travail habituel",
   "agentDeliveries.untitled": "Livraison sans titre",
+  "agentDeliveries.visibility.requested": "Affichage des livraisons que vous avez demandées. Les propriétaires et administrateurs de l'espace de travail les voient toutes.",
   "agentDocument.backToAgent": "Retour à {{name}}",
   "agentDocument.backToChat": "Retour au chat",
   "agentDocument.emptyDescription": "Choisissez un document dans le panneau de droite ou créez-en un nouveau pour commencer.",

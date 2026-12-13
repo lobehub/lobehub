@@ -54,6 +54,7 @@
   "agentDeliveries.summary.firstPassRate": "Доля успешных с первого раза",
   "agentDeliveries.summary.medianDuration": "Обычное время работы",
   "agentDeliveries.untitled": "Выдача без названия",
+  "agentDeliveries.visibility.requested": "Показаны запрошенные вами выдачи. Владельцы и администраторы рабочего пространства видят все.",
   "agentDocument.backToAgent": "Назад к {{name}}",
   "agentDocument.backToChat": "Вернуться в чат",
   "agentDocument.emptyDescription": "Выберите документ из панели справа или создайте новый, чтобы начать.",

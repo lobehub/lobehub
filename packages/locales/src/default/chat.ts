@@ -301,6 +301,8 @@ export default {
   'agentDeliveries.summary.firstPassDesc': '{{firstPass}} of {{rounded}} measured',
   'agentDeliveries.summary.medianDuration': 'Typical working time',
   'agentDeliveries.untitled': 'Untitled delivery',
+  'agentDeliveries.visibility.requested':
+    'Showing the deliveries you asked for. Workspace owners and admins see every one.',
   'agentBuilder.installPlugin.authRequired': 'Cloud MCP requires sign-in to continue',
   'agentBuilder.installPlugin.cancel': 'Cancel',
   'agentBuilder.installPlugin.clickApproveToConnect':

@@ -54,6 +54,7 @@
   "agentDeliveries.summary.firstPassRate": "Taxa de aprovação de primeira",
   "agentDeliveries.summary.medianDuration": "Tempo de trabalho típico",
   "agentDeliveries.untitled": "Entrega sem título",
+  "agentDeliveries.visibility.requested": "Mostrando as entregas que você solicitou. Proprietários e administradores do espaço de trabalho veem todas.",
   "agentDocument.backToAgent": "Voltar para {{name}}",
   "agentDocument.backToChat": "Voltar para o chat",
   "agentDocument.emptyDescription": "Escolha um documento no painel à direita ou crie um novo para começar.",

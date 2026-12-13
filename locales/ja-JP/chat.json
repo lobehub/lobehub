@@ -54,6 +54,7 @@
   "agentDeliveries.summary.firstPassRate": "一発合格率",
   "agentDeliveries.summary.medianDuration": "標準的な作業時間",
   "agentDeliveries.untitled": "無題の納品",
+  "agentDeliveries.visibility.requested": "リクエストされた納品を表示しています。ワークスペースのオーナーと管理者はすべてを閲覧できます。",
   "agentDocument.backToAgent": "{{name}}に戻る",
   "agentDocument.backToChat": "チャットに戻る",
   "agentDocument.emptyDescription": "右側のパネルからドキュメントを選択するか、新しいドキュメントを作成して開始してください。",
