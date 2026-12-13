@@ -187,6 +187,7 @@ const taskListViewMode = (s: GlobalState) => s.status.taskListViewMode ?? 'list'
 
 /** The Scheduled tab opens on its calendar unless the table was picked. */
 const scheduledTaskViewMode = (s: GlobalState) => s.status.scheduledTaskView ?? 'list';
+const agentSkillSidebarGroupBy = (s: GlobalState) => s.status.agentSkillSidebarGroupBy ?? 'agent';
 
 // Default the inline composer to collapsed so a populated task list keeps the
 // records at the top of the fold; the empty-state hero still shows the full
@@ -772,6 +773,7 @@ export const systemStatusSelectors = {
   taskListCollapsedGroupKeys,
   taskListCollapsedGroups,
   scheduledTaskViewMode,
+  agentSkillSidebarGroupBy,
   taskListViewMode,
   taskListFilter,
   taskListFilters,

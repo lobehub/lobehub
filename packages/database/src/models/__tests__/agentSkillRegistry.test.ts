@@ -364,6 +364,8 @@ describe('AgentSkillRegistryModel', () => {
     const rows = await new AgentSkillRegistryModel(serverDB, userId, ws.id).listAllOwned();
 
     expect(rows.map((r) => r.name)).toEqual(['shared']);
+    // The agent's creator, not the reader, is the row's user.
+    expect(rows[0].agentUserId).toBe(otherUserId);
     expect((await theirs.listAllOwned()).map((r) => r.name).sort()).toEqual(['hidden', 'shared']);
   });
 

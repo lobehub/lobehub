@@ -1,17 +1,25 @@
 import { describe, expect, it } from 'vitest';
 
-import { filterSkillItems, listSkillOwners, toSkillItems } from './skillItems';
+import {
+  filterSkillItems,
+  groupSkillItemsByAgent,
+  groupSkillItemsByUser,
+  listSkillOwners,
+  toSkillItems,
+} from './skillItems';
 
 const row = (
   agentId: string,
   names: { name?: string | null; title?: string | null },
   id: string,
+  agentUserId = 'u-ada',
 ) => ({
   agentAvatar: null,
   agentBackgroundColor: null,
   agentId,
   agentName: names.name ?? null,
   agentTitle: names.title ?? null,
+  agentUserId,
   description: '',
   id,
   name: id,
@@ -22,8 +30,8 @@ const items = toSkillItems(
   [
     row('a', { name: 'Ada', title: 'Writer' }, 'weekly-report'),
     row('a', { name: 'Ada', title: 'Writer' }, 'triage'),
-    row('b', { title: 'Reviewer' }, 'release-notes'),
-    row('c', {}, 'seo-report'),
+    row('b', { title: 'Reviewer' }, 'release-notes', 'u-zoe'),
+    row('c', {}, 'seo-report', 'u-gone'),
   ],
   'Untitled',
 );
@@ -65,5 +73,32 @@ describe('filterSkillItems', () => {
   it('narrows to one agent, combined with the keyword', () => {
     expect(ids({ agentId: 'a', keyword: '' })).toEqual(['weekly-report', 'triage']);
     expect(ids({ agentId: 'a', keyword: 'tri' })).toEqual(['triage']);
+  });
+});
+
+describe('groupSkillItemsByAgent', () => {
+  it('sections the rows per agent in server order, keeping the row order inside', () => {
+    expect(groupSkillItemsByAgent(items).map((g) => [g.key, g.skills.map((s) => s.id)])).toEqual([
+      ['agent:a', ['weekly-report', 'triage']],
+      ['agent:b', ['release-notes']],
+      ['agent:c', ['seo-report']],
+    ]);
+  });
+});
+
+describe('groupSkillItemsByUser', () => {
+  const names: Record<string, string> = { 'u-ada': 'Ada', 'u-zoe': 'Aaron' };
+
+  it('sections the rows per agent creator by name, unresolved creators last in one section', () => {
+    const groups = groupSkillItemsByUser(
+      [...items, ...toSkillItems([row('d', { name: 'Dee' }, 'ghost', 'u-other')], 'Untitled')],
+      (userId) => names[userId],
+    );
+
+    expect(groups.map((g) => [g.key, g.skills.map((s) => s.id)])).toEqual([
+      ['user:u-zoe', ['release-notes']],
+      ['user:u-ada', ['weekly-report', 'triage']],
+      ['user:unknown', ['seo-report', 'ghost']],
+    ]);
   });
 });
