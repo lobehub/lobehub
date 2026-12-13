@@ -1,8 +1,9 @@
 import type { AgentProfileStats } from '@lobechat/types';
-import { and, eq, gte, isNull, sql } from 'drizzle-orm';
+import { and, eq, exists, gte, isNull, sql } from 'drizzle-orm';
 
 import { today } from '@/utils/time';
 
+import { agents } from '../schemas/agent';
 import { agentOperations } from '../schemas/agentOperations';
 import type { LobeChatDatabase } from '../type';
 import { buildWorkspaceWhere } from '../utils/workspace';
@@ -24,14 +25,39 @@ const toNumber = (value: string | null | undefined): number | null => {
  * minus the time it sat waiting for a person, so one approval left overnight does
  * not read as a nine-hour task. Rows still running, or that never reported usage,
  * keep `totalTokens` NULL and drop out of the sums and means instead of reading 0.
+ *
+ * `agent_operations` has no visibility column, so the workspace filter alone would let
+ * any member read a teammate's private agent. The agent itself must be readable by the
+ * caller (same predicate as agent reads: public to members, private to its creator);
+ * otherwise it reads as an agent that never ran.
+ *
+ * `humanWaitingTimeMs` has no production writer yet, so today the mean task time is
+ * the plain wall clock; it starts excluding approval waits once that field is written.
  */
 export const getAgentProfileStats = async (
   db: LobeChatDatabase,
   owner: { userId: string; workspaceId?: string },
   agentId: string,
 ): Promise<AgentProfileStats> => {
+  const agentReadable = exists(
+    db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.id, agentId),
+          buildWorkspaceWhere(owner, {
+            isDeleted: agents.isDeleted,
+            userId: agents.userId,
+            visibility: agents.visibility,
+            workspaceId: agents.workspaceId,
+          }),
+        ),
+      ),
+  );
   const scope = and(
     buildWorkspaceWhere(owner, agentOperations),
+    agentReadable,
     eq(agentOperations.agentId, agentId),
     isNull(agentOperations.parentOperationId),
   );

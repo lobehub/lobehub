@@ -1,10 +1,10 @@
 // @vitest-environment node
 import dayjs from 'dayjs';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
-import { agentOperations, agents, users } from '../../schemas';
+import { agentOperations, agents, users, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { getAgentProfileStats } from '../agentOperationProfileStats';
 
@@ -138,6 +138,69 @@ describe('getAgentProfileStats', () => {
       { date: dayjs(at(2)).format('YYYY-MM-DD'), tokens: 1000 },
       { date: dayjs(at(1)).format('YYYY-MM-DD'), tokens: 3500 },
     ]);
+  });
+
+  describe('in a team workspace', () => {
+    const wsId = 'profile-stats-ws';
+    const privateAgentId = 'profile-stats-private-agent';
+    const publicAgentId = 'profile-stats-public-agent';
+
+    beforeEach(async () => {
+      await serverDB
+        .insert(workspaces)
+        .values({ id: wsId, name: 'stats ws', primaryOwnerId: userId, slug: 'profile-stats-ws' });
+      await serverDB.insert(agents).values([
+        { id: privateAgentId, userId, visibility: 'private', workspaceId: wsId },
+        { id: publicAgentId, userId, visibility: 'public', workspaceId: wsId },
+      ]);
+      await serverDB.insert(agentOperations).values(
+        [privateAgentId, publicAgentId].map((id) => ({
+          agentId: id,
+          completedAt: at(1, 10, 10),
+          createdAt: at(1),
+          id: `op-${id}`,
+          startedAt: at(1),
+          status: 'done',
+          totalTokens: 1234,
+          userId,
+          workspaceId: wsId,
+        })),
+      );
+    });
+
+    afterEach(async () => {
+      await serverDB.delete(agentOperations).where(eq(agentOperations.workspaceId, wsId));
+      await serverDB.delete(agents).where(inArray(agents.id, [privateAgentId, publicAgentId]));
+      await serverDB.delete(workspaces).where(eq(workspaces.id, wsId));
+    });
+
+    it("hides a teammate's private agent but shows it to its creator", async () => {
+      const asTeammate = await getAgentProfileStats(
+        serverDB,
+        { userId: otherUserId, workspaceId: wsId },
+        privateAgentId,
+      );
+      expect(asTeammate.totalTokens).toBe(0);
+      expect(asTeammate.deliveredTasks).toBe(0);
+      expect(asTeammate.daily).toEqual([]);
+
+      const asCreator = await getAgentProfileStats(
+        serverDB,
+        { userId, workspaceId: wsId },
+        privateAgentId,
+      );
+      expect(asCreator.totalTokens).toBe(1234);
+    });
+
+    it('shows a public agent to every member', async () => {
+      const asTeammate = await getAgentProfileStats(
+        serverDB,
+        { userId: otherUserId, workspaceId: wsId },
+        publicAgentId,
+      );
+      expect(asTeammate.totalTokens).toBe(1234);
+      expect(asTeammate.deliveredTasks).toBe(1);
+    });
   });
 
   it('returns zeros and null averages for an agent that never ran', async () => {
