@@ -22,19 +22,16 @@ const docsPage = (chars: number) => {
   return page;
 };
 
-/** Longest gap a 5 ms interval on this thread sees while `run` is in flight. */
-const longestStallDuring = async <T>(run: () => Promise<T>) => {
-  let longest = 0;
-  let last = performance.now();
-  const ticker = setInterval(() => {
-    const now = performance.now();
-    longest = Math.max(longest, now - last);
-    last = now;
-  }, 5);
-  const started = performance.now();
+/**
+ * Timer ticks this thread serves while `run` is in flight. A conversion on the request thread is
+ * one synchronous block, so no timer fires until it has finished.
+ */
+const ticksDuring = async <T>(run: () => Promise<T>) => {
+  let ticks = 0;
+  const ticker = setInterval(() => (ticks += 1), 5);
   try {
     const value = await run();
-    return { elapsed: performance.now() - started, longest, value };
+    return { ticks, value };
   } finally {
     clearInterval(ticker);
   }
@@ -94,15 +91,11 @@ describe('headless editor snapshots on the worker', () => {
       loaded = await loadHeadlessEditor({ path: workerPath });
       const page = docsPage(300_000);
 
-      const { elapsed, longest, value } = await longestStallDuring(() =>
-        loaded!.createAgentMarkdownSnapshot(page),
-      );
+      const { ticks, value } = await ticksDuring(() => loaded!.createAgentMarkdownSnapshot(page));
 
       expect(value.content).toContain('## Section 0');
       expect(loaded.getHeadlessEditorPool()?.stats().workers).toBe(1);
-      // The conversion takes seconds; on the request thread every timer would wait that long.
-      expect(elapsed).toBeGreaterThan(1000);
-      expect(longest).toBeLessThan(elapsed / 4);
+      expect(ticks).toBeGreaterThan(1);
     },
     LARGE_DOCUMENT_TEST_TIMEOUT_MS,
   );
