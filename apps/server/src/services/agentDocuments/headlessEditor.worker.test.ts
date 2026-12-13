@@ -67,8 +67,11 @@ beforeAll(async () => {
   workerPath = path.join(path.dirname(fileParseWorkerPath), 'headlessEditorWorker.mjs');
 }, BUILD_TIMEOUT_MS);
 
+const SHARED_POOL_KEY = Symbol.for('lobehub.headlessEditor.sharedPool');
+
 afterEach(async () => {
   await loaded?.getHeadlessEditorPool()?.close();
+  delete (globalThis as Record<symbol, unknown>)[SHARED_POOL_KEY];
   loaded = undefined;
   vi.restoreAllMocks();
 });
@@ -148,5 +151,21 @@ describe('headless editor snapshots on the worker', () => {
 
     expect(error.name).toBe('AgentDocumentEditRejectedError');
     expect(error).not.toBeInstanceOf(HeadlessEditorUnavailableError);
+  });
+
+  it("shares one pool across module copies and rejects with the caller's own error classes", async () => {
+    const first = await loadHeadlessEditor({ path: workerPath });
+    await first.createMarkdownEditorSnapshot('# First');
+    // Another route bundle: a fresh copy of every module, the same process.
+    loaded = await loadHeadlessEditor({ path: workerPath });
+    const { editorData } = await loaded.createMarkdownEditorSnapshot('# Second');
+
+    expect(loaded.getHeadlessEditorPool()?.stats().workers).toBe(1);
+
+    const { AgentDocumentEditRejectedError } = await import('./editRejectedError');
+    const rejected = await loaded
+      .applyLiteXMLOperations({ editorData, operations: [{ action: 'remove', id: 'nope' }] })
+      .catch((error) => error);
+    expect(rejected).toBeInstanceOf(AgentDocumentEditRejectedError);
   });
 });
