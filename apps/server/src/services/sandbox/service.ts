@@ -46,6 +46,9 @@ const log = debug('lobe-server:sandbox:service');
 /** `readLocalFile` is the legacy name still used by ComputerRuntime and remote sandboxes. */
 const READ_FILE_TOOL_NAMES = new Set(['readFile', 'readLocalFile']);
 
+/** One object-key path segment: path separators become `_`. */
+const toKeySegment = (value: string) => value.replaceAll(/[/\\]/g, '_');
+
 export class SandboxMiddlewareService implements SandboxService {
   readonly capabilities: SandboxProviderCapabilities;
   readonly kind: SandboxProviderKind;
@@ -421,7 +424,9 @@ export class SandboxMiddlewareService implements SandboxService {
     try {
       const now = Date.now();
       const today = new Date(now).toISOString().split('T')[0];
-      const key = `code-interpreter-exports/${today}/${topicId}/${storageName}`;
+      // Both segments come from the caller; a path separator in either would
+      // let the key leave this topic's folder, so each stays one segment.
+      const key = `code-interpreter-exports/${today}/${toKeySegment(topicId)}/${toKeySegment(storageName)}`;
       const upload = await fileService.createPreSignedUpload(key);
 
       const exported = await this.provider.exportFileToUploadUrl({

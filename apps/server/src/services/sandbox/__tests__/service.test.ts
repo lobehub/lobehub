@@ -323,6 +323,38 @@ describe('SandboxMiddlewareService', () => {
     );
   });
 
+  it('keeps a filename with path separators inside the topic folder', async () => {
+    const { SandboxMiddlewareService: TestSandboxMiddlewareService } = await import('../service');
+    const provider = {
+      capabilities: pythonSandboxCapabilities(),
+      callTool: vi.fn(),
+      exportFileToUploadUrl: vi.fn(async () => ({ result: {}, success: true })),
+      kind: 'onlyboxes',
+    } satisfies SandboxProvider;
+    const fileService = {
+      createPreSignedUpload: vi.fn(async () => ({
+        headers: {},
+        url: 'https://uploads.example.com/put',
+      })),
+      createFileRecord: vi.fn(async () => ({ fileId: 'file-1', url: '/f/file-1' })),
+      getFileMetadata: vi.fn(async () => ({ contentLength: 1, contentType: 'text/plain' })),
+    } as unknown as FileService;
+
+    const service = new TestSandboxMiddlewareService(provider, uploadServiceOptions(fileService));
+
+    const result = await service.exportAndUploadFile('/workspace/a.txt', '../../nested\\x/a.txt');
+
+    expect(result.filename).toBe('../../nested\\x/a.txt');
+    expect(fileService.createPreSignedUpload).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^code-interpreter-exports\/\d{4}-\d{2}-\d{2}\/topic-1\/[\da-f-]{36}-\.\._\.\._nested_x_a\.txt$/,
+      ),
+    );
+    expect(fileService.createFileRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ name: '../../nested\\x/a.txt' }),
+    );
+  });
+
   it('gives every default export of the same filename its own object key', async () => {
     const { SandboxMiddlewareService: TestSandboxMiddlewareService } = await import('../service');
     const provider = {
