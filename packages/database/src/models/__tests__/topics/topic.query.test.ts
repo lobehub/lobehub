@@ -123,17 +123,6 @@ describe('TopicModel - Query', () => {
         },
         // null status is treated as `active` (rank 3)
         { id: 'active', sessionId, updatedAt: new Date('2023-09-01'), userId },
-        // A run the server started on its own leaves the topic `active` with
-        // only its run marker; the client buckets it as running, so it must
-        // rank with running to stay on the first page.
-        {
-          id: 'running-marker',
-          metadata: { runningOperation: { assistantMessageId: 'm', operationId: 'op' } },
-          sessionId,
-          status: 'active',
-          updatedAt: new Date('2023-05-01'),
-          userId,
-        },
         {
           id: 'running-old',
           sessionId,
@@ -180,7 +169,6 @@ describe('TopicModel - Query', () => {
         'waiting', // waitingForHuman = 0
         'failed', // failed = 1
         'running-new', // running = 2, newer first within the bucket
-        'running-marker', // active + run marker ranks with running
         'running-old',
         'active', // null status → active = 3
         'completed', // completed = 5

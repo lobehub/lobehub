@@ -153,6 +153,52 @@ describe('TopicModel.query runStartedAt', () => {
 
   // `recordStart` can fail non-fatally while the marker write still lands, so
   // the marker may name an operation that has no row at all.
+  // The by-status sidebar pages with `sortBy: 'status'`; a server-started run
+  // the client buckets as running must rank with running, or a page full of
+  // scheduled/active rows pushes it off the first page.
+  it('ranks an active topic carrying a run marker with running under status sort', async () => {
+    const marker = { runningOperation: { assistantMessageId: 'm', operationId: 'op-rank' } };
+    await serverDB.insert(topics).values([
+      {
+        agentId,
+        id: 'r-sched',
+        status: 'scheduled',
+        title: 's',
+        updatedAt: new Date('2023-09-01'),
+        userId,
+      },
+      {
+        agentId,
+        id: 'r-active',
+        status: 'active',
+        title: 'a',
+        updatedAt: new Date('2023-08-01'),
+        userId,
+      },
+      {
+        agentId,
+        id: 'r-marker',
+        metadata: marker,
+        status: 'active',
+        title: 'm',
+        updatedAt: new Date('2023-01-01'),
+        userId,
+      },
+      {
+        agentId,
+        id: 'r-running',
+        status: 'running',
+        title: 'r',
+        updatedAt: new Date('2023-02-01'),
+        userId,
+      },
+    ]);
+
+    const { items } = await topicModel.query({ agentId, sortBy: 'status' });
+
+    expect(items.map((t) => t.id)).toEqual(['r-running', 'r-marker', 'r-sched', 'r-active']);
+  });
+
   it('falls back to a fresh marker stamp when no operation row exists', async () => {
     const fresh = new Date(Date.now() - 60_000);
     const marker = (operationId: string, startedAt?: string) => ({
