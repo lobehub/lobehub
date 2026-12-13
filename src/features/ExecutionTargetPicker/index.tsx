@@ -1,6 +1,10 @@
 'use client';
 
-import type { DeviceExecutionTarget, DeviceListItem } from '@lobechat/types';
+import type {
+  DeviceExecutionTarget,
+  DeviceListItem,
+  ExecutionTargetSelectionPolicy,
+} from '@lobechat/types';
 import { isManagedCloudDevice, isWakeableManagedDevice } from '@lobechat/types';
 import { createStaticStyles, cssVar, Flexbox, Icon } from '@lobehub/ui';
 import {
@@ -168,28 +172,36 @@ export interface ExecutionTargetSelection {
  * cannot disagree about what "no environment picked yet" means. A `device`
  * target whose bound device is gone — unshared, deleted, still loading —
  * resolves to `undefined` rather than a dangling selection.
+ *
+ * A built-in-runtime agent never holds `none` (`keepsNoneTarget`): nothing
+ * stored, or a stored `none`, is `auto` — except under a `fixed` contract,
+ * which keeps its `none` so fixing never re-pins one that already fell back.
  */
 export const resolveExecutionTargetSelection = ({
   boundDeviceId,
   configuredTarget,
   devices,
   isHeterogeneous,
+  selectionPolicy,
 }: {
   boundDeviceId?: string;
   configuredTarget?: DeviceExecutionTarget;
   devices: DeviceListItem[];
   isHeterogeneous: boolean;
+  selectionPolicy?: ExecutionTargetSelectionPolicy;
 }): ExecutionTargetSelection | undefined => {
   if (configuredTarget === 'device') {
     const boundDevice = devices.find((device) => device.deviceId === boundDeviceId);
     return boundDevice ? { deviceId: boundDevice.deviceId, target: 'device' } : undefined;
   }
 
+  if (!isHeterogeneous && configuredTarget === 'none' && selectionPolicy !== 'fixed')
+    return { target: 'auto' };
+
   if (isSharedExecutionTarget(configuredTarget)) return { target: configuredTarget };
 
-  // Built-in-runtime agents default to "no environment" when nothing is stored;
-  // heterogeneous ones genuinely have no selection until the author picks one.
-  return configuredTarget === undefined && !isHeterogeneous ? { target: 'none' } : undefined;
+  // Heterogeneous agents genuinely have no selection until the author picks one.
+  return configuredTarget === undefined && !isHeterogeneous ? { target: 'auto' } : undefined;
 };
 
 export const groupExecutionTargetDevices = (devices: DeviceListItem[] | undefined) => ({

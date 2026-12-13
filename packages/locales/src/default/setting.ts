@@ -1760,8 +1760,8 @@ export default {
   'settingAgent.device.sandbox.free': 'Free for now',
   'settingAgent.device.local.title': 'This computer',
   'settingAgent.device.local.desc': 'Uses the files and tools on this computer.',
-  'settingAgent.device.none.title': 'No device',
-  'settingAgent.device.none.desc': 'Chat only: no files, no commands.',
+  'settingAgent.device.auto.title': 'Auto',
+  'settingAgent.device.auto.desc': 'Uses your online device, or the cloud sandbox when none is.',
   'settingAgent.device.preboundDesc':
     'The new agent will run its files and commands on this device.',
   'settingAgent.modelPolicy.fixedTip':
