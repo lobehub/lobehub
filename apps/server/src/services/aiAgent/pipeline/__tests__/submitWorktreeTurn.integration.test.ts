@@ -95,7 +95,11 @@ describe('submitWorktreeTurn', () => {
   it('records the title, parent topic, trigger and sending agent of a CLI send', async () => {
     const parentTopicId = generateEntityId('topics');
     await db.insert(topics).values({ agentId, id: parentTopicId, userId });
-    const agentSender: AgentSenderMetadata = { agentId: 'agt_sender', hop: 1, topicId: parentTopicId };
+    const agentSender: AgentSenderMetadata = {
+      agentId: 'agt_sender',
+      hop: 1,
+      topicId: parentTopicId,
+    };
     const resolveAgentSender = vi.fn(async () => agentSender);
     const input = {
       ...request(),
@@ -124,12 +128,10 @@ describe('submitWorktreeTurn', () => {
 
   it('refuses an agent → agent send past the relay bound before writing anything', async () => {
     const input = { ...request(), sourceOperationId: 'op_sender' };
-    const resolveAgentSender = vi.fn(
-      async (): Promise<AgentSenderMetadata> => ({
-        agentId: 'agt_sender',
-        hop: MAX_AGENT_RELAY_HOPS + 1,
-      }),
-    );
+    const resolveAgentSender = vi.fn(async (): Promise<AgentSenderMetadata> => ({
+      agentId: 'agt_sender',
+      hop: MAX_AGENT_RELAY_HOPS + 1,
+    }));
 
     await expect(submitWorktreeTurn({ ...deps, resolveAgentSender }, input)).rejects.toBeInstanceOf(
       AgentRelayHopLimitError,
