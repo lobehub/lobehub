@@ -2087,6 +2087,10 @@ export default {
   'settingOpening.openingQuestions.repeat': 'Question already exists',
   'settingOpening.openingQuestions.title': 'Opening questions',
   'settingOpening.title': 'Opening settings',
+  'settingOpening.workingStatusText.desc':
+    'Shown in place of "Working" while this agent replies, e.g. on a channel\'s typing line. Leave empty for the default',
+  'settingOpening.workingStatusText.placeholder': 'Working',
+  'settingOpening.workingStatusText.title': 'Working status',
   'settingPlugin.title': 'Tool list',
   'settingGraphRuntime.enabled.desc':
     'Route this agent through the graph runtime using the snapshot stored below.',
