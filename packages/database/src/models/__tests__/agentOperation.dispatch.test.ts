@@ -99,9 +99,27 @@ describe('trusted dispatch consumes an idle reservation', () => {
 
   it('replaces the reservation model with the dispatched one, and clears it with null', async () => {
     await db.insert(agentOperations).values([
-      { id: 'reserved-model', model: 'chat-model', provider: 'chat-provider', status: 'idle', userId },
-      { id: 'reserved-null', model: 'chat-model', provider: 'chat-provider', status: 'idle', userId },
-      { id: 'reserved-keep', model: 'chat-model', provider: 'chat-provider', status: 'idle', userId },
+      {
+        id: 'reserved-model',
+        model: 'chat-model',
+        provider: 'chat-provider',
+        status: 'idle',
+        userId,
+      },
+      {
+        id: 'reserved-null',
+        model: 'chat-model',
+        provider: 'chat-provider',
+        status: 'idle',
+        userId,
+      },
+      {
+        id: 'reserved-keep',
+        model: 'chat-model',
+        provider: 'chat-provider',
+        status: 'idle',
+        userId,
+      },
     ]);
 
     await model().recordStart({
