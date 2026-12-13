@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { router } from '@/libs/trpc/lambda';
-import { signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
+import { signDeviceExecToken, signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import {
   getManagedDeviceWakeRefusal,
@@ -359,6 +359,36 @@ export const operateRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Tunnel not found.' });
       }
       return { success: true };
+    }),
+  /**
+   * Mint the ticket `lh device exec --workspace` presents to the device
+   * gateway's `POST /api/exec/open`. A remote command is a shell on the
+   * device, so it is gated exactly like a terminal: a private workspace device
+   * only for its enrolling member or a workspace owner, a public one for every
+   * member, never for a viewer. The gateway cannot see device visibility, so
+   * the token is bound to this caller and this `deviceId` and expires in
+   * minutes; it only has to reach the open call.
+   *
+   * Workspace only: a personal device is already reached with the caller's
+   * own login token, whose principal holds nothing but their devices.
+   */
+  mintDeviceExecToken: deviceProcedure
+    .input(z.object({ deviceId: z.string().min(1).max(64) }))
+    .mutation(async ({ ctx, input }) => {
+      if (!ctx.workspaceId) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'An exec token is only needed for a workspace device.',
+        });
+      }
+      await assertDeviceOperable(ctx, input.deviceId, 'run a command');
+
+      const { expiresAt, token } = await signDeviceExecToken({
+        deviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+      return { deviceId: input.deviceId, expiresAt, token, workspaceId: ctx.workspaceId };
     }),
   /**
    * Ask a managed cloud device to start, for the device picker's wake
