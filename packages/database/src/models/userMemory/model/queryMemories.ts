@@ -635,6 +635,7 @@ export const queryMemories = async (
           memory: baseSelection,
           preference: {
             accessedAt: userMemoriesPreferences.accessedAt,
+            capturedAt: userMemoriesPreferences.capturedAt,
             conclusionDirectives: userMemoriesPreferences.conclusionDirectives,
             capturedAt: userMemoriesPreferences.capturedAt,
             createdAt: userMemoriesPreferences.createdAt,
