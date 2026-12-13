@@ -235,10 +235,13 @@ describe('MCPClient HTTP SSRF boundary on redirects', () => {
   let port: number;
   let requests: string[];
   let lookups: string[];
+  /** What the host resolves to after its first lookup. */
+  let reboundAddress: string;
 
   beforeEach(async () => {
     requests = [];
     lookups = [];
+    reboundAddress = '127.0.0.1';
     server = createServer((req, res) => {
       requests.push(req.url!);
       if (req.url === '/to-metadata') {
@@ -253,8 +256,8 @@ describe('MCPClient HTTP SSRF boundary on redirects', () => {
 
     mockNetwork((hostname) => {
       if (hostname !== PUBLIC_HOST) return;
-      // The first connection resolves publicly, every later one to loopback.
-      const address = lookups.length === 0 ? PUBLIC_IP : '127.0.0.1';
+      // The first connection resolves publicly, every later one to `reboundAddress`.
+      const address = lookups.length === 0 ? PUBLIC_IP : reboundAddress;
       lookups.push(address);
       return address;
     });
@@ -299,12 +302,13 @@ describe('MCPClient HTTP SSRF boundary on redirects', () => {
     expect(requests).toEqual(['/to-metadata']);
   });
 
-  it('refuses a redirect to the cloud metadata address when SSRF_ALLOW_PRIVATE_IP_ADDRESS is set', async () => {
+  it('refuses a redirect whose host now resolves to the metadata address when SSRF_ALLOW_PRIVATE_IP_ADDRESS is set', async () => {
     vi.stubEnv('SSRF_ALLOW_PRIVATE_IP_ADDRESS', '1');
+    reboundAddress = '169.254.169.254';
     const client = new MCPClient({
       name: 'ssrf-redirect-test',
       type: 'http',
-      url: `http://${PUBLIC_HOST}:${port}/to-metadata`,
+      url: `http://${PUBLIC_HOST}:${port}/start`,
     });
 
     const error: any = await client.initialize().then(
@@ -312,6 +316,7 @@ describe('MCPClient HTTP SSRF boundary on redirects', () => {
       (e) => e,
     );
     expect(error?.data?.type).toBe('SSRF_BLOCKED');
-    expect(requests).toEqual(['/to-metadata']);
+    expect(requests).toEqual(['/start']);
+    expect(lookups).toEqual([PUBLIC_IP, '169.254.169.254']);
   });
 });

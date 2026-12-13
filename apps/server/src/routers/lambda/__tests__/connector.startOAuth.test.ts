@@ -32,7 +32,8 @@ vi.mock('@/server/services/connector/stateStore', () => ({
 }));
 // The authorization server below is a stubbed global fetch; the SSRF boundary
 // is covered by oauth.network.test.ts.
-vi.mock('@lobechat/ssrf-safe-fetch', () => ({
+vi.mock('@lobechat/ssrf-safe-fetch', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   ssrfSafeFetch: (url: string, init?: RequestInit) => fetch(url, init),
 }));
 
