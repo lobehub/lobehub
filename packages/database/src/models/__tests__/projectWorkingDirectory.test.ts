@@ -231,7 +231,17 @@ describe('project directory queries', () => {
       visibility: 'public',
       workspaceId,
     });
-    const [device] = await db.select().from(devices);
+    const [device] = await db
+      .insert(devices)
+      .values({
+        deviceId: 'ws-directory-device',
+        identitySource: 'fallback',
+        platform: 'linux',
+        userId,
+        visibility: 'public',
+        workspaceId,
+      })
+      .returning();
     const [directory] = await db
       .insert(projectWorkingDirectories)
       .values({
