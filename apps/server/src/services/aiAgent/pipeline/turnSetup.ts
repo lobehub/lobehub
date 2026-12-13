@@ -465,7 +465,7 @@ export const setupTurn = async (
       // refusal leaves nothing behind.
       const extensionMetadata = await resolveNewTopicExtensions({
         agentId: resolvedAgentId,
-        deviceId: topicBoundDeviceId ?? resolvedRequestedDeviceId ?? undefined,
+        deviceId: topicBoundDeviceId ?? undefined,
         extensions,
         heterogeneousType: heterogeneousProvider?.type,
         userId: deps.userId,

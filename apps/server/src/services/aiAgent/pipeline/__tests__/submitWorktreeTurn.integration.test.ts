@@ -149,6 +149,29 @@ describe('submitWorktreeTurn', () => {
     expect(await messageModel.findById(input.userMessageId)).toBeUndefined();
   });
 
+  // ROOT CAUSE:
+  //
+  // The deployment was asked again on a retry of a submit that had already
+  // committed (the response was lost). Its answer can change in between (an
+  // account used up), so the retry failed instead of returning the topic.
+  it('returns the committed topic on a retry without asking the deployment again', async () => {
+    mockResolveExecAgentExtensions.mockResolvedValueOnce({
+      topicMetadata: { heteroRunAccount: { accountId: 'plan-1', deviceId: 'dev_1' } },
+    } as any);
+    const input = { ...request(), extensions: { runAccount: 'plan-1' } };
+    await submitWorktreeTurn(deps, input);
+    mockResolveExecAgentExtensions.mockClear();
+    mockResolveExecAgentExtensions.mockResolvedValueOnce({ refusal: 'Account used up.' } as any);
+
+    await expect(submitWorktreeTurn(deps, input)).resolves.toMatchObject({
+      topic: { id: input.topicId },
+    });
+    expect(mockResolveExecAgentExtensions).not.toHaveBeenCalled();
+    expect((await topicModel.findById(input.topicId))?.metadata).toMatchObject({
+      heteroRunAccount: { accountId: 'plan-1', deviceId: 'dev_1' },
+    });
+  });
+
   it('rolls back the topic when the first message cannot be inserted', async () => {
     const input = request();
     const otherTopic = request().topicId;

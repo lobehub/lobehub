@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ForeignLiveRunError,
   TopicStartReservationError,
+  TopicStartTopicNotFoundError,
 } from '@/server/services/aiAgent/topicStartReservation';
 
 import { dispatchClaimedAgentIntervention } from './interventionDispatch';
@@ -101,6 +102,14 @@ describe('dispatchClaimedAgentIntervention', () => {
         throw new ForeignLiveRunError('Topic topic-1 is driven by another member');
       }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('reports a deleted topic as not found instead of a busy conflict', async () => {
+    await expect(
+      dispatchWith(async () => {
+        throw new TopicStartTopicNotFoundError('topic-1');
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it('keeps an unexpected dispatch failure as a server fault', async () => {

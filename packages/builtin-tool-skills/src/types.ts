@@ -272,8 +272,8 @@ export interface CreateSkillArgs {
   files?: AgentSkillFile[];
   /** Lowercase, digits and hyphens, e.g. `weekly-report`. */
   name: string;
-  /** Why this version exists, shown in the version history. */
-  note?: string;
+  /** Required: one line on why this version exists, shown in the version history. */
+  note: string;
 }
 
 /** What a write leaves behind: the skill and the version just published. */

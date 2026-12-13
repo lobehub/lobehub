@@ -3,6 +3,13 @@ import type { AgentSkillFile } from './types';
 /** Path of the self-update ledger every skill package carries. */
 export const LEARNING_LOG_PATH = 'learnings/LOG.md';
 
+/** The section every SKILL.md body ends with, so a later run knows where to write. */
+export const SELF_UPDATE_HEADING = '## Self-update';
+
+/** Whether a SKILL.md body already carries its self-update section. */
+export const hasSelfUpdateSection = (body: string) =>
+  new RegExp(`^${SELF_UPDATE_HEADING}\\s*$`, 'm').test(body);
+
 /**
  * The ledger seeded into a skill that did not bring one: the entry fields and
  * the layer ladder, so a later run has a place to write what it learned instead

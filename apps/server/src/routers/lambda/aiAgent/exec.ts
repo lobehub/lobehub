@@ -35,6 +35,7 @@ import { AgentRelayHopLimitError } from '@/server/services/aiAgent/sourceAttribu
 import {
   ForeignLiveRunError,
   TopicStartReservationError,
+  TopicStartTopicNotFoundError,
 } from '@/server/services/aiAgent/topicStartReservation';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
@@ -326,6 +327,12 @@ export const execRouter = router({
         throw error;
       }
 
+      // The topic was deleted before the run could start on it; nothing was
+      // written, and retrying cannot succeed.
+      if (error instanceof TopicStartTopicNotFoundError) {
+        throw new TRPCError({ cause: error, code: 'NOT_FOUND', message: 'Topic not found.' });
+      }
+
       // A send that must not interrupt found the topic owned by a live run;
       // nothing was written, so the caller can queue it behind that run.
       if (!supersedeLiveRun && error instanceof TopicStartReservationError) {
@@ -563,6 +570,8 @@ export const execRouter = router({
           autoStart,
           deviceId,
           existingMessageIds,
+          // A task that opens a topic carries its deployment parameters too.
+          extensions: task.extensions,
           parentMessageId,
           prompt,
           // When parentMessageId is provided, this is a regeneration/continue — skip user message creation

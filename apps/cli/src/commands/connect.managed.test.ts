@@ -74,6 +74,11 @@ vi.mock('../daemon/manager', () => ({
   writeStatus: vi.fn(),
 }));
 
+const handleExecSessionOpenMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock('../device/execRelay', () => ({
+  handleExecSessionOpen: handleExecSessionOpenMock,
+}));
+
 vi.mock('../tools', () => ({
   executeToolCall: vi.fn().mockResolvedValue({ content: 'tool result', success: true }),
 }));
@@ -457,6 +462,34 @@ describe('connect --managed', () => {
     expect(activity.options.isBusy()).toBe(false);
     client.activeTunnelCount = 1;
     expect(activity.options.isBusy()).toBe(true);
+  });
+
+  it('reports exec_session_open through the activity hook until the relay closes', async () => {
+    process.env.LOBEHUB_DEVICE_ACTIVITY_COMMAND = '["my-agent","touch"]';
+    let closeRelay!: () => void;
+    handleExecSessionOpenMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          closeRelay = resolve;
+        }),
+    );
+    await run();
+
+    const sessionPromise = handlers.exec_session_open({
+      deviceToken: 'dev-tok',
+      relayPath: '/ws/exec/sess-1',
+      sessionId: 'sess-1',
+      sessionToken: 'deadbeef',
+      type: 'exec_session_open',
+    });
+
+    expect(activity.begin).toHaveBeenCalledTimes(1);
+    expect(activity.end).not.toHaveBeenCalled();
+
+    closeRelay();
+    await sessionPromise;
+
+    expect(activity.end).toHaveBeenCalledTimes(1);
   });
 
   it('does not drain worktree cleanups over the gateway-only managed token', async () => {

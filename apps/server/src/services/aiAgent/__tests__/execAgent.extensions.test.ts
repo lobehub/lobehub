@@ -1,8 +1,6 @@
 import type * as ModelBankModule from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type * as ExecAgentExtensionsModule from '@/business/server/execAgentExtensions';
-
 import { AiAgentService } from '../index';
 
 const { mockResolveExecAgentExtensions } = vi.hoisted(() => ({
@@ -256,18 +254,45 @@ describe('AiAgentService.execAgent - extensions', () => {
     });
   });
 
-  it('is a no-op in the open-source build', async () => {
-    const { resolveExecAgentExtensions } = await vi.importActual<typeof ExecAgentExtensionsModule>(
-      '@/business/server/execAgentExtensions',
-    );
+  // ROOT CAUSE:
+  //
+  // The hook was handed the requested device even when a fixed non-device
+  // target dropped it, so a deployment validated (and recorded) an account for
+  // a machine the topic never runs on.
+  it('is handed only the device the topic is bound to, not one a fixed target drops', async () => {
+    const { AgentService } = await import('@/server/services/agent');
+    const defaultImplementation = vi.mocked(AgentService).getMockImplementation();
+    vi.mocked(AgentService).mockImplementation(function () {
+      return {
+        getAgentConfig: vi.fn().mockResolvedValue({
+          agencyConfig: { executionTarget: 'sandbox', executionTargetSelectionPolicy: 'fixed' },
+          chatConfig: {},
+          files: [],
+          id: 'agent-1',
+          knowledgeBases: [],
+          model: 'gpt-4',
+          plugins: [],
+          provider: 'openai',
+          systemRole: 'You are a helpful assistant',
+        }),
+      } as any;
+    });
+    try {
+      service = new AiAgentService(mockDb, userId, { workspaceId: 'workspace-1' });
 
-    await expect(
-      resolveExecAgentExtensions({
+      await service.execAgent({
         agentId: 'agent-1',
+        deviceId: 'device-001',
         extensions: { runAccount: 'plan-1' },
-        userId,
-      }),
-    ).resolves.toEqual({});
+        prompt: 'Hello',
+      });
+
+      expect(mockResolveExecAgentExtensions).toHaveBeenCalledWith(
+        expect.objectContaining({ deviceId: undefined }),
+      );
+    } finally {
+      vi.mocked(AgentService).mockImplementation(defaultImplementation!);
+    }
   });
 
   it('refuses the run before anything is written when the deployment refuses them', async () => {

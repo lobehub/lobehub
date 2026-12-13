@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
@@ -151,6 +152,24 @@ const resolveTargetDevice = async (client: TrpcClient, device: string): Promise<
 };
 
 /**
+ * The working directory a new conversation starts in, checked before anything
+ * is sent. It is a path on the device the conversation runs on, which may not
+ * be this machine, so it is neither resolved against this shell's directory
+ * nor checked for existence here — only for being absolute, POSIX or Windows.
+ *
+ * @throws with a message fit for the user when the path is not absolute
+ */
+export const parseNewConversationCwd = (cwd: string): string => {
+  const trimmed = cwd.trim();
+  if (!trimmed || !(path.posix.isAbsolute(trimmed) || path.win32.isAbsolute(trimmed))) {
+    throw new Error(
+      `--cwd must be an absolute path on the device the conversation runs on (got "${cwd}").`,
+    );
+  }
+  return trimmed;
+};
+
+/**
  * Dispatch a message into a NEW conversation of an agent — the calling agent
  * itself by default — and start that agent on it: handing work to a fresh
  * conversation the way `sendToConversation` hands it to an existing one, with
@@ -164,6 +183,8 @@ export const sendToNewConversation = async (
   params: {
     agentId?: string;
     content: string;
+    /** The working directory on the device; recorded on the new topic, so later turns keep it. */
+    cwd?: string;
     /** Open a topic linked to no parent, even from inside a conversation. */
     detach?: boolean;
     device?: string;
@@ -188,6 +209,7 @@ export const sendToNewConversation = async (
       'No agent to start the new conversation with: pass --agent-id (LOBEHUB_AGENT_ID is not set).',
     );
   }
+  const cwd = params.cwd === undefined ? undefined : parseNewConversationCwd(params.cwd);
 
   const request: Record<string, any> = {
     agentId,
@@ -204,6 +226,14 @@ export const sendToNewConversation = async (
   }
   if (params.title) request.title = params.title;
   if (params.ext && Object.keys(params.ext).length > 0) request.extensions = params.ext;
+  // The topic is born with the directory, the same metadata the composer sends
+  // for a folder picked before the first message; the server starts the run
+  // there and keeps it for the topic's later turns.
+  if (cwd) {
+    request.appContext = {
+      initialTopicMetadata: { workingDirectory: cwd, workingDirectoryConfig: { path: cwd } },
+    };
+  }
   // Recorded as the new topic's `metadata.openedBy`: it lists under its parent
   // (`lh topic list --parent-topic-id`).
   if (parentTopicId) request.openedByTopicId = parentTopicId;
@@ -248,6 +278,7 @@ export const parseExtension = (
 /** Options shared by the commands that send into a new conversation. */
 export interface NewConversationOptions {
   agentId?: string;
+  cwd?: string;
   device?: string;
   ext?: Record<string, string>;
   title?: string;
@@ -256,6 +287,7 @@ export interface NewConversationOptions {
 export const NEW_CONVERSATION_OPTIONS_HELP = {
   agentId:
     'Agent of the new conversation (default: the agent running this command, LOBEHUB_AGENT_ID)',
+  cwd: 'Working directory of the new conversation — an absolute path on the device it runs on, e.g. a repo checkout; later turns keep it',
   device:
     'Device the new conversation runs on — an id from `lh device list`, or "local" for this machine; later turns stay on it',
   ext: 'Deployment-specific parameter for the new conversation, e.g. --ext runAccount=<id> on LobeHub Cloud; ignored by deployments that do not define it. Repeatable',
@@ -305,6 +337,7 @@ export function registerTopicSendCommand(topic: Command) {
     .option('--new', 'Open a new conversation for the message instead of sending to <topicId>')
     .option('--agent-id <id>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.agentId}`)
     .option('--device <target>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.device}`)
+    .option('--cwd <path>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.cwd}`)
     .option('--title <title>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.title}`)
     .option('--ext <key=value>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.ext}`, parseExtension)
     .option(
@@ -326,6 +359,7 @@ export function registerTopicSendCommand(topic: Command) {
 Examples:
   lh topic send tpc_xxx -c "Iterate the verifier with these notes"
   lh topic send --new -c "Draft the release notes" --device local --title "Release notes"
+  lh topic send --new -c "Fix the failing test" --device local --cwd /Users/me/code/app
   lh topic send --new -c "Check the flaky test" --parent-topic-id tpc_xxx
   lh topic send --new -c "Fix the build" --device <cloud-device-id> --ext runAccount=<id>
 
@@ -361,6 +395,7 @@ after a few rounds, so a person can step in.`,
           }
           if (
             options.agentId ||
+            options.cwd !== undefined ||
             options.device ||
             options.title ||
             options.ext ||
@@ -368,7 +403,7 @@ after a few rounds, so a person can step in.`,
             options.detach
           ) {
             throw new Error(
-              '--agent-id, --device, --title, --ext, --parent-topic-id and --detach only apply with --new; an existing conversation keeps its own.',
+              '--agent-id, --device, --cwd, --title, --ext, --parent-topic-id and --detach only apply with --new; an existing conversation keeps its own.',
             );
           }
           return sendToConversation(client, { content: options.content, topicId });

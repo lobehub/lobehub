@@ -34,6 +34,7 @@ describe('agentSkillRegistryService', () => {
       body: 'b',
       description: 'd',
       name: 'n',
+      note: 'why',
       origin: { agentId: 'agent-1', kind: 'agent', operationId: 'op-1' },
     });
 
@@ -42,6 +43,7 @@ describe('agentSkillRegistryService', () => {
       body: 'b',
       description: 'd',
       name: 'n',
+      note: 'why',
       operationId: 'op-1',
     });
   });

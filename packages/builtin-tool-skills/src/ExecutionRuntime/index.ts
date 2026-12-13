@@ -33,6 +33,13 @@ import {
 } from './authoring';
 
 export {
+  hasSelfUpdateSection,
+  LEARNING_LOG_PATH,
+  LEARNING_LOG_TEMPLATE,
+  SELF_UPDATE_HEADING,
+  withLearningLog,
+} from '../learningLog';
+export {
   type AgentSkillDetail,
   type AgentSkillSummary,
   type AgentSkillWriteResult,
@@ -40,7 +47,6 @@ export {
   SkillAuthoringRuntime,
   type SkillAuthoringService,
 } from './authoring';
-export { LEARNING_LOG_PATH, LEARNING_LOG_TEMPLATE, withLearningLog } from '../learningLog';
 
 /**
  * Unified skill service interface for dependency injection.

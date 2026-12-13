@@ -8,12 +8,13 @@ import dayjs from 'dayjs';
 import {
   CloudIcon,
   FolderIcon,
+  LockIcon,
   PlayIcon,
   SettingsIcon,
   SquareTerminalIcon,
   ZapIcon,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { Fragment, type ReactElement, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
@@ -150,6 +151,10 @@ const styles = stylex.create({
     cursor: 'not-allowed',
     opacity: 0.5,
   },
+  switcherChipLocked: {
+    borderStyle: 'dashed',
+    color: cssVar.colorTextTertiary,
+  },
   switcherChipLabel: {
     overflow: 'hidden',
     textOverflow: 'ellipsis',
@@ -164,7 +169,9 @@ interface CloudMachineSummaryCardProps {
   /** All cloud machines in the pool; renders a compact switcher strip only when > 1. */
   devices?: DeviceListItem[];
   isDeviceDisabled?: (device: DeviceListItem) => boolean;
+  isDeviceLocked?: (device: DeviceListItem) => boolean;
   onSelectDevice?: (deviceId: string) => void;
+  renderLockedDevice?: (device: DeviceListItem, trigger: ReactElement) => ReactNode;
 }
 
 /**
@@ -177,7 +184,9 @@ const CloudMachineSummaryCard = ({
   device,
   devices,
   isDeviceDisabled,
+  isDeviceLocked,
   onSelectDevice,
+  renderLockedDevice,
 }: CloudMachineSummaryCardProps) => {
   const { t } = useTranslation(['setting', 'chat']);
   const navigate = useWorkspaceAwareNavigate();
@@ -268,11 +277,12 @@ const CloudMachineSummaryCard = ({
             {devices.map((item) => {
               const selected = item.deviceId === device.deviceId;
               const disabled = isDeviceDisabled?.(item) ?? false;
+              const locked = !disabled && !!renderLockedDevice && !!isDeviceLocked?.(item);
               const itemStatus = getManagedDeviceStatus(item);
               const itemOnline = (item.channels ?? []).length > 0;
               const label = item.friendlyName || item.hostname || item.deviceId;
 
-              return (
+              const chip = (
                 <button
                   aria-checked={selected}
                   disabled={disabled}
@@ -283,9 +293,10 @@ const CloudMachineSummaryCard = ({
                     styles.switcherChip,
                     selected && styles.switcherChipActive,
                     disabled && styles.switcherChipDisabled,
+                    locked && styles.switcherChipLocked,
                   )}
                   onClick={() => {
-                    if (disabled || selected) return;
+                    if (disabled || selected || locked) return;
                     onSelectDevice?.(item.deviceId);
                   }}
                 >
@@ -296,7 +307,14 @@ const CloudMachineSummaryCard = ({
                     })}
                   />
                   <span {...stylex.props(styles.switcherChipLabel)}>{label}</span>
+                  {locked && <Icon icon={LockIcon} />}
                 </button>
+              );
+
+              return locked ? (
+                <Fragment key={item.deviceId}>{renderLockedDevice(item, chip)}</Fragment>
+              ) : (
+                chip
               );
             })}
           </Flexbox>
