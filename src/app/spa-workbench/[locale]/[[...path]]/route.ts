@@ -1,13 +1,11 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
 
 import { getServerFeatureFlagsValue } from '@/config/featureFlags';
-import { appEnv } from '@/envs/app';
-import { fileEnv } from '@/envs/file';
-import { pythonEnv } from '@/envs/python';
 import { buildAnalyticsConfig, fetchViteDevTemplate, renderSpaHtml } from '@/libs/spaHtml';
+import { buildSpaClientEnv } from '@/libs/spaHtml/serverConfig';
 import { type Locales, normalizeLocale } from '@/locales/resources';
 import { getServerGlobalConfig } from '@/server/globalConfig';
-import { type SPAClientEnv, type SPAServerConfig } from '@/types/spaServerConfig';
+import { type SPAServerConfig } from '@/types/spaServerConfig';
 
 export function generateStaticParams() {
   const staticLocales: Locales[] = ['en-US', 'zh-CN'];
@@ -23,16 +21,6 @@ async function getTemplate(): Promise<string> {
   const { workbenchHtmlTemplate } = await import('../../workbenchHtmlTemplate');
 
   return workbenchHtmlTemplate;
-}
-
-function buildClientEnv(): SPAClientEnv {
-  return {
-    marketBaseUrl: appEnv.MARKET_BASE_URL,
-    marketSkillInstallBaseUrl: appEnv.MARKET_SKILL_INSTALL_BASE_URL,
-    pyodideIndexUrl: pythonEnv.NEXT_PUBLIC_PYODIDE_INDEX_URL,
-    pyodidePipIndexUrl: pythonEnv.NEXT_PUBLIC_PYODIDE_PIP_INDEX_URL,
-    s3FilePath: fileEnv.NEXT_PUBLIC_S3_FILE_PATH,
-  };
 }
 
 const buildSeoMeta = (locale: string) =>
@@ -51,7 +39,7 @@ export async function GET(
 
   const spaConfig: SPAServerConfig = {
     analyticsConfig: buildAnalyticsConfig(),
-    clientEnv: buildClientEnv(),
+    clientEnv: buildSpaClientEnv(),
     config: await getServerGlobalConfig(),
     featureFlags: getServerFeatureFlagsValue(),
     isMobile: true,

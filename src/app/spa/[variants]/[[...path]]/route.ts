@@ -1,17 +1,13 @@
 import { APPLE_APP_STORE_ID, BRANDING_NAME, ORG_NAME } from '@lobechat/business-const';
 import { OG_URL } from '@lobechat/const';
 
-import { getServerFeatureFlagsValue } from '@/config/featureFlags';
 import { OFFICIAL_URL } from '@/const/url';
 import { isCustomORG, isDesktop } from '@/const/version';
-import { appEnv } from '@/envs/app';
-import { fileEnv } from '@/envs/file';
-import { pythonEnv } from '@/envs/python';
 import { translation } from '@/libs/i18n/serverTranslation';
-import { buildAnalyticsConfig, fetchViteDevTemplate, renderSpaHtml } from '@/libs/spaHtml';
+import { fetchViteDevTemplate, renderSpaHtml } from '@/libs/spaHtml';
+import { buildMainSpaConfig } from '@/libs/spaHtml/serverConfig';
 import { type Locales } from '@/locales/resources';
-import { getServerGlobalConfig } from '@/server/globalConfig';
-import { type SPAClientEnv, type SPAServerConfig } from '@/types/spaServerConfig';
+import { type SPAServerConfig } from '@/types/spaServerConfig';
 import { RouteVariants } from '@/utils/server/routeVariants';
 
 export function generateStaticParams() {
@@ -39,16 +35,6 @@ async function getTemplate(isMobile: boolean): Promise<string> {
   const { desktopHtmlTemplate, mobileHtmlTemplate } = await import('./spaHtmlTemplates');
 
   return isMobile ? mobileHtmlTemplate : desktopHtmlTemplate;
-}
-
-function buildClientEnv(): SPAClientEnv {
-  return {
-    marketBaseUrl: appEnv.MARKET_BASE_URL,
-    marketSkillInstallBaseUrl: appEnv.MARKET_SKILL_INSTALL_BASE_URL,
-    pyodideIndexUrl: pythonEnv.NEXT_PUBLIC_PYODIDE_INDEX_URL,
-    pyodidePipIndexUrl: pythonEnv.NEXT_PUBLIC_PYODIDE_PIP_INDEX_URL,
-    s3FilePath: fileEnv.NEXT_PUBLIC_S3_FILE_PATH,
-  };
 }
 
 async function buildSeoMeta(locale: string, isMobile: boolean): Promise<string> {
@@ -87,13 +73,7 @@ export async function GET(
   const { variants } = await params;
   const { locale, isMobile } = RouteVariants.deserializeVariants(variants);
 
-  const spaConfig: SPAServerConfig = {
-    analyticsConfig: buildAnalyticsConfig({ desktop: true }),
-    clientEnv: buildClientEnv(),
-    config: await getServerGlobalConfig(),
-    featureFlags: getServerFeatureFlagsValue(),
-    isMobile,
-  };
+  const spaConfig: SPAServerConfig = { ...(await buildMainSpaConfig()), isMobile };
 
   const template = await getTemplate(isMobile);
   const seoMeta = await buildSeoMeta(locale, isMobile);
