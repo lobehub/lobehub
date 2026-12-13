@@ -198,12 +198,19 @@ export const agentSteerQueueRouter = router({
    */
   remove: steerQueueWriteProcedure
     .input(ScopeSchema.extend({ cancelDelivery: z.boolean().optional(), id: z.string() }))
-    .mutation(({ input, ctx }) =>
-      withdrawFollowUp(
+    .mutation(async ({ input, ctx }) => {
+      await assertCanUseAgentRunConversation({
+        db: ctx.serverDB,
+        topicId: input.topicId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+
+      return withdrawFollowUp(
         { db: ctx.serverDB, workspaceId: ctx.workspaceId },
         toScope(input, ctx.userId),
         input.id,
         { cancelDelivery: input.cancelDelivery },
-      ),
-    ),
+      );
+    }),
 });

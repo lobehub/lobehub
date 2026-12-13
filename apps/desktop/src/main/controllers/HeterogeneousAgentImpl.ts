@@ -190,13 +190,6 @@ import {
   sendPromptWithAcpSession,
 } from './heterogeneousAgentSession';
 import { appendLoopbackNoProxy, buildInheritedSpawnEnv } from './heterogeneousAgentSpawnEnv';
-import {
-  cancelSteeredMessage,
-  type CancelSteerParams,
-  steerAgentSession,
-  type SteerSessionParams,
-  type SteerSessionResult,
-} from './heterogeneousAgentSteer';
 import { redactPromptArgs } from './redactPromptArgs';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
@@ -1283,7 +1276,7 @@ export default class HeterogeneousAgentCtr {
 
   // ─── File cache ───
 
-  private get fileCacheDir(): string {
+  get fileCacheDir(): string {
     return path.join(this.app.appStoragePath, FILE_CACHE_DIR);
   }
 
@@ -2940,15 +2933,6 @@ export default class HeterogeneousAgentCtr {
    * Throws:
    * - When a CLI process remains active after the bounded SIGKILL escalation.
    */
-  /** Deliver a message into the session's running turn (Follow-up behavior: Steer). */
-  steerSession(params: SteerSessionParams): Promise<SteerSessionResult> {
-    return steerAgentSession(this.sessions.get(params.sessionId), params, this.fileCacheDir);
-  }
-
-  cancelSteer(params: CancelSteerParams) {
-    return cancelSteeredMessage(this.sessions.get(params.sessionId), params);
-  }
-
   async cancelSession(params: CancelSessionParams): Promise<void> {
     const session = this.sessions.get(params.sessionId);
     if (!session) return;
@@ -3009,6 +2993,10 @@ export default class HeterogeneousAgentCtr {
    * Resolves once CC accepted the request; its `stopped` report, the proof,
    * reaches the renderer through the run's own stream.
    */
+  getSession(sessionId: string) {
+    return this.sessions.get(sessionId);
+  }
+
   async stopBackgroundTask({ sessionId, taskId }: StopBackgroundTaskParams): Promise<void> {
     await stopSessionBackgroundTask(this.sessions.get(sessionId), taskId);
   }
