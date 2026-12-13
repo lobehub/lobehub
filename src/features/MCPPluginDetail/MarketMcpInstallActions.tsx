@@ -13,23 +13,33 @@ import { useToolStore } from '@/store/tool';
 import { mcpStoreSelectors } from '@/store/tool/selectors';
 import { pluginSelectors } from '@/store/tool/slices/plugin/selectors';
 
+import { useMcpAutoInstall } from './useMcpAutoInstall';
 import { useStartChatWithMcp } from './useStartChatWithMcp';
 
 interface MarketMcpInstallActionsProps {
   actionLabel?: string;
+  /**
+   * Install on mount (when not installed yet) and open the chat once installed,
+   * for an `?install=1` deep link. An installed server goes straight to the chat.
+   */
+  autoInstall?: boolean;
   haveCloudEndpoint?: boolean;
   identifier?: string;
   /** Display name for the chat chip; falls back to the identifier. */
   name?: string;
+  /** Runs once the auto-install request is decided, so the caller can drop it from the URL. */
+  onAutoInstallHandled?: () => void;
   /** Runs after "Use in chat" navigates away, e.g. to close a hosting modal. */
   onStartChat?: () => void;
 }
 
 export const MarketMcpInstallActions = ({
   actionLabel,
+  autoInstall,
   haveCloudEndpoint,
   identifier,
   name,
+  onAutoInstallHandled,
   onStartChat,
 }: MarketMcpInstallActionsProps) => {
   const { t } = useTranslation(['discover', 'plugin']);
@@ -45,6 +55,7 @@ export const MarketMcpInstallActions = ({
   ]);
 
   const installing = useToolStore(mcpStoreSelectors.isMCPInstalling(identifier ?? ''));
+  const installedListReady = useToolStore((s) => s.isInstalledPluginsInit);
   const startChat = useStartChatWithMcp();
 
   const installPlugin = async () => {
@@ -63,6 +74,20 @@ export const MarketMcpInstallActions = ({
       setIsLoading(false);
     }
   };
+
+  useMcpAutoInstall({
+    allowed: canCreate && canEdit,
+    enabled: autoInstall,
+    identifier,
+    install: installPlugin,
+    installed,
+    name,
+    onHandled: onAutoInstallHandled,
+    onStartChat,
+    // Deciding before the installed list loads would reinstall an installed server.
+    ready: installedListReady && !isAuthLoading,
+    startChat,
+  });
 
   if (!identifier) return null;
 
