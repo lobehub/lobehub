@@ -107,6 +107,7 @@
   "response.ModelContentModerationCooldown": "这次请求因内容安全限制未能使用当前模型及同系列模型。你可以稍后重试，或先使用其他模型。",
   "response.ModelContentModerationCooldownUntil": "当前模型及同系列模型因内容安全限制暂时无法使用，预计于 {{time}} 恢复。你可以先使用其他模型。",
   "response.NoOpenAIAPIKey": "OpenAI API Key 为空或不正确，请添加自定义 OpenAI API Key",
+  "response.OperationAbandonedDeviceStopped": "所在的云设备已停止，这次回复没能完成。已完成的部分会保留，可以继续。",
   "response.PluginApiNotFound": "连接器清单中未定义该 API，请检查请求方法与清单配置是否一致",
   "response.PluginApiParamsError": "工具入参校验未通过，请检查入参与 API 描述是否一致",
   "response.PluginFailToTransformArguments": "工具参数解析失败。你可以重试，或切换到工具调用能力更强的模型后再试",
