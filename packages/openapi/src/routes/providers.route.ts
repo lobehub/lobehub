@@ -177,7 +177,7 @@ ProviderRoutes.get(
   '/:id/remote-models',
   routeDoc({
     data: RemoteModelListSchema,
-    description: `Asks the provider for its model list with the stored credentials, without saving anything. To keep the list, send it to \`POST /models/batch\` with \`action: "upsert"\` and \`source: "remote"\`. A provider that only the user's own device can reach (e.g. a local Ollama) has no browser to relay through and answers an error. Provider failures map to their HTTP status (401 bad key, 429 quota, otherwise 500 `upstream_error`). ${NOT_ADDRESSABLE}`,
+    description: `Asks the provider for its model list with the stored credentials, without saving anything. To keep the list, send it to \`POST /models/batch\` with \`action: "upsert"\` and \`source: "remote"\`. A provider that only the user's own device can reach (e.g. a local Ollama) has no browser to relay through and answers an error. Provider failures map to their HTTP status (401 bad key, 429 quota, otherwise 500 \`upstream_error\`). ${NOT_ADDRESSABLE}`,
     errors: [404],
     operationId: 'providers.listRemoteModels',
     summary: "List the provider's remote models",

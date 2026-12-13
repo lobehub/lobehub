@@ -3804,7 +3804,7 @@ export class Providers extends HeyApiClient {
     /**
      * List the provider's remote models
      *
-     * Asks the provider for its model list with the stored credentials, without saving anything. To keep the list, send it to `POST /models/batch` with `action: "upsert"` and `source: "remote"`. A provider that only the user's own device can reach (e.g. a local Ollama) has no browser to relay through and answers an error. Provider failures map to their HTTP status (401 bad key, 429 quota, otherwise 502). 404 when the id is neither a built-in provider nor a provider configured in the caller's scope (personal, or the `X-Workspace-Id` workspace).
+     * Asks the provider for its model list with the stored credentials, without saving anything. To keep the list, send it to `POST /models/batch` with `action: "upsert"` and `source: "remote"`. A provider that only the user's own device can reach (e.g. a local Ollama) has no browser to relay through and answers an error. Provider failures map to their HTTP status (401 bad key, 429 quota, otherwise 500 `upstream_error`). 404 when the id is neither a built-in provider nor a provider configured in the caller's scope (personal, or the `X-Workspace-Id` workspace).
      *
      * **API key scopes:** `model:read`.
      */

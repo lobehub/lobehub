@@ -23511,10 +23511,6 @@ export type GetApiV1ProvidersByIdRemoteModelsErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
 };
 
 export type GetApiV1ProvidersByIdRemoteModelsError = GetApiV1ProvidersByIdRemoteModelsErrors[keyof GetApiV1ProvidersByIdRemoteModelsErrors];
@@ -38422,10 +38418,6 @@ export type GetApiV1SandboxesByIdFilesErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
 };
 
 export type GetApiV1SandboxesByIdFilesError = GetApiV1SandboxesByIdFilesErrors[keyof GetApiV1SandboxesByIdFilesErrors];
@@ -38504,10 +38496,6 @@ export type GetApiV1SandboxesByIdFilesContentErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
 };
 
 export type GetApiV1SandboxesByIdFilesContentError = GetApiV1SandboxesByIdFilesContentErrors[keyof GetApiV1SandboxesByIdFilesContentErrors];
@@ -38589,10 +38577,6 @@ export type PutApiV1SandboxesByIdFilesContentErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
 };
 
 export type PutApiV1SandboxesByIdFilesContentError = PutApiV1SandboxesByIdFilesContentErrors[keyof PutApiV1SandboxesByIdFilesContentErrors];

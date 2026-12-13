@@ -62780,9 +62780,10 @@ paths:
         /models/batch` with `action: "upsert"` and `source: "remote"`. A
         provider that only the user's own device can reach (e.g. a local Ollama)
         has no browser to relay through and answers an error. Provider failures
-        map to their HTTP status (401 bad key, 429 quota, otherwise 502). 404
-        when the id is neither a built-in provider nor a provider configured in
-        the caller's scope (personal, or the `X-Workspace-Id` workspace).
+        map to their HTTP status (401 bad key, 429 quota, otherwise 500
+        `upstream_error`). 404 when the id is neither a built-in provider nor a
+        provider configured in the caller's scope (personal, or the
+        `X-Workspace-Id` workspace).
 
 
         **API key scopes:** `model:read`.
@@ -62904,21 +62905,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
           description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -100522,21 +100508,6 @@ paths:
               $ref: "#/components/headers/RateLimitRemaining"
             X-RateLimit-Reset:
               $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
       x-required-scopes:
         - device:read
       parameters:
@@ -100703,21 +100674,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
           description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -100897,21 +100853,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
           description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
