@@ -329,13 +329,21 @@ export function bindGatewayClientHandlers(
   // Handle incoming per-session exec relay requests (from `lh device exec` or
   // a remote orchestrator). Opens a dedicated binary WebSocket to the relay
   // and serves one RBEP session on it.
-  client.on('exec_session_open', (request: ExecSessionOpenMessage) => {
+  client.on('exec_session_open', async (request: ExecSessionOpenMessage) => {
     recordRequest();
     // No relay socket is opened, so the requester sees the session never come up.
     if (externalOnly) {
       error(`Refused exec_session_open: ${EXTERNAL_ONLY_REFUSAL}`);
       return;
     }
-    handleExecSessionOpen(client.getGatewayUrl(), request, { error, info });
+    const endActivity = activity?.begin();
+    try {
+      await handleExecSessionOpen(client.getGatewayUrl(), request, { error, info });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      error(`exec_session_open failed: ${reason}`);
+    } finally {
+      endActivity?.();
+    }
   });
 }
