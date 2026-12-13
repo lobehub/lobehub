@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "向量存储空间已用完，这个文件没有进行向量化。升级套餐或删除不再需要的文件以释放空间，然后重试。",
   "FileParsingStatus.chunks.embeddingStatus.success": "当前文本块均已向量化",
   "FileParsingStatus.chunks.embeddings": "向量化",
+  "FileParsingStatus.chunks.status.empty": "0 个分块",
+  "FileParsingStatus.chunks.status.emptyResult": "解析已完成，但没有找到可切分的文字，这个文件暂时无法被检索。它可能是扫描件或纯图片文件，可以转成文字后重新上传，或点击重试。",
   "FileParsingStatus.chunks.status.error": "分块失败",
   "FileParsingStatus.chunks.status.errorResult": "分块失败，请检查后重试。失败原因：",
   "FileParsingStatus.chunks.status.processing": "分块中…",
