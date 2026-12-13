@@ -22,7 +22,10 @@ import {
 } from 'drizzle-orm';
 
 import { agents, chatGroups, messages, topics } from '../../schemas';
-import { topicRunStartedAtColumn } from '../../utils/topicRunStartedAt';
+import {
+  topicLiveMarkerRunStartedAt,
+  topicRunStartedAtColumn,
+} from '../../utils/topicRunStartedAt';
 import { notChannelTopic } from '../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { topicMetadataWithCreator } from '../topicCreator';
@@ -47,19 +50,18 @@ export const LAST_MESSAGE_PREVIEW_LENGTH = 2000;
 // otherwise such a topic could fall off the first page and vanish from the
 // pending group.
 //
-// An `active` (or status-less) topic carrying a `runningOperation` marker ranks
-// with `running`: a run the server started on its own leaves the status
-// `active`, and the client buckets it as running when the run is live (see
-// `isTopicRunningOnServer`). Ranking on the marker alone keeps the sort free of
-// per-row lookups; a stale marker only lifts an idle row within the page. No
-// jsonb null test here — see the note on `TopicModel`.
-export const STATUS_SORT_RANK = sql`CASE
+// An `active` (or status-less) topic whose `runningOperation` marker names a
+// live run ranks with `running`: a run the server started on its own leaves
+// the status `active`, and the client buckets it as running (see
+// `isTopicRunningOnServer`). The liveness check is the list's own
+// (`topicLiveMarkerRunStartedAt`), so a stale marker never lifts an idle row;
+// it compares instead of testing for NULL — see the note on `TopicModel`.
+const statusSortRank = (liveMarkerRunStartedAt: SQL) => sql`CASE
   WHEN ${topics.status} = 'waitingForHuman' THEN 0
   WHEN ${topics.status} = 'failed' THEN 1
   WHEN ${topics.status} = 'unread' THEN 2
   WHEN ${topics.status} = 'running' THEN 3
-  WHEN COALESCE(${topics.status}, 'active') = 'active'
-    AND COALESCE(${topics.metadata} -> 'runningOperation' ->> 'operationId', '') <> '' THEN 3
+  WHEN (${liveMarkerRunStartedAt}) > '-infinity'::timestamptz THEN 3
   WHEN ${topics.status} = 'scheduled' THEN 4
   WHEN ${topics.status} = 'active' THEN 5
   WHEN ${topics.status} = 'completed' THEN 6
@@ -68,9 +70,13 @@ export const STATUS_SORT_RANK = sql`CASE
 
 // Favorites always float to the top; the rest are ordered by the requested
 // strategy. `status` adds the priority bucket before the recency tiebreaker.
-export const buildTopicOrderBy = (topicActivityAt: SQL, sortBy?: TopicQuerySortBy): SQL[] =>
+export const buildTopicOrderBy = (
+  topicActivityAt: SQL,
+  sortBy: TopicQuerySortBy | undefined,
+  liveMarkerRunStartedAt: SQL,
+): SQL[] =>
   sortBy === 'status'
-    ? [desc(topics.favorite), asc(STATUS_SORT_RANK), desc(topicActivityAt)]
+    ? [desc(topics.favorite), asc(statusSortRank(liveMarkerRunStartedAt)), desc(topicActivityAt)]
     : [desc(topics.favorite), desc(topicActivityAt)];
 
 /** The condition a topic's child rows match (see `QueryTopicParams.openedByTopicId`). */
@@ -176,7 +182,7 @@ export const query = async (
 
   const runStartedAtColumn = topicRunStartedAtColumn(ctx.db);
 
-  const orderBy = buildTopicOrderBy(topicActivityAt, sortBy);
+  const orderBy = buildTopicOrderBy(topicActivityAt, sortBy, topicLiveMarkerRunStartedAt(ctx.db));
 
   const detailColumns = withDetails
     ? {

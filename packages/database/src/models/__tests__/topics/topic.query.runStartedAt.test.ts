@@ -202,8 +202,10 @@ describe('TopicModel.query runStartedAt', () => {
   // The by-status sidebar pages with `sortBy: 'status'`; a server-started run
   // the client buckets as running must rank with running, or a page full of
   // scheduled/active rows pushes it off the first page.
-  it('ranks an active topic carrying a run marker with running under status sort', async () => {
-    const marker = { runningOperation: { assistantMessageId: 'm', operationId: 'op-rank' } };
+  it('ranks an active topic with a live run marker with running under status sort', async () => {
+    const marker = (operationId: string) => ({
+      runningOperation: { assistantMessageId: 'm', operationId },
+    });
     await serverDB.insert(topics).values([
       {
         agentId,
@@ -224,10 +226,21 @@ describe('TopicModel.query runStartedAt', () => {
       {
         agentId,
         id: 'r-marker',
-        metadata: marker,
+        metadata: marker('op-rank'),
         status: 'active',
         title: 'm',
         updatedAt: new Date('2023-01-01'),
+        userId,
+      },
+      // A marker whose run is over must not lift the row: it would crowd live
+      // rows off the page while the client buckets it as active.
+      {
+        agentId,
+        id: 'r-stale',
+        metadata: marker('op-rank-done'),
+        status: 'active',
+        title: 'x',
+        updatedAt: new Date('2023-07-01'),
         userId,
       },
       {
@@ -239,10 +252,21 @@ describe('TopicModel.query runStartedAt', () => {
         userId,
       },
     ]);
+    const startedAt = new Date('2026-01-08T00:00:00Z');
+    await serverDB.insert(agentOperations).values([
+      { id: 'op-rank', startedAt, status: 'running', topicId: 'r-marker', userId },
+      { id: 'op-rank-done', startedAt, status: 'completed', topicId: 'r-stale', userId },
+    ]);
 
     const { items } = await topicModel.query({ agentId, sortBy: 'status' });
 
-    expect(items.map((t) => t.id)).toEqual(['r-running', 'r-marker', 'r-sched', 'r-active']);
+    expect(items.map((t) => t.id)).toEqual([
+      'r-running',
+      'r-marker',
+      'r-sched',
+      'r-active',
+      'r-stale',
+    ]);
   });
 
   it('falls back to a fresh marker stamp when no operation row exists', async () => {

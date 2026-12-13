@@ -10,6 +10,64 @@ import { agentOperations, topics } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 
 /**
+ * Start of the live run a server-set `runningOperation` marker names, on a
+ * topic still persisted as `active` (or with no status) — null for any other
+ * row, and for a marker whose run is over or aged out. Shared by
+ * `topicRunStartedAtColumn` and the by-status sort rank, so a row ranks with
+ * `running` exactly when the list reports it as running elsewhere.
+ */
+export const topicLiveMarkerRunStartedAt = (db: LobeChatDatabase) => {
+  // No `IS [NOT] NULL` on the extracted value: with pg_search's bm25 index on
+  // `topics` that shape crashes the planner (see `jsonbNullTest.test.ts`).
+  const markerOperationId = sql`${topics.metadata} -> 'runningOperation' ->> 'operationId'`;
+  // Primary-key lookup of the one operation the marker names, live by the
+  // same rule as `isRunningOperationAlive`: a parked run (waiting on an async
+  // tool or a human) still owns the topic and never ages out; the other live
+  // statuses age out like an abandoned run.
+  const markerStartedAt = db
+    .select({ value: agentOperations.startedAt })
+    .from(agentOperations)
+    .where(
+      and(
+        eq(agentOperations.id, markerOperationId),
+        eq(agentOperations.topicId, topics.id),
+        isNull(agentOperations.parentOperationId),
+        isNotNull(agentOperations.startedAt),
+        or(
+          inArray(agentOperations.status, [
+            ...UNBOUNDED_OPERATION_STATUSES,
+          ] as AgentOperationStatus[]),
+          and(
+            inArray(agentOperations.status, [...LIVE_OPERATION_STATUSES] as AgentOperationStatus[]),
+            gt(
+              agentOperations.createdAt,
+              sql`now() - make_interval(secs => ${ABANDONED_OPERATION_TTL_MS / 1000})`,
+            ),
+          ),
+        ),
+      ),
+    )
+    .limit(1);
+  // No operation row at all behind the marker: `recordStart` can fail
+  // non-fatally while the marker write still lands. Like
+  // `isRunningOperationAlive`, trust the marker's own stamp while it is fresh.
+  // The nested CASE checks the shape before casting — a malformed stamp must
+  // not fail the whole list query.
+  const markerStamp = sql`${topics.metadata} -> 'runningOperation' ->> 'startedAt'`;
+  const markerStampAt = sql`CASE WHEN ${markerStamp} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})$' THEN (${markerStamp})::timestamptz END`;
+  const orphanMarkerStartedAt = sql`CASE
+    WHEN NOT EXISTS (SELECT 1 FROM ${agentOperations} WHERE ${agentOperations.id} = ${markerOperationId})
+      AND ${markerStampAt} > now() - make_interval(secs => ${ABANDONED_OPERATION_TTL_MS / 1000})
+    THEN ${markerStampAt}
+  END`;
+
+  return sql<Date | null>`CASE
+    WHEN COALESCE(${topics.status}, 'active') = 'active' AND COALESCE(${markerOperationId}, '') <> ''
+    THEN COALESCE((${markerStartedAt}), ${orphanMarkerStartedAt})
+  END`;
+};
+
+/**
  * When the topic's current run started, so a list can show a live elapsed
  * clock instead of `updatedAt` (which moves on every message write). Every
  * topic list that renders running rows must select this — a row whose
@@ -59,54 +117,9 @@ export const topicRunStartedAtColumn = (db: LobeChatDatabase) => {
     .limit(1);
   const stampedStartedAt = sql`(${topics.metadata} ->> 'runStartedAt')::timestamptz`;
 
-  // No `IS [NOT] NULL` on the extracted value: with pg_search's bm25 index on
-  // `topics` that shape crashes the planner (see `jsonbNullTest.test.ts`).
-  const markerOperationId = sql`${topics.metadata} -> 'runningOperation' ->> 'operationId'`;
-  // Primary-key lookup of the one operation the marker names, live by the
-  // same rule as `isRunningOperationAlive`: a parked run (waiting on an async
-  // tool or a human) still owns the topic and never ages out; the other live
-  // statuses age out like an abandoned run.
-  const markerStartedAt = db
-    .select({ value: agentOperations.startedAt })
-    .from(agentOperations)
-    .where(
-      and(
-        eq(agentOperations.id, markerOperationId),
-        eq(agentOperations.topicId, topics.id),
-        isNull(agentOperations.parentOperationId),
-        isNotNull(agentOperations.startedAt),
-        or(
-          inArray(agentOperations.status, [
-            ...UNBOUNDED_OPERATION_STATUSES,
-          ] as AgentOperationStatus[]),
-          and(
-            inArray(agentOperations.status, [...LIVE_OPERATION_STATUSES] as AgentOperationStatus[]),
-            gt(
-              agentOperations.createdAt,
-              sql`now() - make_interval(secs => ${ABANDONED_OPERATION_TTL_MS / 1000})`,
-            ),
-          ),
-        ),
-      ),
-    )
-    .limit(1);
-  // No operation row at all behind the marker: `recordStart` can fail
-  // non-fatally while the marker write still lands. Like
-  // `isRunningOperationAlive`, trust the marker's own stamp while it is fresh.
-  // The nested CASE checks the shape before casting — a malformed stamp must
-  // not fail the whole list query.
-  const markerStamp = sql`${topics.metadata} -> 'runningOperation' ->> 'startedAt'`;
-  const markerStampAt = sql`CASE WHEN ${markerStamp} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})$' THEN (${markerStamp})::timestamptz END`;
-  const orphanMarkerStartedAt = sql`CASE
-    WHEN NOT EXISTS (SELECT 1 FROM ${agentOperations} WHERE ${agentOperations.id} = ${markerOperationId})
-      AND ${markerStampAt} > now() - make_interval(secs => ${ABANDONED_OPERATION_TTL_MS / 1000})
-    THEN ${markerStampAt}
-  END`;
-
   return sql<Date | null>`CASE
     WHEN ${topics.status} = 'running' THEN COALESCE((${operationStartedAt}), ${stampedStartedAt})
-    WHEN COALESCE(${topics.status}, 'active') = 'active' AND COALESCE(${markerOperationId}, '') <> '' THEN COALESCE((${markerStartedAt}), ${orphanMarkerStartedAt})
-    ELSE NULL
+    ELSE ${topicLiveMarkerRunStartedAt(db)}
   END`
     .mapWith(agentOperations.startedAt)
     .as('run_started_at');
