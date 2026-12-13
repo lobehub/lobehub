@@ -4,7 +4,9 @@
  *
  * The web crawler's HTML → markdown worker
  * (`packages/web-crawler/src/utils/htmlToMarkdownWorker.ts`) is built into the same directory as
- * `htmlToMarkdownWorker.mjs`, so it ships wherever the file-parse worker does.
+ * `htmlToMarkdownWorker.mjs`, so it ships wherever the file-parse worker does. So are the chat PDF
+ * export worker (`pdfExportWorker.mjs`) and the document headless editor worker
+ * (`headlessEditorWorker.mjs`).
  *
  * Every parser (pdfjs and its fake worker, mammoth, xlsx, officeparser, word-extractor, papaparse)
  * is inlined, so the artifact needs no `node_modules` next to it and travels by plain file copy:
@@ -30,6 +32,8 @@ const HTML_PARSE_WORKER_ENTRY = 'packages/web-crawler/src/utils/htmlToMarkdownWo
 const HTML_PARSE_WORKER_FILENAME = 'htmlToMarkdownWorker.mjs';
 const PDF_EXPORT_WORKER_ENTRY = 'apps/server/src/services/pdfExport/worker.ts';
 const PDF_EXPORT_WORKER_FILENAME = 'pdfExportWorker.mjs';
+const HEADLESS_EDITOR_WORKER_ENTRY = 'apps/server/src/services/headlessEditorWorker/worker.ts';
+const HEADLESS_EDITOR_WORKER_FILENAME = 'headlessEditorWorker.mjs';
 
 interface BuildOptions {
   outdir?: string;
@@ -134,6 +138,52 @@ const smokeCheckPdfExportWorker = async (workerPath: string) => {
   }
 };
 
+/**
+ * Sends one job to a fresh thread of the long-lived headless editor worker and returns its answer.
+ */
+const runHeadlessEditorWorkerOnce = (workerPath: string, job: unknown) =>
+  new Promise<any>((resolve, reject) => {
+    const worker = new Worker(workerPath, { env: {}, execArgv: [] });
+    worker.on('message', (value) => {
+      resolve(value);
+      void worker.terminate();
+    });
+    worker.on('error', reject);
+    worker.on('exit', () => reject(new Error('worker exited without a result')));
+    worker.postMessage({ id: 1, job });
+  });
+
+/**
+ * Converts Markdown with the page plugins (a heading list item needs RichListDocumentPlugin) and
+ * applies a LiteXML edit: proves the editor, its plugins and the LiteXML runtime are all inside
+ * the file.
+ */
+const smokeCheckHeadlessEditorWorker = async (workerPath: string) => {
+  const markdown = await runHeadlessEditorWorkerOnce(workerPath, {
+    content: '# Smoke\n\n1. ## Heading item\n2. headless editor worker smoke\n',
+    kind: 'markdownToSnapshot',
+  });
+  if (
+    markdown.type !== 'result' ||
+    !markdown.value.content.includes('headless editor worker smoke') ||
+    !JSON.stringify(markdown.value.editorData).includes('"listHeading":"h2"')
+  ) {
+    throw new Error(
+      `headless editor markdown job failed: ${JSON.stringify(markdown).slice(0, 500)}`,
+    );
+  }
+  const edited = await runHeadlessEditorWorkerOnce(workerPath, {
+    kind: 'applyLiteXML',
+    params: {
+      editorData: markdown.value.editorData,
+      operations: [{ action: 'remove', id: markdown.value.editorData.root.children[0].id }],
+    },
+  });
+  if (edited.type !== 'result' || edited.value.content.includes('# Smoke')) {
+    throw new Error(`headless editor LiteXML job failed: ${JSON.stringify(edited).slice(0, 500)}`);
+  }
+};
+
 export const buildFileParseWorker = async ({
   outdir = FILE_PARSE_WORKER_OUTDIR,
 }: BuildOptions = {}) => {
@@ -151,6 +201,7 @@ export const buildFileParseWorker = async ({
     conditions: ['node'],
     entryPoints: {
       fileParseWorker: FILE_PARSE_WORKER_ENTRY,
+      headlessEditorWorker: HEADLESS_EDITOR_WORKER_ENTRY,
       htmlToMarkdownWorker: HTML_PARSE_WORKER_ENTRY,
       pdfExportWorker: PDF_EXPORT_WORKER_ENTRY,
     },
@@ -166,10 +217,12 @@ export const buildFileParseWorker = async ({
   const workerPath = path.join(outdir, FILE_PARSE_WORKER_FILENAME);
   const htmlWorkerPath = path.join(outdir, HTML_PARSE_WORKER_FILENAME);
   const pdfWorkerPath = path.join(outdir, PDF_EXPORT_WORKER_FILENAME);
+  const headlessEditorWorkerPath = path.join(outdir, HEADLESS_EDITOR_WORKER_FILENAME);
   await smokeCheckFileParseWorker(workerPath);
   await smokeCheckHtmlParseWorker(htmlWorkerPath);
   await smokeCheckPdfExportWorker(pdfWorkerPath);
-  for (const built of [workerPath, htmlWorkerPath, pdfWorkerPath]) {
+  await smokeCheckHeadlessEditorWorker(headlessEditorWorkerPath);
+  for (const built of [workerPath, htmlWorkerPath, pdfWorkerPath, headlessEditorWorkerPath]) {
     const { size } = await stat(built);
     console.info(`[file-parse-worker] built ${built} (${(size / 1024 / 1024).toFixed(1)} MiB)`);
   }
