@@ -1126,6 +1126,52 @@ export class ConnectorModel {
   };
 }
 
+/**
+ * Every Composio connector row, in any user's and any workspace's scope, that
+ * names this account.
+ *
+ * Use when:
+ * - an ingress with no caller session (the OAuth callback, the Composio webhook,
+ *   a reconcile sweep) has to find the row a connected account belongs to
+ *
+ * Expects:
+ * - `composioAccountId` is the Composio account id stored at link time in
+ *   `metadata.composio.connectedAccountId`
+ *
+ * Returns:
+ * - one entry per matching row, with the scope fields needed to build a
+ *   {@link ConnectorModel} for it (`userId` + `workspaceId`) and its `agentId`,
+ *   so an agent-bound connection is updated as itself and never as a base row
+ *
+ * Unlike {@link ConnectorModel.queryComposioAccountHolders} this is deliberately
+ * unscoped: the account id is the only fact such an ingress has, and the row it
+ * names is exactly the one to write. Callers must not widen it into "which rows
+ * may this user see" — it answers "which rows hold this account", and the write
+ * that follows is a status projection of the remote account.
+ */
+export const queryComposioAccountHoldersEverywhere = async (
+  db: LobeChatDatabase,
+  composioAccountId: string,
+): Promise<
+  Pick<
+    UserConnectorItem,
+    'agentId' | 'id' | 'identifier' | 'metadata' | 'name' | 'userId' | 'workspaceId'
+  >[]
+> =>
+  db
+    .select({
+      agentId: userConnectors.agentId,
+      id: userConnectors.id,
+      identifier: userConnectors.identifier,
+      metadata: userConnectors.metadata,
+      name: userConnectors.name,
+      userId: userConnectors.userId,
+      workspaceId: userConnectors.workspaceId,
+    })
+    .from(userConnectors)
+    .where(sql`${userConnectors.metadata} -> 'composio' ->> 'connectedAccountId' = ${composioAccountId}`)
+    .orderBy(asc(userConnectors.id));
+
 // ── Private helpers ───────────────────────────────────────────────────────────
 
 const toComposioConnectorReference = ({
