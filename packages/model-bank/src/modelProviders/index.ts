@@ -87,6 +87,7 @@ import VLLMProvider from './vllm';
 import VolcengineProvider from './volcengine';
 import VolcengineCodingPlanProvider from './volcengineCodingPlan';
 import WenxinProvider from './wenxin';
+import WowRouterProvider from './wowrouter';
 import XAIProvider from './xai';
 import XiaomiMiMoProvider from './xiaomimimo';
 import XinferenceProvider from './xinference';
@@ -237,6 +238,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   OpenCodeZenProvider,
   OpenCodeCodingPlanProvider,
   StraicoProvider,
+  WowRouterProvider,
   LongCatProvider,
   MagpieProvider,
   StreamLakeProvider,
@@ -412,6 +414,7 @@ export { default as VLLMProviderCard } from './vllm';
 export { default as VolcengineProviderCard } from './volcengine';
 export { default as VolcengineCodingPlanProviderCard } from './volcengineCodingPlan';
 export { default as WenxinProviderCard } from './wenxin';
+export { default as WowRouterProviderCard } from './wowrouter';
 export { default as XAIProviderCard } from './xai';
 export { default as XiaomiMiMoProviderCard } from './xiaomimimo';
 export { default as XinferenceProviderCard } from './xinference';
