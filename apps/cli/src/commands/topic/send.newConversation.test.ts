@@ -9,7 +9,7 @@ const { client, mockGetTrpcClient, mockResolveLocalDeviceId } = vi.hoisted(() =>
   client: {
     agentSteerQueue: { append: { mutate: vi.fn() } },
     aiAgent: { execAgent: { mutate: vi.fn() } },
-    device: { listDevices: { query: vi.fn() } },
+    device: { listDevices: { query: vi.fn() }, wakeManagedDevice: { mutate: vi.fn() } },
     topic: { getTopicDetail: { query: vi.fn() } },
   },
   mockGetTrpcClient: vi.fn(),
@@ -51,6 +51,13 @@ describe('sending into a new conversation', () => {
     client.device.listDevices.query.mockResolvedValue([
       { deviceId: 'dev-mac', online: true },
       { deviceId: 'dev-off', online: false },
+      {
+        deviceId: 'dev-cloud',
+        identitySource: 'managed-cloud-device',
+        managedPhase: 'suspended',
+        online: false,
+        scope: 'personal',
+      },
     ]);
     mockResolveLocalDeviceId.mockReturnValue('dev-mac');
     logged = [];
@@ -159,6 +166,56 @@ describe('sending into a new conversation', () => {
     expect(exit).toHaveBeenCalledTimes(2);
     expect(errorLogged()).toContain('"dev-off" is not online');
     expect(errorLogged()).toContain('"dev-gone" was not found');
+  });
+
+  describe('a sleeping cloud device', () => {
+    it('opens the conversation on it and leaves the wake to the server', async () => {
+      await run('topic', 'send', '--new', '-c', 'Run the suite', '--device', 'dev-cloud', '--json');
+
+      // Woken by the server once it routes the run there, never before it
+      // refuses a run it would not send to the device.
+      expect(client.device.wakeManagedDevice.mutate).not.toHaveBeenCalled();
+      expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ deviceId: 'dev-cloud', requireDevice: true }),
+      );
+      expect(exit).not.toHaveBeenCalled();
+      expect(JSON.parse(logged[0])).toMatchObject({
+        delivery: 'created',
+        deviceAsleep: 'dev-cloud',
+        topicId: 'tpc-new',
+      });
+    });
+
+    it('says the device is asleep and starts with the run', async () => {
+      await run('message', 'send', '-c', 'Run the suite', '--device', 'dev-cloud');
+
+      expect(logged.join('\n')).toContain(
+        'dev-cloud is asleep; it is woken when the run is routed to it',
+      );
+    });
+
+    it('refuses a cloud device that cannot be woken', async () => {
+      client.device.listDevices.query.mockResolvedValue([
+        {
+          deviceId: 'dev-cloud',
+          identitySource: 'managed-cloud-device',
+          managedPhase: 'failed',
+          online: false,
+        },
+      ]);
+
+      await run('topic', 'send', '--new', '-c', 'x', '--device', 'dev-cloud');
+
+      expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(errorLogged()).toContain('is failed and cannot be woken');
+    });
+
+    it('marks nothing for a device that is already online', async () => {
+      await run('topic', 'send', '--new', '-c', 'x', '--device', 'dev-mac', '--json');
+
+      expect(JSON.parse(logged[0])).not.toHaveProperty('deviceAsleep');
+    });
   });
 
   // ROOT CAUSE:
