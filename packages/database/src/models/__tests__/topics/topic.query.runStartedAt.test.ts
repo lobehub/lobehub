@@ -68,4 +68,51 @@ describe('TopicModel.query runStartedAt', () => {
     // A stamp left behind by a finished run must not resurrect a timer.
     expect(byId['t-done'].runStartedAt).toBeNull();
   });
+
+  // Regression: a run the server starts on its own (`lh topic send`, an API
+  // call) sets only the topic's `runningOperation` marker; the `running`
+  // status is written by a client that follows the run. The sidebar showed no
+  // spinner for such a topic until the user opened it.
+  it('reports a live run named by the marker of a topic still persisted as active', async () => {
+    const marker = (operationId: string) => ({
+      runningOperation: { assistantMessageId: 'msg', operationId },
+    });
+    await serverDB.insert(topics).values([
+      { agentId, id: 't-live', metadata: marker('op-live'), status: 'active', title: 'live', userId },
+      { agentId, id: 't-null', metadata: marker('op-null'), title: 'null status', userId },
+      { agentId, id: 't-ended', metadata: marker('op-ended'), status: 'active', title: 'ended', userId },
+      { agentId, id: 't-stale', metadata: marker('op-stale'), status: 'active', title: 'stale', userId },
+      { agentId, id: 't-gone', metadata: marker('op-missing'), status: 'active', title: 'gone', userId },
+      { agentId, id: 't-unread', metadata: marker('op-unread'), status: 'unread', title: 'unread', userId },
+      { agentId, id: 't-idle', status: 'active', title: 'idle', userId },
+    ]);
+    const startedAt = new Date('2026-01-08T00:00:00Z');
+    await serverDB.insert(agentOperations).values([
+      { id: 'op-live', startedAt, status: 'running', topicId: 't-live', userId },
+      { id: 'op-null', startedAt, status: 'running', topicId: 't-null', userId },
+      { id: 'op-ended', startedAt, status: 'completed', topicId: 't-ended', userId },
+      {
+        createdAt: new Date(Date.now() - 7 * 60 * 60 * 1000),
+        id: 'op-stale',
+        startedAt,
+        status: 'running',
+        topicId: 't-stale',
+        userId,
+      },
+      { id: 'op-unread', startedAt, status: 'running', topicId: 't-unread', userId },
+    ]);
+
+    const { items } = await topicModel.query({ agentId });
+    const byId = Object.fromEntries(items.map((t) => [t.id, t]));
+
+    expect(byId['t-live'].runStartedAt).toEqual(startedAt);
+    expect(byId['t-null'].runStartedAt).toEqual(startedAt);
+    // A marker whose run is over, aged out, or unknown is not a live run.
+    expect(byId['t-ended'].runStartedAt).toBeNull();
+    expect(byId['t-stale'].runStartedAt).toBeNull();
+    expect(byId['t-gone'].runStartedAt).toBeNull();
+    // Attention statuses keep their own meaning.
+    expect(byId['t-unread'].runStartedAt).toBeNull();
+    expect(byId['t-idle'].runStartedAt).toBeNull();
+  });
 });

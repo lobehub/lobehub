@@ -49,6 +49,11 @@ export class PendingTopicStatusWrites {
       if (source === 'server') this.#writes.delete(item.id);
       return item;
     }
+    // The row predates the write, so its live-run signal does too: a local
+    // run end must not leave the row reading as running elsewhere
+    // (`isTopicRunningOnServer`).
+    if (pending.status !== 'running' && item.runStartedAt != null)
+      return { ...item, runStartedAt: null, status: pending.status };
     return { ...item, status: pending.status };
   };
 

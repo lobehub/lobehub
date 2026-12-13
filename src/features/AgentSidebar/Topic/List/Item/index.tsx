@@ -4,6 +4,7 @@ import { formatElapsedClockTime } from '@lobechat/utils';
 import {
   getTopicMetadataWorkingDirectoryEffectivePath,
   getTopicMetadataWorkingDirectorySourcePath,
+  isTopicRunningOnServer,
 } from '@lobechat/utils/client/topic';
 import {
   createStaticStyles,
@@ -383,7 +384,9 @@ const TopicItemRow = memo<TopicItemRowProps>(
     }, []);
 
     const isFailed = status === 'failed';
-    const isRunning = status === 'running';
+    // A run started elsewhere (CLI, another device or tab) may only carry the
+    // server's run marker while the persisted status is still `active`.
+    const isRunning = isTopicRunningOnServer({ metadata, runStartedAt, status });
     const isScheduled = status === 'scheduled';
     const isWaitingForHuman = status === 'waitingForHuman';
     // Post-visible-output tail: the user-visible answer is complete but the run

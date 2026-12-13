@@ -18,6 +18,26 @@ describe('PendingTopicStatusWrites', () => {
     expect(writes.apply(row('running'), 'server').status).toBe('unread');
   });
 
+  // A stale read of a run this tab just ended must not keep the row running
+  // through the server's live-run signal (`isTopicRunningOnServer`).
+  it('drops the live-run signal of a fetched row that predates a terminal pin', () => {
+    const writes = new PendingTopicStatusWrites();
+    writes.pin('topic-1', 'active');
+
+    const fetched = { ...row('running'), runStartedAt: '2026-01-01T00:00:00Z' } as ChatTopic;
+
+    expect(writes.apply(fetched, 'server')).toMatchObject({ runStartedAt: null, status: 'active' });
+  });
+
+  it('keeps the run start under a running pin', () => {
+    const writes = new PendingTopicStatusWrites();
+    writes.pin('topic-1', 'running');
+
+    const fetched = { ...row('active'), runStartedAt: '2026-01-01T00:00:00Z' } as ChatTopic;
+
+    expect(writes.apply(fetched, 'server').runStartedAt).toBe('2026-01-01T00:00:00Z');
+  });
+
   it('drops the pin once a server row confirms it', () => {
     const writes = new PendingTopicStatusWrites();
     writes.pin('topic-1', 'unread');

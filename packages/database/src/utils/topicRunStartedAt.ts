@@ -1,5 +1,6 @@
-import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 
+import { ABANDONED_OPERATION_TTL_MS } from '../models/topic/runningOperation';
 import { agentOperations, topics } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 
@@ -10,7 +11,7 @@ import type { LobeChatDatabase } from '../type';
  * persisted status is `running` but which lacks it shows a spinner with no
  * timer whenever the client holds no local operation for the topic.
  *
- * Resolution order:
+ * Resolution order for a topic persisted as `running`:
  * 1. The latest *top-level* running operation is the current run:
  *    sub-operations (callAgent) would restart the clock at their own spawn
  *    time, and an abandoned `running` row from a crashed earlier run sorts
@@ -22,6 +23,15 @@ import type { LobeChatDatabase } from '../type';
  *    `metadata.runStartedAt` by the status write that claims the topic (see
  *    `TopicModel.update`). The operation row wins when both exist: it is the
  *    server's own record of the run, while the stamp is a client-reported time.
+ *
+ * A topic still persisted as `active` can be running too: the `running` status
+ * is written by the client that starts or follows a run, so a run the server
+ * starts on its own (`lh topic send`, an API call, a wake-up) only sets the
+ * topic's `metadata.runningOperation` marker until some client opens it. For
+ * those rows the column is the start of the operation the marker names, and
+ * only while that operation is a live top-level run — a marker a killed
+ * process left behind ages out like it does for `isRunningOperationAlive`.
+ * Clients read a non-null value on an `active` row as "running elsewhere".
  *
  * CASE-gated so only rows that are actually running pay for the lookup — and
  * a stale running op (or stamp) under a finished topic can't resurrect a timer.
@@ -42,7 +52,31 @@ export const topicRunStartedAtColumn = (db: LobeChatDatabase) => {
     .limit(1);
   const stampedStartedAt = sql`(${topics.metadata} ->> 'runStartedAt')::timestamptz`;
 
-  return sql<Date | null>`CASE WHEN ${topics.status} = 'running' THEN COALESCE((${operationStartedAt}), ${stampedStartedAt}) ELSE NULL END`
+  const markerOperationId = sql`${topics.metadata} -> 'runningOperation' ->> 'operationId'`;
+  // Primary-key lookup of the one operation the marker names.
+  const markerStartedAt = db
+    .select({ value: agentOperations.startedAt })
+    .from(agentOperations)
+    .where(
+      and(
+        eq(agentOperations.id, markerOperationId),
+        eq(agentOperations.topicId, topics.id),
+        eq(agentOperations.status, 'running'),
+        isNull(agentOperations.parentOperationId),
+        isNotNull(agentOperations.startedAt),
+        gt(
+          agentOperations.createdAt,
+          sql`now() - make_interval(secs => ${ABANDONED_OPERATION_TTL_MS / 1000})`,
+        ),
+      ),
+    )
+    .limit(1);
+
+  return sql<Date | null>`CASE
+    WHEN ${topics.status} = 'running' THEN COALESCE((${operationStartedAt}), ${stampedStartedAt})
+    WHEN COALESCE(${topics.status}, 'active') = 'active' AND ${markerOperationId} IS NOT NULL THEN (${markerStartedAt})
+    ELSE NULL
+  END`
     .mapWith(agentOperations.startedAt)
     .as('run_started_at');
 };
