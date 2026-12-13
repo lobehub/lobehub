@@ -150,6 +150,39 @@ describe('BatchIngester', () => {
     }
   });
 
+  it('keeps retrying the head batch through a server outage until it recovers', async () => {
+    // The edge returns its HTML error page while the app's pods fail readiness;
+    // the tRPC client surfaces that as a JSON parse error. Such an outage lasts
+    // tens of seconds, longer than the default ~16s schedule waited.
+    const htmlPage = new SyntaxError(`Unexpected token '<', "<!DOCTYPE "... is not valid JSON`);
+    const ingest = vi.fn<IngestSink['ingest']>();
+    for (let i = 0; i < 9; i++) ingest.mockRejectedValueOnce(htmlPage);
+    ingest.mockResolvedValue({ accepted: true });
+    const ingester = new BatchIngester({ finish: vi.fn(), ingest });
+    ingester.push(makeEvent(1));
+
+    const drained = ingester.drain();
+    const assertion = expect(drained).resolves.toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await assertion;
+    expect(ingest).toHaveBeenCalledTimes(10);
+  });
+
+  it('stops retrying a server outage after the outage budget', async () => {
+    const ingest = vi
+      .fn<IngestSink['ingest']>()
+      .mockRejectedValue(Object.assign(new Error('bad gateway'), { data: { httpStatus: 502 } }));
+    const ingester = new BatchIngester({ finish: vi.fn(), ingest });
+    ingester.push(makeEvent(1));
+
+    const drained = ingester.drain();
+    const assertion = expect(drained).rejects.toThrow('bad gateway');
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    await assertion;
+    expect(ingest.mock.calls.length).toBeGreaterThan(6);
+    expect(ingest.mock.calls.length).toBeLessThan(20);
+  });
+
   it('splits a synchronous burst into MAX_BATCH-sized batches in order', async () => {
     const batches: number[][] = [];
     const sink: IngestSink = {

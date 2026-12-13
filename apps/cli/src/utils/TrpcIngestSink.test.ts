@@ -39,6 +39,35 @@ describe('heterogeneous completion delivery', () => {
     });
   });
 
+  it('waits out an edge error page for minutes, not seconds', async () => {
+    vi.useFakeTimers();
+    const { mutate, sink } = setup();
+    const htmlPage = new SyntaxError(`Unexpected token '<', "<!DOCTYPE "... is not valid JSON`);
+    // Eight failures span ~43s — past the old 7-attempt cap, well inside the budget.
+    for (let i = 0; i < 8; i++) mutate.mockRejectedValueOnce(htmlPage);
+    mutate.mockResolvedValueOnce({ success: true });
+    const completed = sink.finish({ result: 'success', sessionId: 'session' });
+    const assertion = expect(completed).resolves.toBeUndefined();
+    await vi.runAllTimersAsync();
+    await assertion;
+    expect(mutate).toHaveBeenCalledTimes(9);
+  });
+
+  it('gives up on an edge error page once the outage budget is spent', async () => {
+    vi.useFakeTimers();
+    const { mutate, sink } = setup();
+    mutate.mockRejectedValue(
+      new SyntaxError(`Unexpected token '<', "<!DOCTYPE "... is not valid JSON`),
+    );
+    const completed = sink.finish({ result: 'success' });
+    const assertion = expect(completed).rejects.toThrow('is not valid JSON');
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    await assertion;
+    const calls = mutate.mock.calls.length;
+    expect(calls).toBeGreaterThan(10);
+    expect(calls).toBeLessThan(20);
+  });
+
   it('does not retry an authorization rejection', async () => {
     const { mutate, sink } = setup();
     const error = Object.assign(new Error('Denied'), { data: { code: 'UNAUTHORIZED' } });

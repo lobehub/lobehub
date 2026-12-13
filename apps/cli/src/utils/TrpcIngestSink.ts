@@ -6,10 +6,16 @@ import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 import { isToolCallIdTooLongMessage } from '@lobechat/utils/toolCallIdIssue';
 
 import type { TrpcClient } from '../api/client';
-import { type IngestAck, type IngestSink, IngestTerminalError } from './BatchIngester';
+import {
+  type IngestAck,
+  type IngestSink,
+  IngestTerminalError,
+  OUTAGE_RETRY_BUDGET_MS,
+} from './BatchIngester';
 import { CoalescingBatchIngester } from './CoalescingBatchIngester';
 import { log } from './logger';
 import { MaskingBatchIngester, SecretMasker } from './secretMasker';
+import { isServerOutageError } from './serverOutage';
 
 /**
  * `IngestSink` implementation that forwards batches to the server via tRPC
@@ -64,20 +70,22 @@ export class TrpcIngestSink implements IngestSink {
     // A native process may exit while the backend is restarting. Retain this
     // exact terminal receipt until acknowledged; never launch the agent again.
     // Bounded, in-memory retry only: this does not survive killing the wrapper.
+    // A server outage (5xx, or an edge error page) is waited out for minutes,
+    // like the event upload before it; anything else keeps the short schedule.
+    const startedAt = Date.now();
     for (let attempt = 0; ; attempt++) {
       try {
         await this.client.aiAgent.heteroFinish.mutate(receipt);
         return;
       } catch (error) {
         const code = (error as { data?: { code?: string } } | null)?.data?.code;
-        if (
-          attempt >= 6 ||
-          (code && !['INTERNAL_SERVER_ERROR', 'TIMEOUT', 'SERVICE_UNAVAILABLE'].includes(code))
-        )
-          throw error;
-        await new Promise<void>((resolve) =>
-          setTimeout(resolve, Math.min(500 * 2 ** attempt, 8000)),
-        );
+        const outage = isServerOutageError(error);
+        const waitMs = Math.min(500 * 2 ** attempt, outage ? 15_000 : 8000);
+        const outOfRetries = outage
+          ? Date.now() - startedAt + waitMs > OUTAGE_RETRY_BUDGET_MS
+          : attempt >= 6 || !!code;
+        if (outOfRetries) throw error;
+        await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
       }
     }
   }

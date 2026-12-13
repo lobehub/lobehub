@@ -1,6 +1,8 @@
 import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 import { delay } from 'es-toolkit';
 
+import { isServerOutageError } from './serverOutage';
+
 /**
  * Server verdict on one batch. `accepted: false` means the server took the
  * batch and threw it away — the operation is over on its side — so the events
@@ -60,6 +62,14 @@ const MAX_BATCH = 50;
  */
 const FLUSH_INTERVAL_MS = 100;
 const MAX_RETRIES = 5;
+/**
+ * How long a batch keeps retrying while the server is down (5xx, or an edge
+ * error page instead of a response). Pods failing readiness or restarting take
+ * tens of seconds to a few minutes to come back; the default ~16s schedule
+ * gave up first and lost the finished run's final reply.
+ */
+export const OUTAGE_RETRY_BUDGET_MS = 3 * 60_000;
+const OUTAGE_MAX_DELAY_MS = 15_000;
 
 /** A send failure retrying cannot fix: the stream fails at once instead of being retried. */
 export class IngestTerminalError extends Error {
@@ -214,7 +224,8 @@ export class BatchIngester {
 
   private async sendWithRetry(batch: AgentStreamEvent[]): Promise<void> {
     let retryDelayMs = 500;
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const startedAt = Date.now();
+    for (let attempt = 0; ; attempt++) {
       if (this.fatalError) throw this.fatalError;
       try {
         const ack = await this.sink.ingest(batch);
@@ -231,9 +242,13 @@ export class BatchIngester {
           this.fail(error);
           throw error;
         }
-        if (attempt === MAX_RETRIES) throw error;
+        const outage = isServerOutageError(error);
+        const outOfRetries = outage
+          ? Date.now() - startedAt + retryDelayMs > OUTAGE_RETRY_BUDGET_MS
+          : attempt >= MAX_RETRIES;
+        if (outOfRetries) throw error;
         await delay(retryDelayMs);
-        retryDelayMs = Math.min(retryDelayMs * 2, 8_000);
+        retryDelayMs = Math.min(retryDelayMs * 2, outage ? OUTAGE_MAX_DELAY_MS : 8_000);
       }
     }
   }
