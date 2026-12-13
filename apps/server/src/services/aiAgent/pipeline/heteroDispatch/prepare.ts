@@ -5,6 +5,7 @@ import {
   buildHeterogeneousSystemPrompt,
   CLAUDE_CODE_ENTRYPOINT_ENV,
   collectHeteroAttachedFiles,
+  formatRunIdentityContext,
   isLocalHeterogeneousType,
   isLocalRuntimeHeterogeneousType,
   resolveClaudeCodeEntrypoint,
@@ -68,6 +69,7 @@ export const prepareHeteroRun = async (
     | 'appContext'
     | 'assistantMessageId'
     | 'prompt'
+    | 'resolvedAgentId'
     | 'shareGate'
     | 'topicId'
     | 'userMessageId'
@@ -358,6 +360,13 @@ export const prepareHeteroRun = async (
     viewedTaskContext,
     viewedGoalContext,
     selectionContext,
+    // Which conversation, agent and workspace this is: the same ids the run
+    // exports as `LOBEHUB_*`, which the agent cannot see without a tool call.
+    formatRunIdentityContext({
+      agentId: ctx.resolvedAgentId,
+      topicId,
+      workspaceId: deps.workspaceId,
+    }),
     // When the user sent this turn, in their timezone: the CLI's own clock is
     // the machine's, which need not be where the user is.
     formatSentAtTag(userMessageMetadata?.sentAt),

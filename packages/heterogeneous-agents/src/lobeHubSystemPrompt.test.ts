@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildHeterogeneousSystemPrompt,
   computerUsePrompt,
+  formatRunIdentityContext,
   lobeHubIdentityPrompt,
   persistentTerminalPrompt,
   remoteViewerFilePrompt,
@@ -71,5 +72,41 @@ describe('shareVisitorContextPrompt', () => {
   it('says the writer is a visitor, not the owner, and how to deliver files', () => {
     expect(shareVisitorContextPrompt).toContain('not the owner of this machine');
     expect(shareVisitorContextPrompt).toContain('lh work create --file <path>');
+  });
+});
+
+describe('formatRunIdentityContext', () => {
+  it('names the topic, agent and workspace and the env vars that carry them', () => {
+    const context = formatRunIdentityContext({
+      agentId: 'agt_OkjJiXev6Vo5',
+      topicId: 'tpc_uEKm2Nhn25ZJ',
+      workspaceId: 'mN7DPV5fbTbrFEET',
+    });
+
+    expect(context).toBe(
+      '<lobehub_run topic_id="tpc_uEKm2Nhn25ZJ" agent_id="agt_OkjJiXev6Vo5" workspace_id="mN7DPV5fbTbrFEET" />\n' +
+        'The ids above identify the LobeHub conversation (topic) this message belongs to, you, the agent answering it and the workspace the conversation belongs to. ' +
+        'They are the values of `LOBEHUB_TOPIC_ID`, `LOBEHUB_AGENT_ID`, `LOBEHUB_WORKSPACE_ID` in your environment, so use them directly instead of looking yourself up.',
+    );
+  });
+
+  it('leaves out an id the run does not carry rather than naming its variable', () => {
+    const context = formatRunIdentityContext({ topicId: 'tpc_1', workspaceId: null });
+
+    expect(context).toContain('<lobehub_run topic_id="tpc_1" />');
+    expect(context).toContain('identify the LobeHub conversation (topic) this message belongs to.');
+    expect(context).not.toContain('LOBEHUB_AGENT_ID');
+    expect(context).not.toContain('LOBEHUB_WORKSPACE_ID');
+  });
+
+  it('adds nothing without a topic id', () => {
+    expect(formatRunIdentityContext(undefined)).toBeUndefined();
+    expect(formatRunIdentityContext({ agentId: 'agt_1', topicId: '  ' })).toBeUndefined();
+  });
+
+  it('escapes attribute values', () => {
+    expect(formatRunIdentityContext({ topicId: 'tpc_"<x>&' })).toContain(
+      'topic_id="tpc_&quot;&lt;x&gt;&amp;"',
+    );
   });
 });

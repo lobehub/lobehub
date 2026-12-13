@@ -2,6 +2,7 @@
 
 import type * as LobeChatConst from '@lobechat/const';
 import { HeterogeneousAgentSessionErrorCode } from '@lobechat/electron-client-ipc';
+import { formatRunIdentityContext } from '@lobechat/heterogeneous-agents';
 import type { ChatTopicMetadata, HeterogeneousProviderConfig } from '@lobechat/types';
 import { ThreadStatus } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -43,6 +44,10 @@ import {
   flushFakeTimers,
   setupIpcCapture,
 } from './heterogeneousAgentExecutor.testUtils';
+
+/** The `<lobehub_run>` block every local run with `defaultParams` closes its turn context with. */
+const RUN_IDENTITY = formatRunIdentityContext({ agentId: 'agent-1', topicId: 'topic-1' })!;
+const withRunIdentity = (context: string) => `${context}\n\n${RUN_IDENTITY}`;
 
 // ─── Mocks ───
 
@@ -1838,7 +1843,7 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
         operationId: 'op-1',
         prompt: 'test prompt',
         sessionId: 'ipc-sess-1',
-        systemContext: undefined,
+        systemContext: RUN_IDENTITY,
         // Keys the run's in-app browser session (`topic:<topicId>`) in the main process.
         topicId: 'topic-1',
         workspaceId: undefined,
@@ -1860,7 +1865,9 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
 
       await executeHeterogeneousAgent(get, params);
 
-      expect(mockSendPrompt.mock.calls[0][0].systemContext).toBe('Follow the agent rules.');
+      expect(mockSendPrompt.mock.calls[0][0].systemContext).toBe(
+        withRunIdentity('Follow the agent rules.'),
+      );
 
       await executeHeterogeneousAgent(get, {
         ...params,
@@ -1868,7 +1875,7 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
       });
 
       const resumedSystemContext = mockSendPrompt.mock.calls[1][0].systemContext;
-      expect(resumedSystemContext).toBe('Follow the agent rules.');
+      expect(resumedSystemContext).toBe(withRunIdentity('Follow the agent rules.'));
       expect(resumedSystemContext).not.toContain('## Workspace');
       expect(resumedSystemContext).not.toContain('/Users/me/repo');
     });
@@ -1906,12 +1913,14 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
         );
 
         expect(mockSendPrompt.mock.calls[0][0].systemContext).toBe(
-          [
-            '<previous_conversation>',
-            '<user>\nOriginal question\n</user>',
-            '<assistant>\nOriginal answer\n</assistant>',
-            '</previous_conversation>',
-          ].join('\n'),
+          withRunIdentity(
+            [
+              '<previous_conversation>',
+              '<user>\nOriginal question\n</user>',
+              '<assistant>\nOriginal answer\n</assistant>',
+              '</previous_conversation>',
+            ].join('\n'),
+          ),
         );
       });
 
@@ -1923,7 +1932,7 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
           { ...codexParams, resumeSessionId: 'codex-thread-1' },
         );
 
-        expect(mockSendPrompt.mock.calls[0][0].systemContext).toBeUndefined();
+        expect(mockSendPrompt.mock.calls[0][0].systemContext).toBe(RUN_IDENTITY);
       });
 
       it.each([
@@ -1942,7 +1951,7 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
           );
 
           expect(mockSendPrompt).toHaveBeenCalledTimes(1);
-          expect(mockSendPrompt.mock.calls[0][0].systemContext).toBeUndefined();
+          expect(mockSendPrompt.mock.calls[0][0].systemContext).toBe(RUN_IDENTITY);
         },
       );
     });

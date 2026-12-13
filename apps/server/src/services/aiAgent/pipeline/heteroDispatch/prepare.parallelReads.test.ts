@@ -416,6 +416,64 @@ describe('prepareHeteroRun — overlapping reads', () => {
     );
   });
 
+  it("names the run's topic, agent and workspace in every dispatched turn", async () => {
+    const { deps, messageModel, topicModel } = createDeps();
+    deps.getMarketService.mockRejectedValue(new Error('market down'));
+    messageModel.query.mockResolvedValue([
+      { content: 'earlier question', id: 'm1', role: 'user' },
+      { content: 'earlier answer', id: 'm2', role: 'assistant' },
+    ]);
+    topicModel.findById.mockResolvedValue({ metadata: {} });
+    mocks.getResumeSessionId.mockResolvedValue('session-1');
+    mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+
+    const prepared = await prepareHeteroRun(
+      { ...deps, workspaceId: 'ws-1' },
+      {
+        ...ctx,
+        resolvedAgentId: 'agt_1',
+        topicId: 'tpc_1',
+        userMessageMetadata: {
+          sentAt: { time: '2026-12-11T23:52:07+08:00', timezone: 'Asia/Shanghai' },
+        },
+      },
+      input,
+      'op-1',
+      inSandbox,
+    );
+
+    const tag = '<lobehub_run topic_id="tpc_1" agent_id="agt_1" workspace_id="ws-1" />';
+    // The sandbox turn, its resume fallback, and the device path (built from
+    // `agentSystemContext`) all carry it.
+    expect(prepared.heteroParams.systemContext).toContain(tag);
+    expect(prepared.heteroParams.resumeFallbackSystemContext).toContain(tag);
+    expect(prepared.agentSystemContext).toContain(tag);
+    const systemContext = prepared.heteroParams.systemContext as string;
+    expect(systemContext.indexOf('<lobehub_run')).toBeLessThan(systemContext.indexOf('<sent_at'));
+  });
+
+  it('leaves the workspace out of a personal run', async () => {
+    const { deps, messageModel, topicModel } = createDeps();
+    deps.getMarketService.mockRejectedValue(new Error('market down'));
+    messageModel.query.mockResolvedValue([]);
+    topicModel.findById.mockResolvedValue({ metadata: {} });
+    mocks.getResumeSessionId.mockResolvedValue(undefined);
+    mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      { ...ctx, resolvedAgentId: 'agt_1', topicId: 'tpc_1' },
+      input,
+      'op-1',
+      inSandbox,
+    );
+
+    expect(prepared.agentSystemContext).toContain(
+      '<lobehub_run topic_id="tpc_1" agent_id="agt_1" />',
+    );
+    expect(prepared.agentSystemContext).not.toContain('LOBEHUB_WORKSPACE_ID');
+  });
+
   it.each([
     { env: undefined, entrypoint: 'lobehub' },
     { env: { CLAUDE_CODE_ENTRYPOINT: 'custom' }, entrypoint: 'lobehub' },

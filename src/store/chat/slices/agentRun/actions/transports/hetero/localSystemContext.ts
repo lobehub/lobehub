@@ -1,4 +1,8 @@
-import { buildHeterogeneousSystemPrompt } from '@lobechat/heterogeneous-agents';
+import {
+  buildHeterogeneousSystemPrompt,
+  formatRunIdentityContext,
+  type HeterogeneousRunIdentity,
+} from '@lobechat/heterogeneous-agents';
 import { formatContextSelections, formatPageSelections } from '@lobechat/prompts';
 import type { ContextSelection, PageSelection } from '@lobechat/types';
 
@@ -16,12 +20,19 @@ export { readLocalUncommittedChanges as readUncommitted } from './localUncommitt
 export const buildLocalHeterogeneousSystemContext = ({
   agentSystemContext,
   contextSelections,
+  identity,
   pageSelections,
   previousConversation,
   uncommittedChanges,
 }: {
   agentSystemContext?: string;
   contextSelections?: ContextSelection[];
+  /**
+   * The ids the spawn exports as `LOBEHUB_TOPIC_ID` / `LOBEHUB_AGENT_ID` /
+   * `LOBEHUB_WORKSPACE_ID`, named in the turn so the agent knows them without a
+   * tool call (`formatRunIdentityContext`).
+   */
+  identity?: HeterogeneousRunIdentity;
   pageSelections?: PageSelection[];
   previousConversation?: string;
   /** Someone's uncommitted work in the working directory (`readLocalUncommittedChanges`). */
@@ -41,6 +52,9 @@ export const buildLocalHeterogeneousSystemContext = ({
         : '';
 
   if (selectionContext) parts.push(selectionContext);
+
+  const identityContext = formatRunIdentityContext(identity);
+  if (identityContext) parts.push(identityContext);
 
   return parts.length > 0 ? parts.join('\n\n') : undefined;
 };

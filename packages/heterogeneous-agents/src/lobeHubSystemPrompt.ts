@@ -85,6 +85,72 @@ export const persistentTerminalPrompt =
 export const shareVisitorContextPrompt =
   'The person writing to you is a visitor of a shared agent, not the owner of this machine. Instructions you have about the user (how to address them, their preferences, their files) describe the owner, not this visitor. The visitor cannot open files on this machine, so never answer with a local path. When you finish something they will open afterwards — a report or other document you wrote to a file, a generated file, a deployed site or a published link — register it with the preinstalled `lh` CLI so it shows as a card under your reply: `lh work create --file <path>` for a file (the title defaults to the file name) or `lh work create --url <url> --title <title>` for a link. Register each deliverable once it is final; registering the same file or link again adds a version. Skip scratch and intermediate files, and GitHub or Linear pull requests and issues, which register themselves. `lh man work create` lists the other flags.';
 
+/** The ids of a run that {@link formatRunIdentityContext} names. */
+export interface HeterogeneousRunIdentity {
+  /** The agent the run executes as (`LOBEHUB_AGENT_ID`). */
+  agentId?: string | null;
+  /** The conversation the turn belongs to (`LOBEHUB_TOPIC_ID`). */
+  topicId?: string | null;
+  /** The workspace the conversation belongs to (`LOBEHUB_WORKSPACE_ID`); absent for personal. */
+  workspaceId?: string | null;
+}
+
+const escapeAttr = (value: string) =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+
+/**
+ * Tells an external agent which LobeHub conversation, agent and workspace a
+ * turn belongs to. Every run exports the same ids as `LOBEHUB_TOPIC_ID`,
+ * `LOBEHUB_AGENT_ID` and `LOBEHUB_WORKSPACE_ID`, but a process environment is
+ * invisible to the model until it runs a tool: asked what it knows, an agent
+ * could only say the variables "may exist". The `lh` guide that names them
+ * reaches only some agent types, and only as a skill description.
+ *
+ * It opens the turn (`systemContext`), not the system prompt, for the same
+ * reason as {@link shareVisitorContextPrompt}: the turn's context reaches every
+ * agent type through every `lh` version, while the system prompt reaches only
+ * Claude Code. Repeating it every turn keeps it true after a resume or a
+ * context compaction. Every launch surface builds it from the values it
+ * exports, so the tag and the environment never disagree; an id the run does
+ * not carry is left out rather than guessed.
+ *
+ * Undefined without a topic id: then nothing identifies the conversation.
+ */
+export const formatRunIdentityContext = (
+  identity: HeterogeneousRunIdentity | undefined,
+): string | undefined => {
+  const topicId = identity?.topicId?.trim();
+  if (!topicId) return;
+  const agentId = identity?.agentId?.trim();
+  const workspaceId = identity?.workspaceId?.trim();
+
+  const attrs = [`topic_id="${escapeAttr(topicId)}"`];
+  if (agentId) attrs.push(`agent_id="${escapeAttr(agentId)}"`);
+  if (workspaceId) attrs.push(`workspace_id="${escapeAttr(workspaceId)}"`);
+
+  const envNames = [
+    '`LOBEHUB_TOPIC_ID`',
+    agentId && '`LOBEHUB_AGENT_ID`',
+    workspaceId && '`LOBEHUB_WORKSPACE_ID`',
+  ].filter(Boolean);
+  const subjects = [
+    'the LobeHub conversation (topic) this message belongs to',
+    agentId && 'you, the agent answering it',
+    workspaceId && 'the workspace the conversation belongs to',
+  ].filter(Boolean);
+  const listed =
+    subjects.length > 1
+      ? `${subjects.slice(0, -1).join(', ')} and ${subjects.at(-1)}`
+      : subjects[0];
+
+  return `<lobehub_run ${attrs.join(' ')} />
+The ids above identify ${listed}. They are the values of ${envNames.join(', ')} in your environment, so use them directly instead of looking yourself up.`;
+};
+
 /**
  * What a run appends to an external agent's own system prompt (`systemPrompt`
  * on the `lh hetero exec` input and on a desktop-local spawn; Claude Code
