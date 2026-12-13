@@ -622,15 +622,6 @@ export class AgentQuotaSnapshotModel {
 // Usage ledger — append-only, idempotent by externalEventId
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * `id` when a row with it exists in `table`, else NULL — a nullable FK value
- * that cannot violate its constraint. Evaluated inside the insert itself.
- */
-const existingIdOrNull = (
-  table: typeof agentOperations | typeof agents | typeof messages | typeof topics,
-  id: string | null | undefined,
-) => (id ? sql<string | null>`(select ${table.id} from ${table} where ${table.id} = ${id})` : null);
-
 export class AgentQuotaUsageLedgerModel {
   private userId: string;
   private db: LobeChatDatabase;
@@ -649,10 +640,26 @@ export class AgentQuotaUsageLedgerModel {
     );
 
   /**
+   * `id` when the caller can see that row of `table`, else NULL — a nullable FK
+   * value that cannot violate its constraint, and cannot link another user's
+   * row. Evaluated inside the insert itself.
+   */
+  private linkIfVisible = (
+    table: typeof agentOperations | typeof agents | typeof messages | typeof topics,
+    id: string | null | undefined,
+  ) =>
+    id
+      ? sql<string | null>`(select ${table.id} from ${table} where ${and(
+          eq(table.id, id),
+          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, table),
+        )})`
+      : null;
+
+  /**
    * Insert one turn; a duplicate externalEventId is silently ignored.
    *
-   * The provenance links are kept only when their target row exists, and stored
-   * NULL otherwise, in the same statement: the client reports usage for
+   * The provenance links are kept only when their target row exists in the
+   * caller's scope, and stored NULL otherwise, in the same statement: the client reports usage for
    * messages and operations that may not have landed yet or were deleted since,
    * and an FK violation would fail the whole insert. Compare the returned row
    * with the input to see which links were dropped.
@@ -665,10 +672,10 @@ export class AgentQuotaUsageLedgerModel {
           { userId: this.userId, workspaceId: this.workspaceId },
           {
             ...row,
-            agentId: existingIdOrNull(agents, row.agentId),
-            messageId: existingIdOrNull(messages, row.messageId),
-            operationId: existingIdOrNull(agentOperations, row.operationId),
-            topicId: existingIdOrNull(topics, row.topicId),
+            agentId: this.linkIfVisible(agents, row.agentId),
+            messageId: this.linkIfVisible(messages, row.messageId),
+            operationId: this.linkIfVisible(agentOperations, row.operationId),
+            topicId: this.linkIfVisible(topics, row.topicId),
           },
         ),
       )

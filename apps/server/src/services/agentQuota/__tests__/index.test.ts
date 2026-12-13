@@ -543,6 +543,29 @@ describe('AgentQuotaService.recordUsage', () => {
     });
   });
 
+  it("does not link another user's rows even though they exist", async () => {
+    await serverDB.insert(users).values({ id: 'other-user' });
+    await serverDB.insert(agents).values({ id: 'other-agent', userId: 'other-user' });
+    await serverDB
+      .insert(agentOperations)
+      .values({ agentId: 'other-agent', id: 'other-op', status: 'running', userId: 'other-user' });
+
+    await service.recordUsage({
+      agentId: 'other-agent',
+      messageId: 'msg-foreign-links',
+      model: 'claude-opus-4-8',
+      operationId: 'other-op',
+      provider: 'claude-code',
+      usage: { output: 1000 },
+    });
+
+    const [stored] = await serverDB
+      .select()
+      .from(agentQuotaUsageLedger)
+      .where(eq(agentQuotaUsageLedger.externalEventId, 'msg-foreign-links'));
+    expect(stored).toMatchObject({ agentId: null, operationId: null, outputTokens: 1000 });
+  });
+
   it('prices a codex turn from the openai model bank, reasoning at the output rate', async () => {
     const account = await service.ingestSnapshot({
       identity,
