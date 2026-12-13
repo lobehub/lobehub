@@ -1,3 +1,4 @@
+import { getModelCacheEconomics } from '@lobechat/business-const';
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
@@ -295,9 +296,12 @@ const PROVIDER_CACHE_ECONOMICS: Record<string, CacheEconomics> = {
   },
 };
 
-/** Cache economics for a provider id; falls back to Anthropic's (most conservative TTL). */
-export const cacheEconomicsForProvider = (provider?: string): CacheEconomics =>
-  PROVIDER_CACHE_ECONOMICS[provider ?? ''] ?? ANTHROPIC_CACHE_ECONOMICS;
+/** Resolve model overrides before the provider policy and the default fallback. */
+export const cacheEconomicsForProvider = (provider?: string, model?: string): CacheEconomics => {
+  const override = provider && model ? getModelCacheEconomics(provider, model) : undefined;
+
+  return override ?? PROVIDER_CACHE_ECONOMICS[provider ?? ''] ?? ANTHROPIC_CACHE_ECONOMICS;
+};
 
 const READ_APIS = new Set(['readFile']);
 const WRITE_APIS = new Set(['writeFile', 'editFile']);

@@ -188,7 +188,7 @@ export const buildServerCallLlmContext = async ({
         })
       : state.origin?.editingGroupId;
   const indexTurn = {
-    cacheTtlMs: cacheEconomicsForProvider(provider).ttlMs,
+    cacheTtlMs: cacheEconomicsForProvider(provider, model).ttlMs,
     messages: messagesForContext,
     // The engine drops older messages when history is limited; a change note
     // on a dropped message no longer reaches the model.

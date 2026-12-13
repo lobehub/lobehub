@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@lobechat/agent-templates": "workspace:*",
+    "@lobechat/business-const": "workspace:*",
     "@lobechat/prompts": "workspace:*",
     "@lobechat/token-estimator": "workspace:*",
     "@lobechat/types": "workspace:*",
