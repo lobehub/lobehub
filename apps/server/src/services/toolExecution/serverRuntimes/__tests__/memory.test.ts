@@ -225,9 +225,8 @@ describe('memoryRuntime', () => {
   // Regression: a thrown non-Error used to read "Failed to update identity memory: undefined".
   it('reports a thrown non-Error value instead of undefined', async () => {
     mocks.embeddings.mockResolvedValueOnce([[0.1, 0.2, 0.3]]);
-    mocks.initModelRuntimeWithUserPayload.mockReturnValueOnce({
-      embeddings: mocks.embeddings,
-    });
+    // The identity write embeds through the DB runtime, not the user-payload one.
+    mocks.initModelRuntimeFromDB.mockResolvedValueOnce({ embeddings: mocks.embeddings });
     mocks.updateIdentityEntry.mockRejectedValueOnce({ code: 400, status: 'invalid_request' });
 
     const runtime = await memoryRuntime.factory(createContext());
@@ -240,7 +239,8 @@ describe('memoryRuntime', () => {
 
     expect(result.success).toBe(false);
     // The tool runtime reports the failure as `content`, mirroring what the model would see.
-    expect(result.content).not.toContain('undefined');
-    expect(result.content).toContain('400');
+    // Regression: the detail rendered as `undefined`, so the thrown payload never reached the model.
+    expect(result.content).toContain('{"code":400,"status":"invalid_request"}');
+    expect(result.content).not.toMatch(/: undefined$/);
   });
 });
