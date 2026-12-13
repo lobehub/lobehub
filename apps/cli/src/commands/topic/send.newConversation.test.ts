@@ -8,7 +8,7 @@ import { registerTopicSendCommand } from './send';
 const { client, mockGetTrpcClient, mockResolveLocalDeviceId } = vi.hoisted(() => ({
   client: {
     agentSteerQueue: { append: { mutate: vi.fn() } },
-    aiAgent: { execAgent: { mutate: vi.fn() } },
+    aiAgent: { execAgent: { mutate: vi.fn() }, submitWorktreeTurn: { mutate: vi.fn() } },
     device: { listDevices: { query: vi.fn() } },
     topic: { getTopicDetail: { query: vi.fn() } },
   },
@@ -188,6 +188,155 @@ describe('sending into a new conversation', () => {
     );
     expect(exit).toHaveBeenCalledWith(1);
     expect(errorLogged()).toContain('would be ignored');
+  });
+
+  describe('a new git worktree', () => {
+    const submitted = () => client.aiAgent.submitWorktreeTurn.mutate.mock.calls[0][0];
+
+    beforeEach(() => {
+      client.aiAgent.submitWorktreeTurn.mutate.mockImplementation(async (input: any) => ({
+        topic: { id: input.topicId },
+        userMessageId: input.userMessageId,
+      }));
+    });
+
+    it('submits a worktree turn with ids minted here, keeping the new-conversation semantics', async () => {
+      await run(
+        'topic',
+        'send',
+        '--new',
+        '-c',
+        'Try the new parser',
+        '--device',
+        'local',
+        '--cwd',
+        '/Users/me/app',
+        '--worktree',
+        '--base-branch',
+        'main',
+        '--title',
+        'Parser',
+        '--json',
+      );
+
+      expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+      expect(submitted()).toEqual({
+        agentId: 'agt-self',
+        assistantMessageId: expect.stringMatching(/^msg_\w{12}$/),
+        openedByTopicId: 'tpc-here',
+        prompt: 'Try the new parser',
+        sourceOperationId: 'op-sender',
+        title: 'Parser',
+        topicId: expect.stringMatching(/^tpc_\w{12}$/),
+        trigger: 'cli',
+        userInterventionConfig: { approvalMode: 'headless' },
+        userMessageId: expect.stringMatching(/^msg_\w{12}$/),
+        worktree: {
+          baseBranch: 'main',
+          deviceId: 'dev-mac',
+          path: '/Users/me/app',
+          repoType: 'git',
+          sourcePath: '/Users/me/app',
+        },
+      });
+      expect(submitted().userMessageId).not.toBe(submitted().assistantMessageId);
+      expect(JSON.parse(logged[0])).toEqual({
+        agentId: 'agt-self',
+        delivery: 'created',
+        topicId: submitted().topicId,
+        worktree: { baseBranch: 'main', repository: '/Users/me/app' },
+      });
+    });
+
+    it('marks a repository the device knows as GitHub, and branches from HEAD without --base-branch', async () => {
+      client.device.listDevices.query.mockResolvedValue([
+        {
+          deviceId: 'dev-mac',
+          online: true,
+          workingDirs: [{ path: '/Users/me/app', repoType: 'github' }],
+        },
+      ]);
+
+      await run(
+        'message',
+        'send',
+        '-c',
+        'x',
+        '--device',
+        'dev-mac',
+        '--cwd',
+        '/Users/me/app',
+        '--worktree',
+      );
+
+      expect(submitted().worktree).toEqual({
+        deviceId: 'dev-mac',
+        path: '/Users/me/app',
+        repoType: 'github',
+        sourcePath: '/Users/me/app',
+      });
+    });
+
+    it('says the worktree is created on the device before the agent starts', async () => {
+      await run(
+        'topic',
+        'send',
+        '--new',
+        '-c',
+        'x',
+        '--device',
+        'local',
+        '--cwd',
+        '/srv/app',
+        '--worktree',
+      );
+
+      expect(logged[0]).toContain('creates a new git worktree of /srv/app');
+      expect(logged[0]).toContain('the agent starts in it once that is done');
+    });
+
+    it('needs --cwd and --device, and --base-branch needs --worktree', async () => {
+      await run('topic', 'send', '--new', '-c', 'x', '--device', 'local', '--worktree');
+      await run('topic', 'send', '--new', '-c', 'x', '--cwd', '/srv/app', '--worktree');
+      await run('topic', 'send', '--new', '-c', 'x', '--cwd', '/srv/app', '--base-branch', 'main');
+
+      expect(client.aiAgent.submitWorktreeTurn.mutate).not.toHaveBeenCalled();
+      expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+      expect(exit).toHaveBeenCalledTimes(3);
+      expect(errorLogged()).toContain('--worktree needs --cwd');
+      expect(errorLogged()).toContain('--base-branch only applies with --worktree');
+    });
+
+    it('surfaces a refusal, such as an agent fixed to another device', async () => {
+      client.aiAgent.submitWorktreeTurn.mutate.mockRejectedValue(
+        new Error('The agent is fixed to another execution target.'),
+      );
+
+      await run(
+        'topic',
+        'send',
+        '--new',
+        '-c',
+        'x',
+        '--device',
+        'local',
+        '--cwd',
+        '/srv/app',
+        '--worktree',
+      );
+
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(errorLogged()).toContain('fixed to another execution target');
+    });
+
+    it('keeps --worktree and --base-branch off an existing conversation', async () => {
+      await run('topic', 'send', 'tpc-target', '-c', 'x', '--worktree');
+      await run('message', 'send', '--topic-id', 'tpc-target', '-c', 'x', '--base-branch', 'main');
+
+      expect(client.agentSteerQueue.append.mutate).not.toHaveBeenCalled();
+      expect(client.aiAgent.submitWorktreeTurn.mutate).not.toHaveBeenCalled();
+      expect(exit).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('the working directory', () => {

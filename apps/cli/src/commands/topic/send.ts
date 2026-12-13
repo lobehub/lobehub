@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
+import { generateEntityId } from '@lobechat/utils/entityId';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
@@ -25,6 +26,11 @@ export interface ConversationSendResult {
   operationId?: string;
   threadId?: string;
   topicId: string;
+  /**
+   * The new conversation runs in a new git worktree of this repository, which
+   * the device creates before the agent starts.
+   */
+  worktree?: { baseBranch?: string; repository: string };
 }
 
 /**
@@ -170,6 +176,27 @@ export const parseNewConversationCwd = (cwd: string): string => {
 };
 
 /**
+ * Whether the device knows `cwd` as a GitHub repository, from its recent
+ * working directories (the composer's picker records the kind). A directory it
+ * has not seen yet counts as a plain git repository; the kind only decides
+ * whether pull requests are looked up for the topic's branch.
+ */
+const resolveWorktreeRepoType = async (
+  client: TrpcClient,
+  deviceId: string,
+  cwd: string,
+): Promise<'git' | 'github'> => {
+  const devices = (await client.device.listDevices.query()) as {
+    deviceId?: string;
+    workingDirs?: { path?: string; repoType?: string }[];
+  }[];
+  const known = devices
+    .find((candidate) => candidate.deviceId === deviceId)
+    ?.workingDirs?.find((dir) => dir.path === cwd);
+  return known?.repoType === 'github' ? 'github' : 'git';
+};
+
+/**
  * Dispatch a message into a NEW conversation of an agent — the calling agent
  * itself by default — and start that agent on it: handing work to a fresh
  * conversation the way `sendToConversation` hands it to an existing one, with
@@ -188,9 +215,13 @@ export const sendToNewConversation = async (
     /** Open a topic linked to no parent, even from inside a conversation. */
     detach?: boolean;
     device?: string;
+    /** With `worktree`: the branch the new worktree starts from (default: the checkout's HEAD). */
+    baseBranch?: string;
     /** The parent topic; overrides `LOBEHUB_TOPIC_ID`. */
     parentTopicId?: string;
     title?: string;
+    /** Run in a new git worktree of `cwd`, created on `device` before the agent starts. */
+    worktree?: boolean;
   },
 ): Promise<ConversationSendResult> => {
   const agentId = params.agentId ?? process.env.LOBEHUB_AGENT_ID;
@@ -208,6 +239,18 @@ export const sendToNewConversation = async (
     );
   }
   const cwd = params.cwd === undefined ? undefined : parseNewConversationCwd(params.cwd);
+  const baseBranch = params.baseBranch?.trim();
+  if (params.baseBranch !== undefined && !params.worktree) {
+    throw new Error('--base-branch only applies with --worktree.');
+  }
+  if (params.baseBranch !== undefined && !baseBranch) {
+    throw new Error('--base-branch needs a branch name.');
+  }
+  if (params.worktree && (!cwd || !params.device)) {
+    throw new Error(
+      '--worktree needs --cwd, the repository checkout to branch from, and --device, the device that holds it.',
+    );
+  }
 
   const request: Record<string, any> = {
     agentId,
@@ -237,6 +280,38 @@ export const sendToNewConversation = async (
   const sourceOperationId = process.env.LOBEHUB_OPERATION_ID;
   if (sourceOperationId) request.sourceOperationId = sourceOperationId;
 
+  if (params.worktree && cwd) {
+    // The worktree turn is its own request: the server creates the topic and
+    // message under the ids minted here, then has the device add the worktree
+    // (on a branch it names) and starts the agent in it — once the device is
+    // online, if it is not yet. A fixed execution target on another device is
+    // refused with nothing written, as `requireDevice` does for `execAgent`.
+    const { appContext: _cwd, deviceId, requireDevice: _require, ...fields } = request;
+    const repoType = await resolveWorktreeRepoType(client, deviceId, cwd);
+    const submitted = (await client.aiAgent.submitWorktreeTurn.mutate({
+      ...fields,
+      assistantMessageId: generateEntityId('messages'),
+      topicId: generateEntityId('topics'),
+      userMessageId: generateEntityId('messages'),
+      worktree: {
+        ...(baseBranch && { baseBranch }),
+        deviceId,
+        path: cwd,
+        repoType,
+        sourcePath: cwd,
+      },
+    } as any)) as { topic?: { id?: string } };
+    const topicId = submitted.topic?.id;
+    if (!topicId) throw new Error(`Failed to open a new worktree conversation of ${agentId}.`);
+
+    return {
+      agentId,
+      delivery: 'created',
+      topicId,
+      worktree: { ...(baseBranch && { baseBranch }), repository: cwd },
+    };
+  }
+
   const started = (await client.aiAgent.execAgent.mutate(request as any)) as {
     error?: string;
     operationId?: string;
@@ -260,15 +335,21 @@ export const sendToNewConversation = async (
 /** Options shared by the commands that send into a new conversation. */
 export interface NewConversationOptions {
   agentId?: string;
+  baseBranch?: string;
   cwd?: string;
   device?: string;
   title?: string;
+  worktree?: boolean;
 }
 
 export const NEW_CONVERSATION_OPTIONS_HELP = {
   agentId:
     'Agent of the new conversation (default: the agent running this command, LOBEHUB_AGENT_ID)',
+  baseBranch:
+    "With --worktree: the branch the new worktree starts from (default: the checkout's current HEAD)",
   cwd: 'Working directory of the new conversation — an absolute path on the device it runs on, e.g. a repo checkout; later turns keep it',
+  worktree:
+    'Run the new conversation in a new git worktree of --cwd (on its own branch), created on --device before the agent starts',
   device:
     'Device the new conversation runs on — an id from `lh device list`, or "local" for this machine; later turns stay on it',
   title: 'Title of the new conversation (default: taken from the message)',
@@ -290,6 +371,19 @@ export const reportConversationSend = async (
 
   if (options.json) {
     outputJson(result);
+    return;
+  }
+
+  if (result.worktree) {
+    const from = result.worktree.baseBranch ? ` from ${pc.bold(result.worktree.baseBranch)}` : '';
+    console.log(
+      `${pc.green('✓')} Opened ${pc.bold(result.topicId)}. The device creates a new git worktree of ${result.worktree.repository}${from} on its own branch; the agent starts in it once that is done (after the device comes online, if it is offline).`,
+    );
+    console.log(
+      pc.dim(
+        'The answer arrives in that conversation. If it replies to you, the reply wakes this one.',
+      ),
+    );
     return;
   }
 
@@ -318,6 +412,8 @@ export function registerTopicSendCommand(topic: Command) {
     .option('--agent-id <id>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.agentId}`)
     .option('--device <target>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.device}`)
     .option('--cwd <path>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.cwd}`)
+    .option('--worktree', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.worktree}`)
+    .option('--base-branch <branch>', NEW_CONVERSATION_OPTIONS_HELP.baseBranch)
     .option('--title <title>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.title}`)
     .option(
       '--parent-topic-id <tpc_id>',
@@ -339,6 +435,7 @@ Examples:
   lh topic send tpc_xxx -c "Iterate the verifier with these notes"
   lh topic send --new -c "Draft the release notes" --device local --title "Release notes"
   lh topic send --new -c "Fix the failing test" --device local --cwd /Users/me/code/app
+  lh topic send --new -c "Try the new parser" --device local --cwd /Users/me/code/app --worktree --base-branch main
   lh topic send --new -c "Check the flaky test" --parent-topic-id tpc_xxx
 
 Run from inside a conversation, --new opens a topic linked to it as its parent
@@ -373,14 +470,16 @@ after a few rounds, so a person can step in.`,
           }
           if (
             options.agentId ||
+            options.baseBranch !== undefined ||
             options.cwd !== undefined ||
             options.device ||
             options.title ||
             options.parentTopicId ||
-            options.detach
+            options.detach ||
+            options.worktree
           ) {
             throw new Error(
-              '--agent-id, --device, --cwd, --title, --parent-topic-id and --detach only apply with --new; an existing conversation keeps its own.',
+              '--agent-id, --device, --cwd, --worktree, --base-branch, --title, --parent-topic-id and --detach only apply with --new; an existing conversation keeps its own.',
             );
           }
           return sendToConversation(client, { content: options.content, topicId });
