@@ -17,6 +17,7 @@ import {
   runExecStdioBridge,
 } from '../device/execBridge';
 import { handleExecSessionOpen, runRemoteDeviceContext } from '../device/execRelay';
+import { resolveExecToken } from '../device/execToken';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import {
   clearSessionDevice,
@@ -531,7 +532,9 @@ export function registerDeviceCommand(program: Command) {
           relaySource = {
             deviceId,
             gatewayUrl: gw.endpoint.url,
-            token: auth.token,
+            // Each bridged session opens with a fresh token: a workspace exec
+            // token is bound to this device and lasts only minutes.
+            token: () => resolveExecToken(auth, { deviceId, workspaceId }),
             workspaceId,
           };
         }
@@ -625,7 +628,7 @@ export function registerDeviceCommand(program: Command) {
           deviceId,
           gatewayUrl: gw.endpoint.url,
           path: targetPath,
-          token: auth.token,
+          token: () => resolveExecToken(auth, { deviceId, workspaceId }),
           workspaceId,
         });
         if (options.json) {
