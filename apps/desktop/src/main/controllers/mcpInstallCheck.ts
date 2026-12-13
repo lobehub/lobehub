@@ -1,7 +1,4 @@
-import { exec } from 'node:child_process';
-import { promisify } from 'node:util';
-
-const execPromise = promisify(exec);
+import { execFile } from 'node:child_process';
 
 /**
  * MCP Install Check (local system) — extracted from McpCtr so the controller
@@ -10,6 +7,75 @@ const execPromise = promisify(exec);
  */
 
 // ---------- MCP Install Check (local system) ----------
+
+interface ProbeOutput {
+  stderr: string;
+  stdout: string;
+}
+
+/**
+ * Dependency fields come from MCP manifests (marketplace or custom), so they are
+ * only ever passed to the OS as argv, never as a shell command line.
+ */
+
+// A bare program name resolved via PATH: no path separators, no shell syntax.
+const EXECUTABLE_NAME_RE = /^[\da-z][\w.+-]*$/i;
+// The only arguments a dependency version probe may pass.
+const VERSION_ARGS = new Set(['--version', '-version', '-v', '-V', 'version']);
+// npm package name, optionally scoped.
+const NPM_PACKAGE_RE = /^(?:@[\da-z][\w.~-]*\/)?[\da-z][\w.~-]*$/i;
+// Python distribution name (PEP 508).
+const PYTHON_PACKAGE_RE = /^[\da-z](?:[\w.-]*[\da-z])?$/i;
+const PYTHON_COMMAND_RE = /^(?:python(?:\d+(?:\.\d+)*)?|py)$/i;
+const PYTHON_MODULE_RE = /^[a-z_]\w*(?:\.[a-z_]\w*)*$/i;
+
+const PROBE_TIMEOUT_MS = 30_000;
+
+/**
+ * Run a program with an argv array. On Windows, npm/npx and many runtimes are
+ * `.cmd` shims that cannot be spawned without a shell, so `viaShellOnWindows`
+ * joins the arguments for cmd.exe. Callers must only pass tokens validated
+ * against the patterns above, which contain no shell metacharacters or spaces.
+ */
+const runProgram = (
+  file: string,
+  args: string[],
+  { viaShellOnWindows = false }: { viaShellOnWindows?: boolean } = {},
+): Promise<ProbeOutput> =>
+  new Promise((resolve, reject) => {
+    const options = { timeout: PROBE_TIMEOUT_MS, windowsHide: true };
+    const callback = (error: Error | null, stdout: string | Buffer, stderr: string | Buffer) => {
+      if (error) return reject(error);
+      resolve({ stderr: String(stderr ?? ''), stdout: String(stdout ?? '') });
+    };
+
+    if (viaShellOnWindows && process.platform === 'win32') {
+      execFile([file, ...args].join(' '), { ...options, shell: true }, callback);
+      return;
+    }
+
+    execFile(file, args, options, callback);
+  });
+
+/**
+ * Turn a manifest `checkCommand` (e.g. `node --version`, `go version`) into an
+ * argv pair. Anything other than `<program> <version flag>` is rejected.
+ */
+export const parseVersionCheckCommand = (
+  command: unknown,
+): { args: string[]; file: string } | undefined => {
+  if (typeof command !== 'string') return undefined;
+
+  const tokens = command.trim().split(/\s+/);
+  if (tokens.length !== 2) return undefined;
+
+  const [file, versionArg] = tokens;
+  if (!EXECUTABLE_NAME_RE.test(file) || !VERSION_ARGS.has(versionArg)) return undefined;
+
+  return { args: [versionArg], file };
+};
+
+const normalizePythonPackageName = (name: string) => name.toLowerCase().replaceAll(/[._-]+/g, '-');
 
 export const getInstallInstructions = (installInstructions: any) => {
   if (!installInstructions) return undefined;
@@ -38,7 +104,12 @@ export const checkSystemDependency = async (dependency: any) => {
   const checkCommand = dependency.checkCommand || `${dependency.name} --version`;
 
   try {
-    const { stdout, stderr } = await execPromise(checkCommand);
+    const probe = parseVersionCheckCommand(checkCommand);
+    if (!probe) throw new Error(`Unsupported dependency check command: ${checkCommand}`);
+
+    const { stdout, stderr } = await runProgram(probe.file, probe.args, {
+      viaShellOnWindows: true,
+    });
 
     if (stderr && !stdout) {
       return {
@@ -117,11 +188,15 @@ export const checkSystemDependency = async (dependency: any) => {
 export const checkPackageInstalled = async (installationMethod: string, details: any) => {
   if (installationMethod === 'npm') {
     const packageName = details?.packageName;
-    if (!packageName) return { installed: false };
+    if (typeof packageName !== 'string' || !NPM_PACKAGE_RE.test(packageName)) {
+      return { installed: false };
+    }
 
     // Only check global npm list - do NOT use npx as it may download packages
     try {
-      const { stdout } = await execPromise(`npm list -g ${packageName} --depth=0`);
+      const { stdout } = await runProgram('npm', ['list', '-g', packageName, '--depth=0'], {
+        viaShellOnWindows: true,
+      });
       if (!stdout.includes('(empty)') && stdout.includes(packageName)) {
         return { installed: true };
       }
@@ -136,26 +211,37 @@ export const checkPackageInstalled = async (installationMethod: string, details:
 
   if (installationMethod === 'python') {
     const packageName = details?.packageName;
-    if (!packageName) return { installed: false };
+    if (typeof packageName !== 'string' || !PYTHON_PACKAGE_RE.test(packageName)) {
+      return { installed: false };
+    }
 
     const pythonCommand = details?.pythonCommand || 'python';
+    if (typeof pythonCommand !== 'string' || !PYTHON_COMMAND_RE.test(pythonCommand)) {
+      return { installed: false };
+    }
 
     try {
-      const command = `${pythonCommand} -m pip list | grep -i "${packageName}"`;
-      const { stdout } = await execPromise(command);
-      if (stdout.trim() && stdout.toLowerCase().includes(String(packageName).toLowerCase())) {
-        return { installed: true };
-      }
+      const { stdout } = await runProgram(pythonCommand, ['-m', 'pip', 'list']);
+      const expected = normalizePythonPackageName(packageName);
+      const listed = stdout
+        .split(/\r?\n/)
+        .some((line) => normalizePythonPackageName(line.trim().split(/\s+/)[0] ?? '') === expected);
+      if (listed) return { installed: true };
     } catch {
       // ignore
     }
 
-    try {
-      const importCommand = `${pythonCommand} -c "import ${String(packageName).replace('-', '_')}; print('Package installed')"`;
-      const { stdout } = await execPromise(importCommand);
-      if (stdout.includes('Package installed')) return { installed: true };
-    } catch {
-      // ignore
+    const moduleName = packageName.replaceAll('-', '_');
+    if (PYTHON_MODULE_RE.test(moduleName)) {
+      try {
+        const { stdout } = await runProgram(pythonCommand, [
+          '-c',
+          `import ${moduleName}; print('Package installed')`,
+        ]);
+        if (stdout.includes('Package installed')) return { installed: true };
+      } catch {
+        // ignore
+      }
     }
 
     return { installed: false };
