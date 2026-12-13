@@ -4884,7 +4884,7 @@
   "workspaceSetting.devices.online": "在线",
   "workspaceSetting.devices.orConnectOwn": "或连接团队自有服务器",
   "workspaceSetting.devices.readonlyHint": "仅注册该设备的成员或工作区所有者可以重命名或移除。",
-  "workspaceSetting.devices.readonlyHintManaged": "仅注册该设备的成员、工作区所有者或管理员可以重命名或移除。",
+  "workspaceSetting.devices.readonlyHintPublic": "仅注册该设备的成员、工作区所有者或管理员可以重命名或移除。",
   "workspaceSetting.devices.sections.own": "自有服务器",
   "workspaceSetting.devices.unknownEnroller": "未知成员",
   "workspaceSetting.group.admin": "管理",

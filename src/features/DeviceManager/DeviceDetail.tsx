@@ -428,8 +428,8 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
             <Icon icon={LockIcon} style={{ color: cssVar.colorTextTertiary }} />
             <Text fontSize={12} type={'secondary'}>
               {t(
-                isManagedCloudDevice(device)
-                  ? 'workspaceSetting.devices.readonlyHintManaged'
+                device.visibility === 'public'
+                  ? 'workspaceSetting.devices.readonlyHintPublic'
                   : 'workspaceSetting.devices.readonlyHint',
               )}
             </Text>
