@@ -8,7 +8,7 @@ import type { EvalToolForwardingConfig } from '../eval/agentEval';
 import type { EvalMemoryReference } from '../eval/evalMemory';
 import { HETERO_PERMISSION_MODES } from '../heteroPermissionMode';
 import type { ComposerUserMessage, TaskDetail, UIChatMessage } from '../message';
-import type { ChatTopic } from '../topic';
+import type { ChatTopic, ChatTopicBotContext } from '../topic';
 
 export * from './credentialFacts';
 export * from './initRequest';
@@ -651,6 +651,12 @@ export interface ExecGroupAgentResponse {
 export interface ExecSubAgentParams {
   /** The agent ID to execute */
   agentId: string;
+  /**
+   * The IM sender of the parent run, when a bot message started it. The child
+   * works for the same person, so it resolves device access and bot tools
+   * from the same context as its parent. Unset for first-party parents.
+   */
+  botContext?: ChatTopicBotContext;
   /** The Group ID (optional, only for Group mode) */
   groupId?: string;
   /** Instruction/prompt for the agent */
@@ -685,6 +691,8 @@ export interface ExecVirtualSubAgentParams {
    * answer is delivered to the parent as a separate message on completion.
    */
   background?: boolean;
+  /** See {@link ExecSubAgentParams.botContext}. */
+  botContext?: ChatTopicBotContext;
   /**
    * chatConfig overrides (thinking / reasoning-effort extend params) for the
    * sub-agent run, from the parent agent's `agencyConfig.subagent.chatConfig`.
