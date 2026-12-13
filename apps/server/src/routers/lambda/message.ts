@@ -19,7 +19,10 @@ import {
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { MESSAGE_KEYWORD_SEARCH_MAX_LIMIT, MessageModel } from '@/database/models/message';
 import { TopicShareModel } from '@/database/models/topicShare';
-import { CompressionRepository } from '@/database/repositories/compression';
+import {
+  CompressionGroupScopeError,
+  CompressionRepository,
+} from '@/database/repositories/compression';
 import { TopicDoctorRepo } from '@/database/repositories/topicDoctor';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
@@ -268,12 +271,25 @@ export const messageRouter = router({
       // Same visitor guard as `addFilesToMessage` above.
       await assertCreatorTopicTargets(guardCtx(ctx), [topicId]);
 
-      return ctx.messageService.cancelCompression(messageGroupId, {
-        agentId,
-        groupId,
-        threadId,
-        topicId,
-      });
+      try {
+        return await ctx.messageService.cancelCompression(messageGroupId, {
+          agentId,
+          groupId,
+          threadId,
+          topicId,
+        });
+      } catch (error) {
+        // A group already cancelled, or one named under the wrong topic/thread,
+        // is the request's fault — not a 500.
+        if (error instanceof CompressionGroupScopeError) {
+          throw new TRPCError({
+            cause: error,
+            code: error.reason === 'unavailable' ? 'NOT_FOUND' : 'BAD_REQUEST',
+            message: error.message,
+          });
+        }
+        throw error;
+      }
     }),
 
   listAll: messageProcedure

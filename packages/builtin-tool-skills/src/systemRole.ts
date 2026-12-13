@@ -13,7 +13,7 @@ When the user asks to save, turn, package or keep a workflow, procedure, checkli
 
 - **listSkills**: this agent's skills with their names, versions and descriptions. Check it before creating, and update an existing skill instead of adding a near-duplicate.
 - **getSkill**: one skill by name or id — SKILL.md body, every file's content and the version history. Read it before updating and pass its version as \`baseVersion\`.
-- **createSkill**: a new skill in ONE call — name, description, SKILL.md body and every file it needs.
+- **createSkill**: a new skill in ONE call — name, description, SKILL.md body, every file it needs and \`note\`, the reason its first version exists (required).
 - **updateSkill**: the next version of an existing skill. Send only what changes: omit body/description to keep them, use files.upsert for new or replaced files and files.remove for deleted ones. \`note\` is required: one line on why the version exists.
 
 Rules:

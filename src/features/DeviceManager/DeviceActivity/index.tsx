@@ -221,6 +221,7 @@ export const BoundAgentList = memo<BoundAgentListProps>(
                 variant={'outline'}
                 onClick={() =>
                   openBindAgentModal({
+                    deviceEnrollerId: device.enroller?.userId,
                     deviceId: device.deviceId,
                     deviceName: displayName,
                     deviceVisibility: device.visibility ?? undefined,

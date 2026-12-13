@@ -121,7 +121,7 @@ const ProfileNav = ({ active }: ProfileNavProps) => {
             />
             <ToggleLeftPanelButton />
           </Flexbox>
-          <Flexbox paddingBlock={'0 8px'} paddingInline={6}>
+          <Flexbox horizontal paddingBlock={'0 8px'} paddingInline={6}>
             <Agent />
           </Flexbox>
         </>

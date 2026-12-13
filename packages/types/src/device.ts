@@ -966,6 +966,8 @@ export interface DeviceListeningPort {
   cwd?: string;
   /** The listening process runs inside the requested project directory. */
   inProject: boolean;
+  // Absent from devices that predate topic detection.
+  inTopic?: boolean;
   /** Which loopback address reaches it — `ipv6` means `::1` only. */
   loopback: 'both' | 'ipv4' | 'ipv6';
   pid?: number;
