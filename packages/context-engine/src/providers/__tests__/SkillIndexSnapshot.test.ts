@@ -72,7 +72,6 @@ const runTurn = async (
   const effectiveSkills = skillsFromSnapshot(skills, snapshot);
   const result = await new MessagesEngine({
     enableAgentMode: true,
-    enableSystemDate: false,
     ...history,
     messages,
     model: 'claude-haiku-4-5',
@@ -132,7 +131,6 @@ describe('SkillIndexSnapshot', () => {
     // Without snapshot, Turn 2 rewrites msg[0].
     const live = await new MessagesEngine({
       enableAgentMode: true,
-      enableSystemDate: false,
       messages: turn2,
       model: 'claude-haiku-4-5',
       provider: 'anthropic',

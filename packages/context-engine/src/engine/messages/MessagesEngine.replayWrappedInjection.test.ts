@@ -28,7 +28,6 @@ const process = (
 ) =>
   new MessagesEngine({
     contextReplay: { invocationId },
-    enableSystemDate: false,
     initialContext: { projectContext: { contextPrompt: 'Project: Launch' } },
     messages,
     model: 'gpt-4',

@@ -82,11 +82,11 @@ describe('device.wakeManagedDevice', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN', message });
   });
 
-  it('answers BAD_GATEWAY when the provider fails to wake the device', async () => {
+  it('answers INTERNAL_SERVER_ERROR (not 502) when the provider fails to wake the device', async () => {
     mocks.requestManagedDeviceWake.mockRejectedValue(new Error('limit reached'));
 
     await expect(
       personalCaller().wakeManagedDevice({ deviceId: 'managed-a' }),
-    ).rejects.toMatchObject({ code: 'BAD_GATEWAY' });
+    ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
   });
 });

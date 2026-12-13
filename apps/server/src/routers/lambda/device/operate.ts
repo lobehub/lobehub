@@ -54,7 +54,8 @@ const isTerminalDeviceUnreachable = (message: string) =>
  *
  * An unreachable device answers 412: an open panel keeps re-reading until the
  * device comes back, and a 5xx per read would flood the error-rate metrics
- * that are meant to catch real gateway faults. Those stay 502.
+ * that are meant to catch real gateway faults. Those stay 500 (not 502: the
+ * edge in front of the app replaces a 502 body, and the reason with it).
  */
 const relayTerminal = async <T>(run: () => Promise<T>): Promise<T> => {
   try {
@@ -62,7 +63,7 @@ const relayTerminal = async <T>(run: () => Promise<T>): Promise<T> => {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new TRPCError({
-      code: isTerminalDeviceUnreachable(message) ? 'PRECONDITION_FAILED' : 'BAD_GATEWAY',
+      code: isTerminalDeviceUnreachable(message) ? 'PRECONDITION_FAILED' : 'INTERNAL_SERVER_ERROR',
       message,
     });
   }
@@ -383,7 +384,10 @@ export const operateRouter = router({
           deviceId: input.deviceId,
           error: error instanceof Error ? error.message : String(error),
         });
-        throw new TRPCError({ code: 'BAD_GATEWAY', message: 'Could not wake the device.' });
+        throw new TRPCError({
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Could not wake the device.',
+        });
       }
       if (outcome === 'not-managed') {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Managed cloud device not found.' });

@@ -39,8 +39,9 @@ const describeError = (error: unknown) => {
 /**
  * Serialize a network-level proxy failure as the JSON `ErrorResponse` envelope
  * (`{ body, errorType }`) the renderer's error chain already parses — a plain
- * 502 is indistinguishable from a real server-side 502, and users read that as
- * an app bug when it is almost always their own network/proxy/VPN.
+ * 500 is indistinguishable from a real server-side 500, and users read that as
+ * an app bug when it is almost always their own network/proxy/VPN. Never a 502:
+ * that status means a gateway failed, and the app answers 500 + a code instead.
  */
 const proxyNetworkErrorBody = (reason: string, url?: string) =>
   JSON.stringify({
@@ -204,7 +205,7 @@ export class BackendProxyProtocolManager {
    * protocol manager doesn't need to know what "backend" means.
    *
    * Returns `null` for non-backend paths (lets the fallback run). Returns a
-   * 502 if the backend context isn't wired up yet — for backend prefixes we
+   * 500 if the backend context isn't wired up yet — for backend prefixes we
    * must never fall through to the SPA HTML / Vite path.
    */
   createAppRequestInterceptor(): RendererRequestInterceptor {
@@ -216,7 +217,7 @@ export class BackendProxyProtocolManager {
 
       const session = electronSession.defaultSession;
       if (!session)
-        return new Response('Backend Proxy Unavailable: no default session', { status: 502 });
+        return new Response('Backend Proxy Unavailable: no default session', { status: 500 });
 
       try {
         const proxied = await this.proxy(request, session);
@@ -225,7 +226,7 @@ export class BackendProxyProtocolManager {
         return (
           proxied ??
           new Response('Backend Proxy Unavailable: no proxy context for this session', {
-            status: 502,
+            status: 500,
           })
         );
       } catch (error) {
@@ -238,7 +239,7 @@ export class BackendProxyProtocolManager {
             'Content-Type': 'application/json',
             'X-Proxy-Error': reason,
           }),
-          status: 502,
+          status: 500,
         });
       }
     };
@@ -248,7 +249,7 @@ export class BackendProxyProtocolManager {
    * Proxy a renderer-originated request through the remote LobeHub backend.
    * Returns `null` if the session has no proxy context registered yet (caller
    * decides how to fall back). Upstream network failures become a controlled
-   * 502 response so they do not escape Electron's `protocol.handle` callback.
+   * 500 response (with `X-Proxy-Error`) so they do not escape Electron's `protocol.handle` callback.
    */
   async proxy(request: Request, session: Session): Promise<Response | null> {
     const context = this.contexts.get(session);
@@ -321,8 +322,8 @@ export class BackendProxyProtocolManager {
       }
       return new Response(proxyNetworkErrorBody(reason, rewrittenUrl), {
         headers: responseHeaders,
-        status: 502,
-        statusText: 'Bad Gateway',
+        status: 500,
+        statusText: 'Internal Server Error',
       });
     }
     // Headers are in: this request is no longer *pending*. The failure path above

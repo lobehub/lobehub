@@ -4882,7 +4882,7 @@
   "workspaceSetting.devices.online": "Online",
   "workspaceSetting.devices.orConnectOwn": "Oder verbinden Sie Ihren eigenen Server",
   "workspaceSetting.devices.readonlyHint": "Nur das Mitglied, das dieses Gerät registriert hat, oder ein Workspace-Besitzer kann es umbenennen oder entfernen.",
-  "workspaceSetting.devices.readonlyHintManaged": "Nur das Mitglied, das dieses Gerät registriert hat, ein Arbeitsbereichsbesitzer oder ein Administrator kann es umbenennen oder entfernen.",
+  "workspaceSetting.devices.readonlyHintPublic": "Nur das Mitglied, das dieses Gerät registriert hat, ein Arbeitsbereichsbesitzer oder ein Administrator kann es umbenennen oder entfernen.",
   "workspaceSetting.devices.sections.own": "Selbst gehostete Geräte",
   "workspaceSetting.devices.unknownEnroller": "ein unbekanntes Mitglied",
   "workspaceSetting.group.admin": "Admin",

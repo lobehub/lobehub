@@ -353,6 +353,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    */
   selectedToolIds?: string[];
   /**
+   * When the user sent this turn, when that was before the run started (a
+   * queued follow-up). Server-set only; the run's start time otherwise.
+   */
+  sentAt?: Date;
+  /**
    * Shared-agent visitor gate. Set ONLY by the shareChat router after the
    * share access check — never client-passable. Restricts tools/memory/files at
    * operation-build time, denies device access, and scopes the visitor's rows.

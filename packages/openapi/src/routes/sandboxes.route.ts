@@ -91,7 +91,7 @@ SandboxRoutes.get(
   routeDoc({
     data: SandboxFileListSchema,
     description: 'Entries of a directory inside the sandbox.',
-    errors: [400, 404, 502],
+    errors: [400, 404],
     summary: 'List sandbox files',
     tags: TAGS,
   }),
@@ -107,7 +107,7 @@ SandboxRoutes.get(
   routeDoc({
     data: SandboxFileContentSchema,
     description: 'Read one text file inside the sandbox.',
-    errors: [400, 404, 502],
+    errors: [400, 404],
     operationId: 'sandboxes.readFile',
     summary: 'Read a sandbox file',
     tags: TAGS,
@@ -124,7 +124,7 @@ SandboxRoutes.put(
   routeDoc({
     data: SandboxFileWriteResultSchema,
     description: `Write a text file inside the sandbox, creating its parents. ${OPERATE_NOTE}`,
-    errors: [400, 404, 413, 502],
+    errors: [400, 404, 413],
     operationId: 'sandboxes.writeFile',
     summary: 'Write a sandbox file',
     tags: TAGS,

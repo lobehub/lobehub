@@ -745,6 +745,37 @@ lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/no-business-error-as-500" = "warn"
 
+# Application code never answers 502 / 504 (nor tRPC BAD_GATEWAY /
+# GATEWAY_TIMEOUT): they are gateway statuses, and the CDN in front of the app
+# replaces an origin 502 / 504 with its own page, dropping the body. Upstream
+# failures answer 500 plus a business code, or the 4xx they really are. Reading
+# a received 502 / 504 (retries, toasts) is fine. Starts at warn.
+[[config.group]]
+files = [
+  "apps/server/src/**/*.ts",
+  "packages/trpc/src/**/*.ts",
+  "src/business/server/**/*.ts",
+  "src/app/**/*.ts",
+  "packages/openapi/src/**/*.ts",
+  "apps/share/app/**/*.ts",
+  "packages/model-runtime/src/errors/**/*.ts",
+  "apps/desktop/src/main/**/*.ts",
+]
+ignores = [ "**/*.test.ts", "**/__tests__/**", "**/__mocks__/**", "**/*TestUtils.ts", "packages/trpc/src/client/**" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/no-gateway-status-code" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/no-gateway-status-code/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-gateway-status-code" = "warn"
+
 [[config.group]]
 files = [ "src/**/*.ts", "src/**/*.tsx", "apps/desktop/src/main/**/*.ts" ]
 ignores = [ "**/*.test.ts", "**/*.test.tsx", "**/__tests__/**", "**/__mocks__/**", "**/*.stories.tsx" ]

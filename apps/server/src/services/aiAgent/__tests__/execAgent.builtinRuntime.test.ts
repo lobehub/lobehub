@@ -559,7 +559,11 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     expect(mockMessageCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         content: 'Hello',
-        metadata: { conversationMode: 'agent', trigger: RequestTrigger.Onboarding },
+        metadata: {
+          conversationMode: 'agent',
+          sentAt: { time: expect.any(String), timezone: expect.any(String) },
+          trigger: RequestTrigger.Onboarding,
+        },
         role: 'user',
       }),
       undefined,

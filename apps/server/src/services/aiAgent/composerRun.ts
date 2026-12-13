@@ -46,6 +46,7 @@ export type ComposerRunRequest = Pick<
   | 'resumeToolResult'
   | 'selectedSkillIds'
   | 'selectedToolIds'
+  | 'sentAt'
   | 'slug'
   | 'sourceDeviceId'
   | 'sourceOperationId'
@@ -193,6 +194,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     prompt: input.prompt,
     provider: newTopicModel?.provider,
     queuedSuccessor: input.queuedSuccessor,
+    sentAt: input.sentAt,
     replacesOperationId: input.replacesOperationId,
     // When parentMessageId is provided, this is a regeneration/continue or a
     // human-approval resume — either way, skip user message creation.

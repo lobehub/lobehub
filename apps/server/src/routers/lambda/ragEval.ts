@@ -228,7 +228,7 @@ export const ragEvalRouter = router({
                 await ctx.evaluationModel.update(input.id, { status: EvalEvaluationStatus.Error });
 
                 throw new TRPCError({
-                  code: 'BAD_GATEWAY',
+                  code: 'INTERNAL_SERVER_ERROR',
                   message: `[ASYNC_TASK] Failed to start evaluation task: ${e.message}`,
                 });
               });

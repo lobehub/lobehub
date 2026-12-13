@@ -76,7 +76,6 @@ const STATUS_TO_CODE: Record<number, ApiErrorCode> = {
   429: 'rate_limited',
   500: 'internal_error',
   501: 'feature_unavailable',
-  502: 'upstream_error',
   503: 'service_unavailable',
 };
 

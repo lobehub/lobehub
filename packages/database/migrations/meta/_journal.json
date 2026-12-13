@@ -1701,6 +1701,13 @@
       "when": 1797016375694,
       "tag": "0242_topics_add_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 243,
+      "version": "7",
+      "when": 1797027211125,
+      "tag": "0243_channel_threads_created_by",
+      "breakpoints": true
     }
   ],
   "version": "6"

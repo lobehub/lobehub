@@ -15,7 +15,6 @@ const assistant = (snapshot?: ContextReplaySnapshot) =>
 const run = (overrides: Partial<MessagesEngineParams> = {}) =>
   new MessagesEngine({
     contextReplay: { invocationId: 'a1' },
-    enableSystemDate: false,
     messages: [user('u1')],
     model: 'gpt-4',
     provider: 'openai',

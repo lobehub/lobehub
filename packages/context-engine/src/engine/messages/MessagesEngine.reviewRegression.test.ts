@@ -13,7 +13,6 @@ const run = (id: string, messages: UIChatMessage[], extra: Partial<MessagesEngin
     model: 'gpt-4',
     provider: 'openai',
     systemRole: 'role',
-    enableSystemDate: false,
     messages,
     contextReplay: { invocationId: id },
     ...extra,

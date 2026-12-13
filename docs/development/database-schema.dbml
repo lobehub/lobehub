@@ -1979,6 +1979,7 @@ table channel_threads {
   channel_id text [not null]
   root_message_id uuid [not null]
   root_sequence integer [not null]
+  created_by_user_id text
   follower_member_ids jsonb [not null, default: `[]`]
   status text [not null, default: 'active']
   metadata jsonb [default: `{}`]

@@ -27927,43 +27927,8 @@ paths:
                 required:
                   - error
                 type: object
-          description: Text-to-speech failed
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    properties:
-                      code:
-                        type:
-                          - string
-                          - "null"
-                      message:
-                        type: string
-                      param:
-                        type:
-                          - string
-                          - "null"
-                      type:
-                        type: string
-                    required:
-                      - message
-                      - type
-                    type: object
-                required:
-                  - error
-                type: object
-          description: Upstream provider error
+          description: Text-to-speech failed, or the upstream provider failed
+            (`upstream_error`)
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -28153,21 +28118,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
           description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -42443,7 +42393,7 @@ paths:
         /files/{id}/embeddings`). Answers 404 when any file is not visible to
         the caller, 403 when a file sits in a knowledge base restricted for the
         caller, 401 / 429 when the embedding provider rejects the deployment key
-        or quota, and 502 when the provider fails otherwise.
+        or quota, and 500 `upstream_error` when the provider fails otherwise.
 
 
         **API key scopes:** `file:read`.
@@ -42567,21 +42517,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
           description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -49703,8 +49638,8 @@ paths:
         full-text search over the documents stored in it (`documents`). Answers
         404 when the knowledge base is not visible to the caller, 403 when it is
         restricted for the caller, 401 / 429 when the embedding provider rejects
-        the deployment key or quota, and 502 when the provider fails otherwise
-        and nothing matched.
+        the deployment key or quota, and 500 `upstream_error` when the provider
+        fails otherwise and nothing matched.
 
 
         **API key scopes:** `knowledge:read`.
@@ -49828,21 +49763,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
           description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -50902,10 +50822,10 @@ paths:
     get:
       operationId: mcpServers.listTools
       description: >-
-        Asks the MCP server now, with its stored credentials. Answers 502 when
-        the server fails, 503 when it cannot be reached. The synced tools an
-        agent uses (and their permissions) are on the server object; `POST
-        /mcp-servers/{id}/sync` refreshes them.
+        Asks the MCP server now, with its stored credentials. Answers 500
+        `upstream_error` when the server fails, 503 when it cannot be reached.
+        The synced tools an agent uses (and their permissions) are on the server
+        object; `POST /mcp-servers/{id}/sync` refreshes them.
 
 
         **API key scopes:** `mcp:read`.
@@ -51035,21 +50955,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
           description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -51240,21 +51145,6 @@ paths:
               $ref: "#/components/headers/RateLimitRemaining"
             X-RateLimit-Reset:
               $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
         "503":
           content:
             application/json:
@@ -51307,8 +51197,8 @@ paths:
     get:
       operationId: mcpServers.listResources
       description: >-
-        Asks the MCP server now, with its stored credentials. Answers 502 when
-        the server fails, 503 when it cannot be reached.
+        Asks the MCP server now, with its stored credentials. Answers 500
+        `upstream_error` when the server fails, 503 when it cannot be reached.
 
 
         **API key scopes:** `mcp:read`.
@@ -51447,21 +51337,6 @@ paths:
               $ref: "#/components/headers/RateLimitRemaining"
             X-RateLimit-Reset:
               $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
         "503":
           content:
             application/json:
@@ -51492,8 +51367,8 @@ paths:
     get:
       operationId: mcpServers.listPrompts
       description: >-
-        Asks the MCP server now, with its stored credentials. Answers 502 when
-        the server fails, 503 when it cannot be reached.
+        Asks the MCP server now, with its stored credentials. Answers 500
+        `upstream_error` when the server fails, 503 when it cannot be reached.
 
 
         **API key scopes:** `mcp:read`.
@@ -51623,21 +51498,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
           description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -81931,7 +81791,7 @@ paths:
         `messages` list. `model` + `provider` pick the model; omit both for the
         platform's default chat model. The answer is in `text`; a reasoning
         model's reasoning comes back separately in `reasoning`, never spliced
-        into `text`. Provider failures answer 502 `upstream_error` with the
+        into `text`. Provider failures answer 500 `upstream_error` with the
         provider's reason; budget and quota refusals keep their own status (402
         / 429).
 
@@ -82166,21 +82026,6 @@ paths:
               $ref: "#/components/headers/RateLimitRemaining"
             X-RateLimit-Reset:
               $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
       x-required-scopes:
         - generation:write
       requestBody:
@@ -82323,7 +82168,7 @@ paths:
         `additionalProperties: false`). `model` + `provider` pick the model;
         omit both for the platform's default. A reply that is not a JSON object
         for the schema answers 422 `unprocessable_entity`; provider failures
-        answer 502 `upstream_error`.
+        answer 500 `upstream_error`.
 
 
         **API key scopes:** `generation:write`.
@@ -82539,21 +82384,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
           description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -84879,21 +84709,6 @@ paths:
               $ref: "#/components/headers/RateLimitRemaining"
             X-RateLimit-Reset:
               $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
       x-required-scopes:
         - agent:write
       requestBody:
@@ -85835,21 +85650,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
           description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Upstream error
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"

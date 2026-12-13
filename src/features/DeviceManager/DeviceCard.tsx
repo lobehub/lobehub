@@ -222,13 +222,14 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
     });
 
   // Only persisted workspace rows carry a visibility to toggle — ghosts
-  // (unregistered) and personal devices don't. The toggle is enroller-only
-  //: an owner demoting another member's public device would
-  // move it into that member's private list, appropriating their data. The
-  // server rejects non-enroller writes as the backstop.
+  // (unregistered) and personal devices don't. The enroller may toggle both
+  // ways; a workspace owner / admin manages a PUBLIC device with the enroller's
+  // rights (`canEdit`), so they may pull it back to private — it returns to
+  // the enroller's private list. The server enforces the same rule.
   const isEnroller = !!currentUserId && device.enroller?.userId === currentUserId;
+  const canToggleVisibility = isEnroller || (device.visibility === 'public' && canEdit);
   const visibilityItems =
-    device.scope === 'workspace' && device.registered && isEnroller
+    device.scope === 'workspace' && device.registered && canToggleVisibility
       ? device.visibility === 'private'
         ? [
             {
