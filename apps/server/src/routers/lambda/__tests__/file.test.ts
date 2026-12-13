@@ -397,6 +397,15 @@ describe('fileRouter rehostImage', () => {
   });
 });
 
+/** Models a fresh upload finalizing the reservation its pre-signed URL was issued under. */
+const mockActiveUpload = (size = 100) => {
+  const upload = { id: 'upload-1', size, status: 'active' };
+  mockFileUploadFindLatest.mockResolvedValue(upload);
+  mockFileUploadTouchActive.mockResolvedValue(upload);
+  mockFileUploadFindLatestForUpdate.mockResolvedValue(upload);
+  mockFileUploadSettle.mockResolvedValue({ ...upload, status: 'settled' });
+};
+
 describe('fileRouter', () => {
   let ctx: any;
   let caller: any;
@@ -528,6 +537,7 @@ describe('fileRouter', () => {
     });
 
     it('should return proxy URL format ${APP_URL}/f/:id', async () => {
+      mockActiveUpload();
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
@@ -540,6 +550,7 @@ describe('fileRouter', () => {
     });
 
     it('should strip forged agent-share provenance from an ordinary upload', async () => {
+      mockActiveUpload();
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
@@ -563,6 +574,7 @@ describe('fileRouter', () => {
     });
 
     it('should persist a known upload source so the origin filter can see it', async () => {
+      mockActiveUpload();
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
@@ -585,6 +597,7 @@ describe('fileRouter', () => {
 
     /** @example Agent-document uploads are readable by other members of the workspace. */
     it('defaults agent-document uploads to public without changing ordinary upload defaults', async () => {
+      mockActiveUpload();
       // ROOT CAUSE:
       // Agent uploads used the ordinary private-file default while their document rows
       // were public. Other workspace members saw the document but its preview returned 404.
@@ -621,6 +634,7 @@ describe('fileRouter', () => {
     });
 
     it('should drop an unrecognised source instead of failing the upload', async () => {
+      mockActiveUpload();
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
@@ -642,6 +656,7 @@ describe('fileRouter', () => {
     });
 
     it('should refresh global file metadata when an existing hash points to a missing object', async () => {
+      mockActiveUpload();
       mockFileModelCheckHash.mockResolvedValue({
         isExist: true,
         metadata: { path: 'old/path.txt' },
@@ -672,6 +687,7 @@ describe('fileRouter', () => {
     });
 
     it('should keep the global file pointer when an existing hash object is still available', async () => {
+      mockActiveUpload();
       mockFileModelCheckHash.mockResolvedValue({
         isExist: true,
         metadata: { path: 'old/path.txt' },
@@ -694,6 +710,8 @@ describe('fileRouter', () => {
     });
 
     it('should run business upload check and file creation in the same transaction', async () => {
+      // A reservation-less pathname with no stored object behind it.
+      mockFileServiceGetFileMetadata.mockRejectedValue(new Error('NotFound'));
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
@@ -785,6 +803,94 @@ describe('fileRouter', () => {
       expect(mockFileModelCreate).not.toHaveBeenCalled();
     });
 
+    describe('a stored object outside an upload session', () => {
+      // ROOT CAUSE:
+      // Without an upload session, any stored pathname could be filed under a new hash.
+      // Removing that row found no other file with the hash and released the object,
+      // although files under its real hash still used it.
+      const storedObjectInput = () => ({ ...plainTextUploadInput(), url: 'files/stored.txt' });
+
+      it('rejects filing it under a hash that does not resolve to it', async () => {
+        mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+
+        await expect(caller.createFile(storedObjectInput())).rejects.toMatchObject({
+          code: 'CONFLICT',
+          message: 'Upload pathname is already in use',
+        });
+
+        expect(mockFileServiceGetFileMetadata).toHaveBeenCalledWith('files/stored.txt');
+        expect(mockFileModelCreate).not.toHaveBeenCalled();
+        expect(routerMocks.businessFileUploadCheck).not.toHaveBeenCalled();
+      });
+
+      it('rejects filing it under a hash that resolves to another object', async () => {
+        mockFileModelCheckHash.mockResolvedValue({ isExist: true, url: 'files/other.txt' });
+
+        await expect(caller.createFile(storedObjectInput())).rejects.toMatchObject({
+          code: 'CONFLICT',
+        });
+
+        expect(mockFileModelCreate).not.toHaveBeenCalled();
+      });
+
+      it("rejects re-filing the caller's settled upload under another hash", async () => {
+        mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+        mockFileUploadFindLatest.mockResolvedValue({
+          fileId: 'settled-file-id',
+          pathname: 'files/stored.txt',
+          status: 'settled',
+        });
+        mockFileModelFindById.mockResolvedValueOnce({
+          fileHash: 'original-hash',
+          id: 'settled-file-id',
+          url: 'files/stored.txt',
+        });
+
+        await expect(caller.createFile(storedObjectInput())).rejects.toMatchObject({
+          code: 'CONFLICT',
+        });
+
+        expect(mockFileModelCreate).not.toHaveBeenCalled();
+      });
+
+      it('files it again under the hash that already resolves to it', async () => {
+        mockFileModelCheckHash.mockResolvedValue({ isExist: true, url: 'files/stored.txt' });
+        mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
+
+        await caller.createFile(storedObjectInput());
+
+        expect(mockFileModelCreate).toHaveBeenCalledWith(
+          expect.objectContaining({ fileHash: 'test-hash', url: 'files/stored.txt' }),
+          false,
+          routerMocks.transactionClient,
+        );
+      });
+
+      it("files the caller's settled upload again under its own hash", async () => {
+        // The hash may resolve elsewhere when the same bytes were uploaded twice concurrently.
+        mockFileModelCheckHash.mockResolvedValue({ isExist: true, url: 'files/other.txt' });
+        mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
+        mockFileUploadFindLatest.mockResolvedValue({
+          fileId: 'settled-file-id',
+          pathname: 'files/stored.txt',
+          status: 'settled',
+        });
+        mockFileModelFindById.mockResolvedValueOnce({
+          fileHash: 'test-hash',
+          id: 'settled-file-id',
+          url: 'files/stored.txt',
+        });
+
+        await caller.createFile({ ...storedObjectInput(), knowledgeBaseId: 'kb-1' });
+
+        expect(mockFileModelCreate).toHaveBeenCalledWith(
+          expect.objectContaining({ fileHash: 'test-hash', url: 'files/stored.txt' }),
+          false,
+          routerMocks.transactionClient,
+        );
+      });
+    });
+
     it('returns the settled file for an identical finalization retry', async () => {
       mockFileModelCheckHash.mockResolvedValue({
         isExist: true,
@@ -817,6 +923,8 @@ describe('fileRouter', () => {
     });
 
     it('should pass workspace context into business upload check', async () => {
+      // A reservation-less pathname with no stored object behind it.
+      mockFileServiceGetFileMetadata.mockRejectedValue(new Error('NotFound'));
       ({ caller } = createCallerWithCtx({ workspaceId: 'workspace-1' }));
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
@@ -831,6 +939,7 @@ describe('fileRouter', () => {
     });
 
     it('should use workspace knowledge-base visibility over an explicit value', async () => {
+      mockActiveUpload();
       ({ caller } = createCallerWithCtx({ workspaceId: 'workspace-1' }));
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
@@ -883,7 +992,8 @@ describe('fileRouter', () => {
         contentLength: 5000,
         contentType: 'text/plain',
       });
-      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      // Re-filing the object the hash already resolves to, outside an upload session.
+      mockFileModelCheckHash.mockResolvedValue({ isExist: true, url: 'files/test.txt' });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
       // Client claims file is only 100 bytes (attempting quota bypass)
@@ -904,13 +1014,14 @@ describe('fileRouter', () => {
         expect.objectContaining({
           size: 5000, // Actual size from S3, not 100
         }),
-        true,
+        false,
         routerMocks.transactionClient,
       );
     });
 
     it('should reject actual storage objects larger than the database size range', async () => {
-      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      // Re-filing the object the hash already resolves to, outside an upload session.
+      mockFileModelCheckHash.mockResolvedValue({ isExist: true, url: 'files/huge.bin' });
       mockFileServiceGetFileMetadata.mockResolvedValue({
         contentLength: MAX_UPLOAD_FILE_SIZE + 1,
         contentType: 'application/octet-stream',
@@ -980,7 +1091,8 @@ describe('fileRouter', () => {
     });
 
     it('should use input size when getFileMetadata returns contentLength less than 1', async () => {
-      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      // Re-filing the object the hash already resolves to, outside an upload session.
+      mockFileModelCheckHash.mockResolvedValue({ isExist: true, url: 'files/test.txt' });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
       mockFileServiceGetFileMetadata.mockResolvedValue({
         contentLength: 0,
@@ -994,13 +1106,14 @@ describe('fileRouter', () => {
         expect.objectContaining({
           size: 100,
         }),
-        true,
+        false,
         routerMocks.transactionClient,
       );
     });
 
     it('should throw error when both getFileMetadata contentLength and input size are negative', async () => {
-      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      // Re-filing the object the hash already resolves to, outside an upload session.
+      mockFileModelCheckHash.mockResolvedValue({ isExist: true, url: 'files/test.txt' });
       mockFileServiceGetFileMetadata.mockResolvedValue({
         contentLength: -1,
         contentType: 'text/plain',

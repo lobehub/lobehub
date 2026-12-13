@@ -170,10 +170,13 @@ export const uploadRouter = router({
             : 'private'))
         : undefined;
 
-      if (latestUpload?.status === 'settled') {
-        const settledFile = latestUpload.fileId
+      // The caller's own finalized upload of this pathname, when there is one.
+      const settledFile =
+        latestUpload?.status === 'settled' && latestUpload.fileId
           ? await ctx.fileModel.findById(latestUpload.fileId)
           : undefined;
+
+      if (latestUpload?.status === 'settled') {
         const isRetry =
           !!settledFile &&
           !input.knowledgeBaseId &&
@@ -226,11 +229,24 @@ export const uploadRouter = router({
         }
       } else {
         actualSize = input.size;
+        let isStored = false;
         try {
           const { contentLength } = await ctx.fileService.getFileMetadata(input.url);
+          isStored = true;
           if (contentLength >= 1) actualSize = contentLength;
         } catch {
           // Compatibility path for clients that uploaded before reservations were introduced.
+        }
+
+        // Outside an active upload session, a stored object can only be filed under the hash it
+        // is already known by: the global row of that hash, or the caller's own settled file.
+        // Removing a file releases its object once no file shares its hash, so a row filed
+        // under any other hash would let that removal drop an object other files still use.
+        const isKnownStoredObject =
+          (isExist && existingFile.url === input.url) ||
+          (!!input.hash && settledFile?.url === input.url && settledFile.fileHash === input.hash);
+        if (isStored && !isKnownStoredObject) {
+          throw new TRPCError({ code: 'CONFLICT', message: 'Upload pathname is already in use' });
         }
       }
 
