@@ -1,10 +1,17 @@
-import * as business from '@lobechat/business-const';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { UIChatMessage } from '@/types/index';
 
 import { MessagesEngine } from '../MessagesEngine';
 import type { MessagesEngineParams } from '../types';
+
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getModelCacheEconomics: (provider: string, model: string) =>
+    provider === 'example' && model === 'economy'
+      ? { readPrice: 0.01, ttlMs: 30 * 60_000, writePrice: 1 }
+      : undefined,
+}));
 
 /**
  * The `enableStaleToolResultTrim` engine param gates the
@@ -108,18 +115,6 @@ describe('MessagesEngine — stale tool result trimming switch', () => {
 });
 
 describe('MessagesEngine — model cache economics', () => {
-  beforeEach(() => {
-    vi.spyOn(business, 'getModelCacheEconomics').mockImplementation((provider, model) =>
-      provider === 'example' && model === 'economy'
-        ? { readPrice: 0.01, ttlMs: 30 * 60_000, writePrice: 1 }
-        : undefined,
-    );
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   // Replacing an early read invalidates the cached suffix, including the live answer.
   const followUp = async (
     provider: string,
