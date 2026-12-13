@@ -468,6 +468,11 @@ export const TaskManifest: BuiltinToolManifest = {
               'Cap on the number of scheduled executions for this task. Pass null to remove the cap (run indefinitely).',
             type: ['number', 'null'],
           },
+          notifyOnSuccess: {
+            description:
+              'Whether the user is notified each time a scheduled run of this task succeeds (default true). Pass false when the user does not want a ping for every successful run; failed runs always notify regardless.',
+            type: 'boolean',
+          },
           schedulePattern: {
             description:
               'Standard 5-field cron expression "minute hour day-of-month month day-of-week" for scheduled mode, e.g. "0 9 * * *" (every day at 09:00), "30 9 * * 1-5" (weekdays at 09:30) or "0 10 27 9 *" (Sep 27 at 10:00; pair with maxExecutions=1 for a one-off). Invalid patterns are rejected; on success the result lists the next run times — check them against what the user asked for. Pass null to clear the pattern.',
@@ -536,6 +541,16 @@ export const TaskManifest: BuiltinToolManifest = {
       work: {
         action: 'update',
         resourceType: 'task',
+      },
+    },
+    {
+      description:
+        'Report that the current run of a recurring task (automationMode "schedule" or "heartbeat") had nothing to do this time — e.g. the instruction says to act only when something changed and nothing did. Only callable from inside that run; it takes no arguments. The run is recorded as skipped instead of completed when it finishes: the user gets no success notification for it, no result brief or Channel post is made, and it does not count against maxExecutions. The schedule keeps running — this is NOT a way to stop or complete the task. Call it at most once, then end your turn with a one-line note of why there was nothing to do. Do not call it when this run did real work or has something the user should see.',
+      name: TaskApiName.skipTaskRun,
+      parameters: {
+        properties: {},
+        required: [],
+        type: 'object',
       },
     },
     {

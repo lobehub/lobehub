@@ -3718,6 +3718,9 @@ export type TaskContext = {
     scheduler?: {
         [key: string]: unknown;
     };
+    skip?: {
+        requestedByOperationId?: string;
+    };
     [key: string]: unknown;
 };
 
@@ -3853,6 +3856,7 @@ export type TaskDetail = {
     projectId?: string | null;
     schedule?: {
         maxExecutions?: number | null;
+        notifyOnSuccess?: boolean;
         pattern?: string | null;
         timezone?: string | null;
     };

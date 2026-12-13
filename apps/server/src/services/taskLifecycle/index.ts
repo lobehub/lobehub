@@ -28,8 +28,10 @@ import type {
 } from '@lobechat/types';
 import {
   DEFAULT_BRIEF_ACTIONS,
+  readScheduleNotifyOnSuccess,
   RequestTrigger,
   TASK_AUTOMATION_FAILURE_FUSE,
+  TASK_RUN_SKIPPED_STATUS,
 } from '@lobechat/types';
 import debug from 'debug';
 
@@ -180,8 +182,23 @@ export class TaskLifecycleService {
     let verifyBound = false;
 
     if (reason === 'done') {
+      // An automation tick whose agent reported it had nothing to do settles as
+      // `skipped`: it still parks the task for its next tick like any clean
+      // finish, but stays quiet — no brief, no success notification, no Channel
+      // post — and is not charged to the schedule's `maxExecutions`.
+      const skipped =
+        !!currentTask?.automationMode && hasRequest(currentTask, params.operationId, 'skip');
+
       // 1. Update topic status
-      if (topicId && !(await this.settleRunRow(taskId, topicId, params.operationId, 'completed')))
+      if (
+        topicId &&
+        !(await this.settleRunRow(
+          taskId,
+          topicId,
+          params.operationId,
+          skipped ? TASK_RUN_SKIPPED_STATUS : 'completed',
+        ))
+      )
         return;
 
       // 1b. The run asked to cancel its own task: cancel now, skip the delivery steps.
@@ -235,6 +252,7 @@ export class TaskLifecycleService {
           currentTask.id,
         ));
       if (
+        !skipped &&
         !isGoalLoopRound &&
         getBriefMode(currentTask) === 'auto' &&
         currentTask &&
@@ -356,8 +374,16 @@ export class TaskLifecycleService {
       //    the `@/business` slot (default impl is a no-op; a notification
       //    failure must never affect the task lifecycle). Only genuine
       //    scheduled ticks notify — manual "run now" runs and high-frequency
-      //    heartbeat ticks stay silent to avoid flooding the inbox.
-      if (currentTask?.automationMode === 'schedule' && params.runTrigger === 'schedule') {
+      //    heartbeat ticks stay silent to avoid flooding the inbox. A skipped
+      //    tick has nothing to report, and the task can mute success
+      //    notifications altogether (`config.schedule.notifyOnSuccess: false`);
+      //    failures still notify either way (the error branch below).
+      if (
+        currentTask?.automationMode === 'schedule' &&
+        params.runTrigger === 'schedule' &&
+        !skipped &&
+        readScheduleNotifyOnSuccess(currentTask.config)
+      ) {
         void notifyScheduledTaskCompleted({
           agentId: currentTask.assigneeAgentId ?? undefined,
           lastAssistantContent,
@@ -403,8 +429,9 @@ export class TaskLifecycleService {
       // 8. A task with a Channel delivery posts the run's answer (text and cards) there as its
       //    Agent's message, once per run. A Channel that refuses the post skips only this run.
       //    A verify-bound run posts only once Verify accepts it (driveTaskFromVerify), so the
-      //    Channel never reads an output a later verdict rejects.
-      if (currentTask && !verifyBound)
+      //    Channel never reads an output a later verdict rejects. A skipped tick
+      //    has no answer to post.
+      if (currentTask && !verifyBound && !skipped)
         await postTaskRunToChannel(this.db, {
           operationId: params.operationId,
           scope: { userId: this.userId, workspaceId: this.workspaceId },

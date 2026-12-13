@@ -33,6 +33,8 @@ export const scheduleCapReached = async (
   if (!startedAtIso) return false;
 
   const runCount = await taskTopicModel.countByTask(task.id, {
+    // A tick that found nothing to do (settled `skipped`) is not charged.
+    excludeSkipped: true,
     since: new Date(startedAtIso),
     // Only scheduled ticks consume the quota — manual "run now" invocations
     // are ad-hoc and must not push the task toward its cap.

@@ -1,3 +1,8 @@
+import {
+  buildScheduleConfigPatch,
+  formatTaskRunSkipped,
+  SKIP_TASK_RUN_NO_RUN,
+} from '@lobechat/builtin-tool-task';
 import { formatTaskEdited } from '@lobechat/prompts';
 import type { TaskAutomationMode, TaskChannelDeliveryInput } from '@lobechat/types';
 import { formatInvalidScheduleMessage, validateScheduleUpdate } from '@lobechat/utils/cronEval';
@@ -8,7 +13,8 @@ import type { TaskRuntimeDeps } from './task';
 import { taskResult, taskResultLabel } from './taskResults';
 
 /**
- * The task runtime's automation tools (schedule / heartbeat configuration).
+ * The task runtime's automation tools: schedule / heartbeat configuration, and
+ * a recurring run reporting it had nothing to do.
  * Reads `deps` lazily: the runtime factory swaps its models and workspace in
  * after the first call resolves the owning scope.
  */
@@ -19,6 +25,7 @@ export const createTaskAutomationRuntime = (deps: TaskRuntimeDeps) => ({
     heartbeatInterval?: number;
     identifier: string;
     maxExecutions?: number | null;
+    notifyOnSuccess?: boolean;
     schedulePattern?: string | null;
     scheduleTimezone?: string | null;
   }) => {
@@ -46,8 +53,8 @@ export const createTaskAutomationRuntime = (deps: TaskRuntimeDeps) => ({
     if (deliveryError) return { content: deliveryError, success: false };
 
     // Mirrors client executor: schedule columns go through taskCaller.update;
-    // maxExecutions lives in `tasks.config.schedule.maxExecutions` (JSONB) and
-    // routes through updateConfig so server-side merge preserves siblings.
+    // maxExecutions / notifyOnSuccess live in `tasks.config.schedule` (JSONB) and
+    // route through updateConfig so server-side merge preserves siblings.
     const scheduleUpdate: {
       automationMode?: TaskAutomationMode | null;
       heartbeatInterval?: number;
@@ -88,18 +95,9 @@ export const createTaskAutomationRuntime = (deps: TaskRuntimeDeps) => ({
       ops.push(deps.taskCaller.update({ id: task.id, ...scheduleUpdate }));
     }
 
-    if (args.maxExecutions !== undefined) {
-      ops.push(
-        deps.taskCaller.updateConfig({
-          config: { schedule: { maxExecutions: args.maxExecutions } },
-          id: task.id,
-        }),
-      );
-      changes.push(
-        args.maxExecutions === null
-          ? 'max executions cleared (unlimited)'
-          : `max executions → ${args.maxExecutions}`,
-      );
+    const scheduleConfig = buildScheduleConfigPatch(args, changes);
+    if (scheduleConfig) {
+      ops.push(deps.taskCaller.updateConfig({ config: { schedule: scheduleConfig }, id: task.id }));
     }
 
     if (ops.length === 0) {
@@ -111,5 +109,24 @@ export const createTaskAutomationRuntime = (deps: TaskRuntimeDeps) => ({
     if (schedulePreview) changes.push(schedulePreview);
 
     return taskResult(task, formatTaskEdited(taskResultLabel(task), changes));
+  },
+
+  skipTaskRun: async () => {
+    // Only the run of an automation task can report on itself: the request is
+    // keyed by this run's operation and applied when the run finishes.
+    const { operationId, taskId } = deps;
+    if (!taskId || !operationId) return { content: SKIP_TASK_RUN_NO_RUN, success: false };
+
+    try {
+      const { data } = await deps.taskCaller.skipRun({ id: taskId, operationId });
+      return {
+        content: formatTaskRunSkipped(data.identifier),
+        state: { identifier: data.identifier, success: true, taskId: data.id },
+        success: true,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to skip the run';
+      return { content: `Failed to skip this run: ${message}`, success: false };
+    }
   },
 });
