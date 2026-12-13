@@ -28,6 +28,9 @@ describe('lh topic link-pr', () => {
   let logged: string[];
 
   beforeEach(() => {
+    // `vi.restoreAllMocks()` only restores spies; plain `vi.fn()` mocks keep their
+    // call history, so clear it before each case.
+    vi.clearAllMocks();
     mockGetTrpcClient.mockResolvedValue(client);
     client.work.linkTopicPullRequest.mutate.mockResolvedValue({
       identifier: 'lobehub/lobehub#123',
@@ -41,7 +44,6 @@ describe('lh topic link-pr', () => {
   });
 
   afterEach(() => {
-    vi.mocked(log.error).mockClear();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
