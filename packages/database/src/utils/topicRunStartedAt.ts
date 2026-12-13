@@ -1,6 +1,11 @@
-import { and, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
+import type { AgentOperationStatus } from '@lobechat/types';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
-import { ABANDONED_OPERATION_TTL_MS } from '../models/topic/runningOperation';
+import {
+  ABANDONED_OPERATION_TTL_MS,
+  LIVE_OPERATION_STATUSES,
+  UNBOUNDED_OPERATION_STATUSES,
+} from '../models/topic/runningOperation';
 import { agentOperations, topics } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 
@@ -29,9 +34,10 @@ import type { LobeChatDatabase } from '../type';
  * starts on its own (`lh topic send`, an API call, a wake-up) only sets the
  * topic's `metadata.runningOperation` marker until some client opens it. For
  * those rows the column is the start of the operation the marker names, and
- * only while that operation is a live top-level run (or, with no operation row
- * at all, the marker's own fresh stamp) — a marker a killed process left
- * behind ages out like it does for `isRunningOperationAlive`.
+ * only while that operation is a live top-level run, parked runs included
+ * (or, with no operation row at all, the marker's own fresh stamp); a marker a
+ * killed process left behind ages out like it does for
+ * `isRunningOperationAlive`.
  * Clients read a non-null value on an `active` row as "running elsewhere".
  *
  * CASE-gated so only rows that are actually running pay for the lookup — and
@@ -56,7 +62,10 @@ export const topicRunStartedAtColumn = (db: LobeChatDatabase) => {
   // No `IS [NOT] NULL` on the extracted value: with pg_search's bm25 index on
   // `topics` that shape crashes the planner (see `jsonbNullTest.test.ts`).
   const markerOperationId = sql`${topics.metadata} -> 'runningOperation' ->> 'operationId'`;
-  // Primary-key lookup of the one operation the marker names.
+  // Primary-key lookup of the one operation the marker names, live by the
+  // same rule as `isRunningOperationAlive`: a parked run (waiting on an async
+  // tool or a human) still owns the topic and never ages out; the other live
+  // statuses age out like an abandoned run.
   const markerStartedAt = db
     .select({ value: agentOperations.startedAt })
     .from(agentOperations)
@@ -64,12 +73,19 @@ export const topicRunStartedAtColumn = (db: LobeChatDatabase) => {
       and(
         eq(agentOperations.id, markerOperationId),
         eq(agentOperations.topicId, topics.id),
-        eq(agentOperations.status, 'running'),
         isNull(agentOperations.parentOperationId),
         isNotNull(agentOperations.startedAt),
-        gt(
-          agentOperations.createdAt,
-          sql`now() - make_interval(secs => ${ABANDONED_OPERATION_TTL_MS / 1000})`,
+        or(
+          inArray(agentOperations.status, [
+            ...UNBOUNDED_OPERATION_STATUSES,
+          ] as AgentOperationStatus[]),
+          and(
+            inArray(agentOperations.status, [...LIVE_OPERATION_STATUSES] as AgentOperationStatus[]),
+            gt(
+              agentOperations.createdAt,
+              sql`now() - make_interval(secs => ${ABANDONED_OPERATION_TTL_MS / 1000})`,
+            ),
+          ),
         ),
       ),
     )

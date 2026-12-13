@@ -38,6 +38,18 @@ describe('PendingTopicStatusWrites', () => {
     expect(writes.apply(fetched, 'server')).toMatchObject({ runStartedAt: null, status: 'active' });
   });
 
+  it('keeps the live-run signal of a run that started after the terminal pin', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 0, 1, 0, 0, 0));
+    const writes = new PendingTopicStatusWrites();
+    writes.pin('topic-1', 'active');
+
+    // A new run started elsewhere 5s after this tab ended the previous one.
+    const fetched = { ...row('active'), runStartedAt: '2026-01-01T00:00:05Z' } as ChatTopic;
+
+    expect(writes.apply(fetched, 'server').runStartedAt).toBe('2026-01-01T00:00:05Z');
+  });
+
   it('keeps the run start under a running pin', () => {
     const writes = new PendingTopicStatusWrites();
     writes.pin('topic-1', 'running');

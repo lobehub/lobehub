@@ -153,6 +153,52 @@ describe('TopicModel.query runStartedAt', () => {
 
   // `recordStart` can fail non-fatally while the marker write still lands, so
   // the marker may name an operation that has no row at all.
+  // A server-started run parked on an async tool keeps its operation and the
+  // topic's marker; it is still the topic's live run.
+  it('reports a parked run named by the marker as live', async () => {
+    const startedAt = new Date('2026-01-08T00:00:00Z');
+    const marker = (operationId: string) => ({
+      runningOperation: { assistantMessageId: 'msg', operationId },
+    });
+    await serverDB.insert(topics).values([
+      {
+        agentId,
+        id: 'p-async',
+        metadata: marker('op-p-async'),
+        status: 'active',
+        title: 'a',
+        userId,
+      },
+      {
+        agentId,
+        id: 'p-old-idle',
+        metadata: marker('op-p-idle'),
+        status: 'active',
+        title: 'i',
+        userId,
+      },
+    ]);
+    const old = new Date(Date.now() - 7 * 60 * 60 * 1000);
+    await serverDB.insert(agentOperations).values([
+      // Parked states never age out, however old the row.
+      {
+        createdAt: old,
+        id: 'op-p-async',
+        startedAt,
+        status: 'waiting_for_async_tool',
+        topicId: 'p-async',
+        userId,
+      },
+      { createdAt: old, id: 'op-p-idle', startedAt, status: 'idle', topicId: 'p-old-idle', userId },
+    ]);
+
+    const { items } = await topicModel.query({ agentId });
+    const byId = Object.fromEntries(items.map((t) => [t.id, t]));
+
+    expect(byId['p-async'].runStartedAt).toEqual(startedAt);
+    expect(byId['p-old-idle'].runStartedAt).toBeNull();
+  });
+
   // The by-status sidebar pages with `sortBy: 'status'`; a server-started run
   // the client buckets as running must rank with running, or a page full of
   // scheduled/active rows pushes it off the first page.
