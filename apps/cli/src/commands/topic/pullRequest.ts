@@ -34,13 +34,18 @@ export function registerTopicPullRequestCommands(topic: Command) {
     )
     .option('--topic-id <id>', 'Topic to link to (defaults to LOBEHUB_TOPIC_ID)')
     .option('--title <title>', 'PR title to show until GitHub reports one')
-    .option('--workspace <id|slug>', "Workspace (overrides LOBEHUB_WORKSPACE_ID and 'workspace use')")
+    .option(
+      '--workspace <id|slug>',
+      "Workspace (overrides LOBEHUB_WORKSPACE_ID and 'workspace use')",
+    )
     .option('--json', 'Output JSON')
     .action(async (prUrl: string, options: LinkPullRequestOptions) => {
       try {
         const topicId = options.topicId || process.env.LOBEHUB_TOPIC_ID;
         if (!topicId) {
-          throw new Error('No topic: pass --topic-id, or run inside a conversation (LOBEHUB_TOPIC_ID).');
+          throw new Error(
+            'No topic: pass --topic-id, or run inside a conversation (LOBEHUB_TOPIC_ID).',
+          );
         }
 
         const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
