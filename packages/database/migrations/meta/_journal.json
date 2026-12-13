@@ -1708,6 +1708,13 @@
       "when": 1797027211125,
       "tag": "0243_channel_threads_created_by",
       "breakpoints": true
+    },
+    {
+      "idx": 244,
+      "version": "7",
+      "when": 1797146087429,
+      "tag": "0244_channel_credential_grants",
+      "breakpoints": true
     }
   ],
   "version": "6"
