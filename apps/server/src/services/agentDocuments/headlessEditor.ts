@@ -1,5 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import {
+  getHeadlessEditorPool,
+  isHeadlessEditorUnavailableError,
+  reportHeadlessEditorWorkerStartFailure,
+} from '../headlessEditorWorker';
 import type {
   AgentDocumentEditorSnapshot,
   AgentDocumentEditSnapshot,
@@ -47,10 +52,34 @@ export const withHeadlessEditorLock = async <T>(run: () => Promise<T> | T): Prom
   }
 };
 
-const runJob = <J extends HeadlessEditorJob>(job: J): Promise<HeadlessEditorJobResult<J['kind']>> =>
-  withHeadlessEditorLock(
+/**
+ * Runs one conversion on the headless editor worker threads, so a long document blocks one of
+ * those threads instead of every request on this process. A conversion that runs past its
+ * deadline, or a thread that crashes or runs out of memory, rejects with
+ * `HeadlessEditorUnavailableError`; callers that can do without the editor snapshot degrade on it.
+ *
+ * Without a worker artifact (a dev server started without `build:file-parse-worker`, a unit test),
+ * or when the runtime cannot start threads at all, the conversion runs here under the lock, as it
+ * always did.
+ */
+const runJob = async <J extends HeadlessEditorJob>(
+  job: J,
+): Promise<HeadlessEditorJobResult<J['kind']>> => {
+  const pool = getHeadlessEditorPool();
+
+  if (pool) {
+    try {
+      return await pool.run(job);
+    } catch (error) {
+      if (!isHeadlessEditorUnavailableError(error) || error.reason !== 'start_failed') throw error;
+      reportHeadlessEditorWorkerStartFailure(error);
+    }
+  }
+
+  return withHeadlessEditorLock(
     () => runHeadlessEditorJob(job) as Promise<HeadlessEditorJobResult<J['kind']>>,
   );
+};
 
 export const createMarkdownEditorSnapshot = async (
   content: string,
