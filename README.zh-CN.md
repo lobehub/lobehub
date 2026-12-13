@@ -39,8 +39,7 @@
 <a href="https://trendshift.io/repositories/19224" target="_blank"><img src="https://trendshift.io/api/badge/repositories/19224" alt="lobehub%2Flobehub | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
 [![][github-hello-shield]][github-hello-url]
 
-<a href="https://lobebase.com/?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="./.github/assets/lobebase-dark.svg"><img alt="LobeBase" height="28" src="./.github/assets/lobebase-light.svg"></picture></a><br/>
-<sup>模型能力由 LobeBase 驱动</sup>
+<a href="https://lobebase.com/?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="./.github/assets/lobebase-dark.svg"><img alt="LobeBase" height="28" src="./.github/assets/lobebase-light.svg"></picture></a><br/> <sup>模型能力由 LobeBase 驱动</sup>
 
 </div>
 
@@ -224,11 +223,13 @@
 
 - **Agent**：在 LobeHub 里打开它的设置即可提交。[创作者奖励计划][creator-program]每两周精选一个社区 Agent。
 
-- **MCP 服务器**：让你的 agent 执行 `Read https://lobehub.com/publish-mcp/skill.md and follow the instructions to publish my MCP server to the LobeHub Marketplace`，或者用命令行：
+- **MCP 服务器**：让你的 agent 执行 `Read https://market.lobehub.com/s/publish-mcp and follow the instructions to publish my MCP server to the LobeHub Marketplace`，或者用命令行：
 
   ```bash
   npx -y @lobehub/market-cli login
-  npx -y @lobehub/market-cli plugin submit https://github.com/OWNER/REPOSITORY
+  npx -y @lobehub/market-cli github connect
+  npx -y @lobehub/market-cli plugin init --stdio "node dist/index.js" # 或 --url https://example.com/mcp
+  npx -y @lobehub/market-cli plugin publish https://github.com/OWNER/REPOSITORY
   ```
 
 - **技能**：在[技能市场][market-skills]提交 GitHub 仓库。

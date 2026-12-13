@@ -41,8 +41,7 @@ They take on work by themselves and get better every week.
 
 [![](https://vercel.com/oss/program-badge.svg)](https://vercel.com/oss)
 
-<a href="https://lobebase.com/?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="./.github/assets/lobebase-dark.svg"><img alt="LobeBase" height="28" src="./.github/assets/lobebase-light.svg"></picture></a><br/>
-<sup>Model access powered by LobeBase</sup>
+<a href="https://lobebase.com/?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="./.github/assets/lobebase-dark.svg"><img alt="LobeBase" height="28" src="./.github/assets/lobebase-light.svg"></picture></a><br/> <sup>Model access powered by LobeBase</sup>
 
 </div>
 
@@ -229,11 +228,13 @@ Find agents, MCP servers and skills on [lobehub.com][official-site], add them to
 
 - **Agents**: submit one from its settings in LobeHub. The [Creator Reward Program][creator-program] features a community agent every two weeks.
 
-- **MCP servers**: ask your agent to `Read https://lobehub.com/publish-mcp/skill.md and follow the instructions to publish my MCP server to the LobeHub Marketplace`, or use the CLI:
+- **MCP servers**: ask your agent to `Read https://market.lobehub.com/s/publish-mcp and follow the instructions to publish my MCP server to the LobeHub Marketplace`, or use the CLI:
 
   ```bash
   npx -y @lobehub/market-cli login
-  npx -y @lobehub/market-cli plugin submit https://github.com/OWNER/REPOSITORY
+  npx -y @lobehub/market-cli github connect
+  npx -y @lobehub/market-cli plugin init --stdio "node dist/index.js" # or --url https://example.com/mcp
+  npx -y @lobehub/market-cli plugin publish https://github.com/OWNER/REPOSITORY
   ```
 
 - **Skills**: submit a GitHub repository from the [Skills marketplace][market-skills].
