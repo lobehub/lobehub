@@ -21,6 +21,7 @@ import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
 import { AiAgentService } from '@/server/services/aiAgent';
+import { reportRunAccount } from '@/server/services/aiAgent/pipeline/heteroDispatch/runAccountRecord';
 import {
   createFollowUpModeResolver,
   headEntryFollowUpMode,
@@ -537,6 +538,21 @@ export const heteroRouter = router({
    * same claims, and is issued only while the operation is still running under a
    * principal that is still authorized — so renewal never outlives revocation.
    */
+  reportHeteroRunAccount: heteroAgentProcedure
+    .input(
+      z.object({
+        externalAccountId: z.string().min(1).max(256),
+        operationId: z.string().min(1),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      await authorizeOperationCallback(ctx, input.operationId, 'hetero:ingest');
+      const recorded = await reportRunAccount(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input,
+      );
+      return { recorded };
+    }),
   refreshHeteroOperationToken: heteroAgentProcedure
     .input(z.object({ operationId: z.string().min(1) }))
     .mutation(async ({ input, ctx }) => {

@@ -15,6 +15,7 @@ import {
 import { AskUserBridge } from '@lobechat/heterogeneous-agents/askUser';
 import type { LobeBuiltinMcpServer } from '@lobechat/heterogeneous-agents/builtinMcp';
 import { HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV } from '@lobechat/heterogeneous-agents/protocol';
+import { ROUTED_ACCOUNT_ENV } from '@lobechat/heterogeneous-agents/quota';
 import { resolveHeteroSpawnCommand } from '@lobechat/heterogeneous-agents/resolveCliCommand';
 import {
   createPiRpcAgentHandle,
@@ -352,6 +353,11 @@ const exec = async (options: ExecOptions): Promise<void> => {
   let uploadImage: UploadHeterogeneousImage | undefined;
   if (serverIngest) {
     const client = await getTrpcClient();
+    const routedAccountId = process.env[ROUTED_ACCOUNT_ENV];
+    if (routedAccountId)
+      void client.aiAgent.reportHeteroRunAccount
+        .mutate({ externalAccountId: routedAccountId, operationId })
+        .catch(() => {});
     sink = new TrpcIngestSink(
       client,
       agentType,

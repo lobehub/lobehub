@@ -184,6 +184,34 @@ describe('hetero exec command', () => {
     }
   };
 
+  it('reports the account the device routed the run to', async () => {
+    const report = vi.fn().mockResolvedValue({ recorded: true });
+    mockGetTrpcClient.mockResolvedValue({
+      aiAgent: {
+        heteroFinish: { mutate: mockHeteroFinishMutate },
+        heteroIngest: { mutate: mockHeteroIngestMutate },
+        reportHeteroRunAccount: { mutate: report },
+      },
+    });
+    vi.stubEnv('LOBEHUB_ROUTED_ACCOUNT_ID', 'ext-acc-2');
+    mockSpawnAgent.mockReturnValue(createFakeHandle({ exitCode: 0 }));
+
+    await runCmd([
+      'hetero',
+      'exec',
+      '--type',
+      'claude-code',
+      '--prompt',
+      'hi',
+      '--topic',
+      'topic-1',
+      '--operation-id',
+      'op-1',
+    ]);
+
+    expect(report).toHaveBeenCalledWith({ externalAccountId: 'ext-acc-2', operationId: 'op-1' });
+  });
+
   it('reports a failed CLI exit when terminal delivery is rejected', async () => {
     mockSpawnAgent.mockReturnValue(createFakeHandle({ exitCode: 0 }));
     mockHeteroFinishMutate.mockRejectedValue(

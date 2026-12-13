@@ -1,13 +1,24 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildRunAccountRecord, recordRunAccount } from './runAccountRecord';
+import { buildRunAccountRecord, recordRunAccount, reportRunAccount } from './runAccountRecord';
 
-const { mergeMetadata } = vi.hoisted(() => ({ mergeMetadata: vi.fn() }));
+const { findById, listAccounts, mergeMetadata } = vi.hoisted(() => ({
+  findById: vi.fn(),
+  listAccounts: vi.fn(),
+  mergeMetadata: vi.fn(),
+}));
 
 vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: class {
+    findById = findById;
     mergeMetadata = mergeMetadata;
+  },
+}));
+
+vi.mock('@/database/models/agentQuota', () => ({
+  AgentProviderAccountModel: class {
+    list = listAccounts;
   },
 }));
 
@@ -162,5 +173,78 @@ describe('recordRunAccount', () => {
     mergeMetadata.mockReset().mockRejectedValue(new Error('db down'));
 
     await expect(recordRunAccount(scope, 'op-1', record)).resolves.toBeUndefined();
+  });
+});
+
+describe('reportRunAccount', () => {
+  const scope = { db: {} as LobeChatDatabase, userId: 'user-1' };
+  const autoRecord = {
+    candidates: ['acc-1', 'acc-2'],
+    deviceId: 'gw-1',
+    scheduledAt: '2026-12-14T03:30:00.000Z',
+    source: 'auto',
+  };
+  const accounts = [
+    { externalAccountId: 'ext-1', id: 'acc-1' },
+    { externalAccountId: 'ext-2', id: 'acc-2' },
+    { externalAccountId: 'ext-9', id: 'acc-9' },
+  ];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T03:30:04.000Z'));
+    findById.mockReset();
+    listAccounts.mockReset().mockResolvedValue(accounts);
+    mergeMetadata.mockReset().mockResolvedValue(true);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('fills in the Auto candidate the device used', async () => {
+    findById.mockResolvedValue({ metadata: { runAccount: autoRecord } });
+
+    expect(await reportRunAccount(scope, { externalAccountId: 'ext-2', operationId: 'op-1' })).toBe(
+      true,
+    );
+    expect(mergeMetadata).toHaveBeenCalledWith('op-1', {
+      runAccount: { ...autoRecord, accountId: 'acc-2', reportedAt: '2026-12-14T03:30:04.000Z' },
+    });
+  });
+
+  it('ignores an account that was not a candidate', async () => {
+    findById.mockResolvedValue({ metadata: { runAccount: autoRecord } });
+
+    expect(await reportRunAccount(scope, { externalAccountId: 'ext-9', operationId: 'op-1' })).toBe(
+      false,
+    );
+    expect(mergeMetadata).not.toHaveBeenCalled();
+  });
+
+  it('leaves a run whose account the server chose alone', async () => {
+    findById.mockResolvedValue({
+      metadata: { runAccount: { ...autoRecord, accountId: 'acc-1', source: 'device-choice' } },
+    });
+
+    expect(await reportRunAccount(scope, { externalAccountId: 'ext-2', operationId: 'op-1' })).toBe(
+      false,
+    );
+    expect(mergeMetadata).not.toHaveBeenCalled();
+  });
+
+  it('waits once for a record the dispatch has not written yet', async () => {
+    findById
+      .mockResolvedValueOnce({ metadata: {} })
+      .mockResolvedValueOnce({ metadata: { runAccount: autoRecord } });
+
+    expect(
+      await reportRunAccount(
+        scope,
+        { externalAccountId: 'ext-1', operationId: 'op-1' },
+        { retryMs: 0 },
+      ),
+    ).toBe(true);
+    expect(findById).toHaveBeenCalledTimes(2);
   });
 });

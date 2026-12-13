@@ -501,6 +501,26 @@ export const dispatchToCliDevice = async (
 
   // Anything that touches the run after this instant proves it started.
   const dispatchedAt = new Date();
+  // Written alongside the gateway hop, not after it: an Auto run's device reports the account it
+  // picked as soon as the process starts, and that report fills in this record.
+  const runAccountRecorded = authorizationError
+    ? undefined
+    : (async () =>
+        recordRunAccount(
+          deps,
+          operationId,
+          buildRunAccountRecord({
+            deviceId: dispatchDeviceId,
+            devicePlan,
+            plan: await describePlanAccount(
+              { userId: deps.userId, workspaceId: dispatchWorkspaceId },
+              planPurchaseId,
+              Boolean(runCredential),
+            ),
+            poolAssignment,
+            scheduledAt: dispatchedAt,
+          }),
+        ))();
   const result = authorizationError
     ? { error: 'DEVICE_NOT_FOUND', errorData: authorizationError, success: false }
     : await traceHeteroStage('device gateway_dispatch', () =>
@@ -533,6 +553,7 @@ export const dispatchToCliDevice = async (
           ingestWorkspaceId: deps.workspaceId,
         }),
       );
+  await runAccountRecorded;
   if (!result.success) {
     const baseErrorType = resolveHeteroDispatchErrorType(result.error);
     // A managed device whose service ended is gone for a reason the buyer can
@@ -619,21 +640,6 @@ export const dispatchToCliDevice = async (
         deviceWorkspaceId: dispatchWorkspaceId,
         heteroType,
       });
-      await recordRunAccount(
-        deps,
-        operationId,
-        buildRunAccountRecord({
-          deviceId: dispatchDeviceId,
-          devicePlan,
-          plan: await describePlanAccount(
-            { userId: deps.userId, workspaceId: dispatchWorkspaceId },
-            planPurchaseId,
-            Boolean(runCredential),
-          ),
-          poolAssignment,
-          scheduledAt: dispatchedAt,
-        }),
-      );
     }
     log(
       'execAgent: patch runningOperation device info=%s deviceId=%s heteroType=%s op=%s',
