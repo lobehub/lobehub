@@ -27,6 +27,8 @@ export function registerMessageSendCommand(message: Command) {
     .option('--agent-id <id>', `New conversation only: ${NEW_CONVERSATION_OPTIONS_HELP.agentId}`)
     .option('--device <target>', `New conversation only: ${NEW_CONVERSATION_OPTIONS_HELP.device}`)
     .option('--cwd <path>', `New conversation only: ${NEW_CONVERSATION_OPTIONS_HELP.cwd}`)
+    .option('--worktree', `New conversation only: ${NEW_CONVERSATION_OPTIONS_HELP.worktree}`)
+    .option('--base-branch <branch>', NEW_CONVERSATION_OPTIONS_HELP.baseBranch)
     .option('--title <title>', `New conversation only: ${NEW_CONVERSATION_OPTIONS_HELP.title}`)
     .option(
       '--ext <key=value>',
@@ -62,13 +64,15 @@ written by that agent, and the receiver answers with 'lh message reply'.`,
           if (!options.topicId) return sendToNewConversation(client, { ...options });
           if (
             options.agentId ||
+            options.baseBranch !== undefined ||
             options.cwd !== undefined ||
             options.device ||
             options.title ||
+            options.worktree ||
             options.ext
           ) {
             throw new Error(
-              '--agent-id, --device, --cwd, --title and --ext only apply to a new conversation; drop --topic-id to open one.',
+              '--agent-id, --device, --cwd, --worktree, --base-branch, --title and --ext only apply to a new conversation; drop --topic-id to open one.',
             );
           }
           return sendToConversation(client, { content: options.content, topicId: options.topicId });
