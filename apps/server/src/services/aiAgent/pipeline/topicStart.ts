@@ -21,6 +21,7 @@ import {
   acquireTopicStartReservation,
   ForeignLiveRunError,
   TopicStartReservationError,
+  TopicStartTopicNotFoundError,
 } from '../topicStartReservation';
 import type { InternalExecAgentParams } from '../types';
 
@@ -317,7 +318,7 @@ export const runWithTopicStart = async (
   });
 
   if (!reserved) {
-    throw new TopicStartReservationError(`Topic not found: ${topicId}`);
+    throw new TopicStartTopicNotFoundError(topicId);
   }
 
   try {

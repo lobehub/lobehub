@@ -27,6 +27,7 @@ import type { AgentShareGate } from '@/server/services/aiAgent/shareGate';
 import {
   ForeignLiveRunError,
   TopicStartReservationError,
+  TopicStartTopicNotFoundError,
 } from '@/server/services/aiAgent/topicStartReservation';
 
 import { mergeContinuationUserInterventionConfig } from './continuationInterventionConfig';
@@ -426,6 +427,9 @@ const resolveContinuationUserInterventionConfig = async (
  * retryable conflict instead of a 500.
  */
 const mapDispatchError = (error: unknown): unknown => {
+  if (error instanceof TopicStartTopicNotFoundError) {
+    return new TRPCError({ cause: error, code: 'NOT_FOUND', message: 'Topic not found.' });
+  }
   if (error instanceof TopicStartReservationError) {
     return new TRPCError({
       cause: error,
