@@ -1,5 +1,5 @@
 {
-  "name": "@lobechat/builtin-tool-agent-account",
+  "name": "@lobechat/builtin-tool-agent-email",
   "version": "1.0.0",
   "private": true,
   "exports": {

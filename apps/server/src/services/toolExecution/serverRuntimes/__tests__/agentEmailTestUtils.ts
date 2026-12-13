@@ -1,4 +1,4 @@
-import { AgentAccountIdentifier } from '@lobechat/builtin-tool-agent-account';
+import { AgentEmailIdentifier } from '@lobechat/builtin-tool-agent-email';
 import type { AgentMailAddress, AgentMailAttachment } from '@lobechat/types';
 import { afterEach, beforeAll, beforeEach, vi } from 'vitest';
 
@@ -38,8 +38,8 @@ export interface InboundDelivery {
  * database — one user, one agent and one receive-and-send mail account — and
  * returns the helpers the tests drive it with.
  */
-export const useAgentAccountRuntime = (serverDB: LobeChatDatabase) => {
-  const state = { accountId: '' };
+export const useAgentEmailRuntime = (serverDB: LobeChatDatabase) => {
+  const state = { mailbox: '' };
 
   beforeAll(() => {
     // A real 32-byte AES-GCM key so the send path reaches the provider registry.
@@ -73,7 +73,7 @@ export const useAgentAccountRuntime = (serverDB: LobeChatDatabase) => {
     ({ agentId, serverDB, userId, ...overrides }) as unknown as ToolExecutionContext;
 
   const runtime = (overrides: Partial<ToolExecutionContext> = {}) =>
-    getServerRuntime(AgentAccountIdentifier, context(overrides));
+    getServerRuntime(AgentEmailIdentifier, context(overrides));
 
   /** Record one inbound mail the way the inbound edge does (mail row, then inbox item). */
   const recordInbound = (params: InboundDelivery) =>
@@ -116,7 +116,7 @@ export const useAgentAccountRuntime = (serverDB: LobeChatDatabase) => {
     }> = {},
   ) =>
     recordInbound({
-      accountId: state.accountId,
+      mailbox: state.accountId,
       agentId,
       from: overrides.from ?? 'login@service.com',
       providerMessageId: overrides.providerMessageId ?? 'msg_1',

@@ -17,7 +17,7 @@ import type { ToolExecutionContext } from '../types';
 import { a2uiRuntime } from './a2ui';
 import { acceptanceEvidenceRuntime } from './acceptanceEvidence';
 import { activatorRuntime } from './activator';
-import { agentAccountRuntime } from './agentAccount';
+import { agentEmailRuntime } from './agentEmail';
 import { agentBuilderRuntime } from './agentBuilder';
 import { agentDocumentsRuntime } from './agentDocuments';
 import { agentManagementRuntime } from './agentManagement';
@@ -87,7 +87,7 @@ registerRuntimes([
   workRuntime,
   acceptanceEvidenceRuntime,
   auvRuntime,
-  agentAccountRuntime,
+  agentEmailRuntime,
   agentBuilderRuntime,
   webBrowsingRuntime,
   cloudSandboxRuntime,

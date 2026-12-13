@@ -517,7 +517,7 @@ export const discoverTools = async (
 
     hasAgentDocuments = await toolReads.agentDocuments;
     const hasOversizedFiles = await toolReads.oversizedFiles;
-    const hasIdentityAccount = await toolReads.hasIdentityAccount;
+    const hasMailAccount = await toolReads.hasMailAccount;
 
     log('execAgent: isBotConversation=%s', isBotConversation);
 
@@ -721,7 +721,7 @@ export const discoverTools = async (
       executionPlan,
       globalMemoryEnabled,
       hasEnabledKnowledgeBases,
-      hasIdentityAccount,
+      hasMailAccount,
       hasEventConnector,
       hasOversizedFiles,
       isBotConversation,
