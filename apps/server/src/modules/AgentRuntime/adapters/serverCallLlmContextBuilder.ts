@@ -389,6 +389,10 @@ export const buildServerCallLlmContext = async ({
     }),
     historyCount,
     initialContext: (state as any).initialContext?.initialContext,
+    // The client path has always fed `chatConfig.inputTemplate` into the engine;
+    // the server builder dropped it, so a Gateway run silently skipped the user's
+    // input preprocessing (#18109). Same source, both runtimes.
+    inputTemplate: agentConfig.chatConfig?.inputTemplate,
     knowledge: {
       // A mount the caller cannot see comes back with a null id. Its empty source id would be
       // judged revoked by context replay and reset the history on every turn.
