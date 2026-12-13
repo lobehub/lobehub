@@ -51,6 +51,16 @@ export type UpdateRuleInput = Omit<
   'lessonId'
 >;
 
+export type HistoryTopicsPage = Awaited<
+  ReturnType<typeof lambdaClient.expertise.listHistoryTopics.query>
+>;
+export type HistoryTopicItem = HistoryTopicsPage['items'][number];
+export type HistoryTopicsCursor = NonNullable<HistoryTopicsPage['nextCursor']>;
+export type IngestHistoryOptions = {
+  limit?: number;
+  topicIds?: string[];
+};
+
 class ExpertiseService {
   listByAgent = async (agentId: string) => lambdaClient.expertise.listByAgent.query({ agentId });
 
@@ -137,8 +147,15 @@ class ExpertiseService {
 
   countHistory = async (agentId: string) => lambdaClient.expertise.countHistory.query({ agentId });
 
-  ingestHistory = async (agentId: string) =>
-    lambdaClient.expertise.ingestHistory.mutate({ agentId });
+  listHistoryTopics = async (params: {
+    agentId: string;
+    cursor?: HistoryTopicsCursor;
+    limit?: number;
+    search?: string;
+  }) => lambdaClient.expertise.listHistoryTopics.query(params);
+
+  ingestHistory = async (agentId: string, options?: IngestHistoryOptions) =>
+    lambdaClient.expertise.ingestHistory.mutate({ agentId, ...options });
 
   teachLesson = async (params: { domainId: string; text: string }) =>
     lambdaClient.expertise.teachLesson.mutate(params);
