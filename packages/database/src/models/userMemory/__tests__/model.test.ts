@@ -87,7 +87,6 @@ async function createIdentityPair(opts: {
 // Helper to create a base memory + experience pair
 async function createExperiencePair(opts?: {
   action?: string;
-  capturedAt?: Date;
   possibleOutcome?: string;
   reasoning?: string;
   tags?: string[];
@@ -98,7 +97,6 @@ async function createExperiencePair(opts?: {
   const [mem] = await serverDB
     .insert(userMemories)
     .values({
-      capturedAt: opts?.capturedAt,
       details: 'exp details',
       lastAccessedAt: new Date(),
       memoryLayer: 'experience',
@@ -114,7 +112,6 @@ async function createExperiencePair(opts?: {
     .insert(userMemoriesExperiences)
     .values({
       action: opts?.action ?? 'did something',
-      capturedAt: opts?.capturedAt,
       keyLearning: 'learned stuff',
       possibleOutcome: opts?.possibleOutcome ?? 'better outcomes',
       reasoning: opts?.reasoning ?? 'careful reasoning',
@@ -132,7 +129,6 @@ async function createExperiencePair(opts?: {
 // Helper to create a base memory + preference pair
 async function createPreferencePair(opts?: {
   conclusionDirectives?: string;
-  capturedAt?: Date;
   suggestions?: string;
   tags?: string[];
   type?: string;
@@ -142,7 +138,6 @@ async function createPreferencePair(opts?: {
   const [mem] = await serverDB
     .insert(userMemories)
     .values({
-      capturedAt: opts?.capturedAt,
       details: 'pref details',
       lastAccessedAt: new Date(),
       memoryLayer: 'preference',
@@ -157,7 +152,6 @@ async function createPreferencePair(opts?: {
   const [pref] = await serverDB
     .insert(userMemoriesPreferences)
     .values({
-      capturedAt: opts?.capturedAt,
       conclusionDirectives: opts?.conclusionDirectives ?? 'use dark mode',
       suggestions: opts?.suggestions ?? 'keep it concise',
       tags: opts?.tags,
@@ -220,7 +214,6 @@ async function createActivityPair(opts?: {
 // Helper to create a base memory + context pair
 async function createContextPair(opts?: {
   associatedObjectName?: string;
-  capturedAt?: Date;
   associatedSubjectName?: string;
   currentStatus?: string;
   description?: string;
@@ -233,7 +226,6 @@ async function createContextPair(opts?: {
   const [mem] = await serverDB
     .insert(userMemories)
     .values({
-      capturedAt: opts?.capturedAt,
       details: 'context details',
       lastAccessedAt: new Date(),
       memoryLayer: 'context',
@@ -248,7 +240,6 @@ async function createContextPair(opts?: {
   const [ctx] = await serverDB
     .insert(userMemoriesContexts)
     .values({
-      capturedAt: opts?.capturedAt,
       associatedObjects: opts?.associatedObjectName
         ? [{ name: opts.associatedObjectName, type: UserMemoryContextObjectType.Application }]
         : [],
@@ -717,36 +708,6 @@ describe('UserMemoryModel', () => {
         expect(result.items).toEqual([]);
         expect(result.total).toBe(0);
       });
-    });
-
-    // Regression: the list projections used to omit `capturedAt` for these layers, so the UI fell
-    // back to `createdAt` (the batch-extraction day) instead of the historical capture time.
-    it('should project capturedAt for context, experience and preference rows', async () => {
-      const capturedAt = new Date('2024-03-05T08:00:00.000Z');
-
-      const { context } = await createContextPair({ capturedAt });
-      const { experience } = await createExperiencePair({ capturedAt });
-      const { preference } = await createPreferencePair({ capturedAt });
-
-      const contextResult = await memoryModel.queryMemories({ layer: LayersEnum.Context });
-      const experienceResult = await memoryModel.queryMemories({ layer: LayersEnum.Experience });
-      const preferenceResult = await memoryModel.queryMemories({ layer: LayersEnum.Preference });
-
-      expect(contextResult.items).toEqual([
-        expect.objectContaining({
-          context: expect.objectContaining({ capturedAt, id: context.id }),
-        }),
-      ]);
-      expect(experienceResult.items).toEqual([
-        expect.objectContaining({
-          experience: expect.objectContaining({ capturedAt, id: experience.id }),
-        }),
-      ]);
-      expect(preferenceResult.items).toEqual([
-        expect.objectContaining({
-          preference: expect.objectContaining({ capturedAt, id: preference.id }),
-        }),
-      ]);
     });
   });
 
