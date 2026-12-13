@@ -1,4 +1,6 @@
+import { CRAWL_SAVE_MAX_CHARS } from '@lobechat/builtin-tool-web-browsing/executionRuntime';
 import type { LobeChatDatabase } from '@lobechat/database';
+import { TRPCError } from '@trpc/server';
 import { Md5 } from 'ts-md5';
 
 import { DocumentModel } from '@/database/models/document';
@@ -101,6 +103,17 @@ export class WebBrowsingDocumentService {
     params: UpsertCrawledDocumentParams,
   ): Promise<UpsertCrawledDocumentResult> => {
     const { content, contentType, description, title, topicId, url } = params;
+
+    // The editor snapshot below runs synchronously on the main thread, so a page
+    // past the save limit would stall every other request on this process. The
+    // crawl runtime already skips such pages; this also covers older clients
+    // that still send them.
+    if (content.length > CRAWL_SAVE_MAX_CHARS) {
+      throw new TRPCError({
+        code: 'PAYLOAD_TOO_LARGE',
+        message: `Crawled page is too long to save: ${content.length} characters, over the ${CRAWL_SAVE_MAX_CHARS}-character limit.`,
+      });
+    }
 
     // PostgreSQL text and jsonb columns reject NUL (`\u0000`), and one stray NUL
     // in a crawled page would fail the whole insert. Raw JSON bodies must be
