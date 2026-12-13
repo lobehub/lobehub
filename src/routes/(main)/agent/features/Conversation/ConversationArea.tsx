@@ -39,6 +39,7 @@ import ExposeMainEditor from './ExposeMainEditor';
 import HeterogeneousChatInput from './HeterogeneousChatInput';
 import MainChatInput from './MainChatInput';
 import MessageFromUrl from './MainChatInput/MessageFromUrl';
+import ModelFromUrl from './MainChatInput/ModelFromUrl';
 import ThreadHydration from './ThreadHydration';
 import { useActionsBarConfig } from './useActionsBarConfig';
 
@@ -218,6 +219,7 @@ const Conversation = memo(() => {
           in the URL, so the send fires once the backfill lands. */}
       {!topicPending && (
         <Suspense>
+          <ModelFromUrl />
           <MessageFromUrl />
         </Suspense>
       )}

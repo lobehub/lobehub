@@ -3,6 +3,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router';
 
+import {
+  CHAT_MODEL_QUERY,
+  CHAT_PROVIDER_QUERY,
+} from '@/features/ChatInput/modelDeepLink/resolveChatModelDeepLink';
 import { useConversationStore } from '@/features/Conversation';
 import { useConversationResourceAccess } from '@/features/Conversation/hooks/useConversationResourceAccess';
 import { isOnRouteTopic } from '@/features/Conversation/utils/isOnRouteTopic';
@@ -56,6 +60,9 @@ const MessageFromUrl = () => {
     const message = searchParams.get('message');
     if (!message) return;
     if (!canCreate) return;
+    // `ModelFromUrl` picks the conversation model first; sending now would
+    // start the topic on the default model.
+    if (searchParams.has(CHAT_MODEL_QUERY) || searchParams.has(CHAT_PROVIDER_QUERY)) return;
 
     // Wait for agentId to be available before sending
     if (!agentId) return;

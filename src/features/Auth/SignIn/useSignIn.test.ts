@@ -283,6 +283,40 @@ describe('useSignIn', () => {
       expect(window.location.href).toBe('/');
     });
 
+    it.each(['/marketplace/mcp/github?install=1', '/agent/inbox?model=gpt-5&provider=openai'])(
+      'should land on the website deep link %s with its query after password sign-in',
+      async (deepLink) => {
+        // The proxy hands sign-in an absolute callbackUrl carrying the original query.
+        const callbackUrl = `${originalLocation.origin}${deepLink}`;
+        mockSearchParamsGet.mockImplementation((key: string) =>
+          key === 'callbackUrl' ? callbackUrl : null,
+        );
+        mockSignInEmail.mockImplementation(async (_data: any, opts: any) => {
+          opts.onSuccess();
+          return { error: null };
+        });
+        mockFetch.mockResolvedValueOnce({
+          json: async () => ({ exists: true, hasPassword: true }),
+          ok: true,
+        });
+
+        const { result } = renderHook(() => useSignIn());
+
+        await act(async () => {
+          await result.current.handleCheckUser({ email: 'user@example.com' });
+        });
+        await act(async () => {
+          await result.current.handleSignIn({ password: 'password123' });
+        });
+
+        expect(mockSignInEmail).toHaveBeenCalledWith(
+          expect.objectContaining({ callbackURL: callbackUrl }),
+          expect.any(Object),
+        );
+        expect(window.location.href).toBe(deepLink);
+      },
+    );
+
     it.each(['javascript:alert(1)', 'https://evil.com', '//evil.com'])(
       'should fall back to "/" instead of redirecting to hostile callbackUrl %s',
       async (hostileUrl) => {
