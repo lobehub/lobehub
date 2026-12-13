@@ -557,7 +557,7 @@ Examples:
   lh topic send --new -c "Fix the failing test" --device local --cwd /Users/me/code/app
   lh topic send --new -c "Try the new parser" --device local --cwd /Users/me/code/app --worktree --base-branch main
   lh topic send --new -c "Check the flaky test" --parent-topic-id tpc_xxx
-  lh topic send --new -c "Fix the build" --device <cloud-device-id> --ext runAccount=<id>
+  lh topic send --new -c "Fix the build" --device "<cloud-device-id>" --ext "runAccount=<plan-id>"
 
 Run from inside a conversation, --new opens a topic linked to it as its parent
 ('lh topic list --parent-topic-id <id>' lists them); --detach opens one that
