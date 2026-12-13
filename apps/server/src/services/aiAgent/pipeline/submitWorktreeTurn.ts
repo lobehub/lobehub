@@ -17,12 +17,15 @@ import { issueWorktreeReceipt } from '@/server/services/worktreeCleanup/receipt'
 import { toTitleText } from '@/utils/markdownToTxt';
 
 import type { InternalExecAgentParams } from '../types';
+import { resolveNewTopicExtensions } from './newTopicExtensions';
 import { type PrecreatedTopicDeps, resolvePrecreatedTopicSnapshot } from './precreatedTopic';
 import { resolveTurnProjectId } from './topicProject';
 
 export interface SubmitWorktreeTurnInput {
   agentId: string;
   assistantMessageId: string;
+  /** Deployment-specific parameters of the new topic; see `ExecAgentParams.extensions`. */
+  extensions?: Record<string, string>;
   fileIds?: string[];
   mentionedAgents?: InternalExecAgentParams['mentionedAgents'];
   /** The model the topic pins instead of the agent's (a conversation continued in a new topic). */
@@ -105,6 +108,15 @@ export const submitWorktreeTurn = async (
       message: 'The agent is fixed to another execution target.',
     });
   }
+  // Deployment parameters of the new topic, asked before anything is written.
+  const extensionMetadata = await resolveNewTopicExtensions({
+    agentId,
+    deviceId: worktree.deviceId,
+    extensions: input.extensions,
+    heterogeneousType: config?.heterogeneousProvider?.type,
+    userId,
+    workspaceId,
+  });
 
   const now = new Date();
   const at = now.toISOString();
@@ -157,6 +169,8 @@ export const submitWorktreeTurn = async (
         ...snapshot,
         agentId,
         metadata: {
+          // The deployment's keys go first: keys the server sets itself win.
+          ...extensionMetadata,
           ...snapshot.metadata,
           boundDeviceId: worktree.deviceId,
           deviceBindingPinned: true,

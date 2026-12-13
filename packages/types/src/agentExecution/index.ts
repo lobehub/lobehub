@@ -389,6 +389,13 @@ export interface ExecAgentParams {
    */
   openedByTopicId?: string;
   /**
+   * Deployment-specific parameters of the NEW topic this run opens
+   * (`lh topic send --new --ext key=value`), handed to the deployment's
+   * `resolveExecAgentExtensions` before the topic is written. The open-source
+   * build ignores them; so does a run that continues an existing topic.
+   */
+  extensions?: Record<string, string>;
+  /**
    * Parent operation ID when this run is a sub-agent invocation. Forwarded
    * to `agent_operations.parent_operation_id` so analytics can join the
    * sub-tree back to its root.

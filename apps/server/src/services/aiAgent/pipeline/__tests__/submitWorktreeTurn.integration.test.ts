@@ -12,6 +12,13 @@ import { agents, messages, topics, users } from '@/database/schemas';
 
 import { submitWorktreeTurn } from '../submitWorktreeTurn';
 
+const { mockResolveExecAgentExtensions } = vi.hoisted(() => ({
+  mockResolveExecAgentExtensions: vi.fn(async () => ({})),
+}));
+vi.mock('@/business/server/execAgentExtensions', () => ({
+  resolveExecAgentExtensions: mockResolveExecAgentExtensions,
+}));
+
 vi.mock('../precreatedTopic', () => ({
   resolvePrecreatedTopicSnapshot: async () => ({
     agentConfig: { agencyConfig: { executionTarget: 'auto' } },
@@ -107,6 +114,39 @@ describe('submitWorktreeTurn', () => {
       boundDeviceId: input.worktree.deviceId,
       deviceBindingPinned: true,
     });
+  });
+
+  it('creates the topic with the metadata its deployment parameters add', async () => {
+    mockResolveExecAgentExtensions.mockResolvedValueOnce({
+      topicMetadata: { heteroRunAccount: { accountId: 'plan-1', deviceId: 'dev_1' } },
+    } as any);
+    const input = { ...request(), extensions: { runAccount: 'plan-1' } };
+    await submitWorktreeTurn(deps, input);
+
+    expect(mockResolveExecAgentExtensions).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        agentId,
+        deviceId: 'dev_1',
+        extensions: { runAccount: 'plan-1' },
+        userId,
+      }),
+    );
+    expect((await topicModel.findById(input.topicId))?.metadata).toMatchObject({
+      boundDeviceId: 'dev_1',
+      heteroRunAccount: { accountId: 'plan-1', deviceId: 'dev_1' },
+    });
+  });
+
+  it('writes nothing when the deployment refuses its parameters', async () => {
+    mockResolveExecAgentExtensions.mockResolvedValueOnce({ refusal: 'Unknown account.' } as any);
+    const input = { ...request(), extensions: { runAccount: 'nope' } };
+
+    await expect(submitWorktreeTurn(deps, input)).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: 'Unknown account.',
+    });
+    expect(await topicModel.findById(input.topicId)).toBeUndefined();
+    expect(await messageModel.findById(input.userMessageId)).toBeUndefined();
   });
 
   it('rolls back the topic when the first message cannot be inserted', async () => {
