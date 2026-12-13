@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
 import { nextCompat, runWithRequestContext } from './context';
-import { cookies, draftMode, headers } from './headers';
+import { cookies, headers } from './headers';
 import { after } from './server';
 
 const createApp = () => new Hono().use('*', nextCompat());
@@ -81,10 +81,6 @@ describe('next-compat cookies()', () => {
 
     expect(await response.text()).toBe('inner');
     expect(response.headers.getSetCookie()).toEqual(['n=1; Path=/']);
-  });
-
-  it('draftMode() is always disabled', async () => {
-    await expect(draftMode()).resolves.toMatchObject({ isEnabled: false });
   });
 });
 
