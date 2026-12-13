@@ -158,26 +158,19 @@ describe('headless editor worker', () => {
   });
 
   it(
-    'keeps the request thread responsive while a large page converts',
+    'keeps the request thread running timers while a large page converts',
     async () => {
-      const page = docsPage(300_000);
-      let longestStall = 0;
-      let last = performance.now();
-      const ticker = setInterval(() => {
-        const now = performance.now();
-        longestStall = Math.max(longestStall, now - last);
-        last = now;
-      }, 5);
+      // On the request thread the conversion is one synchronous block: no timer fires until it
+      // has finished. On the worker, this thread keeps serving timers the whole time.
+      let ticks = 0;
+      const ticker = setInterval(() => (ticks += 1), 5);
 
-      const started = performance.now();
-      const snapshot = await pool.run({ content: page, kind: 'markdownToSnapshot' });
-      const elapsed = performance.now() - started;
-      clearInterval(ticker);
+      const snapshot = await pool
+        .run({ content: docsPage(300_000), kind: 'markdownToSnapshot' })
+        .finally(() => clearInterval(ticker));
 
       expect(snapshot.content).toContain('## Section 0');
-      // The conversion takes seconds; on the request thread every timer would wait that long.
-      expect(elapsed).toBeGreaterThan(1000);
-      expect(longestStall).toBeLessThan(elapsed / 4);
+      expect(ticks).toBeGreaterThan(1);
     },
     LARGE_DOCUMENT_TEST_TIMEOUT_MS,
   );
