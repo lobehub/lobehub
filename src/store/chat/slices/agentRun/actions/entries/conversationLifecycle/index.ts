@@ -2,7 +2,6 @@
 import { createCallAgentManifest } from '@lobechat/builtin-tool-agent-management';
 import { GoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { isDesktop, isHeterogeneousAgentModelId, LOADING_FLAT } from '@lobechat/const';
-import { formatSelectedSkillsContext, formatSelectedToolsContext } from '@lobechat/context-engine';
 import { collectHeteroAttachedFiles } from '@lobechat/heterogeneous-agents';
 import type {
   ChatTopicMetadata,
@@ -129,8 +128,10 @@ import {
 import { pageConversationNeedsGateway, preparePageConversation } from '../pageConversation';
 import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../persistedMessages';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
+import { resolveAssistantRunModel } from './assistantRunModel';
 import { type ContextCompressionOptions, executeContextCompression } from './compression';
 import { getOptimisticMessageMedia } from './optimisticMessageMedia';
+import { buildPersistedSelectionContent } from './persistedSelectionContent';
 import { findRunningBlockingOp } from './queueBlockingOp';
 import { resolveSendProjectRun, resolveSendRunCwd, type SourceTopicDirectory } from './runCwd';
 import { getSendConversationMode } from './sendConversationMode';
@@ -1745,35 +1746,25 @@ export class ConversationLifecycleActionImpl {
 
     try {
       throwIfSendAborted(signal);
-      const { model, provider } = agentSelectors.getAgentConfigById(agentId)(getAgentStoreState());
-
       const topicId = operationContext.topicId;
-
-      // Persist selected skill/tool context into user message content so it survives across turns.
-      // Deduplicate: skip skills/tools already @mentioned in earlier messages (via editorData).
-      const previouslyMentionedSkills = new Set<string>();
-      const previouslyMentionedTools = new Set<string>();
-
-      for (const m of messages) {
-        if (m.role !== 'user') continue;
-        for (const s of parseSelectedSkillsFromEditorData(m.editorData ?? undefined)) {
-          previouslyMentionedSkills.add(s.identifier);
-        }
-        for (const t of parseSelectedToolsFromEditorData(m.editorData ?? undefined)) {
-          previouslyMentionedTools.add(t.identifier);
-        }
-      }
-      const dedupedSkills = enrichedSelectedSkills.filter(
-        (s) => !previouslyMentionedSkills.has(s.identifier),
-      );
-      const dedupedTools = enrichedSelectedTools.filter(
-        (t) => !previouslyMentionedTools.has(t.identifier),
+      // Record the model the run executes on; a direct @mention runs the mentioned agent's own.
+      const { model, provider } = resolveAssistantRunModel(
+        agentSelectors.getAgentConfigById(agentId)(getAgentStoreState()),
+        directMentionRoute
+          ? undefined
+          : willCreateNewTopic
+            ? newTopicModel.snapshot
+            : topicId
+              ? topicSelectors.getTopicModelById(topicId)(this.#get())
+              : undefined,
       );
 
-      const skillContext = formatSelectedSkillsContext(dedupedSkills);
-      const toolContext = formatSelectedToolsContext(dedupedTools);
-      const contextSuffix = [skillContext, toolContext].filter(Boolean).join('\n');
-      const persistedContent = contextSuffix ? `${message}\n\n${contextSuffix}` : message;
+      const persistedContent = buildPersistedSelectionContent({
+        history: messages,
+        message,
+        selectedSkills: enrichedSelectedSkills,
+        selectedTools: enrichedSelectedTools,
+      });
       data = await aiChatService.sendMessageInServer(
         {
           conversationMode: getSendConversationMode(
