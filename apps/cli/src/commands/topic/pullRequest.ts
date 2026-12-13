@@ -16,6 +16,8 @@ interface LinkPullRequestOptions {
 /**
  * Link a GitHub pull request to a topic by hand — the same entry the app uses
  * when a person pastes a PR link (`work.linkTopicPullRequest`, source `manual`).
+ * The server records a `manual` link as vouched for, which can enable merge /
+ * close on it, so the help text tells agents to link only PRs the user chose.
  */
 export function registerTopicPullRequestCommands(topic: Command) {
   topic
@@ -25,6 +27,9 @@ export function registerTopicPullRequestCommands(topic: Command) {
         "Link a GitHub pull request to a topic, so it shows in the topic's pull requests.",
         'Defaults to the conversation you run in (LOBEHUB_TOPIC_ID). Linking a PR that was',
         'removed from the topic brings it back.',
+        '',
+        'The PR is linked as if you pasted it in the app, so it counts as vouched for: the app',
+        'may offer merge / close on it. Agents: only link a PR the user named or asked to link.',
       ].join('\n'),
     )
     .option('--topic-id <id>', 'Topic to link to (defaults to LOBEHUB_TOPIC_ID)')
