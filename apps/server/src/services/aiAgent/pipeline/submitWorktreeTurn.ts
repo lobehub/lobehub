@@ -109,14 +109,20 @@ export const submitWorktreeTurn = async (
     });
   }
   // Deployment parameters of the new topic, asked before anything is written.
-  const extensionMetadata = await resolveNewTopicExtensions({
-    agentId,
-    deviceId: worktree.deviceId,
-    extensions: input.extensions,
-    heterogeneousType: config?.heterogeneousProvider?.type,
-    userId,
-    workspaceId,
-  });
+  // A retry of a submit that already committed returns that topic below, so it
+  // is not asked again: its answer may have changed since (an account used up).
+  const extensionMetadata =
+    Object.keys(input.extensions ?? {}).length > 0 &&
+    !(await new TopicModel(db, userId, workspaceId).findOwnTopicById(topicId))
+      ? await resolveNewTopicExtensions({
+          agentId,
+          deviceId: worktree.deviceId,
+          extensions: input.extensions,
+          heterogeneousType: config?.heterogeneousProvider?.type,
+          userId,
+          workspaceId,
+        })
+      : undefined;
 
   const now = new Date();
   const at = now.toISOString();
