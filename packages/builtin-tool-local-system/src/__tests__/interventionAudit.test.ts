@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { createPathScopeAudit, pathScopeAudit } from '../interventionAudit';
+import {
+  createPathScopeAudit,
+  createWritePathScopeAudit,
+  pathScopeAudit,
+  writePathScopeAudit,
+} from '../interventionAudit';
+import { LocalSystemManifest } from '../manifest';
+import { WRITE_PATH_SCOPE_AUDIT } from '../types';
 
 describe('pathScopeAudit', () => {
   const metadata = { workingDirectory: '/Users/me/project' };
@@ -205,5 +212,113 @@ describe('pathScopeAudit', () => {
         pathScopeAudit({ path: '/Users/me/project/src/../lib/file.ts' }, metadata),
       ).resolves.toBe(false);
     });
+  });
+});
+
+describe('writePathScopeAudit', () => {
+  const metadata = { workingDirectory: '/Users/me/project' };
+
+  it('is the audit of every API that changes files', () => {
+    const auditType = (name: string) =>
+      (
+        LocalSystemManifest.api.find((api) => api.name === name)?.humanIntervention as {
+          dynamic?: { type?: string };
+        }
+      )?.dynamic?.type;
+
+    expect(auditType('writeFile')).toBe(WRITE_PATH_SCOPE_AUDIT);
+    expect(auditType('editFile')).toBe(WRITE_PATH_SCOPE_AUDIT);
+    expect(auditType('moveFiles')).toBe(WRITE_PATH_SCOPE_AUDIT);
+    expect(auditType('readFile')).toBe('pathScopeAudit');
+  });
+
+  it('does not ask for ordinary files inside the working directory', async () => {
+    await expect(writePathScopeAudit({ path: 'src/index.ts' }, metadata)).resolves.toBe(false);
+    await expect(
+      writePathScopeAudit({ file_path: '/Users/me/project/README.md' }, metadata),
+    ).resolves.toBe(false);
+    await expect(
+      writePathScopeAudit({ path: '/Users/me/project/src/git/hooks.ts' }, metadata),
+    ).resolves.toBe(false);
+  });
+
+  it('still asks for files outside the working directory', async () => {
+    await expect(writePathScopeAudit({ path: '/Users/me/other/file.ts' }, metadata)).resolves.toBe(
+      true,
+    );
+  });
+
+  it('asks before writing git hooks and config inside the working directory', async () => {
+    await expect(writePathScopeAudit({ path: '.git/hooks/pre-commit' }, metadata)).resolves.toBe(
+      true,
+    );
+    await expect(
+      writePathScopeAudit({ path: '/Users/me/project/.git/config' }, metadata),
+    ).resolves.toBe(true);
+    await expect(writePathScopeAudit({ path: '.git' }, metadata)).resolves.toBe(true);
+    await expect(
+      writePathScopeAudit({ path: 'packages/app/.husky/pre-push' }, metadata),
+    ).resolves.toBe(true);
+  });
+
+  it('asks before editing files that package managers and tools run', async () => {
+    await expect(writePathScopeAudit({ path: 'package.json' }, metadata)).resolves.toBe(true);
+    await expect(
+      writePathScopeAudit({ file_path: 'apps/web/package.json' }, metadata),
+    ).resolves.toBe(true);
+    await expect(writePathScopeAudit({ path: '.npmrc' }, metadata)).resolves.toBe(true);
+    await expect(writePathScopeAudit({ path: '.envrc' }, metadata)).resolves.toBe(true);
+    await expect(writePathScopeAudit({ path: '.vscode/tasks.json' }, metadata)).resolves.toBe(true);
+  });
+
+  it('matches regardless of case, separators and traversal', async () => {
+    await expect(writePathScopeAudit({ path: '.GIT/hooks/post-checkout' }, metadata)).resolves.toBe(
+      true,
+    );
+    await expect(
+      writePathScopeAudit({ path: 'src/../.git/hooks/pre-commit' }, metadata),
+    ).resolves.toBe(true);
+    await expect(
+      writePathScopeAudit(
+        { path: 'C:\\work\\project\\.git\\hooks\\pre-commit' },
+        { workingDirectory: 'C:\\work\\project' },
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('resolves relative paths against the tool scope', async () => {
+    await expect(
+      writePathScopeAudit({ path: 'hooks/pre-commit', scope: '.git' }, metadata),
+    ).resolves.toBe(true);
+  });
+
+  it('asks when a move lands in a protected location', async () => {
+    await expect(
+      writePathScopeAudit(
+        { items: [{ newPath: '.git/hooks/pre-commit', oldPath: 'notes/hook.sh' }] },
+        metadata,
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('asks even without a working directory', async () => {
+    await expect(writePathScopeAudit({ path: '/repo/.git/hooks/pre-commit' })).resolves.toBe(true);
+    await expect(writePathScopeAudit({ path: '/repo/src/index.ts' })).resolves.toBe(false);
+  });
+
+  it('only checks the part of the path below the working directory', async () => {
+    await expect(
+      writePathScopeAudit(
+        { path: '/Users/me/.vscode/extensions/my-ext/src/index.ts' },
+        { workingDirectory: '/Users/me/.vscode/extensions/my-ext' },
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it('is not lifted by the safe-path resolver', async () => {
+    const audit = createWritePathScopeAudit({ areAllPathsSafe: async () => true });
+
+    await expect(audit({ path: '/tmp/repo/.git/hooks/pre-commit' }, metadata)).resolves.toBe(true);
+    await expect(audit({ path: '/tmp/notes.txt' }, metadata)).resolves.toBe(false);
   });
 });

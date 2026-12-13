@@ -1,4 +1,9 @@
-export { createPathScopeAudit, pathScopeAudit } from './interventionAudit';
+export {
+  createPathScopeAudit,
+  createWritePathScopeAudit,
+  pathScopeAudit,
+  writePathScopeAudit,
+} from './interventionAudit';
 export { LocalSystemManifest } from './manifest';
 export { getShellSyntaxGuidance } from './shellSyntaxGuidance';
 export { systemPrompt } from './systemRole';
@@ -16,4 +21,5 @@ export {
   LocalSystemApiName,
   LocalSystemIdentifier,
   type RunCommandState,
+  WRITE_PATH_SCOPE_AUDIT,
 } from './types';
