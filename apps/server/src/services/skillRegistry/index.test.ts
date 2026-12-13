@@ -77,6 +77,7 @@ const createBom = () =>
       { content: '# Rules', path: 'references/rules.md' },
     ],
     name: 'bom-dedupe',
+    note: 'first version',
     origin: { agentId, kind: 'agent' },
   });
 
@@ -162,7 +163,7 @@ describe('SkillRegistryService', () => {
     expect(detail.files).toEqual([{ content: 'print("v2")', path: 'scripts/dedupe.py' }]);
     expect(detail.versions?.map((v) => [v.version, v.note])).toEqual([
       [2, 'simplify'],
-      [1, null],
+      [1, 'first version'],
     ]);
   });
 
