@@ -1,4 +1,4 @@
-import { createTRPCClient, httpLink } from '@trpc/client';
+import { createTRPCClient, httpLink, type Operation } from '@trpc/client';
 import superjson from 'superjson';
 
 import type { LambdaRouter } from '@/server/routers/lambda';
@@ -11,6 +11,7 @@ import { CLI_PRIMARY_BIN } from '../constants/identity';
 import { cliPackageName } from '../pkg';
 import { resolveServerUrl } from '../settings';
 import { log } from '../utils/logger';
+import { jsonOnlyFetch, withOperationHeader } from './httpFailure';
 import { resolveWorkspaceId, withWorkspaceHeader } from './workspace';
 
 export type TrpcClient = ReturnType<typeof createTRPCClient<LambdaRouter>>;
@@ -86,7 +87,10 @@ export async function getTrpcClient(workspaceId?: string): Promise<TrpcClient> {
   const client = createTRPCClient<LambdaRouter>({
     links: [
       httpLink({
-        headers: async () => withWorkspaceHeader(await headers(), wsId),
+        // An edge's HTML page fails with its status and ray id, not a JSON parse error.
+        fetch: jsonOnlyFetch,
+        headers: async (opts?: { op: Operation }) =>
+          withOperationHeader(withWorkspaceHeader(await headers(), wsId), opts?.op.input),
         transformer: superjson,
         url: `${serverUrl}/trpc/lambda`,
       }),

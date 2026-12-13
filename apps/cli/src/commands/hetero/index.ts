@@ -384,7 +384,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     serverIngester && operationId
       ? createOperationHeartbeat({
           operationId,
-          push: (event) => serverIngester.push(event),
+          send: (event) => serverIngester.heartbeat(event),
         })
       : undefined;
 
@@ -427,7 +427,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     abortForIngestLoss = (error) => {
       if (ingestLoss) return;
       ingestLoss = error;
-      log.error('Server is discarding this run output, stopping the agent:', error.message);
+      log.error('This run output can no longer be uploaded, stopping the agent:', error.message);
       void session?.dispose().catch(() => {});
     };
 
@@ -772,7 +772,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     abortForIngestLoss = (error) => {
       if (ingestLoss) return;
       ingestLoss = error;
-      log.error('Server is discarding this run output, stopping the agent:', error.message);
+      log.error('This run output can no longer be uploaded, stopping the agent:', error.message);
       applyCancellation('SIGTERM');
     };
     abortForCredentialStop = () => applyCancellation('SIGTERM');
