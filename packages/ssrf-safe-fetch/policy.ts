@@ -28,8 +28,12 @@ export interface SSRFOptions {
 
 /**
  * Link-local destinations, cloud metadata (169.254.169.254) among them, plus the
- * NAT64 prefixes that reach the same addresses in translated form on NAT64
- * networks.
+ * NAT64 forms of those addresses on NAT64 networks. The well-known prefix
+ * `64:ff9b::/96` carries the IPv4 address in its last 32 bits, so only the
+ * translated `169.254.0.0/16` range is listed and public IPv4 hosts reached
+ * through DNS64 stay reachable. The local-use prefix `64:ff9b:1::/48` places the
+ * IPv4 address wherever the operator's prefix length puts it, so it is listed
+ * whole.
  *
  * Pass as `denyIPAddressList` for requests to an endpoint a user chose: a
  * self-hosted deployment that allows private addresses
@@ -40,7 +44,7 @@ export interface SSRFOptions {
 export const LINK_LOCAL_IP_ADDRESS_LIST: readonly string[] = Object.freeze([
   '169.254.0.0/16',
   'fe80::/10',
-  '64:ff9b::/96',
+  '64:ff9b::a9fe:0/112',
   '64:ff9b:1::/48',
 ]);
 

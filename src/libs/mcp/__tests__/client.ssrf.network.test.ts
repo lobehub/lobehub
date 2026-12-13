@@ -205,7 +205,11 @@ describe('MCPClient HTTP SSRF boundary', () => {
     ['an IPv6 link-local address', 'http://[fe80::1]/mcp'],
   ])('still refuses %s when SSRF_ALLOW_PRIVATE_IP_ADDRESS is set', async (_, url) => {
     vi.stubEnv('SSRF_ALLOW_PRIVATE_IP_ADDRESS', '1');
-    await expectSSRFBlocked(clientFor(url).initialize());
+    const error = await expectSSRFBlocked(clientFor(url).initialize());
+    // The private-address switch does not cover link-local, so the hint must name the allow list.
+    expect(error.message).toContain(
+      'a link-local address (169.254.0.0/16, fe80::/10) is allowed only through SSRF_ALLOW_IP_ADDRESS_LIST',
+    );
   });
 
   it('reaches an address listed in SSRF_ALLOW_IP_ADDRESS_LIST', async () => {

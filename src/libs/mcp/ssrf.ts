@@ -30,7 +30,7 @@ export const mcpSsrfSafeFetch: FetchLike = (url, init) =>
   ssrfSafeFetch(url.toString(), init, { denyIPAddressList: [...LINK_LOCAL_IP_ADDRESS_LIST] });
 
 export const MCP_SSRF_BLOCKED_MESSAGE =
-  'The MCP server address resolves to a private, loopback, link-local or otherwise reserved IP address, so the request was refused by the server security policy (SSRF protection). Use a publicly reachable MCP server URL. On a self-hosted deployment that must reach this address, allow it with SSRF_ALLOW_PRIVATE_IP_ADDRESS or SSRF_ALLOW_IP_ADDRESS_LIST.';
+  'The MCP server address resolves to a private, loopback, link-local or otherwise reserved IP address, so the request was refused by the server security policy (SSRF protection). Use a publicly reachable MCP server URL. On a self-hosted deployment that must reach this address, allow private addresses with SSRF_ALLOW_PRIVATE_IP_ADDRESS, or list the address in SSRF_ALLOW_IP_ADDRESS_LIST; a link-local address (169.254.0.0/16, fe80::/10) is allowed only through SSRF_ALLOW_IP_ADDRESS_LIST.';
 
 /** The structured MCP error for a request the SSRF policy refused. */
 export const createMCPSSRFBlockedError = (error: unknown): MCPError =>
