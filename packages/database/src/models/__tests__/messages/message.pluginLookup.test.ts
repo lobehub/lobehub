@@ -237,6 +237,63 @@ describe('MessageModel.listMessagePluginsByTopic', () => {
   });
 });
 
+describe('MessageModel.findMessagePluginByToolCallId', () => {
+  it('returns the scoped plugin row for a tool call id', async () => {
+    await seedToolMessage({ id: 'plug-by-tc', state: { status: 'pending' }, toolCallId: 'call-a' });
+
+    await expect(messageModel.findMessagePluginByToolCallId('call-a')).resolves.toEqual({
+      id: 'plug-by-tc',
+      state: { status: 'pending' },
+      toolCallId: 'call-a',
+    });
+    await expect(
+      messageModel.findMessagePluginByToolCallId('call-unknown'),
+    ).resolves.toBeUndefined();
+  });
+
+  it("never resolves another user's row that reuses the id", async () => {
+    await seedToolMessage({
+      id: 'plug-by-tc-foreign',
+      ownerId: otherUserId,
+      state: { asyncShell: { commandId: 'sh-foreign' } },
+      toolCallId: 'call-shared',
+      topicId: 'plugin-other-topic',
+    });
+
+    await expect(
+      messageModel.findMessagePluginByToolCallId('call-shared', { preferStateKey: 'asyncShell' }),
+    ).resolves.toBeUndefined();
+
+    await seedToolMessage({ id: 'plug-by-tc-own', toolCallId: 'call-shared' });
+
+    await expect(
+      messageModel.findMessagePluginByToolCallId('call-shared', { preferStateKey: 'asyncShell' }),
+    ).resolves.toMatchObject({ id: 'plug-by-tc-own' });
+  });
+
+  it('prefers the row carrying the requested state key over a newer one without it', async () => {
+    await seedToolMessage({
+      createdAt: new Date('2026-10-01T00:00:00Z'),
+      id: 'plug-by-tc-parked',
+      state: { asyncShell: { commandId: 'sh-1' } },
+      toolCallId: 'call-reused',
+    });
+    await seedToolMessage({
+      createdAt: new Date('2026-10-02T00:00:00Z'),
+      id: 'plug-by-tc-newer',
+      toolCallId: 'call-reused',
+    });
+
+    await expect(
+      messageModel.findMessagePluginByToolCallId('call-reused', { preferStateKey: 'asyncShell' }),
+    ).resolves.toMatchObject({ id: 'plug-by-tc-parked' });
+    // Without a preference the newest row wins.
+    await expect(messageModel.findMessagePluginByToolCallId('call-reused')).resolves.toMatchObject({
+      id: 'plug-by-tc-newer',
+    });
+  });
+});
+
 describe('MessageModel.listToolCallIndexByTopic', () => {
   const interventionStateKey = 'heterogeneousIntervention';
   const pendingIntervention = { deadline: 1_700_000_000_000, transition: 'pending' };

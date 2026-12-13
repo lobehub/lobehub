@@ -1,5 +1,4 @@
 import type { ToolRunResult } from '@lobechat/agent-runtime';
-import type { LobeChatDatabase } from '@lobechat/database';
 import {
   observeCommandOutput,
   settleShellBackgroundTask,
@@ -55,13 +54,13 @@ export interface AsyncShellResultDeps {
    * this path has to run the same controls before the answer reaches history.
    */
   controlCompletedToolResult: DeferredShellResultControl;
-  messageModel: Pick<MessageModel, 'findMessagePlugin' | 'updateToolMessage'>;
+  /** Scoped to the run's user/workspace: lookups and the backfill share one scope. */
+  messageModel: Pick<MessageModel, 'findMessagePluginByToolCallId' | 'updateToolMessage'>;
   /**
    * Override for {@link PLACEHOLDER_WAIT}, used by tests to keep the wait
    * instant. Production callers leave it out.
    */
   placeholderWait?: { attempts: number; intervalMs: number };
-  serverDB: LobeChatDatabase;
   /** Barrier + single-fire CAS + re-dispatch of the parked step. */
   tryResumeParentFromAsyncTool: (
     params: { parentOperationId: string },
@@ -159,8 +158,11 @@ const findPlaceholder = async (deps: AsyncShellResultDeps, toolCallId: string) =
   const { attempts, intervalMs } = deps.placeholderWait ?? PLACEHOLDER_WAIT;
 
   for (let attempt = 0; ; attempt++) {
-    const plugin = await deps.serverDB.query.messagePlugins.findFirst({
-      where: (mp, { eq: eqOp }) => eqOp(mp.toolCallId, toolCallId),
+    // Scoped, and the parked row first: `tool_call_id` is not unique, and a
+    // row from another user/workspace (or an unrelated call reusing the id)
+    // would make the scoped backfill below miss and drop this answer as gone.
+    const plugin = await deps.messageModel.findMessagePluginByToolCallId(toolCallId, {
+      preferStateKey: 'asyncShell',
     });
     if (plugin || attempt >= attempts) return plugin;
 
@@ -275,9 +277,10 @@ export async function completeDeferredShell(
   });
 
   if (backfill.notFound) {
-    // The row the lookup just returned no longer matches the scoped write:
-    // deleted in between, or outside this run's user/workspace. Retrying cannot
-    // change either, so report it instead of throwing — a throw becomes a 5xx,
+    // The row the scoped lookup just returned no longer matches the write: it
+    // was deleted in between (with its message or topic), or its topic left
+    // this run's scope. Retrying cannot change either, so report it instead of
+    // throwing — a throw becomes a 5xx,
     // and the device would keep resending the same result until it expires.
     console.warn(
       `async shell: tool message ${plugin.id} is gone, dropping the result (op=${operationId}, tool=${result.toolCallId})`,

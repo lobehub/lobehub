@@ -147,7 +147,6 @@ async function expireLocalDeferredShell(
         ).content,
       controlCompletedToolResult: (input) => deps.controlCompletedToolResult(input),
       messageModel: deps.messageModel,
-      serverDB: deps.serverDB,
       tryResumeParentFromAsyncTool: (params, resumeOptions) =>
         deps.tryResumeParentFromAsyncTool(params, resumeOptions),
     },

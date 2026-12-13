@@ -637,4 +637,44 @@ export class MessagePluginStore extends MessageScope {
 
     return rows[0]?.id ?? null;
   };
+
+  /**
+   * The plugin row a caller holding only a tool call id should act on.
+   *
+   * `tool_call_id` is provider-supplied and not unique, so the match is held to
+   * this model's user/workspace scope (a reused id elsewhere must never resolve
+   * here). Inside the scope, a row whose `state` carries `preferStateKey` wins
+   * over one that does not — e.g. the parked `asyncShell` placeholder over an
+   * unrelated earlier call with the same id — and the newest message breaks ties.
+   */
+  findMessagePluginByToolCallId = async (
+    toolCallId: string,
+    options: { preferStateKey?: string } = {},
+  ): Promise<Pick<MessagePluginItem, 'id' | 'state' | 'toolCallId'> | undefined> => {
+    const { preferStateKey } = options;
+
+    const [row] = await this.db
+      .select({
+        id: messagePlugins.id,
+        state: messagePlugins.state,
+        toolCallId: messagePlugins.toolCallId,
+      })
+      .from(messagePlugins)
+      .innerJoin(messages, eq(messages.id, messagePlugins.id))
+      .where(and(eq(messagePlugins.toolCallId, toolCallId), this.pluginsOwnership()))
+      .orderBy(
+        ...(preferStateKey
+          ? [desc(sql<boolean>`(${messagePlugins.state} -> ${preferStateKey}) is not null`)]
+          : []),
+        desc(messages.createdAt),
+      )
+      .limit(1);
+
+    if (!row) return undefined;
+    return {
+      id: row.id,
+      state: row.state ?? undefined,
+      toolCallId: row.toolCallId ?? undefined,
+    };
+  };
 }

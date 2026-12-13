@@ -447,7 +447,6 @@ export class AiAgentService {
         controlCompletedToolResult: (input) =>
           this.agentRuntimeService.controlCompletedToolResult(input),
         messageModel: this.messageModel,
-        serverDB: this.db,
         tryResumeParentFromAsyncTool: (resumeParams, options) =>
           this.agentRuntimeService.tryResumeParentFromAsyncTool(resumeParams, options),
       },

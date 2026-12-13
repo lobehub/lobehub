@@ -28,22 +28,39 @@ const buildDeps = (
     result: input.result,
   }));
 
+  const findMessagePluginByToolCallId = vi.fn(
+    async (_toolCallId: string, _options?: any) => plugin,
+  );
+
   return {
     deps: {
       controlCompletedToolResult,
-      messageModel: { findMessagePlugin: vi.fn(), updateToolMessage } as any,
-      serverDB: {
-        query: { messagePlugins: { findFirst: vi.fn(async () => plugin) } },
-      } as any,
+      messageModel: { findMessagePluginByToolCallId, updateToolMessage } as any,
       tryResumeParentFromAsyncTool,
     },
     controlCompletedToolResult,
+    findMessagePluginByToolCallId,
     tryResumeParentFromAsyncTool,
     updateToolMessage,
   };
 };
 
 describe('completeDeferredShell', () => {
+  it('looks the placeholder up in the run scope, parked row first', async () => {
+    // `tool_call_id` is not unique: an unscoped lookup could pick another
+    // user's row, miss on the scoped backfill and drop this answer as gone.
+    const { deps, findMessagePluginByToolCallId } = buildDeps();
+
+    await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      result: { content: 'ok', success: true, toolCallId: 'call_1' },
+    });
+
+    expect(findMessagePluginByToolCallId).toHaveBeenCalledWith('call_1', {
+      preferStateKey: 'asyncShell',
+    });
+  });
+
   it('backfills the placeholder and resumes the parked operation', async () => {
     const { deps, tryResumeParentFromAsyncTool, updateToolMessage } = buildDeps();
 
@@ -244,9 +261,9 @@ describe('completeDeferredShell', () => {
     const { deps, tryResumeParentFromAsyncTool, updateToolMessage } = buildDeps();
     // A command that ends immediately can report before `parkAsyncShell` has
     // inserted the row: miss once, then find it.
-    (deps.serverDB as any).query.messagePlugins.findFirst = vi
+    deps.messageModel.findMessagePluginByToolCallId = vi
       .fn()
-      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(undefined)
       .mockResolvedValue(POLL_PLUGIN);
 
     const outcome = await completeDeferredShell(
@@ -264,7 +281,7 @@ describe('completeDeferredShell', () => {
 
   it('reports a missing placeholder instead of swallowing the completion', async () => {
     const { deps, updateToolMessage } = buildDeps();
-    (deps.serverDB as any).query.messagePlugins.findFirst = vi.fn(async () => null);
+    deps.messageModel.findMessagePluginByToolCallId = vi.fn(async () => undefined);
 
     const outcome = await completeDeferredShell(
       { ...deps, placeholderWait: { attempts: 0, intervalMs: 0 } },
