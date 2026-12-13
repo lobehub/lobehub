@@ -369,6 +369,8 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       '--speed',
       'fast',
     ]);
+    // The op row carries the model the CLI runs, not the Agent's chat model.
+    expect(recordStartSpy.mock.calls[0][0]).toMatchObject({ model: 'gpt-5.4', provider: 'codex' });
 
     topicMock.findById.mockResolvedValue({
       agentId: 'agent-1',
@@ -424,6 +426,26 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       'low',
     ]);
     taskResolveSpy.mockRestore();
+  });
+
+  it.each([
+    ['the configured CLI model', { args: ['--model', 'opus'], type: 'claude-code' }, 'opus'],
+    ['NULL for an unresolved device default', { type: 'claude-code' }, null],
+  ])('records %s as the operation model', async (_, heterogeneousProvider, expected) => {
+    Object.assign(heteroAgentConfig.agencyConfig, {
+      boundDeviceId: 'device-1',
+      executionTarget: 'device',
+      heterogeneousProvider,
+    });
+    heteroAgentConfig.model = 'deepseek-flash';
+    heteroAgentConfig.provider = 'lobehub';
+
+    await service.execAgent({ agentId: 'agent-1', prompt: 'Run it' });
+
+    expect(recordStartSpy.mock.calls[0][0]).toMatchObject({
+      model: expected,
+      provider: 'claude-code',
+    });
   });
 
   it('keeps the Topic native model when a Task continue sends its runtime snapshot', async () => {
