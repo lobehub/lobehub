@@ -12,6 +12,19 @@ import { z } from 'zod';
 import { execAgentClientIdsSchema } from '@/server/routers/lambda/_helpers/execAgentClientIds';
 import { MAX_CLIENT_OPERATION_SNAPSHOT } from '@/server/services/agentRuntime/foregroundOperation';
 
+/**
+ * What a client says initiated its run, persisted to `agent_operations.trigger`.
+ * The bot and webhook triggers are reserved for server-side ingress.
+ */
+export const ClientRequestTriggerSchema = z
+  .string()
+  .refine((value) => value !== RequestTrigger.Bot, {
+    message: 'The bot trigger is reserved for authenticated server-side bot ingress',
+  })
+  .refine((value) => value !== RequestTrigger.Webhook, {
+    message: 'The webhook trigger is reserved for server-side webhook ingress',
+  });
+
 /** A client's declaration that it can run relayed LLM attempts (`agent_llm_relay`). */
 export const LlmExecutorSchema = z.object({
   capabilities: z.array(z.string()).max(16),
@@ -344,15 +357,7 @@ export const ExecAgentFieldsSchema = z.object({
    * named after the prompt.
    */
   title: z.string().max(255).optional(),
-  trigger: z
-    .string()
-    .refine((value) => value !== RequestTrigger.Bot, {
-      message: 'The bot trigger is reserved for authenticated server-side bot ingress',
-    })
-    .refine((value) => value !== RequestTrigger.Webhook, {
-      message: 'The webhook trigger is reserved for server-side webhook ingress',
-    })
-    .optional(),
+  trigger: ClientRequestTriggerSchema.optional(),
   /**
    * The operation the launching agent's run belongs to, when another agent
    * started this run (agent → agent: a sibling agent calling `lh agent run`).

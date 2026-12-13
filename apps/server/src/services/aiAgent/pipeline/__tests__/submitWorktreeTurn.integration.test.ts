@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { getTestDB } from '@lobechat/database/test-utils';
+import type { AgentSenderMetadata } from '@lobechat/types';
 import { generateEntityId } from '@lobechat/utils';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -10,6 +11,7 @@ import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
 import { agents, messages, topics, users } from '@/database/schemas';
 
+import { AgentRelayHopLimitError, MAX_AGENT_RELAY_HOPS } from '../../sourceAttribution';
 import { submitWorktreeTurn } from '../submitWorktreeTurn';
 
 vi.mock('../precreatedTopic', () => ({
@@ -77,6 +79,64 @@ describe('submitWorktreeTurn', () => {
       topic: { id: input.topicId },
     });
     expect((await topicModel.findById(input.topicId))?.metadata?.scheduledRun).toEqual(run);
+  });
+
+  it('names the topic after the prompt and records a chat trigger by default', async () => {
+    const input = request();
+    const { topic } = await submitWorktreeTurn(deps, input);
+
+    expect(topic).toMatchObject({ title: input.prompt, trigger: 'chat' });
+    expect(topic.metadata).not.toHaveProperty('openedBy');
+    expect((await messageModel.findById(input.userMessageId))?.metadata).toEqual({
+      trigger: 'chat',
+    });
+  });
+
+  it('records the title, parent topic, trigger and sending agent of a CLI send', async () => {
+    const parentTopicId = generateEntityId('topics');
+    await db.insert(topics).values({ agentId, id: parentTopicId, userId });
+    const agentSender: AgentSenderMetadata = {
+      agentId: 'agt_sender',
+      hop: 1,
+      topicId: parentTopicId,
+    };
+    const resolveAgentSender = vi.fn(async () => agentSender);
+    const input = {
+      ...request(),
+      openedByTopicId: parentTopicId,
+      sourceOperationId: 'op_sender',
+      title: 'Release notes',
+      trigger: 'cli',
+    };
+
+    const { topic } = await submitWorktreeTurn({ ...deps, resolveAgentSender }, input);
+
+    expect(resolveAgentSender).toHaveBeenCalledWith(agentId, 'op_sender');
+    expect(topic).toMatchObject({
+      metadata: { openedBy: { agentId, topicId: parentTopicId } },
+      title: 'Release notes',
+      trigger: 'cli',
+    });
+    expect(await messageModel.findById(input.userMessageId)).toMatchObject({
+      metadata: { agentSender, trigger: 'cli' },
+    });
+    expect(await operationModel.findById(`op_worktree_${input.topicId}`)).toMatchObject({
+      metadata: { firstSendWorktree: { trigger: 'cli' } },
+      trigger: 'cli',
+    });
+  });
+
+  it('refuses an agent → agent send past the relay bound before writing anything', async () => {
+    const input = { ...request(), sourceOperationId: 'op_sender' };
+    const resolveAgentSender = vi.fn(async (): Promise<AgentSenderMetadata> => ({
+      agentId: 'agt_sender',
+      hop: MAX_AGENT_RELAY_HOPS + 1,
+    }));
+
+    await expect(submitWorktreeTurn({ ...deps, resolveAgentSender }, input)).rejects.toBeInstanceOf(
+      AgentRelayHopLimitError,
+    );
+    expect(await topicModel.findById(input.topicId)).toBeUndefined();
   });
 
   it('keeps the worktree request when the run consumes its reservation', async () => {
