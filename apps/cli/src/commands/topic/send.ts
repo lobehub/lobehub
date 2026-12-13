@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Command } from 'commander';
+import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
 import type { TrpcClient } from '../../api/client';
@@ -167,6 +167,8 @@ export const sendToNewConversation = async (
     /** Open a topic linked to no parent, even from inside a conversation. */
     detach?: boolean;
     device?: string;
+    /** Deployment-specific parameters (`--ext key=value`); see `parseExtension`. */
+    ext?: Record<string, string>;
     /** The parent topic; overrides `LOBEHUB_TOPIC_ID`. */
     parentTopicId?: string;
     title?: string;
@@ -201,6 +203,7 @@ export const sendToNewConversation = async (
     request.requireDevice = true;
   }
   if (params.title) request.title = params.title;
+  if (params.ext && Object.keys(params.ext).length > 0) request.extensions = params.ext;
   // Recorded as the new topic's `metadata.openedBy`: it lists under its parent
   // (`lh topic list --parent-topic-id`).
   if (parentTopicId) request.openedByTopicId = parentTopicId;
@@ -227,10 +230,26 @@ export const sendToNewConversation = async (
   };
 };
 
+/**
+ * Collect one `--ext key=value` into the map of a new conversation's
+ * deployment-specific parameters. The value is everything after the first
+ * `=`, so it may contain `=` itself; a repeated key keeps the last value.
+ */
+export const parseExtension = (
+  value: string,
+  previous: Record<string, string> = {},
+): Record<string, string> => {
+  const separator = value.indexOf('=');
+  const key = separator === -1 ? '' : value.slice(0, separator).trim();
+  if (!key) throw new InvalidArgumentError('Expected key=value, e.g. runAccount=<id>.');
+  return { ...previous, [key]: value.slice(separator + 1) };
+};
+
 /** Options shared by the commands that send into a new conversation. */
 export interface NewConversationOptions {
   agentId?: string;
   device?: string;
+  ext?: Record<string, string>;
   title?: string;
 }
 
@@ -239,6 +258,7 @@ export const NEW_CONVERSATION_OPTIONS_HELP = {
     'Agent of the new conversation (default: the agent running this command, LOBEHUB_AGENT_ID)',
   device:
     'Device the new conversation runs on — an id from `lh device list`, or "local" for this machine; later turns stay on it',
+  ext: 'Deployment-specific parameter for the new conversation, e.g. --ext runAccount=<id> on LobeHub Cloud; ignored by deployments that do not define it. Repeatable',
   title: 'Title of the new conversation (default: taken from the message)',
 };
 
@@ -287,6 +307,11 @@ export function registerTopicSendCommand(topic: Command) {
     .option('--device <target>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.device}`)
     .option('--title <title>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.title}`)
     .option(
+      '--ext <key=value>',
+      `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.ext}`,
+      parseExtension,
+    )
+    .option(
       '--parent-topic-id <tpc_id>',
       'With --new: the parent topic the new one lists under (default: the conversation running this command, LOBEHUB_TOPIC_ID)',
     )
@@ -306,6 +331,7 @@ Examples:
   lh topic send tpc_xxx -c "Iterate the verifier with these notes"
   lh topic send --new -c "Draft the release notes" --device local --title "Release notes"
   lh topic send --new -c "Check the flaky test" --parent-topic-id tpc_xxx
+  lh topic send --new -c "Fix the build" --device <cloud-device-id> --ext runAccount=<id>
 
 Run from inside a conversation, --new opens a topic linked to it as its parent
 ('lh topic list --parent-topic-id <id>' lists them); --detach opens one that
@@ -341,11 +367,12 @@ after a few rounds, so a person can step in.`,
             options.agentId ||
             options.device ||
             options.title ||
+            options.ext ||
             options.parentTopicId ||
             options.detach
           ) {
             throw new Error(
-              '--agent-id, --device, --title, --parent-topic-id and --detach only apply with --new; an existing conversation keeps its own.',
+              '--agent-id, --device, --title, --ext, --parent-topic-id and --detach only apply with --new; an existing conversation keeps its own.',
             );
           }
           return sendToConversation(client, { content: options.content, topicId });
