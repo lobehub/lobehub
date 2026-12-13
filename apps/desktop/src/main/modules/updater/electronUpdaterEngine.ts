@@ -2,12 +2,14 @@ import log from 'electron-log';
 import { autoUpdater } from 'electron-updater';
 
 import { isDev } from '@/const/env';
+import { shellInfo } from '@/const/shell';
 import { getDesktopEnv } from '@/env';
 import type { LogLevel } from '@/utils/structuredLog';
 import { writeStructuredLog } from '@/utils/structuredLog';
 
 import { UPDATE_SERVER_URL } from './configs';
 import type { UpdateEngine } from './engine';
+import { requireSignedInstallers, type SignableUpdater } from './installerSignature';
 
 autoUpdater.autoInstallOnAppQuit = false;
 
@@ -48,6 +50,9 @@ export const electronUpdaterEngine: UpdateEngine = {
     }
     // The channel setter mutates this flag. Windows/Linux retain rollback support.
     autoUpdater.allowDowngrade = true;
+    requireSignedInstallers(autoUpdater as unknown as SignableUpdater, {
+      publicKey: shellInfo?.publicKey,
+    });
   },
   downloadUpdate: () => autoUpdater.downloadUpdate(),
   installOnQuit: () => {

@@ -2,6 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { app, BrowserWindow, dialog, shell } = require('electron');
 
+const { readShellPublicKey, requireSignedInstallers } = require('./installerSignature');
+
 const CHECK_TIMEOUT_MS = 30_000;
 
 const readJson = (file) => {
@@ -39,7 +41,10 @@ const resolveFeedUrl = ({ channel, resourcesPath }) => {
   }
 };
 
-const configureUpdater = (autoUpdater, { channel, feedUrl, logger }) => {
+const configureUpdater = (
+  autoUpdater,
+  { channel, feedUrl, logger, publicKey = readShellPublicKey() },
+) => {
   autoUpdater.logger = logger;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
@@ -51,6 +56,7 @@ const configureUpdater = (autoUpdater, { channel, feedUrl, logger }) => {
   // The channel setter flips allowDowngrade; republishing an older yml is how a broken
   // release gets rolled back, so rescue must accept it.
   autoUpdater.allowDowngrade = true;
+  requireSignedInstallers(autoUpdater, { publicKey });
 };
 
 const strings = (zh) =>

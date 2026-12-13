@@ -566,6 +566,12 @@ jobs:
       - name: Merge mac YAML files
         run: bun run scripts/electronWorkflow/mergeMacReleaseFiles.js
 
+      # The desktop app checks this signature before installing a Windows update.
+      - name: Sign Windows update manifests
+        run: bun run scripts/electronWorkflow/signWindowsUpdateManifests.js release
+        env:
+          RENDERER_OTA_PRIVATE_KEY: ${{ secrets.RENDERER_OTA_PRIVATE_KEY }}
+
       - name: Upload artifacts with merged macOS files
         uses: actions/upload-artifact@v6
         with:
