@@ -1,3 +1,5 @@
+import type { RunAccountSkipReason } from '@lobechat/types';
+
 import type { ManagedDeviceScope } from './managedDevice';
 
 /** An agent's runs on one device, asked on each dispatch there. */
@@ -21,3 +23,12 @@ export interface DeviceAgentRunAccountDefaultRequest extends ManagedDeviceScope 
 export const resolveDeviceAgentRunAccountDefault = async (
   _request: DeviceAgentRunAccountDefaultRequest,
 ): Promise<string | null | undefined> => undefined;
+
+export interface DeviceAgentRunAccountDescription {
+  issue?: RunAccountSkipReason;
+  providerAccountId?: string;
+}
+
+export const describeDeviceAgentRunAccount = async (
+  _request: ManagedDeviceScope & { accountId: string },
+): Promise<DeviceAgentRunAccountDescription | undefined> => undefined;

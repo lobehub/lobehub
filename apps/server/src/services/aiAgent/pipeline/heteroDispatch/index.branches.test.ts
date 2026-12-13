@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   executeToolCall: vi.fn(),
   mergeOperationMetadata: vi.fn(),
   finalizeHeteroDispatchError: vi.fn(),
-  planDeviceRouting: vi.fn(),
+  planDeviceRun: vi.fn(),
   publishAgentRuntimeInit: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
   recordStart: vi.fn(),
@@ -79,7 +79,7 @@ vi.mock('@/server/modules/AgentRuntime/factory', () => ({
 vi.mock('@/server/services/agentQuota', () => ({
   AgentQuotaService: vi.fn(function () {
     return {
-      planDeviceRouting: mocks.planDeviceRouting,
+      planDeviceRun: mocks.planDeviceRun,
       resolveDeviceRowId: async (id?: string) => (id ? `row-${id}` : undefined),
     };
   }),
@@ -218,7 +218,7 @@ beforeEach(() => {
   mocks.resolveSandboxSessionConfig.mockResolvedValue(undefined);
   mocks.selectCodexDeviceDispatch.mockResolvedValue({ kind: 'exec' });
   mocks.dispatchAgentRun.mockResolvedValue({ success: true });
-  mocks.planDeviceRouting.mockResolvedValue(null);
+  mocks.planDeviceRun.mockResolvedValue(null);
   mocks.executeToolCall.mockResolvedValue({ success: true });
   mocks.spawnHeteroSandbox.mockResolvedValue(undefined);
   mocks.publishAgentRuntimeInit.mockResolvedValue('init');
@@ -773,7 +773,7 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     // Without it the device always spawned on its default login, so picking an
     // account in Manage accounts changed nothing for a device-bound agent.
     const routing = { candidates: [{ externalAccountId: 'acc-1' }], mode: 'pinned' };
-    mocks.planDeviceRouting.mockResolvedValueOnce(routing);
+    mocks.planDeviceRun.mockResolvedValueOnce({ accountIds: ['row-acc-1'], routing, skipped: [] });
     const { deps } = createDeps();
     const deviceCtx = {
       boundDeviceId: 'dev-1',
@@ -784,11 +784,18 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     await dispatchHeteroAgent(deps, createCtx(deviceCtx), createInput('claude-code'));
 
     // The routing is asked for this device, so its own account choice applies.
-    expect(mocks.planDeviceRouting).toHaveBeenCalledWith('agent-1', {
+    expect(mocks.planDeviceRun).toHaveBeenCalledWith('agent-1', {
       deviceId: 'row-dev-1',
       provider: 'claude-code',
     });
     expect(mocks.dispatchAgentRun.mock.calls[0][0].claudeAccountRouting).toEqual(routing);
+    expect(mocks.mergeOperationMetadata).toHaveBeenCalledWith(expect.any(String), {
+      runAccount: expect.objectContaining({
+        accountId: 'row-acc-1',
+        deviceId: 'dev-1',
+        source: 'device-choice',
+      }),
+    });
   });
 
   it('dispatches without account routing when the agent env picks the login or routing fails', async () => {
@@ -805,9 +812,9 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
         heterogeneousProvider: { env: { ANTHROPIC_API_KEY: 'sk' }, type: 'claude-code' },
       }),
     );
-    expect(mocks.planDeviceRouting).not.toHaveBeenCalled();
+    expect(mocks.planDeviceRun).not.toHaveBeenCalled();
 
-    mocks.planDeviceRouting.mockRejectedValueOnce(new Error('db down'));
+    mocks.planDeviceRun.mockRejectedValueOnce(new Error('db down'));
     await dispatchHeteroAgent(
       deps,
       createCtx({
