@@ -64,11 +64,12 @@ const getWorkflowClient = () => {
   const token = process.env.QSTASH_TOKEN;
   if (!token) throw new Error('QSTASH_TOKEN is required to trigger workflows');
 
-  const config: ConstructorParameters<typeof Client>[0] = { token };
-
-  if (process.env.QSTASH_URL) {
-    (config as Record<string, unknown>).url = process.env.QSTASH_URL;
-  }
+  // NOTICE: the client config key is `baseUrl`; a `url` key is ignored by the SDK, which silently
+  // pins every trigger to the default `qstash.upstash.io`. See #16636 / #15497.
+  const config: ConstructorParameters<typeof Client>[0] = {
+    token,
+    ...(process.env.QSTASH_URL ? { baseUrl: process.env.QSTASH_URL } : {}),
+  };
 
   return new OtelWorkflowClient(config);
 };
