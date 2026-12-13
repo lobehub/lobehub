@@ -24,6 +24,7 @@ import type {
 import { getGatewayServerConfig, resolveGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
 import { trackProductUsageEvent } from '@/libs/analytics/productUsageEvent';
+import { RUN_SETTLE_DELAY_MS } from '@/libs/realtime/hub';
 import { aiAgentService } from '@/services/aiAgent';
 import { getLlmExecutorDeclarationFor, getLlmRelayClientId } from '@/services/llmRelay';
 import { messageService } from '@/services/message';
@@ -318,6 +319,23 @@ export class GatewayActionImpl {
   };
 
   /**
+   * Re-read the topic list a run's transition touched, at once and again after
+   * the hub's settle delay. The notice can beat the run's own writes (the
+   * topic's `runningOperation` marker, the operation row's status) to the
+   * database, and nothing else re-reads the list for a run started elsewhere:
+   * the first read alone could show a CLI-started run as idle until the next
+   * focus, or keep a finished one spinning. Two reads per transition, no poll.
+   */
+  #refreshRunTopicList = (agentId: string, groupId?: string): void => {
+    const key = topicMapKey({ agentId, groupId });
+    const refresh = () => {
+      this.#get().refreshTopic(key).catch(console.error);
+    };
+    refresh();
+    setTimeout(refresh, RUN_SETTLE_DELAY_MS);
+  };
+
+  /**
    * React to a run this tab is not streaming. The hub announces every op the
    * user owns, and for a run the server started on its own — a background
    * sub-agent's result waking its parent, a run from another tab — that notice
@@ -349,7 +367,7 @@ export class GatewayActionImpl {
       // the parent's turn ended) is not.
       if (operationSelectors.isInputLoadingByContext({ agentId, topicId })(state)) return;
 
-      state.refreshTopic(topicMapKey({ agentId, groupId })).catch(console.error);
+      this.#refreshRunTopicList(agentId, groupId);
       return;
     }
 
@@ -366,7 +384,7 @@ export class GatewayActionImpl {
       if (isLocalStopNotice(state.operations, lifecycle)) return;
       if (ended && !operationSelectors.isInputLoadingByContext({ agentId, topicId })(state)) {
         state.refreshMessages({ agentId, topicId }).catch(console.error);
-        state.refreshTopic(topicMapKey({ agentId, groupId })).catch(console.error);
+        this.#refreshRunTopicList(agentId, groupId);
       }
       return;
     }
