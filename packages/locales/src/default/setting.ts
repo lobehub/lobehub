@@ -1746,6 +1746,7 @@ export default {
   'settingAgent.skills.source.builtin': 'Built-in',
   'settingAgent.skills.source.community': 'Marketplace',
   'settingAgent.skills.source.custom': 'Custom',
+  'settingAgent.skills.source.github': 'GitHub',
   'settingAgent.devicePolicy.noPublicDevice': 'No public devices',
   'settingAgent.devicePolicy.privateDeviceFixed':
     'A fixed environment can only use public workspace devices',
