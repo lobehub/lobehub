@@ -146,17 +146,24 @@ export const isSharedExecutionTarget = (
 export const executionTargetValue = (target: DeviceExecutionTarget, deviceId?: string) =>
   target === 'device' && deviceId ? `device:${deviceId}` : `target:${target}`;
 
+/** The targets a picker can choose: `none` is never one of them. */
+export type PickableExecutionTarget = Exclude<DeviceExecutionTarget, 'none'>;
+
+const PICKABLE_FIXED_TARGETS = new Set<string>(['auto', 'local', 'sandbox']);
+
 export const parseExecutionTargetValue = (
   value: string,
-): { deviceId?: string; target: DeviceExecutionTarget } | undefined => {
+): { deviceId?: string; target: PickableExecutionTarget } | undefined => {
   if (value.startsWith('device:')) {
     const deviceId = value.slice('device:'.length);
     return deviceId ? { deviceId, target: 'device' } : undefined;
   }
 
   if (!value.startsWith('target:')) return undefined;
-  const target = value.slice('target:'.length) as DeviceExecutionTarget;
-  return ['auto', 'local', 'none', 'sandbox'].includes(target) ? { target } : undefined;
+  const target = value.slice('target:'.length);
+  return PICKABLE_FIXED_TARGETS.has(target)
+    ? { target: target as Exclude<PickableExecutionTarget, 'device'> }
+    : undefined;
 };
 
 export interface ExecutionTargetSelection {
@@ -173,9 +180,10 @@ export interface ExecutionTargetSelection {
  * target whose bound device is gone — unshared, deleted, still loading —
  * resolves to `undefined` rather than a dangling selection.
  *
- * A built-in-runtime agent never holds `none` (`keepsNoneTarget`): nothing
- * stored, or a stored `none`, is `auto` — except under a `fixed` contract,
- * which keeps its `none` so fixing never re-pins one that already fell back.
+ * `none` is never a selection. A built-in-runtime agent's `none`, like nothing
+ * stored, reads as `auto` (`keepsNoneTarget`). A `none` held by an old `fixed`
+ * contract, or a heterogeneous agent's pending `none`, is no selection: the
+ * author picks a target instead of fixing `none` again.
  */
 export const resolveExecutionTargetSelection = ({
   boundDeviceId,
@@ -195,8 +203,8 @@ export const resolveExecutionTargetSelection = ({
     return boundDevice ? { deviceId: boundDevice.deviceId, target: 'device' } : undefined;
   }
 
-  if (!isHeterogeneous && configuredTarget === 'none' && selectionPolicy !== 'fixed')
-    return { target: 'auto' };
+  if (configuredTarget === 'none')
+    return !isHeterogeneous && selectionPolicy !== 'fixed' ? { target: 'auto' } : undefined;
 
   if (isSharedExecutionTarget(configuredTarget)) return { target: configuredTarget };
 

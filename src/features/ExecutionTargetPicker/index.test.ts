@@ -42,6 +42,10 @@ describe('ExecutionTargetPicker helpers', () => {
     });
   });
 
+  it('never parses "No device" as a pick', () => {
+    expect(parseExecutionTargetValue(executionTargetValue('none'))).toBeUndefined();
+  });
+
   it('separates personal, private workspace, and public workspace devices', () => {
     const personal = device({ deviceId: 'personal' });
     const privateWorkspace = device({
@@ -100,19 +104,18 @@ describe('ExecutionTargetPicker helpers', () => {
       ).toBeUndefined();
     });
 
-    it("reads a built-in agent's stored none as auto, unless a fixed contract holds it", () => {
+    it('never selects none: auto for a built-in agent, no selection otherwise', () => {
       const none = { configuredTarget: 'none' as const, devices: [], isHeterogeneous: false };
       expect(resolveExecutionTargetSelection(none)).toEqual({ target: 'auto' });
       expect(resolveExecutionTargetSelection({ ...none, selectionPolicy: 'member' })).toEqual({
         target: 'auto',
       });
-      expect(resolveExecutionTargetSelection({ ...none, selectionPolicy: 'fixed' })).toEqual({
-        target: 'none',
-      });
-      // a heterogeneous agent's none is its pending selection, not a fallback
-      expect(resolveExecutionTargetSelection({ ...none, isHeterogeneous: true })).toEqual({
-        target: 'none',
-      });
+      // an old fixed none asks the author to pick, rather than fixing none again
+      expect(
+        resolveExecutionTargetSelection({ ...none, selectionPolicy: 'fixed' }),
+      ).toBeUndefined();
+      // a heterogeneous agent's none is its pending state, not a selection
+      expect(resolveExecutionTargetSelection({ ...none, isHeterogeneous: true })).toBeUndefined();
     });
 
     it('passes through a stored shared target', () => {

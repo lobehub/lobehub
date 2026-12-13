@@ -45,7 +45,7 @@ const styles = stylex.create({
   },
 });
 
-type FixedTarget = Extract<DeviceExecutionTarget, 'auto' | 'local' | 'none' | 'sandbox'>;
+type FixedTarget = Extract<DeviceExecutionTarget, 'auto' | 'local' | 'sandbox'>;
 
 interface HeteroExecutionTargetSelectProps {
   agentId: string;
@@ -107,10 +107,6 @@ export const HeteroExecutionTargetSelect = memo<HeteroExecutionTargetSelectProps
       local: {
         description: t('chat:heteroAgent.executionTarget.localDesc'),
         label: t('chat:heteroAgent.executionTarget.local'),
-      },
-      none: {
-        description: t('chat:heteroAgent.executionTarget.noneDesc'),
-        label: t('chat:heteroAgent.executionTarget.none'),
       },
       sandbox: {
         description: t(
@@ -229,12 +225,8 @@ export const HeteroExecutionTargetSelect = memo<HeteroExecutionTargetSelectProps
       value: executionTargetValue(fixedTarget),
     });
     const fixedTargetOptions: SelectOption<string>[] = [
-      // A built-in agent's `none` falls back to `auto`, so "No device" is not a
-      // choice. It is listed only while a `fixed` contract still holds it, so
-      // the locked picker can name its current value.
-      ...(builtin
-        ? [...(target === 'none' ? [fixedTargetOption('none')] : []), fixedTargetOption('auto')]
-        : []),
+      // "No device" is never a choice: a built-in agent's `none` runs as `auto`.
+      ...(builtin ? [fixedTargetOption('auto')] : []),
       ...(isDesktop
         ? [
             {

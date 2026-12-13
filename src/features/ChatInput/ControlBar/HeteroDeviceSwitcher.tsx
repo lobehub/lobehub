@@ -721,22 +721,10 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           `local` is still the pick) it keeps its machine name, so two rows
           never both read "This computer". */}
       {thisComputerDevices.map((d) => renderDeviceRow(d, { thisComputer: !showLocalRow }))}
-      {/* The first level is one plain list with no section labels: the choices
-          that run nowhere in particular (no device, auto), the sandboxes, then
-          a row per device group whose choices open beside it. A
-          heterogeneous agent has neither of the first two rows. "No device" is
-          not offered as a choice any more — an agent always has somewhere to
-          run by default. It stays listed only while it is the current target
-          (an earlier explicit pick, or a host without a sandbox). */}
-      {isHetero || !isActive('none') ? null : (
-        <OptionRow
-          compact
-          active={isActive('none')}
-          icon={<ExecutionTargetIcon target={'none'} />}
-          label={t('heteroAgent.executionTarget.none')}
-          onClick={() => void handleSelect('none')}
-        />
-      )}
+      {/* The first level is one plain list with no section labels: auto, the
+          sandboxes, then a row per device group whose choices open beside it.
+          A heterogeneous agent has no auto row. "No device" is never a choice:
+          an agent in agent mode always has somewhere to run. */}
       {isHetero ? null : (
         <OptionRow
           compact
