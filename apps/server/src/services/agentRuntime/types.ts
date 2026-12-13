@@ -434,6 +434,11 @@ export interface ExecGroupMemberParams {
   agentId: string;
   /** Per-member anchor message id the bridge backfills. */
   anchorMessageId: string;
+  /**
+   * The IM sender of the supervisor run (bot-started runs only). Members work
+   * for the same person, so they resolve device access the same way.
+   */
+  botContext?: ChatTopicBotContext;
   /** Disable tools for this member (broadcast — voice opinions only). */
   disableTools?: boolean;
   /** K=N barrier target stored on the group tool message. */

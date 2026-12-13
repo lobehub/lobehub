@@ -2,6 +2,7 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import * as os from 'node:os';
 import path from 'node:path';
 
+import { safeMatterOptions } from '@lobechat/utils/safeMatterOptions';
 import matter from 'gray-matter';
 
 import type {
@@ -234,7 +235,7 @@ const readStringField = (data: Record<string, unknown> | undefined, key: string)
 
 const parseMemoryFrontmatter = (raw: string) => {
   try {
-    const { data } = matter(raw) as { data: Record<string, unknown> };
+    const { data } = matter(raw, safeMatterOptions) as { data: Record<string, unknown> };
     const metadata =
       data.metadata && typeof data.metadata === 'object'
         ? (data.metadata as Record<string, unknown>)

@@ -15,6 +15,7 @@ import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import urlJoin from 'url-join';
 
 import { normalizeLocale } from '@/locales/resources';
+import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
 import type { DiscoverService } from './index';
 import { loadBuiltinModels, log } from './utils';
@@ -81,7 +82,7 @@ export const getProviderDetail = async (
       });
 
       const data = await res.text();
-      const { content } = matter(data);
+      const { content } = matter(data, safeMatterOptions);
       readme = content.trimEnd();
       log('getProviderDetail: readme loaded successfully, length=%d', readme.length);
     } catch (error) {
