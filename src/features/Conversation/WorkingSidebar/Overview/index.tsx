@@ -446,6 +446,16 @@ const Overview = memo<OverviewProps>(
       </>
     );
 
+    const portSwitcher =
+      tunnelsEnabled && deviceId ? (
+        <PortSwitcher
+          active={active}
+          deviceId={deviceId}
+          topicId={topicId ?? undefined}
+          workingDirectory={workingDirectory}
+        />
+      ) : null;
+
     const workspaceSection = repoType ? (
       isGitLoading ? (
         <SidebarRowSkeleton rows={3} />
@@ -488,13 +498,7 @@ const Overview = memo<OverviewProps>(
               )}
               {(repoType || !!pullRequests?.length) && topicPullRequestRows}
               {/* Outside the git rows: a dev server runs in plain folders too. */}
-              {tunnelsEnabled && deviceId && (
-                <PortSwitcher
-                  active={active}
-                  deviceId={deviceId}
-                  workingDirectory={workingDirectory}
-                />
-              )}
+              {portSwitcher}
             </Flexbox>
           </>
         )}
@@ -557,6 +561,8 @@ const Overview = memo<OverviewProps>(
         {topicId && <ThreadListSection afterBreak={showEmptyWorkspace} topicId={topicId} />}
 
         <Flexbox {...sectionProps(showEmptyWorkspace)}>
+          {/* Without a folder the topic's own servers are still worth exposing. */}
+          {!hasWorkspace && portSwitcher}
           {hasWorkspace && (
             <OverviewRow
               icon={FilesIcon}
