@@ -1,3 +1,7 @@
+import {
+  hasSelfUpdateSection,
+  withLearningLog,
+} from '@lobechat/builtin-tool-skills/executionRuntime';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { sha256 } from 'js-sha256';
 
@@ -180,15 +184,30 @@ export class SkillManagementService {
       ? await this.findSourceDocument(input.agentId, input.sourceAgentDocumentId)
       : undefined;
 
+    const origin = input.origin ?? { kind: 'system' as const };
+    const note =
+      input.note?.trim() ||
+      (source ? `Converted from agent document ${input.sourceAgentDocumentId}` : '');
+
+    // The programmatic writers (Agent Signal self-iteration and self-review) leave
+    // no human behind: a skill without a reason and an update hook is one a later
+    // run cannot revise, so both are required at the write, not just in the prompt.
+    if (!note) throw new Error('A new skill needs a note: one line on why this version exists.');
+    // A converted document keeps its own body: the section is required of skills
+    // that are authored here, not of content written before they became skills.
+    if (!source && origin.kind !== 'editor' && !hasSelfUpdateSection(input.bodyMarkdown))
+      throw new Error(
+        'The SKILL.md body must end with a "## Self-update" section: when the skill should change, where the change is recorded (learnings/LOG.md, seeded for you), which layer it lands in, and how it is verified.',
+      );
+
     const skill = await this.registry.createAgentSkill({
       agentId: input.agentId,
       body: input.bodyMarkdown,
       description: input.description,
+      files: withLearningLog(),
       name,
-      note:
-        input.note ??
-        (source ? `Converted from agent document ${input.sourceAgentDocumentId}` : undefined),
-      origin: input.origin ?? { kind: 'system' },
+      note,
+      origin,
     });
 
     const detail: SkillDetail = {
