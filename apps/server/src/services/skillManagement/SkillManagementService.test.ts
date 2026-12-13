@@ -57,13 +57,14 @@ beforeEach(async () => {
   });
   // Files beside SKILL.md — including the seeded learnings ledger — are stored by
   // content hash; keep their content inline so reads do not need S3 either.
-  vi.spyOn(skillRegistryStorage, 'storeFiles').mockImplementation(async (_owner, _zipHash, files) =>
-    Object.fromEntries(
-      [...files.entries()].map(([path, buffer]) => [
-        path,
-        { content: buffer.toString('utf8'), fileHash: `hash-${path}`, size: buffer.length },
-      ]),
-    ),
+  vi.spyOn(skillRegistryStorage, 'storeFiles').mockImplementation(
+    async (_owner, _zipHash, files) =>
+      Object.fromEntries(
+        [...files.entries()].map(([path, buffer]) => [
+          path,
+          { content: buffer.toString('utf8'), fileHash: `hash-${path}`, size: buffer.length },
+        ]),
+      ),
   );
 });
 
