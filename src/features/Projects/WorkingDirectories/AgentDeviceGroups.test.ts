@@ -15,10 +15,15 @@ const agent = {
 const override = { boundDeviceId: 'my-device', executionTarget: 'device' as const };
 
 describe('resolveMemberOwnDevice', () => {
-  // Review: the page resolved every caller as a member, so an author's own
-  // device pick on a fixed agent showed (and preselected) the shared device.
-  it("names a manager's own device pick, as the run resolves it", () => {
-    expect(resolveMemberOwnDevice(agent, override, true)?.deviceId).toBe('my-device');
+  // A public Workspace Agent has one shared device: a manager's own pick no
+  // longer wins over it, matching how the run resolves the target.
+  it('keeps a manager on the shared device of a public workspace agent', () => {
+    expect(resolveMemberOwnDevice(agent, override, true)?.deviceId).toBe('shared-device');
+  });
+
+  it("names the owner's own device pick on a private workspace agent", () => {
+    const privateAgent = { ...agent, visibility: 'private' as const };
+    expect(resolveMemberOwnDevice(privateAgent, override, true)?.deviceId).toBe('my-device');
   });
 
   it('keeps a member on the fixed shared device', () => {
