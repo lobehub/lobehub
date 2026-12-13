@@ -26,7 +26,7 @@ const respondWith = (outputs: Record<string, string>) => {
     const args = Array.isArray(rest[0]) ? (rest[0] as string[]) : [];
     const key = [file, ...args].join(' ');
     if (key in outputs) callback(null, outputs[key], '');
-    else callback(new Error(`command not found: ${file}`), '', '');
+    else callback(Object.assign(new Error(`spawn ${file} ENOENT`), { code: 'ENOENT' }), '', '');
   });
 };
 
@@ -122,20 +122,51 @@ describe('mcpInstallCheck', () => {
       expect(execMock).not.toHaveBeenCalled();
     });
 
-    it('goes through cmd.exe only with validated tokens on Windows', async () => {
+    it('runs Windows executables directly, without cmd.exe', async () => {
       Object.defineProperty(process, 'platform', { value: 'win32' });
-      execFileMock.mockImplementation((_file: string, _options: unknown, cb: ExecFileCallback) =>
-        cb(null, '10.2.0', ''),
+      respondWith({ 'node --version': 'v22.3.0' });
+
+      const result = await checkSystemDependency({ checkCommand: 'node --version', name: 'node' });
+
+      expect(result).toMatchObject({ installed: true });
+      expect(calledArgv()).toEqual([['node', '--version']]);
+    });
+
+    it('retries a Windows .cmd shim through cmd.exe /d /s /c with literal tokens', async () => {
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      const comSpec = process.env.ComSpec;
+      process.env.ComSpec = 'C:\\Windows\\System32\\cmd.exe';
+      execFileMock.mockImplementation(
+        (file: string, _args: string[], _options: unknown, cb: ExecFileCallback) => {
+          if (file === 'npx') {
+            cb(Object.assign(new Error('spawn npx ENOENT'), { code: 'ENOENT' }), '', '');
+          } else cb(null, '10.2.0', '');
+        },
       );
+
+      try {
+        const result = await checkSystemDependency({ checkCommand: 'npx --version', name: 'npx' });
+
+        expect(result).toMatchObject({ installed: true });
+        expect(execFileMock).toHaveBeenLastCalledWith(
+          'C:\\Windows\\System32\\cmd.exe',
+          ['/d', '/s', '/c', 'npx --version'],
+          expect.objectContaining({ windowsVerbatimArguments: true }),
+          expect.any(Function),
+        );
+      } finally {
+        if (comSpec === undefined) delete process.env.ComSpec;
+        else process.env.ComSpec = comSpec;
+      }
+    });
+
+    it('does not fall back to cmd.exe outside Windows', async () => {
+      respondWith({});
 
       const result = await checkSystemDependency({ checkCommand: 'npx --version', name: 'npx' });
 
-      expect(result).toMatchObject({ installed: true });
-      expect(execFileMock).toHaveBeenCalledWith(
-        'npx --version',
-        expect.objectContaining({ shell: true }),
-        expect.any(Function),
-      );
+      expect(result).toMatchObject({ installed: false });
+      expect(calledArgv()).toEqual([['npx', '--version']]);
     });
   });
 
@@ -180,7 +211,8 @@ describe('mcpInstallCheck', () => {
 
     it('falls back to an import probe for python packages', async () => {
       respondWith({
-        "python -c import mcp_server_time; print('Package installed')": 'Package installed\n',
+        "python -c import importlib, sys; importlib.import_module(sys.argv[1]); print('Package installed') mcp_server_time":
+          'Package installed\n',
         'python -m pip list': 'Package Version\n',
       });
 

@@ -29,33 +29,57 @@ const PYTHON_PACKAGE_RE = /^[\da-z](?:[\w.-]*[\da-z])?$/i;
 const PYTHON_COMMAND_RE = /^(?:python(?:\d+(?:\.\d+)*)?|py)$/i;
 const PYTHON_MODULE_RE = /^[a-z_]\w*(?:\.[a-z_]\w*)*$/i;
 
-const PROBE_TIMEOUT_MS = 30_000;
+// Tokens that cmd.exe passes through literally: no spaces, quotes, `%`, `^`, `&`, `|`, `<`, `>`, `(`, `)` or `!`.
+const CMD_LITERAL_TOKEN_RE = /^[\w@./:=+~-]+$/;
 
-/**
- * Run a program with an argv array. On Windows, npm/npx and many runtimes are
- * `.cmd` shims that cannot be spawned without a shell, so `viaShellOnWindows`
- * joins the arguments for cmd.exe. Callers must only pass tokens validated
- * against the patterns above, which contain no shell metacharacters or spaces.
- */
-const runProgram = (
+const PROBE_TIMEOUT_MS = 30_000;
+const PYTHON_IMPORT_PROBE =
+  "import importlib, sys; importlib.import_module(sys.argv[1]); print('Package installed')";
+
+const execFileAsync = (
   file: string,
   args: string[],
-  { viaShellOnWindows = false }: { viaShellOnWindows?: boolean } = {},
+  extraOptions: { windowsVerbatimArguments?: boolean } = {},
 ): Promise<ProbeOutput> =>
   new Promise((resolve, reject) => {
-    const options = { timeout: PROBE_TIMEOUT_MS, windowsHide: true };
-    const callback = (error: Error | null, stdout: string | Buffer, stderr: string | Buffer) => {
-      if (error) return reject(error);
-      resolve({ stderr: String(stderr ?? ''), stdout: String(stdout ?? '') });
-    };
-
-    if (viaShellOnWindows && process.platform === 'win32') {
-      execFile([file, ...args].join(' '), { ...options, shell: true }, callback);
-      return;
-    }
-
-    execFile(file, args, options, callback);
+    execFile(
+      file,
+      args,
+      { timeout: PROBE_TIMEOUT_MS, windowsHide: true, ...extraOptions },
+      (error, stdout, stderr) => {
+        if (error) return reject(error);
+        resolve({ stderr: String(stderr ?? ''), stdout: String(stdout ?? '') });
+      },
+    );
   });
+
+/**
+ * Run a program with an argv array, without a shell.
+ *
+ * On Windows, npm/npx and similar tools are `.cmd` shims, which cannot be
+ * spawned directly. With `cmdShimOnWindows`, a program that is not found as an
+ * executable is retried through `cmd.exe /d /s /c`, and only when every token is
+ * a cmd-literal string, so nothing in it can be interpreted by cmd.exe.
+ */
+const runProgram = async (
+  file: string,
+  args: string[],
+  { cmdShimOnWindows = false }: { cmdShimOnWindows?: boolean } = {},
+): Promise<ProbeOutput> => {
+  try {
+    return await execFileAsync(file, args);
+  } catch (error) {
+    const notFound = (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
+    if (!cmdShimOnWindows || process.platform !== 'win32' || !notFound) throw error;
+
+    const tokens = [file, ...args];
+    if (!tokens.every((token) => CMD_LITERAL_TOKEN_RE.test(token))) throw error;
+
+    return execFileAsync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', tokens.join(' ')], {
+      windowsVerbatimArguments: true,
+    });
+  }
+};
 
 /**
  * Turn a manifest `checkCommand` (e.g. `node --version`, `go version`) into an
@@ -108,7 +132,7 @@ export const checkSystemDependency = async (dependency: any) => {
     if (!probe) throw new Error(`Unsupported dependency check command: ${checkCommand}`);
 
     const { stdout, stderr } = await runProgram(probe.file, probe.args, {
-      viaShellOnWindows: true,
+      cmdShimOnWindows: true,
     });
 
     if (stderr && !stdout) {
@@ -195,7 +219,7 @@ export const checkPackageInstalled = async (installationMethod: string, details:
     // Only check global npm list - do NOT use npx as it may download packages
     try {
       const { stdout } = await runProgram('npm', ['list', '-g', packageName, '--depth=0'], {
-        viaShellOnWindows: true,
+        cmdShimOnWindows: true,
       });
       if (!stdout.includes('(empty)') && stdout.includes(packageName)) {
         return { installed: true };
@@ -234,10 +258,8 @@ export const checkPackageInstalled = async (installationMethod: string, details:
     const moduleName = packageName.replaceAll('-', '_');
     if (PYTHON_MODULE_RE.test(moduleName)) {
       try {
-        const { stdout } = await runProgram(pythonCommand, [
-          '-c',
-          `import ${moduleName}; print('Package installed')`,
-        ]);
+        // The module name is passed as data (sys.argv[1]), never as Python source.
+        const { stdout } = await runProgram(pythonCommand, ['-c', PYTHON_IMPORT_PROBE, moduleName]);
         if (stdout.includes('Package installed')) return { installed: true };
       } catch {
         // ignore
