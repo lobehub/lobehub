@@ -7,8 +7,10 @@ vi.mock('@lobechat/business-const', () => ({}));
 
 describe('cacheEconomicsForProvider without model policies', () => {
   it('uses the provider policy when the model policy export is absent', () => {
-    expect(cacheEconomicsForProvider('openai', 'example')).toEqual(
-      cacheEconomicsForProvider('openai'),
-    );
+    expect(cacheEconomicsForProvider('openai', 'example')).toEqual({
+      readPrice: 0.5,
+      ttlMs: 300_000,
+      writePrice: 1,
+    });
   });
 });
