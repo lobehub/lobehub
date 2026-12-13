@@ -221,4 +221,25 @@ describe('memoryRuntime', () => {
       preserveOmittedFields: true,
     });
   });
+
+  // Regression: a thrown non-Error used to read "Failed to update identity memory: undefined".
+  it('reports a thrown non-Error value instead of undefined', async () => {
+    mocks.embeddings.mockResolvedValueOnce([[0.1, 0.2, 0.3]]);
+    mocks.initModelRuntimeWithUserPayload.mockReturnValueOnce({
+      embeddings: mocks.embeddings,
+    });
+    mocks.updateIdentityEntry.mockRejectedValueOnce({ code: 400, status: 'invalid_request' });
+
+    const runtime = await memoryRuntime.factory(createContext());
+
+    const result = await runtime.updateIdentityMemory({
+      id: 'mem_1',
+      mergeStrategy: MergeStrategyEnum.Replace,
+      set: { withIdentity: { description: 'x' } },
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.message).not.toContain('undefined');
+    expect(result.message).toContain('400');
+  });
 });

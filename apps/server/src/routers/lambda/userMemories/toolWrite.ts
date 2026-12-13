@@ -8,6 +8,7 @@ import {
   UpdateIdentityToolInputSchema,
 } from '@lobechat/memory-user-memory';
 import { LayersEnum } from '@lobechat/types';
+import { errorTextFrom } from '@lobechat/utils';
 
 import {
   type IdentityEntryBasePayload,
@@ -98,7 +99,7 @@ export const toolWriteRouter = router({
       } catch (error) {
         console.error('Failed to save memory:', error);
         return {
-          message: `Failed to save memory: ${(error as Error).message}`,
+          message: `Failed to save memory: ${errorTextFrom(error)}`,
           success: false,
         };
       }
@@ -152,7 +153,7 @@ export const toolWriteRouter = router({
       } catch (error) {
         console.error('Failed to save memory:', error);
         return {
-          message: `Failed to save memory: ${(error as Error).message}`,
+          message: `Failed to save memory: ${errorTextFrom(error)}`,
           success: false,
         };
       }
@@ -207,7 +208,7 @@ export const toolWriteRouter = router({
       } catch (error) {
         console.error('Failed to save memory:', error);
         return {
-          message: `Failed to save memory: ${(error as Error).message}`,
+          message: `Failed to save memory: ${errorTextFrom(error)}`,
           success: false,
         };
       }
@@ -274,7 +275,7 @@ export const toolWriteRouter = router({
       } catch (error) {
         console.error('Failed to save identity memory:', error);
         return {
-          message: `Failed to save identity memory: ${(error as Error).message}`,
+          message: `Failed to save identity memory: ${errorTextFrom(error)}`,
           success: false,
         };
       }
@@ -333,7 +334,7 @@ export const toolWriteRouter = router({
       } catch (error) {
         console.error('Failed to save memory:', error);
         return {
-          message: `Failed to save memory: ${(error as Error).message}`,
+          message: `Failed to save memory: ${errorTextFrom(error)}`,
           success: false,
         };
       }
@@ -360,7 +361,7 @@ export const toolWriteRouter = router({
       } catch (error) {
         console.error('Failed to remove identity memory:', error);
         return {
-          message: `Failed to remove identity memory: ${(error as Error).message}`,
+          message: `Failed to remove identity memory: ${errorTextFrom(error)}`,
           success: false,
         };
       }
@@ -473,7 +474,7 @@ export const toolWriteRouter = router({
       } catch (error) {
         console.error('Failed to update identity memory:', error);
         return {
-          message: `Failed to update identity memory: ${(error as Error).message}`,
+          message: `Failed to update identity memory: ${errorTextFrom(error)}`,
           success: false,
         };
       }
