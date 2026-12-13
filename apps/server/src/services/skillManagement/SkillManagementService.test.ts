@@ -55,6 +55,17 @@ beforeEach(async () => {
       })
       .onConflictDoNothing();
   });
+  // Files beside SKILL.md — including the seeded learnings ledger — are stored by
+  // content hash; keep their content inline so reads do not need S3 either.
+  vi.spyOn(skillRegistryStorage, 'storeFiles').mockImplementation(
+    async (_owner, _zipHash, files) =>
+      Object.fromEntries(
+        [...files.entries()].map(([path, buffer]) => [
+          path,
+          { content: buffer.toString('utf8'), fileHash: `hash-${path}`, size: buffer.length },
+        ]),
+      ),
+  );
 });
 
 afterEach(async () => {
@@ -81,6 +92,7 @@ const createRegistrySkill = (name: string) =>
     bodyMarkdown: 'Registry body.' + SELF_UPDATE_SECTION,
     description: `Registry ${name}`,
     name,
+    note: 'Created by Agent Signal.',
     origin: { agentId, kind: 'system' },
     title: name,
   });
@@ -439,6 +451,7 @@ describe('SkillManagementService', () => {
           bodyMarkdown: 'Body' + SELF_UPDATE_SECTION,
           description: 'd',
           name: 'member-skill',
+          note: 'Created by Agent Signal.',
           title: 'Member skill',
         })
         .catch((caught: unknown) => caught);
