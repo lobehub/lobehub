@@ -111,15 +111,25 @@ const WorkspaceAgentDevicePolicy = memo<WorkspaceAgentDevicePolicyProps>(
       [t],
     );
 
+    const keepsFixedNone =
+      agencyConfig?.executionTarget === 'none' &&
+      agencyConfig?.executionTargetSelectionPolicy === 'fixed';
+
     const targetOptions = useMemo<SelectOptions<string>>(() => {
       const sharedTargets: SelectOptions<string> = [
         ...(!isHeterogeneous
           ? [
-              {
-                label: renderTargetLabel('none'),
-                title: targetLabels.none.label,
-                value: executionTargetValue('none'),
-              },
+              // "No device" falls back to "Auto" for a LobeHub agent; it is listed
+              // only while a fixed contract still holds it, to name the value.
+              ...(keepsFixedNone
+                ? [
+                    {
+                      label: renderTargetLabel('none'),
+                      title: targetLabels.none.label,
+                      value: executionTargetValue('none'),
+                    },
+                  ]
+                : []),
               {
                 label: renderTargetLabel('auto'),
                 title: targetLabels.auto.label,
@@ -207,6 +217,7 @@ const WorkspaceAgentDevicePolicy = memo<WorkspaceAgentDevicePolicyProps>(
       isConfirmed,
       isLoading,
       isHeterogeneous,
+      keepsFixedNone,
       privateDeviceBlockedReason,
       privateWorkspaceDevices,
       publicWorkspaceDevices,
@@ -222,6 +233,7 @@ const WorkspaceAgentDevicePolicy = memo<WorkspaceAgentDevicePolicyProps>(
       configuredTarget: agencyConfig?.executionTarget,
       devices: selectableDevices,
       isHeterogeneous,
+      selectionPolicy: agencyConfig?.executionTargetSelectionPolicy,
     });
     const selectedValue = selectedTarget
       ? executionTargetValue(selectedTarget.target, selectedTarget.deviceId)

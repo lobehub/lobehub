@@ -242,11 +242,12 @@ describe('HeteroDeviceSwitcher — first level', () => {
     expect(screen.queryByText('heteroAgent.executionTarget.none')).toBeNull();
   });
 
-  it('keeps "no device" listed while it is the current target', () => {
+  it('reads a stored "no device" as auto instead of listing it', () => {
     state.agencyConfig = { executionTarget: 'none' };
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
 
-    expect(screen.getAllByText('heteroAgent.executionTarget.none')).toHaveLength(2);
+    expect(screen.queryByText('heteroAgent.executionTarget.none')).toBeNull();
+    expect(screen.getByText('heteroAgent.executionTarget.auto')).toBeTruthy();
   });
 
   it('lists the cloud sandbox after auto and before the device groups', () => {

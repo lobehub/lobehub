@@ -36,8 +36,9 @@ export const getPrivateDeviceBlock = ({
 
 /**
  * The picker value for a resolved target; undefined leaves the placeholder. A LobeHub agent
- * lists "No device" and "Auto" as choices of their own; for a heterogeneous agent they are not
- * choices, and `none` is the pending state that asks for a device.
+ * lists "Auto" as a choice of its own (and "No device" only under a `fixed` contract); for a
+ * heterogeneous agent they are not choices, and `none` is the pending state that asks for a
+ * device.
  */
 export const getTargetSelectValue = (
   target: DeviceExecutionTarget,

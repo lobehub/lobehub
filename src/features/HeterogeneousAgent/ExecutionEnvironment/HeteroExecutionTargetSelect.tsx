@@ -229,7 +229,12 @@ export const HeteroExecutionTargetSelect = memo<HeteroExecutionTargetSelectProps
       value: executionTargetValue(fixedTarget),
     });
     const fixedTargetOptions: SelectOption<string>[] = [
-      ...(builtin ? [fixedTargetOption('none'), fixedTargetOption('auto')] : []),
+      // A built-in agent's `none` falls back to `auto`, so "No device" is not a
+      // choice. It is listed only while a `fixed` contract still holds it, so
+      // the locked picker can name its current value.
+      ...(builtin
+        ? [...(target === 'none' ? [fixedTargetOption('none')] : []), fixedTargetOption('auto')]
+        : []),
       ...(isDesktop
         ? [
             {

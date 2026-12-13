@@ -578,7 +578,7 @@ describe('discoverTools — device routing', () => {
     expect(result.executionPlan).toEqual({ deviceId: 'dev-1', kind: 'device', target: 'device' });
   });
 
-  it('keeps an unset target on no device when no own device is online', async () => {
+  it('falls an unset target back to auto when no own device is online', async () => {
     deviceGatewayState.isConfigured = true;
     vi.mocked(getScopedOnlineDevices).mockResolvedValue([
       { deviceId: 'dev-old', online: false, scope: 'personal' },
@@ -586,7 +586,11 @@ describe('discoverTools — device routing', () => {
 
     const result = await run({ agentConfig: { agencyConfig: {} }, canUseDevice: true }).promise;
 
-    expect(result.executionPlan).toEqual({ kind: 'none', target: 'none' });
+    expect(result.executionPlan).toEqual({
+      kind: 'device-unrouted',
+      reason: 'no-online-device',
+      target: 'auto',
+    });
   });
 
   it('lists every online device in the RemoteDevice systemRole when none is routed', async () => {

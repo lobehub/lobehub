@@ -91,13 +91,28 @@ describe('ExecutionTargetPicker helpers', () => {
       ).toBeUndefined();
     });
 
-    it('falls back to "none" only for built-in-runtime agents with nothing stored', () => {
+    it('falls back to "auto" only for built-in-runtime agents with nothing stored', () => {
       expect(resolveExecutionTargetSelection({ devices: [], isHeterogeneous: false })).toEqual({
-        target: 'none',
+        target: 'auto',
       });
       expect(
         resolveExecutionTargetSelection({ devices: [], isHeterogeneous: true }),
       ).toBeUndefined();
+    });
+
+    it("reads a built-in agent's stored none as auto, unless a fixed contract holds it", () => {
+      const none = { configuredTarget: 'none' as const, devices: [], isHeterogeneous: false };
+      expect(resolveExecutionTargetSelection(none)).toEqual({ target: 'auto' });
+      expect(resolveExecutionTargetSelection({ ...none, selectionPolicy: 'member' })).toEqual({
+        target: 'auto',
+      });
+      expect(resolveExecutionTargetSelection({ ...none, selectionPolicy: 'fixed' })).toEqual({
+        target: 'none',
+      });
+      // a heterogeneous agent's none is its pending selection, not a fallback
+      expect(resolveExecutionTargetSelection({ ...none, isHeterogeneous: true })).toEqual({
+        target: 'none',
+      });
     });
 
     it('passes through a stored shared target', () => {

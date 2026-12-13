@@ -7,7 +7,7 @@ import type { CreateAgentCloudHostState } from '@/business/client/hooks/useBusin
  * managed cloud device provisioned for the agent right after it is created,
  * where the deployment offers one (see `useBusinessCreateAgentCloudHost`).
  */
-export type CreateAgentDevice = 'cloudHost' | 'local' | 'none' | 'sandbox';
+export type CreateAgentDevice = 'auto' | 'cloudHost' | 'local' | 'sandbox';
 
 /** An existing device the create-agent form binds the new agent to directly. */
 export interface PreboundAgentDevice {
@@ -18,7 +18,8 @@ export interface PreboundAgentDevice {
 }
 
 /**
- * The rows in reading order: chat-only first, this computer
+ * The rows in reading order: auto (the user's online device, else the cloud
+ * sandbox) first, this computer
  * where there is one (the desktop app), then the cloud sandbox. The cloud host
  * leads the list once the account can choose it; while it is only locked for
  * the account it stays last, listed so the form says the host exists; a
@@ -29,7 +30,7 @@ export const resolveCreateAgentDeviceOptions = (
   desktop: boolean,
   cloudHost: CreateAgentCloudHostState = 'hidden',
 ): CreateAgentDevice[] => {
-  const base: CreateAgentDevice[] = desktop ? ['none', 'local', 'sandbox'] : ['none', 'sandbox'];
+  const base: CreateAgentDevice[] = desktop ? ['auto', 'local', 'sandbox'] : ['auto', 'sandbox'];
   if (cloudHost === 'available') return ['cloudHost', ...base];
   if (cloudHost === 'locked') return [...base, 'cloudHost'];
   return base;
@@ -63,8 +64,9 @@ export const stepCreateAgentDevice = (
  * The `agencyConfig` a new agent is created with. `local` carries this
  * machine's gateway device id when it is known, so a run dispatched from the
  * web can still route to this desktop. `cloudHost` binds the host once it is
- * provisioned; until then the agent is chat-only, as it is when the user
- * leaves the provisioning without a host.
+ * provisioned; until then the agent runs on `auto`, as it does when the user
+ * leaves the provisioning without a host. No pick writes `none`: an agent in
+ * agent mode always has somewhere to run (`keepsNoneTarget`).
  */
 export const createAgentDeviceAgencyConfig = (
   device: CreateAgentDevice,
@@ -73,7 +75,7 @@ export const createAgentDeviceAgencyConfig = (
   if (device === 'cloudHost') {
     return boundDeviceId
       ? { boundDeviceId, executionTarget: 'device' }
-      : { executionTarget: 'none' };
+      : { executionTarget: 'auto' };
   }
   return device === 'local' && boundDeviceId
     ? { boundDeviceId, executionTarget: 'local' }
@@ -81,8 +83,7 @@ export const createAgentDeviceAgencyConfig = (
 };
 
 /**
- * An agent with somewhere to run opens on its chat, ready for its first task;
- * a chat-only agent opens on its profile, where its prompt and model are set.
+ * A new agent always has somewhere to run, so it opens on its chat, ready for
+ * its first task.
  */
-export const resolveCreatedAgentPath = (agentId: string, device: CreateAgentDevice | 'device') =>
-  device === 'none' ? `/agent/${agentId}/profile` : `/agent/${agentId}`;
+export const resolveCreatedAgentPath = (agentId: string) => `/agent/${agentId}`;
