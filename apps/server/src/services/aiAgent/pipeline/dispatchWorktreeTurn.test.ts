@@ -201,6 +201,16 @@ describe('dispatchWorktreeTurn', () => {
     );
   });
 
+  it('runs the turn with the app it was sent from, kept on the reservation', async () => {
+    mocks.operation.mockResolvedValue({
+      ...operation,
+      metadata: { ...operation.metadata, client: 'lobot' },
+    });
+
+    await expect(dispatch()).resolves.toEqual({ success: true });
+    expect(mocks.execAgent).toHaveBeenCalledWith(expect.objectContaining({ client: 'lobot' }));
+  });
+
   it('keeps an offline device’s turn pending without using another device', async () => {
     mocks.devices.mockResolvedValue([{ deviceId: 'other-device', online: true }]);
     await expect(dispatch()).resolves.toEqual({ retryAt: expect.any(String), success: false });

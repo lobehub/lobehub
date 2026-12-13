@@ -1,4 +1,5 @@
 import { TASK_STATUSES } from '@lobechat/builtin-tool-task';
+import { REQUEST_CLIENTS } from '@lobechat/const';
 import type {
   ChatFileItem,
   CheckpointConfig,
@@ -251,6 +252,10 @@ export const TaskContextSchema = z
       })
       .strict()
       .optional(),
+    client: z
+      .enum(REQUEST_CLIENTS)
+      .optional()
+      .describe('The app the task was created from; its runs are attributed to it.'),
     completion: z
       .object({
         /** The running operation that asked to complete its own task. */

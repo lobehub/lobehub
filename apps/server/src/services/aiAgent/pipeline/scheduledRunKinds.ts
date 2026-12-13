@@ -126,6 +126,7 @@ const runDelayedStart: ScheduledRunHandlers['delayed_start'] = async (
     agentId: topic.agentId ?? undefined,
     appContext: { topicId: topic.id },
     autoStart: true,
+    client: run.client,
     model: run.model,
     // `suppressUserMessage` creates no user row, so the assistant turn anchors on
     // `parentMessageId` alone. Leave it out and the reply persists as a SECOND

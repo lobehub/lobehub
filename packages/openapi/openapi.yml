@@ -11607,6 +11607,13 @@ components:
             requestedByOperationId:
               type: string
           additionalProperties: false
+        client:
+          description: The app the task was created from; its runs are attributed to it.
+          type: string
+          enum:
+            - lobehub
+            - lobot
+            - other
         completion:
           type: object
           properties:

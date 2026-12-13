@@ -3687,6 +3687,10 @@ export type TaskContext = {
     cancellation?: {
         requestedByOperationId?: string;
     };
+    /**
+     * The app the task was created from; its runs are attributed to it.
+     */
+    client?: 'lobehub' | 'lobot' | 'other';
     completion?: {
         requestedByOperationId?: string;
     };

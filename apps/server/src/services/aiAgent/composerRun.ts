@@ -62,6 +62,8 @@ export type ComposerRunRequest = Pick<
 export interface ComposerRunContext {
   aiAgentService: Pick<AiAgentService, 'execAgent' | 'interruptTask' | 'isOperationInterrupted'>;
   apiKeyId?: string;
+  /** Product the request came from, mapped from its OIDC client; never client-passable. */
+  client?: InternalExecAgentParams['client'];
   /** Server-derived request provenance; never client-passable. */
   clientIp?: string;
   db: LobeChatDatabase;
@@ -139,6 +141,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     agentId: input.agentId,
     apiKeyId: ctx.apiKeyId,
     appContext,
+    client: ctx.client,
     oauthClientId: ctx.oauthClientId,
     autoStart: input.autoStart,
     clientIds: input.clientIds,
