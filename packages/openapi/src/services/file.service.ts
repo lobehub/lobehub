@@ -25,7 +25,6 @@ import type { S3 } from '@/server/modules/S3';
 import { FileS3 } from '@/server/modules/S3';
 import { DocumentService } from '@/server/services/document';
 import { FileService as CoreFileService } from '@/server/services/file';
-import { assertKnowledgeBaseBrowsable } from '@/server/services/knowledgeBaseAccess';
 import { isChunkingUnsupported } from '@/utils/isChunkingUnsupported';
 import { nanoid } from '@/utils/uuid';
 
@@ -59,6 +58,7 @@ import type {
   MoveKnowledgeBaseFilesRequest,
   MoveKnowledgeBaseFilesResponse,
 } from '../types/knowledge-base.type';
+import { assertKnowledgeBaseAcceptsUpload } from './file-upload-knowledge-base';
 
 /**
  * File upload service class
@@ -153,32 +153,6 @@ export class FileUploadService extends BaseService {
     }
 
     return knowledgeBase;
-  }
-
-  /**
-   * Validate that an upload may be filed into a knowledge base: the library must
-   * be visible to the caller, and in a workspace the caller needs the access
-   * adding files to it asks for elsewhere (a `use`-only library is mount-only).
-   */
-  private async assertKnowledgeBaseAcceptsUpload(knowledgeBaseId: string) {
-    const knowledgeBase = await this.knowledgeBaseModel.findById(knowledgeBaseId);
-    if (!knowledgeBase) {
-      throw this.createNotFoundError('知识库不存在或无权访问');
-    }
-
-    try {
-      await assertKnowledgeBaseBrowsable(
-        { serverDB: this.db, userId: this.userId, workspaceId: this.workspaceId },
-        knowledgeBaseId,
-        {
-          userId: knowledgeBase.userId,
-          visibility: knowledgeBase.visibility ?? null,
-          workspaceId: knowledgeBase.workspaceId ?? null,
-        },
-      );
-    } catch {
-      throw this.createAuthorizationError('无权向该知识库添加文件');
-    }
   }
 
   /**
@@ -738,9 +712,7 @@ export class FileUploadService extends BaseService {
         type: file.type,
       });
 
-      if (options.knowledgeBaseId) {
-        await this.assertKnowledgeBaseAcceptsUpload(options.knowledgeBaseId);
-      }
+      await assertKnowledgeBaseAcceptsUpload(this.db, this.userId, this.workspaceId, options);
 
       // 1. Validate file
       await this.validateFile(file, options.skipCheckFileType);

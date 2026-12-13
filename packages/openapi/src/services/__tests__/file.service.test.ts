@@ -22,10 +22,10 @@ vi.mock('@/server/services/document', () => ({ DocumentService: class {} }));
 vi.mock('@/server/services/file', () => ({ FileService: class {} }));
 vi.mock('@/business/server/lambda-routers/file', () => ({ businessFileUploadCheck: vi.fn() }));
 
-const { assertKnowledgeBaseBrowsable } = vi.hoisted(() => ({
-  assertKnowledgeBaseBrowsable: vi.fn(),
+const { assertKnowledgeBaseAcceptsUpload } = vi.hoisted(() => ({
+  assertKnowledgeBaseAcceptsUpload: vi.fn(),
 }));
-vi.mock('@/server/services/knowledgeBaseAccess', () => ({ assertKnowledgeBaseBrowsable }));
+vi.mock('../file-upload-knowledge-base', () => ({ assertKnowledgeBaseAcceptsUpload }));
 
 /** A full `files` row, private columns included, as the database returns it. */
 const fileRow = {
@@ -177,56 +177,21 @@ describe('FileUploadService.parseFile', () => {
   });
 });
 
-describe('FileUploadService.uploadFile into a knowledge base', () => {
-  const upload = () => new File(['hello'], 'a.txt', { type: 'text/plain' });
-
-  const buildUploadService = (knowledgeBase: unknown) => {
+describe('FileUploadService.uploadFile knowledge-base target', () => {
+  it('stops before storing anything when the knowledge base is refused', async () => {
     const service = new FileUploadService({} as any, 'member-1', 'ws-1') as any;
     service.resolveOperationPermission = vi.fn().mockResolvedValue({ isPermitted: true });
-    service.knowledgeBaseModel = { findById: vi.fn().mockResolvedValue(knowledgeBase) };
-    service.validateFile = vi.fn().mockRejectedValue(new Error('stop after the KB check'));
+    service.validateFile = vi.fn();
     service.log = vi.fn();
-    return service;
-  };
+    const refused = Object.assign(new Error('denied'), { name: 'AuthorizationError' });
+    assertKnowledgeBaseAcceptsUpload.mockRejectedValueOnce(refused);
 
-  const knowledgeBase = {
-    id: 'kb-1',
-    userId: 'kb-owner',
-    visibility: 'public',
-    workspaceId: 'ws-1',
-  };
-
-  it('refuses a knowledge base the caller cannot see', async () => {
-    const service = buildUploadService(undefined);
-
-    await expect(service.uploadFile(upload(), { knowledgeBaseId: 'kb-1' })).rejects.toMatchObject({
-      name: 'NotFoundError',
+    await expect(
+      service.uploadFile(new File(['x'], 'a.txt'), { knowledgeBaseId: 'kb-1' }),
+    ).rejects.toBe(refused);
+    expect(assertKnowledgeBaseAcceptsUpload).toHaveBeenCalledWith({}, 'member-1', 'ws-1', {
+      knowledgeBaseId: 'kb-1',
     });
     expect(service.validateFile).not.toHaveBeenCalled();
-  });
-
-  it('refuses a knowledge base the caller cannot browse', async () => {
-    const service = buildUploadService(knowledgeBase);
-    assertKnowledgeBaseBrowsable.mockRejectedValueOnce(new Error('FORBIDDEN'));
-
-    await expect(service.uploadFile(upload(), { knowledgeBaseId: 'kb-1' })).rejects.toMatchObject({
-      name: 'AuthorizationError',
-    });
-    expect(assertKnowledgeBaseBrowsable).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: 'member-1', workspaceId: 'ws-1' }),
-      'kb-1',
-      expect.objectContaining({ userId: 'kb-owner', workspaceId: 'ws-1' }),
-    );
-    expect(service.validateFile).not.toHaveBeenCalled();
-  });
-
-  it('goes on with the upload once the knowledge base passes', async () => {
-    const service = buildUploadService(knowledgeBase);
-    assertKnowledgeBaseBrowsable.mockResolvedValueOnce(undefined);
-
-    await expect(service.uploadFile(upload(), { knowledgeBaseId: 'kb-1' })).rejects.toThrow(
-      'stop after the KB check',
-    );
-    expect(service.validateFile).toHaveBeenCalled();
   });
 });

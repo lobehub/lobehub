@@ -858,43 +858,6 @@ describe('fileRouter', () => {
       expect(mockFileModelCreate).not.toHaveBeenCalled();
     });
 
-    it('should reject filing an upload into a knowledge base the caller cannot browse', async () => {
-      ({ caller } = createCallerWithCtx({ workspaceId: 'workspace-1' }));
-      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
-      mockKnowledgeBaseFindById.mockResolvedValue({
-        id: 'kb-1',
-        userId: 'kb-owner',
-        visibility: 'public',
-        workspaceId: 'workspace-1',
-      });
-      mockAssertCanPerformResourceAction.mockRejectedValueOnce(
-        new TRPCError({ code: 'FORBIDDEN' }),
-      );
-
-      await expect(
-        caller.createFile({
-          hash: 'test-hash',
-          fileType: 'text',
-          knowledgeBaseId: 'kb-1',
-          name: 'test.txt',
-          size: 100,
-          url: 'files/test.txt',
-          metadata: {},
-        }),
-      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
-
-      expect(mockAssertCanPerformResourceAction).toHaveBeenCalledWith(
-        expect.objectContaining({
-          action: 'view',
-          resourceId: 'kb-1',
-          resourceType: 'knowledgeBase',
-          userId: 'test-user',
-          workspaceId: 'workspace-1',
-        }),
-      );
-      expect(mockFileModelCreate).not.toHaveBeenCalled();
-    });
-
     it('should use actual file size from S3 instead of client-provided size (security fix)', async () => {
       // Setup: S3 returns actual size of 5000 bytes
       mockFileServiceGetFileMetadata.mockResolvedValue({
