@@ -1,6 +1,8 @@
 import type * as ModelBankModule from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as ExecAgentExtensionsModule from '@/business/server/execAgentExtensions';
+
 import { AiAgentService } from '../index';
 
 const { mockResolveExecAgentExtensions } = vi.hoisted(() => ({
@@ -102,6 +104,8 @@ const topicMock = {
   create: vi.fn().mockResolvedValue({ id: 'topic-1', metadata: undefined }),
   findById: vi.fn().mockResolvedValue(undefined),
   releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
+  // A run that continues a topic reads its stored conversation mode.
+  resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
   tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
   updateMetadata: vi.fn().mockResolvedValue(undefined),
 };
@@ -253,9 +257,9 @@ describe('AiAgentService.execAgent - extensions', () => {
   });
 
   it('is a no-op in the open-source build', async () => {
-    const { resolveExecAgentExtensions } = await vi.importActual<
-      typeof import('@/business/server/execAgentExtensions')
-    >('@/business/server/execAgentExtensions');
+    const { resolveExecAgentExtensions } = await vi.importActual<typeof ExecAgentExtensionsModule>(
+      '@/business/server/execAgentExtensions',
+    );
 
     await expect(
       resolveExecAgentExtensions({
