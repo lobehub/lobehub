@@ -396,6 +396,24 @@ export class DeviceModel {
     });
   };
 
+  /**
+   * The managed cloud device a managed device token names: with a workspace,
+   * that workspace's row whoever enrolled it; without one, the user's
+   * personal row. Not a visibility check (a private workspace device resolves
+   * too), so call it only for a device that proved itself with its own token.
+   */
+  findManagedDevice = async (deviceId: string) => {
+    return this.db.query.devices.findFirst({
+      where: and(
+        eq(devices.deviceId, deviceId),
+        eq(devices.identitySource, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE),
+        this.workspaceId
+          ? eq(devices.workspaceId, this.workspaceId)
+          : and(eq(devices.userId, this.userId), isNull(devices.workspaceId)),
+      ),
+    });
+  };
+
   update = async (deviceId: string, value: UpdateDeviceParams) => {
     return this.db
       .update(devices)
