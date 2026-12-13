@@ -7,6 +7,7 @@ import {
   getDisabledPluginIds,
   getOptedInPluginIds,
   type LobeAgentChatConfig,
+  normalizeBuiltinToolIdentifier,
   resolveToolMode,
 } from '@lobechat/types';
 
@@ -78,13 +79,26 @@ export const getShareTurnedOffToolIds = ({
 ];
 
 /**
+ * Skill identifiers in canonical form, which is how plugin entries read: a
+ * Market skill installed under its download-URL identifier is the agent's
+ * `<slug>` entry (#18708).
+ */
+const toCanonicalSkillIds = (skillIds: string[]): ReadonlySet<string> =>
+  new Set(skillIds.map((id) => normalizeBuiltinToolIdentifier(id)));
+
+/**
  * The tools a visitor may use: pinned plugins plus the runtime-managed
  * builtins the picker always lists, minus skills.
  */
-export const getShareToolCandidateIds = (pluginIds: string[], skillIds: string[] = []): string[] =>
-  Array.from(new Set([...pluginIds, ...runtimeManagedShareCandidateToolIds])).filter(
-    (toolId) => !skillIds.includes(toolId),
+export const getShareToolCandidateIds = (
+  pluginIds: string[],
+  skillIds: string[] = [],
+): string[] => {
+  const skills = toCanonicalSkillIds(skillIds);
+  return Array.from(new Set([...pluginIds, ...runtimeManagedShareCandidateToolIds])).filter(
+    (toolId) => !skills.has(normalizeBuiltinToolIdentifier(toolId)),
   );
+};
 
 /**
  * Tools the Agent's 工具与连接 page shows as turned on, limited to what a share
@@ -116,7 +130,7 @@ export const getShareAgentEnabledToolIds = ({
   const onDemand: string[] = [];
   if (resolveToolMode(chatConfig) === 'agent' && chatConfig?.skillActivateMode !== 'manual') {
     const notOnDemand = new Set<string>([...alwaysOnToolIds, ...defaultToolIds, ...candidates]);
-    const skills = new Set(skillIds);
+    const skills = toCanonicalSkillIds(skillIds);
 
     onDemand.push(
       ...builtinTools
@@ -126,7 +140,7 @@ export const getShareAgentEnabledToolIds = ({
       ...(activatableExtensionIds ?? getOptedInPluginIds(plugins)).filter(
         (identifier) =>
           !isBuiltinToolIdentifier(identifier) &&
-          !skills.has(identifier) &&
+          !skills.has(normalizeBuiltinToolIdentifier(identifier)) &&
           !notOnDemand.has(identifier),
       ),
     );

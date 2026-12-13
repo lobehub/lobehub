@@ -7,6 +7,7 @@ import {
   getDisabledPluginIds,
   getLibrarySkillMode,
   type MessageMapScope,
+  normalizeBuiltinToolIdentifier,
 } from '@lobechat/types';
 
 import { filterBuiltinSkills } from '@/helpers/skillFilters';
@@ -50,8 +51,11 @@ export const clientSkillCatalog = (ctx: BuiltinToolContext) => {
     ...getDisabledPluginIds(plugins),
     ...legacyDisabledBuiltinSkillsForRun(getToolStoreState(), plugins),
   ]);
+  // `disabled` holds canonical ids: a Market skill keyed by its download URL
+  // is disabled by the agent's `<slug>` entry (#18708).
   const offered = (id: string) =>
-    !disabled.has(id) && (selected.has(id) || getLibrarySkillMode(plugins, id) !== 'disabled');
+    !disabled.has(normalizeBuiltinToolIdentifier(id)) &&
+    (selected.has(id) || getLibrarySkillMode(plugins, id) !== 'disabled');
   const lookup: Pick<SkillRuntimeService, 'findAll' | 'findById' | 'findByName'> = {
     findAll: async () => {
       const { data } = await agentSkillService.list();

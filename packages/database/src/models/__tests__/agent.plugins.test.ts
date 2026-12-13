@@ -128,3 +128,49 @@ describe('AgentModel.setPluginMode', () => {
     );
   });
 });
+
+// #18708: the skill library can key a Market skill by its download URL while
+// an agent's entry names its slug — the form every touched entry is written in.
+describe('a Market skill keyed by its download URL', () => {
+  const slug = 'openclaw-skills-homebrew';
+  const urlId = `url.market.lobehub.com.api.v1.skills.${slug}.download`;
+
+  it('lists agents whose entry names the slug or the URL form', async () => {
+    await insertAgent('a-slug', [slug]);
+    await insertAgent('a-url', [{ identifier: urlId, mode: 'disabled' }]);
+    await insertAgent('a-none', ['web']);
+
+    const model = new AgentModel(serverDB, userId);
+    const result = await model.listPluginModes(urlId);
+
+    expect(result.sort((a, b) => a.agentId.localeCompare(b.agentId))).toEqual([
+      { agentId: 'a-slug', mode: 'pinned' },
+      { agentId: 'a-url', mode: 'disabled' },
+    ]);
+  });
+
+  it('rewrites a slug entry in place instead of appending a second one', async () => {
+    await insertAgent('a-slug', ['web', slug]);
+    await insertAgent('a-none', ['web']);
+
+    const model = new AgentModel(serverDB, userId);
+    await model.setPluginMode(urlId, 'disabled', ['a-slug', 'a-none']);
+
+    expect(await pluginsOf('a-slug')).toEqual(['web', { identifier: slug, mode: 'disabled' }]);
+    expect(await pluginsOf('a-none')).toEqual(['web', { identifier: slug, mode: 'disabled' }]);
+  });
+
+  it('removes either form, from the agents and when the skill leaves the library', async () => {
+    await insertAgent('a-slug', [slug, 'web']);
+    await insertAgent('a-url', [urlId]);
+    await insertAgent('a-both', [{ identifier: slug, mode: 'auto' }, urlId, 'web']);
+
+    const model = new AgentModel(serverDB, userId);
+    await model.setPluginMode(urlId, 'auto', ['a-slug']);
+    expect(await pluginsOf('a-slug')).toEqual(['web']);
+
+    await model.removePluginFromLibraryAgents(urlId);
+    expect(await pluginsOf('a-url')).toEqual([]);
+    expect(await pluginsOf('a-both')).toEqual(['web']);
+  });
+});

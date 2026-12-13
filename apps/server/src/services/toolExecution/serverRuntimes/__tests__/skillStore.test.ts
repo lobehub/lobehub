@@ -182,10 +182,10 @@ describe('skillStoreRuntime', () => {
   // A library skill is opt-in per agent, so a skill the model installs mid-run
   // would otherwise be off for the very agent that installed it.
   describe('turning an imported skill on for the run agent', () => {
-    const importAs = async (agentId?: string) => {
+    const importAs = async (agentId?: string, identifier = 'excalidraw') => {
       mocks.getSkillDownloadUrl.mockReturnValue('https://market.example/download');
       mocks.importFromUrl.mockResolvedValue({
-        skill: { id: 'skl_1', identifier: 'excalidraw', name: 'excalidraw' },
+        skill: { id: 'skl_1', identifier, name: 'excalidraw' },
         status: 'created',
       });
       const { skillStoreRuntime } = await import('../skillStore');
@@ -214,6 +214,18 @@ describe('skillStoreRuntime', () => {
       });
 
       await importAs('agent-1');
+
+      expect(mocks.updateConfig).not.toHaveBeenCalled();
+    });
+
+    // #18708: an older import keyed the skill by its Market download URL; the
+    // agent's slug entry is still the user's choice for that skill.
+    it('leaves a slug entry alone when the skill is keyed by its download URL', async () => {
+      mocks.getAgentConfigById.mockResolvedValue({
+        plugins: [{ identifier: 'excalidraw', mode: 'disabled' }],
+      });
+
+      await importAs('agent-1', 'url.market.lobehub.com.api.v1.skills.excalidraw.download');
 
       expect(mocks.updateConfig).not.toHaveBeenCalled();
     });

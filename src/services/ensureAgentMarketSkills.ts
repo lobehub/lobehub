@@ -1,5 +1,9 @@
 import { getConnectorCatalog } from '@lobechat/const';
-import { type AgentPluginEntry, parsePluginEntry } from '@lobechat/types';
+import {
+  type AgentPluginEntry,
+  normalizeBuiltinToolIdentifier,
+  parsePluginEntry,
+} from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
@@ -27,18 +31,24 @@ const unavailable = (identifier: string, error?: unknown): EnsureFailure => ({
   status: 'failed',
 });
 
-/** Identifiers of every agent's plugin entries (any mode), first-seen order, deduped. */
+/**
+ * Identifiers of every agent's plugin entries (any mode), first-seen order,
+ * deduped by canonical form. An entry is reported as stored: a Market skill
+ * keyed by its download URL is found by that identifier on the server, and
+ * asking for its slug instead would install it a second time (#18708).
+ */
 const collectIdentifiers = (input: AgentPluginsInput): string[] => {
-  const identifiers = new Set<string>();
+  const identifiers = new Map<string, string>();
   const visit = (entry: AgentPluginEntry | AgentPluginsInput) => {
     if (Array.isArray(entry)) return entry.forEach(visit);
     if (!entry) return;
-    const { identifier } = parsePluginEntry(entry);
-    const trimmed = identifier?.trim();
-    if (trimmed) identifiers.add(trimmed);
+    const stored = (typeof entry === 'string' ? entry : entry.identifier)?.trim();
+    if (!stored) return;
+    const canonical = parsePluginEntry(stored).identifier;
+    if (!identifiers.has(canonical)) identifiers.set(canonical, stored);
   };
   visit(input);
-  return [...identifiers];
+  return [...identifiers.values()];
 };
 
 /**
@@ -75,7 +85,9 @@ const getResolvedIdentifiers = (): Set<string> => {
     }
   }
 
-  return resolved;
+  // Canonical, like plugin entries read: a Market skill installed under its
+  // download-URL identifier resolves the agent's `<slug>` entry (#18708).
+  return new Set([...resolved].map((id) => normalizeBuiltinToolIdentifier(id)));
 };
 
 const ensureBatch = async (identifiers: string[]): Promise<EnsureMarketSkillResult[]> => {
@@ -104,7 +116,9 @@ export const ensureAgentMarketSkills = async (
   let identifiers: string[];
   try {
     const resolved = getResolvedIdentifiers();
-    identifiers = collectIdentifiers(input).filter((id) => !resolved.has(id));
+    identifiers = collectIdentifiers(input).filter(
+      (id) => !resolved.has(normalizeBuiltinToolIdentifier(id)),
+    );
   } catch (error) {
     // Without the local catalog we cannot tell what to send; report the whole set.
     return collectIdentifiers(input).map((id) => unavailable(id, error));

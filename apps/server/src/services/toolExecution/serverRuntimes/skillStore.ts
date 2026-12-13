@@ -9,7 +9,12 @@ import {
   type SkillStoreRuntimeService,
 } from '@lobechat/builtin-tool-skill-store/executionRuntime';
 import { RBAC_PERMISSIONS } from '@lobechat/const/rbac';
-import { LIBRARY_SKILL_IMPLICIT_MODE, parsePluginEntry, upsertPluginMode } from '@lobechat/types';
+import {
+  LIBRARY_SKILL_IMPLICIT_MODE,
+  normalizeBuiltinToolIdentifier,
+  parsePluginEntry,
+  upsertPluginMode,
+} from '@lobechat/types';
 import debug from 'debug';
 
 import { AgentModel } from '@/database/models/agent';
@@ -349,8 +354,11 @@ export const skillStoreRuntime: ServerRuntimeRegistration = {
 
             // Only a skill the agent has no entry for: a pin or an explicit
             // disable is the user's own choice and a re-import must not undo it.
+            // Compared canonically: a slug entry is this skill even when the
+            // import keyed it by its Market download URL (#18708).
             const plugins = agent.plugins ?? undefined;
-            if (plugins?.some((entry) => parsePluginEntry(entry).identifier === identifier)) return;
+            const canonical = normalizeBuiltinToolIdentifier(identifier);
+            if (plugins?.some((entry) => parsePluginEntry(entry).identifier === canonical)) return;
 
             await agentModel.updateConfig(agentId, {
               plugins: upsertPluginMode(

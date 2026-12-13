@@ -330,4 +330,60 @@ describe('skillsRuntime prompt/runtime consistency', () => {
       expect((await runtime.activateSkill({ name: 'guide' })).success).toBe(false);
     }, 20_000);
   });
+
+  // #18708: the library keys this Market skill by its download URL while the
+  // agent's entry names its slug.
+  describe('a Market skill keyed by its download URL', () => {
+    const slug = 'openclaw-skills-homebrew';
+    const urlId = `url.market.lobehub.com.api.v1.skills.${slug}.download`;
+    const row = {
+      content: '# Homebrew body',
+      description: 'Homebrew',
+      id: 'skl-brew',
+      identifier: urlId,
+      name: 'homebrew',
+      ownerAgentId: null,
+    };
+    const context = {
+      agentId: 'agent-1',
+      serverDB: {} as never,
+      toolManifestMap: {},
+      topicId: 'topic-1',
+      userId: 'user-1',
+    };
+
+    beforeEach(() => {
+      mocks.findAll.mockResolvedValue({ data: [row], total: 1 });
+      mocks.findByName.mockImplementation(async (name: string) =>
+        name === 'homebrew' ? row : undefined,
+      );
+      mocks.getAgentSkills.mockResolvedValue([]);
+    });
+
+    it('activates it for an agent that turned it on as its slug', async () => {
+      mocks.getAgentConfigById.mockResolvedValue({ plugins: [slug] });
+      const { skillsRuntime } = await import('../skills');
+      const runtime = await skillsRuntime.factory(context);
+
+      const result = await runtime.activateSkill({ name: 'homebrew' });
+      expect(result.success).toBe(true);
+      expect(result.content).toContain('# Homebrew body');
+    }, 20_000);
+
+    // A share visitor skips the library opt-in, so the agent's disable is the
+    // only thing holding a granted skill back.
+    it('refuses it to a share visitor when the agent disabled it as its slug', async () => {
+      mocks.getAgentConfigById.mockResolvedValue({
+        plugins: [{ identifier: slug, mode: 'disabled' }],
+      });
+      const visitor = { ...context, agentShareVisitor: { skillGrants: [urlId] } } as never;
+      const { skillsRuntime } = await import('../skills');
+      const { createSkillActivationRuntime } = await import('../skillActivation');
+
+      const skills = await skillsRuntime.factory(visitor);
+      expect((await skills.activateSkill({ name: 'homebrew' })).success).toBe(false);
+      const activator = await createSkillActivationRuntime(visitor);
+      expect((await activator.activateSkill({ name: 'homebrew' })).success).toBe(false);
+    }, 20_000);
+  });
 });
