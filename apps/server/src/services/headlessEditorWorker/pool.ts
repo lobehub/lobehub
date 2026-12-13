@@ -1,5 +1,7 @@
 import { Worker } from 'node:worker_threads';
 
+import pMap from 'p-map';
+
 import { AgentDocumentEditRejectedError } from '@/server/services/agentDocuments/editRejectedError';
 import type {
   HeadlessEditorJob,
@@ -229,7 +231,7 @@ export const createHeadlessEditorPool = (
         clearTimeout(waiting.timer);
         waiting.reject(unavailable('worker_failed', 'Headless editor pool closed'));
       }
-      await Promise.all([...threads].map((thread) => retire(thread)));
+      await pMap([...threads], retire, { concurrency: config.maxWorkers });
     },
 
     run<J extends HeadlessEditorJob>(
