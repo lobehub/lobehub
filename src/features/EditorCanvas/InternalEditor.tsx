@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 
 import { createChatInputRichPlugins } from '@/features/ChatInput/InputEditor/plugins';
 import { writeTopicCommentMentionMarkdown } from '@/features/Portal/TopicComments/editorUtils';
+import { installTableObserverTeardownFix } from '@/libs/editor/tableObserverTeardown';
 
 import { type EditorCanvasProps } from './EditorCanvas';
 import InlineToolbar from './InlineToolbar';
@@ -150,6 +151,8 @@ const listMarkerStyles = createStaticStyles(({ css, cssVar }) => {
     `,
   };
 });
+
+installTableObserverTeardownFix();
 
 /**
  * Base plugins for the editor (without image and toolbar, which need dynamic config)
