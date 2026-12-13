@@ -175,6 +175,13 @@ export default {
   'document_comment_mentioned': '{{actorLabel}} mentioned you in a comment on "{{documentTitle}}".',
   'document_comment_mentioned_title': 'You were mentioned in a document comment',
   'channel_agent_message_title': 'Agent message',
+  'channel_authorization_requested_connector':
+    'Connect {{name}} so {{agentName}} can go on in "{{place}}".',
+  'channel_authorization_requested_credential':
+    '{{agentName}} asks you to allow {{keys}} in "{{place}}".',
+  'channel_authorization_requested_deviceSecret':
+    '{{agentName}} needs you to enter "{{label}}" on your device in "{{place}}".',
+  'channel_authorization_requested_title': '{{agentName}} needs your authorization',
   'channel_direct_message': '{{actorLabel}} sent you a message.',
   'channel_direct_message_title': 'New message',
   'channel_mentioned': '{{actorLabel}} mentioned you in the channel "{{channelTitle}}".',
