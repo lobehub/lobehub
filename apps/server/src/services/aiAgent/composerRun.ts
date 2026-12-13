@@ -28,6 +28,7 @@ export type ComposerRunRequest = Pick<
   | 'clientProtocol'
   | 'deviceId'
   | 'existingMessageIds'
+  | 'extensions'
   | 'fileIds'
   | 'includeFinalState'
   | 'llmExecutor'
@@ -186,6 +187,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
           });
       },
     }),
+    extensions: input.extensions,
     fileIds: input.fileIds,
     mentionedAgents: input.mentionedAgents,
     model: newTopicModel?.model,

@@ -19,6 +19,7 @@ import { toTitleText } from '@/utils/markdownToTxt';
 
 import { assertAgentRelayHop } from '../sourceAttribution';
 import type { InternalExecAgentParams } from '../types';
+import { resolveNewTopicExtensions } from './newTopicExtensions';
 import { resolveTopicOpenedBy } from './newTopicMetadata';
 import { type PrecreatedTopicDeps, resolvePrecreatedTopicSnapshot } from './precreatedTopic';
 import { resolveTurnProjectId } from './topicProject';
@@ -26,6 +27,8 @@ import { resolveTurnProjectId } from './topicProject';
 export interface SubmitWorktreeTurnInput {
   agentId: string;
   assistantMessageId: string;
+  /** Deployment-specific parameters of the new topic; see `ExecAgentParams.extensions`. */
+  extensions?: Record<string, string>;
   fileIds?: string[];
   mentionedAgents?: InternalExecAgentParams['mentionedAgents'];
   /** The model the topic pins instead of the agent's (a conversation continued in a new topic). */
@@ -129,7 +132,6 @@ export const submitWorktreeTurn = async (
       message: 'The agent is fixed to another execution target.',
     });
   }
-
   // Agent → agent attribution and relay bound, as an `execAgent` send applies them.
   const agentSender = input.sourceOperationId
     ? await deps.resolveAgentSender?.(agentId, input.sourceOperationId)
@@ -191,11 +193,27 @@ export const submitWorktreeTurn = async (
       return { topic: existing, userMessageId };
     }
 
+    // Deployment parameters of the new topic, asked under the lock once the
+    // topic is known not to exist: a retry of a submit that committed (or one
+    // overlapping it) returns that topic above without asking again, since the
+    // answer may have changed (an account used up). A refusal rolls back
+    // before anything is written.
+    const extensionMetadata = await resolveNewTopicExtensions({
+      agentId,
+      deviceId: worktree.deviceId,
+      extensions: input.extensions,
+      heterogeneousType: config?.heterogeneousProvider?.type,
+      userId,
+      workspaceId,
+    });
+
     const topic = await topics.create(
       {
         ...snapshot,
         agentId,
         metadata: {
+          // The deployment's keys go first: keys the server sets itself win.
+          ...extensionMetadata,
           ...snapshot.metadata,
           boundDeviceId: worktree.deviceId,
           deviceBindingPinned: true,

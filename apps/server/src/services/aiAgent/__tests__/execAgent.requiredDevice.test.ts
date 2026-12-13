@@ -1,5 +1,5 @@
 import type * as ModelBankModule from 'model-bank';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { AiAgentService } from '../index';
 import { RequestedDeviceIgnoredError } from '../pipeline/turnSetup';
@@ -309,6 +309,47 @@ describe('AiAgentService.execAgent - required device', () => {
       await requireDevice('device-001');
 
       expect(mockCreateOperation.mock.calls[0][0].activeDeviceId).toBe('device-001');
+    });
+
+    // ROOT CAUSE:
+    //
+    // A chat-mode run resolves to no execution target, and the routing check
+    // skips chat mode, so `--device` was silently unused — and a sleeping cloud
+    // device, which the server wakes only when it routes a run to it, never
+    // woke while the CLI said it would.
+    //
+    // Before: a required device was ignored for a chat-mode agent.
+    // After: it is refused before anything is created.
+    it('is refused for a chat-mode agent, creating nothing', async () => {
+      mockDeviceProxy.isConfigured = true;
+      mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice]);
+      const { AgentService } = await import('@/server/services/agent');
+      const defaultImplementation = vi.mocked(AgentService).getMockImplementation();
+      onTestFinished(() => {
+        vi.mocked(AgentService).mockImplementation(defaultImplementation!);
+      });
+      vi.mocked(AgentService).mockImplementation(function () {
+        return {
+          getAgentConfig: vi.fn().mockResolvedValue({
+            chatConfig: { enableAgentMode: false },
+            files: [],
+            id: 'agent-1',
+            knowledgeBases: [],
+            model: 'gpt-4',
+            plugins: [],
+            provider: 'openai',
+            systemRole: 'You are a helpful assistant',
+          }),
+        } as any;
+      });
+      service = new AiAgentService(mockDb, userId);
+
+      await expect(requireDevice('device-001')).rejects.toMatchObject({
+        name: 'RequestedDeviceIgnoredError',
+        reason: 'chat-mode',
+      });
+      expect(mockCreateOperation).not.toHaveBeenCalled();
+      expect(topicMock.create).not.toHaveBeenCalled();
     });
 
     // ROOT CAUSE:
