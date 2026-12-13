@@ -250,6 +250,29 @@ describe('listClaudeCodeMemory', () => {
     expect(approveProjectRoot).toHaveBeenCalledWith(memoryDir);
   });
 
+  it('does not evaluate a code-language frontmatter block in a memory file', async () => {
+    const probe = '__claudeMemoryFrontmatterProbe';
+    delete (globalThis as Record<string, unknown>)[probe];
+    const dir = path.join(sandbox, 'plain');
+    await mkdir(dir, { recursive: true });
+    const memoryDir = memoryDirFor(dir);
+    await write(
+      path.join(memoryDir, 'scripted.md'),
+      ['---js', `(globalThis.${probe} = true, { type: 'user' })`, '---', 'Body'].join('\n'),
+    );
+
+    const result = await listClaudeCodeMemory(
+      { scope: dir },
+      { approveProjectRoot: vi.fn(async () => {}) },
+      memoryEnv(),
+    );
+
+    expect((globalThis as Record<string, unknown>)[probe]).toBeUndefined();
+    expect(result.files).toHaveLength(1);
+    expect(result.files[0]).toMatchObject({ name: 'scripted' });
+    expect(result.files[0]).not.toHaveProperty('type', 'user');
+  });
+
   it("reads the agent's own CLAUDE_CONFIG_DIR over the device's", async () => {
     const dir = path.join(sandbox, 'plain');
     const agentConfigDir = path.join(sandbox, 'agent-config');
