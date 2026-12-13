@@ -36,8 +36,8 @@ import { resolveDeviceAccessPolicy } from '../deviceAccessPolicy';
 import type { AgentShareGate } from '../shareGate';
 import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../shareVisitorAbuseGuards';
 import type { InternalExecAgentParams } from '../types';
-import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
 import { resolveNewTopicExtensions } from './newTopicExtensions';
+import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
 import { withProjectSandboxFallback } from './projectOwnDevice';
 import { createUserTurnAnchor } from './resolveUserMessageParentId';
 import { resolveRunAttachments, type RunAttachments } from './runAttachments';
@@ -155,6 +155,8 @@ export interface TurnSetupInput {
   conversationAgentId: string;
   createdThreadId?: string;
   cronJobId?: string;
+  /** See `ExecAgentParams.extensions`. */
+  extensions?: Record<string, string>;
   externalOrigin?: InternalExecAgentParams['externalOrigin'];
   files?: InternalExecAgentParams['files'];
   /** Whether the turn @-mentions agents in a non-group conversation. */
@@ -162,8 +164,6 @@ export interface TurnSetupInput {
   modelOverride?: string;
   /** See `ExecAgentParams.openedByTopicId`. */
   openedByTopicId?: string;
-  /** See `ExecAgentParams.extensions`. */
-  extensions?: Record<string, string>;
   operationTaskId?: string;
   parentMessageId?: string;
   persistedUserMessageId?: string;
