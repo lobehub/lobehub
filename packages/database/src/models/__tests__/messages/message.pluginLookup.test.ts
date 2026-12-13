@@ -271,6 +271,29 @@ describe('MessageModel.findMessagePluginByToolCallId', () => {
     ).resolves.toMatchObject({ id: 'plug-by-tc-own' });
   });
 
+  it('skips a share-visitor row the backfill could not write', async () => {
+    await seedToolMessage({
+      createdAt: new Date('2026-10-01T00:00:00Z'),
+      id: 'plug-by-tc-creator',
+      state: { asyncShell: { commandId: 'sh-creator' } },
+      toolCallId: 'call-visitor-reuse',
+    });
+    // Newer, same owner, same id, also parked — but a share-visitor turn.
+    await seedToolMessage({
+      createdAt: new Date('2026-10-02T00:00:00Z'),
+      id: 'plug-by-tc-visitor',
+      state: { asyncShell: { commandId: 'sh-visitor' } },
+      toolCallId: 'call-visitor-reuse',
+      topicId: 'plugin-visitor-topic',
+    });
+
+    await expect(
+      messageModel.findMessagePluginByToolCallId('call-visitor-reuse', {
+        preferStateKey: 'asyncShell',
+      }),
+    ).resolves.toMatchObject({ id: 'plug-by-tc-creator' });
+  });
+
   it('prefers the row carrying the requested state key over a newer one without it', async () => {
     await seedToolMessage({
       createdAt: new Date('2026-10-01T00:00:00Z'),
