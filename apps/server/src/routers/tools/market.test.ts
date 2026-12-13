@@ -28,9 +28,13 @@ const mockResolveSandboxSessionConfig = vi.hoisted(() =>
   vi.fn(async () => ({ claim: null, mode: 'ephemeral' as const })),
 );
 const mockEnsureWorkspaceConnectScope = vi.hoisted(() => vi.fn(async () => {}));
+const mockGetConnectorToolPermission = vi.hoisted(() => vi.fn(async (): Promise<any> => null));
 const mockMarketSDK = vi.hoisted(() => ({
   connect: {
     authorize: vi.fn(),
+    getStatus: vi.fn(),
+    refresh: vi.fn(),
+    revoke: vi.fn(),
   },
   skills: {
     callTool: vi.fn(),
@@ -41,6 +45,11 @@ const mockMarketSDK = vi.hoisted(() => ({
 
 vi.mock('@/business/server/workspaceConnectScope', () => ({
   ensureWorkspaceConnectScope: mockEnsureWorkspaceConnectScope,
+}));
+
+vi.mock('@/libs/mcp/connectorPermissionCheck', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getConnectorToolPermission: mockGetConnectorToolPermission,
 }));
 
 vi.mock('@/libs/trpc/lambda/middleware', () => ({
@@ -547,6 +556,83 @@ describe('tools marketRouter', () => {
     await expect(
       caller.connectCallTool({ provider: 'linear', toolName: 'createIssue' }),
     ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  });
+
+  describe('LobeHub Skill connections', () => {
+    const viewer = () =>
+      marketRouter.createCaller({
+        serverDB: {},
+        testRole: 'viewer',
+        userId: 'user-1',
+        workspaceId: 'workspace-1',
+      } as any);
+
+    it('does not run a tool the user turned off in the connector settings', async () => {
+      mockGetConnectorToolPermission.mockResolvedValueOnce('disabled');
+      const caller = marketRouter.createCaller({
+        serverDB: {},
+        userId: 'user-1',
+        workspaceId: 'workspace-1',
+      } as any);
+
+      const result = await caller.connectCallTool({ provider: 'linear', toolName: 'deleteIssue' });
+
+      expect(mockGetConnectorToolPermission).toHaveBeenCalledWith(
+        {},
+        'user-1',
+        'linear',
+        'deleteIssue',
+        'workspace-1',
+      );
+      expect(mockMarketSDK.skills.callTool).not.toHaveBeenCalled();
+      expect(result.success).toBe(true);
+      expect(result.data).toContain('"deleteIssue" has been disabled');
+    });
+
+    it('runs a tool whose connector setting allows it', async () => {
+      mockGetConnectorToolPermission.mockResolvedValueOnce('auto');
+      mockMarketSDK.skills.callTool.mockResolvedValueOnce({ data: 'ok', success: true });
+      const caller = marketRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
+
+      await expect(
+        caller.connectCallTool({ provider: 'linear', toolName: 'createIssue' }),
+      ).resolves.toMatchObject({ data: 'ok', success: true });
+      expect(mockGetConnectorToolPermission).toHaveBeenCalledWith(
+        {},
+        'user-1',
+        'linear',
+        'createIssue',
+        undefined,
+      );
+    });
+
+    it('refuses a read-only workspace viewer calling a tool or changing a connection', async () => {
+      await expect(
+        viewer().connectCallTool({ provider: 'linear', toolName: 'createIssue' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(viewer().connectRevoke({ provider: 'linear' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(viewer().connectRefresh({ provider: 'linear' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(viewer().connectGetAuthorizeUrl({ provider: 'linear' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+
+      expect(mockMarketSDK.skills.callTool).not.toHaveBeenCalled();
+      expect(mockMarketSDK.connect.revoke).not.toHaveBeenCalled();
+      expect(mockMarketSDK.connect.refresh).not.toHaveBeenCalled();
+      expect(mockMarketSDK.connect.authorize).not.toHaveBeenCalled();
+    });
+
+    it('still lets a viewer read a connection status', async () => {
+      mockMarketSDK.connect.getStatus.mockResolvedValueOnce({ connected: true, connection: {} });
+
+      await expect(viewer().connectGetStatus({ provider: 'linear' })).resolves.toMatchObject({
+        connected: true,
+      });
+    });
   });
 
   describe('listEphemeralSandboxFiles', () => {

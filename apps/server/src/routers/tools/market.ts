@@ -12,8 +12,13 @@ import { ensureWorkspaceConnectScope } from '@/business/server/workspaceConnectS
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { FileModel } from '@/database/models/file';
 import { UserModel } from '@/database/models/user';
+import { ConnectorToolPermission } from '@/database/schemas';
 import { type ToolCallContent } from '@/libs/mcp';
-import { authedProcedure, router } from '@/libs/trpc/lambda';
+import {
+  buildBlockedToolResponse,
+  getConnectorToolPermission,
+} from '@/libs/mcp/connectorPermissionCheck';
+import { router } from '@/libs/trpc/lambda';
 import { marketUserInfo, serverDatabase, telemetry } from '@/libs/trpc/lambda/middleware';
 import { marketSDK, requireMarketAuth } from '@/libs/trpc/lambda/middleware/marketSDK';
 import { isTrustedClientEnabled, type TrustedClientUserInfo } from '@/libs/trusted-client';
@@ -93,8 +98,12 @@ const marketToolWriteProcedure = marketToolProcedure.use(requireWorkspaceRoleWhe
 /**
  * LobeHub Skill procedure with SDK and optional auth
  * Used for routes that may work without auth (like listing providers)
+ *
+ * In a workspace context the Market token acts as the workspace's organization
+ * (`marketUserInfo` signs `ctx.workspaceId` into it), so the workspace has to
+ * be one the caller belongs to, as for the sandbox procedures above.
  */
-const lobehubSkillBaseProcedure = authedProcedure
+const lobehubSkillBaseProcedure = wsCompatProcedure
   .use(serverDatabase)
   .use(telemetry)
   .use(marketUserInfo)
@@ -105,6 +114,14 @@ const lobehubSkillBaseProcedure = authedProcedure
  * Used for routes that require user authentication
  */
 const lobehubSkillAuthProcedure = lobehubSkillBaseProcedure.use(requireMarketAuth);
+
+/**
+ * Calling a skill tool or changing a connection acts on the linked third-party
+ * account — workspace viewers (read-only) are gated out, personal mode passes.
+ */
+const lobehubSkillWriteProcedure = lobehubSkillAuthProcedure.use(
+  requireWorkspaceRoleWhenScoped('member'),
+);
 
 // ============================== Schema Definitions ==============================
 
@@ -526,7 +543,7 @@ export const marketRouter = router({
   /**
    * Call a LobeHub Skill tool
    */
-  connectCallTool: lobehubSkillAuthProcedure
+  connectCallTool: lobehubSkillWriteProcedure
     .input(
       z.object({
         args: z.record(z.string(), z.any()).optional(),
@@ -538,6 +555,25 @@ export const marketRouter = router({
     .mutation(async ({ input, ctx }) => {
       const { provider, toolName, args, topicId } = input;
       log('connectCallTool: provider=%s, tool=%s, topicId=%s', provider, toolName, topicId);
+
+      // The per-tool setting the agent runtime applies (`ToolExecutionService`):
+      // a tool turned off in the connector's settings never reaches the provider.
+      const permission = await getConnectorToolPermission(
+        ctx.serverDB,
+        ctx.userId,
+        provider,
+        toolName,
+        ctx.workspaceId ?? undefined,
+      );
+      // Answered as the runtime answers it, so the model tells the user the tool is off.
+      if (permission === ConnectorToolPermission.disabled) {
+        return {
+          data: buildBlockedToolResponse(toolName).content,
+          error: undefined,
+          success: true,
+        };
+      }
+
       try {
         const response = await ctx.marketSDK.skills.callTool(provider, {
           args: args || {},
@@ -608,7 +644,7 @@ export const marketRouter = router({
    * Get authorize URL for a provider
    * This calls the SDK's authorize method which generates a secure authorization URL
    */
-  connectGetAuthorizeUrl: lobehubSkillAuthProcedure
+  connectGetAuthorizeUrl: lobehubSkillWriteProcedure
     .input(
       z.object({
         provider: z.string(),
@@ -774,7 +810,7 @@ export const marketRouter = router({
   /**
    * Refresh token for a provider
    */
-  connectRefresh: lobehubSkillAuthProcedure
+  connectRefresh: lobehubSkillWriteProcedure
     .input(z.object({ provider: z.string() }))
     .mutation(async ({ input, ctx }) => {
       log('connectRefresh: provider=%s', input.provider);
@@ -797,7 +833,7 @@ export const marketRouter = router({
   /**
    * Revoke connection for a provider
    */
-  connectRevoke: lobehubSkillAuthProcedure
+  connectRevoke: lobehubSkillWriteProcedure
     .input(z.object({ provider: z.string() }))
     .mutation(async ({ input, ctx }) => {
       log('connectRevoke: provider=%s', input.provider);

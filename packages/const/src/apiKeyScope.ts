@@ -597,7 +597,6 @@ export const TRPC_PROCEDURE_EXTRA_SCOPES: Record<string, ApiKeyScope[]> = {
   // Market tool-execution surface (mounted on the tools router): external
   // tool calls burn quota / cause side effects; file export writes files
   'market.callCloudMcpEndpoint': ['model:invoke'],
-  'market.connectCallTool': ['model:invoke'],
   'market.exportAndUploadFile': ['file:write'],
   // executes a server-side MCP tool call with caller-supplied endpoint/args —
   // a model-only key must not trigger arbitrary tool side effects
@@ -678,6 +677,10 @@ export const TRPC_BLOCKED_PATH_PREFIXES: string[] = [
   'market.creds.',
   // marketplace OIDC auth flows carry tokens
   'market.oidc.',
+  // LobeHub Skill connections: run provider tools on the user's linked
+  // third-party accounts, and authorize / refresh / revoke those links —
+  // connector management, same class as `market.creds.` and composio
+  'market.connect',
   // the GitHub picker reads the user's connected GitHub account (private
   // repositories and branches) through their OAuth grant — connector data
   // outside the agent domain the rest of `environment` belongs to
