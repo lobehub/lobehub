@@ -5,17 +5,18 @@ import { useSearchParams } from 'react-router';
 
 import { useBusinessModelListGuard } from '@/business/client/hooks/useBusinessModelListGuard';
 import { useAgentModelSelection } from '@/features/ChatInput/hooks/useAgentModelSelection';
-import {
-  CHAT_MODEL_QUERY,
-  CHAT_PROVIDER_QUERY,
-  planChatModelDeepLink,
-} from '@/features/ChatInput/modelDeepLink/resolveChatModelDeepLink';
 import { useConversationStore } from '@/features/Conversation';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useAiInfraStore } from '@/store/aiInfra';
 import { useChatStore } from '@/store/chat';
+
+import {
+  CHAT_MODEL_QUERY,
+  CHAT_PROVIDER_QUERY,
+  planChatModelDeepLink,
+} from './resolveChatModelDeepLink';
 
 /**
  * ModelFromUrl
