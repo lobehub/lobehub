@@ -31,22 +31,78 @@ const buildDeps = (
   const findMessagePluginByToolCallId = vi.fn(
     async (_toolCallId: string, _options?: any) => plugin,
   );
+  const findMessagePlugin = vi.fn(async (_id: string): Promise<any> => undefined);
+  // Not paused yet by default: the lookup falls back to the call id.
+  const findParkedToolMessageId = vi.fn(
+    async (_operationId: string, _toolCallId: string): Promise<string | undefined> => undefined,
+  );
 
   return {
     deps: {
       controlCompletedToolResult,
-      messageModel: { findMessagePluginByToolCallId, updateToolMessage } as any,
+      findParkedToolMessageId,
+      messageModel: { findMessagePlugin, findMessagePluginByToolCallId, updateToolMessage } as any,
       tryResumeParentFromAsyncTool,
     },
     controlCompletedToolResult,
+    findMessagePlugin,
     findMessagePluginByToolCallId,
+    findParkedToolMessageId,
     tryResumeParentFromAsyncTool,
     updateToolMessage,
   };
 };
 
 describe('completeDeferredShell', () => {
-  it('looks the placeholder up in the run scope, parked row first', async () => {
+  it("writes into the row the operation's paused state names", async () => {
+    // Two parked shells in one scope can share a provider `tool_call_id`; the
+    // paused state names this operation's own placeholder, so recency or the
+    // call id never picks the other one.
+    const {
+      deps,
+      findMessagePlugin,
+      findMessagePluginByToolCallId,
+      findParkedToolMessageId,
+      tryResumeParentFromAsyncTool,
+      updateToolMessage,
+    } = buildDeps();
+    findParkedToolMessageId.mockResolvedValueOnce('msg_parked_own');
+    findMessagePlugin.mockResolvedValueOnce({ ...POLL_PLUGIN, id: 'msg_parked_own' });
+
+    const outcome = await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      result: { content: 'ok', success: true, toolCallId: 'call_1' },
+    });
+
+    expect(findParkedToolMessageId).toHaveBeenCalledWith('op_1', 'call_1');
+    expect(findMessagePlugin).toHaveBeenCalledWith('msg_parked_own');
+    expect(findMessagePluginByToolCallId).not.toHaveBeenCalled();
+    expect(updateToolMessage).toHaveBeenCalledWith('msg_parked_own', expect.anything());
+    expect(tryResumeParentFromAsyncTool).toHaveBeenCalledWith(
+      { parentOperationId: 'op_1' },
+      expect.objectContaining({ knownFulfilledMessageId: 'msg_parked_own' }),
+    );
+    expect(outcome).toEqual({ handled: true, resumed: true });
+  });
+
+  it('reports the placeholder gone when the row the paused state names was deleted', async () => {
+    const { deps, findMessagePluginByToolCallId, findParkedToolMessageId, updateToolMessage } =
+      buildDeps();
+    findParkedToolMessageId.mockResolvedValueOnce('msg_deleted');
+
+    const outcome = await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      result: { content: 'ok', success: true, toolCallId: 'call_1' },
+    });
+
+    // The park wrote that row before pausing, so this is a deletion, not the
+    // not-yet-written race: no resend can land.
+    expect(outcome).toEqual({ handled: false, reason: 'placeholder_gone' });
+    expect(findMessagePluginByToolCallId).not.toHaveBeenCalled();
+    expect(updateToolMessage).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a scoped call-id lookup before the pause persists', async () => {
     // `tool_call_id` is not unique: an unscoped lookup could pick another
     // user's row, miss on the scoped backfill and drop this answer as gone.
     const { deps, findMessagePluginByToolCallId } = buildDeps();

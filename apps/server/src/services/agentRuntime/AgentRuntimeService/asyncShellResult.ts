@@ -54,8 +54,18 @@ export interface AsyncShellResultDeps {
    * this path has to run the same controls before the answer reaches history.
    */
   controlCompletedToolResult: DeferredShellResultControl;
+  /**
+   * The parked operation's own placeholder for a call: `pendingToolMessageIds`
+   * on its paused state. `undefined` while the pause has not persisted yet (or
+   * the operation is no longer parked); the lookup then falls back to the call
+   * id.
+   */
+  findParkedToolMessageId: (operationId: string, toolCallId: string) => Promise<string | undefined>;
   /** Scoped to the run's user/workspace: lookups and the backfill share one scope. */
-  messageModel: Pick<MessageModel, 'findMessagePluginByToolCallId' | 'updateToolMessage'>;
+  messageModel: Pick<
+    MessageModel,
+    'findMessagePlugin' | 'findMessagePluginByToolCallId' | 'updateToolMessage'
+  >;
   /**
    * Override for {@link PLACEHOLDER_WAIT}, used by tests to keep the wait
    * instant. Production callers leave it out.
@@ -107,10 +117,11 @@ export type CompleteDeferredShellOutcome =
    */
   | { handled: false; reason: 'placeholder_missing' }
   /**
-   * The placeholder was found, but the write could not match it any more: the
-   * tool message is gone (deleted with its message or topic) or no longer in
-   * this run's scope. Permanent — a resend can never land, so the caller must
-   * stop the delivery instead of asking for it again.
+   * The placeholder this operation parked on is gone: the row its paused state
+   * names no longer exists, or the write could not match it any more (deleted
+   * with its message or topic, or no longer in this run's scope). Permanent — a
+   * resend can never land, so the caller must stop the delivery instead of
+   * asking for it again.
    */
   | { handled: false; reason: 'placeholder_gone' }
   | { handled: true; resumed: boolean };
@@ -154,17 +165,36 @@ const synthesizeContent = (result: DeferredShellResult): string => {
  */
 const PLACEHOLDER_WAIT = { attempts: 6, intervalMs: 250 };
 
-const findPlaceholder = async (deps: AsyncShellResultDeps, toolCallId: string) => {
+type PlaceholderLookup =
+  | { found: true; plugin: { id: string; state?: unknown } }
+  | { found: false; reason: 'placeholder_gone' | 'placeholder_missing' };
+
+const findPlaceholder = async (
+  deps: AsyncShellResultDeps,
+  operationId: string,
+  toolCallId: string,
+): Promise<PlaceholderLookup> => {
+  // `tool_call_id` is provider-supplied and not unique — even one user can have
+  // two parked shells with the same id. The parked state names this
+  // operation's own row, so use it whenever the pause has persisted.
+  const parkedId = await deps.findParkedToolMessageId(operationId, toolCallId);
+  if (parkedId) {
+    const plugin = await deps.messageModel.findMessagePlugin(parkedId);
+    // The park wrote this row before pausing, so a miss is a deletion, not a
+    // race: nothing will ever take this answer.
+    return plugin ? { found: true, plugin } : { found: false, reason: 'placeholder_gone' };
+  }
+
   const { attempts, intervalMs } = deps.placeholderWait ?? PLACEHOLDER_WAIT;
 
   for (let attempt = 0; ; attempt++) {
-    // Scoped, and the parked row first: `tool_call_id` is not unique, and a
-    // row from another user/workspace (or an unrelated call reusing the id)
-    // would make the scoped backfill below miss and drop this answer as gone.
+    // Before the pause persists, fall back to the call id: scoped to the run's
+    // user/workspace, the parked (`asyncShell`) row first, then the newest.
     const plugin = await deps.messageModel.findMessagePluginByToolCallId(toolCallId, {
       preferStateKey: 'asyncShell',
     });
-    if (plugin || attempt >= attempts) return plugin;
+    if (plugin) return { found: true, plugin };
+    if (attempt >= attempts) return { found: false, reason: 'placeholder_missing' };
 
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
@@ -192,8 +222,9 @@ export async function completeDeferredShell(
   deps: AsyncShellResultDeps,
   { operationId, reason = 'device_result', result }: CompleteDeferredShellParams,
 ): Promise<CompleteDeferredShellOutcome> {
-  const plugin = await findPlaceholder(deps, result.toolCallId);
-  if (!plugin) return { handled: false, reason: 'placeholder_missing' };
+  const lookup = await findPlaceholder(deps, operationId, result.toolCallId);
+  if (!lookup.found) return { handled: false, reason: lookup.reason };
+  const { plugin } = lookup;
 
   const pluginState = plugin.state as AsyncShellPluginState | null;
   if (!pluginState?.asyncShell) return { handled: false, reason: 'not_deferred_shell' };
