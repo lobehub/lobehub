@@ -117,11 +117,15 @@ describe('deferUnusedSkillsTool', () => {
     ]);
     expect(skillsToolNames(toolSet)).toEqual([
       skillsTool(SkillsApiName.runCommand),
+      skillsTool(SkillsApiName.getCommandOutput),
       skillsTool(SkillsApiName.exportFile),
       ...authoringApis.map(skillsTool),
     ]);
     expect(toolSet.manifestMap[SkillsIdentifier].api.map((api) => api.name)).toEqual([
       SkillsApiName.runCommand,
+
+      SkillsApiName.getCommandOutput,
+
       SkillsApiName.exportFile,
       ...authoringApis,
     ]);
@@ -217,6 +221,7 @@ describe('deferUnusedSkillsTool', () => {
     expect(deferUnusedSkillsTool(params)).toBe(true);
     expect(skillsToolNames(params.toolSet)).toEqual([
       skillsTool(SkillsApiName.runCommand),
+      skillsTool(SkillsApiName.getCommandOutput),
       skillsTool(SkillsApiName.exportFile),
       ...authoringApis.map(skillsTool),
     ]);
