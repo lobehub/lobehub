@@ -1,4 +1,5 @@
 import { LOBE_URL_IMPORT_NAME } from '@/const/url';
+import { shareService } from '@/services/share';
 import { getUserStoreState, useUserStore } from '@/store/user';
 
 let importSettingsStarted = false;
@@ -25,17 +26,33 @@ const readImportSettingsFromUrl = (): string | null => {
   return settings;
 };
 
+/**
+ * A link can only carry settings the user agrees to: show what it would change
+ * and import only after the user confirms.
+ */
+const confirmAndImportSettings = async (settings: string) => {
+  const { data } = shareService.decodeShareSettings(settings);
+  if (!data) return;
+
+  const { confirmImportSettings } = await import('./confirmImportSettings');
+  if (!(await confirmImportSettings(data))) return;
+
+  await getUserStoreState().importUrlShareSettings(settings);
+};
+
 const tryImportSettings = () => {
   if (!pendingSettings) return;
 
-  const { importUrlShareSettings, isUserStateInit } = getUserStoreState();
+  const { isUserStateInit } = getUserStoreState();
   if (!isUserStateInit) return;
 
   const settings = pendingSettings;
   pendingSettings = null;
   clearUserStateSubscription();
 
-  void importUrlShareSettings(settings);
+  void confirmAndImportSettings(settings).catch((error) => {
+    console.error('[SPA Initialize] failed to import settings from URL', error);
+  });
 };
 
 export const startImportSettingsFromUrl = () => {
