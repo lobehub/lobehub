@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { getTestDB } from '@lobechat/database/test-utils';
 import type { QuotaLimitReading } from '@lobechat/heterogeneous-agents/quota';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -10,7 +11,7 @@ import {
   AgentQuotaUsageLedgerModel,
   AgentQuotaWindowModel,
 } from '@/database/models/agentQuota';
-import { agentOperations, agents, users } from '@/database/schemas';
+import { agentOperations, agentQuotaUsageLedger, agents, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { QuotaBindingRole } from '@/database/types/agentQuota';
 
@@ -502,6 +503,67 @@ describe('AgentQuotaService.recordUsage', () => {
       usage: { output: 1000 },
     });
     // no throw = pass; the row is accountId-null and excluded from calibration
+  });
+
+  // ROOT CAUSE:
+  //
+  // The client reports a turn's usage before the message batcher lands its
+  // message (or after the row was deleted). The insert then failed the
+  // message_id foreign key on every such turn, and the retry dropped every
+  // link — including an operation and agent that did exist.
+  //
+  // Before: the first insert violated the FK; the row landed with no links.
+  // After: only the missing link is stored NULL, in one insert.
+  it('keeps the links that exist and stores only the missing one as null', async () => {
+    await serverDB.insert(agents).values({ id: 'ledger-agent', userId });
+    await serverDB
+      .insert(agentOperations)
+      .values({ agentId: 'ledger-agent', id: 'ledger-op', status: 'running', userId });
+
+    await service.recordUsage({
+      agentId: 'ledger-agent',
+      messageId: 'msg-not-landed-yet',
+      model: 'claude-opus-4-8',
+      operationId: 'ledger-op',
+      provider: 'claude-code',
+      topicId: 'topic-deleted',
+      usage: { output: 1000 },
+    });
+
+    const [stored] = await serverDB
+      .select()
+      .from(agentQuotaUsageLedger)
+      .where(eq(agentQuotaUsageLedger.externalEventId, 'msg-not-landed-yet'));
+    expect(stored).toMatchObject({
+      agentId: 'ledger-agent',
+      messageId: null,
+      operationId: 'ledger-op',
+      outputTokens: 1000,
+      topicId: null,
+    });
+  });
+
+  it("does not link another user's rows even though they exist", async () => {
+    await serverDB.insert(users).values({ id: 'other-user' });
+    await serverDB.insert(agents).values({ id: 'other-agent', userId: 'other-user' });
+    await serverDB
+      .insert(agentOperations)
+      .values({ agentId: 'other-agent', id: 'other-op', status: 'running', userId: 'other-user' });
+
+    await service.recordUsage({
+      agentId: 'other-agent',
+      messageId: 'msg-foreign-links',
+      model: 'claude-opus-4-8',
+      operationId: 'other-op',
+      provider: 'claude-code',
+      usage: { output: 1000 },
+    });
+
+    const [stored] = await serverDB
+      .select()
+      .from(agentQuotaUsageLedger)
+      .where(eq(agentQuotaUsageLedger.externalEventId, 'msg-foreign-links'));
+    expect(stored).toMatchObject({ agentId: null, operationId: null, outputTokens: 1000 });
   });
 
   it('prices a codex turn from the openai model bank, reasoning at the output rate', async () => {
