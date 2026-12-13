@@ -3,7 +3,11 @@ import {
   isExternalAgentType,
 } from '@lobechat/heterogeneous-agents';
 import type { ExecAgentResult } from '@lobechat/types';
-import { ChatErrorType, resolveHeterogeneousRuntimeConfig } from '@lobechat/types';
+import {
+  ChatErrorType,
+  HETEROGENEOUS_AGENT_DEFAULT_SELECTION,
+  resolveHeterogeneousRuntimeConfig,
+} from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
@@ -97,6 +101,13 @@ const dispatchHeteroAgentImpl = async (
     ),
     operationId,
   };
+  // The row records the model the CLI is told to run, not the Agent's chat model a
+  // reservation (a Channel claim) was seeded with. A device default stays NULL until
+  // heteroFinish backfills the model the run reported. No operation token carries a
+  // model claim on this path, so the row may change before the token is minted.
+  const runtimeModel = runtimeConfig.fields.find((field) => field.key === 'model')?.value;
+  const operationModel =
+    runtimeModel && runtimeModel !== HETEROGENEOUS_AGENT_DEFAULT_SELECTION ? runtimeModel : null;
 
   // Hooks belong to this operation's lifecycle. Persist their serializable
   // form on the durable operation row before dispatch; runningOperation below
@@ -132,6 +143,7 @@ const dispatchHeteroAgentImpl = async (
         assistantMessageId,
         heterogeneousRuntimeConfig: runtimeConfig,
       },
+      model: operationModel,
       operationId,
       parentOperationId,
       provider: heteroType,
