@@ -26,6 +26,24 @@ export interface SSRFOptions {
   maxContentLength?: number;
 }
 
+/**
+ * Link-local destinations, cloud metadata (169.254.169.254) among them, plus the
+ * NAT64 prefixes that reach the same addresses in translated form on NAT64
+ * networks.
+ *
+ * Pass as `denyIPAddressList` for requests to an endpoint a user chose: a
+ * self-hosted deployment that allows private addresses
+ * (`SSRF_ALLOW_PRIVATE_IP_ADDRESS`) should still not hand every user a path to
+ * the metadata service. `SSRF_ALLOW_IP_ADDRESS_LIST` still wins for an operator
+ * who genuinely needs such an endpoint.
+ */
+export const LINK_LOCAL_IP_ADDRESS_LIST: readonly string[] = Object.freeze([
+  '169.254.0.0/16',
+  'fe80::/10',
+  '64:ff9b::/96',
+  '64:ff9b:1::/48',
+]);
+
 export const SSRF_BLOCKED_PREFIX = 'SSRF blocked';
 
 export const SSRF_DOCS_URL =
