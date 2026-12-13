@@ -1534,6 +1534,7 @@ export default {
   'share.settings.profile.preview.unsaved': 'Unsaved changes',
   'webhook.actions.delete': 'Delete',
   'webhook.actions.details': 'Details',
+  'webhook.columns.creator': 'Creator',
   'webhook.columns.delivery': 'Delivery',
   'webhook.columns.lastCall': 'Last call',
   'webhook.columns.name': 'Webhook',
@@ -1579,6 +1580,7 @@ export default {
   'webhook.created.done': 'Done',
   'webhook.created.title': 'Webhook created',
   'webhook.created.tryIt': 'Try it now',
+  'webhook.creator.me': 'Me',
   'webhook.defaultName': 'Webhook',
   'webhook.delete.content':
     'The URL of "{{name}}" stops working at once, and its calls no longer wake this agent. This cannot be undone.',
