@@ -1105,19 +1105,29 @@ describe('isTopicRunningOnServer', () => {
   });
 
   it('reads a live run marker on an active or status-less topic as running', () => {
-    expect(isTopicRunningOnServer({ metadata: marker, runStartedAt: startedAt, status: 'active' })).toBe(true);
-    expect(isTopicRunningOnServer({ metadata: marker, runStartedAt: startedAt, status: null })).toBe(true);
+    expect(
+      isTopicRunningOnServer({ metadata: marker, runStartedAt: startedAt, status: 'active' }),
+    ).toBe(true);
+    expect(
+      isTopicRunningOnServer({ metadata: marker, runStartedAt: startedAt, status: null }),
+    ).toBe(true);
   });
 
   it('needs both the live run start and the marker', () => {
     // The server found no live operation behind the marker (ended or abandoned).
-    expect(isTopicRunningOnServer({ metadata: marker, runStartedAt: null, status: 'active' })).toBe(false);
+    expect(isTopicRunningOnServer({ metadata: marker, runStartedAt: null, status: 'active' })).toBe(
+      false,
+    );
     // This client settled the run and cleared the marker before the next fetch.
-    expect(isTopicRunningOnServer({ metadata: {}, runStartedAt: startedAt, status: 'active' })).toBe(false);
+    expect(
+      isTopicRunningOnServer({ metadata: {}, runStartedAt: startedAt, status: 'active' }),
+    ).toBe(false);
   });
 
   it('leaves other statuses to their own meaning', () => {
     for (const status of ['unread', 'failed', 'waitingForHuman', 'completed', 'scheduled'] as const)
-      expect(isTopicRunningOnServer({ metadata: marker, runStartedAt: startedAt, status })).toBe(false);
+      expect(isTopicRunningOnServer({ metadata: marker, runStartedAt: startedAt, status })).toBe(
+        false,
+      );
   });
 });

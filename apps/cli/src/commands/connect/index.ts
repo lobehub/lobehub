@@ -52,6 +52,7 @@ import {
 import { createLoginReporters } from '../../device/loginReporters';
 import { MANAGED_GATEWAY_ENV } from '../../device/managed';
 import { createManagedCommandDeps } from '../../device/managedCredentialCommand';
+import { interruptManagedRun } from '../../device/managedInterruptRun';
 import { drainManagedWorktreeCleanups } from '../../device/managedWorktreeCleanups';
 import { disposeDeviceMcp, listDeviceMcpTools, readDeviceMcpUiResource } from '../../device/mcp';
 import { resolveDevicePlatform } from '../../device/platform';
@@ -710,18 +711,20 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       });
 
   // Runs whose process died without ending them (restart, crash, a killed
-  // wrapper) are stopped through the server. Not on a managed device: its token
-  // only opens the gateway, so those stay with the server's silence sweep.
+  // wrapper) are stopped through the server. A managed device's token is
+  // refused by the lambda API, so it asks through its own endpoint, which stops
+  // only runs dispatched to the device the token names.
   const sweepOrphanRuns = createOrphanRunSweeper({
-    enabled: !managed,
     info,
-    // The entry records the run's own scope (no workspace: personal), which
-    // need not be this connection's.
     interrupt: (entry) =>
-      createLambdaClient(auth, entry.workspaceId).aiAgent.interruptTask.mutate({
-        operationId: entry.operationId,
-        topicId: entry.topicId,
-      }),
+      managed
+        ? interruptManagedRun(managed.config.serverUrl, auth.token, entry.operationId)
+        : // The entry records the run's own scope (no workspace: personal), which
+          // need not be this connection's.
+          createLambdaClient(auth, entry.workspaceId).aiAgent.interruptTask.mutate({
+            operationId: entry.operationId,
+            topicId: entry.topicId,
+          }),
   });
 
   client.on('connected', () => {
