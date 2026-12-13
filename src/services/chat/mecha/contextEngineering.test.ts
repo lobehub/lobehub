@@ -1250,7 +1250,7 @@ describe('contextEngineering', () => {
       ]);
     });
 
-    it('should handle input template compilation errors gracefully', async () => {
+    it('should emit template expressions literally instead of evaluating them', async () => {
       const messages: UIChatMessage[] = [
         {
           role: 'user',
@@ -1261,19 +1261,19 @@ describe('contextEngineering', () => {
         },
       ];
 
-      // This should not throw an error, but handle it gracefully
+      // A template is user-authored text: nothing in it is compiled or
+      // evaluated, so a buffered code block reaches the model as-is.
       const result = await contextEngineering({
         messages,
         model: 'gpt-4',
         provider: 'openai',
-        inputTemplate: '<%- invalid javascript syntax %>',
+        inputTemplate: '<%- invalid javascript syntax %> {{text}}',
       });
 
-      // Should keep original message when template fails (with system context prepended)
       expect(result).toEqual([
         { content: expect.stringContaining('Current model:'), role: 'system' },
         {
-          content: 'User message',
+          content: '<%- invalid javascript syntax %> User message',
           role: 'user',
         },
       ]);
