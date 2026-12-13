@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, realpath } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -219,12 +219,44 @@ const findRegistration = async (dirPath: string, worktreePath: string) => {
 
 /**
  * `git worktree add` locks the new worktree as `initializing` until the
- * checkout finishes. With no add of it running here, one still marked so was
- * cut short by a crash or kill and never held anyone's work. git translates
- * the reason, so adds run under the C locale (`addEnv`) to keep it matchable.
+ * checkout finishes. git translates the reason, so adds run under the C locale
+ * (`addEnv`) to keep it matchable.
  */
-const isAbandonedAdd = (worktree: ParsedWorktree) =>
+const isInitializing = (worktree: ParsedWorktree) =>
   !!worktree.locked && worktree.lockReason === 'initializing';
+
+/**
+ * How old an `initializing` lock must be before its add counts as abandoned.
+ * The map above only knows this process's adds: after the device process
+ * restarts, a `git worktree add` the previous one spawned may still be
+ * checking out, with no timeout left to stop it. No checkout runs this long,
+ * so an older lock was cut short by a crash or kill and never held any work.
+ */
+const ABANDONED_ADD_AFTER_MS = 10 * 60 * 1000;
+
+/** When git wrote the `locked` file of the registration for this path, if it can be found. */
+const lockWrittenAt = async (dirPath: string, worktreePath: string) => {
+  const common = path.resolve(
+    dirPath,
+    (await gitQuiet(dirPath, ['rev-parse', '--git-common-dir'])).trim(),
+  );
+  const target = await safeRealpath(worktreePath);
+  const adminRoot = path.join(common, 'worktrees');
+  for (const name of await readdir(adminRoot)) {
+    const admin = path.join(adminRoot, name);
+    const gitdir = await readFile(path.join(admin, 'gitdir'), 'utf8').catch(() => '');
+    // `gitdir` names the worktree's `.git` file.
+    if (gitdir && (await safeRealpath(path.dirname(gitdir.trim()))) === target)
+      return (await stat(path.join(admin, 'locked'))).mtimeMs;
+  }
+};
+
+/** An unknown lock age counts as recent: removing a live add would break it. */
+const isAbandonedAdd = async (dirPath: string, worktree: ParsedWorktree) => {
+  if (!isInitializing(worktree)) return false;
+  const writtenAt = await lockWrittenAt(dirPath, worktree.path).catch(() => undefined);
+  return writtenAt !== undefined && Date.now() - writtenAt > ABANDONED_ADD_AFTER_MS;
+};
 
 /** git writes the lock reason in the user's language; keep this module's own adds in English. */
 const addEnv = () => ({ ...process.env, LC_ALL: 'C' });
@@ -257,7 +289,8 @@ type OwnedRetry =
  * - the finished checkout without a receipt (the receipt write was lost):
  *   adopted, since nothing else names this branch at this path;
  * - a checkout cut short (`locked initializing`, the folder possibly gone):
- *   its registration and partial folder are dropped and the add runs again;
+ *   once the lock is old enough to rule out a live add, its registration and
+ *   partial folder are dropped and the add runs again;
  * - only the branch (git removes the folder of an add it was killed in, but
  *   keeps the branch it created first): checked out again from the start
  *   point, provided it holds no commit of its own.
@@ -321,7 +354,17 @@ const prepareOwnedRetry = async ({
     }
   }
 
-  if (onBranch && (registered.prunable || isAbandonedAdd(registered))) {
+  if (onBranch && !registered.prunable && isInitializing(registered)) {
+    if (!(await isAbandonedAdd(dirPath, registered)))
+      return {
+        result: {
+          error: `A worktree add at ${worktreePath} may still be running; try again shortly`,
+          success: false,
+        },
+      };
+  }
+
+  if (onBranch && (registered.prunable || isInitializing(registered))) {
     log.info('[addGitWorktree] dropping the leftover of an interrupted add', {
       branch,
       worktreePath: registered.path,

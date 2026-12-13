@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -166,6 +166,14 @@ describe('addGitWorktree retrying an app-created worktree', () => {
     worktreePath: deriveWorktreePath(repo, branch),
   });
 
+  /** Lock a checkout the way a crashed add leaves it, `ageMs` ago. */
+  const lockAsInitializing = async (worktreePath: string, ageMs = 60 * 60 * 1000) => {
+    git(repo, 'worktree', 'lock', '--reason', 'initializing', worktreePath);
+    const locked = path.join(git(worktreePath, 'rev-parse', '--absolute-git-dir'), 'locked');
+    const at = new Date(Date.now() - ageMs);
+    await utimes(locked, at, at);
+  };
+
   const commit = async (cwd: string, file: string) => {
     await writeFile(path.join(cwd, file), `${file}\n`);
     git(cwd, 'add', file);
@@ -210,7 +218,7 @@ describe('addGitWorktree retrying an app-created worktree', () => {
   it('starts over from an add cut short by a crash', async () => {
     const { worktreePath } = request();
     git(repo, 'worktree', 'add', '-q', '-b', branch, worktreePath);
-    git(repo, 'worktree', 'lock', '--reason', 'initializing', worktreePath);
+    await lockAsInitializing(worktreePath);
     await rm(path.join(worktreePath, 'a.txt'));
 
     const result = await addGitWorktree(request());
@@ -221,6 +229,21 @@ describe('addGitWorktree retrying an app-created worktree', () => {
       undefined,
     );
     expect(await readOwnerMarker(worktreePath)).toBe(ownerToken);
+  });
+
+  it('leaves a recent initializing checkout alone: an add from before a restart may still run', async () => {
+    const { worktreePath } = request();
+    git(repo, 'worktree', 'add', '-q', '-b', branch, worktreePath);
+    await lockAsInitializing(worktreePath, 5000);
+
+    const result = await addGitWorktree(request());
+
+    expect(result).toEqual({
+      error: `A worktree add at ${worktreePath} may still be running; try again shortly`,
+      success: false,
+    });
+    expect(existsSync(path.join(worktreePath, 'a.txt'))).toBe(true);
+    expect((await listGitWorktrees(repo)).find((w) => w.path === worktreePath)?.locked).toBe(true);
   });
 
   it('never adopts a locked checkout, whatever language its lock reason is in', async () => {
@@ -241,7 +264,7 @@ describe('addGitWorktree retrying an app-created worktree', () => {
   it('drops the registration of a crashed add whose folder is gone', async () => {
     const { worktreePath } = request();
     git(repo, 'worktree', 'add', '-q', '-b', branch, worktreePath);
-    git(repo, 'worktree', 'lock', '--reason', 'initializing', worktreePath);
+    await lockAsInitializing(worktreePath);
     await rm(worktreePath, { force: true, recursive: true });
 
     await expect(addGitWorktree(request())).resolves.toMatchObject({ success: true, worktreePath });
