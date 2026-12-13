@@ -492,14 +492,39 @@ describe('connect --managed', () => {
     expect(activity.end).toHaveBeenCalledTimes(1);
   });
 
-  it('does not drain worktree cleanups over the gateway-only managed token', async () => {
+  it('drains its waiting worktree cleanups through the managed endpoint on every connection', async () => {
     await run();
+    const drains = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/drain-worktree-cleanups'));
+    fetchMock.mockImplementation(async () => new Response(null, { status: 202 }));
 
     handlers.connected();
     handlers.connected();
 
+    expect(drains()).toHaveLength(2);
+    expect(drains()[0]).toEqual([
+      'https://app.example.com/api/device/managed/drain-worktree-cleanups',
+      expect.objectContaining({
+        headers: { Authorization: `Bearer ${PERSONAL_TOKEN}` },
+        method: 'POST',
+      }),
+    ]);
+    // Nothing names the device: the server drains the one the token names.
+    expect(drains()[0][1]).not.toHaveProperty('body');
+    // The lambda API refuses the gateway-only managed token.
     expect(drainWorktreeCleanups).not.toHaveBeenCalled();
     expect(createLambdaClientMock).not.toHaveBeenCalled();
+  });
+
+  it('logs a refused drain instead of failing the connection', async () => {
+    await run();
+    fetchMock.mockImplementation(async () => new Response(null, { status: 401 }));
+
+    handlers.connected();
+
+    await vi.waitFor(() =>
+      expect(log.info).toHaveBeenCalledWith('Worktree cleanup drain failed: HTTP 401'),
+    );
   });
 
   it('does not report Codex logins over the gateway-only managed token', async () => {
