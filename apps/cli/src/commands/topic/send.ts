@@ -306,11 +306,7 @@ export function registerTopicSendCommand(topic: Command) {
     .option('--agent-id <id>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.agentId}`)
     .option('--device <target>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.device}`)
     .option('--title <title>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.title}`)
-    .option(
-      '--ext <key=value>',
-      `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.ext}`,
-      parseExtension,
-    )
+    .option('--ext <key=value>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.ext}`, parseExtension)
     .option(
       '--parent-topic-id <tpc_id>',
       'With --new: the parent topic the new one lists under (default: the conversation running this command, LOBEHUB_TOPIC_ID)',
