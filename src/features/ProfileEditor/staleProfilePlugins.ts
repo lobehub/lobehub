@@ -1,5 +1,9 @@
 import { getCliConnectorById } from '@lobechat/const';
-import { type AgentPluginEntry, parsePluginEntry } from '@lobechat/types';
+import {
+  type AgentPluginEntry,
+  normalizeBuiltinToolIdentifier,
+  parsePluginEntry,
+} from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 import { useEffect, useRef } from 'react';
 
@@ -63,12 +67,20 @@ export interface StalePluginCleanupInput {
 }
 
 /**
+ * The catalog's identifiers in canonical form, which is how `parsePluginEntry`
+ * reads an entry: a Market skill installed under its download-URL identifier
+ * is known to an entry naming its slug, and the reverse (#18708).
+ */
+const toKnownIdentifiers = (validIdentifiers: ReadonlySet<string>): ReadonlySet<string> =>
+  new Set([...validIdentifiers].map((id) => normalizeBuiltinToolIdentifier(id)));
+
+/**
  * Whether an entry names a known tool. A CLI connector (Feishu) is always known:
  * its entry is the agent's switch for a personal connection that no workspace
  * catalog lists, so it must survive the cleanup even while disconnected.
  */
-const isKnownIdentifier = (validIdentifiers: ReadonlySet<string>, identifier: string) =>
-  validIdentifiers.has(identifier) || !!getCliConnectorById(identifier);
+const isKnownIdentifier = (knownIdentifiers: ReadonlySet<string>, identifier: string) =>
+  knownIdentifiers.has(identifier) || !!getCliConnectorById(identifier);
 
 /**
  * Whether the automatic cleanup may touch this agent's plugins at all. The
@@ -108,10 +120,11 @@ const isCleanupAllowed = ({
 export const resolveUnresolvedPluginIds = (input: StalePluginCleanupInput): string[] => {
   if (!isCleanupAllowed(input)) return [];
 
+  const known = toKnownIdentifiers(input.validIdentifiers);
   const unresolved = new Set<string>();
   for (const entry of input.plugins ?? []) {
     const { identifier } = parsePluginEntry(entry);
-    if (!isKnownIdentifier(input.validIdentifiers, identifier)) unresolved.add(identifier);
+    if (!isKnownIdentifier(known, identifier)) unresolved.add(identifier);
   }
   return [...unresolved];
 };
@@ -141,9 +154,10 @@ export const resolveStalePluginCleanup = (
   if (notSkill.size === 0) return null;
 
   const rawPlugins = input.plugins ?? [];
+  const known = toKnownIdentifiers(input.validIdentifiers);
   const isRemoved = (entry: AgentPluginEntry) => {
     const { identifier } = parsePluginEntry(entry);
-    return notSkill.has(identifier) && !isKnownIdentifier(input.validIdentifiers, identifier);
+    return notSkill.has(identifier) && !isKnownIdentifier(known, identifier);
   };
 
   if (!rawPlugins.some(isRemoved)) return null;
