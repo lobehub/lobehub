@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
+import { isManagedCloudDevice, type ManagedDevicePhase } from '@lobechat/types';
 import { generateEntityId } from '@lobechat/utils/entityId';
 import type { Command } from 'commander';
 import pc from 'picocolors';
@@ -23,6 +25,11 @@ export interface ConversationSendResult {
    * running turn (`queued`).
    */
   delivery: 'created' | 'queued' | 'started';
+  /**
+   * The new conversation's cloud device was asleep: the server wakes it when it
+   * routes the run there, and the agent starts once it is online.
+   */
+  deviceAsleep?: string;
   operationId?: string;
   threadId?: string;
   topicId: string;
@@ -129,10 +136,15 @@ export const sendToConversation = async (
   };
 };
 
+/** Phases from which the provider cannot bring a cloud device online. */
+const UNWAKEABLE_PHASES: readonly ManagedDevicePhase[] = ['deleting', 'failed'];
+
 /**
  * The device a new conversation runs on: an id from `lh device list`, or
  * `local` for the device this CLI is connected as. It has to be online — a run
- * is never moved to another machine behind the caller's back.
+ * is never moved to another machine behind the caller's back — unless it is a
+ * sleeping cloud device, which the server wakes when it routes the run there,
+ * holding the run until the device is online.
  *
  * @throws with a message fit for the user when the device cannot be used
  */
@@ -140,7 +152,7 @@ const resolveTargetDevice = async (
   client: TrpcClient,
   device: string,
   { allowOffline = false }: { allowOffline?: boolean } = {},
-): Promise<{ deviceId: string; online: boolean }> => {
+): Promise<{ asleep: boolean; deviceId: string; online: boolean }> => {
   const deviceId = device === 'local' ? resolveLocalDeviceId() : device;
   if (!deviceId) {
     throw new Error(
@@ -150,20 +162,32 @@ const resolveTargetDevice = async (
 
   const devices = (await client.device.listDevices.query()) as {
     deviceId?: string;
+    identitySource?: string | null;
+    managedPhase?: ManagedDevicePhase;
     online?: boolean;
   }[];
   const matched = devices.find((candidate) => candidate.deviceId === deviceId);
   if (!matched) {
     throw new Error(`Device "${deviceId}" was not found. Check 'lh device list' and try again.`);
   }
-  if (!matched.online && !allowOffline) {
-    throw new Error(
-      device === 'local'
-        ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
-        : `Device "${deviceId}" is not online. Bring it online and try again.`,
-    );
+  if (matched.online) return { asleep: false, deviceId, online: true };
+
+  // A sleeping cloud device is not woken here: the server wakes it only once it
+  // has routed the run to it, after refusing what it would not run there (an
+  // agent fixed to another target), and with the run owner's own access.
+  if (isManagedCloudDevice(matched)) {
+    if (matched.managedPhase && UNWAKEABLE_PHASES.includes(matched.managedPhase)) {
+      throw new Error(`Cloud device "${deviceId}" is ${matched.managedPhase} and cannot be woken.`);
+    }
+    return { asleep: true, deviceId, online: false };
   }
-  return { deviceId, online: !!matched.online };
+  // A worktree turn is queued by the server and waits for its device.
+  if (allowOffline) return { asleep: false, deviceId, online: false };
+  throw new Error(
+    device === 'local'
+      ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
+      : `Device "${deviceId}" is not online. Bring it online and try again.`,
+  );
 };
 
 /**
@@ -203,6 +227,42 @@ const resolveWorktreeRepoType = async (
     .find((candidate) => candidate.deviceId === deviceId)
     ?.workingDirs?.find((dir) => dir.path === cwd);
   return known?.repoType === 'github' ? 'github' : 'git';
+};
+
+/** Tries of a worktree submit whose answer never arrived. */
+const WORKTREE_SUBMIT_ATTEMPTS = 3;
+/** Backoff step between those tries. */
+const WORKTREE_SUBMIT_RETRY_MS = 1000;
+
+/**
+ * Submit a worktree turn, retrying with the SAME ids when no answer arrives:
+ * the server keys the submit by them, so a retry of one that committed
+ * returns that conversation instead of opening a second one (and worktree).
+ * An answer from the server (a refusal) is final.
+ *
+ * @throws with a message fit for the user, naming the topic to check when the
+ * outcome stays unknown
+ */
+const submitWorktreeTurnOnce = async (
+  client: TrpcClient,
+  input: Record<string, any> & { topicId: string },
+): Promise<{ topic?: { id?: string } }> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return (await client.aiAgent.submitWorktreeTurn.mutate(input as any)) as {
+        topic?: { id?: string };
+      };
+    } catch (error) {
+      if ((error as { data?: { code?: string } }).data?.code) throw error;
+      if (attempt >= WORKTREE_SUBMIT_ATTEMPTS) {
+        throw new Error(
+          `No answer from the server for the new worktree conversation ${input.topicId} (${(error as Error).message}). It may have been opened: check 'lh topic view ${input.topicId}' before sending again.`,
+          { cause: error },
+        );
+      }
+      await sleep(WORKTREE_SUBMIT_RETRY_MS * attempt);
+    }
+  }
 };
 
 /**
@@ -268,12 +328,14 @@ export const sendToNewConversation = async (
     // Nobody is at the new conversation's composer to approve tool calls.
     userInterventionConfig: { approvalMode: 'headless' },
   };
-  let target: { deviceId: string; online: boolean } | undefined;
+  let deviceAsleep: string | undefined;
+  let target: { asleep: boolean; deviceId: string; online: boolean } | undefined;
   if (params.device) {
     // A worktree turn is queued by the server and waits for its device, so an
     // offline one is accepted there; any other run needs the device now.
     target = await resolveTargetDevice(client, params.device, { allowOffline: params.worktree });
     request.deviceId = target.deviceId;
+    if (target.asleep) deviceAsleep = target.deviceId;
     // The server refuses (nothing written) when the agent's effective execution
     // target would drop the device, instead of running the work elsewhere.
     request.requireDevice = true;
@@ -301,7 +363,7 @@ export const sendToNewConversation = async (
     // refused with nothing written, as `requireDevice` does for `execAgent`.
     const { appContext: _cwd, deviceId, requireDevice: _require, ...fields } = request;
     const repoType = await resolveWorktreeRepoType(client, deviceId, cwd);
-    const submitted = (await client.aiAgent.submitWorktreeTurn.mutate({
+    const input = {
       ...fields,
       assistantMessageId: generateEntityId('messages'),
       topicId: generateEntityId('topics'),
@@ -313,7 +375,8 @@ export const sendToNewConversation = async (
         repoType,
         sourcePath: cwd,
       },
-    } as any)) as { topic?: { id?: string } };
+    };
+    const submitted = await submitWorktreeTurnOnce(client, input);
     const topicId = submitted.topic?.id;
     if (!topicId) throw new Error(`Failed to open a new worktree conversation of ${agentId}.`);
 
@@ -326,6 +389,8 @@ export const sendToNewConversation = async (
         repository: cwd,
         ...(target && !target.online && { waitingForDevice: true }),
       },
+      // The worktree dispatch waits for a device but does not wake one.
+      ...(deviceAsleep && { deviceAsleep }),
     };
   }
 
@@ -344,6 +409,7 @@ export const sendToNewConversation = async (
   return {
     agentId,
     delivery: 'created',
+    ...(deviceAsleep && { deviceAsleep }),
     operationId: started.operationId,
     topicId: started.topicId,
   };
@@ -368,7 +434,7 @@ export const NEW_CONVERSATION_OPTIONS_HELP = {
   worktree:
     'Run the new conversation in a new git worktree of --cwd (on its own branch), created on --device before the agent starts',
   device:
-    'Device the new conversation runs on — an id from `lh device list`, or "local" for this machine; later turns stay on it',
+    'Device the new conversation runs on — an id from `lh device list`, or "local" for this machine; later turns stay on it. A sleeping cloud device is woken',
   title: 'Title of the new conversation (default: taken from the message)',
 };
 
@@ -396,7 +462,13 @@ export const reportConversationSend = async (
     console.log(
       `${pc.green('✓')} Opened ${pc.bold(result.topicId)}. The device creates a new git worktree of ${result.worktree.repository}${from} on its own branch; the agent starts in it once that is done.`,
     );
-    if (result.worktree.waitingForDevice) {
+    if (result.deviceAsleep) {
+      console.log(
+        pc.dim(
+          `Cloud device ${result.deviceAsleep} is asleep: this waits until it is woken ('lh device wake ${result.deviceAsleep}').`,
+        ),
+      );
+    } else if (result.worktree.waitingForDevice) {
       console.log(pc.dim('The device is offline: this waits until it comes back online.'));
     }
     console.log(
@@ -414,6 +486,13 @@ export const reportConversationSend = async (
         ? `${pc.green('✓')} Sent to ${pc.bold(result.topicId)}; its agent is working on it (operation ${pc.dim(result.operationId ?? 'n/a')}).`
         : `${pc.green('✓')} Sent to ${pc.bold(result.topicId)}; it is busy, so its agent takes the message right after the current turn.`,
   );
+  if (result.deviceAsleep) {
+    console.log(
+      pc.dim(
+        `Cloud device ${result.deviceAsleep} is asleep; it is woken when the run is routed to it, and the agent begins once it is online.`,
+      ),
+    );
+  }
   console.log(
     pc.dim(
       'The answer arrives in that conversation. If it replies to you, the reply wakes this one.',

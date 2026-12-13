@@ -42,6 +42,7 @@ import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 import type { ExecAgentInput } from './execSchemas';
 import {
   ClientRequestTriggerSchema,
+  ExecAgentExtensionsSchema,
   ExecAgentSchema,
   ExecAgentsSchema,
   ExecGroupAgentSchema,
@@ -60,6 +61,8 @@ const log = debug('lobe-server:ai-agent-router');
 const SubmitWorktreeTurnSchema = z.object({
   agentId: z.string().min(1),
   assistantMessageId: z.string().regex(entityIdPattern('messages')),
+  /** Deployment-specific parameters of the new topic; see `ExecAgentExtensionsSchema`. */
+  extensions: ExecAgentExtensionsSchema.optional(),
   fileIds: z.array(z.string()).optional(),
   mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
   /** The model the new topic pins instead of the agent's; see `ExecAgentFieldsSchema.model`. */
@@ -593,6 +596,8 @@ export const execRouter = router({
           autoStart,
           deviceId,
           existingMessageIds,
+          // A task that opens a topic carries its deployment parameters too.
+          extensions: task.extensions,
           parentMessageId,
           prompt,
           // When parentMessageId is provided, this is a regeneration/continue — skip user message creation

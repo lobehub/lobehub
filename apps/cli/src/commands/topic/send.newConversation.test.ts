@@ -9,7 +9,7 @@ const { client, mockGetTrpcClient, mockResolveLocalDeviceId } = vi.hoisted(() =>
   client: {
     agentSteerQueue: { append: { mutate: vi.fn() } },
     aiAgent: { execAgent: { mutate: vi.fn() }, submitWorktreeTurn: { mutate: vi.fn() } },
-    device: { listDevices: { query: vi.fn() } },
+    device: { listDevices: { query: vi.fn() }, wakeManagedDevice: { mutate: vi.fn() } },
     topic: { getTopicDetail: { query: vi.fn() } },
   },
   mockGetTrpcClient: vi.fn(),
@@ -19,6 +19,8 @@ const { client, mockGetTrpcClient, mockResolveLocalDeviceId } = vi.hoisted(() =>
 vi.mock('../../api/client', () => ({ getTrpcClient: mockGetTrpcClient }));
 vi.mock('../../api/workspaceRef', () => ({ resolveWorkspaceRef: vi.fn(async () => undefined) }));
 vi.mock('../../utils/device', () => ({ resolveLocalDeviceId: mockResolveLocalDeviceId }));
+// The worktree submit backs off between retries; no need to wait in tests.
+vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn(async () => undefined) }));
 
 const run = async (...args: string[]) => {
   const program = new Command();
@@ -51,6 +53,13 @@ describe('sending into a new conversation', () => {
     client.device.listDevices.query.mockResolvedValue([
       { deviceId: 'dev-mac', online: true },
       { deviceId: 'dev-off', online: false },
+      {
+        deviceId: 'dev-cloud',
+        identitySource: 'managed-cloud-device',
+        managedPhase: 'suspended',
+        online: false,
+        scope: 'personal',
+      },
     ]);
     mockResolveLocalDeviceId.mockReturnValue('dev-mac');
     logged = [];
@@ -159,6 +168,56 @@ describe('sending into a new conversation', () => {
     expect(exit).toHaveBeenCalledTimes(2);
     expect(errorLogged()).toContain('"dev-off" is not online');
     expect(errorLogged()).toContain('"dev-gone" was not found');
+  });
+
+  describe('a sleeping cloud device', () => {
+    it('opens the conversation on it and leaves the wake to the server', async () => {
+      await run('topic', 'send', '--new', '-c', 'Run the suite', '--device', 'dev-cloud', '--json');
+
+      // Woken by the server once it routes the run there, never before it
+      // refuses a run it would not send to the device.
+      expect(client.device.wakeManagedDevice.mutate).not.toHaveBeenCalled();
+      expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ deviceId: 'dev-cloud', requireDevice: true }),
+      );
+      expect(exit).not.toHaveBeenCalled();
+      expect(JSON.parse(logged[0])).toMatchObject({
+        delivery: 'created',
+        deviceAsleep: 'dev-cloud',
+        topicId: 'tpc-new',
+      });
+    });
+
+    it('says the device is asleep and starts with the run', async () => {
+      await run('message', 'send', '-c', 'Run the suite', '--device', 'dev-cloud');
+
+      expect(logged.join('\n')).toContain(
+        'dev-cloud is asleep; it is woken when the run is routed to it',
+      );
+    });
+
+    it('refuses a cloud device that cannot be woken', async () => {
+      client.device.listDevices.query.mockResolvedValue([
+        {
+          deviceId: 'dev-cloud',
+          identitySource: 'managed-cloud-device',
+          managedPhase: 'failed',
+          online: false,
+        },
+      ]);
+
+      await run('topic', 'send', '--new', '-c', 'x', '--device', 'dev-cloud');
+
+      expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(errorLogged()).toContain('is failed and cannot be woken');
+    });
+
+    it('marks nothing for a device that is already online', async () => {
+      await run('topic', 'send', '--new', '-c', 'x', '--device', 'dev-mac', '--json');
+
+      expect(JSON.parse(logged[0])).not.toHaveProperty('deviceAsleep');
+    });
   });
 
   // ROOT CAUSE:
@@ -367,9 +426,11 @@ describe('sending into a new conversation', () => {
       expect(client.aiAgent.submitWorktreeTurn.mutate).toHaveBeenCalledTimes(1);
     });
 
-    it('surfaces a refusal, such as an agent fixed to another device', async () => {
+    it('surfaces a refusal, such as an agent fixed to another device, without retrying', async () => {
       client.aiAgent.submitWorktreeTurn.mutate.mockRejectedValue(
-        new Error('The agent is fixed to another execution target.'),
+        Object.assign(new Error('The agent is fixed to another execution target.'), {
+          data: { code: 'PRECONDITION_FAILED' },
+        }),
       );
 
       await run(
@@ -387,6 +448,76 @@ describe('sending into a new conversation', () => {
 
       expect(exit).toHaveBeenCalledWith(1);
       expect(errorLogged()).toContain('fixed to another execution target');
+      expect(client.aiAgent.submitWorktreeTurn.mutate).toHaveBeenCalledTimes(1);
+    });
+
+    // ROOT CAUSE:
+    //
+    // A submit that committed but whose answer was lost was reported as a
+    // failure, and sending again minted new ids, so the server could not tell
+    // it was the same request and opened a second conversation and worktree.
+    it('retries a submit that got no answer with the same ids', async () => {
+      client.aiAgent.submitWorktreeTurn.mutate.mockRejectedValueOnce(new Error('fetch failed'));
+
+      await run(
+        'topic',
+        'send',
+        '--new',
+        '-c',
+        'x',
+        '--device',
+        'local',
+        '--cwd',
+        '/srv/app',
+        '--worktree',
+      );
+
+      const calls = client.aiAgent.submitWorktreeTurn.mutate.mock.calls;
+      expect(calls).toHaveLength(2);
+      expect(calls[1][0]).toEqual(calls[0][0]);
+      expect(exit).not.toHaveBeenCalled();
+    });
+
+    it('names the conversation to check when no answer ever arrives', async () => {
+      client.aiAgent.submitWorktreeTurn.mutate.mockRejectedValue(new Error('fetch failed'));
+
+      await run(
+        'topic',
+        'send',
+        '--new',
+        '-c',
+        'x',
+        '--device',
+        'local',
+        '--cwd',
+        '/srv/app',
+        '--worktree',
+      );
+
+      const { topicId } = client.aiAgent.submitWorktreeTurn.mutate.mock.calls[0][0];
+      expect(client.aiAgent.submitWorktreeTurn.mutate).toHaveBeenCalledTimes(3);
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(errorLogged()).toContain(`check 'lh topic view ${topicId}' before sending again`);
+    });
+
+    it('says a sleeping cloud device has to be woken for the worktree', async () => {
+      await run(
+        'topic',
+        'send',
+        '--new',
+        '-c',
+        'x',
+        '--device',
+        'dev-cloud',
+        '--cwd',
+        '/srv/app',
+        '--worktree',
+      );
+
+      expect(submitted().worktree.deviceId).toBe('dev-cloud');
+      expect(logged.join('\n')).toContain(
+        "is asleep: this waits until it is woken ('lh device wake dev-cloud')",
+      );
     });
 
     it('keeps --worktree and --base-branch off an existing conversation', async () => {
