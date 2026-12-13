@@ -52,6 +52,8 @@ export const topicRunStartedAtColumn = (db: LobeChatDatabase) => {
     .limit(1);
   const stampedStartedAt = sql`(${topics.metadata} ->> 'runStartedAt')::timestamptz`;
 
+  // No `IS [NOT] NULL` on the extracted value: with pg_search's bm25 index on
+  // `topics` that shape crashes the planner (see `jsonbNullTest.test.ts`).
   const markerOperationId = sql`${topics.metadata} -> 'runningOperation' ->> 'operationId'`;
   // Primary-key lookup of the one operation the marker names.
   const markerStartedAt = db
@@ -74,7 +76,7 @@ export const topicRunStartedAtColumn = (db: LobeChatDatabase) => {
 
   return sql<Date | null>`CASE
     WHEN ${topics.status} = 'running' THEN COALESCE((${operationStartedAt}), ${stampedStartedAt})
-    WHEN COALESCE(${topics.status}, 'active') = 'active' AND ${markerOperationId} IS NOT NULL THEN (${markerStartedAt})
+    WHEN COALESCE(${topics.status}, 'active') = 'active' AND COALESCE(${markerOperationId}, '') <> '' THEN (${markerStartedAt})
     ELSE NULL
   END`
     .mapWith(agentOperations.startedAt)
