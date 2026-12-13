@@ -287,8 +287,17 @@ export class GeneralChatAgent implements Agent {
         continue;
       }
 
-      // auto-run/headless bypass `required` policies, but never `always`
-      // (already handled above).
+      // A global `required` match is a rule a person may wave through. Auto-run
+      // is the user's own standing approval for it; a headless run has nobody
+      // to ask, so the call comes back as a blocked result (like `always`)
+      // instead of running unreviewed.
+      if (approvalMode === 'headless' && globalPolicy === 'required') {
+        toolsNeedingIntervention.push(toolCalling);
+        continue;
+      }
+
+      // auto-run/headless bypass per-tool `required` policies, but never
+      // `always` (already handled above).
       if (approvalMode === 'headless' || approvalMode === 'auto-run') {
         toolsToExecute.push(toolCalling);
         continue;
