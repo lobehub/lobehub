@@ -144,6 +144,11 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
         !request.disableLocalSystem
       )
         continue;
+      // The knowledge-base tool also creates and manages libraries, so an agent
+      // with none bound must still be able to activate it to make the first one.
+      // It stays out of the default set; search with no bound library reports
+      // an empty scope instead of reaching unrelated content.
+      if (id === KnowledgeBaseManifest.identifier) continue;
       if (!agentModeRules[id]) excludedIdentifiers.add(id);
     }
   }
