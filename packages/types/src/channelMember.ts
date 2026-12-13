@@ -57,4 +57,9 @@ export interface ChannelPublicMember {
   userId: string | null;
   userName: string | null;
   username: string | null;
+  /**
+   * Agent members only: the Agent's own word for working (`chatConfig.workingStatusText`), shown
+   * in place of the default working state; null when it sets none.
+   */
+  workingStatusText?: string | null;
 }
