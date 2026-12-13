@@ -76,7 +76,7 @@ const useTargetName = () => {
         return t('chat:heteroAgent.executionTarget.auto');
       }
       default: {
-        return t('settingAgent.envPage.modes.none.title');
+        return t('chat:heteroAgent.executionTarget.none');
       }
     }
   };
@@ -104,6 +104,11 @@ const ExecutionScopeBar = memo<ExecutionScopeBarProps>(({ agentId, effective, vi
   const { canEditDefault, canEditSelf, hasOverride, runSource, scope } = view;
   const fixed = view.policy === 'fixed';
   const defaultName = targetName(view.workspaceDefault);
+  const sourceLabel: Record<RunSource, string> = {
+    default: t('settingAgent.envScope.source.default'),
+    fixed: t('settingAgent.envScope.source.fixed'),
+    self: t('settingAgent.envScope.source.self'),
+  };
 
   const banner = (() => {
     if (scope === 'self') return { title: t('settingAgent.envScope.banner.self'), type: 'success' };
@@ -133,7 +138,7 @@ const ExecutionScopeBar = memo<ExecutionScopeBarProps>(({ agentId, effective, vi
         </Text>
         {runSource && (
           <Tag color={SOURCE_COLOR[runSource]} size={'small'} style={{ marginInlineStart: 'auto' }}>
-            {t(`settingAgent.envScope.source.${runSource}`)}
+            {sourceLabel[runSource]}
           </Tag>
         )}
       </div>
