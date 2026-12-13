@@ -37,6 +37,7 @@ import { resolveDeviceAccessPolicy } from '../deviceAccessPolicy';
 import type { AgentShareGate } from '../shareGate';
 import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../shareVisitorAbuseGuards';
 import type { InternalExecAgentParams } from '../types';
+import { resolveNewTopicExtensions } from './newTopicExtensions';
 import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
 import { withProjectSandboxFallback } from './projectOwnDevice';
 import { createUserTurnAnchor } from './resolveUserMessageParentId';
@@ -155,6 +156,8 @@ export interface TurnSetupInput {
   conversationAgentId: string;
   createdThreadId?: string;
   cronJobId?: string;
+  /** See `ExecAgentParams.extensions`. */
+  extensions?: Record<string, string>;
   externalOrigin?: InternalExecAgentParams['externalOrigin'];
   files?: InternalExecAgentParams['files'];
   /** Whether the turn @-mentions agents in a non-group conversation. */
@@ -294,6 +297,7 @@ export const setupTurn = async (
     cronJobId,
     webhookThread,
     openedByTopicId,
+    extensions,
     files,
     hasMentionedAgents,
     modelOverride,
@@ -475,6 +479,16 @@ export const setupTurn = async (
         await routeToProjectDirectory(projectDirectory);
       }
 
+      // Deployment parameters of the new topic, asked before it is written: a
+      // refusal leaves nothing behind.
+      const extensionMetadata = await resolveNewTopicExtensions({
+        agentId: resolvedAgentId,
+        deviceId: topicBoundDeviceId ?? undefined,
+        extensions,
+        heterogeneousType: heterogeneousProvider?.type,
+        userId: deps.userId,
+        workspaceId: deps.workspaceId,
+      });
       const openedBy = await resolveTopicOpenedBy(deps.topicModel, openedByTopicId);
       const metadata = buildNewTopicMetadata({
         appContext,
@@ -500,7 +514,11 @@ export const setupTurn = async (
       const metadataWithSnapshot = await withProjectSandbox(deps, {
         agentId: resolvedAgentId,
         hasDirectory: !!projectDirectory,
-        metadata: metadata || snapshot.metadata ? { ...metadata, ...snapshot.metadata } : undefined,
+        // The deployment's keys go first: keys the server sets itself win.
+        metadata:
+          metadata || snapshot.metadata || extensionMetadata
+            ? { ...extensionMetadata, ...metadata, ...snapshot.metadata }
+            : undefined,
         projectId: turnProjectId,
       });
       // Second argument: the id the client already rendered this topic under

@@ -14,6 +14,13 @@ import { agents, messages, topics, users } from '@/database/schemas';
 import { AgentRelayHopLimitError, MAX_AGENT_RELAY_HOPS } from '../../sourceAttribution';
 import { submitWorktreeTurn } from '../submitWorktreeTurn';
 
+const { mockResolveExecAgentExtensions } = vi.hoisted(() => ({
+  mockResolveExecAgentExtensions: vi.fn(async () => ({})),
+}));
+vi.mock('@/business/server/execAgentExtensions', () => ({
+  resolveExecAgentExtensions: mockResolveExecAgentExtensions,
+}));
+
 vi.mock('../precreatedTopic', () => ({
   resolvePrecreatedTopicSnapshot: async () => ({
     agentConfig: { agencyConfig: { executionTarget: 'auto' } },
@@ -167,6 +174,99 @@ describe('submitWorktreeTurn', () => {
       boundDeviceId: input.worktree.deviceId,
       deviceBindingPinned: true,
     });
+  });
+
+  it('creates the topic with the metadata its deployment parameters add', async () => {
+    mockResolveExecAgentExtensions.mockResolvedValueOnce({
+      topicMetadata: { heteroRunAccount: { accountId: 'plan-1', deviceId: 'dev_1' } },
+    } as any);
+    const input = { ...request(), extensions: { runAccount: 'plan-1' } };
+    await submitWorktreeTurn(deps, input);
+
+    expect(mockResolveExecAgentExtensions).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        agentId,
+        deviceId: 'dev_1',
+        extensions: { runAccount: 'plan-1' },
+        userId,
+      }),
+    );
+    expect((await topicModel.findById(input.topicId))?.metadata).toMatchObject({
+      boundDeviceId: 'dev_1',
+      heteroRunAccount: { accountId: 'plan-1', deviceId: 'dev_1' },
+    });
+  });
+
+  it('writes nothing when the deployment refuses its parameters', async () => {
+    mockResolveExecAgentExtensions.mockResolvedValueOnce({ refusal: 'Unknown account.' } as any);
+    const input = { ...request(), extensions: { runAccount: 'nope' } };
+
+    await expect(submitWorktreeTurn(deps, input)).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: 'Unknown account.',
+    });
+    expect(await topicModel.findById(input.topicId)).toBeUndefined();
+    expect(await messageModel.findById(input.userMessageId)).toBeUndefined();
+  });
+
+  // ROOT CAUSE:
+  //
+  // The deployment was asked again on a retry of a submit that had already
+  // committed (the response was lost). Its answer can change in between (an
+  // account used up), so the retry failed instead of returning the topic.
+  it('returns the committed topic on a retry without asking the deployment again', async () => {
+    mockResolveExecAgentExtensions.mockResolvedValueOnce({
+      topicMetadata: { heteroRunAccount: { accountId: 'plan-1', deviceId: 'dev_1' } },
+    } as any);
+    const input = { ...request(), extensions: { runAccount: 'plan-1' } };
+    await submitWorktreeTurn(deps, input);
+    mockResolveExecAgentExtensions.mockClear();
+    mockResolveExecAgentExtensions.mockResolvedValueOnce({ refusal: 'Account used up.' } as any);
+
+    await expect(submitWorktreeTurn(deps, input)).resolves.toMatchObject({
+      topic: { id: input.topicId },
+    });
+    expect(mockResolveExecAgentExtensions).not.toHaveBeenCalled();
+    expect((await topicModel.findById(input.topicId))?.metadata).toMatchObject({
+      heteroRunAccount: { accountId: 'plan-1', deviceId: 'dev_1' },
+    });
+    // The queued refusal was never used: drop it for the tests that follow.
+    mockResolveExecAgentExtensions.mockReset();
+    mockResolveExecAgentExtensions.mockResolvedValue({});
+  });
+
+  // ROOT CAUSE:
+  //
+  // The existence check that spared a retry the deployment ran outside the
+  // advisory lock, so two overlapping duplicate submits could both ask it and
+  // the second be refused although the first created the topic. (The test DB
+  // is one session, where the lock cannot block, so the order is asserted.)
+  it('asks the deployment only inside the locked submit', async () => {
+    const asked: boolean[] = [];
+    let inTransaction = false;
+    const transaction = db.transaction.bind(db);
+    const spy = vi.spyOn(db, 'transaction').mockImplementation((async (run: any) =>
+      transaction(async (tx: any) => {
+        inTransaction = true;
+        try {
+          return await run(tx);
+        } finally {
+          inTransaction = false;
+        }
+      })) as any);
+    const input = { ...request(), extensions: { runAccount: 'plan-1' } };
+    mockResolveExecAgentExtensions.mockImplementationOnce(async () => {
+      asked.push(inTransaction);
+      return {};
+    });
+
+    try {
+      await submitWorktreeTurn(deps, input);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(asked).toEqual([true]);
   });
 
   it('rolls back the topic when the first message cannot be inserted', async () => {

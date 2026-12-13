@@ -360,6 +360,13 @@ export interface ExecAgentParams {
   /** Optional existing message IDs to include in context */
   existingMessageIds?: string[];
   /**
+   * Deployment-specific parameters of the NEW topic this run opens
+   * (`lh topic send --new --ext key=value`), handed to the deployment's
+   * `resolveExecAgentExtensions` before the topic is written. The open-source
+   * build ignores them; so does a run that continues an existing topic.
+   */
+  extensions?: Record<string, string>;
+  /**
    * File IDs of already-uploaded attachments to attach to the new user message.
    * Resolved server-side via FileModel.findByIds into imageList / videoList / fileList.
    * Use this when files were uploaded separately via the file upload flow
