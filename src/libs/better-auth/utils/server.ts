@@ -16,3 +16,26 @@ export const parseSSOProviders = (providersEnv?: string): string[] => {
     .map((p) => p.trim())
     .filter(Boolean);
 };
+
+/**
+ * Resolve which SSO providers may be linked to an existing account without the provider
+ * confirming the email address.
+ *
+ * Better Auth links a sign-in to the existing user with the same email only when the provider
+ * reports that email as verified, unless the provider is listed here. Nothing is listed by
+ * default; operators opt providers in through `AUTH_TRUSTED_SSO_PROVIDERS`, and only providers
+ * that are also enabled in `AUTH_SSO_PROVIDERS` are kept.
+ *
+ * @param enabledProviders - Providers parsed from `AUTH_SSO_PROVIDERS`
+ * @param trustedProvidersEnv - Raw `AUTH_TRUSTED_SSO_PROVIDERS` value
+ */
+export const resolveTrustedSSOProviders = (
+  enabledProviders: string[],
+  trustedProvidersEnv?: string,
+): string[] => {
+  const enabled = new Set(enabledProviders);
+
+  return [...new Set(parseSSOProviders(trustedProvidersEnv))].filter((provider) =>
+    enabled.has(provider),
+  );
+};

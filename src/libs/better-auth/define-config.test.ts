@@ -5,6 +5,14 @@ const mocks = vi.hoisted(() => {
 
   return {
     appEnv: { APP_URL: 'https://example.com' },
+    authEnv: {
+      AUTH_DISABLE_EMAIL_PASSWORD: false,
+      AUTH_EMAIL_VERIFICATION: true,
+      AUTH_ENABLE_MAGIC_LINK: false,
+      AUTH_SECRET: 'test-secret',
+      AUTH_SSO_PROVIDERS: '',
+      AUTH_TRUSTED_SSO_PROVIDERS: undefined as string | undefined,
+    },
     authHandler,
     betterAuth: vi.fn((options) => ({ ...options, handler: authHandler })),
     clearMismatchedOIDCSession: vi.fn(),
@@ -82,13 +90,7 @@ vi.mock('@/envs/app', () => ({
 }));
 
 vi.mock('@/envs/auth', () => ({
-  authEnv: {
-    AUTH_DISABLE_EMAIL_PASSWORD: false,
-    AUTH_EMAIL_VERIFICATION: true,
-    AUTH_ENABLE_MAGIC_LINK: false,
-    AUTH_SECRET: 'test-secret',
-    AUTH_SSO_PROVIDERS: '',
-  },
+  authEnv: mocks.authEnv,
 }));
 
 vi.mock('@/libs/better-auth/email-templates', () => ({
@@ -114,10 +116,6 @@ vi.mock('@/libs/better-auth/utils/config', () => ({
   createSecondaryStorage: vi.fn(() => ({ id: 'secondary-storage' })),
   getPasskeyOrigins: vi.fn(() => ['https://example.com']),
   getTrustedOrigins: vi.fn(() => ['https://example.com']),
-}));
-
-vi.mock('@/libs/better-auth/utils/server', () => ({
-  parseSSOProviders: vi.fn(() => []),
 }));
 
 vi.mock('@/libs/oidc-provider/session-cleanup', () => ({
@@ -146,6 +144,8 @@ describe('defineConfig', () => {
     vi.clearAllMocks();
     vi.resetModules();
     mocks.appEnv.APP_URL = 'https://example.com';
+    mocks.authEnv.AUTH_SSO_PROVIDERS = '';
+    mocks.authEnv.AUTH_TRUSTED_SSO_PROVIDERS = undefined;
     process.env = { ...originalEnv, NODE_ENV: 'test' };
     delete process.env.HTTP_PROXY;
     delete process.env.http_proxy;
@@ -167,6 +167,31 @@ describe('defineConfig', () => {
     expect(options.advanced.database.joins).toBe(true);
     expect(options.advanced.database.generateId({ model: 'users' })).toBe('generated-user-id');
     expect(options.experimental).toBeUndefined();
+  });
+
+  describe('account linking', () => {
+    it('does not trust any enabled SSO provider by default', async () => {
+      mocks.authEnv.AUTH_SSO_PROVIDERS = 'google,github,keycloak';
+      const { defineConfig } = await import('./define-config');
+
+      defineConfig({ plugins: [] });
+
+      const options = mocks.betterAuth.mock.calls[0][0];
+      expect(options.account.accountLinking).toEqual(
+        expect.objectContaining({ enabled: true, trustedProviders: [] }),
+      );
+    });
+
+    it('trusts only the enabled providers the operator opts in', async () => {
+      mocks.authEnv.AUTH_SSO_PROVIDERS = 'google,github,keycloak';
+      mocks.authEnv.AUTH_TRUSTED_SSO_PROVIDERS = 'github,okta';
+      const { defineConfig } = await import('./define-config');
+
+      defineConfig({ plugins: [] });
+
+      const options = mocks.betterAuth.mock.calls[0][0];
+      expect(options.account.accountLinking.trustedProviders).toEqual(['github']);
+    });
   });
 
   it('should configure passkeys with the approved origins', async () => {
