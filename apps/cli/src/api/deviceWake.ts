@@ -61,6 +61,8 @@ export const requestDeviceWake = async (
     await wakeClient.device.wakeManagedDevice.mutate({ deviceId });
   } catch (error) {
     const message = (error as Error).message;
-    throw new Error(REFUSAL_MESSAGES[message] ?? `Could not wake "${deviceId}": ${message}`);
+    throw new Error(REFUSAL_MESSAGES[message] ?? `Could not wake "${deviceId}": ${message}`, {
+      cause: error,
+    });
   }
 };
