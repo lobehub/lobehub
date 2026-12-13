@@ -22,6 +22,7 @@ import {
   windowsToCalibrationIntervals,
 } from '@lobechat/heterogeneous-agents/quota';
 import type { QuotaAgentAvailability } from '@lobechat/types';
+import debug from 'debug';
 import pMap from 'p-map';
 
 import type { AccountIdentityInput, SafeAccount } from '@/database/models/agentQuota';
@@ -46,6 +47,8 @@ import {
 
 import { claudeModelPrice, codexModelPrice } from './pricing';
 import { resolveDeviceRowId } from './resolveDeviceRowId';
+
+const log = debug('lobe-server:agent-quota');
 
 const readQuotaWindowMetadata = (raw: Record<string, unknown> | null) => ({
   ...(typeof raw?.windowMinutes === 'number' &&
@@ -381,19 +384,30 @@ export class AgentQuotaService {
       reasoningTokens: params.usage.reasoning ?? null,
     };
 
+    const links = {
+      agentId: params.agentId ?? null,
+      messageId: params.messageId ?? null,
+      operationId: params.operationId ?? null,
+      topicId: params.topicId ?? null,
+    };
+
     try {
-      await this.ledger.append({
-        ...row,
-        agentId: params.agentId ?? null,
-        messageId: params.messageId ?? null,
-        operationId: params.operationId ?? null,
-        topicId: params.topicId ?? null,
-      });
+      // The client races the message batcher, and a linked row may since be
+      // deleted: `append` stores a link whose target is missing as NULL instead
+      // of failing the insert on its foreign key.
+      const [inserted] = await this.ledger.append({ ...row, ...links });
+      const dropped = inserted
+        ? (Object.keys(links) as (keyof typeof links)[]).filter(
+            (key) => links[key] && !inserted[key],
+          )
+        : [];
+      if (dropped.length > 0) {
+        log('recordUsage %s: stored without missing %s', externalEventId, dropped.join(', '));
+      }
     } catch {
-      // The provenance links are FK-checked and the client races the message
-      // batcher (or the row may since be deleted). The spend record itself is
-      // the valuable part — land it without the links (the message id survives
-      // inside externalEventId) rather than silently losing the turn.
+      // A linked row deleted between that check and the insert. The spend
+      // record itself is the valuable part — land it without the links (the
+      // message id survives inside externalEventId) rather than lose the turn.
       await this.ledger.append(row);
     }
   };
