@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { stat } from 'node:fs/promises';
+import path from 'node:path';
 
 /**
  * MCP Install Check (local system) — extracted from McpCtr so the controller
@@ -31,6 +33,9 @@ const PYTHON_MODULE_RE = /^[a-z_]\w*(?:\.[a-z_]\w*)*$/i;
 
 // Tokens that cmd.exe passes through literally: no spaces, quotes, `%`, `^`, `&`, `|`, `<`, `>`, `(`, `)` or `!`.
 const CMD_LITERAL_TOKEN_RE = /^[\w@./:=+~-]+$/;
+// Inside double quotes cmd.exe still expands `%var%` (and `!var!` with delayed expansion).
+const CMD_UNSAFE_IN_QUOTES_RE = /["!%]/;
+const WINDOWS_SHIM_EXTENSIONS = ['.cmd', '.bat'];
 
 const PROBE_TIMEOUT_MS = 30_000;
 const PYTHON_IMPORT_PROBE =
@@ -54,12 +59,36 @@ const execFileAsync = (
   });
 
 /**
+ * Find a `.cmd` / `.bat` file named `name` on PATH. Returns its absolute path so
+ * cmd.exe runs that file and never a cmd built-in with the same name.
+ */
+const findWindowsCmdShim = async (name: string): Promise<string | undefined> => {
+  const dirs = (process.env.PATH ?? '').split(path.win32.delimiter).filter(Boolean);
+
+  for (const dir of dirs) {
+    if (!path.win32.isAbsolute(dir)) continue;
+
+    for (const extension of WINDOWS_SHIM_EXTENSIONS) {
+      const candidate = path.win32.join(dir, `${name}${extension}`);
+      try {
+        if ((await stat(candidate)).isFile()) return candidate;
+      } catch {
+        // not here
+      }
+    }
+  }
+
+  return undefined;
+};
+
+/**
  * Run a program with an argv array, without a shell.
  *
  * On Windows, npm/npx and similar tools are `.cmd` shims, which cannot be
  * spawned directly. With `cmdShimOnWindows`, a program that is not found as an
- * executable is retried through `cmd.exe /d /s /c`, and only when every token is
- * a cmd-literal string, so nothing in it can be interpreted by cmd.exe.
+ * executable is retried only if a `.cmd` / `.bat` shim of that name exists on
+ * PATH: cmd.exe is then given the shim's absolute path (so cmd built-ins such as
+ * `mkdir` are never reached) and cmd-literal arguments only.
  */
 const runProgram = async (
   file: string,
@@ -71,11 +100,13 @@ const runProgram = async (
   } catch (error) {
     const notFound = (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
     if (!cmdShimOnWindows || process.platform !== 'win32' || !notFound) throw error;
+    if (![file, ...args].every((token) => CMD_LITERAL_TOKEN_RE.test(token))) throw error;
 
-    const tokens = [file, ...args];
-    if (!tokens.every((token) => CMD_LITERAL_TOKEN_RE.test(token))) throw error;
+    const shim = await findWindowsCmdShim(file);
+    if (!shim || CMD_UNSAFE_IN_QUOTES_RE.test(shim)) throw error;
 
-    return execFileAsync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', tokens.join(' ')], {
+    const command = [`"${shim}"`, ...args].join(' ');
+    return execFileAsync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], {
       windowsVerbatimArguments: true,
     });
   }

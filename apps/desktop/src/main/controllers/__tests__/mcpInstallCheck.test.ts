@@ -1,4 +1,5 @@
 import { exec, execFile } from 'node:child_process';
+import { stat } from 'node:fs/promises';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +14,20 @@ vi.mock('node:child_process', () => ({
   exec: vi.fn(),
   execFile: vi.fn(),
 }));
+
+vi.mock('node:fs/promises', () => ({
+  stat: vi.fn(),
+}));
+
+const statMock = vi.mocked(stat) as unknown as ReturnType<typeof vi.fn>;
+
+/** Pretend these absolute paths exist as files; everything else is missing. */
+const existingFiles = (files: string[]) => {
+  statMock.mockImplementation(async (file: string) => {
+    if (files.includes(file)) return { isFile: () => true };
+    throw Object.assign(new Error(`ENOENT: ${file}`), { code: 'ENOENT' });
+  });
+};
 
 type ExecFileCallback = (error: Error | null, stdout: string, stderr: string) => void;
 
@@ -39,13 +54,20 @@ const calledArgv = () =>
 const originalPlatform = process.platform;
 
 describe('mcpInstallCheck', () => {
+  const originalEnv = { ComSpec: process.env.ComSpec, PATH: process.env.PATH };
+
   beforeEach(() => {
     vi.clearAllMocks();
+    existingFiles([]);
     Object.defineProperty(process, 'platform', { value: 'darwin' });
   });
 
   afterEach(() => {
     Object.defineProperty(process, 'platform', { value: originalPlatform });
+    for (const [key, value] of Object.entries(originalEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   });
 
   describe('parseVersionCheckCommand', () => {
@@ -132,10 +154,11 @@ describe('mcpInstallCheck', () => {
       expect(calledArgv()).toEqual([['node', '--version']]);
     });
 
-    it('retries a Windows .cmd shim through cmd.exe /d /s /c with literal tokens', async () => {
+    it('retries a Windows .cmd shim on PATH through cmd.exe by its absolute path', async () => {
       Object.defineProperty(process, 'platform', { value: 'win32' });
-      const comSpec = process.env.ComSpec;
       process.env.ComSpec = 'C:\\Windows\\System32\\cmd.exe';
+      process.env.PATH = 'C:\\Windows\\System32;C:\\Program Files\\nodejs';
+      existingFiles(['C:\\Program Files\\nodejs\\npx.cmd']);
       execFileMock.mockImplementation(
         (file: string, _args: string[], _options: unknown, cb: ExecFileCallback) => {
           if (file === 'npx') {
@@ -144,21 +167,30 @@ describe('mcpInstallCheck', () => {
         },
       );
 
-      try {
-        const result = await checkSystemDependency({ checkCommand: 'npx --version', name: 'npx' });
+      const result = await checkSystemDependency({ checkCommand: 'npx --version', name: 'npx' });
 
-        expect(result).toMatchObject({ installed: true });
-        expect(execFileMock).toHaveBeenLastCalledWith(
-          'C:\\Windows\\System32\\cmd.exe',
-          ['/d', '/s', '/c', 'npx --version'],
-          expect.objectContaining({ windowsVerbatimArguments: true }),
-          expect.any(Function),
-        );
-      } finally {
-        if (comSpec === undefined) delete process.env.ComSpec;
-        else process.env.ComSpec = comSpec;
-      }
+      expect(result).toMatchObject({ installed: true });
+      expect(execFileMock).toHaveBeenLastCalledWith(
+        'C:\\Windows\\System32\\cmd.exe',
+        ['/d', '/s', '/c', '""C:\\Program Files\\nodejs\\npx.cmd" --version"'],
+        expect.objectContaining({ windowsVerbatimArguments: true }),
+        expect.any(Function),
+      );
     });
+
+    it.each(['mkdir --version', 'rmdir version', 'del -v'])(
+      'never hands cmd built-ins to cmd.exe on Windows (%s)',
+      async (checkCommand) => {
+        Object.defineProperty(process, 'platform', { value: 'win32' });
+        process.env.PATH = 'C:\\Windows\\System32';
+        respondWith({});
+
+        const result = await checkSystemDependency({ checkCommand, name: 'tool' });
+
+        expect(result).toMatchObject({ installed: false, meetRequirement: false });
+        expect(calledArgv()).toEqual([checkCommand.split(' ')]);
+      },
+    );
 
     it('does not fall back to cmd.exe outside Windows', async () => {
       respondWith({});
