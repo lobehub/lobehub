@@ -57,6 +57,7 @@ describe('S3', () => {
     mockS3ClientSend = vi.fn();
     (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
       return {
+        middlewareStack: { add: vi.fn() },
         send: mockS3ClientSend,
       };
     });
@@ -147,7 +148,11 @@ describe('S3', () => {
       (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function (config: {
         endpoint: string;
       }) {
-        return { endpoint: config.endpoint, send: vi.fn().mockResolvedValue({}) };
+        return {
+          endpoint: config.endpoint,
+          middlewareStack: { add: vi.fn() },
+          send: vi.fn().mockResolvedValue({}),
+        };
       });
     });
 
@@ -196,6 +201,7 @@ describe('FileS3', () => {
     mockS3ClientSend = vi.fn();
     (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
       return {
+        middlewareStack: { add: vi.fn() },
         send: mockS3ClientSend,
       };
     });

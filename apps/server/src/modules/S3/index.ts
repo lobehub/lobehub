@@ -19,6 +19,8 @@ import { z } from 'zod';
 import { fileEnv } from '@/envs/file';
 import { YEAR } from '@/utils/units';
 
+import { addContentMd5ToDeleteObjects } from './contentMd5';
+
 export const fileSchema = z.object({
   Key: z.string(),
   LastModified: z.date(),
@@ -108,8 +110,8 @@ export class S3 {
     this.bucket = options?.bucket;
     this.setAcl = options?.setAcl || false;
 
-    const createClient = (clientEndpoint: string) =>
-      new S3Client({
+    const createClient = (clientEndpoint: string) => {
+      const client = new S3Client({
         credentials: {
           accessKeyId,
           secretAccessKey,
@@ -121,6 +123,9 @@ export class S3 {
         requestChecksumCalculation: 'WHEN_REQUIRED',
         responseChecksumValidation: 'WHEN_REQUIRED',
       });
+      addContentMd5ToDeleteObjects(client);
+      return client;
+    };
 
     const internalEndpoint = options?.internalEndpoint;
     this.presignClient = createClient(endpoint);
