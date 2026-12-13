@@ -5,6 +5,7 @@ import { Client, type PublishRequest, type PublishResponse, Receiver } from '@up
 import { Client as WorkflowClient, type TriggerOptions } from '@upstash/workflow';
 import debug from 'debug';
 
+import { qstashEndpoint } from './endpoint';
 import { verifyInternalCallback } from './internalSignature';
 
 const log = debug('lobe-server:qstash');
@@ -16,19 +17,6 @@ const headers = {
     'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
   }),
 };
-
-/**
- * QStash endpoint override shared by every client in this module.
- *
- * Trigger, serve and cancellation clients must resolve the endpoint identically: a run created
- * through one endpoint has its step continuations published by another client, and stays at
- * `RUN_STARTED` with only the `init` step done when they disagree. See #16636 / #15497.
- *
- * NOTICE: the SDK reads `baseUrl`; a `url` key on the client config is ignored.
- */
-export const qstashEndpoint = process.env.QSTASH_URL
-  ? { baseUrl: process.env.QSTASH_URL }
-  : {};
 
 const normalizeLabel = (label?: string | string[]): string | undefined =>
   Array.isArray(label) ? label.join(',') : label;

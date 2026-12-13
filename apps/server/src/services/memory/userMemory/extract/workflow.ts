@@ -8,7 +8,8 @@ import {
 } from '@/database/models/asyncTask';
 import { asyncTasks } from '@/database/schemas';
 import { getServerDB } from '@/database/server';
-import { OtelWorkflowClient, qstashEndpoint } from '@/libs/qstash';
+import { OtelWorkflowClient } from '@/libs/qstash';
+import { qstashEndpoint } from '@/libs/qstash/endpoint';
 import { parseMemoryExtractionConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import {
   AsyncTaskError,

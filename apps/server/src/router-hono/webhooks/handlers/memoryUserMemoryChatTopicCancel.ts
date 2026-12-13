@@ -18,7 +18,7 @@ import {
 } from '@/database/models/asyncTask';
 import { asyncTasks } from '@/database/schemas';
 import { getServerDB } from '@/database/server';
-import { qstashEndpoint } from '@/libs/qstash';
+import { qstashEndpoint } from '@/libs/qstash/endpoint';
 
 const cancelPayloadSchema = z.object({
   // Optional human-readable cancellation reason.

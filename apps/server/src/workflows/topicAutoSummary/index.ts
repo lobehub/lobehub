@@ -2,7 +2,8 @@ import type { FlowControl } from '@upstash/qstash';
 import type { Client } from '@upstash/workflow';
 
 import { appEnv } from '@/envs/app';
-import { OtelWorkflowClient, qstashEndpoint } from '@/libs/qstash';
+import { OtelWorkflowClient } from '@/libs/qstash';
+import { qstashEndpoint } from '@/libs/qstash/endpoint';
 
 import type { DispatchTopicAutoSummaryPayload, ExecuteTopicAutoSummaryPayload } from './types';
 

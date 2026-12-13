@@ -1,4 +1,5 @@
-import { OtelQstashClient, qstashEndpoint } from '@/libs/qstash';
+import { OtelQstashClient } from '@/libs/qstash';
+import { qstashEndpoint } from '@/libs/qstash/endpoint';
 import { parseMemoryExtractionConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 
 const { upstashWorkflowExtraHeaders } = parseMemoryExtractionConfig();
