@@ -710,7 +710,7 @@ describe('fileRouter', () => {
 
     it('should run business upload check and file creation in the same transaction', async () => {
       // A reservation-less pathname with no stored object behind it.
-      mockFileServiceGetFileMetadata.mockRejectedValue(new Error('NotFound'));
+      mockFileServiceGetFileMetadata.mockRejectedValue({ name: 'NotFound' });
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
@@ -835,7 +835,7 @@ describe('fileRouter', () => {
 
     it('should pass workspace context into business upload check', async () => {
       // A reservation-less pathname with no stored object behind it.
-      mockFileServiceGetFileMetadata.mockRejectedValue(new Error('NotFound'));
+      mockFileServiceGetFileMetadata.mockRejectedValue({ name: 'NotFound' });
       ({ caller } = createCallerWithCtx({ workspaceId: 'workspace-1' }));
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });

@@ -59,6 +59,9 @@ const upload = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+/** What S3 reports for a key with no object behind it. */
+const missingObject = () => Object.assign(new Error('NotFound'), { name: 'NotFound' });
+
 const caller = () =>
   uploadRouter.createCaller({ userId: 'user-1' } as Parameters<
     typeof uploadRouter.createCaller
@@ -150,7 +153,7 @@ describe('uploadRouter.createFile for a stored object outside an upload session'
 
     it('files a pathname with no stored object behind it', async () => {
       mocks.checkHash.mockResolvedValue({ isExist: false });
-      mocks.getFileMetadata.mockRejectedValue(new Error('NotFound'));
+      mocks.getFileMetadata.mockRejectedValue(missingObject());
 
       await caller().createFile(upload({ url: 'files/missing.txt' }));
 
@@ -160,6 +163,34 @@ describe('uploadRouter.createFile for a stored object outside an upload session'
       );
       expect(mocks.create).toHaveBeenCalledWith(
         expect.objectContaining({ size: 100, url: 'files/missing.txt' }),
+        true,
+        mocks.transaction,
+      );
+    });
+
+    it('rejects a pathname whose stored object could not be probed', async () => {
+      mocks.checkHash.mockResolvedValue({ isExist: false });
+      mocks.getFileMetadata.mockRejectedValue(
+        Object.assign(new Error('Access Denied'), { name: 'AccessDenied' }),
+      );
+
+      await expect(caller().createFile(upload())).rejects.toMatchObject({
+        code: 'INTERNAL_SERVER_ERROR',
+      });
+
+      expect(mocks.create).not.toHaveBeenCalled();
+    });
+
+    it('files an external URL, which is not a storage key', async () => {
+      mocks.checkHash.mockResolvedValue({ isExist: false });
+      mocks.getFileMetadata.mockRejectedValue(
+        Object.assign(new Error('Access Denied'), { name: 'AccessDenied' }),
+      );
+
+      await caller().createFile(upload({ url: 'https://example.com/report.pdf' }));
+
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({ url: 'https://example.com/report.pdf' }),
         true,
         mocks.transaction,
       );
@@ -222,7 +253,7 @@ describe('uploadRouter.createFile for a stored object outside an upload session'
 
     it('rejects a negative declared size for a pathname with no stored object', async () => {
       mocks.checkHash.mockResolvedValue({ isExist: false });
-      mocks.getFileMetadata.mockRejectedValue(new Error('NotFound'));
+      mocks.getFileMetadata.mockRejectedValue(missingObject());
 
       await expect(caller().createFile(upload({ size: -1 }))).rejects.toThrow(
         'File size cannot be negative',

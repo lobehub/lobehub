@@ -12,6 +12,7 @@ import { router } from '@/libs/trpc/lambda';
 import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
 import type { FileService } from '@/server/services/file';
 import { downloadRemoteImage } from '@/server/services/file/downloadRemoteImage';
+import { isMissingObject } from '@/server/services/fileUploadReservation';
 import {
   FileSource,
   stripAgentShareFileProvenance,
@@ -234,8 +235,17 @@ export const uploadRouter = router({
           const { contentLength } = await ctx.fileService.getFileMetadata(input.url);
           isStored = true;
           if (contentLength >= 1) actualSize = contentLength;
-        } catch {
-          // Compatibility path for clients that uploaded before reservations were introduced.
+        } catch (error) {
+          // Compatibility path for clients that uploaded before reservations were introduced,
+          // and for external URLs, which are not storage keys. Any other failed probe leaves it
+          // unknown whether the object exists, so it cannot be filed yet.
+          if (!isMissingObject(error) && !/^https?:\/\//i.test(input.url)) {
+            throw new TRPCError({
+              cause: error,
+              code: 'INTERNAL_SERVER_ERROR',
+              message: 'Failed to verify the uploaded file',
+            });
+          }
         }
 
         // Outside an active upload session, a stored object can only be filed under the hash it
