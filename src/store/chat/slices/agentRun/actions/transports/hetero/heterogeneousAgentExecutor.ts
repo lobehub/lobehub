@@ -2308,18 +2308,12 @@ export const executeHeterogeneousAgent = async (
       // `/goal` and the viewed Tasks page reach a hetero agent as instructions.
       agentSystemContext: withHeteroContext(heterogeneousProvider.systemContext, message, context),
       contextSelections,
-      // The same ids `sendPrompt` below hands the spawn for its `LOBEHUB_*` env.
-      identity: {
-        agentId: context.agentId,
-        topicId: context.topicId,
-        workspaceId,
-      },
+      identity: { ...context, workspaceId },
       pageSelections,
       // Only a Codex edit-and-resend topic starts with copied history but no native
       // session; every other fresh session (new topic, cwd-change reset) starts without replay.
       previousConversation:
-        !resumeSessionId &&
-        !replayTranscript &&
+        !(resumeSessionId || replayTranscript) &&
         getTopicMetadataById(get(), context.topicId ?? undefined)?.editedFrom
           ? buildEditedTopicPreviousConversation(replaySource, assistantMessageId)
           : undefined,
