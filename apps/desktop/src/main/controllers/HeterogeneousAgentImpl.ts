@@ -191,6 +191,8 @@ import {
 } from './heterogeneousAgentSession';
 import { appendLoopbackNoProxy, buildInheritedSpawnEnv } from './heterogeneousAgentSpawnEnv';
 import {
+  cancelSteeredMessage,
+  type CancelSteerParams,
   steerAgentSession,
   type SteerSessionParams,
   type SteerSessionResult,
@@ -2941,6 +2943,10 @@ export default class HeterogeneousAgentCtr {
   /** Deliver a message into the session's running turn (Follow-up behavior: Steer). */
   steerSession(params: SteerSessionParams): Promise<SteerSessionResult> {
     return steerAgentSession(this.sessions.get(params.sessionId), params, this.fileCacheDir);
+  }
+
+  cancelSteer(params: CancelSteerParams) {
+    return cancelSteeredMessage(this.sessions.get(params.sessionId), params);
   }
 
   async cancelSession(params: CancelSessionParams): Promise<void> {

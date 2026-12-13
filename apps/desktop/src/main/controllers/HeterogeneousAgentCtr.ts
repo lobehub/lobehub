@@ -199,6 +199,11 @@ export default class HeterogeneousAgentCtr extends ControllerModule {
   }
 
   @IpcMethod()
+  async cancelSteer(...args: Parameters<Implementation['cancelSteer']>) {
+    return (await this.getImplementation()).cancelSteer(...args);
+  }
+
+  @IpcMethod()
   async cancelSession(...args: Parameters<Implementation['cancelSession']>) {
     return (await this.getImplementation()).cancelSession(...args);
   }
