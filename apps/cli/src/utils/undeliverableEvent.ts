@@ -3,7 +3,8 @@ import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 import type { RequestFailure } from '../api/httpFailure';
 
 /** Ids and discriminators: the server needs them to place the event, and they are never the problem. */
-const STRUCTURAL_KEY = /^(id|type|chunkType|phase|snapshotMode|identifier|apiName|role|status|model|provider)$|Id$|Type$/;
+const STRUCTURAL_KEY =
+  /^(id|type|chunkType|phase|snapshotMode|identifier|apiName|role|status|model|provider)$|Id$|Type$/;
 
 /** Fields that carry the agent's output; replaced however short they are. */
 const CONTENT_KEYS = new Set([

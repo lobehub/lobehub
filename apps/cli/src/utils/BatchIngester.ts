@@ -344,7 +344,10 @@ export class BatchIngester {
       } catch (error) {
         if (error instanceof IngestTerminalError) throw error;
         const failure = describeRequestFailure(error);
-        await this.sendWithRetry([toUndeliverablePlaceholder(item.event, failure)], ISOLATED_RETRIES);
+        await this.sendWithRetry(
+          [toUndeliverablePlaceholder(item.event, failure)],
+          ISOLATED_RETRIES,
+        );
         log.warn(
           `Replaced a ${item.event.type} event (${item.size} bytes) the server would not take with a note: ${failure.summary}`,
         );
