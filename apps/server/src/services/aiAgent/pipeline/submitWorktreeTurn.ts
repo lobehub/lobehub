@@ -1,4 +1,5 @@
 import type {
+  AgentSenderMetadata,
   ComposerUserMessage,
   FirstSendWorktree,
   WorkingDirConfig,
@@ -16,7 +17,9 @@ import { agentOperations } from '@/database/schemas/agentOperations';
 import { issueWorktreeReceipt } from '@/server/services/worktreeCleanup/receipt';
 import { toTitleText } from '@/utils/markdownToTxt';
 
+import { assertAgentRelayHop } from '../sourceAttribution';
 import type { InternalExecAgentParams } from '../types';
+import { resolveTopicOpenedBy } from './newTopicMetadata';
 import { type PrecreatedTopicDeps, resolvePrecreatedTopicSnapshot } from './precreatedTopic';
 import { resolveTurnProjectId } from './topicProject';
 
@@ -27,6 +30,8 @@ export interface SubmitWorktreeTurnInput {
   mentionedAgents?: InternalExecAgentParams['mentionedAgents'];
   /** The model the topic pins instead of the agent's (a conversation continued in a new topic). */
   model?: string;
+  /** The conversation this topic is opened from, recorded as `metadata.openedBy`. */
+  openedByTopicId?: string;
   projectId?: string;
   projectWorkingDirectoryId?: string;
   prompt: string;
@@ -34,11 +39,28 @@ export interface SubmitWorktreeTurnInput {
   provider?: string;
   selectedSkillIds?: string[];
   selectedToolIds?: string[];
+  /**
+   * The launching agent's operation (agent → agent): the user message carries
+   * that agent as `metadata.agentSender`, as an `execAgent` send does.
+   */
+  sourceOperationId?: string;
+  /** Title of the topic; without it the topic is named after the prompt. */
+  title?: string;
   topicId: string;
+  /** What initiated the run; defaults to `chat`. */
+  trigger?: string;
   userInterventionConfig?: InternalExecAgentParams['userInterventionConfig'];
   userMessage?: ComposerUserMessage;
   userMessageId: string;
   worktree: FirstSendWorktree;
+}
+
+export interface SubmitWorktreeTurnDeps extends PrecreatedTopicDeps {
+  /** `AiAgentService.resolveSourceAgentSnapshot`: the sender of an agent → agent send. */
+  resolveAgentSender?: (
+    agentId: string,
+    sourceOperationId?: string,
+  ) => Promise<AgentSenderMetadata | undefined>;
 }
 
 export type WorktreeTurnJob = Pick<
@@ -52,13 +74,15 @@ export type WorktreeTurnJob = Pick<
 > & {
   checkout?: WorkingDirConfig;
   deviceWorkspaceId?: string;
+  /** The run's trigger; absent on jobs saved before it was recorded (`chat`). */
+  trigger?: string;
   userMessageId: string;
   worktree: FirstSendWorktree & { branch?: string; ownerNonce?: string; ownerToken?: string };
 };
 
 /** Persist the conversation, first message and dispatch reservation together. */
 export const submitWorktreeTurn = async (
-  deps: PrecreatedTopicDeps,
+  deps: SubmitWorktreeTurnDeps,
   input: SubmitWorktreeTurnInput,
 ) => {
   const { db, userId, workspaceId } = deps;
@@ -106,6 +130,20 @@ export const submitWorktreeTurn = async (
     });
   }
 
+  // Agent → agent attribution and relay bound, as an `execAgent` send applies them.
+  const agentSender = input.sourceOperationId
+    ? await deps.resolveAgentSender?.(agentId, input.sourceOperationId)
+    : undefined;
+  assertAgentRelayHop(agentSender);
+  const openedBy = await resolveTopicOpenedBy(
+    new TopicModel(db, userId, workspaceId),
+    input.openedByTopicId,
+  );
+  const trigger = input.trigger ?? RequestTrigger.Chat;
+  const messageTrigger = Object.values(RequestTrigger).includes(trigger as RequestTrigger)
+    ? (trigger as RequestTrigger)
+    : undefined;
+
   const now = new Date();
   const at = now.toISOString();
   const operationId = `op_worktree_${topicId}`;
@@ -125,6 +163,7 @@ export const submitWorktreeTurn = async (
     mentionedAgents: input.mentionedAgents,
     selectedSkillIds: input.selectedSkillIds,
     selectedToolIds: input.selectedToolIds,
+    ...(input.trigger && { trigger }),
     userInterventionConfig: input.userInterventionConfig,
     userMessageId,
     worktree: {
@@ -133,7 +172,7 @@ export const submitWorktreeTurn = async (
       ownerToken: receipt?.token,
     },
   };
-  const title = toTitleText(prompt).slice(0, 50);
+  const title = input.title ?? toTitleText(prompt).slice(0, 50);
 
   return db.transaction(async (tx) => {
     // The client keeps these ids when retrying an ambiguous HTTP response.
@@ -160,13 +199,14 @@ export const submitWorktreeTurn = async (
           ...snapshot.metadata,
           boundDeviceId: worktree.deviceId,
           deviceBindingPinned: true,
+          ...(openedBy && { openedBy }),
           scheduledRun,
         },
         projectId,
         projectWorkingDirectoryId: directory?.id,
         status: 'scheduled',
         title,
-        trigger: RequestTrigger.Chat,
+        trigger,
       },
       topicId,
     );
@@ -176,7 +216,11 @@ export const submitWorktreeTurn = async (
         content: prompt,
         editorData: userMessage?.editorData,
         files: fileIds,
-        metadata: { ...userMessage?.metadata, trigger: RequestTrigger.Chat },
+        metadata: {
+          ...userMessage?.metadata,
+          ...(agentSender && { agentSender }),
+          ...(messageTrigger && { trigger: messageTrigger }),
+        },
         role: 'user',
         topicId,
       },
@@ -188,7 +232,7 @@ export const submitWorktreeTurn = async (
       metadata: { firstSendWorktree: job },
       status: 'idle',
       topicId,
-      trigger: RequestTrigger.Chat,
+      trigger,
       userId,
       workspaceId,
     });
