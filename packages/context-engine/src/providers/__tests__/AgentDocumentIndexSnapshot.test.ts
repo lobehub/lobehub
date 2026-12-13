@@ -80,7 +80,6 @@ const runTurn = async (
   const result = await new MessagesEngine({
     agentDocumentChanges: agentDocumentChangesByMessage(snapshot),
     agentDocuments: agentDocumentsFromSnapshot(docs, snapshot),
-    enableSystemDate: false,
     ...history,
     messages,
     model: 'claude-sonnet-5-5',
@@ -111,7 +110,6 @@ describe('agent-document index snapshot', () => {
     // Rendered from the live documents, turn 2 rewrites the index at the front.
     const live = await new MessagesEngine({
       agentDocuments: [report(14_100, at(0, 20)), notes(), plan()],
-      enableSystemDate: false,
       messages: turn2,
       model: 'claude-sonnet-5-5',
       provider: 'anthropic',

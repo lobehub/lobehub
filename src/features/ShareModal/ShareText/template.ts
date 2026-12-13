@@ -1,8 +1,8 @@
 import { isCallSubAgentCall, stripSubAgentReference } from '@lobechat/builtin-tool-lobe-agent';
 import { type UIChatMessage } from '@lobechat/types';
 
-import { LOADING_FLAT } from '@/const/message';
 import { normalizeThinkTags, processWithArtifact } from '@/features/Conversation/utils/markdown';
+import { excludeLoadingPlaceholders } from '@/features/ShareModal/excludeLoadingPlaceholders';
 import { type FieldType } from '@/features/ShareModal/ShareText/type';
 
 interface MarkdownParams extends FieldType {
@@ -26,8 +26,7 @@ export const generateMarkdown = ({
     parts.push('````md', systemRole, '````', '');
   }
 
-  const filteredMessages = messages
-    .filter((m) => m.content !== LOADING_FLAT)
+  const filteredMessages = excludeLoadingPlaceholders(messages)
     .filter((m) => (!includeUser ? m.role !== 'user' : true))
     .filter((m) => (!includeTool ? m.role !== 'tool' : true))
     .map((message) => ({

@@ -124,7 +124,18 @@ const gatherTopicReferences = async (
   // Client-side preprocessing may already have injected the references.
   if (contains(request.messages, ['topic_reference_context'])) return undefined;
   if (!providers.findTopic) return undefined;
-  const { findTopic, listTopicMessages } = providers;
+  const { findTopic: lookupTopic, listTopicMessages } = providers;
+  // Both callbacks below ask for the same referenced topic; the host checks
+  // the user may view it, so look each one up once.
+  const lookups = new Map<string, ReturnType<typeof lookupTopic>>();
+  const findTopic = (topicId: string) => {
+    let pending = lookups.get(topicId);
+    if (!pending) {
+      pending = lookupTopic(topicId);
+      lookups.set(topicId, pending);
+    }
+    return pending;
+  };
 
   return attempt('topicReferences', () =>
     resolveTopicReferences(

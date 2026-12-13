@@ -41,7 +41,6 @@ const build = (id: string, messages: UIChatMessage[], manifests: LobeToolManifes
     systemRole: 'Persona',
     model: 'gpt-6.1-sol',
     provider: 'openai',
-    enableSystemDate: false,
     capabilities: { isCanUseFC: () => true },
     contextReplay: { invocationId: id },
     toolsConfig: {

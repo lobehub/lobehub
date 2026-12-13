@@ -16,6 +16,14 @@ import type {
 
 const execFileAsync = promisify(execFile);
 
+/**
+ * `git worktree add` writes the whole working tree, which on a large repo with
+ * a cold cache (or a busy disk) can take ~30s on its own. The server waits
+ * longer than this (`addGitWorktree` in the device gateway), so the device's
+ * own answer arrives before the server gives up.
+ */
+const ADD_WORKTREE_TIMEOUT_MS = 60_000;
+
 const normalizeBranchRef = (ref: string): string =>
   ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref;
 
@@ -238,7 +246,7 @@ export const addGitWorktree = async (payload: {
         worktreePath,
         ...(startPoint ? [await qualifyStartPoint(dirPath, startPoint)] : []),
       ],
-      { cwd: dirPath, timeout: 30_000 },
+      { cwd: dirPath, timeout: ADD_WORKTREE_TIMEOUT_MS },
     );
     // The receipt is what lets this conversation clean the worktree up later;
     // without it a later cleanup refuses, so report it as part of the add.

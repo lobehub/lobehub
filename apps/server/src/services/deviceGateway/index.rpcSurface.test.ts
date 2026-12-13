@@ -245,7 +245,7 @@ const cases: RpcCase[] = [
     payload: { method: 'removeGitWorktree', params: { path: '/p', worktreePath: '/w' } },
   },
   {
-    address: address(30_000),
+    address: address(75_000),
     call: (g) => g.addGitWorktree({ ...base, branch: 'b', path: '/p', worktreePath: '/w' }),
     failure: errorResult('Add worktree failed'),
     name: 'addGitWorktree',
@@ -255,7 +255,7 @@ const cases: RpcCase[] = [
     },
   },
   {
-    address: address(30_000),
+    address: address(75_000),
     call: (g) =>
       g.addGitWorktree({ ...base, branch: 'b', path: '/p', startPoint: 's', worktreePath: '/w' }),
     failure: errorResult('Add worktree failed'),

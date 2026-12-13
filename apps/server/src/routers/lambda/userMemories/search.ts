@@ -26,6 +26,7 @@ import {
   resolveMemorySearchTopK,
 } from '@/server/services/memory/userMemory/searchParams';
 
+import { assertCanViewTopicTargets } from '../_helpers/conversationResourceGuard';
 import type { MemoryEffort } from './procedures';
 import { memorySearchProcedure, normalizeMemoryEffort } from './procedures';
 import { rethrowCandidateSearchError } from './utils';
@@ -109,6 +110,12 @@ export const searchRouter = router({
         console.info('[dev] skip retrieveMemoryForTopic (DEV_DISABLE_AUTO_MEMORY=1)');
         return EMPTY_SEARCH_RESULT;
       }
+
+      // The topic's user messages become the query, echoed in `appliedQueries`.
+      await assertCanViewTopicTargets(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        [input.topicId],
+      );
 
       try {
         // Get concatenated user messages for this topic

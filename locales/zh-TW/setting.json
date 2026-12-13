@@ -4882,7 +4882,7 @@
   "workspaceSetting.devices.online": "在線",
   "workspaceSetting.devices.orConnectOwn": "或連接您自己的伺服器",
   "workspaceSetting.devices.readonlyHint": "只有註冊此裝置的成員或工作區擁有者可以重新命名或移除它。",
-  "workspaceSetting.devices.readonlyHintManaged": "只有註冊此裝置的成員、工作區擁有者或管理員可以重新命名或移除它。",
+  "workspaceSetting.devices.readonlyHintPublic": "只有註冊此裝置的成員、工作區擁有者或管理員可以重新命名或移除它。",
   "workspaceSetting.devices.sections.own": "自架裝置",
   "workspaceSetting.devices.unknownEnroller": "未知成員",
   "workspaceSetting.group.admin": "管理",

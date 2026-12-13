@@ -16,6 +16,7 @@ import {
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
+import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
@@ -44,6 +45,7 @@ import {
 } from '@/server/services/heterogeneousAgent/operationPrincipal';
 import { resolveHeteroRunShareVisitor } from '@/server/services/heterogeneousAgent/shareVisitor';
 import { HeteroToolBridge, HeteroToolBridgeError } from '@/server/services/heteroToolBridge';
+import { SteerQueueUnavailableError } from '@/server/services/redis/steerQueue';
 
 import { assertCanUseOperationAgent, resolveHeteroTopicWorkspace } from './guards';
 import {
@@ -245,6 +247,19 @@ type WaitHeteroSteerAnswer = {
 /** How often a `waitHeteroSteer` poll re-checks the queue while it holds the request. */
 const HETERO_STEER_CHECK_MS = 1500;
 
+/**
+ * Swallow a {@link SteerQueueUnavailableError} so the poll waits out an open
+ * Redis circuit instead of failing: the step sent no command, so nothing is in
+ * doubt. A follow-up batch a take had already drained stays leased and comes
+ * back when the lease lapses, as after a failed poll; a control claim never
+ * raises this error. Any other failure (a command that failed after it was
+ * sent, whose outcome is unknown) still fails the poll.
+ */
+const waitOutSteerQueueOutage = (error: unknown, operationId: string, step: string) => {
+  if (!(error instanceof SteerQueueUnavailableError)) throw error;
+  log('[%s] waitHeteroSteer: %s skipped, Redis unavailable', operationId, step);
+};
+
 /** Sleep `ms`, or less when `signal` aborts first. */
 const waitOrAbort = (ms: number, signal: AbortSignal | undefined) =>
   new Promise<void>((resolve) => {
@@ -294,6 +309,9 @@ const authorizeOperationCallback = async (
     });
   } catch (error) {
     if (!(error instanceof HeteroOperationPrincipalError)) throw error;
+    // A run that already ended is an expected answer to a late callback, not a
+    // fault: keep it out of the error log.
+    if (error.status === 409) markSilentTRPCErrorLog(error);
     throw new TRPCError({
       cause: error,
       code: error.status === 401 ? 'UNAUTHORIZED' : error.status === 409 ? 'CONFLICT' : 'FORBIDDEN',
@@ -767,7 +785,15 @@ export const heteroRouter = router({
         ? { threadId: operation.threadId ?? null, topicId: operation.topicId!, userId: ctx.userId }
         : undefined;
 
-      if (scope) await renewHeteroSteers(operationId);
+      // Leases last minutes, far longer than an open circuit: a poll that
+      // cannot renew them leaves that to the next one.
+      if (scope) {
+        try {
+          await renewHeteroSteers(operationId);
+        } catch (error) {
+          waitOutSteerQueueOutage(error, operationId, 'renew');
+        }
+      }
       // A follow-up sent in Queue mode is left to the run end, with what follows
       // it; the owner's setting, for one sent without its own, is read once per poll.
       const resolveMode = createFollowUpModeResolver(ctx.serverDB, ctx.userId);
@@ -791,14 +817,19 @@ export const heteroRouter = router({
         const head =
           scope && !holdSteer ? await headEntryFollowUpMode(scope, operationId) : undefined;
         if (scope && !holdSteer && (await resolveMode(head ?? 'setting')) === 'steer') {
-          const message = await takeHeteroSteer(storeCtx, {
-            acceptsImageAttachments,
-            acceptsImages,
-            agentId: operation.agentId,
-            operationId,
-            resolveMode,
-            scope,
-          });
+          let message: Awaited<ReturnType<typeof takeHeteroSteer>> = undefined;
+          try {
+            message = await takeHeteroSteer(storeCtx, {
+              acceptsImageAttachments,
+              acceptsImages,
+              agentId: operation.agentId,
+              operationId,
+              resolveMode,
+              scope,
+            });
+          } catch (error) {
+            waitOutSteerQueueOutage(error, operationId, 'take');
+          }
           if (message) return answer(message);
         }
         if (Date.now() + HETERO_STEER_CHECK_MS > deadline) return answer(null);

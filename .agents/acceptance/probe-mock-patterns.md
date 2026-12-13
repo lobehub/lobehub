@@ -2111,7 +2111,8 @@ for this worktree and assuming the app will follow. The desktop app is a thin
 client — `BackendProxyProtocolManager` proxies `app://renderer/trpc/*` to whatever
 `dataSyncConfig.remoteServerUrl` the seeded login snapshot carries, which is the
 port an _earlier_ run allocated. The mismatch surfaces as `app-probe.sh server-auth`
-returning **502** (proxy reached nothing), not as an auth error. And once the port
+returning **500** with an `X-Proxy-Error` header (proxy reached nothing; 502
+before lobehub#24964), not as an auth error. And once the port
 matches, the snapshot's OAuth tokens are usually expired anyway — the app shows
 「登录已过期」 and `server-auth` returns **401**, while `auth` still reports
 `isSignedIn: true` from renderer state alone.
@@ -2128,7 +2129,7 @@ It must be `SERVER_PORT=`, not `PORT=`. The last line of `cmd_dev_next` is
 `exec pnpm exec next dev -p "$SERVER_PORT"`, and `SERVER_PORT` falls back to the
 ports-file allocation only when it is not passed explicitly. `PORT=` is exported but
 never reaches `-p`, so the server still comes up on the ports-file port: the log
-looks entirely normal and only BackendProxy keeps returning 502.
+looks entirely normal and only BackendProxy keeps returning 500 (`X-Proxy-Error`).
 
 For the expired login, do **not** drive the OAuth flow. The proxy forwards the
 Electron session's cookies alongside its `Oidc-Auth` header, and the server accepts
@@ -2171,7 +2172,8 @@ loading shell once, so reload once before probing (see L-S8). Gate on
 **applies-to:** surface=electron · runtime=any · phase=auth, env
 
 **Situation:** starting the Electron surface inside a worktree to verify a pure
-frontend change; the renderer looks fine, but `app-probe.sh server-auth` returns 502
+frontend change; the renderer looks fine, but `app-probe.sh server-auth` returns 500
+(`X-Proxy-Error`; 502 on older builds)
 and `isUserStateInit` stays false (UI gated on it — the Labs section, for instance —
 silently does not render, so the store state reads as "set but not taking effect").
 

@@ -2,6 +2,7 @@ import type { SandboxStorageClaim } from '@lobechat/builtin-tool-cloud-sandbox';
 import { getLegacyDisabledBuiltinToolIds } from '@lobechat/builtin-tools';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getLegacyDisabledBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
+import { buildSentAt } from '@lobechat/prompts';
 import type { AgentSenderMetadata, ExecAgentResult, UserInterventionConfig } from '@lobechat/types';
 import {
   agentShareFileAccessScope,
@@ -37,6 +38,7 @@ import { approvedCredentialReferences } from '@/server/services/managedDeviceCre
 import type { MarketService } from '@/server/services/market';
 
 import { createRunFacts, type RunFacts } from '../runFacts';
+import { resolveSentAt } from '../sentAt';
 import { applyShareGateToAgentConfig } from '../shareGate';
 import { resolveShareAutoAgentGrants } from '../shareGate/autoGrants';
 import { assertAgentRelayHop } from '../sourceAttribution';
@@ -182,6 +184,8 @@ export const execAgentTurn = async (
     suppressUserMessage,
     ephemeralUserMessage,
   } = params;
+  // The moment this turn was sent, stamped on its user message as `sentAt`.
+  const sentAtClock = params.sentAt ?? new Date();
 
   // Agent Share visitor runs execute under the CREATOR's credentials but are
   // approved by the VISITOR: granting a tool grants its normal approval
@@ -536,6 +540,20 @@ export const execAgentTurn = async (
   // injected separately via `initialContext.mentionedAgents` below.
   const hasMentionedAgents = !appContext?.groupId && !!mentionedAgents?.length;
 
+  // One reader for the facts that cannot change within this turn, so the
+  // send window asks the routed device and the user's row once each.
+  const runFacts = createRunFacts({
+    db: deps.db,
+    userId: deps.userId,
+    workspaceId: deps.workspaceId,
+  });
+  // When the user sent this turn, in the timezone of whoever is conversing (a
+  // share visitor's own, not the creator's). An eval attempt is sent at its
+  // case clock, in the case timezone.
+  const sentAt = evalContext?.sessionDate
+    ? Promise.resolve(buildSentAt(new Date(evalContext.sessionDate), evalContext.timezone ?? 'UTC'))
+    : resolveSentAt(() => runFacts.userSettings(shareGate?.visitorUserId), sentAtClock);
+
   // Stage 3 + shared turn setup — topic creation/reuse (with the pinned
   // model), device-access policy, hetero detection, attachment ingestion, and
   // the persisted user/assistant rows (see `pipeline/turnSetup`).
@@ -588,6 +606,7 @@ export const execAgentTurn = async (
         runFromHistory,
         selectedSkillIds,
         selectedToolIds,
+        sentAt,
         shareGate,
         sourceDeviceId,
         steer,
@@ -615,13 +634,6 @@ export const execAgentTurn = async (
   // (`pipeline/*`). Built after the turn rows exist so every stage sees the
   // persisted anchors; `agentConfig` stays the same mutable object so stage
   // systemRole appends remain visible to `createOperation` below.
-  // One reader for the facts that cannot change within this turn, so the
-  // send window asks the routed device and the user's row once each.
-  const runFacts = createRunFacts({
-    db: deps.db,
-    userId: deps.userId,
-    workspaceId: deps.workspaceId,
-  });
 
   const runContext: ExecRunContext = {
     agentConfig,

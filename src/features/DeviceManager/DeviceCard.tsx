@@ -8,7 +8,6 @@ import {
   confirmModal,
   createStaticStyles,
   cssVar,
-  cx,
   DropdownMenu,
   Flexbox,
   Icon,
@@ -47,7 +46,6 @@ import { useDeviceMetricSeries } from './DeviceHealth/shared';
 import UsageMeter, { UsageMeterGroup, UsageMeterSkeleton } from './DeviceHealth/UsageMeter';
 import { latestUsageView } from './DeviceHealth/viewState';
 import { getDeviceIcon, getPlatformLabel } from './getDeviceIcon';
-import ManagedDeviceBadge from './ManagedDeviceBadge';
 import { getManagedDeviceStatus, presenceDotColor } from './managedDeviceStatus';
 import { openShareDeviceModal } from './ShareDeviceModal';
 import { useCanEditDevice } from './useCanEditDevice';
@@ -119,10 +117,6 @@ const styles = createStaticStyles(({ css }) => ({
     color: ${cssVar.colorTextSecondary};
 
     background: ${cssVar.colorFillTertiary};
-  `,
-  iconTileCloud: css`
-    color: ${cssVar.colorInfoText};
-    background: ${cssVar.colorInfoBg};
   `,
   infoGrid: css`
     display: grid;
@@ -222,13 +216,14 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
     });
 
   // Only persisted workspace rows carry a visibility to toggle — ghosts
-  // (unregistered) and personal devices don't. The toggle is enroller-only
-  //: an owner demoting another member's public device would
-  // move it into that member's private list, appropriating their data. The
-  // server rejects non-enroller writes as the backstop.
+  // (unregistered) and personal devices don't. The enroller may toggle both
+  // ways; a workspace owner / admin manages a PUBLIC device with the enroller's
+  // rights (`canEdit`), so they may pull it back to private — it returns to
+  // the enroller's private list. The server enforces the same rule.
   const isEnroller = !!currentUserId && device.enroller?.userId === currentUserId;
+  const canToggleVisibility = isEnroller || (device.visibility === 'public' && canEdit);
   const visibilityItems =
-    device.scope === 'workspace' && device.registered && isEnroller
+    device.scope === 'workspace' && device.registered && canToggleVisibility
       ? device.visibility === 'private'
         ? [
             {
@@ -301,7 +296,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
     >
       <Flexbox className={styles.body} gap={20}>
         <Flexbox horizontal align={'flex-start'} gap={16}>
-          <div className={cx(styles.iconTile, isManaged && styles.iconTileCloud)}>
+          <div className={styles.iconTile}>
             {isManaged ? (
               <Icon icon={CloudIcon} size={ICON_SIZE.xl} />
             ) : (
@@ -334,7 +329,6 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
                   #{idFragment}
                 </Text>
               )}
-              {isManaged && <ManagedDeviceBadge />}
               {isCurrent && <Tag size={'small'}>{t('devices.currentBadge')}</Tag>}
               {device.scope === 'workspace' && device.sharedFromPersonal && (
                 // Member-shared machine (vs directly enrolled infra) — mirrors the

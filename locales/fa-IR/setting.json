@@ -4882,7 +4882,7 @@
   "workspaceSetting.devices.online": "آنلاین",
   "workspaceSetting.devices.orConnectOwn": "یا سرور خودتان را متصل کنید",
   "workspaceSetting.devices.readonlyHint": "فقط عضوی که این دستگاه را ثبت کرده یا مالک فضای کاری می‌تواند آن را تغییر نام دهد یا حذف کند.",
-  "workspaceSetting.devices.readonlyHintManaged": "فقط عضوی که این دستگاه را ثبت کرده، مالک فضای کاری یا مدیر می‌تواند آن را تغییر نام دهد یا حذف کند.",
+  "workspaceSetting.devices.readonlyHintPublic": "فقط عضوی که این دستگاه را ثبت کرده، مالک فضای کاری یا مدیر می‌تواند آن را تغییر نام دهد یا حذف کند.",
   "workspaceSetting.devices.sections.own": "دستگاه‌های خودمیزبان",
   "workspaceSetting.devices.unknownEnroller": "یک عضو ناشناس",
   "workspaceSetting.group.admin": "مدیر",

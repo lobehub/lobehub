@@ -100,6 +100,24 @@ export interface FinalizeParams {
   state: any;
 }
 
+/** The partial this invocation accumulates, kept in memory between steps. */
+interface CachedPartial {
+  /** The partial's CE pool index, built on first use. */
+  cePool?: CePoolState;
+  /**
+   * UTF-8 JSON of `partial.steps[i]`, filled up to the last upload. A step is
+   * never changed once appended, so each upload serializes only the steps added
+   * since the previous one. Serializing the whole partial instead blocked the
+   * event loop for seconds per step on runs with hundreds of steps. `finalize`
+   * edits steps and clears this.
+   */
+  encodedSteps?: Buffer[];
+  operationId: string;
+  partial: Partial<ExecutionSnapshot>;
+}
+
+const JSON_COMMA = Buffer.from(',');
+
 /**
  * Encapsulates per-operation trace snapshot accumulation and finalization.
  *
@@ -119,12 +137,7 @@ export class OperationTraceRecorder {
    * Measured in production (Tempo, 75 steps): ~570ms GET + ~960ms PUT per step,
    * on the critical path between two steps of an inlined run.
    */
-  private cached: {
-    /** The partial's CE pool index, built on first use. */
-    cePool?: CePoolState;
-    operationId: string;
-    partial: Partial<ExecutionSnapshot>;
-  } | null = null;
+  private cached: CachedPartial | null = null;
 
   /** In-flight upload, if any. Never rejects — `drainSaves` logs and continues. */
   private pendingSave: Promise<void> | undefined;
@@ -220,13 +233,17 @@ export class OperationTraceRecorder {
     while (this.dirty) {
       this.dirty = false;
 
-      const partial = this.cached?.operationId === operationId ? this.cached.partial : undefined;
-      if (!partial) return;
+      const cached = this.cached?.operationId === operationId ? this.cached : undefined;
+      if (!cached) return;
+      const { partial } = cached;
 
       const abort = new AbortController();
       this.saveAbort = abort;
       try {
-        await this.store!.savePartial(operationId, partial, { signal: abort.signal });
+        await this.store!.savePartial(operationId, partial, {
+          encoded: this.encodePartial(cached),
+          signal: abort.signal,
+        });
       } catch (e) {
         // Matches the previous behaviour: a failed partial upload degrades the
         // trace, it never fails the step that produced it. An abort lands here
@@ -238,6 +255,32 @@ export class OperationTraceRecorder {
     }
   }
 
+  /**
+   * The partial as UTF-8 JSON, serializing only the steps not encoded yet. The
+   * header (startedAt, model, provider) is a few scalars and is redone each time.
+   * Joining the encoded steps is a memory copy, not a walk over the step objects.
+   */
+  private encodePartial(cached: CachedPartial): Buffer {
+    const steps = cached.partial.steps ?? [];
+    if (!cached.encodedSteps || cached.encodedSteps.length > steps.length) {
+      cached.encodedSteps = [];
+    }
+    const encodedSteps = cached.encodedSteps;
+    for (let i = encodedSteps.length; i < steps.length; i++) {
+      encodedSteps.push(Buffer.from(JSON.stringify(steps[i]) ?? 'null'));
+    }
+
+    const { steps: _steps, ...header } = cached.partial;
+    const headerJson = JSON.stringify(header);
+    const parts: Buffer[] = [Buffer.from('{"steps":[')];
+    for (const [i, step] of encodedSteps.entries()) {
+      if (i > 0) parts.push(JSON_COMMA);
+      parts.push(step);
+    }
+    parts.push(Buffer.from(headerJson === '{}' ? ']}' : `],${headerJson.slice(1)}`));
+    return Buffer.concat(parts);
+  }
+
   async finalize(operationId: string, params: FinalizeParams): Promise<void> {
     if (!this.store) return;
 
@@ -246,6 +289,8 @@ export class OperationTraceRecorder {
       // object we are about to finalize, and `removePartial` below must not
       // race an upload that would resurrect the partial afterwards.
       await this.flushPartial();
+      // The steps are edited below; their cached JSON would go stale.
+      if (this.cached) this.cached.encodedSteps = undefined;
 
       const partial =
         this.cached?.operationId === operationId

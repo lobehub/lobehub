@@ -36,7 +36,7 @@ export interface ObjectTarget extends ModelTarget {
 /**
  * Runtime statuses that describe the caller's request (budget, quota, input),
  * kept as they are. Others — provider auth, outages and the runtime's own 4xx
- * codes such as 471 — are the provider's problem and answer 502.
+ * codes such as 471 — are the provider's problem and answer 500 `upstream_error`.
  */
 const CALLER_STATUSES = new Set([400, 402, 413, 422, 429]);
 
@@ -57,7 +57,7 @@ const pickString = (value: unknown) =>
 /**
  * A model-runtime failure (`{ errorType, error }`) or a raw provider error as an
  * API error: budget / quota / input refusals keep their status (402 / 429 /
- * 400…), anything else answers 502 with the provider's reason.
+ * 400…), anything else answers 500 `upstream_error` with the provider's reason.
  */
 const toApiError = (error: unknown): unknown => {
   if (error instanceof ApiException || !error || typeof error !== 'object') return error;
@@ -83,7 +83,7 @@ const toApiError = (error: unknown): unknown => {
   const label = typeof errorType === 'string' ? `${errorType}: ${reason}` : reason;
   if (status && CALLER_STATUSES.has(status))
     return new ApiException(status as 400, codeForStatus(status), label);
-  return new ApiException(502, 'upstream_error', `Model provider error (${label})`);
+  return new ApiException(500, 'upstream_error', `Model provider error (${label})`);
 };
 
 /**

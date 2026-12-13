@@ -17,6 +17,10 @@ vi.mock('@/envs/app', () => ({
   },
 }));
 
+const auth = vi.hoisted(() => ({ OIDC_ISSUER_ORIGIN: undefined as string | undefined }));
+
+vi.mock('@/envs/auth', () => ({ authEnv: auth }));
+
 vi.mock('next/headers', () => ({
   cookies: vi.fn(),
 }));
@@ -88,6 +92,27 @@ describe('OIDC HTTP adapter', () => {
         'x-forwarded-host': 'example.com',
         'x-forwarded-proto': 'https',
       });
+    });
+
+    it('pins the host to the issuer origin when it is not APP_URL', async () => {
+      auth.OIDC_ISSUER_ORIGIN = 'https://id.example.com';
+      try {
+        const request = new Request('https://example.com/oidc/token', {
+          headers: { host: 'example.com' },
+          method: 'POST',
+        }) as unknown as NextRequest;
+
+        const { createNodeRequest } = await import('./http-adapter');
+        const nodeRequest = await createNodeRequest(request);
+
+        expect(nodeRequest.headers).toMatchObject({
+          'host': 'id.example.com',
+          'x-forwarded-host': 'id.example.com',
+          'x-forwarded-proto': 'https',
+        });
+      } finally {
+        auth.OIDC_ISSUER_ORIGIN = undefined;
+      }
     });
 
     it('passes POST bodies through as a readable Node stream without pre-parsing', async () => {

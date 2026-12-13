@@ -1,6 +1,6 @@
 import { MessagesEngine } from '@lobechat/context-engine';
 import type { UIChatMessage } from '@lobechat/types';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 
 import { buildDefaultAnthropicPayload } from '../../../../model-runtime/src/core/protocols/anthropicMessages/payload';
 
@@ -14,19 +14,25 @@ const withoutMarkers = (value: unknown): unknown =>
           : child,
     ),
   );
-afterEach(() => vi.useRealTimers());
-it('serializes a date update after all parallel tool results and preserves earlier wire input', async () => {
-  vi.useFakeTimers();
-  vi.setSystemTime(new Date('2026-11-25T15:59:00Z'));
+it('serializes a state update after all parallel tool results and preserves earlier wire input', async () => {
   const user = { id: 'u1', role: 'user', content: 'read both' } as UIChatMessage;
   const base = {
     model: 'claude-sonnet-4-5',
     provider: 'anthropic',
     systemRole: 'role',
-    timezone: 'Asia/Singapore',
   };
+  const withDir = (dir: string) => ({
+    toolsConfig: {
+      tools: ['test'],
+      manifests: [
+        { identifier: 'test', api: [], systemRole: 'directory: {{dir}}', type: 'builtin' as const },
+      ],
+    },
+    variableGenerators: { dir: () => dir },
+  });
   const first = await new MessagesEngine({
     ...base,
+    ...withDir('/old'),
     messages: [user],
     contextReplay: { invocationId: 'a1' },
   }).process();
@@ -34,7 +40,6 @@ it('serializes a date update after all parallel tool results and preserves earli
     model: base.model,
     messages: first.messages,
   });
-  vi.setSystemTime(new Date('2026-11-25T16:01:00Z'));
   const assistant = {
     id: 'a1',
     role: 'assistant',
@@ -44,6 +49,7 @@ it('serializes a date update after all parallel tool results and preserves earli
   } as UIChatMessage;
   const second = await new MessagesEngine({
     ...base,
+    ...withDir('/new'),
     contextReplay: { invocationId: 'a2' },
     messages: [
       user,
@@ -67,8 +73,8 @@ it('serializes a date update after all parallel tool results and preserves earli
   expect(
     blocks.filter((part) => part.type === 'tool_result').map((part) => part.tool_use_id),
   ).toEqual(['c1', 'c2']);
-  const dateMessageIndex = wire.messages.findIndex((message) =>
-    JSON.stringify(message.content).includes('2026-11-26'),
+  const updateIndex = wire.messages.findIndex((message) =>
+    JSON.stringify(message.content).includes('/new'),
   );
-  expect(dateMessageIndex).toBeGreaterThan(wire.messages.indexOf(results));
+  expect(updateIndex).toBeGreaterThan(wire.messages.indexOf(results));
 });

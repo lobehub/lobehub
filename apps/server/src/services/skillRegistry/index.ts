@@ -1,3 +1,4 @@
+import { buildSkillUrl } from '@lobechat/builtin-tool-skills';
 import { buildAgentSkillIdentifier } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { agents, workspaceMembers } from '@lobechat/database/schemas';
@@ -8,11 +9,14 @@ import pMap from 'p-map';
 
 import {
   AgentSkillRegistryModel,
+  type OwnedSkillWithAgent,
   type RegistrySkill,
   type SkillPackage,
   type SkillVersionSummary,
 } from '@/database/models/agentSkillRegistry';
+import { WorkspaceModel } from '@/database/models/workspace';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
+import { appEnv } from '@/envs/app';
 import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
 import { renderSkillIndexContent, validateSkillName } from '../skillManagement/frontmatter';
@@ -210,6 +214,9 @@ export class SkillRegistryService {
     return this.model.listOwned(agentId);
   };
 
+  /** Every agent-owned skill the caller can see, across the agents they can read. */
+  listAllAgentSkills = async (): Promise<OwnedSkillWithAgent[]> => this.model.listAllOwned();
+
   getAgentSkill = async (
     agentId: string,
     target: { id?: string; name?: string },
@@ -239,6 +246,43 @@ export class SkillRegistryService {
   };
 
   /** Creates an agent's own skill, `SKILL.md` and files together, at version 1. */
+  /**
+   * The skill's own page, `/:workspaceSlug?/skills/:id`. Best effort: without
+   * the app origin, or a workspace whose slug cannot be read, there is none.
+   */
+  buildSkillPageUrl = async (id: string): Promise<string | undefined> => {
+    let origin: string | undefined;
+    try {
+      origin = appEnv.APP_URL;
+    } catch {
+      origin = process.env.APP_URL;
+    }
+    if (!origin) return undefined;
+    if (!this.workspaceId) return buildSkillUrl(origin, id);
+
+    try {
+      const workspace = await new WorkspaceModel(this.db, this.userId).findById(this.workspaceId);
+      return workspace?.slug
+        ? buildSkillUrl(origin, id, { workspaceSlug: workspace.slug })
+        : undefined;
+    } catch (error) {
+      console.error('[SkillRegistryService] Failed to resolve workspace slug:', error);
+      return undefined;
+    }
+  };
+
+  /**
+   * Finds which agent owns a skill, for links that carry only the skill id
+   * (`/skills/:id`). Reading it takes reading that agent, as {@link getAgentSkill}.
+   */
+  locateAgentSkill = async (id: string): Promise<{ agentId: string; id: string; name: string }> => {
+    const skill = await this.model.findOwnedById(id);
+    if (!skill?.ownerAgentId)
+      throw new SkillRegistryError('NOT_FOUND', `No agent owns a skill ${id}.`);
+    await this.resolveAgent(skill.ownerAgentId);
+    return { agentId: skill.ownerAgentId, id: skill.id, name: skill.name };
+  };
+
   createAgentSkill = async (params: {
     agentId: string;
     body: string;
@@ -322,6 +366,13 @@ export class SkillRegistryService {
       throw new SkillRegistryError(
         'INVALID',
         'Nothing to update: pass body, description or files.',
+      );
+    // A write from a conversation must say why the version exists: the history
+    // is where the next run learns what changed and why.
+    if (params.origin?.kind === 'agent' && !params.note?.trim())
+      throw new SkillRegistryError(
+        'INVALID',
+        'A skill update needs a note: one line on why this version exists.',
       );
 
     const upserts = params.files?.upsert ?? [];

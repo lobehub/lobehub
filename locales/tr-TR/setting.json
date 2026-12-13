@@ -4882,7 +4882,7 @@
   "workspaceSetting.devices.online": "Çevrimiçi",
   "workspaceSetting.devices.orConnectOwn": "Veya kendi sunucunuzu bağlayın",
   "workspaceSetting.devices.readonlyHint": "Bu cihazı yeniden adlandırma veya kaldırma işlemini yalnızca cihazı kaydeden üye veya bir çalışma alanı sahibi yapabilir.",
-  "workspaceSetting.devices.readonlyHintManaged": "Bu cihazı yalnızca cihazı kaydeden üye, bir çalışma alanı sahibi veya bir yönetici yeniden adlandırabilir ya da kaldırabilir.",
+  "workspaceSetting.devices.readonlyHintPublic": "Bu cihazı yalnızca cihazı kaydeden üye, bir çalışma alanı sahibi veya bir yönetici yeniden adlandırabilir ya da kaldırabilir.",
   "workspaceSetting.devices.sections.own": "Kendi sunucunuzda barındırılan cihazlar",
   "workspaceSetting.devices.unknownEnroller": "bilinmeyen bir üye",
   "workspaceSetting.group.admin": "Yönetici",

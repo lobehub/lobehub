@@ -9,6 +9,8 @@ import { listMcpToolsOnDevice } from '@/server/services/mcp/deviceTunnel';
 import {
   buildConnectorMcpParams,
   buildHttpAuthFromCredentials,
+  ConnectorDeviceOwnerOnlyError,
+  ConnectorNoMcpEndpointError,
   syncConnectorToolsById,
 } from './sync';
 
@@ -294,7 +296,11 @@ describe('a connector bound to a device', () => {
           serverDB: {} as any,
           userId: 'another-member',
         }),
-      ).rejects.toThrow(/only the member who set it up/);
+      ).rejects.toSatisfy(
+        (error) =>
+          error instanceof ConnectorDeviceOwnerOnlyError &&
+          /only the member who set it up/.test(error.message),
+      );
     } finally {
       gateway.isConfigured = false;
     }
@@ -302,6 +308,24 @@ describe('a connector bound to a device', () => {
 });
 
 describe('syncConnectorToolsById', () => {
+  it('rejects a connector with no MCP server to list as a typed error, leaving its status', async () => {
+    vi.mocked(mcpService.listRawTools).mockClear();
+    const updateStatus = vi.fn();
+
+    const error = await syncConnectorToolsById('c1', {
+      connectorModel: {
+        findById: async () => ({ ...httpConnector(null), mcpServerUrl: null }),
+        updateStatus,
+      } as any,
+      connectorToolModel: { upsertMany: vi.fn() } as any,
+    }).catch((error: unknown) => error);
+
+    expect(error).toBeInstanceOf(ConnectorNoMcpEndpointError);
+    expect(error).toMatchObject({ data: { code: 'NoMcpEndpoint' } });
+    expect(mcpService.listRawTools).not.toHaveBeenCalled();
+    expect(updateStatus).not.toHaveBeenCalled();
+  });
+
   it("syncs view-only tools too, recording each tool's MCP Apps visibility", async () => {
     vi.mocked(mcpService.listRawTools).mockResolvedValue([
       { description: 'Show', inputSchema: { type: 'object' }, name: 'show_dashboard' },

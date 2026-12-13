@@ -295,14 +295,14 @@ describe('text generation', () => {
     expect(holder.calls[0].options.metadata.trigger).toBe('api');
   });
 
-  it('maps provider failures to 502 and budget refusals to their own status', async () => {
+  it('maps provider failures to a 500 upstream_error and budget refusals to their own status', async () => {
     holder.text = async () => {
       throw { error: { message: 'upstream exploded' }, errorType: 'ProviderBizError' };
     };
     const upstream = await post('text', { prompt: 'hi' }, { key: KEYS.write });
-    expect(upstream.status).toBe(502);
+    expect(upstream.status).toBe(500);
     expect(await json(upstream)).toMatchObject({ code: 'upstream_error' });
-    expect((await post('text', { prompt: 'hi' }, { key: KEYS.write })).status).toBe(502);
+    expect((await post('text', { prompt: 'hi' }, { key: KEYS.write })).status).toBe(500);
 
     holder.text = async () => {
       throw { errorType: 429 };

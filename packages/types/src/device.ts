@@ -67,7 +67,7 @@ export interface WorkspaceInstructions {
    */
   path?: string;
   /** Source file the instructions were read from. */
-  source: 'AGENTS.md' | 'CLAUDE.md';
+  source: 'AGENTS.md' | 'AGENTS.override.md' | 'CLAUDE.md';
 }
 
 /**

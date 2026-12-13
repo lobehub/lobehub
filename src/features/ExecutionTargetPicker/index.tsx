@@ -1,6 +1,10 @@
 'use client';
 
-import type { DeviceExecutionTarget, DeviceListItem } from '@lobechat/types';
+import type {
+  DeviceExecutionTarget,
+  DeviceListItem,
+  ExecutionTargetSelectionPolicy,
+} from '@lobechat/types';
 import { isManagedCloudDevice, isWakeableManagedDevice } from '@lobechat/types';
 import { createStaticStyles, cssVar, Flexbox, Icon } from '@lobehub/ui';
 import {
@@ -142,17 +146,24 @@ export const isSharedExecutionTarget = (
 export const executionTargetValue = (target: DeviceExecutionTarget, deviceId?: string) =>
   target === 'device' && deviceId ? `device:${deviceId}` : `target:${target}`;
 
+/** The targets a picker can choose: `none` is never one of them. */
+export type PickableExecutionTarget = Exclude<DeviceExecutionTarget, 'none'>;
+
+const PICKABLE_FIXED_TARGETS = new Set<string>(['auto', 'local', 'sandbox']);
+
 export const parseExecutionTargetValue = (
   value: string,
-): { deviceId?: string; target: DeviceExecutionTarget } | undefined => {
+): { deviceId?: string; target: PickableExecutionTarget } | undefined => {
   if (value.startsWith('device:')) {
     const deviceId = value.slice('device:'.length);
     return deviceId ? { deviceId, target: 'device' } : undefined;
   }
 
   if (!value.startsWith('target:')) return undefined;
-  const target = value.slice('target:'.length) as DeviceExecutionTarget;
-  return ['auto', 'local', 'none', 'sandbox'].includes(target) ? { target } : undefined;
+  const target = value.slice('target:'.length);
+  return PICKABLE_FIXED_TARGETS.has(target)
+    ? { target: target as Exclude<PickableExecutionTarget, 'device'> }
+    : undefined;
 };
 
 export interface ExecutionTargetSelection {
@@ -168,28 +179,37 @@ export interface ExecutionTargetSelection {
  * cannot disagree about what "no environment picked yet" means. A `device`
  * target whose bound device is gone — unshared, deleted, still loading —
  * resolves to `undefined` rather than a dangling selection.
+ *
+ * `none` is never a selection. A built-in-runtime agent's `none`, like nothing
+ * stored, reads as `auto` (`keepsNoneTarget`). A `none` held by an old `fixed`
+ * contract, or a heterogeneous agent's pending `none`, is no selection: the
+ * author picks a target instead of fixing `none` again.
  */
 export const resolveExecutionTargetSelection = ({
   boundDeviceId,
   configuredTarget,
   devices,
   isHeterogeneous,
+  selectionPolicy,
 }: {
   boundDeviceId?: string;
   configuredTarget?: DeviceExecutionTarget;
   devices: DeviceListItem[];
   isHeterogeneous: boolean;
+  selectionPolicy?: ExecutionTargetSelectionPolicy;
 }): ExecutionTargetSelection | undefined => {
   if (configuredTarget === 'device') {
     const boundDevice = devices.find((device) => device.deviceId === boundDeviceId);
     return boundDevice ? { deviceId: boundDevice.deviceId, target: 'device' } : undefined;
   }
 
+  if (configuredTarget === 'none')
+    return !isHeterogeneous && selectionPolicy !== 'fixed' ? { target: 'auto' } : undefined;
+
   if (isSharedExecutionTarget(configuredTarget)) return { target: configuredTarget };
 
-  // Built-in-runtime agents default to "no environment" when nothing is stored;
-  // heterogeneous ones genuinely have no selection until the author picks one.
-  return configuredTarget === undefined && !isHeterogeneous ? { target: 'none' } : undefined;
+  // Heterogeneous agents genuinely have no selection until the author picks one.
+  return configuredTarget === undefined && !isHeterogeneous ? { target: 'auto' } : undefined;
 };
 
 export const groupExecutionTargetDevices = (devices: DeviceListItem[] | undefined) => ({

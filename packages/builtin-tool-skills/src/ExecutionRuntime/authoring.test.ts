@@ -128,7 +128,7 @@ describe('SkillAuthoringRuntime', () => {
         { body: 'b', description: 'd', name: 'x' },
         context,
       );
-      const updated = await runtime.updateSkill({ body: 'b', name: 'x' }, context);
+      const updated = await runtime.updateSkill({ body: 'b', name: 'x', note: 'why' }, context);
 
       for (const result of [created, updated]) {
         expect(result.success).toBe(false);
@@ -258,11 +258,23 @@ describe('SkillAuthoringRuntime', () => {
       expect(result.state).toEqual({ files: [], id: 'skill-1', name: 'weekly-report', version: 3 });
     });
 
+    it('needs a note: the reason the version exists', async () => {
+      const service = createService();
+      const runtime = new SkillAuthoringRuntime(service);
+
+      const result = await runtime.updateSkill({ body: 'b', name: 'x' } as never, context);
+
+      expect(result.success).toBe(false);
+      expect(result.error.type).toBe('INVALID');
+      expect(result.content).toContain('Pass note');
+      expect(service.updateSkill).not.toHaveBeenCalled();
+    });
+
     it('needs a name or an id', async () => {
       const service = createService();
       const runtime = new SkillAuthoringRuntime(service);
 
-      const result = await runtime.updateSkill({ body: 'b' }, context);
+      const result = await runtime.updateSkill({ body: 'b' } as never, context);
 
       expect(result.error.type).toBe('INVALID');
       expect(service.updateSkill).not.toHaveBeenCalled();

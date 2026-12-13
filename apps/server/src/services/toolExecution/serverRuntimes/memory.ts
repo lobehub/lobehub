@@ -30,6 +30,7 @@ import type {
   UpdateIdentityMemoryResult,
 } from '@lobechat/types';
 import { LayersEnum } from '@lobechat/types';
+import { errorTextFrom } from '@lobechat/utils';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 
@@ -318,14 +319,14 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'addContextMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         status: 'failed',
         summary: 'Memory tool failed to save contextual memory.',
         toolAction: 'create',
       });
 
       return {
-        message: `Failed to save memory: ${(error as Error).message}`,
+        message: `Failed to save memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }
@@ -397,14 +398,14 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'addActivityMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         status: 'failed',
         summary: 'Memory tool failed to save activity memory.',
         toolAction: 'create',
       });
 
       return {
-        message: `Failed to save memory: ${(error as Error).message}`,
+        message: `Failed to save memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }
@@ -470,14 +471,14 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'addExperienceMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         status: 'failed',
         summary: 'Memory tool failed to save experience memory.',
         toolAction: 'create',
       });
 
       return {
-        message: `Failed to save memory: ${(error as Error).message}`,
+        message: `Failed to save memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }
@@ -555,14 +556,14 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'addIdentityMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         status: 'failed',
         summary: 'Memory tool failed to save identity memory.',
         toolAction: 'create',
       });
 
       return {
-        message: `Failed to save identity memory: ${(error as Error).message}`,
+        message: `Failed to save identity memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }
@@ -632,14 +633,14 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'addPreferenceMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         status: 'failed',
         summary: 'Memory tool failed to save a user preference.',
         toolAction: 'create',
       });
 
       return {
-        message: `Failed to save memory: ${(error as Error).message}`,
+        message: `Failed to save memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }
@@ -772,7 +773,7 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'updateIdentityMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         objectId: input.id,
         relation: 'updated',
         status: 'failed',
@@ -781,7 +782,7 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
       });
 
       return {
-        message: `Failed to update identity memory: ${(error as Error).message}`,
+        message: `Failed to update identity memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }
@@ -827,7 +828,7 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'removeIdentityMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         objectId: input.id,
         relation: 'removed',
         status: 'failed',
@@ -836,7 +837,7 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
       });
 
       return {
-        message: `Failed to remove identity memory: ${(error as Error).message}`,
+        message: `Failed to remove identity memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }

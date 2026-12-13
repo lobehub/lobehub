@@ -25,7 +25,7 @@ import { MessageModel } from '@/database/models/message';
 import type { WorkTypeOptIn } from '@/database/models/work/registry';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 
-import { loadContextReplays, revokedContextSources } from '../contextReplay';
+import { loadContextReplays, logContextLoss, revokedContextSources } from '../contextReplay';
 import { FileService } from '../file';
 import { TrashService } from '../trash';
 import { resolveMessageFileUrls } from './resolveMessageFileUrls';
@@ -600,7 +600,7 @@ export class MessageService {
       agentId: resolvedAgentId,
       topicId: options.topicId ?? undefined,
     };
-    const { snapshots } = await loadContextReplays(
+    const { invalidatedBy, snapshots } = await loadContextReplays(
       access,
       history.map((message) => message.id),
     );
@@ -608,7 +608,19 @@ export class MessageService {
       access,
       contextReplayFileIds(history).map((id) => `file:${id}`),
     );
-    if (Object.values(snapshots).some((snapshot) => snapshot.invalidated) || revokedFiles.length) {
+    const invalidatedSnapshots = Object.values(snapshots).filter(
+      (snapshot) => snapshot.invalidated,
+    ).length;
+    if (invalidatedSnapshots || revokedFiles.length) {
+      logContextLoss({
+        agentId: access.agentId,
+        event: 'compression_blocked',
+        invalidatedSnapshots,
+        sources: [...invalidatedBy, ...revokedFiles],
+        topicId: access.topicId,
+        userId: access.userId,
+        workspaceId: access.workspaceId,
+      });
       throw new Error('Compression source access has been revoked');
     }
 

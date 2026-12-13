@@ -62,6 +62,12 @@ import type {
 } from './types';
 import { viewModelPluginState } from './viewModelPluginState';
 import { viewModelReasoning } from './viewModelReasoning';
+import {
+  markOmittedToolContent,
+  noOmittedToolContent,
+  omittedToolContentLength,
+  viewModelToolContent,
+} from './viewModelToolContent';
 
 export class MessageByIdsQueries extends MessageScope {
   private readonly relations: MessageRelationQueries;
@@ -93,6 +99,8 @@ export class MessageByIdsQueries extends MessageScope {
        * itself has been classified. External callers must leave this false.
        */
       allowShareVisitor?: boolean;
+      /** See `QueryMessageParams.omitOversizedToolContent`. */
+      omitOversizedToolContent?: boolean;
       /** See `QueryMessageParams.omitReasoningContent`. */
       omitReasoningContent?: boolean;
       postProcessUrl?: (
@@ -116,7 +124,10 @@ export class MessageByIdsQueries extends MessageScope {
       .select({
         id: messages.id,
         role: messages.role,
-        content: messages.content,
+        content: options.omitOversizedToolContent ? viewModelToolContent : messages.content,
+        omittedToolContentLength: options.omitOversizedToolContent
+          ? omittedToolContentLength
+          : noOmittedToolContent,
         editorData: messages.editorData,
         reasoning: options.omitReasoningContent ? viewModelReasoning : messages.reasoning,
         search: messages.search,
@@ -323,7 +334,7 @@ export class MessageByIdsQueries extends MessageScope {
       }) => {
         const messageQuery = messageQueriesList.find((relation) => relation.messageId === item.id);
         return {
-          ...item,
+          ...markOmittedToolContent(item),
           // Same presence contract as queryWithWhere: collapse a null-id sender
           // (deleted account) to `null` so clients can rely on `sender?.id`.
           sender: sender?.id ? sender : null,
@@ -412,6 +423,8 @@ export class MessageByIdsQueries extends MessageScope {
       allowShareVisitor?: boolean;
       /** See `QueryMessagesOptions.groupMemberScope`. */
       memberScope?: SQL;
+      /** See `QueryMessageParams.omitOversizedToolContent`. */
+      omitOversizedToolContent?: boolean;
       /** See `QueryMessageParams.omitReasoningContent`. */
       omitReasoningContent?: boolean;
       /** See `QueryMessageParams.skipCompressedMembers`. */
@@ -533,6 +546,7 @@ export class MessageByIdsQueries extends MessageScope {
         () =>
           this.queryByIds(plan.idsToHydrate, {
             allowShareVisitor: includeVisitor,
+            omitOversizedToolContent: options.omitOversizedToolContent,
             omitReasoningContent: options.omitReasoningContent,
             postProcessUrl,
             viewModelPluginState: options.viewModelPluginState,

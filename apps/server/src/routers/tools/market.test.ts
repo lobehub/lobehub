@@ -3,6 +3,10 @@ import { MarketAPIError } from '@lobehub/market-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as MarketServiceModule from '@/server/services/market';
+import {
+  SANDBOX_DRIVE_RETIRED,
+  SandboxExecutionBlockedError,
+} from '@/server/services/sandbox/errors';
 
 import { marketRouter } from './market';
 
@@ -605,6 +609,30 @@ describe('tools marketRouter', () => {
         caller().listEphemeralSandboxFiles({ topicId: 'topic-1' }),
       ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
       expect(mockSandboxCallTool).not.toHaveBeenCalled();
+    });
+
+    it('answers a topic on a retired drive with a 4xx, not a 500', async () => {
+      const blocked = new SandboxExecutionBlockedError('This sandbox drive is no longer writable.');
+      mockResolveSandboxSessionConfig.mockRejectedValueOnce(blocked);
+
+      await expect(
+        caller().listEphemeralSandboxFiles({ topicId: 'topic-1' }),
+      ).rejects.toMatchObject({
+        cause: blocked,
+        code: 'PRECONDITION_FAILED',
+        message: 'This sandbox drive is no longer writable.',
+      });
+      expect(blocked.data).toEqual({ code: SANDBOX_DRIVE_RETIRED });
+      expect(mockCreateSandboxService).not.toHaveBeenCalled();
+      expect(mockSandboxCallTool).not.toHaveBeenCalled();
+    });
+
+    it('keeps an unexpected placement failure a 500', async () => {
+      mockResolveSandboxSessionConfig.mockRejectedValueOnce(new Error('database unavailable'));
+
+      await expect(
+        caller().listEphemeralSandboxFiles({ topicId: 'topic-1' }),
+      ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
     });
   });
 });

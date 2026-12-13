@@ -4882,7 +4882,7 @@
   "workspaceSetting.devices.online": "Online",
   "workspaceSetting.devices.orConnectOwn": "Of sluit je eigen server aan",
   "workspaceSetting.devices.readonlyHint": "Alleen het lid dat dit apparaat heeft geregistreerd of een werkruimte-eigenaar kan het hernoemen of verwijderen.",
-  "workspaceSetting.devices.readonlyHintManaged": "Alleen het lid dat dit apparaat heeft geregistreerd, een werkruimte-eigenaar of een beheerder kan het hernoemen of verwijderen.",
+  "workspaceSetting.devices.readonlyHintPublic": "Alleen het lid dat dit apparaat heeft geregistreerd, een werkruimte-eigenaar of een beheerder kan het hernoemen of verwijderen.",
   "workspaceSetting.devices.sections.own": "Zelfgehoste apparaten",
   "workspaceSetting.devices.unknownEnroller": "een onbekend lid",
   "workspaceSetting.group.admin": "Beheerder",

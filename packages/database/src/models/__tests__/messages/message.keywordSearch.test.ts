@@ -82,6 +82,30 @@ describe('MessageModel.searchByKeyword', () => {
     });
   });
 
+  it("carries each hit's topic access fields for the caller's view filter", async () => {
+    await serverDB.update(topics).set({ visibility: 'private' }).where(eq(topics.id, 'kw-chat'));
+    const messageModel = await seed([
+      {
+        content: 'replica in a topic',
+        id: 'kw-in-topic',
+        role: 'user',
+        topicId: 'kw-chat',
+        userId,
+      },
+      { content: 'replica without topic', id: 'kw-no-topic', role: 'user', userId },
+    ]);
+    const expected = {
+      'kw-in-topic': { userId, visibility: 'private', workspaceId: null },
+      'kw-no-topic': null,
+    };
+
+    const { items } = await messageModel.searchByKeyword({ keyword: 'replica' });
+    const legacy = await messageModel.queryByKeyword('replica');
+
+    expect(Object.fromEntries(items.map(({ id, topic }) => [id, topic]))).toEqual(expected);
+    expect(Object.fromEntries(legacy.map(({ id, topic }) => [id, topic]))).toEqual(expected);
+  });
+
   it('retains groupId so a group-chat hit keeps its route', async () => {
     await serverDB.insert(chatGroups).values([{ id: 'kw-group', title: 'Squad', userId }]);
     const messageModel = await seed([

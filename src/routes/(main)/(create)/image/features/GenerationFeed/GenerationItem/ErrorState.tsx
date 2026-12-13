@@ -40,7 +40,9 @@ export const ErrorState = memo<ErrorStateProps>(
     const { t } = useTranslation('image');
     const { t: tError, i18n } = useTranslation(['error', 'modelRuntime']);
     const taskError = generation.task.error;
-    const retryAt = typeof taskError?.body === 'object' ? taskError.body?.retryAt : undefined;
+    const errorBody = typeof taskError?.body === 'object' ? taskError.body : undefined;
+    const retryAt = errorBody?.retryAt;
+    const pausedModelGroup = errorBody?.pausedModelGroup;
     const retryTime = retryAt ? Date.parse(retryAt) : NaN;
     const [retryClock, setRetryClock] = useState(0);
     const cooldownExpired = retryTime <= Date.now();
@@ -76,7 +78,13 @@ export const ErrorState = memo<ErrorStateProps>(
           minute: '2-digit',
           timeZoneName: 'short',
         }).format(retryTime);
-        return tError('response.ProviderImageContentModerationCooldownUntil', { time });
+        // A pause scoped to one model family names it, so the user knows other models still work.
+        return pausedModelGroup
+          ? tError('response.ProviderImageContentModerationGroupCooldownUntil', {
+              group: pausedModelGroup,
+              time,
+            })
+          : tError('response.ProviderImageContentModerationCooldownUntil', { time });
       }
       const errorBody = typeof error.body === 'string' ? error.body : error.body?.detail;
       const translateErrorKey = (translationKey: string, fallbackKey?: string) => {
@@ -129,6 +137,7 @@ export const ErrorState = memo<ErrorStateProps>(
       i18n.language,
       retryTime,
       cooldownExpired,
+      pausedModelGroup,
     ]);
 
     const isProviderContentModerationError =

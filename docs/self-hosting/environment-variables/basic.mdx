@@ -311,6 +311,17 @@ When this feature is enabled, users can upload audio, images, or videos while us
 
 This environment variable allows administrators to customize the default image generation count for their deployment. The value must be between 1 and 20. If not set, it defaults to 2. Users can still adjust this value in their personal settings.
 
+## AI Video
+
+### `FFMPEG_PATH`
+
+- Type: Optional
+- Description: Path of the ffmpeg binary that processes generated videos (size, frame count, cover image). When unset, `ffmpeg` is looked up on `PATH`.
+- Default: `ffmpeg` (`/usr/local/bin/ffmpeg` in the Docker image)
+- Example: `/usr/bin/ffmpeg`
+
+The Docker image ships ffmpeg and sets this variable. Other deployments that run the server themselves must install ffmpeg. Vercel deployments cannot run ffmpeg, so video generation there fails with a message asking you to deploy with Docker.
+
 ## Plugin Service
 
 ### `TOOL_NAME_MAX_LENGTH`

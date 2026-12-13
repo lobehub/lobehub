@@ -6,8 +6,8 @@ import { densityVars } from '@/styles/densityVars';
 const styles = createStaticStyles(({ css }) => ({
   // Cards carry their own frame, so the grid sits bare in its host. Columns
   // step by the host's own width — one on a phone, then two, three and four —
-  // keeping every card at least ~270px wide. In the 1024px settings column the
-  // grid tops out at three; the four-column step serves wider hosts.
+  // keeping every card at least ~270px wide. The settings Devices tab spans the
+  // pane, so wide windows reach four columns.
   grid: css`
     display: grid;
     grid-template-columns: minmax(0, 1fr);

@@ -21,6 +21,16 @@ export interface QueuedAgentSignalEmissionResult {
   workflowRunId: string;
 }
 
+/** Delivery options for one queued AgentSignal source event. */
+export interface EnqueueAgentSignalSourceEventOptions {
+  /**
+   * Seconds the queue should hold the event before delivering it.
+   *
+   * @default 0
+   */
+  delaySeconds?: number;
+}
+
 /**
  * Enqueues one source event for async AgentSignal execution through Upstash Workflow.
  *
@@ -41,6 +51,7 @@ export interface QueuedAgentSignalEmissionResult {
 export const enqueueAgentSignalSourceEvent = async <TSourceType extends AgentSignalSourceType>(
   input: AgentSignalSourceEventInput<TSourceType>,
   context: Pick<AgentSignalExecutionContext, 'agentId' | 'userId' | 'workspaceId'>,
+  options: EnqueueAgentSignalSourceEventOptions = {},
 ): Promise<QueuedAgentSignalEmissionResult> => {
   const db = await getServerDB();
 
@@ -76,12 +87,15 @@ export const enqueueAgentSignalSourceEvent = async <TSourceType extends AgentSig
     userId: context.userId,
   });
 
-  const trigger = await AgentSignalWorkflow.triggerRun({
-    agentId: context.agentId,
-    sourceEvent,
-    userId: context.userId,
-    workspaceId: context.workspaceId,
-  });
+  const trigger = await AgentSignalWorkflow.triggerRun(
+    {
+      agentId: context.agentId,
+      sourceEvent,
+      userId: context.userId,
+      workspaceId: context.workspaceId,
+    },
+    { delaySeconds: options.delaySeconds },
+  );
 
   return {
     accepted: true,

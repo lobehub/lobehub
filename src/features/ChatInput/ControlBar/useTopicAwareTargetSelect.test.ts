@@ -5,10 +5,15 @@ import { useTopicAwareTargetSelect } from './useTopicAwareTargetSelect';
 
 const state = vi.hoisted(() => ({
   activeTopicId: undefined as string | undefined,
+  agencyConfig: {} as Record<string, unknown>,
   confirmModal: vi.fn(),
+  ensureSandboxWorkspace: vi.fn(),
+  legacyWorkingDirectory: undefined as string | undefined,
   resolveGatewayDeviceId: vi.fn(),
   selectExecutionTarget: vi.fn(),
   topics: {} as Record<string, { boundDeviceId?: string; workingDirectory?: string }>,
+  updateAgentConfigById: vi.fn(),
+  updateAgentRuntimeEnvConfigById: vi.fn(),
   updateTopicMetadata: vi.fn(),
 }));
 
@@ -26,8 +31,28 @@ vi.mock('@/hooks/useEffectiveWorkingDirectory', () => ({
 }));
 
 vi.mock('@/services/electron/localFileService', () => ({
-  localFileService: { ensureSandboxWorkspace: vi.fn() },
+  localFileService: { ensureSandboxWorkspace: state.ensureSandboxWorkspace },
 }));
+
+vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
+  useEffectiveAgencyConfig: () => ({ agencyConfig: state.agencyConfig, workspaceScoped: false }),
+}));
+
+// Agent store boundary: the raw config holds the remembered per-device picks.
+vi.mock('@/store/agent', () => {
+  const agentState = () => ({
+    agentMap: { 'agent-1': { agencyConfig: state.agencyConfig } },
+    localAgentWorkingDirectoryMap: state.legacyWorkingDirectory
+      ? { 'agent-1': state.legacyWorkingDirectory }
+      : {},
+    updateAgentConfigById: state.updateAgentConfigById,
+    updateAgentRuntimeEnvConfigById: state.updateAgentRuntimeEnvConfigById,
+  });
+  return {
+    getAgentStoreState: agentState,
+    useAgentStore: (selector: (s: object) => unknown) => selector(agentState()),
+  };
+});
 
 vi.mock('@/store/electron', () => ({
   getElectronStoreState: () => ({ resolveGatewayDeviceId: state.resolveGatewayDeviceId }),
@@ -72,6 +97,11 @@ const renderSelect = (topicId: string | null, currentDeviceId?: string) =>
 beforeEach(() => {
   // The main column's topic stays globally active while a side pane renders another.
   state.activeTopicId = 'main-topic';
+  state.agencyConfig = {};
+  state.legacyWorkingDirectory = undefined;
+  state.ensureSandboxWorkspace.mockReset().mockResolvedValue({ path: undefined });
+  state.updateAgentConfigById.mockReset().mockResolvedValue(undefined);
+  state.updateAgentRuntimeEnvConfigById.mockReset().mockResolvedValue(undefined);
   state.topics = {
     'main-topic': { boundDeviceId: 'device-b' },
     'pane-topic': { boundDeviceId: 'device-a' },
@@ -211,6 +241,107 @@ describe('useTopicAwareTargetSelect', () => {
 
       await act(() => state.confirmModal.mock.calls[0][0].onOk());
       expect(afterApply).toHaveBeenCalledTimes(1);
+    });
+  });
+  // Switching devices in a new conversation must land on "Not selected"
+  // instead of a path from an earlier pick showing up next to the new device.
+  describe('working directory on a device switch', () => {
+    const rememberedOn = (deviceId: string, path: string) => ({
+      boundDeviceId: 'device-a',
+      executionTarget: 'device',
+      workingDirByDevice: { [deviceId]: { path } },
+    });
+
+    it('clears the directory remembered for the device switched to', async () => {
+      state.agencyConfig = rememberedOn('device-b', '/srv/old');
+      const { result } = renderSelect(null);
+
+      await act(() => result.current.selectTarget('device', 'device-b'));
+
+      expect(state.updateAgentConfigById).toHaveBeenCalledWith(
+        'agent-1',
+        { agencyConfig: { workingDirByDevice: { 'device-b': undefined } } },
+        { replaceWorkingDirDeviceIds: ['device-b'] },
+      );
+    });
+
+    it('clears the legacy per-agent directory when switching to this computer', async () => {
+      state.agencyConfig = { boundDeviceId: 'device-a', executionTarget: 'device' };
+      state.legacyWorkingDirectory = '/Users/me/old';
+      const { result } = renderSelect(null, 'this-desktop');
+
+      await act(() => result.current.selectTarget('local'));
+
+      expect(state.updateAgentRuntimeEnvConfigById).toHaveBeenCalledWith('agent-1', {
+        workingDirectory: undefined,
+      });
+    });
+
+    it('clears the directory when leaving the cloud sandbox for a device', async () => {
+      state.agencyConfig = {
+        executionTarget: 'sandbox',
+        workingDirByDevice: { 'device-a': { path: '/srv/old' } },
+      };
+      const { result } = renderSelect(null);
+
+      await act(() => result.current.selectTarget('device', 'device-a'));
+
+      expect(state.updateAgentConfigById).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the directory when the same device is picked again', async () => {
+      state.agencyConfig = rememberedOn('device-a', '/srv/current');
+      const { result } = renderSelect(null);
+
+      await act(() => result.current.selectTarget('device', 'device-a'));
+
+      expect(state.updateAgentConfigById).not.toHaveBeenCalled();
+    });
+
+    it('keeps the directory when the switch was not saved', async () => {
+      state.agencyConfig = rememberedOn('device-b', '/srv/old');
+      state.selectExecutionTarget.mockResolvedValue(false);
+      const { result } = renderSelect(null);
+
+      await act(() => result.current.selectTarget('device', 'device-b'));
+
+      expect(state.updateAgentConfigById).not.toHaveBeenCalled();
+    });
+
+    // Existing conversations keep their own switching rules.
+    it('leaves agent-level directories alone when a topic is moved', async () => {
+      state.agencyConfig = rememberedOn('device-b', '/srv/old');
+      const { result } = renderSelect('pane-topic');
+
+      await act(() => result.current.selectTarget('device', 'device-b'));
+      await act(() => state.confirmModal.mock.calls[0][0].onOk());
+
+      expect(state.updateAgentConfigById).not.toHaveBeenCalled();
+    });
+
+    it('leaves agent-level directories alone for a topic not yet on a device', async () => {
+      state.agencyConfig = rememberedOn('device-b', '/srv/old');
+      state.topics = { 'fresh-topic': {} };
+      const { result } = renderSelect('fresh-topic');
+
+      await act(() => result.current.selectTarget('device', 'device-b'));
+
+      expect(state.updateAgentConfigById).not.toHaveBeenCalled();
+    });
+
+    it('gives a sandboxed local switch its fresh workspace after clearing', async () => {
+      state.agencyConfig = { boundDeviceId: 'device-a', executionTarget: 'device' };
+      state.legacyWorkingDirectory = '/Users/me/old';
+      state.ensureSandboxWorkspace.mockResolvedValue({ path: '/sandbox/agent-1' });
+      const { result } = renderSelect(null, 'this-desktop');
+
+      await act(() => result.current.selectTarget('local', undefined, true));
+
+      expect(state.updateAgentRuntimeEnvConfigById).toHaveBeenCalledWith('agent-1', {
+        workingDirectory: undefined,
+      });
+      // Written after the clear, despite the old directory being configured.
+      expect(state.ensureSandboxWorkspace).toHaveBeenCalledTimes(1);
     });
   });
 });

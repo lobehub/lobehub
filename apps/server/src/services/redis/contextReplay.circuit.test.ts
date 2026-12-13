@@ -65,7 +65,6 @@ const load = async () => {
         invocationId,
         runtimeContext: { deviceId: 'device-1', environment: 'local' },
       },
-      enableSystemDate: false,
       messages: withContextReplays(history, snapshots),
       model: 'claude-sonnet',
       provider: 'anthropic',

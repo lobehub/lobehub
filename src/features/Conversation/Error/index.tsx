@@ -15,6 +15,8 @@ import { type AlertProps, Block, Highlighter, Skeleton, toast } from '@lobehub/u
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { readAccountPoolUnavailable } from '@/business/client/accountPool/AccountPoolUnavailableCard';
+import { useHeteroAccountSwitchAction } from '@/business/client/heteroQuota/useHeteroAccountSwitchAction';
 import useBusinessErrorAlertConfig from '@/business/client/hooks/useBusinessErrorAlertConfig';
 import useBusinessErrorContent from '@/business/client/hooks/useBusinessErrorContent';
 import useRenderBusinessChatErrorMessageExtra from '@/business/client/hooks/useRenderBusinessChatErrorMessageExtra';
@@ -41,7 +43,6 @@ import { topicSelectors } from '@/store/chat/selectors';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { getRuntimeErrorMessage } from '@/utils/locale/runtimeErrorMessage';
 
-import { readAccountPoolUnavailable } from './accountPoolUnavailable';
 import ChatInvalidAPIKey from './ChatInvalidApiKey';
 import { readClientLlmWait } from './clientLlmWait';
 import { type DedicatedErrorCardType, isDedicatedErrorCardType } from './dedicatedErrorCards';
@@ -162,10 +163,13 @@ const DeviceRejectedCard = dynamic(() => import('./DeviceRejectedCard'), {
   loading,
   ssr: false,
 });
-const AccountPoolUnavailableCard = dynamic(() => import('./AccountPoolUnavailableCard'), {
-  loading,
-  ssr: false,
-});
+const AccountPoolUnavailableCard = dynamic(
+  () => import('@/business/client/accountPool/AccountPoolUnavailableCard'),
+  {
+    loading,
+    ssr: false,
+  },
+);
 const ClientLlmWaitingCard = dynamic(() => import('./ClientLlmWaitingCard'), {
   loading,
   ssr: false,
@@ -473,6 +477,19 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       ? readHeterogeneousErrorContext({ type: 'AgentRuntimeError', body: sessionErrorBody })
       : undefined;
 
+    // Where another account of the user's can take the run, continuing on it
+    // replaces handing the topic off. Waiting is an explicit choice, as for the hand-off.
+    const canContinueRateLimited = isRateLimitError && canRetry && !conversationTopicScheduled;
+    const switchAccountAction = useHeteroAccountSwitchAction({
+      agentId: conversationAgentId,
+      agentType: isHeterogeneousAgentStatusGuideError(sessionErrorBody)
+        ? sessionErrorBody.agentType
+        : undefined,
+      enabled: canContinueRateLimited,
+      onSwitched: () => void handleHeterogeneousRetry(),
+      topicId: conversationTopicId ?? undefined,
+    });
+
     const schedule: HeterogeneousAgentScheduleState | undefined = isRateLimitError
       ? {
           isScheduled: conversationTopicScheduled,
@@ -509,6 +526,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
           // from the topic state; opening or closing the picker consumes nothing.
           isRateLimitError &&
           !conversationTopicScheduled &&
+          !switchAccountAction &&
           conversationAgentId &&
           conversationTopicId
             ? () =>
@@ -529,6 +547,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
           ),
         onRetry: () => void handleHeterogeneousRetry(),
         schedule,
+        switchAccountAction: canContinueRateLimited ? switchAccountAction : undefined,
       };
 
       // A deleted worktree is recoverable from the card itself (back to the

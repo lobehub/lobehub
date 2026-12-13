@@ -9,13 +9,14 @@ import { getTrpcClient } from '../api/client';
 import { resolveWorkspaceId } from '../api/workspace';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
 import { resolveToken } from '../auth/resolveToken';
+import { renderAgentFiles, resolveAgentFilesSessionKey } from '../device/execAgentFiles';
 import {
   createExecSocketBridge,
   createExecTcpBridge,
   type ExecBridgeRelaySource,
   runExecStdioBridge,
 } from '../device/execBridge';
-import { handleExecSessionOpen } from '../device/execRelay';
+import { handleExecSessionOpen, runRemoteDeviceContext } from '../device/execRelay';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import {
   clearSessionDevice,
@@ -28,6 +29,7 @@ import { log } from '../utils/logger';
 import { setPtyModulePath } from '../utils/pty';
 import { runWithSignalAbort } from '../utils/signals';
 import { registerDeviceSecretCommand } from './deviceSecret';
+import { registerDeviceWakeCommand } from './deviceWake';
 import {
   addRemoteExecOptions,
   executeRemoteDeviceCommand,
@@ -145,6 +147,7 @@ export function registerDeviceCommand(program: Command) {
       const hasWorkspaceRows = devices.some((d: any) => d.scope === 'workspace');
       const rows = devices.map((d: any) => [
         d.deviceId || '',
+        d.friendlyName || '-',
         d.hostname || '',
         d.platform || '',
         ...(hasWorkspaceRows
@@ -156,6 +159,7 @@ export function registerDeviceCommand(program: Command) {
 
       printTable(rows, [
         'DEVICE ID',
+        'NAME',
         'HOSTNAME',
         'PLATFORM',
         ...(hasWorkspaceRows ? ['SCOPE', 'OWNER'] : []),
@@ -334,6 +338,7 @@ export function registerDeviceCommand(program: Command) {
   );
 
   registerDeviceSecretCommand(device);
+  registerDeviceWakeCommand(device);
 
   // ── use ───────────────────────────────────────────────
 
@@ -579,6 +584,59 @@ export function registerDeviceCommand(program: Command) {
             await bridge.close();
           }
         });
+      },
+    );
+
+  // ── context ───────────────────────────────────────────
+
+  device
+    .command('context <deviceId> [path]')
+    .description(
+      'Prefetch remote agent files (AGENTS.md, AGENTS.override.md, CLAUDE.md, SKILL.md) via RBEP openFs without spawning a shell',
+    )
+    .option('--gateway <url>', 'Override device gateway URL')
+    .option('--workspace <idOrSlug>', 'Target workspace pool')
+    .option('--json', 'Output structured JSON instead of <device_agent_files>')
+    .action(
+      async (
+        deviceId: string,
+        targetPath: string | undefined,
+        options: { gateway?: string; json?: boolean; workspace?: string },
+      ) => {
+        const auth = await resolveToken({});
+        if (!auth) {
+          log.error('Not logged in. Run `lh login` first.');
+          process.exit(1);
+          return;
+        }
+        const gw = await resolveCliDeviceGateway({
+          override: options.gateway,
+          serverUrl: auth.serverUrl,
+        });
+        if (!gw.ok) {
+          const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
+          log.error(failure.detail);
+          if (failure.fix) log.error(failure.fix);
+          process.exit(1);
+          return;
+        }
+        const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
+        const result = await runRemoteDeviceContext({
+          deviceId,
+          gatewayUrl: gw.endpoint.url,
+          path: targetPath,
+          token: auth.token,
+          workspaceId,
+        });
+        if (options.json) {
+          outputJson(result);
+          return;
+        }
+        const rendered = renderAgentFiles(result, {
+          deviceId,
+          sessionKey: resolveAgentFilesSessionKey(),
+        });
+        if (rendered) process.stdout.write(rendered);
       },
     );
 }

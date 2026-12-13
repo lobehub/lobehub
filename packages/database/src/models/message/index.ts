@@ -270,7 +270,7 @@ export class MessageModel {
   };
 }
 
-export { HumanApprovalAlreadyResolvedError } from './plugin';
+export { HumanApprovalAlreadyResolvedError, HumanApprovalTargetNotFoundError } from './plugin';
 export type {
   MessageKeywordSearchItem,
   MessageKeywordSearchParams,

@@ -1691,7 +1691,7 @@ export class Files extends HeyApiClient {
     /**
      * Semantic search across files
      *
-     * Embeds `query` with the deployment embedding model and ranks the chunks of `fileIds` by cosine similarity. Files must be parsed and embedded first (`POST /files/{id}/chunks` with `autoEmbedding`, or `POST /files/{id}/embeddings`). Answers 404 when any file is not visible to the caller, 403 when a file sits in a knowledge base restricted for the caller, 401 / 429 when the embedding provider rejects the deployment key or quota, and 502 when the provider fails otherwise.
+     * Embeds `query` with the deployment embedding model and ranks the chunks of `fileIds` by cosine similarity. Files must be parsed and embedded first (`POST /files/{id}/chunks` with `autoEmbedding`, or `POST /files/{id}/embeddings`). Answers 404 when any file is not visible to the caller, 403 when a file sits in a knowledge base restricted for the caller, 401 / 429 when the embedding provider rejects the deployment key or quota, and 500 `upstream_error` when the provider fails otherwise.
      *
      * **API key scopes:** `file:read`.
      */
@@ -2273,7 +2273,7 @@ export class KnowledgeBases extends HeyApiClient {
     /**
      * Semantic search in a knowledge base
      *
-     * Embeds `query` and ranks the chunks of every file in the knowledge base by cosine similarity (`chunks`, grouped per file in `files`), and runs a full-text search over the documents stored in it (`documents`). Answers 404 when the knowledge base is not visible to the caller, 403 when it is restricted for the caller, 401 / 429 when the embedding provider rejects the deployment key or quota, and 502 when the provider fails otherwise and nothing matched.
+     * Embeds `query` and ranks the chunks of every file in the knowledge base by cosine similarity (`chunks`, grouped per file in `files`), and runs a full-text search over the documents stored in it (`documents`). Answers 404 when the knowledge base is not visible to the caller, 403 when it is restricted for the caller, 401 / 429 when the embedding provider rejects the deployment key or quota, and 500 `upstream_error` when the provider fails otherwise and nothing matched.
      *
      * **API key scopes:** `knowledge:read`.
      */
@@ -2375,7 +2375,7 @@ export class McpServers extends HeyApiClient {
     /**
      * List the tools an MCP server offers
      *
-     * Asks the MCP server now, with its stored credentials. Answers 502 when the server fails, 503 when it cannot be reached. The synced tools an agent uses (and their permissions) are on the server object; `POST /mcp-servers/{id}/sync` refreshes them.
+     * Asks the MCP server now, with its stored credentials. Answers 500 `upstream_error` when the server fails, 503 when it cannot be reached. The synced tools an agent uses (and their permissions) are on the server object; `POST /mcp-servers/{id}/sync` refreshes them.
      *
      * **API key scopes:** `mcp:read`.
      */
@@ -2406,7 +2406,7 @@ export class McpServers extends HeyApiClient {
     /**
      * List the resources an MCP server offers
      *
-     * Asks the MCP server now, with its stored credentials. Answers 502 when the server fails, 503 when it cannot be reached.
+     * Asks the MCP server now, with its stored credentials. Answers 500 `upstream_error` when the server fails, 503 when it cannot be reached.
      *
      * **API key scopes:** `mcp:read`.
      */
@@ -2421,7 +2421,7 @@ export class McpServers extends HeyApiClient {
     /**
      * List the prompts an MCP server offers
      *
-     * Asks the MCP server now, with its stored credentials. Answers 502 when the server fails, 503 when it cannot be reached.
+     * Asks the MCP server now, with its stored credentials. Answers 500 `upstream_error` when the server fails, 503 when it cannot be reached.
      *
      * **API key scopes:** `mcp:read`.
      */
@@ -4693,7 +4693,7 @@ export class Text extends HeyApiClient {
     /**
      * Generate text
      *
-     * Generates text with an LLM in a single completion — no tools, nothing stored as a conversation. Pass `prompt` (and optionally `system`), or a `messages` list. `model` + `provider` pick the model; omit both for the platform's default chat model. The answer is in `text`; a reasoning model's reasoning comes back separately in `reasoning`, never spliced into `text`. Provider failures answer 502 `upstream_error` with the provider's reason; budget and quota refusals keep their own status (402 / 429).
+     * Generates text with an LLM in a single completion — no tools, nothing stored as a conversation. Pass `prompt` (and optionally `system`), or a `messages` list. `model` + `provider` pick the model; omit both for the platform's default chat model. The answer is in `text`; a reasoning model's reasoning comes back separately in `reasoning`, never spliced into `text`. Provider failures answer 500 `upstream_error` with the provider's reason; budget and quota refusals keep their own status (402 / 429).
      *
      * **API key scopes:** `generation:write`.
      */
@@ -4711,7 +4711,7 @@ export class Objects extends HeyApiClient {
     /**
      * Generate a JSON object
      *
-     * Generates a JSON object that matches `schema` (structured output, single completion) — the same path `lh generate json` uses. The root of `schema` must be `type: "object"`; `strict: true` asks providers that support it to enforce the schema exactly (every property required, `additionalProperties: false`). `model` + `provider` pick the model; omit both for the platform's default. A reply that is not a JSON object for the schema answers 422 `unprocessable_entity`; provider failures answer 502 `upstream_error`.
+     * Generates a JSON object that matches `schema` (structured output, single completion) — the same path `lh generate json` uses. The root of `schema` must be `type: "object"`; `strict: true` asks providers that support it to enforce the schema exactly (every property required, `additionalProperties: false`). `model` + `provider` pick the model; omit both for the platform's default. A reply that is not a JSON object for the schema answers 422 `unprocessable_entity`; provider failures answer 500 `upstream_error`.
      *
      * **API key scopes:** `generation:write`.
      */

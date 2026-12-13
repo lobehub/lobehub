@@ -5,7 +5,12 @@ import { TopicModel } from '@/database/models/topic';
 import { agentsToSessions, messages, topics, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { idGenerator } from '@/database/utils/idGenerator';
-import { assertCanUseTopicTargets } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
+import {
+  assertCanUseTopicTargets,
+  canViewTopic,
+  createConversationViewFilter,
+  topicViewRef,
+} from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { assertCreatorTopicTargets } from '@/server/routers/lambda/_helpers/shareVisitorTargetGuard';
 
 import { BaseService } from '../common/base.service';
@@ -22,6 +27,10 @@ import type {
 export class TopicService extends BaseService {
   constructor(db: LobeChatDatabase, userId: string | null, workspaceId?: string) {
     super(db, userId, workspaceId);
+  }
+
+  private get guardCtx() {
+    return { db: this.db, userId: this.userId, workspaceId: this.workspaceId };
   }
 
   /**
@@ -112,12 +121,24 @@ export class TopicService extends BaseService {
 
       const [result, [countResult]] = await Promise.all([listQuery, countQuery]);
 
+      // Workspace ownership is not authorization: every member's topics match it,
+      // so keep only those the caller may `view`. Each row carries its own topic,
+      // so its visibility decides without re-reading it. `total` still counts
+      // the dropped rows, as the offset pages over the unfiltered list: it is an
+      // upper bound, and a page may come back shorter than `pageSize`.
+      const visible = await createConversationViewFilter(
+        this.guardCtx,
+        result.map((item) => topicViewRef(item.topic)),
+      );
+
       return {
-        topics: result.map((item) => ({
-          ...projectPublicTopic(item.topic),
-          messageCount: item.messageCount,
-          user: projectPublicUser(item.user),
-        })),
+        topics: result
+          .filter((item) => visible(topicViewRef(item.topic)))
+          .map((item) => ({
+            ...projectPublicTopic(item.topic),
+            messageCount: item.messageCount,
+            user: projectPublicUser(item.user),
+          })),
         total: countResult.count,
       };
     } catch (error) {
@@ -125,7 +146,29 @@ export class TopicService extends BaseService {
     }
   }
 
+  /**
+   * Read a topic by a caller-supplied id. Besides RBAC and the workspace
+   * ownership WHERE (which matches every member's topic), the caller must be
+   * able to `view` it — decided from the row just read, never a second read.
+   */
   async getTopicById(topicId: string): Promise<TopicResponse> {
+    return this.readTopic(topicId, { checkView: true });
+  }
+
+  /**
+   * Read back a topic this request has just written, when that write already
+   * established `view` or more: one the caller created (create, clone, fork,
+   * branch, import), or one it passed `use` on. The `view` check would only
+   * repeat the guard's queries.
+   */
+  async getWrittenTopic(topicId: string): Promise<TopicResponse> {
+    return this.readTopic(topicId, { checkView: false });
+  }
+
+  private async readTopic(
+    topicId: string,
+    { checkView }: { checkView: boolean },
+  ): Promise<TopicResponse> {
     try {
       // Permission check
       const permissionResult = await this.resolveOperationPermission('TOPIC_READ', {
@@ -158,6 +201,10 @@ export class TopicService extends BaseService {
 
       if (!result) {
         throw this.createNotFoundError('话题不存在');
+      }
+
+      if (checkView && !(await canViewTopic(this.guardCtx, result.topic))) {
+        throw this.createAuthorizationError('没有权限访问该话题');
       }
 
       return {
@@ -217,7 +264,7 @@ export class TopicService extends BaseService {
         })
         .returning();
 
-      return this.getTopicById(newTopic.id);
+      return this.getWrittenTopic(newTopic.id);
     } catch (error) {
       this.handleServiceError(error, '创建话题');
     }
@@ -274,7 +321,11 @@ export class TopicService extends BaseService {
         });
       }
 
-      return this.getTopicById(updatedTopic.id);
+      // A model pin already asserted `use` (which includes `view`); a plain
+      // field update did not, so its read-back still checks.
+      return model && provider
+        ? this.getWrittenTopic(updatedTopic.id)
+        : this.getTopicById(updatedTopic.id);
     } catch (error) {
       // The conversation guards throw `TRPCError`; the controller maps its code.
       if (error instanceof TRPCError) throw error;

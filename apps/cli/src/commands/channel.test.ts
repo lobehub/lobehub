@@ -277,6 +277,21 @@ describe('Channel CLI', () => {
     expect(postMessage.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
   });
 
+  it('posts once when a run repeats the same post without --request-key', async () => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', 'op-1');
+    try {
+      postMessage.mockResolvedValue({ channelId: 'chn-dm', messageId: 'msg-1', threadId: null });
+      await run(['channel', 'post', '--user', 'user-tj', '-c', 'Sync']);
+      await run(['channel', 'post', '--user', 'user-tj', '-c', 'Sync']);
+      await run(['channel', 'post', '--user', 'user-arvin', '-c', 'Sync']);
+      const [first, repeat, other] = postMessage.mock.calls.map(([input]) => input.requestKey);
+      expect(repeat).toBe(first);
+      expect(other).not.toBe(first);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('posts to a person directly with --user, never together with --channel or --thread', async () => {
     const posted = { channelId: 'chn-dm', messageId: 'msg-2', person: 'tj', threadId: null };
     postMessage.mockResolvedValue(posted);

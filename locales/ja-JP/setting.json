@@ -4882,7 +4882,7 @@
   "workspaceSetting.devices.online": "オンライン",
   "workspaceSetting.devices.orConnectOwn": "またはご自身のサーバーを接続",
   "workspaceSetting.devices.readonlyHint": "このデバイスを登録したメンバーまたはワークスペースの所有者のみが名前変更や削除を行えます。",
-  "workspaceSetting.devices.readonlyHintManaged": "このデバイスを登録したメンバー、ワークスペースの所有者、または管理者のみが名前変更や削除を行えます。",
+  "workspaceSetting.devices.readonlyHintPublic": "このデバイスを登録したメンバー、ワークスペースの所有者、または管理者のみが名前変更や削除を行えます。",
   "workspaceSetting.devices.sections.own": "セルフホストデバイス",
   "workspaceSetting.devices.unknownEnroller": "不明なメンバー",
   "workspaceSetting.group.admin": "管理",

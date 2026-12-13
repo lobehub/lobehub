@@ -238,6 +238,19 @@ export class FileService {
     return this.impl.uploadBuffer(key, buffer, contentType, options);
   }
 
+  /**
+   * Upload content produced piece by piece (e.g. a large export) without
+   * holding all of it in memory.
+   */
+  public async uploadStream(
+    key: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ): Promise<{ key: string; size: number }> {
+    return this.impl.uploadStream(key, chunks, contentType, options);
+  }
+
   private async isStoredFileAvailable(url: string): Promise<boolean> {
     try {
       await this.getFileMetadata(url);

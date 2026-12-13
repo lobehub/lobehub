@@ -50,6 +50,7 @@ vi.mock('@/server/services/memory/userMemory/extract', async (importOriginal) =>
 const { getTestDB } = await import('@/database/core/getTestDB');
 const { eq } = await import('drizzle-orm');
 const {
+  agents,
   apiKeys,
   asyncTasks,
   messages,
@@ -560,6 +561,39 @@ describe('POST /memories/search', () => {
     });
 
     expect(res.status).toBe(404);
+  });
+
+  it('refuses a workspace topic of an agent the caller cannot view, never echoing its messages', async () => {
+    await serverDB.insert(agents).values({
+      id: 'agt_r5private',
+      userId: STRANGER,
+      visibility: 'private',
+      workspaceId: WORKSPACE,
+    });
+    await serverDB.insert(topics).values({
+      agentId: 'agt_r5private',
+      id: 'tpc_r5private',
+      title: 'x',
+      userId: STRANGER,
+      workspaceId: WORKSPACE,
+    });
+    await serverDB.insert(messages).values({
+      content: 'secret coffee plans',
+      id: 'msg_r5private',
+      role: 'user',
+      topicId: 'tpc_r5private',
+      userId: STRANGER,
+      workspaceId: WORKSPACE,
+    });
+
+    const res = await call('/memories/search', {
+      body: { topicId: 'tpc_r5private' },
+      key: KEYS.workspace,
+      workspaceId: WORKSPACE,
+    });
+
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain('secret coffee plans');
   });
 
   it('requires exactly one of queries and topicId, and user:read', async () => {

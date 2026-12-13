@@ -13,7 +13,7 @@
  *   bun run build:file-parse-worker            # build + smoke check
  *   FILE_PARSE_WORKER_PATH=/app/.../fileParseWorker.mjs   # where a deployment keeps it
  */
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -28,6 +28,8 @@ const FILE_PARSE_WORKER_OUTDIR = path.join(appRoot, 'dist/file-parse-worker');
 const FILE_PARSE_WORKER_FILENAME = 'fileParseWorker.mjs';
 const HTML_PARSE_WORKER_ENTRY = 'packages/web-crawler/src/utils/htmlToMarkdownWorker.ts';
 const HTML_PARSE_WORKER_FILENAME = 'htmlToMarkdownWorker.mjs';
+const PDF_EXPORT_WORKER_ENTRY = 'apps/server/src/services/pdfExport/worker.ts';
+const PDF_EXPORT_WORKER_FILENAME = 'pdfExportWorker.mjs';
 
 interface BuildOptions {
   outdir?: string;
@@ -111,6 +113,27 @@ const smokeCheckHtmlParseWorker = async (workerPath: string) => {
   }
 };
 
+/**
+ * Renders a short document with a font that ships inside the repository's dependencies (pdfjs'
+ * Liberation Sans): proves pdfkit, fontkit and the line breaker run from the bundle alone, without
+ * the data files pdfkit keeps next to its own sources.
+ */
+const smokeCheckPdfExportWorker = async (workerPath: string) => {
+  const fontPath = path.join(
+    path.dirname(require.resolve('pdfjs-dist/package.json')),
+    'standard_fonts/LiberationSans-Regular.ttf',
+  );
+  const font = new Uint8Array(await readFile(fontPath));
+  const pdf = await runWorkerOnce(workerPath, {
+    content: '# Smoke\n\npdf export worker smoke\n\n- item',
+    font,
+    title: 'Smoke',
+  });
+  if (pdf.type !== 'result' || Buffer.from(pdf.value).subarray(0, 5).toString() !== '%PDF-') {
+    throw new Error(`pdf export job failed: ${JSON.stringify(pdf).slice(0, 500)}`);
+  }
+};
+
 export const buildFileParseWorker = async ({
   outdir = FILE_PARSE_WORKER_OUTDIR,
 }: BuildOptions = {}) => {
@@ -129,6 +152,7 @@ export const buildFileParseWorker = async ({
     entryPoints: {
       fileParseWorker: FILE_PARSE_WORKER_ENTRY,
       htmlToMarkdownWorker: HTML_PARSE_WORKER_ENTRY,
+      pdfExportWorker: PDF_EXPORT_WORKER_ENTRY,
     },
     format: 'esm',
     logLevel: 'warning',
@@ -141,9 +165,11 @@ export const buildFileParseWorker = async ({
 
   const workerPath = path.join(outdir, FILE_PARSE_WORKER_FILENAME);
   const htmlWorkerPath = path.join(outdir, HTML_PARSE_WORKER_FILENAME);
+  const pdfWorkerPath = path.join(outdir, PDF_EXPORT_WORKER_FILENAME);
   await smokeCheckFileParseWorker(workerPath);
   await smokeCheckHtmlParseWorker(htmlWorkerPath);
-  for (const built of [workerPath, htmlWorkerPath]) {
+  await smokeCheckPdfExportWorker(pdfWorkerPath);
+  for (const built of [workerPath, htmlWorkerPath, pdfWorkerPath]) {
     const { size } = await stat(built);
     console.info(`[file-parse-worker] built ${built} (${(size / 1024 / 1024).toFixed(1)} MiB)`);
   }

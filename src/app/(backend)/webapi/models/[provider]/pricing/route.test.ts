@@ -165,7 +165,7 @@ describe('GET /webapi/models/[provider]/pricing', () => {
     expect(mockSsrfSafeFetch).toHaveBeenCalledTimes(2);
   });
 
-  it('should return BadGateway if external api call fails', async () => {
+  it('should return a 500 UPSTREAM_ERROR if external api call fails', async () => {
     const mockParams = Promise.resolve({ provider: 'newapi' });
     const mockModelInstance = new AiProviderModel({} as any, 'test-user-id');
     vi.mocked(mockModelInstance.getAiProviderById).mockResolvedValue({
@@ -183,8 +183,9 @@ describe('GET /webapi/models/[provider]/pricing', () => {
     const response = await GET(request, { params: mockParams });
     const responseBody = await response.json();
 
-    expect(response.status).toBe(502);
-    expect(responseBody.errorType).toBe(ChatErrorType.BadGateway);
+    expect(response.status).toBe(500);
+    expect(responseBody.errorType).toBe(ChatErrorType.InternalServerError);
+    expect(responseBody.body.code).toBe('UPSTREAM_ERROR');
   });
 
   it('should release the unread bodies of non-2xx pricing responses', async () => {
@@ -207,7 +208,7 @@ describe('GET /webapi/models/[provider]/pricing', () => {
 
     const response = await GET(request, { params: mockParams });
 
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
     expect(mockSsrfSafeFetch).toHaveBeenCalledTimes(2);
     expect(cancelAuthed).toHaveBeenCalled();
     expect(cancelAnonymous).toHaveBeenCalled();

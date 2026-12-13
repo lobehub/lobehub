@@ -55,6 +55,8 @@ const testRouter = trpc.router({
   device: trpc.router({
     browseDirectory: authed.query(() => 'listing'),
     listDevices: authed.query(() => 'devices'),
+    updateDevice: authed.mutation(() => 'renamed'),
+    wakeManagedDevice: authed.mutation(() => 'woken'),
   }),
   document: trpc.router({ updateDocument: authed.mutation(() => 'updated') }),
   file: trpc.router({ createFile: authed.mutation(principal) }),
@@ -120,6 +122,18 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
     await expect(caller().agentTrace.listOperations()).resolves.toBe('traces');
     await expect(caller().device.listDevices()).resolves.toBe('devices');
     await expect(caller().device.browseDirectory()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  /**
+   * Regression: `lh device wake` was refused, so a run could list a sleeping cloud device
+   * but not start it before `lh device exec`. Other device writes stay closed.
+   */
+  it('wakes a cloud device, but makes no other device write', async () => {
+    await expect(caller().device.wakeManagedDevice()).resolves.toBe('woken');
+    await expect(caller().device.updateDevice()).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: expect.stringContaining('waking cloud devices'),
+    });
   });
 
   /**

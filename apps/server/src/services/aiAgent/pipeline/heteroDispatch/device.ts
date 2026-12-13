@@ -3,6 +3,7 @@ import type { ExecAgentResult } from '@lobechat/types';
 import { ChatErrorType, getWorkingDirSessionPath } from '@lobechat/types';
 import debug from 'debug';
 
+import type { AccountPoolAssignment, AccountPoolRunFailure } from '@/business/server/accountPool';
 import { resolveDeviceAgentRunCredential } from '@/business/server/deviceAgentRunCredential';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { DeviceModel } from '@/database/models/device';
@@ -12,7 +13,6 @@ import {
   shouldCheckUncommittedChanges,
 } from '@/helpers/uncommittedChanges';
 import { AgentQuotaService } from '@/server/services/agentQuota';
-import type { PoolAssignment } from '@/server/services/agentQuota/accountPool';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
 import { describeUnavailableManagedDevice } from '@/server/services/deviceGateway/managedDeviceUnavailable';
@@ -38,14 +38,10 @@ import { selectCodexDeviceDispatch } from '../codexDeviceRuntime';
 import { registerDeviceRunWorkingDirectory } from '../deviceRunWorkingDirectory';
 import { traceHeteroStage } from '../sendTracing';
 import { checkDenyToolPermissionsSupport } from '../shareHeteroGate';
-import {
-  describePoolScheduleFailure,
-  type PoolScheduleFailure,
-  poolUnavailableErrorData,
-} from './accountPool';
 import { forDeviceRuntime } from './codexCollaboration';
 import { recordHeteroDeviceRoute } from './deviceRoute';
 import type { PreparedHeteroRun } from './prepare';
+import { resolveTopicRunAccount } from './runAccount';
 import { scheduleTimedOutDispatchConfirmation } from './timeoutConfirmation';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
 import { failHeteroDispatch, settleInOrder } from './utils';
@@ -123,9 +119,9 @@ export const dispatchToCliDevice = async (
      * The account and device an account pool scheduled this run on. The
      * device is told to sign in with that account only.
      */
-    poolAssignment?: PoolAssignment;
+    poolAssignment?: AccountPoolAssignment;
     /** Why the agent's account pool found no account and device for the run. */
-    poolFailure?: PoolScheduleFailure;
+    poolFailure?: AccountPoolRunFailure;
     prepared: PreparedHeteroRun;
   },
 ): Promise<ExecAgentResult | undefined> => {
@@ -157,15 +153,15 @@ export const dispatchToCliDevice = async (
 
   const dispatchDeviceId = heteroPlan.kind === 'device' ? heteroPlan.deviceId : undefined;
   if (!dispatchDeviceId && poolFailure) {
-    log('execAgent: account pool found no account and device: %s', poolFailure.reason);
-    const detail = describePoolScheduleFailure(poolFailure);
+    log('execAgent: account pool found no account and device: %s', poolFailure.errorData.reason);
+    const { detail } = poolFailure;
     return failHeteroDispatch(
       deps,
       run,
       {
         detail,
         // Its own card: names the reason, when quota comes back and the way to the pool.
-        errorData: poolUnavailableErrorData(poolFailure),
+        errorData: poolFailure.errorData,
         errorType: ChatErrorType.AccountPoolUnavailable,
         message: 'No account available in the account pool',
       },
@@ -432,16 +428,30 @@ export const dispatchToCliDevice = async (
   const [runCredential, credentialTicket] = authorizationError
     ? []
     : await Promise.all([
-        traceHeteroStage('device run_credential', () =>
-          resolveDeviceAgentRunCredential({
+        traceHeteroStage('device run_credential', async () => {
+          const scope = {
+            userId: deps.userId,
+            ...(dispatchWorkspaceId ? { workspaceId: dispatchWorkspaceId } : {}),
+          };
+          const accountId = await resolveTopicRunAccount({
+            request: {
+              ...scope,
+              agentId: resolvedAgentId,
+              agentType: deviceHeteroParams.agentType,
+              deviceId: dispatchDeviceId,
+            },
+            topicId,
+            topicModel: deps.topicModel,
+          });
+          return resolveDeviceAgentRunCredential({
+            ...scope,
+            ...(accountId ? { accountId } : {}),
             agentId: resolvedAgentId,
             agentType: deviceHeteroParams.agentType,
             deviceId: dispatchDeviceId,
             operationId,
-            userId: deps.userId,
-            ...(dispatchWorkspaceId ? { workspaceId: dispatchWorkspaceId } : {}),
-          }),
-        ),
+          });
+        }),
         traceHeteroStage('device credential_ticket', () =>
           issueRunCredentialTicket(deps.db, {
             deviceId: dispatchDeviceId,
@@ -693,7 +703,11 @@ export const dispatchToWakingCliDevice = async (
     target: heteroPlan.target,
   };
 
-  if (!(await traceHeteroStage('wake_device', () => wakeManagedDevice(deps.userId, device)))) {
+  if (
+    !(await traceHeteroStage('wake_device', () =>
+      wakeManagedDevice(deps.userId, device, { source: 'hetero_dispatch' }),
+    ))
+  ) {
     log(
       'execAgent: wake refused for managed device %s, dispatching op=%s now',
       heteroPlan.deviceId,
@@ -708,6 +722,7 @@ export const dispatchToWakingCliDevice = async (
     try {
       const online = await waitForManagedDeviceOnline(deps.userId, device, {
         shouldStop: isStopped,
+        source: 'hetero_dispatch',
       });
       if (await isStopped()) {
         log(

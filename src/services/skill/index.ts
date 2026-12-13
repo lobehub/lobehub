@@ -119,6 +119,16 @@ class AgentSkillService {
     return lambdaClient.agentSkills.listAgentOwned.query({ agentId });
   }
 
+  /** Every agent-owned skill the user can see, across agents, with its owning agent. */
+  listAllAgentOwned() {
+    return lambdaClient.agentSkills.listAllAgentOwned.query();
+  }
+
+  /** Which agent owns a skill, for a link that carries only its id (`/skills/:id`). */
+  locateAgentOwned(id: string) {
+    return lambdaClient.agentSkills.locateAgentOwned.query({ id });
+  }
+
   /** One of an agent's own skills, with its `SKILL.md`, files and versions. */
   getAgentOwned(params: { agentId: string; id: string }) {
     return lambdaClient.agentSkills.getAgentOwned.query(params);
@@ -153,6 +163,10 @@ export type EnsureMarketSkillResult = Awaited<
 
 export type AgentOwnedSkillListItem = Awaited<
   ReturnType<AgentSkillService['listAgentOwned']>
+>[number];
+
+export type AgentOwnedSkillWithAgent = Awaited<
+  ReturnType<AgentSkillService['listAllAgentOwned']>
 >[number];
 
 export type AgentOwnedSkillDetail = Awaited<ReturnType<AgentSkillService['getAgentOwned']>>;

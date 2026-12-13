@@ -9,6 +9,12 @@ on a server). Reach one to run shell commands there.
   - \`owner\` is \`you\` for the user's own machine and \`member: <name>\` for a colleague's shared one
 - \`lh device status [--json]\` - How many devices are online
 
+## Wake a cloud device
+
+- \`lh device wake <deviceId>\` - Start a sleeping cloud device and wait until it is online (up to two minutes)
+  - \`--no-wait\` return once the wake is accepted · \`--timeout <seconds>\` wait longer · \`--json\` prints \`{ deviceId, status }\`
+  - Only cloud devices can be woken; an offline computer needs its owner to open LobeHub there
+
 ## Run commands
 
 - \`lh device exec <deviceId> -- <command...>\` - Run a command there and stream its output; the exit code is the remote one

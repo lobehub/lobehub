@@ -283,6 +283,7 @@ export default {
   'agentDeliveries.column.cost': 'Cost',
   'agentDeliveries.column.delivery': 'Delivery',
   'agentDeliveries.column.duration': 'Working time',
+  'agentDeliveries.column.requester': 'Requested by',
   'agentDeliveries.column.result': 'Result',
   'agentDeliveries.column.settledAt': 'Delivered at',
   'agentDeliveries.empty':
@@ -300,8 +301,6 @@ export default {
   'agentDeliveries.summary.firstPassDesc': '{{firstPass}} of {{rounded}} measured',
   'agentDeliveries.summary.medianDuration': 'Typical working time',
   'agentDeliveries.untitled': 'Untitled delivery',
-  'agentDeliveries.visibility.requested':
-    'Showing the deliveries you asked for. Workspace owners and admins see every one.',
   'agentBuilder.installPlugin.authRequired': 'Cloud MCP requires sign-in to continue',
   'agentBuilder.installPlugin.cancel': 'Cancel',
   'agentBuilder.installPlugin.clickApproveToConnect':
@@ -385,6 +384,19 @@ export default {
     'Only you can find and enable it in the workspace library.',
   'agentOwnedSkill.promote.visibility.public': 'Workspace members',
   'agentOwnedSkill.promote.visibility.publicHint': 'Every workspace member can find and enable it.',
+  'agentOwnedSkill.sidebar.allAgents': 'All agents',
+  'agentOwnedSkill.sidebar.empty': 'No agent has a skill of its own yet.',
+  'agentOwnedSkill.sidebar.filterByAgent': 'Filter by agent',
+  'agentOwnedSkill.sidebar.groupBy.agent': 'By agent',
+  'agentOwnedSkill.sidebar.groupBy.none': 'No grouping',
+  'agentOwnedSkill.sidebar.groupBy.title': 'Organize',
+  'agentOwnedSkill.sidebar.groupBy.user': 'By member',
+  'agentOwnedSkill.sidebar.loadError': 'Could not load the skill list.',
+  'agentOwnedSkill.sidebar.noMatch': 'No skills match the filter.',
+  'agentOwnedSkill.sidebar.searchPlaceholder': 'Search skills or agents',
+  'agentOwnedSkill.sidebar.title': 'Agent skills',
+  'agentOwnedSkill.sidebar.unknownUser': 'Unknown member',
+  'agentOwnedSkill.sidebar.userLeft': '{{name}} (left)',
   'agentOwnedSkill.versions.current': 'Current',
   'agentOwnedSkill.versions.empty': 'No version history yet',
   'agentOwnedSkill.versions.noNote': 'No note',
@@ -1119,7 +1131,6 @@ export default {
   'heteroAgent.executionTarget.noWorkspaceDevices':
     'No workspace devices yet. Run `{{cmd}}` on a machine to enroll it for every member.',
   'heteroAgent.executionTarget.none': 'No device',
-  'heteroAgent.executionTarget.noneDesc': 'No device enabled',
   'heteroAgent.executionTarget.offline': 'Offline',
   'heteroAgent.executionTarget.online': 'Online',
   'heteroAgent.executionTarget.onlineConnections_one': 'Online · {{count}} connection',
@@ -1580,6 +1591,8 @@ export default {
     'After signing in again or refreshing credentials, retry your message. You can also re-detect in System tools.',
   'cliAuthGuide.cloudAfterUpdate':
     'Claude Code rejected the cloud credential. Generate a new token with `claude setup-token`, update it in the agent profile, then retry your message.',
+  'cliAuthGuide.cloudAfterUpdateOther':
+    '{{name}} rejected the cloud credential. Update it in the agent profile, then retry your message.',
   'cliAuthGuide.desc':
     '{{name}} could not continue because its sign-in session expired or the credentials are invalid.',
   'cliAuthGuide.errorDetails': 'Error details',
@@ -2062,6 +2075,13 @@ export default {
   'plus.search.off': 'Off',
   'plus.search.offDesc': '',
   'plus.addAttachments': 'Attachments',
+  'plus.vault.empty': 'No saved credentials yet',
+  'plus.vault.loadFailed': 'Couldn’t load credentials. Retry',
+  'plus.vault.loading': 'Loading…',
+  'plus.vault.new': 'New credential…',
+  'plus.vault.sharedBy': 'Shared by {{name}}',
+  'plus.vault.title': 'Vault',
+  'plus.vault.workspace': 'Workspace',
   'plus.title': 'Add',
   'plus.contextTooltip': 'Add files, tools, and more context…',
   'chatMode.agentCap.env': 'Runtime env',

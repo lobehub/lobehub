@@ -64,7 +64,8 @@ export const buildFinalSnapshotKey = (
  * Partial snapshots are needed because QStash executes each step in a
  * separate HTTP request (no shared memory). Step data is accumulated
  * via S3 read-modify-write per step, then finalized on completion.
- * The overhead (~100ms per step) is negligible vs LLM call time.
+ * Serializing the whole partial grows with the step count, so the agent-runtime
+ * recorder passes it pre-encoded (`PartialSaveOptions.encoded`).
  */
 export class S3SnapshotStore implements ISnapshotStore {
   private readonly s3: FileS3;
@@ -157,7 +158,11 @@ export class S3SnapshotStore implements ISnapshotStore {
     partial: Partial<ExecutionSnapshot>,
     options?: PartialSaveOptions,
   ): Promise<PartialSaveResult> {
-    const compressed = await this.encodeSnapshot(partial);
+    // Compression runs on the libuv pool; only serialization blocks the loop,
+    // and a caller that already holds the JSON skips it.
+    const compressed = options?.encoded
+      ? await compressZstd(options.encoded)
+      : await this.encodeSnapshot(partial);
     try {
       const result = await this.s3.uploadBuffer(
         this.partialKey(operationId),

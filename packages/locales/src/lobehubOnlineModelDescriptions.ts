@@ -44,7 +44,7 @@ export const lobeHubOnlineModelDescriptions = {
   'lobehub.deepseek-flash.description':
     'Native vision and stronger agent performance than V4 Pro, with lower input and cache costs for long-running workflows.',
   'lobehub.deepseek-v4-1-flash-1017-uncensored.description':
-    'Uncensored DeepSeek V4.1 Flash (1017) with 1M context, native vision, and reasoning via Venice.',
+    'Uncensored DeepSeek V4.1 Flash (1017) with 1M context, native vision, and reasoning.',
   'lobehub.deepseek-v4-flash-vision-exp.description':
     'DeepSeek V4 Flash Vision Exp is an experimental multimodal model that matches V4 Flash on text capabilities and adds image understanding for visual agent workflows.',
   'lobehub.deepseek-v4-flash.description':
@@ -128,7 +128,7 @@ export const lobeHubOnlineModelDescriptions = {
   'lobehub.gemini-omni-1.1-flash.description':
     'Gemini Omni Flash is a natively multimodal model for text-to-video, image-to-video, reference-to-video, and conversational video editing.',
   'lobehub.glm-5-3-flash-uncensored.description':
-    'Uncensored GLM 5.3 Flash with 1M context, native vision, and reasoning via Venice.',
+    'Uncensored GLM 5.3 Flash with 1M context, native vision, and reasoning.',
   'lobehub.glm-5.1.description':
     "Zai's latest flagship model, aligned with Claude Opus 4.6 on overall and coding capabilities. Excels at long-horizon tasks with autonomous work up to 8 hours, an ideal foundation for Autonomous Agents and long-horizon Coding Agents.",
   'lobehub.glm-5.2.description':
@@ -280,7 +280,7 @@ export const lobeHubOnlineModelDescriptions = {
   'lobehub.ox-alpha.description':
     'Ox Alpha has been revealed as GLM-5.3-Flash. Requests are automatically redirected to GLM-5.3-Flash.',
   'lobehub.qwen-3-6-plus-uncensored.description':
-    'Uncensored Qwen 3.6 Plus with 1M context, native vision, and reasoning via Venice.',
+    'Uncensored Qwen 3.6 Plus with 1M context, native vision, and reasoning.',
   'lobehub.qwen3.7-max.description':
     "Qwen3.7-Max is Alibaba Cloud's flagship agent-era model for complex coding, reasoning, office automation, and long-horizon autonomous workflows.",
   'lobehub.qwen3.7-plus.description':

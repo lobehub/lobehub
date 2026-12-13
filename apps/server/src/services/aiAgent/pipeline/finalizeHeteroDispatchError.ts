@@ -118,6 +118,11 @@ export const finalizeHeteroDispatchError = async (
   //     hooks, so asking afterwards can no longer tell "delivered" from "never
   //     had one".
   const terminalReported = hookDispatcher.canDeliver(operationId, 'onComplete');
+  // Allowlisted causes only: the dispatch stage, and the account pool's refusal (its reason and
+  // when quota comes back), which a Channel failure card explains without the message row.
+  const poolRefusal = errorData?.code === 'ACCOUNT_POOL_UNAVAILABLE' ? errorData : undefined;
+  const lifecycleBody =
+    dispatch || poolRefusal ? { ...poolRefusal, ...(dispatch && { dispatch }) } : undefined;
   await new CompletionLifecycle(deps.db, deps.userId, deps.workspaceId, {
     includeShareVisitor: deps.includeShareVisitor,
   }).completeOperation(
@@ -128,7 +133,7 @@ export const finalizeHeteroDispatchError = async (
         message,
         type: errorType,
         ...(deviceRoute && { deviceRoute }),
-        ...(dispatch && { body: { dispatch } }),
+        ...(lifecycleBody && { body: lifecycleBody }),
       },
       operationId,
       serializedHooks: hookDispatcher.getSerializedHooks(operationId),

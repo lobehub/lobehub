@@ -4882,7 +4882,7 @@
   "workspaceSetting.devices.online": "Trực tuyến",
   "workspaceSetting.devices.orConnectOwn": "Hoặc kết nối máy chủ của riêng bạn",
   "workspaceSetting.devices.readonlyHint": "Chỉ thành viên đã đăng ký thiết bị này hoặc chủ sở hữu không gian làm việc mới có thể đổi tên hoặc xóa nó.",
-  "workspaceSetting.devices.readonlyHintManaged": "Chỉ thành viên đã đăng ký thiết bị này, chủ sở hữu không gian làm việc hoặc Quản trị viên mới có thể đổi tên hoặc xóa nó.",
+  "workspaceSetting.devices.readonlyHintPublic": "Chỉ thành viên đã đăng ký thiết bị này, chủ sở hữu không gian làm việc hoặc Quản trị viên mới có thể đổi tên hoặc xóa nó.",
   "workspaceSetting.devices.sections.own": "Thiết bị tự lưu trữ",
   "workspaceSetting.devices.unknownEnroller": "một thành viên không xác định",
   "workspaceSetting.group.admin": "Quản trị viên",

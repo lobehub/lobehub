@@ -161,6 +161,15 @@ interface TurnPlan {
  * boundaries only move forward, so every field grows incrementally and each
  * message is indexed once per request however many turns are replayed.
  */
+/** A `readFile` result's delivered window, plus whether the service cut its tail. */
+interface ReadWindow {
+  /** 0-based end-exclusive. */
+  end: number;
+  index: number;
+  start: number;
+  truncated: boolean;
+}
+
 interface ReplayIndex {
   /** Tool chars (images weighted) in messages [0, scanned), for the size gate. */
   closedToolChars: number;
@@ -169,13 +178,13 @@ interface ReplayIndex {
   pending: Map<number, TrimCandidate>;
   /** `rawCharsPrefix[i]` = untrimmed chars (images weighted) of messages [0, i). */
   rawCharsPrefix: number[];
-  readWindowsByPath: Map<string, { end: number; index: number; start: number }[]>;
+  readWindowsByPath: Map<string, ReadWindow[]>;
   /** Messages [0, scanned) are indexed. */
   scanned: number;
   /** Chars removed by each trim accepted so far, keyed by message index. */
   trimmedSavedByIndex: Map<number, number>;
   /** Untrimmed readFile windows in [0, scanned) per path, re-derived when a later write or covering re-read arrives. */
-  untrimmedReadsByPath: Map<string, { end: number; index: number; start: number }[]>;
+  untrimmedReadsByPath: Map<string, ReadWindow[]>;
 }
 
 const LOCAL_SYSTEM = 'lobe-local-system';
@@ -188,6 +197,16 @@ export const DEFAULT_PROTECTED_TOOL_IDENTIFIERS = [
 ] as const;
 
 const TOOL_CALL_ARG_IDENTIFIERS = new Set([LOCAL_SYSTEM, CLOUD_SANDBOX]);
+
+/**
+ * Runtimes whose file-system and shell results follow the same supersede rules.
+ * Both are `ComputerRuntime` subclasses, so one implementation covers them.
+ * Paths are namespaced per identifier (see `filePathKey`) because a desktop
+ * `/workspace/a.ts` and a sandbox `/workspace/a.ts` are different files — in a
+ * hybrid session an untagged key would let one supersede the other.
+ */
+const FILE_SYSTEM_IDENTIFIERS = new Set([LOCAL_SYSTEM, CLOUD_SANDBOX]);
+const filePathKey = (identifier: string | undefined, path: string) => `${identifier ?? ''}:${path}`;
 const EDIT_FILE_LARGE_FIELDS = ['old_string', 'new_string', 'search', 'replace'] as const;
 
 const imageCountOf = (message: Message) =>
@@ -283,6 +302,8 @@ export const cacheEconomicsForProvider = (provider?: string): CacheEconomics =>
 const READ_APIS = new Set(['readFile']);
 const WRITE_APIS = new Set(['writeFile', 'editFile']);
 const COMMAND_APIS = new Set(['runCommand', 'getCommandOutput']);
+/** Sandbox-only: code runs in the same shell, so its stdout goes stale the same way. */
+const SANDBOX_CODE_APIS = new Set(['executeCode']);
 const CRAWL_APIS = new Set(['search', 'crawlSinglePage', 'crawlMultiPages']);
 const MESSAGE_READ_APIS = new Set(['readMessages', 'searchMessages']);
 
@@ -337,15 +358,54 @@ const locOf = (message: Message, plugin: PluginInfo | undefined): [number, numbe
  * unless `fullContent` was requested — treating it as an unbounded full-file
  * read would let a later default read claim to cover ranges it never returned.
  */
-const effectiveReadWindow = (
+interface ReadCoverage {
+  /** 0-based end-exclusive window the result actually delivered. */
+  end: number;
+  start: number;
+  /** The service cut the body at its char cap, so the window's tail never arrived. */
+  truncated: boolean;
+}
+
+const readCoverageOf = (
   message: Message,
   plugin: PluginInfo | undefined,
-): [number, number] => {
+  identifier: string | undefined,
+): ReadCoverage => {
+  const state = message.pluginState as
+    | { endLine?: unknown; startLine?: unknown; totalLines?: unknown; truncated?: unknown }
+    | undefined;
+  const truncated = state?.truncated === true;
+
   const explicit = locOf(message, plugin);
-  if (explicit) return explicit;
-  return parseArguments(plugin?.arguments)?.fullContent
-    ? [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY]
-    : [0, 200];
+  if (explicit) return { end: explicit[1], start: explicit[0], truncated };
+
+  if (identifier === CLOUD_SANDBOX) {
+    // The sandbox reads with 1-based inclusive `startLine`/`endLine` and
+    // returns no `loc` (see `ComputerRuntime.readFile`); an omitted range
+    // means the whole file. Normalize to the 0-based end-exclusive shape the
+    // rules compare, or a full-file read would look like a 200-line read and a
+    // later partial re-read would trim content it never covered.
+    const num = (value: unknown) => (typeof value === 'number' ? value : undefined);
+    const startLine = num(state?.startLine);
+    const endLine = num(state?.endLine);
+    const totalLines = num(state?.totalLines);
+    const start = Math.max((startLine ?? 1) - 1, 0);
+    // Clamp to the file length when both are known: the service never delivers
+    // past EOF, so claiming more would let a re-read look bigger than it was.
+    const end =
+      endLine !== undefined && totalLines !== undefined
+        ? Math.min(endLine, totalLines)
+        : (endLine ?? totalLines);
+    return { end: end ?? Number.POSITIVE_INFINITY, start, truncated };
+  }
+
+  return {
+    end: parseArguments(plugin?.arguments)?.fullContent
+      ? Number.POSITIVE_INFINITY
+      : 200,
+    start: 0,
+    truncated,
+  };
 };
 
 /**
@@ -485,8 +545,9 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       const touchedPaths = new Set<string>();
       for (const candidate of current.accepted) {
         const m = messages[candidate.index];
-        const path = pathOf(m, getPlugin(m));
-        if (path) touchedPaths.add(path);
+        const plugin = getPlugin(m);
+        const path = pathOf(m, plugin);
+        if (path) touchedPaths.add(filePathKey(plugin?.identifier, path));
       }
       for (const path of touchedPaths) {
         const reads = replay.untrimmedReadsByPath.get(path);
@@ -662,14 +723,18 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
 
       if (m.pluginError) continue;
       const plugin = getPlugin(m);
-      if (plugin?.identifier !== LOCAL_SYSTEM) continue;
+      const identifier = plugin?.identifier;
+      if (!identifier || !FILE_SYSTEM_IDENTIFIERS.has(identifier)) continue;
 
       const path = pathOf(m, plugin);
       if (!path) continue;
+      // Namespaced per runtime: desktop and sandbox paths must never supersede
+      // each other in a session that used both.
+      const key = filePathKey(identifier, path);
 
-      const earlierReads = replay.untrimmedReadsByPath.get(path) ?? [];
+      const earlierReads = replay.untrimmedReadsByPath.get(key) ?? [];
       if (WRITE_APIS.has(plugin.apiName ?? '')) {
-        replay.lastWriteIndexByPath.set(path, index);
+        replay.lastWriteIndexByPath.set(key, index);
         // A write supersedes every earlier read of the path, even one already
         // pending as covered by a re-read (the write rule takes precedence).
         for (const read of earlierReads) {
@@ -678,24 +743,32 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
           }
         }
       } else if (READ_APIS.has(plugin.apiName ?? '')) {
-        const loc = effectiveReadWindow(m, plugin);
-        const window = { end: loc[1], index, start: loc[0] };
-        const windows = replay.readWindowsByPath.get(path) ?? [];
+        const coverage = readCoverageOf(m, plugin, identifier);
+        const window = {
+          end: coverage.end,
+          index,
+          start: coverage.start,
+          truncated: coverage.truncated,
+        };
+        const windows = replay.readWindowsByPath.get(key) ?? [];
         windows.push(window);
-        replay.readWindowsByPath.set(path, windows);
+        replay.readWindowsByPath.set(key, windows);
         // A re-read only changes the earlier reads it fully covers; one that is
-        // already pending stays superseded either way.
-        for (const read of earlierReads) {
-          if (
-            !replay.pending.has(read.index) &&
-            window.start <= read.start &&
-            window.end >= read.end
-          ) {
-            affected.add(read.index);
+        // already pending stays superseded either way. A char-capped read never
+        // delivered its window's tail, so it covers nothing.
+        if (!coverage.truncated) {
+          for (const read of earlierReads) {
+            if (
+              !replay.pending.has(read.index) &&
+              window.start <= read.start &&
+              window.end >= read.end
+            ) {
+              affected.add(read.index);
+            }
           }
         }
         earlierReads.push(window);
-        replay.untrimmedReadsByPath.set(path, earlierReads);
+        replay.untrimmedReadsByPath.set(key, earlierReads);
       }
     }
     replay.scanned = Math.max(replay.scanned, boundary);
@@ -938,7 +1011,7 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     message: Message,
     index: number,
     lastWriteIndexByPath: Map<string, number>,
-    readWindowsByPath: Map<string, { end: number; index: number; start: number }[]>,
+    readWindowsByPath: Map<string, ReadWindow[]>,
   ): { content: string; rule: string } | undefined {
     const plugin = getPlugin(message);
     const identifier = plugin?.identifier;
@@ -946,11 +1019,12 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     const apiName = plugin?.apiName ?? '';
     const content = message.content as string;
 
-    if (identifier === LOCAL_SYSTEM && READ_APIS.has(apiName)) {
+    if (identifier && FILE_SYSTEM_IDENTIFIERS.has(identifier) && READ_APIS.has(apiName)) {
       const path = pathOf(message, plugin);
       if (!path) return undefined;
+      const key = filePathKey(identifier, path);
 
-      const writeIndex = lastWriteIndexByPath.get(path);
+      const writeIndex = lastWriteIndexByPath.get(key);
       if (writeIndex !== undefined && writeIndex > index) {
         return {
           content: `[readFile result trimmed: ${path} — superseded by a later write to this file. Call readFile again if you need the current content.]`,
@@ -958,13 +1032,17 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
         };
       }
 
-      const loc = effectiveReadWindow(message, plugin);
-      const covered = (readWindowsByPath.get(path) ?? []).some(
-        (w) => w.index > index && w.start <= loc[0] && w.end >= loc[1],
+      const coverage = readCoverageOf(message, plugin, identifier);
+      const covered = (readWindowsByPath.get(key) ?? []).some(
+        (w) =>
+          !w.truncated &&
+          w.index > index &&
+          w.start <= coverage.start &&
+          w.end >= coverage.end,
       );
       if (covered) {
         return {
-          content: `[readFile result trimmed: ${path} (lines ${loc[0]}-${loc[1]}) — the same range was read again later. Refer to the newer read, or call readFile again if needed.]`,
+          content: `[readFile result trimmed: ${path} (lines ${coverage.start}-${coverage.end}) — the same range was read again later. Refer to the newer read, or call readFile again if needed.]`,
           rule: 'readSupersededByRead',
         };
       }
@@ -1013,8 +1091,10 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     }
 
     if (
-      identifier === LOCAL_SYSTEM &&
-      COMMAND_APIS.has(apiName) &&
+      identifier &&
+      FILE_SYSTEM_IDENTIFIERS.has(identifier) &&
+      (COMMAND_APIS.has(apiName) ||
+        (identifier === CLOUD_SANDBOX && SANDBOX_CODE_APIS.has(apiName))) &&
       content.length > this.config.commandKeepChars * 2
     ) {
       const head = content.slice(0, this.config.commandKeepChars);

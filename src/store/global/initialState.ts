@@ -171,6 +171,9 @@ export type TaskViewMode = 'kanban' | 'list';
 /** Display mode of the Scheduled tasks tab: its month calendar or its table. */
 export type ScheduledTaskViewMode = 'calendar' | 'list';
 
+/** How the skill page's sidebar sections its skills: by owning agent, by that agent's creator, or not at all. */
+export type AgentSkillSidebarGroupBy = 'agent' | 'none' | 'user';
+
 /** How topics inside one byProject sidebar group are sectioned. */
 export type ProjectTopicSubGroupMode = 'none' | 'byDevice' | 'byTime' | 'byStatus';
 
@@ -267,6 +270,11 @@ export interface SystemStatus {
    * number of agents (defaultList) to display
    */
   agentPageSize?: number;
+  /**
+   * Grouping of the skill page's sidebar. "by user" only exists in a
+   * workspace; personal mode falls back to by agent.
+   */
+  agentSkillSidebarGroupBy?: AgentSkillSidebarGroupBy;
   /**
    * Sidebar groups folded in the task assignee picker, keyed by group id.
    * Nested booleans so the lodash `merge` in `updateSystemStatus` replaces
@@ -481,7 +489,12 @@ export interface SystemStatus {
    * Display mode of the Scheduled tasks tab, kept apart from the ordinary
    * list's: only recurring tasks have a time to place on a calendar.
    */
-  scheduledTaskViewMode?: ScheduledTaskViewMode;
+  /**
+   * The scheduled tab's view. Renamed from `scheduledTaskViewMode` when the
+   * default moved from the calendar to the list: the whole status is persisted,
+   * so the old field still holds the old default for everyone who never picked.
+   */
+  scheduledTaskView?: ScheduledTaskViewMode;
   /**
    * Visibility of the Agent profile right-side Agent Builder panel.
    * Independent from `showRightPanel` so builder creation flows do not affect chat pages.
@@ -740,7 +753,8 @@ export const INITIAL_STATUS = {
     subGroupBy: 'none',
   },
   taskListViewMode: 'list' as const,
-  scheduledTaskViewMode: 'calendar' as const,
+  scheduledTaskView: 'list' as const,
+  agentSkillSidebarGroupBy: 'agent' as const,
   taskKanbanHiddenColumns: ['done', 'canceled'],
   taskKanbanHiddenPanelCollapsed: false,
   disabledModelProvidersSortType: 'default',

@@ -320,6 +320,22 @@ describe('gatherContextFacts', () => {
     });
   });
 
+  it('looks up each referenced topic once for its summary and messages', async () => {
+    const findTopic = vi.fn(async (id: string) => ({ id, title: 'Earlier' }));
+    const listTopicMessages = vi.fn(async () => [{ content: 'recent note', role: 'user' }]);
+
+    const facts = await gatherContextFacts(
+      request({ messages: [message('<refer_topic name="Earlier" id="tpc_ref" />')] }),
+      { findTopic, listTopicMessages },
+    );
+
+    expect(facts.step.topicReferences?.[0]?.recentMessages).toEqual([
+      { content: 'recent note', role: 'user' },
+    ]);
+    // The current topic once for its title, the referenced one once for both reads.
+    expect(findTopic.mock.calls.map(([id]) => id)).toEqual(['tpc_1', 'tpc_ref']);
+  });
+
   it('skips topic references already present in the messages', async () => {
     const findTopic = vi.fn();
     await gatherContextFacts(

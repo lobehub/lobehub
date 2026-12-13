@@ -7,6 +7,7 @@ import type {
   HeterogeneousProviderConfig,
   HeterogeneousRuntimePinSources,
   HeterogeneousTopicPin,
+  SentAtMetadata,
 } from '@lobechat/types';
 import {
   agentShareFileAccessScope,
@@ -179,6 +180,11 @@ export interface TurnSetupInput {
   selectedSkillIds?: string[];
   /** Tools the user selected for this turn; see `ExecAgentParams.selectedToolIds`. */
   selectedToolIds?: string[];
+  /**
+   * When the user sent this turn, stamped on its user message. A promise, so
+   * the sender's timezone is read while the topic is set up.
+   */
+  sentAt?: Promise<SentAtMetadata>;
   /** Shared-agent visitor gate — set only by the shareChat router. */
   shareGate?: AgentShareGate;
   /** See `ExecAgentParams.sourceDeviceId`. */
@@ -296,6 +302,7 @@ export const setupTurn = async (
     runFromHistory,
     selectedSkillIds,
     selectedToolIds,
+    sentAt: sentAtPromise,
     shareGate,
     sourceDeviceId,
     steer,
@@ -742,10 +749,10 @@ export const setupTurn = async (
   // ── Shared turn setup (runs for BOTH hetero and normal agents) ──────────
   // Only a person's own send carries the device they typed on: a share visitor
   // acts on someone else's agent, and bot / agent turns have no such device.
-  const sourceDevice =
-    shareGate || botSender || agentSender
-      ? undefined
-      : await resolveSourceDevice(deps, sourceDeviceId);
+  const [sourceDevice, sentAt] = await Promise.all([
+    shareGate || botSender || agentSender ? undefined : resolveSourceDevice(deps, sourceDeviceId),
+    sentAtPromise,
+  ]);
   const requestTriggerMetadata = buildUserTurnMetadata({
     agentSender,
     appContext,
@@ -755,6 +762,7 @@ export const setupTurn = async (
     hasMentionedAgents,
     selectedSkillIds,
     selectedToolIds,
+    sentAt,
     sourceDevice,
     steer,
     trigger,

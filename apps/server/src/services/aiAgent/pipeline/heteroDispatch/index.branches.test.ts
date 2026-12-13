@@ -19,7 +19,6 @@ const mocks = vi.hoisted(() => ({
   mergeOperationMetadata: vi.fn(),
   finalizeHeteroDispatchError: vi.fn(),
   planDeviceRouting: vi.fn(),
-  poolSchedule: vi.fn(),
   publishAgentRuntimeInit: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
   recordStart: vi.fn(),
@@ -83,12 +82,6 @@ vi.mock('@/server/services/agentQuota', () => ({
       planDeviceRouting: mocks.planDeviceRouting,
       resolveDeviceRowId: async (id?: string) => (id ? `row-${id}` : undefined),
     };
-  }),
-}));
-
-vi.mock('@/server/services/agentQuota/accountPool', () => ({
-  AgentAccountPoolService: vi.fn(function () {
-    return { schedule: mocks.poolSchedule };
   }),
 }));
 

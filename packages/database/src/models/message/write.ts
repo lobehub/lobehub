@@ -6,6 +6,11 @@ import type {
   UpdateMessageParams,
 } from '@lobechat/types';
 import { runTimedSinkStage as runTimedStage } from '@lobechat/utils';
+import {
+  classifyToolCallId,
+  isIndexRowSizeError,
+  ToolCallIdTooLongError,
+} from '@lobechat/utils/toolCallIdIssue';
 import { and, eq, inArray, type SQL, sql } from 'drizzle-orm';
 
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
@@ -211,23 +216,33 @@ export class MessageWriteMutations extends MessageScope {
   ): Promise<void> => {
     // Insert the plugin data if the message is a tool
     if (message.role === 'tool') {
-      await runTimedStage(timing, `${timingPrefix}.plugin.insert`, () =>
-        trx.insert(messagePlugins).values({
-          apiName: clampToolIdentifier(plugin?.apiName),
-          arguments: sanitizeNullBytes(plugin?.arguments),
-          // A tool that fails on its first write only has pluginError to explain
-          // itself; without it the model reads an empty tool result.
-          error: sanitizeNullBytes(pluginError),
-          id,
-          identifier: clampToolIdentifier(plugin?.identifier),
-          intervention: pluginIntervention,
-          state: sanitizeNullBytes(pluginState),
-          toolCallId: message.tool_call_id,
-          type: plugin?.type,
-          userId: this.userId,
-          workspaceId: this.workspaceId ?? null,
-        }),
-      );
+      await runTimedStage(timing, `${timingPrefix}.plugin.insert`, async () => {
+        try {
+          await trx.insert(messagePlugins).values({
+            apiName: clampToolIdentifier(plugin?.apiName),
+            arguments: sanitizeNullBytes(plugin?.arguments),
+            // A tool that fails on its first write only has pluginError to explain
+            // itself; without it the model reads an empty tool result.
+            error: sanitizeNullBytes(pluginError),
+            id,
+            identifier: clampToolIdentifier(plugin?.identifier),
+            intervention: pluginIntervention,
+            state: sanitizeNullBytes(pluginState),
+            toolCallId: message.tool_call_id,
+            type: plugin?.type,
+            userId: this.userId,
+            workspaceId: this.workspaceId ?? null,
+          });
+        } catch (error) {
+          // An id too long for `message_plugins_tool_call_id_idx` fails the same
+          // way on every retry; name the cause so the caller can answer 400 with
+          // advice instead of a generic 500.
+          if (classifyToolCallId(message.tool_call_id) && isIndexRowSizeError(error)) {
+            throw new ToolCallIdTooLongError(message.tool_call_id!, { cause: error });
+          }
+          throw error;
+        }
+      });
     }
 
     if (files && files.length > 0) {

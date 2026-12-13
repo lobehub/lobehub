@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentInterventionNotificationMismatchError } from '@/business/server/agent-run/agentInterventionIdentity';
+
 import { __resetOperationStatesForTesting } from '.';
 import { buildEvent, createHarness, ingest } from './eventBranchesTestUtils';
 
@@ -76,15 +78,12 @@ describe('HeterogeneousPersistenceHandler — event branch coverage', () => {
         expect(
           [...h.messages.values()].filter((m) => m.tool_call_id === 'child-question'),
         ).toHaveLength(1);
-        expect(notifyAgentInterventionRequired).toHaveBeenCalledWith(
-          expect.objectContaining({
-            context: expect.objectContaining({
-              assistantMessageId: toolRow.parentId,
-              scope: 'thread',
-              threadId: toolRow.threadId,
-            }),
-          }),
-        );
+        // The context describes the (main-topic) operation, not the
+        // sub-agent's isolation thread its tool row sits in.
+        const { context } = notifyAgentInterventionRequired.mock.calls[0][0];
+        expect(context).toMatchObject({ assistantMessageId: toolRow.parentId });
+        expect(context).not.toHaveProperty('scope');
+        expect(context).not.toHaveProperty('threadId');
         await ingest(h, [
           buildEvent(outcome === 'answer' ? 'agent_intervention_response' : 'tool_result', 2, {
             ...(outcome === 'answer'
@@ -639,6 +638,130 @@ describe('HeterogeneousPersistenceHandler — event branch coverage', () => {
         interactionKind: 'plan',
       });
       expect(pending.items[0].allowedActions).not.toContain('cancel_interaction');
+    });
+  });
+
+  describe('notification context that does not match its operation', () => {
+    const questionRequest = (toolCallId: string) =>
+      buildEvent('agent_intervention_request', 0, {
+        apiName: 'askUserQuestion',
+        arguments: JSON.stringify({
+          questions: [{ header: 'Scope', options: [{ label: 'Yes' }], question: 'Proceed?' }],
+        }),
+        deadline: 1_900_000_000_000,
+        identifier: 'claude-code',
+        interactionKind: 'question',
+        provider: 'claude-code',
+        toolCallId,
+      });
+    const laterTool = buildEvent('stream_chunk', 1, {
+      chunkType: 'tools_calling',
+      toolsCalling: [
+        { apiName: 'Bash', arguments: '{}', id: 'later-tool', identifier: 'cc', type: 'default' },
+      ],
+    });
+    const rowOf = (h: ReturnType<typeof createHarness>, toolCallId: string) =>
+      [...h.messages.values()].find((m) => m.tool_call_id === toolCallId);
+    const indexFromRows = (h: ReturnType<typeof createHarness>) =>
+      h.messageModel.listToolCallIndexByTopic.mockImplementation(
+        async () =>
+          [...h.messages.values()]
+            .filter((m) => m.role === 'tool')
+            .map((m) => ({
+              ...m.plugin,
+              id: m.id,
+              state: m.pluginState,
+              toolCallId: m.tool_call_id,
+            })) as never[],
+      );
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it("names the run's own thread without a scope the operation may not carry", async () => {
+      const h = createHarness({ topicAgentId: 'agent-test' });
+      h.messages.get('asst-seeded')!.threadId = 'run-thread';
+
+      await ingest(h, [questionRequest('thread-run-q')]);
+
+      expect(rowOf(h, 'thread-run-q')?.threadId).toBe('run-thread');
+      const { context } = notifyAgentInterventionRequired.mock.calls[0][0];
+      expect(context.threadId).toBe('run-thread');
+      expect(context).not.toHaveProperty('scope');
+    });
+
+    it('skips the review, keeps ingesting, and never ACKs it after a cold reload', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      notifyAgentInterventionRequired.mockRejectedValue(
+        new AgentInterventionNotificationMismatchError(['scope', 'threadId']),
+      );
+      const h = createHarness({ topicAgentId: 'agent-test' });
+
+      await expect(ingest(h, [questionRequest('mismatch-q'), laterTool])).resolves.toEqual({
+        resyncSnapshots: [],
+      });
+
+      expect(warn).toHaveBeenCalledWith('[HeterogeneousPersistence] intervention review skipped', {
+        fields: ['scope', 'threadId'],
+      });
+      expect(rowOf(h, 'later-tool')).toBeDefined();
+      expect(rowOf(h, 'mismatch-q')?.plugin?.intervention).toMatchObject({ status: 'pending' });
+      expect(rowOf(h, 'mismatch-q')?.pluginState?.heterogeneousIntervention).toMatchObject({
+        notificationTransition: 'pending',
+        reviewSkipped: true,
+        transition: 'pending',
+      });
+
+      indexFromRows(h);
+      __resetOperationStatesForTesting();
+      await expect(
+        ingest(h, [
+          buildEvent('agent_intervention_response', 2, {
+            producerAck: true,
+            resolutionRequestId: 'resolution-1',
+            result: { 'Proceed?': 'Yes' },
+            toolCallId: 'mismatch-q',
+          }),
+        ]),
+      ).resolves.toEqual({ resyncSnapshots: [] });
+
+      expect(rowOf(h, 'mismatch-q')?.plugin?.intervention.status).toBe('approved');
+      expect(rowOf(h, 'mismatch-q')?.pluginState?.heterogeneousIntervention).toMatchObject({
+        notificationTransition: 'resolved',
+        reviewSkipped: true,
+      });
+      expect(notifyAgentInterventionRequired).toHaveBeenCalledTimes(1);
+      expect(acknowledgeAgentInterventionProducerResolution).not.toHaveBeenCalled();
+    });
+
+    it('still fails the batch on a transient notification error so it is retried', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      notifyAgentInterventionRequired.mockRejectedValueOnce(new Error('connection reset'));
+      const h = createHarness({ topicAgentId: 'agent-test' });
+
+      await expect(ingest(h, [questionRequest('transient-q'), laterTool])).rejects.toThrow(
+        'connection reset',
+      );
+      expect(warn).not.toHaveBeenCalled();
+      expect(rowOf(h, 'later-tool')).toBeUndefined();
+
+      await ingest(h, [questionRequest('transient-q'), laterTool]);
+      expect(notifyAgentInterventionRequired).toHaveBeenCalledTimes(2);
+      expect(rowOf(h, 'later-tool')).toBeDefined();
+      expect(rowOf(h, 'transient-q')?.pluginState?.heterogeneousIntervention).not.toHaveProperty(
+        'reviewSkipped',
+      );
+
+      await ingest(h, [
+        buildEvent('agent_intervention_response', 2, {
+          producerAck: true,
+          resolutionRequestId: 'resolution-2',
+          result: { 'Proceed?': 'Yes' },
+          toolCallId: 'transient-q',
+        }),
+      ]);
+      expect(acknowledgeAgentInterventionProducerResolution).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'resolved', toolCallId: 'transient-q' }),
+      );
     });
   });
 });

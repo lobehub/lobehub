@@ -143,4 +143,65 @@ describe('conversation mode commit', () => {
     await topicModel.updateMetadata('mode-topic', { conversationMode: 'agent' });
     expect((await topic()).metadata?.conversationMode).toBe('chat');
   });
+
+  it('refuses to resolve a mode for a topic the caller cannot see', async () => {
+    const topicModel = new TopicModel(db, userId);
+
+    await expect(topicModel.resolveConversationMode('missing-topic', 'chat')).rejects.toThrow(
+      'Conversation topic is unavailable',
+    );
+    await expect(
+      new TopicModel(db, otherId).resolveConversationMode('mode-topic', 'chat'),
+    ).rejects.toThrow('Conversation topic is unavailable');
+  });
+
+  it('keeps the stored metadata when a later turn repeats the committed mode', async () => {
+    await model.create({
+      content: 'first',
+      metadata: { conversationMode: 'chat' },
+      role: 'user',
+      topicId: 'mode-topic',
+    });
+    const committed = (await topic()).metadata;
+
+    await model.create({
+      content: 'second',
+      metadata: { conversationMode: 'chat' },
+      role: 'user',
+      topicId: 'mode-topic',
+    });
+
+    expect((await topic()).metadata).toEqual(committed);
+    expect(await db.select().from(messages).where(eq(messages.topicId, 'mode-topic'))).toHaveLength(
+      2,
+    );
+  });
+
+  it('commits the mode for a share-runtime instance that opted into visitor rows', async () => {
+    const shareRuntime = new MessageModel(db, userId, undefined, undefined, {
+      includeShareVisitor: true,
+    });
+
+    await shareRuntime.create({
+      content: 'visitor turn',
+      metadata: { conversationMode: 'agent' },
+      role: 'user',
+      topicId: 'mode-topic',
+    });
+
+    expect((await topic()).metadata?.conversationMode).toBe('agent');
+  });
+
+  it('keeps the committed mode when a stale snapshot nulls the metadata', async () => {
+    await model.create({
+      content: 'hello',
+      metadata: { conversationMode: 'chat' },
+      role: 'user',
+      topicId: 'mode-topic',
+    });
+
+    await new TopicModel(db, userId).update('mode-topic', { metadata: null as any });
+
+    expect((await topic()).metadata?.conversationMode).toBe('chat');
+  });
 });

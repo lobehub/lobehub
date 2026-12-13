@@ -1,4 +1,4 @@
-import type { ChatTopicMetadata, ThreadMetadata } from '@lobechat/types';
+import type { ChatTopicMetadata, ThreadMetadata, TopicVisibility } from '@lobechat/types';
 import { isNotNull, sql } from 'drizzle-orm';
 import {
   bigint,
@@ -93,6 +93,12 @@ export const topics = pgTable(
     senderId: text('sender_id'),
 
     workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+    /**
+     * Workspace view access of this topic. `NULL` is a business value — follow
+     * the owning agent / group — so the column deliberately has no default.
+     * Ignored outside a workspace. See `TopicVisibility`.
+     */
+    visibility: text('visibility').$type<TopicVisibility>(),
     /** Recycle bin — see `schemas/trash.ts`. */
     ...softDeleteColumns(),
     ...timestamps,

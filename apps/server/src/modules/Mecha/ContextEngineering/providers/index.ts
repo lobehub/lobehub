@@ -42,6 +42,7 @@ import { loadConnectedComposioIds } from '@/server/modules/AgentRuntime/adapters
 import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
 import { buildPostProcessUrl, log } from '@/server/modules/AgentRuntime/executorHelpers';
 import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/resolveModelMediaCapabilities';
+import { canViewTopic } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
@@ -177,6 +178,17 @@ export const createServerContextFactProviders = ({
     findTopic: async (topicId) => {
       const topic = await new TopicModel(db, userId, ctx.workspaceId).findById(topicId);
       if (!topic) return null;
+      // The run's own conversation was authorized when the run started. Any
+      // other topic is one a message names (`<refer_topic>`), and workspace
+      // ownership matches every member's topics — so it must be one this user
+      // may view.
+      const isRunTopic = topicId === (state.origin?.topicId ?? ctx.topicId);
+      if (
+        !isRunTopic &&
+        !(await canViewTopic({ db, userId, workspaceId: ctx.workspaceId }, topic))
+      ) {
+        return null;
+      }
       return {
         agentId: topic.agentId,
         groupId: topic.groupId,

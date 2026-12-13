@@ -8048,20 +8048,9 @@ export type PostApiV1AudioSpeechErrors = {
         };
     };
     /**
-     * Text-to-speech failed
+     * Text-to-speech failed, or the upstream provider failed (`upstream_error`)
      */
     500: {
-        error: {
-            code?: string | null;
-            message: string;
-            param?: string | null;
-            type: string;
-        };
-    };
-    /**
-     * Upstream provider error
-     */
-    502: {
         error: {
             code?: string | null;
             message: string;
@@ -8154,10 +8143,6 @@ export type PostApiV1AudioTranscriptionsErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
 };
 
 export type PostApiV1AudioTranscriptionsError = PostApiV1AudioTranscriptionsErrors[keyof PostApiV1AudioTranscriptionsErrors];
@@ -12280,10 +12265,6 @@ export type PostApiV1FilesSearchErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
 };
 
 export type PostApiV1FilesSearchError = PostApiV1FilesSearchErrors[keyof PostApiV1FilesSearchErrors];
@@ -14991,10 +14972,6 @@ export type PostApiV1KnowledgeBasesByIdSearchErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
 };
 
 export type PostApiV1KnowledgeBasesByIdSearchError = PostApiV1KnowledgeBasesByIdSearchErrors[keyof PostApiV1KnowledgeBasesByIdSearchErrors];
@@ -15457,10 +15434,6 @@ export type GetApiV1McpServersByIdToolsErrors = {
      */
     500: ApiError;
     /**
-     * Upstream error
-     */
-    502: ApiError;
-    /**
      * Service unavailable
      */
     503: ApiError;
@@ -15544,10 +15517,6 @@ export type PostApiV1McpServersByIdToolsCallErrors = {
      */
     500: ApiError;
     /**
-     * Upstream error
-     */
-    502: ApiError;
-    /**
      * Service unavailable
      */
     503: ApiError;
@@ -15609,10 +15578,6 @@ export type GetApiV1McpServersByIdResourcesErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
     /**
      * Service unavailable
      */
@@ -15677,10 +15642,6 @@ export type GetApiV1McpServersByIdPromptsErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
     /**
      * Service unavailable
      */
@@ -25836,10 +25797,6 @@ export type PostApiV1TextGenerationsErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
 };
 
 export type PostApiV1TextGenerationsError = PostApiV1TextGenerationsErrors[keyof PostApiV1TextGenerationsErrors];
@@ -26007,10 +25964,6 @@ export type PostApiV1ObjectsGenerationsErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
 };
 
 export type PostApiV1ObjectsGenerationsError = PostApiV1ObjectsGenerationsErrors[keyof PostApiV1ObjectsGenerationsErrors];
@@ -26882,10 +26835,6 @@ export type PostApiV1SkillsImportErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
 };
 
 export type PostApiV1SkillsImportError = PostApiV1SkillsImportErrors[keyof PostApiV1SkillsImportErrors];
@@ -27291,10 +27240,6 @@ export type PostApiV1ToolsCallErrors = {
      * Internal server error
      */
     500: ApiError;
-    /**
-     * Upstream error
-     */
-    502: ApiError;
     /**
      * Service unavailable
      */

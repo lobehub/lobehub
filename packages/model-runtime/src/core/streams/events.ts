@@ -95,9 +95,10 @@ export const createStreamCallbackDispatcher = (
       ? undefined
       : options?.streamStack?.usageMissingDiagnostics;
     if (usageMissingDiagnostics) data.usageMissingDiagnostics = usageMissingDiagnostics;
-    const { pricingOptions, providerReportedCost } = options?.streamStack ?? {};
+    const { pricingOptions, providerReportedCost, safetyRatings } = options?.streamStack ?? {};
     if (providerReportedCost !== undefined) data.providerReportedCost = providerReportedCost;
     if (pricingOptions) data.pricingOptions = pricingOptions;
+    if (safetyRatings && safetyRatings.length > 0) data.safetyRatings = safetyRatings;
 
     if (callbacks.onCompletion) {
       await callbacks.onCompletion(data);
