@@ -476,14 +476,15 @@ export default {
   'identity.more': 'More actions',
   'identity.noAgent': 'Select an agent to see the addresses it owns.',
   'identity.prefix.required': 'Mailbox prefix',
-  'identity.prefix.requiredHint': 'Letters, numbers, dot, underscore and dash.',
+  'identity.prefix.requiredHint':
+    'Letters, numbers, dot, underscore and dash. A released address can be reopened with the same prefix for 30 days.',
   'identity.provision': 'Open',
   'identity.provision.failed': 'Could not open the address: {{reason}}',
   'identity.provision.success': 'Opened {{identifier}}',
   'identity.release': 'Release',
   'identity.release.confirm': 'Release',
   'identity.release.content':
-    '“{{identifier}}” will stop receiving new messages. This cannot be undone.',
+    '“{{identifier}}” will stop receiving new messages. You can reopen it with the same prefix for 30 days; after that the address is gone for good.',
   'identity.release.failed': 'Could not release the address',
   'identity.release.success': 'Address released',
   'identity.release.title': 'Release this address?',
