@@ -46,23 +46,15 @@ vi.mock('@/server/services/file', () => ({
     };
   }),
 }));
-vi.mock('@/server/services/fileUpload', () => {
-  // A fresh upload finalizes the reservation its pre-signed URL was issued under.
-  const session = { id: 'upload-1', size: 100, status: 'active' };
-  return {
-    FileUploadService: vi.fn(function () {
-      return {
-        findLatest: vi.fn().mockResolvedValue(session),
-        hasAnyLiveSession: vi.fn().mockResolvedValue(false),
-        model: {
-          findLatestByPathnameForUpdate: vi.fn().mockResolvedValue(session),
-          settle: vi.fn().mockResolvedValue({ ...session, status: 'settled' }),
-        },
-        touchActive: vi.fn().mockResolvedValue(session),
-      };
-    }),
-  };
-});
+vi.mock('@/server/services/fileUpload', () => ({
+  FileUploadService: vi.fn(function () {
+    return {
+      // The caller's own upload of the pathname, already settled once.
+      findLatest: vi.fn().mockResolvedValue({ fileId: null, status: 'settled' }),
+      hasAnyLiveSession: vi.fn().mockResolvedValue(false),
+    };
+  }),
+}));
 
 const upload = {
   conversationAgentId: 'agent-1',

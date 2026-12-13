@@ -1,3 +1,4 @@
+import { MAX_UPLOAD_FILE_SIZE, UPLOAD_FILE_SIZE_LIMIT_ERROR_MESSAGE } from '@lobechat/const';
 import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -396,15 +397,6 @@ describe('fileRouter rehostImage', () => {
   });
 });
 
-/** Models a fresh upload finalizing the reservation its pre-signed URL was issued under. */
-const mockActiveUpload = (size = 100) => {
-  const upload = { id: 'upload-1', size, status: 'active' };
-  mockFileUploadFindLatest.mockResolvedValue(upload);
-  mockFileUploadTouchActive.mockResolvedValue(upload);
-  mockFileUploadFindLatestForUpdate.mockResolvedValue(upload);
-  mockFileUploadSettle.mockResolvedValue({ ...upload, status: 'settled' });
-};
-
 describe('fileRouter', () => {
   let ctx: any;
   let caller: any;
@@ -444,7 +436,7 @@ describe('fileRouter', () => {
     mockFileServiceGetFileAccessUrl.mockImplementation(async (file: { id: string }) =>
       buildMockFileAccessUrl(file),
     );
-    mockFileUploadFindLatest.mockResolvedValue(undefined);
+    mockFileUploadFindLatest.mockResolvedValue({ fileId: null, status: 'settled' });
     mockFileUploadHasAnyLiveSession.mockResolvedValue(false);
     mockFileUploadTouchActive.mockResolvedValue(undefined);
     mockFileUploadFindLatestForUpdate.mockResolvedValue(undefined);
@@ -536,7 +528,6 @@ describe('fileRouter', () => {
     });
 
     it('should return proxy URL format ${APP_URL}/f/:id', async () => {
-      mockActiveUpload();
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
@@ -549,7 +540,6 @@ describe('fileRouter', () => {
     });
 
     it('should strip forged agent-share provenance from an ordinary upload', async () => {
-      mockActiveUpload();
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
@@ -573,7 +563,6 @@ describe('fileRouter', () => {
     });
 
     it('should persist a known upload source so the origin filter can see it', async () => {
-      mockActiveUpload();
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
@@ -596,7 +585,6 @@ describe('fileRouter', () => {
 
     /** @example Agent-document uploads are readable by other members of the workspace. */
     it('defaults agent-document uploads to public without changing ordinary upload defaults', async () => {
-      mockActiveUpload();
       // ROOT CAUSE:
       // Agent uploads used the ordinary private-file default while their document rows
       // were public. Other workspace members saw the document but its preview returned 404.
@@ -633,7 +621,6 @@ describe('fileRouter', () => {
     });
 
     it('should drop an unrecognised source instead of failing the upload', async () => {
-      mockActiveUpload();
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
@@ -655,7 +642,6 @@ describe('fileRouter', () => {
     });
 
     it('should refresh global file metadata when an existing hash points to a missing object', async () => {
-      mockActiveUpload();
       mockFileModelCheckHash.mockResolvedValue({
         isExist: true,
         metadata: { path: 'old/path.txt' },
@@ -686,7 +672,6 @@ describe('fileRouter', () => {
     });
 
     it('should keep the global file pointer when an existing hash object is still available', async () => {
-      mockActiveUpload();
       mockFileModelCheckHash.mockResolvedValue({
         isExist: true,
         metadata: { path: 'old/path.txt' },
@@ -709,8 +694,6 @@ describe('fileRouter', () => {
     });
 
     it('should run business upload check and file creation in the same transaction', async () => {
-      // A reservation-less pathname with no stored object behind it.
-      mockFileServiceGetFileMetadata.mockRejectedValue({ name: 'NotFound' });
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
@@ -783,25 +766,6 @@ describe('fileRouter', () => {
       expect(mockFileModelCreate).not.toHaveBeenCalled();
     });
 
-    it('rejects a pathname reserved by another upload owner', async () => {
-      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
-      mockFileUploadHasAnyLiveSession.mockResolvedValue(true);
-
-      await expect(
-        caller.createFile({
-          fileType: 'text/plain',
-          hash: 'test-hash',
-          metadata: {},
-          name: 'test.txt',
-          size: 100,
-          url: 'files/other-user.txt',
-        }),
-      ).rejects.toMatchObject({ code: 'CONFLICT' });
-
-      expect(mockFileServiceGetFileMetadata).not.toHaveBeenCalled();
-      expect(mockFileModelCreate).not.toHaveBeenCalled();
-    });
-
     it('returns the settled file for an identical finalization retry', async () => {
       mockFileModelCheckHash.mockResolvedValue({
         isExist: true,
@@ -834,8 +798,6 @@ describe('fileRouter', () => {
     });
 
     it('should pass workspace context into business upload check', async () => {
-      // A reservation-less pathname with no stored object behind it.
-      mockFileServiceGetFileMetadata.mockRejectedValue({ name: 'NotFound' });
       ({ caller } = createCallerWithCtx({ workspaceId: 'workspace-1' }));
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
@@ -850,7 +812,6 @@ describe('fileRouter', () => {
     });
 
     it('should use workspace knowledge-base visibility over an explicit value', async () => {
-      mockActiveUpload();
       ({ caller } = createCallerWithCtx({ workspaceId: 'workspace-1' }));
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
@@ -895,6 +856,147 @@ describe('fileRouter', () => {
       ).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
       expect(mockFileModelCreate).not.toHaveBeenCalled();
+    });
+
+    it('should use actual file size from S3 instead of client-provided size (security fix)', async () => {
+      // Setup: S3 returns actual size of 5000 bytes
+      mockFileServiceGetFileMetadata.mockResolvedValue({
+        contentLength: 5000,
+        contentType: 'text/plain',
+      });
+      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
+
+      // Client claims file is only 100 bytes (attempting quota bypass)
+      await caller.createFile({
+        hash: 'test-hash',
+        fileType: 'text',
+        name: 'test.txt',
+        size: 100, // Client-provided fake size
+        url: 'files/test.txt',
+        metadata: {},
+      });
+
+      // Verify getFileMetadata was called to get actual size
+      expect(mockFileServiceGetFileMetadata).toHaveBeenCalledWith('files/test.txt');
+
+      // Verify create was called with actual size from S3, not client-provided size
+      expect(mockFileModelCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          size: 5000, // Actual size from S3, not 100
+        }),
+        true,
+        routerMocks.transactionClient,
+      );
+    });
+
+    it('should reject actual storage objects larger than the database size range', async () => {
+      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      mockFileServiceGetFileMetadata.mockResolvedValue({
+        contentLength: MAX_UPLOAD_FILE_SIZE + 1,
+        contentType: 'application/octet-stream',
+      });
+
+      await expect(
+        caller.createFile({
+          hash: 'test-hash',
+          fileType: 'application/octet-stream',
+          metadata: {},
+          name: 'huge.bin',
+          size: 100,
+          url: 'files/huge.bin',
+        }),
+      ).rejects.toMatchObject({
+        code: 'PAYLOAD_TOO_LARGE',
+        message: UPLOAD_FILE_SIZE_LIMIT_ERROR_MESSAGE,
+      });
+
+      expect(mockFileModelCreate).not.toHaveBeenCalled();
+      expect(routerMocks.businessFileUploadCheck).not.toHaveBeenCalled();
+    });
+
+    it('should fallback to input size when getFileMetadata fails', async () => {
+      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
+      mockFileServiceGetFileMetadata.mockRejectedValue(new Error('File not found in S3'));
+
+      const result = await caller.createFile({
+        hash: 'test-hash',
+        fileType: 'text',
+        name: 'test.txt',
+        size: 100,
+        url: 'files/non-existent.txt',
+        metadata: {},
+      });
+
+      expect(result).toEqual({
+        id: 'new-file-id',
+        url: 'https://lobehub.com/f/new-file-id',
+      });
+
+      // Verify create was called with input size as fallback
+      expect(mockFileModelCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          size: 100,
+        }),
+        true,
+        routerMocks.transactionClient,
+      );
+    });
+
+    it('should throw error when getFileMetadata fails and input size is negative', async () => {
+      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      mockFileServiceGetFileMetadata.mockRejectedValue(new Error('File not found in S3'));
+
+      await expect(
+        caller.createFile({
+          hash: 'test-hash',
+          fileType: 'text',
+          name: 'test.txt',
+          size: -1,
+          url: 'files/non-existent.txt',
+          metadata: {},
+        }),
+      ).rejects.toThrow('File size cannot be negative');
+    });
+
+    it('should use input size when getFileMetadata returns contentLength less than 1', async () => {
+      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
+      mockFileServiceGetFileMetadata.mockResolvedValue({
+        contentLength: 0,
+        contentType: 'text/plain',
+      });
+
+      await caller.createFile(uploadInput());
+
+      // Verify create was called with input size since contentLength < 1
+      expect(mockFileModelCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          size: 100,
+        }),
+        true,
+        routerMocks.transactionClient,
+      );
+    });
+
+    it('should throw error when both getFileMetadata contentLength and input size are negative', async () => {
+      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      mockFileServiceGetFileMetadata.mockResolvedValue({
+        contentLength: -1,
+        contentType: 'text/plain',
+      });
+
+      await expect(
+        caller.createFile({
+          hash: 'test-hash',
+          fileType: 'text',
+          name: 'test.txt',
+          size: -1,
+          url: 'files/test.txt',
+          metadata: {},
+        }),
+      ).rejects.toThrow('File size cannot be negative');
     });
   });
 

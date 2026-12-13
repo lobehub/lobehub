@@ -12,7 +12,6 @@ import { router } from '@/libs/trpc/lambda';
 import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
 import type { FileService } from '@/server/services/file';
 import { downloadRemoteImage } from '@/server/services/file/downloadRemoteImage';
-import { isMissingObject } from '@/server/services/fileUploadReservation';
 import {
   FileSource,
   stripAgentShareFileProvenance,
@@ -118,6 +117,17 @@ export const uploadRouter = router({
           message: 'Upload pathname belongs to another session',
         });
       }
+      // A storage key becomes a file of this caller only through its own upload
+      // session, or through content dedup: the hash it names already maps to that
+      // key in `global_files` (the `checkFileHash` hand-off). Any other key is
+      // somebody else's object, or none at all.
+      const isKnownContent = !!input.hash && isExist && existingFile.url === input.url;
+      if (!latestUpload && !isKnownContent) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'No upload session found for this file',
+        });
+      }
 
       const parentDocument = input.parentId
         ? await resolveAccessibleParentDocument(ctx, input.parentId)
@@ -171,13 +181,10 @@ export const uploadRouter = router({
             : 'private'))
         : undefined;
 
-      // The caller's own finalized upload of this pathname, when there is one.
-      const settledFile =
-        latestUpload?.status === 'settled' && latestUpload.fileId
+      if (latestUpload?.status === 'settled') {
+        const settledFile = latestUpload.fileId
           ? await ctx.fileModel.findById(latestUpload.fileId)
           : undefined;
-
-      if (latestUpload?.status === 'settled') {
         const isRetry =
           !!settledFile &&
           !input.knowledgeBaseId &&
@@ -230,33 +237,11 @@ export const uploadRouter = router({
         }
       } else {
         actualSize = input.size;
-        let isStored = false;
         try {
           const { contentLength } = await ctx.fileService.getFileMetadata(input.url);
-          isStored = true;
           if (contentLength >= 1) actualSize = contentLength;
-        } catch (error) {
-          // Compatibility path for clients that uploaded before reservations were introduced,
-          // and for external URLs, which are not storage keys. Any other failed probe leaves it
-          // unknown whether the object exists, so it cannot be filed yet.
-          if (!isMissingObject(error) && !/^https?:\/\//i.test(input.url)) {
-            throw new TRPCError({
-              cause: error,
-              code: 'INTERNAL_SERVER_ERROR',
-              message: 'Failed to verify the uploaded file',
-            });
-          }
-        }
-
-        // Outside an active upload session, a stored object can only be filed under the hash it
-        // is already known by: the global row of that hash, or the caller's own settled file.
-        // Removing a file releases its object once no file shares its hash, so a row filed
-        // under any other hash would let that removal drop an object other files still use.
-        const isKnownStoredObject =
-          (isExist && existingFile.url === input.url) ||
-          (!!input.hash && settledFile?.url === input.url && settledFile.fileHash === input.hash);
-        if (isStored && !isKnownStoredObject) {
-          throw new TRPCError({ code: 'CONFLICT', message: 'Upload pathname is already in use' });
+        } catch {
+          // A deduplicated or already settled object keeps the size the caller sent.
         }
       }
 

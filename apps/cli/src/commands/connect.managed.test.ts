@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ApiClientModule from '../api/client';
 import { resolveToken } from '../auth/resolveToken';
 import { appendLog } from '../daemon/manager';
+import type * as TaskRegistryModule from '../daemon/taskRegistry';
+import type { TaskEntry } from '../daemon/taskRegistry';
 import type * as DeviceRegister from '../device/register';
 import type * as SystemInfoModule from '../device/systemInfo';
 import { loadWorkspaceEnrollments, saveDeviceGatewayUrl } from '../settings';
@@ -120,6 +122,24 @@ vi.mock('../api/client', async (importOriginal) => ({
   createLambdaClient: createLambdaClientMock,
 }));
 
+// Runs this device started before it went down; their processes are gone.
+const taskRegistry = vi.hoisted(() => ({
+  listTasks: vi.fn((): TaskEntry[] => []),
+  removeTask: vi.fn(),
+}));
+vi.mock('../daemon/taskRegistry', async (importOriginal) => ({
+  ...(await importOriginal<typeof TaskRegistryModule>()),
+  ...taskRegistry,
+}));
+const orphan: TaskEntry = {
+  agentType: 'claude-code',
+  operationId: 'op-orphan',
+  pid: 4242,
+  startedAt: '2026-12-13T05:00:00.000Z',
+  taskId: 'op-orphan',
+  topicId: 'tpc-orphan',
+};
+
 let handlers: Record<string, (...args: any[]) => any> = {};
 let clientOptions: any;
 let client: any;
@@ -156,6 +176,7 @@ describe('connect --managed', () => {
   let signalListeners: Map<NodeJS.Signals, Set<(...args: unknown[]) => void>>;
 
   beforeEach(() => {
+    taskRegistry.listTasks.mockReturnValue([]);
     signalListeners = new Map(
       (['SIGINT', 'SIGTERM'] as const).map((signal) => [
         signal,
@@ -525,6 +546,64 @@ describe('connect --managed', () => {
     await vi.waitFor(() =>
       expect(log.info).toHaveBeenCalledWith('Worktree cleanup drain failed: HTTP 401'),
     );
+  });
+
+  it('stops its runs whose process is gone through the managed endpoint', async () => {
+    taskRegistry.listTasks.mockReturnValue([orphan]);
+    await run();
+    fetchMock.mockImplementation(async () =>
+      Response.json({ deviceCancellationConfirmed: true, success: true }),
+    );
+
+    handlers.connected();
+
+    await vi.waitFor(() => expect(taskRegistry.removeTask).toHaveBeenCalledWith('op-orphan'));
+    const interrupts = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith('/interrupt-run'),
+    );
+    expect(interrupts).toEqual([
+      [
+        'https://app.example.com/api/device/managed/interrupt-run',
+        expect.objectContaining({
+          body: JSON.stringify({ operationId: 'op-orphan' }),
+          headers: {
+            'Authorization': `Bearer ${PERSONAL_TOKEN}`,
+            'Content-Type': 'application/json',
+          },
+          method: 'POST',
+        }),
+      ],
+    ]);
+    // The lambda API refuses the gateway-only managed token.
+    expect(createLambdaClientMock).not.toHaveBeenCalled();
+    expect(log.info).toHaveBeenCalledWith(
+      '  Runs      : 1 run(s) whose process had exited stopped',
+    );
+  });
+
+  it('keeps a run the server could not stop for the next connection', async () => {
+    taskRegistry.listTasks.mockReturnValue([orphan]);
+    await run();
+    fetchMock.mockImplementation(async () => new Response(null, { status: 503 }));
+
+    handlers.connected();
+
+    await vi.waitFor(() =>
+      expect(log.info).toHaveBeenCalledWith('Orphaned run op-orphan not settled yet: HTTP 503'),
+    );
+    expect(taskRegistry.removeTask).not.toHaveBeenCalled();
+  });
+
+  it("drops a run the server does not know as this device's", async () => {
+    taskRegistry.listTasks.mockReturnValue([orphan]);
+    await run();
+    fetchMock.mockImplementation(async () =>
+      Response.json({ error: 'Not found' }, { status: 404 }),
+    );
+
+    handlers.connected();
+
+    await vi.waitFor(() => expect(taskRegistry.removeTask).toHaveBeenCalledWith('op-orphan'));
   });
 
   it('does not report Codex logins over the gateway-only managed token', async () => {
