@@ -3,7 +3,7 @@ import { delay } from 'es-toolkit';
 
 import { describeRequestFailure, type RequestFailure } from '../api/httpFailure';
 import { log } from './logger';
-import { toUndeliverablePlaceholder } from './undeliverableEvent';
+import { isContentRefusal, toUndeliverablePlaceholder } from './undeliverableEvent';
 
 /**
  * Server verdict on one batch. `accepted: false` means the server took the
@@ -331,10 +331,12 @@ export class BatchIngester {
 
   /**
    * Send a head batch that keeps failing one event at a time, so the events
-   * the server takes go through and the one it does not is found. That one is
+   * the server takes go through and the one it does not is found. When the
+   * server or the edge refuses that one (see {@link isContentRefusal}), it is
    * replaced by a note (same ids and shape, output removed) so the run's later
-   * events can follow. When the note fails as well, the failure is not about
-   * the content: the round fails and the stall timeout bounds the retries.
+   * events can follow. Any other failure (an outage) keeps it queued as is.
+   * When the note fails as well, the failure is not about the content. In both
+   * cases the round fails and the stall timeout bounds the retries.
    */
   private async sendOneByOne(batch: QueuedEvent[]): Promise<void> {
     for (const item of batch) {
@@ -344,6 +346,7 @@ export class BatchIngester {
       } catch (error) {
         if (error instanceof IngestTerminalError) throw error;
         const failure = describeRequestFailure(error);
+        if (!isContentRefusal(failure)) throw error;
         await this.sendWithRetry(
           [toUndeliverablePlaceholder(item.event, failure)],
           ISOLATED_RETRIES,

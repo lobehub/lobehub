@@ -261,6 +261,33 @@ describe('BatchIngester', () => {
       expect(ingest.mock.calls.at(-1)![0]).toHaveLength(2);
     });
 
+    it('keeps an event queued as is when the failure is an outage, not a refusal', async () => {
+      // A 503 says nothing about the content: replacing the output with a note
+      // would throw it away for good when the server is back seconds later.
+      const outage = Object.assign(new Error('Service Unavailable'), {
+        data: { httpStatus: 503 },
+      });
+      let down = true;
+      const delivered: AgentStreamEvent[] = [];
+      const ingest = vi.fn<IngestSink['ingest']>(async (events) => {
+        if (down) throw outage;
+        delivered.push(...events);
+        return { accepted: true };
+      });
+      const ingester = new BatchIngester({ finish: vi.fn(), ingest });
+
+      ingester.push(toolResult(1, 'real output'));
+      // Past the two whole rounds and into the one-at-a-time pass.
+      await vi.advanceTimersByTimeAsync(100_000);
+      expect(delivered).toEqual([]);
+
+      down = false;
+      await vi.advanceTimersByTimeAsync(40_000);
+      await ingester.drain();
+
+      expect(delivered.map((event) => event.data.content)).toEqual(['real output']);
+    });
+
     it('fails the stream with the last failure once nothing has been delivered for five minutes', async () => {
       // Everything is refused, the note included: not a content problem, so the
       // one-at-a-time pass must not loop forever.

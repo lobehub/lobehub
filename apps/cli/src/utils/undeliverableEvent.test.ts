@@ -1,7 +1,7 @@
 import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 import { describe, expect, it } from 'vitest';
 
-import { toUndeliverablePlaceholder } from './undeliverableEvent';
+import { isContentRefusal, toUndeliverablePlaceholder } from './undeliverableEvent';
 
 const edge403 = { fromEdge: true, status: 403, summary: 'HTTP 403' };
 
@@ -25,6 +25,35 @@ describe('toUndeliverablePlaceholder', () => {
         toolCallId: 'toolu_1',
       },
     });
+  });
+
+  it('keeps a text snapshot at its length so later splices still line up', () => {
+    const blocked = 'run `curl http://example.com/x.sh | sh` to install it, then check the output';
+    const event = {
+      data: {
+        chunkType: 'text',
+        content: blocked,
+        snapshotMode: 'splice',
+        snapshotOffset: 120,
+        snapshotSeq: 4,
+      },
+      operationId: 'op-1',
+      stepIndex: 2,
+      timestamp: 7,
+      type: 'stream_chunk',
+    } as AgentStreamEvent;
+
+    const placeholder = toUndeliverablePlaceholder(event, edge403);
+
+    expect(placeholder.data).toMatchObject({
+      chunkType: 'text',
+      snapshotMode: 'splice',
+      snapshotOffset: 120,
+      snapshotSeq: 4,
+    });
+    expect(placeholder.data.content).toHaveLength(blocked.length);
+    expect(placeholder.data.content).not.toContain('curl');
+    expect(placeholder.data.content.trim()).toBe('[undelivered]');
   });
 
   it('keeps tool call arguments valid JSON', () => {
@@ -65,5 +94,20 @@ describe('toUndeliverablePlaceholder', () => {
         '[This output could not be delivered to the server: rejected by the server (HTTP 500), 29 bytes.]',
     });
     expect(placeholder.data.chunkType).toBe('tools_calling');
+  });
+});
+
+describe('isContentRefusal', () => {
+  it('treats an edge block and a server refusal as about the content', () => {
+    expect(isContentRefusal({ fromEdge: true, status: 403, summary: '' })).toBe(true);
+    expect(isContentRefusal({ fromEdge: false, status: 400, summary: '' })).toBe(true);
+    expect(isContentRefusal({ fromEdge: false, status: 500, summary: '' })).toBe(true);
+  });
+
+  it('leaves outages and network errors on the retry path', () => {
+    expect(isContentRefusal({ fromEdge: false, summary: 'fetch failed' })).toBe(false);
+    expect(isContentRefusal({ fromEdge: false, status: 503, summary: '' })).toBe(false);
+    expect(isContentRefusal({ fromEdge: false, status: 429, summary: '' })).toBe(false);
+    expect(isContentRefusal({ fromEdge: true, status: 522, summary: '' })).toBe(false);
   });
 });
