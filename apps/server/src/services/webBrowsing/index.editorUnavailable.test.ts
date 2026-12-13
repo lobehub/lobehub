@@ -97,6 +97,20 @@ describe('WebBrowsingDocumentService.upsertCrawledDocument when the editor is un
     expect(mocks.documentModel.create).not.toHaveBeenCalled();
   });
 
+  it('does not save a new page that opens with markup, which the empty-result guard exists for', async () => {
+    mocks.documentModel.findBySource.mockResolvedValueOnce(undefined);
+
+    await expect(
+      service.upsertCrawledDocument({
+        content: '  <html><body><div>only markup</div></body></html>',
+        title: 'Raw page',
+        url: 'https://example.com/raw',
+      }),
+    ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+
+    expect(mocks.documentModel.create).not.toHaveBeenCalled();
+  });
+
   it('still refuses content the snapshot guard rejects', async () => {
     mocks.documentModel.findBySource.mockResolvedValueOnce(undefined);
     mocks.createAgentMarkdownSnapshot.mockRejectedValueOnce(
