@@ -36,10 +36,11 @@ const getWorkflowClient = () => {
   const token = process.env.QSTASH_TOKEN;
   if (!token) throw new Error('QSTASH_TOKEN is required to cancel workflow runs');
 
-  const config: ConstructorParameters<typeof WorkflowClient>[0] = { token };
-  if (process.env.QSTASH_URL) {
-    (config as Record<string, unknown>).url = process.env.QSTASH_URL;
-  }
+  // NOTICE: `baseUrl`, not `url` — the SDK ignores a `url` key on the client config.
+  const config: ConstructorParameters<typeof WorkflowClient>[0] = {
+    token,
+    ...(process.env.QSTASH_URL ? { baseUrl: process.env.QSTASH_URL } : {}),
+  };
 
   return new WorkflowClient(config);
 };
