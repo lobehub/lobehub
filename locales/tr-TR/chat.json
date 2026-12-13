@@ -54,6 +54,7 @@
   "agentDeliveries.summary.firstPassRate": "İlk seferde geçme oranı",
   "agentDeliveries.summary.medianDuration": "Tipik çalışma süresi",
   "agentDeliveries.untitled": "Başlıksız teslimat",
+  "agentDeliveries.visibility.requested": "İstediğiniz teslimatlar gösteriliyor. Çalışma alanı sahipleri ve yöneticiler hepsini görür.",
   "agentDocument.backToAgent": "{{name}}'e geri dön",
   "agentDocument.backToChat": "Sohbete geri dön",
   "agentDocument.emptyDescription": "Başlamak için sağdaki panelden bir belge seçin veya yeni bir belge oluşturun.",

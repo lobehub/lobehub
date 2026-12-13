@@ -54,6 +54,7 @@
   "agentDeliveries.summary.firstPassRate": "Приети от първия път",
   "agentDeliveries.summary.medianDuration": "Обичайно работно време",
   "agentDeliveries.untitled": "Предаване без заглавие",
+  "agentDeliveries.visibility.requested": "Показват се предаванията, които заявихте. Собствениците и администраторите на работното пространство виждат всички.",
   "agentDocument.backToAgent": "Обратно към {{name}}",
   "agentDocument.backToChat": "Обратно към чата",
   "agentDocument.emptyDescription": "Изберете документ от панела вдясно или създайте нов, за да започнете.",

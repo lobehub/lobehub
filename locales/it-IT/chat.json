@@ -54,6 +54,7 @@
   "agentDeliveries.summary.firstPassRate": "Tasso di superamento al primo tentativo",
   "agentDeliveries.summary.medianDuration": "Tempo di lavoro tipico",
   "agentDeliveries.untitled": "Consegna senza titolo",
+  "agentDeliveries.visibility.requested": "Vengono mostrate le consegne che hai richiesto. I proprietari e gli amministratori dello spazio di lavoro le vedono tutte.",
   "agentDocument.backToAgent": "Torna a {{name}}",
   "agentDocument.backToChat": "Torna alla chat",
   "agentDocument.emptyDescription": "Seleziona un documento dal pannello a destra o crea un nuovo documento per iniziare.",

@@ -54,6 +54,7 @@
   "agentDeliveries.summary.firstPassRate": "Quote beim ersten Versuch",
   "agentDeliveries.summary.medianDuration": "Typische Arbeitszeit",
   "agentDeliveries.untitled": "Unbenannte Lieferung",
+  "agentDeliveries.visibility.requested": "Angezeigt werden die von Ihnen angeforderten Lieferungen. Arbeitsbereichsbesitzer und Administratoren sehen alle.",
   "agentDocument.backToAgent": "Zurück zu {{name}}",
   "agentDocument.backToChat": "Zurück zum Chat",
   "agentDocument.emptyDescription": "Wählen Sie ein Dokument aus dem Panel auf der rechten Seite aus oder erstellen Sie ein neues, um loszulegen.",

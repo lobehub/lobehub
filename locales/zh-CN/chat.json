@@ -54,6 +54,7 @@
   "agentDeliveries.summary.firstPassRate": "一次通过率",
   "agentDeliveries.summary.medianDuration": "通常耗时",
   "agentDeliveries.untitled": "未命名的交付",
+  "agentDeliveries.visibility.requested": "这里只列出你发起的交付；工作区所有者和管理员能看到全部。",
   "agentDocument.backToAgent": "返回 {{name}}",
   "agentDocument.backToChat": "返回对话",
   "agentDocument.emptyDescription": "从右侧面板选择一个文档，或新建一个开始编辑。",

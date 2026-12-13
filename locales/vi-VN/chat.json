@@ -54,6 +54,7 @@
   "agentDeliveries.summary.firstPassRate": "Tỷ lệ đạt lần đầu",
   "agentDeliveries.summary.medianDuration": "Thời gian làm việc điển hình",
   "agentDeliveries.untitled": "Lần giao chưa có tiêu đề",
+  "agentDeliveries.visibility.requested": "Đang hiển thị các lần giao bạn yêu cầu. Chủ sở hữu và quản trị viên không gian làm việc thấy tất cả.",
   "agentDocument.backToAgent": "Quay lại {{name}}",
   "agentDocument.backToChat": "Quay lại trò chuyện",
   "agentDocument.emptyDescription": "Chọn một tài liệu từ bảng bên phải, hoặc tạo một tài liệu mới để bắt đầu.",

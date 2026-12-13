@@ -54,6 +54,7 @@
   "agentDeliveries.summary.firstPassRate": "نرخ پذیرش بار اول",
   "agentDeliveries.summary.medianDuration": "زمان کار معمول",
   "agentDeliveries.untitled": "تحویل بدون عنوان",
+  "agentDeliveries.visibility.requested": "نمایش تحویل‌هایی که درخواست کردید. مالکان و مدیران فضای کاری همه آن‌ها را می‌بینند.",
   "agentDocument.backToAgent": "بازگشت به {{name}}",
   "agentDocument.backToChat": "بازگشت به چت",
   "agentDocument.emptyDescription": "یک سند از پانل سمت راست انتخاب کنید یا یک سند جدید ایجاد کنید تا شروع کنید.",
