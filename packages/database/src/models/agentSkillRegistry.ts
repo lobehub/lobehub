@@ -71,6 +71,8 @@ export interface OwnedSkillWithAgent {
   agentId: string;
   agentName: string | null;
   agentTitle: string | null;
+  /** The member who created the owning agent: the sidebar's "by user" grouping. */
+  agentUserId: string;
   description: string;
   id: string;
   name: string;
@@ -176,6 +178,7 @@ export class AgentSkillRegistryModel {
         agentId: agents.id,
         agentName: agents.name,
         agentTitle: agents.title,
+        agentUserId: agents.userId,
         description: agentSkills.description,
         id: agentSkills.id,
         name: agentSkills.name,

@@ -8,6 +8,8 @@ export interface AgentSkillItem {
   agentBackgroundColor: string | null;
   agentId: string;
   agentName: string;
+  /** The member who created the owning agent. */
+  agentUserId: string;
   id: string;
   name: string;
 }
@@ -37,6 +39,7 @@ export const toSkillItems = (
     agentBackgroundColor: row.agentBackgroundColor,
     agentId: row.agentId,
     agentName: agentDisplayName({ name: row.agentName, title: row.agentTitle }, untitledAgent),
+    agentUserId: row.agentUserId,
     id: row.id,
     name: row.name,
   }));
@@ -80,4 +83,60 @@ export const filterSkillItems = (
       item.name.toLowerCase().includes(needle) || item.agentName.toLowerCase().includes(needle)
     );
   });
+};
+
+/** A titled section of the sidebar: one agent's skills, or the skills of one member's agents. */
+export type AgentSkillGroup =
+  | { agent: AgentSkillOwner; key: string; kind: 'agent'; skills: AgentSkillItem[] }
+  | { key: string; kind: 'user'; skills: AgentSkillItem[]; userId?: string };
+
+/**
+ * Sections the rows under their agent, in the server order (by agent name);
+ * the rows keep their order inside each section.
+ */
+export const groupSkillItemsByAgent = (items: AgentSkillItem[]): AgentSkillGroup[] => {
+  const owners = new Map(listSkillOwners(items).map((owner) => [owner.agentId, owner]));
+  const groups = new Map<string, AgentSkillItem[]>();
+  for (const item of items) {
+    const group = groups.get(item.agentId);
+    if (group) group.push(item);
+    else groups.set(item.agentId, [item]);
+  }
+
+  return [...groups.entries()].map(([agentId, skills]) => ({
+    agent: owners.get(agentId)!,
+    key: `agent:${agentId}`,
+    kind: 'agent' as const,
+    skills,
+  }));
+};
+
+/**
+ * Sections the rows under the member who created their agent, sections sorted
+ * by that member's name. Members `nameOf` cannot resolve share one last
+ * section instead of one each; rows keep their order (by agent, then name).
+ */
+export const groupSkillItemsByUser = (
+  items: AgentSkillItem[],
+  nameOf: (userId: string) => string | undefined,
+): AgentSkillGroup[] => {
+  const buckets = new Map<string, AgentSkillItem[]>();
+  for (const item of items) {
+    const key = nameOf(item.agentUserId) ? item.agentUserId : '';
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(item);
+    else buckets.set(key, [item]);
+  }
+
+  return [...buckets.entries()]
+    .sort(([a], [b]) => {
+      if (!a || !b) return a ? -1 : b ? 1 : 0;
+      return nameOf(a)!.localeCompare(nameOf(b)!);
+    })
+    .map(([userId, skills]) => ({
+      key: `user:${userId || 'unknown'}`,
+      kind: 'user' as const,
+      skills,
+      userId: userId || undefined,
+    }));
 };

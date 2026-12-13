@@ -27,25 +27,48 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
   useActiveWorkspaceSlug: () => null,
 }));
 
-const row = (agentId: string, agentName: string | null, id: string, name: string) => ({
+vi.mock('@/business/client/hooks/useWorkspaceMembers', () => ({
+  useWorkspaceMembers: () => [
+    { user: { avatar: null, fullName: 'Zoe' }, userId: 'user-zoe' },
+    { user: { avatar: null, fullName: 'Ben' }, userId: 'user-ben' },
+  ],
+}));
+
+const row = (
+  agentId: string,
+  agentName: string | null,
+  id: string,
+  name: string,
+  agentUserId = 'user-zoe',
+) => ({
   agentAvatar: null,
   agentBackgroundColor: null,
   agentId,
   agentName,
   agentTitle: null,
+  agentUserId,
   description: `${name} description`,
   id,
   name,
   updatedAt: new Date(),
 });
 
-const renderAt = (path: string, filter: { agentId?: string; keyword?: string } = {}) =>
+const renderAt = (
+  path: string,
+  filter: { agentId?: string; groupBy?: 'agent' | 'none' | 'user'; keyword?: string } = {},
+) =>
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route
-          element={<SkillList agentId={filter.agentId} keyword={filter.keyword ?? ''} />}
           path="/skills/:id"
+          element={
+            <SkillList
+              agentId={filter.agentId}
+              groupBy={filter.groupBy ?? 'none'}
+              keyword={filter.keyword ?? ''}
+            />
+          }
         />
       </Routes>
     </MemoryRouter>,
@@ -107,5 +130,41 @@ describe('AgentOwnedSkill sidebar list', () => {
     renderAt('/skills/skill-1');
 
     expect(screen.getByText('agentOwnedSkill.sidebar.empty')).toBeInTheDocument();
+  });
+
+  it('sections the skills under their agent, without repeating the agent on each row', () => {
+    swr.data = [
+      row('agent-a', 'Ada', 'skill-1', 'weekly-report'),
+      row('agent-a', 'Ada', 'skill-2', 'triage'),
+      row('agent-b', 'Bob', 'skill-3', 'release-notes'),
+    ];
+
+    renderAt('/skills/skill-1', { groupBy: 'agent' });
+
+    const text = document.body.textContent ?? '';
+    expect(text.indexOf('Ada')).toBeLessThan(text.indexOf('weekly-report'));
+    expect(text.indexOf('triage')).toBeLessThan(text.indexOf('Bob'));
+    expect(text.indexOf('Bob')).toBeLessThan(text.indexOf('release-notes'));
+    // The header names the agent; rows drop their avatar tooltip.
+    expect(screen.queryByTitle('Ada')).not.toBeInTheDocument();
+  });
+
+  it('sections the skills under the member who created their agent, by name', () => {
+    swr.data = [
+      row('agent-a', 'Ada', 'skill-1', 'weekly-report', 'user-zoe'),
+      row('agent-b', 'Bob', 'skill-2', 'release-notes', 'user-ben'),
+      row('agent-c', 'Cat', 'skill-3', 'orphan', 'user-gone'),
+    ];
+
+    renderAt('/skills/skill-1', { groupBy: 'user' });
+
+    const text = document.body.textContent ?? '';
+    const order = ['Ben', 'release-notes', 'Zoe', 'weekly-report', 'unknownUser', 'orphan'].map(
+      (s) => text.indexOf(s),
+    );
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // Under a member, each row still shows which agent owns it.
+    expect(screen.getByTitle('Bob')).toBeInTheDocument();
   });
 });
