@@ -128,6 +128,7 @@ import {
 import { pageConversationNeedsGateway, preparePageConversation } from '../pageConversation';
 import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../persistedMessages';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
+import { resolveAssistantRunModel } from './assistantRunModel';
 import { type ContextCompressionOptions, executeContextCompression } from './compression';
 import { getOptimisticMessageMedia } from './optimisticMessageMedia';
 import { buildPersistedSelectionContent } from './persistedSelectionContent';
@@ -1745,9 +1746,18 @@ export class ConversationLifecycleActionImpl {
 
     try {
       throwIfSendAborted(signal);
-      const { model, provider } = agentSelectors.getAgentConfigById(agentId)(getAgentStoreState());
-
       const topicId = operationContext.topicId;
+      // Record the model the run executes on; a direct @mention runs the mentioned agent's own.
+      const { model, provider } = resolveAssistantRunModel(
+        agentSelectors.getAgentConfigById(agentId)(getAgentStoreState()),
+        directMentionRoute
+          ? undefined
+          : willCreateNewTopic
+            ? newTopicModel.snapshot
+            : topicId
+              ? topicSelectors.getTopicModelById(topicId)(this.#get())
+              : undefined,
+      );
 
       const persistedContent = buildPersistedSelectionContent({
         history: messages,
