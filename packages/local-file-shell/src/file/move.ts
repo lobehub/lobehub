@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { access, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 
+import { movedAutoRunError } from '../autoRun';
 import type { MoveFileResultItem, MoveFilesParams } from '../types';
 import { isTakenByAnotherEntry } from './existingEntry';
 import { resolveAgainstCwd } from './expandTilde';
@@ -50,6 +51,13 @@ export async function moveLocalFiles({
       if (path.normalize(sourcePath) === path.normalize(newPath)) {
         resultItem.success = true;
         resultItem.newPath = newPath;
+        results.push(resultItem);
+        continue;
+      }
+
+      const autoRunError = await movedAutoRunError(sourcePath, newPath);
+      if (autoRunError) {
+        resultItem.error = autoRunError;
         results.push(resultItem);
         continue;
       }

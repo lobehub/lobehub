@@ -12,6 +12,7 @@
   "dependencies": {
     "@lobechat/const": "workspace:*",
     "@lobechat/electron-client-ipc": "workspace:*",
+    "@lobechat/local-file-shell": "workspace:*",
     "@lobechat/shared-tool-ui": "workspace:*",
     "@lobechat/tool-runtime": "workspace:*"
   },

@@ -1,3 +1,4 @@
+import { isAutoRunPath } from '@lobechat/local-file-shell/auto-run-paths';
 import { normalizePathForScope, resolvePathWithScope } from '@lobechat/tool-runtime';
 import { type DynamicInterventionResolver } from '@lobechat/types';
 
@@ -107,32 +108,10 @@ export const createPathScopeAudit = (
 export const pathScopeAudit = createPathScopeAudit();
 
 /**
- * Directories inside a project whose contents other programs run on their own:
- * git runs hooks and config-defined commands on commit/checkout, hook managers
- * install from their folder, editors run workspace tasks and settings.
- */
-const AUTO_RUN_DIRECTORIES = new Set(['.git', '.githooks', '.husky', '.vscode']);
-
-/**
- * Files whose contents a routine command turns into a process: package
- * lifecycle scripts and package-manager config on install, direnv on `cd`,
- * hook managers on commit.
- */
-const AUTO_RUN_FILES = new Set([
-  '.envrc',
-  '.npmrc',
-  '.pnpmfile.cjs',
-  '.pre-commit-config.yaml',
-  '.yarnrc',
-  '.yarnrc.yml',
-  'lefthook.yml',
-  'package.json',
-]);
-
-/**
  * Whether a write lands where a later, unrelated command will execute it. A
  * change there is effectively a command the user never saw, so it is shown
- * for approval even inside the working directory.
+ * for approval even inside the working directory. Symlinks are not visible
+ * here; the file tools refuse to reach such a location through one.
  */
 const writesAutoRunLocation = (
   targetPath: string,
@@ -142,8 +121,7 @@ const writesAutoRunLocation = (
   const resolvedPath = resolvePathWithScope(targetPath, resolveAgainstScope) ?? targetPath;
   let normalizedPath = normalizePathForScope(resolvedPath);
 
-  // Only the part below the working directory counts: a project that itself
-  // lives under, say, `~/.vscode/` is not one big protected location.
+  // Only the part below the working directory counts (see `isAutoRunPath`).
   if (workingDirectory) {
     const normalizedWorkingDir = normalizePathForScope(workingDirectory);
     if (normalizedPath.startsWith(normalizedWorkingDir + '/')) {
@@ -151,14 +129,7 @@ const writesAutoRunLocation = (
     }
   }
 
-  // Case-insensitive file systems (macOS, Windows) treat `.GIT` as `.git`.
-  const segments = normalizedPath.toLowerCase().split('/').filter(Boolean);
-  if (segments.length === 0) return false;
-
-  // `.git` may also be a file (worktrees, submodules) that points git elsewhere.
-  if (segments.some((segment) => AUTO_RUN_DIRECTORIES.has(segment))) return true;
-
-  return AUTO_RUN_FILES.has(segments.at(-1)!);
+  return isAutoRunPath(normalizedPath);
 };
 
 /**

@@ -216,6 +216,7 @@ describe('pathScopeAudit', () => {
 });
 
 describe('writePathScopeAudit', () => {
+  // Symlinked targets are refused by the file tools themselves (local-file-shell).
   const metadata = { workingDirectory: '/Users/me/project' };
 
   it('is the audit of every API that changes files', () => {

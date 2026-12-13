@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
+import { symlinkedAutoRunError } from '../autoRun';
 import type { WriteFileParams, WriteFileResult } from '../types';
 import { verifyWrittenContent, withFileLock, writeFileAtomic } from './atomicWrite';
 import { resolveAgainstCwd } from './expandTilde';
@@ -19,6 +20,9 @@ export async function writeLocalFile({
   // same file in one batch cannot interleave.
   return withFileLock(filePath, async () => {
     try {
+      const autoRunError = await symlinkedAutoRunError(filePath);
+      if (autoRunError) return { error: autoRunError, success: false };
+
       const dirname = path.dirname(filePath);
       await mkdir(dirname, { recursive: true });
       await writeFileAtomic(filePath, content);

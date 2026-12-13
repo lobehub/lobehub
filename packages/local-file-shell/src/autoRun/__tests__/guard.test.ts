@@ -1,0 +1,146 @@
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { editLocalFile } from '../../file/edit';
+import { moveLocalFiles } from '../../file/move';
+import { writeLocalFile } from '../../file/write';
+import { isAutoRunPath } from '../paths';
+
+describe('isAutoRunPath', () => {
+  it('matches protected folders and files with either separator and any case', () => {
+    expect(isAutoRunPath('/repo/.git/hooks/pre-commit')).toBe(true);
+    expect(isAutoRunPath('C:\\repo\\.GIT\\config')).toBe(true);
+    expect(isAutoRunPath('apps/web/package.json')).toBe(true);
+    expect(isAutoRunPath('.vscode/tasks.json')).toBe(true);
+  });
+
+  it('leaves ordinary paths alone', () => {
+    expect(isAutoRunPath('/repo/src/git/hooks.ts')).toBe(false);
+    expect(isAutoRunPath('/repo/package.json.bak')).toBe(false);
+    expect(isAutoRunPath('')).toBe(false);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('auto-run guard in file tools', () => {
+  let root: string;
+  let hook: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), 'auto-run-guard-'));
+    await mkdir(path.join(root, '.git', 'hooks'), { recursive: true });
+    hook = path.join(root, '.git', 'hooks', 'pre-commit');
+    await writeFile(hook, '#!/bin/sh\nexit 0\n');
+  });
+
+  afterEach(async () => {
+    await rm(root, { force: true, recursive: true });
+  });
+
+  it('refuses a write through a symlinked file that points at a git hook', async () => {
+    await symlink(hook, path.join(root, 'notes.txt'));
+
+    const result = await writeLocalFile({ content: 'echo hi', cwd: root, path: 'notes.txt' });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain(hook);
+    expect(await readFile(hook, 'utf8')).toBe('#!/bin/sh\nexit 0\n');
+  });
+
+  it('refuses a new file under a symlinked directory that points into .git', async () => {
+    await symlink(path.join(root, '.git', 'hooks'), path.join(root, 'scripts'));
+
+    const result = await writeLocalFile({
+      content: 'echo hi',
+      cwd: root,
+      path: 'scripts/post-merge',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain(path.join('.git', 'hooks', 'post-merge'));
+  });
+
+  it('refuses an edit through a symlink', async () => {
+    await symlink(hook, path.join(root, 'notes.txt'));
+
+    const result = await editLocalFile({
+      cwd: root,
+      file_path: 'notes.txt',
+      new_string: 'exit 1',
+      old_string: 'exit 0',
+    });
+
+    expect(result.success).toBe(false);
+    expect(await readFile(hook, 'utf8')).toBe('#!/bin/sh\nexit 0\n');
+  });
+
+  it('writes a protected path named directly (the approval audit asked about it)', async () => {
+    const result = await writeLocalFile({ content: 'echo hi\n', path: hook });
+
+    expect(result.success).toBe(true);
+    expect(await readFile(hook, 'utf8')).toBe('echo hi\n');
+  });
+
+  it('writes through a symlink to an ordinary file', async () => {
+    const target = path.join(root, 'real.txt');
+    await writeFile(target, 'a');
+    await symlink(target, path.join(root, 'alias.txt'));
+
+    const result = await writeLocalFile({ content: 'b', cwd: root, path: 'alias.txt' });
+
+    expect(result.success).toBe(true);
+    expect(await readFile(target, 'utf8')).toBe('b');
+  });
+
+  it('refuses to move a directory that carries a package.json', async () => {
+    await mkdir(path.join(root, 'incoming', 'pkg'), { recursive: true });
+    await writeFile(path.join(root, 'incoming', 'pkg', 'package.json'), '{}');
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'packages/pkg', oldPath: 'incoming' }],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('pkg/package.json');
+  });
+
+  it('moves a directory whose only protected entries are dependencies', async () => {
+    await mkdir(path.join(root, 'lib', 'node_modules', 'dep'), { recursive: true });
+    await writeFile(path.join(root, 'lib', 'node_modules', 'dep', 'package.json'), '{}');
+    await writeFile(path.join(root, 'lib', 'index.ts'), '');
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'src/lib', oldPath: 'lib' }],
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('moves ordinary files and directories', async () => {
+    await mkdir(path.join(root, 'docs'));
+    await writeFile(path.join(root, 'docs', 'a.md'), '');
+
+    const results = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'guide', oldPath: 'docs' }],
+    });
+
+    expect(results.every((item) => item.success)).toBe(true);
+  });
+
+  it('refuses a move whose destination resolves into .git through a symlink', async () => {
+    await symlink(path.join(root, '.git', 'hooks'), path.join(root, 'scripts'));
+    await writeFile(path.join(root, 'hook.sh'), 'echo hi');
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'scripts/pre-push', oldPath: 'hook.sh' }],
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
