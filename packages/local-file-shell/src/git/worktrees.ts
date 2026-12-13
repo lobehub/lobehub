@@ -8,6 +8,11 @@ import { createLogger } from '../logger';
 import { isInvalidBranchRef, qualifyStartPoint } from './branches';
 import { getGitWorkingTreeStatus } from './info';
 import { isValidOwnerToken, readOwnerMarker, writeOwnerMarker } from './ownerMarker';
+import {
+  readPendingBranchReceipt,
+  removePendingBranchReceipt,
+  writePendingBranchReceipt,
+} from './pendingBranch';
 import type {
   GitAddWorktreeResult,
   GitRemoveWorktreeResult,
@@ -277,6 +282,8 @@ const isContainedIn = async (dirPath: string, branch: string, base: string) =>
 type OwnedRetry =
   | { result: GitAddWorktreeResult }
   | {
+      /** The branch already exists before this attempt. */
+      branchExists: boolean;
       /** The branch an earlier attempt created is left over: move it to the start point. */
       resetBranch: boolean;
     };
@@ -293,7 +300,8 @@ type OwnedRetry =
  *   partial folder are dropped and the add runs again;
  * - only the branch (git removes the folder of an add it was killed in, but
  *   keeps the branch it created first): checked out again from the start
- *   point, provided it holds no commit of its own.
+ *   point, provided this request's pending-branch receipt names it
+ *   (`pendingBranch.ts`) and it holds no commit of its own.
  *
  * Anything else keeps the plain add's answer.
  */
@@ -314,7 +322,7 @@ const prepareOwnedRetry = async ({
 }): Promise<OwnedRetry> => {
   const folderExists = existsSync(worktreePath);
   const ownBranchExists = await branchExists(dirPath, branch);
-  if (!folderExists && !ownBranchExists) return { resetBranch: false };
+  if (!folderExists && !ownBranchExists) return { branchExists: false, resetBranch: false };
 
   const registered = await findRegistration(dirPath, worktreePath).catch(() => undefined);
   const onBranch = registered?.branch === branch;
@@ -354,15 +362,18 @@ const prepareOwnedRetry = async ({
     }
   }
 
-  if (onBranch && !registered.prunable && isInitializing(registered)) {
-    if (!(await isAbandonedAdd(dirPath, registered)))
-      return {
-        result: {
-          error: `A worktree add at ${worktreePath} may still be running; try again shortly`,
-          success: false,
-        },
-      };
-  }
+  if (
+    onBranch &&
+    !registered.prunable &&
+    isInitializing(registered) &&
+    !(await isAbandonedAdd(dirPath, registered))
+  )
+    return {
+      result: {
+        error: `A worktree add at ${worktreePath} may still be running; try again shortly`,
+        success: false,
+      },
+    };
 
   if (onBranch && (registered.prunable || isInitializing(registered))) {
     log.info('[addGitWorktree] dropping the leftover of an interrupted add', {
@@ -385,10 +396,14 @@ const prepareOwnedRetry = async ({
 
   if (existsSync(worktreePath))
     return { result: { error: `Worktree folder already exists: ${worktreePath}`, success: false } };
-  const resetBranch = ownBranchExists && (await isContainedIn(dirPath, branch, start ?? 'HEAD'));
+  // A same-named branch someone else made is never repointed: only this request's receipt counts.
+  const resetBranch =
+    ownBranchExists &&
+    (await readPendingBranchReceipt(dirPath, branch)) === ownerToken &&
+    (await isContainedIn(dirPath, branch, start ?? 'HEAD'));
   if (resetBranch)
     log.info('[addGitWorktree] checking out the branch an interrupted add left', { branch });
-  return { resetBranch };
+  return { branchExists: ownBranchExists, resetBranch };
 };
 
 /**
@@ -444,8 +459,23 @@ export const addGitWorktree = async (payload: {
         startPoint,
         worktreePath,
       });
-      if ('result' in retry) return retry.result;
+      if ('result' in retry) {
+        if (retry.result.success)
+          await removePendingBranchReceipt(dirPath, normalizeBranchRef(branch)).catch(() => {});
+        return retry.result;
+      }
       resetBranch = retry.resetBranch;
+      if (!retry.branchExists) {
+        try {
+          await writePendingBranchReceipt(dirPath, normalizeBranchRef(branch), ownerToken);
+        } catch (error) {
+          // Only a later retry depends on it, and it then refuses the leftover branch as before.
+          log.warn('[addGitWorktree] could not write the pending-branch receipt', {
+            branch,
+            error,
+          });
+        }
+      }
     } else if (existsSync(worktreePath)) {
       return { error: `Worktree folder already exists: ${worktreePath}`, success: false };
     }
@@ -483,6 +513,7 @@ export const addGitWorktree = async (payload: {
             worktreePath,
           };
         }
+        await removePendingBranchReceipt(dirPath, normalizeBranchRef(branch)).catch(() => {});
       }
       return {
         ...(ownerToken && { ownerToken }),
@@ -492,6 +523,15 @@ export const addGitWorktree = async (payload: {
       };
     } catch (error: any) {
       const stderr: string = (error?.stderr ?? error?.message ?? '').toString().trim();
+      // Keep the receipt only for a branch this add created before it stopped. A branch git
+      // refused as already existing was made by someone else in the meantime.
+      if (
+        ownerToken &&
+        !resetBranch &&
+        (/already exists/.test(stderr) ||
+          !(await branchExists(dirPath, normalizeBranchRef(branch))))
+      )
+        await removePendingBranchReceipt(dirPath, normalizeBranchRef(branch)).catch(() => {});
       return { error: stderr || 'git worktree add failed', success: false };
     }
   });

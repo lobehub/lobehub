@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getGitBranch } from '../info';
 import { readOwnerMarker } from '../ownerMarker';
+import { readPendingBranchReceipt, writePendingBranchReceipt } from '../pendingBranch';
 import { addGitWorktree, listGitWorktrees } from '../worktrees';
 
 const git = (cwd: string, ...args: string[]): string =>
@@ -180,19 +181,57 @@ describe('addGitWorktree retrying an app-created worktree', () => {
     git(cwd, 'commit', '-m', file);
   };
 
+  /** What an add killed after `-b` created its branch leaves: the branch and its receipt. */
+  const leaveInterruptedBranch = async () => {
+    await writePendingBranchReceipt(repo, branch, ownerToken);
+    git(repo, 'branch', branch);
+  };
+
   it('checks out the branch an interrupted add left without its folder', async () => {
     // git removes the folder of an add it was killed in, but keeps the branch.
-    git(repo, 'branch', branch);
+    await leaveInterruptedBranch();
 
     const result = await addGitWorktree(request());
 
     expect(result).toEqual({ ownerToken, success: true, worktreePath: request().worktreePath });
     expect(await getGitBranch(result.worktreePath!)).toEqual({ branch });
     expect(await readOwnerMarker(result.worktreePath!)).toBe(ownerToken);
+    expect(await readPendingBranchReceipt(repo, branch)).toBeUndefined();
+  });
+
+  it('never repoints a same-named branch this request did not create', async () => {
+    git(repo, 'branch', branch);
+    const tip = git(repo, 'rev-parse', branch);
+    await commit(repo, 'b.txt');
+
+    const result = await addGitWorktree({ ...request(), startPoint: 'main' });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/already exists/);
+    expect(git(repo, 'rev-parse', branch)).toBe(tip);
+    expect(await readPendingBranchReceipt(repo, branch)).toBeUndefined();
+  });
+
+  it('keeps the branch receipt only while an add is unfinished', async () => {
+    await expect(addGitWorktree(request())).resolves.toMatchObject({ success: true });
+    expect(await readPendingBranchReceipt(repo, branch)).toBeUndefined();
+
+    // git refuses the start point before creating any branch: nothing is left to resume.
+    const other = {
+      ...request(),
+      branch: 'lobehub/other',
+      worktreePath: deriveWorktreePath(repo, 'lobehub/other'),
+    };
+    await expect(addGitWorktree({ ...other, startPoint: 'no-such-branch' })).resolves.toMatchObject(
+      {
+        success: false,
+      },
+    );
+    expect(await readPendingBranchReceipt(repo, 'lobehub/other')).toBeUndefined();
   });
 
   it('moves a leftover branch up to a start point that advanced since', async () => {
-    git(repo, 'branch', branch);
+    await leaveInterruptedBranch();
     await commit(repo, 'b.txt');
 
     const result = await addGitWorktree({ ...request(), startPoint: 'main' });
@@ -202,6 +241,7 @@ describe('addGitWorktree retrying an app-created worktree', () => {
   });
 
   it('keeps refusing a branch of that name that holds its own commits', async () => {
+    await writePendingBranchReceipt(repo, branch, ownerToken);
     git(repo, 'switch', '-q', '-c', branch);
     await commit(repo, 'own.txt');
     const own = git(repo, 'rev-parse', 'HEAD');
@@ -217,6 +257,7 @@ describe('addGitWorktree retrying an app-created worktree', () => {
 
   it('starts over from an add cut short by a crash', async () => {
     const { worktreePath } = request();
+    await writePendingBranchReceipt(repo, branch, ownerToken);
     git(repo, 'worktree', 'add', '-q', '-b', branch, worktreePath);
     await lockAsInitializing(worktreePath);
     await rm(path.join(worktreePath, 'a.txt'));
@@ -263,6 +304,7 @@ describe('addGitWorktree retrying an app-created worktree', () => {
 
   it('drops the registration of a crashed add whose folder is gone', async () => {
     const { worktreePath } = request();
+    await writePendingBranchReceipt(repo, branch, ownerToken);
     git(repo, 'worktree', 'add', '-q', '-b', branch, worktreePath);
     await lockAsInitializing(worktreePath);
     await rm(worktreePath, { force: true, recursive: true });
