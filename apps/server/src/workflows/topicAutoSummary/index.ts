@@ -2,7 +2,7 @@ import type { FlowControl } from '@upstash/qstash';
 import type { Client } from '@upstash/workflow';
 
 import { appEnv } from '@/envs/app';
-import { OtelWorkflowClient } from '@/libs/qstash';
+import { OtelWorkflowClient, qstashEndpoint } from '@/libs/qstash';
 
 import type { DispatchTopicAutoSummaryPayload, ExecuteTopicAutoSummaryPayload } from './types';
 
@@ -12,10 +12,10 @@ const EXECUTE_PATH = '/api/workflows/topic-auto-summary/execute';
 const getClient = (): Client => {
   const token = process.env.QSTASH_TOKEN;
   if (!token) throw new Error('QSTASH_TOKEN is required to trigger topic auto-summary workflows');
-  // NOTICE: `baseUrl`, not `url` — the SDK ignores a `url` key on the client config.
+  // NOTICE: `qstashEndpoint` keeps triggers on the same endpoint as the serve-side client.
   const config: ConstructorParameters<typeof Client>[0] = {
     token,
-    ...(process.env.QSTASH_URL ? { baseUrl: process.env.QSTASH_URL } : {}),
+    ...qstashEndpoint,
   };
   return new OtelWorkflowClient(config);
 };
