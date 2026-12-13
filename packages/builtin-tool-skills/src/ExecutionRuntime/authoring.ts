@@ -231,10 +231,17 @@ export class SkillAuthoringRuntime {
     const agentId = this.resolveAgentId(context);
     if (!agentId) return this.noAgentResult();
 
+    const note = args.note?.trim();
+    if (!note)
+      return this.invalidResult(
+        'Pass note: one line on why this version exists (required; it is what the version history shows).',
+      );
+
     try {
       const skill = await this.service.createSkill({
         ...args,
         agentId,
+        note,
         origin: this.origin(agentId, context),
       });
       const state: AgentSkillWriteState = {

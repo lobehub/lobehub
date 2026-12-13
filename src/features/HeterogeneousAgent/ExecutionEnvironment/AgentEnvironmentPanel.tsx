@@ -19,11 +19,12 @@ import {
   CloudIcon,
   HardDriveIcon,
   LaptopIcon,
+  LockIcon,
   MonitorSmartphoneIcon,
   SettingsIcon,
   ZapIcon,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactElement, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
@@ -38,6 +39,7 @@ import {
   useCurrentMachine,
 } from '@/features/DeviceManager/devicePicker';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
+import { PrivateDeviceBlockPopover } from '@/features/DeviceManager/PrivateDeviceBlock';
 import {
   devicePoolForAgent,
   ExecutionTargetDeviceStatus,
@@ -50,6 +52,8 @@ import { isHeterogeneousSandboxExecutionAvailable } from '@/helpers/executionTar
 import { useAgentStore } from '@/store/agent';
 import { useDeviceList } from '@/store/device';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
+import { useUserStore } from '@/store/user';
+import { userProfileSelectors } from '@/store/user/selectors';
 import { densityTokens } from '@/styles/density.stylex';
 
 import CloudMachineSummaryCard from './CloudMachineSummaryCard';
@@ -90,6 +94,10 @@ const styles = stylex.create({
       'default': cssVar.colorFillQuaternary,
     },
     borderColor: cssVar.colorPrimary,
+  },
+  deviceRowLocked: {
+    borderStyle: 'dashed',
+    color: cssVar.colorTextTertiary,
   },
   deviceRowDisabled: {
     backgroundColor: {
@@ -324,6 +332,25 @@ const AgentEnvironmentPanel = ({
   const isDeviceBlocked = (device: DeviceListItem) =>
     device.scope === 'workspace' && device.visibility === 'private' && !!privateDeviceBlockedReason;
 
+  const currentUserId = useUserStore(userProfileSelectors.userId);
+  const agentName = agent ? agentDisplayName(agent, t('chat:untitledAgent')) : '';
+  const renderBlockedDevice = (device: DeviceListItem, trigger: ReactElement) =>
+    privateDeviceBlock ? (
+      <PrivateDeviceBlockPopover
+        agentId={agentId}
+        agentName={agentName}
+        block={privateDeviceBlock}
+        deviceId={device.deviceId}
+        deviceName={device.friendlyName || device.hostname || device.deviceId}
+        isEnroller={!!currentUserId && device.enroller?.userId === currentUserId}
+        key={device.deviceId}
+      >
+        {trigger}
+      </PrivateDeviceBlockPopover>
+    ) : (
+      trigger
+    );
+
   const pickableCloudDevices = cloudDevices.filter((d) => !isDeviceBlocked(d));
   const selectedCloudDevice =
     boundDevice && isManagedCloudDevice(boundDevice) ? boundDevice : undefined;
@@ -433,12 +460,13 @@ const AgentEnvironmentPanel = ({
     const wakeable = isWakeableManagedDevice(device);
     const blocked = isDeviceBlocked(device);
     const selected = target === 'device' && deviceId === device.deviceId;
-    const disabled = isPending || !isSelectable || !isConfirmed || blocked;
+    const disabled = isPending || !isSelectable || !isConfirmed;
+    const locked = blocked && !disabled;
     const label = isCurrentMachineDevice(device, currentMachine)
       ? `${device.friendlyName || device.hostname || device.deviceId} · ${t('device:picker.thisDevice')}`
       : device.friendlyName || device.hostname || device.deviceId;
 
-    return (
+    const row = (
       <button
         aria-checked={selected}
         disabled={disabled}
@@ -449,9 +477,10 @@ const AgentEnvironmentPanel = ({
           styles.deviceRow,
           selected && styles.deviceRowActive,
           disabled && styles.deviceRowDisabled,
+          locked && styles.deviceRowLocked,
         )}
         onClick={() => {
-          if (disabled) return;
+          if (disabled || locked) return;
           setPreviewMode(null);
           void selectExecutionTarget('device', device.deviceId);
         }}
@@ -470,7 +499,10 @@ const AgentEnvironmentPanel = ({
           </Text>
           <Text fontSize={12} type={'secondary'}>
             {blocked ? (
-              privateDeviceBlockedReason
+              <Flexbox horizontal align={'center'} as={'span'} gap={4}>
+                <Icon icon={LockIcon} />
+                {privateDeviceBlockedReason}
+              </Flexbox>
             ) : (
               <ExecutionTargetDeviceStatus
                 offlineLabel={t('chat:heteroAgent.executionTarget.offline')}
@@ -493,6 +525,8 @@ const AgentEnvironmentPanel = ({
         )}
       </button>
     );
+
+    return locked ? renderBlockedDevice(device, row) : row;
   };
 
   return (
@@ -566,6 +600,9 @@ const AgentEnvironmentPanel = ({
               <CloudMachineSummaryCard
                 device={selectedCloudDevice}
                 devices={cloudDevices}
+                isDeviceDisabled={() => isPending || !isSelectable || !isConfirmed}
+                isDeviceLocked={isDeviceBlocked}
+                renderLockedDevice={renderBlockedDevice}
                 createAction={
                   canCreateAndBindCloudDevice ? (
                     <ManagedDeviceCreateEntry
@@ -581,9 +618,6 @@ const AgentEnvironmentPanel = ({
                       }}
                     />
                   ) : null
-                }
-                isDeviceDisabled={(d) =>
-                  isPending || !isSelectable || !isConfirmed || isDeviceBlocked(d)
                 }
                 onSelectDevice={(nextDeviceId) => {
                   setPreviewMode(null);

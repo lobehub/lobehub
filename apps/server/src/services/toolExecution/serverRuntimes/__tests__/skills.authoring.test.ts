@@ -218,6 +218,7 @@ describe('skillsRuntime skill authoring', () => {
       description: 'Weekly report',
       files: [{ content: 'print(1)', path: 'scripts/collect.py' }],
       name: 'weekly-report',
+      note: 'first version',
     });
 
     expect(SkillRegistryService).toHaveBeenCalledWith({}, 'user-1', 'ws-1');
@@ -231,7 +232,7 @@ describe('skillsRuntime skill authoring', () => {
         { content: LEARNING_LOG_TEMPLATE, path: LEARNING_LOG_PATH },
       ],
       name: 'weekly-report',
-      note: undefined,
+      note: 'first version',
       origin: { agentId: 'agent-1', kind: 'agent', operationId: 'op-1' },
     });
     expect(result.success).toBe(true);
@@ -338,6 +339,21 @@ describe('skillsRuntime skill authoring', () => {
     expect(result.success).toBe(false);
     expect(result.error).toEqual({ message, type: 'FORBIDDEN' });
     expect(result.content).toContain('can change its skills; tell the user instead of retrying');
+  });
+
+  it('refuses a create without a note, without touching the registry', async () => {
+    const runtime = await createRuntime();
+
+    const result = await runtime.createSkill({
+      body: '## Steps',
+      description: 'Weekly report',
+      name: 'weekly-report',
+    } as never);
+
+    expect(result.success).toBe(false);
+    expect(result.error.type).toBe('INVALID');
+    expect(result.content).toContain('Pass note');
+    expect(registry.createAgentSkill).not.toHaveBeenCalled();
   });
 
   it('refuses an update without a note, without touching the registry', async () => {

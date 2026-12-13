@@ -25,6 +25,7 @@ export function registerMessageSendCommand(message: Command) {
     .option('--topic-id <id>', 'Conversation to send to; omit to open a new conversation')
     .option('--agent-id <id>', `New conversation only: ${NEW_CONVERSATION_OPTIONS_HELP.agentId}`)
     .option('--device <target>', `New conversation only: ${NEW_CONVERSATION_OPTIONS_HELP.device}`)
+    .option('--cwd <path>', `New conversation only: ${NEW_CONVERSATION_OPTIONS_HELP.cwd}`)
     .option('--title <title>', `New conversation only: ${NEW_CONVERSATION_OPTIONS_HELP.title}`)
     .option(
       '--workspace <id|slug>',
@@ -53,9 +54,9 @@ written by that agent, and the receiver answers with 'lh message reply'.`,
         const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
         await reportConversationSend(() => {
           if (!options.topicId) return sendToNewConversation(client, { ...options });
-          if (options.agentId || options.device || options.title) {
+          if (options.agentId || options.cwd !== undefined || options.device || options.title) {
             throw new Error(
-              '--agent-id, --device and --title only apply to a new conversation; drop --topic-id to open one.',
+              '--agent-id, --device, --cwd and --title only apply to a new conversation; drop --topic-id to open one.',
             );
           }
           return sendToConversation(client, { content: options.content, topicId: options.topicId });

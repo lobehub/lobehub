@@ -119,12 +119,19 @@ export const operateRouter = router({
    * device couldn't answer (offline, or a client that predates detection).
    */
   listListeningPorts: deviceProcedure
-    .input(z.object({ cwd: z.string().optional(), deviceId: z.string() }))
+    .input(
+      z.object({
+        cwd: z.string().optional(),
+        deviceId: z.string(),
+        topicId: z.string().optional(),
+      }),
+    )
     .query(async ({ ctx, input }) => {
       await assertTunnelDeviceWritable(ctx, input.deviceId);
       const result = await deviceGateway.listListeningPorts({
         cwd: input.cwd,
         deviceId: input.deviceId,
+        topicId: input.topicId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
       });

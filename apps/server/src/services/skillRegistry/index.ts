@@ -302,6 +302,14 @@ export class SkillRegistryService {
     const files = params.files ?? [];
     assertFiles(files);
 
+    // A skill written from a conversation must say why its first version
+    // exists, as every later version does.
+    if (params.origin?.kind === 'agent' && !params.note?.trim())
+      throw new SkillRegistryError(
+        'INVALID',
+        'A new skill needs a note: one line on why this version exists.',
+      );
+
     if (await this.model.findOwned(params.agentId, { name }))
       throw new SkillRegistryError(
         'NAME_TAKEN',

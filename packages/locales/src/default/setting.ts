@@ -1138,6 +1138,12 @@ export default {
   'devices.managed.status.sleepingHint': 'Sleeping · wakes when an agent needs it',
   'devices.managed.status.starting': 'Starting',
   'devices.managed.status.stopping': 'Going to sleep',
+  'devices.privateBlock.fixedDesc':
+    "{{agent}} runs on one environment shared by every member. “{{device}}” is private, so other members' runs would fail on it.",
+  'devices.privateBlock.letMembersChoose': 'Let members choose',
+  'devices.privateBlock.publicAgentDesc':
+    'Other members use {{agent}} too. “{{device}}” is private, so their runs would fail on it.',
+  'devices.privateBlock.title': "{{agent}} can't use this private device",
   'devices.remove.confirm': 'Remove this device?',
   'devices.remove.confirmDesc':
     'This disconnects the device from your account. It does not sign the device out, and it can re-register on next connect.',
@@ -1740,6 +1746,7 @@ export default {
   'settingAgent.skills.source.builtin': 'Built-in',
   'settingAgent.skills.source.community': 'Marketplace',
   'settingAgent.skills.source.custom': 'Custom',
+  'settingAgent.skills.source.github': 'GitHub',
   'settingAgent.devicePolicy.noPublicDevice': 'No public devices',
   'settingAgent.devicePolicy.privateDeviceFixed':
     'A fixed environment can only use public workspace devices',
