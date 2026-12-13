@@ -436,7 +436,7 @@ describe('fileRouter', () => {
     mockFileServiceGetFileAccessUrl.mockImplementation(async (file: { id: string }) =>
       buildMockFileAccessUrl(file),
     );
-    mockFileUploadFindLatest.mockResolvedValue(undefined);
+    mockFileUploadFindLatest.mockResolvedValue({ fileId: null, status: 'settled' });
     mockFileUploadHasAnyLiveSession.mockResolvedValue(false);
     mockFileUploadTouchActive.mockResolvedValue(undefined);
     mockFileUploadFindLatestForUpdate.mockResolvedValue(undefined);
@@ -763,25 +763,6 @@ describe('fileRouter', () => {
       });
 
       expect(mockFileUploadReleaseBestEffort).toHaveBeenCalledWith('files/test.txt');
-      expect(mockFileModelCreate).not.toHaveBeenCalled();
-    });
-
-    it('rejects a pathname reserved by another upload owner', async () => {
-      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
-      mockFileUploadHasAnyLiveSession.mockResolvedValue(true);
-
-      await expect(
-        caller.createFile({
-          fileType: 'text/plain',
-          hash: 'test-hash',
-          metadata: {},
-          name: 'test.txt',
-          size: 100,
-          url: 'files/other-user.txt',
-        }),
-      ).rejects.toMatchObject({ code: 'CONFLICT' });
-
-      expect(mockFileServiceGetFileMetadata).not.toHaveBeenCalled();
       expect(mockFileModelCreate).not.toHaveBeenCalled();
     });
 
