@@ -355,9 +355,9 @@ describe('AiAgentService.execAgent - hetero runs see the task viewed in Tasks', 
     });
 
     expect(TaskDetailService.prototype.getTaskDetail).not.toHaveBeenCalled();
-    // Only the turn's send time: no task context.
+    // Only the run identity and the turn's send time: no task context.
     expect(mockBuildRemoteDeviceHeteroContext.mock.calls[0][0].agentSystemContext).toMatch(
-      /^<sent_at [^>]+ \/>$/,
+      /^<lobehub_run [^>]+ \/>\n.+\n\n<sent_at [^>]+ \/>$/,
     );
   });
 });

@@ -1000,7 +1000,7 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       expect.objectContaining({
         resumeFallbackSystemContext: undefined,
         resumeSessionId: 'amp-thread-existing',
-        systemContext: expect.stringMatching(/^<sent_at [^>]+ \/>$/),
+        systemContext: expect.stringMatching(/^<lobehub_run [^>]+ \/>\n.+\n\n<sent_at [^>]+ \/>$/),
       }),
     );
   });
