@@ -1,5 +1,9 @@
 // @vitest-environment node
+import { HETERO_CALLER_SCOPES } from '@lobechat/const/apiKeyScope';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createCallerFactory } from '@/libs/trpc/lambda';
+import { trpc } from '@/libs/trpc/lambda/init';
 
 import { deviceRouter } from '../device';
 
@@ -22,6 +26,16 @@ vi.mock('@/server/services/deviceGateway/managedDeviceWake', async (importOrigin
 const personalCaller = () => deviceRouter.createCaller({ userId: 'user-1' } as never);
 const workspaceCaller = (userId: string, workspaceRole: 'member' | 'viewer') =>
   deviceRouter.createCaller({ userId, workspaceId: 'workspace', workspaceRole } as never);
+
+/**
+ * Mounted under `device` so the scope guard sees the real `device.*` path, with
+ * the scopes an agent run's own token holds.
+ */
+const agentRunCaller = (ctx: Record<string, unknown>) =>
+  createCallerFactory(trpc.router({ device: deviceRouter }))({
+    apiKeyScopes: [...HETERO_CALLER_SCOPES],
+    ...ctx,
+  } as never).device;
 
 describe('device.wakeManagedDevice', () => {
   beforeEach(() => {
@@ -59,6 +73,38 @@ describe('device.wakeManagedDevice', () => {
       workspaceCaller('viewer', 'viewer').wakeManagedDevice({ deviceId: 'managed-a' }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(mocks.requestManagedDeviceWake).not.toHaveBeenCalled();
+  });
+
+  describe("with an agent run's token", () => {
+    it("wakes the run's user's own cloud device", async () => {
+      await expect(
+        agentRunCaller({ userId: 'user-1' }).wakeManagedDevice({ deviceId: 'managed-a' }),
+      ).resolves.toEqual({ success: true });
+      expect(mocks.requestManagedDeviceWake).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'user-1', workspaceId: undefined }),
+        'managed-a',
+      );
+    });
+
+    it('still refuses a workspace device the user cannot operate', async () => {
+      await expect(
+        agentRunCaller({
+          userId: 'viewer',
+          workspaceId: 'workspace',
+          workspaceRole: 'viewer',
+        }).wakeManagedDevice({ deviceId: 'managed-a' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN', message: expect.stringContaining('viewers') });
+      expect(mocks.requestManagedDeviceWake).not.toHaveBeenCalled();
+    });
+
+    it('cannot make any other device write', async () => {
+      await expect(
+        agentRunCaller({ userId: 'user-1' }).updateDevice({ deviceId: 'managed-a' } as never),
+      ).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+        message: expect.stringContaining("cannot access 'device.updateDevice'"),
+      });
+    });
   });
 
   it('answers NOT_FOUND for a device that is not a managed cloud device', async () => {
