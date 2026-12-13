@@ -190,6 +190,54 @@ describe('sending into a new conversation', () => {
     expect(errorLogged()).toContain('would be ignored');
   });
 
+  describe('the working directory', () => {
+    const request = () => client.aiAgent.execAgent.mutate.mock.calls[0][0];
+
+    it('starts the new topic in --cwd, kept for its later turns', async () => {
+      await run('topic', 'send', '--new', '-c', 'x', '--device', 'local', '--cwd', '/Users/me/app');
+
+      expect(request().appContext).toEqual({
+        initialTopicMetadata: {
+          workingDirectory: '/Users/me/app',
+          workingDirectoryConfig: { path: '/Users/me/app' },
+        },
+      });
+    });
+
+    it('takes a Windows path for a Windows device, as given', async () => {
+      await run('message', 'send', '-c', 'x', '--cwd', String.raw`C:\work\app`);
+
+      expect(request().appContext.initialTopicMetadata.workingDirectory).toBe(
+        String.raw`C:\work\app`,
+      );
+    });
+
+    it('sends no directory without --cwd', async () => {
+      await run('topic', 'send', '--new', '-c', 'x');
+
+      expect(request()).not.toHaveProperty('appContext');
+    });
+
+    it('refuses a relative path before sending, since it names a place on another machine', async () => {
+      await run('topic', 'send', '--new', '-c', 'x', '--cwd', 'code/app');
+      await run('topic', 'send', '--new', '-c', 'x', '--cwd', '');
+
+      expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+      expect(exit).toHaveBeenCalledTimes(2);
+      expect(errorLogged()).toContain('--cwd must be an absolute path');
+    });
+
+    it('keeps --cwd off an existing conversation', async () => {
+      await run('topic', 'send', 'tpc-target', '-c', 'x', '--cwd', '/srv/app');
+      await run('message', 'send', '--topic-id', 'tpc-target', '-c', 'x', '--cwd', '/srv/app');
+
+      expect(client.agentSteerQueue.append.mutate).not.toHaveBeenCalled();
+      expect(client.topic.getTopicDetail.query).not.toHaveBeenCalled();
+      expect(exit).toHaveBeenCalledTimes(2);
+      expect(errorLogged()).toContain('--cwd');
+    });
+  });
+
   it('does not require a device it was not given', async () => {
     await run('topic', 'send', '--new', '-c', 'x');
 
