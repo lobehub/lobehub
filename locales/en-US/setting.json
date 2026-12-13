@@ -2033,6 +2033,7 @@
   "settingAgent.skills.source.builtin": "Built-in",
   "settingAgent.skills.source.community": "Marketplace",
   "settingAgent.skills.source.custom": "Custom",
+  "settingAgent.skills.source.github": "GitHub",
   "settingAgent.skillsPage.desc": "A skill is a set of steps it picks up only when a task needs them.",
   "settingAgent.skillsPage.group.title": "Turned on for this agent",
   "settingAgent.skillsPage.title": "Skills",
