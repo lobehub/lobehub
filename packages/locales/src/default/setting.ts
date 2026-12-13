@@ -1677,8 +1677,6 @@ export default {
   'settingAgent.envPage.modes.device.title': 'My devices',
   'settingAgent.envPage.modes.device.desc':
     'Runs on your own computer. Pauses when offline or asleep.',
-  'settingAgent.envPage.modes.none.title': 'Chat only',
-  'settingAgent.envPage.modes.none.desc': 'Text conversation only. No file access or commands.',
   'settingAgent.envPage.cloud.listTitle': 'Select a cloud machine',
   'settingAgent.envPage.cloud.manageAction': 'Manage cloud machines',
   'settingAgent.envPage.cloud.createAction': 'Create cloud machine',

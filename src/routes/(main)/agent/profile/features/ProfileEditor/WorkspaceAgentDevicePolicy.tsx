@@ -61,10 +61,6 @@ const WorkspaceAgentDevicePolicy = memo<WorkspaceAgentDevicePolicyProps>(
           description: t('chat:heteroAgent.executionTarget.autoDesc'),
           label: t('chat:heteroAgent.executionTarget.auto'),
         },
-        none: {
-          description: t('chat:heteroAgent.executionTarget.noneDesc'),
-          label: t('chat:heteroAgent.executionTarget.none'),
-        },
         sandbox: {
           description: t(
             supportsSandbox
@@ -81,7 +77,7 @@ const WorkspaceAgentDevicePolicy = memo<WorkspaceAgentDevicePolicyProps>(
     );
 
     const renderTargetLabel = useCallback(
-      (target: 'auto' | 'none' | 'sandbox', compact = false) => (
+      (target: 'auto' | 'sandbox', compact = false) => (
         <ExecutionTargetLabel
           compact={compact}
           description={targetLabels[target].description}
@@ -111,25 +107,11 @@ const WorkspaceAgentDevicePolicy = memo<WorkspaceAgentDevicePolicyProps>(
       [t],
     );
 
-    const keepsFixedNone =
-      agencyConfig?.executionTarget === 'none' &&
-      agencyConfig?.executionTargetSelectionPolicy === 'fixed';
-
     const targetOptions = useMemo<SelectOptions<string>>(() => {
       const sharedTargets: SelectOptions<string> = [
         ...(!isHeterogeneous
           ? [
-              // "No device" falls back to "Auto" for a LobeHub agent; it is listed
-              // only while a fixed contract still holds it, to name the value.
-              ...(keepsFixedNone
-                ? [
-                    {
-                      label: renderTargetLabel('none'),
-                      title: targetLabels.none.label,
-                      value: executionTargetValue('none'),
-                    },
-                  ]
-                : []),
+              // "No device" is never a choice: a LobeHub agent's `none` runs as auto.
               {
                 label: renderTargetLabel('auto'),
                 title: targetLabels.auto.label,
@@ -217,7 +199,6 @@ const WorkspaceAgentDevicePolicy = memo<WorkspaceAgentDevicePolicyProps>(
       isConfirmed,
       isLoading,
       isHeterogeneous,
-      keepsFixedNone,
       privateDeviceBlockedReason,
       privateWorkspaceDevices,
       publicWorkspaceDevices,

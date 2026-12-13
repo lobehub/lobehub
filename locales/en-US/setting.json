@@ -1939,8 +1939,6 @@
   "settingAgent.envPage.modes.cloud.title": "Cloud machine",
   "settingAgent.envPage.modes.device.desc": "Runs on your own computer. Pauses when offline or asleep.",
   "settingAgent.envPage.modes.device.title": "My devices",
-  "settingAgent.envPage.modes.none.desc": "Text conversation only. No file access or commands.",
-  "settingAgent.envPage.modes.none.title": "Chat only",
   "settingAgent.envPage.modes.sandbox.badge": "Free for now",
   "settingAgent.envPage.modes.sandbox.desc": "Temporary cloud workspace. Files clear when the session ends.",
   "settingAgent.envPage.modes.sandbox.title": "Cloud sandbox",
