@@ -37,29 +37,41 @@ export const useMcpAutoInstall = ({
   ready,
   startChat,
 }: UseMcpAutoInstallParams) => {
-  const handledRef = useRef(false);
-  const chatWhenInstalledRef = useRef(false);
+  // Keyed by identifier: the detail page can switch servers without remounting.
+  const handledRef = useRef<string | null>(null);
+  /** The server whose install this request started; open its chat once it lands. */
+  const chatWhenInstalledRef = useRef<string | null>(null);
   // `install` is usually recreated each render; read the latest without re-running.
   const installRef = useRef(install);
   installRef.current = install;
 
   useEffect(() => {
-    if (!enabled || handledRef.current || !identifier) return;
+    if (!enabled || !identifier || handledRef.current === identifier) return;
 
     const action = resolveMcpAutoInstallAction({ allowed, installed, ready: ready && !!startChat });
     if (action === 'wait') return;
 
-    handledRef.current = true;
+    handledRef.current = identifier;
     onHandled?.();
     if (action === 'skip') return;
 
-    chatWhenInstalledRef.current = true;
-    if (action === 'install') void installRef.current();
-  }, [allowed, enabled, identifier, installed, onHandled, ready, startChat]);
+    if (action === 'chat') {
+      // Open it here: `installed` may have settled before `ready`, so the
+      // effect below would not run again to pick up a flag set now.
+      chatWhenInstalledRef.current = null;
+      startChat!(identifier, name || identifier);
+      onStartChat?.();
+      return;
+    }
+
+    chatWhenInstalledRef.current = identifier;
+    void installRef.current();
+  }, [allowed, enabled, identifier, installed, name, onHandled, onStartChat, ready, startChat]);
 
   useEffect(() => {
-    if (!chatWhenInstalledRef.current || !installed || !startChat || !identifier) return;
-    chatWhenInstalledRef.current = false;
+    if (!identifier || chatWhenInstalledRef.current !== identifier || !installed || !startChat)
+      return;
+    chatWhenInstalledRef.current = null;
     startChat(identifier, name || identifier);
     onStartChat?.();
   }, [identifier, installed, name, onStartChat, startChat]);

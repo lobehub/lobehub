@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
 
-import { planChatModelDeepLink, resolveChatModelDeepLink } from './resolveChatModelDeepLink';
+import {
+  isChatModelDeepLinkRouteSettled,
+  planChatModelDeepLink,
+  resolveChatModelDeepLink,
+} from './resolveChatModelDeepLink';
 
 const group = (id: string, models: string[]) =>
   ({
@@ -112,5 +116,34 @@ describe('planChatModelDeepLink', () => {
     expect(planChatModelDeepLink({ ...base, model: '', provider: '', ready: false })).toEqual({
       target: undefined,
     });
+  });
+});
+
+describe('isChatModelDeepLinkRouteSettled', () => {
+  it('waits while a slug route still redirects to the agent id', () => {
+    expect(isChatModelDeepLinkRouteSettled({ agentId: 'agt_1', routeAgentId: 'inbox' })).toBe(
+      false,
+    );
+    expect(isChatModelDeepLinkRouteSettled({ agentId: 'agt_1', routeAgentId: 'agt_1' })).toBe(true);
+  });
+
+  it('waits for the agent and the topic the URL names', () => {
+    expect(isChatModelDeepLinkRouteSettled({ routeAgentId: 'agt_1' })).toBe(false);
+    expect(
+      isChatModelDeepLinkRouteSettled({
+        agentId: 'agt_1',
+        contextTopicId: null,
+        routeAgentId: 'agt_1',
+        routeTopicId: 'tpc_1',
+      }),
+    ).toBe(false);
+    expect(
+      isChatModelDeepLinkRouteSettled({
+        agentId: 'agt_1',
+        contextTopicId: 'tpc_1',
+        routeAgentId: 'agt_1',
+        routeTopicId: 'tpc_1',
+      }),
+    ).toBe(true);
   });
 });

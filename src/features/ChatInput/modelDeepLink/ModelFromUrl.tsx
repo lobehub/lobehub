@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 
 import { useBusinessModelListGuard } from '@/business/client/hooks/useBusinessModelListGuard';
 import { useAgentModelSelection } from '@/features/ChatInput/hooks/useAgentModelSelection';
 import { useConversationStore } from '@/features/Conversation';
+import { useConversationResourceAccess } from '@/features/Conversation/hooks/useConversationResourceAccess';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
@@ -15,6 +16,7 @@ import { useChatStore } from '@/store/chat';
 import {
   CHAT_MODEL_QUERY,
   CHAT_PROVIDER_QUERY,
+  isChatModelDeepLinkRouteSettled,
   planChatModelDeepLink,
 } from './resolveChatModelDeepLink';
 
@@ -34,8 +36,15 @@ const ModelFromUrl = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const context = useConversationStore((s) => s.context);
   const agentId = context.agentId;
+  const { aid: routeAgentId, topicId: routeTopicId } = useParams<{
+    aid?: string;
+    topicId?: string;
+  }>();
   const isAgentConfigLoading = useAgentStore(agentSelectors.isAgentConfigLoading);
   const { canSelectModel, isModelLoading } = useAgentModelSelection(agentId);
+  // Mounted beside the composer, not inside its ChatInputProvider, so the
+  // selection hook above cannot see the shared agent's General access.
+  const { canUseResource, isAccessLoading } = useConversationResourceAccess();
   // An external runtime (Claude Code, Codex…) runs its own model, not a staged one.
   const isHeterogeneous = useAgentStore(agentByIdSelectors.isAgentHeterogeneousById(agentId));
   const enabledList = useEnabledChatModels();
@@ -47,16 +56,30 @@ const ModelFromUrl = () => {
   const provider = searchParams.get(CHAT_PROVIDER_QUERY);
 
   useEffect(() => {
-    if (model === null && provider === null) return;
+    if (model === null && provider === null) {
+      // A later link with the same params (same mount) must run again.
+      lastProcessedRef.current = null;
+      return;
+    }
 
     const plan = planChatModelDeepLink({
-      canSelectModel: canSelectModel && !isHeterogeneous,
+      canSelectModel: canSelectModel && canUseResource && !isHeterogeneous,
       enabledList,
       guard,
       hasConversation: !!context.topicId || !!context.subAgentId,
       model,
       provider,
-      ready: !!agentId && !isAgentConfigLoading && !isModelLoading && isModelListReady,
+      ready:
+        isChatModelDeepLinkRouteSettled({
+          agentId,
+          contextTopicId: context.topicId,
+          routeAgentId,
+          routeTopicId,
+        }) &&
+        !isAgentConfigLoading &&
+        !isModelLoading &&
+        !isAccessLoading &&
+        isModelListReady,
     });
     if (plan === 'wait' || !agentId) return;
 
@@ -78,16 +101,20 @@ const ModelFromUrl = () => {
   }, [
     agentId,
     canSelectModel,
+    canUseResource,
     context.subAgentId,
     context.topicId,
     enabledList,
     guard,
+    isAccessLoading,
     isAgentConfigLoading,
     isHeterogeneous,
     isModelListReady,
     isModelLoading,
     model,
     provider,
+    routeAgentId,
+    routeTopicId,
     setSearchParams,
   ]);
 

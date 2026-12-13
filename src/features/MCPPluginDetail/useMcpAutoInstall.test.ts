@@ -58,6 +58,28 @@ describe('useMcpAutoInstall', () => {
     expect(startChat).toHaveBeenCalledTimes(1);
   });
 
+  it('opens the chat when the installed list settles before the rest of the page', () => {
+    const { initialProps, install, rerender, startChat } = setup({ installed: true, ready: false });
+
+    // Only `ready` changes (e.g. Market sign-in status finishes loading).
+    rerender({ ...initialProps, ready: true });
+    expect(install).not.toHaveBeenCalled();
+    expect(startChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps each server request separate when the page switches servers', () => {
+    const { initialProps, install, rerender, startChat } = setup({ enabled: true });
+    expect(install).toHaveBeenCalledTimes(1);
+
+    // An installed server opened without `?install=1` must not inherit the pending chat.
+    rerender({ ...initialProps, enabled: false, identifier: 'notion', installed: true });
+    expect(startChat).not.toHaveBeenCalled();
+
+    // A new `?install=1` for another server is honored.
+    rerender({ ...initialProps, enabled: true, identifier: 'linear', installed: true });
+    expect(startChat).toHaveBeenCalledWith('linear', 'GitHub');
+  });
+
   it('waits until the chat can be opened', () => {
     const { initialProps, install, rerender } = setup({ startChat: undefined });
 

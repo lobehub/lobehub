@@ -80,3 +80,24 @@ export const planChatModelDeepLink = ({
 
   return { target: resolveChatModelDeepLink(params) };
 };
+
+/**
+ * Whether the page has settled on the agent and topic the URL names. A slug
+ * route (`/agent/inbox`) still redirects to the agent id, carrying the query it
+ * read before the deep link was consumed; deciding before then would see the
+ * params come back and hold `?message=` forever.
+ */
+export const isChatModelDeepLinkRouteSettled = ({
+  agentId,
+  contextTopicId,
+  routeAgentId,
+  routeTopicId,
+}: {
+  agentId?: string;
+  contextTopicId?: string | null;
+  routeAgentId?: string;
+  routeTopicId?: string;
+}) =>
+  !!agentId &&
+  (!routeAgentId || routeAgentId === agentId) &&
+  (!routeTopicId || contextTopicId === routeTopicId);
