@@ -307,6 +307,66 @@ describe('sending into a new conversation', () => {
       expect(errorLogged()).toContain('--base-branch only applies with --worktree');
     });
 
+    // ROOT CAUSE:
+    //
+    // The shared device check refused an offline device before the worktree
+    // turn was submitted, though the server queues that turn and creates the
+    // worktree once the device is back.
+    it('queues the turn for an offline device instead of refusing it', async () => {
+      await run(
+        'topic',
+        'send',
+        '--new',
+        '-c',
+        'x',
+        '--device',
+        'dev-off',
+        '--cwd',
+        '/srv/app',
+        '--worktree',
+      );
+
+      expect(exit).not.toHaveBeenCalled();
+      expect(submitted().worktree.deviceId).toBe('dev-off');
+      expect(logged.join('\n')).toContain(
+        'The device is offline: this waits until it comes back online.',
+      );
+    });
+
+    it('reports waiting for an offline device in JSON, and still refuses an unknown one', async () => {
+      await run(
+        'message',
+        'send',
+        '-c',
+        'x',
+        '--device',
+        'dev-off',
+        '--cwd',
+        '/srv/app',
+        '--worktree',
+        '--json',
+      );
+      expect(JSON.parse(logged[0]).worktree).toEqual({
+        repository: '/srv/app',
+        waitingForDevice: true,
+      });
+
+      await run(
+        'message',
+        'send',
+        '-c',
+        'x',
+        '--device',
+        'dev-gone',
+        '--cwd',
+        '/srv/app',
+        '--worktree',
+      );
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(errorLogged()).toContain('"dev-gone" was not found');
+      expect(client.aiAgent.submitWorktreeTurn.mutate).toHaveBeenCalledTimes(1);
+    });
+
     it('surfaces a refusal, such as an agent fixed to another device', async () => {
       client.aiAgent.submitWorktreeTurn.mutate.mockRejectedValue(
         new Error('The agent is fixed to another execution target.'),

@@ -30,7 +30,12 @@ export interface ConversationSendResult {
    * The new conversation runs in a new git worktree of this repository, which
    * the device creates before the agent starts.
    */
-  worktree?: { baseBranch?: string; repository: string };
+  worktree?: {
+    baseBranch?: string;
+    repository: string;
+    /** The device is offline: the worktree is created once it is back. */
+    waitingForDevice?: boolean;
+  };
 }
 
 /**
@@ -131,7 +136,11 @@ export const sendToConversation = async (
  *
  * @throws with a message fit for the user when the device cannot be used
  */
-const resolveTargetDevice = async (client: TrpcClient, device: string): Promise<string> => {
+const resolveTargetDevice = async (
+  client: TrpcClient,
+  device: string,
+  { allowOffline = false }: { allowOffline?: boolean } = {},
+): Promise<{ deviceId: string; online: boolean }> => {
   const deviceId = device === 'local' ? resolveLocalDeviceId() : device;
   if (!deviceId) {
     throw new Error(
@@ -147,14 +156,14 @@ const resolveTargetDevice = async (client: TrpcClient, device: string): Promise<
   if (!matched) {
     throw new Error(`Device "${deviceId}" was not found. Check 'lh device list' and try again.`);
   }
-  if (!matched.online) {
+  if (!matched.online && !allowOffline) {
     throw new Error(
       device === 'local'
         ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
         : `Device "${deviceId}" is not online. Bring it online and try again.`,
     );
   }
-  return deviceId;
+  return { deviceId, online: !!matched.online };
 };
 
 /**
@@ -259,8 +268,12 @@ export const sendToNewConversation = async (
     // Nobody is at the new conversation's composer to approve tool calls.
     userInterventionConfig: { approvalMode: 'headless' },
   };
+  let target: { deviceId: string; online: boolean } | undefined;
   if (params.device) {
-    request.deviceId = await resolveTargetDevice(client, params.device);
+    // A worktree turn is queued by the server and waits for its device, so an
+    // offline one is accepted there; any other run needs the device now.
+    target = await resolveTargetDevice(client, params.device, { allowOffline: params.worktree });
+    request.deviceId = target.deviceId;
     // The server refuses (nothing written) when the agent's effective execution
     // target would drop the device, instead of running the work elsewhere.
     request.requireDevice = true;
@@ -308,7 +321,11 @@ export const sendToNewConversation = async (
       agentId,
       delivery: 'created',
       topicId,
-      worktree: { ...(baseBranch && { baseBranch }), repository: cwd },
+      worktree: {
+        ...(baseBranch && { baseBranch }),
+        repository: cwd,
+        ...(target && !target.online && { waitingForDevice: true }),
+      },
     };
   }
 
@@ -377,8 +394,11 @@ export const reportConversationSend = async (
   if (result.worktree) {
     const from = result.worktree.baseBranch ? ` from ${pc.bold(result.worktree.baseBranch)}` : '';
     console.log(
-      `${pc.green('✓')} Opened ${pc.bold(result.topicId)}. The device creates a new git worktree of ${result.worktree.repository}${from} on its own branch; the agent starts in it once that is done (after the device comes online, if it is offline).`,
+      `${pc.green('✓')} Opened ${pc.bold(result.topicId)}. The device creates a new git worktree of ${result.worktree.repository}${from} on its own branch; the agent starts in it once that is done.`,
     );
+    if (result.worktree.waitingForDevice) {
+      console.log(pc.dim('The device is offline: this waits until it comes back online.'));
+    }
     console.log(
       pc.dim(
         'The answer arrives in that conversation. If it replies to you, the reply wakes this one.',
