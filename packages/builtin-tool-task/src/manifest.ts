@@ -588,7 +588,8 @@ export const TaskManifest: BuiltinToolManifest = {
   identifier: TaskIdentifier,
   meta: {
     avatar: '\uD83D\uDCCB',
-    description: 'Create, list, edit, comment on, and delete tasks with dependencies',
+    description:
+      'Create, list, edit, comment on, and delete tasks with dependencies, and schedule them: a task can run automatically on a cron schedule or a fixed interval (once at a set time, daily, weekly, every N hours), optionally posting each result to a Channel. Activate this tool whenever the user asks for a scheduled, timed, recurring or periodic job (e.g. "every morning at 9", "daily report", "remind me tomorrow").',
     title: 'Task Tools',
   },
   systemRole: systemPrompt,
