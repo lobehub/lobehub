@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  DEVICE_EXEC_JWT_PURPOSE,
   MANAGED_DEVICE_JWT_PURPOSE,
   TUNNEL_ACCESS_JWT_PURPOSE,
   WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
@@ -364,6 +365,40 @@ export const signManagedDeviceToken = async (params: {
   })
     .setProtectedHeader({ alg: 'RS256', kid })
     .setSubject(params.sub)
+    .setIssuedAt(issuedAt)
+    .setExpirationTime(expiresAt)
+    .sign(key);
+
+  return { expiresAt: new Date(expiresAt * 1000).toISOString(), token };
+};
+
+/** Lifetime of a device exec token: it only has to reach `POST /api/exec/open`. */
+export const DEVICE_EXEC_TOKEN_TTL_SECONDS = 5 * 60;
+
+/**
+ * Sign the ticket a caller presents to the device gateway's `POST
+ * /api/exec/open`. Unlike {@link signWorkspaceDeviceToken}, whose principal is
+ * the whole workspace, it names the caller (`sub`) and is bound to one
+ * `device_id`: the gateway opens a session only on that device. Mint it ONLY
+ * after the caller passed the device's operate check (`assertDeviceOperable`),
+ * since the gateway cannot tell a private device from a public one.
+ */
+export const signDeviceExecToken = async (params: {
+  deviceId: string;
+  userId: string;
+  workspaceId?: string;
+}): Promise<{ expiresAt: string; token: string }> => {
+  const { key, kid } = await getSigningKey();
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const expiresAt = issuedAt + DEVICE_EXEC_TOKEN_TTL_SECONDS;
+
+  const token = await new SignJWT({
+    device_id: params.deviceId,
+    purpose: DEVICE_EXEC_JWT_PURPOSE,
+    ...(params.workspaceId ? { workspace_id: params.workspaceId } : {}),
+  })
+    .setProtectedHeader({ alg: 'RS256', kid })
+    .setSubject(params.userId)
     .setIssuedAt(issuedAt)
     .setExpirationTime(expiresAt)
     .sign(key);

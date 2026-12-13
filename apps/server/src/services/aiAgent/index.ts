@@ -707,7 +707,7 @@ export class AiAgentService {
    * from the caller's own operation row; `resolveAgentSenderFromOperation` owns the
    * trust and shareability rules.
    */
-  private resolveSourceAgentSnapshot = (
+  resolveSourceAgentSnapshot = (
     destinationAgentId: string,
     sourceOperationId?: string,
   ): Promise<AgentSenderMetadata | undefined> =>

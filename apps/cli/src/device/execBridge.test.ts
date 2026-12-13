@@ -36,8 +36,11 @@ async function startMockExecRelay() {
       }) => void)
     | undefined;
 
+  const openAuthorizations: (string | undefined)[] = [];
+
   const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/api/exec/open') {
+      openAuthorizations.push(req.headers.authorization);
       seq += 1;
       const sessionId = `sess-bridge-${seq}`;
       const clientToken = `client-tok-${seq}`;
@@ -122,6 +125,7 @@ async function startMockExecRelay() {
       new Promise<void>((resolve) => {
         wss.close(() => server.close(() => resolve()));
       }),
+    getOpenAuthorizations: () => openAuthorizations,
     getOpenCount: () => seq,
     registerPreIssuedSession: (params: {
       clientToken: string;
@@ -373,6 +377,49 @@ describe('createExecTcpBridge (TCP host:port <-> ExecRelayDO)', () => {
         ]);
         expect(second).toEqual({ code: 2, stdout: 'tcp-jwt-2' });
         expect(relay.getOpenCount()).toBe(2);
+      } finally {
+        await bridge.close();
+      }
+    } finally {
+      await relay.close();
+      rmSync(tmp, { force: true, recursive: true });
+    }
+  });
+});
+
+describe('bridge open token', () => {
+  it('asks for a fresh open token for every bridged session', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'lh-tcp-token-'));
+    const relay = await startMockExecRelay();
+    try {
+      relay.setOnOpen((msg) => {
+        void handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} }, [tmp]);
+      });
+
+      let minted = 0;
+      const bridge = await createExecTcpBridge({
+        deviceId: 'bridge-dev',
+        gatewayUrl: relay.url,
+        host: '127.0.0.1',
+        port: 0,
+        token: async () => `exec-token-${++minted}`,
+        workspaceId: 'ws-1',
+      });
+
+      try {
+        for (const n of [1, 2]) {
+          await expect(
+            runViaTcp(bridge.host, bridge.port, [
+              process.execPath,
+              '-e',
+              `process.stdout.write("s${n}")`,
+            ]),
+          ).resolves.toEqual({ code: 0, stdout: `s${n}` });
+        }
+        expect(relay.getOpenAuthorizations()).toEqual([
+          'Bearer exec-token-1',
+          'Bearer exec-token-2',
+        ]);
       } finally {
         await bridge.close();
       }
