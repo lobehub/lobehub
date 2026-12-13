@@ -436,7 +436,8 @@ describe('fileRouter', () => {
     mockFileServiceGetFileAccessUrl.mockImplementation(async (file: { id: string }) =>
       buildMockFileAccessUrl(file),
     );
-    mockFileUploadFindLatest.mockResolvedValue(undefined);
+    // By default the pathname is the caller's own upload, already settled once.
+    mockFileUploadFindLatest.mockResolvedValue({ fileId: null, status: 'settled' });
     mockFileUploadHasAnyLiveSession.mockResolvedValue(false);
     mockFileUploadTouchActive.mockResolvedValue(undefined);
     mockFileUploadFindLatestForUpdate.mockResolvedValue(undefined);
@@ -768,6 +769,7 @@ describe('fileRouter', () => {
 
     it('rejects a pathname reserved by another upload owner', async () => {
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      mockFileUploadFindLatest.mockResolvedValue(undefined);
       mockFileUploadHasAnyLiveSession.mockResolvedValue(true);
 
       await expect(
@@ -783,6 +785,78 @@ describe('fileRouter', () => {
 
       expect(mockFileServiceGetFileMetadata).not.toHaveBeenCalled();
       expect(mockFileModelCreate).not.toHaveBeenCalled();
+    });
+
+    it('rejects a pathname the caller never uploaded', async () => {
+      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      mockFileUploadFindLatest.mockResolvedValue(undefined);
+
+      await expect(
+        caller.createFile({
+          fileType: 'text/plain',
+          hash: 'test-hash',
+          metadata: {},
+          name: 'test.txt',
+          size: 100,
+          url: 'files/other-user.txt',
+        }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+      expect(mockFileServiceGetFileMetadata).not.toHaveBeenCalled();
+      expect(mockFileModelCreate).not.toHaveBeenCalled();
+      expect(mockFileModelUpdateGlobalFile).not.toHaveBeenCalled();
+    });
+
+    it('rejects a pathname the named hash does not map to', async () => {
+      mockFileModelCheckHash.mockResolvedValue({ isExist: true, url: 'files/known.txt' });
+      mockFileUploadFindLatest.mockResolvedValue(undefined);
+
+      await expect(
+        caller.createFile({ ...plainTextUploadInput(), url: 'files/other-user.txt' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+      expect(mockFileModelCreate).not.toHaveBeenCalled();
+    });
+
+    it('rejects a full storage URL the caller never uploaded', async () => {
+      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
+      mockFileUploadFindLatest.mockResolvedValue(undefined);
+
+      await expect(
+        caller.createFile({
+          ...plainTextUploadInput(),
+          url: 'https://bucket.example.com/files/other-user.txt',
+        }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+      expect(mockFileModelCreate).not.toHaveBeenCalled();
+    });
+
+    it('rejects a reservation-less pathname when no hash is named', async () => {
+      mockFileModelCheckHash.mockResolvedValue({ isExist: true, url: 'files/test.txt' });
+      mockFileUploadFindLatest.mockResolvedValue(undefined);
+
+      const { hash: _hash, ...withoutHash } = plainTextUploadInput();
+      await expect(caller.createFile(withoutHash)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+      expect(mockFileModelCreate).not.toHaveBeenCalled();
+    });
+
+    it('records the existing object of a deduplicated upload', async () => {
+      mockFileModelCheckHash.mockResolvedValue({ isExist: true, url: 'files/test.txt' });
+      mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
+      mockFileUploadFindLatest.mockResolvedValue(undefined);
+
+      await expect(caller.createFile(plainTextUploadInput())).resolves.toEqual({
+        id: 'new-file-id',
+        url: 'https://lobehub.com/f/new-file-id',
+      });
+
+      expect(mockFileModelCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ fileHash: 'test-hash', url: 'files/test.txt' }),
+        false,
+        routerMocks.transactionClient,
+      );
     });
 
     it('returns the settled file for an identical finalization retry', async () => {

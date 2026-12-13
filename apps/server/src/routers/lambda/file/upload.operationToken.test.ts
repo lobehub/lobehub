@@ -43,7 +43,8 @@ vi.mock('@/server/services/file', () => ({
 vi.mock('@/server/services/fileUpload', () => ({
   FileUploadService: vi.fn(function () {
     return {
-      findLatest: vi.fn().mockResolvedValue(undefined),
+      // The caller's own upload of the pathname, already settled once.
+      findLatest: vi.fn().mockResolvedValue({ fileId: null, status: 'settled' }),
       hasAnyLiveSession: vi.fn().mockResolvedValue(false),
     };
   }),

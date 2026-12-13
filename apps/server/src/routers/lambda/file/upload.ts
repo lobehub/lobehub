@@ -117,6 +117,17 @@ export const uploadRouter = router({
           message: 'Upload pathname belongs to another session',
         });
       }
+      // A storage key becomes a file of this caller only through its own upload
+      // session, or through content dedup: the hash it names already maps to that
+      // key in `global_files` (the `checkFileHash` hand-off). Any other key is
+      // somebody else's object, or none at all.
+      const isKnownContent = !!input.hash && isExist && existingFile.url === input.url;
+      if (!latestUpload && !isKnownContent) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'No upload session found for this file',
+        });
+      }
 
       const parentDocument = input.parentId
         ? await resolveAccessibleParentDocument(ctx, input.parentId)
@@ -230,7 +241,7 @@ export const uploadRouter = router({
           const { contentLength } = await ctx.fileService.getFileMetadata(input.url);
           if (contentLength >= 1) actualSize = contentLength;
         } catch {
-          // Compatibility path for clients that uploaded before reservations were introduced.
+          // A deduplicated or already settled object keeps the size the caller sent.
         }
       }
 
