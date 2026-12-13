@@ -1701,6 +1701,32 @@ export default {
   'settingAgent.envPage.device.manageDevices': 'Manage devices',
   'settingAgent.envPage.fixedNotice':
     'This environment is fixed by workspace policy. Members cannot switch it.',
+  'settingAgent.envScope.banner.managerFixed':
+    'Members can’t change this. You can still pick your own under Only me.',
+  'settingAgent.envScope.banner.memberFixed': 'Admins fixed this agent’s environment for everyone.',
+  'settingAgent.envScope.banner.memberFixedKept':
+    'Admins fixed this agent’s environment for everyone. Your own choice is kept and comes back if they allow personal choices again.',
+  'settingAgent.envScope.banner.self':
+    'You’re choosing your own environment. Other members aren’t affected.',
+  'settingAgent.envScope.banner.workspace':
+    'You’re editing the workspace default. It applies to every member who hasn’t picked their own.',
+  'settingAgent.envScope.banner.workspaceReadOnly':
+    'Admins set this for everyone. Pick your own under Only me.',
+  'settingAgent.envScope.followDefault.desc': 'Now {{name}}. Moves with it when admins change it.',
+  'settingAgent.envScope.followDefault.title': 'Same as workspace default',
+  'settingAgent.envScope.memberPolicy.off':
+    'Everyone runs on the default. Personal choices are paused and come back when you turn this on.',
+  'settingAgent.envScope.memberPolicy.on':
+    'They can switch to a sandbox or their own device. Only their own runs change.',
+  'settingAgent.envScope.memberPolicy.title': 'Members can pick their own',
+  'settingAgent.envScope.privateOwner':
+    'Only you use this agent for now. Once it’s published, this becomes the workspace default.',
+  'settingAgent.envScope.runsOn': 'Your new topics run on',
+  'settingAgent.envScope.source.default': 'Workspace default',
+  'settingAgent.envScope.source.fixed': 'Fixed by admins',
+  'settingAgent.envScope.source.self': 'Only you',
+  'settingAgent.envScope.tab.self': 'Only me',
+  'settingAgent.envScope.tab.workspace': 'Workspace default',
   'settingAgent.readiness.localTitle': 'Running on personal device “{{name}}”',
   'settingAgent.readiness.localDesc':
     'If this computer sleeps or goes offline, triggered runs cannot use files or commands. Switch to a cloud machine for 24/7 availability.',

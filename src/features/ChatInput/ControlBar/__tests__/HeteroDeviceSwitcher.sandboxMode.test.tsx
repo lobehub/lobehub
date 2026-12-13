@@ -7,6 +7,9 @@ import HeteroDeviceSwitcher from '../HeteroDeviceSwitcher';
 const state = vi.hoisted(() => ({
   agencyConfig: { executionTarget: 'sandbox' } as Record<string, unknown>,
   agentWorkspaceId: undefined as string | undefined,
+  agentVisibility: undefined as 'private' | 'public' | undefined,
+  clearOverride: vi.fn(),
+  overridden: false,
   capability: undefined as object | undefined,
   devices: [] as object[],
   isDesktop: false,
@@ -59,6 +62,7 @@ vi.mock('@/features/ChatInput/hooks/useLocalSandboxCapability', () => ({
   },
 }));
 vi.mock('@/features/ChatInput/hooks/useSelectExecutionTarget', () => ({
+  useClearExecutionTargetOverride: () => state.clearOverride,
   useSelectExecutionTarget: () => vi.fn(),
 }));
 vi.mock('@/features/DeviceManager/DeviceLoadMeter', () => ({
@@ -74,6 +78,7 @@ vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
     agencyConfig: state.agencyConfig,
     canDisplayExecutionTarget: true,
     canSelectExecutionTarget: true,
+    executionTargetOverridden: state.overridden,
     isPreferenceLoading: false,
     topicDeviceUnknown: false,
     workspaceScoped: false,
@@ -84,7 +89,11 @@ vi.mock('@/services/device', () => ({ deviceService: {} }));
 vi.mock('@/services/electron/localFileService', () => ({ localFileService: {} }));
 vi.mock('@/store/agent', () => ({
   useAgentStore: (selector: (s: object) => unknown) =>
-    selector({ agentMap: { 'agent-1': { workspaceId: state.agentWorkspaceId } } }),
+    selector({
+      agentMap: {
+        'agent-1': { visibility: state.agentVisibility, workspaceId: state.agentWorkspaceId },
+      },
+    }),
 }));
 vi.mock('@/store/device', () => ({
   isDevicePresenceUnknown: () => false,
@@ -118,6 +127,9 @@ const SANDBOX = 'heteroAgent.executionTarget.sandbox';
 beforeEach(() => {
   state.agencyConfig = { executionTarget: 'sandbox' };
   state.agentWorkspaceId = undefined;
+  state.agentVisibility = undefined;
+  state.clearOverride.mockReset().mockResolvedValue(true);
+  state.overridden = false;
   state.capability = undefined;
   state.devices = [];
   state.isDesktop = false;
@@ -397,5 +409,41 @@ describe('HeteroDeviceSwitcher — local sandbox entry on desktop', () => {
 
     expect(screen.getByTestId('managed-device-create-entry')).toBeInTheDocument();
     expect(screen.queryByText('heteroAgent.executionTarget.noDevices')).toBeNull();
+  });
+});
+
+describe('HeteroDeviceSwitcher — whose environment a pick changes', () => {
+  const ONLY_YOU = 'heteroAgent.executionTarget.onlyYou';
+  const USE_DEFAULT = 'heteroAgent.executionTarget.useWorkspaceDefault';
+
+  it('says a pick on a published workspace agent applies only to the caller', () => {
+    state.agentWorkspaceId = 'ws-1';
+    state.agentVisibility = 'public';
+
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.getByText(ONLY_YOU)).toBeTruthy();
+    expect(screen.queryByText(USE_DEFAULT)).toBeNull();
+  });
+
+  it('offers the way back to the workspace default once the caller has their own', () => {
+    state.agentWorkspaceId = 'ws-1';
+    state.agentVisibility = 'public';
+    state.overridden = true;
+
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+    fireEvent.click(screen.getByText(USE_DEFAULT));
+
+    expect(state.clearOverride).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing about scope for a personal or private agent', () => {
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+    expect(screen.queryByText(ONLY_YOU)).toBeNull();
+
+    state.agentWorkspaceId = 'ws-1';
+    state.agentVisibility = 'private';
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+    expect(screen.queryByText(ONLY_YOU)).toBeNull();
   });
 });

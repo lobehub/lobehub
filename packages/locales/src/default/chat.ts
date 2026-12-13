@@ -1126,6 +1126,7 @@ export default {
     'Let sandboxed commands reach package registries and source forges — npm, PyPI, crates.io, RubyGems, Go, GitHub, GitLab. Every other domain stays blocked; the sandbox cannot open the network entirely.',
   'heteroAgent.executionTarget.localSandboxUnavailable': 'Not available on this device: {{reason}}',
   'heteroAgent.executionTarget.manage': 'Manage',
+  'heteroAgent.executionTarget.onlyYou': 'Applies only to you',
   'heteroAgent.executionTarget.noDevices':
     'No other devices yet. Run lh connect on another computer to add one.',
   'heteroAgent.executionTarget.noWorkspaceDevices':
@@ -1160,6 +1161,7 @@ export default {
   'heteroAgent.executionTarget.downloadDesktopDesc': 'Run agents with access to your computer',
   'heteroAgent.executionTarget.downloadDesktopTitle': 'Get the desktop app',
   'heteroAgent.executionTarget.title': 'Execution environment',
+  'heteroAgent.executionTarget.useWorkspaceDefault': 'Use workspace default for new topics',
   'heteroAgent.executionTarget.topicTag': 'This topic',
   'heteroAgent.executionTarget.switchTopic.content':
     'This topic has been running on {{name}}, where its working directory and agent session are kept. After switching, its next turn starts a fresh session in the new environment. New topics will use this choice too.',
