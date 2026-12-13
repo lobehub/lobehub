@@ -36,10 +36,10 @@ const isAbsolutePath = (input: string): boolean => {
  * outside any scope it is "joined" onto. It must be kept as-is, never treated
  * as relative to the working directory.
  */
-export const isHomeRelativePath = (input: string): boolean => {
-  const trimmed = input.trim();
-  return trimmed === '~' || trimmed.startsWith('~/') || trimmed.startsWith('~\\');
-};
+export const isHomeRelativePath = (input: string): boolean =>
+  // Match the raw value only: `expandTilde` does not trim, so ` ~/x` stays a
+  // relative path at execution time and must be anchored to the scope here too.
+  input === '~' || input.startsWith('~/') || input.startsWith('~\\');
 
 /**
  * Resolve a path against a scope (CWD).

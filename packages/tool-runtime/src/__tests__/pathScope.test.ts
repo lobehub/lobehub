@@ -116,6 +116,10 @@ describe('resolvePathWithScope', () => {
   it('should still join a "~"-prefixed name without a separator', () => {
     expect(resolvePathWithScope('~backup/a.ts', '/workspace')).toBe('/workspace/~backup/a.ts');
   });
+
+  it('should join a path with whitespace before "~", which is not expanded at execution', () => {
+    expect(resolvePathWithScope(' ~/src', '/workspace')).toBe('/workspace/ ~/src');
+  });
 });
 
 describe('resolveArgsWithScope', () => {
@@ -176,13 +180,16 @@ describe('resolveArgsWithScope', () => {
 });
 
 describe('isHomeRelativePath', () => {
-  it.each(['~', '~/', '~/.ssh', '~\\AppData', ' ~/x'])('should match %s', (input) => {
+  it.each(['~', '~/', '~/.ssh', '~\\AppData'])('should match %s', (input) => {
     expect(isHomeRelativePath(input)).toBe(true);
   });
 
-  it.each(['~backup', 'src/~/x', '/home/me', 'file~', ''])('should not match %s', (input) => {
-    expect(isHomeRelativePath(input)).toBe(false);
-  });
+  it.each(['~backup', 'src/~/x', '/home/me', 'file~', '', ' ~/x'])(
+    'should not match %s',
+    (input) => {
+      expect(isHomeRelativePath(input)).toBe(false);
+    },
+  );
 });
 
 describe('isPathWithinScope', () => {
