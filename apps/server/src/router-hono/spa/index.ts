@@ -8,13 +8,14 @@ import { getMimeType, mimes } from 'hono/utils/mime';
 
 import { auth } from '@/auth';
 import { LOBE_LOCALE_COOKIE } from '@/const/locale';
-import { appEnv } from '@/envs/app';
 import {
   renderAuthShell,
   renderMainShell,
   renderShareShell,
   renderWorkbenchShell,
 } from '@/libs/spaHtml/shells';
+import { honoExtensions } from '@/server/router-hono/extensions';
+import { buildSignInRedirect } from '@/server/router-hono/signInRedirect';
 import { APP_SIGN_IN_PAGE_PATHS } from '@/utils/oidcAppSignIn';
 
 import { type PageRoute, resolvePageRoute } from './resolvePageRoute';
@@ -40,7 +41,9 @@ const PUBLIC_PAGE_PATTERNS = [
 );
 
 export const isPublicPage = (pathname: string) =>
-  PUBLIC_PAGE_PATTERNS.some((pattern) => pattern.test(pathname));
+  [...PUBLIC_PAGE_PATTERNS, ...(honoExtensions.publicPages ?? [])].some((pattern) =>
+    pattern.test(pathname),
+  );
 
 const PUBLIC_FILE_MIMES = {
   ...mimes,
@@ -80,18 +83,6 @@ const renderShell = (route: PageRoute) => {
       return renderMainShell({ isMobile: route.isMobile, locale: route.locale });
     }
   }
-};
-
-const signInRedirect = (url: URL) => {
-  const signInUrl = new URL('/signin', appEnv.APP_URL || url.origin);
-  signInUrl.searchParams.set(
-    'callbackUrl',
-    `${appEnv.APP_URL || url.origin}${url.pathname}${url.search}`,
-  );
-  const hl = url.searchParams.get('hl');
-  if (hl) signInUrl.searchParams.set('hl', hl);
-
-  return new Response(null, { headers: { location: signInUrl.toString() }, status: 302 });
 };
 
 // An unknown backend path is a 404, never the SPA shell or a sign-in redirect.
@@ -141,7 +132,7 @@ app.on(['GET', 'HEAD'], '*', async (c) => {
   // The gateway already ran its session gate before rewriting to /spa/<variants>.
   if (!route.gatewayResolved && !isPublicPage(route.pathname)) {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
-    if (!session?.user) return signInRedirect(url);
+    if (!session?.user) return buildSignInRedirect(url);
   }
 
   const response = await renderShell(route);

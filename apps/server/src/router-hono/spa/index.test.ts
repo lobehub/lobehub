@@ -10,6 +10,9 @@ import app from './index';
 
 vi.mock('@/auth', () => ({ auth: { api: { getSession: vi.fn() } } }));
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
+vi.mock('@/server/router-hono/extensions', () => ({
+  honoExtensions: { middleware: [], mounts: [], publicPages: [/^\/a\/[^/]+\/?$/] },
+}));
 vi.mock('@/libs/spaHtml/shells', () => {
   const shell = (name: string) => async (options: object) =>
     new Response(JSON.stringify({ name, ...options }), {
@@ -60,6 +63,13 @@ describe('SPA entry', () => {
       'https://app.example.com/agent/agt_1?hl=ja-JP',
     );
     expect(location.searchParams.get('hl')).toBe('ja-JP');
+  });
+
+  it('opens a page the hosted build lists as public to a signed-out visitor', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(null);
+
+    expect((await app.request('/a/my-bot')).status).toBe(200);
+    expect((await app.request('/a/my-bot/channel')).status).toBe(302);
   });
 
   it('renders the main shell for a signed-in visitor with the resolved variant', async () => {
