@@ -53866,6 +53866,19 @@ paths:
                   items:
                     type: string
                     minLength: 1
+                builtinTools:
+                  description: "Agents on an external runtime only: whether the agent keeps its
+                    own built-in tools (shell, file editing, the device owner's
+                    MCP servers, LobeHub tools) next to your `tools`. `none`
+                    leaves only your `tools`; only Claude Code agents can turn
+                    them off, and `tools` or `none` on another runtime answer
+                    400. Default: `none` when `tools` are given, else `default`.
+                    Not available on group or scheduled runs. Ignored on
+                    LobeHub's own runtime."
+                  type: string
+                  enum:
+                    - default
+                    - none
                 contexts:
                   maxItems: 16
                   type: array
@@ -53931,7 +53944,9 @@ paths:
                     limit. Best effort: on models that refuse a forced choice
                     (Claude and DeepSeek V4 while reasoning, Claude Opus 5.5 /
                     Sonnet 5.5 and later) the call is asked for in the prompt
-                    instead, so a reply without a tool call is still possible.'
+                    instead, so a reply without a tool call is still possible.
+                    Agents on an external runtime (Claude Code, Codex) ignore
+                    it.'
                   anyOf:
                     - type: string
                       enum:

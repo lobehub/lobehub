@@ -171,6 +171,8 @@ export const executeGatewayAgentRun = async (
       agentType: request.agentType,
       assistantMessageId: request.assistantMessageId,
       args: request.args,
+      builtinTools: request.builtinTools,
+      callerTools: request.callerTools,
       collaborationMode: request.collaborationMode,
       cwd: request.cwd,
       denyToolPermissions: request.denyToolPermissions,
