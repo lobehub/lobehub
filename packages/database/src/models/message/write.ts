@@ -32,6 +32,36 @@ import { recomputeTopicUsage } from '../topicUsage';
 import { MessageScope } from './scope';
 import type { ModelTimingContext } from './types';
 
+/**
+ * Columns that say who owns a message and where it sits (user, workspace,
+ * conversation, thread, parent) or that the database maintains. `update` edits
+ * a message's content, never these, so they are dropped from its patch
+ * whatever the caller passes.
+ */
+const UPDATE_PROTECTED_COLUMNS = new Set<string>([
+  'accessedAt',
+  'agentId',
+  'clientId',
+  'createdAt',
+  'deletedAt',
+  'groupId',
+  'id',
+  'isDeleted',
+  'messageGroupId',
+  'parentId',
+  'quotaId',
+  'sessionId',
+  'threadId',
+  'topicId',
+  'userId',
+  'workspaceId',
+]);
+
+const omitProtectedColumns = <T extends object>(patch: T): T =>
+  Object.fromEntries(
+    Object.entries(patch).filter(([key]) => !UPDATE_PROTECTED_COLUMNS.has(key)),
+  ) as T;
+
 interface CreateUserAndAssistantMessagesParams {
   assistantMessage: CreateMessageParams;
   userMessage: CreateMessageParams;
@@ -449,9 +479,10 @@ export class MessageWriteMutations extends MessageScope {
 
   update = async (
     id: string,
-    { imageList, metadata, usage, ...message }: Partial<UpdateMessageParams>,
+    { imageList, metadata, usage, ...patch }: Partial<UpdateMessageParams>,
     timing?: ModelTimingContext,
   ): Promise<{ success: boolean }> => {
+    const message = omitProtectedColumns(patch);
     // Accept legacy callers that still send `metadata.usage`, but persist usage
     // exclusively in the dedicated top-level column.
     const { usage: legacyUsage, ...metadataPatch } = (metadata as Record<string, any>) || {};

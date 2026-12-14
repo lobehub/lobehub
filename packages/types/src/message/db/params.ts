@@ -192,22 +192,22 @@ export interface NewMessageQueryParams {
 
 // ========== Zod Schemas ========== //
 
-export const UpdateMessageParamsSchema = z
-  .object({
-    content: z.string().optional(),
-    editorData: z.record(z.string(), z.any()).nullish(),
-    error: ChatMessageErrorSchema.nullish(),
-    imageList: z.array(ChatImageItemSchema).optional(),
-    metadata: ClientMessageMetadataSchema.optional(),
-    model: z.string().optional(),
-    observationId: z.string().optional(),
-    provider: z.string().optional(),
-    reasoning: ModelReasoningSchema.optional(),
-    role: z.string().optional(),
-    search: GroundingSearchSchema.nullish(),
-    toolCalls: z.array(MessageToolCallSchema).optional(),
-    tools: z.array(ChatToolPayloadSchema).nullish(),
-    traceId: z.string().optional(),
-    usage: ModelUsageSchema.optional(),
-  })
-  .passthrough();
+// Unknown keys are dropped (zod's default), so only the editable fields below
+// reach the row and a stray key in a payload can't rewrite e.g. `topicId`.
+export const UpdateMessageParamsSchema = z.object({
+  content: z.string().optional(),
+  editorData: z.record(z.string(), z.any()).nullish(),
+  error: ChatMessageErrorSchema.nullish(),
+  imageList: z.array(ChatImageItemSchema).optional(),
+  metadata: ClientMessageMetadataSchema.optional(),
+  model: z.string().optional(),
+  observationId: z.string().optional(),
+  provider: z.string().optional(),
+  reasoning: ModelReasoningSchema.optional(),
+  role: z.string().optional(),
+  search: GroundingSearchSchema.nullish(),
+  toolCalls: z.array(MessageToolCallSchema).optional(),
+  tools: z.array(ChatToolPayloadSchema).nullish(),
+  traceId: z.string().optional(),
+  usage: ModelUsageSchema.optional(),
+});

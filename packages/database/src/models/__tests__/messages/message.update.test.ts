@@ -128,6 +128,34 @@ describe('MessageModel Update Tests', () => {
       expect(result).toEqual({ success: false });
     });
 
+    it('keeps ownership and placement columns when the patch carries them', async () => {
+      await serverDB.insert(topics).values({ id: 'own-topic', userId });
+      await serverDB.insert(topics).values({ id: 'other-topic', userId: otherUserId });
+      await serverDB
+        .insert(messages)
+        .values([{ id: '1', userId, role: 'user', content: 'message 1', topicId: 'own-topic' }]);
+
+      const result = await messageModel.update('1', {
+        content: 'updated message',
+        // @ts-expect-error - columns outside UpdateMessageParams
+        createdAt: new Date('2000-01-01'),
+        id: 'renamed',
+        sessionId: '1',
+        topicId: 'other-topic',
+        userId: otherUserId,
+        workspaceId,
+      });
+
+      expect(result).toEqual({ success: true });
+      const [row] = await serverDB.select().from(messages).where(eq(messages.id, '1'));
+      expect(row.content).toBe('updated message');
+      expect(row.userId).toBe(userId);
+      expect(row.topicId).toBe('own-topic');
+      expect(row.sessionId).toBeNull();
+      expect(row.workspaceId).toBeNull();
+      expect(row.createdAt.getFullYear()).not.toBe(2000);
+    });
+
     it('should update message tools', async () => {
       // Create test data
       await serverDB.insert(messages).values([
@@ -438,11 +466,11 @@ describe('MessageModel Update Tests', () => {
         userId,
       });
 
-      // Mock database to throw error by trying to update with invalid sessionId reference
-      // This should trigger the catch block in the update method
+      // Violate the NOT NULL constraint on `role` to trigger the catch block in
+      // the update method
       const result = await messageModel.update('1', {
-        // @ts-expect-error - intentionally passing invalid sessionId to trigger error
-        sessionId: 'non-existent-session-that-violates-fk',
+        // @ts-expect-error - intentionally passing an invalid role to trigger error
+        role: null,
       });
 
       expect(result.success).toBe(false);
