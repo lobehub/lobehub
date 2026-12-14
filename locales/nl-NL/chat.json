@@ -3250,6 +3250,7 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "Het model is alleen beschikbaar op betaalde abonnementen. Upgrade of schakel over naar een beschikbaar model en voer hem dan nu uit",
   "taskList.scheduled.state.stopped_one": "Gestopt na {{count}} mislukte run",
   "taskList.scheduled.state.stopped_other": "Gestopt na {{count}}",
+  "taskList.scheduled.title": "Geplande taken",
   "taskList.subtaskProgress.loadFailed": "Kon sub-taken niet laden. Klik op het voortgangsembleem om het opnieuw te proberen.",
   "taskList.title": "Taken",
   "taskList.truncated": "Toont de eerste {{loaded}} van {{total}} taken",

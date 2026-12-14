@@ -3250,6 +3250,7 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "Sein Modell ist nur in kostenpflichtigen Tarifen verfügbar. Führen Sie ein Upgrade durch oder wechseln Sie zu einem verfügbaren Modell und führen Sie sie dann jetzt aus",
   "taskList.scheduled.state.stopped_one": "Nach {{count}} fehlgeschlagenem Lauf gestoppt",
   "taskList.scheduled.state.stopped_other": "Nach {{count}} fehlgeschlagenen Läufen gestoppt",
+  "taskList.scheduled.title": "Geplante Aufgaben",
   "taskList.subtaskProgress.loadFailed": "Die Unteraufgaben konnten nicht geladen werden. Klicken Sie auf das Fortschrittsabzeichen, um es erneut zu versuchen.",
   "taskList.title": "Aufgaben",
   "taskList.truncated": "Es werden die ersten {{loaded}} von {{total}} Aufgaben angezeigt",

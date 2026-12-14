@@ -3250,6 +3250,7 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "Son modèle n'est disponible que dans les offres payantes. Passez à une offre supérieure ou attribuez-lui un modèle disponible, puis exécutez-la maintenant",
   "taskList.scheduled.state.stopped_one": "Arrêté après {{count}} exécution échouée",
   "taskList.scheduled.state.stopped_other": "Arrêté après {{count}} exécutions échouées",
+  "taskList.scheduled.title": "Tâches programmées",
   "taskList.subtaskProgress.loadFailed": "Impossible de charger les sous-tâches. Cliquez sur l'indicateur de progression pour réessayer.",
   "taskList.title": "Tâches",
   "taskList.truncated": "Affichage des {{loaded}} premières tâches sur {{total}}",

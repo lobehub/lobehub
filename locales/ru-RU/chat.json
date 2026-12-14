@@ -3250,6 +3250,7 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "Её модель доступна только на платных планах. Обновите план или переключитесь на доступную модель, затем запустите сейчас",
   "taskList.scheduled.state.stopped_one": "Остановлено после {{count}} неудачного запуска",
   "taskList.scheduled.state.stopped_other": "Остановлено после {{count}} неудачных запусков",
+  "taskList.scheduled.title": "Запланированные задачи",
   "taskList.subtaskProgress.loadFailed": "Не удалось загрузить подзадачи. Нажмите на значок прогресса, чтобы повторить попытку.",
   "taskList.title": "Задачи",
   "taskList.truncated": "Показаны первые {{loaded}} из {{total}} задач",

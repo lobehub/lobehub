@@ -3250,6 +3250,7 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "مدل آن فقط در طرح‌های پرداختی در دسترس است. ارتقا دهید یا به مدلی در دسترس تغییر دهید، سپس آن را همین حالا اجرا کنید",
   "taskList.scheduled.state.stopped_one": "پس از {{count}} اجرای ناموفق متوقف شد",
   "taskList.scheduled.state.stopped_other": "پس از {{count}} اجرای ناموفق متوقف شد",
+  "taskList.scheduled.title": "وظایف برنامه‌ریزی شده",
   "taskList.subtaskProgress.loadFailed": "بارگذاری زیرکارها انجام نشد. برای تلاش مجدد روی نشان پیشرفت کلیک کنید.",
   "taskList.title": "وظایف",
   "taskList.truncated": "نمایش اولین {{loaded}} از {{total}} وظایف",

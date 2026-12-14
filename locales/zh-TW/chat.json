@@ -3250,6 +3250,7 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "其模型僅適用於付費方案。請升級，或切換至可用的模型，然後立即運行",
   "taskList.scheduled.state.stopped_one": "在 {{count}} 次失敗運行後停止",
   "taskList.scheduled.state.stopped_other": "在 {{count}} 次失敗運行後停止",
+  "taskList.scheduled.title": "排程任務",
   "taskList.subtaskProgress.loadFailed": "無法載入子任務。點擊進度徽章以重試。",
   "taskList.title": "任務",
   "taskList.truncated": "顯示前 {{loaded}} 項，共 {{total}} 項任務",

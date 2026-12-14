@@ -3250,6 +3250,7 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "해당 모델은 유료 플랜에서만 사용할 수 있습니다. 업그레이드하거나 사용 가능한 모델로 전환한 후 지금 실행하세요",
   "taskList.scheduled.state.stopped_one": "실패한 실행 {{count}}회 후 중지됨",
   "taskList.scheduled.state.stopped_other": "실패한 실행 {{count}}회 후 중지됨",
+  "taskList.scheduled.title": "예정된 작업",
   "taskList.subtaskProgress.loadFailed": "하위 작업을 불러오지 못했습니다. 진행 배지를 클릭하여 다시 시도하세요.",
   "taskList.title": "작업",
   "taskList.truncated": "{{total}}개의 작업 중 처음 {{loaded}}개를 표시 중",

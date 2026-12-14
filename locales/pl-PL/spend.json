@@ -28,6 +28,7 @@
   "table.columns.trigger.enums.chat": "Wiadomość Czatowa",
   "table.columns.trigger.enums.cli": "CLI",
   "table.columns.trigger.enums.context_compression": "Kompresja Kontekstu",
+  "table.columns.trigger.enums.cron": "Zadanie Zaplanowane",
   "table.columns.trigger.enums.eval": "Ocena Benchmarku",
   "table.columns.trigger.enums.expertise": "Samorozwój Agenta",
   "table.columns.trigger.enums.file_embedding": "Osadzanie Pliku",

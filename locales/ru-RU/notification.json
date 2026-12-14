@@ -59,6 +59,7 @@
   "category.generation": "Генерация",
   "category.mention": "Упоминания",
   "category.pending": "В ожидании",
+  "category.schedule": "Запланированные задачи",
   "category.system": "Система",
   "category.workspace": "Рабочая область",
   "channel_agent_message_title": "Сообщение агента",

@@ -3250,6 +3250,7 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "Jego model jest dostępny tylko w płatnych planach. Uaktualnij plan lub przełącz na dostępny model, a następnie uruchom je teraz",
   "taskList.scheduled.state.stopped_one": "Zatrzymano po {{count}} nieudanym uruchomieniu",
   "taskList.scheduled.state.stopped_other": "Zatrzymano po {{count}} nieudanych uruchomieniach",
+  "taskList.scheduled.title": "Zaplanowane zadania",
   "taskList.subtaskProgress.loadFailed": "Nie udało się załadować podzadań. Kliknij odznakę postępu, aby spróbować ponownie.",
   "taskList.title": "Zadania",
   "taskList.truncated": "Wyświetlono pierwsze {{loaded}} z {{total}} zadań",

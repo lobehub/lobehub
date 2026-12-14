@@ -59,6 +59,7 @@
   "category.generation": "Generación",
   "category.mention": "Menciones",
   "category.pending": "Pendiente",
+  "category.schedule": "Tareas programadas",
   "category.system": "Sistema",
   "category.workspace": "Espacio de trabajo",
   "channel_agent_message_title": "Mensaje del agente",

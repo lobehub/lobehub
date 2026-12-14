@@ -3250,6 +3250,7 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "نموذجها متاح في الخطط المدفوعة فقط. قم بالترقية، أو بدّل إلى نموذج متاح، ثم شغّلها الآن",
   "taskList.scheduled.state.stopped_one": "متوقفة بعد {{count}} تشغيل فاشل",
   "taskList.scheduled.state.stopped_other": "متوقفة بعد {{count}} تشغيلات فاشلة",
+  "taskList.scheduled.title": "المهام المجدولة",
   "taskList.subtaskProgress.loadFailed": "تعذر تحميل المهام الفرعية. انقر على شارة التقدم لإعادة المحاولة.",
   "taskList.title": "المهام",
   "taskList.truncated": "عرض أول {{loaded}} من أصل {{total}} مهمة",

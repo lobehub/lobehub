@@ -28,6 +28,7 @@
   "table.columns.trigger.enums.chat": "Mensaje de Chat",
   "table.columns.trigger.enums.cli": "CLI",
   "table.columns.trigger.enums.context_compression": "Compresión de Contexto",
+  "table.columns.trigger.enums.cron": "Tarea Programada",
   "table.columns.trigger.enums.eval": "Evaluación de Referencia",
   "table.columns.trigger.enums.expertise": "Autoevolución del Agente",
   "table.columns.trigger.enums.file_embedding": "Incrustación de Archivo",

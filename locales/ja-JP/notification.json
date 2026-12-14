@@ -59,6 +59,7 @@
   "category.generation": "生成",
   "category.mention": "メンション",
   "category.pending": "保留中",
+  "category.schedule": "スケジュールされたタスク",
   "category.system": "システム",
   "category.workspace": "ワークスペース",
   "channel_agent_message_title": "エージェントメッセージ",

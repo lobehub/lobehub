@@ -3250,6 +3250,7 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "Su modelo solo está disponible en los planes de pago. Mejora tu plan o cambia a un modelo disponible y ejecútala ahora",
   "taskList.scheduled.state.stopped_one": "Detenida tras {{count}} ejecución fallida",
   "taskList.scheduled.state.stopped_other": "Detenida tras {{count}} ejecuciones fallidas",
+  "taskList.scheduled.title": "Tareas programadas",
   "taskList.subtaskProgress.loadFailed": "No se pudieron cargar las subtareas. Haz clic en la insignia de progreso para reintentar.",
   "taskList.title": "Tareas",
   "taskList.truncated": "Mostrando las primeras {{loaded}} de {{total}} tareas",

@@ -28,6 +28,7 @@
   "table.columns.trigger.enums.chat": "Sohbet Mesajı",
   "table.columns.trigger.enums.cli": "Komut Satırı Arayüzü",
   "table.columns.trigger.enums.context_compression": "Bağlam Sıkıştırma",
+  "table.columns.trigger.enums.cron": "Zamanlanmış Görev",
   "table.columns.trigger.enums.eval": "Benchmark Değerlendirme",
   "table.columns.trigger.enums.expertise": "Ajan Öz-Gelişimi",
   "table.columns.trigger.enums.file_embedding": "Dosya Gömme",
