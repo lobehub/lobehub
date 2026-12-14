@@ -209,6 +209,15 @@ describe('resolveClaudeCodeMemoryDir', () => {
       JSON.stringify({ autoMemoryDirectory: '~/.claude' }),
     );
 
+    const dotDotConfigDir = path.join(dir, '..cc-config');
+    await write(
+      path.join(dotDotConfigDir, 'settings.json'),
+      JSON.stringify({ autoMemoryDirectory: '~/.claude' }),
+    );
+    expect(
+      await resolveClaudeCodeMemoryDir(dir, memoryEnv({ CLAUDE_CONFIG_DIR: dotDotConfigDir })),
+    ).toBe(path.join(dotDotConfigDir, 'projects', toClaudeCodeProjectKey(dir), 'memory'));
+
     for (const CLAUDE_CONFIG_DIR of [configDir, '.cc-config']) {
       expect(await resolveClaudeCodeMemoryDir(dir, memoryEnv({ CLAUDE_CONFIG_DIR }))).toBe(
         path.join(configDir, 'projects', toClaudeCodeProjectKey(dir), 'memory'),
