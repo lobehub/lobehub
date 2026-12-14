@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 
 import BrandTextLoading from '@/components/Loading/BrandTextLoading';
+import type * as ChunkErrorModule from '@/utils/chunkError';
 import { ChunkLoadError } from '@/utils/chunkError';
 
 import { dynamicElement, dynamicLayout, ErrorBoundary } from './router';
@@ -11,7 +12,7 @@ import { dynamicElement, dynamicLayout, ErrorBoundary } from './router';
 const { notifyChunkError } = vi.hoisted(() => ({ notifyChunkError: vi.fn() }));
 
 vi.mock('@/utils/chunkError', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/chunkError')>()),
+  ...(await importOriginal<typeof ChunkErrorModule>()),
   notifyChunkError,
 }));
 

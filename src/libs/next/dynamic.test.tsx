@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type * as ChunkErrorModule from '@/utils/chunkError';
 import { ChunkLoadError } from '@/utils/chunkError';
 import { ErrorBoundary } from '@/utils/router';
 
@@ -10,7 +11,7 @@ import dynamic from './dynamic';
 const { notifyChunkError } = vi.hoisted(() => ({ notifyChunkError: vi.fn() }));
 
 vi.mock('@/utils/chunkError', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/chunkError')>()),
+  ...(await importOriginal<typeof ChunkErrorModule>()),
   notifyChunkError,
 }));
 
