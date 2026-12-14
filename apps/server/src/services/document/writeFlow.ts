@@ -8,7 +8,10 @@ import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { canViewDocumentContent } from '@/server/services/documentAccess';
-import { assertContentsNotInRestrictedKnowledgeBase } from '@/server/services/knowledgeBaseAccess';
+import {
+  assertContentsNotInRestrictedKnowledgeBase,
+  assertKnowledgeBaseBrowsable,
+} from '@/server/services/knowledgeBaseAccess';
 import { updateDocumentThroughRoom } from '@/server/services/pageCollab/bodyWriter';
 import { getResourceMeta } from '@/server/services/resourcePermission';
 import { after } from '@/server/utils/scheduleAfterResponse';
@@ -52,6 +55,20 @@ export const assertCanCreateUnderParent = async (
     throw new TRPCError({ code: 'NOT_FOUND', message: 'Parent document not found' });
   }
   await assertContentsNotInRestrictedKnowledgeBase(ctx, [parentId]);
+};
+
+/**
+ * Creating a document inside a library adds it to that library's contents, so
+ * the caller needs the access `knowledgeBase.addFilesToKnowledgeBase` asks for.
+ * A library the caller can only mount (`use`) cannot be written into this way.
+ */
+export const assertCanCreateInKnowledgeBase = async (
+  ctx: Pick<DocumentWriteContext, 'serverDB' | 'userId' | 'workspaceId'>,
+  knowledgeBaseId: string | undefined,
+) => {
+  const id = knowledgeBaseId?.trim();
+  if (!ctx.workspaceId || !id) return;
+  await assertKnowledgeBaseBrowsable(ctx, id);
 };
 
 /**
@@ -141,6 +158,7 @@ export const createDocumentFromInput = async (
   }
 
   await assertCanCreateUnderParent(ctx, resolvedParentId);
+  await assertCanCreateInKnowledgeBase(ctx, input.knowledgeBaseId);
 
   const { content, editorData } = await resolveDocumentWrite({
     content: input.content,
