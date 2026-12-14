@@ -16,6 +16,14 @@ export const MAX_LOAD_RULE_REGEXP_INPUT_LENGTH = 4000;
 /** Time budget for one match when running on Node. */
 export const LOAD_RULE_REGEXP_TIMEOUT_MS = 50;
 
+/**
+ * Without a time budget (browser), only patterns with at most this many
+ * repeating quantifiers are matched, against a shorter head of the message.
+ * Adjacent repetitions backtrack polynomially, so both have to stay small.
+ */
+export const MAX_UNTIMED_LOAD_RULE_REGEXP_REPEATS = 2;
+export const MAX_UNTIMED_LOAD_RULE_REGEXP_INPUT_LENGTH = 500;
+
 interface GroupFrame {
   hasAlternation: boolean;
   hasQuantifier: boolean;
@@ -24,15 +32,16 @@ interface GroupFrame {
 const BRACE_QUANTIFIER = /^{(\d+)(,(\d*))?}/;
 
 /**
- * Whether a pattern stays within the subset load rules support.
- *
- * Rejected: back-references, and a repeated group that itself contains a
+ * Walk a pattern and return how many repeating quantifiers (`*`, `+`, `{n,}`,
+ * `{n,m}` with m > 1) it has, or `null` when it is outside the supported
+ * subset: back-references, and a repeated group that itself contains a
  * quantifier or an alternation (e.g. `(a+)+`, `(a|ab)*`). Those shapes make the
- * match time depend on the input in ways that cannot be bounded up front.
- * Syntax errors are left to the RegExp constructor.
+ * match time grow exponentially with the input.
  */
-export const isLoadRuleRegexpSupported = (pattern: string): boolean => {
-  if (pattern.length > MAX_LOAD_RULE_REGEXP_LENGTH) return false;
+const countRepeatsInSupportedPattern = (pattern: string): number | null => {
+  if (pattern.length > MAX_LOAD_RULE_REGEXP_LENGTH) return null;
+
+  let repeatCount = 0;
 
   const stack: GroupFrame[] = [{ hasAlternation: false, hasQuantifier: false }];
   let lastGroup: GroupFrame | undefined;
@@ -44,8 +53,8 @@ export const isLoadRuleRegexpSupported = (pattern: string): boolean => {
 
     if (char === '\\') {
       const next = pattern[i + 1];
-      if (next && next >= '1' && next <= '9') return false;
-      if (next === 'k' && pattern[i + 2] === '<') return false;
+      if (next && next >= '1' && next <= '9') return null;
+      if (next === 'k' && pattern[i + 2] === '<') return null;
       lastGroup = undefined;
       i += 2;
       continue;
@@ -79,7 +88,7 @@ export const isLoadRuleRegexpSupported = (pattern: string): boolean => {
     }
 
     if (char === ')') {
-      if (stack.length === 1) return false;
+      if (stack.length === 1) return null;
       const group = stack.pop()!;
       const parent = stack.at(-1)!;
       parent.hasAlternation ||= group.hasAlternation;
@@ -116,8 +125,9 @@ export const isLoadRuleRegexpSupported = (pattern: string): boolean => {
 
     if (quantifierLength > 0) {
       if (repeats && lastGroup && (lastGroup.hasQuantifier || lastGroup.hasAlternation)) {
-        return false;
+        return null;
       }
+      if (repeats) repeatCount += 1;
       top.hasQuantifier = true;
       lastGroup = undefined;
       i += quantifierLength;
@@ -130,8 +140,16 @@ export const isLoadRuleRegexpSupported = (pattern: string): boolean => {
     i += 1;
   }
 
-  return stack.length === 1;
+  return stack.length === 1 ? repeatCount : null;
 };
+
+/**
+ * Whether a pattern stays within the subset load rules support (see
+ * {@link countRepeatsInSupportedPattern}). Syntax errors are left to the
+ * RegExp constructor.
+ */
+export const isLoadRuleRegexpSupported = (pattern: string): boolean =>
+  countRepeatsInSupportedPattern(pattern) !== null;
 
 type RegexpRunner = (pattern: string, input: string) => boolean;
 
@@ -147,7 +165,7 @@ let timedRunner: RegexpRunner | null | undefined;
 /**
  * On Node, run the match inside a `vm` context so it can be interrupted once it
  * exceeds the time budget. Elsewhere (browser) there is no such hook and the
- * pattern/input limits above are what keeps the match bounded.
+ * stricter untimed limits are what keeps the match bounded.
  */
 const getTimedRunner = (): RegexpRunner | null => {
   if (timedRunner !== undefined) return timedRunner;
@@ -186,16 +204,16 @@ const getTimedRunner = (): RegexpRunner | null => {
  */
 export const testLoadRuleRegexp = (pattern: string | undefined, input: string | undefined) => {
   if (!pattern || !input) return false;
-  if (!isLoadRuleRegexpSupported(pattern)) return false;
 
-  const text =
-    input.length > MAX_LOAD_RULE_REGEXP_INPUT_LENGTH
-      ? input.slice(0, MAX_LOAD_RULE_REGEXP_INPUT_LENGTH)
-      : input;
+  const repeatCount = countRepeatsInSupportedPattern(pattern);
+  if (repeatCount === null) return false;
 
   try {
     const run = getTimedRunner();
-    return run ? run(pattern, text) : new RegExp(pattern, 'i').test(text);
+    if (run) return run(pattern, input.slice(0, MAX_LOAD_RULE_REGEXP_INPUT_LENGTH));
+
+    if (repeatCount > MAX_UNTIMED_LOAD_RULE_REGEXP_REPEATS) return false;
+    return new RegExp(pattern, 'i').test(input.slice(0, MAX_UNTIMED_LOAD_RULE_REGEXP_INPUT_LENGTH));
   } catch {
     return false;
   }

@@ -4,7 +4,7 @@ import {
   MAX_LOAD_RULE_REGEXP_LENGTH,
   testLoadRuleRegexp,
 } from '@lobechat/agent-templates';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 describe('isLoadRuleRegexpSupported', () => {
   it.each([
@@ -74,5 +74,38 @@ describe('testLoadRuleRegexp', () => {
     expect(
       testLoadRuleRegexp('\\s*\\s*\\s*\\s*x', ' '.repeat(MAX_LOAD_RULE_REGEXP_INPUT_LENGTH)),
     ).toBe(false);
+  });
+});
+
+describe('testLoadRuleRegexp without a time budget (browser)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.resetModules();
+  });
+
+  const loadUntimed = async () => {
+    vi.spyOn(process, 'getBuiltinModule').mockReturnValue(undefined as never);
+    vi.resetModules();
+    return import('@lobechat/agent-templates');
+  };
+
+  it('still matches simple patterns', async () => {
+    const { testLoadRuleRegexp: untimed } = await loadUntimed();
+    expect(untimed('^deploy\\s+\\w+', 'Deploy web')).toBe(true);
+    expect(untimed('\\d+-\\d+', 'ticket 12-34')).toBe(true);
+  });
+
+  it('skips patterns with many repeating quantifiers', async () => {
+    const { MAX_UNTIMED_LOAD_RULE_REGEXP_REPEATS, testLoadRuleRegexp: untimed } =
+      await loadUntimed();
+    const pattern = `^${'a+'.repeat(MAX_UNTIMED_LOAD_RULE_REGEXP_REPEATS + 1)}$`;
+    expect(untimed(pattern, 'aaaa')).toBe(false);
+  });
+
+  it('only looks at a shorter head of the message', async () => {
+    const { MAX_UNTIMED_LOAD_RULE_REGEXP_INPUT_LENGTH, testLoadRuleRegexp: untimed } =
+      await loadUntimed();
+    const message = `${'a'.repeat(MAX_UNTIMED_LOAD_RULE_REGEXP_INPUT_LENGTH)}needle`;
+    expect(untimed('needle', message)).toBe(false);
   });
 });
