@@ -198,12 +198,28 @@ describe('skill command', () => {
 
   describe('delete', () => {
     it('should delete with --yes', async () => {
-      mockTrpcClient.agentSkills.delete.mutate.mockResolvedValue({});
+      mockTrpcClient.agentSkills.delete.mutate.mockResolvedValue({ success: true });
 
       const program = createProgram();
       await program.parseAsync(['node', 'test', 'skill', 'delete', 's1', '--yes']);
 
       expect(mockTrpcClient.agentSkills.delete.mutate).toHaveBeenCalledWith({ id: 's1' });
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('Deleted skill'));
+      expect(exitSpy).not.toHaveBeenCalled();
+    });
+
+    it('should fail instead of reporting a delete that removed nothing', async () => {
+      // Older servers return nothing for an id they could not find.
+      for (const result of [{ success: false }, undefined]) {
+        mockTrpcClient.agentSkills.delete.mutate.mockResolvedValueOnce(result);
+
+        const program = createProgram();
+        await program.parseAsync(['node', 'test', 'skill', 'delete', 'missing', '--yes']);
+      }
+
+      expect(exitSpy).toHaveBeenCalledTimes(2);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(consoleSpy).not.toHaveBeenCalledWith(expect.stringContaining('Deleted skill'));
     });
   });
 
