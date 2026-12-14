@@ -11,6 +11,7 @@ import {
   workspaces,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
+import { GenerationModel } from '../../../models/generation';
 import { GenerationTopicRepo } from '../index';
 
 vi.mock('@/server/services/file', () => ({
@@ -94,5 +95,26 @@ describe('GenerationTopicRepo.setVisibility', () => {
       where: eq(generationTopics.id, 'mine'),
     });
     expect(row?.visibility).toBe('public');
+  });
+});
+
+describe('GenerationModel.syncVisibilityByTopic', () => {
+  it("rewrites only the caller's own topic: another member's topic id is a no-op", async () => {
+    await new GenerationModel(serverDB, otherUserId, workspaceId).syncVisibilityByTopic(
+      'mine',
+      'private',
+    );
+    expect(await visibilities()).toEqual(['public', 'public', 'public']);
+
+    await new GenerationModel(serverDB, userId, workspaceId).syncVisibilityByTopic(
+      'mine',
+      'private',
+    );
+    expect(await visibilities()).toEqual(['private', 'private', 'public']);
+  });
+
+  it('does not reach a workspace topic from the personal space', async () => {
+    await new GenerationModel(serverDB, userId).syncVisibilityByTopic('mine', 'private');
+    expect(await visibilities()).toEqual(['public', 'public', 'public']);
   });
 });

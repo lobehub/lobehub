@@ -1,6 +1,5 @@
 import { GenerationModel } from '../../models/generation';
 import { GenerationTopicModel } from '../../models/generationTopic';
-import type { GenerationTopicItem } from '../../schemas/generation';
 import type { LobeChatDatabase } from '../../type';
 
 /**
@@ -21,7 +20,7 @@ export class GenerationTopicRepo {
   setVisibility = async (
     id: string,
     visibility: 'private' | 'public',
-  ): Promise<GenerationTopicItem | undefined> =>
+  ): ReturnType<GenerationTopicModel['setVisibility']> =>
     this.db.transaction(async (trx) => {
       const db = trx as unknown as LobeChatDatabase;
       const topic = await new GenerationTopicModel(db, this.userId, this.workspaceId).setVisibility(

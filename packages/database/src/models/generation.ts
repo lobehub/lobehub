@@ -160,10 +160,22 @@ export class GenerationModel {
             : isNull(generations.workspaceId),
           inArray(
             generations.generationBatchId,
+            // Only batches of a topic this caller created in this space: the method carries the
+            // topic owner's flip, so it must not rewrite another member's generations.
             this.db
               .select({ id: generationBatches.id })
               .from(generationBatches)
-              .where(eq(generationBatches.generationTopicId, topicId)),
+              .innerJoin(generationTopics, eq(generationTopics.id, generationBatches.generationTopicId))
+              .where(
+                and(
+                  eq(generationBatches.generationTopicId, topicId),
+                  eq(generationTopics.userId, this.userId),
+                  buildWorkspaceWhere(
+                    { userId: this.userId, workspaceId: this.workspaceId },
+                    generationTopics,
+                  ),
+                ),
+              ),
           ),
         ),
       );
