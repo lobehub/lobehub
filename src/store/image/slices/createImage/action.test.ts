@@ -110,6 +110,25 @@ describe('CreateImageAction', () => {
       });
     });
 
+    it('submits a layer decomposition once even when several images are selected', async () => {
+      useImageStore.setState({
+        parameters: { imageTask: 'layers', imageUrls: ['files/poster.png'], prompt: 'split' },
+        parametersSchema: {
+          imageTask: { default: 'generate', enum: ['generate', 'layers'] },
+          imageUrls: { default: [] },
+          prompt: { default: '' },
+        },
+        refreshGenerationBatches: vi.fn().mockResolvedValue(undefined),
+      });
+
+      await useImageStore.getState().createImage();
+
+      expect(mockImageService.createImage.mock.lastCall?.[0]).toMatchObject({
+        imageNum: 1,
+        params: { imageTask: 'layers' },
+      });
+    });
+
     it('should create image with existing topic', async () => {
       const { result } = renderHook(() => useImageStore());
       const mockRefreshGenerationBatches = vi.fn().mockResolvedValue(undefined);
