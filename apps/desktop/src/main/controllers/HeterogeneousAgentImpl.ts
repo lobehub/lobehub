@@ -1835,7 +1835,6 @@ export default class HeterogeneousAgentCtr {
     return {
       ...this.codexAppServerHost(),
       buildSessionSpawnEnv: (session) => this.buildSessionSpawnEnv(session),
-      uploadImage: this.uploadResultImage,
     };
   }
 
@@ -1863,6 +1862,7 @@ export default class HeterogeneousAgentCtr {
       recordInflightRun: this.recordInflightRun.bind(this),
       resolveSessionCommand: this.resolveSessionCommand.bind(this),
       setupAcpInterventionForOp: this.setupAcpInterventionForOp.bind(this),
+      uploadImage: this.uploadResultImage,
       writeCliTraceFile: this.writeCliTraceFile.bind(this),
       writeCliTraceJson: this.writeCliTraceJson.bind(this),
     };
