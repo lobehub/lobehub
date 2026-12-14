@@ -818,3 +818,51 @@ describe('knowledge content read boundaries', () => {
     });
   });
 });
+
+describe('knowledge base tool addFiles', () => {
+  const runtimeFor = async (userId: string) =>
+    (await knowledgeBaseRuntime.factory({ serverDB: db, userId } as any)) as any;
+  const linkedFileIds = async (knowledgeBaseId: string) =>
+    (
+      await db
+        .select({ fileId: schema.knowledgeBaseFiles.fileId })
+        .from(schema.knowledgeBaseFiles)
+        .where(eq(schema.knowledgeBaseFiles.knowledgeBaseId, knowledgeBaseId))
+    ).map((row) => row.fileId);
+
+  beforeAll(async () => {
+    await db.insert(schema.knowledgeBases).values([
+      { id: 'content-kb-outsider', name: 'Outsider library', userId: outsider },
+      { id: 'content-kb-owner-target', name: 'Owner target', userId: owner },
+    ]);
+  });
+
+  it("refuses to file another user's file or document into the caller's own library", async () => {
+    const runtime = await runtimeFor(outsider);
+
+    for (const fileIds of [
+      ['file_content_personal'],
+      ['docs_content_personal'],
+      // A single foreign id fails the whole batch.
+      ['file_content_personal', 'file_content_missing'],
+    ]) {
+      const result = await runtime.addFiles({ fileIds, knowledgeBaseId: 'content-kb-outsider' });
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('not found or are not accessible');
+    }
+
+    expect(await linkedFileIds('content-kb-outsider')).toEqual([]);
+  });
+
+  it("still files the caller's own items", async () => {
+    const result = await (
+      await runtimeFor(owner)
+    ).addFiles({
+      fileIds: ['file_content_personal'],
+      knowledgeBaseId: 'content-kb-owner-target',
+    });
+
+    expect(result.success).toBe(true);
+    expect(await linkedFileIds('content-kb-owner-target')).toEqual(['file_content_personal']);
+  });
+});

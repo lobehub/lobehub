@@ -12,7 +12,10 @@ import { resolveDocumentWrite } from '@/server/services/document/editorData';
 import { updateDocumentFromInput } from '@/server/services/document/writeFlow';
 import { FileService } from '@/server/services/file';
 import { KnowledgeBaseSearchService } from '@/server/services/knowledgeBase';
-import { getKnowledgeBaseIdsMountedByBrowsers } from '@/server/services/knowledgeBaseAccess';
+import {
+  assertKnowledgeItemsAccessible,
+  getKnowledgeBaseIdsMountedByBrowsers,
+} from '@/server/services/knowledgeBaseAccess';
 
 import { type ServerRuntimeRegistration } from './types';
 
@@ -99,6 +102,12 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
       },
       {
         addFilesToKnowledgeBase: async (knowledgeBaseId, ids) => {
+          // Same gate as the lambda route: only items the caller can already
+          // open may be filed into a library.
+          await assertKnowledgeItemsAccessible(
+            { documentModel, fileModel, serverDB, userId, workspaceId },
+            ids,
+          );
           try {
             return await knowledgeBaseModel.addFilesToKnowledgeBase(knowledgeBaseId, ids);
           } catch (e: any) {
