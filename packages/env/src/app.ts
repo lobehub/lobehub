@@ -29,6 +29,11 @@ const APP_URL =
 // Falls back to APP_URL if not set
 const INTERNAL_APP_URL = process.env.INTERNAL_APP_URL || APP_URL;
 
+// LOBEHUB_URL is the public origin used for `/f/:id` file links. Set it when another
+// host serves the same app and answers `/f/:id` with the file itself (e.g. a CDN in
+// front that caches it), instead of APP_URL's 302 to signed storage. Falls back to APP_URL.
+const LOBEHUB_URL = process.env.LOBEHUB_URL?.trim() || undefined;
+
 const ASSISTANT_INDEX_URL = 'https://registry.npmmirror.com/@lobehub/agents-index/v1/files/public';
 
 const PLUGINS_INDEX_URL = 'https://registry.npmmirror.com/@lobehub/plugins-index/v1/files/public';
@@ -50,6 +55,7 @@ export const getAppConfig = () => {
 
       APP_URL: z.string(),
       INTERNAL_APP_URL: z.string().optional(),
+      LOBEHUB_URL: z.string().url().optional(),
       VIDEO_GENERATION_PREFER_WEBHOOK: z.boolean().optional(),
       WEBHOOK_PROXY_URL: z.string().url().optional(),
       VERCEL_EDGE_CONFIG: z.string().optional(),
@@ -141,6 +147,7 @@ export const getAppConfig = () => {
 
       APP_URL,
       INTERNAL_APP_URL,
+      LOBEHUB_URL,
       VIDEO_GENERATION_PREFER_WEBHOOK: process.env.VIDEO_GENERATION_PREFER_WEBHOOK === '1',
       WEBHOOK_PROXY_URL: process.env.WEBHOOK_PROXY_URL,
       MIDDLEWARE_REWRITE_THROUGH_LOCAL: process.env.MIDDLEWARE_REWRITE_THROUGH_LOCAL === '1',
