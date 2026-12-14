@@ -137,6 +137,11 @@ vi.mock('../finalizeHeteroDispatchError', () => ({
   finalizeHeteroDispatchError: mocks.finalizeHeteroDispatchError,
 }));
 
+// The learned-expertise read is covered by `expertiseContext.test.ts`.
+vi.mock('./expertiseContext', () => ({
+  buildHeteroExpertiseContext: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock('./timeoutConfirmation', () => ({
   scheduleTimedOutDispatchConfirmation: mocks.scheduleTimedOutDispatchConfirmation,
 }));
