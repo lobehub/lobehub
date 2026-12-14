@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => {
   return {
     checkHash: vi.fn(),
     create: vi.fn(),
+    findById: vi.fn(),
     findLatest: vi.fn(),
     getFileMetadata: vi.fn(),
     hasAnyLiveSession: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock('@/database/models/file', () => ({
     return {
       checkHash: mocks.checkHash,
       create: mocks.create,
+      findById: mocks.findById,
       updateGlobalFile: mocks.updateGlobalFile,
     };
   }),
@@ -141,8 +143,9 @@ describe('uploadRouter.createFile pathname ownership', () => {
     );
   });
 
-  it("records a pathname from the caller's own settled upload", async () => {
-    mocks.findLatest.mockResolvedValue({ fileId: null, status: 'settled' });
+  it("records a pathname from the caller's own settled upload under its hash", async () => {
+    mocks.findLatest.mockResolvedValue({ fileId: 'settled-file-id', status: 'settled' });
+    mocks.findById.mockResolvedValue({ fileHash: 'test-hash', id: 'settled-file-id' });
 
     await caller().createFile(upload);
 
@@ -151,5 +154,42 @@ describe('uploadRouter.createFile pathname ownership', () => {
       true,
       mocks.transaction,
     );
+  });
+
+  describe("the caller's own settled upload under another hash", () => {
+    // ROOT CAUSE:
+    // A settled session let its owner file the same object again under any hash.
+    // Removing a file releases its object once no other file shares its hash, so
+    // removing that row dropped an object that files deduplicated onto it, under
+    // its real hash, still used.
+    it('rejects a hash the settled file was not recorded under', async () => {
+      mocks.findLatest.mockResolvedValue({ fileId: 'settled-file-id', status: 'settled' });
+      mocks.findById.mockResolvedValue({ fileHash: 'original-hash', id: 'settled-file-id' });
+
+      await expect(caller().createFile(upload)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+      expect(mocks.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects any hash once the settled file was removed', async () => {
+      mocks.findLatest.mockResolvedValue({ fileId: null, status: 'settled' });
+
+      await expect(caller().createFile(upload)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+      expect(mocks.create).not.toHaveBeenCalled();
+    });
+
+    it('still records a deduplicated upload of the object', async () => {
+      mocks.checkHash.mockResolvedValue({ isExist: true, url: 'files/test.txt' });
+      mocks.findLatest.mockResolvedValue({ fileId: null, status: 'settled' });
+
+      await caller().createFile(upload);
+
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({ fileHash: 'test-hash', url: 'files/test.txt' }),
+        false,
+        mocks.transaction,
+      );
+    });
   });
 });

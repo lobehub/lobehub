@@ -36,6 +36,8 @@ const movedFileInput = () => ({
   url: 'new/path.txt',
 });
 
+/** The files the caller's own uploads settled into; `findLatest` points at one by default. */
+const settledUploadFiles = new Map([['own-upload-file', { fileHash: 'test-hash' }]]);
 const buildMockFileAccessUrl = ({ id }: { id: string }) => `https://lobehub.com/f/${id}`;
 
 const routerMocks = vi.hoisted(() => {
@@ -231,7 +233,7 @@ vi.mock('@/database/models/file', () => ({
       delete: mockFileModelDelete,
       deleteUnreferenced: mockFileModelDeleteUnreferenced,
       deleteMany: mockFileModelDeleteMany,
-      findById: mockFileModelFindById,
+      findById: async (id: string) => settledUploadFiles.get(id) ?? mockFileModelFindById(id),
       findByIds: mockFileModelFindByIds,
       findKnowledgeBaseIds: mockFileModelFindKnowledgeBaseIds,
       query: mockFileModelQuery,
@@ -428,7 +430,6 @@ describe('fileRouter', () => {
       embeddingTaskId: null,
     };
 
-    // Set default mock for getFileMetadata (security fix for GHSA-wrrr-8jcv-wjf5)
     mockFileServiceGetFileMetadata.mockResolvedValue({
       contentLength: 100,
       contentType: 'text/plain',
@@ -436,13 +437,12 @@ describe('fileRouter', () => {
     mockFileServiceGetFileAccessUrl.mockImplementation(async (file: { id: string }) =>
       buildMockFileAccessUrl(file),
     );
-    mockFileUploadFindLatest.mockResolvedValue({ fileId: null, status: 'settled' });
+    mockFileUploadFindLatest.mockResolvedValue({ fileId: 'own-upload-file', status: 'settled' });
     mockFileUploadHasAnyLiveSession.mockResolvedValue(false);
     mockFileUploadTouchActive.mockResolvedValue(undefined);
     mockFileUploadFindLatestForUpdate.mockResolvedValue(undefined);
     mockFileUploadSettle.mockResolvedValue(undefined);
 
-    // Use actual context with default mocks
     ({ ctx, caller } = createCallerWithCtx());
   });
 
@@ -594,7 +594,7 @@ describe('fileRouter', () => {
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
       const upload = {
         fileType: 'application/pdf',
-        hash: 'agent-upload-hash',
+        hash: 'test-hash',
         metadata: {},
         name: 'brief.pdf',
         size: 100,

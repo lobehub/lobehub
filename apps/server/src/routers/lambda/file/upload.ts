@@ -209,6 +209,16 @@ export const uploadRouter = router({
 
         // The same global object can be referenced by multiple logical files.
         // A non-identical request is the normal dedup path, not a stale retry.
+        // Filing the settled object again must keep the hash it was settled under:
+        // removing a file releases its object once no other file shares its hash, so a
+        // row under any other hash could drop an object files deduplicated onto still use.
+        const keepsSettledHash = !!input.hash && settledFile?.fileHash === input.hash;
+        if (!keepsSettledHash && !isKnownContent) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: 'This upload was recorded with different content',
+          });
+        }
       } else if (latestUpload && latestUpload.status !== 'active') {
         throw new TRPCError({ code: 'CONFLICT', message: 'Upload session is no longer active' });
       }

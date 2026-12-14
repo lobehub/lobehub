@@ -35,7 +35,9 @@ vi.mock('@/database/repositories/knowledge', () => ({ KnowledgeRepo: vi.fn() }))
 vi.mock('@/server/services/document', () => ({ DocumentService: vi.fn() }));
 vi.mock('@/database/models/file', () => ({
   FileModel: vi.fn(function () {
-    return { checkHash: mocks.checkHash, create: mocks.create };
+    // The file its upload settled into, under the same content hash.
+    const findById = vi.fn().mockResolvedValue({ fileHash: 'attachment-hash' });
+    return { checkHash: mocks.checkHash, create: mocks.create, findById };
   }),
 }));
 vi.mock('@/server/services/file', () => ({
@@ -50,7 +52,7 @@ vi.mock('@/server/services/fileUpload', () => ({
   FileUploadService: vi.fn(function () {
     return {
       // The caller's own upload of the pathname, already settled once.
-      findLatest: vi.fn().mockResolvedValue({ fileId: null, status: 'settled' }),
+      findLatest: vi.fn().mockResolvedValue({ fileId: 'settled-file-id', status: 'settled' }),
       hasAnyLiveSession: vi.fn().mockResolvedValue(false),
     };
   }),
