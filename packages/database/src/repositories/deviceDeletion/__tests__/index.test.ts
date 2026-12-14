@@ -3,7 +3,7 @@ import type { EnvironmentConfiguration } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { getTestDB } from '../../core/getTestDB';
+import { getTestDB } from '../../../core/getTestDB';
 import {
   agents,
   devices,
@@ -13,9 +13,9 @@ import {
   projects,
   users,
   workspaces,
-} from '../../schemas';
-import type { LobeChatDatabase } from '../../type';
-import { DeviceModel } from '../device';
+} from '../../../schemas';
+import type { LobeChatDatabase } from '../../../type';
+import { DeviceDeletionRepository } from '../index';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 
@@ -78,7 +78,7 @@ const seedDeviceWithInstance = async (device: typeof devices.$inferInsert) => {
   return { environment, instance, link };
 };
 
-describe('DeviceModel delete with environment instances', () => {
+describe('DeviceDeletionRepository', () => {
   it('removes a personal device and the instances bound to it', async () => {
     const { environment, link } = await seedDeviceWithInstance({
       deviceId: 'dev-1',
@@ -86,7 +86,9 @@ describe('DeviceModel delete with environment instances', () => {
       userId,
     });
 
-    const removed = await new DeviceModel(serverDB, userId).delete('dev-1');
+    const removed = await new DeviceDeletionRepository(serverDB, userId).deletePersonalDevice(
+      'dev-1',
+    );
 
     expect(removed.map((row) => row.deviceId)).toEqual(['dev-1']);
     expect(await serverDB.select().from(environmentInstances)).toEqual([]);
@@ -108,7 +110,11 @@ describe('DeviceModel delete with environment instances', () => {
       workspaceId: wsId,
     });
 
-    const removed = await new DeviceModel(serverDB, userId, wsId).deleteWorkspaceDevice('wdev');
+    const removed = await new DeviceDeletionRepository(
+      serverDB,
+      userId,
+      wsId,
+    ).deleteWorkspaceDevice('wdev');
 
     expect(removed?.map((row) => row.deviceId)).toEqual(['wdev']);
     expect(await serverDB.select().from(environmentInstances)).toEqual([]);
@@ -118,7 +124,9 @@ describe('DeviceModel delete with environment instances', () => {
   it('leaves other devices and their instances alone', async () => {
     await seedDeviceWithInstance({ deviceId: 'keep', identitySource: 'machine-id', userId });
 
-    const removed = await new DeviceModel(serverDB, userId).delete('missing');
+    const removed = await new DeviceDeletionRepository(serverDB, userId).deletePersonalDevice(
+      'missing',
+    );
 
     expect(removed).toEqual([]);
     expect(await serverDB.select().from(environmentInstances)).toHaveLength(1);

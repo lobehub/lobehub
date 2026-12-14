@@ -4,7 +4,7 @@ import type { SQL } from 'drizzle-orm';
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import type { DeviceItem } from '../schemas';
-import { agents, devices, environmentInstances, projectEnvironments, workspaces } from '../schemas';
+import { agents, devices, workspaces } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { buildWorkspaceWhere } from '../utils/workspace';
 
@@ -446,45 +446,41 @@ export class DeviceModel {
    * rows; they go through `deleteWorkspaceDevice`. Returns the removed rows.
    */
   delete = async (deviceId: string): Promise<DeviceItem[]> =>
-    this.deleteWhere(
-      and(
-        eq(devices.userId, this.userId),
-        eq(devices.deviceId, deviceId),
-        isNull(devices.workspaceId),
-      ),
-    );
+    this.db.delete(devices).where(this.personalRow(deviceId)).returning();
 
   /**
-   * Delete device rows together with the environment instances that live on
-   * them. An instance's `device_id` is `ON DELETE RESTRICT` and a device-kind
-   * instance cannot exist without one, so a leftover instance (a project folder
-   * bound on that machine, or a half-saved environment) would otherwise fail the
-   * delete with a foreign-key error the user cannot act on. The folders
-   * themselves stay on the machine; only the server's record of them goes, the
-   * same way `project_working_directories.device_id` is set null. A project that
-   * picked one of these instances as its default falls back to choosing again.
+   * Lock the rows `delete` would remove and return their internal ids, so a
+   * caller can clear what references them in the same transaction first.
    */
-  private deleteWhere = async (where: SQL | undefined): Promise<DeviceItem[]> =>
-    this.db.transaction(async (tx) => {
-      const rows = await tx.select({ id: devices.id }).from(devices).where(where).for('update');
-      if (rows.length === 0) return [];
-      const ids = rows.map((row) => row.id);
+  lockPersonalDeviceRows = async (deviceId: string): Promise<string[]> => {
+    const rows = await this.db
+      .select({ id: devices.id })
+      .from(devices)
+      .where(this.personalRow(deviceId))
+      .for('update');
+    return rows.map((row) => row.id);
+  };
 
-      const instances = await tx
-        .select({ id: environmentInstances.id })
-        .from(environmentInstances)
-        .where(inArray(environmentInstances.deviceId, ids));
-      if (instances.length > 0) {
-        const instanceIds = instances.map((row) => row.id);
-        await tx
-          .update(projectEnvironments)
-          .set({ defaultInstanceId: null, updatedAt: new Date() })
-          .where(inArray(projectEnvironments.defaultInstanceId, instanceIds));
-        await tx.delete(environmentInstances).where(inArray(environmentInstances.id, instanceIds));
-      }
+  /** As {@link lockPersonalDeviceRows}, for the rows `deleteWorkspaceDevice` would remove. */
+  lockWorkspaceDeviceRows = async (deviceId: string): Promise<string[]> => {
+    if (!this.workspaceId) return [];
+    const rows = await this.db
+      .select({ id: devices.id })
+      .from(devices)
+      .where(this.workspaceRow(deviceId, this.workspaceId))
+      .for('update');
+    return rows.map((row) => row.id);
+  };
 
-      return tx.delete(devices).where(inArray(devices.id, ids)).returning();
-    });
+  private personalRow = (deviceId: string) =>
+    and(
+      eq(devices.userId, this.userId),
+      eq(devices.deviceId, deviceId),
+      isNull(devices.workspaceId),
+    );
+
+  private workspaceRow = (deviceId: string, workspaceId: string) =>
+    and(eq(devices.workspaceId, workspaceId), eq(devices.deviceId, deviceId));
 
   /**
    * Update a WORKSPACE device's user-editable fields, scoped by `workspace_id`
@@ -561,9 +557,7 @@ export class DeviceModel {
    */
   deleteWorkspaceDevice = async (deviceId: string): Promise<DeviceItem[] | undefined> => {
     if (!this.workspaceId) return;
-    return this.deleteWhere(
-      and(eq(devices.workspaceId, this.workspaceId), eq(devices.deviceId, deviceId)),
-    );
+    return this.db.delete(devices).where(this.workspaceRow(deviceId, this.workspaceId)).returning();
   };
 
   /**
