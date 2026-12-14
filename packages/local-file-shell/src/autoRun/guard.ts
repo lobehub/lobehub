@@ -68,12 +68,18 @@ export const movedAutoRunError = async (
       followSymbolicLinks: false,
       ignore: ['**/node_modules/**'],
       onlyFiles: false,
-      suppressErrors: true,
+      // A folder the scan cannot list may still hide one, so any error ends
+      // the scan and refuses the move instead of reading as a clean tree.
+      suppressErrors: false,
     },
   );
 
-  // Leaving the loop at the first hit ends the scan.
-  for await (const entry of stream) {
-    return `${source} contains ${entry}, which other tools run as code. Move it with runCommand instead, so the user can review the move.`;
+  try {
+    // Leaving the loop at the first hit ends the scan.
+    for await (const entry of stream) {
+      return `${source} contains ${entry}, which other tools run as code. Move it with runCommand instead, so the user can review the move.`;
+    }
+  } catch (error) {
+    return `Could not check everything inside ${source} (${(error as Error).message}). Move it with runCommand instead, so the user can review the move.`;
   }
 };

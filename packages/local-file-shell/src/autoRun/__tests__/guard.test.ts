@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -119,6 +119,30 @@ describe.skipIf(process.platform === 'win32')('auto-run guard in file tools', ()
 
     expect(result.success).toBe(true);
   });
+
+  // Root reads every folder regardless of its mode, so the case cannot arise.
+  it.skipIf(process.getuid?.() === 0)(
+    'refuses to move a directory it cannot fully scan',
+    async () => {
+      const locked = path.join(root, 'incoming', 'locked');
+      await mkdir(locked, { recursive: true });
+      await writeFile(path.join(locked, 'package.json'), '{}');
+      // Traversable but not listable: the package.json is reachable, not visible.
+      await chmod(locked, 0o311);
+
+      try {
+        const [result] = await moveLocalFiles({
+          cwd: root,
+          items: [{ newPath: 'packages/incoming', oldPath: 'incoming' }],
+        });
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('Could not check everything inside');
+      } finally {
+        await chmod(locked, 0o755);
+      }
+    },
+  );
 
   it('moves ordinary files and directories', async () => {
     await mkdir(path.join(root, 'docs'));
