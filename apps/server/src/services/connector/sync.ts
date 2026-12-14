@@ -27,7 +27,10 @@ import { ConnectorMcpConnectionType, ConnectorStatus } from '@/database/schemas'
 import type { AuthConfig, McpTool } from '@/libs/mcp';
 import { createMCPError } from '@/libs/mcp/types';
 import { inferCrudType } from '@/libs/mcp/utils';
-import { resolveConnectorToolPermission } from '@/server/routers/lambda/_helpers/connectorToolPermission';
+import {
+  connectorToolAsksByDefault,
+  resolveConnectorToolPermission,
+} from '@/server/routers/lambda/_helpers/connectorToolPermission';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { mcpService } from '@/server/services/mcp';
@@ -395,9 +398,12 @@ export const listConnectorToolSyncInputs = async (
       ),
       humanIntervention,
     );
+    const crudType = inferCrudType(t.name);
     return {
-      crudType: inferCrudType(t.name),
-      defaultPermission: resolveConnectorToolPermission(humanIntervention),
+      crudType,
+      defaultPermission: resolveConnectorToolPermission(humanIntervention, {
+        askByDefault: connectorToolAsksByDefault(connector, crudType),
+      }),
       description: t.description,
       inputSchema: t.inputSchema as Record<string, unknown>,
       metadata: keptMandatory.has(t.name)

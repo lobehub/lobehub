@@ -8,7 +8,10 @@ import { buildMcpToolMetadata } from '@lobechat/const/mcpApp';
 import { inferCrudType } from '@/libs/mcp/utils';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
-import { resolveConnectorToolPermission } from './connectorToolPermission';
+import {
+  connectorToolAsksByDefault,
+  resolveConnectorToolPermission,
+} from './connectorToolPermission';
 
 /** A tool as the client that listed it reports it (`connector.syncToolsFromClient`). */
 export interface ClientListedTool {
@@ -27,18 +30,19 @@ export interface ClientListedTool {
  * kept only while the caller's `mcp_apps` flag is on; otherwise a row keeps
  * the visibility alone, as before MCP Apps.
  *
- * `connectorMetadata` is the target row's: when it stores market tool
+ * `connector` is the target row: when its metadata stores market tool
  * policies (an HTTP marketplace MCP an agent installed), each tool takes its
  * approval from them, not from the listing, and a tool they do not declare is
- * synced as `always`, as a server-side sync does.
+ * synced as `always`, as a server-side sync does. A user-defined connector's
+ * new non-read tools need approval (`connectorToolAsksByDefault`).
  */
 export const toClientToolSyncInputs = async (
   tools: ClientListedTool[],
   userId: string | null | undefined,
-  connectorMetadata?: unknown,
+  connector?: { metadata?: unknown; sourceType?: string | null },
 ) => {
   const mcpApps = await isMcpAppsEnabled(userId);
-  const marketPolicies = marketplaceToolPoliciesOf(connectorMetadata);
+  const marketPolicies = marketplaceToolPoliciesOf(connector?.metadata);
 
   return tools.map((t) => {
     const humanIntervention = marketplaceToolIntervention(
@@ -46,10 +50,13 @@ export const toClientToolSyncInputs = async (
       t.toolName,
       t.humanIntervention,
     );
+    const crudType = inferCrudType(t.toolName);
     return {
-      crudType: inferCrudType(t.toolName),
+      crudType,
       // Applies to new tools only: a synced tool keeps the permission it has
-      defaultPermission: resolveConnectorToolPermission(humanIntervention),
+      defaultPermission: resolveConnectorToolPermission(humanIntervention, {
+        askByDefault: !!connector && connectorToolAsksByDefault(connector, crudType),
+      }),
       description: t.description,
       inputSchema: t.inputSchema,
       // Refreshed on every sync, unlike the permission: an `always` the

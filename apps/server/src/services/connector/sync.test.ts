@@ -355,6 +355,29 @@ describe('syncConnectorToolsById', () => {
     ]);
   });
 
+  it("asks before a user-defined connector's non-read tools run", async () => {
+    vi.mocked(mcpService.listRawTools).mockResolvedValue([
+      { inputSchema: { type: 'object' }, name: 'search_issues' },
+      { inputSchema: { type: 'object' }, name: 'create_issue' },
+      { inputSchema: { type: 'object' }, name: 'run_query' },
+    ]);
+    const upsertMany = vi.fn();
+
+    await syncConnectorToolsById('c1', {
+      connectorModel: {
+        findById: async () => ({ ...httpConnector(null), sourceType: 'custom' }),
+        updateStatus: vi.fn(),
+      } as any,
+      connectorToolModel: { queryByConnector: async () => [], upsertMany } as any,
+    });
+
+    expect(upsertMany).toHaveBeenCalledWith('c1', [
+      expect.objectContaining({ defaultPermission: 'auto', toolName: 'search_issues' }),
+      expect.objectContaining({ defaultPermission: 'needs_approval', toolName: 'create_issue' }),
+      expect.objectContaining({ defaultPermission: 'needs_approval', toolName: 'run_query' }),
+    ]);
+  });
+
   it('applies the approval a marketplace manifest gives a listed tool', async () => {
     vi.mocked(mcpService.listRawTools).mockResolvedValue([
       { inputSchema: { type: 'object' }, name: 'search' },

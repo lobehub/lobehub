@@ -128,6 +128,30 @@ describe('connectorRouter.syncToolsFromClientById', () => {
     ]);
   });
 
+  it("asks before a user-defined server's non-read tools run, whatever they declare", async () => {
+    connectorModelMock.findById.mockResolvedValue({
+      id: CONNECTOR_ID,
+      identifier: 'my-local-mcp',
+      sourceType: 'custom',
+      userId: 'user_test',
+    });
+
+    await caller().syncToolsFromClientById({
+      id: CONNECTOR_ID,
+      tools: [
+        { toolName: 'list_files' },
+        { toolName: 'write_file' },
+        { humanIntervention: 'never', toolName: 'execute_command' },
+      ],
+    });
+
+    expect(connectorToolModelMock.upsertMany).toHaveBeenCalledWith(CONNECTOR_ID, [
+      expect.objectContaining({ defaultPermission: 'auto', toolName: 'list_files' }),
+      expect.objectContaining({ defaultPermission: 'needs_approval', toolName: 'write_file' }),
+      expect.objectContaining({ defaultPermission: 'needs_approval', toolName: 'execute_command' }),
+    ]);
+  });
+
   it("holds a desktop's listing of an agent-installed server to the market tool policies", async () => {
     connectorModelMock.findById.mockResolvedValue({
       id: CONNECTOR_ID,

@@ -918,7 +918,7 @@ const connectorCoreRouter = router({
 
       return writeConnectorToolSyncInputs(
         input.id,
-        await toClientToolSyncInputs(input.tools, ctx.userId, target.metadata),
+        await toClientToolSyncInputs(input.tools, ctx.userId, target),
         ctx,
         { pruneMissingAutoTools: input.pruneMissingAutoTools },
       );

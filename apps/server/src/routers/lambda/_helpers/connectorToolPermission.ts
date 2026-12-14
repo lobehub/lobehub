@@ -1,6 +1,10 @@
 import { humanInterventionMayResolveTo } from '@lobechat/const/plugin';
 
-import { ConnectorToolPermission } from '@/database/schemas';
+import {
+  ConnectorSourceType,
+  ConnectorToolPermission,
+  type ToolCRUDType,
+} from '@/database/schemas';
 
 const APPROVAL_POLICIES = ['required', 'always'] as const;
 
@@ -23,12 +27,28 @@ export function resolveDefaultPermission(humanIntervention: unknown): ConnectorT
  * built from that one permission, so argument rules and dynamic resolvers
  * cannot survive: one that can ask for approval makes every call need it.
  * One that can ask for `always` also marks the tool's metadata
- * (`withMandatoryApprovalMark`), which keeps it past auto-run.
+ * (`withMandatoryApprovalMark`), which keeps it past auto-run. With
+ * `askByDefault` (see `connectorToolAsksByDefault`), the tool needs approval
+ * whatever it declares.
  */
 export function resolveConnectorToolPermission(
   humanIntervention: unknown,
+  { askByDefault = false }: { askByDefault?: boolean } = {},
 ): ConnectorToolPermission {
-  return humanInterventionMayResolveTo(humanIntervention, APPROVAL_POLICIES)
+  return askByDefault || humanInterventionMayResolveTo(humanIntervention, APPROVAL_POLICIES)
     ? ConnectorToolPermission.needs_approval
     : ConnectorToolPermission.auto;
 }
+
+/**
+ * Whether a newly synced tool of this connector needs approval by default. A
+ * user-defined MCP server (added by hand, from an install link, or a vendor's
+ * remote server) has no listing that vouches for its tools, so any tool not
+ * named as a read follows manual approval until the user switches it to auto
+ * in the connector's settings. Builtin and marketplace connectors keep the
+ * policies their listing gives.
+ */
+export const connectorToolAsksByDefault = (
+  connector: { sourceType?: string | null },
+  crudType: ToolCRUDType,
+): boolean => connector.sourceType === ConnectorSourceType.custom && crudType !== 'read';
