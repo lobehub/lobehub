@@ -1,3 +1,4 @@
+import { DEVICE_LOGIN_RUN_ACCOUNT_ID, RUN_ACCOUNT_METADATA_KEY } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ExecRunContext } from '../../types';
@@ -7,11 +8,13 @@ import type { HeteroDispatchDeps, HeteroRun } from './types';
 
 const mocks = vi.hoisted(() => ({
   afterWork: [] as (() => Promise<unknown> | unknown)[],
+  describeDeviceAgentRunAccount: vi.fn(),
   dispatchAgentRun: vi.fn(),
   finalizeHeteroDispatchError: vi.fn(),
   findByDeviceId: vi.fn(),
   mutateWorkspaceDeviceWorkingDirs: vi.fn(),
   isRunningOnTopic: vi.fn(),
+  mergeMetadata: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
   resolveDeviceAgentRunAccountDefault: vi.fn(),
   resolveDeviceAgentRunCredential: vi.fn(),
@@ -31,6 +34,10 @@ vi.mock('@/business/server/deviceAgentRunCredential', () => ({
   resolveDeviceAgentRunCredential: mocks.resolveDeviceAgentRunCredential,
 }));
 
+vi.mock('@/business/server/deviceAgentRunAccountDescription', () => ({
+  describeDeviceAgentRunAccount: mocks.describeDeviceAgentRunAccount,
+}));
+
 vi.mock('@/business/server/deviceAgentRunAccount', () => ({
   resolveDeviceAgentRunAccountDefault: mocks.resolveDeviceAgentRunAccountDefault,
 }));
@@ -42,7 +49,7 @@ vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
 
 vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: vi.fn().mockImplementation(function () {
-    return { isRunningOnTopic: mocks.isRunningOnTopic };
+    return { isRunningOnTopic: mocks.isRunningOnTopic, mergeMetadata: mocks.mergeMetadata };
   }),
 }));
 
@@ -328,6 +335,27 @@ describe('run credential', () => {
     await runScheduledWork();
 
     expect(mocks.resolveDeviceAgentRunCredential.mock.calls[0][0]).not.toHaveProperty('accountId');
+  });
+
+  it("keeps a topic that explicitly chose the device's own login on it, recorded as no plan", async () => {
+    mocks.resolveDeviceAgentRunAccountDefault.mockResolvedValue('acct-default');
+    const { deps, topicModel } = createDeps();
+    lockedTopic(topicModel, {
+      heteroRunAccount: { accountId: DEVICE_LOGIN_RUN_ACCOUNT_ID, deviceId: 'managed-a' },
+    });
+
+    await dispatch(deps, { agentType: 'claude-code' });
+    await runScheduledWork();
+
+    // The credential resolver still sees the choice, so a deployment account can honour it.
+    expect(mocks.resolveDeviceAgentRunCredential).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: DEVICE_LOGIN_RUN_ACCOUNT_ID }),
+    );
+    // It names no plan: nothing to describe, and no plan recorded as skipped.
+    expect(mocks.describeDeviceAgentRunAccount).not.toHaveBeenCalled();
+    const record = mocks.mergeMetadata.mock.calls[0][1][RUN_ACCOUNT_METADATA_KEY];
+    expect(record).toMatchObject({ source: 'device-login' });
+    expect(record).not.toHaveProperty('skipped');
   });
 
   it("records the agent's default for a device the topic has not chosen an account on", async () => {
