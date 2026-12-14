@@ -1530,9 +1530,9 @@ export default {
   'settingAgent.profile.activity.total': '{{count}} tokens in the past year',
   'settingAgent.profile.edit': 'Edit profile',
   'settingAgent.profile.noDescription': 'No description yet',
-  'settingAgent.profile.stats.avgDuration': 'Avg. task time',
   'settingAgent.profile.stats.avgTokens': 'Avg. tokens per task',
   'settingAgent.profile.stats.deliveredTasks': 'Tasks delivered',
+  'settingAgent.profile.stats.medianDuration': 'Median task time',
   'settingAgent.profile.stats.totalTokens': 'Total tokens',
   'settingAgent.prompt.desc':
     'Defines who this agent is, what it is responsible for, and how it works and responds. It serves as a core instruction in every conversation.',
