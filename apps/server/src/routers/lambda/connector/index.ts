@@ -598,21 +598,29 @@ const connectorCoreRouter = router({
       if (patch.oidcConfig?.clientId && patch.oidcConfig.clientId === target.oidcConfig?.clientId) {
         // A form/CLI may resend the client without its resolved server fields.
         // Undefined fields mean omitted, including an unfilled client secret.
-        const resent = Object.fromEntries(
-          Object.entries(patch.oidcConfig).filter(([, value]) => value !== undefined),
-        );
         patch.oidcConfig = {
           ...target.oidcConfig,
-          // A newly entered client secret may belong to another authorization
-          // server: the next authorization discovers it again, unless given.
-          ...(resent.clientSecret !== undefined && {
+          ...Object.fromEntries(
+            Object.entries(patch.oidcConfig).filter(([, value]) => value !== undefined),
+          ),
+        };
+      }
+      if (
+        changesUrl &&
+        target.oidcConfig?.scheme === 'pre_registration' &&
+        patch.oidcConfig !== null
+      ) {
+        // The authorization server saved with a pre-registered client was found
+        // through the old URL. The new URL discovers its own, unless one is given.
+        const next = patch.oidcConfig ?? target.oidcConfig;
+        if (next.issuer && !input.patch.oidcConfig?.issuer)
+          patch.oidcConfig = {
+            ...next,
             authorizationEndpoint: undefined,
             issuer: undefined,
             registrationEndpoint: undefined,
             tokenEndpoint: undefined,
-          }),
-          ...resent,
-        };
+          };
       }
       // Checked against who will run the connector after this write
       await assertConnectorDeviceBindingAllowed(ctx, {

@@ -96,7 +96,7 @@ describe('connectorRouter.update', () => {
     expect(connectorModelMock.update).not.toHaveBeenCalled();
   });
 
-  describe('a pre-registered OAuth client resent by the edit form', () => {
+  describe('a pre-registered OAuth client', () => {
     const stored = {
       authorizationEndpoint: 'https://login.provider.example/authorize',
       clientId: 'mine',
@@ -109,39 +109,49 @@ describe('connectorRouter.update', () => {
     beforeEach(() => {
       connectorModelMock.findById.mockResolvedValue({
         id: CONNECTOR_ID,
+        mcpServerUrl: 'https://mcp.example.com/mcp',
         metadata: {},
         oidcConfig: stored,
         userId: 'me',
       });
     });
 
-    it('keeps the saved authorization server when the secret is left blank', async () => {
-      await update({ oidcConfig: { clientId: 'mine', scheme: 'pre_registration' } });
-
-      expect(connectorModelMock.update.mock.calls[0][1].oidcConfig).toEqual(stored);
-    });
-
-    it('discovers the authorization server again for a newly entered secret', async () => {
+    it('keeps the saved authorization server when only the secret is rotated', async () => {
       await update({
         oidcConfig: { clientId: 'mine', clientSecret: 'new-secret', scheme: 'pre_registration' },
       });
 
-      const { oidcConfig } = connectorModelMock.update.mock.calls[0][1];
-      expect(oidcConfig).toMatchObject({
-        clientId: 'mine',
+      expect(connectorModelMock.update.mock.calls[0][1].oidcConfig).toEqual({
+        ...stored,
         clientSecret: 'new-secret',
-        scheme: 'pre_registration',
       });
-      expect(oidcConfig.issuer).toBeUndefined();
-      expect(oidcConfig.tokenEndpoint).toBeUndefined();
-      expect(oidcConfig.authorizationEndpoint).toBeUndefined();
     });
 
-    it('keeps an authorization server given with the new secret', async () => {
+    it.each([
+      ['resent by the form', { oidcConfig: { clientId: 'mine', scheme: 'pre_registration' } }],
+      ['not resent', {}],
+    ])(
+      'discovers the authorization server again for a new server URL (client %s)',
+      async (_, rest) => {
+        await update({ mcpServerUrl: 'https://mcp.other.example/mcp', ...rest });
+
+        const { oidcConfig } = connectorModelMock.update.mock.calls[0][1];
+        expect(oidcConfig).toMatchObject({
+          clientId: 'mine',
+          clientSecret: 'old-secret',
+          scheme: 'pre_registration',
+        });
+        expect(oidcConfig.issuer).toBeUndefined();
+        expect(oidcConfig.tokenEndpoint).toBeUndefined();
+        expect(oidcConfig.authorizationEndpoint).toBeUndefined();
+      },
+    );
+
+    it('keeps an authorization server given with the new server URL', async () => {
       await update({
+        mcpServerUrl: 'https://mcp.other.example/mcp',
         oidcConfig: {
           clientId: 'mine',
-          clientSecret: 'new-secret',
           issuer: 'https://login.provider.example',
           scheme: 'pre_registration',
         },
