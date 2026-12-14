@@ -2,6 +2,7 @@ import { isNotNull, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -211,6 +212,19 @@ export const documents = pgTable(
     uniqueIndex('documents_slug_workspace_id_unique')
       .on(table.workspaceId, table.slug)
       .where(isNotNull(table.workspaceId)),
+    /**
+     * `parent_id` carries a plain self-referencing FK, and a row that names
+     * itself satisfies it: the foreign key proves the parent exists, not that it
+     * is a different row. One such row heads a subtree that no walk from the
+     * library root can reach, which is indistinguishable from "nothing was
+     * imported" in the UI. Indirect cycles are rejected by the write path
+     * (`assertValidDocumentParent`); this is the storage floor for the direct
+     * case, which no application bug can drop below.
+     */
+    check(
+      'documents_parent_id_not_self',
+      sql`${table.parentId} IS NULL OR ${table.parentId} <> ${table.id}`,
+    ),
   ],
 );
 

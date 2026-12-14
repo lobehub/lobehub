@@ -357,6 +357,11 @@ describe('DocumentService', () => {
 
     it('should pass slug and parentId to document model', async () => {
       mockDocumentModel.create.mockResolvedValue({ id: 'doc-1' });
+      mockDocumentModel.findById.mockResolvedValue({
+        fileType: 'custom/folder',
+        id: 'parent-doc-id',
+        knowledgeBaseId: null,
+      });
 
       await service.createDocument({
         title: 'Test',
@@ -421,8 +426,13 @@ describe('DocumentService', () => {
         expect(mockKnowledgeBaseModel.findById).toHaveBeenCalledWith('kb-1', undefined);
       });
 
-      it('inherits library visibility without consulting the navigation parent', async () => {
-        mockDocumentModel.findById.mockResolvedValue({ id: 'parent-1', visibility: 'public' });
+      it('inherits library visibility without taking it from the navigation parent', async () => {
+        mockDocumentModel.findById.mockResolvedValue({
+          fileType: 'custom/folder',
+          id: 'parent-1',
+          knowledgeBaseId: 'kb-1',
+          visibility: 'private',
+        });
 
         await service.createDocument({
           title: 'Child',
@@ -431,7 +441,9 @@ describe('DocumentService', () => {
           parentId: 'parent-1',
         });
 
-        expect(mockDocumentModel.findById).not.toHaveBeenCalled();
+        // The parent is read to validate the link only; visibility comes from the library.
+        expect(mockDocumentModel.findById).toHaveBeenCalledTimes(1);
+        expect(mockDocumentModel.findById).toHaveBeenCalledWith('parent-1');
         expect(mockFileModel.create).toHaveBeenCalledWith(
           expect.objectContaining({ visibility: 'public' }),
           false,
@@ -441,20 +453,20 @@ describe('DocumentService', () => {
         );
       });
 
-      it('uses the library visibility when the navigation parent is missing', async () => {
+      it('refuses a child whose navigation parent is missing', async () => {
         mockDocumentModel.findById.mockResolvedValue(undefined);
 
-        await service.createDocument({
-          title: 'Orphaned Child',
-          editorData: {},
-          knowledgeBaseId: 'kb-1',
-          parentId: 'missing-parent',
-        });
+        await expect(
+          service.createDocument({
+            title: 'Orphaned Child',
+            editorData: {},
+            knowledgeBaseId: 'kb-1',
+            parentId: 'missing-parent',
+          }),
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'DOCUMENT_PARENT_NOT_FOUND' });
 
-        expect(mockFileModel.create).toHaveBeenCalledWith(
-          expect.objectContaining({ visibility: 'public' }),
-          false,
-        );
+        expect(mockFileModel.create).not.toHaveBeenCalled();
+        expect(mockDocumentModel.create).not.toHaveBeenCalled();
       });
 
       it('inherits private visibility from a private knowledge base', async () => {
