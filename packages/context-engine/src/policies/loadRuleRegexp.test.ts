@@ -1,11 +1,10 @@
-import { describe, expect, it } from 'vitest';
-
 import {
   isLoadRuleRegexpSupported,
   MAX_LOAD_RULE_REGEXP_INPUT_LENGTH,
   MAX_LOAD_RULE_REGEXP_LENGTH,
   testLoadRuleRegexp,
-} from './loadRuleRegexp';
+} from '@lobechat/agent-templates';
+import { describe, expect, it } from 'vitest';
 
 describe('isLoadRuleRegexpSupported', () => {
   it.each([
