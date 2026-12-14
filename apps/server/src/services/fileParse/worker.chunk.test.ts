@@ -16,7 +16,7 @@ import { FileParseError } from './errors';
 import { chunkContentInWorker, getSharedFileParseRunner } from './index';
 import { createFileParseRunner, DEFAULT_FILE_PARSE_LIMITS } from './runner';
 
-// The real build artifact in real threads, on the chunking path of the knowledge base.
+// The real build artifact in real processes, on the chunking path of the knowledge base.
 const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 
 let dir: string;
@@ -140,70 +140,73 @@ describe('chunking in the parse worker', () => {
     expect(error).toMatchObject({ reason: 'sheet-xml' });
   });
 
-  it('stops an empty-styled-rows spreadsheet inside the worker and keeps the request thread alive', async () => {
-    const part = (name: string, data: string) => ({ data, name });
-    const rows = Array.from(
-      { length: 800_000 },
-      (_, i) => `<row r="${i + 1}" s="1" customFormat="1"><c r="A${i + 1}" s="1"/></row>`,
-    ).join('');
-    // Rows with a style and no value: a few bytes each in the file, an object each in exceljs.
-    const content = new Uint8Array(
-      buildTestZip([
-        part(
-          '[Content_Types].xml',
-          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
-        ),
-        part(
-          '_rels/.rels',
-          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-        ),
-        part(
-          'xl/workbook.xml',
-          '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>',
-        ),
-        part(
-          'xl/_rels/workbook.xml.rels',
-          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
-        ),
-        // exceljs resolves `s="1"` against the stylesheet: without one the parse fails on the first row
-        // instead of building the row objects this test is about.
-        part(
-          'xl/styles.xml',
-          '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="1"><fill><patternFill patternType="none"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"/></cellXfs></styleSheet>',
-        ),
-        {
-          data: `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`,
-          deflate: true,
-          name: 'xl/worksheets/sheet1.xml',
-        },
-      ]),
-    );
-    // The production heap limit: a heap this far below it (160MB) aborts the whole process on Node
-    // 24.11.1 ("Reached heap limit" fatal error) instead of ending the thread with a typed error.
-    const runner = createFileParseRunner({
-      maxOldGenerationSizeMb: DEFAULT_FILE_PARSE_LIMITS.maxOldGenerationSizeMb,
-      parseTimeoutMs: 20_000,
-      workerPath: () => workerPath,
-    });
-    const stop = trackTimerProgress();
-    let ticks = 0;
+  it.each([160, DEFAULT_FILE_PARSE_LIMITS.maxOldGenerationSizeMb])(
+    'isolates a styled XLSX heap exhaustion at %i MiB',
+    async (maxOldGenerationSizeMb) => {
+      const part = (name: string, data: string) => ({ data, name });
+      const rows = Array.from(
+        { length: 800_000 },
+        (_, i) => `<row r="${i + 1}" s="1" customFormat="1"><c r="A${i + 1}" s="1"/></row>`,
+      ).join('');
+      // Rows with a style and no value: a few bytes each in the file, an object each in exceljs.
+      const content = new Uint8Array(
+        buildTestZip([
+          part(
+            '[Content_Types].xml',
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+          ),
+          part(
+            '_rels/.rels',
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+          ),
+          part(
+            'xl/workbook.xml',
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>',
+          ),
+          part(
+            'xl/_rels/workbook.xml.rels',
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+          ),
+          // exceljs resolves `s="1"` against the stylesheet: without one the parse fails on the first row
+          // instead of building the row objects this test is about.
+          part(
+            'xl/styles.xml',
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="1"><fill><patternFill patternType="none"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"/></cellXfs></styleSheet>',
+          ),
+          {
+            data: `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`,
+            deflate: true,
+            name: 'xl/worksheets/sheet1.xml',
+          },
+        ]),
+      );
+      // The 160 MiB case previously aborted the entire process on Node 24.11.1.
+      const runner = createFileParseRunner({
+        maxOldGenerationSizeMb,
+        parseTimeoutMs: 20_000,
+        workerPath: () => workerPath,
+      });
+      const stop = trackTimerProgress();
+      let ticks = 0;
 
-    const error = await runner
-      .run({ content, filename: 'styled.xlsx', kind: 'chunk' })
-      .finally(() => {
-        ticks = stop();
-      })
-      .catch((e) => e);
+      const error = await runner
+        .run({ content, filename: 'styled.xlsx', kind: 'chunk' })
+        .finally(() => {
+          ticks = stop();
+        })
+        .catch((e) => e);
 
-    expect(ticks).toBeGreaterThan(0);
-    expect(error).toBeInstanceOf(FileParseError);
-    expect(['OUT_OF_MEMORY', 'TIMEOUT']).toContain(error.code);
-    expect(runner.stats()).toEqual({ active: 0, queued: 0 });
-    // the next job runs normally on a fresh thread
-    await expect(
-      runner.run({ content: new TextEncoder().encode('fine'), filename: 'a.txt', kind: 'chunk' }),
-    ).resolves.toHaveLength(1);
-  }, 60_000);
+      expect(ticks).toBeGreaterThan(0);
+      expect(error).toBeInstanceOf(FileParseError);
+      expect(error).toMatchObject({ code: 'OUT_OF_MEMORY' });
+      expect(runner.stats()).toEqual({ active: 0, queued: 0 });
+      // the next job runs normally on a fresh process
+      await expect(
+        runner.run({ content: new TextEncoder().encode('fine'), filename: 'a.txt', kind: 'chunk' }),
+      ).resolves.toHaveLength(1);
+    },
+    60_000,
+  );
 
   it('reports a malformed spreadsheet as a failure and leaves the runner usable', async () => {
     const error = await chunkContentInWorker(
@@ -235,7 +238,7 @@ describe('chunking in the parse worker', () => {
       .catch((e) => e);
 
     expect(error).toMatchObject({ code: 'TIMEOUT', name: 'FileParseError' });
-    // The promise only settled after the thread really exited: the slot is back already.
+    // The promise only settled after the child really exited: the slot is back already.
     expect(runner.stats()).toEqual({ active: 0, queued: 0 });
     // The next task takes the freed slot at once. Its own result is not asserted: on a loaded CI
     // runner a fresh worker can need more than this runner's 500ms just to start.
@@ -251,7 +254,7 @@ describe('chunking in the parse worker', () => {
     await next;
   }, 60_000);
 
-  it('gives a chunk job its own scratch directory and removes it once the thread has exited', async () => {
+  it('gives a chunk job its own scratch directory and removes it once the child has exited', async () => {
     const scratchRoot = await mkdtemp(path.join(tmpdir(), 'file-parse-scratch-root-'));
     const previousTmp = process.env.TMPDIR;
     process.env.TMPDIR = scratchRoot;
@@ -269,7 +272,7 @@ describe('chunking in the parse worker', () => {
       expect(chunks.length).toBeGreaterThan(0);
       expect(await readdir(scratchRoot)).toEqual([]);
 
-      // Killed in the middle of the epub: whatever the thread had written is gone with it.
+      // Killed in the middle of the epub: whatever the child had written is gone with it.
       const killed = createFileParseRunner({ parseTimeoutMs: 1, workerPath: () => workerPath });
       const error = await killed
         .run({ content: epub, filename: 'book.epub', kind: 'chunk' })
