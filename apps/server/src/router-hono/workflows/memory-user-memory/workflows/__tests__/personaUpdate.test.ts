@@ -216,6 +216,22 @@ describe('personaUpdateHandler persona writer failures', () => {
   });
 
   it.each([
+    ['a usage-security block', { _responseBody: { reason: 'risk' }, errorType: 403 }],
+    [
+      'the subscription-only gate',
+      { errorType: 403, message: 'Model "x" needs a Plus, Pro or Max subscription.' },
+    ],
+  ])('also skips on an explained 403: %s', async (_label, error) => {
+    mocks.composeWriting.mockRejectedValue({ provider: 'lobehub', ...error });
+
+    await expect(personaUpdateHandler(makeContext(['user-1']) as never)).resolves.toMatchObject({
+      processedUsers: 0,
+      skippedUsers: 1,
+    });
+  });
+
+  it.each([
+    ['a bare 403 without the gate explanation', { errorType: 403, provider: 'lobehub' }],
     ['an upstream 5xx', { errorType: 'ProviderBizError', provider: 'lobehub', status: 502 }],
     ['a timeout', new Error('The operation was aborted due to timeout')],
   ])('keeps %s retryable by failing the step', async (_label, error) => {

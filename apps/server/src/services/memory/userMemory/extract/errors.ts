@@ -89,19 +89,36 @@ export const classifyExtractionError = (message: string): AsyncTaskErrorType | u
 };
 
 /**
- * LobeHub's own refusals of a model call for the user's account: the plan gate (a 403 such as
- * `Model "x" is available on paid plans only` / `needs a Plus, Pro or Max subscription`), an
- * exhausted budget, or a retired model. Retrying the same call minutes later hits the same
- * refusal, so a background job should skip the user instead of failing and being retried.
+ * LobeHub's own refusals of a model call for the user's account: an exhausted budget or a
+ * retired model. Retrying the same call minutes later hits the same refusal.
  */
 const MODEL_ACCESS_REFUSAL_TYPES = new Set<unknown>([
-  ChatErrorType.Forbidden,
   ChatErrorType.FreePlanLimit,
   ChatErrorType.InsufficientBudgetForModel,
   ChatErrorType.LobeHubModelDeprecated,
   ChatErrorType.SubscriptionPlanLimit,
   ChatErrorType.WorkspaceModelRestricted,
 ]);
+
+/** The model gate's messages for a model the user's plan does not include. */
+const PLAN_GATE_MESSAGE =
+  /available on paid plans only|is not included in this plan|needs a Plus, Pro or Max subscription/i;
+
+/**
+ * A 403 counts only with the gate's own evidence: the plan gate names the refused `tier`, the
+ * usage-security gate names a `reason`. A bare 403 lost its explanation upstream, which is a
+ * defect to surface (and retry), not a user state — `normalizeChatMessageError` treats it the
+ * same way.
+ */
+const isExplainedForbidden = (error: Record<string, unknown>) => {
+  const body = error._responseBody as Record<string, unknown> | undefined;
+  if (body && typeof body === 'object') {
+    if (typeof body.tier === 'string' && body.tier) return true;
+    if (typeof body.reason === 'string' && body.reason) return true;
+  }
+
+  return PLAN_GATE_MESSAGE.test(describeError(error));
+};
 
 /**
  * Whether a model runtime error is LobeHub refusing the call for the user's plan, budget or
@@ -114,13 +131,18 @@ const MODEL_ACCESS_REFUSAL_TYPES = new Set<unknown>([
  * - The raw value a model runtime threw; payloads carry `errorType`, other errors do not
  *
  * Returns:
- * - `true` only for a refusal listed in `MODEL_ACCESS_REFUSAL_TYPES`; timeouts, upstream 5xx and
- *   plain `Error`s return `false`
+ * - `true` for a budget / retired-model refusal, or a 403 the model gate explained (plan tier or
+ *   usage-security reason); a bare 403, timeouts, upstream 5xx and plain `Error`s return `false`
  */
 export const isModelAccessRefusal = (error: unknown): boolean => {
   if (!error || typeof error !== 'object') return false;
 
-  return MODEL_ACCESS_REFUSAL_TYPES.has((error as { errorType?: unknown }).errorType);
+  const record = error as Record<string, unknown>;
+  if (MODEL_ACCESS_REFUSAL_TYPES.has(record.errorType)) return true;
+
+  return (
+    String(record.errorType) === String(ChatErrorType.Forbidden) && isExplainedForbidden(record)
+  );
 };
 
 type MemoryExtractionErrorStage = 'extract' | 'persist' | 'retrieval';
