@@ -402,7 +402,7 @@ export const listConnectorToolSyncInputs = async (
     return {
       crudType,
       defaultPermission: resolveConnectorToolPermission(humanIntervention, {
-        askByDefault: connectorToolAsksByDefault(connector, crudType),
+        askByDefault: connectorToolAsksByDefault(connector, crudType === 'read'),
       }),
       description: t.description,
       inputSchema: t.inputSchema as Record<string, unknown>,

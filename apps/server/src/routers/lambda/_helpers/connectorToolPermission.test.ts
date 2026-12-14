@@ -25,22 +25,19 @@ describe('resolveConnectorToolPermission', () => {
 });
 
 describe('connectorToolAsksByDefault', () => {
-  it.each(['write', 'update', 'delete'] as const)(
-    'asks for a user-defined connector %s tool',
-    (crudType) => {
-      expect(connectorToolAsksByDefault({ sourceType: 'custom' }, crudType)).toBe(true);
-    },
-  );
+  it('asks for a user-defined connector tool not named as a read', () => {
+    expect(connectorToolAsksByDefault({ sourceType: 'custom' }, false)).toBe(true);
+  });
 
   it('keeps a user-defined connector read tool on auto', () => {
-    expect(connectorToolAsksByDefault({ sourceType: 'custom' }, 'read')).toBe(false);
+    expect(connectorToolAsksByDefault({ sourceType: 'custom' }, true)).toBe(false);
   });
 
   it("keeps an agent eval's mock connection tools on auto", () => {
     expect(
       connectorToolAsksByDefault(
         { metadata: { agentEval: { datasetId: 'ds_1' } }, sourceType: 'custom' },
-        'write',
+        false,
       ),
     ).toBe(false);
   });
@@ -48,7 +45,7 @@ describe('connectorToolAsksByDefault', () => {
   it.each(['builtin', 'marketplace', null, undefined])(
     'keeps the listing policy for a %s connector',
     (sourceType) => {
-      expect(connectorToolAsksByDefault({ sourceType }, 'write')).toBe(false);
+      expect(connectorToolAsksByDefault({ sourceType }, false)).toBe(false);
     },
   );
 });

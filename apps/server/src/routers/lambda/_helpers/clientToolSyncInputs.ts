@@ -55,7 +55,7 @@ export const toClientToolSyncInputs = async (
       crudType,
       // Applies to new tools only: a synced tool keeps the permission it has
       defaultPermission: resolveConnectorToolPermission(humanIntervention, {
-        askByDefault: !!connector && connectorToolAsksByDefault(connector, crudType),
+        askByDefault: !!connector && connectorToolAsksByDefault(connector, crudType === 'read'),
       }),
       description: t.description,
       inputSchema: t.inputSchema,

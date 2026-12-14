@@ -1,10 +1,6 @@
 import { humanInterventionMayResolveTo } from '@lobechat/const/plugin';
 
-import {
-  ConnectorSourceType,
-  ConnectorToolPermission,
-  type ToolCRUDType,
-} from '@/database/schemas';
+import { ConnectorSourceType, ConnectorToolPermission } from '@/database/schemas';
 
 const APPROVAL_POLICIES = ['required', 'always'] as const;
 
@@ -52,11 +48,12 @@ export function resolveConnectorToolPermission(
  */
 export const connectorToolAsksByDefault = (
   connector: { metadata?: unknown; sourceType?: string | null },
-  crudType: ToolCRUDType,
+  /** Whether the tool is named as a read (`inferCrudType(...) === 'read'`). */
+  isRead: boolean,
 ): boolean =>
   connector.sourceType === ConnectorSourceType.custom &&
   !isAgentEvalConnection(connector.metadata) &&
-  crudType !== 'read';
+  !isRead;
 
 const isAgentEvalConnection = (metadata: unknown): boolean =>
   !!metadata && typeof metadata === 'object' && !!(metadata as Record<string, unknown>).agentEval;
