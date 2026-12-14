@@ -8,20 +8,19 @@ import { auth } from '@/auth';
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorLinkModel } from '@/database/models/connectorLink';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
-import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import { serverDB } from '@/database/server';
 import { appEnv } from '@/envs/app';
 import { LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
 import { assertOIDCUserActive, isOIDCUserInactiveError } from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
-import { assertConnectorMaintainable } from '@/server/routers/lambda/_helpers/connectorManagePolicy';
 import { resolveLinkIdentity } from '@/server/services/connector/identity';
 import {
   discoverConnectorAuthorizationServerMetadata,
   exchangeConnectorCode,
   toClientInformation,
 } from '@/server/services/connector/oauth';
+import { canFinishConnectorOAuth } from '@/server/services/connector/oauthCallbackAccess';
 import {
   consumeConnectorOAuthState,
   saveConnectorOAuthCompletion,
@@ -137,16 +136,6 @@ const resolveCallbackUserId = async (req: NextRequest): Promise<string | null> =
   return session?.user?.id ?? null;
 };
 
-/**
- * The user's current role in the workspace the flow started in: `undefined` for
- * a personal flow, `null` when they are no longer a member.
- */
-const resolveWorkspaceRole = async (userId: string, workspaceId?: string | null) => {
-  if (!workspaceId) return undefined;
-  const member = await new WorkspaceMemberModel(serverDB, userId).getMember(workspaceId, userId);
-  return member?.role ?? null;
-};
-
 const connectorOAuthCallback = async (req: NextRequest) => {
   const searchParams = req.nextUrl.searchParams;
   const code = searchParams.get('code');
@@ -183,9 +172,6 @@ const connectorOAuthCallback = async (req: NextRequest) => {
         'This authorization was started by another LobeHub account. Start it again from your own account.',
       );
     }
-    // Membership can change between starting the authorization and finishing it.
-    const workspaceRole = await resolveWorkspaceRole(userId, payload.workspaceId);
-    if (workspaceRole === null) return renderFailure('workspace_forbidden');
 
     const gateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();
     // Same scope the connector was created in; otherwise a workspace connector
@@ -201,15 +187,14 @@ const connectorOAuthCallback = async (req: NextRequest) => {
     if (!connector) {
       return renderFailure('connector_not_found');
     }
-    // So can the workspace's connector policy: apply it as it stands now, as `startOAuth` did.
-    try {
-      await assertConnectorMaintainable(
-        { serverDB, userId, workspaceId: payload.workspaceId, workspaceRole },
+    if (
+      !(await canFinishConnectorOAuth(serverDB, {
         connector,
-      );
-    } catch (error) {
-      if (error instanceof TRPCError) return renderFailure('workspace_forbidden');
-      throw error;
+        userId,
+        workspaceId: payload.workspaceId,
+      }))
+    ) {
+      return renderFailure('workspace_forbidden');
     }
 
     const oidc = connector.oidcConfig;
