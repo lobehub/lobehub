@@ -212,12 +212,20 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
         },
         removeKnowledgeBase: async (id) => {
           const existing = await knowledgeBaseModel.findById(id);
-          if (!existing) throw new Error(`Knowledge base "${id}" not found.`);
+          if (!existing) {
+            throw new TRPCError({
+              code: 'NOT_FOUND',
+              message: `Knowledge base "${id}" not found.`,
+            });
+          }
           // A dedicated space follows its agent or project; it is never removed on its own.
           if (
             (DEDICATED_KNOWLEDGE_BASE_TYPES as readonly (string | null)[]).includes(existing.type)
           ) {
-            throw new Error('This knowledge base belongs to an agent or project.');
+            throw new TRPCError({
+              code: 'FORBIDDEN',
+              message: 'This knowledge base belongs to an agent or project.',
+            });
           }
           await assertKnowledgeBaseBrowsable(accessCtx, id);
           await knowledgeBaseModel.deleteWithFiles(id);
