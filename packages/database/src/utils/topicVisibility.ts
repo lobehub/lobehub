@@ -1,6 +1,6 @@
 import { type AnyColumn, isNull, ne, or, sql } from 'drizzle-orm';
 
-import { agents, chatGroups, topics } from '../schemas';
+import { topics } from '../schemas';
 import { normalizeWorkspaceId } from './workspace';
 
 /**
@@ -35,27 +35,36 @@ export const notChannelTopic = () =>
 export const notChannelTopicRef = (topicIdColumn: AnyColumn) =>
   sql`NOT EXISTS (SELECT 1 FROM ${topics} WHERE ${sql.raw('"topics"."id"')} = ${topicIdColumn} AND ${sql.raw('"topics"."trigger"')} = ${CHANNEL_TOPIC_TRIGGER})`;
 
-/**
- * A private agent or group of someone else that owns the topic. Inner column names are fixed for
- * the same alias reason as {@link hasLiveParentTopic}.
- */
-const othersPrivateParent = (
-  table: typeof agents | typeof chatGroups,
-  name: 'agents' | 'chat_groups',
-  parentColumn: 'agent_id' | 'group_id',
-  scope: { userId: string; workspaceId: string },
-) =>
-  sql`EXISTS (SELECT 1 FROM ${table} WHERE ${sql.raw(`"${name}"."id" = "topics"."${parentColumn}"`)} AND ${sql.raw(`"${name}"."workspace_id"`)} = ${scope.workspaceId} AND ${sql.raw(`"${name}"."visibility"`)} = 'private' AND ${sql.raw(`"${name}"."user_id"`)} <> ${scope.userId})`;
+interface Viewer {
+  userId: string;
+  workspaceId: string;
+}
 
 /**
- * Someone else's private group that the topic's agent belongs to as a virtual (group-owned)
- * member. The guard reads it through `getWorkspaceAgentParentGroupIds`, so a topic with no
- * `group_id` still follows the group its agent was generated for, even when that agent itself
- * stayed public after the group was made private. The inner tables are aliased so the outer
- * query's own `agents` / `chat_groups` joins cannot capture their columns.
+ * Someone else's private agent `agentId` (a fixed SQL column reference) in this workspace. Unlike
+ * the guard, which skips a trashed parent, a trashed private parent still hides its topics:
+ * hiding more never fails the list, and trashing must not expose a private conversation. The
+ * inner tables of these helpers are aliased so the outer query's own `agents` / `chat_groups`
+ * joins cannot capture their columns, for the same reason as {@link hasLiveParentTopic}.
  */
-const othersPrivateVirtualParentGroup = (scope: { userId: string; workspaceId: string }) =>
-  sql`EXISTS (SELECT 1 FROM ${sql.raw('"chat_groups_agents" "vpg_link" JOIN "agents" "vpg_agent" ON "vpg_agent"."id" = "vpg_link"."agent_id" JOIN "chat_groups" "vpg_group" ON "vpg_group"."id" = "vpg_link"."chat_group_id" WHERE "vpg_link"."agent_id" = "topics"."agent_id" AND "vpg_link"."workspace_id"')} = ${scope.workspaceId} AND ${sql.raw('"vpg_agent"."virtual" = true AND "vpg_agent"."is_deleted" IS NOT TRUE AND "vpg_group"."workspace_id"')} = ${scope.workspaceId} AND ${sql.raw(`"vpg_group"."visibility" = 'private' AND "vpg_group"."user_id"`)} <> ${scope.userId})`;
+const othersPrivateAgent = (agentId: string, viewer: Viewer) =>
+  sql`EXISTS (SELECT 1 FROM ${sql.raw(`"agents" "pa_agent" WHERE "pa_agent"."id" = ${agentId} AND "pa_agent"."workspace_id"`)} = ${viewer.workspaceId} AND ${sql.raw(`"pa_agent"."visibility" = 'private' AND "pa_agent"."user_id"`)} <> ${viewer.userId})`;
+
+/** Someone else's private group that owns the topic directly. */
+const othersPrivateGroup = (viewer: Viewer) =>
+  sql`EXISTS (SELECT 1 FROM ${sql.raw(`"chat_groups" "pg_group" WHERE "pg_group"."id" = "topics"."group_id" AND "pg_group"."workspace_id"`)} = ${viewer.workspaceId} AND ${sql.raw(`"pg_group"."visibility" = 'private' AND "pg_group"."user_id"`)} <> ${viewer.userId})`;
+
+/**
+ * Someone else's private group that `agentId` belongs to as a live virtual (group-owned) member,
+ * as `getWorkspaceAgentParentGroupIds` reads it for the guard. A group made private keeps its
+ * virtual members public and their topics carry no `group_id`, yet the guard still follows them.
+ */
+const othersPrivateVirtualParentGroup = (agentId: string, viewer: Viewer) =>
+  sql`EXISTS (SELECT 1 FROM ${sql.raw(`"chat_groups_agents" "vpg_link" JOIN "agents" "vpg_agent" ON "vpg_agent"."id" = "vpg_link"."agent_id" JOIN "chat_groups" "vpg_group" ON "vpg_group"."id" = "vpg_link"."chat_group_id" WHERE "vpg_link"."agent_id" = ${agentId} AND "vpg_link"."workspace_id"`)} = ${viewer.workspaceId} AND ${sql.raw('"vpg_agent"."virtual" = true AND "vpg_agent"."is_deleted" IS NOT TRUE AND "vpg_group"."workspace_id"')} = ${viewer.workspaceId} AND ${sql.raw(`"vpg_group"."visibility" = 'private' AND "vpg_group"."user_id"`)} <> ${viewer.userId})`;
+
+/** An agent the guard checks for the topic that the viewer cannot see: itself or its group. */
+const hidesTopic = (agentId: string, viewer: Viewer) =>
+  sql`(${othersPrivateAgent(agentId, viewer)} OR ${othersPrivateVirtualParentGroup(agentId, viewer)})`;
 
 /**
  * Keep a workspace topic only when its agent and group let the caller view it. A topic whose own
@@ -63,14 +72,16 @@ const othersPrivateVirtualParentGroup = (scope: { userId: string; workspaceId: s
  * group hides it; a topic with its own visibility is decided by that alone, which
  * `buildWorkspaceWhere(scope, topics)` already applies. This is the visibility half of the
  * server's topic view guard (`assertCanViewTopicTargets`): a listing that ANDs it drops a hidden
- * topic instead of handing it to the guard, which refuses the whole list for one row. Like the
- * guard, the group side covers both the topic's own group and the group its agent is a virtual
- * member of. The guard's role checks stay with the guard. Personal scope has no visibility, so it
- * returns `undefined` there.
+ * topic instead of handing it to the guard, which refuses the whole list for one row. It checks
+ * what the guard checks: the topic's group, and its agent together with the groups that agent is
+ * a virtual member of. A legacy topic with neither agent nor group resolves its agents through
+ * `agents_to_sessions`, as the guard does. The guard's role checks stay with the guard. Personal
+ * scope has no visibility, so it returns `undefined` there.
  */
 export const topicParentsVisibleTo = (scope: { userId: string; workspaceId?: string | null }) => {
   const workspaceId = normalizeWorkspaceId(scope.workspaceId);
   if (!workspaceId) return undefined;
   const viewer = { userId: scope.userId, workspaceId };
-  return sql`(${sql.raw('"topics"."visibility"')} IS NOT NULL OR (NOT ${othersPrivateParent(agents, 'agents', 'agent_id', viewer)} AND NOT ${othersPrivateParent(chatGroups, 'chat_groups', 'group_id', viewer)} AND NOT ${othersPrivateVirtualParentGroup(viewer)}))`;
+  const sessionAgentHides = sql`EXISTS (SELECT 1 FROM ${sql.raw('"agents_to_sessions" "ses_link" WHERE "topics"."agent_id" IS NULL AND "topics"."group_id" IS NULL AND "ses_link"."session_id" = "topics"."session_id"')} AND ${hidesTopic('"ses_link"."agent_id"', viewer)})`;
+  return sql`(${sql.raw('"topics"."visibility"')} IS NOT NULL OR (NOT ${othersPrivateGroup(viewer)} AND NOT ${hidesTopic('"topics"."agent_id"', viewer)} AND NOT ${sessionAgentHides}))`;
 };

@@ -3,7 +3,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../core/getTestDB';
 import { deleteTestUsers } from '../../core/testCleanup';
 import { ProjectRepository } from '../../repositories/project';
-import { agents, chatGroups, chatGroupsAgents, topics, users, workspaces } from '../../schemas';
+import {
+  agents,
+  agentsToSessions,
+  chatGroups,
+  chatGroupsAgents,
+  sessions,
+  topics,
+  users,
+  workspaces,
+} from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import type { CreateProjectInput } from '../project';
 import { ProjectModel } from '../project';
@@ -143,6 +152,63 @@ describe('ProjectModel.listTopics visibility', () => {
     expect(await ids(new ProjectModel(serverDB, userId, workspaceId))).toEqual([
       'linked-agent-topic',
       'virtual-member-topic',
+    ]);
+  });
+
+  // A legacy topic with only a session id is resolved to its agents through `agents_to_sessions`
+  // by the guard, so the listing must resolve it the same way.
+  it("leaves a legacy session-only conversation of another member's private agent out", async () => {
+    const workspaceId = 'project-topics-session-parent-workspace';
+    await serverDB.insert(workspaces).values({
+      id: workspaceId,
+      name: 'Session parent workspace',
+      primaryOwnerId: userId,
+      slug: workspaceId,
+    });
+    const project = await createProject(new ProjectRepository(serverDB, userId, workspaceId), {
+      name: 'Shared',
+      visibility: 'public',
+    });
+    const [sharedAgent, privateAgent] = await serverDB
+      .insert(agents)
+      .values([
+        { title: 'Shared agent', userId, visibility: 'public', workspaceId },
+        { title: 'Private agent', userId, visibility: 'private', workspaceId },
+      ])
+      .returning();
+    const [sharedSession, privateSession] = await serverDB
+      .insert(sessions)
+      .values([
+        { userId, workspaceId },
+        { userId, workspaceId },
+      ])
+      .returning();
+    await serverDB.insert(agentsToSessions).values([
+      { agentId: sharedAgent.id, sessionId: sharedSession.id, userId, workspaceId },
+      { agentId: privateAgent.id, sessionId: privateSession.id, userId, workspaceId },
+    ]);
+    await serverDB.insert(topics).values(
+      [
+        ['shared-session-topic', sharedSession.id],
+        ['private-session-topic', privateSession.id],
+      ].map(([id, sessionId]) => ({
+        id,
+        projectId: project.id,
+        sessionId,
+        title: id,
+        userId,
+        workspaceId,
+      })),
+    );
+    const ids = async (m: ProjectModel) =>
+      (await m.listTopics(project.id)).map((row) => row.id).toSorted();
+
+    expect(await ids(new ProjectModel(serverDB, otherUserId, workspaceId))).toEqual([
+      'shared-session-topic',
+    ]);
+    expect(await ids(new ProjectModel(serverDB, userId, workspaceId))).toEqual([
+      'private-session-topic',
+      'shared-session-topic',
     ]);
   });
 });
