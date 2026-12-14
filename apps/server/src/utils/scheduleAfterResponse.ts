@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import debug from 'debug';
-import { after as nextAfter } from 'next/server';
+
+import { afterResponse } from './requestScope';
 
 const log = debug('lobe-server:schedule-after-response');
 
@@ -20,14 +21,7 @@ const runWork = async (work: ScheduleAfterResponseWork) => {
  * to running it immediately when there is no host that supports this.
  */
 const scheduleOnHost = (work: () => Promise<void>): void => {
-  try {
-    nextAfter(work);
-    return;
-  } catch (error) {
-    log('after() unavailable outside a request scope, running inline: %O', error);
-  }
-
-  void work();
+  afterResponse(work);
 };
 
 /**
@@ -48,12 +42,7 @@ export const holdUntilSettled = (promise: Promise<unknown>): void => {
     () => undefined,
   );
 
-  try {
-    nextAfter(settled);
-  } catch (error) {
-    // Outside a request scope.
-    log('after() unavailable outside a request scope, not holding the process: %O', error);
-  }
+  afterResponse(settled);
 };
 
 interface ScheduledWorkScope {

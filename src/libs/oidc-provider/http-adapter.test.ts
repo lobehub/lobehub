@@ -3,9 +3,10 @@
  */
 import type { Readable } from 'node:stream';
 
-import type { NextRequest } from 'next/server';
 import type { SelectiveBodyContext } from 'oidc-provider/lib/shared/selective_body.js';
 import { describe, expect, it, vi } from 'vitest';
+
+import type { RouteRequest } from '@/server/utils/routeRequest';
 
 vi.mock('debug', () => ({
   default: () => vi.fn(),
@@ -20,10 +21,6 @@ vi.mock('@/envs/app', () => ({
 const auth = vi.hoisted(() => ({ OIDC_ISSUER_ORIGIN: undefined as string | undefined }));
 
 vi.mock('@/envs/auth', () => ({ authEnv: auth }));
-
-vi.mock('next/headers', () => ({
-  cookies: vi.fn(),
-}));
 
 const readStream = async (stream: Readable) => {
   const chunks: Buffer[] = [];
@@ -55,7 +52,7 @@ describe('OIDC HTTP adapter', () => {
     it('hands discovery to the provider route it hardcodes', async () => {
       const request = new Request(
         'https://example.com/oidc/.well-known/openid-configuration',
-      ) as unknown as NextRequest;
+      ) as unknown as RouteRequest;
 
       const { createNodeRequest } = await import('./http-adapter');
       const nodeRequest = await createNodeRequest(request);
@@ -67,7 +64,7 @@ describe('OIDC HTTP adapter', () => {
       const { createNodeRequest } = await import('./http-adapter');
 
       for (const path of ['/oidc/jwks', '/oidc/me', '/oidc/auth', '/oidc/token']) {
-        const request = new Request(`https://example.com${path}`) as unknown as NextRequest;
+        const request = new Request(`https://example.com${path}`) as unknown as RouteRequest;
         const nodeRequest = await createNodeRequest(request);
 
         expect(nodeRequest.url).toBe(path);
@@ -82,7 +79,7 @@ describe('OIDC HTTP adapter', () => {
           'x-forwarded-proto': 'http',
         },
         method: 'POST',
-      }) as unknown as NextRequest;
+      }) as unknown as RouteRequest;
 
       const { createNodeRequest } = await import('./http-adapter');
       const nodeRequest = await createNodeRequest(request);
@@ -100,7 +97,7 @@ describe('OIDC HTTP adapter', () => {
         const request = new Request('https://example.com/oidc/token', {
           headers: { host: 'example.com' },
           method: 'POST',
-        }) as unknown as NextRequest;
+        }) as unknown as RouteRequest;
 
         const { createNodeRequest } = await import('./http-adapter');
         const nodeRequest = await createNodeRequest(request);
@@ -172,7 +169,7 @@ describe('OIDC HTTP adapter', () => {
           'x-forwarded-for': '203.0.113.10',
         },
         method: 'POST',
-      }) as unknown as NextRequest;
+      }) as unknown as RouteRequest;
 
       const { createNodeRequest } = await import('./http-adapter');
       const nodeRequest = await createNodeRequest(request);
@@ -202,7 +199,7 @@ describe('OIDC HTTP adapter', () => {
           'content-type': 'application/x-www-form-urlencoded',
         },
         method: 'POST',
-      }) as unknown as NextRequest;
+      }) as unknown as RouteRequest;
 
       const { createNodeRequest } = await import('./http-adapter');
       const { urlencoded } = await import('oidc-provider/lib/shared/selective_body.js');
@@ -236,7 +233,7 @@ describe('OIDC HTTP adapter', () => {
         headers: new Headers({ 'content-length': '0' }),
         method: 'POST',
         url: 'https://example.com/oidc/token',
-      } as unknown as NextRequest;
+      } as unknown as RouteRequest;
 
       const { createNodeRequest } = await import('./http-adapter');
       const nodeRequest = await createNodeRequest(request);

@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 
 import type { Hono } from 'hono';
 
-import { drainAfterTasks } from './next-compat/context';
+import { drainAfterTasks } from '../utils/requestScope';
 
 const DEFAULT_PORT = 3011;
 

@@ -7,7 +7,7 @@ import type { Plugin } from 'vite';
 import { defineConfig } from 'vite';
 
 import { honoNativeExternals } from './honoExternals';
-import { honoServerAlias, honoServerDedupe, honoServerPlugins } from './viteNodeServer.config';
+import { honoServerDedupe, honoServerPlugins } from './viteNodeServer.config';
 
 const serverRoot = fileURLToPath(new URL('.', import.meta.url));
 const outDir = path.join(serverRoot, 'dist');
@@ -84,7 +84,6 @@ export default defineConfig({
   define: { __dirname: 'import.meta.dirname', __filename: 'import.meta.filename' },
   plugins: [spaTemplatesPlugin, ...honoServerPlugins(), pdfkitFontsPlugin],
   resolve: {
-    alias: honoServerAlias,
     dedupe: honoServerDedupe,
   },
   root: serverRoot,

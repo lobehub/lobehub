@@ -1,8 +1,7 @@
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { nextCompat } from './next-compat/context';
-import { after } from './next-compat/server';
+import { afterResponse as after, requestScope } from '../utils/requestScope';
 import { createStandaloneServer, resolveStandaloneOptions } from './standaloneServer';
 
 const baseOptions = {
@@ -81,7 +80,7 @@ describe('createStandaloneServer', () => {
   it('close() waits for after() tasks scheduled by finished requests', async () => {
     let release!: () => void;
     let finished = false;
-    const app = new Hono().use('*', nextCompat()).get('/work', (c) => {
+    const app = new Hono().use('*', requestScope()).get('/work', (c) => {
       after(
         new Promise<void>((resolve) => {
           release = () => {
@@ -107,7 +106,7 @@ describe('createStandaloneServer', () => {
   });
 
   it('close() gives up after the shutdown timeout', async () => {
-    const app = new Hono().use('*', nextCompat()).get('/stuck', (c) => {
+    const app = new Hono().use('*', requestScope()).get('/stuck', (c) => {
       after(new Promise<void>(() => {}));
       return c.text('queued');
     });

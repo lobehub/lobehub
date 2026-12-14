@@ -2,11 +2,11 @@ import { type IncomingMessage, type ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 
 import debug from 'debug';
-import { cookies } from 'next/headers';
 import urlJoin from 'url-join';
 
 import { appEnv } from '@/envs/app';
 import { OIDC_DISCOVERY_PATH } from '@/libs/oidc-provider/routes';
+import { requestCookies } from '@/server/utils/requestScope';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
 import { setRequestIssuer } from './grantIssuer';
@@ -271,11 +271,8 @@ export const createContextForInteractionDetails = async (
   const protocol = parsedUrl.protocol.replace(':', '');
 
   // 1. Get real cookies
-  const cookieStore = await cookies();
-  const realCookies: Record<string, string> = {};
-  cookieStore.getAll().forEach((cookie) => {
-    realCookies[cookie.name] = cookie.value;
-  });
+  const cookieStore = requestCookies();
+  const realCookies = Object.fromEntries(cookieStore);
   log('Real cookies found: %o', Object.keys(realCookies));
 
   // Specifically check for interaction session cookie
@@ -311,8 +308,8 @@ export const createContextForInteractionDetails = async (
   const mockNextRequest = {
     cookies: {
       // Simulate NextRequestCookies interface
-      get: (name: string) => cookieStore.get(name)?.value,
-      getAll: () => cookieStore.getAll(),
+      get: (name: string) => cookieStore.get(name),
+      getAll: () => [...cookieStore].map(([name, value]) => ({ name, value })),
       has: (name: string) => cookieStore.has(name),
     },
     geo: {},

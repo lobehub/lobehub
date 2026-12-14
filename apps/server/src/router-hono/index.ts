@@ -2,13 +2,13 @@ import './polyfills';
 
 import { Hono } from 'hono';
 
+import { requestScope } from '../utils/requestScope';
 import acceptanceReview from './acceptance-review';
 import agent from './agent';
 import composio from './composio';
 import device from './device';
 import devtools from './devtools';
 import { compileRouteModules, fileRoutes, type RouteModule } from './fileRoutes';
-import { nextCompat } from './next-compat/context';
 import { oidcSignInGate } from './oidcSignInGate';
 import spa from './spa';
 import { siteRules } from './spa/siteRules';
@@ -21,7 +21,7 @@ import workflows from './workflows';
 
 const app = new Hono();
 
-app.use('*', nextCompat());
+app.use('*', requestScope());
 app.use('*', siteRules());
 
 app.get('/health', (c) =>

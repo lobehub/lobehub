@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { cookies } from 'next/headers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_LANG } from '@/const/locale';
@@ -43,10 +42,6 @@ vi.mock('@/utils/i18n/loadI18nNamespaceModule', () => ({
   }),
 }));
 
-vi.mock('next/headers', () => ({
-  cookies: vi.fn(),
-}));
-
 vi.mock('@/const/locale', () => ({
   DEFAULT_LANG: 'en-US',
   LOBE_LOCALE_COOKIE: 'LOBE_LOCALE',
@@ -61,13 +56,8 @@ vi.mock('@/utils/env', () => ({
 }));
 
 describe('getLocale', () => {
-  const mockCookieStore = {
-    get: vi.fn(),
-  };
-
   beforeEach(() => {
     vi.clearAllMocks();
-    (cookies as any).mockReturnValue(mockCookieStore);
   });
 
   it('should return the provided locale if hl is specified', async () => {
@@ -77,7 +67,6 @@ describe('getLocale', () => {
   });
 
   it('should return DEFAULT_LANG if no cookie is set', async () => {
-    mockCookieStore.get.mockReturnValue(undefined);
     const result = await getLocale();
     expect(result).toBe(DEFAULT_LANG);
   });
