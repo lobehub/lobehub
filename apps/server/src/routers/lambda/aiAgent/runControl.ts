@@ -148,6 +148,7 @@ export const runControlRouter = router({
         await assertCanControlOperation({
           db: ctx.serverDB,
           operationId,
+          topicId,
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,
         });

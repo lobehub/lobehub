@@ -92,15 +92,18 @@ const operationNotFound = () =>
  * approval): the id alone must not let a caller steer someone else's run.
  *
  * Allowed: the user who started the operation, or — for a workspace run — a
- * member of the SAME workspace with `use` access to its agent (agent-less
- * workspace rows fall through, like {@link assertCanUseOperationAgent}).
+ * member of the SAME workspace with `use` access to its agent. A teammate's
+ * workspace run with no agent (e.g. the agent was deleted) has nothing to
+ * check `use` against, so only its starter may control it.
  * The initial operation insert is non-fatal, so a live run may only exist in
  * runtime metadata; its starter is then the only one allowed. An id known to
  * neither side is left to the endpoint only for a stop (`requireKnownOperation`
  * unset): stopping nothing is harmless, keeps retried stops idempotent, and
  * still reaches a device-hosted run whose row insert failed (those keep no
- * runtime metadata). Resume and start queue work that runs later, so they fail
- * closed instead. A runtime read that fails is an error for every caller,
+ * runtime metadata). Such a stop still finds that run through the topic's
+ * `runningOperation` marker, and a workspace topic is visible to every member,
+ * so a `topicId` sent with it must pass the conversation `use` check first.
+ * Resume and start queue work that runs later, so they fail closed instead. A runtime read that fails is an error for every caller,
  * never an unknown id.
  * Everything else resolves as NOT_FOUND so the endpoint does not confirm
  * which ids exist.
@@ -115,10 +118,12 @@ export const assertCanControlOperation = async (params: {
   operationId: string;
   /** Reject an id found neither in the database nor in runtime metadata. */
   requireKnownOperation?: boolean;
+  /** The conversation the caller names alongside the id (a stop's device route). */
+  topicId?: string | null;
   userId: string;
   workspaceId?: string | null;
 }) => {
-  const { db, operationId, requireKnownOperation, userId, workspaceId } = params;
+  const { db, operationId, requireKnownOperation, topicId, userId, workspaceId } = params;
 
   const [row] = await db
     .select({
@@ -138,7 +143,7 @@ export const assertCanControlOperation = async (params: {
     if (!row.workspaceId || !workspaceId || row.workspaceId !== workspaceId) {
       throw operationNotFound();
     }
-    if (!row.agentId) return;
+    if (!row.agentId) throw operationNotFound();
     await assertCanUseWorkspaceAgent({ agentId: row.agentId, db, userId, workspaceId });
     return;
   }
@@ -151,6 +156,7 @@ export const assertCanControlOperation = async (params: {
   if (metadata?.streamOwnerUserId) throw operationNotFound();
   if (!metadata?.userId) {
     if (requireKnownOperation) throw operationNotFound();
+    await assertCanUseAgentRunConversation({ db, topicId, userId, workspaceId });
     return;
   }
   if (metadata.userId !== userId) throw operationNotFound();
