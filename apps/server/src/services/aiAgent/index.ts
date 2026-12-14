@@ -446,8 +446,9 @@ export class AiAgentService {
         // is the only place an `afterToolCall` policy can see its answer.
         controlCompletedToolResult: (input) =>
           this.agentRuntimeService.controlCompletedToolResult(input),
+        findParkedToolMessageId: (operationId, toolCallId) =>
+          this.agentRuntimeService.findParkedToolMessageId(operationId, toolCallId),
         messageModel: this.messageModel,
-        serverDB: this.db,
         tryResumeParentFromAsyncTool: (resumeParams, options) =>
           this.agentRuntimeService.tryResumeParentFromAsyncTool(resumeParams, options),
       },

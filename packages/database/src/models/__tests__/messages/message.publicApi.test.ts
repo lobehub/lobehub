@@ -51,6 +51,7 @@ const PUBLIC_INSTANCE_METHODS = [
   'findLatestAssistantMessageByThread',
   'findLatestPluginStateInTopic',
   'findMessagePlugin',
+  'findMessagePluginByToolCallId',
   'findMessageQueriesById',
   'findShareVisitorMessageIds',
   'findToolMessageIdByToolCallId',

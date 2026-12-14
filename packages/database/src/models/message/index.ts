@@ -96,6 +96,7 @@ export class MessageModel {
   listMessagePluginsByIds: MessagePluginStore['listMessagePluginsByIds'];
   getInterventionSnapshot: MessagePluginStore['getInterventionSnapshot'];
   findToolMessageIdByToolCallId: MessagePluginStore['findToolMessageIdByToolCallId'];
+  findMessagePluginByToolCallId: MessagePluginStore['findMessagePluginByToolCallId'];
 
   updateToolMessage: MessageToolMutations['updateToolMessage'];
   updateToolArguments: MessageToolMutations['updateToolArguments'];
@@ -221,6 +222,7 @@ export class MessageModel {
     this.listMessagePluginsByIds = plugins.listMessagePluginsByIds;
     this.getInterventionSnapshot = plugins.getInterventionSnapshot;
     this.findToolMessageIdByToolCallId = plugins.findToolMessageIdByToolCallId;
+    this.findMessagePluginByToolCallId = plugins.findMessagePluginByToolCallId;
     this.updateToolMessage = tools.updateToolMessage;
     this.updateToolArguments = tools.updateToolArguments;
     this.listBackgroundSubAgentCalls = backgroundSubAgents.listBackgroundSubAgentCalls;

@@ -120,6 +120,20 @@ describe('deviceToolCompletion', () => {
     expect(res.status).toBe(503);
   });
 
+  it('rejects a completion whose tool message is gone so the device stops resending', async () => {
+    mockCompleteDeferredShell.mockResolvedValueOnce({
+      handled: false,
+      reason: 'placeholder_gone',
+    });
+
+    const res = await deviceToolCompletion(buildContext(completion));
+
+    // 4xx → the gateway answers `rejected`; a 5xx kept the device retrying a
+    // write that can never land.
+    expect(res.status).toBe(404);
+    await expect(res.json()).resolves.toMatchObject({ reason: 'placeholder_gone' });
+  });
+
   it('acknowledges a completion for a call that was never parked', async () => {
     mockCompleteDeferredShell.mockResolvedValueOnce({
       handled: false,
