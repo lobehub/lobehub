@@ -90,3 +90,29 @@ describe('agentOwnedSkillActions.syncSkillChange', () => {
     ).toEqual([skill]);
   });
 });
+
+describe('agentOwnedSkillActions.deleteSkill', () => {
+  it('deletes the skill and drops it from the agent list', async () => {
+    const remove = vi
+      .spyOn(agentSkillService, 'deleteAgentOwned')
+      .mockResolvedValue({ success: true });
+    vi.spyOn(agentSkillService, 'listAgentOwned').mockResolvedValue([]);
+
+    await act(() => agentOwnedSkillActions.deleteSkill({ agentId: AGENT_ID, skillId: skill.id }));
+
+    expect(remove).toHaveBeenCalledWith({ agentId: AGENT_ID, id: skill.id });
+    expect(
+      agentOwnedSkillSelectors.getSkillList(AGENT_ID)(useAgentOwnedSkillStore.getState()),
+    ).toEqual([]);
+  });
+
+  it('rethrows a failed delete without refetching', async () => {
+    vi.spyOn(agentSkillService, 'deleteAgentOwned').mockRejectedValue(new Error('forbidden'));
+    const list = vi.spyOn(agentSkillService, 'listAgentOwned');
+
+    await expect(
+      agentOwnedSkillActions.deleteSkill({ agentId: AGENT_ID, skillId: skill.id }),
+    ).rejects.toThrow('forbidden');
+    expect(list).not.toHaveBeenCalled();
+  });
+});

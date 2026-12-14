@@ -360,10 +360,16 @@ export default {
   'agentNotFound.descPersonal': 'It may have been deleted, or the link is wrong.',
   'agentNotFound.title': "This agent doesn't exist or you don't have access",
   'agentNotFound.viewAgents': 'View all agents',
+  'agentOwnedSkill.action.delete': 'Delete',
   'agentOwnedSkill.action.details': 'View details',
   'agentOwnedSkill.action.more': 'More actions',
   'agentOwnedSkill.action.preview': 'Preview',
   'agentOwnedSkill.action.promote': 'Add to library',
+  'agentOwnedSkill.delete.content':
+    'The skill and its version history are removed from this agent. This cannot be undone.',
+  'agentOwnedSkill.delete.error': "Couldn't delete the skill. Try again.",
+  'agentOwnedSkill.delete.success': '“{{name}}” deleted',
+  'agentOwnedSkill.delete.title': 'Delete “{{name}}”?',
   'agentOwnedSkill.detail.backToContent': 'Back to content',
   'agentOwnedSkill.detail.notFound':
     'This skill no longer belongs to this agent. It may have been deleted or added to the library.',

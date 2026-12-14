@@ -134,6 +134,11 @@ class AgentSkillService {
     return lambdaClient.agentSkills.getAgentOwned.query(params);
   }
 
+  /** Deletes one of an agent's own skills, with its version history. */
+  deleteAgentOwned(params: { agentId: string; id: string }) {
+    return lambdaClient.agentSkills.deleteAgentOwned.mutate(params);
+  }
+
   /** Moves an agent's own skill into the library; the agent stays bound to it. */
   promoteAgentOwned(params: { agentId: string; id: string; visibility: SkillVisibility }) {
     return lambdaClient.agentSkills.promoteAgentOwned.mutate(params);
