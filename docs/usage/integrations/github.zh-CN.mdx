@@ -87,12 +87,12 @@ LobeHub 可以在关联的 Pull Request 下留一条评论，附上对应验收�
 | `GITHUB_APP_CLIENT_ID`      | 是  | 应用的 Client ID                          |
 | `GITHUB_APP_CLIENT_SECRET`  | 是  | 应用的 Client Secret                      |
 
-请务必设置 Client ID 和 Secret。LobeHub 用它们确认发起连接的人确实能访问这个安装；不设置时会跳过这一校验。
+LobeHub 用 Client ID 和 Secret 确认发起连接的人确实能访问这个安装。不设置时，「连接账号」无法完成安装的连接。
 
 在 GitHub App 设置中填写以下地址（把 `<APP_URL>` 换成你的 LobeHub 地址）：
 
 - **Webhook URL**：`<APP_URL>/api/webhooks/github`
 - **Setup URL**：`<APP_URL>/api/webhooks/github/setup`
-- **Callback URL**：`<APP_URL>/api/webhooks/github/oauth/callback`，并开启 **Request user authorization (OAuth) during installation**
+- **Callback URL**：`<APP_URL>/api/webhooks/github/oauth/callback`，并开启 **Request user authorization (OAuth) during installation**。如果应用配置了多个 Callback URL，请把这一个放在第一位：GitHub 返回时没有带授权的话，LobeHub 会请求授权，GitHub 授权后会跳回第一个 Callback URL。
 
 授予以下仓库权限：**Pull requests**（读写）、**Checks**（只读）、**Commit statuses**（只读）、**Actions**（只读）、**Contents**（只读）。订阅 **Pull request**、**Pull request review**、**Pull request review comment**、**Check run** 和 **Status** 事件。
