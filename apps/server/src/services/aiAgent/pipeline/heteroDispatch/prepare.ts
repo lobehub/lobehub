@@ -362,7 +362,6 @@ export const prepareHeteroRun = async (
   const baseSystemContext = joinSystemContext(
     shareGate ? shareVisitorContextPrompt : undefined,
     providerContext,
-    expertiseContext,
     projectContext,
     viewedTaskContext,
     viewedGoalContext,
@@ -378,19 +377,25 @@ export const prepareHeteroRun = async (
   const agentSystemContext = shareGate
     ? baseSystemContext
     : withConversationGoalPrompt(baseSystemContext, prompt);
+  // Learned expertise opens only a session that starts fresh (like the
+  // recovery history): a resumed CLI session keeps the copy its first turn
+  // received, so sending it every turn would stack one copy per turn in the
+  // session and send it twice in a resumed run's payload.
   const systemContext = buildCloudHeteroContext({
     agentSystemContext,
     conversationHistory: resumeSessionId ? undefined : conversationHistory,
+    expertiseContext: resumeSessionId ? undefined : expertiseContext,
     githubToken,
     repos: topicRepos,
     sandbox: sandboxPlacement,
     unansweredUserTurns,
   });
   const resumeFallbackSystemContext =
-    resumeSessionId && conversationHistory
+    resumeSessionId && (conversationHistory || expertiseContext)
       ? buildCloudHeteroContext({
           agentSystemContext,
           conversationHistory,
+          expertiseContext,
           githubToken,
           repos: topicRepos,
           sandbox: sandboxPlacement,
@@ -472,6 +477,7 @@ export const prepareHeteroRun = async (
   return {
     agentSystemContext,
     conversationHistory,
+    expertiseContext,
     heteroExecArgs,
     heteroParams,
     resumeSessionId,

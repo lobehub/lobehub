@@ -460,8 +460,8 @@ describe('prepareHeteroRun — overlapping reads', () => {
         shareGate: undefined,
         trigger: 'chat',
       });
-      // `agentSystemContext` is what the device dispatch builds its context from.
-      expect(prepared.agentSystemContext).toContain(expertise);
+      // The device dispatch builds its own context from this.
+      expect(prepared.expertiseContext).toBe(expertise);
       const systemContext = prepared.heteroParams.systemContext as string;
       expect(systemContext).toContain(expertise);
       expect(systemContext.indexOf('Agent rules first.')).toBeLessThan(
@@ -484,6 +484,20 @@ describe('prepareHeteroRun — overlapping reads', () => {
         deps,
         expect.objectContaining({ agentId: 'agent-reviewed' }),
       );
+    });
+
+    // A resumed CLI session kept the block its first turn received: another
+    // copy every turn would stack up in the session and double the payload.
+    it('leaves a resumed session to the copy it already has, and keeps it for the fresh fallback', async () => {
+      const deps = settleReads();
+      mocks.getResumeSessionId.mockResolvedValue('cc-sess');
+      mocks.buildHeteroExpertiseContext.mockResolvedValue(expertise);
+
+      const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox);
+
+      expect(prepared.heteroParams.systemContext ?? '').not.toContain('<expertise>');
+      const fallback = prepared.heteroParams.resumeFallbackSystemContext as string;
+      expect(fallback.split('<expertise>')).toHaveLength(2);
     });
 
     it('dispatches without the block when there is no expertise to inject', async () => {

@@ -140,6 +140,7 @@ export const dispatchToCliDevice = async (
   const {
     agentSystemContext,
     conversationHistory,
+    expertiseContext,
     heteroExecArgs,
     heteroParams,
     resumeSessionId,
@@ -390,16 +391,19 @@ export const dispatchToCliDevice = async (
     ...uncommittedContext,
     agentSystemContext,
     conversationHistory: resumeSessionId ? undefined : conversationHistory,
+    // Fresh sessions only; see `prepareHeteroRun`.
+    expertiseContext: resumeSessionId ? undefined : expertiseContext,
     repos: topicRepos,
     unansweredUserTurns,
   });
   const deviceResumeFallbackSystemContext =
-    resumeSessionId && conversationHistory
+    resumeSessionId && (conversationHistory || expertiseContext)
       ? buildRemoteDeviceHeteroContext({
           ...worktreeContext,
           ...uncommittedContext,
           agentSystemContext,
           conversationHistory,
+          expertiseContext,
           repos: topicRepos,
         })
       : undefined;
