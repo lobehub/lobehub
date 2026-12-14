@@ -149,7 +149,8 @@ export const prepareHeteroRun = async (
   const resolveGithubToken = async (): Promise<string | undefined> => {
     // The creator's (or workspace's) GitHub credential is never handed to a
     // run a share visitor drives.
-    if (shareGate) return;
+    if (shareGate || agentConfig.chatConfig?.disabledCredentialKeys?.includes(githubCredKey))
+      return;
     // Only the cloud sandbox receives it: a device run strips it before the
     // dispatch (`device.ts`). Reading it takes two market requests, ~0.5 s and
     // the slowest read here, so every device send waited for a credential it

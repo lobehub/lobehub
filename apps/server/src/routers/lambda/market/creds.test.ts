@@ -85,6 +85,12 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
   }),
 }));
 
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: class {
+    getAgentToolPolicy = async () => ({ chatConfig: { disabledCredentialKeys: ['disabled'] } });
+  },
+}));
+
 vi.mock('@/server/services/market', () => ({
   MarketService: vi.fn(function () {
     return {
@@ -331,6 +337,20 @@ describe('credsRouter share/publish/unshare', () => {
 describe('credsRouter inject routes to the topic sandbox', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('refuses a mixed batch before contacting the sandbox or Market', async () => {
+    const { credsRouter } = await import('./creds');
+    const caller = credsRouter.createCaller({ userId: 'user-1' } as any);
+    await expect(
+      caller.inject({
+        agentId: 'agent-1',
+        keys: ['FOO', 'disabled'],
+        topicId: 'topic-1',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mockResolveSandboxSessionConfig).not.toHaveBeenCalled();
+    expect(mockCredsInject).not.toHaveBeenCalled();
   });
 
   // Regression: this route forwarded only keys/sandbox/topicId/userId and

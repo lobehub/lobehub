@@ -992,6 +992,20 @@ describe('dispatchHeteroAgent — cloud sandbox', () => {
     expect(result).toMatchObject({ status: 'created', success: true, token: 'user-jwt' });
   });
 
+  it('skips disabled GitHub access and refuses automatic injection of a disabled login token', async () => {
+    const list = vi.fn();
+    const { deps } = createDeps({
+      getMarketService: vi.fn().mockResolvedValue({ market: { creds: { list } } }),
+    });
+    const ctx = sandboxCtx({ GITHUB_CRED_KEY: 'gh-org' });
+    ctx.agentConfig.chatConfig = { disabledCredentialKeys: ['gh-org', 'CLAUDE_CODE_OAUTH_TOKEN'] };
+    const result = await dispatchHeteroAgent(deps, ctx, createInput('claude-code'));
+
+    expect(list).not.toHaveBeenCalled();
+    expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
+  });
+
   it('reads the GitHub credential from the workspace under a custom key', async () => {
     const credsList = vi.fn().mockResolvedValue({ data: [{ id: 'cred-2', key: 'gh-org' }] });
     const credsGet = vi.fn().mockResolvedValue({ values: { token: 'org-token' } });

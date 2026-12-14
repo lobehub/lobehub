@@ -508,7 +508,12 @@ const dispatchHeteroAgentImpl = async (
     switch (heteroPlan.kind) {
       case 'sandbox': {
         failure = await traceHeteroStage('sandbox_spawn', () =>
-          spawnInCloudSandbox(deps, run, { deviceAccessDenied, heteroType, prepared }),
+          spawnInCloudSandbox(deps, run, {
+            deviceAccessDenied,
+            disabledCredentialKeys: agentConfig.chatConfig?.disabledCredentialKeys,
+            heteroType,
+            prepared,
+          }),
         );
         break;
       }

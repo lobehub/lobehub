@@ -125,6 +125,7 @@ export const spawnInCloudSandbox = async (
   params: {
     /** The sender may not use the agent's device, which is why this run landed here. */
     deviceAccessDenied?: boolean;
+    disabledCredentialKeys?: string[];
     heteroType: HeteroDispatchInput['heteroType'];
     prepared: PreparedHeteroRun;
   },
@@ -140,6 +141,18 @@ export const spawnInCloudSandbox = async (
 
   if (!supportsCloudHeterogeneousSandbox(heteroType)) {
     const message = `${getHeterogeneousAgentTitle(heteroType)} requires a local or connected device; cloud sandbox execution is not supported.`;
+    return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
+  }
+
+  // The provider injects its required login credential automatically.
+  // Refuse the launch before that happens if the agent opted out.
+  if (
+    SANDBOX_AGENT_CREDENTIALS[heteroType]?.some((key) =>
+      params.disabledCredentialKeys?.includes(key),
+    )
+  ) {
+    const message =
+      'The required cloud sandbox credential is disabled for this agent. Enable it in the agent’s Credentials settings to continue.';
     return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
   }
 

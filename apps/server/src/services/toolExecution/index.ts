@@ -1,6 +1,6 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { McpInputRequiredError } from '@lobechat/mcp-elicitation';
-import { ToolDispatchRefusedError } from '@lobechat/mecha';
+import { getToolCredentialKeys, ToolDispatchRefusedError } from '@lobechat/mecha';
 import { DEFAULT_TOOL_RESULT_MAX_LENGTH, truncateToolResult } from '@lobechat/prompts/toolResult';
 import {
   type ChatToolPayload,
@@ -220,6 +220,7 @@ export class ToolExecutionService {
           topicId: context.topicId,
           identifier,
           apiName,
+          credentialKeys: getToolCredentialKeys(payload),
           expectedBinding: context.executionBinding,
           expectedDeviceId: context.activeDeviceId,
           grantedToolIds: context.grantedToolIds,
