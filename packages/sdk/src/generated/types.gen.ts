@@ -1888,25 +1888,6 @@ export type MemorySearchResult = {
         userMemoryId: string | null;
         userMemoryIds: Array<string> | null;
     }>;
-    experiences: Array<{
-        accessedAt: string;
-        capturedAt: string;
-        createdAt: string;
-        id: string;
-        metadata: {
-            [key: string]: unknown;
-        } | null;
-        tags: Array<string> | null;
-        type: string | null;
-        updatedAt: string;
-        action: string | null;
-        keyLearning: string | null;
-        possibleOutcome: string | null;
-        reasoning: string | null;
-        scoreConfidence: number | null;
-        situation: string | null;
-        userMemoryId: string | null;
-    }>;
     identities: Array<{
         accessedAt: string;
         capturedAt: string;
@@ -1934,11 +1915,6 @@ export type MemorySearchResult = {
                 total: number;
             };
             contexts: {
-                hasMore: boolean;
-                returned: number;
-                total: number;
-            };
-            experiences: {
                 hasMore: boolean;
                 returned: number;
                 total: number;
@@ -2004,7 +1980,6 @@ export type MemorySearchRequest = {
     topK?: {
         activities?: number;
         contexts?: number;
-        experiences?: number;
         identities?: number;
         preferences?: number;
     };
@@ -2371,72 +2346,12 @@ export type UpdateMemoryActivity = {
     status?: string;
 };
 
-export type MemoryExperience = {
-    accessedAt: string;
-    capturedAt: string;
-    createdAt: string;
-    id: string;
-    metadata: {
-        [key: string]: unknown;
-    } | null;
-    tags: Array<string> | null;
-    type: string | null;
-    updatedAt: string;
-    userId: string | null;
-    action: string | null;
-    keyLearning: string | null;
-    possibleOutcome: string | null;
-    reasoning: string | null;
-    scoreConfidence: number | null;
-    situation: string | null;
-    userMemoryId: string | null;
-};
-
-export type CreateMemoryExperience = {
-    /**
-     * Free-form memory category, e.g. `work`, `health`. Defaults to `general`.
-     */
-    category?: string;
-    /**
-     * Longer supporting notes.
-     */
-    details?: string;
-    /**
-     * What kind of fact this is. Each layer has its own default.
-     */
-    memoryType?: 'activity' | 'context' | 'event' | 'fact' | 'location' | 'other' | 'people' | 'preference' | 'technology' | 'topic';
-    /**
-     * One-paragraph overview; it is embedded.
-     */
-    summary: string;
-    tags?: Array<string>;
-    /**
-     * Short headline.
-     */
-    title: string;
-    action?: string;
-    keyLearning?: string;
-    possibleOutcome?: string;
-    reasoning?: string;
-    scoreConfidence?: number;
-    /**
-     * The situation that was faced.
-     */
-    situation: string;
-};
-
-export type UpdateMemoryExperience = {
-    action?: string;
-    keyLearning?: string;
-    situation?: string;
-};
-
 export type DeletedResources = {
     count: number;
     deleted: true;
 };
 
-export type MemoryCategoryEntries = Array<MemoryIdentity> | Array<MemoryPreference> | Array<MemoryContext> | Array<MemoryActivity> | Array<MemoryExperience>;
+export type MemoryCategoryEntries = Array<MemoryIdentity> | Array<MemoryPreference> | Array<MemoryContext> | Array<MemoryActivity>;
 
 export type MessageTranslationWrite = {
     content?: string;
@@ -16479,120 +16394,6 @@ export type PatchApiV1MemoriesActivitiesByIdResponses = {
 
 export type PatchApiV1MemoriesActivitiesByIdResponse = PatchApiV1MemoriesActivitiesByIdResponses[keyof PatchApiV1MemoriesActivitiesByIdResponses];
 
-export type PostApiV1MemoriesExperiencesData = {
-    body: CreateMemoryExperience;
-    headers?: {
-        /**
-         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
-         */
-        'X-Workspace-Id'?: string;
-        /**
-         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
-         */
-        'Idempotency-Key'?: string;
-    };
-    path?: never;
-    query?: never;
-    url: '/api/v1/memories/experiences';
-};
-
-export type PostApiV1MemoriesExperiencesErrors = {
-    /**
-     * Invalid request
-     */
-    400: ApiError;
-    /**
-     * Authentication required
-     */
-    401: ApiError;
-    /**
-     * Insufficient permission
-     */
-    403: ApiError;
-    /**
-     * Rate limit exceeded
-     */
-    429: ApiError;
-    /**
-     * Internal server error
-     */
-    500: ApiError;
-};
-
-export type PostApiV1MemoriesExperiencesError = PostApiV1MemoriesExperiencesErrors[keyof PostApiV1MemoriesExperiencesErrors];
-
-export type PostApiV1MemoriesExperiencesResponses = {
-    /**
-     * Successful response
-     */
-    201: {
-        data: MemoryExperience;
-        message?: string;
-        success: true;
-        timestamp: string;
-    };
-};
-
-export type PostApiV1MemoriesExperiencesResponse = PostApiV1MemoriesExperiencesResponses[keyof PostApiV1MemoriesExperiencesResponses];
-
-export type PatchApiV1MemoriesExperiencesByIdData = {
-    body: UpdateMemoryExperience;
-    headers?: {
-        /**
-         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
-         */
-        'X-Workspace-Id'?: string;
-    };
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/api/v1/memories/experiences/{id}';
-};
-
-export type PatchApiV1MemoriesExperiencesByIdErrors = {
-    /**
-     * Invalid request
-     */
-    400: ApiError;
-    /**
-     * Authentication required
-     */
-    401: ApiError;
-    /**
-     * Insufficient permission
-     */
-    403: ApiError;
-    /**
-     * Resource not found
-     */
-    404: ApiError;
-    /**
-     * Rate limit exceeded
-     */
-    429: ApiError;
-    /**
-     * Internal server error
-     */
-    500: ApiError;
-};
-
-export type PatchApiV1MemoriesExperiencesByIdError = PatchApiV1MemoriesExperiencesByIdErrors[keyof PatchApiV1MemoriesExperiencesByIdErrors];
-
-export type PatchApiV1MemoriesExperiencesByIdResponses = {
-    /**
-     * Successful response
-     */
-    200: {
-        data: MemoryExperience;
-        message?: string;
-        success: true;
-        timestamp: string;
-    };
-};
-
-export type PatchApiV1MemoriesExperiencesByIdResponse = PatchApiV1MemoriesExperiencesByIdResponses[keyof PatchApiV1MemoriesExperiencesByIdResponses];
-
 export type DeleteApiV1MemoriesData = {
     body?: never;
     headers?: {
@@ -16650,7 +16451,7 @@ export type DeleteApiV1MemoriesByCategoryByIdData = {
         'X-Workspace-Id'?: string;
     };
     path: {
-        category: 'identities' | 'preferences' | 'contexts' | 'activities' | 'experiences';
+        category: 'identities' | 'preferences' | 'contexts' | 'activities';
         id: string;
     };
     query?: never;
@@ -16709,7 +16510,7 @@ export type GetApiV1MemoriesByCategoryData = {
         'X-Workspace-Id'?: string;
     };
     path: {
-        category: 'identities' | 'preferences' | 'contexts' | 'activities' | 'experiences';
+        category: 'identities' | 'preferences' | 'contexts' | 'activities';
     };
     query?: never;
     url: '/api/v1/memories/{category}';

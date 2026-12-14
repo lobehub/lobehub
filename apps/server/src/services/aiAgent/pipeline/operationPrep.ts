@@ -595,7 +595,6 @@ export const prepareOperation = async (
           fetchedAt: Date.now(),
           memories: {
             contexts: [],
-            experiences: [],
             persona: {
               narrative: persona.persona,
               tagline: persona.tagline,

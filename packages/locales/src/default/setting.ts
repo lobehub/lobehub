@@ -2515,7 +2515,7 @@ When I am ___, I need ___
   'systemAgent.userMemoryEmbedding.title': 'Memory embedding',
   'systemAgent.memoryAnalysisAgentConfig.label': 'Model',
   'systemAgent.memoryAnalysisAgentConfig.modelDesc':
-    'Model used to decide whether conversations contain memory and extract identities, preferences, contexts, activities, and experiences.',
+    'Model used to decide whether conversations contain memory and extract identities, preferences, contexts, and activities.',
   'systemAgent.memoryAnalysisAgentConfig.title': 'Memory analysis',
   'systemAgent.userMemoryPersonaWriter.label': 'Model',
   'systemAgent.userMemoryPersonaWriter.modelDesc':
@@ -4841,9 +4841,9 @@ When I am ___, I need ___
     'Create and manage persistent documents within conversation topics. Save notes, reports, articles, and markdown content that stays accessible across sessions.',
   'tools.builtins.lobe-notebook.title': 'Notebook',
   'tools.builtins.lobe-user-memory.description':
-    'Remember user preferences, activities, and experiences across conversations',
+    'Remember user preferences and activities across conversations',
   'tools.builtins.lobe-user-memory.readme':
-    'Build a personalized knowledge base about you. Remember preferences, track activities and experiences, store identity information, and recall relevant context in future conversations.',
+    'Build a personalized knowledge base about you. Remember preferences, track activities, store identity information, and recall relevant context in future conversations.',
   'tools.builtins.lobe-user-memory.title': 'Memory',
   // ===== Additional Builtin Tools =====
   'tools.builtins.lobe-activator.description': 'Discover and activate tools and skills',

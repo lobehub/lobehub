@@ -39,10 +39,9 @@ const LAYER_ORDER: MemoryExtractionLayer[] = [
   LayersEnum.Preference,
 ];
 
-const LAYER_LABEL_MAP: Record<LayersEnum, string> = {
+const LAYER_LABEL_MAP: Record<MemoryExtractionLayer, string> = {
   activity: 'activities',
   context: 'contexts',
-  experience: 'experiences',
   identity: 'identities',
   preference: 'preferences',
 };
@@ -99,7 +98,7 @@ export class MemoryExtractionService<RO> {
     this.gatekeeper = new UserMemoryGateKeeper(gatekeeperConfig);
 
     const buildExtractorConfig = (
-      layer: LayersEnum,
+      layer: MemoryExtractionLayer,
       agent: MemoryExtractionAgent,
     ): BaseExtractorDependencies => {
       const model = this.config.layerModels[layer];
@@ -146,7 +145,7 @@ export class MemoryExtractionService<RO> {
 
   private recordLayerCallMetrics(
     job: MemoryExtractionJob,
-    layer: LayersEnum,
+    layer: MemoryExtractionLayer,
     durationMs: number,
     status: 'ok' | 'error',
   ) {
@@ -164,7 +163,7 @@ export class MemoryExtractionService<RO> {
 
   private async runLayerExtractor<T>(
     job: MemoryExtractionJob,
-    layer: LayersEnum,
+    layer: MemoryExtractionLayer,
     extractor: () => Promise<T>,
   ): Promise<T> {
     const attributes = {

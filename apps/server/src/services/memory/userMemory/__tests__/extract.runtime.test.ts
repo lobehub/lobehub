@@ -30,7 +30,6 @@ const createExecutor = (privateOverrides?: Partial<MemoryExtractionPrivateConfig
       layers: {
         activity: 'layer-act',
         context: 'layer-ctx',
-        experience: 'layer-exp',
         identity: 'layer-id',
         preference: 'layer-pref',
       },
@@ -128,7 +127,6 @@ describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
         layers: {
           activity: 'chat-model',
           context: 'chat-model',
-          experience: 'chat-model',
           identity: 'chat-model',
           preference: 'chat-model',
         },
@@ -195,7 +193,6 @@ describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
         layers: {
           activity: 'layer-act',
           context: 'layer-ctx',
-          experience: 'layer-exp',
           identity: 'layer-id',
           preference: 'layer-pref',
         },
@@ -227,7 +224,6 @@ describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
     expect(memoryServiceConfig.modelConfig.layerModels).toEqual({
       activity: 'analysis-1',
       context: 'analysis-1',
-      experience: 'analysis-1',
       identity: 'analysis-1',
       preference: 'analysis-1',
     });
@@ -244,7 +240,6 @@ describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
         layers: {
           activity: 'layer-1',
           context: 'layer-1',
-          experience: 'layer-1',
           identity: 'layer-1',
           preference: 'layer-1',
         },

@@ -44,15 +44,6 @@ export default defineFixtures({
               type: 'engineering',
             },
           ],
-          experiences: [
-            {
-              action: 'Adopted a route-based preview harness.',
-              id: 'experience_devtools',
-              keyLearning: 'Stable fixtures are cheaper than repeating manual screenshots.',
-              situation: 'Needed to verify many render components in one place.',
-              tags: ['render', 'qa'],
-            },
-          ],
           preferences: [
             {
               conclusionDirectives:
@@ -68,7 +59,6 @@ export default defineFixtures({
         label: 'No results',
         pluginState: {
           activities: [],
-          experiences: [],
           preferences: [],
         },
       },
