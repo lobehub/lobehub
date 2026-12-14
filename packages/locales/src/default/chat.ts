@@ -3841,7 +3841,7 @@ export default {
     'Out of usage. Upgrade or top up, or wait for your usage to reset, then run it now',
   'taskList.scheduled.state.stopped.paidModelRequired.hint':
     'Its model is available on paid plans only. Upgrade, or switch to an available model, then run it now',
-  'taskList.scheduled.title': 'Scheduled tasks',
+  'taskList.scheduled.title': 'Scheduled',
   'taskList.subtaskProgress.loadFailed':
     "Couldn't load sub-tasks. Click the progress badge to retry.",
   'taskList.title': 'Tasks',
