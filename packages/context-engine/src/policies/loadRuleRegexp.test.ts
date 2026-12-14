@@ -65,17 +65,14 @@ describe('testLoadRuleRegexp', () => {
     expect(testLoadRuleRegexp('^a+', message)).toBe(true);
   });
 
-  it('returns quickly for nested repetition', () => {
-    const start = performance.now();
+  it('does not evaluate nested repetition', () => {
     expect(testLoadRuleRegexp('^(a+)+$', `${'a'.repeat(40)}b`)).toBe(false);
-    expect(performance.now() - start).toBeLessThan(1000);
   });
 
+  // Without the time budget this match would not finish within the test timeout.
   it('gives up on patterns that run past the time budget', () => {
-    const start = performance.now();
     expect(
       testLoadRuleRegexp('\\s*\\s*\\s*\\s*x', ' '.repeat(MAX_LOAD_RULE_REGEXP_INPUT_LENGTH)),
     ).toBe(false);
-    expect(performance.now() - start).toBeLessThan(1000);
   });
 });

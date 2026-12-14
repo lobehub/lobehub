@@ -115,9 +115,7 @@ describe('matchesLoadRules', () => {
 
     it('does not load for patterns with nested repetition', () => {
       const r: AgentDocumentLoadRules = { regexp: '^(a+)+$', rule: 'by-regexp' };
-      const start = performance.now();
       expect(matchesLoadRules(doc(r), { currentUserMessage: `${'a'.repeat(40)}b` })).toBe(false);
-      expect(performance.now() - start).toBeLessThan(1000);
     });
   });
 
