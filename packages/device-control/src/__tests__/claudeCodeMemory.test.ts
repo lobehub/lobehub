@@ -246,6 +246,25 @@ describe('resolveClaudeCodeMemoryDir', () => {
     }
   });
 
+  it("ignores the settings of a config dir inside a linked worktree's own checkout", async () => {
+    const repo = path.join(sandbox, 'repo');
+    const worktree = path.join(sandbox, 'repo-wt');
+    const worktreeGitDir = path.join(repo, '.git', 'worktrees', 'repo-wt');
+    await write(path.join(worktreeGitDir, 'commondir'), '../..\n');
+    await write(path.join(worktree, '.git'), `gitdir: ${worktreeGitDir}\n`);
+    const configDir = path.join(worktree, '.claude');
+    await write(
+      path.join(configDir, 'settings.json'),
+      JSON.stringify({ autoMemoryDirectory: '~/.claude' }),
+    );
+    const cwd = path.join(worktree, 'packages', 'app');
+    await mkdir(cwd, { recursive: true });
+
+    expect(await resolveClaudeCodeMemoryDir(cwd, memoryEnv({ CLAUDE_CONFIG_DIR: configDir }))).toBe(
+      path.join(configDir, 'projects', toClaudeCodeProjectKey(repo), 'memory'),
+    );
+  });
+
   it('ignores an autoMemoryDirectory that is neither absolute nor under ~/', async () => {
     await write(
       path.join(home, '.claude', 'settings.json'),

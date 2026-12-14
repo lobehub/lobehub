@@ -148,6 +148,20 @@ const containsPath = (root: string, target: string) => {
 };
 
 /**
+ * The checkout `cwd` belongs to: the nearest directory holding a `.git` entry
+ * (a linked worktree's own root, not the main checkout it maps to), or `cwd`
+ * itself outside git.
+ */
+const resolveCheckoutRoot = async (cwd: string): Promise<string> => {
+  for (let dir = cwd; ; dir = path.dirname(dir)) {
+    if ((await isDirectory(path.join(dir, '.git'))) || (await isFile(path.join(dir, '.git')))) {
+      return dir;
+    }
+    if (path.dirname(dir) === dir) return cwd;
+  }
+};
+
+/**
  * `autoMemoryDirectory` from the settings that live outside the repository: the
  * file-based managed settings (a later drop-in over an earlier one), then the
  * user settings in the config dir. A repository's own `.claude/settings.json`
@@ -171,10 +185,12 @@ const readMemoryDirectoryOverride = async ({
   projectRoot: string;
 }): Promise<string | undefined> => {
   // Compare real paths: the project root is already resolved, and a symlinked
-  // checkout or config dir must not hide that one sits inside the other.
+  // checkout or config dir must not hide that one sits inside the other. A
+  // linked worktree counts too: the project root is its main checkout.
   const toRealPath = (target: string) => realpath(target).catch(() => target);
   const [realConfigDir, realCwd] = await Promise.all([toRealPath(configDir), toRealPath(cwd)]);
-  const configDirInProject = [projectRoot, cwd, realCwd].some(
+  const checkoutRoot = await resolveCheckoutRoot(realCwd);
+  const configDirInProject = [projectRoot, checkoutRoot, cwd, realCwd].some(
     (root) => containsPath(root, configDir) || containsPath(root, realConfigDir),
   );
   const files = [
