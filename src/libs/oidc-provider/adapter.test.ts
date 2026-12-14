@@ -6,6 +6,9 @@ vi.mock('debug', () => ({
   default: () => vi.fn(),
 }));
 
+vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.lobehub.com' } }));
+vi.mock('@/envs/auth', () => ({ authEnv: { OIDC_ISSUER_ORIGIN: 'https://lobehub.com' } }));
+
 const mockDecrypt = vi.hoisted(() => vi.fn());
 const mockEncrypt = vi.hoisted(() => vi.fn());
 
@@ -231,6 +234,52 @@ describe('OIDCAdapter (DrizzleAdapter)', () => {
         adapter.upsert('token-3', { accountId: 'user-1', clientId: 'lca_client_3' }, 3600),
       ).resolves.toBeUndefined();
       await flush();
+    });
+  });
+
+  describe('Grant issuer', () => {
+    const grantDb = (stored?: Record<string, unknown>) => {
+      const { db } = createUpsertDb();
+      const insertChain = (db.insert as any)();
+      (db.insert as any).mockClear();
+      return {
+        db: { ...db, ...createSelectDb(stored ? [{ data: stored }] : []) },
+        insertChain,
+      };
+    };
+
+    it('records the current issuer on a new grant', async () => {
+      const { db, insertChain } = grantDb();
+
+      await new DrizzleAdapter('Grant', db as any).upsert(
+        'grant-1',
+        { accountId: 'user-1', clientId: 'c' },
+        3600,
+      );
+
+      expect(insertChain.values).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ lobeIssuer: 'https://lobehub.com/oidc' }),
+        }),
+      );
+    });
+
+    it('keeps a grant stored before the move on the old issuer when it is saved again', async () => {
+      const { db, insertChain } = grantDb({ accountId: 'user-1', clientId: 'c' });
+
+      await new DrizzleAdapter('Grant', db as any).upsert(
+        'grant-1',
+        { accountId: 'user-1', clientId: 'c' },
+        3600,
+      );
+
+      expect(insertChain.onConflictDoUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          set: expect.objectContaining({
+            data: expect.objectContaining({ lobeIssuer: 'https://app.lobehub.com/oidc' }),
+          }),
+        }),
+      );
     });
   });
 });

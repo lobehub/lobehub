@@ -15,6 +15,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
 import { stampClientLastUsed } from './clientLastUsed';
+import { rememberGrantIssuer, withGrantIssuer } from './grantIssuer';
 
 // Create adapter logging namespace
 const log = debug('lobe-oidc:adapter');
@@ -267,6 +268,10 @@ class OIDCAdapter {
     }
 
     try {
+      // A grant records the issuer it was created under, and keeps it when updated.
+      if (this.name === 'Grant') record.data = withGrantIssuer(payload, await this.findData(id));
+      const data = record.data;
+
       log('[%s] Executing upsert DB operation', this.name);
 
       await this.db
@@ -274,7 +279,7 @@ class OIDCAdapter {
         .values(record as any)
         .onConflictDoUpdate({
           set: {
-            data: payload,
+            data,
             expiresAt,
             ...(payload.accountId ? { userId: payload.accountId } : {}),
             ...(payload.clientId ? { clientId: payload.clientId } : {}),
@@ -297,6 +302,17 @@ class OIDCAdapter {
       console.error(`[OIDC Adapter] Error upserting ${this.name}:`, error);
       throw error;
     }
+  }
+
+  /** The stored data of a row, whatever its state (expired or consumed rows included). */
+  private async findData(id: string): Promise<Record<string, unknown> | undefined> {
+    const table = this.getTable() as any;
+    const [row] = await this.db
+      .select({ data: table.data })
+      .from(table)
+      .where(eq(table.id, id))
+      .limit(1);
+    return row?.data as Record<string, unknown> | undefined;
   }
 
   /**
@@ -410,6 +426,8 @@ class OIDCAdapter {
         );
         return undefined;
       }
+
+      if (this.name === 'Grant') rememberGrantIssuer(id, model.data);
 
       log('[%s] Successfully found and returning record data', this.name);
       return model.data;
