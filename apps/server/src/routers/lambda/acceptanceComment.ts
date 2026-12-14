@@ -17,6 +17,7 @@ import {
   ACCEPTANCE_COMMENT_RATE_LIMITED,
   AcceptanceCommentModel,
   acceptanceReactionClientId,
+  effectiveAccessRequest,
 } from '@/database/models/acceptanceComment';
 import {
   agents,
@@ -282,7 +283,10 @@ const enrich = async (
   return rows
     .filter((row) => row.kind !== 'reaction')
     .map((row) => ({
-      accessRequest: row.kind === 'access_request' ? (row.metadata?.accessRequest ?? null) : null,
+      accessRequest:
+        row.kind === 'access_request'
+          ? effectiveAccessRequest(row.metadata?.accessRequest ?? null, row.authorUserId)
+          : null,
       acceptanceId: row.acceptanceId,
       anchorType: row.anchorType,
       attachments: (row.attachments ?? []).flatMap((item) => {

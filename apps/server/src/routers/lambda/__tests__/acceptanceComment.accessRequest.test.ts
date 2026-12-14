@@ -271,6 +271,19 @@ describe('acceptanceCommentRouter access requests inside a workspace', () => {
     expect(await granted(memberId)).toBe(true);
   });
 
+  it('shows a grant the requester gave themselves as taken back', async () => {
+    const { data } = await request(memberId);
+    await new AcceptanceCommentModel(serverDB).answerAccessRequest(data.id, 'pending', {
+      decidedByUserId: memberId,
+      permission: 'collaborate',
+      status: 'granted',
+    });
+
+    const { items } = await caller(memberId).list({ acceptanceId });
+
+    expect(items.find((item) => item.id === data.id)?.accessRequest?.status).toBe('revoked');
+  });
+
   it('still lets a decider drop their own pending request', async () => {
     const { data } = await request(memberId);
 

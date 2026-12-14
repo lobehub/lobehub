@@ -132,6 +132,20 @@ describe('AcceptanceCommentModel · access requests', () => {
 
       expect(await model.hasAccessGrant(acceptanceId, reviewer, 'collaborate')).toBe(false);
     });
+
+    it('lets the requester ask again over a grant they answered themselves', async () => {
+      const { comment } = await askForAccess(reviewer);
+      await model.answerAccessRequest(comment.id, 'pending', {
+        decidedByUserId: reviewer,
+        permission: 'collaborate',
+        status: 'granted',
+      });
+
+      const again = await askForAccess(reviewer);
+
+      expect(again.isDuplicate).toBe(false);
+      expect(again.comment.id).not.toBe(comment.id);
+    });
   });
 
   describe('answerAccessRequest', () => {
