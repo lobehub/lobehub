@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { type LobeChatDatabase } from '@lobechat/database';
-import { agentOperations } from '@lobechat/database/schemas';
+import { agentOperations, topics } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -165,6 +165,37 @@ describe('aiAgentRouter operation control guard', () => {
       expect(mockInterruptTask).toHaveBeenCalledWith(
         expect.objectContaining({ operationId: liveOnlyId }),
       );
+    });
+
+    // Share runs execute under the creator's userId on the visitor's behalf;
+    // they are stopped through the share endpoints, never through this one.
+    it("keeps the creator off a share visitor's run", async () => {
+      const [topic] = await serverDB
+        .insert(topics)
+        .values({ senderId: otherUserId, title: 'visitor chat', userId: ownerId })
+        .returning();
+      await serverDB
+        .update(agentOperations)
+        .set({ topicId: topic.id })
+        .where(eq(agentOperations.id, operationId));
+
+      await expect(callerFor(ownerId).interruptTask({ operationId })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      await expect(
+        callerFor(ownerId).processHumanIntervention(approveInput(operationId)),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(mockInterruptTask).not.toHaveBeenCalled();
+      expect(mockProcessHumanIntervention).not.toHaveBeenCalled();
+    });
+
+    it('keeps a runtime-only share run off this endpoint', async () => {
+      mockRuntimeMetadata.mockResolvedValue({ streamOwnerUserId: otherUserId, userId: ownerId });
+
+      await expect(
+        callerFor(ownerId).interruptTask({ operationId: `op-share-${crypto.randomUUID()}` }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(mockInterruptTask).not.toHaveBeenCalled();
     });
 
     it('leaves an id nobody owns to the runtime, as before', async () => {

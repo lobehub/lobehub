@@ -99,6 +99,11 @@ const operationNotFound = () =>
  * neither side names nothing to control and is left to the endpoint.
  * Everything else resolves as NOT_FOUND so the endpoint does not confirm
  * which ids exist.
+ *
+ * Agent Share runs execute under the CREATOR's userId on behalf of a visitor
+ * (a visitor topic, or `streamOwnerUserId` in runtime metadata). They are
+ * controlled through the share endpoints only, so neither side can reach them
+ * here — the same exclusion the operation read guard applies.
  */
 export const assertCanControlOperation = async (params: {
   db: LobeChatDatabase;
@@ -111,14 +116,17 @@ export const assertCanControlOperation = async (params: {
   const [row] = await db
     .select({
       agentId: agentOperations.agentId,
+      shareVisitorId: topics.senderId,
       userId: agentOperations.userId,
       workspaceId: agentOperations.workspaceId,
     })
     .from(agentOperations)
+    .leftJoin(topics, eq(topics.id, agentOperations.topicId))
     .where(eq(agentOperations.id, operationId))
     .limit(1);
 
   if (row) {
+    if (row.shareVisitorId) throw operationNotFound();
     if (row.userId === userId) return;
     if (!row.workspaceId || !workspaceId || row.workspaceId !== workspaceId) {
       throw operationNotFound();
@@ -129,6 +137,7 @@ export const assertCanControlOperation = async (params: {
   }
 
   const metadata = await createAgentStateManager().getOperationMetadata(operationId);
+  if (metadata?.streamOwnerUserId) throw operationNotFound();
   if (metadata?.userId && metadata.userId !== userId) throw operationNotFound();
 };
 
