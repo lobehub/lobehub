@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   getAccessLevel: vi.fn(),
   getResourceMeta: vi.fn(),
   getWorkspaceUsersPermissions: vi.fn(),
+  isAncestorOf: vi.fn(async () => false),
   notifyDocumentMention: vi.fn(),
   publishToWorkspace: vi.fn(),
   setAccessLevel: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock('@/database/models/document', async (importOriginal) => ({
       findById: mocks.findById,
       findByIds: mocks.findByIds,
       findBySlug: mocks.findBySlug,
+      isAncestorOf: mocks.isAncestorOf,
       subtreeHasForeignRows: mocks.subtreeHasForeignRows,
       transferTo: mocks.transferTo,
     };
@@ -362,6 +364,8 @@ describe('documentRouter createDocument under a knowledge-base folder', () => {
       id === 'doc-1'
         ? {
             id: 'doc-1',
+            // Already filed in the same library: a move only re-files within it.
+            knowledgeBaseId: 'kb-1',
             parentId: null,
             userId: 'member-1',
             visibility: 'public',

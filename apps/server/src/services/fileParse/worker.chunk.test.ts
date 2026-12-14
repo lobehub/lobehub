@@ -181,9 +181,10 @@ describe('chunking in the parse worker', () => {
         ]),
       );
       // The 160 MiB case previously aborted the entire process on Node 24.11.1.
+      // Keep the production parse deadline. A shorter test-only timeout can
+      // preempt V8's heap limit on busy CI runners, especially at 768 MiB.
       const runner = createFileParseRunner({
         maxOldGenerationSizeMb,
-        parseTimeoutMs: 20_000,
         workerPath: () => workerPath,
       });
       const stop = trackTimerProgress();
@@ -205,7 +206,7 @@ describe('chunking in the parse worker', () => {
         runner.run({ content: new TextEncoder().encode('fine'), filename: 'a.txt', kind: 'chunk' }),
       ).resolves.toHaveLength(1);
     },
-    60_000,
+    DEFAULT_FILE_PARSE_LIMITS.parseTimeoutMs + 30_000,
   );
 
   it('reports a malformed spreadsheet as a failure and leaves the runner usable', async () => {

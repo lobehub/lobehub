@@ -217,7 +217,7 @@ export const buildServerCallLlmContext = async ({
         },
         agentId,
         disabledPluginIds: state.world?.disabledPluginIds,
-        discoverableTools: toolDiscoveryConfig?.availableTools,
+        toolDiscoveryConfig,
         editingAgentId: state.origin?.editingAgentId,
         editingGroupId,
         enabledToolIds: resolved.enabledToolIds,
@@ -441,7 +441,7 @@ export const buildServerCallLlmContext = async ({
     connectorOwnershipNote: state.world?.connectorOwnershipNote,
     projectInstructions: state.world?.projectInstructions,
     systemRole: agentConfig.systemRole ?? undefined,
-    toolDiscoveryConfig,
+    toolDiscoveryConfig: facts.toolDiscoveryConfig,
     toolsConfig: {
       manifests: Object.values(resolved.promptManifestMap),
       tools: resolved.enabledToolIds,

@@ -953,7 +953,6 @@ export default {
   'builtins.lobe-self-feedback-intent.title': 'Improvement ideas',
   'builtins.lobe-user-memory.apiName.addActivityMemory': 'Add activity memory',
   'builtins.lobe-user-memory.apiName.addContextMemory': 'Add context memory',
-  'builtins.lobe-user-memory.apiName.addExperienceMemory': 'Add experience memory',
   'builtins.lobe-user-memory.apiName.addIdentityMemory': 'Add identity memory',
   'builtins.lobe-user-memory.apiName.addPreferenceMemory': 'Add preference memory',
   'builtins.lobe-user-memory.apiName.queryTaxonomyOptions': 'Query taxonomy',

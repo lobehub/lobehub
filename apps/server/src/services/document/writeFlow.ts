@@ -15,6 +15,7 @@ import { after } from '@/server/utils/scheduleAfterResponse';
 
 import type { DocumentService } from '.';
 import { resolveDocumentWrite } from './editorData';
+import { assertValidDocumentParent } from './parentGuard';
 import type { UpdateDocumentParams, UpdateDocumentResult } from './types';
 
 /**
@@ -199,7 +200,20 @@ export const updateDocumentFromInput = async (
     const nextParentId = input.parentId ?? null;
     if (currentParentId !== nextParentId) {
       if (currentParentId) await assertCanCreateUnderParent(ctx, currentParentId);
-      if (nextParentId) await assertCanCreateUnderParent(ctx, nextParentId);
+      if (nextParentId) {
+        await assertCanCreateUnderParent(ctx, nextParentId);
+        // A move is the only write that can close a loop (or re-parent a row
+        // onto itself), so the full parent guard runs here rather than in the
+        // service's create path only.
+        await assertValidDocumentParent(ctx.documentModel, {
+          documentId: id,
+          // An uploaded file's page is listed in the library under its `docs_`
+          // id but carries no `knowledge_base_id` of its own.
+          fileBacked: !!currentDocument?.fileId,
+          knowledgeBaseId: currentDocument?.knowledgeBaseId ?? null,
+          parentId: nextParentId,
+        });
+      }
     }
   }
 

@@ -8,6 +8,7 @@ import {
   agentChannelDetailRouteMeta,
   agentChannelRouteMeta,
   agentChannelRunTopicRouteMeta,
+  agentCredentialsRouteMeta,
   agentDeliveriesRouteMeta,
   agentDocumentsRouteMeta,
   agentEngineRouteMeta,
@@ -43,7 +44,7 @@ import { dynamicElement, dynamicLayout, redirectElement } from '@/utils/router';
 
 /**
  * The full-page agent surfaces under `/agent/:aid` beside the chat: docs,
- * goals, profile, instruction, knowledge, engine, environment, tools, skills, channels, topics, deliveries, statistics, share, self-evolving,
+ * goals, profile, instruction, knowledge, engine, environment, tools, skills, credentials, channels, topics, deliveries, statistics, share, self-evolving,
  * permission and tasks. Mounted by the desktop router under the agent layout
  * and reused by the mobile router (`mobileAgentRoutes.tsx`).
  */
@@ -140,6 +141,14 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: agentSkillsRouteMeta },
     path: 'skills',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/credentials'),
+      'Desktop > Chat > Credentials',
+    ),
+    handle: { meta: agentCredentialsRouteMeta },
+    path: 'credentials',
   },
   {
     element: dynamicElement(() => import('@/routes/(main)/agent/inbox'), 'Desktop > Chat > Inbox'),

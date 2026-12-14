@@ -360,10 +360,16 @@ export default {
   'agentNotFound.descPersonal': 'It may have been deleted, or the link is wrong.',
   'agentNotFound.title': "This agent doesn't exist or you don't have access",
   'agentNotFound.viewAgents': 'View all agents',
+  'agentOwnedSkill.action.delete': 'Delete',
   'agentOwnedSkill.action.details': 'View details',
   'agentOwnedSkill.action.more': 'More actions',
   'agentOwnedSkill.action.preview': 'Preview',
   'agentOwnedSkill.action.promote': 'Add to library',
+  'agentOwnedSkill.delete.content':
+    'The skill and its version history are removed from this agent. This cannot be undone.',
+  'agentOwnedSkill.delete.error': "Couldn't delete the skill. Try again.",
+  'agentOwnedSkill.delete.success': '“{{name}}” deleted',
+  'agentOwnedSkill.delete.title': 'Delete “{{name}}”?',
   'agentOwnedSkill.detail.backToContent': 'Back to content',
   'agentOwnedSkill.detail.notFound':
     'This skill no longer belongs to this agent. It may have been deleted or added to the library.',
@@ -3844,7 +3850,7 @@ export default {
     'Out of usage. Upgrade or top up, or wait for your usage to reset, then run it now',
   'taskList.scheduled.state.stopped.paidModelRequired.hint':
     'Its model is available on paid plans only. Upgrade, or switch to an available model, then run it now',
-  'taskList.scheduled.title': 'Scheduled tasks',
+  'taskList.scheduled.title': 'Scheduled',
   'taskList.subtaskProgress.loadFailed':
     "Couldn't load sub-tasks. Click the progress badge to retry.",
   'taskList.title': 'Tasks',
@@ -4201,7 +4207,6 @@ export default {
   'workflow.toolDisplayName.activateTools': 'Activated tools',
   'workflow.toolDisplayName.addActivityMemory': 'Saved memory',
   'workflow.toolDisplayName.addContextMemory': 'Saved memory',
-  'workflow.toolDisplayName.addExperienceMemory': 'Saved memory',
   'workflow.toolDisplayName.addIdentityMemory': 'Saved memory',
   'workflow.toolDisplayName.addPreferenceMemory': 'Saved memory',
   'workflow.toolDisplayName.calculate': 'Calculated',

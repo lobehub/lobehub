@@ -14,7 +14,6 @@ import { LayersEnum } from '@lobechat/types';
 import {
   ActivityExtractor,
   ContextExtractor,
-  ExperienceExtractor,
   IdentityExtractor,
   PreferenceExtractor,
   UserMemoryGateKeeper,
@@ -27,17 +26,17 @@ import type {
   GatekeeperOptions,
   MemoryExtractionAgent,
   MemoryExtractionJob,
+  MemoryExtractionLayer,
   MemoryExtractionLayerOutputs,
   MemoryExtractionLLMConfig,
   MemoryExtractionResult,
 } from '../types';
 
-const LAYER_ORDER: LayersEnum[] = [
-  'activity' as LayersEnum,
-  'identity' as LayersEnum,
-  'context' as LayersEnum,
-  'preference' as LayersEnum,
-  'experience' as LayersEnum,
+const LAYER_ORDER: MemoryExtractionLayer[] = [
+  LayersEnum.Activity,
+  LayersEnum.Identity,
+  LayersEnum.Context,
+  LayersEnum.Preference,
 ];
 
 const LAYER_LABEL_MAP: Record<LayersEnum, string> = {
@@ -65,7 +64,6 @@ export interface MemoryExtractionServiceOptions {
 export interface MemoryExtractionLayerOutputTypes {
   [LayersEnum.Activity]: Awaited<ReturnType<ActivityExtractor['structuredCall']>>;
   [LayersEnum.Context]: Awaited<ReturnType<ContextExtractor['structuredCall']>>;
-  [LayersEnum.Experience]: Awaited<ReturnType<ExperienceExtractor['structuredCall']>>;
   [LayersEnum.Identity]: Awaited<ReturnType<IdentityExtractor['structuredCall']>>;
   [LayersEnum.Preference]: Awaited<ReturnType<PreferenceExtractor['structuredCall']>>;
 }
@@ -81,7 +79,6 @@ export class MemoryExtractionService<RO> {
 
   private readonly identityExtractor: IdentityExtractor;
   private readonly contextExtractor: ContextExtractor;
-  private readonly experienceExtractor: ExperienceExtractor;
   private readonly preferenceExtractor: PreferenceExtractor;
   private readonly activityExtractor: ActivityExtractor;
 
@@ -125,9 +122,6 @@ export class MemoryExtractionService<RO> {
     );
     this.contextExtractor = new ContextExtractor(
       buildExtractorConfig(LayersEnum.Context, 'layer-context'),
-    );
-    this.experienceExtractor = new ExperienceExtractor(
-      buildExtractorConfig(LayersEnum.Experience, 'layer-experience'),
     );
     this.preferenceExtractor = new PreferenceExtractor(
       buildExtractorConfig(LayersEnum.Preference, 'layer-preference'),
@@ -229,7 +223,6 @@ export class MemoryExtractionService<RO> {
       const processedLayersCount = {
         activity: outputs.activity?.data ? outputs.activity?.data?.memories?.length : 0,
         context: outputs.context?.data ? outputs.context?.data?.memories?.length : 0,
-        experience: outputs.experience?.data ? outputs.experience?.data?.memories?.length : 0,
         identity: outputs.identity?.data
           ? (outputs.identity?.data?.add?.length || 0) +
             (outputs.identity?.data?.update?.length || 0) +
@@ -240,7 +233,6 @@ export class MemoryExtractionService<RO> {
       const processedErrorsCount = {
         activity: outputs.activity?.error ? 1 : 0,
         context: outputs.context?.error ? 1 : 0,
-        experience: outputs.experience?.error ? 1 : 0,
         identity: outputs.identity?.error ? 1 : 0,
         preference: outputs.preference?.error ? 1 : 0,
       };
@@ -307,15 +299,6 @@ export class MemoryExtractionService<RO> {
     );
   }
 
-  private async runExperienceLayer(job: MemoryExtractionJob, options: ExtractorOptions) {
-    return this.runLayerExtractor(job, LayersEnum.Experience, () =>
-      this.experienceExtractor.structuredCall({
-        ...options,
-        language: options.language ?? 'English',
-      }),
-    );
-  }
-
   private async runPreferenceLayer(job: MemoryExtractionJob, options: ExtractorOptions) {
     return this.runLayerExtractor(job, LayersEnum.Preference, () =>
       this.preferenceExtractor.structuredCall({
@@ -339,11 +322,14 @@ export class MemoryExtractionService<RO> {
     );
   }
 
-  private resolveLayers(decision: GatekeeperDecision): LayersEnum[] {
+  private resolveLayers(decision: GatekeeperDecision): MemoryExtractionLayer[] {
     return LAYER_ORDER.filter((layer) => decision[layer]?.shouldExtract);
   }
 
-  private resolveJobLayers(decision: GatekeeperDecision, layers?: LayersEnum[]): LayersEnum[] {
+  private resolveJobLayers(
+    decision: GatekeeperDecision,
+    layers?: LayersEnum[],
+  ): MemoryExtractionLayer[] {
     if (layers && layers.length > 0) {
       const requested = new Set<LayersEnum>(layers);
 
@@ -355,7 +341,7 @@ export class MemoryExtractionService<RO> {
 
   private async runLayers(
     job: MemoryExtractionJob,
-    layers: LayersEnum[],
+    layers: MemoryExtractionLayer[],
     options: ExtractorOptions & {
       existingIdentitiesContext?: string;
     },
@@ -363,7 +349,7 @@ export class MemoryExtractionService<RO> {
     const outputs: Partial<MemoryExtractionLayerOutputs> = {};
 
     const setLayerOutput = (
-      layer: LayersEnum,
+      layer: MemoryExtractionLayer,
       result: { data: MemoryExtractionLayerOutputType } | { error: unknown },
     ) => {
       switch (layer) {
@@ -374,11 +360,6 @@ export class MemoryExtractionService<RO> {
         }
         case LayersEnum.Activity: {
           outputs.activity = result as
-            { data: MemoryExtractionLayerOutputTypes[typeof layer] } | { error: unknown };
-          break;
-        }
-        case LayersEnum.Experience: {
-          outputs.experience = result as
             { data: MemoryExtractionLayerOutputTypes[typeof layer] } | { error: unknown };
           break;
         }
@@ -403,10 +384,9 @@ export class MemoryExtractionService<RO> {
         [
           LayersEnum.Activity,
           LayersEnum.Context,
-          LayersEnum.Experience,
           LayersEnum.Preference,
           LayersEnum.Identity,
-        ] as LayersEnum[]
+        ] as MemoryExtractionLayer[]
       ).map(async (layer) => {
         if (!layers.includes(layer)) {
           return;
@@ -437,9 +417,6 @@ export class MemoryExtractionService<RO> {
       }
       case LayersEnum.Activity: {
         return await this.runActivityLayer(job, options);
-      }
-      case LayersEnum.Experience: {
-        return await this.runExperienceLayer(job, options);
       }
       case LayersEnum.Preference: {
         return await this.runPreferenceLayer(job, options);

@@ -1,3 +1,4 @@
+import { CUSTOM_FOLDER_FILE_TYPE } from '@lobechat/const';
 import {
   formatSearchResults,
   promptFileContents,
@@ -611,14 +612,21 @@ export class KnowledgeBaseExecutionRuntime {
         const parent = await this.documentService.getDocumentById(parentId);
         if (!parent || parent.knowledgeBaseId !== document.knowledgeBaseId) {
           return {
-            content: `Parent "${parentId}" not found in knowledge base \`${document.knowledgeBaseId}\`. The new parent must be a folder or document in the same knowledge base.`,
+            content: `Parent "${parentId}" not found in knowledge base \`${document.knowledgeBaseId}\`. The new parent must be a folder in the same knowledge base.`,
+            success: false,
+          };
+        }
+        // The write path refuses a non-folder parent in a library too; answering
+        // here gives the model a reason it can act on instead of an error code.
+        if (parent.fileType !== CUSTOM_FOLDER_FILE_TYPE) {
+          return {
+            content: `Error: "${parentId}" is a document, not a folder. Documents in a knowledge base can only be moved into folders.`,
             success: false,
           };
         }
 
-        // Neither the shared write flow nor the model checks ancestry, so a move
-        // under one of the document's own descendants would persist a loop: both
-        // drop out of the tree and subtree walks never terminate.
+        // The shared write flow rejects a loop as well; walking here first turns
+        // that refusal into a message naming the document that is in the way.
         let ancestorId = parent.parentId ?? undefined;
         let depth = 0;
         while (ancestorId) {
