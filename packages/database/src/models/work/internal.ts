@@ -206,6 +206,7 @@ export interface DisplayVersionEventRow {
  */
 export const currentTaskSummaryFields = {
   task: {
+    automationMode: sql<string | null>`${tasks.automationMode}`,
     identifier: sql<string | null>`coalesce(${tasks.identifier}, ${works.identifier})`,
     instruction: sql<string | null>`coalesce(${tasks.instruction}, ${works.description})`,
     name: sql<string | null>`coalesce(${tasks.name}, ${works.title})`,
@@ -217,6 +218,7 @@ export const currentTaskSummaryFields = {
 /** Historical task-event projection with fallback to that event's immutable snapshot. */
 export const eventTaskSummaryFields = {
   task: {
+    automationMode: sql<string | null>`${tasks.automationMode}`,
     identifier: sql<string | null>`coalesce(${tasks.identifier}, ${workVersions.identifier})`,
     instruction: sql<string | null>`coalesce(${tasks.instruction}, ${workVersions.description})`,
     name: sql<string | null>`coalesce(${tasks.name}, ${workVersions.title})`,
