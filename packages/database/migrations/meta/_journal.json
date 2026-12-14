@@ -1715,6 +1715,13 @@
       "when": 1797146087429,
       "tag": "0244_channel_credential_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 245,
+      "version": "7",
+      "when": 1797150000000,
+      "tag": "0245_device_exec_grants",
+      "breakpoints": true
     }
   ],
   "version": "6"
