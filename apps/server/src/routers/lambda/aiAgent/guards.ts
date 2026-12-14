@@ -4,6 +4,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { agentOperations, topics, workspaceMembers } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
+import { createAgentStateManager } from '@/server/modules/AgentRuntime/factory';
 import {
   assertCanUseMessageTargets,
   assertCanUseTopicTargets,
@@ -81,6 +82,54 @@ export const assertCanUseOperationAgent = async (params: {
     userId,
     workspaceId,
   });
+};
+
+const operationNotFound = () =>
+  new TRPCError({ code: 'NOT_FOUND', message: 'Operation not found' });
+
+/**
+ * Gate for operation-keyed control endpoints (start, interrupt, resume a parked
+ * approval): the id alone must not let a caller steer someone else's run.
+ *
+ * Allowed: the user who started the operation, or — for a workspace run — a
+ * member of the SAME workspace with `use` access to its agent (agent-less
+ * workspace rows fall through, like {@link assertCanUseOperationAgent}).
+ * The initial operation insert is non-fatal, so a live run may only exist in
+ * runtime metadata; its starter is then the only one allowed. An id known to
+ * neither side names nothing to control and is left to the endpoint.
+ * Everything else resolves as NOT_FOUND so the endpoint does not confirm
+ * which ids exist.
+ */
+export const assertCanControlOperation = async (params: {
+  db: LobeChatDatabase;
+  operationId: string;
+  userId: string;
+  workspaceId?: string | null;
+}) => {
+  const { db, operationId, userId, workspaceId } = params;
+
+  const [row] = await db
+    .select({
+      agentId: agentOperations.agentId,
+      userId: agentOperations.userId,
+      workspaceId: agentOperations.workspaceId,
+    })
+    .from(agentOperations)
+    .where(eq(agentOperations.id, operationId))
+    .limit(1);
+
+  if (row) {
+    if (row.userId === userId) return;
+    if (!row.workspaceId || !workspaceId || row.workspaceId !== workspaceId) {
+      throw operationNotFound();
+    }
+    if (!row.agentId) return;
+    await assertCanUseWorkspaceAgent({ agentId: row.agentId, db, userId, workspaceId });
+    return;
+  }
+
+  const metadata = await createAgentStateManager().getOperationMetadata(operationId);
+  if (metadata?.userId && metadata.userId !== userId) throw operationNotFound();
 };
 
 /**

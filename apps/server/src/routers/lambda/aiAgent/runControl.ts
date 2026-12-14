@@ -8,7 +8,11 @@ import { router } from '@/libs/trpc/lambda';
 import { findOwnLiveRuns } from '@/server/services/aiAgent/steerQueue/liveRuns';
 import { parkStoppedTaskRun } from '@/server/services/taskLifecycle/reconcileInterrupted';
 
-import { assertCanUseAgentRunConversation, assertCanUseOperationAgent } from './guards';
+import {
+  assertCanControlOperation,
+  assertCanUseAgentRunConversation,
+  assertCanUseOperationAgent,
+} from './guards';
 import { aiAgentWriteProcedure } from './procedures';
 
 const log = debug('lobe-server:ai-agent-router');
@@ -140,6 +144,15 @@ export const runControlRouter = router({
         };
       }
 
+      if (operationId) {
+        await assertCanControlOperation({
+          db: ctx.serverDB,
+          operationId,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        });
+      }
+
       try {
         const result = await ctx.aiAgentService.interruptTask({ operationId, threadId, topicId });
         // A thread stop ends a sub-agent run, never the Task's own run.
@@ -177,6 +190,12 @@ export const runControlRouter = router({
 
       log('Starting execution for operation %s', operationId);
 
+      await assertCanControlOperation({
+        db: ctx.serverDB,
+        operationId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
       await assertCanUseOperationAgent({
         db: ctx.serverDB,
         operationId,
