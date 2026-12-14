@@ -28,7 +28,7 @@ vi.mock('@/envs/auth', () => ({ authEnv: { AUTH_SECRET: 'test-auth-secret' } }))
 const STARTED_AT = Date.parse('2026-12-09T10:00:00Z');
 
 const cookieFor = (authorization: string) => {
-  const response = markAppSignInStarted(new Response(null), new URL(authorization), STARTED_AT);
+  const response = markAppSignInStarted(new Response(null), new URL(authorization), { now: STARTED_AT });
   const header = response.headers.get('set-cookie');
   if (!header) return undefined;
   expect(header).toContain('HttpOnly');
@@ -47,6 +47,13 @@ describe('markAppSignInStarted', () => {
     expect(response.headers.get('set-cookie')).toMatch(
       new RegExp(`^${APP_SIGN_IN_STARTED_COOKIE}=.+; Secure`),
     );
+  });
+
+  it('scopes the mark to a shared cookie domain when asked', () => {
+    const response = markAppSignInStarted(new Response(null), new URL(APP_AUTH), {
+      cookieDomain: '.lobehub.com',
+    });
+    expect(response.headers.get('set-cookie')).toContain('Domain=.lobehub.com');
   });
 
   it('leaves other clients, other paths and a missing state unmarked', () => {

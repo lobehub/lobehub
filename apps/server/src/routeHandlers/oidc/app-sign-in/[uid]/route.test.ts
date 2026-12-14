@@ -53,7 +53,7 @@ const startedCookie = (state: string) => {
   const response = markAppSignInStarted(
     new Response(null),
     new URL(`https://lobehub.com/oidc/auth?client_id=example-desktop&state=${state}`),
-    STARTED_AT,
+    { now: STARTED_AT },
   );
   return response.headers.get('set-cookie')!.split(';')[0];
 };

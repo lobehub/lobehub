@@ -68,7 +68,7 @@ const appAuthorization = (authorizationUrl: URL) => {
 export const markAppSignInStarted = <T extends Response>(
   response: T,
   authorizationUrl: URL,
-  now = Date.now(),
+  { cookieDomain, now = Date.now() }: { cookieDomain?: string; now?: number } = {},
 ) => {
   const authorization = appAuthorization(authorizationUrl);
   if (!authorization) return response;
@@ -76,6 +76,7 @@ export const markAppSignInStarted = <T extends Response>(
   if (!value) return response;
 
   appendSetCookie(response, APP_SIGN_IN_STARTED_COOKIE, value, {
+    ...(cookieDomain ? { domain: cookieDomain } : {}),
     httpOnly: true,
     maxAge: STARTED_MAX_AGE_SECONDS,
     path: '/',
