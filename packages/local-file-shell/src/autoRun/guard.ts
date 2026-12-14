@@ -81,8 +81,13 @@ const effectiveHooksDirectory = async (target: string): Promise<string | undefin
  * git hook inherits `GIT_DIR` and friends, which would make git answer for
  * that repository instead of the one holding the target.
  */
-const gitEnvironment = () =>
-  Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+const gitEnvironment = (): NodeJS.ProcessEnv => {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('GIT_')) delete env[key];
+  }
+  return env;
+};
 
 const foldCase = (input: string) =>
   process.platform === 'win32' || process.platform === 'darwin' ? input.toLowerCase() : input;

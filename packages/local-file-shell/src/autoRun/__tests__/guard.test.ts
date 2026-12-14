@@ -235,13 +235,13 @@ const hasGit = (() => {
 describe.skipIf(process.platform === 'win32' || !hasGit)('configured git hooks folder', () => {
   let repo: string;
   // Set up the repository without any GIT_* the test process may have inherited.
-  const git = (...args: string[]) =>
-    execFileSync('git', args, {
-      cwd: repo,
-      env: Object.fromEntries(
-        Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
-      ),
-    });
+  const git = (...args: string[]) => {
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) {
+      if (key.startsWith('GIT_')) delete env[key];
+    }
+    return execFileSync('git', args, { cwd: repo, env });
+  };
 
   beforeEach(async () => {
     repo = await mkdtemp(path.join(os.tmpdir(), 'auto-run-hooks-'));
