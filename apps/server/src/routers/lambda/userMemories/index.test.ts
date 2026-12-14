@@ -14,12 +14,6 @@ vi.mock('@/database/core/db-adaptor', () => ({
   getServerDB: vi.fn(),
 }));
 
-vi.mock('@/server/globalConfig', () => ({
-  getServerDefaultFilesConfig: vi.fn().mockReturnValue({
-    embeddingModel: { model: 'text-embedding-3-small' },
-  }),
-}));
-
 vi.mock('@/server/modules/ModelRuntime', () => ({
   initModelRuntimeFromDB: vi.fn(),
 }));
@@ -419,6 +413,49 @@ describe('userMemories.retrieveMemory', () => {
       id: 'pref-1',
       conclusionDirectives: 'Always provide concise weekly status updates for Project Atlas',
     });
+  });
+
+  // #15695: search used to read only DEFAULT_FILES_CONFIG, so a memory embedding model set for
+  // extraction never reached the query side and search fell back to OpenAI.
+  it('embeds the query with the memory embedding model extraction uses', async () => {
+    const previous = {
+      model: process.env.MEMORY_USER_MEMORY_EMBEDDING_MODEL,
+      provider: process.env.MEMORY_USER_MEMORY_EMBEDDING_PROVIDER,
+    };
+    process.env.MEMORY_USER_MEMORY_EMBEDDING_PROVIDER = 'ollama';
+    process.env.MEMORY_USER_MEMORY_EMBEDDING_MODEL = 'nomic-embed-text-v2-moe:latest';
+
+    try {
+      const searchMemory = vi.fn().mockResolvedValue({
+        activities: [],
+        contexts: [],
+        experiences: [],
+        identities: [],
+        meta: { appliedFilters: {}, appliedQueries: [], layers: {} },
+        preferences: [],
+      });
+      vi.mocked(UserMemoryModel).mockImplementation(function () {
+        return { searchMemory } as any;
+      });
+      const serverDB = makeServerDBMock();
+      vi.mocked(getServerDB).mockResolvedValue(serverDB as any);
+
+      await userMemoriesRouter.createCaller(mockCtx as any).searchMemory({ queries: ['tea'] });
+
+      expect(initModelRuntimeFromDB).toHaveBeenCalledWith(serverDB, 'test-user', 'ollama');
+      expect(embeddingsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'nomic-embed-text-v2-moe:latest' }),
+        expect.anything(),
+      );
+    } finally {
+      for (const [key, value] of [
+        ['MEMORY_USER_MEMORY_EMBEDDING_MODEL', previous.model],
+        ['MEMORY_USER_MEMORY_EMBEDDING_PROVIDER', previous.provider],
+      ] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 
   it('coerces singleton string filters into arrays before searching', async () => {

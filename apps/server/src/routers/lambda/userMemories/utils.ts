@@ -1,14 +1,12 @@
 import { BRANDING_PROVIDER, ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
-import { DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
 
 import { FtsSearchCandidateError } from '@/database/repositories/ftsSearch';
-import { getServerDefaultFilesConfig } from '@/server/globalConfig';
+import { getUserMemoryEmbeddingModel } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 
 export const getEmbeddingRuntime = async (serverDB: LobeChatDatabase, userId: string) => {
-  const { provider, model: embeddingModel } =
-    getServerDefaultFilesConfig().embeddingModel || DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM;
+  const { provider, model: embeddingModel } = getUserMemoryEmbeddingModel();
   // Read user's provider config from database
   const agentRuntime = await initModelRuntimeFromDB(
     serverDB,

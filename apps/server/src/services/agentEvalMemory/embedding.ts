@@ -1,7 +1,6 @@
-import { DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 
-import { getServerDefaultFilesConfig } from '@/server/globalConfig';
+import { getUserMemoryEmbeddingModel } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import {
   initModelRuntimeFromDB,
   initModelRuntimeWithUserPayload,
@@ -30,8 +29,7 @@ export const createEvalMemoryEmbedder = (options: {
     if (!texts.some((value) => typeof value === 'string' && value.trim())) {
       return texts.map(() => undefined);
     }
-    const defaults =
-      getServerDefaultFilesConfig().embeddingModel || DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM;
+    const defaults = getUserMemoryEmbeddingModel();
     const model = options.memoryEmbeddingRuntime?.model ?? defaults.model;
     const runtime = options.memoryEmbeddingRuntime
       ? initModelRuntimeWithUserPayload(

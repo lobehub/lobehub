@@ -13,6 +13,7 @@ import {
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '@/database/schemas';
+import type * as MemoryExtractionConfigModule from '@/server/globalConfig/parseMemoryExtractionConfig';
 import { cleanupDB, setupEvalChain, userId } from '@/server/services/agentEvalRun/__tests__/_setup';
 import { MemoryServerRuntimeService } from '@/server/services/toolExecution/serverRuntimes/memory';
 
@@ -26,10 +27,9 @@ const mocks = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock('@/server/globalConfig', () => ({
-  getServerDefaultFilesConfig: () => ({
-    embeddingModel: { model: 'test-embedding', provider: 'test' },
-  }),
+vi.mock('@/server/globalConfig/parseMemoryExtractionConfig', async (importOriginal) => ({
+  ...(await importOriginal<typeof MemoryExtractionConfigModule>()),
+  getUserMemoryEmbeddingModel: () => ({ model: 'test-embedding', provider: 'test' }),
 }));
 vi.mock('@/server/modules/ModelRuntime', () => ({
   initModelRuntimeFromDB: mocks.initModelRuntimeFromDB,

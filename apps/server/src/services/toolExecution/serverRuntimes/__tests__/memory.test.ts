@@ -2,6 +2,8 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import { MergeStrategyEnum } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as MemoryExtractionConfigModule from '@/server/globalConfig/parseMemoryExtractionConfig';
+
 import type { ToolExecutionContext } from '../../types';
 
 const mocks = vi.hoisted(() => ({
@@ -33,11 +35,10 @@ vi.mock('@/database/schemas', () => ({
   userSettings: { id: 'id' },
 }));
 
-vi.mock('@/server/globalConfig', () => ({
-  getServerDefaultFilesConfig: vi.fn(function () {
-    return {
-      embeddingModel: { model: 'default-embedding-model', provider: 'default-provider' },
-    };
+vi.mock('@/server/globalConfig/parseMemoryExtractionConfig', async (importOriginal) => ({
+  ...(await importOriginal<typeof MemoryExtractionConfigModule>()),
+  getUserMemoryEmbeddingModel: vi.fn(function () {
+    return { model: 'default-embedding-model', provider: 'default-provider' };
   }),
 }));
 

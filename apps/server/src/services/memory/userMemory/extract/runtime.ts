@@ -10,6 +10,7 @@ import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
 import type { MemoryAgentConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { initModelRuntimeWithUserPayload } from '@/server/modules/ModelRuntime';
 import { createUserEndpointGuardedRuntime } from '@/server/modules/ModelRuntime/userEndpointGuard';
 import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
 import type { GlobalMemoryLayer } from '@/types/serverConfig';
@@ -25,6 +26,9 @@ export type ProviderKeyVaultMap = Record<
 >;
 
 const normalizeProvider = (provider: string) => provider.toLowerCase();
+
+/** Providers that run without an API key; their vault holds only the endpoint. */
+const KEYLESS_PROVIDERS = new Set(['ollama']);
 
 const extractCredentialsFromVault = (vault?: Record<string, unknown>) => {
   if (!vault || typeof vault !== 'object') return {};
@@ -95,7 +99,7 @@ export const resolveRuntimeAgentConfig = (
     const { apiKey: userApiKey, baseURL: userBaseURL } = extractCredentialsFromVault(
       keyVaults?.[provider],
     );
-    if (!userApiKey) {
+    if (!userApiKey && !(KEYLESS_PROVIDERS.has(provider) && userBaseURL)) {
       console.warn(
         `[memory-extraction] skipping provider ${provider} due to missing API key in user vault`,
       );
@@ -125,18 +129,44 @@ export const resolveRuntimeAgentConfig = (
     );
   }
 
-  debugRuntimeInit(agent, {
-    apiKey: agent.apiKey || options?.fallback?.apiKey,
-    baseURL: agent.baseURL || options?.fallback?.baseURL,
-    provider: agent.provider || 'openai',
-    source: 'system-config' as const,
-  });
+  const provider = agent.provider || 'openai';
+  const apiKey = agent.apiKey || options?.fallback?.apiKey;
+  const baseURL = agent.baseURL || options?.fallback?.baseURL;
 
-  return ModelRuntime.initializeWithProvider(agent.provider || 'openai', {
-    apiKey: agent.apiKey || options?.fallback?.apiKey,
-    baseURL: agent.baseURL || options?.fallback?.baseURL,
+  debugRuntimeInit(agent, { apiKey, baseURL, provider, source: 'system-config' as const });
+
+  // Without memory-specific credentials, use the provider's own deployment config
+  // (`<PROVIDER>_API_KEY`, `<PROVIDER>_PROXY_URL`, `OLLAMA_PROXY_URL`) like memory search does,
+  // instead of an SDK default endpoint.
+  if (!apiKey && !baseURL) {
+    return initModelRuntimeWithUserPayload(provider, {}, { userId: options?.userId });
+  }
+
+  return ModelRuntime.initializeWithProvider(provider, {
+    apiKey,
+    baseURL,
     userId: options?.userId,
   });
+};
+
+/**
+ * Vectors only compare within one model, so the embedding runtime may use the vaults of its own
+ * provider and of the operator's preferred embedding providers, never another agent's provider.
+ */
+const pickEmbeddingKeyVaults = (
+  keyVaults: ProviderKeyVaultMap | undefined,
+  agent: MemoryAgentConfig,
+  options: RuntimeResolveOptions,
+): ProviderKeyVaultMap | undefined => {
+  if (!keyVaults) return keyVaults;
+
+  const allowed = new Set(
+    [...(options.preferred?.providerIds ?? []), agent.provider || 'openai'].map(normalizeProvider),
+  );
+
+  return Object.fromEntries(
+    Object.entries(keyVaults).filter(([provider]) => allowed.has(normalizeProvider(provider))),
+  );
 };
 
 const logRuntime = debug('lobe-server:memory:user-memory:runtime');
@@ -429,7 +459,7 @@ export async function getRuntime(
   const runtimes: RuntimeBundle = {
     embeddings: await resolveRuntimeAgentConfig(
       memoryServiceConfig.agents.embedding,
-      keyVaults,
+      pickEmbeddingKeyVaults(keyVaults, memoryServiceConfig.agents.embedding, embeddingOptions),
       embeddingOptions,
       hooks,
     ),

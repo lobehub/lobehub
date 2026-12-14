@@ -74,7 +74,7 @@ Layer Extractor 用于从对话上下文中提取出需要沉淀为长期记忆�
 ### `MEMORY_USER_MEMORY_LAYER_EXTRACTOR_CONTEXT_LIMIT`
 
 - 类型：可选
-- 描述：模型的上下文 Token 限制。例如模型上下文限制为 `27200` Token 时，建议设置为该限制的 60%~75%，剩余部分预留给生成内容使用
+- 描述：模型的上下文 Token 限制。例如模型上下文限制为 `27200` Token 时，建议设置为该限制的 60%\~75%，剩余部分预留给生成内容使用
 - 默认值：-
 - 示例：`20000`
 
@@ -124,10 +124,18 @@ Layer Extractor 用于从对话上下文中提取出需要沉淀为长期记忆�
 
 Embedding 用于将提取出的记忆内容转换为向量，以便后续进行语义检索。
 
+记忆抽取、记忆检索和记忆工具使用同一个部署默认 Embedding 模型，按以下顺序确定：
+
+1. `MEMORY_USER_MEMORY_EMBEDDING_MODEL` / `MEMORY_USER_MEMORY_EMBEDDING_PROVIDER`
+2. [`DEFAULT_FILES_CONFIG`](/zh/docs/self-hosting/advanced/knowledge-base) 中的 `embedding_model`，例如 `DEFAULT_FILES_CONFIG=embedding_model=ollama/nomic-embed-text`
+3. 内置默认值 `openai/text-embedding-3-small`
+
+服务端在启动时读取这些变量，并在日志中打印一次实际使用的模型，例如 `[user-memory] embedding model: ollama/nomic-embed-text (DEFAULT_FILES_CONFIG)`。修改后需重启服务。更换模型不会重新向量化已有记忆：它们仍保留旧向量，在记忆检索中可能匹配不佳。
+
 ### `MEMORY_USER_MEMORY_EMBEDDING_CONTEXT_LIMIT`
 
 - 类型：可选
-- 描述：Embedding 模型的 Token 限制。例如 OpenAI 的 Embedding 模型限制为 `8192` Token 时，建议设置为该限制的 75%~90%；如果使用 Voyage 等支持更大上下文的 Embedding 模型，可以设置得更高一些
+- 描述：Embedding 模型的 Token 限制。例如 OpenAI 的 Embedding 模型限制为 `8192` Token 时，建议设置为该限制的 75%\~90%；如果使用 Voyage 等支持更大上下文的 Embedding 模型，可以设置得更高一些
 - 默认值：-
 - 示例：`5000`
 
