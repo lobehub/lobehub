@@ -782,8 +782,9 @@ export class HeterogeneousAgentService {
       return;
     }
 
+    // A new session id also spends what a machine move left for this run to restore.
     const resumeBindingUpdate = sessionId
-      ? { heteroSessionId: sessionId }
+      ? { heteroSessionCarryover: undefined, heteroSessionId: sessionId }
       : result === 'error' && resumeSessionInvalidated
         ? { heteroSessionId: undefined }
         : undefined;

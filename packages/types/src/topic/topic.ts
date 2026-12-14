@@ -179,6 +179,22 @@ export interface TopicOpenedBy {
 
 export type ConversationMode = 'agent' | 'chat';
 
+/** Topic fields a machine move stashes, see `ChatTopicMetadata.heteroSessionCarryover`. */
+export type HeteroSessionCarryoverFields = Pick<
+  ChatTopicMetadata,
+  | 'heteroSessionBindingKey'
+  | 'heteroSessionBindingKeyByWorkingDirectory'
+  | 'heteroSessionId'
+  | 'heteroSessionIdByWorkingDirectory'
+  | 'workingDirectory'
+  | 'workingDirectoryConfig'
+>;
+
+export interface HeteroSessionCarryover extends HeteroSessionCarryoverFields {
+  /** Gateway device id of the machine the session lives on. */
+  fromDeviceId: string;
+}
+
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
@@ -310,6 +326,16 @@ export interface ChatTopicMetadata {
   heteroSessionBindingKey?: string;
   /** Binding identities paired with `heteroSessionIdByWorkingDirectory`. */
   heteroSessionBindingKeyByWorkingDirectory?: Record<string, string>;
+  /**
+   * The CLI session and working directory a topic left on the machine it was
+   * moved away from. Kept until the first run on the new machine restores that
+   * context there, which is lossy: Claude Code resumes a transcript rebuilt
+   * from the conversation, other agents start fresh with its recent turns.
+   * Moving back to `fromDeviceId` before that run puts the fields back as they
+   * were, so nothing is rebuilt. Cleared once the new machine persists its own
+   * session id.
+   */
+  heteroSessionCarryover?: HeteroSessionCarryover;
   /**
    * Persistent session id for a heterogeneous agent.
    * Saved after each turn so the next message in the same topic can resume
@@ -804,6 +830,17 @@ export const chatTopicMetadataUpdateSchema = z.object({
     .optional(),
   heteroSessionBindingKey: z.string().optional(),
   heteroSessionBindingKeyByWorkingDirectory: z.record(z.string(), z.string()).optional(),
+  heteroSessionCarryover: z
+    .object({
+      fromDeviceId: z.string(),
+      heteroSessionBindingKey: z.string().optional(),
+      heteroSessionBindingKeyByWorkingDirectory: z.record(z.string(), z.string()).optional(),
+      heteroSessionId: z.string().optional(),
+      heteroSessionIdByWorkingDirectory: z.record(z.string(), z.string()).optional(),
+      workingDirectory: z.string().optional(),
+      workingDirectoryConfig: workingDirConfigSchema.optional(),
+    })
+    .optional(),
   heteroSessionId: z.string().optional(),
   heteroSessionIdByWorkingDirectory: z.record(z.string(), z.string()).optional(),
   heteroPermissionMode: z.enum(HETERO_PERMISSION_MODES).optional(),
