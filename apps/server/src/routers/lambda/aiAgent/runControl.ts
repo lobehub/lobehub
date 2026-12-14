@@ -144,10 +144,20 @@ export const runControlRouter = router({
         };
       }
 
-      if (operationId) {
+      // A thread stop ends the run recorded on the thread. Threads are listed
+      // to anyone who may view the conversation, so the thread id alone is not
+      // enough: the run it names goes through the same control check.
+      let controlledOperationId = operationId;
+      if (!controlledOperationId && threadId) {
+        const thread = await ctx.threadModel.findById(threadId);
+        if (!thread) throw new TRPCError({ code: 'NOT_FOUND', message: 'Thread not found' });
+        controlledOperationId = thread.metadata?.operationId;
+      }
+
+      if (controlledOperationId) {
         await assertCanControlOperation({
           db: ctx.serverDB,
-          operationId,
+          operationId: controlledOperationId,
           topicId,
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,

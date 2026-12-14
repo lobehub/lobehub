@@ -88,6 +88,46 @@ const operationNotFound = () =>
   new TRPCError({ code: 'NOT_FOUND', message: 'Operation not found' });
 
 /**
+ * A stop of an id known nowhere can still reach a device run through the
+ * named topic's `runningOperation` marker, and every member of a workspace
+ * reads that topic. So the caller needs `use` on what the topic belongs to.
+ * A topic with no agent, group or resolvable session gives that check nothing
+ * to gate on (an empty result, not an approval): only the member who created
+ * the topic may stop through it then.
+ *
+ * Personal mode needs no check: the stop reads the topic in the caller's own
+ * scope. A topic outside the caller's workspace is never read by the stop
+ * either, so it is let through to the same `success: false`.
+ */
+const assertCanStopThroughTopic = async (params: {
+  db: LobeChatDatabase;
+  topicId?: string | null;
+  userId: string;
+  workspaceId?: string | null;
+}) => {
+  const { db, topicId, userId, workspaceId } = params;
+  if (!topicId || !workspaceId) return;
+
+  const [topic] = await db
+    .select({
+      agentId: topics.agentId,
+      groupId: topics.groupId,
+      id: topics.id,
+      sessionId: topics.sessionId,
+      userId: topics.userId,
+      visibility: topics.visibility,
+      workspaceId: topics.workspaceId,
+    })
+    .from(topics)
+    .where(and(eq(topics.id, topicId), eq(topics.workspaceId, workspaceId)))
+    .limit(1);
+  if (!topic) return;
+
+  const resolved = await assertCanUseTopicTargets({ db, userId, workspaceId }, [topic]);
+  if (resolved.length === 0 && topic.userId !== userId) throw operationNotFound();
+};
+
+/**
  * Gate for operation-keyed control endpoints (start, interrupt, resume a parked
  * approval): the id alone must not let a caller steer someone else's run.
  *
@@ -101,8 +141,8 @@ const operationNotFound = () =>
  * unset): stopping nothing is harmless, keeps retried stops idempotent, and
  * still reaches a device-hosted run whose row insert failed (those keep no
  * runtime metadata). Such a stop still finds that run through the topic's
- * `runningOperation` marker, and a workspace topic is visible to every member,
- * so a `topicId` sent with it must pass the conversation `use` check first.
+ * `runningOperation` marker, so a `topicId` sent with it is checked first
+ * (`assertCanStopThroughTopic`).
  * Resume and start queue work that runs later, so they fail closed instead. A runtime read that fails is an error for every caller,
  * never an unknown id.
  * Everything else resolves as NOT_FOUND so the endpoint does not confirm
@@ -156,7 +196,7 @@ export const assertCanControlOperation = async (params: {
   if (metadata?.streamOwnerUserId) throw operationNotFound();
   if (!metadata?.userId) {
     if (requireKnownOperation) throw operationNotFound();
-    await assertCanUseAgentRunConversation({ db, topicId, userId, workspaceId });
+    await assertCanStopThroughTopic({ db, topicId, userId, workspaceId });
     return;
   }
   if (metadata.userId !== userId) throw operationNotFound();

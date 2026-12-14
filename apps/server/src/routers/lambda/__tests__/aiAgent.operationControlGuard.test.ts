@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { type LobeChatDatabase } from '@lobechat/database';
-import { agentOperations, topics } from '@lobechat/database/schemas';
+import { agentOperations, threads, topics } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -237,6 +237,71 @@ describe('aiAgentRouter operation control guard', () => {
       expect(mockRuntimeMetadata).toHaveBeenCalledWith('op-runtime-unreadable', {
         throwOnError: true,
       });
+    });
+
+    // A thread stop ends the run recorded on the thread, so that run is the
+    // one that must belong to the caller, not just the thread row.
+    it("rejects a thread stop that names another user's run", async () => {
+      const [topic] = await serverDB
+        .insert(topics)
+        .values({ title: 'caller chat', userId: otherUserId })
+        .returning();
+      const [thread] = await serverDB
+        .insert(threads)
+        .values({
+          metadata: { operationId },
+          topicId: topic.id,
+          type: 'standalone',
+          userId: otherUserId,
+        })
+        .returning();
+
+      await expect(
+        callerFor(otherUserId).interruptTask({ threadId: thread.id }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(mockInterruptTask).not.toHaveBeenCalled();
+    });
+
+    it('lets the owner stop their own run by its thread', async () => {
+      const [topic] = await serverDB
+        .insert(topics)
+        .values({ title: 'owner chat', userId: ownerId })
+        .returning();
+      const [thread] = await serverDB
+        .insert(threads)
+        .values({
+          metadata: { operationId },
+          topicId: topic.id,
+          type: 'standalone',
+          userId: ownerId,
+        })
+        .returning();
+
+      await callerFor(ownerId).interruptTask({ threadId: thread.id });
+      expect(mockInterruptTask).toHaveBeenCalledWith(
+        expect.objectContaining({ threadId: thread.id }),
+      );
+    });
+
+    it('rejects a thread stop for a thread outside the caller scope', async () => {
+      const [topic] = await serverDB
+        .insert(topics)
+        .values({ title: 'owner chat', userId: ownerId })
+        .returning();
+      const [thread] = await serverDB
+        .insert(threads)
+        .values({
+          metadata: { operationId },
+          topicId: topic.id,
+          type: 'standalone',
+          userId: ownerId,
+        })
+        .returning();
+
+      await expect(
+        callerFor(otherUserId).interruptTask({ threadId: thread.id }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(mockInterruptTask).not.toHaveBeenCalled();
     });
 
     it('leaves an id nobody owns to the runtime, as before (stop only)', async () => {

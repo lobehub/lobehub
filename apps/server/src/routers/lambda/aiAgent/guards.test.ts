@@ -83,15 +83,28 @@ describe('assertCanControlOperation', () => {
     userId: string;
     workspaceId: string | null;
   };
-  const dbWith = (row?: Row) => {
+  /** The operation row, then (for an unknown id) the named topic row. */
+  const dbWith = (row?: Row, topicRow?: Record<string, unknown>) => {
+    const results = [row ? [row] : [], topicRow ? [topicRow] : []];
+    let call = 0;
     const query: any = {
       from: () => query,
       leftJoin: () => query,
-      limit: async () => (row ? [row] : []),
+      limit: async () => results[call++] ?? [],
       where: () => query,
     };
     return { select: () => query } as any;
   };
+  const topicRow = (overrides: Record<string, unknown> = {}) => ({
+    agentId: 'agt-1',
+    groupId: null,
+    id: 'tpc-1',
+    sessionId: null,
+    userId: 'owner',
+    visibility: null,
+    workspaceId: 'ws-1',
+    ...overrides,
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -119,8 +132,12 @@ describe('assertCanControlOperation', () => {
   // An unknown id can still reach a device run through the topic marker, and a
   // workspace topic is visible to every member.
   it('checks the named topic before passing an unknown id to a workspace stop', async () => {
+    const topic = topicRow();
+    vi.mocked(assertCanUseTopicTargets).mockResolvedValueOnce([
+      { resourceId: 'agt-1', resourceType: 'agent' } as any,
+    ]);
     await assertCanControlOperation({
-      db: dbWith(),
+      db: dbWith(undefined, topic),
       operationId: 'op-unknown',
       topicId: 'tpc-1',
       userId: 'teammate',
@@ -128,19 +145,58 @@ describe('assertCanControlOperation', () => {
     });
     expect(assertCanUseTopicTargets).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'teammate', workspaceId: 'ws-1' }),
-      ['tpc-1'],
+      [topic],
     );
 
     vi.mocked(assertCanUseTopicTargets).mockRejectedValueOnce(new Error('FORBIDDEN'));
     await expect(
       assertCanControlOperation({
-        db: dbWith(),
+        db: dbWith(undefined, topicRow({ id: 'tpc-view-only' })),
         operationId: 'op-unknown',
         topicId: 'tpc-view-only',
         userId: 'teammate',
         workspaceId: 'ws-1',
       }),
     ).rejects.toThrow('FORBIDDEN');
+  });
+
+  // A topic with no agent, group or session resolves to no resource: the empty
+  // `use` result is nothing checked, not an approval.
+  it("refuses a teammate's stop through another member's resource-less topic", async () => {
+    const unlinked = topicRow({ agentId: null });
+
+    await expect(
+      assertCanControlOperation({
+        db: dbWith(undefined, unlinked),
+        operationId: 'op-unknown',
+        topicId: 'tpc-1',
+        userId: 'teammate',
+        workspaceId: 'ws-1',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    await expect(
+      assertCanControlOperation({
+        db: dbWith(undefined, unlinked),
+        operationId: 'op-unknown',
+        topicId: 'tpc-1',
+        userId: 'owner',
+        workspaceId: 'ws-1',
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('passes an unknown id whose topic is not in the caller workspace', async () => {
+    await expect(
+      assertCanControlOperation({
+        db: dbWith(),
+        operationId: 'op-unknown',
+        topicId: 'tpc-elsewhere',
+        userId: 'teammate',
+        workspaceId: 'ws-1',
+      }),
+    ).resolves.toBeUndefined();
+    expect(assertCanUseTopicTargets).not.toHaveBeenCalled();
   });
 
   it('still refuses an unknown id outright when the endpoint requires a known run', async () => {
