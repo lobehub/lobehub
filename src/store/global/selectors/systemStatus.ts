@@ -17,6 +17,7 @@ import type {
 import {
   DEFAULT_DOCS_PAGE_SECTION_VIEW,
   DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS,
+  DEFAULT_SIDEBAR_PROJECT_PAGE_SIZE,
   INITIAL_STATUS,
   MODEL_DETAIL_PANEL_EXPANDABLE_KEYS,
   WORKSPACE_OVERRIDABLE_FIELDS,
@@ -155,6 +156,8 @@ const agentPageSize = (s: GlobalState): number => s.status.agentPageSize || 5;
 const privateAgentPageSize = (s: GlobalState): number => s.status.privateAgentPageSize || 5;
 
 const recentPageSize = (s: GlobalState): number => s.status.recentPageSize || 5;
+const sidebarProjectPageSize = (s: GlobalState): number =>
+  s.status.sidebarProjectPageSize || DEFAULT_SIDEBAR_PROJECT_PAGE_SIZE;
 
 const pagePageSize = (s: GlobalState): number => s.status.pagePageSize || 20;
 const taskListViewOptions = (s: GlobalState) =>
@@ -315,19 +318,25 @@ export const SIDEBAR_SPACER_ID = '__spacer__';
 export const DEFAULT_SIDEBAR_ITEMS: string[] = [
   'tasks',
   'goals',
-  'project',
   'resource',
   'image',
   'community',
   'favorites',
   'recents',
+  'project',
   'agent',
   'channels',
   SIDEBAR_SPACER_ID,
 ];
 
 /** Items that must stay contiguous in the sidebar list (accordion block). */
-export const SIDEBAR_ACCORDION_KEYS = new Set(['favorites', 'recents', 'agent', 'channels']);
+export const SIDEBAR_ACCORDION_KEYS = new Set([
+  'favorites',
+  'recents',
+  'project',
+  'agent',
+  'channels',
+]);
 
 /**
  * Section key of the former workspace "Private" accordion. It was merged into
@@ -335,6 +344,7 @@ export const SIDEBAR_ACCORDION_KEYS = new Set(['favorites', 'recents', 'agent', 
  */
 export const LEGACY_PRIVATE_SECTION_KEY = 'private';
 const AGENT_SECTION_KEY = 'agent';
+const PROJECT_SECTION_KEY = 'project';
 
 /**
  * Map a saved section order onto the merged Agents section: `private` is
@@ -427,34 +437,27 @@ const dropFormerDefaultBottom = (order: string[]): string[] => {
     : without;
 };
 
-// Projects used to be an accordion listing every project; it is now a single
-// link to the project list. Saved orders still hold `project` inside the
-// accordion block, where a link would split the block in two, so move it up to
-// sit after Goals (or Tasks) like the other top links, or just above the block
-// when neither is up there. A spot the user picked outside the block is kept.
-const liftProjectOutOfAccordion = (order: string[]): string[] => {
-  const projectIndex = order.indexOf('project');
-  if (projectIndex === -1) return order;
+// Projects are a collapsible section again, laid out like Agents. Saved orders
+// (and the backfill) can hold `project` among the links above the block, where
+// a section would split the block in two, so move it into the block right above
+// Agents; a saved order without it gets it there too. A spot the user picked
+// inside the block is kept.
+const placeProjectInAccordion = (order: string[]): string[] => {
+  const projectIndex = order.indexOf(PROJECT_SECTION_KEY);
+  const isSection = (k: string) => k !== PROJECT_SECTION_KEY && SIDEBAR_ACCORDION_KEYS.has(k);
+  const blockStart = order.findIndex(isSection);
+  if (blockStart === -1) return order;
 
-  const firstAccordionIndex = order.findIndex((k) => SIDEBAR_ACCORDION_KEYS.has(k));
-  if (firstAccordionIndex === -1 || projectIndex < firstAccordionIndex) return order;
-  // The block runs up to the spacer, or to its last section in orders saved
-  // without one.
-  const spacerIndex = order.indexOf(SIDEBAR_SPACER_ID);
-  const blockEnd =
-    spacerIndex === -1
-      ? order.findLastIndex((k) => SIDEBAR_ACCORDION_KEYS.has(k)) + 1
-      : spacerIndex;
-  if (projectIndex > blockEnd) return order;
+  if (projectIndex !== -1) {
+    const blockEnd = order.findLastIndex(isSection);
+    // Inside the block, or right above or below it, the block stays whole.
+    if (projectIndex >= blockStart - 1 && projectIndex <= blockEnd + 1) return order;
+  }
 
-  const without = order.filter((k) => k !== 'project');
-  const blockStart = without.findIndex((k) => SIDEBAR_ACCORDION_KEYS.has(k));
-  // Goals, else Tasks, may have been dragged below the spacer; then stay above the block.
-  const anchor = ['goals', 'tasks']
-    .map((k) => without.indexOf(k))
-    .find((i) => i !== -1 && i < blockStart);
-  const insertAt = anchor === undefined ? blockStart : anchor + 1;
-  return [...without.slice(0, insertAt), 'project', ...without.slice(insertAt)];
+  const without = order.filter((k) => k !== PROJECT_SECTION_KEY);
+  const agentIndex = without.indexOf(AGENT_SECTION_KEY);
+  const insertAt = agentIndex === -1 ? without.findIndex(isSection) : agentIndex;
+  return [...without.slice(0, insertAt), PROJECT_SECTION_KEY, ...without.slice(insertAt)];
 };
 
 // Backfill missing default keys just before the accordion, keeping the accordion
@@ -469,7 +472,7 @@ const withChannelsAfterAgent = (order: string[]): string[] => {
 };
 
 const withAllKnownKeys = (order: string[]): string[] => {
-  const nextOrder = withChannelsAfterAgent(liftProjectOutOfAccordion(order));
+  const nextOrder = withChannelsAfterAgent(placeProjectInAccordion(order));
   const withSpacer = dropFormerDefaultBottom(normalizeSpacerPosition(nextOrder));
   const present = new Set(withSpacer);
   const missing = DEFAULT_SIDEBAR_ITEMS.filter((k) => k !== SIDEBAR_SPACER_ID && !present.has(k));
@@ -782,6 +785,7 @@ export const systemStatusSelectors = {
   taskListViewOptions,
   teamBoardAttentionCollapsed,
   sidebarExpandedKeys,
+  sidebarProjectPageSize,
   agentSidebarSections,
   projectOnboardingDismissed,
   projectSidebarSections,
