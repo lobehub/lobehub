@@ -145,7 +145,7 @@ export interface ReadMessageResult {
   to: string;
 }
 
-export interface WaitForMessageResult =
+export type WaitForMessageResult =
   | { matched: true; message: ReadMessageResult }
   | { matched: false; reason: 'timed-out' };
 
