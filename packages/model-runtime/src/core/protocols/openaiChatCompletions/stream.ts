@@ -27,6 +27,10 @@ import {
   generateToolCallId,
 } from '../../streams/protocol';
 import { recordProviderReportedCost } from '../../streams/providerReportedCost';
+import {
+  createTextToolCallTransformer,
+  isTextToolCallFallbackDisabled,
+} from '../../streams/textToolCalls';
 import { convertOpenAIUsage } from '../../usageConverters';
 
 /**
@@ -765,6 +769,12 @@ export const OpenAIStream = (
           inputStartAt,
           streamStack,
         }),
+      )
+      // 2. recover text-protocol tool calls when the provider returns no native ones
+      .pipeThrough(
+        createTextToolCallTransformer(
+          isTextToolCallFallbackDisabled() ? undefined : payload?.textToolCallTools,
+        ),
       )
       .pipeThrough(createModelEventTransformer((c) => c, streamStack))
       .pipeThrough(createEventCallbacksTransformer(callbacks, { streamStack }))

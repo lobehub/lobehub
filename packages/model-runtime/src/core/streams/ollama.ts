@@ -9,6 +9,8 @@ import {
 } from './events';
 import type { StreamContext, StreamProtocolChunk } from './protocol';
 import { generateToolCallId } from './protocol';
+import type { TextToolCallTool } from './textToolCalls';
+import { createTextToolCallTransformer, isTextToolCallFallbackDisabled } from './textToolCalls';
 
 const transformOllamaStream = (chunk: ChatResponse, stack: StreamContext): StreamProtocolChunk => {
   if (chunk.message.thinking) {
@@ -54,11 +56,21 @@ const transformOllamaStream = (chunk: ChatResponse, stack: StreamContext): Strea
 export const OllamaStream = (
   res: ReadableStream<ChatResponse>,
   cb?: ChatStreamCallbacks,
+  options?: { tools?: readonly TextToolCallTool[] },
 ): ReadableStream<Uint8Array> => {
   const streamStack: StreamContext = { id: 'chat_' + nanoid() };
 
   return res
-    .pipeThrough(createModelEventTransformer(transformOllamaStream, streamStack))
+    .pipeThrough(
+      new TransformStream<ChatResponse, StreamProtocolChunk>({
+        transform: (chunk, controller) =>
+          controller.enqueue(transformOllamaStream(chunk, streamStack)),
+      }),
+    )
+    .pipeThrough(
+      createTextToolCallTransformer(isTextToolCallFallbackDisabled() ? undefined : options?.tools),
+    )
+    .pipeThrough(createModelEventTransformer((c) => c, streamStack))
     .pipeThrough(createEventCallbacksTransformer(cb))
     .pipeThrough(createSSEEncoder());
 };
