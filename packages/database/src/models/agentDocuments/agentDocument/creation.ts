@@ -127,6 +127,8 @@ export async function insertBackingDocument(
   filename: string,
   content: string,
   params?: AgentDocumentCreateParams,
+  /** The agent's dedicated space, for documents that belong in it. */
+  knowledgeBaseId?: string,
 ): Promise<DocumentItem> {
   const {
     createdAt,
@@ -162,6 +164,7 @@ export async function insertBackingDocument(
     parentId,
     metadata: scopedMetadata,
     ...(fileId ? { fileId } : {}),
+    ...(knowledgeBaseId ? { knowledgeBaseId } : {}),
     source: source ?? `agent-document://${agentId}/${encodeURIComponent(filename)}`,
     sourceType,
     title,

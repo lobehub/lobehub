@@ -4,8 +4,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
 import { PolicyLoad } from '../../../models/agentDocuments/types';
-import { agentDocuments, agents, documents, users } from '../../../schemas';
+import {
+  agentDocuments,
+  agents,
+  documents,
+  knowledgeBases,
+  SKILL_MANAGEMENT_SOURCE,
+  SKILL_MANAGEMENT_SOURCE_TYPE,
+  users,
+} from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
+import { AgentSpaceRepository } from '../../agentSpace';
 import { AgentDocumentRepository } from '../index';
 
 const serverDB: LobeChatDatabase = await getTestDB();
@@ -40,6 +49,48 @@ describe('AgentDocumentRepository', () => {
 
     expect(binding?.documentId).toBe(document?.id);
     expect(document?.content).toBe('# Notes');
+  });
+
+  it('files ordinary documents into the agent’s space, created once on first write', async () => {
+    const repo = new AgentDocumentRepository(serverDB, userId);
+
+    const first = await repo.create(agentId, 'plan.md', '# Plan');
+    const second = await repo.create(agentId, 'notes.md', '# Notes');
+
+    const spaceId = await new AgentSpaceRepository(serverDB, userId).findId(agentId);
+    expect(spaceId).toBeDefined();
+    const rows = await serverDB
+      .select({ id: documents.id, knowledgeBaseId: documents.knowledgeBaseId })
+      .from(documents)
+      .where(eq(documents.userId, userId));
+    expect(rows.map((row) => row.knowledgeBaseId)).toEqual([spaceId, spaceId]);
+    expect(rows.map((row) => row.id).sort()).toEqual([first.documentId, second.documentId].sort());
+    await expect(
+      serverDB.select().from(knowledgeBases).where(eq(knowledgeBases.userId, userId)),
+    ).resolves.toHaveLength(1);
+  });
+
+  it('keeps skill files and custom-source documents out of the space', async () => {
+    const repo = new AgentDocumentRepository(serverDB, userId);
+
+    const skill = await repo.create(agentId, 'SKILL.md', '# Skill', {
+      source: SKILL_MANAGEMENT_SOURCE,
+      sourceType: SKILL_MANAGEMENT_SOURCE_TYPE,
+    });
+    const custom = await repo.create(agentId, 'criterion.md', 'check', {
+      source: 'verify://criterion',
+    });
+
+    for (const { documentId } of [skill, custom]) {
+      const [row] = await serverDB
+        .select({ knowledgeBaseId: documents.knowledgeBaseId })
+        .from(documents)
+        .where(eq(documents.id, documentId));
+      expect(row.knowledgeBaseId).toBeNull();
+    }
+    await expect(new AgentSpaceRepository(serverDB, userId).findId(agentId)).resolves.toBe(
+      undefined,
+    );
   });
 
   it('rolls back the document row when the binding insert fails', async () => {
