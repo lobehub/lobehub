@@ -41,13 +41,19 @@ interface Viewer {
 }
 
 /**
- * Someone else's private agent `agentId` (a fixed SQL column reference) in this workspace. Unlike
+ * The column an agent check reads the agent id from. It is an identifier spliced into `sql.raw`,
+ * not a value that could be bound, so only these fixed references are accepted.
+ */
+type AgentIdColumn = '"ses_link"."agent_id"' | '"topics"."agent_id"';
+
+/**
+ * Someone else's private agent `agentId` in this workspace. Unlike
  * the guard, which skips a trashed parent, a trashed private parent still hides its topics:
  * hiding more never fails the list, and trashing must not expose a private conversation. The
  * inner tables of these helpers are aliased so the outer query's own `agents` / `chat_groups`
  * joins cannot capture their columns, for the same reason as {@link hasLiveParentTopic}.
  */
-const othersPrivateAgent = (agentId: string, viewer: Viewer) =>
+const othersPrivateAgent = (agentId: AgentIdColumn, viewer: Viewer) =>
   sql`EXISTS (SELECT 1 FROM ${sql.raw(`"agents" "pa_agent" WHERE "pa_agent"."id" = ${agentId} AND "pa_agent"."workspace_id"`)} = ${viewer.workspaceId} AND ${sql.raw(`"pa_agent"."visibility" = 'private' AND "pa_agent"."user_id"`)} <> ${viewer.userId})`;
 
 /** Someone else's private group that owns the topic directly. */
@@ -59,11 +65,11 @@ const othersPrivateGroup = (viewer: Viewer) =>
  * as `getWorkspaceAgentParentGroupIds` reads it for the guard. A group made private keeps its
  * virtual members public and their topics carry no `group_id`, yet the guard still follows them.
  */
-const othersPrivateVirtualParentGroup = (agentId: string, viewer: Viewer) =>
+const othersPrivateVirtualParentGroup = (agentId: AgentIdColumn, viewer: Viewer) =>
   sql`EXISTS (SELECT 1 FROM ${sql.raw(`"chat_groups_agents" "vpg_link" JOIN "agents" "vpg_agent" ON "vpg_agent"."id" = "vpg_link"."agent_id" JOIN "chat_groups" "vpg_group" ON "vpg_group"."id" = "vpg_link"."chat_group_id" WHERE "vpg_link"."agent_id" = ${agentId} AND "vpg_link"."workspace_id"`)} = ${viewer.workspaceId} AND ${sql.raw('"vpg_agent"."virtual" = true AND "vpg_agent"."is_deleted" IS NOT TRUE AND "vpg_group"."workspace_id"')} = ${viewer.workspaceId} AND ${sql.raw(`"vpg_group"."visibility" = 'private' AND "vpg_group"."user_id"`)} <> ${viewer.userId})`;
 
 /** An agent the guard checks for the topic that the viewer cannot see: itself or its group. */
-const hidesTopic = (agentId: string, viewer: Viewer) =>
+const hidesTopic = (agentId: AgentIdColumn, viewer: Viewer) =>
   sql`(${othersPrivateAgent(agentId, viewer)} OR ${othersPrivateVirtualParentGroup(agentId, viewer)})`;
 
 /**
