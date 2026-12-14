@@ -29,6 +29,7 @@ const mockResolveSandboxSessionConfig = vi.hoisted(() =>
 );
 const mockEnsureWorkspaceConnectScope = vi.hoisted(() => vi.fn(async () => {}));
 const mockGetConnectorToolPermission = vi.hoisted(() => vi.fn(async (): Promise<any> => null));
+const mockAgentExistsById = vi.hoisted(() => vi.fn(async () => false));
 const mockMarketSDK = vi.hoisted(() => ({
   connect: {
     authorize: vi.fn(),
@@ -45,6 +46,12 @@ const mockMarketSDK = vi.hoisted(() => ({
 
 vi.mock('@/business/server/workspaceConnectScope', () => ({
   ensureWorkspaceConnectScope: mockEnsureWorkspaceConnectScope,
+}));
+
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: vi.fn(function () {
+    return { existsById: mockAgentExistsById };
+  }),
 }));
 
 vi.mock('@/libs/mcp/connectorPermissionCheck', async (importOriginal) => ({
@@ -583,10 +590,64 @@ describe('tools marketRouter', () => {
         'linear',
         'deleteIssue',
         'workspace-1',
+        { agentId: undefined, topicId: undefined },
       );
       expect(mockMarketSDK.skills.callTool).not.toHaveBeenCalled();
       expect(result.success).toBe(true);
       expect(result.data).toContain('"deleteIssue" has been disabled');
+    });
+
+    // A private or mounted agent can carry its own connector row for the
+    // provider; the check reads that row, as tool discovery does.
+    it("checks the calling agent's own connector settings in its topic", async () => {
+      mockAgentExistsById.mockResolvedValueOnce(true);
+      mockGetConnectorToolPermission.mockResolvedValueOnce('disabled');
+      const caller = marketRouter.createCaller({
+        serverDB: {},
+        userId: 'user-1',
+        workspaceId: 'workspace-1',
+      } as any);
+
+      const result = await caller.connectCallTool({
+        agentId: 'agent-1',
+        provider: 'linear',
+        toolName: 'deleteIssue',
+        topicId: 'topic-1',
+      });
+
+      expect(mockAgentExistsById).toHaveBeenCalledWith('agent-1');
+      expect(mockGetConnectorToolPermission).toHaveBeenCalledWith(
+        {},
+        'user-1',
+        'linear',
+        'deleteIssue',
+        'workspace-1',
+        { agentId: 'agent-1', topicId: 'topic-1' },
+      );
+      expect(mockMarketSDK.skills.callTool).not.toHaveBeenCalled();
+      expect(result.data).toContain('"deleteIssue" has been disabled');
+    });
+
+    it('ignores an agent the caller cannot see', async () => {
+      mockAgentExistsById.mockResolvedValueOnce(false);
+      mockMarketSDK.skills.callTool.mockResolvedValueOnce({ data: 'ok', success: true });
+      const caller = marketRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
+
+      await caller.connectCallTool({
+        agentId: 'agent-hidden',
+        provider: 'linear',
+        toolName: 'createIssue',
+        topicId: 'topic-1',
+      });
+
+      expect(mockGetConnectorToolPermission).toHaveBeenCalledWith(
+        {},
+        'user-1',
+        'linear',
+        'createIssue',
+        undefined,
+        { agentId: undefined, topicId: undefined },
+      );
     });
 
     it('runs a tool whose connector setting allows it', async () => {
@@ -603,6 +664,7 @@ describe('tools marketRouter', () => {
         'linear',
         'createIssue',
         undefined,
+        { agentId: undefined, topicId: undefined },
       );
     });
 

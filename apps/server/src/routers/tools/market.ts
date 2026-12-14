@@ -9,6 +9,7 @@ import {
   wsCompatProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { ensureWorkspaceConnectScope } from '@/business/server/workspaceConnectScope';
+import { AgentModel } from '@/database/models/agent';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { FileModel } from '@/database/models/file';
 import { UserModel } from '@/database/models/user';
@@ -546,6 +547,8 @@ export const marketRouter = router({
   connectCallTool: lobehubSkillWriteProcedure
     .input(
       z.object({
+        /** The agent the call runs for, so its own connector rows are the ones checked */
+        agentId: z.string().optional(),
         args: z.record(z.string(), z.any()).optional(),
         provider: z.string(),
         toolName: z.string(),
@@ -558,12 +561,22 @@ export const marketRouter = router({
 
       // The per-tool setting the agent runtime applies (`ToolExecutionService`):
       // a tool turned off in the connector's settings never reaches the provider.
+      // It is read from the row the conversation runs the provider on (an
+      // agent's own row, or a private agent's private one in its own topic), as
+      // tool discovery resolves it; only an agent the caller can see names it.
+      const workspaceId = ctx.workspaceId ?? undefined;
+      const agentId =
+        input.agentId &&
+        (await new AgentModel(ctx.serverDB, ctx.userId, workspaceId).existsById(input.agentId))
+          ? input.agentId
+          : undefined;
       const permission = await getConnectorToolPermission(
         ctx.serverDB,
         ctx.userId,
         provider,
         toolName,
-        ctx.workspaceId ?? undefined,
+        workspaceId,
+        { agentId, topicId: agentId ? topicId : undefined },
       );
       // Answered as the runtime answers it, so the model tells the user the tool is off.
       if (permission === ConnectorToolPermission.disabled) {
