@@ -181,6 +181,196 @@ describe('GoogleGenerativeAIStream', () => {
       );
     });
 
+    it('should keep final plain text and emit stop when finishReason has no usageMetadata', async () => {
+      vi.spyOn(uuidModule, 'nanoid').mockReturnValueOnce('1');
+      const mockGoogleStream = createReadableStream([
+        {
+          candidates: [
+            {
+              content: { parts: [{ text: 'Final sentence.' }], role: 'model' },
+              finishReason: 'STOP',
+              index: 0,
+            },
+          ],
+          modelVersion: 'gemini-2.5-flash',
+        } as unknown as GenerateContentResponse,
+      ]);
+      const onError = vi.fn();
+      const onFinal = vi.fn();
+      const onText = vi.fn();
+
+      const protocolStream = GoogleGenerativeAIStream(mockGoogleStream, {
+        callbacks: { onError, onFinal, onText },
+        payload: { model: 'gemini-2.5-flash', provider: 'google' },
+      });
+      const chunks = await decodeStreamChunks(protocolStream);
+
+      expect(chunks).toEqual([
+        'id: chat_1\n',
+        'event: text\n',
+        'data: "Final sentence."\n\n',
+        'id: chat_1\n',
+        'event: stop\n',
+        'data: "STOP"\n\n',
+      ]);
+      expect(onError).not.toHaveBeenCalled();
+      expect(onText).toHaveBeenCalledWith('Final sentence.');
+      expect(onFinal).toHaveBeenCalledWith(
+        expect.objectContaining({ finishReason: 'STOP', text: 'Final sentence.' }),
+      );
+    });
+
+    it('should emit stop for multimodal text when finishReason has no usageMetadata', async () => {
+      vi.spyOn(uuidModule, 'nanoid').mockReturnValueOnce('1');
+      const mockGoogleStream = createReadableStream([
+        {
+          candidates: [
+            {
+              content: { parts: [{ text: 'Done' }], role: 'model' },
+              finishReason: 'STOP',
+              index: 0,
+            },
+          ],
+          modelVersion: 'gemini-3-pro-preview',
+        } as unknown as GenerateContentResponse,
+      ]);
+      const onError = vi.fn();
+      const onFinal = vi.fn();
+
+      const protocolStream = GoogleGenerativeAIStream(mockGoogleStream, {
+        callbacks: { onError, onFinal },
+        payload: { model: 'gemini-3-pro-preview', provider: 'google' },
+      });
+      const chunks = await decodeStreamChunks(protocolStream);
+
+      expect(chunks).toEqual([
+        'id: chat_1\n',
+        'event: content_part\n',
+        'data: {"content":"Done","partType":"text"}\n\n',
+        'id: chat_1\n',
+        'event: stop\n',
+        'data: "STOP"\n\n',
+      ]);
+      expect(onError).not.toHaveBeenCalled();
+      expect(onFinal).toHaveBeenCalledWith(expect.objectContaining({ finishReason: 'STOP' }));
+    });
+
+    it('should emit stop after a function call when finishReason has no usageMetadata', async () => {
+      vi.spyOn(uuidModule, 'nanoid').mockReturnValueOnce('1').mockReturnValueOnce('abcd1234');
+      const mockGoogleStream = createReadableStream([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { functionCall: { args: { city: 'Tokyo' }, name: 'get_weather' } },
+                ],
+                role: 'model',
+              },
+              finishReason: 'STOP',
+              index: 0,
+            },
+          ],
+          modelVersion: 'gemini-3-pro-preview',
+        } as unknown as GenerateContentResponse,
+      ]);
+      const onError = vi.fn();
+      const onFinal = vi.fn();
+
+      const protocolStream = GoogleGenerativeAIStream(mockGoogleStream, {
+        callbacks: { onError, onFinal },
+        payload: { model: 'gemini-3-pro-preview', provider: 'google' },
+      });
+      const chunks = await decodeStreamChunks(protocolStream);
+
+      expect(chunks).toEqual([
+        'id: chat_1\n',
+        'event: tool_calls\n',
+        'data: [{"function":{"arguments":"{\\"city\\":\\"Tokyo\\"}","name":"get_weather"},"id":"get_weather_0_abcd1234","index":0,"type":"function"}]\n\n',
+        'id: chat_1\n',
+        'event: stop\n',
+        'data: "STOP"\n\n',
+      ]);
+      expect(onError).not.toHaveBeenCalled();
+      expect(onFinal).toHaveBeenCalledWith(expect.objectContaining({ finishReason: 'STOP' }));
+    });
+
+    it('should emit stop after grounding when finishReason has no usageMetadata', async () => {
+      vi.spyOn(uuidModule, 'nanoid').mockReturnValueOnce('1');
+      const mockGoogleStream = createReadableStream([
+        {
+          candidates: [
+            {
+              content: { parts: [{ text: 'Search answer' }], role: 'model' },
+              finishReason: 'STOP',
+              groundingMetadata: {
+                groundingChunks: [{ web: { title: 'google.dev', uri: 'https://google.dev' } }],
+              },
+              index: 0,
+            },
+          ],
+          modelVersion: 'gemini-2.5-flash',
+        } as unknown as GenerateContentResponse,
+      ]);
+      const onError = vi.fn();
+      const onFinal = vi.fn();
+
+      const protocolStream = GoogleGenerativeAIStream(mockGoogleStream, {
+        callbacks: { onError, onFinal },
+        payload: { model: 'gemini-2.5-flash', provider: 'google' },
+      });
+      const chunks = await decodeStreamChunks(protocolStream);
+
+      expect(chunks).toEqual([
+        'id: chat_1\n',
+        'event: text\n',
+        'data: "Search answer"\n\n',
+        'id: chat_1\n',
+        'event: grounding\n',
+        'data: {"citations":[{"favicon":"google.dev","title":"google.dev","url":"https://google.dev"}]}\n\n',
+        'id: chat_1\n',
+        'event: stop\n',
+        'data: "STOP"\n\n',
+      ]);
+      expect(onError).not.toHaveBeenCalled();
+      expect(onFinal).toHaveBeenCalledWith(expect.objectContaining({ finishReason: 'STOP' }));
+    });
+
+    it('should emit one stop for an image when finishReason has no usageMetadata', async () => {
+      vi.spyOn(uuidModule, 'nanoid').mockReturnValueOnce('1');
+      const mockGoogleStream = createReadableStream([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [{ inlineData: { data: 'iVBORw0KGgoAA', mimeType: 'image/png' } }],
+                role: 'model',
+              },
+              finishReason: 'STOP',
+              index: 0,
+            },
+          ],
+          modelVersion: 'gemini-2.0-flash-exp',
+        } as unknown as GenerateContentResponse,
+      ]);
+      const onError = vi.fn();
+
+      const protocolStream = GoogleGenerativeAIStream(mockGoogleStream, {
+        callbacks: { onError },
+      });
+      const chunks = await decodeStreamChunks(protocolStream);
+
+      expect(chunks).toEqual([
+        'id: chat_1\n',
+        'event: base64_image\n',
+        'data: "data:image/png;base64,iVBORw0KGgoAA"\n\n',
+        'id: chat_1\n',
+        'event: stop\n',
+        'data: "STOP"\n\n',
+      ]);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
     it('should return undefined data without text', async () => {
       vi.spyOn(uuidModule, 'nanoid').mockReturnValueOnce('1');
 

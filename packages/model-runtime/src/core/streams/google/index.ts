@@ -227,23 +227,26 @@ const transformGoogleGenerativeAIStream = (
   }
 
   const usageChunks: StreamProtocolChunk[] = [];
-  if (candidate?.finishReason && usageMetadata) {
-    delete context.usageMissingDiagnostics;
+  if (candidate?.finishReason) {
     usageChunks.push({ data: candidate.finishReason, id: context?.id, type: 'stop' });
 
-    const convertedUsage = convertGoogleAIUsage(usageMetadata, payload?.pricing);
-    if (convertedUsage) {
-      usageChunks.push({ data: convertedUsage, id: context?.id, type: 'usage' });
+    if (usageMetadata) {
+      delete context.usageMissingDiagnostics;
+
+      const convertedUsage = convertGoogleAIUsage(usageMetadata, payload?.pricing);
+      if (convertedUsage) {
+        usageChunks.push({ data: convertedUsage, id: context?.id, type: 'usage' });
+      }
+    } else {
+      context.usageMissingDiagnostics = {
+        finishReason: candidate.finishReason,
+        hasUsageMetadata: false,
+        model: payload?.model,
+        provider: payload?.provider,
+        source: 'google_generative_ai',
+        terminalEventType: 'GenerateContentResponse.candidates.finishReason',
+      };
     }
-  } else if (candidate?.finishReason) {
-    context.usageMissingDiagnostics = {
-      finishReason: candidate.finishReason,
-      hasUsageMetadata: false,
-      model: payload?.model,
-      provider: payload?.provider,
-      source: 'google_generative_ai',
-      terminalEventType: 'GenerateContentResponse.candidates.finishReason',
-    };
   }
 
   // Parse function calls from candidate.content.parts
@@ -392,9 +395,7 @@ const transformGoogleGenerativeAIStream = (
 
       // If we found multimodal parts, return them with usage chunks
       if (results.length > 0) {
-        if (candidate.finishReason && usageMetadata) {
-          results.push(...usageChunks);
-        }
+        results.push(...usageChunks);
         return results;
       }
     }
@@ -465,16 +466,7 @@ const transformGoogleGenerativeAIStream = (
 
         // If also has finishReason, combine image with finish chunks
         if (candidate.finishReason) {
-          const chunks: StreamProtocolChunk[] = [imageChunk];
-          if (chunk.usageMetadata) {
-            // usageChunks already includes the 'stop' chunk as its first entry when usage exists,
-            // so append usageChunks to avoid sending a duplicate 'stop'.
-            chunks.push(...usageChunks);
-          } else {
-            // No usage metadata, we need to send the stop chunk explicitly.
-            chunks.push({ data: candidate.finishReason, id: context?.id, type: 'stop' });
-          }
-          return chunks;
+          return [imageChunk, ...usageChunks];
         }
 
         return imageChunk;
@@ -482,17 +474,10 @@ const transformGoogleGenerativeAIStream = (
     }
 
     if (candidate.finishReason) {
-      if (chunk.usageMetadata) {
-        return [
-          !!text ? { data: text, id: context?.id, type: 'text' } : undefined,
-          ...usageChunks,
-        ].filter(Boolean) as StreamProtocolChunk[];
-      }
-      // When there is finishReason but no text content, send an empty text chunk to stop the loading animation
       return [
-        { data: '', id: context?.id, type: 'text' },
-        { data: candidate.finishReason, id: context?.id, type: 'stop' },
-      ];
+        text || !chunk.usageMetadata ? { data: text, id: context?.id, type: 'text' } : undefined,
+        ...usageChunks,
+      ].filter(Boolean) as StreamProtocolChunk[];
     }
 
     if (!!text?.trim()) return { data: text, id: context?.id, type: 'text' };
