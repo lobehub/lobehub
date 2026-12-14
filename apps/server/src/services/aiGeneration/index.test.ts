@@ -14,6 +14,20 @@ vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', () => 
 // A deployment that can relay (Agent Gateway + Redis); one that cannot keeps
 // calling the provider from the server.
 vi.mock('@/server/modules/AgentRuntime/redis', () => ({ getAgentRuntimeRedisClient: () => ({}) }));
+// The model-parameter lookups: no model card, and the user's own model row or
+// per-model reasoning config as each test sets them.
+const modelParams = vi.hoisted(() => ({
+  reasoningConfig: undefined as Record<string, unknown> | undefined,
+  userModelRow: undefined as Record<string, unknown> | undefined,
+}));
+vi.mock('@/business/client/model-bank/loadModels', () => ({ loadModels: async () => [] }));
+vi.mock('@/server/modules/Mecha/ModelParams/providers', () => ({
+  createServerModelParamsProviders: () => ({
+    getModelReasoningConfig: async () => modelParams.reasoningConfig,
+    getUserModelRow: async () => modelParams.userModelRow,
+    listModelCards: () => [],
+  }),
+}));
 vi.mock('@/server/modules/AgentRuntime/factory', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   createStreamEventManager: () => ({ openLlmRelayChannel: vi.fn(), sendLlmExecute: vi.fn() }),
@@ -125,6 +139,60 @@ describe('AiGenerationService.generateObject', () => {
       { metadata: { trigger: RequestTrigger.Chat } },
     );
     expect(result.completion).toBe('hello world');
+  });
+});
+
+describe('AiGenerationService.generateObject reasoning defaults', () => {
+  const generateObject = vi.fn();
+  const initSpy = vi.spyOn(ModelRuntimeModule, 'initModelRuntimeFromDB');
+
+  beforeEach(() => {
+    generateObject.mockReset();
+    generateObject.mockResolvedValue({ completion: 'ok' });
+    initSpy.mockReset();
+    initSpy.mockResolvedValue({ generateObject } as any);
+    modelParams.reasoningConfig = undefined;
+    modelParams.userModelRow = undefined;
+  });
+
+  const generate = (input: Record<string, unknown> = {}) =>
+    new AiGenerationService({} as any, 'user-1').generateObject(
+      {
+        messages: [{ content: 'complete this', role: 'user' }],
+        model: 'qwen-local',
+        provider: 'my-openai-compatible',
+        ...input,
+      },
+      { metadata: { trigger: RequestTrigger.Chat } },
+    );
+
+  // Input completion and the other system agents send no reasoning fields of
+  // their own; a model set to think at `none` must not think there either.
+  it("sends the model's default effort when the caller names none", async () => {
+    modelParams.userModelRow = { reasoningEffort: { default: 'none', levels: ['none', 'low'] } };
+    await generate();
+    expect(generateObject.mock.calls[0][0]).toMatchObject({ reasoning_effort: 'none' });
+  });
+
+  it("sends the user's per-model effort over the model's default", async () => {
+    modelParams.userModelRow = { reasoningEffort: { default: 'none', levels: ['none', 'low'] } };
+    modelParams.reasoningConfig = { reasoningEffort: 'low' };
+    await generate();
+    expect(generateObject.mock.calls[0][0]).toMatchObject({ reasoning_effort: 'low' });
+  });
+
+  it('keeps the effort and thinking the caller set', async () => {
+    modelParams.userModelRow = { reasoningEffort: { default: 'none', levels: ['none', 'low'] } };
+    await generate({ reasoning_effort: 'low' });
+    expect(generateObject.mock.calls[0][0]).toMatchObject({ reasoning_effort: 'low' });
+    expect(generateObject.mock.calls[0][0].thinking).toBeUndefined();
+  });
+
+  it('sends no reasoning fields for a model without reasoning controls', async () => {
+    await generate();
+    const [payload] = generateObject.mock.calls[0];
+    expect(payload.reasoning_effort).toBeUndefined();
+    expect(payload.thinking).toBeUndefined();
   });
 });
 

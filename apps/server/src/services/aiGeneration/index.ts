@@ -1,3 +1,4 @@
+import { resolveModelParams } from '@lobechat/mecha';
 import type {
   ChatCompletionTool,
   ChatStreamPayload,
@@ -10,10 +11,17 @@ import type {
   OnUsageCallback,
 } from '@lobechat/model-runtime';
 import type { ModelUsage, OpenAIChatMessage, RequestTrigger } from '@lobechat/types';
+import debug from 'debug';
 
+import { loadModels } from '@/business/client/model-bank/loadModels';
 import type { LobeChatDatabase } from '@/database/type';
 import { initModelRuntimeForRequest } from '@/server/modules/AgentRuntime/llmRelay/oneShot';
+import { createServerModelParamsProviders } from '@/server/modules/Mecha/ModelParams/providers';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+
+const log = debug('lobe-server:ai-generation');
+
+type ObjectReasoningParams = Pick<AiGenerationObjectInput, 'reasoning_effort' | 'thinking'>;
 
 export interface AiGenerationObjectInput {
   messages: OpenAIChatMessage[] | GenerateObjectPayload['messages'];
@@ -103,13 +111,17 @@ export class AiGenerationService {
     const runtime = await initModelRuntimeForRequest(this.db, this.userId, input.provider, {
       workspaceId: this.workspaceId,
     });
+    const reasoning: ObjectReasoningParams =
+      input.reasoning_effort === undefined && input.thinking === undefined
+        ? await this.resolveModelReasoningParams(input.model, input.provider)
+        : { reasoning_effort: input.reasoning_effort, thinking: input.thinking };
     return (await runtime.generateObject(
       {
         messages: input.messages as GenerateObjectPayload['messages'],
         model: input.model,
-        reasoning_effort: input.reasoning_effort,
+        reasoning_effort: reasoning.reasoning_effort,
         schema: input.schema,
-        thinking: input.thinking,
+        thinking: reasoning.thinking,
         tools: input.tools,
       },
       {
@@ -119,6 +131,37 @@ export class AiGenerationService {
         tracing: options.tracing,
       },
     )) as T;
+  }
+
+  /**
+   * The reasoning fields a chat with this model sends (the user's per-model
+   * effort, else the model's default), for a caller that names none: input
+   * completion and the other system agents have no reasoning setting of their
+   * own. Best effort: when a lookup fails, no reasoning fields are sent.
+   */
+  private async resolveModelReasoningParams(
+    model: string,
+    provider: string,
+  ): Promise<ObjectReasoningParams> {
+    try {
+      const { resolvedExtendParams } = await resolveModelParams(
+        { agent: {}, model, provider },
+        createServerModelParamsProviders({
+          builtinModels: await loadModels(),
+          serverDB: this.db,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        }),
+      );
+      return {
+        reasoning_effort:
+          resolvedExtendParams?.reasoning_effort as ObjectReasoningParams['reasoning_effort'],
+        thinking: resolvedExtendParams?.thinking as ObjectReasoningParams['thinking'],
+      };
+    } catch (error) {
+      log('model reasoning defaults for %s/%s not resolved: %O', provider, model, error);
+      return {};
+    }
   }
 
   /**
