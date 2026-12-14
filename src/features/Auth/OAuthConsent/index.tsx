@@ -80,6 +80,7 @@ const InteractionContent = memo(() => {
       clientMetadata={data.clientMetadata}
       redirectUri={data.redirectUri}
       scopes={data.scopes}
+      signInConfirmed={data.signInConfirmed}
       uid={data.uid}
     />
   );
