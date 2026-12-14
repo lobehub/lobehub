@@ -43,7 +43,6 @@ const accounts: Record<string, { id: string; userId: string }> = {
   'acc-own': { id: 'acc-own', userId: 'user-1' },
   'acc-teammate': { id: 'acc-teammate', userId: 'user-2' },
 };
-const findById = vi.fn(async (id: string) => accounts[id] ?? null);
 const deleteAccount = vi.fn(async () => undefined);
 const list = vi.fn(async () => []);
 vi.mock('@/database/models/agentQuota', () => ({
@@ -52,7 +51,14 @@ vi.mock('@/database/models/agentQuota', () => ({
   }),
   AgentProviderAccountModel: vi.fn(function (_db: unknown, _userId: string, workspaceId?: string) {
     scopes.account.push(workspaceId);
-    return { delete: deleteAccount, findById, list };
+    return {
+      delete: deleteAccount,
+      // Workspace accounts exist only in the workspace's scope, never in anyone's personal one.
+      findById: vi.fn(async (id: string) =>
+        workspaceId === 'ws-1' ? (accounts[id] ?? null) : null,
+      ),
+      list,
+    };
   }),
   AgentQuotaWindowModel: vi.fn(function () {
     return {};
@@ -95,9 +101,12 @@ describe('agentQuota workspace scope', () => {
   it('keeps someone outside the workspace in their personal scope', async () => {
     const caller = agentQuotaRouter.createCaller(ctxOf('outsider', 'ws-1'));
     await caller.listAccounts();
-    await expect(caller.deleteAccount({ id: 'acc-teammate' })).resolves.toBeUndefined();
+    await expect(caller.deleteAccount({ id: 'acc-teammate' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
     await caller.refreshCodexQuota({ deviceId: 'gateway-a' });
     expect(scopes.account).toEqual([undefined, undefined, undefined]);
+    expect(deleteAccount).not.toHaveBeenCalled();
   });
 
   it('lets a member remove an account they added', async () => {
