@@ -68,7 +68,7 @@ type SpecMap = Partial<Record<SpecErrorCode, ErrorCodeSpec>>;
  *      (or `ChatErrorType` + `CloudErrorCode` above for Cloud-only codes).
  *   2. Add a spec entry here (Cloud-only codes use the `9` tier digit).
  *   3. Add a locale key `response.<code>` in `src/locales/default/error.ts`.
- *   4. (If user-side) add upstream message patterns in `./patterns.ts`.
+ *   4. (If user-side) add upstream message patterns in `./patterns/`.
  */
 export const ERROR_CODE_SPECS: SpecMap = {
   // ─── 1xxx Auth / Credentials ──────────────────────────────────────────
