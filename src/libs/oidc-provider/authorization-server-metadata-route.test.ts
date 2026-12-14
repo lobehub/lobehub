@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const oidcHandler = vi.hoisted(() => vi.fn());
 
-vi.mock('@/app/(backend)/oidc/[...oidc]/route', () => ({ GET: oidcHandler }));
+vi.mock('@/server/routeHandlers/oidc/[...oidc]/route', () => ({ GET: oidcHandler }));
 const auth = vi.hoisted(() => ({ OIDC_ISSUER_ORIGIN: undefined as string | undefined }));
 
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.lobehub.com' } }));
 vi.mock('@/envs/auth', () => ({ authEnv: auth }));
 
 const { GET: getAuthorizationServerMetadata } =
-  await import('@/app/(backend)/.well-known/oauth-authorization-server/oidc/route');
+  await import('@/server/routeHandlers/.well-known/oauth-authorization-server/oidc/route');
 
 const DISCOVERY = {
   authorization_endpoint: 'https://app.lobehub.com/oidc/auth',

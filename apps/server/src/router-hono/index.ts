@@ -7,6 +7,7 @@ import agent from './agent';
 import composio from './composio';
 import device from './device';
 import devtools from './devtools';
+import { compileRouteModules, fileRoutes, type RouteModule } from './fileRoutes';
 import { nextCompat } from './next-compat/context';
 import spa from './spa';
 import { siteRules } from './spa/siteRules';
@@ -42,6 +43,20 @@ app.all('/trpc/async/*', (c) => trpcAsync.fetch(c.req.raw));
 app.all('/trpc/lambda/*', (c) => trpcLambda.fetch(c.req.raw));
 app.all('/trpc/mobile/*', (c) => trpcMobile.fetch(c.req.raw));
 app.all('/trpc/tools/*', (c) => trpcTools.fetch(c.req.raw));
+
+app.use(
+  '*',
+  fileRoutes(
+    compileRouteModules(
+      // Globs skip dot directories unless a pattern names them.
+      import.meta.glob<RouteModule>([
+        '../routeHandlers/**/route.ts',
+        '../routeHandlers/.well-known/**/route.ts',
+      ]),
+      '../routeHandlers',
+    ),
+  ),
+);
 
 app.route('/', spa);
 

@@ -3,11 +3,11 @@ import { Readable } from 'node:stream';
 
 import debug from 'debug';
 import { cookies } from 'next/headers';
-import { type NextRequest } from 'next/server';
 import urlJoin from 'url-join';
 
 import { appEnv } from '@/envs/app';
 import { OIDC_DISCOVERY_PATH } from '@/libs/oidc-provider/routes';
+import type { RouteRequest } from '@/server/utils/routeRequest';
 
 import { setRequestIssuer } from './grantIssuer';
 import { legacyOidcIssuerUrl, oidcIssuerOrigin } from './issuer';
@@ -76,7 +76,7 @@ const legacyDiscoveryOrigin = (providerPath: string, headers: Record<string, str
   return requestedHost(headers) === legacy.host.toLowerCase() ? legacy.origin : undefined;
 };
 
-export const createNodeRequest = async (req: NextRequest): Promise<IncomingMessage> => {
+export const createNodeRequest = async (req: RouteRequest): Promise<IncomingMessage> => {
   // Build URL object
   const url = new URL(req.url);
 
@@ -323,7 +323,7 @@ export const createContextForInteractionDetails = async (
     page: { name: undefined, params: undefined },
     ua: undefined,
     url: new URL(interactionUrl),
-  } as unknown as NextRequest;
+  } as unknown as RouteRequest;
   log('Mock NextRequest created for url: %s', mockNextRequest.url);
 
   // 4. Use createNodeRequest to create a mock Node.js IncomingMessage
