@@ -1,3 +1,5 @@
+import { get } from 'node:http';
+
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -114,5 +116,106 @@ describe('createStandaloneServer', () => {
     await fetch(`${url}/stuck`);
 
     await expect(close()).resolves.toBe('timeout');
+  });
+
+  it('survives a response body that errors after the headers are sent', async () => {
+    const uncaught: unknown[] = [];
+    const onUncaught = (error: unknown) => uncaught.push(error);
+    process.on('uncaughtException', onUncaught);
+    try {
+      const app = new Hono()
+        .get('/broken', () => {
+          const encoder = new TextEncoder();
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              pull: async (controller) => {
+                controller.enqueue(encoder.encode('partial'));
+                await new Promise((resolve) => setTimeout(resolve, 20));
+                controller.error(new Error('upstream reset'));
+              },
+            }),
+            { headers: { 'content-type': 'text/plain' } },
+          );
+        })
+        .get('/ok', (c) => c.text('ok'));
+      const { url } = await start(app);
+
+      const broken = await fetch(`${url}/broken`);
+      await expect(broken.text()).rejects.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(uncaught).toEqual([]);
+      expect(await (await fetch(`${url}/ok`)).text()).toBe('ok');
+    } finally {
+      process.off('uncaughtException', onUncaught);
+    }
+  });
+
+  it('aborts the request signal, cancels the body and runs after() work when the client leaves', async () => {
+    let aborted = false;
+    let cancelled = false;
+    let afterRan = false;
+    const app = new Hono().use('*', requestScope()).get('/stream', (c) => {
+      c.req.raw.signal.addEventListener('abort', () => (aborted = true));
+      after(async () => {
+        afterRan = true;
+      });
+      const encoder = new TextEncoder();
+      let timer: ReturnType<typeof setInterval>;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          cancel: () => {
+            cancelled = true;
+            clearInterval(timer);
+          },
+          start: (controller) => {
+            timer = setInterval(() => controller.enqueue(encoder.encode('data: tick\n\n')), 10);
+          },
+        }),
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    });
+    const { url } = await start(app);
+
+    await new Promise<void>((resolve, reject) => {
+      const request = get(`${url}/stream`, (response) => {
+        response.once('data', () => {
+          request.destroy();
+          resolve();
+        });
+      });
+      request.on('error', (error) => {
+        if (!request.destroyed) reject(error);
+      });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(aborted).toBe(true);
+    expect(cancelled).toBe(true);
+    expect(afterRan).toBe(true);
+  });
+
+  it('takes the first X-Forwarded-Proto value a proxy chain sends', async () => {
+    const app = new Hono().get('/url', (c) => c.text(c.req.url));
+    const { url } = await start(app);
+
+    const response = await fetch(`${url}/url`, { headers: { 'x-forwarded-proto': 'https, http' } });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toMatch(/^https:\/\/127\.0\.0\.1:\d+\/url$/);
+  });
+
+  it('keeps a path starting with // as a path on the request host', async () => {
+    const app = new Hono().get('*', (c) => c.text(c.req.url));
+    const { url } = await start(app);
+    const port = new URL(url).port;
+
+    const body = await new Promise<string>((resolve, reject) => {
+      get({ host: '127.0.0.1', path: '//evil.example/settings', port }, (response) => {
+        let text = '';
+        response.on('data', (chunk) => (text += chunk));
+        response.on('end', () => resolve(text));
+      }).on('error', reject);
+    });
+    expect(body).toBe(`http://127.0.0.1:${port}//evil.example/settings`);
   });
 });

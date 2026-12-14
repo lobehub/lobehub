@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 import type { Hono } from 'hono';
 
@@ -32,7 +33,10 @@ export const resolveStandaloneOptions = (
 
 const normalizeRemoteAddress = (address: string | undefined) => address?.replace(/^::ffff:/, '');
 
-const createRequest = (request: IncomingMessage, fallbackHost: string) => {
+const forwardedProtocol = (value: string | null) =>
+  value?.split(',')[0]?.trim() === 'https' ? 'https' : 'http';
+
+const createRequest = (request: IncomingMessage, fallbackHost: string, signal: AbortSignal) => {
   const headers = new Headers();
 
   for (const [key, value] of Object.entries(request.headers)) {
@@ -48,13 +52,14 @@ const createRequest = (request: IncomingMessage, fallbackHost: string) => {
     headers.set('x-forwarded-for', remoteAddress);
   }
 
-  const protocol = headers.get('x-forwarded-proto') || 'http';
+  const protocol = forwardedProtocol(headers.get('x-forwarded-proto'));
   const host = headers.get('host') || fallbackHost;
-  const url = new URL(request.url || '/', `${protocol}://${host}`);
+  const url = new URL(`${protocol}://${host}${request.url || '/'}`);
 
   const init: RequestInit & { duplex?: 'half' } = {
     headers,
     method: request.method,
+    signal,
   };
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -82,7 +87,13 @@ const writeResponse = async (response: Response, outgoing: ServerResponse) => {
     return;
   }
 
-  Readable.fromWeb(response.body).pipe(outgoing);
+  try {
+    await pipeline(Readable.fromWeb(response.body), outgoing);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+      console.error('Hono standalone response stream failed:', error);
+    }
+  }
 };
 
 export type ShutdownResult = 'closed' | 'timeout';
@@ -90,11 +101,23 @@ export type ShutdownResult = 'closed' | 'timeout';
 export const createStandaloneServer = (app: Hono, options: StandaloneOptions) => {
   const fallbackHost = `${options.host}:${options.port}`;
   const server = createServer((request, response) => {
+    const controller = new AbortController();
+    response.once('close', () => {
+      if (!response.writableFinished) controller.abort();
+    });
+
     void (async () => {
       try {
-        await writeResponse(await app.fetch(createRequest(request, fallbackHost)), response);
+        await writeResponse(
+          await app.fetch(createRequest(request, fallbackHost, controller.signal)),
+          response,
+        );
       } catch (error) {
         console.error('Hono standalone request failed:', error);
+        if (response.headersSent) {
+          response.destroy();
+          return;
+        }
         response.statusCode = 500;
         response.end('Internal Server Error');
       }
