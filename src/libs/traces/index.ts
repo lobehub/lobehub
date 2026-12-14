@@ -42,6 +42,28 @@ export class TraceClient {
     return new TraceEventClient(trace);
   }
 
+  get enabled() {
+    return !!this._client;
+  }
+
+  /**
+   * Fetch a trace and return it only when it belongs to the given user.
+   * Returns undefined when tracing is disabled, the trace does not exist (yet)
+   * or the lookup fails.
+   */
+  async fetchUserTrace(traceId: string, userId: string) {
+    if (!this._client) return;
+
+    try {
+      const { data } = await this._client.fetchTrace(traceId);
+      if (!data || data.userId !== userId) return;
+
+      return data;
+    } catch {
+      return;
+    }
+  }
+
   createTrace(param: CreateLangfuseTraceBody) {
     return this._client?.trace({ ...param });
   }
