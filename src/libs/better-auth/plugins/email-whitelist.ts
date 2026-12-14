@@ -4,6 +4,7 @@ import { type BetterAuthPlugin } from 'better-auth/types';
 import { authEnv } from '@/envs/auth';
 
 import { EMAIL_NOT_ALLOWED_CODE } from '../constants';
+import { getRequestSession } from './request-session';
 
 const CHANGE_EMAIL_PATH = '/change-email';
 
@@ -58,6 +59,9 @@ export const emailWhitelist = (): BetterAuthPlugin => ({
         handler: createAuthMiddleware(async (ctx) => {
           const newEmail = ctx.body?.newEmail;
           if (typeof newEmail !== 'string') return;
+
+          // Answer only signed-in requesters; anonymous ones get the endpoint's 401.
+          if (!(await getRequestSession(ctx))) return;
 
           // Better Auth stores addresses lowercased; check the address that would be saved.
           if (!isEmailAllowed(newEmail.toLowerCase())) throw createNotAllowedError();

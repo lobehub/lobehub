@@ -80,6 +80,14 @@ describe('emailWhitelist', () => {
     expect(sendVerificationEmail).not.toHaveBeenCalled();
   });
 
+  it('leaves anonymous change-email requests to the sign-in check', async () => {
+    const { auth } = createAuth();
+
+    await expect(
+      changeEmail(auth, new Headers({ origin: BASE_URL }), 'someone@other.com'),
+    ).rejects.toMatchObject({ statusCode: 401 });
+  });
+
   it('still lets a member move to another whitelisted address', async () => {
     const { auth, sendVerificationEmail } = createAuth();
     const headers = await signUp(auth, 'member@allowed.com');
