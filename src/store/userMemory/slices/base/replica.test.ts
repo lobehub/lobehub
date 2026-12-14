@@ -40,7 +40,6 @@ const DETAIL_KEY = memoryDetailKey(DETAIL_PARAMS);
 const emptyResult = (): RetrieveMemoryResult => ({
   activities: [],
   contexts: [],
-  experiences: [],
   preferences: [],
 });
 

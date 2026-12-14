@@ -1,3 +1,4 @@
+import { getToolCredentialKeys } from '@lobechat/mecha';
 import { type ChatToolPayload, type RuntimeStepContext } from '@lobechat/types';
 import { checkToolArguments } from '@lobechat/utils';
 
@@ -40,6 +41,7 @@ export class PluginPublicApiActionImpl {
         topicId: message.topicId ?? undefined,
         identifier: payload.identifier,
         apiName: payload.apiName,
+        credentialKeys: getToolCredentialKeys(payload),
         assistantMessageId: authorization?.assistantMessageId ?? message.parentId ?? undefined,
         expectedDeviceId:
           authorization?.expectedDeviceId ?? getElectronStoreState().gatewayDeviceInfo?.deviceId,
@@ -64,7 +66,6 @@ export class PluginPublicApiActionImpl {
         return await this.#get().invokeMCPTypePlugin(id, payload);
       }
 
-      case 'builtin':
       default: {
         // Pass stepContext to builtin tools for dynamic state access
         return await this.#get().invokeBuiltinTool(id, payload, stepContext);

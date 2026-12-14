@@ -1,7 +1,11 @@
 import { isAgentShareVisitorHeteroType, isHeterogeneousAgentModelId } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { DeviceClient, LobeAgentAgencyConfig, RequestTrigger } from '@lobechat/types';
-import { ChatErrorType, DENY_TOOL_PERMISSIONS_RUNTIME } from '@lobechat/types';
+import {
+  ChatErrorType,
+  DENY_TOOL_PERMISSIONS_RUNTIME,
+  HETERO_CALLER_TOOLS_RUNTIME,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import { resolveExecutionPlan } from '@/helpers/executionTarget';
@@ -122,6 +126,20 @@ export const checkDenyToolPermissionsSupport = async (
   const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
   if (!clientKinds) return { kind: 'unreachable' };
   return runtimes?.includes(DENY_TOOL_PERMISSIONS_RUNTIME)
+    ? { clientKinds, kind: 'supported' }
+    : { kind: 'outdated' };
+};
+
+/**
+ * Checks that the connection a run with caller tools reaches mounts them: an
+ * older `lh` would run the agent without the tools its caller waits on.
+ */
+export const checkCallerToolsSupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(HETERO_CALLER_TOOLS_RUNTIME)
     ? { clientKinds, kind: 'supported' }
     : { kind: 'outdated' };
 };

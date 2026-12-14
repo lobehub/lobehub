@@ -33,6 +33,12 @@ export interface AgentDeviceOverride {
   executionTarget?: DeviceExecutionTarget;
   localSandbox?: boolean;
   localSandboxNetwork?: boolean;
+  /**
+   * Set only by an explicit "Only me" pick. On a public Workspace Agent an
+   * override without it predates that choice and stays dormant, so members do
+   * not silently drift off the shared environment again.
+   */
+  scope?: 'self';
 }
 
 /**
@@ -239,7 +245,8 @@ export const UserLabSchema = z.object({
    */
   enableDesktopSplitView: z.boolean().optional(),
   /**
-   * one-click import of local Claude Code / Codex CLI sessions as topics (desktop only)
+   * @deprecated the local session import is now always available (desktop only); kept so
+   * stored preferences still parse
    */
   enableHeteroSessionImport: z.boolean().optional(),
   /**

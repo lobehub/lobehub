@@ -2,7 +2,6 @@ import {
   ActivityMemoryItemSchema,
   AddIdentityActionSchema,
   ContextMemoryItemSchema,
-  ExperienceMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
   UpdateIdentityToolInputSchema,
@@ -146,61 +145,6 @@ export const toolWriteRouter = router({
 
         return {
           contextId: context.id,
-          memoryId: memory.id,
-          message: 'Memory saved successfully',
-          success: true,
-        };
-      } catch (error) {
-        console.error('Failed to save memory:', error);
-        return {
-          message: `Failed to save memory: ${errorTextFrom(error)}`,
-          success: false,
-        };
-      }
-    }),
-  toolAddExperienceMemory: memoryWriteProcedure
-    .input(ExperienceMemoryItemSchema)
-    .mutation(async ({ input, ctx }) => {
-      try {
-        const { agentRuntime, embeddingModel } = await getEmbeddingRuntime(
-          ctx.serverDB,
-          ctx.userId,
-        );
-        const embed = createEmbedder(agentRuntime, embeddingModel, ctx.userId);
-
-        const summaryEmbedding = await embed(input.summary);
-        const detailsEmbedding = await embed(input.details);
-        const situationVector = await embed(input.withExperience.situation);
-        const actionVector = await embed(input.withExperience.action);
-        const keyLearningVector = await embed(input.withExperience.keyLearning);
-
-        const { experience, memory } = await ctx.memoryModel.createExperienceMemory({
-          details: input.details || '',
-          detailsEmbedding,
-          experience: {
-            action: input.withExperience.action ?? null,
-            actionVector: actionVector ?? null,
-            keyLearning: input.withExperience.keyLearning ?? null,
-            keyLearningVector: keyLearningVector ?? null,
-            metadata: {},
-            possibleOutcome: input.withExperience.possibleOutcome ?? null,
-            reasoning: input.withExperience.reasoning ?? null,
-            scoreConfidence: input.withExperience.scoreConfidence ?? null,
-            situation: input.withExperience.situation ?? null,
-            situationVector: situationVector ?? null,
-            tags: input.tags ?? [],
-            type: input.memoryType,
-          },
-          memoryCategory: input.memoryCategory,
-          memoryLayer: LayersEnum.Experience,
-          memoryType: input.memoryType,
-          summary: input.summary,
-          summaryEmbedding,
-          title: input.title,
-        });
-
-        return {
-          experienceId: experience.id,
           memoryId: memory.id,
           message: 'Memory saved successfully',
           success: true,

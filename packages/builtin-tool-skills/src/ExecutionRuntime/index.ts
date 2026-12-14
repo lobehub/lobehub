@@ -19,6 +19,7 @@ import type {
   ExecScriptActivatedSkill,
   ExecScriptParams,
   ExportFileParams,
+  GetCommandOutputParams,
   GetSkillArgs,
   ListSkillsArgs,
   ReadReferenceParams,
@@ -33,6 +34,13 @@ import {
 } from './authoring';
 
 export {
+  hasSelfUpdateSection,
+  LEARNING_LOG_PATH,
+  LEARNING_LOG_TEMPLATE,
+  SELF_UPDATE_HEADING,
+  withLearningLog,
+} from '../learningLog';
+export {
   type AgentSkillDetail,
   type AgentSkillSummary,
   type AgentSkillWriteResult,
@@ -40,13 +48,6 @@ export {
   SkillAuthoringRuntime,
   type SkillAuthoringService,
 } from './authoring';
-export {
-  hasSelfUpdateSection,
-  LEARNING_LOG_PATH,
-  LEARNING_LOG_TEMPLATE,
-  SELF_UPDATE_HEADING,
-  withLearningLog,
-} from '../learningLog';
 
 /**
  * Unified skill service interface for dependency injection.
@@ -102,6 +103,8 @@ export interface SkillRuntimeService {
   findAll: () => Promise<{ data: SkillListItem[]; total: number }>;
   findById: (id: string) => Promise<SkillItem | undefined>;
   findByName: (name: string) => Promise<SkillItem | undefined>;
+  /** Read a still-running `runCommand`'s output by the shell handle its result reported. */
+  getCommandOutput?: (options: { commandId: string }) => Promise<CommandResult>;
   readResource: (id: string, path: string) => Promise<SkillResourceContent>;
   runCommand?: (options: RunCommandOptions) => Promise<CommandResult>;
 }
@@ -374,7 +377,7 @@ export class SkillsExecutionRuntime {
   }
 
   async runCommand(args: RunCommandParams): Promise<BuiltinServerRuntimeOutput> {
-    const { command } = args;
+    const { command, timeout } = args;
 
     if (!this.service.runCommand) {
       return {
@@ -384,11 +387,34 @@ export class SkillsExecutionRuntime {
     }
 
     try {
-      const result = await this.service.runCommand({ command });
+      const result = await this.service.runCommand({ command, timeout });
       return this.formatCommandOutput(command, result);
     } catch (e) {
       return {
         content: `Failed to execute command: ${(e as Error).message}`,
+        success: false,
+      };
+    }
+  }
+
+  async getCommandOutput(args: GetCommandOutputParams): Promise<BuiltinServerRuntimeOutput> {
+    const commandId = args?.shell_id;
+    if (typeof commandId !== 'string' || !commandId) {
+      return { content: 'shell_id is required.', success: false };
+    }
+    if (!this.service.getCommandOutput) {
+      return {
+        content: 'Reading command output is not available in this environment.',
+        success: false,
+      };
+    }
+
+    try {
+      const result = await this.service.getCommandOutput({ commandId });
+      return this.formatCommandOutput(`(output of ${commandId})`, result);
+    } catch (e) {
+      return {
+        content: `Failed to read command output: ${(e as Error).message}`,
         success: false,
       };
     }

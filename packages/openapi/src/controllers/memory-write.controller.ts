@@ -5,21 +5,18 @@ import { MemoryWriteRestService } from '../services/memory-write.service';
 import type {
   CreateMemoryActivity,
   CreateMemoryContext,
-  CreateMemoryExperience,
   CreateMemoryIdentity,
   CreateMemoryPreference,
   MemorySearchRequest,
   StartMemoryExtraction,
   UpdateMemoryActivity,
   UpdateMemoryContext,
-  UpdateMemoryExperience,
   UpdateMemoryIdentity,
   UpdateMemoryPreference,
 } from '../types/memory-write.type';
 
 /** The memory layers a client can write, keyed by their path segment. */
-export type WritableMemoryCategory =
-  'activities' | 'contexts' | 'experiences' | 'identities' | 'preferences';
+export type WritableMemoryCategory = 'activities' | 'contexts' | 'identities' | 'preferences';
 
 type Service = MemoryWriteRestService;
 
@@ -27,7 +24,6 @@ type Service = MemoryWriteRestService;
 const CREATE: Record<WritableMemoryCategory, (service: Service, body: any) => Promise<unknown>> = {
   activities: (service, body: CreateMemoryActivity) => service.createActivity(body),
   contexts: (service, body: CreateMemoryContext) => service.createContext(body),
-  experiences: (service, body: CreateMemoryExperience) => service.createExperience(body),
   identities: (service, body: CreateMemoryIdentity) => service.createIdentity(body),
   preferences: (service, body: CreateMemoryPreference) => service.createPreference(body),
 };
@@ -38,7 +34,6 @@ const UPDATE: Record<
 > = {
   activities: (service, id, body: UpdateMemoryActivity) => service.updateActivity(id, body),
   contexts: (service, id, body: UpdateMemoryContext) => service.updateContext(id, body),
-  experiences: (service, id, body: UpdateMemoryExperience) => service.updateExperience(id, body),
   identities: (service, id, body: UpdateMemoryIdentity) => service.updateIdentity(id, body),
   preferences: (service, id, body: UpdateMemoryPreference) => service.updatePreference(id, body),
 };

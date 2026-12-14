@@ -8,6 +8,7 @@ import { TransferErrorCode } from '@/types/transferError';
 const mocks = vi.hoisted(() => ({
   dropPageRooms: vi.fn(),
   assertContentsNotInRestrictedKnowledgeBase: vi.fn(),
+  assertKnowledgeBaseBrowsable: vi.fn(),
   assertCanEditResource: vi.fn(),
   assertCanPerformResourceAction: vi.fn(),
   businessFileTransferStorageCheck: vi.fn(),
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   getAccessLevel: vi.fn(),
   getResourceMeta: vi.fn(),
   getWorkspaceUsersPermissions: vi.fn(),
+  isAncestorOf: vi.fn(async () => false),
   notifyDocumentMention: vi.fn(),
   publishToWorkspace: vi.fn(),
   setAccessLevel: vi.fn(),
@@ -58,6 +60,7 @@ vi.mock('@/database/models/document', async (importOriginal) => ({
       findById: mocks.findById,
       findByIds: mocks.findByIds,
       findBySlug: mocks.findBySlug,
+      isAncestorOf: mocks.isAncestorOf,
       subtreeHasForeignRows: mocks.subtreeHasForeignRows,
       transferTo: mocks.transferTo,
     };
@@ -105,6 +108,7 @@ vi.mock('@/server/services/workspacePermission', () => ({
 }));
 vi.mock('@/server/services/knowledgeBaseAccess', () => ({
   assertContentsNotInRestrictedKnowledgeBase: mocks.assertContentsNotInRestrictedKnowledgeBase,
+  assertKnowledgeBaseBrowsable: mocks.assertKnowledgeBaseBrowsable,
   getRestrictedKnowledgeBaseIds: vi.fn().mockResolvedValue([]),
 }));
 
@@ -362,6 +366,8 @@ describe('documentRouter createDocument under a knowledge-base folder', () => {
       id === 'doc-1'
         ? {
             id: 'doc-1',
+            // Already filed in the same library: a move only re-files within it.
+            knowledgeBaseId: 'kb-1',
             parentId: null,
             userId: 'member-1',
             visibility: 'public',
@@ -381,6 +387,57 @@ describe('documentRouter createDocument under a knowledge-base folder', () => {
       ['kb-folder'],
     );
     expect(mocks.updateDocument).toHaveBeenCalled();
+  });
+});
+
+describe('documentRouter createDocument into a knowledge base', () => {
+  const caller = () =>
+    documentRouter.createCaller({
+      serverDB: {},
+      userId: 'member-1',
+      workspaceId: 'ws-1',
+      workspaceRole: 'member',
+    } as any);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.assertKnowledgeBaseBrowsable.mockResolvedValue(undefined);
+    mocks.findBySlug.mockResolvedValue(undefined);
+    mocks.createDocument.mockResolvedValue({ id: 'docs_new', visibility: 'public' });
+  });
+
+  it('checks access to the knowledge base before creating in it', async () => {
+    await caller().createDocument({ knowledgeBaseId: 'kb-1', title: 'Doc' });
+
+    expect(mocks.assertKnowledgeBaseBrowsable).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'member-1', workspaceId: 'ws-1' }),
+      'kb-1',
+    );
+    expect(mocks.createDocument).toHaveBeenCalled();
+  });
+
+  it('refuses to create in a knowledge base the caller cannot browse', async () => {
+    mocks.assertKnowledgeBaseBrowsable.mockRejectedValueOnce(new TRPCError({ code: 'FORBIDDEN' }));
+
+    await expect(
+      caller().createDocument({ knowledgeBaseId: 'kb-1', title: 'Doc' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mocks.createDocument).not.toHaveBeenCalled();
+  });
+
+  it('refuses a batch that files into a knowledge base the caller cannot browse', async () => {
+    mocks.assertKnowledgeBaseBrowsable.mockRejectedValueOnce(new TRPCError({ code: 'FORBIDDEN' }));
+
+    await expect(
+      caller().createDocuments({ documents: [{ knowledgeBaseId: 'kb-1', title: 'Doc' }] }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mocks.assertKnowledgeBaseBrowsable).toHaveBeenCalledWith(expect.anything(), 'kb-1');
+  });
+
+  it('does not check a knowledge base when none is named', async () => {
+    await caller().createDocument({ title: 'Doc' });
+
+    expect(mocks.assertKnowledgeBaseBrowsable).not.toHaveBeenCalled();
   });
 });
 

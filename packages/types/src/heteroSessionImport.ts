@@ -95,6 +95,8 @@ export interface HeteroSessionImportResult {
   insertedThreads: number;
   sessionId: string;
   skippedMessages: number;
+  /** set when the whole session was skipped instead of imported */
+  skippedReason?: 'trashed';
   topicId: string;
 }
 

@@ -605,6 +605,23 @@ const connectorCoreRouter = router({
           ),
         };
       }
+      if (
+        changesUrl &&
+        target.oidcConfig?.scheme === 'pre_registration' &&
+        patch.oidcConfig !== null
+      ) {
+        // The authorization server saved with a pre-registered client was found
+        // through the old URL. The new URL discovers its own, unless one is given.
+        const next = patch.oidcConfig ?? target.oidcConfig;
+        if (next.issuer && !input.patch.oidcConfig?.issuer)
+          patch.oidcConfig = {
+            ...next,
+            authorizationEndpoint: undefined,
+            issuer: undefined,
+            registrationEndpoint: undefined,
+            tokenEndpoint: undefined,
+          };
+      }
       // Checked against who will run the connector after this write
       await assertConnectorDeviceBindingAllowed(ctx, {
         connector: { userId: target.userId, visibility: visibility ?? target.visibility },

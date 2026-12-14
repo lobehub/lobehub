@@ -9,7 +9,7 @@ import urlJoin from 'url-join';
 
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { changeEmail } from '@/libs/better-auth/auth-client';
-import { CHANGE_EMAIL_IN_USE_CODE } from '@/libs/better-auth/constants';
+import { CHANGE_EMAIL_IN_USE_CODE, EMAIL_NOT_ALLOWED_CODE } from '@/libs/better-auth/constants';
 import { electronSystemService } from '@/services/electron/system';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
@@ -62,6 +62,10 @@ const EmailRow = () => {
       if (res.error) {
         if (res.error.code === CHANGE_EMAIL_IN_USE_CODE) {
           setError(t('profile.emailInUseHint', { email: trimmed }));
+          return;
+        }
+        if (res.error.code === EMAIL_NOT_ALLOWED_CODE) {
+          setError(t('profile.emailNotAllowed'));
           return;
         }
         if (res.error.status === 429) {

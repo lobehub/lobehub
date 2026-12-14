@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "実行 #{{seq}} · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "あなたの返信を待っています",
   "taskList.scheduled.state.awaitingHuman.hint": "このタスクの質問に回答するまで実行はスキップされます",
-  "taskList.scheduled.state.awaitingReview": "レビュー待ち",
   "taskList.scheduled.state.awaitingReview.hint": "タスクを開いて最新の結果をレビューしてください",
   "taskList.scheduled.state.nextRunUnknown": "スケジュールを読み取れません",
   "taskList.scheduled.state.overrun": "{{duration}} 実行中、未完了",

@@ -8,9 +8,13 @@ import type {
 } from '@lobechat/heterogeneous-agents/spawn';
 import {
   type CodexCollaborationMode,
+  type HeteroBuiltinTools,
+  type HeteroCallerTool,
   type HeteroPermissionMode,
   isCodexCollaborationMode,
+  isHeteroBuiltinTools,
   isHeteroPermissionMode,
+  toHeteroCallerTools,
 } from '@lobechat/types';
 
 /** The `lh hetero exec` options that choose where the prompt comes from. */
@@ -74,6 +78,8 @@ const coerceJsonPrompt = (
   parsed: unknown,
 ): Pick<
   ResolvedPrompt,
+  | 'builtinTools'
+  | 'callerTools'
   | 'collaborationMode'
   | 'denyToolPermissions'
   | 'permissionMode'
@@ -86,7 +92,10 @@ const coerceJsonPrompt = (
   if (parsed && typeof parsed === 'object') {
     const obj = parsed as Record<string, unknown>;
     if (Array.isArray(obj.content)) {
+      const callerTools = toHeteroCallerTools(obj.callerTools);
       return {
+        ...(isHeteroBuiltinTools(obj.builtinTools) && { builtinTools: obj.builtinTools }),
+        ...(callerTools.length > 0 && { callerTools }),
         ...(isHeteroPermissionMode(obj.permissionMode) && { permissionMode: obj.permissionMode }),
         ...(isCodexCollaborationMode(obj.collaborationMode) && {
           collaborationMode: obj.collaborationMode,
@@ -111,6 +120,8 @@ const coerceJsonPrompt = (
 };
 
 export interface ResolvedPrompt {
+  builtinTools?: HeteroBuiltinTools;
+  callerTools?: HeteroCallerTool[];
   /**
    * Codex Plan switch: the collaboration mode
    * a native Codex run sends on every turn.

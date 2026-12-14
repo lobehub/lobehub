@@ -5,7 +5,6 @@ import {
   Avatar,
   Button,
   confirmModal,
-  cx,
   DropdownMenu,
   Flexbox,
   Icon,
@@ -13,6 +12,7 @@ import {
   Text,
   toast,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { MessageCircle, MoreHorizontal, Pencil, Trash } from 'lucide-react';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,10 +23,11 @@ import MemberProfilePopup from '@/features/MemberProfileCard/MemberProfilePopup'
 import { useTopicCommentMutations } from '@/features/TopicComment/hooks';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { useEnterToSend } from '@/hooks/useEnterToSend';
+import { sx } from '@/styles/sx';
 
 import AnchorPreview from './AnchorPreview';
 import { createTopicCommentUpdateInput, hasTopicCommentEditorData } from './commentContent';
-import { styles } from './styles';
+import { fallbackStyles, styles } from './styles';
 import TopicCommentEditor, {
   type TopicCommentEditorRef,
   type TopicCommentEditorValue,
@@ -46,7 +47,7 @@ interface CommentCardProps {
 
 const CommentContent = memo<Pick<TopicCommentItem, 'content' | 'editorData'>>(
   ({ content, editorData }) => (
-    <div className={styles.content}>
+    <div {...sx(styles.content, fallbackStyles.content)}>
       {hasTopicCommentEditorData(editorData) ? (
         <RichTextMessage editorState={editorData} />
       ) : (
@@ -164,9 +165,11 @@ const CommentCard = memo<CommentCardProps>(
 
     return (
       <Flexbox
-        className={cx(styles.card, divided && styles.cardDivided)}
         data-topic-comment-id={comment.id}
         gap={8}
+        className={
+          stylex.props(styles.card, divided && styles.cardDivided, stylex.defaultMarker()).className
+        }
       >
         <Flexbox horizontal align={'center'} gap={8}>
           <MemberProfilePopup userId={comment.authorUserId}>
@@ -194,7 +197,7 @@ const CommentCard = memo<CommentCardProps>(
             )
           )}
           {edited && !deleted && (
-            <Text className={styles.edited} fontSize={12}>
+            <Text className={stylex.props(styles.edited).className} fontSize={12}>
               {t('topicComment.edited')}
             </Text>
           )}
@@ -203,10 +206,12 @@ const CommentCard = memo<CommentCardProps>(
         <AnchorPreview comment={comment} />
 
         {deleted ? (
-          <Text className={styles.deleted}>{t('topicComment.deleted')}</Text>
+          <Text className={stylex.props(styles.deleted).className}>
+            {t('topicComment.deleted')}
+          </Text>
         ) : moderated ? (
           <Flexbox gap={8}>
-            <Text className={styles.deleted}>
+            <Text className={stylex.props(styles.deleted).className}>
               {comment.moderationIsOwn
                 ? t('topicComment.removedOwn')
                 : comment.canRestore
@@ -214,7 +219,7 @@ const CommentCard = memo<CommentCardProps>(
                   : t('topicComment.removed')}
             </Text>
             {comment.canRestore && comment.content && (
-              <div className={styles.moderatedContent}>
+              <div {...stylex.props(styles.moderatedContent)}>
                 <CommentContent content={comment.content} editorData={comment.editorData} />
               </div>
             )}
@@ -233,7 +238,7 @@ const CommentCard = memo<CommentCardProps>(
           </Flexbox>
         ) : editing ? (
           <Flexbox gap={8}>
-            <div className={styles.editEditor}>
+            <div {...stylex.props(styles.editEditor)}>
               <TopicCommentEditor
                 autoFocus
                 disabled={mutating}
@@ -268,7 +273,7 @@ const CommentCard = memo<CommentCardProps>(
         {onOpenThread && (
           <Flexbox horizontal>
             <Button
-              className={styles.cardFooter}
+              className={stylex.props(styles.cardFooter).className}
               icon={<Icon icon={MessageCircle} />}
               size={'small'}
               variant={'ghost'}
@@ -282,7 +287,7 @@ const CommentCard = memo<CommentCardProps>(
         )}
 
         {!editing && menuItems.length > 0 && (
-          <div className={`${styles.cardActions} topic-comment-actions`}>
+          <div {...stylex.props(styles.cardActions)}>
             <DropdownMenu items={menuItems}>
               <ActionIcon
                 icon={MoreHorizontal}

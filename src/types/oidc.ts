@@ -28,6 +28,11 @@ export interface OidcInteractionDetailsResponse {
   prompt: 'consent' | 'login';
   redirectUri?: string;
   scopes: string[];
+  /**
+   * Set on the consent prompt when the user already confirmed signing in on the login page of
+   * this same authorization, so a desktop app's consent need not ask a second time.
+   */
+  signInConfirmed?: boolean;
   uid: string;
 }
 

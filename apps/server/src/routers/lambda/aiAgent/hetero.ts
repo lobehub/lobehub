@@ -21,6 +21,7 @@ import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
 import { AiAgentService } from '@/server/services/aiAgent';
+import { reportRunAccount } from '@/server/services/aiAgent/pipeline/heteroDispatch/runAccountRecord';
 import {
   createFollowUpModeResolver,
   headEntryFollowUpMode,
@@ -85,6 +86,8 @@ const AgentStreamEventSchema = z.object({
     'tool_result',
     'agent_intervention_request',
     'agent_intervention_response',
+    'caller_tool_request',
+    'caller_tool_response',
     'step_start',
     'step_complete',
     'background_task',
@@ -153,6 +156,10 @@ const WaitInterventionResponseSchema = z.object({
   blockMs: z.number().int().positive().max(30_000).default(25_000),
   lastEventId: z.string().default('$'),
   operationId: z.string().min(1),
+  types: z
+    .array(z.enum(['agent_intervention_response', 'caller_tool_response']))
+    .min(1)
+    .default(['agent_intervention_response']),
 });
 
 /**
@@ -537,6 +544,21 @@ export const heteroRouter = router({
    * same claims, and is issued only while the operation is still running under a
    * principal that is still authorized — so renewal never outlives revocation.
    */
+  reportHeteroRunAccount: heteroAgentProcedure
+    .input(
+      z.object({
+        externalAccountId: z.string().min(1).max(256),
+        operationId: z.string().min(1),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      await authorizeOperationCallback(ctx, input.operationId, 'hetero:ingest');
+      const recorded = await reportRunAccount(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input,
+      );
+      return { recorded };
+    }),
   refreshHeteroOperationToken: heteroAgentProcedure
     .input(z.object({ operationId: z.string().min(1) }))
     .mutation(async ({ input, ctx }) => {
@@ -650,7 +672,8 @@ export const heteroRouter = router({
   waitInterventionResponse: heteroAgentProcedure
     .input(WaitInterventionResponseSchema)
     .query(async ({ input, ctx, signal }) => {
-      const { operationId, lastEventId, blockMs } = input;
+      const { operationId, lastEventId, blockMs, types } = input;
+      const wanted = new Set<string>(types);
 
       await authorizeOperationCallback(ctx, operationId, 'hetero:intervention:read');
 
@@ -702,7 +725,7 @@ export const heteroRouter = router({
 
         // Only intervention responses matter to the producer; everything else on
         // the stream is already going out via its own outbound ingest path.
-        const responses = events.filter((e) => e.type === 'agent_intervention_response');
+        const responses = events.filter((e) => wanted.has(e.type));
         // An empty read means the block timed out (or, for the non-blocking
         // in-memory manager, nothing is buffered): return instead of spinning.
         // Stop early too when the caller has gone away.

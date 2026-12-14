@@ -333,10 +333,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
           onOpenChange={handleOpenChange}
           onOpenChangeComplete={handleOpenChangeComplete}
         >
-          <DropdownMenuSubmenuTrigger
-            label={t('heteroAgent.modelSelector.model')}
-            openOnHover={false}
-          >
+          <DropdownMenuSubmenuTrigger label={t('heteroAgent.modelSelector.model')}>
             <DropdownMenuItemContent>
               {desc ? (
                 <DropdownMenuItemLabelGroup>
