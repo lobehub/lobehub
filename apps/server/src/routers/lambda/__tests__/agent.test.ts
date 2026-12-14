@@ -1021,6 +1021,32 @@ describe('agentRouter', () => {
       ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     });
 
+    it('returns only the profile view of the agent to a use-only member', async () => {
+      agentServiceMock.updateAgentConfig = vi.fn().mockResolvedValue({
+        agent: {
+          agencyConfig: { executionTarget: 'sandbox' },
+          id: 'agent-1',
+          plugins: ['private-tool'],
+          systemRole: 'private prompt',
+          title: 'Public title',
+          userId: 'creator-1',
+          visibility: 'public',
+          workspaceId: 'ws-1',
+        },
+        success: true,
+      });
+      vi.mocked(canPerformResourceAction).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+      const result = await agentRouter
+        .createCaller({ ...wsCtx(), serverDB: {} })
+        .updateAgentExecutionTarget({ agentId: 'agent-1', executionTarget: 'sandbox' });
+
+      expect(result.success).toBe(true);
+      expect(result.agent).toMatchObject({ id: 'agent-1', title: 'Public title' });
+      expect(result.agent).not.toHaveProperty('systemRole');
+      expect(result.agent).not.toHaveProperty('plugins');
+    });
+
     it('refuses a caller who cannot use the agent', async () => {
       assertCanUseConversationTargetsMock.mockRejectedValue(
         new TRPCError({ code: 'FORBIDDEN', message: 'no access' }),

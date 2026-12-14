@@ -267,12 +267,18 @@ export const configRouter = router({
         }
       }
 
-      return ctx.agentService.updateAgentConfig(agentId, {
+      const result = await ctx.agentService.updateAgentConfig(agentId, {
         agencyConfig: {
           executionTarget: input.executionTarget,
           ...(input.executionTarget === 'device' ? { boundDeviceId: input.boundDeviceId } : {}),
         },
       });
+
+      // Callers here only need use access, so the returned agent goes through
+      // the same read guard as `getAgentConfigById`: a use-only member gets the
+      // profile view, never prompts, tools or provider settings.
+      if (!result?.agent) return result;
+      return { ...result, agent: await protectAgentConfig(ctx, agentId, result.agent) };
     }),
   updateAgentConfig: agentProcedure
     .use(withScopedPermission('agent:update'))
