@@ -38,6 +38,24 @@ describe('formatEnvLines', () => {
     expect(formatEnvLines({ 'A=1\nNODE_OPTIONS': 'x' })).toBe('"A=1\\nNODE_OPTIONS"=x');
   });
 
+  it('escapes bidi, zero-width and other invisible characters', () => {
+    expect(
+      formatEnvLines({
+        'BIDI': 'abc\u202Edef',
+        'NBSP': 'a\u00A0b',
+        'ZWSP': 'a\u200Bb',
+        'K\u2066EY': 'x',
+      }),
+    ).toBe(
+      [
+        'BIDI="abc\\u{202E}def"',
+        'NBSP="a\\u{00A0}b"',
+        'ZWSP="a\\u{200B}b"',
+        '"K\\u{2066}EY"=x',
+      ].join('\n'),
+    );
+  });
+
   it('stringifies non-string values instead of hiding them', () => {
     expect(formatEnvLines({ COUNT: 3, FLAG: true })).toBe('COUNT=3\nFLAG=true');
   });
