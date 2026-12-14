@@ -9,6 +9,7 @@ import device from './device';
 import devtools from './devtools';
 import { compileRouteModules, fileRoutes, type RouteModule } from './fileRoutes';
 import { nextCompat } from './next-compat/context';
+import { oidcSignInGate } from './oidcSignInGate';
 import spa from './spa';
 import { siteRules } from './spa/siteRules';
 import trpcAsync from './trpc/async';
@@ -44,6 +45,7 @@ app.all('/trpc/lambda/*', (c) => trpcLambda.fetch(c.req.raw));
 app.all('/trpc/mobile/*', (c) => trpcMobile.fetch(c.req.raw));
 app.all('/trpc/tools/*', (c) => trpcTools.fetch(c.req.raw));
 
+app.use('/oidc/*', oidcSignInGate());
 app.use(
   '*',
   fileRoutes(
