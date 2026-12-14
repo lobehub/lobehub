@@ -55,16 +55,17 @@ export async function moveLocalFiles({
         continue;
       }
 
-      const autoRunError = await movedAutoRunError(sourcePath, newPath);
-      if (autoRunError) {
-        resultItem.error = autoRunError;
+      // `fs.rename` replaces an existing file on POSIX; refuse instead.
+      if (await isTakenByAnotherEntry(sourcePath, newPath)) {
+        resultItem.error = `An item already exists at the target path: ${newPath}.`;
         results.push(resultItem);
         continue;
       }
 
-      // `fs.rename` replaces an existing file on POSIX; refuse instead.
-      if (await isTakenByAnotherEntry(sourcePath, newPath)) {
-        resultItem.error = `An item already exists at the target path: ${newPath}.`;
+      // Only a move that would go ahead needs this check.
+      const autoRunError = await movedAutoRunError(sourcePath, newPath);
+      if (autoRunError) {
+        resultItem.error = autoRunError;
         results.push(resultItem);
         continue;
       }
