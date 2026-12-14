@@ -1,7 +1,11 @@
-import { APIError } from 'better-auth/api';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { type BetterAuthPlugin } from 'better-auth/types';
 
 import { authEnv } from '@/envs/auth';
+
+import { EMAIL_NOT_ALLOWED_CODE } from '../constants';
+
+const CHANGE_EMAIL_PATH = '/change-email';
 
 /**
  * Parse comma-separated email whitelist string into array.
@@ -32,11 +36,36 @@ export function isEmailAllowed(email: string): boolean {
   });
 }
 
+const createNotAllowedError = () =>
+  new APIError('FORBIDDEN', {
+    code: EMAIL_NOT_ALLOWED_CODE,
+    message: EMAIL_NOT_ALLOWED_CODE,
+  });
+
 /**
- * Better Auth plugin to restrict registration to whitelisted emails/domains.
- * Intercepts user creation (both email signup and SSO) via databaseHooks.
+ * Better Auth plugin to restrict accounts to whitelisted emails/domains.
+ *
+ * - Creating a user (email sign-up, SSO, OTP, magic link) goes through `user.create.before`.
+ * - Changing an email is checked twice: `/change-email` rejects the request up front, so the
+ *   settings page can say why instead of sending a verification email that leads nowhere, and
+ *   `user.update.before` stops any other path (verification link, admin update) that writes a
+ *   new address.
  */
 export const emailWhitelist = (): BetterAuthPlugin => ({
+  hooks: {
+    before: [
+      {
+        handler: createAuthMiddleware(async (ctx) => {
+          const newEmail = ctx.body?.newEmail;
+          if (typeof newEmail !== 'string') return;
+
+          // Better Auth stores addresses lowercased; check the address that would be saved.
+          if (!isEmailAllowed(newEmail.toLowerCase())) throw createNotAllowedError();
+        }),
+        matcher: (ctx) => ctx.path === CHANGE_EMAIL_PATH,
+      },
+    ],
+  },
   id: 'email-whitelist',
   init() {
     return {
@@ -47,14 +76,19 @@ export const emailWhitelist = (): BetterAuthPlugin => ({
               before: async (user) => {
                 if (!user.email) return { data: user };
 
-                if (!isEmailAllowed(user.email)) {
-                  throw new APIError('FORBIDDEN', {
-                    code: 'EMAIL_NOT_ALLOWED',
-                    message: 'EMAIL_NOT_ALLOWED',
-                  });
-                }
+                if (!isEmailAllowed(user.email)) throw createNotAllowedError();
 
                 return { data: user };
+              },
+            },
+            update: {
+              before: async (data) => {
+                // Most updates (name, avatar, verification flags) do not touch the email.
+                if (typeof data.email !== 'string') return { data };
+
+                if (!isEmailAllowed(data.email)) throw createNotAllowedError();
+
+                return { data };
               },
             },
           },
