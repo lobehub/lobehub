@@ -33,7 +33,22 @@ describe('isOwnCredRow', () => {
 
 describe('workspaceCredRowAccess', () => {
   describe('workspace credentials', () => {
-    it('lets the creator manage and publish a private one', () => {
+    it('lets an admin creator manage and publish a private one', () => {
+      const cred = row({
+        createdByAccountId: ME,
+        ownerType: 'organization',
+        visibility: 'private',
+      });
+
+      expect(workspaceCredRowAccess(cred, admin)).toEqual({
+        makePrivate: false,
+        manage: true,
+        publish: true,
+        unshare: false,
+      });
+    });
+
+    it('lets a member creator manage a private one but leaves publishing to admins', () => {
       const cred = row({
         createdByAccountId: ME,
         ownerType: 'organization',
@@ -43,7 +58,7 @@ describe('workspaceCredRowAccess', () => {
       expect(workspaceCredRowAccess(cred, member)).toEqual({
         makePrivate: false,
         manage: true,
-        publish: true,
+        publish: false,
         unshare: false,
       });
     });

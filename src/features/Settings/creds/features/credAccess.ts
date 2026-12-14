@@ -66,12 +66,14 @@ export const workspaceCredRowAccess = (cred: CredRow, viewer: CredRowViewer): Cr
 
   // Visibility is the creator's call alone, as with a device: an admin making
   // someone's credential private would move it into that member's private list.
+  // Publishing to every member also needs the admin role, the same as creating
+  // a shared credential; taking one back stays open to its creator.
   const isCreator =
     viewer.myAccountId !== undefined && cred.createdByAccountId === viewer.myAccountId;
   return {
     makePrivate: isCreator && isPublic,
     manage: isCreator || viewer.isAdmin,
-    publish: isCreator && !isPublic,
+    publish: isCreator && viewer.isAdmin && !isPublic,
     unshare: false,
   };
 };
