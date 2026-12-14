@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildConnectorClientMetadata,
+  ConnectorAuthorizationServerChangedError,
   discoverConnectorOAuth,
   exchangeConnectorCode,
+  isSameAuthorizationServer,
   refreshConnectorToken,
   registerDynamicClient,
   registeredAuthMethod,
@@ -39,6 +41,23 @@ const metadataWith = (
     token_endpoint: 'https://auth.example.com/oauth/token',
     token_endpoint_auth_methods_supported,
   }) as AuthorizationServerMetadata;
+
+describe('isSameAuthorizationServer', () => {
+  it('ignores a trailing slash but not the host or path', () => {
+    expect(isSameAuthorizationServer('https://as.example.com/', 'https://as.example.com')).toBe(
+      true,
+    );
+    expect(
+      isSameAuthorizationServer('https://AS.example.com/t1', 'https://as.example.com/t1/'),
+    ).toBe(true);
+    expect(isSameAuthorizationServer('https://as.example.com', 'https://as.example.org')).toBe(
+      false,
+    );
+    expect(
+      isSameAuthorizationServer('https://as.example.com/t1', 'https://as.example.com/t2'),
+    ).toBe(false);
+  });
+});
 
 describe('selectRegistrationAuthMethod', () => {
   it('keeps the confidential default when the server does not advertise methods', () => {
@@ -181,6 +200,54 @@ describe('resolveConnectorClient', () => {
       tokenEndpointAuthMethod: undefined,
     });
     expect(registerClient).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pre-registered client with the authorization server it was used with', async () => {
+    await expect(
+      resolve({
+        clientId: 'mine',
+        clientSecret: 's',
+        issuer: 'https://auth.example.com/',
+        scheme: 'pre_registration',
+      }),
+    ).resolves.toMatchObject({ clientId: 'mine', clientSecret: 's' });
+  });
+
+  it('refuses a pre-registered client secret for another authorization server', async () => {
+    await expect(
+      resolve({
+        clientId: 'mine',
+        clientSecret: 's',
+        issuer: 'https://login.provider.example',
+        scheme: 'pre_registration',
+      }),
+    ).rejects.toBeInstanceOf(ConnectorAuthorizationServerChangedError);
+    expect(registerClient).not.toHaveBeenCalled();
+  });
+
+  it('keeps a public pre-registered client when the authorization server changes', async () => {
+    await expect(
+      resolve({ clientId: 'mine', issuer: 'https://old.example', scheme: 'pre_registration' }),
+    ).resolves.toMatchObject({ clientId: 'mine', clientSecret: undefined });
+  });
+
+  it('resolves a new client when a dynamic registration came from another server', async () => {
+    await expect(
+      resolve(
+        {
+          clientId: 'issued-before',
+          clientSecret: 'old-secret',
+          issuer: 'https://old.example',
+          scheme: 'dcr',
+        },
+        metadataWith(),
+      ),
+    ).resolves.toEqual({
+      clientId: 'issued',
+      clientSecret: undefined,
+      scheme: 'dcr',
+      tokenEndpointAuthMethod: 'client_secret_post',
+    });
   });
 
   it('keeps an earlier dynamic registration labelled as DCR', async () => {

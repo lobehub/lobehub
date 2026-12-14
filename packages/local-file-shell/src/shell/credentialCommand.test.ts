@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -7,6 +8,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runCredentialCommand } from './credentialCommand';
+import { credentialSupervisor } from './credentialSupervisor';
 
 const hostSupportsJobs =
   process.platform === 'linux' &&
@@ -137,4 +139,90 @@ describe.runIf(hostSupportsJobs)('contained managed command', () => {
   it('refuses a sandboxed command without an authorized fence root', async () => {
     expect(await runCredentialCommand({ ...job, sandbox: true })).toMatchObject({ success: false });
   });
+
+  it('reclaims a daemonized descendant via /proc/<pid>/stat when /proc/thread-self/children is unavailable', async () => {
+    const wrappedSupervisor = `
+import builtins
+_real_open = builtins.open
+def _open_without_proc_children(file, *args, **kwargs):
+    if file == '/proc/thread-self/children':
+        raise FileNotFoundError(2, 'No such file or directory', file)
+    return _real_open(file, *args, **kwargs)
+builtins.open = _open_without_proc_children
+${credentialSupervisor}
+`;
+    const result = await new Promise<{ exitCode?: number; stdout?: string; success: boolean }>(
+      (resolve, reject) => {
+        const child = execFile(
+          '/usr/bin/python3',
+          ['-I', '-S', '-c', wrappedSupervisor],
+          { env: { LANG: 'C.UTF-8' }, maxBuffer: 512 * 1024 },
+          (error, stdout) => {
+            if (error) {
+              reject(error);
+              return;
+            }
+            resolve(JSON.parse(stdout));
+          },
+        );
+        child.stdin?.write(
+          `${JSON.stringify({
+            argv: [
+              '/bin/sh',
+              '-c',
+              'set -- "$_LH_MANAGED_COMMAND"; unset _LH_MANAGED_COMMAND; exec /bin/sh -c "$1"',
+            ],
+            baseEnv: { LANG: 'C.UTF-8', PATH: process.env.PATH ?? '/usr/bin:/bin' },
+            command: `setsid sleep 60 >/dev/null 2>&1 & printf '%s:%s' "$!" "$EXAMPLE_TOKEN"; sleep 0.1`,
+            env: { EXAMPLE_TOKEN: 'fixture-token' },
+            timeoutMs: 20_000,
+          })}\n`,
+        );
+      },
+    );
+    expect(result.success).toBe(true);
+    expect(result.stdout).toMatch(/^\d+:\[redacted\]$/);
+    const pid = Number(result.stdout?.split(':')[0]);
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+  });
 });
+
+it.runIf(existsSync('/usr/bin/python3'))(
+  'discovers child PIDs from /proc/<pid>/stat when /proc/thread-self/children is absent',
+  async () => {
+    const procRoot = await directory();
+    await Promise.all([
+      mkdir(path.join(procRoot, '101')),
+      mkdir(path.join(procRoot, '202')),
+      mkdir(path.join(procRoot, '303')),
+      mkdir(path.join(procRoot, '404')),
+      mkdir(path.join(procRoot, 'self')),
+    ]);
+    await Promise.all([
+      writeFile(path.join(procRoot, '101', 'stat'), '101 (sh) S 42 101 101 0 -1\n'),
+      writeFile(path.join(procRoot, '202', 'stat'), '202 (my (tricky) proc) R 42 202 202 0 -1\n'),
+      writeFile(path.join(procRoot, '303', 'stat'), '303 (other) S 1 303 303 0 -1\n'),
+      // 404 intentionally has no stat file to simulate a process exiting mid-scan.
+    ]);
+
+    const supervisorDefs = credentialSupervisor.slice(
+      0,
+      credentialSupervisor.indexOf('\ntry: result = run()'),
+    );
+    const { stdout } = await promisify(execFile)('/usr/bin/python3', [
+      '-I',
+      '-S',
+      '-c',
+      `${supervisorDefs}
+import io
+print(json.dumps({
+    'fallback': sorted(child_pids(None, b'42', ${JSON.stringify(procRoot)})),
+    'procChildren': child_pids(io.BytesIO(b'101 202\\n'), b'42', ${JSON.stringify(procRoot)}),
+}))`,
+    ]);
+    expect(JSON.parse(stdout)).toEqual({
+      fallback: [101, 202],
+      procChildren: [101, 202],
+    });
+  },
+);

@@ -1,6 +1,7 @@
 import type { ChannelCliApi } from '@lobechat/types';
 import { TRPCClientError } from '@trpc/client';
 
+import { channelRunOperationId } from '../commands/goal/reads';
 import { getTrpcClient } from './client';
 
 export const CHANNELS_NOT_ENABLED_MESSAGE =
@@ -62,7 +63,34 @@ export const wrapChannelApi = <Api = ChannelCliApi>(channel: Record<string, AnyP
     }),
   }) as Api;
 
+/**
+ * Every call names the Channel run a person's own login acts for (`LOBEHUB_OPERATION_ID`): the
+ * server then checks it is that person's running Channel run. A run token names its own run, and
+ * sends nothing extra, so servers that predate the login path keep accepting it.
+ */
+export const withRunOperation = (
+  channel: Record<string, AnyProcedure>,
+  operationId: string | undefined,
+): Record<string, AnyProcedure> => {
+  if (!operationId) return channel;
+  const named = (input: unknown) =>
+    input === undefined || (input && typeof input === 'object' && !Array.isArray(input))
+      ? { ...(input as object | undefined), operationId }
+      : input;
+  return new Proxy({} as Record<string, AnyProcedure>, {
+    get: (_, name: string) => ({
+      mutate: (input: unknown) => channel[name].mutate(named(input)),
+      query: (input: unknown) => channel[name].query(named(input)),
+    }),
+  });
+};
+
 export const getChannelApi = async (): Promise<ChannelCliApi> => {
   const client = await getTrpcClient();
-  return wrapChannelApi((client as unknown as { channel: Record<string, AnyProcedure> }).channel);
+  return wrapChannelApi(
+    withRunOperation(
+      (client as unknown as { channel: Record<string, AnyProcedure> }).channel,
+      channelRunOperationId(),
+    ),
+  );
 };

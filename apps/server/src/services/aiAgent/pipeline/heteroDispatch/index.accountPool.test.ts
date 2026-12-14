@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   executeToolCall: vi.fn(),
   finalizeHeteroDispatchError: vi.fn(),
   isRunningOnTopic: vi.fn(),
-  planDeviceRouting: vi.fn(),
+  planDeviceRun: vi.fn(),
   poolSchedule: vi.fn(),
   publishAgentRuntimeInit: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
@@ -89,7 +89,7 @@ vi.mock('@/server/modules/AgentRuntime/factory', () => ({
 vi.mock('@/server/services/agentQuota', () => ({
   AgentQuotaService: vi.fn(function () {
     return {
-      planDeviceRouting: mocks.planDeviceRouting,
+      planDeviceRun: mocks.planDeviceRun,
       resolveDeviceRowId: async (id?: string) => (id ? `row-${id}` : undefined),
     };
   }),
@@ -135,6 +135,11 @@ vi.mock('@/server/services/heterogeneousAgent/sandboxRunner', () => ({
 
 vi.mock('../finalizeHeteroDispatchError', () => ({
   finalizeHeteroDispatchError: mocks.finalizeHeteroDispatchError,
+}));
+
+// The learned-expertise read is covered by `expertiseContext.test.ts`.
+vi.mock('./expertiseContext', () => ({
+  buildHeteroExpertiseContext: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('./timeoutConfirmation', () => ({
@@ -215,7 +220,7 @@ beforeEach(() => {
   mocks.resolveSandboxSessionConfig.mockResolvedValue(undefined);
   mocks.selectCodexDeviceDispatch.mockResolvedValue({ kind: 'exec' });
   mocks.dispatchAgentRun.mockResolvedValue({ success: true });
-  mocks.planDeviceRouting.mockResolvedValue(null);
+  mocks.planDeviceRun.mockResolvedValue(null);
   mocks.executeToolCall.mockResolvedValue({ success: true });
   mocks.spawnHeteroSandbox.mockResolvedValue(undefined);
   mocks.publishAgentRuntimeInit.mockResolvedValue('init');
@@ -250,7 +255,7 @@ describe('dispatchHeteroAgent — account pool runs', () => {
       createInput('claude-code'),
     );
 
-    expect(mocks.planDeviceRouting).not.toHaveBeenCalled();
+    expect(mocks.planDeviceRun).not.toHaveBeenCalled();
     const [params] = mocks.dispatchAgentRun.mock.calls[0];
     expect(params.deviceId).toBe('pool-box');
     expect(params.claudeAccountRouting).toEqual({

@@ -70,7 +70,6 @@ describe('userMemory base actions', () => {
     it.each([
       [LayersEnum.Activity, 'updateActivity', 'internal_updateActivityEntity', 'narrative'],
       [LayersEnum.Context, 'updateContext', 'internal_updateContextEntity', 'description'],
-      [LayersEnum.Experience, 'updateExperience', 'internal_updateExperienceEntity', 'keyLearning'],
       [LayersEnum.Identity, 'updateIdentity', 'internal_updateIdentityEntity', 'description'],
       [
         LayersEnum.Preference,
@@ -182,7 +181,6 @@ const REPLICA_CLEARS = [
   'internal_clearHomeReplicas',
   'internal_clearActivityList',
   'internal_clearContextList',
-  'internal_clearExperienceList',
   'internal_clearIdentityList',
   'internal_clearPreferenceList',
 ] as const;

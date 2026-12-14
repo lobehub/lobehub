@@ -10,7 +10,7 @@ import {
   oidcSessions,
 } from '@lobechat/database/schemas';
 import debug from 'debug';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
@@ -576,6 +576,11 @@ class OIDCAdapter {
 
   /**
    * Mark model instance as consumed
+   *
+   * Only the first consumption is recorded. A RefreshToken reused inside its retry
+   * window is consumed again by oidc-provider when it rotates, and moving `consumedAt`
+   * forward on that call would keep restarting the window, so the old token would
+   * never stop working as long as it is reused before the window ends.
    */
   async consume(id: string): Promise<void> {
     log('[%s] consume called - id: %s', this.name, id);
@@ -592,7 +597,7 @@ class OIDCAdapter {
         .update(table)
         // @ts-ignore
         .set({ consumedAt: new Date() })
-        .where(eq((table as any).id, id));
+        .where(and(eq((table as any).id, id), isNull((table as any).consumedAt)));
       log('[%s] Successfully consumed record: %s', this.name, id);
     } catch (error) {
       log('[%s] ERROR consuming record: %O', this.name, error);

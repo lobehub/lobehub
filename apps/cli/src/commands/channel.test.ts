@@ -1,5 +1,6 @@
+import { TRPCClientError } from '@trpc/client';
 import { Command } from 'commander';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerChannelCommand } from './channel';
 
@@ -45,7 +46,12 @@ const {
   unarchiveThread: vi.fn(),
   output: vi.fn(),
 }));
-vi.mock('./goal/reads', () => ({ hasOperationToken }));
+vi.mock('./goal/reads', () => ({
+  channelRunOperationId: () =>
+    hasOperationToken() ? undefined : process.env.LOBEHUB_OPERATION_ID || undefined,
+  hasOperationToken,
+  inChannelRun: () => hasOperationToken() || !!process.env.LOBEHUB_OPERATION_ID,
+}));
 vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     channel: {
@@ -342,8 +348,52 @@ describe('Channel CLI', () => {
     expect(postMessage).not.toHaveBeenCalled();
   });
 
+  describe('with your own login inside a Channel run', () => {
+    beforeEach(() => {
+      hasOperationToken.mockReturnValue(false);
+      vi.stubEnv('LOBEHUB_OPERATION_ID', 'op-run');
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('reads the run’s conversation, naming the run', async () => {
+      readMessages.mockResolvedValue({ hasMore: false, messages: [] });
+      await run(['channel', 'history', '--limit', '3']);
+      expect(readMessages).toHaveBeenCalledWith(
+        expect.objectContaining({ limit: 3, operationId: 'op-run' }),
+      );
+    });
+
+    it('posts as the run’s Agent, naming the run', async () => {
+      postMessage.mockResolvedValue({ channelId: 'chn-1', messageId: 'msg-1', threadId: null });
+      await run(['channel', 'post', '--progress', '-c', 'Half done']);
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ operationId: 'op-run', progress: 'update' }),
+      );
+    });
+
+    it('lists your own Channels when the run is not a Channel run', async () => {
+      listChannels.mockRejectedValue(
+        TRPCClientError.from({
+          error: {
+            code: -32003,
+            data: { code: 'FORBIDDEN', httpStatus: 403 },
+            message: 'No running Channel conversation of yours',
+          },
+        }),
+      );
+      list.mockResolvedValue({ data: [], success: true });
+      await run(['channel', 'list']);
+      expect(listChannels).toHaveBeenCalledWith(expect.objectContaining({ operationId: 'op-run' }));
+      expect(list).toHaveBeenCalled();
+    });
+  });
+
   describe('with your own login', () => {
-    beforeEach(() => hasOperationToken.mockReturnValue(false));
+    beforeEach(() => {
+      hasOperationToken.mockReturnValue(false);
+      vi.stubEnv('LOBEHUB_OPERATION_ID', '');
+    });
+    afterEach(() => vi.unstubAllEnvs());
 
     it('posts nothing outside an Agent run', async () => {
       await expect(run(['channel', 'post', '-c', 'Hi'])).rejects.toThrow(

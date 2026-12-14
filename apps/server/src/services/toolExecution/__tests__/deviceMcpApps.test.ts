@@ -223,3 +223,40 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
     });
   });
 });
+
+describe('ToolExecutionService — MCP session owner of a server-side connector call', () => {
+  const http = { name: 'apps', type: 'http', url: 'https://mcp.example.com' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    row.boundDeviceId = '';
+    row.workspaceId = null;
+    vi.mocked(isMcpAppsEnabled).mockResolvedValue(false);
+    (deviceGateway as { isConfigured: boolean }).isConfigured = false;
+  });
+
+  it.each([
+    { connectorWorkspace: null, expected: undefined },
+    { connectorWorkspace: 'ws1', expected: 'ws1' },
+  ])(
+    "keys the session by the connector's workspace ($connectorWorkspace), as its view calls are",
+    async ({ connectorWorkspace, expected }) => {
+      row.workspaceId = connectorWorkspace;
+      const callTool = vi.fn().mockResolvedValue({ content: 'ok', success: true });
+
+      await new ToolExecutionService({
+        builtinToolsExecutor: {} as never,
+        mcpService: { callTool } as never,
+      }).executeTool(payload, {
+        serverDB: {},
+        toolManifestMap: { apps: { connector: { id: 'c', identifier: 'apps' }, mcpParams: http } },
+        userId: 'me',
+        workspaceId: 'ws1',
+      } as any);
+
+      expect(callTool).toHaveBeenCalledWith(
+        expect.objectContaining({ owner: { userId: 'me', workspaceId: expected } }),
+      );
+    },
+  );
+});

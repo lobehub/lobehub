@@ -409,12 +409,10 @@ export class ConversationLifecycleActionImpl {
     });
     const usesWorkspaceMemberSelection =
       !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-    // Only a private workspace agent's owner has a personal device pick; a
-    // public workspace agent's target is the one shared row.
     const deviceOverride = agent?.workspaceId
       ? applicableAgentDeviceOverride(
           getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId],
-          agent,
+          { ...agent, selectionPolicy: agentConfig?.agencyConfig?.executionTargetSelectionPolicy },
         )
       : undefined;
     // Runtime selection uses the switcher's per-user device override (a private

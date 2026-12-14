@@ -79,7 +79,7 @@ export const shouldUseConfiguredGatewayResume = async (
   const deviceOverride = agent?.workspaceId
     ? applicableAgentDeviceOverride(
         useUserStore.getState().workspaceUserPreference.agentDeviceOverrides?.[agentId],
-        agent,
+        { ...agent, selectionPolicy: agentConfig?.agencyConfig?.executionTargetSelectionPolicy },
       )
     : undefined;
   // Same topic machine binding as sendMessage, so the resume takes the path

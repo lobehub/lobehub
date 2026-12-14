@@ -105,12 +105,10 @@ export const getEffectiveAgencyConfig = (agentId: string, topic?: ChatTopic | nu
   });
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-  // Only a private workspace agent's owner has a personal device pick; a
-  // public workspace agent's target is the one shared row.
   const deviceOverride = agent?.workspaceId
     ? applicableAgentDeviceOverride(
         getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId],
-        agent,
+        { ...agent, selectionPolicy: sharedAgencyConfig?.executionTargetSelectionPolicy },
       )
     : undefined;
 

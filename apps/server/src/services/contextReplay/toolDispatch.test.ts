@@ -36,6 +36,28 @@ it('reads current policy on every call and blocks a previously permitted builtin
   await expect(assertCurrentToolDispatch(call)).rejects.toThrow(/enabled/i);
 });
 
+it('checks the persisted agent opt-out even for calls from an earlier turn', async () => {
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({ id: 'policy-agent', userId });
+  const call = {
+    agentId: 'policy-agent',
+    apiName: 'injectCredsToSandbox',
+    credentialKeys: ['infra'],
+    db,
+    identifier: 'lobe-creds',
+    userId,
+  };
+  await expect(assertCurrentToolDispatch(call)).resolves.toBeUndefined();
+  await db
+    .update(agents)
+    .set({ chatConfig: { disabledCredentialKeys: ['infra'] } })
+    .where(eq(agents.id, call.agentId));
+  await expect(assertCurrentToolDispatch(call)).rejects.toThrow(/credential is disabled/i);
+  await expect(
+    assertCurrentToolDispatch({ ...call, credentialKeys: ['new'] }),
+  ).resolves.toBeUndefined();
+});
+
 it('compares explicit live pins with the invocation binding despite a stale running-device marker', async () => {
   await db.insert(users).values({ id: userId });
   await db.insert(agents).values({ id: 'policy-agent', userId });

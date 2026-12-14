@@ -9,12 +9,6 @@ export interface UserMemoryContextItem {
   title?: string | null;
 }
 
-export interface UserMemoryExperienceItem {
-  id?: string;
-  keyLearning?: string | null;
-  situation?: string | null;
-}
-
 export interface UserMemoryPreferenceItem {
   conclusionDirectives?: string | null;
   id?: string;
@@ -37,7 +31,6 @@ export interface UserMemoryPersonaItem {
 
 export interface UserMemoryData {
   contexts?: UserMemoryContextItem[];
-  experiences?: UserMemoryExperienceItem[];
   identities?: UserMemoryIdentityItem[];
   persona?: UserMemoryPersonaItem;
   preferences?: UserMemoryPreferenceItem[];
@@ -61,23 +54,6 @@ const isValidContextItem = (item: UserMemoryContextItem): boolean => {
  */
 const formatContextItem = (item: UserMemoryContextItem): string => {
   return `  <context id="${item.id || ''}" title="${item.title || ''}">${item.description || ''}</context>`;
-};
-
-/**
- * Check if an experience item has meaningful content
- */
-const isValidExperienceItem = (item: UserMemoryExperienceItem): boolean => {
-  return !!(item.id || item.situation || item.keyLearning);
-};
-
-/**
- * Formats a single experience memory item
- */
-const formatExperienceItem = (item: UserMemoryExperienceItem): string => {
-  return `  <experience id="${item.id || ''}">
-    <situation>${item.situation || ''}</situation>
-    <key_learning>${item.keyLearning || ''}</key_learning>
-  </experience>`;
 };
 
 /**
@@ -137,10 +113,9 @@ const formatPersonaItem = (item: UserMemoryPersonaItem): string => {
 /**
  * Format user memories as unified XML prompt
  *
- * The memories are organized into four categories:
+ * The memories are organized into these categories:
  * - identities: User's identity information (who the user is)
  * - contexts: Background information about the user's situation
- * - experiences: Past interactions and learnings
  * - preferences: User's stated preferences and directives
  */
 export const promptUserMemory = ({ memories }: PromptUserMemoryOptions): string => {
@@ -148,16 +123,14 @@ export const promptUserMemory = ({ memories }: PromptUserMemoryOptions): string 
   const hasPersona = isValidPersonaItem(memories.persona);
   const identities = (memories.identities || []).filter(isValidIdentityItem);
   const contexts = (memories.contexts || []).filter(isValidContextItem);
-  const experiences = (memories.experiences || []).filter(isValidExperienceItem);
   const preferences = (memories.preferences || []).filter(isValidPreferenceItem);
 
   const hasIdentities = identities.length > 0;
   const hasContexts = contexts.length > 0;
-  const hasExperiences = experiences.length > 0;
   const hasPreferences = preferences.length > 0;
 
   // If no memories at all, return empty
-  if (!hasPersona && !hasIdentities && !hasContexts && !hasExperiences && !hasPreferences) {
+  if (!hasPersona && !hasIdentities && !hasContexts && !hasPreferences) {
     return '';
   }
 
@@ -184,14 +157,6 @@ ${identitiesXml}
     contentParts.push(`<contexts count="${contexts.length}">
 ${contextsXml}
 </contexts>`);
-  }
-
-  // Add experiences section
-  if (hasExperiences) {
-    const experiencesXml = experiences.map((item) => formatExperienceItem(item)).join('\n');
-    contentParts.push(`<experiences count="${experiences.length}">
-${experiencesXml}
-</experiences>`);
   }
 
   // Add preferences section

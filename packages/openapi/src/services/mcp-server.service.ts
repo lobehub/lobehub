@@ -7,9 +7,10 @@ import {
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { connectorSessionOwner } from '@/server/services/connector/sessionOwner';
 import { buildConnectorMcpParams, syncConnectorToolsById } from '@/server/services/connector/sync';
 import { ensureFreshConnectorToken } from '@/server/services/connector/tokens';
-import { mcpService } from '@/server/services/mcp';
+import { mcpService, type McpSessionOwner } from '@/server/services/mcp';
 
 import { BaseService } from '../common/base.service';
 import { ApiException } from '../common/errors';
@@ -199,7 +200,7 @@ export class McpServerService extends BaseService {
    */
   private async withLiveServer<T>(
     id: string,
-    run: (params: ReturnType<typeof buildConnectorMcpParams>) => Promise<T>,
+    run: (params: ReturnType<typeof buildConnectorMcpParams>, owner: McpSessionOwner) => Promise<T>,
   ): Promise<T> {
     await this.requireServer(id);
     const model = await this.getCredentialConnectorModel();
@@ -208,14 +209,19 @@ export class McpServerService extends BaseService {
     const fresh = await ensureFreshConnectorToken(connector, model);
 
     try {
-      return await run(buildConnectorMcpParams(fresh));
+      return await run(
+        buildConnectorMcpParams(fresh),
+        connectorSessionOwner(fresh, { userId: this.userId }),
+      );
     } catch (error) {
       throw toMcpUpstreamError(error);
     }
   }
 
   async listLiveTools(id: string) {
-    const tools = await this.withLiveServer(id, (params) => mcpService.listRawTools(params));
+    const tools = await this.withLiveServer(id, (params, owner) =>
+      mcpService.listRawTools(params, { owner }),
+    );
     return {
       items: tools.map((tool) => ({
         description: tool.description ?? null,
@@ -226,7 +232,9 @@ export class McpServerService extends BaseService {
   }
 
   async listResources(id: string) {
-    const resources = await this.withLiveServer(id, (params) => mcpService.listResources(params));
+    const resources = await this.withLiveServer(id, (params, owner) =>
+      mcpService.listResources(params, owner),
+    );
     return {
       items: resources.map((resource) => ({
         description: resource.description ?? null,
@@ -238,7 +246,9 @@ export class McpServerService extends BaseService {
   }
 
   async listPrompts(id: string) {
-    const prompts = await this.withLiveServer(id, (params) => mcpService.listPrompts(params));
+    const prompts = await this.withLiveServer(id, (params, owner) =>
+      mcpService.listPrompts(params, owner),
+    );
     return {
       items: prompts.map((prompt) => ({
         arguments: (prompt.arguments ?? []).map((argument) => ({

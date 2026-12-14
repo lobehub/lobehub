@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "Bulut kum havuzu",
   "settingAgent.devicePolicy.noPublicDevice": "Halka açık cihaz yok",
   "settingAgent.devicePolicy.privateDeviceFixed": "Sabit bir ortam yalnızca ortak çalışma alanı cihazlarını kullanabilir",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "Özel cihazlar yalnızca özel ajanlar içindir — diğer üyeler bunlara erişemez",
   "settingAgent.devicePolicy.selectTarget": "Ortam seçin",
   "settingAgent.devicePolicy.title": "Çalışma ortamı",
   "settingAgent.driver.brings.harness": "Modeli, araçları ve talimatı siz seçersiniz.",

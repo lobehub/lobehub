@@ -10,7 +10,6 @@ describe('formatMemorySearchResults', () => {
       results: {
         activities: [],
         contexts: [],
-        experiences: [],
         preferences: [],
       },
     });
@@ -42,7 +41,6 @@ describe('formatMemorySearchResults', () => {
             userMemoryIds: null,
           },
         ],
-        experiences: [],
         preferences: [],
       },
     });
@@ -77,38 +75,6 @@ describe('formatMemorySearchResults', () => {
           },
         ],
         contexts: [],
-        experiences: [],
-        preferences: [],
-      },
-    });
-
-    expect(result).toMatchSnapshot();
-  });
-
-  it('should format experience memories with full content', () => {
-    const result = formatMemorySearchResults({
-      query: 'debugging',
-      results: {
-        activities: [],
-        contexts: [],
-        experiences: [
-          {
-            accessedAt: new Date('2024-01-01'),
-            action: 'Used breakpoints instead of console.log',
-            createdAt: new Date('2024-01-01'),
-            id: 'exp-1',
-            keyLearning: 'Breakpoints save time in complex debugging',
-            metadata: null,
-            possibleOutcome: 'Faster debugging sessions',
-            reasoning: 'Console logs clutter the code',
-            scoreConfidence: 9,
-            situation: 'Debugging complex state issues',
-            tags: ['debugging', 'best-practice'],
-            type: 'lesson',
-            updatedAt: new Date('2024-01-01'),
-            userMemoryId: null,
-          },
-        ],
         preferences: [],
       },
     });
@@ -122,7 +88,6 @@ describe('formatMemorySearchResults', () => {
       results: {
         activities: [],
         contexts: [],
-        experiences: [],
         preferences: [
           {
             accessedAt: new Date('2024-01-01'),
@@ -166,24 +131,6 @@ describe('formatMemorySearchResults', () => {
             type: null,
             updatedAt: new Date('2024-01-01'),
             userMemoryIds: null,
-          },
-        ],
-        experiences: [
-          {
-            accessedAt: new Date('2024-01-01'),
-            action: null,
-            createdAt: new Date('2024-01-01'),
-            id: 'exp-1',
-            keyLearning: 'Key learning',
-            metadata: null,
-            possibleOutcome: null,
-            reasoning: null,
-            scoreConfidence: null,
-            situation: 'Situation',
-            tags: null,
-            type: null,
-            updatedAt: new Date('2024-01-01'),
-            userMemoryId: null,
           },
         ],
         preferences: [
@@ -231,7 +178,6 @@ describe('formatMemorySearchResults', () => {
             userMemoryIds: null,
           },
         ],
-        experiences: [],
         preferences: [],
       },
     });

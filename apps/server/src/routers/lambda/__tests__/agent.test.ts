@@ -379,6 +379,76 @@ describe('agentRouter', () => {
       expect(result).not.toHaveProperty('plugins');
     });
 
+    describe("a public workspace agent's bound device", () => {
+      const deviceBoundConfig = {
+        ...fullConfig,
+        agencyConfig: {
+          boundDeviceId: 'ws-device',
+          executionTarget: 'device',
+          heterogeneousProvider: { args: ['--secret'], type: 'claude-code' },
+          workingDirByDevice: { 'ws-device': { path: '/private/repo' } },
+        },
+      };
+      const readAsUseOnlyMember = () => {
+        agentServiceMock.getAgentConfigById = vi.fn().mockResolvedValue(deviceBoundConfig);
+        vi.mocked(canPerformResourceAction)
+          .mockResolvedValueOnce(false)
+          .mockResolvedValueOnce(true);
+        return agentRouter
+          .createCaller({ ...mockCtx, serverDB: {}, workspaceId: 'ws-1' })
+          .getAgentConfigById({ agentId: 'agent-1' });
+      };
+
+      it('stays readable to a use-only member when it is a public workspace device', async () => {
+        findWorkspaceDeviceByIdMock.mockResolvedValue({
+          deviceId: 'ws-device',
+          visibility: 'public',
+        });
+
+        const result = await readAsUseOnlyMember();
+
+        // The device picker resolves the shared device by this id; every other
+        // agency field (args, working directories) stays redacted.
+        expect(result?.agencyConfig).toEqual({
+          boundDeviceId: 'ws-device',
+          executionTarget: 'device',
+          heterogeneousProvider: { type: 'claude-code' },
+        });
+        expect(findWorkspaceDeviceByIdMock).toHaveBeenCalledWith('ws-device');
+      });
+
+      it('stays hidden when the bound device is private or outside the workspace', async () => {
+        findWorkspaceDeviceByIdMock.mockResolvedValue({
+          deviceId: 'ws-device',
+          visibility: 'private',
+        });
+        await expect(readAsUseOnlyMember()).resolves.toMatchObject({
+          agencyConfig: { executionTarget: 'device' },
+        });
+        expect((await readAsUseOnlyMember())?.agencyConfig).not.toHaveProperty('boundDeviceId');
+
+        findWorkspaceDeviceByIdMock.mockResolvedValue(undefined);
+        expect((await readAsUseOnlyMember())?.agencyConfig).not.toHaveProperty('boundDeviceId');
+      });
+
+      it('stays hidden on a private workspace agent', async () => {
+        findWorkspaceDeviceByIdMock.mockClear();
+        agentServiceMock.getAgentConfigById = vi
+          .fn()
+          .mockResolvedValue({ ...deviceBoundConfig, visibility: 'private' });
+        vi.mocked(canPerformResourceAction)
+          .mockResolvedValueOnce(false)
+          .mockResolvedValueOnce(true);
+
+        const result = await agentRouter
+          .createCaller({ ...mockCtx, serverDB: {}, workspaceId: 'ws-1' })
+          .getAgentConfigById({ agentId: 'agent-1' });
+
+        expect(result?.agencyConfig).not.toHaveProperty('boundDeviceId');
+        expect(findWorkspaceDeviceByIdMock).not.toHaveBeenCalled();
+      });
+    });
+
     it('returns the full config to a member who can edit', async () => {
       agentServiceMock.getAgentConfigById = vi.fn().mockResolvedValue(fullConfig);
       vi.mocked(canPerformResourceAction).mockResolvedValueOnce(true);

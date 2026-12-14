@@ -10,7 +10,7 @@ import { createFileParseRunner } from './runner';
 
 // The runner prepares its scratch directory and checks the artifact with async fs only, and says
 // so (a structured event, no path) when the scratch directory cannot be removed. The hooks let a
-// test hold or fail one fs call while the worker thread stays real.
+// test hold or fail one fs call while the child process stays real.
 const hooks = vi.hoisted(() => ({
   access: undefined as undefined | ((...args: unknown[]) => Promise<unknown>),
   mkdtemp: undefined as undefined | ((...args: unknown[]) => Promise<unknown>),
@@ -49,11 +49,11 @@ const {
 } = await vi.importActual<typeof FsPromises>('node:fs/promises');
 
 const SCENARIOS = `
-import { parentPort, workerData as job } from 'node:worker_threads';
+const job = await new Promise(resolve => process.once('message', resolve));
 const end = Date.now() + (job.ms ?? 0);
 while (Date.now() < end);
-if (job.scenario === 'error') parentPort.postMessage({ type: 'error', error: { name: 'Error', message: 'corrupt zip' } });
-else parentPort.postMessage({ type: 'result', value: process.env.TMPDIR });
+if (job.scenario === 'error') process.send({ type: 'error', error: { name: 'Error', message: 'corrupt zip' } });
+else process.send({ type: 'result', value: process.env.TMPDIR });
 `;
 
 let dir: string;
@@ -186,7 +186,7 @@ describe('scratch directory cleanup', () => {
     const runner = make();
     let settled = false;
     const run = runner.run<string>(chunkJob()).finally(() => (settled = true));
-    await sleep(300); // the thread has long exited
+    await sleep(300); // the child has long exited
     expect(settled).toBe(false);
     expect(runner.stats().active).toBe(1);
     // a new task cannot jump the queue in the gap
