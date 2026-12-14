@@ -188,6 +188,36 @@ describe('HistoryTruncateProcessor', () => {
         expect(result.map((m: any) => m.id)).toEqual(['2', '3', '4']);
       });
 
+      it.each([
+        ['result_msg_id', { id: 'call', result_msg_id: 'council' }, {}],
+        ['tool_call_id', { id: 'call' }, { tool_call_id: 'call' }],
+      ] as const)('keeps a supervisor-linked council together via %s', (_, tool, link) => {
+        const messages = [
+          { id: 'user', role: 'user' },
+          { agentId: 'supervisor', id: 'supervisor', role: 'assistant', tools: [tool] },
+          {
+            ...link,
+            id: 'council',
+            metadata: { agentCouncil: true },
+            parentId: 'supervisor',
+            role: 'tool',
+          },
+          { agentId: 'a', id: 'member1', parentId: 'council', role: 'assistant' },
+          { agentId: 'b', id: 'member2', parentId: 'council', role: 'assistant' },
+        ];
+        const options = { enableHistoryCount: true, historyCount: 1 };
+
+        expect(getSlicedMessages(messages, options)).toEqual(messages.slice(1));
+
+        const summary = {
+          agentId: 'supervisor',
+          id: 'summary',
+          parentId: 'supervisor',
+          role: 'assistant',
+        };
+        expect(getSlicedMessages([...messages, summary], options)).toEqual([summary]);
+      });
+
       it('should count Tasks group as a single unit', () => {
         const messagesWithTasks = [
           { id: '1', content: 'User message', role: 'user' },

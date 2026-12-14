@@ -114,7 +114,7 @@ const collectToolMessages = (
 };
 
 /**
- * Collect all message IDs in an AssistantGroup chain
+ * Collect an AssistantGroup or AgentCouncil, including member tool chains.
  * Follows the same logic as MessageCollector.collectAssistantChain:
  * - Resolves tool messages via result_msg_id, parentId + tool_call_id, or legacy tool.id
  * - Walks both tool-anchored (next.parentId === toolMsg.id) and
@@ -122,35 +122,48 @@ const collectToolMessages = (
  * - Stops linear continuation when a tool fans out to an AgentCouncil or tasks
  */
 const collectAssistantGroupIds = (
-  assistantId: string,
+  start: MinimalMessage,
   messageMap: Map<string, MinimalMessage>,
   childrenMap: Map<string, string[]>,
   collected: Set<string>,
 ): void => {
-  const startAssistant = messageMap.get(assistantId);
-  if (!startAssistant || startAssistant.role !== 'assistant') return;
+  const queue: MinimalMessage[] = [start];
 
-  const groupAgentId = startAssistant.agentId;
-  const queue: MinimalMessage[] = [startAssistant];
+  for (const message of queue) {
+    if (collected.has(message.id)) continue;
+    collected.add(message.id);
 
-  while (queue.length > 0) {
-    const assistant = queue.shift()!;
-    if (collected.has(assistant.id)) continue;
+    // A council may start its own group or be resolved by a supervisor tool call.
+    // In either case, each member starts a chain with its own agent identity.
+    if (message.role === 'tool') {
+      for (const childId of childrenMap.get(message.id) || []) {
+        const child = messageMap.get(childId);
+        if (child?.role === 'assistant' && child.tools?.length) {
+          queue.push(child);
+        } else {
+          collected.add(childId);
+        }
+      }
+      continue;
+    }
 
-    collected.add(assistant.id);
-
+    const assistant = message;
     const toolMessages = collectToolMessages(assistant, messageMap, childrenMap);
     const candidateParentIds: string[] = [];
     let hasFanOutTool = false;
 
     for (const toolMsg of toolMessages) {
-      collected.add(toolMsg.id);
+      if (toolMsg.metadata?.agentCouncil === true) {
+        queue.push(toolMsg);
+        hasFanOutTool = true;
+        continue;
+      }
 
-      const isCouncil = toolMsg.metadata?.agentCouncil === true;
+      collected.add(toolMsg.id);
       const toolChildren = childrenMap.get(toolMsg.id) || [];
       const hasTaskChild = toolChildren.some((cid) => messageMap.get(cid)?.role === 'task');
 
-      if (isCouncil || hasTaskChild) {
+      if (hasTaskChild) {
         hasFanOutTool = true;
         continue;
       }
@@ -169,7 +182,7 @@ const collectAssistantGroupIds = (
       for (const childId of childIds) {
         if (collected.has(childId)) continue;
         const nextMsg = messageMap.get(childId);
-        if (nextMsg?.role === 'assistant' && nextMsg.agentId === groupAgentId) {
+        if (nextMsg?.role === 'assistant' && nextMsg.agentId === assistant.agentId) {
           queue.push(nextMsg);
         }
       }
@@ -224,24 +237,11 @@ const collectGroupIds = (
   const startMsg = messageMap.get(startId);
   if (!startMsg) return collected;
 
-  // AssistantGroup
-  if (startMsg.role === 'assistant' && startMsg.tools && startMsg.tools.length > 0) {
-    collectAssistantGroupIds(startId, messageMap, childrenMap, collected);
-    return collected;
-  }
-
-  // AgentCouncil: collect tool + all its children (including member tool chains)
-  if (startMsg.role === 'tool' && startMsg.metadata?.agentCouncil === true) {
-    collected.add(startId);
-    const children = childrenMap.get(startId) || [];
-    for (const childId of children) {
-      const child = messageMap.get(childId);
-      if (child?.role === 'assistant' && child.tools && child.tools.length > 0) {
-        collectAssistantGroupIds(childId, messageMap, childrenMap, collected);
-      } else {
-        collected.add(childId);
-      }
-    }
+  if (
+    (startMsg.role === 'assistant' && startMsg.tools?.length) ||
+    (startMsg.role === 'tool' && startMsg.metadata?.agentCouncil === true)
+  ) {
+    collectAssistantGroupIds(startMsg, messageMap, childrenMap, collected);
     return collected;
   }
 
