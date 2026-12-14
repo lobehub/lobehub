@@ -1,4 +1,4 @@
-# Standalone Hono runtime (tRPC + /api/agent + /api/workflows) without Next.js.
+# Standalone Hono runtime without Next.js.
 # Build context must be the repository root:
 #   docker build -f apps/server/Dockerfile -t lobehub-hono .
 ARG NODEJS_VERSION="24"
@@ -30,10 +30,11 @@ RUN set -e && \
 
 COPY . .
 
-RUN pnpm --filter @lobechat/server build
+RUN pnpm --filter @lobechat/server build && \
+    pnpm run build:file-parse-worker
 
-# The bundle inlines @lobechat/* but leaves third-party packages external, so the runtime
-# image only needs the packages the bundle actually imports, pinned to the builder's versions.
+# The bundle inlines every JS dependency; only the native and binary packages listed in
+# apps/server/honoExternals.ts stay external, pinned to the builder's versions.
 RUN mkdir -p /deps && \
     pnpm exec tsx scripts/honoRuntimeDeps.mts --dist apps/server/dist --out /deps && \
     cp -r patches /deps/patches && \
@@ -49,6 +50,8 @@ WORKDIR /app
 COPY --from=builder /app/apps/server/package.json /app/package.json
 COPY --from=builder /deps/node_modules /app/node_modules
 COPY --from=builder /app/apps/server/dist /app/dist
+# Worker threads start these by path; the server resolves them under <cwd>/dist/file-parse-worker.
+COPY --from=builder /app/dist/file-parse-worker /app/dist/file-parse-worker
 
 USER node
 

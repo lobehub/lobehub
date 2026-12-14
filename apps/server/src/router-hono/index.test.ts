@@ -8,6 +8,15 @@ vi.mock('./agent', () => ({
 vi.mock('./workflows', () => ({
   default: { fetch: () => new Response('workflows') },
 }));
+vi.mock('./composio', () => ({
+  default: { fetch: () => new Response('composio') },
+}));
+vi.mock('./devtools', () => ({
+  default: { fetch: () => new Response('devtools') },
+}));
+vi.mock('./webhooks', () => ({
+  default: { fetch: () => new Response('webhooks') },
+}));
 vi.mock('./trpc/async', () => ({
   default: { fetch: () => new Response('async') },
 }));
@@ -30,6 +39,9 @@ describe('standalone Hono routes', () => {
     ['/api/agent', 'agent'],
     ['/api/agent/run', 'agent'],
     ['/api/workflows/task/run', 'workflows'],
+    ['/api/composio/oauth/callback', 'composio'],
+    ['/api/dev/agent-tracing', 'devtools'],
+    ['/api/webhooks/logto', 'webhooks'],
   ])('forwards %s to its sub app', async (path, expected) => {
     const response = await app.request(path);
 

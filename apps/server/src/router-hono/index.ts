@@ -4,12 +4,15 @@ import { Hono } from 'hono';
 
 import acceptanceReview from './acceptance-review';
 import agent from './agent';
+import composio from './composio';
 import device from './device';
+import devtools from './devtools';
 import { nextCompat } from './next-compat/context';
 import trpcAsync from './trpc/async';
 import trpcLambda from './trpc/lambda';
 import trpcMobile from './trpc/mobile';
 import trpcTools from './trpc/tools';
+import webhooks from './webhooks';
 import workflows from './workflows';
 
 const app = new Hono();
@@ -26,7 +29,10 @@ app.get('/health', (c) =>
 app.all('/api/agent', (c) => agent.fetch(c.req.raw));
 app.all('/api/agent/*', (c) => agent.fetch(c.req.raw));
 app.all('/api/acceptance-review/*', (c) => acceptanceReview.fetch(c.req.raw));
+app.all('/api/composio/*', (c) => composio.fetch(c.req.raw));
+app.all('/api/dev/*', (c) => devtools.fetch(c.req.raw));
 app.all('/api/device/managed/*', (c) => device.fetch(c.req.raw));
+app.all('/api/webhooks/*', (c) => webhooks.fetch(c.req.raw));
 app.all('/api/workflows', (c) => workflows.fetch(c.req.raw));
 app.all('/api/workflows/*', (c) => workflows.fetch(c.req.raw));
 app.all('/trpc/async/*', (c) => trpcAsync.fetch(c.req.raw));

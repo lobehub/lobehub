@@ -9,7 +9,6 @@ interface CustomNextConfig {
   outputFileTracingExcludes?: NextConfig['outputFileTracingExcludes'];
   outputFileTracingIncludes?: NextConfig['outputFileTracingIncludes'];
   redirects?: Redirect[];
-  rewrites?: NextConfig['rewrites'];
   serverExternalPackages?: NextConfig['serverExternalPackages'];
   turbopack?: NextConfig['turbopack'];
 }
@@ -306,17 +305,9 @@ export function defineConfig(config: CustomNextConfig) {
     }),
     reactStrictMode: true,
     // Old clients keep their image URLs; App routes take precedence over this fallback.
-    rewrites: async () => {
-      const appImagesFallback = [
-        { destination: '/static/app-images/:path*', source: '/app-images/:path*' },
-      ];
-      const custom = await config.rewrites?.();
-
-      if (!custom) return { fallback: appImagesFallback };
-      if (Array.isArray(custom)) return { afterFiles: custom, fallback: appImagesFallback };
-
-      return { ...custom, fallback: [...(custom.fallback ?? []), ...appImagesFallback] };
-    },
+    rewrites: async () => ({
+      fallback: [{ destination: '/static/app-images/:path*', source: '/app-images/:path*' }],
+    }),
     redirects: async () => [
       // Sitemap generation lives on the landing site; keep legacy app sitemap URLs crawlable.
       {
