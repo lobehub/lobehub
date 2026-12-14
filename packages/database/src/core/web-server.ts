@@ -92,10 +92,10 @@ If you don't have it, please run \`openssl rand -base64 32\` to create one.
   return withTransactionRetry(neonDrizzle(client, { schema }), 'NeonPool');
 };
 
-// Keep the request-time accessor importable without constructing the legacy serverDB singleton.
+// Keep database accessors importable without constructing the legacy serverDB singleton.
 let cachedDB: LobeChatDatabase | null = null;
 
-export const getServerDB = async (): Promise<LobeChatDatabase> => {
+export const getServerDBInstance = (): LobeChatDatabase => {
   try {
     return (cachedDB ??= getDBInstance());
   } catch (error) {
@@ -103,3 +103,5 @@ export const getServerDB = async (): Promise<LobeChatDatabase> => {
     throw error;
   }
 };
+
+export const getServerDB = async (): Promise<LobeChatDatabase> => getServerDBInstance();
