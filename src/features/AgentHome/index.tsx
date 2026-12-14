@@ -9,6 +9,7 @@ import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 
 import AgentInfo from './AgentInfo';
+import ConnectLocalComputerHint from './ConnectLocalComputerHint';
 import OpeningQuestions from './OpeningQuestions';
 import StagedProjectHint from './StagedProjectHint';
 import { useWelcomeExtra } from './WelcomeExtraContext';
@@ -24,6 +25,7 @@ const AgentHome = memo(() => {
         <Flexbox gap={16}>
           <AgentInfo />
           <StagedProjectHint />
+          <ConnectLocalComputerHint />
         </Flexbox>
         {extra}
         {openingQuestions.length > 0 && <OpeningQuestions questions={openingQuestions} />}

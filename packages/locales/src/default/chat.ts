@@ -328,6 +328,11 @@ export default {
     "Hi, I’m **{{name}}**. One sentence is enough—you're in control.",
   'agentDefaultMessageWithoutEdit':
     "Hi, I’m **{{name}}**. One sentence is enough—you're in control.",
+  'agentHome.connectLocal.desc':
+    'Install the LobeHub desktop app and sign in with this account. Your computer then shows up in the device picker below, and {{agent}} can work right in your local projects.',
+  'agentHome.connectLocal.dismiss': 'Dismiss',
+  'agentHome.connectLocal.download': 'Get the desktop app',
+  'agentHome.connectLocal.title': 'Run {{agent}} on your own computer',
   'agentDocument.backToChat': 'Back to chat',
   'agentDocument.backToAgent': 'Back to {{name}}',
   'agentDocument.emptyDescription':
