@@ -123,6 +123,10 @@ export type RealtimeDictationStatus =
 
 export interface RealtimeDictationSnapshot {
   errorCode?: RealtimeDictationErrorCode;
+  /** Wall-clock time (ms) the microphone went live; set while listening. */
+  listeningStartedAt?: number;
+  /** Longest a single dictation may run before it stops on its own. */
+  maxDurationMs?: number;
   retryable: boolean;
   status: RealtimeDictationStatus;
 }
