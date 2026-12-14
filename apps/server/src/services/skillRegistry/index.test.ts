@@ -230,6 +230,18 @@ describe('SkillRegistryService', () => {
     });
   });
 
+  it('deletes an agent’s own skill and reports a missing one', async () => {
+    const skill = await createBom();
+
+    await expect(service().deleteAgentSkill(agentId, skill.id)).resolves.toMatchObject({
+      id: skill.id,
+    });
+    expect(await service().listAgentSkills(agentId)).toEqual([]);
+    await expect(service().deleteAgentSkill(agentId, skill.id)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+
   describe('rollbackAgentSkill', () => {
     it('republishes an earlier version’s package, files included, as the next version', async () => {
       const v1 = await createBom();
@@ -329,6 +341,12 @@ describe('SkillRegistryService', () => {
           ownerAgent,
           skill.id,
           'public',
+        ),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(
+        new SkillRegistryService(serverDB, memberId, workspaceId).deleteAgentSkill(
+          ownerAgent,
+          skill.id,
         ),
       ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 

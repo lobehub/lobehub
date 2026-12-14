@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "클라우드 샌드박스",
   "settingAgent.devicePolicy.noPublicDevice": "이 에이전트에 고정하기 전에 워크스페이스 장치를 공개하십시오.",
   "settingAgent.devicePolicy.privateDeviceFixed": "고정된 환경은 공개 워크스페이스 장치만 사용할 수 있습니다",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "개인 장치는 개인 에이전트 전용입니다 — 다른 멤버는 접근할 수 없습니다",
   "settingAgent.devicePolicy.selectTarget": "환경 선택",
   "settingAgent.devicePolicy.title": "실행 장치",
   "settingAgent.driver.brings.harness": "모델, 도구, 지침을 직접 선택합니다.",

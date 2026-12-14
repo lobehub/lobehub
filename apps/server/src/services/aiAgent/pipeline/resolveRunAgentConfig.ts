@@ -4,6 +4,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import { type AgentConfigSnapshot, resolveAgentConfig } from '@lobechat/mecha';
 import type { AgentModelOverride, LobeAgentAgencyConfig, MessageMapScope } from '@lobechat/types';
 import {
+  applicableAgentDeviceOverride,
   applyTopicModelToHeterogeneousProvider,
   getAutoPluginIds,
   getBuiltinOverrides,
@@ -231,6 +232,7 @@ export const resolveRunAgentConfig = async (
   // shared rules run, so a builtin runtime that pins its own execution target
   // (the onboarding agents set `executionTarget: 'none'`) still wins over a
   // saved member override when its `agencyConfig` is merged on top.
+  const sharedSelectionPolicy = row.agencyConfig?.executionTargetSelectionPolicy;
   row.agencyConfig = resolveAgentAgencyConfig(row.agencyConfig, overrides.device, {
     canManage: canManageAgent,
     visibility: row.visibility,
@@ -391,7 +393,11 @@ export const resolveRunAgentConfig = async (
     conversationAgentId,
     disabledPluginIds,
     isPublicWorkspaceAgent,
-    memberDeviceOverride: overrides.device,
+    memberDeviceOverride: applicableAgentDeviceOverride(overrides.device, {
+      selectionPolicy: sharedSelectionPolicy,
+      visibility: row.visibility,
+      workspaceId: agentWorkspaceId,
+    }),
     persistAgentId,
     resolvedAgentId,
   };

@@ -18,7 +18,7 @@ import * as stylex from '@stylexjs/stylex';
 import { useMutation } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
-import { BookOpen, Eye, MoreHorizontal, Trash } from 'lucide-react';
+import { BookOpen, ChartColumn, Eye, MoreHorizontal, Trash } from 'lucide-react';
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
@@ -80,6 +80,7 @@ const isExpired = (apiKey: ApiKeyItem) =>
 const ApiKey: FC = () => {
   const { t } = useTranslation('auth');
   const { t: tc } = useTranslation('common');
+  const { t: ts } = useTranslation('setting');
   const activeWorkspaceId = useActiveWorkspaceId();
   const workspacePolicy = useWorkspaceApiKeyPolicy();
 
@@ -304,6 +305,17 @@ const ApiKey: FC = () => {
           </Text>
         </Flexbox>
         <Flexbox horizontal gap={8}>
+          {workspacePolicy.usageHref && (
+            <Button
+              href={workspacePolicy.usageHref}
+              icon={ChartColumn}
+              rel="noreferrer"
+              target="_blank"
+              variant="ghost"
+            >
+              {ts('workspace.apiKey.viewUsageInConsole')}
+            </Button>
+          )}
           <Button href={docsHref} icon={BookOpen} target="_blank" variant="ghost">
             {t('apikey.list.actions.viewDocs')}
           </Button>

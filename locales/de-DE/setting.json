@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "Cloud-Sandbox",
   "settingAgent.devicePolicy.noPublicDevice": "Keine öffentlichen Geräte",
   "settingAgent.devicePolicy.privateDeviceFixed": "Eine festgelegte Umgebung kann nur öffentliche Geräte des Arbeitsbereichs verwenden",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "Private Geräte sind nur für private Agenten – andere Mitglieder können nicht darauf zugreifen",
   "settingAgent.devicePolicy.selectTarget": "Umgebung auswählen",
   "settingAgent.devicePolicy.title": "Ausführungsumgebung",
   "settingAgent.driver.brings.harness": "Du wählst Modell, Tools und Anweisung.",

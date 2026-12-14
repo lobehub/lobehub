@@ -120,6 +120,50 @@ export const resolveHeteroResume = (
   return resolveBinding(savedSessionId, metadata?.heteroSessionBindingKey);
 };
 
+/**
+ * {@link resolveHeteroResume}, falling back to the session a machine move left
+ * behind (`heteroSessionCarryover`) when the topic has none of its own here.
+ *
+ * Only Claude Code resumes it: Desktop main rebuilds the transcript from the
+ * conversation under the current cwd before `--resume`, so the old session id
+ * works on a machine that never ran it. Every other agent gets no session id
+ * and starts fresh; the executor hands it the recent turns instead.
+ */
+export const resolveHeteroResumeWithCarryover = (
+  metadata: ChatTopicMetadata | undefined,
+  currentWorkingDirectory: string | undefined,
+  options: Parameters<typeof resolveHeteroResume>[2] & {
+    /** The agent about to run; absent resolves only this machine's own session. */
+    agentType: string | undefined;
+  },
+): HeteroResumeDecision => {
+  const decision = resolveHeteroResume(metadata, currentWorkingDirectory, options);
+  const carryover = metadata?.heteroSessionCarryover;
+  if (decision.resumeSessionId || !carryover || options.agentType !== 'claude-code') {
+    return decision;
+  }
+
+  const sessionId =
+    getHeteroSessionIdForWorkingDirectory(carryover, carryover.workingDirectory) ??
+    carryover.heteroSessionId;
+  if (!sessionId) return decision;
+
+  // Checked as if the session belonged to the current cwd: the transcript is
+  // rebuilt there, so only the auth binding can still refuse it.
+  const carried = resolveHeteroResume(
+    {
+      heteroSessionBindingKey:
+        getHeteroSessionBindingKeyForWorkingDirectory(carryover, carryover.workingDirectory) ??
+        carryover.heteroSessionBindingKey,
+      heteroSessionId: sessionId,
+      workingDirectory: currentWorkingDirectory ?? '',
+    },
+    currentWorkingDirectory,
+    options,
+  );
+  return carried.resumeSessionId ? carried : decision;
+};
+
 /** Session errors a fresh (non-resumed) CLI session recovers from. */
 export const isRecoverableResumeError = (
   error: unknown,

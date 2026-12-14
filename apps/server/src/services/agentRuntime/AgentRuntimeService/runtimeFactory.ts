@@ -6,9 +6,9 @@ import {
   resolveRunRootAgentId,
 } from '@lobechat/agent-runtime';
 import {
-  AGENT_ACCOUNT_OUTBOUND_AUDIT,
-  createAgentAccountOutboundAudit,
-} from '@lobechat/builtin-tool-agent-account';
+  AGENT_EMAIL_OUTBOUND_AUDIT,
+  createAgentEmailOutboundAudit,
+} from '@lobechat/builtin-tool-agent-email';
 import { DASHBOARD_DRY_RUN_AUDIT } from '@lobechat/builtin-tool-dashboard';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import { dynamicInterventionAudits } from '@lobechat/builtin-tools/dynamicInterventionAudits';
@@ -302,7 +302,7 @@ export async function createAgentRuntime(
       ...dynamicInterventionAudits,
       // A run that may be acting on mail from outside answers to whoever wrote
       // it: every send it makes waits for the owner's approval.
-      [AGENT_ACCOUNT_OUTBOUND_AUDIT]: createAgentAccountOutboundAudit({
+      [AGENT_EMAIL_OUTBOUND_AUDIT]: createAgentEmailOutboundAudit({
         holdEverySend: () => holdsMailFromOutside(deps.serverDB, origin),
       }),
       [DASHBOARD_DRY_RUN_AUDIT]: createWidgetDryRunAudit(

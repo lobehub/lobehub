@@ -113,11 +113,24 @@ export const nanoBanana21Parameters: ModelParamsSchema = {
   thinkingLevel: { default: 'medium', enum: ['minimal', 'medium', 'high'] },
 };
 
+/** Image task that splits the reference image into stacked layers. */
+export const IMAGE_TASK_LAYERS = 'layers';
+
 /**
- * Nano Banana 3 adds 8K output on top of Nano Banana 2.1.
+ * Upper bound of images one layer decomposition returns: the background plate plus up
+ * to 6 foreground layers. Used to size the up-front budget hold.
+ * @see https://docs.cloud.google.com/gemini/platform/models/capabilities/transparent-images
+ */
+export const MAX_IMAGE_LAYERS = 7;
+
+/**
+ * Nano Banana 3 adds 8K output and layer decomposition on top of Nano Banana 2.1.
  * @see https://aistudio.google.com/docs/models/gemini-nano-banana-3
  */
 export const nanoBanana3Parameters: ModelParamsSchema = {
   ...nanoBanana21Parameters,
+  imageTask: { default: 'generate', enum: ['generate', IMAGE_TASK_LAYERS] },
+  // Google, fal and WaveSpeed all count 3 to 6 layers with the background included
+  layerCount: { default: null, max: 6, min: 3 },
   resolution: { default: '1K', enum: ['1K', '2K', '4K', '8K'] },
 };

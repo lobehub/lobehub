@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "سندباکس ابری",
   "settingAgent.devicePolicy.noPublicDevice": "قبل از ثابت کردن آن به این عامل، یک دستگاه فضای کاری عمومی منتشر کنید.",
   "settingAgent.devicePolicy.privateDeviceFixed": "محیط ثابت فقط می‌تواند از دستگاه‌های عمومی فضای کاری استفاده کند",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "دستگاه‌های خصوصی فقط برای عامل‌های خصوصی هستند — سایر اعضا نمی‌توانند به آن‌ها دسترسی داشته باشند",
   "settingAgent.devicePolicy.selectTarget": "محیط را انتخاب کنید",
   "settingAgent.devicePolicy.title": "دستگاه اجرایی",
   "settingAgent.driver.brings.harness": "شما مدل، ابزارها و دستورالعمل را انتخاب می‌کنید.",

@@ -92,6 +92,7 @@ describe('executeGatewayAgentRun', () => {
           CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1',
           CLAUDE_CODE_ENTRYPOINT: 'lobehub',
           CLAUDE_CONFIG_DIR: '/profiles/acc-pinned',
+          LOBEHUB_ROUTED_ACCOUNT_ID: 'acc-pinned',
         },
       }),
     );

@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "Sandbox na nuvem",
   "settingAgent.devicePolicy.noPublicDevice": "Sem dispositivos públicos",
   "settingAgent.devicePolicy.privateDeviceFixed": "Um ambiente fixo só pode usar dispositivos públicos do espaço de trabalho",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "Dispositivos privados são apenas para agentes privados — outros membros não conseguem acessá-los",
   "settingAgent.devicePolicy.selectTarget": "Selecione o ambiente",
   "settingAgent.devicePolicy.title": "Ambiente de execução",
   "settingAgent.driver.brings.harness": "Você escolhe o modelo, as ferramentas e a instrução.",

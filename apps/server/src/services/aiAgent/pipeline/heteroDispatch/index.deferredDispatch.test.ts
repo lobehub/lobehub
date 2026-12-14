@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => {
     finalizeHeteroDispatchError: vi.fn(),
     findByDeviceId: vi.fn(),
     isRunningOnTopic: vi.fn(),
-    planDeviceRouting: vi.fn(),
+    planDeviceRun: vi.fn(),
     publishAgentRuntimeInit: vi.fn(),
     recordStart: vi.fn(),
     resolveDeviceDispatchAuthorizationFailure: vi.fn(),
@@ -103,7 +103,7 @@ vi.mock('@/server/modules/AgentRuntime/factory', () => ({
 vi.mock('@/server/services/agentQuota', () => ({
   AgentQuotaService: vi.fn(function () {
     return {
-      planDeviceRouting: mocks.planDeviceRouting,
+      planDeviceRun: mocks.planDeviceRun,
       resolveDeviceRowId: async (id?: string) => (id ? `row-${id}` : undefined),
     };
   }),
@@ -136,6 +136,11 @@ vi.mock('@/server/services/sandbox/session', () => ({
 
 vi.mock('../finalizeHeteroDispatchError', () => ({
   finalizeHeteroDispatchError: mocks.finalizeHeteroDispatchError,
+}));
+
+// The learned-expertise read is covered by `expertiseContext.test.ts`.
+vi.mock('./expertiseContext', () => ({
+  buildHeteroExpertiseContext: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('./timeoutConfirmation', () => ({ scheduleTimedOutDispatchConfirmation: vi.fn() }));
@@ -242,7 +247,7 @@ beforeEach(() => {
   mocks.resolveSandboxSessionConfig.mockResolvedValue(undefined);
   mocks.selectCodexDeviceDispatch.mockResolvedValue({ kind: 'exec' });
   mocks.dispatchAgentRun.mockResolvedValue({ success: true });
-  mocks.planDeviceRouting.mockResolvedValue(null);
+  mocks.planDeviceRun.mockResolvedValue(null);
   mocks.publishAgentRuntimeInit.mockResolvedValue('init');
   mocks.createOperationMetadata.mockResolvedValue(undefined);
 });
@@ -267,7 +272,7 @@ describe('dispatchHeteroAgent — overlapping waits', () => {
     const barrier = createBarrier(3);
     mocks.selectCodexDeviceDispatch.mockImplementation(barrier.gate('codex', { kind: 'exec' }));
     mocks.findByDeviceId.mockImplementation(barrier.gate('device', undefined));
-    mocks.planDeviceRouting.mockImplementation(barrier.gate('account', null));
+    mocks.planDeviceRun.mockImplementation(barrier.gate('account', null));
     const { deps } = createDeps();
 
     await dispatchHeteroAgent(deps, deviceCtx(), plainInput());

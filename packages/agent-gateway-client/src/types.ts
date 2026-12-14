@@ -76,6 +76,13 @@ export type AgentStreamEventType =
    */
   | 'agent_intervention_response'
   /**
+   * A heterogeneous agent called a caller tool (`POST /runs` `tools`) through
+   * `lobe_cc`; the producer's MCP handler stays pending until the paired
+   * `caller_tool_response` (the caller's `POST /runs/{id}/tool-results`).
+   */
+  | 'caller_tool_request'
+  | 'caller_tool_response'
+  /**
    * Protocol-v2-only canonical conversation delta. Native server agent runs
    * emit one after each durable step instead of repeating the whole topic on
    * every `step_start` / `agent_runtime_end` boundary.

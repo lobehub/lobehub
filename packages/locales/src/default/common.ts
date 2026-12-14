@@ -121,7 +121,7 @@ export default {
 
   'cmdk.keywords.image': 'image picture photo',
 
-  'cmdk.keywords.memory': 'identities contexts preferences experiences',
+  'cmdk.keywords.memory': 'identities contexts preferences',
 
   'cmdk.keywords.pages': 'documents write notes',
 

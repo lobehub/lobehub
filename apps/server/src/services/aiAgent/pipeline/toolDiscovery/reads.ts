@@ -551,13 +551,16 @@ const readHasOversizedFiles = async (
 };
 
 /**
- * Whether the executing agent owns at least one live identity account. This
- * is the fact the tool rules read to decide whether the agent-account tool
- * ships this turn: the addresses and inbox reach the model as context, so the
- * tool is enabled only when there is something for it to act on. Non-critical
- * — a failed read simply leaves the tool out.
+ * Whether the executing agent owns at least one live mailbox. This is the fact
+ * the tool rules read to decide whether the email tool ships this turn: the
+ * addresses and inbox reach the model as context, so the tool is enabled only
+ * when there is something for it to act on.
+ *
+ * Only `mail` counts. The account layer also holds wallets and service logins,
+ * which the email tool can neither read nor send from — gating on any account
+ * would ship a schema the model cannot use.
  */
-const readHasIdentityAccount = async (
+const readHasMailAccount = async (
   deps: ToolDiscoveryDeps,
   ctx: ToolReadsContext,
 ): Promise<boolean> => {
@@ -568,7 +571,7 @@ const readHasIdentityAccount = async (
     deps.workspaceId,
   ).query({ agentId: ctx.resolvedAgentId, liveOnly: true });
 
-  return accounts.length > 0;
+  return accounts.some((account) => account.kind === 'mail');
 };
 
 /**
@@ -597,7 +600,14 @@ export const startToolReads = (deps: ToolDiscoveryDeps, ctx: ToolReadsContext) =
     ),
     attachedFileTypes: started(readAttachedFileTypes(deps, ctx)),
     oversizedFiles: started(readHasOversizedFiles(deps, ctx).catch(() => false)), // non-critical
-    hasIdentityAccount: started(readHasIdentityAccount(deps, ctx).catch(() => false)), // non-critical
+    // Non-critical, but never silent: a failed read leaves the email tool out
+    // of the turn and the agent then behaves as if it owns no mailbox.
+    hasMailAccount: started(
+      readHasMailAccount(deps, ctx).catch((error) => {
+        log('execAgent: failed to read agent mail accounts: %O', error);
+        return false;
+      }),
+    ),
     // A share run reads only the granted Composio connections, and skips the
     // read when nothing is granted.
     composioManifests: started(

@@ -356,6 +356,8 @@ export class HeterogeneousAgentService {
       return this.rejectIngest(operationId, 'operation-not-running', events.length);
     }
 
+    await this.trackCallerToolCalls(operationId, events);
+
     // Record the execution trace WHILE the batch is persisted and published,
     // and answer only once it is written. The device sends its next batch only
     // after this one is acked, so every R2 round trip here delayed everything
@@ -382,6 +384,23 @@ export class HeterogeneousAgentService {
     } finally {
       if (!resynced) startTracing();
       await tracing;
+    }
+  }
+
+  private async trackCallerToolCalls(operationId: string, events: AgentStreamEvent[]) {
+    for (const event of events) {
+      const data = (event.data ?? {}) as Record<string, unknown>;
+      if (typeof data.toolCallId !== 'string') continue;
+      if (event.type === 'caller_tool_request') {
+        await redisService.heteroCallerTools.add(operationId, {
+          arguments: typeof data.arguments === 'string' ? data.arguments : '{}',
+          createdAt: event.timestamp,
+          id: data.toolCallId,
+          name: String(data.name ?? ''),
+        });
+      } else if (event.type === 'caller_tool_response' && data.cancelled === true) {
+        await redisService.heteroCallerTools.take(operationId, [data.toolCallId]);
+      }
     }
   }
 
@@ -650,6 +669,9 @@ export class HeterogeneousAgentService {
       result,
       topicId,
     });
+    await redisService.heteroCallerTools
+      .clear(operationId)
+      .catch((err) => log('heteroFinish: clear caller tool calls (non-fatal): %O', err));
     // `cancelled` is followed by the terminal callback, which settles this.
     if (result !== 'cancelled') {
       await settlePermissionModeReport(this.topicModel, {
@@ -760,8 +782,9 @@ export class HeterogeneousAgentService {
       return;
     }
 
+    // A new session id also spends what a machine move left for this run to restore.
     const resumeBindingUpdate = sessionId
-      ? { heteroSessionId: sessionId }
+      ? { heteroSessionCarryover: undefined, heteroSessionId: sessionId }
       : result === 'error' && resumeSessionInvalidated
         ? { heteroSessionId: undefined }
         : undefined;

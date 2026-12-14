@@ -148,7 +148,6 @@ export const TOOL_API_DISPLAY_NAMES: Record<string, string> = {
   // Memory
   addActivityMemory: 'workflow.toolDisplayName.addActivityMemory',
   addContextMemory: 'workflow.toolDisplayName.addContextMemory',
-  addExperienceMemory: 'workflow.toolDisplayName.addExperienceMemory',
   addIdentityMemory: 'workflow.toolDisplayName.addIdentityMemory',
   addPreferenceMemory: 'workflow.toolDisplayName.addPreferenceMemory',
   removeIdentityMemory: 'workflow.toolDisplayName.removeIdentityMemory',

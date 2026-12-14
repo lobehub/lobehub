@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "運行 #{{seq}} · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "等待您的回覆",
   "taskList.scheduled.state.awaitingHuman.hint": "在您回答此任務的問題之前，運行將被略過",
-  "taskList.scheduled.state.awaitingReview": "待審核",
   "taskList.scheduled.state.awaitingReview.hint": "打開任務以審核其最新結果",
   "taskList.scheduled.state.nextRunUnknown": "無法讀取排程",
   "taskList.scheduled.state.overrun": "已運行 {{duration}}，尚未完成",

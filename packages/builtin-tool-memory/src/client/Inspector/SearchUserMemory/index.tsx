@@ -1,8 +1,7 @@
 'use client';
 
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Text } from '@lobehub/ui';
-import { cssVar, cx } from '@lobehub/ui';
+import { Text, cssVar, cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -38,7 +37,6 @@ export const SearchUserMemoryInspector = memo<
     (pluginState
       ? (pluginState.activities?.length ?? 0) +
         (pluginState.contexts?.length ?? 0) +
-        (pluginState.experiences?.length ?? 0) +
         (pluginState.identities?.length ?? 0) +
         (pluginState.preferences?.length ?? 0)
       : 0);

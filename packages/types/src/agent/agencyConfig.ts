@@ -909,41 +909,94 @@ export interface AgentAgencyConfigContext {
 }
 
 /**
+ * Whether an agent's execution target is one workspace-wide setting.
+ *
+ * A public Workspace Agent has one shared default: the `agencyConfig` on the
+ * agent row, which member cards always show. A member may still run on their
+ * own pick through an explicit "Only me" override
+ * ({@link applicableAgentDeviceOverride}).
+ *
+ * Private Workspace Agents (one runner, their owner) and personal agents keep
+ * their per-user semantics.
+ */
+export const isSharedExecutionTargetAgent = (context: {
+  visibility?: 'private' | 'public' | null;
+  workspaceId?: string | null;
+}): boolean => !!context.workspaceId && context.visibility !== 'private';
+
+/**
+ * Execution targets a shared (public Workspace) agent row may hold. `local`
+ * means "the caller's own machine" and would send every member's requests to
+ * one person's computer, so it is never shared.
+ */
+export const SHARED_EXECUTION_TARGETS = ['auto', 'device', 'none', 'sandbox'] as const;
+
+export type SharedExecutionTarget = (typeof SHARED_EXECUTION_TARGETS)[number];
+
+export const isSharedExecutionTarget = (
+  target: DeviceExecutionTarget | undefined,
+): target is SharedExecutionTarget =>
+  !!target && (SHARED_EXECUTION_TARGETS as readonly string[]).includes(target);
+
+type AgentDeviceOverrideInput = Pick<
+  LobeAgentAgencyConfig,
+  'boundDeviceId' | 'executionTarget' | 'localSandbox' | 'localSandboxNetwork'
+> & { scope?: 'self' };
+
+export interface ApplicableDeviceOverrideContext {
+  selectionPolicy?: LobeAgentAgencyConfig['executionTargetSelectionPolicy'];
+  visibility?: 'private' | 'public' | null;
+  workspaceId?: string | null;
+}
+
+/**
+ * The per-user device override that applies to this agent, or `undefined`.
+ * On a public Workspace Agent only an explicit "Only me" pick applies, and
+ * never while admins have fixed the shared target. Callers that inspect the
+ * override directly must go through this so they agree with
+ * {@link resolveAgentAgencyConfig}.
+ */
+export const applicableAgentDeviceOverride = <
+  T extends { executionTarget?: DeviceExecutionTarget; scope?: 'self' },
+>(
+  override: T | null | undefined,
+  context: ApplicableDeviceOverrideContext,
+): T | undefined => {
+  if (!override) return undefined;
+  if (!isSharedExecutionTargetAgent(context)) return override;
+  if (context.selectionPolicy === 'fixed') return undefined;
+  return override.scope === 'self' && override.executionTarget !== undefined ? override : undefined;
+};
+
+/**
  * Resolve an Agent's effective agency config in its ownership context.
  *
- * Member execution-target policies apply only after a Workspace Agent is
- * public. The caller's per-user override, however, merges for EVERY workspace
- * agent — member, manager, or private owner alike: a `local` / this-machine
- * pick is inherently per-user (the shared row must never carry a personal
- * device — the server rejects it), so managers and private-agent owners store
- * that pick in the same `agentDeviceOverrides` slot members use. The owner
- * path bypasses the `fixed` short-circuit (the policy constrains members, not
- * the owner) and keeps stripping the stored selection policy, which is
- * retained only as the policy that takes effect once the Agent is published.
+ * - Public Workspace Agent: everyone runs on the shared row unless they chose
+ *   "Only me" ({@link applicableAgentDeviceOverride}). Managers get the stored
+ *   selection policy stripped; members keep it so `fixed` still locks them.
+ * - Private Workspace Agent: the owner's own override merges over the row and
+ *   the stored policy waits for publication, so it is stripped.
+ * - Personal agent: the row as-is.
  */
 export const resolveAgentAgencyConfig = (
   agencyConfig: LobeAgentAgencyConfig | null | undefined,
-  override:
-    | Pick<
-        LobeAgentAgencyConfig,
-        'boundDeviceId' | 'executionTarget' | 'localSandbox' | 'localSandboxNetwork'
-      >
-    | null
-    | undefined,
+  override: AgentDeviceOverrideInput | null | undefined,
   context: AgentAgencyConfigContext,
 ): LobeAgentAgencyConfig | undefined => {
   const base = normalizeAgencyConfigHeterogeneousProvider(agencyConfig);
-  const isPublicWorkspaceAgent =
-    !!context.workspaceId && context.visibility !== 'private' && context.canManage !== true;
+  const applicable = context.workspaceId
+    ? applicableAgentDeviceOverride(override, {
+        ...context,
+        selectionPolicy: base?.executionTargetSelectionPolicy,
+      })
+    : undefined;
+  const merged = applyAgencyConfigOverride(base, applicable);
 
-  if (isPublicWorkspaceAgent) return resolveAgencyConfig(base, override);
-
-  const merged = context.workspaceId ? applyAgencyConfigOverride(base, override) : base;
-
+  if (isSharedExecutionTargetAgent(context) && context.canManage !== true) return merged;
   if (!merged?.executionTargetSelectionPolicy) return merged;
 
-  const { executionTargetSelectionPolicy, ...ownerConfig } = merged;
-  return executionTargetSelectionPolicy ? ownerConfig : merged;
+  const { executionTargetSelectionPolicy: _policy, ...ownerConfig } = merged;
+  return ownerConfig;
 };
 
 /**

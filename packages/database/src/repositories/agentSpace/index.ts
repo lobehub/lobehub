@@ -10,9 +10,10 @@ import {
 } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { isDedicatedToAgentWhere } from '../../utils/agentDocumentsOwnership';
+import { AGENT_SPACE_TYPE } from '../../utils/agentSpaceOwnership';
+import { notTrashed } from '../../utils/softDelete';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
-const AGENT_SPACE_TYPE = 'agent';
 const DEFAULT_MIGRATION_BATCH_SIZE = 200;
 
 type Db = LobeChatDatabase | Transaction;
@@ -85,6 +86,8 @@ export class AgentSpaceRepository {
       .where(
         and(
           buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, agents),
+          // A trashed agent's space waits in the bin with it.
+          notTrashed(agents.isDeleted),
           // A space keeps its own visibility, so listing it needs access to both.
           buildWorkspaceWhere(
             { userId: this.userId, workspaceId: this.workspaceId },

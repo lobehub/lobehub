@@ -15,6 +15,7 @@
  *   bun run build:file-parse-worker            # build + smoke check
  *   FILE_PARSE_WORKER_PATH=/app/.../fileParseWorker.mjs   # where a deployment keeps it
  */
+import { fork } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -62,7 +63,22 @@ const smokeCheckFileParseWorker = async (workerPath: string) => {
     const textFile = path.join(scratch, 'smoke.txt');
     await writeFile(textFile, 'file parse worker smoke');
 
-    const run = (workerData: unknown) => runWorkerOnce(workerPath, workerData);
+    const run = (workerData: object) =>
+      new Promise<any>((resolve, reject) => {
+        let message: unknown;
+        const child = fork(workerPath, {
+          env: {} as NodeJS.ProcessEnv,
+          execArgv: [],
+          serialization: 'advanced',
+          timeout: 60_000,
+        });
+        child.on('message', (value) => (message = value));
+        child.on('error', reject);
+        child.on('close', () =>
+          message ? resolve(message) : reject(new Error('parser exited without a result')),
+        );
+        child.send(workerData);
+      });
 
     const file = await run({ filePath: textFile, kind: 'file', mode: 'file' });
     if (file.type !== 'result' || !file.value.content.includes('smoke')) {

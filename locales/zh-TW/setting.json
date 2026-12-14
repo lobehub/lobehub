@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "雲端沙盒",
   "settingAgent.devicePolicy.noPublicDevice": "無公共設備",
   "settingAgent.devicePolicy.privateDeviceFixed": "固定環境只能使用工作區的公用裝置",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "私人裝置僅供私人代理使用 — 其他成員無法存取",
   "settingAgent.devicePolicy.selectTarget": "選擇環境",
   "settingAgent.devicePolicy.title": "執行環境",
   "settingAgent.driver.brings.harness": "由您選擇模型、工具與指令。",

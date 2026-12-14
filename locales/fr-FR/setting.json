@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "Bac à sable cloud",
   "settingAgent.devicePolicy.noPublicDevice": "Publiez un appareil de l'espace de travail avant de le fixer à cet Agent.",
   "settingAgent.devicePolicy.privateDeviceFixed": "Un environnement fixe ne peut utiliser que les appareils publics de l'espace de travail",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "Les appareils privés sont réservés aux agents privés — les autres membres ne peuvent pas y accéder",
   "settingAgent.devicePolicy.selectTarget": "Sélectionner l'environnement",
   "settingAgent.devicePolicy.title": "Appareil d'exécution",
   "settingAgent.driver.brings.harness": "Vous choisissez le modèle, les outils et l'instruction.",

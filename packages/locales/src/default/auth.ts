@@ -424,6 +424,8 @@ export default {
   'profile.emailInUseHint':
     '{{email}} is already used by another account. Enter a different email, or if that account is also yours, sign in to it and change its email first, then come back and try again.',
   'profile.emailInvalid': 'Please enter a valid email address',
+  'profile.emailNotAllowed':
+    "This email isn't allowed on this site. Use an address your administrator permits.",
   'profile.emailPlaceholder': 'new-email@example.com',
   'profile.fullName': 'Fullname',
   'profile.interests': 'Interests',

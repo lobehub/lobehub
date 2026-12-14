@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "بيئة اختبار سحابية",
   "settingAgent.devicePolicy.noPublicDevice": "لا توجد أجهزة عامة",
   "settingAgent.devicePolicy.privateDeviceFixed": "يمكن للبيئة الثابتة استخدام أجهزة مساحة العمل العامة فقط",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "الأجهزة الخاصة مخصصة للوكلاء الخاصين فقط — لا يمكن للأعضاء الآخرين الوصول إليها",
   "settingAgent.devicePolicy.selectTarget": "اختر البيئة",
   "settingAgent.devicePolicy.title": "بيئة التنفيذ",
   "settingAgent.driver.brings.harness": "أنت تختار النموذج والأدوات والتعليمات.",

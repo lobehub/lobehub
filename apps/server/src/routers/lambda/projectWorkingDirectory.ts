@@ -439,7 +439,7 @@ export const projectWorkingDirectoryRouter = router({
       // Relocating rewrites each topic's execution target and drops its CLI
       // session, which is a write to every one of them: the caller needs `use`
       // access to each, as `moveTopic` requires for one.
-      const topicIds = (await ctx.directoryModel.listTopics(input.id)).map((topic) => topic.id);
+      const topicIds = await ctx.directoryModel.listBoundTopicIds(input.id);
       await assertCanUseTopicTargets(
         { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
         topicIds,

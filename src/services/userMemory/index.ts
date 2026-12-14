@@ -2,7 +2,6 @@ import {
   type ActivityMemoryItemSchema,
   type AddIdentityActionSchema,
   type ContextMemoryItemSchema,
-  type ExperienceMemoryItemSchema,
   type PreferenceMemoryItemSchema,
   type RemoveIdentityActionSchema,
   type UpdateIdentityToolInputSchema,
@@ -12,11 +11,8 @@ import {
   type ActivityListResult,
   type AddActivityMemoryResult,
   type AddContextMemoryResult,
-  type AddExperienceMemoryResult,
   type AddIdentityMemoryResult,
   type AddPreferenceMemoryResult,
-  type ExperienceListParams,
-  type ExperienceListResult,
   type IdentityListParams,
   type IdentityListResult,
   type LayersEnum,
@@ -45,12 +41,6 @@ class UserMemoryService {
     return lambdaClient.userMemories.toolAddContextMemory.mutate(params);
   };
 
-  addExperienceMemory = async (
-    params: z.infer<typeof ExperienceMemoryItemSchema>,
-  ): Promise<AddExperienceMemoryResult> => {
-    return lambdaClient.userMemories.toolAddExperienceMemory.mutate(params);
-  };
-
   addIdentityMemory = async (
     params: z.infer<typeof AddIdentityActionSchema>,
   ): Promise<AddIdentityMemoryResult> => {
@@ -75,14 +65,6 @@ class UserMemoryService {
 
   getPersona = async () => {
     return lambdaClient.userMemory.getPersona.query();
-  };
-
-  /**
-   * Query experiences with pagination, search, and sorting
-   * Returns flat structure optimized for frontend display
-   */
-  queryExperiences = async (params?: ExperienceListParams): Promise<ExperienceListResult> => {
-    return lambdaClient.userMemories.queryExperiences.query(params);
   };
 
   /**
@@ -146,13 +128,7 @@ class UserMemoryService {
     page?: number;
     pageSize?: number;
     q?: string;
-    sort?:
-      | 'capturedAt'
-      | 'scoreConfidence'
-      | 'scoreImpact'
-      | 'scorePriority'
-      | 'scoreUrgency'
-      | 'startsAt';
+    sort?: 'capturedAt' | 'scoreImpact' | 'scorePriority' | 'scoreUrgency' | 'startsAt';
     status?: string[];
     tags?: string[];
     types?: TypesEnum[];

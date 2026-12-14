@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "Lauf #{{seq}} · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "Wartet auf Ihre Antwort",
   "taskList.scheduled.state.awaitingHuman.hint": "Läufe werden übersprungen, bis Sie die Frage zu dieser Aufgabe beantworten",
-  "taskList.scheduled.state.awaitingReview": "Wartet auf Prüfung",
   "taskList.scheduled.state.awaitingReview.hint": "Öffnen Sie die Aufgabe, um das neueste Ergebnis zu prüfen",
   "taskList.scheduled.state.nextRunUnknown": "Zeitplan kann nicht gelesen werden",
   "taskList.scheduled.state.overrun": "Läuft seit {{duration}}, noch nicht abgeschlossen",

@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { ChunkModel } from '@/database/models/chunk';
@@ -33,6 +35,19 @@ const knowledgeProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts
 });
 
 export const knowledgeRouter = router({
+  /**
+   * Report rows a library root cannot reach instead of quietly returning a tree
+   * with a whole subtree missing — the shape of the 2026-12-13 incident, where
+   * one self-parented folder hid 82 documents and read as "nothing imported".
+   */
+  getKnowledgeTreeHealth: knowledgeProcedure
+    .input(z.object({ knowledgeBaseId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      await assertKnowledgeBaseBrowsable(ctx, input.knowledgeBaseId);
+
+      return ctx.knowledgeRepo.inspectDocumentTree(input.knowledgeBaseId);
+    }),
+
   getKnowledgeItems: knowledgeProcedure.input(QueryFileListSchema).query(async ({ ctx, input }) => {
     const excludeKnowledgeBaseIds = input.knowledgeBaseId
       ? undefined

@@ -2,7 +2,6 @@ import {
   ActivityMemoryItemSchema,
   AddIdentityActionSchema,
   ContextMemoryItemSchema,
-  ExperienceMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
   UpdateIdentityToolInputSchema,
@@ -11,7 +10,6 @@ import { formatMemorySearchResults } from '@lobechat/prompts';
 import type {
   AddActivityMemoryResult,
   AddContextMemoryResult,
-  AddExperienceMemoryResult,
   AddIdentityMemoryResult,
   AddPreferenceMemoryResult,
   BuiltinServerRuntimeOutput,
@@ -31,9 +29,6 @@ export interface MemoryRuntimeService {
   addContextMemory: (
     params: z.infer<typeof ContextMemoryItemSchema>,
   ) => Promise<AddContextMemoryResult>;
-  addExperienceMemory: (
-    params: z.infer<typeof ExperienceMemoryItemSchema>,
-  ) => Promise<AddExperienceMemoryResult>;
   addIdentityMemory: (
     params: z.infer<typeof AddIdentityActionSchema>,
   ) => Promise<AddIdentityMemoryResult>;
@@ -159,31 +154,6 @@ export class MemoryExecutionRuntime {
     } catch (e) {
       return {
         content: `addActivityMemory with error detail: ${(e as Error).message}`,
-        success: false,
-      };
-    }
-  }
-
-  async addExperienceMemory(
-    params: z.infer<typeof ExperienceMemoryItemSchema>,
-  ): Promise<BuiltinServerRuntimeOutput> {
-    if (this.isReadOnly) return READ_ONLY_RESULT;
-    try {
-      const input = ExperienceMemoryItemSchema.parse(params);
-      const result = await this.service.addExperienceMemory(input);
-
-      if (!result.success) {
-        return { content: result.message, success: false };
-      }
-
-      return {
-        content: `Experience memory "${input.title}" saved with memoryId: "${result.memoryId}" and experienceId: "${result.experienceId}"`,
-        state: { experienceId: result.experienceId, memoryId: result.memoryId },
-        success: true,
-      };
-    } catch (e) {
-      return {
-        content: `addExperienceMemory with error detail: ${(e as Error).message}`,
         success: false,
       };
     }
