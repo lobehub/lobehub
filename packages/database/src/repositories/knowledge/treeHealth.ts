@@ -1,7 +1,7 @@
-import { and, eq, inArray, type SQL, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 
 import { MAX_DOCUMENT_PARENT_WALK_DEPTH } from '../../models/document';
-import { documents, files, nextDocumentUpdatedAt } from '../../schemas';
+import { documents, files, knowledgeBaseFiles, nextDocumentUpdatedAt } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 
 export interface KnowledgeTreeHealth {
@@ -25,6 +25,12 @@ interface TreeHealthParams {
  * missing from every level of the tree while still sitting in the database,
  * which is what made the 2026-12-13 folder read as "nothing was imported".
  *
+ * A library holds its own rows (`knowledge_base_id`) and the pages derived from
+ * files filed into it (`knowledge_base_files`): an uploaded file's page carries
+ * no `knowledge_base_id`, yet it is listed in the library and strands the same
+ * way. A page whose parent sits in another library the same file is filed in is
+ * placed there, not stranded here, and is left alone.
+ *
  * `unreachable` counts every row below those tops, children included, so a
  * banner can say how much is hidden rather than how many repairs are pending.
  * The root walk uses `UNION`; the parent walk carries its path and stops at the
@@ -38,36 +44,63 @@ export const inspectDocumentTree = async (
   { knowledgeBaseId, scope }: TreeHealthParams,
 ): Promise<KnowledgeTreeHealth> => {
   const result = await db.execute(sql`
-    WITH RECURSIVE reachable (id) AS (
-      SELECT documents.id
+    WITH RECURSIVE library_file AS (
+      SELECT knowledge_base_files.file_id
+      FROM knowledge_base_files
+      WHERE knowledge_base_files.knowledge_base_id = ${knowledgeBaseId}
+    ),
+    member AS (
+      SELECT documents.id, documents.parent_id, documents.file_id, documents.title, documents.filename
       FROM documents
-      WHERE documents.knowledge_base_id = ${knowledgeBaseId}
-        AND documents.parent_id IS NULL
-        AND ${scope}
-      UNION
-      SELECT documents.id
-      FROM documents
-      JOIN reachable ON documents.parent_id = reachable.id
-      WHERE documents.knowledge_base_id = ${knowledgeBaseId}
+      WHERE (
+          documents.knowledge_base_id = ${knowledgeBaseId}
+          OR documents.file_id IN (SELECT library_file.file_id FROM library_file)
+        )
         AND ${scope}
     ),
-    broken AS (
+    reachable (id) AS (
+      SELECT member.id
+      FROM member
+      WHERE member.parent_id IS NULL
+      UNION
+      SELECT member.id
+      FROM member
+      JOIN reachable ON member.parent_id = reachable.id
+    ),
+    candidate AS (
       SELECT
-        documents.id,
-        documents.parent_id,
-        documents.title,
-        documents.filename,
+        member.id,
+        member.parent_id,
+        member.title,
+        member.filename,
         EXISTS (
           SELECT 1
           FROM documents parent
-          WHERE parent.id = documents.parent_id
-            AND parent.knowledge_base_id = ${knowledgeBaseId}
-        ) AS parent_present
-      FROM documents
-      LEFT JOIN reachable ON reachable.id = documents.id
-      WHERE documents.knowledge_base_id = ${knowledgeBaseId}
-        AND ${scope}
-        AND reachable.id IS NULL
+          WHERE parent.id = member.parent_id
+            AND (
+              parent.knowledge_base_id = ${knowledgeBaseId}
+              OR parent.file_id IN (SELECT library_file.file_id FROM library_file)
+            )
+        ) AS parent_present,
+        member.file_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1
+            FROM documents parent
+            JOIN knowledge_base_files other
+              ON other.knowledge_base_id = parent.knowledge_base_id
+            WHERE parent.id = member.parent_id
+              AND parent.id <> member.id
+              AND other.file_id = member.file_id
+              AND other.knowledge_base_id <> ${knowledgeBaseId}
+          ) AS filed_elsewhere
+      FROM member
+      LEFT JOIN reachable ON reachable.id = member.id
+      WHERE reachable.id IS NULL
+    ),
+    broken AS (
+      SELECT candidate.id, candidate.parent_id, candidate.title, candidate.filename, candidate.parent_present
+      FROM candidate
+      WHERE NOT candidate.filed_elsewhere
     ),
     walk (origin, id, parent_id, path) AS (
       SELECT broken.id, broken.id, broken.parent_id, ARRAY[broken.id::text]
@@ -140,7 +173,16 @@ export const reRootUnreachableDocuments = async (
       .set({ parentId: null, updatedAt: nextDocumentUpdatedAt() })
       .where(
         and(
-          eq(documents.knowledgeBaseId, params.knowledgeBaseId),
+          or(
+            eq(documents.knowledgeBaseId, params.knowledgeBaseId),
+            inArray(
+              documents.fileId,
+              tx
+                .select({ fileId: knowledgeBaseFiles.fileId })
+                .from(knowledgeBaseFiles)
+                .where(eq(knowledgeBaseFiles.knowledgeBaseId, params.knowledgeBaseId)),
+            ),
+          ),
           inArray(documents.id, ids),
           params.scope,
         ),

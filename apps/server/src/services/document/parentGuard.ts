@@ -1,5 +1,4 @@
 import { CUSTOM_FOLDER_FILE_TYPE } from '@lobechat/const';
-import type { DocumentItem } from '@lobechat/database/schemas';
 import { TRPCError } from '@trpc/server';
 
 import type { DocumentModel } from '@/database/models/document';
@@ -46,7 +45,7 @@ export interface DocumentParentInput {
 
 /**
  * Check the parent a document write is about to point at, before anything is
- * persisted, and return it. Every create / update / move path funnels through
+ * persisted. Every create / update / move path funnels through
  * this so the rule cannot drift per caller (tRPC, public API, agent tools, CLI).
  *
  * The parent must exist in the caller's scope, live in the same library, be a
@@ -58,7 +57,7 @@ export interface DocumentParentInput {
 export const assertValidDocumentParent = async (
   documentModel: DocumentModel,
   { documentId, fileBacked, knowledgeBaseId, parentId }: DocumentParentInput,
-): Promise<DocumentItem> => {
+): Promise<void> => {
   if (documentId && documentId === parentId) {
     rejectParent('DOCUMENT_PARENT_SELF', parentId);
   }
@@ -78,8 +77,6 @@ export const assertValidDocumentParent = async (
   if (documentId && (await documentModel.isAncestorOf(documentId, parentId))) {
     rejectParent('DOCUMENT_PARENT_CYCLE', parentId);
   }
-
-  return parent;
 };
 
 /**
@@ -91,7 +88,7 @@ export const assertValidDocumentParent = async (
  */
 export const assertValidFileParent = async (
   documentModel: DocumentModel,
-  { fileId, parent }: { fileId: string; parent: Pick<DocumentItem, 'fileId' | 'id'> },
+  { fileId, parent }: { fileId: string; parent: { fileId: string | null; id: string } },
 ): Promise<void> => {
   if (parent.fileId === fileId) rejectParent('DOCUMENT_PARENT_SELF', parent.id);
 

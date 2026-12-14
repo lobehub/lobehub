@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
-import { documents, files, knowledgeBases } from '../../../schemas/file';
+import { documents, files, knowledgeBaseFiles, knowledgeBases } from '../../../schemas/file';
 import { users } from '../../../schemas/user';
 import type { LobeChatDatabase } from '../../../type';
 import { KnowledgeRepo } from '../index';
@@ -141,5 +141,79 @@ describe('KnowledgeRepo.reRootUnreachableDocuments', () => {
 
   it('is a no-op on a healthy library', async () => {
     expect(await knowledgeRepo.reRootUnreachableDocuments(otherKbId)).toEqual({ repaired: 0 });
+  });
+});
+
+/**
+ * An uploaded file's page: `file_id` set, no `knowledge_base_id`, filed into
+ * the library through `knowledge_base_files`.
+ */
+describe('uploaded-file pages', () => {
+  const uploadedFile = async (id: string, libraries: string[]) => {
+    await serverDB.insert(files).values({
+      fileType: 'application/pdf',
+      id,
+      name: `${id}.pdf`,
+      size: 1,
+      url: `s3://${id}`,
+      userId,
+    });
+    await serverDB
+      .insert(knowledgeBaseFiles)
+      .values(libraries.map((knowledgeBaseId) => ({ fileId: id, knowledgeBaseId, userId })));
+    await serverDB.insert(documents).values(
+      row(`docs_${id}`, {
+        fileId: id,
+        fileType: 'application/pdf',
+        knowledgeBaseId: null,
+        sourceType: 'file',
+      }),
+    );
+  };
+
+  it('reports and repairs a self-parented uploaded page', async () => {
+    await uploadedFile('pdf-self', [kbId]);
+    await serverDB
+      .update(documents)
+      .set({ parentId: 'docs_pdf-self' })
+      .where(eq(documents.id, 'docs_pdf-self'));
+    await serverDB.update(files).set({ parentId: 'docs_pdf-self' }).where(eq(files.id, 'pdf-self'));
+
+    const health = await knowledgeRepo.inspectDocumentTree(kbId);
+    expect(health.cycle.map((item) => item.id)).toContain('docs_pdf-self');
+
+    await knowledgeRepo.reRootUnreachableDocuments(kbId);
+
+    expect(await parentOf('docs_pdf-self')).toBeNull();
+    const [file] = await serverDB
+      .select({ parentId: files.parentId })
+      .from(files)
+      .where(eq(files.id, 'pdf-self'));
+    expect(file.parentId).toBeNull();
+  });
+
+  it('counts an uploaded page in a library folder as reachable', async () => {
+    await uploadedFile('pdf-filed', [kbId]);
+    await serverDB
+      .update(documents)
+      .set({ parentId: 'root' })
+      .where(eq(documents.id, 'docs_pdf-filed'));
+
+    const health = await knowledgeRepo.inspectDocumentTree(kbId);
+    expect(health.unreachable).toBe(5);
+  });
+
+  it('leaves a page placed in another library the same file is filed in', async () => {
+    await uploadedFile('pdf-shared', [kbId, otherKbId]);
+    await serverDB
+      .update(documents)
+      .set({ parentId: 'foreign-folder' })
+      .where(eq(documents.id, 'docs_pdf-shared'));
+
+    const health = await knowledgeRepo.inspectDocumentTree(kbId);
+    expect(health.orphan.map((item) => item.id)).not.toContain('docs_pdf-shared');
+
+    await knowledgeRepo.reRootUnreachableDocuments(kbId);
+    expect(await parentOf('docs_pdf-shared')).toBe('foreign-folder');
   });
 });

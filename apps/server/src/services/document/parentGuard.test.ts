@@ -39,7 +39,7 @@ describe('assertValidDocumentParent', () => {
 
     await expect(
       assertValidDocumentParent(model, { knowledgeBaseId: 'kb_1', parentId: 'docs_folder' }),
-    ).resolves.toMatchObject({ id: 'docs_folder' });
+    ).resolves.toBeUndefined();
   });
 
   it('rejects a parent that is the document itself', async () => {
@@ -106,7 +106,7 @@ describe('assertValidDocumentParent', () => {
 
     await expect(
       assertValidDocumentParent(model, { knowledgeBaseId: null, parentId: 'docs_page' }),
-    ).resolves.toMatchObject({ id: 'docs_page' });
+    ).resolves.toBeUndefined();
   });
 
   it('lets an uploaded file’s page move into a library folder', async () => {
@@ -123,7 +123,7 @@ describe('assertValidDocumentParent', () => {
         knowledgeBaseId: null,
         parentId: 'docs_folder',
       }),
-    ).resolves.toMatchObject({ id: 'docs_folder' });
+    ).resolves.toBeUndefined();
   });
 
   it('still refuses a self or looping parent for an uploaded file’s page', async () => {
