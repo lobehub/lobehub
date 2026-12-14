@@ -1,7 +1,7 @@
 import { extractTodosFromMessages, normalizeTodosState } from '@lobechat/agent-runtime';
-import { AgentAccountIdentifier } from '@lobechat/builtin-tool-agent-account';
 import { AgentBuilderIdentifier } from '@lobechat/builtin-tool-agent-builder';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
+import { AgentEmailIdentifier } from '@lobechat/builtin-tool-agent-email';
 import { AgentManagementIdentifier } from '@lobechat/builtin-tool-agent-management';
 import {
   CloudSandboxIdentifier,
@@ -596,7 +596,7 @@ export const gatherContextFacts = async (
         return context
           ? {
               ...context,
-              toolAvailable: request.enabledToolIds.includes(AgentAccountIdentifier),
+              toolAvailable: request.enabledToolIds.includes(AgentEmailIdentifier),
             }
           : context;
       }),

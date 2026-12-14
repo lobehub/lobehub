@@ -17,7 +17,7 @@ import type { SendMessageArgs } from './types';
  * inbox and that `to` is its sender, and refuses a reply that would relay a
  * code received from someone else.
  */
-export const agentAccountOutboundAudit: DynamicInterventionResolver = async (toolArgs) => {
+export const agentEmailOutboundAudit: DynamicInterventionResolver = async (toolArgs) => {
   const { threadKey } = toolArgs as Partial<SendMessageArgs>;
 
   return !(typeof threadKey === 'string' && threadKey.trim().length > 0);
@@ -34,13 +34,13 @@ export const agentAccountOutboundAudit: DynamicInterventionResolver = async (too
  * `holdEverySend` is asked only when the agent actually sends, so a lookup
  * behind it costs nothing on the turns that do not.
  */
-export const createAgentAccountOutboundAudit =
+export const createAgentEmailOutboundAudit =
   ({
     holdEverySend,
   }: {
     holdEverySend: () => Promise<boolean> | boolean;
   }): DynamicInterventionResolver =>
   async (toolArgs, metadata) =>
-    (await holdEverySend()) || agentAccountOutboundAudit(toolArgs, metadata);
+    (await holdEverySend()) || agentEmailOutboundAudit(toolArgs, metadata);
 
-export const AGENT_ACCOUNT_OUTBOUND_AUDIT = 'agentAccountOutboundAudit';
+export const AGENT_EMAIL_OUTBOUND_AUDIT = 'agentEmailOutboundAudit';

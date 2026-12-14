@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
 
-import { agentId, useAgentAccountRuntime } from './agentAccountTestUtils';
+import { agentId, useAgentEmailRuntime } from './agentEmailTestUtils';
 
 /**
  * The unattended-reply checks of `sendMessage`: a send that names a thread goes
@@ -15,7 +15,7 @@ import { agentId, useAgentAccountRuntime } from './agentAccountTestUtils';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 
-const { record, recordInbound, runtime, state } = useAgentAccountRuntime(serverDB);
+const { record, recordInbound, runtime, state } = useAgentEmailRuntime(serverDB);
 
 describe('agent-account server runtime — unattended reply checks', () => {
   it('refuses an unattended "reply" to someone who never wrote in that thread', async () => {

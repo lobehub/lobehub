@@ -1,13 +1,18 @@
 import type {
-  ListAccountsArgs,
+  CreateMailboxArgs,
+  ListMailboxesArgs,
   ReadInboxArgs,
+  ReadMessageArgs,
+  ReadThreadArgs,
+  SearchMessagesArgs,
   SendMessageArgs,
   WaitForMessageArgs,
-} from '@lobechat/builtin-tool-agent-account';
-import { AgentAccountApiName, AgentAccountIdentifier } from '@lobechat/builtin-tool-agent-account';
+} from '@lobechat/builtin-tool-agent-email';
+import { AgentEmailApiName, AgentEmailIdentifier } from '@lobechat/builtin-tool-agent-email';
 
 import { AgentAccountModel } from '@/database/models/agentAccount';
 import type { AgentInboxEntry } from '@/database/models/agentInbox';
+import { AgentInboxModel } from '@/database/models/agentInbox';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AgentAccountService } from '@/server/services/agentIdentity';
@@ -138,6 +143,20 @@ const splitTokenCandidates = (text: string): string[] => {
   return candidates;
 };
 
+/** A page cursor: `receivedAt|id`, exactly the keyset `list` pages on. */
+const encodeCursor = (receivedAt: Date, id: string) => `${receivedAt.toISOString()}|${id}`;
+
+/** Parse a cursor the model echoed back; malformed input starts from the newest mail. */
+const parseCursor = (cursor?: string): { id: string; receivedAt: Date } | undefined => {
+  if (!cursor) return undefined;
+  const separator = cursor.lastIndexOf('|');
+  if (separator <= 0) return undefined;
+  const receivedAt = new Date(cursor.slice(0, separator));
+  const id = cursor.slice(separator + 1);
+  if (!id || Number.isNaN(receivedAt.getTime())) return undefined;
+  return { id, receivedAt };
+};
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const asJson = (value: unknown) => JSON.stringify(value, null, 2);
@@ -156,7 +175,7 @@ const asJson = (value: unknown) => JSON.stringify(value, null, 2);
  * the thread must exist in this account's inbox, `to` must be its sender, and
  * the text must not relay a code this agent received from someone else.
  */
-export const agentAccountRuntime: ServerRuntimeRegistration = {
+export const agentEmailRuntime: ServerRuntimeRegistration = {
   factory: (context) => {
     if (!context.userId || !context.serverDB) {
       throw new Error('userId and serverDB are required for the agent-account tool');
@@ -182,6 +201,19 @@ export const agentAccountRuntime: ServerRuntimeRegistration = {
 
     const inbox = new AgentInboxService(db, userId, workspaceId);
 
+    /**
+     * The mailboxes this run owns. The account layer still holds wallets and
+     * service logins, but this tool only speaks mail: an account of another
+     * kind is not a mailbox the model can read or send from.
+     */
+    const mailboxes = async () => (await accounts()).filter((account) => account.kind === 'mail');
+
+    /** Resolve a mailbox the model named by id or address; `undefined` when it owns neither. */
+    const findMailbox = async (ref: string) => {
+      const list = await mailboxes();
+      return list.find((account) => account.id === ref || account.identifier === ref);
+    };
+
     const defaultWaitCursor = async (): Promise<Date> => {
       const now = Date.now();
       const operation = context.operationId
@@ -194,10 +226,6 @@ export const agentAccountRuntime: ServerRuntimeRegistration = {
 
       return new Date(Math.max(new Date(startedAt).getTime(), now - MAX_WAIT_LOOKBACK_MS));
     };
-
-    /** Accept either the account id or the address the model sees in context. */
-    const findOwned = (list: Awaited<ReturnType<typeof accounts>>, ref: string) =>
-      list.find((account) => account.id === ref || account.identifier === ref);
 
     /**
      * Check an unattended thread reply. Only reached when the call named a
@@ -307,11 +335,11 @@ export const agentAccountRuntime: ServerRuntimeRegistration = {
     return {
       readInbox: async (args: ReadInboxArgs) => {
         let accountId: string | undefined;
-        if (args?.accountId) {
-          const target = findOwned(await accounts(), args.accountId);
+        if (args?.mailbox) {
+          const target = await findMailbox(args.mailbox);
           if (!target) {
             return {
-              content: `No account ${args.accountId} is owned by this agent.`,
+              content: `No account ${args.mailbox} is owned by this agent.`,
               success: false,
             };
           }
@@ -342,11 +370,179 @@ export const agentAccountRuntime: ServerRuntimeRegistration = {
         };
       },
 
-      listAccounts: async (_args: ListAccountsArgs) => {
-        const list = await accounts();
+      createMailbox: async (args: CreateMailboxArgs) => {
+        const registry = createDefaultAgentAccountRegistry();
+
+        // Registration is credential-gated, so a deployment without the mail
+        // provider answers here rather than through a provider error the model
+        // would read as "something went wrong" and retry.
+        if (!registry.has('agent-mail')) {
+          return {
+            content:
+              'This deployment has no mail provider configured, so it cannot open a mailbox. Tell the user instead of retrying.',
+            success: false,
+          };
+        }
+
+        try {
+          const service = new AgentAccountService(db, userId, {
+            gateKeeper: await KeyVaultsGateKeeper.initWithEnvKey(),
+            registry,
+            workspaceId,
+          });
+
+          const created = await service.provision({
+            agentId: requireAgentId(),
+            displayName: args?.displayName,
+            prefix: args?.prefix,
+            provider: 'agent-mail',
+          });
+
+          return {
+            content: asJson({
+              address: created.identifier,
+              id: created.id,
+              status: created.status,
+            }),
+            success: true,
+          };
+        } catch (error) {
+          return {
+            content: `Failed to open a mailbox: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+            success: false,
+          };
+        }
+      },
+
+      searchMessages: async (args: SearchMessagesArgs) => {
+        let accountId: string | undefined;
+        if (args?.mailbox) {
+          const target = await findMailbox(args.mailbox);
+          if (!target) {
+            return {
+              content: `No mailbox ${args.mailbox} is owned by this agent.`,
+              success: false,
+            };
+          }
+          accountId = target.id;
+        }
+
+        const limit = Math.min(Math.max(args?.limit ?? DEFAULT_READ_LIMIT, 1), MAX_READ_LIMIT);
+        // `listSummaries` carries no bodies: a page of long mails would
+        // otherwise be transferred, and held in context, just to see subjects.
+        const model = new AgentInboxModel(db, userId, workspaceId);
+        const rows = await model.listSummaries({
+          accountId,
+          agentId: requireAgentId(),
+          before: parseCursor(args?.cursor),
+          fromContains: args?.from,
+          // One extra row answers "is there another page" without a second query.
+          limit: limit + 1,
+          queryContains: args?.query,
+          receivedAfter: args?.since ? new Date(args.since) : undefined,
+          receivedBefore: args?.until ? new Date(args.until) : undefined,
+          subjectContains: args?.subjectIncludes,
+          unreadOnly: args?.unreadOnly ?? false,
+        });
+
+        const page = rows.slice(0, limit);
+        const last = page.at(-1);
+
         return {
           content: asJson({
-            accounts: list.map((account) => ({
+            messages: page.map((row) => ({
+              from: row.from,
+              id: row.id,
+              preview: row.preview,
+              readAt: row.readAt,
+              receivedAt: row.receivedAt,
+              subject: row.subject,
+              threadKey: row.threadKey,
+            })),
+            nextCursor:
+              rows.length > limit && last ? encodeCursor(last.receivedAt, last.id) : undefined,
+          }),
+          success: true,
+        };
+      },
+
+      readMessage: async (args: ReadMessageArgs) => {
+        if (!args?.messageId) {
+          return { content: 'readMessage requires a `messageId`.', success: false };
+        }
+
+        const model = new AgentInboxModel(db, userId, workspaceId);
+        const entry = await model.findEntryById(args.messageId);
+
+        // Ownership is part of the query, so a foreign id reads as absent here
+        // rather than as somebody else's mail.
+        if (!entry || entry.agentId !== requireAgentId()) {
+          return {
+            content: `No message ${args.messageId} is in this agent's inbox.`,
+            success: false,
+          };
+        }
+
+        if (!entry.readAt) await inbox.markRead([entry.id]);
+
+        return {
+          content: fenceUntrustedInbox([
+            toUntrustedInboxEntry(entry, { maxBodyChars: MAX_READ_BODY_CHARS }),
+          ]),
+          state: { inboxMessageIds: [entry.id] },
+          success: true,
+        };
+      },
+
+      readThread: async (args: ReadThreadArgs) => {
+        if (!args?.threadKey) {
+          return { content: 'readThread requires a `threadKey`.', success: false };
+        }
+
+        let accountId: string | undefined;
+        if (args.mailbox) {
+          const target = await findMailbox(args.mailbox);
+          if (!target) {
+            return {
+              content: `No mailbox ${args.mailbox} is owned by this agent.`,
+              success: false,
+            };
+          }
+          accountId = target.id;
+        }
+
+        const limit = Math.min(Math.max(args.limit ?? 20, 1), 50);
+        const rows = await inbox.list({
+          accountId,
+          agentId: requireAgentId(),
+          limit,
+          threadKey: args.threadKey,
+        });
+
+        if (rows.length === 0) {
+          return { content: `No messages in thread ${args.threadKey}.`, success: true };
+        }
+
+        // `list` is newest first; a conversation reads oldest first.
+        const ordered = [...rows].reverse();
+        await inbox.markRead(ordered.filter((row) => !row.readAt).map((row) => row.id));
+
+        return {
+          content: fenceUntrustedInbox(
+            ordered.map((row) => toUntrustedInboxEntry(row, { maxBodyChars: MAX_READ_BODY_CHARS })),
+          ),
+          state: { inboxMessageIds: ordered.map((row) => row.id) },
+          success: true,
+        };
+      },
+
+      listMailboxes: async (_args: ListMailboxesArgs) => {
+        const list = await mailboxes();
+        return {
+          content: asJson({
+            mailboxes: list.map((account) => ({
               capabilities: account.capabilities,
               displayName: account.displayName,
               identifier: account.identifier,
@@ -364,13 +560,13 @@ export const agentAccountRuntime: ServerRuntimeRegistration = {
           return { content: 'sendMessage requires both `to` and `text`.', success: false };
         }
 
-        const list = await accounts();
-        // Accept either the account id or the address the model sees in
+        const list = await mailboxes();
+        // Accept either the mailbox id or the address the model sees in
         // context — the model refers to accounts by address, so matching only
         // on the uuid would refuse a perfectly valid `sendMessage`.
-        const target = args.accountId
+        const target = args.mailbox
           ? list.find(
-              (account) => account.id === args.accountId || account.identifier === args.accountId,
+              (account) => account.id === args.mailbox || account.identifier === args.mailbox,
             )
           : list.find((account) => account.capabilities.send);
 
@@ -385,8 +581,8 @@ export const agentAccountRuntime: ServerRuntimeRegistration = {
 
         if (!target) {
           return {
-            content: args.accountId
-              ? `No account ${args.accountId} is owned by this agent.`
+            content: args.mailbox
+              ? `No account ${args.mailbox} is owned by this agent.`
               : 'This agent has no send-capable account yet.',
             success: false,
           };
@@ -464,14 +660,14 @@ export const agentAccountRuntime: ServerRuntimeRegistration = {
         // instead of a usable answer. Accept either form, and turn anything the
         // agent does not own into the same authored refusal `sendMessage` gives.
         let accountId: string | undefined;
-        if (args?.accountId) {
-          const owned = await accounts();
+        if (args?.mailbox) {
+          const owned = await mailboxes();
           const target = owned.find(
-            (account) => account.id === args.accountId || account.identifier === args.accountId,
+            (account) => account.id === args.mailbox || account.identifier === args.mailbox,
           );
           if (!target) {
             return {
-              content: `No account ${args.accountId} is owned by this agent.`,
+              content: `No account ${args.mailbox} is owned by this agent.`,
               success: false,
             };
           }
@@ -523,7 +719,7 @@ export const agentAccountRuntime: ServerRuntimeRegistration = {
       },
     };
   },
-  identifier: AgentAccountIdentifier,
+  identifier: AgentEmailIdentifier,
 };
 
-export { AgentAccountApiName };
+export { AgentEmailApiName };

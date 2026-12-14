@@ -9,7 +9,7 @@ import { AgentAccountService } from '@/server/services/agentIdentity';
 import { AgentInboxService } from '@/server/services/agentIdentity/inbox';
 import { AgentAccountProviderRegistry } from '@/server/services/agentIdentity/registry';
 
-import { agentId, fencedEntries, useAgentAccountRuntime, userId } from './agentAccountTestUtils';
+import { agentId, fencedEntries, useAgentEmailRuntime, userId } from './agentEmailTestUtils';
 
 /**
  * The agent-account tool, driven against a real inbox: listing accounts,
@@ -51,21 +51,21 @@ vi.mock('@/server/services/agentIdentity/providers', async (importOriginal) => {
   };
 });
 
-const { record, recordInbound, runtime, state } = useAgentAccountRuntime(serverDB);
+const { record, recordInbound, runtime, state } = useAgentEmailRuntime(serverDB);
 
-describe('agent-account server runtime', () => {
+describe('agent-email server runtime', () => {
   it('lists the agent accounts without any credential field', async () => {
-    const result = await runtime().listAccounts({});
+    const result = await runtime().listMailboxes({});
 
     expect(result.success).toBe(true);
     const parsed = JSON.parse(result.content);
-    expect(parsed.accounts).toHaveLength(1);
-    expect(parsed.accounts[0]).toMatchObject({
+    expect(parsed.mailboxes).toHaveLength(1);
+    expect(parsed.mailboxes[0]).toMatchObject({
       identifier: 'toby-agent@lobe.id',
       kind: 'mail',
     });
-    expect(parsed.accounts[0]).not.toHaveProperty('credentials');
-    expect(parsed.accounts[0]).not.toHaveProperty('hasCredential');
+    expect(parsed.mailboxes[0]).not.toHaveProperty('credentials');
+    expect(parsed.mailboxes[0]).not.toHaveProperty('hasCredential');
   });
 
   it('waitForMessage returns a message that already arrived after the cursor', async () => {
@@ -126,7 +126,7 @@ describe('agent-account server runtime', () => {
     // Postgres 22P02 cast error; it must instead resolve to the owned account
     // and simply time out (a normal, retryable answer).
     const result = await runtime().waitForMessage({
-      accountId: 'toby-agent@lobe.id',
+      mailbox: 'toby-agent@lobe.id',
       timeoutMs: 1_200,
     });
 
@@ -139,7 +139,7 @@ describe('agent-account server runtime', () => {
     // its address. Before the fix this was refused as "not owned"; now it must
     // resolve the account and reach the (unconfigured) provider instead.
     const result = await runtime().sendMessage({
-      accountId: 'toby-agent@lobe.id',
+      mailbox: 'toby-agent@lobe.id',
       text: '839201',
       to: 'login@service.com',
     });
@@ -150,7 +150,7 @@ describe('agent-account server runtime', () => {
 
   it('waitForMessage refuses an account the agent does not own without a DB error', async () => {
     const result = await runtime().waitForMessage({
-      accountId: 'someone-else@lobe.id',
+      mailbox: 'someone-else@lobe.id',
       timeoutMs: 1_200,
     });
 
@@ -160,7 +160,7 @@ describe('agent-account server runtime', () => {
 
   it('refuses to send from an account the agent does not own', async () => {
     const result = await runtime().sendMessage({
-      accountId: '00000000-0000-0000-0000-000000000000',
+      mailbox: '00000000-0000-0000-0000-000000000000',
       text: 'hi',
       to: 'someone@example.com',
     });
@@ -303,11 +303,11 @@ describe('agent-account server runtime', () => {
       registry: new AgentAccountProviderRegistry(),
     }).revoke(state.accountId, { release: false });
 
-    const listed = JSON.parse((await runtime().listAccounts({})).content);
-    expect(listed.accounts).toEqual([]);
+    const listed = JSON.parse((await runtime().listMailboxes({})).content);
+    expect(listed.mailboxes).toEqual([]);
 
     const send = await runtime().sendMessage({
-      accountId: 'toby-agent@lobe.id',
+      mailbox: 'toby-agent@lobe.id',
       text: 'hi',
       to: 'someone@example.com',
     });
@@ -388,7 +388,7 @@ describe('agent-account server runtime', () => {
     });
 
     const result = await runtime().sendMessage({
-      accountId: 'listen-only@lobe.id',
+      mailbox: 'listen-only@lobe.id',
       text: 'hi',
       to: 'someone@example.com',
     });
