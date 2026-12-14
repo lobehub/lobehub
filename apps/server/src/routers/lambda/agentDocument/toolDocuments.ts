@@ -34,7 +34,7 @@ const toolLoadRuleSchema = z.object({
     .max(MAX_LOAD_RULE_REGEXP_LENGTH)
     .refine(isLoadRuleRegexpSupported, {
       message:
-        'regexp is not supported for load rules: avoid back-references and repeating a group that already contains a quantifier or "|"',
+        'regexp is not supported for load rules: use a valid pattern without back-references or repeated groups that contain a quantifier or "|", with at most one open-ended repetition such as .* or \\s+ (two when it starts with ^) and only a few optional parts or alternatives',
     })
     .optional(),
   rule: z.nativeEnum(DocumentLoadRule).optional(),

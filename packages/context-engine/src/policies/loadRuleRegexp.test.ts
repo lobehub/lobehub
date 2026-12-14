@@ -6,20 +6,42 @@ import {
 } from '@lobechat/agent-templates';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const SUPPORTED = [
+  'invoice',
+  'weather|forecast|rain|temperature|humidity',
+  '^deploy\\s+\\w+',
+  'deploy\\s+to',
+  'foo.*bar',
+  '(deploy|release) to prod',
+  '(foo|bar).*(baz|qux)',
+  '(?:foo|bar)?baz',
+  '\\d{3}-\\d{4}',
+  '[(+*)]+',
+  '(?<env>prod|staging)',
+  '(?<=v)\\d+',
+  '(ab){2}',
+  '(ab)+',
+  'a{1,}',
+  '^\\s*hello\\b',
+];
+
+// Patterns whose worst-case match cost is too high to evaluate on every turn.
+const TOO_COSTLY = [
+  // optional parts multiply just like repetitions
+  `^${'a?'.repeat(30)}b$`,
+  `^${'a{0,1}'.repeat(30)}b$`,
+  `${'(?:a|a)'.repeat(30)}b`,
+  // too many open-ended repetitions
+  'a+a+b',
+  '^a+a+a+b',
+  '^\\s*foo\\s+bar\\s*$',
+  '^foo.*bar.*baz.*qux$',
+  // `^` only anchors when it is not one of several alternatives
+  '^a+a+b|c',
+];
+
 describe('isLoadRuleRegexpSupported', () => {
-  it.each([
-    'invoice',
-    '^deploy\\s+\\w+',
-    '(deploy|release) to prod',
-    '(?:foo|bar)?baz',
-    '\\d{3}-\\d{4}',
-    '[(+*)]+',
-    '(?<env>prod|staging)',
-    '(?<=v)\\d+',
-    '(ab){2}',
-    '(ab)+',
-    'a{1,}',
-  ])('accepts %s', (pattern) => {
+  it.each(SUPPORTED)('accepts %s', (pattern) => {
     expect(isLoadRuleRegexpSupported(pattern)).toBe(true);
   });
 
@@ -36,6 +58,8 @@ describe('isLoadRuleRegexpSupported', () => {
     '(?<x>a)\\k<x>',
     '([unclosed',
     'a)',
+    'a**',
+    ...TOO_COSTLY,
   ])('rejects %s', (pattern) => {
     expect(isLoadRuleRegexpSupported(pattern)).toBe(false);
   });
@@ -69,11 +93,9 @@ describe('testLoadRuleRegexp', () => {
     expect(testLoadRuleRegexp('^(a+)+$', `${'a'.repeat(40)}b`)).toBe(false);
   });
 
-  // Without the time budget this match would not finish within the test timeout.
-  it('gives up on patterns that run past the time budget', () => {
-    expect(
-      testLoadRuleRegexp('\\s*\\s*\\s*\\s*x', ' '.repeat(MAX_LOAD_RULE_REGEXP_INPUT_LENGTH)),
-    ).toBe(false);
+  it('does not evaluate patterns that are too costly, even when they would match', () => {
+    expect(testLoadRuleRegexp('^\\s*foo\\s+bar\\s*$', 'foo bar')).toBe(false);
+    expect(testLoadRuleRegexp(`^${'a?'.repeat(30)}b$`, 'aab')).toBe(false);
   });
 });
 
@@ -92,20 +114,34 @@ describe('testLoadRuleRegexp without a time budget (browser)', () => {
   it('still matches simple patterns', async () => {
     const { testLoadRuleRegexp: untimed } = await loadUntimed();
     expect(untimed('^deploy\\s+\\w+', 'Deploy web')).toBe(true);
-    expect(untimed('\\d+-\\d+', 'ticket 12-34')).toBe(true);
+    expect(untimed('\\d+-\\d{2}', 'ticket 12-34')).toBe(true);
   });
 
-  it('skips patterns with many repeating quantifiers', async () => {
-    const { MAX_UNTIMED_LOAD_RULE_REGEXP_REPEATS, testLoadRuleRegexp: untimed } =
-      await loadUntimed();
-    const pattern = `^${'a+'.repeat(MAX_UNTIMED_LOAD_RULE_REGEXP_REPEATS + 1)}$`;
-    expect(untimed(pattern, 'aaaa')).toBe(false);
+  // Without the cost check these would not finish within the test timeout.
+  it('skips chains of optional parts and alternatives', async () => {
+    const { testLoadRuleRegexp: untimed } = await loadUntimed();
+    expect(untimed(`^${'a?'.repeat(30)}b$`, `${'a'.repeat(24)}c`)).toBe(false);
+    expect(untimed(`^${'a{0,1}'.repeat(30)}b$`, `${'a'.repeat(24)}c`)).toBe(false);
+    expect(untimed(`${'(?:a|a)'.repeat(30)}b`, 'a'.repeat(40))).toBe(false);
+    expect(untimed(`^${'a+'.repeat(3)}$`, `${'a'.repeat(400)}b`)).toBe(false);
   });
 
-  it('only looks at a shorter head of the message', async () => {
-    const { MAX_UNTIMED_LOAD_RULE_REGEXP_INPUT_LENGTH, testLoadRuleRegexp: untimed } =
-      await loadUntimed();
-    const message = `${'a'.repeat(MAX_UNTIMED_LOAD_RULE_REGEXP_INPUT_LENGTH)}needle`;
+  it('only looks at the head of very long messages', async () => {
+    const { testLoadRuleRegexp: untimed } = await loadUntimed();
+    const message = `${'a'.repeat(MAX_LOAD_RULE_REGEXP_INPUT_LENGTH)}needle`;
     expect(untimed('needle', message)).toBe(false);
+  });
+
+  // Saving a rule is checked with `isLoadRuleRegexpSupported`, so any rule that
+  // can be saved has to match the same way with and without the time budget.
+  it.each([
+    ...SUPPORTED.map((pattern) => [pattern, 'deploy to prod: foo bar 123-4567 (+) v2'] as const),
+    ['^\\s*foo\\s+bar\\s*$', 'foo bar'] as const,
+    ['^foo.*bar.*baz.*qux$', 'foo bar baz qux'] as const,
+    ['needle', `${'x'.repeat(MAX_LOAD_RULE_REGEXP_INPUT_LENGTH)}needle`] as const,
+  ])('matches %s the same way as with a time budget', async (pattern, input) => {
+    const timed = testLoadRuleRegexp(pattern, input);
+    const { testLoadRuleRegexp: untimed } = await loadUntimed();
+    expect(untimed(pattern, input)).toBe(timed);
   });
 });
