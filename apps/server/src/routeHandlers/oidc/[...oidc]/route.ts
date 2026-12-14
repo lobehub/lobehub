@@ -3,7 +3,11 @@ import { URL } from 'node:url';
 import debug from 'debug';
 
 import { authEnv } from '@/envs/auth';
-import { createNodeRequest, createNodeResponse } from '@/libs/oidc-provider/http-adapter';
+import {
+  createNodeRequest,
+  createNodeResponse,
+  toFetchHeaders,
+} from '@/libs/oidc-provider/http-adapter';
 import { getOIDCProvider } from '@/server/services/oidc/oidcProvider';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
@@ -80,7 +84,7 @@ const handler = async (req: RouteRequest) => {
     log('Final Response Headers: %O', finalHeaders);
 
     return new Response(finalBody, {
-      headers: finalHeaders as HeadersInit,
+      headers: toFetchHeaders(finalHeaders),
       status: finalStatus,
     });
   } catch (error) {

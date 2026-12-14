@@ -133,6 +133,15 @@ export const createNodeRequest = async (req: RouteRequest): Promise<IncomingMess
 /**
  * Response collector interface for capturing OIDC Provider responses
  */
+// A comma-joined Set-Cookie value is one cookie to a browser, so every cookie gets its own header.
+export const toFetchHeaders = (headers: Record<string, string | string[]>): Headers => {
+  const result = new Headers();
+  for (const [name, value] of Object.entries(headers)) {
+    for (const item of Array.isArray(value) ? value : [value]) result.append(name, String(item));
+  }
+  return result;
+};
+
 export interface ResponseCollector {
   nodeResponse: ServerResponse;
   readonly responseBody: string | Buffer;

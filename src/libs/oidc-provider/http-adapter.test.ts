@@ -48,6 +48,26 @@ describe('OIDC HTTP adapter', () => {
     });
   });
 
+  describe('toFetchHeaders', () => {
+    it('keeps each cookie the provider sets as its own Set-Cookie header', async () => {
+      const { createNodeResponse, toFetchHeaders } = await import('./http-adapter');
+      const responseCollector = createNodeResponse(vi.fn());
+
+      responseCollector.nodeResponse.setHeader('set-cookie', [
+        '_interaction=uid; path=/; httponly',
+        '_interaction_resume=uid; path=/oidc/auth/uid; httponly',
+      ]);
+      responseCollector.nodeResponse.setHeader('location', '/oauth/consent/uid');
+
+      const headers = toFetchHeaders(responseCollector.responseHeaders);
+      expect(headers.getSetCookie()).toEqual([
+        '_interaction=uid; path=/; httponly',
+        '_interaction_resume=uid; path=/oidc/auth/uid; httponly',
+      ]);
+      expect(headers.get('location')).toBe('/oauth/consent/uid');
+    });
+  });
+
   describe('createNodeRequest', () => {
     it('hands discovery to the provider route it hardcodes', async () => {
       const request = new Request(
