@@ -96,16 +96,16 @@ export const shareVisitorContextPrompt =
  */
 export const buildHeterogeneousSystemPrompt = (
   agentType: string | undefined,
-  options: { systemRole?: string | null } = {},
+  options: { builtinTools?: 'default' | 'none'; systemRole?: string | null } = {},
 ): string | undefined => {
   if (!usesHeterogeneousAgentSystemRole(agentType)) return;
-  return [
-    lobeHubIdentityPrompt,
-    remoteViewerFilePrompt,
-    computerUsePrompt,
-    persistentTerminalPrompt,
-    options.systemRole?.trim(),
-  ]
+  // The file, Computer Use and terminal rules all go through tools the agent
+  // loses with built-in tools off.
+  const toolRules =
+    options.builtinTools === 'none'
+      ? []
+      : [remoteViewerFilePrompt, computerUsePrompt, persistentTerminalPrompt];
+  return [lobeHubIdentityPrompt, ...toolRules, options.systemRole?.trim()]
     .filter(Boolean)
     .join('\n\n');
 };

@@ -96,6 +96,8 @@ import {
 } from '@lobechat/heterogeneous-agents/workingDirectory';
 import type {
   CodexCollaborationMode,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
   HeterogeneousAgentModelCatalog,
   HeteroPermissionMode,
   ListHeterogeneousAgentModelsParams,
@@ -3210,6 +3212,8 @@ export default class HeterogeneousAgentCtr {
     assistantMessageId?: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    builtinTools?: HeteroBuiltinTools;
+    callerTools?: HeteroCallerTool[];
     cwd?: string;
     denyToolPermissions?: boolean; // documented on `AgentRunRequestMessage`
     /** Image attachments (signed URLs) appended as image content blocks. */
@@ -3288,6 +3292,8 @@ export default class HeterogeneousAgentCtr {
     ];
 
     const stdinPayload = buildHeteroExecStdinPayload({
+      builtinTools: params.builtinTools,
+      callerTools: params.callerTools,
       collaborationMode: params.collaborationMode,
       denyToolPermissions: params.denyToolPermissions,
       imageList,

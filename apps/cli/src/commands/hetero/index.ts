@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 
 import { trackAgentCredentialRun } from '@lobechat/device-control/agent-credentials';
@@ -11,8 +10,6 @@ import {
   type LocalHeterogeneousAgentType,
   usesHeterogeneousSessionInitialModel,
 } from '@lobechat/heterogeneous-agents';
-import { AskUserBridge } from '@lobechat/heterogeneous-agents/askUser';
-import type { LobeBuiltinMcpServer } from '@lobechat/heterogeneous-agents/builtinMcp';
 import { HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import { resolveHeteroSpawnCommand } from '@lobechat/heterogeneous-agents/resolveCliCommand';
 import {
@@ -20,10 +17,7 @@ import {
   type PiRpcStartupControl,
   preparePiRpcInput,
 } from '@lobechat/heterogeneous-agents/rpc';
-import type {
-  AgentStreamEvent,
-  UploadHeterogeneousImage,
-} from '@lobechat/heterogeneous-agents/spawn';
+import type { UploadHeterogeneousImage } from '@lobechat/heterogeneous-agents/spawn';
 import {
   classifyHeteroProcessFailure,
   createCodexAgentHandle,
@@ -47,8 +41,9 @@ import { createLocalTraceStore } from '../../utils/traceStore';
 import { createServerIngester, errorTail, TrpcIngestSink } from '../../utils/TrpcIngestSink';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
 import { buildExtraArgs } from './buildExtraArgs';
-import { startLobeCcMcpServer } from './builtinMcp';
+import { callerToolSpawnArgs, callerToolSpawnEnv } from './callerTools';
 import { dispatchedModeSpawnOptions } from './dispatchedModes';
+import { startInterventionRelay } from './interventionRelay';
 import { type ResolvedPrompt, resolvePrompt } from './prompt';
 import { RawStreamDump } from './rawStreamDump';
 import { isMissingGrokResumeSession, looksLikeNeedsRetryWithoutResume } from './resumeRetry';
@@ -451,98 +446,17 @@ const exec = async (options: ExecOptions): Promise<void> => {
     throw new TypeError(`Unsupported CLI-backed heterogeneous agent type: ${agentType}`);
   }
 
-  // ─── AskUserQuestion MCP — remote Human-in-the-loop ────────────────────────
-  //
-  // MCP and native Codex share the desktop's AskUserBridge. Requests flow
-  // through durable ingest to the question card; long-poll returns browser
-  // answers from the server's Redis stream to the blocked native callback.
-  // The bridge timeout bounds the wait, including native Codex requests.
-  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-  let askServer: LobeBuiltinMcpServer | undefined;
-  let askBridge: AskUserBridge | undefined;
-  let askMcpConfigPath: string | undefined;
-  const askPollAbort = new AbortController();
-  const mcpAskUserProvider =
-    agentType === 'claude-code' || agentType === 'qoder' ? agentType : undefined;
-  const nativeAskUserProvider =
-    agentType === 'antigravity' ||
-    (agentType === 'codex' && options.codexAppServer) ||
-    agentType === 'copilot' ||
-    agentType === 'cursor' ||
-    agentType === 'devin' ||
-    agentType === 'droid'
-      ? agentType
-      : undefined;
-  if (serverIngest && serverIngester && (mcpAskUserProvider || nativeAskUserProvider)) {
-    if (nativeAskUserProvider) {
-      askBridge = new AskUserBridge(operationId, {
-        identifier: nativeAskUserProvider === 'cursor' ? 'claude-code' : nativeAskUserProvider,
-        provider: nativeAskUserProvider,
-      });
-    } else if (mcpAskUserProvider) {
-      ({
-        bridge: askBridge,
-        configPath: askMcpConfigPath,
-        server: askServer,
-      } = await startLobeCcMcpServer(operationId, mcpAskUserProvider));
-    }
-
-    // (i) Forward every bridge event into the same ordered durable ingest path
-    // as CC's. Browser submit already XADDed a response for producer delivery,
-    // but that is only transport acceptance. The bridge echo after resolve is
-    // the producer ACK (producerAck=true + resolutionRequestId) that transitions
-    // Cloud from `resolving` to terminal. Persistence de-dupes transitions by
-    // (operationId, toolCallId, transition).
-    void (async () => {
-      for await (const event of askBridge!.events()) {
-        serverIngester!.push(event as AgentStreamEvent);
-      }
-    })();
-
-    // (ii) Long-poll the server for the user's answer — only while a question is
-    // actually pending, so an idle run holds no server invocation.
-    void (async () => {
-      const client = await getTrpcClient();
-      // Start at the beginning of this operation stream. A response can be
-      // published after `pendingCount` flips but before the first XREAD; `$`
-      // would skip that already-present response and strand the CLI until the
-      // bridge timeout. Unknown/stale tool ids are harmless (`resolve` no-ops).
-      let lastEventId = '0-0';
-      while (!askPollAbort.signal.aborted) {
-        if (askBridge!.pendingCount === 0) {
-          await sleep(200);
-          continue;
-        }
-        try {
-          const res = await client.aiAgent.waitInterventionResponse.query({
-            lastEventId,
-            operationId,
-          });
-          lastEventId = res.lastEventId;
-          for (const event of res.events) {
-            const data = event.data as {
-              cancelReason?: 'session_ended' | 'timeout' | 'user_cancelled';
-              cancelled?: boolean;
-              result?: unknown;
-              resolutionRequestId?: string;
-              toolCallId: string;
-            };
-            // Idempotent: resolve() no-ops on an unknown / already-settled id.
-            askBridge!.resolve(data.toolCallId, {
-              cancelReason: data.cancelReason,
-              cancelled: data.cancelled,
-              result: data.result,
-              resolutionRequestId: data.resolutionRequestId,
-            });
-          }
-        } catch {
-          // Transient (server hiccup / token refresh) — back off and retry.
-          // The bridge's 10-min timeout still bounds the overall wait.
-          await sleep(1000);
-        }
-      }
-    })();
-  }
+  const {
+    askBridge,
+    askMcpConfigPath,
+    dispose: disposeInterventionRelay,
+  } = await startInterventionRelay({
+    agentType,
+    codexAppServer: options.codexAppServer,
+    operationId,
+    resolved,
+    serverIngester: serverIngest ? serverIngester : undefined,
+  });
 
   /**
    * Build the `finish` error payload. Process-level failures the agent CLI
@@ -935,6 +849,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     ...(buildExtraArgs(options) ?? []),
     // Point the supported CLI at the lobe_cc AskUserQuestion MCP server we just mounted.
     ...(askMcpConfigPath ? ['--mcp-config', askMcpConfigPath] : []),
+    ...callerToolSpawnArgs(options.type, resolved),
   ];
   // Resolve the CLI binary once, up front, and reuse it for both the initial
   // run and the resume-retry. For each provider's default bare command
@@ -942,11 +857,13 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // a broken `codex` shim shadows PATH — so sandbox/terminal runs no longer
   // ENOENT on a stale global install. Custom commands are used verbatim.
   const resolvedCommand = await resolveHeteroSpawnCommand(agentType, options.command);
-  const commandEnv = buildAgentProcessEnv({
+  const processEnv = buildAgentProcessEnv({
     operationId: serverIngest ? operationId : undefined,
     pathEnv: resolvedCommand.pathEnv,
     topicId: options.topic,
   });
+  const toolEnv = callerToolSpawnEnv(options.type, resolved);
+  const commandEnv = Object.keys(toolEnv).length > 0 ? { ...processEnv, ...toolEnv } : processEnv;
   const spawnOptions = {
     agentType: options.type,
     askUserBridge: askBridge,
@@ -1098,15 +1015,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // operation token, and either can sit in retries long enough for it to expire.
   operationTokenRenewal?.stop();
 
-  // Tear down the AskUserQuestion MCP: stop polling, cancel any in-flight
-  // pending (→ CC's tool returns cleanly), close the server, drop the temp
-  // config. Best-effort — the process is about to exit anyway.
-  askPollAbort.abort();
-  if (askServer) {
-    askServer.unregisterOperation(operationId);
-    await askServer.stop().catch(() => {});
-  } else askBridge?.cancelAll('session_ended');
-  if (askMcpConfigPath) await unlink(askMcpConfigPath).catch(() => {});
+  await disposeInterventionRelay();
 
   if (code !== null) {
     const hasRunError =

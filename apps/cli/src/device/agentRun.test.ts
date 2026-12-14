@@ -224,6 +224,19 @@ describe('spawnHeteroAgentRun', () => {
     expect(child.stdin.write).not.toHaveBeenCalled();
   });
 
+  it('hands the caller tools and built-in tool switch to the wrapper in its input envelope', async () => {
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+    const callerTools = [{ name: 'cad_step', parameters: { type: 'object' } }];
+
+    const ackPromise = spawnHeteroAgentRun({ ...baseParams, builtinTools: 'none', callerTools });
+    child.emit('spawn');
+    await ackPromise;
+
+    const written = JSON.parse(child.stdin.write.mock.calls[0][0]);
+    expect(written).toMatchObject({ builtinTools: 'none', callerTools });
+  });
+
   it('forwards the topic workspace as LOBEHUB_WORKSPACE_ID for ingest', async () => {
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child);

@@ -18,6 +18,7 @@ import {
 } from '@/server/modules/AgentRuntime/factory';
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
+import { redisService } from '@/server/services/redis';
 
 import type { ExecRunContext } from '../../types';
 import { traceHeteroStage } from '../sendTracing';
@@ -142,6 +143,8 @@ const dispatchHeteroAgentImpl = async (
         }),
         assistantMessageId,
         heterogeneousRuntimeConfig: runtimeConfig,
+        // GET /runs reads the pending caller tool calls only for such a run.
+        ...(input.callerTools?.length && { heteroCallerTools: true }),
       },
       model: operationModel,
       operationId,
@@ -380,6 +383,26 @@ const dispatchHeteroAgentImpl = async (
     );
   }
 
+  // Only Claude Code can be held to the caller's tools: Qoder has no switch for
+  // its own, and every other runtime would run without them.
+  const callerToolsRequested = !!input.callerTools?.length || input.builtinTools === 'none';
+  const callerToolRefusal =
+    prepared.callerToolConflict ??
+    (callerToolsRequested && heteroType !== 'claude-code'
+      ? `Caller tools and builtinTools 'none' are not supported on ${heteroType} agents yet`
+      : undefined) ??
+    (input.callerTools?.length && !(await redisService.heteroCallerTools.available())
+      ? 'Caller tools need Redis, which this server does not have'
+      : undefined);
+  if (callerToolRefusal) {
+    return failHeteroDispatch(
+      deps,
+      run,
+      { detail: callerToolRefusal, message: callerToolRefusal },
+      { error: callerToolRefusal, message: callerToolRefusal },
+    );
+  }
+
   if (isRemoteHetero && agentConfig.agencyConfig?.heterogeneousProvider?.delivery === 'inbox') {
     const failure = await traceHeteroStage('platform_dispatch', () =>
       queueToExternalInbox(deps, run, {
@@ -476,6 +499,19 @@ const dispatchHeteroAgentImpl = async (
     }
 
     const heteroPlan = deviceHeteroPlan!;
+    if (
+      callerToolsRequested &&
+      heteroPlan.kind !== 'device' &&
+      heteroPlan.kind !== 'device-wakeable'
+    ) {
+      const detail = 'Caller tools need an online device to run this agent on';
+      return failHeteroDispatch(
+        deps,
+        run,
+        { detail, message: detail },
+        { error: detail, message: detail },
+      );
+    }
     // `setupTurn` already refused a share run whose device is not online; this
     // keeps the sandbox (creator JWT + GitHub token in a box the visitor's
     // prompt controls) out of reach even if routing changed in between.

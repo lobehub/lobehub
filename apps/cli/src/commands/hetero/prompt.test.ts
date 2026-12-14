@@ -101,6 +101,36 @@ describe('resolvePrompt — dispatch envelope', () => {
     expect(await take('true')).toBeUndefined();
   });
 
+  it('takes caller tools and the builtin tool switch from the envelope', async () => {
+    const callerTools = [
+      {
+        description: 'Run one CAD step.',
+        name: 'cad_step',
+        parameters: { properties: { op: { type: 'string' } }, required: ['op'], type: 'object' },
+      },
+    ];
+    const resolved = await resolvePrompt({
+      inputJson: await inputFile({
+        builtinTools: 'none',
+        callerTools,
+        content: [{ text: 'hi', type: 'text' }],
+      }),
+    });
+    expect(resolved).toMatchObject({ builtinTools: 'none', callerTools });
+  });
+
+  it('drops malformed caller tools and unknown builtin tool switches', async () => {
+    const resolved = await resolvePrompt({
+      inputJson: await inputFile({
+        builtinTools: 'some',
+        callerTools: [{ description: 'no name' }, { name: 'ok_tool' }, 'x'],
+        content: [{ text: 'hi', type: 'text' }],
+      }),
+    });
+    expect(resolved.builtinTools).toBeUndefined();
+    expect(resolved.callerTools).toEqual([{ name: 'ok_tool' }]);
+  });
+
   it('ignores a blank or non-string system prompt', async () => {
     for (const systemPrompt of ['  ', 42]) {
       const resolved = await resolvePrompt({

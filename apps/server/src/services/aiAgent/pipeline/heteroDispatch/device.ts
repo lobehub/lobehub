@@ -42,7 +42,7 @@ import type { ExecRunContext } from '../../types';
 import { selectCodexDeviceDispatch } from '../codexDeviceRuntime';
 import { registerDeviceRunWorkingDirectory } from '../deviceRunWorkingDirectory';
 import { traceHeteroStage } from '../sendTracing';
-import { checkDenyToolPermissionsSupport } from '../shareHeteroGate';
+import { checkCallerToolsSupport, checkDenyToolPermissionsSupport } from '../shareHeteroGate';
 import { forDeviceRuntime } from './codexCollaboration';
 import { recordHeteroDeviceRoute } from './deviceRoute';
 import type { PreparedHeteroRun } from './prepare';
@@ -174,6 +174,7 @@ export const dispatchToCliDevice = async (
   } = params;
   const {
     agentSystemContext,
+    bareRuntime,
     conversationHistory,
     expertiseContext,
     heteroExecArgs,
@@ -226,59 +227,72 @@ export const dispatchToCliDevice = async (
   // personal (userId-scoped) or a workspace device (workspace-scoped) — look
   // up both so its defaultCwd resolves.
   const deviceModelForCwd = new DeviceModel(deps.db, deps.userId, deps.workspaceId);
-  const [codexRuntime, boundDevice, devicePlan, denySupport] = await settleInOrder([
-    traceHeteroStage('device codex_runtime', () =>
-      selectCodexDeviceDispatch({
-        db: deps.db,
-        heterogeneousProvider,
-        heteroType,
-        // A Codex pool run is pinned to the connection the pool found able to
-        // route its account; native support is judged on that connection only.
-        readSystemInfo: async (clientKinds) =>
-          poolAssignment?.clientKinds &&
-          heteroType === 'codex' &&
-          clientKinds.join() !== poolAssignment.clientKinds.join()
-            ? { ok: false as const, reason: 'NO_CAPABLE_CONNECTION' }
-            : deviceGateway.readDeviceSystemInfo(
+  const [codexRuntime, boundDevice, devicePlan, denySupport, callerToolsSupport] =
+    await settleInOrder([
+      traceHeteroStage('device codex_runtime', () =>
+        selectCodexDeviceDispatch({
+          db: deps.db,
+          heterogeneousProvider,
+          heteroType,
+          // A Codex pool run is pinned to the connection the pool found able to
+          // route its account; native support is judged on that connection only.
+          readSystemInfo: async (clientKinds) =>
+            poolAssignment?.clientKinds &&
+            heteroType === 'codex' &&
+            clientKinds.join() !== poolAssignment.clientKinds.join()
+              ? { ok: false as const, reason: 'NO_CAPABLE_CONNECTION' }
+              : deviceGateway.readDeviceSystemInfo(
+                  deps.userId,
+                  dispatchDeviceId,
+                  cliDeviceWorkspaceId,
+                  { clientKinds },
+                ),
+          resume: Boolean(resumeSessionId),
+          userId: deps.userId,
+        }),
+      ),
+      traceHeteroStage(
+        'device bound_device',
+        async () =>
+          (await deviceModelForCwd.findByDeviceId(dispatchDeviceId)) ??
+          (await deviceModelForCwd.findWorkspaceDeviceById(dispatchDeviceId)),
+      ),
+      traceHeteroStage('device account_routing', async () =>
+        poolAssignment
+          ? undefined
+          : resolveClaudeAccountPlan(deps, {
+              agentId: resolvedAgentId,
+              deviceId: dispatchDeviceId,
+              heteroType,
+              heterogeneousProvider,
+            }),
+      ),
+      // Only Claude Code raises the permission requests the flag answers.
+      traceHeteroStage('device deny_tool_permissions', async () =>
+        deviceHeteroParams.denyToolPermissions && heteroType === 'claude-code'
+          ? checkDenyToolPermissionsSupport((clientKinds) =>
+              deviceGateway.readDeviceSystemInfo(
                 deps.userId,
                 dispatchDeviceId,
                 cliDeviceWorkspaceId,
                 { clientKinds },
               ),
-        resume: Boolean(resumeSessionId),
-        userId: deps.userId,
-      }),
-    ),
-    traceHeteroStage(
-      'device bound_device',
-      async () =>
-        (await deviceModelForCwd.findByDeviceId(dispatchDeviceId)) ??
-        (await deviceModelForCwd.findWorkspaceDeviceById(dispatchDeviceId)),
-    ),
-    traceHeteroStage('device account_routing', async () =>
-      poolAssignment
-        ? undefined
-        : resolveClaudeAccountPlan(deps, {
-            agentId: resolvedAgentId,
-            deviceId: dispatchDeviceId,
-            heteroType,
-            heterogeneousProvider,
-          }),
-    ),
-    // Only Claude Code raises the permission requests the flag answers.
-    traceHeteroStage('device deny_tool_permissions', async () =>
-      deviceHeteroParams.denyToolPermissions && heteroType === 'claude-code'
-        ? checkDenyToolPermissionsSupport((clientKinds) =>
-            deviceGateway.readDeviceSystemInfo(
-              deps.userId,
-              dispatchDeviceId,
-              cliDeviceWorkspaceId,
-              { clientKinds },
-            ),
-          )
-        : undefined,
-    ),
-  ]);
+            )
+          : undefined,
+      ),
+      traceHeteroStage('device caller_tools', async () =>
+        deviceHeteroParams.callerTools?.length || deviceHeteroParams.builtinTools === 'none'
+          ? checkCallerToolsSupport((clientKinds) =>
+              deviceGateway.readDeviceSystemInfo(
+                deps.userId,
+                dispatchDeviceId,
+                cliDeviceWorkspaceId,
+                { clientKinds },
+              ),
+            )
+          : undefined,
+      ),
+    ]);
   // A pool pins the run to its account whatever the agent type; the device
   // checks it against the login of that type.
   const accountRouting = poolAssignment
@@ -311,6 +325,23 @@ export const dispatchToCliDevice = async (
         ...(unreachable && { errorType: ChatErrorType.ShareHeteroDeviceUnavailable }),
         message: unreachable ? ChatErrorType.ShareHeteroDeviceUnavailable : detail,
       },
+      { error: detail, message: detail },
+    );
+  }
+  if (callerToolsSupport && callerToolsSupport.kind !== 'supported') {
+    const detail =
+      callerToolsSupport.kind === 'unreachable'
+        ? 'The device did not report whether it can run caller tools.'
+        : 'This device runs a LobeHub app or CLI too old to run caller tools. Update it to use this agent through the API with tools.';
+    log(
+      'execAgent: caller tools refused, device %s is %s',
+      dispatchDeviceId,
+      callerToolsSupport.kind,
+    );
+    return failHeteroDispatch(
+      deps,
+      run,
+      { detail, message: detail },
       { error: detail, message: detail },
     );
   }
@@ -423,26 +454,30 @@ export const dispatchToCliDevice = async (
           ),
         )
       : undefined;
-  const uncommittedContext = uncommittedChanges ? { uncommittedChanges } : {};
+  // Where to work and whose changes not to touch guard an agent that can edit
+  // files, whatever else `runtimePrompt: 'none'` leaves out.
+  const editsFiles = heteroParams.builtinTools !== 'none';
+  const uncommittedContext = uncommittedChanges && editsFiles ? { uncommittedChanges } : {};
+  const deviceWorktreeContext = editsFiles ? worktreeContext : {};
   const deviceSystemContext = buildRemoteDeviceHeteroContext({
-    ...worktreeContext,
+    ...deviceWorktreeContext,
     ...uncommittedContext,
     agentSystemContext,
     conversationHistory: resumeSessionId ? undefined : conversationHistory,
     // Fresh sessions only; see `prepareHeteroRun`.
     expertiseContext: resumeSessionId ? undefined : expertiseContext,
-    repos: topicRepos,
+    repos: bareRuntime ? undefined : topicRepos,
     unansweredUserTurns,
   });
   const deviceResumeFallbackSystemContext =
     resumeSessionId && (conversationHistory || expertiseContext)
       ? buildRemoteDeviceHeteroContext({
-          ...worktreeContext,
+          ...deviceWorktreeContext,
           ...uncommittedContext,
           agentSystemContext,
           conversationHistory,
           expertiseContext,
-          repos: topicRepos,
+          repos: bareRuntime ? undefined : topicRepos,
         })
       : undefined;
 
@@ -545,7 +580,8 @@ export const dispatchToCliDevice = async (
           clientKinds:
             nativeCodex?.clientKinds ??
             (codexAccountRouting ? poolAssignment?.clientKinds : undefined) ??
-            (denySupport?.kind === 'supported' ? denySupport.clientKinds : undefined),
+            (denySupport?.kind === 'supported' ? denySupport.clientKinds : undefined) ??
+            (callerToolsSupport?.kind === 'supported' ? callerToolsSupport.clientKinds : undefined),
           collaborationMode,
           ...(credentialTicket && { credentialTicket }),
           cwd: deviceCwd,

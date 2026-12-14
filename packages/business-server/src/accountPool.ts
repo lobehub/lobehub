@@ -80,6 +80,8 @@ export const scheduleAccountPoolRun = async (
     heteroType: HeterogeneousAgentType;
     /** The device the conversation already runs on; read only for a pool-placed run. */
     preferDeviceId?: () => Promise<string | undefined>;
+    /** Agent runtimes the picked device's client must advertise for this run. */
+    requiredRuntimes?: string[];
     shared?: boolean;
   },
 ): Promise<AccountPoolRunSchedule | undefined> => undefined;

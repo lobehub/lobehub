@@ -339,6 +339,8 @@ export class GatewayHttpClient {
     assistantMessageId: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    builtinTools?: AgentRunRequestMessage['builtinTools'];
+    callerTools?: AgentRunRequestMessage['callerTools'];
     claudeAccountRouting?: AgentRunRequestMessage['claudeAccountRouting'];
     claudeCodeEntrypoint?: string;
     codexAccountRouting?: AgentRunRequestMessage['codexAccountRouting'];
