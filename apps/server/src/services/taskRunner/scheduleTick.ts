@@ -129,8 +129,9 @@ export async function runScheduleTick(
       const startedAt = new Date(startedAtIso);
       const topicModel = new TaskTopicModel(db, userId, wsId);
       // Only automation ticks count against the quota — ad-hoc manual runs must
-      // not consume scheduled executions.
+      // not consume scheduled executions, nor do ticks that found nothing to do.
       const runCount = await topicModel.countByTask(taskId, {
+        excludeSkipped: true,
         since: startedAt,
         triggers: ['schedule'],
       });

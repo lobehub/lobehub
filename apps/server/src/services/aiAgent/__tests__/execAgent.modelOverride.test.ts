@@ -470,11 +470,9 @@ describe('AiAgentService.execAgent - model/provider override', () => {
     expect(callArgs.agentConfig.chatConfig.enableAgentMode).toBe(false);
   });
 
-  // Model / mode overrides stay member-only, but the caller's own DEVICE
-  // override applies to the author too: a `local` pick binds their personal
-  // desktop, which the shared row must never reference (the server rejects
-  // it), so the author's pick lives in the same override slot members use.
-  it("ignores member model/mode overrides for the Agent author but applies the author's own device override", async () => {
+  // Model / mode overrides stay member-only, and on a public Workspace Agent
+  // the DEVICE override is ignored for everyone: it has one shared target.
+  it('ignores member model/mode and device overrides for the Agent author', async () => {
     mockGetAgentConfig.mockResolvedValue({
       ...defaultAgentConfig,
       agencyConfig: {
@@ -500,7 +498,7 @@ describe('AiAgentService.execAgent - model/provider override', () => {
 
     const callArgs = mockCreateOperation.mock.calls[0][0];
     expect(callArgs.agentConfig).toMatchObject({
-      agencyConfig: { boundDeviceId: 'member-device', executionTarget: 'local' },
+      agencyConfig: { executionTarget: 'sandbox' },
       chatConfig: { enableAgentMode: true },
       model: 'gpt-4',
       provider: 'openai',

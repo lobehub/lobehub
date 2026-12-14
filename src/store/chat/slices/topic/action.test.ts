@@ -2257,7 +2257,7 @@ describe('topic action', () => {
       expect(switchTopicSpy).toHaveBeenCalled();
     });
 
-    it('should not remove topic when neither agentId nor groupId is active', async () => {
+    it('removes the topic from a project page, where no agent or group is open', async () => {
       const topicId = 'topic-1';
       const { result } = renderHook(() => useChatStore());
 
@@ -2271,7 +2271,7 @@ describe('topic action', () => {
         await result.current.removeTopic(topicId);
       });
 
-      expect(topicService.removeTopic).not.toHaveBeenCalled();
+      expect(topicService.removeTopic).toHaveBeenCalledWith(topicId, undefined);
       expect(refreshTopicSpy).not.toHaveBeenCalled();
     });
 

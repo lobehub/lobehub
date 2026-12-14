@@ -487,6 +487,7 @@ export class TaskConfigSliceActionImpl {
       target.config = nextConfig;
       target.activities = appendOptimisticPropertyActivity(target.activities ?? [], optimisticRow);
       target.schedule = {
+        ...target.schedule,
         maxExecutions: schedule.maxExecutions,
         pattern: schedule.pattern,
         timezone: schedule.timezone,
@@ -508,6 +509,36 @@ export class TaskConfigSliceActionImpl {
     } catch (error) {
       // engine already rolled the optimistic patches back; just log.
       console.error('[TaskStore] Failed to update schedule:', error);
+    } finally {
+      this.#get().internal_persistTaskDetail(id);
+    }
+  };
+
+  // Whether a successful scheduled run notifies the owner
+  // (`config.schedule.notifyOnSuccess`, missing = on). Failures always notify,
+  // so this only mutes the "completed" ping. Shares the detail write engine with
+  // updateSchedule so a toggle never races a schedule edit on the same task.
+  updateScheduleNotifyOnSuccess = async (id: string, enabled: boolean): Promise<void> => {
+    const engine = this.#getDetailWriteEngine();
+    const tx = engine.createTransaction(`updateScheduleNotifyOnSuccess(${id})`);
+    tx.set((draft) => {
+      const target = draft.taskDetailMap[id];
+      if (!target) return;
+      const config = (target.config ?? {}) as Record<string, unknown>;
+      const scheduleConfig = (config.schedule as Record<string, unknown> | undefined) ?? {};
+      target.config = { ...config, schedule: { ...scheduleConfig, notifyOnSuccess: enabled } };
+      target.schedule = { ...target.schedule, notifyOnSuccess: enabled };
+    });
+    tx.mutation = async () => {
+      // Only the key this toggle owns, merged server-side (see updateSchedule).
+      await taskService.update(id, { configPatch: { schedule: { notifyOnSuccess: enabled } } });
+    };
+
+    try {
+      await tx.commit();
+    } catch (error) {
+      // engine already rolled the optimistic patches back; just log.
+      console.error('[TaskStore] Failed to update schedule notification:', error);
     } finally {
       this.#get().internal_persistTaskDetail(id);
     }

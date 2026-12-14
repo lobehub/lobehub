@@ -338,6 +338,7 @@
   "localFiles.readFileError": "读取文件失败，请检查文件路径是否正确",
   "localFiles.readFiles": "读取多个文件",
   "localFiles.readFilesError": "读取文件失败，请检查文件路径是否正确",
+  "localFiles.runCommand.env": "环境变量",
   "localFiles.searchFiles.keywords": "关键词",
   "localFiles.securityBlacklist.warning": "安全警告：此操作已被安全规则标记，需要您的明确批准。",
   "localFiles.writeFile.characters": "字符",

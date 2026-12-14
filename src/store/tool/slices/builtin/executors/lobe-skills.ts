@@ -4,16 +4,57 @@
  * Creates and exports the SkillsExecutor instance for registration.
  * Injects agentSkillService as dependency.
  */
+import type { CommandResult } from '@lobechat/builtin-tool-skills';
 import { SkillsExecutionRuntime } from '@lobechat/builtin-tool-skills/executionRuntime';
 import { SkillsExecutor } from '@lobechat/builtin-tool-skills/executor';
 import type { BuiltinToolContext } from '@lobechat/types';
 
+import type { CallToolResult } from '@/server/routers/tools/market';
 import { agentSkillRegistryService } from '@/services/agentSkillRegistry';
 import { cloudSandboxService } from '@/services/cloudSandbox';
 import { agentSkillService } from '@/services/skill';
 import { useChatStore } from '@/store/chat';
 
 import { clientSkillCatalog } from './clientSkillCatalog';
+
+/**
+ * Map a cloud sandbox `runCommand` / `getCommandOutput` result. A command that
+ * outlived its wait (or a poll that caught it mid-run) has no exit code yet: it is
+ * reported as still running with its `shell_id`, not as exit 0.
+ */
+const toCommandResult = (result: CallToolResult, polledId?: string): CommandResult => {
+  if (!result.success) {
+    return {
+      executionEnv: 'sandbox',
+      exitCode: 1,
+      output: '',
+      ...(result.sessionExpiredAndRecreated && { sessionExpiredAndRecreated: true }),
+      stderr: result.error?.message || 'Command execution failed',
+      success: false,
+    };
+  }
+
+  const raw = result.result || {};
+  const reportedExitCode = typeof raw.exitCode === 'number' ? raw.exitCode : undefined;
+  const running = raw.running === true || (raw.running !== false && reportedExitCode === undefined);
+  const success =
+    typeof raw.success === 'boolean' ? raw.success : running || reportedExitCode === 0;
+  const shellId =
+    (typeof raw.commandId === 'string' && raw.commandId) ||
+    (typeof raw.shell_id === 'string' && raw.shell_id) ||
+    polledId;
+
+  return {
+    // Web-client commands execute in the cloud sandbox, matching the server runtime's stamping.
+    executionEnv: 'sandbox',
+    ...(!running && { exitCode: reportedExitCode ?? (success ? 0 : 1) }),
+    output: raw.stdout || raw.output || '',
+    ...(result.sessionExpiredAndRecreated && { sessionExpiredAndRecreated: true }),
+    ...(running && shellId && { shellId }),
+    stderr: raw.stderr || '',
+    success,
+  };
+};
 
 // Create runtime with client-side service
 const runtime = (ctx: BuiltinToolContext) => {
@@ -109,6 +150,25 @@ const runtime = (ctx: BuiltinToolContext) => {
       },
       ...lookup,
       readResource: (id, path) => agentSkillService.readResource(id, path),
+      getCommandOutput: async ({ commandId }) => {
+        const topicId = useChatStore.getState().activeTopicId || 'default';
+
+        try {
+          const result = await cloudSandboxService.callTool(
+            'getCommandOutput',
+            { commandId },
+            { topicId },
+          );
+          return toCommandResult(result, commandId);
+        } catch (error) {
+          return {
+            executionEnv: 'sandbox' as const,
+            output: '',
+            stderr: (error as Error).message || 'Reading command output failed',
+            success: false,
+          };
+        }
+      },
       runCommand: async ({ command, timeout }) => {
         // Cloud: execute via Cloud Sandbox
         // Get current session context for sandbox isolation
@@ -139,19 +199,7 @@ const runtime = (ctx: BuiltinToolContext) => {
             };
           }
 
-          // Parse cloud sandbox result
-          const sandboxResult = result.result || {};
-
-          return {
-            executionEnv: 'sandbox' as const,
-            exitCode: sandboxResult.exitCode ?? (result.success ? 0 : 1),
-            output: sandboxResult.stdout || sandboxResult.output || '',
-            ...(result.sessionExpiredAndRecreated && { sessionExpiredAndRecreated: true }),
-            stderr: sandboxResult.stderr || '',
-            success:
-              result.success &&
-              (sandboxResult.exitCode === 0 || sandboxResult.exitCode === undefined),
-          };
+          return toCommandResult(result);
         } catch (error) {
           return {
             executionEnv: 'sandbox' as const,

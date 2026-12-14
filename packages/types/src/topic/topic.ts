@@ -914,8 +914,10 @@ export interface ChatTopic extends Omit<BaseDataModel, 'meta'> {
   provider?: string | null;
   /**
    * Start time of the topic's current run — the latest top-level running
-   * `agent_operations.startedAt`, only set while `status === 'running'` and
-   * null otherwise. Present on list queries that select the column (per-agent
+   * `agent_operations.startedAt`, set while `status === 'running'` — or, on a
+   * topic still `active`, while its `metadata.runningOperation` names a live
+   * top-level run the server started on its own (`lh topic send`, an API call)
+   * — and null otherwise. Present on list queries that select the column (per-agent
    * / group sidebar lists, the queryTopics feed); absent on slim projections.
    * Lets lists show live elapsed time for runs that have no local operation
    * (e.g. after a page refresh, where only the active topic is reconnected).

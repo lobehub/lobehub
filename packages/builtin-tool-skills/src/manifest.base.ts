@@ -77,8 +77,29 @@ export const runCommandApi: LobeChatPluginApi = {
           'Clear description of what this command does (5-10 words, in active voice). Use the same language as the user input.',
         type: 'string',
       },
+      timeout: {
+        description:
+          'How long to wait for the command, in milliseconds (default 60000, max 600000). Does not kill the command when it elapses — the result carries a `shell_id` for getCommandOutput. Size it to the work: an install or build deserves one long wait rather than a series of short polls.',
+        type: 'number',
+      },
     },
     required: ['command'],
+    type: 'object',
+  },
+};
+
+export const getCommandOutputApi: LobeChatPluginApi = {
+  description:
+    'Read the output of a `runCommand` or `execScript` command that was still running when its call returned (the result named its `shell_id`). Returns the output produced since the last read and, once the command has finished, its exit code. Call it again later if the command is still running.',
+  name: SkillsApiName.getCommandOutput,
+  parameters: {
+    properties: {
+      shell_id: {
+        description: 'The `shell_id` the still-running command result reported.',
+        type: 'string',
+      },
+    },
+    required: ['shell_id'],
     type: 'object',
   },
 };

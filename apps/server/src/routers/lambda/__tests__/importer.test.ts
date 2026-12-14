@@ -10,7 +10,7 @@ const mockGetFileMetadata = vi.fn();
 const mockDeleteFile = vi.fn();
 const mockImportData = vi.fn();
 const mockImportPgData = vi.fn();
-const mockAssertActiveOrLegacy = vi.fn();
+const mockAssertActive = vi.fn();
 const mockReleaseBestEffort = vi.fn();
 
 vi.mock('@/database/repositories/dataImporter', () => ({
@@ -35,7 +35,7 @@ vi.mock('@/server/services/file', () => ({
 vi.mock('@/server/services/fileUpload', () => ({
   FileUploadService: vi.fn().mockImplementation(function () {
     return {
-      assertActiveOrLegacy: mockAssertActiveOrLegacy,
+      assertActive: mockAssertActive,
       releaseBestEffort: mockReleaseBestEffort,
     };
   }),
@@ -68,7 +68,7 @@ describe('importerRouter', () => {
   };
 
   beforeEach(() => {
-    mockAssertActiveOrLegacy.mockResolvedValue(undefined);
+    mockAssertActive.mockResolvedValue({ id: 'upload-1', status: 'active' });
     mockGetFileContent.mockResolvedValue(mockFileContent);
     mockGetFileMetadata.mockResolvedValue({ contentLength: mockFileContent.length });
     mockImportData.mockResolvedValue(mockImportResult);
@@ -93,17 +93,23 @@ describe('importerRouter', () => {
       expect(result).toEqual(mockImportResult);
       expect(mockGetFileContent).toHaveBeenCalledWith('test.json');
       expect(mockImportData).toHaveBeenCalledWith(JSON.parse(mockFileContent));
-      expect(mockDeleteFile).toHaveBeenCalledWith('test.json');
-    });
-
-    it('releases a reserved temporary upload after importing it', async () => {
-      mockAssertActiveOrLegacy.mockResolvedValue({ id: 'upload-1', status: 'active' });
-      const caller = importerRouter.createCaller(ctx);
-
-      await caller.importByFile({ pathname: 'test.json' });
-
       expect(mockReleaseBestEffort).toHaveBeenCalledWith('test.json');
       expect(mockDeleteFile).not.toHaveBeenCalled();
+    });
+
+    it('refuses a pathname without an upload session of the caller', async () => {
+      mockAssertActive.mockRejectedValue(
+        new TRPCError({ code: 'CONFLICT', message: 'Upload session is not active' }),
+      );
+      const caller = importerRouter.createCaller(ctx);
+
+      await expect(caller.importByFile({ pathname: 'files/other.json' })).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      expect(mockGetFileMetadata).not.toHaveBeenCalled();
+      expect(mockGetFileContent).not.toHaveBeenCalled();
+      expect(mockDeleteFile).not.toHaveBeenCalled();
+      expect(mockImportData).not.toHaveBeenCalled();
     });
 
     it('should handle PG data import', async () => {
@@ -134,7 +140,6 @@ describe('importerRouter', () => {
     });
 
     it('rejects a file over the size limit without reading it', async () => {
-      mockAssertActiveOrLegacy.mockResolvedValue({ id: 'upload-1', status: 'active' });
       mockGetFileMetadata.mockResolvedValue({ contentLength: MAX_IMPORT_FILE_BYTES + 1 });
       const caller = importerRouter.createCaller(ctx);
 
@@ -156,7 +161,6 @@ describe('importerRouter', () => {
     });
 
     it('rejects a PG backup with a table over the row limit', async () => {
-      mockAssertActiveOrLegacy.mockResolvedValue({ id: 'upload-1', status: 'active' });
       mockGetFileContent.mockResolvedValue(
         JSON.stringify({
           ...mockPgData,

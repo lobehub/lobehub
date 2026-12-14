@@ -7,6 +7,7 @@ import { DocumentModel } from '@/database/models/document';
 import { TopicDocumentModel } from '@/database/models/topicDocument';
 import { createAgentMarkdownSnapshot } from '@/server/services/agentDocuments/headlessEditor';
 import { DocumentService } from '@/server/services/document';
+import { isHeadlessEditorUnavailableError } from '@/server/services/headlessEditorWorker';
 import { updateDocumentThroughRoom } from '@/server/services/pageCollab/bodyWriter';
 
 export interface UpsertCrawledDocumentParams {
@@ -50,6 +51,40 @@ const hashContent = (content: string): string => Md5.hashStr(content);
  * blocks are stored byte-exact and keep the JSON parseable.
  */
 const wrapJsonCrawlContent = (content: string): string => `\`\`\`json\n${content.trim()}\n\`\`\``;
+
+/**
+ * The editor snapshot of a crawled page, or `undefined` when the headless editor could not produce
+ * one (the conversion ran past its deadline, its thread ran out of memory, or the editor is busy).
+ * Every other failure, such as the agent snapshot guard refusing the content, still throws.
+ */
+/**
+ * A body that opens with markup: raw HTML or XML the crawler passed through. Markdown parsing can
+ * drop all of it, which is what the agent snapshot's empty-result guard catches.
+ */
+const MARKUP_BODY_PATTERN = /^\s*</;
+
+const editorUnavailableError = () =>
+  new TRPCError({
+    code: 'SERVICE_UNAVAILABLE',
+    message:
+      'The crawled page could not be converted for saving in time; nothing was saved for it this time.',
+  });
+
+const snapshotCrawledContent = async (content: string) => {
+  try {
+    return await createAgentMarkdownSnapshot(content);
+  } catch (error) {
+    if (!isHeadlessEditorUnavailableError(error)) throw error;
+    console.warn(
+      JSON.stringify({
+        chars: content.length,
+        event: 'web_browsing.crawl_snapshot_unavailable',
+        reason: error.reason,
+      }),
+    );
+    return undefined;
+  }
+};
 
 /**
  * Single owner of "crawl a web page, persist it as a document" semantics.
@@ -104,10 +139,10 @@ export class WebBrowsingDocumentService {
   ): Promise<UpsertCrawledDocumentResult> => {
     const { content, contentType, description, title, topicId, url } = params;
 
-    // The editor snapshot below runs synchronously on the main thread, so a page
-    // past the save limit would stall every other request on this process. The
-    // crawl runtime already skips such pages; this also covers older clients
-    // that still send them.
+    // A page past the save limit costs the editor snapshot below tens of seconds
+    // (on its worker thread) and builds megabytes of editor data. The crawl
+    // runtime already skips such pages; this also covers older clients that
+    // still send them.
     if (content.length > CRAWL_SAVE_MAX_CHARS) {
       throw new TRPCError({
         code: 'PAYLOAD_TOO_LARGE',
@@ -136,7 +171,11 @@ export class WebBrowsingDocumentService {
         documentId = existing.id;
         status = 'unchanged';
       } else {
-        const snapshot = await createAgentMarkdownSnapshot(persistedContent);
+        const snapshot = await snapshotCrawledContent(persistedContent);
+        // A row update cannot drop the stored editor data, and readers prefer it
+        // over `content`: refreshing the Markdown alone would leave the page
+        // showing the old crawl. Keep the previous version and say so.
+        if (!snapshot) throw editorUnavailableError();
         // `DocumentService.updateDocument` runs inside a transaction and
         // writes a `document_histories` row when `editorData` differs from
         // the row's current snapshot, so each refresh becomes a revision.
@@ -157,7 +196,18 @@ export class WebBrowsingDocumentService {
         status = 'updated';
       }
     } else {
-      const snapshot = await createAgentMarkdownSnapshot(persistedContent);
+      // Without an editor snapshot the page is saved as Markdown alone: every
+      // reader (the page editor, `readDocument`) loads `content` when a row has
+      // no editor data, and the first LiteXML read stores the snapshot it builds.
+      // The empty-result guard needs the editor, so a body it exists for (one
+      // that opens with markup) is not saved without it.
+      const editorSnapshot = await snapshotCrawledContent(persistedContent);
+      if (!editorSnapshot && MARKUP_BODY_PATTERN.test(persistedContent)) {
+        throw editorUnavailableError();
+      }
+      const snapshot: { content: string; editorData?: Record<string, any> } = editorSnapshot ?? {
+        content: persistedContent,
+      };
       const created = await this.documentModel.create({
         content: snapshot.content,
         description,

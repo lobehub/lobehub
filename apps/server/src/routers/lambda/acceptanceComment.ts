@@ -17,9 +17,11 @@ import {
   ACCEPTANCE_COMMENT_RATE_LIMITED,
   AcceptanceCommentModel,
   acceptanceReactionClientId,
+  effectiveAccessRequest,
 } from '@/database/models/acceptanceComment';
 import {
   agents,
+  files,
   users,
   verifyCheckResults,
   verifyEvidence,
@@ -148,8 +150,33 @@ const enrich = async (
   // Resolved as the acceptance's owner, the way the bundle resolves evidence and
   // reject attachments: the uploader may be a reviewer, and the visibility gate
   // has already been applied above.
-  const attachmentIds = [
+  //
+  // A file only shows on a remark its own uploader wrote — the same rule
+  // `create` enforces, re-applied here so a row stored without it never turns
+  // into a download link.
+  const referencedIds = [
     ...new Set(rows.flatMap((row) => (row.attachments ?? []).map((item) => item.fileId))),
+  ];
+  const uploaderByFileId = new Map(
+    referencedIds.length
+      ? (
+          await db
+            .select({ id: files.id, userId: files.userId })
+            .from(files)
+            .where(inArray(files.id, referencedIds))
+        ).map((file) => [file.id, file.userId] as const)
+      : [],
+  );
+  const isOwnAttachment = (row: AcceptanceCommentRow, fileId: string) =>
+    Boolean(row.authorUserId) && uploaderByFileId.get(fileId) === row.authorUserId;
+  const attachmentIds = [
+    ...new Set(
+      rows.flatMap((row) =>
+        (row.attachments ?? [])
+          .filter((item) => isOwnAttachment(row, item.fileId))
+          .map((item) => item.fileId),
+      ),
+    ),
   ];
   const resolveFile = createEvidenceFileResolver(
     db,
@@ -282,10 +309,14 @@ const enrich = async (
   return rows
     .filter((row) => row.kind !== 'reaction')
     .map((row) => ({
-      accessRequest: row.kind === 'access_request' ? (row.metadata?.accessRequest ?? null) : null,
+      accessRequest:
+        row.kind === 'access_request'
+          ? effectiveAccessRequest(row.metadata?.accessRequest ?? null, row.authorUserId)
+          : null,
       acceptanceId: row.acceptanceId,
       anchorType: row.anchorType,
       attachments: (row.attachments ?? []).flatMap((item) => {
+        if (!isOwnAttachment(row, item.fileId)) return [];
         const file = fileById.get(item.fileId);
         return file ? [file] : [];
       }),
@@ -364,6 +395,32 @@ const assertAuthorAgentUsable = async (
       throw new TRPCError({ code: 'NOT_FOUND', message: 'Author agent not found' });
     throw error;
   }
+};
+
+/**
+ * A comment may only carry files its author uploaded.
+ *
+ * Attachments are resolved later as the acceptance's owner and come back with a
+ * name and a download URL, for anyone who can read the discussion. That lookup
+ * is by id alone, so an id the author does not own would be served to every
+ * reader under the owner's authority. The composer always uploads before it
+ * posts, so the author's own files are the only ones a comment legitimately
+ * names.
+ */
+const assertAttachmentsOwnedBy = async (
+  db: LobeChatDatabase,
+  userId: string,
+  attachments?: { fileId: string }[],
+) => {
+  const fileIds = [...new Set((attachments ?? []).map((item) => item.fileId))];
+  if (fileIds.length === 0) return;
+
+  const owned = await db
+    .select({ id: files.id })
+    .from(files)
+    .where(and(inArray(files.id, fileIds), eq(files.userId, userId)));
+  if (owned.length !== fileIds.length)
+    throw new TRPCError({ code: 'NOT_FOUND', message: 'Attachment not found' });
 };
 
 /**
@@ -479,6 +536,7 @@ export const acceptanceCommentRouter = router({
       { userId: ctx.userId, workspaceId: access.memberOfWorkspaceId },
       input.authorAgentId,
     );
+    await assertAttachmentsOwnedBy(ctx.serverDB, ctx.userId, input.attachments);
     const evidenceRunId = await assertReferencesBelongToAcceptance(
       ctx.serverDB,
       access.acceptance.id,
@@ -654,6 +712,13 @@ export const acceptanceCommentRouter = router({
         throw new TRPCError({
           code: 'FORBIDDEN',
           message: 'Only the creator or a workspace member with edit access can answer this',
+        });
+      // A grant is someone else's yes. A decider who asked for themselves waits
+      // for another decider like any requester; they may still withdraw it.
+      if (input.decision === 'grant' && comment.authorUserId === ctx.userId)
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'Another decider has to answer your own request',
         });
 
       const transition = ACCESS_TRANSITIONS[input.decision];

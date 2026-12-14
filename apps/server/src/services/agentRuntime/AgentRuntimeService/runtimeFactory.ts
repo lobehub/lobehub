@@ -146,8 +146,10 @@ async function expireLocalDeferredShell(
           })
         ).content,
       controlCompletedToolResult: (input) => deps.controlCompletedToolResult(input),
+      // The state loaded above is the parked one: it names this call's row.
+      findParkedToolMessageId: async (_operationId, callId) =>
+        state.pendingToolMessageIds?.[callId],
       messageModel: deps.messageModel,
-      serverDB: deps.serverDB,
       tryResumeParentFromAsyncTool: (params, resumeOptions) =>
         deps.tryResumeParentFromAsyncTool(params, resumeOptions),
     },

@@ -1136,6 +1136,9 @@ export default {
   'heteroAgent.executionTarget.onlineConnections_one': 'Online · {{count}} connection',
   'heteroAgent.executionTarget.onlineConnections_other': 'Online · {{count}} connections',
   'heteroAgent.executionTarget.presenceChecking': 'Checking status…',
+  'heteroAgent.executionTarget.sharedLocalUnavailable':
+    "Can't be shared with the workspace — publish this device to the workspace first",
+  'heteroAgent.executionTarget.sharedNotice': 'Switching here applies to everyone in the workspace',
   'heteroAgent.executionTarget.switchProjectTopic.content':
     'This topic will run in the project directory "{{directory}}" on {{device}}. Its next turn starts a fresh session there.',
   'heteroAgent.executionTarget.reconnect': 'Reconnect',
@@ -2423,6 +2426,10 @@ export default {
   'taskSchedule.maxExecutionsPlaceholder': 'Unlimited',
   'taskSchedule.minutes': 'Minutes',
   'taskSchedule.nextRun': 'Next run',
+  'taskSchedule.notification': 'Notifications',
+  'taskSchedule.notifyOnSuccess': 'Notify me when a run succeeds',
+  'taskSchedule.notifyOnSuccessDesc':
+    'Turn off to stop success notifications for this task. Failed runs still notify you.',
   'taskSchedule.nextRun.format': 'MMM D HH:mm',
   'taskSchedule.scheduleType.daily': 'Daily',
   'taskSchedule.scheduleType.hourly': 'Hourly',
@@ -3807,6 +3814,7 @@ export default {
   'taskList.scheduled.runs.outcome.failed': 'Failed',
   'taskList.scheduled.runs.outcome.interrupted': 'Interrupted',
   'taskList.scheduled.runs.outcome.running': 'Running',
+  'taskList.scheduled.runs.outcome.skipped': 'Skipped (nothing to do)',
   'taskList.scheduled.runs.outcome.succeeded': 'Succeeded',
   'taskList.scheduled.runs.tooltip': 'Run #{{seq}} · {{outcome}} · {{time}}',
   'taskList.scheduled.state.awaitingHuman': 'Waiting for your reply',

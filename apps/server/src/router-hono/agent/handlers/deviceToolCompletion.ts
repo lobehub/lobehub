@@ -102,6 +102,13 @@ export async function deviceToolCompletion(c: Context): Promise<Response> {
       return c.json({ error: 'Placeholder is not ready', retryable: true }, 503);
     }
 
+    if (!outcome.handled && outcome.reason === 'placeholder_gone') {
+      // The tool message was deleted (or left this run's scope) before the
+      // result landed. Permanent: answer 4xx so the gateway acks `rejected` and
+      // the device stops resending — a 5xx here kept it retrying until expiry.
+      return c.json({ error: 'Tool message no longer exists', reason: outcome.reason }, 404);
+    }
+
     // `not_deferred_shell`: the call was never parked (the server answered it
     // with the `shell_id` instead). Acknowledge so the device stops resending.
     return c.json(outcome);

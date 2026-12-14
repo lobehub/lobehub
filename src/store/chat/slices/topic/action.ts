@@ -1567,13 +1567,12 @@ export class ChatTopicActionImpl {
 
   removeTopic = async (id: string, removeFiles?: boolean): Promise<void> => {
     const { activeAgentId, activeGroupId, activeTopicId, switchTopic, refreshTopic } = this.#get();
-    // Allow deletion when either agentId or groupId is active
-    if (!activeAgentId && !activeGroupId) return;
 
     // remove topic (and optionally its uploaded attachments)
     await topicService.removeTopic(id, removeFiles);
     this.#get().internal_dispatchTopic({ type: 'deleteTopic', id }, 'removeTopic');
-    await refreshTopic();
+    // A project page deletes with no agent or group open and refreshes its own list.
+    if (activeAgentId || activeGroupId) await refreshTopic();
     // drop the deleted topic's message cache so it doesn't orphan in IndexedDB
     void this.#get().evictConversationMessages((ctx) => ctx.topicId === id);
 

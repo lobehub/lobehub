@@ -52,3 +52,16 @@ describe('projectTaskDetailState fusePause', () => {
     expect(projectTaskDetailState(task(overrides), {}).fusePause).toBeNull();
   });
 });
+
+describe('projectTaskDetailState schedule.notifyOnSuccess', () => {
+  const scheduled = { archivedAt: null, schedulePattern: '0 9 * * *', scheduleTimezone: 'UTC' };
+
+  it('reads a missing switch as on and an explicit false as off', () => {
+    const task = scheduled as unknown as TaskItem;
+    expect(projectTaskDetailState(task, {}).schedule?.notifyOnSuccess).toBe(true);
+    expect(
+      projectTaskDetailState(task, { schedule: { notifyOnSuccess: false } }).schedule
+        ?.notifyOnSuccess,
+    ).toBe(false);
+  });
+});

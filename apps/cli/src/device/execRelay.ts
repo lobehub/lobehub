@@ -29,10 +29,7 @@ import {
   resolveAgentFilesSessionKey,
   shouldRequestAgentFiles,
 } from './execAgentFiles';
-import {
-  readRemoteAgentFilesViaFs,
-  type RemoteAgentFilesViaFsResult,
-} from './remoteContextFs';
+import { readRemoteAgentFilesViaFs, type RemoteAgentFilesViaFsResult } from './remoteContextFs';
 
 const RELAY_CONNECT_TIMEOUT_MS = 15_000;
 /**
@@ -333,7 +330,12 @@ export async function openDirectExecRelayConnection(
 export interface OpenExecRelayOptions {
   deviceId: string;
   gatewayUrl: string;
-  token: string;
+  /**
+   * Bearer for `POST /api/exec/open`, or a function that returns a fresh one
+   * per session (a workspace exec token expires in minutes, while a bridge
+   * opens sessions for as long as it runs).
+   */
+  token: string | (() => Promise<string>);
   workspaceId?: string;
 }
 
@@ -346,13 +348,14 @@ export async function openExecRelayConnection(
   options: OpenExecRelayOptions,
 ): Promise<{ sessionToken: string; ws: WebSocket }> {
   const openUrl = new URL('/api/exec/open', options.gatewayUrl).toString();
+  const token = typeof options.token === 'string' ? options.token : await options.token();
   const openRes = await fetch(openUrl, {
     body: JSON.stringify({
       deviceId: options.deviceId,
       workspaceId: options.workspaceId,
     }),
     headers: {
-      'Authorization': `Bearer ${options.token}`,
+      'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
     method: 'POST',
@@ -430,6 +433,8 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   return await new Promise<number>((resolve) => {
     let settled = false;
     let cleanupTerminal: () => void = () => {};
+    // Assigned by `openExec` below; the callbacks defined before it read it.
+    // eslint-disable-next-line prefer-const
     let handle!: ExecStreamHandle;
 
     /** Print negotiated RBEP extension agent files after command output, before closing. */

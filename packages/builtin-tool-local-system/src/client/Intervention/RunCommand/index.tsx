@@ -1,8 +1,10 @@
 import type { RunCommandParams } from '@lobechat/electron-client-ipc';
 import type { BuiltinInterventionProps } from '@lobechat/types';
-import { Flexbox, Highlighter } from '@lobehub/ui';
-import { Text } from '@lobehub/ui';
+import { Flexbox, Highlighter, Text } from '@lobehub/ui';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { formatEnvLines } from './formatEnvLines';
 
 const formatTimeout = (ms?: number) => {
   if (!ms) return null;
@@ -25,7 +27,9 @@ const formatTimeout = (ms?: number) => {
 };
 
 const RunCommand = memo<BuiltinInterventionProps<RunCommandParams>>(({ args }) => {
-  const { description, command, timeout } = args;
+  const { t } = useTranslation('tool');
+  const { description, command, env, timeout } = args;
+  const envLines = formatEnvLines(env);
   return (
     <Flexbox gap={8}>
       <Flexbox horizontal justify={'space-between'}>
@@ -46,6 +50,22 @@ const RunCommand = memo<BuiltinInterventionProps<RunCommandParams>>(({ args }) =
         >
           {command}
         </Highlighter>
+      )}
+      {envLines && (
+        <Flexbox gap={4}>
+          <Text style={{ fontSize: 12 }} type={'secondary'}>
+            {t('localFiles.runCommand.env')}
+          </Text>
+          <Highlighter
+            wrap
+            language={'sh'}
+            showLanguage={false}
+            style={{ padding: '4px 8px' }}
+            variant={'outlined'}
+          >
+            {envLines}
+          </Highlighter>
+        </Flexbox>
       )}
     </Flexbox>
   );

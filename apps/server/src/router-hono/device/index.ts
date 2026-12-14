@@ -4,7 +4,9 @@ import { bodyLimit } from 'hono/body-limit';
 import { noStore } from '../middlewares/noStore';
 import { managedCredentialCommand } from './handlers/managedCredentialCommand';
 import { managedDeviceToken, NO_STORE } from './handlers/managedDeviceToken';
+import { managedInterruptRun } from './handlers/managedInterruptRun';
 import { managedRunCredentials } from './handlers/managedRunCredentials';
+import { managedWorktreeCleanups } from './handlers/managedWorktreeCleanups';
 
 /**
  * Hono app for `/api/device/*` endpoints called by devices themselves, outside
@@ -28,5 +30,7 @@ app.use(
 app.post('/managed/token', managedDeviceToken);
 app.post('/managed/credential-command', managedCredentialCommand);
 app.post('/managed/run-credentials', managedRunCredentials);
+app.post('/managed/interrupt-run', managedInterruptRun);
+app.post('/managed/drain-worktree-cleanups', managedWorktreeCleanups);
 
 export default app;
