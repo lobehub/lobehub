@@ -140,6 +140,7 @@ export const execAgentTurn = async (
     fileIds: attachedFileIds,
     files,
     functionTools,
+    builtinTools,
     hooks,
     instructions,
     chatConfigOverride,
@@ -722,6 +723,9 @@ export const execAgentTurn = async (
         },
         runContext,
         {
+          builtinTools,
+          callerContexts: additionalContexts,
+          callerTools: functionTools,
           canManageAgent,
           effectiveRequestedDeviceId: turn.effectiveRequestedDeviceId,
           hasOrchestration,
@@ -747,6 +751,7 @@ export const execAgentTurn = async (
           requestTrigger: requestTriggerMetadata.trigger,
           requestedDeviceId: turn.requestedDeviceId,
           runAttachments,
+          runtimePrompt,
           selfMessageIds:
             params.reservedAssistantMessageId && parentMessageId
               ? new Set([...selfMessageIds, parentMessageId])

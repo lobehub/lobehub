@@ -66,6 +66,21 @@ describe('useVaultMenuItem', () => {
     ]);
   });
 
+  it('only offers credentials enabled for the current agent', () => {
+    creds.value.data = [
+      { key: 'a', name: 'First' },
+      { key: 'b', name: 'Second' },
+    ];
+    const { result, rerender } = renderHook((keys: string[]) => useVaultMenuItem(vi.fn(), keys), {
+      initialProps: ['a'],
+    });
+    expect(childKeys(result.current)).toEqual(['credential-b', '---', 'vault-new']);
+    rerender(['a', 'b']);
+    expect((result.current as any).children[0].label).toBe('creds.agent.noneEnabled');
+    rerender([]);
+    expect(childKeys(result.current)).toContain('credential-a');
+  });
+
   it('puts the picked credential in the message as a chip, by key', () => {
     creds.value.data = [{ key: 'github', name: 'GitHub Token' }];
     const close = vi.fn();

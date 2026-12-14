@@ -11,6 +11,7 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AgentAccountService, isAgentAccountError } from '@/server/services/agentIdentity';
+import { AgentInboxService } from '@/server/services/agentIdentity/inbox';
 import { createDefaultAgentAccountRegistry } from '@/server/services/agentIdentity/providers';
 import { agentAccountSettingsSchema } from '@/server/services/agentIdentity/wake/config';
 import { assertCanEditResource } from '@/server/services/resourcePermission';
@@ -165,6 +166,253 @@ const assertAccountEditable = async (
 
   return account.agentId;
 };
+
+/**
+ * The mail plane: what the agent's mailboxes received, and sending from them.
+ *
+ * Server runtime for the `lobe-agent-email` tool, plus the CLI. Reads return
+ * the caller's own rows only — the model scopes by ownership, so an id from
+ * someone else's inbox resolves to nothing. Ingest lives on the webhook path,
+ * not here: nothing in this router can fabricate a delivery.
+ */
+/**
+ * The agent's inbox: what its accounts have received.
+ *
+ * Reads return the caller's own rows only — the model scopes by ownership, so
+ * an id from someone else's inbox resolves to nothing. Ingest lives on the
+ * webhook path, not here: nothing in this router can fabricate a delivery.
+ * Opening a message is the one state change, and it is deliberately
+ * auth-and-scope only rather than an `agent:update` edit — reading your own
+ * mail is not a change to the agent's configuration.
+ */
+const emailRouter = router({
+  list: agentAccountProcedure
+    .input(
+      z.object({
+        accountId: z.string().min(1).optional(),
+        agentId: z.string().min(1),
+        /** Keyset cursor: the last row of the previous page. */
+        before: z.object({ id: z.string().min(1), receivedAt: z.coerce.date() }).optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+        unreadOnly: z.boolean().optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      await assertAgentUsableBy(ctx.serverDB, input.agentId, {
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+
+      // Summaries only: the list renders who/what/when, and `get` reads the body.
+      return ctx.agentInboxModel.listSummaries(input);
+    }),
+
+  unreadCount: agentAccountProcedure
+    .input(z.object({ accountId: z.string().min(1).optional(), agentId: z.string().min(1) }))
+    .query(async ({ ctx, input }) => {
+      await assertAgentUsableBy(ctx.serverDB, input.agentId, {
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+
+      return {
+        unreadCount: await ctx.agentInboxModel.unreadCount(input.agentId, input.accountId),
+      };
+    }),
+
+  /**
+   * The list view of a mailbox: metadata only, never bodies.
+   *
+   * Search runs over what the inbox itself stores — sender, subject, the
+   * short preview — so one broad query never reads every body in the
+   * mailbox. Bodies are one `get` away.
+   */
+  search: agentAccountProcedure
+    .input(
+      z.object({
+        accountId: z.string().min(1).optional(),
+        agentId: z.string().min(1),
+        /** Keyset cursor: the `nextCursor` of the previous page. */
+        cursor: z.object({ id: z.string().min(1), receivedAt: z.coerce.date() }).optional(),
+        from: z.string().min(1).optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+        query: z.string().min(1).optional(),
+        since: z.coerce.date().optional(),
+        subjectIncludes: z.string().min(1).optional(),
+        unreadOnly: z.boolean().optional(),
+        until: z.coerce.date().optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      await assertAgentUsableBy(ctx.serverDB, input.agentId, {
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+
+      const { agentId, cursor, from, query, since, subjectIncludes, until, ...rest } = input;
+      const limit = input.limit ?? 20;
+      // One extra row answers "is there another page" without a second query.
+      const rows = await ctx.agentInboxModel.listSummaries({
+        ...rest,
+        agentId,
+        before: cursor,
+        fromContains: from,
+        limit: limit + 1,
+        queryContains: query,
+        receivedAfter: since,
+        receivedBefore: until,
+        subjectContains: subjectIncludes,
+      });
+
+      const messages = rows.slice(0, limit);
+      const last = messages.at(-1);
+
+      return {
+        messages,
+        nextCursor:
+          rows.length > limit && last ? { id: last.id, receivedAt: last.receivedAt } : undefined,
+      };
+    }),
+
+  /**
+   * One conversation, oldest first — the order it is read in, and the thread
+   * a reply belongs to. Reading does not mark anything read unless the caller
+   * asks: a CLI user scrolling a thread has not decided it is handled.
+   */
+  thread: agentAccountProcedure
+    .input(
+      z.object({
+        accountId: z.string().min(1).optional(),
+        agentId: z.string().min(1),
+        limit: z.number().int().min(1).max(100).optional(),
+        markRead: z.boolean().optional(),
+        threadKey: z.string().min(1),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      await assertAgentUsableBy(ctx.serverDB, input.agentId, {
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+
+      const rows = await ctx.agentInboxModel.list({
+        accountId: input.accountId,
+        agentId: input.agentId,
+        limit: input.limit ?? 20,
+        threadKey: input.threadKey,
+      });
+
+      const messages = [...rows].reverse();
+
+      if (input.markRead) {
+        const unread = messages.filter((message) => !message.readAt).map((message) => message.id);
+        if (unread.length > 0) await ctx.agentInboxModel.markRead(unread);
+      }
+
+      return messages;
+    }),
+
+  /**
+   * Send a message from one of the agent's own mailboxes.
+   *
+   * This is the *user* speaking as their agent, so it does not go through the
+   * tool's outbound approval — that gate exists to stop an agent acting on
+   * mail from a stranger. The service still enforces what the account may do
+   * (`capabilities.send`) and that the caller may use the agent at all.
+   */
+  send: agentAccountProcedure
+    .input(
+      z.object({
+        accountId: z.string().min(1).optional(),
+        agentId: z.string().min(1),
+        subject: z.string().max(998).optional(),
+        text: z.string().min(1),
+        threadKey: z.string().min(1).optional(),
+        to: z.string().min(3),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertAgentUsableBy(ctx.serverDB, input.agentId, {
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+
+      // Only a live mailbox is an outbound channel: a revoked or suspended
+      // address keeps its row for audit but cannot send.
+      const mailboxes = (
+        await ctx.agentAccountService.list({ agentId: input.agentId, kind: 'mail' })
+      ).filter((item) => item.status === 'active');
+      const account = input.accountId
+        ? mailboxes.find(
+            (item) => item.id === input.accountId || item.identifier === input.accountId,
+          )
+        : mailboxes.find((item) => item.capabilities.send);
+
+      if (!account) {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: input.accountId
+            ? `No mailbox ${input.accountId} is owned by this agent`
+            : 'This agent has no send-capable mailbox yet',
+        });
+      }
+      if (!account.capabilities.send) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `Mailbox ${account.identifier} is receive-only and cannot send`,
+        });
+      }
+
+      const { providerMessageId } = await ctx.agentAccountService.send(account.id, {
+        subject: input.subject,
+        text: input.text,
+        threadKey: input.threadKey,
+        to: input.to,
+      });
+
+      // The mail is out; recording it is bookkeeping. A failure here must not
+      // turn a successful send into a reported failure.
+      await new AgentInboxService(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined)
+        .recordSentMail({
+          account,
+          providerMessageId,
+          subject: input.subject,
+          text: input.text,
+          threadKey: input.threadKey,
+          to: [{ address: input.to }],
+        })
+        .catch((error) => {
+          console.error('[agentAccount:send] sent mail not recorded:', error);
+        });
+
+      return { from: account.identifier, providerMessageId };
+    }),
+
+  get: agentAccountProcedure.input(idInput).query(async ({ ctx, input }) => {
+    const message = await ctx.agentInboxModel.findEntryById(input.id);
+    if (!message) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: MESSAGE_NOT_FOUND_MESSAGE });
+    }
+    return message;
+  }),
+
+  markRead: agentAccountProcedure
+    .input(z.object({ ids: z.array(z.string().min(1)).min(1).max(200) }))
+    .mutation(async ({ ctx, input }) => ({
+      count: await ctx.agentInboxModel.markRead(input.ids),
+    })),
+
+  markAllRead: agentAccountProcedure
+    .input(z.object({ accountId: z.string().min(1).optional(), agentId: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      await assertAgentUsableBy(ctx.serverDB, input.agentId, {
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+
+      return { count: await ctx.agentInboxModel.markAllRead(input.agentId, input.accountId) };
+    }),
+});
 
 export const agentAccountRouter = router({
   /**
@@ -331,73 +579,12 @@ export const agentAccountRouter = router({
     }),
 
   /**
-   * The agent's inbox: what its accounts have received.
+   * The mail plane, mounted under its own name.
    *
-   * Reads return the caller's own rows only — the model scopes by ownership, so
-   * an id from someone else's inbox resolves to nothing. Ingest lives on the
-   * webhook path, not here: nothing in this router can fabricate a delivery.
-   * Opening a message is the one state change, and it is deliberately
-   * auth-and-scope only rather than an `agent:update` edit — reading your own
-   * mail is not a change to the agent's configuration.
+   * `inbox` stays as an alias: the path was public, and a model taught the old
+   * one (or a script written against it) should keep working. New callers use
+   * `email`.
    */
-  inbox: router({
-    list: agentAccountProcedure
-      .input(
-        z.object({
-          accountId: z.string().min(1).optional(),
-          agentId: z.string().min(1),
-          /** Keyset cursor: the last row of the previous page. */
-          before: z.object({ id: z.string().min(1), receivedAt: z.coerce.date() }).optional(),
-          limit: z.number().int().min(1).max(100).optional(),
-          unreadOnly: z.boolean().optional(),
-        }),
-      )
-      .query(async ({ ctx, input }) => {
-        await assertAgentUsableBy(ctx.serverDB, input.agentId, {
-          userId: ctx.userId,
-          workspaceId: ctx.workspaceId ?? undefined,
-        });
-
-        // Summaries only: the list renders who/what/when, and `get` reads the body.
-        return ctx.agentInboxModel.listSummaries(input);
-      }),
-
-    unreadCount: agentAccountProcedure
-      .input(z.object({ accountId: z.string().min(1).optional(), agentId: z.string().min(1) }))
-      .query(async ({ ctx, input }) => {
-        await assertAgentUsableBy(ctx.serverDB, input.agentId, {
-          userId: ctx.userId,
-          workspaceId: ctx.workspaceId ?? undefined,
-        });
-
-        return {
-          unreadCount: await ctx.agentInboxModel.unreadCount(input.agentId, input.accountId),
-        };
-      }),
-
-    get: agentAccountProcedure.input(idInput).query(async ({ ctx, input }) => {
-      const message = await ctx.agentInboxModel.findEntryById(input.id);
-      if (!message) {
-        throw new TRPCError({ code: 'NOT_FOUND', message: MESSAGE_NOT_FOUND_MESSAGE });
-      }
-      return message;
-    }),
-
-    markRead: agentAccountProcedure
-      .input(z.object({ ids: z.array(z.string().min(1)).min(1).max(200) }))
-      .mutation(async ({ ctx, input }) => ({
-        count: await ctx.agentInboxModel.markRead(input.ids),
-      })),
-
-    markAllRead: agentAccountProcedure
-      .input(z.object({ accountId: z.string().min(1).optional(), agentId: z.string().min(1) }))
-      .mutation(async ({ ctx, input }) => {
-        await assertAgentUsableBy(ctx.serverDB, input.agentId, {
-          userId: ctx.userId,
-          workspaceId: ctx.workspaceId ?? undefined,
-        });
-
-        return { count: await ctx.agentInboxModel.markAllRead(input.agentId, input.accountId) };
-      }),
-  }),
+  email: emailRouter,
+  inbox: emailRouter,
 });

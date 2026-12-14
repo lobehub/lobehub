@@ -2,37 +2,41 @@
 
 import { isDesktop } from '@lobechat/const';
 import {
-  CLAUDE_CODE_ENTRYPOINT,
-  CLAUDE_CODE_ENTRYPOINT_ENV,
   HETEROGENEOUS_TYPE_LABELS,
   isExternalAgentType,
   isHeterogeneousProviderBindingSupported,
   isServerDefaultHeterogeneousAgentType,
-  resolveClaudeCodeEntrypoint,
 } from '@lobechat/heterogeneous-agents';
-import { type HeterogeneousApiConfig, type HeterogeneousAuthMode } from '@lobechat/types';
-import { Alert, Flexbox, Switch, Text } from '@lobehub/ui';
+import {
+  type HeterogeneousApiConfig,
+  type HeterogeneousAuthMode,
+  isCodingPlanDevice,
+} from '@lobechat/types';
+import { Alert, Flexbox, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { Fingerprint } from 'lucide-react';
-import React, { memo, useState } from 'react';
+import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAccountPoolCard from '@/business/client/accountPool/AgentAccountPoolCard';
+import HeteroDeviceAccountField from '@/business/client/heteroQuota/HeteroDeviceAccountField';
 import AgentEnvironmentPanel from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironmentPanel';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
+import { resolvePanelSelection } from '@/features/HeterogeneousAgent/ExecutionEnvironment/executionScope';
+import ExecutionScopeBar from '@/features/HeterogeneousAgent/ExecutionEnvironment/ExecutionScopeBar';
 import { getTargetHint } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
+import { useExecutionScope } from '@/features/HeterogeneousAgent/ExecutionEnvironment/useExecutionScope';
 import { useProfileExecutionTarget } from '@/features/HeterogeneousAgent/ExecutionEnvironment/useProfileExecutionTarget';
 import { resolveServerDefaultAgentModels } from '@/features/HeterogeneousAgent/modelPicker';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
+import { deviceSelectors, useDeviceList, useDeviceStore } from '@/store/device';
 
 import CloudHeterogeneousConfig from '../ProfileEditor/CloudHeterogeneousConfig';
 import ExternalAgentConfigCard from '../ProfileEditor/ExternalAgentConfigCard';
 import HeterogeneousAgentStatusCard from '../ProfileEditor/HeterogeneousAgentStatusCard';
 import WorkspaceAgentDevicePolicy from '../ProfileEditor/WorkspaceAgentDevicePolicy';
-import { WorkspaceAgentPolicyCard } from '../ProfileEditor/WorkspaceAgentPolicyCard';
 
 const EnvironmentEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
@@ -43,10 +47,31 @@ const EnvironmentEditor = memo(() => {
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
   const heterogeneousProvider = config?.agencyConfig?.heterogeneousProvider;
-  const [savingLaunchSource, setSavingLaunchSource] = useState(false);
   // Where this caller's new topics run. The environment picker and the panel
   // below both follow it, so the panel never describes this client by default.
   const executionTarget = useProfileExecutionTarget(agentId);
+  // A Coding Plan machine bills against its plan, not subscription accounts, so
+  // the quota section has nothing to show for it. A pool-bound agent keeps the
+  // section, so the binding can still be undone from here.
+  const targetDevice = useDeviceStore(deviceSelectors.getDeviceById(executionTarget.deviceId));
+  const onCodingPlan =
+    !!targetDevice &&
+    isCodingPlanDevice(targetDevice) &&
+    !executionTarget.agencyConfig?.accountPoolId;
+  const scopeView = useExecutionScope(agentId);
+  const isPrivateWorkspaceAgent = useAgentStore(
+    (s) => !!s.agentMap[agentId]?.workspaceId && s.agentMap[agentId]?.visibility === 'private',
+  );
+  const panelSelection = resolvePanelSelection(scopeView, executionTarget);
+  const { data: devices } = useDeviceList();
+  const panelDevice =
+    panelSelection.target === 'device'
+      ? devices?.find((d) => d.deviceId === panelSelection.deviceId)
+      : undefined;
+  const panelDeviceIsCallerOnly =
+    panelDevice?.scope === 'personal' || panelDevice?.visibility === 'private';
+  const showsDeviceAccount =
+    !!panelDevice && (scopeView.scope !== 'self' || panelDeviceIsCallerOnly);
 
   const updateHeterogeneousCommand = async (command: string) => {
     if (!canEdit) return;
@@ -66,20 +91,6 @@ const EnvironmentEditor = memo(() => {
         heterogeneousProvider: { ...heterogeneousProvider, env },
       },
     });
-  };
-
-  const updateLaunchSource = async (enabled: boolean) => {
-    if (!canEdit || savingLaunchSource || heterogeneousProvider?.type !== 'claude-code') return;
-
-    try {
-      setSavingLaunchSource(true);
-      await updateHeterogeneousEnv({
-        ...heterogeneousProvider.env,
-        [CLAUDE_CODE_ENTRYPOINT_ENV]: enabled ? CLAUDE_CODE_ENTRYPOINT : '',
-      });
-    } finally {
-      setSavingLaunchSource(false);
-    }
   };
 
   const updateHeterogeneousAuthMode = async (
@@ -252,15 +263,26 @@ const EnvironmentEditor = memo(() => {
         <Text type={'secondary'}>
           {isRemoteHetero
             ? t('settingAgent.environment.desc')
-            : t(
-                targetHint === 'fixed'
-                  ? 'heterogeneousStatus.target.fixed'
-                  : targetHint === 'overridden'
-                    ? 'heterogeneousStatus.target.overridden'
-                    : 'heterogeneousStatus.target.desc',
-              )}
+            : isPrivateWorkspaceAgent
+              ? t('settingAgent.envScope.privateOwner')
+              : t(
+                  scopeView.scoped
+                    ? 'heterogeneousStatus.target.desc'
+                    : targetHint === 'fixed'
+                      ? 'heterogeneousStatus.target.fixed'
+                      : targetHint === 'overridden'
+                        ? 'heterogeneousStatus.target.overridden'
+                        : 'heterogeneousStatus.target.desc',
+                )}
         </Text>
       </Flexbox>
+      {!isRemoteHetero && !executionTarget.isPending && (
+        <ExecutionScopeBar
+          agentId={agentId}
+          effective={{ deviceId: executionTarget.deviceId, target: executionTarget.target }}
+          view={scopeView}
+        />
+      )}
       <Flexbox gap={8} style={{ containerType: 'inline-size' }}>
         {isRemoteHetero && heterogeneousProvider ? (
           // Remote platform agents (openclaw / hermes): show device config panel
@@ -276,51 +298,36 @@ const EnvironmentEditor = memo(() => {
           <>
             <AgentEnvironmentPanel
               agentId={agentId}
-              deviceId={executionTarget.deviceId}
+              deviceId={panelSelection.deviceId}
+              executionScope={scopeView.scope}
               isPending={executionTarget.isPending}
-              isSelectable={executionTarget.isSelectable}
+              isSelectable={panelSelection.isSelectable}
               providerType={heterogeneousProvider.type}
-              target={executionTarget.target}
+              target={panelSelection.target}
             />
-            {/* Agents of a type a pool can run: which pool, and the accounts behind it. */}
-            <AgentAccountPoolCard agentId={agentId} providerType={heterogeneousProvider.type} />
+            {showsDeviceAccount && panelDevice && (
+              <HeteroDeviceAccountField
+                agentId={agentId}
+                deviceId={panelDevice.deviceId}
+                providerType={heterogeneousProvider.type}
+              />
+            )}
             {renderHeterogeneousPanel()}
-            {heterogeneousProvider.type === 'claude-code' && (
-              <WorkspaceAgentPolicyCard
-                fullWidth
-                icon={Fingerprint}
-                title={t('heterogeneousStatus.entrypoint.label')}
-                action={
-                  <Switch
-                    aria-label={t('heterogeneousStatus.entrypoint.label')}
-                    disabled={!canEdit}
-                    loading={savingLaunchSource}
-                    size="small"
-                    checked={Boolean(
-                      resolveClaudeCodeEntrypoint(
-                        heterogeneousProvider.env?.[CLAUDE_CODE_ENTRYPOINT_ENV],
-                      ),
-                    )}
-                    onChange={(enabled) => void updateLaunchSource(enabled)}
-                  />
-                }
-              >
-                <Text type={'secondary'}>
-                  {t('heterogeneousStatus.entrypoint.description', {
-                    name: CLAUDE_CODE_ENTRYPOINT,
-                  })}
-                </Text>
-              </WorkspaceAgentPolicyCard>
+            {/* The 额度 (quota) section: which account pool the runs draw on, and the
+                accounts behind it. Launch source lives on the engine page now. */}
+            {!onCodingPlan && (
+              <AgentAccountPoolCard agentId={agentId} providerType={heterogeneousProvider.type} />
             )}
           </>
         ) : (
           // A LobeHub agent: the model runs here, its tools reach the environment picked here.
           <AgentEnvironmentPanel
             agentId={agentId}
-            deviceId={executionTarget.deviceId}
+            deviceId={panelSelection.deviceId}
+            executionScope={scopeView.scope}
             isPending={executionTarget.isPending}
-            isSelectable={executionTarget.isSelectable}
-            target={executionTarget.target}
+            isSelectable={panelSelection.isSelectable}
+            target={panelSelection.target}
           />
         )}
       </Flexbox>

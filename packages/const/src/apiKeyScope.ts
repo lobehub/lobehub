@@ -102,6 +102,8 @@ export const API_KEY_SCOPES = [
  * - `acceptance:*` — the acceptance and verify surfaces
  * - `artboard:*` — project artboards (boards, flows, choices and their comments)
  * - `bot:message` — sending and reading through the user's connected bots
+ * - `device:exec` — minting the per-device ticket `lh device exec` opens a
+ *   workspace device's remote shell with
  * - `device:read` — listing the user's devices, to pick one for a run
  * - `device:wake` — starting one of the user's sleeping cloud devices
  * - `emoji:write` — the user's own custom emojis
@@ -115,6 +117,7 @@ export const INTERNAL_API_KEY_SCOPES = [
   'artboard:read',
   'artboard:write',
   'bot:message',
+  'device:exec',
   'device:read',
   'device:wake',
   'emoji:write',
@@ -128,7 +131,8 @@ export type ApiKeyScope =
  * The scopes of a device run's `caller:act` token, which acts as the user who
  * started the run (`oidcAuth`). Limited to the work an agent does through `lh`
  * — tasks, documents, files, acceptance, artboards, bot messages, custom
- * emojis, picking a device, waking a sleeping cloud device and reading traces —
+ * emojis, picking a device, waking a sleeping cloud device, running commands on
+ * a workspace device the user may operate and reading traces —
  * so the run cannot reach the account's high-risk surfaces: workspace ownership
  * and lifecycle, billing, member and role management, API keys, OAuth apps and
  * account deletion all stay closed, as for any restricted key. Widen it per
@@ -140,6 +144,7 @@ export const HETERO_CALLER_SCOPES: readonly ApiKeyScope[] = [
   'artboard:write',
   'bot:message',
   'chat:write',
+  'device:exec',
   'device:read',
   'device:wake',
   'emoji:write',
@@ -372,8 +377,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // so a restricted key cannot reshape what a widget run is attached to
   dashboard: rw('agent:read', null),
   // device reads include other devices' files, git state and terminals, so
-  // the namespace stays closed; only `device.listDevices` and
-  // `device.wakeManagedDevice` are granted below
+  // the namespace stays closed; only `device.listDevices`,
+  // `device.wakeManagedDevice` and `device.mintDeviceExecToken` are granted below
   device: rw(null, null),
   deviceMetric: 'blocked',
   document: rw('knowledge:read', 'knowledge:write'),
@@ -597,7 +602,6 @@ export const TRPC_PROCEDURE_EXTRA_SCOPES: Record<string, ApiKeyScope[]> = {
   // Market tool-execution surface (mounted on the tools router): external
   // tool calls burn quota / cause side effects; file export writes files
   'market.callCloudMcpEndpoint': ['model:invoke'],
-  'market.connectCallTool': ['model:invoke'],
   'market.exportAndUploadFile': ['file:write'],
   // executes a server-side MCP tool call with caller-supplied endpoint/args —
   // a model-only key must not trigger arbitrary tool side effects
@@ -653,6 +657,14 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
   // `lh device exec`; the procedure still checks the user may operate it.
   // `device:wake` is internal, so restricted keys stay blocked
   'device.wakeManagedDevice': 'device:wake',
+  // `lh device exec` / `lh agent exec` / `lh device bridge` on a workspace
+  // device: the ticket the device gateway opens a remote shell with. The
+  // procedure still checks the user may operate that device
+  // (`assertDeviceOperable`: their own enrollment, a workspace owner, or a
+  // public device for a non-viewer) and binds the ticket to the user, not to
+  // the machine the run is on. `device:exec` is internal, so restricted keys
+  // stay blocked
+  'device.mintDeviceExecToken': 'device:exec',
   // a member's workspace title and responsibilities — the procedure still
   // requires self or Admin, while invite / remove / role changes stay closed
   'workspaceMember.updateProfile': 'workspace:write',
@@ -678,6 +690,10 @@ export const TRPC_BLOCKED_PATH_PREFIXES: string[] = [
   'market.creds.',
   // marketplace OIDC auth flows carry tokens
   'market.oidc.',
+  // LobeHub Skill connections: run provider tools on the user's linked
+  // third-party accounts, and authorize / refresh / revoke those links —
+  // connector management, same class as `market.creds.` and composio
+  'market.connect',
   // the GitHub picker reads the user's connected GitHub account (private
   // repositories and branches) through their OAuth grant — connector data
   // outside the agent domain the rest of `environment` belongs to

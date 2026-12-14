@@ -637,4 +637,52 @@ export class MessagePluginStore extends MessageScope {
 
     return rows[0]?.id ?? null;
   };
+
+  /**
+   * The plugin row a caller holding only a tool call id should act on.
+   *
+   * `tool_call_id` is provider-supplied and not unique, so the match is held to
+   * the same scope `updateToolMessage` writes in: the plugin row's
+   * user/workspace plus the message ownership (live topic, share-visitor
+   * exclusion). A reused id outside it must never resolve here. Inside the
+   * scope the id can still repeat, so a caller that needs one specific call
+   * narrows it with `stateContains` (JSONB containment on `state`, e.g. the
+   * operation that parked the row); the newest message breaks any tie.
+   */
+  findMessagePluginByToolCallId = async (
+    toolCallId: string,
+    options: { stateContains?: Record<string, unknown> } = {},
+  ): Promise<Pick<MessagePluginItem, 'id' | 'state' | 'toolCallId'> | undefined> => {
+    const { stateContains } = options;
+
+    const [row] = await this.db
+      .select({
+        id: messagePlugins.id,
+        state: messagePlugins.state,
+        toolCallId: messagePlugins.toolCallId,
+      })
+      .from(messagePlugins)
+      .innerJoin(messages, eq(messages.id, messagePlugins.id))
+      // Both scopes, the way `updateToolMessage` writes: a row it cannot match
+      // (another topic owner, a share-visitor turn) must not be returned here.
+      .where(
+        and(
+          eq(messagePlugins.toolCallId, toolCallId),
+          this.pluginsOwnership(),
+          this.ownership(),
+          stateContains
+            ? sql`${messagePlugins.state} @> ${JSON.stringify(stateContains)}::jsonb`
+            : undefined,
+        ),
+      )
+      .orderBy(desc(messages.createdAt))
+      .limit(1);
+
+    if (!row) return undefined;
+    return {
+      id: row.id,
+      state: row.state ?? undefined,
+      toolCallId: row.toolCallId ?? undefined,
+    };
+  };
 }

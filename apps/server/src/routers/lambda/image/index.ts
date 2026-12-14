@@ -43,6 +43,7 @@ import { generateUniqueSeeds } from '@/utils/number';
 import { buildEnabledImageProviderModels } from './defaultModel';
 import {
   applyLookupPricingParamDefaults,
+  findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
   validateNoUrlsInConfig,
@@ -191,6 +192,11 @@ export const imageRouter = router({
             code: 'BAD_REQUEST',
             message: `Unsupported parameters for ${model}: ${unsupportedParams.join(', ')}. Supported: ${Object.keys(parametersSchema).join(', ')}`,
           });
+        }
+
+        const imageTaskViolation = findImageTaskViolation(params, imageNum, parametersSchema);
+        if (imageTaskViolation) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: imageTaskViolation });
         }
       }
 

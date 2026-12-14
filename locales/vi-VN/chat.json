@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "Lần chạy #{{seq}} · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "Đang chờ phản hồi của bạn",
   "taskList.scheduled.state.awaitingHuman.hint": "Các lần chạy sẽ bị bỏ qua cho đến khi bạn trả lời câu hỏi trong nhiệm vụ này",
-  "taskList.scheduled.state.awaitingReview": "Chờ xem xét",
   "taskList.scheduled.state.awaitingReview.hint": "Mở nhiệm vụ để xem xét kết quả mới nhất của nó",
   "taskList.scheduled.state.nextRunUnknown": "Không thể đọc lịch",
   "taskList.scheduled.state.overrun": "Đã chạy {{duration}}, chưa hoàn thành",

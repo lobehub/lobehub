@@ -1,11 +1,12 @@
 import type { AgentAvailability } from '@lobechat/types';
 import { z } from 'zod';
 
-import { authedProcedure, router } from '@/libs/trpc/lambda';
+import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AgentAvailabilityService } from '@/server/services/agentAvailability';
 
-const availabilityProcedure = authedProcedure.use(serverDatabase).use(async (opts) => {
+const availabilityProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   return opts.next({
     ctx: {

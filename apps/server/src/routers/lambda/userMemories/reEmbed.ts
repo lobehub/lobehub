@@ -7,7 +7,6 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '@/database/schemas';
@@ -23,7 +22,6 @@ const REEMBED_TABLE_KEYS = [
   'contexts',
   'preferences',
   'identities',
-  'experiences',
   'activities',
 ] as const;
 
@@ -394,81 +392,6 @@ export const reEmbedRouter = router({
               } catch (err) {
                 failed += 1;
                 console.error(`[memoryRouter.reEmbed] Failed to re-embed activity ${row.id}`, err);
-              }
-            },
-            { concurrency },
-          );
-
-          return {
-            failed,
-            skipped,
-            succeeded,
-            total: rows.length,
-          } satisfies ReEmbedStats;
-        });
-
-        await run('experiences', async () => {
-          const where = combineConditions([
-            eq(userMemoriesExperiences.userId, ctx.userId),
-            options.startDate
-              ? gte(userMemoriesExperiences.createdAt, options.startDate)
-              : undefined,
-            options.endDate ? lte(userMemoriesExperiences.createdAt, options.endDate) : undefined,
-          ]);
-
-          const rows = await ctx.serverDB.query.userMemoriesExperiences.findMany({
-            columns: { action: true, id: true, keyLearning: true, situation: true },
-            limit: options.limit,
-            orderBy: [asc(userMemoriesExperiences.createdAt)],
-            where,
-          });
-
-          let succeeded = 0;
-          let failed = 0;
-          let skipped = 0;
-
-          await pMap(
-            rows,
-            async (row) => {
-              const situation = normalizeEmbeddable(row.situation);
-              const action = normalizeEmbeddable(row.action);
-              const keyLearning = normalizeEmbeddable(row.keyLearning);
-
-              try {
-                if (!situation && !action && !keyLearning) {
-                  await ctx.memoryModel.updateExperienceVectors(row.id, {
-                    actionVector: null,
-                    keyLearningVector: null,
-                    situationVector: null,
-                  });
-                  skipped += 1;
-                  return;
-                }
-
-                const inputs: string[] = [];
-                if (situation) inputs.push(situation);
-                if (action) inputs.push(action);
-                if (keyLearning) inputs.push(keyLearning);
-
-                const embeddings = await embedTexts(inputs);
-                let embedIndex = 0;
-
-                const situationVector = situation ? (embeddings[embedIndex++] ?? null) : null;
-                const actionVector = action ? (embeddings[embedIndex++] ?? null) : null;
-                const keyLearningVector = keyLearning ? (embeddings[embedIndex++] ?? null) : null;
-
-                await ctx.memoryModel.updateExperienceVectors(row.id, {
-                  actionVector,
-                  keyLearningVector,
-                  situationVector,
-                });
-                succeeded += 1;
-              } catch (err) {
-                failed += 1;
-                console.error(
-                  `[memoryRouter.reEmbed] Failed to re-embed experience ${row.id}`,
-                  err,
-                );
               }
             },
             { concurrency },

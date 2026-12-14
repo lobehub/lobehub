@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "Запуск №{{seq}} · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "Ожидает вашего ответа",
   "taskList.scheduled.state.awaitingHuman.hint": "Запуски пропускаются, пока вы не ответите на вопрос в этой задаче",
-  "taskList.scheduled.state.awaitingReview": "Ожидает проверки",
   "taskList.scheduled.state.awaitingReview.hint": "Откройте задачу, чтобы проверить последний результат",
   "taskList.scheduled.state.nextRunUnknown": "Не удалось прочитать расписание",
   "taskList.scheduled.state.overrun": "Выполняется {{duration}}, не завершено",

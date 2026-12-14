@@ -197,6 +197,29 @@ describe('ProjectReviewService', () => {
         as(memberId).createSite(projectId, { name: 'B', origins: ['https://b.fieldnotes.app'] }),
       ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     });
+
+    it("keeps a private project's sites to its creator", async () => {
+      await db.update(projects).set({ visibility: 'private' }).where(eq(projects.id, projectId));
+      const site = await as(ownerId).createSite(projectId, {
+        name: 'Marketing site',
+        origins: ['https://fieldnotes.app'],
+      });
+
+      for (const userId of [adminId, memberId]) {
+        const service = as(userId);
+        await expect(service.listSites(projectId)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        await expect(
+          service.createSite(projectId, { name: 'X', origins: ['https://x.fieldnotes.app'] }),
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        await expect(
+          service.updateSite(site.id, { origins: ['https://elsewhere.example'] }),
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        await expect(service.deleteSite(site.id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      }
+      await expect(as(ownerId).listSites(projectId)).resolves.toEqual([
+        expect.objectContaining({ id: site.id, origins: ['https://fieldnotes.app'] }),
+      ]);
+    });
   });
 
   describe('members', () => {

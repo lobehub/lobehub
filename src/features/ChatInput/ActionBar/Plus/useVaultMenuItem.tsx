@@ -1,3 +1,4 @@
+import { filterEnabledCredentials } from '@lobechat/types';
 import { Icon, Text } from '@lobehub/ui';
 import { KeyRoundIcon, PlusIcon } from 'lucide-react';
 import { useMemo } from 'react';
@@ -23,7 +24,10 @@ import SubmenuChevron from '../components/SubmenuChevron';
  * chip in the message that names it by key; the value never enters the message. The chip
  * selects the credentials tool, which is how the run uses it.
  */
-export const useVaultMenuItem = (close: () => void): ActionDropdownMenuItems[number] => {
+export const useVaultMenuItem = (
+  close: () => void,
+  disabledKeys?: string[],
+): ActionDropdownMenuItems[number] => {
   const { t } = useTranslation('chat');
   const editor = useChatInputStore((s) => s.editor);
   const workspaceId = useActiveWorkspaceId();
@@ -35,7 +39,10 @@ export const useVaultMenuItem = (close: () => void): ActionDropdownMenuItems[num
   return useMemo(() => {
     const canCreate = workspaceId ? !isViewer : canManagePersonal;
 
-    const credentialItems: ActionDropdownMenuItems = (data ?? []).map((cred) => ({
+    const credentialItems: ActionDropdownMenuItems = filterEnabledCredentials(
+      data ?? [],
+      disabledKeys,
+    ).map((cred) => ({
       extra:
         cred.ownerType === 'organization' || cred.ownerDisplayName ? (
           <Text ellipsis fontSize={12} type={'secondary'}>
@@ -70,7 +77,15 @@ export const useVaultMenuItem = (close: () => void): ActionDropdownMenuItems[num
             },
           ]
         : credentialItems.length === 0
-          ? [{ disabled: true, key: 'vault-empty', label: t('plus.vault.empty') }]
+          ? [
+              {
+                disabled: true,
+                key: 'vault-empty',
+                label: data?.length
+                  ? t('creds.agent.noneEnabled', { ns: 'setting' })
+                  : t('plus.vault.empty'),
+              },
+            ]
           : [];
 
     const createItem: ActionDropdownMenuItems[number] = {
@@ -95,5 +110,16 @@ export const useVaultMenuItem = (close: () => void): ActionDropdownMenuItems[num
       key: 'vault',
       label: t('plus.vault.title'),
     } as ActionDropdownMenuItems[number];
-  }, [canManagePersonal, close, data, editor, error, isLoading, isViewer, t, workspaceId]);
+  }, [
+    canManagePersonal,
+    close,
+    data,
+    disabledKeys,
+    editor,
+    error,
+    isLoading,
+    isViewer,
+    t,
+    workspaceId,
+  ]);
 };

@@ -2989,39 +2989,6 @@ describe('GeneralChatAgent', () => {
       },
     );
 
-    it('should execute tool in headless mode when global resolver with policy required triggers', async () => {
-      const customResolver: GlobalInterventionAuditConfig = {
-        type: 'softBlocker',
-        policy: 'required',
-        resolver: async () => true, // always triggers
-      };
-
-      const agent = new GeneralChatAgent(
-        createAuditedAgentOptions(customResolver, mockModelRuntimeConfig),
-      );
-
-      const toolCall: ChatToolPayload = createCustomToolCall();
-
-      const state = createMockState({
-        toolManifestMap: {
-          'my-tool': { identifier: 'my-tool' },
-        },
-        userInterventionConfig: { approvalMode: 'headless' },
-      });
-
-      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
-
-      const result = await agent.runner(context, state);
-
-      // 'required' policy is overridable → headless mode executes directly
-      expect(result).toEqual([
-        {
-          type: 'call_tool',
-          payload: { parentMessageId: 'msg-1', toolCalling: toolCall },
-        },
-      ]);
-    });
-
     it('should require intervention for overridable global resolver in non-headless mode', async () => {
       const customResolver: GlobalInterventionAuditConfig = {
         type: 'softBlocker',

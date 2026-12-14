@@ -81,6 +81,9 @@ export const CONTINUED_BY_METADATA_KEY = 'continuedByRunId';
 
 const isCallerTool = (tool: ChatToolPayload) => tool.identifier === CALLER_TOOL_IDENTIFIER;
 
+const isHeteroCallerToolRun = (row: AgentOperationItem) =>
+  (row.metadata as Record<string, unknown> | null)?.heteroCallerTools === true;
+
 export const toRunToolCall = (tool: ChatToolPayload): RunToolCall => ({
   arguments: tool.arguments || '{}',
   id: tool.id,
@@ -410,6 +413,7 @@ export class RunRestService extends BaseService {
               apiKeyId: this.apiKeyId,
               oauthClientId: this.oauthClientId,
               appContext: input.topicId ? { topicId: input.topicId } : undefined,
+              ...(input.builtinTools && { builtinTools: input.builtinTools }),
               ...fileIds,
               ...modelOverride,
               ...(input.reasoningEffort && {
@@ -506,8 +510,16 @@ export class RunRestService extends BaseService {
   }
 
   /** Public shape of a run row, overlaid with its live runtime state. */
+  private async heteroPendingCalls(row: AgentOperationItem): Promise<RunToolCall[]> {
+    if (!isHeteroCallerToolRun(row) || isAgentOperationSettled(row.status)) return [];
+    const calls = await redisService.heteroCallerTools.list(row.id);
+    return calls.map(({ arguments: args, id, name }) => ({ arguments: args, id, name }));
+  }
+
   async toRun(row: AgentOperationItem, state: AgentState | null): Promise<Run> {
-    const status = await this.resolveStatus(row, state);
+    const heteroPending = await this.heteroPendingCalls(row);
+    const status =
+      heteroPending.length > 0 ? 'waiting_for_tool_results' : await this.resolveStatus(row, state);
     const tokens = state?.usage?.llm?.tokens;
     const continuedBy = row.metadata?.[CONTINUED_BY_METADATA_KEY];
 
@@ -530,7 +542,11 @@ export class RunRestService extends BaseService {
       pendingInterventionCount:
         status === 'waiting_for_human' ? pendingInterventionsOf(state).length : 0,
       pendingToolCalls:
-        status === 'waiting_for_tool_results' ? pendingCallerToolCallsOf(state) : [],
+        heteroPending.length > 0
+          ? heteroPending
+          : status === 'waiting_for_tool_results'
+            ? pendingCallerToolCallsOf(state)
+            : [],
       provider: row.provider ?? null,
       result: status === 'completed' ? await this.findResult(row) : null,
       startedAt: iso(row.startedAt),
@@ -628,6 +644,7 @@ export class RunRestService extends BaseService {
           throw this.createConflictError('The run could not be cancelled; try again.');
         }
       }
+      if (isHeteroCallerToolRun(row)) await redisService.heteroCallerTools.clear(id);
     }
 
     return { cancelled: true, id, status: 'cancelled' };
@@ -782,6 +799,7 @@ export class RunRestService extends BaseService {
     const row = await this.requireWritableRun(id);
     const notWaiting = () =>
       this.createConflictError('The run is not waiting for results of your tools');
+    if (isHeteroCallerToolRun(row)) return this.submitHeteroToolResults(row, body, notWaiting);
     if (!row.topicId) throw notWaiting();
     const images = await this.resolveToolResultImages(body.results);
     let resumed: Awaited<ReturnType<typeof resumeParkedClientTools>>;
@@ -875,6 +893,86 @@ export class RunRestService extends BaseService {
 
   // ==================== Context ====================
 
+  private heteroContextConflict() {
+    return this.createConflictError(
+      'Agents on an external runtime cannot replace contexts while the run is live',
+    );
+  }
+
+  // An external runtime holds each call open in its own process: a result goes
+  // straight to it over the run stream, and the run keeps going on its own.
+  private async submitHeteroToolResults(
+    row: AgentOperationItem,
+    body: SubmitRunToolResultsRequest,
+    notWaiting: () => Error,
+  ): Promise<SubmitRunToolResultsResult> {
+    if (isAgentOperationSettled(row.status)) throw notWaiting();
+    if (body.contexts) throw this.heteroContextConflict();
+    const pending = new Map(
+      (await redisService.heteroCallerTools.list(row.id)).map((call) => [call.id, call]),
+    );
+    if (pending.size === 0) throw notWaiting();
+    const seen = new Set<string>();
+    const repeated = new Set<string>();
+    for (const { callId } of body.results) (seen.has(callId) ? repeated : seen).add(callId);
+    if (repeated.size > 0) {
+      throw this.createValidationError(`Each call takes one result: ${[...repeated].join(', ')}`);
+    }
+    const unknown = body.results.filter((r) => !pending.has(r.callId)).map((r) => r.callId);
+    if (unknown.length > 0) {
+      throw this.createValidationError(
+        `The run is not waiting on these calls: ${unknown.join(', ')}`,
+      );
+    }
+
+    const images = await this.resolveToolResultImages(body.results);
+    const taken = new Set(
+      await redisService.heteroCallerTools.take(
+        row.id,
+        body.results.map((r) => r.callId),
+      ),
+    );
+    if (taken.size === 0) throw this.createConflictError('These results were already submitted');
+
+    const stream = createStreamEventManager();
+    const delivered = new Set<string>();
+    try {
+      for (const result of body.results) {
+        if (!taken.has(result.callId)) continue;
+        const resultImages = images.get(result.callId);
+        await stream.publishStreamEvent(row.id, {
+          data: {
+            ...(resultImages?.length && {
+              images: resultImages.map(({ mediaType, url }) => ({ mimeType: mediaType, url })),
+            }),
+            output: result.output,
+            toolCallId: result.callId,
+          },
+          stepIndex: 0,
+          type: 'caller_tool_response',
+        });
+        delivered.add(result.callId);
+      }
+    } catch (error) {
+      const undelivered = [...taken]
+        .filter((id) => !delivered.has(id))
+        .map((id) => pending.get(id)!);
+      await redisService.heteroCallerTools.restore(row.id, undelivered).catch((restoreError) => {
+        this.log('error', 'Undelivered tool results could not be reopened', {
+          callIds: undelivered.map((call) => call.id),
+          error: String(restoreError),
+          operationId: row.id,
+        });
+      });
+      throw error;
+    }
+    this.log('info', 'Tool results handed to external runtime', {
+      callIds: [...taken],
+      operationId: row.id,
+    });
+    return { callIds: [...taken], id: row.id, state: 'resumed' };
+  }
+
   /**
    * Replace the contexts of a live run; its next model call reads them. A
    * settled run has no next call, so a replacement there is a conflict rather
@@ -888,6 +986,7 @@ export class RunRestService extends BaseService {
     if (isAgentOperationSettled(row.status)) {
       throw this.createConflictError('The run has finished; start a new run with its context');
     }
+    if (isHeteroCallerToolRun(row)) throw this.heteroContextConflict();
     if (row.chatGroupId) throw this.createConflictError('Contexts are not supported on group runs');
     await this.storeContexts(id, body.contexts);
     this.log('info', 'Run context replaced', { count: body.contexts.length, operationId: id });

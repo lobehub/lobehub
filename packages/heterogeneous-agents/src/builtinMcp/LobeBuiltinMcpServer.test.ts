@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { AskUserBridge } from '../askUser/AskUserBridge';
 import { ASK_USER_TOOL_NAME } from '../askUser/constants';
+import { CallerToolBridge } from './CallerToolBridge';
 import { LobeBuiltinMcpServer } from './LobeBuiltinMcpServer';
 
 let server: LobeBuiltinMcpServer;
@@ -37,6 +38,96 @@ describe('LobeBuiltinMcpServer', () => {
     } finally {
       await client.close();
     }
+  });
+
+  describe('caller tools', () => {
+    const cadStep = {
+      description: 'Run one CAD step.',
+      name: 'cad_step',
+      parameters: {
+        properties: { op: { type: 'string' } },
+        required: ['op'],
+        type: 'object',
+      },
+    };
+    const extraTool = {
+      description: 'echo',
+      handler: async () => ({ content: [{ text: 'x', type: 'text' as const }] }),
+      inputSchema: { value: z.string() },
+      name: 'echo_operation',
+    };
+
+    const setup = async (builtinTools?: 'default' | 'none') => {
+      server = new LobeBuiltinMcpServer({ extraTools: [extraTool] });
+      await server.start();
+      const events: Array<{ data: any; type: string }> = [];
+      const callerBridge = new CallerToolBridge('op-ct', { emit: (event) => events.push(event) });
+      server.registerOperation('op-ct', undefined, {
+        builtinTools,
+        callerToolBridge: callerBridge,
+        callerTools: [cadStep],
+      });
+      server.registerOperation('op-plain');
+      return { callerBridge, events };
+    };
+
+    it('lists the operation caller tools next to the built-in ones', async () => {
+      await setup();
+      const client = await connectClient(server.urlForOperation('op-ct'));
+      const plain = await connectClient(server.urlForOperation('op-plain'));
+      try {
+        const names = (await client.listTools()).tools.map((t) => t.name).sort();
+        expect(names).toEqual([ASK_USER_TOOL_NAME, 'cad_step', 'echo_operation']);
+        const tool = (await client.listTools()).tools.find((t) => t.name === 'cad_step');
+        expect(tool?.inputSchema).toMatchObject({ required: ['op'] });
+        const plainNames = (await plain.listTools()).tools.map((t) => t.name);
+        expect(plainNames).not.toContain('cad_step');
+      } finally {
+        await client.close();
+        await plain.close();
+      }
+    });
+
+    it('lists only the caller tools when built-in tools are off', async () => {
+      await setup('none');
+      const client = await connectClient(server.urlForOperation('op-ct'));
+      try {
+        expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['cad_step']);
+      } finally {
+        await client.close();
+      }
+    });
+
+    it('blocks a call until the caller answers and returns its result', async () => {
+      const { callerBridge, events } = await setup();
+      const client = await connectClient(server.urlForOperation('op-ct'));
+      try {
+        const call = client.callTool({ arguments: { op: 'extrude' }, name: 'cad_step' });
+        await vi.waitFor(() => expect(events).toHaveLength(1));
+        expect(events[0]).toMatchObject({
+          data: { arguments: '{"op":"extrude"}', name: 'cad_step' },
+          type: 'caller_tool_request',
+        });
+        callerBridge.resolve(events[0].data.toolCallId, { output: 'extruded' });
+        await expect(call).resolves.toMatchObject({
+          content: [{ text: 'extruded', type: 'text' }],
+        });
+      } finally {
+        await client.close();
+      }
+    });
+
+    it('rejects arguments that break the caller schema without asking the caller', async () => {
+      const { events } = await setup();
+      const client = await connectClient(server.urlForOperation('op-ct'));
+      try {
+        const result = await client.callTool({ arguments: { op: 3 }, name: 'cad_step' });
+        expect(result.isError).toBe(true);
+        expect(events).toEqual([]);
+      } finally {
+        await client.close();
+      }
+    });
   });
 
   it('rejects a request without a session or initialize with HTTP 400', async () => {

@@ -125,13 +125,6 @@ export interface UserMemoryContextItem {
   [key: string]: unknown;
 }
 
-export interface UserMemoryExperienceItem {
-  id?: string;
-  keyLearning?: string | null;
-  situation?: string | null;
-  [key: string]: unknown;
-}
-
 export interface UserMemoryPreferenceItem {
   conclusionDirectives?: string | null;
   id?: string;
@@ -171,7 +164,6 @@ export interface UserMemoryPersonaItem {
 export interface UserMemoryData {
   activities?: UserMemoryActivityItem[];
   contexts: UserMemoryContextItem[];
-  experiences: UserMemoryExperienceItem[];
   identities?: UserMemoryIdentityItem[];
   persona?: UserMemoryPersonaItem;
   preferences: UserMemoryPreferenceItem[];

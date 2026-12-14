@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   legacyWorkingDirectory: undefined as string | undefined,
   resolveGatewayDeviceId: vi.fn(),
   selectExecutionTarget: vi.fn(),
-  topics: {} as Record<string, { boundDeviceId?: string; workingDirectory?: string }>,
+  topics: {} as Record<string, Record<string, unknown>>,
   updateAgentConfigById: vi.fn(),
   updateAgentRuntimeEnvConfigById: vi.fn(),
   updateTopicMetadata: vi.fn(),
@@ -63,20 +63,24 @@ vi.mock('./useCommitWorkingDirectory', () => ({
 }));
 
 // Store boundary: the real topic selectors run against this state.
-vi.mock('@/store/chat', () => ({
-  useChatStore: (selector: (s: object) => unknown) =>
-    selector({
-      activeTopicId: state.activeTopicId,
-      topicDataMap: {},
-      topicDetailMap: Object.fromEntries(
-        Object.entries(state.topics).map(([id, metadata]) => [
-          id,
-          { agentId: 'agent-1', id, metadata },
-        ]),
-      ),
-      updateTopicMetadata: state.updateTopicMetadata,
+vi.mock('@/store/chat', () => {
+  const chatState = () => ({
+    activeTopicId: state.activeTopicId,
+    topicDataMap: {},
+    topicDetailMap: Object.fromEntries(
+      Object.entries(state.topics).map(([id, metadata]) => [
+        id,
+        { agentId: 'agent-1', id, metadata },
+      ]),
+    ),
+    updateTopicMetadata: state.updateTopicMetadata,
+  });
+  return {
+    useChatStore: Object.assign((selector: (s: object) => unknown) => selector(chatState()), {
+      getState: chatState,
     }),
-}));
+  };
+});
 
 const devices = [
   { deviceId: 'device-a', friendlyName: 'Device A' },
@@ -130,6 +134,79 @@ describe('useTopicAwareTargetSelect', () => {
     );
     expect(state.selectExecutionTarget).toHaveBeenCalledWith('device', 'device-b', {
       localSandbox: undefined,
+    });
+  });
+
+  describe('carrying the session across a machine move', () => {
+    const SESSION_ON_A = {
+      heteroSessionId: 'sess-a',
+      heteroSessionIdByWorkingDirectory: { '/Users/me/repo': 'sess-a' },
+      workingDirectory: '/Users/me/repo',
+    };
+
+    it('stashes the old machine session on a confirmed move instead of dropping it', async () => {
+      state.topics = { 'pane-topic': { boundDeviceId: 'device-a', ...SESSION_ON_A } };
+      const { result } = renderSelect('pane-topic');
+
+      await act(() => result.current.selectTarget('device', 'device-b'));
+      await act(() => state.confirmModal.mock.calls[0][0].onOk());
+
+      expect(state.updateTopicMetadata).toHaveBeenCalledWith(
+        'pane-topic',
+        expect.objectContaining({
+          boundDeviceId: 'device-b',
+          heteroSessionCarryover: expect.objectContaining({
+            fromDeviceId: 'device-a',
+            ...SESSION_ON_A,
+          }),
+          heteroSessionId: undefined,
+          workingDirectory: undefined,
+        }),
+      );
+    });
+
+    // Switching back before the first message must not rebuild anything: the
+    // original session resumes as it was.
+    it('puts the session back unasked when moved back before any run', async () => {
+      state.topics = {
+        'pane-topic': {
+          boundDeviceId: 'device-b',
+          heteroSessionCarryover: { fromDeviceId: 'device-a', ...SESSION_ON_A },
+          workingDirectory: '/srv/picked-on-b',
+        },
+      };
+      const { result } = renderSelect('pane-topic');
+
+      await act(() => result.current.selectTarget('device', 'device-a'));
+
+      expect(state.confirmModal).not.toHaveBeenCalled();
+      expect(state.selectExecutionTarget).toHaveBeenCalledWith('device', 'device-a', {
+        localSandbox: undefined,
+      });
+      expect(state.updateTopicMetadata).toHaveBeenCalledWith(
+        'pane-topic',
+        expect.objectContaining({
+          boundDeviceId: 'device-a',
+          heteroSessionCarryover: undefined,
+          ...SESSION_ON_A,
+        }),
+      );
+    });
+
+    it('keeps the stash when moved on to a third machine before any run', async () => {
+      const carryover = { fromDeviceId: 'device-a', ...SESSION_ON_A };
+      state.topics = {
+        'pane-topic': { boundDeviceId: 'device-b', heteroSessionCarryover: carryover },
+      };
+      const { result } = renderSelect('pane-topic');
+
+      await act(() => result.current.selectTarget('device', 'device-c'));
+
+      expect(state.confirmModal).not.toHaveBeenCalled();
+      expect(state.updateTopicMetadata).toHaveBeenCalledWith(
+        'pane-topic',
+        expect.objectContaining({ boundDeviceId: 'device-c', heteroSessionCarryover: carryover }),
+      );
     });
   });
 
