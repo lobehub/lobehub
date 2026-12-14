@@ -70,7 +70,7 @@ vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
 vi.mock('@/server/services/agentQuota', () => ({
   AgentQuotaService: vi.fn(function () {
     return {
-      planDeviceRouting: vi.fn().mockResolvedValue(null),
+      planDeviceRun: vi.fn().mockResolvedValue(null),
       resolveDeviceRowId: async (id?: string) => id,
     };
   }),

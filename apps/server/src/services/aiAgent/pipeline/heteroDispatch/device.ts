@@ -4,6 +4,7 @@ import { ChatErrorType, getWorkingDirSessionPath } from '@lobechat/types';
 import debug from 'debug';
 
 import type { AccountPoolAssignment, AccountPoolRunFailure } from '@/business/server/accountPool';
+import { describeDeviceAgentRunAccount } from '@/business/server/deviceAgentRunAccountDescription';
 import { resolveDeviceAgentRunCredential } from '@/business/server/deviceAgentRunCredential';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { DeviceModel } from '@/database/models/device';
@@ -42,6 +43,11 @@ import { forDeviceRuntime } from './codexCollaboration';
 import { recordHeteroDeviceRoute } from './deviceRoute';
 import type { PreparedHeteroRun } from './prepare';
 import { resolveTopicRunAccount } from './runAccount';
+import {
+  buildRunAccountRecord,
+  recordRunAccount,
+  type RunAccountPlanAccount,
+} from './runAccountRecord';
 import { scheduleTimedOutDispatchConfirmation } from './timeoutConfirmation';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
 import { failHeteroDispatch, settleInOrder } from './utils';
@@ -60,7 +66,7 @@ type CliDispatchParams = Parameters<typeof dispatchToCliDevice>[2];
  * An agent whose env picks its own login, or the quota service failing, means
  * no routing — the run must not be blocked by account bookkeeping.
  */
-const resolveClaudeAccountRouting = async (
+const resolveClaudeAccountPlan = async (
   deps: HeteroDispatchDeps,
   params: {
     agentId: string;
@@ -77,14 +83,39 @@ const resolveClaudeAccountRouting = async (
     const quota = new AgentQuotaService(deps.db, deps.userId, deps.workspaceId);
     // The device's own account choice wins; an agent-wide pin made on another
     // machine must not block this one.
-    const routing = await quota.planDeviceRouting(params.agentId, {
+    const plan = await quota.planDeviceRun(params.agentId, {
       deviceId: await quota.resolveDeviceRowId(params.deviceId),
       provider: 'claude-code',
     });
-    return routing ?? undefined;
+    return plan ?? undefined;
   } catch (err) {
     log('execAgent: Claude Code account routing failed: %O', err);
     return;
+  }
+};
+
+const describePlanAccount = async (
+  scope: { userId: string; workspaceId?: string },
+  purchaseId: string | undefined,
+  applied: boolean,
+): Promise<RunAccountPlanAccount | undefined> => {
+  if (!purchaseId) return;
+  try {
+    const description = await describeDeviceAgentRunAccount({
+      ...scope,
+      accountId: purchaseId,
+    });
+    return {
+      applied,
+      ...(description?.issue && { issue: description.issue }),
+      ...(description?.providerAccountId && {
+        providerAccountId: description.providerAccountId,
+      }),
+      purchaseId,
+    };
+  } catch (error) {
+    log('execAgent: describe run account failed: %O', error);
+    return { applied, purchaseId };
   }
 };
 
@@ -190,7 +221,7 @@ export const dispatchToCliDevice = async (
   // personal (userId-scoped) or a workspace device (workspace-scoped) — look
   // up both so its defaultCwd resolves.
   const deviceModelForCwd = new DeviceModel(deps.db, deps.userId, deps.workspaceId);
-  const [codexRuntime, boundDevice, accountRouting, denySupport] = await settleInOrder([
+  const [codexRuntime, boundDevice, devicePlan, denySupport] = await settleInOrder([
     traceHeteroStage('device codex_runtime', () =>
       selectCodexDeviceDispatch({
         db: deps.db,
@@ -221,8 +252,8 @@ export const dispatchToCliDevice = async (
     ),
     traceHeteroStage('device account_routing', async () =>
       poolAssignment
-        ? { candidates: [poolAssignment.routed], mode: 'pinned' as const }
-        : resolveClaudeAccountRouting(deps, {
+        ? undefined
+        : resolveClaudeAccountPlan(deps, {
             agentId: resolvedAgentId,
             deviceId: dispatchDeviceId,
             heteroType,
@@ -245,6 +276,9 @@ export const dispatchToCliDevice = async (
   ]);
   // A pool pins the run to its account whatever the agent type; the device
   // checks it against the login of that type.
+  const accountRouting = poolAssignment
+    ? { candidates: [poolAssignment.routed], mode: 'pinned' as const }
+    : (devicePlan?.routing ?? undefined);
   const claudeAccountRouting = heteroType === 'codex' ? undefined : accountRouting;
   const codexAccountRouting = heteroType === 'codex' ? accountRouting : undefined;
   if (codexRuntime.kind === 'error') {
@@ -425,6 +459,7 @@ export const dispatchToCliDevice = async (
   // the dispatch, so it is never fetched for a run that does not go out.
   // What the requester allowed the agent to use is only referenced: the device redeems the ticket
   // with its own identity, so a device that is not a managed cloud computer gets nothing.
+  let planPurchaseId: string | undefined;
   const [runCredential, credentialTicket] = authorizationError
     ? []
     : await Promise.all([
@@ -443,6 +478,7 @@ export const dispatchToCliDevice = async (
             topicId,
             topicModel: deps.topicModel,
           });
+          planPurchaseId = accountId;
           return resolveDeviceAgentRunCredential({
             ...scope,
             ...(accountId ? { accountId } : {}),
@@ -465,6 +501,26 @@ export const dispatchToCliDevice = async (
 
   // Anything that touches the run after this instant proves it started.
   const dispatchedAt = new Date();
+  // Written alongside the gateway hop, not after it: an Auto run's device reports the account it
+  // picked as soon as the process starts, and that report fills in this record.
+  const runAccountRecorded = authorizationError
+    ? undefined
+    : (async () =>
+        recordRunAccount(
+          deps,
+          operationId,
+          buildRunAccountRecord({
+            deviceId: dispatchDeviceId,
+            devicePlan,
+            plan: await describePlanAccount(
+              { userId: deps.userId, workspaceId: dispatchWorkspaceId },
+              planPurchaseId,
+              Boolean(runCredential),
+            ),
+            poolAssignment,
+            scheduledAt: dispatchedAt,
+          }),
+        ))();
   const result = authorizationError
     ? { error: 'DEVICE_NOT_FOUND', errorData: authorizationError, success: false }
     : await traceHeteroStage('device gateway_dispatch', () =>
@@ -497,6 +553,7 @@ export const dispatchToCliDevice = async (
           ingestWorkspaceId: deps.workspaceId,
         }),
       );
+  await runAccountRecorded;
   if (!result.success) {
     const baseErrorType = resolveHeteroDispatchErrorType(result.error);
     // A managed device whose service ended is gone for a reason the buyer can

@@ -12,6 +12,7 @@ import {
 } from '../../helpers/heteroErrors';
 import { finalizeHeteroDispatchError } from '../finalizeHeteroDispatchError';
 import type { PreparedHeteroRun } from './prepare';
+import { buildRunAccountRecord, recordRunAccount } from './runAccountRecord';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
 import { failHeteroDispatch } from './utils';
 
@@ -158,6 +159,7 @@ export const spawnInCloudSandbox = async (
   // ownership-gated on heteroIngest/heteroFinish) with a run-length TTL
   // so it outlives a multi-hour run.
   const sandboxJwt = await signUserJWT(deps.userId, '4h');
+  const scheduledAt = new Date();
   spawnHeteroSandbox({
     ...heteroParams,
     agentType: heteroType as 'claude-code' | 'codex',
@@ -207,6 +209,7 @@ export const spawnInCloudSandbox = async (
       topicId,
     }).catch((finalizeErr) => log('execAgent: sandbox-failure finalize failed: %O', finalizeErr));
   });
+  await recordRunAccount(deps, operationId, buildRunAccountRecord({ sandbox: true, scheduledAt }));
 
   return undefined;
 };

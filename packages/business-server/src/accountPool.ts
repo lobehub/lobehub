@@ -5,6 +5,8 @@ import type {
   AccountPoolUnavailableErrorData,
   DeviceClient,
   LobeAgentAgencyConfig,
+  RunAccountHeadroom,
+  RunAccountSkip,
 } from '@lobechat/types';
 
 import type { DeviceAccessReason } from '@/server/services/aiAgent/deviceAccessPolicy';
@@ -26,9 +28,11 @@ export interface AccountPoolAssignment {
   clientKinds?: DeviceClient[];
   /** Gateway device id the run is dispatched to. */
   deviceId: string;
+  headroom?: RunAccountHeadroom;
   poolId: string;
   /** The account the device is told to sign in with. */
   routed: RoutedSubscriptionAccount;
+  skipped?: RunAccountSkip[];
   /** Set when `deviceId` is an asleep managed device: the run wakes it before dispatching. */
   wake?: ManagedDeviceTarget;
 }
