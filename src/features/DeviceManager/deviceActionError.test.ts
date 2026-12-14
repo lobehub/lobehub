@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   DEVICE_BOUND_TO_FIXED_AGENT,
+  DEVICE_HAS_BOUND_DIRECTORIES,
   getDeviceActionErrorMessage,
   getDeviceShareErrorView,
 } from './deviceActionError';
@@ -22,6 +23,14 @@ describe('getDeviceActionErrorMessage', () => {
     });
 
     expect(getDeviceActionErrorMessage(error)).toBe('setting:devices.errors.boundToFixedAgent');
+  });
+
+  it('maps the unconfirmed bound-folder refusal to localized copy', () => {
+    const error = trpcError('This device still has project folders bound to it.', {
+      code: DEVICE_HAS_BOUND_DIRECTORIES,
+    });
+
+    expect(getDeviceActionErrorMessage(error)).toBe('setting:devices.errors.hasBoundDirectories');
   });
 
   it('shows other server messages verbatim', () => {

@@ -1046,6 +1046,8 @@ export default {
   'devices.empty.title': 'Connect your first device',
   'devices.errors.boundToFixedAgent':
     "This device is set as the fixed run device for one or more workspace agents. Change those agents' run device settings first.",
+  'devices.errors.hasBoundDirectories':
+    'Project folders were bound to this device in the meantime. Try removing it again to review them.',
   'devices.fallbackBadge': 'Unstable identity',
   'devices.fallbackTooltip':
     "This device couldn't be identified by its machine ID, so reinstalling the app may create a duplicate entry.",
@@ -1144,6 +1146,13 @@ export default {
   'devices.privateBlock.publicAgentDesc':
     'Other members use {{agent}} too. “{{device}}” is private, so their runs would fail on it.',
   'devices.privateBlock.title': "{{agent}} can't use this private device",
+  'devices.remove.boundDirectories.desc':
+    'Removing the device unbinds these folders from their projects. Each project keeps the folder entry and its path, but needs it bound to another device before it can be used again. Files on the device are not touched.',
+  'devices.remove.boundDirectories.more': 'and {{count}} more',
+  'devices.remove.boundDirectories.ok': 'Unbind and remove',
+  'devices.remove.boundDirectories.title_one': '{{count}} project folder is bound to this device',
+  'devices.remove.boundDirectories.title_other':
+    '{{count}} project folders are bound to this device',
   'devices.remove.confirm': 'Remove this device?',
   'devices.remove.confirmDesc':
     'This disconnects the device from your account. It does not sign the device out, and it can re-register on next connect.',

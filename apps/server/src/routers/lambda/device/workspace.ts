@@ -20,9 +20,12 @@ import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
 import { assertWorkspaceDeviceEditable, canEditWorkspaceDevice } from '../deviceWorkspaceGuard';
 import {
+  assertBoundDirectoriesConfirmed,
   assertNotManagedDevice,
   clientIdentitySourceSchema,
   parseReportedIdentitySource,
+  removeDeviceInputSchema,
+  toDeviceRemovalError,
   toRegistrationError,
 } from './guards';
 import { reportManagedDevicesRemoved } from './managedDeviceRemoval';
@@ -379,13 +382,37 @@ export const workspaceRouter = router({
       return { success: true };
     }),
   /**
+   * Project folders bound to a WORKSPACE device, for the removal confirmation.
+   * Same gate as {@link removeWorkspaceDevice}: only someone who may remove the
+   * device is told what removing it unbinds.
+   */
+  listWorkspaceDeviceBoundDirectories: wsProcedure
+    .use(serverDatabase)
+    .input(z.object({ deviceId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const model = new DeviceModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
+      const row = await model.findWorkspaceDeviceById(input.deviceId);
+      if (!row) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
+      }
+      const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
+      if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message:
+            'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can remove this device.',
+        });
+      }
+      return model.listBoundDirectories(input.deviceId, 'workspace');
+    }),
+  /**
    * Remove a WORKSPACE device. Scoped by `workspace_id` and gated by
    * {@link canEditWorkspaceDevice}: owners may remove any device in the pool,
    * admins any public device; members only devices they enrolled themselves.
    */
   removeWorkspaceDevice: wsWritableProcedure
     .use(serverDatabase)
-    .input(z.object({ deviceId: z.string() }))
+    .input(removeDeviceInputSchema)
     .mutation(async ({ ctx, input }) => {
       const model = new DeviceModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
       const row = await model.findWorkspaceDeviceById(input.deviceId);
@@ -401,6 +428,7 @@ export const workspaceRouter = router({
         });
       }
       await assertDeviceNotBoundToFixedAgent(model, input.deviceId);
+      await assertBoundDirectoriesConfirmed(model, input, 'workspace');
       // A managed cloud device skips the unenroll handshake. Its agent does
       // not handle the unenroll RPC, so it would never acknowledge. Deleting
       // the row reports the removal to the deployment, which retires the
@@ -433,7 +461,11 @@ export const workspaceRouter = router({
           }
         }
       }
-      const removed = await model.deleteWorkspaceDevice(input.deviceId);
+      const removed = await model
+        .deleteWorkspaceDevice(input.deviceId, { unbindDirectories: input.unbindDirectories })
+        .catch((error) => {
+          throw toDeviceRemovalError(error);
+        });
       await reportManagedDevicesRemoved(removed);
       const record = {
         deviceId: input.deviceId,

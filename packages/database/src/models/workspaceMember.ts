@@ -31,6 +31,7 @@ import {
 import type { LobeChatDatabase } from '../type';
 import { ilikeContains as containsIgnoreCase } from '../utils/like';
 import { memberNicknameSql } from '../utils/workspaceMemberNickname';
+import { deleteDevicesWhere } from './device';
 import { ResourcePermissionModel } from './resourcePermission';
 
 type MemberRole = 'admin' | 'member' | 'viewer';
@@ -351,16 +352,17 @@ export class WorkspaceMemberModel {
     // dead — and security-ambiguous — entry). Devices they enrolled directly on
     // the machine as 'public' are shared infra and stay; their `userId` merely
     // records the first enroller.
-    const removedDevices = await this.db
-      .delete(devices)
-      .where(
-        and(
-          eq(devices.workspaceId, workspaceId),
-          eq(devices.userId, userId),
-          or(eq(devices.visibility, 'private'), isNotNull(devices.sharedFromDeviceId)),
-        ),
-      )
-      .returning({ deviceId: devices.deviceId });
+    const removedDevices = await deleteDevicesWhere(
+      this.db,
+      and(
+        eq(devices.workspaceId, workspaceId),
+        eq(devices.userId, userId),
+        or(eq(devices.visibility, 'private'), isNotNull(devices.sharedFromDeviceId)),
+      ),
+      // Nobody is there to confirm: the member is gone and so is their access
+      // to these devices, so their bound folders are unbound with them.
+      { unbindDirectories: true },
+    );
 
     // Same reasoning one level up: a per-member resource grant (or team
     // membership) only means anything while they belong to the workspace, and

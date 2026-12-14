@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { type WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
 import {
+  DeviceHasBoundDirectoriesError,
   type DeviceModel,
   ManagedDeviceRegistrationConflictError,
   WorkspaceDevicePrivateConflictError,
@@ -91,3 +92,42 @@ export const assertDeviceOperable = async (
     });
   }
 };
+
+/** Error code the client matches to ask for confirmation before unbinding. */
+export const DEVICE_HAS_BOUND_DIRECTORIES = 'DeviceHasBoundDirectories';
+
+/**
+ * Removal input: `unbindDirectories` is the user's confirmation, after seeing
+ * the bound folders, that removing the device may unbind them.
+ */
+export const removeDeviceInputSchema = z.object({
+  deviceId: z.string(),
+  unbindDirectories: z.boolean().optional(),
+});
+
+const boundDirectoriesError = () =>
+  new TRPCError({
+    cause: { data: { code: DEVICE_HAS_BOUND_DIRECTORIES } },
+    code: 'PRECONDITION_FAILED',
+    message:
+      'This device still has project folders bound to it. Confirm unbinding them to remove the device.',
+  });
+
+/**
+ * Refuse a removal the user has not confirmed while folders are still bound.
+ * Checked before any side effect (e.g. the unenroll handshake), so a refused
+ * removal leaves the device fully connected.
+ */
+export const assertBoundDirectoriesConfirmed = async (
+  model: DeviceModel,
+  input: { deviceId: string; unbindDirectories?: boolean },
+  scope: 'personal' | 'workspace',
+) => {
+  if (input.unbindDirectories) return;
+  const bound = await model.listBoundDirectories(input.deviceId, scope);
+  if (bound.total > 0) throw boundDirectoriesError();
+};
+
+/** Maps the model's last-moment refusal (a folder bound mid-removal) the same way. */
+export const toDeviceRemovalError = (error: unknown) =>
+  error instanceof DeviceHasBoundDirectoriesError ? boundDirectoriesError() : error;

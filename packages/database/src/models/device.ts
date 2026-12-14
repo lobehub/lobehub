@@ -4,7 +4,15 @@ import type { SQL } from 'drizzle-orm';
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import type { DeviceItem } from '../schemas';
-import { agents, devices, workspaces } from '../schemas';
+import {
+  agents,
+  devices,
+  environmentInstances,
+  projectEnvironments,
+  projects,
+  projectWorkingDirectories,
+  workspaces,
+} from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { buildWorkspaceWhere } from '../utils/workspace';
 
@@ -77,6 +85,105 @@ export interface UpdateDeviceParams {
   friendlyName?: string | null;
   workingDirs?: WorkingDirEntry[];
 }
+
+/**
+ * Raised by {@link deleteDevicesWhere} when a device still has project folders
+ * bound to it and the caller did not confirm unbinding them. The removal UI
+ * lists those folders (see `DeviceModel.listBoundDirectories`) and retries
+ * with the confirmation.
+ */
+export class DeviceHasBoundDirectoriesError extends Error {
+  constructor() {
+    super(
+      'This device still has project folders bound to it. Confirm unbinding them to remove the device.',
+    );
+    this.name = 'DeviceHasBoundDirectoriesError';
+  }
+}
+
+export interface BoundDirectory {
+  name: string;
+  path: string;
+  projectId: string;
+  projectName: string;
+}
+
+export interface BoundDirectoriesSummary {
+  /** Folders the caller may see: their own projects and public ones. */
+  directories: BoundDirectory[];
+  /** Folders of other members' private projects, plus instances without a folder row. */
+  hiddenCount: number;
+  total: number;
+}
+
+export interface DeleteDevicesOptions {
+  /**
+   * The user confirmed that the device's project folders get unbound. Without
+   * it a device that still has any is left in place and
+   * {@link DeviceHasBoundDirectoriesError} is thrown.
+   */
+  unbindDirectories?: boolean;
+}
+
+/**
+ * Delete the device rows matching `where`, together with the environment
+ * instances built on them.
+ *
+ * `environment_instances.device_id` is `ON DELETE restrict` on purpose — the
+ * schema wants instances unlinked explicitly, never dropped as a side effect —
+ * so a device that ever had a project folder bound to it cannot be deleted on
+ * its own: the statement fails with a foreign-key violation, which reaches the
+ * user as an opaque "Internal server error (ref: db_…)". Removing a device is
+ * that explicit unlink: an instance of a device is the folder on that machine,
+ * and once the machine is gone nothing can run in it. Projects that picked one
+ * as their default instance fall back to none, and the project's folder rows
+ * keep their path with `device_id` nulled by their own `set null` key.
+ *
+ * Unbinding is never silent for a user-initiated removal: unless
+ * `unbindDirectories` is set, a device with bound folders (an instance or a
+ * project folder row) throws {@link DeviceHasBoundDirectoriesError} instead.
+ *
+ * Runs in one transaction so a failure leaves both the device and its
+ * instances in place.
+ */
+export const deleteDevicesWhere = async (
+  db: LobeChatDatabase,
+  where: SQL | undefined,
+  { unbindDirectories = false }: DeleteDevicesOptions = {},
+): Promise<DeviceItem[]> =>
+  db.transaction(async (tx) => {
+    const targets = await tx.select({ id: devices.id }).from(devices).where(where).for('update');
+    if (targets.length === 0) return [];
+
+    const deviceIds = targets.map((t) => t.id);
+    const instances = await tx
+      .select({ id: environmentInstances.id })
+      .from(environmentInstances)
+      .where(inArray(environmentInstances.deviceId, deviceIds));
+
+    if (!unbindDirectories) {
+      const [folder] =
+        instances.length > 0
+          ? [instances[0]]
+          : await tx
+              .select({ id: projectWorkingDirectories.id })
+              .from(projectWorkingDirectories)
+              .where(inArray(projectWorkingDirectories.deviceId, deviceIds))
+              .limit(1);
+      if (folder) throw new DeviceHasBoundDirectoriesError();
+    }
+
+    if (instances.length > 0) {
+      const instanceIds = instances.map((i) => i.id);
+      await tx
+        .update(projectEnvironments)
+        .set({ defaultInstanceId: null, updatedAt: new Date() })
+        .where(inArray(projectEnvironments.defaultInstanceId, instanceIds));
+      await tx.delete(environmentInstances).where(inArray(environmentInstances.id, instanceIds));
+    }
+
+    return tx.delete(devices).where(inArray(devices.id, deviceIds)).returning();
+  });
 
 /**
  * Two distinct kinds of device live in this table, told apart by `workspace_id`:
@@ -445,17 +552,80 @@ export class DeviceModel {
    * Remove a PERSONAL device. Workspace devices the user enrolled keep their
    * rows; they go through `deleteWorkspaceDevice`. Returns the removed rows.
    */
-  delete = async (deviceId: string): Promise<DeviceItem[]> => {
-    return this.db
-      .delete(devices)
+  delete = async (deviceId: string, options?: DeleteDevicesOptions): Promise<DeviceItem[]> =>
+    deleteDevicesWhere(this.db, this.personalDeviceWhere(deviceId), options);
+
+  private personalDeviceWhere = (deviceId: string) =>
+    and(
+      eq(devices.userId, this.userId),
+      eq(devices.deviceId, deviceId),
+      isNull(devices.workspaceId),
+    );
+
+  /**
+   * Project folders bound to one device, for the removal confirmation: removing
+   * the device unbinds all of them. `scope` picks the personal row
+   * (`userId`-scoped) or the current workspace's row, matching the two remove
+   * paths.
+   *
+   * A folder of a private project the caller does not own is counted in
+   * `hiddenCount` without its project name or path, so the confirmation does
+   * not reveal private projects of other members.
+   */
+  listBoundDirectories = async (
+    deviceId: string,
+    scope: 'personal' | 'workspace',
+  ): Promise<BoundDirectoriesSummary> => {
+    const empty: BoundDirectoriesSummary = { directories: [], hiddenCount: 0, total: 0 };
+    if (scope === 'workspace' && !this.workspaceId) return empty;
+    const where =
+      scope === 'workspace'
+        ? and(eq(devices.workspaceId, this.workspaceId!), eq(devices.deviceId, deviceId))
+        : this.personalDeviceWhere(deviceId);
+    const [device] = await this.db.select({ id: devices.id }).from(devices).where(where).limit(1);
+    if (!device) return empty;
+
+    const rows = await this.db
+      .select({
+        name: projectWorkingDirectories.name,
+        path: projectWorkingDirectories.path,
+        projectId: projects.id,
+        projectName: projects.name,
+        projectOwnerId: projects.userId,
+        projectVisibility: projects.visibility,
+      })
+      .from(projectWorkingDirectories)
+      .innerJoin(projects, eq(projects.id, projectWorkingDirectories.projectId))
+      .where(eq(projectWorkingDirectories.deviceId, device.id))
+      .orderBy(projects.name, projectWorkingDirectories.path);
+
+    // An instance can outlive its folder row (the folder was unbound in the
+    // project but the instance kept); it still gets unbound, so count it.
+    const [orphans] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(environmentInstances)
       .where(
         and(
-          eq(devices.userId, this.userId),
-          eq(devices.deviceId, deviceId),
-          isNull(devices.workspaceId),
+          eq(environmentInstances.deviceId, device.id),
+          sql`NOT EXISTS (SELECT 1 FROM ${projectWorkingDirectories} WHERE ${projectWorkingDirectories.deviceId} = ${environmentInstances.deviceId} AND ${projectWorkingDirectories.path} = ${environmentInstances.workingDirectory})`,
         ),
-      )
-      .returning();
+      );
+
+    const directories: BoundDirectory[] = [];
+    let hiddenCount = orphans?.count ?? 0;
+    for (const row of rows) {
+      if (row.projectVisibility === 'private' && row.projectOwnerId !== this.userId) {
+        hiddenCount += 1;
+        continue;
+      }
+      directories.push({
+        name: row.name,
+        path: row.path,
+        projectId: row.projectId,
+        projectName: row.projectName,
+      });
+    }
+    return { directories, hiddenCount, total: directories.length + hiddenCount };
   };
 
   /**
@@ -531,12 +701,16 @@ export class DeviceModel {
    * at the router via `canEditWorkspaceDevice`. Returns the removed rows, or
    * `undefined` without a current workspace.
    */
-  deleteWorkspaceDevice = async (deviceId: string): Promise<DeviceItem[] | undefined> => {
+  deleteWorkspaceDevice = async (
+    deviceId: string,
+    options?: DeleteDevicesOptions,
+  ): Promise<DeviceItem[] | undefined> => {
     if (!this.workspaceId) return;
-    return this.db
-      .delete(devices)
-      .where(and(eq(devices.workspaceId, this.workspaceId), eq(devices.deviceId, deviceId)))
-      .returning();
+    return deleteDevicesWhere(
+      this.db,
+      and(eq(devices.workspaceId, this.workspaceId), eq(devices.deviceId, deviceId)),
+      options,
+    );
   };
 
   /**

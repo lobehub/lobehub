@@ -4,7 +4,6 @@ import { isDesktop } from '@lobechat/const';
 import type { DeviceListItem, DeviceWorkspaceShare } from '@lobechat/types';
 import {
   ActionIcon,
-  confirmModal,
   createStaticStyles,
   cssVar,
   Flexbox,
@@ -47,8 +46,10 @@ import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
 import { densityVars } from '@/styles/densityVars';
 import { formatSize } from '@/utils/format';
 
+import { confirmRemoveDevice } from './confirmRemoveDevice';
 import Connections from './Connections';
 import { refreshDeviceList } from './const';
+import { getDeviceActionErrorMessage } from './deviceActionError';
 import { BoundAgentList, RunningTopicList } from './DeviceActivity';
 import DeviceHealth, { HealthLegend } from './DeviceHealth';
 import {
@@ -309,19 +310,22 @@ const DeviceOverview = ({ canOperate, device, isCurrent }: DeviceOverviewProps) 
   // `deviceId` is the workspace-scoped twin, removed via the workspace-scoped
   // mutation under an explicitly pinned workspace client — the personal
   // settings page has no active workspace context to inherit.
-  const handleRevokeShare = (share: DeviceWorkspaceShare) =>
-    confirmModal({
+  const handleRevokeShare = (share: DeviceWorkspaceShare) => {
+    const client = createWorkspaceLambdaClient(share.workspaceId);
+    return confirmRemoveDevice({
       content: t('devices.share.revokeConfirmDesc'),
-      okButtonProps: { danger: true },
+      loadBoundDirectories: () =>
+        client.device.listWorkspaceDeviceBoundDirectories.query({ deviceId: share.deviceId }),
       okText: t('devices.share.revoke'),
-      onOk: async () => {
+      remove: async (unbindDirectories) => {
         try {
-          await createWorkspaceLambdaClient(share.workspaceId).device.removeWorkspaceDevice.mutate({
+          await client.device.removeWorkspaceDevice.mutate({
             deviceId: share.deviceId,
+            unbindDirectories,
           });
           refreshDeviceList();
         } catch (error) {
-          toast.error((error as Error).message);
+          toast.error(getDeviceActionErrorMessage(error));
           throw error;
         }
       },
@@ -329,6 +333,7 @@ const DeviceOverview = ({ canOperate, device, isCurrent }: DeviceOverviewProps) 
         name: share.workspaceName ?? share.workspaceId,
       }),
     });
+  };
 
   return (
     <Flexbox gap={16}>
