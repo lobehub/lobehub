@@ -65,6 +65,10 @@ export default {
   'consent.thirdParty.privacyPolicy': 'Privacy Policy',
   'consent.thirdParty.unknownDeveloper': 'a third-party developer',
   'consent.title': 'Authorize {{clientName}}',
+  'desktop.cancel': 'Cancel',
+  'desktop.description': '{{clientName}} is asking to sign in with your account on this device.',
+  'desktop.notice':
+    "Continue only if you just started signing in from the {{clientName}} app on this device. If you didn't, choose Cancel.",
   'device.confirm.authorize': 'Authorize',
   'device.confirm.codeHint': 'Confirm that this code matches the one shown in your terminal.',
   'device.confirm.deny': 'Deny',

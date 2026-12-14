@@ -347,7 +347,7 @@ describe('credsRouter inject routes to the topic sandbox', () => {
     const { credsRouter } = await import('./creds');
 
     const caller = credsRouter.createCaller({ userId: 'user-1' } as any);
-    await caller.inject({ keys: ['FOO'], topicId: 'topic-1', userId: 'someone-else' });
+    await caller.inject({ keys: ['FOO'], topicId: 'topic-1', userId: 'someone-else' } as any);
 
     expect(mockResolveSandboxSessionConfig).toHaveBeenCalledWith(
       expect.objectContaining({ topicId: 'topic-1', userId: 'user-1' }),
@@ -406,6 +406,19 @@ describe('credsRouter inject routes to the topic sandbox', () => {
     expect(callTool).toHaveBeenCalledWith('runCommand', {
       command: expect.stringContaining('~/.creds/.env.ledger'),
     });
+  });
+
+  it('requires a signed-in user and never injects for a userId sent in the request', async () => {
+    const { credsRouter } = await import('./creds');
+
+    const caller = credsRouter.createCaller({ userId: null } as any);
+    await expect(
+      caller.inject({ keys: ['FOO'], topicId: 'topic-1', userId: 'user-2' } as any),
+    ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+    expect(mockResolveSandboxSessionConfig).not.toHaveBeenCalled();
+    expect(mockCredsInject).not.toHaveBeenCalled();
+    expect(mockMarketSandboxProvider).not.toHaveBeenCalled();
   });
 
   it('skips sandbox resolution when not injecting into a sandbox', async () => {
