@@ -31,14 +31,65 @@ export const BriefManifest: BuiltinToolManifest = {
             },
             type: 'array',
           },
+          draft: {
+            description:
+              'Decision briefs only: the exact text an outward action will send if the user approves (a PR comment, a reply to an author), shown for the user to read before deciding.',
+            properties: {
+              label: { description: 'What the draft is, e.g. "PR comment".', type: 'string' },
+              text: { description: 'The draft text itself.', type: 'string' },
+            },
+            required: ['text'],
+            type: 'object',
+          },
           priority: {
             description:
               "How soon the user should look. 'urgent': needs attention now — it is pinned to the user's \"Needs you\" queue until handled, so reserve it for blockers, risks, or time-sensitive findings. 'normal': worth reading today. 'info' (default): background, fine to skim.",
             enum: ['urgent', 'normal', 'info'],
             type: 'string',
           },
+          recommendedAction: {
+            description:
+              'Decision briefs only: the key of the action you advise; it is set apart among the buttons.',
+            type: 'string',
+          },
+          refs: {
+            description:
+              'Decision briefs only: the evidence the decision rests on (PRs, issues, pages, documents), up to 10, each shown as its own row instead of being buried in the summary.',
+            items: {
+              properties: {
+                stats: {
+                  description: 'Short counters under the row, e.g. "CI 12/12", "+412 −96".',
+                  items: {
+                    properties: {
+                      label: { type: 'string' },
+                      tone: { enum: ['ok', 'warn', 'danger'], type: 'string' },
+                    },
+                    required: ['label'],
+                    type: 'object',
+                  },
+                  type: 'array',
+                },
+                subtitle: {
+                  description: 'Second line, e.g. "#24765 · all green".',
+                  type: 'string',
+                },
+                title: { type: 'string' },
+                type: { enum: ['pr', 'issue', 'url', 'document', 'file'], type: 'string' },
+                url: { description: 'http(s) link opened on click.', type: 'string' },
+              },
+              required: ['title'],
+              type: 'object',
+            },
+            type: 'array',
+          },
+          suggestion: {
+            description:
+              'Decision briefs only: your advice in one or two sentences, e.g. "Approve; I\'ll watch canary for an hour after merge." Keep it out of the summary.',
+            type: 'string',
+          },
           summary: {
-            description: 'Detailed summary content of the brief.',
+            description:
+              'Detailed summary content of the brief. For a decision, the background the user needs; put advice, evidence and drafts in their own fields.',
             type: 'string',
           },
           title: {
