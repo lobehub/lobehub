@@ -153,6 +153,7 @@ const spawnAgentOrRuntime = (
       operationId: spawnOpts.operationId,
       prompt: spawnOpts.prompt,
       resumeSessionId: spawnOpts.resumeSessionId,
+      uploadImage: spawnOpts.uploadImage,
     });
   const runtimeFactory = spawnRuntimeRegistry[spawnOpts.agentType as LocalHeterogeneousAgentType];
   if (runtimeFactory) return runtimeFactory(spawnOpts, { onRawStdout, onStartupControl });
