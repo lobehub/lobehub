@@ -58,9 +58,13 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.browseDirectory', 'query'],
     ['device.getGitBranchDiff', 'query'],
     ['device.readTerminal', 'mutation'],
+    ['device.createTerminalSession', 'mutation'],
     ['device.removeDevice', 'mutation'],
-    // waking is the only device write a run may make; renaming, sharing and
-    // visibility changes stay with the user
+    // the workspace-wide connect token names no device, so it would let a run
+    // past the per-device operate check `device.mintDeviceExecToken` makes
+    ['device.mintWorkspaceConnectToken', 'mutation'],
+    // waking and the exec ticket are the only device writes a run may make;
+    // renaming, sharing and visibility changes stay with the user
     ['device.updateDevice', 'mutation'],
     ['device.updateWorkspaceDevice', 'mutation'],
     ['device.setWorkspaceDeviceVisibility', 'mutation'],
@@ -83,6 +87,8 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.listDevices', 'query'],
     // `lh device wake`, before `lh device exec` on a sleeping cloud device
     ['device.wakeManagedDevice', 'mutation'],
+    // `lh device exec` on a workspace device (the per-device exec ticket)
+    ['device.mintDeviceExecToken', 'mutation'],
     ['agentTrace.listOperations', 'query'],
     ['agentTrace.getSnapshotUrl', 'query'],
     // `lh artboard create|list|read|update|files`
@@ -116,6 +122,7 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['channel.emoji.packs', 'query'],
     ['device.listDevices', 'query'],
     ['device.wakeManagedDevice', 'mutation'],
+    ['device.mintDeviceExecToken', 'mutation'],
     ['agentTrace.listOperations', 'query'],
     ['artboard.list', 'query'],
     ['artboard.update', 'mutation'],
