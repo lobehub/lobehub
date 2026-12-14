@@ -91,7 +91,6 @@ describe('POST /webapi/trace', () => {
 
     expect(mockRecord).toHaveBeenCalledWith(
       traceClientState,
-      'user-a',
       expect.objectContaining({ traceId: 'trace' }),
     );
     expect(traceClientState.shutdownAsync).toHaveBeenCalled();

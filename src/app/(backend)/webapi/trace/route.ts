@@ -4,7 +4,7 @@ import { checkAuth } from '@/app/(backend)/middleware/auth';
 import { TraceClient } from '@/libs/traces';
 import { parseUserTraceEvent, recordUserTraceEvent } from '@/libs/traces/userEvent';
 
-export const POST = checkAuth(async (req, { userId }) => {
+export const POST = checkAuth(async (req) => {
   let body: unknown;
   try {
     body = await req.json();
@@ -20,7 +20,7 @@ export const POST = checkAuth(async (req, { userId }) => {
 
   after(async () => {
     try {
-      await recordUserTraceEvent(traceClient, userId, event);
+      await recordUserTraceEvent(traceClient, event);
     } catch (error) {
       console.error('[trace] failed to record user event', error);
     } finally {

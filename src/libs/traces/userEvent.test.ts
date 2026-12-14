@@ -59,7 +59,7 @@ describe('parseUserTraceEvent', () => {
 });
 
 describe('recordUserTraceEvent', () => {
-  const createClient = (trace?: { observations?: { id: string }[]; userId?: string }) => {
+  const createClient = (enabled = true) => {
     const eventClient = {
       copyMessage: vi.fn(),
       deleteAndRegenerateMessage: vi.fn(),
@@ -67,62 +67,38 @@ describe('recordUserTraceEvent', () => {
       regenerateMessage: vi.fn(),
     };
     const traceClient = {
-      createEvent: vi.fn().mockReturnValue(eventClient),
-      fetchUserTrace: vi.fn().mockResolvedValue(trace),
+      createEvent: vi.fn().mockReturnValue(enabled ? eventClient : undefined),
     } as unknown as TraceClient;
 
     return { eventClient, traceClient };
   };
 
-  it('skips traces that do not belong to the user', async () => {
-    const { eventClient, traceClient } = createClient(undefined);
-
-    await recordUserTraceEvent(traceClient, 'user-a', {
-      content: 'a',
-      eventType: TraceEventType.CopyMessage,
-      traceId: 'trace',
-    });
-
-    expect(traceClient.fetchUserTrace).toHaveBeenCalledWith('trace', 'user-a');
-    expect(traceClient.createEvent).not.toHaveBeenCalled();
-    expect(eventClient.copyMessage).not.toHaveBeenCalled();
-  });
-
-  it('records the event on the user trace and keeps an observation of that trace', async () => {
-    const { eventClient, traceClient } = createClient({
-      observations: [{ id: 'obs' }],
-      userId: 'user-a',
-    });
-
-    await recordUserTraceEvent(traceClient, 'user-a', {
+  it('dispatches the event to the matching handler', async () => {
+    const { eventClient, traceClient } = createClient();
+    const event = {
       content: 'a',
       eventType: TraceEventType.ModifyMessage,
       nextContent: 'b',
       observationId: 'obs',
       traceId: 'trace',
-    });
+    } as const;
+
+    await recordUserTraceEvent(traceClient, event);
 
     expect(traceClient.createEvent).toHaveBeenCalledWith('trace');
-    expect(eventClient.modifyMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ nextContent: 'b', observationId: 'obs', traceId: 'trace' }),
-    );
+    expect(eventClient.modifyMessage).toHaveBeenCalledWith(event);
+    expect(eventClient.copyMessage).not.toHaveBeenCalled();
   });
 
-  it('drops an observation that is not part of the trace', async () => {
-    const { eventClient, traceClient } = createClient({
-      observations: [{ id: 'obs' }],
-      userId: 'user-a',
-    });
+  it('does nothing when tracing is disabled', async () => {
+    const { eventClient, traceClient } = createClient(false);
 
-    await recordUserTraceEvent(traceClient, 'user-a', {
+    await recordUserTraceEvent(traceClient, {
       content: 'a',
-      eventType: TraceEventType.RegenerateMessage,
-      observationId: 'other-obs',
+      eventType: TraceEventType.CopyMessage,
       traceId: 'trace',
     });
 
-    expect(eventClient.regenerateMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ observationId: undefined, traceId: 'trace' }),
-    );
+    expect(eventClient.copyMessage).not.toHaveBeenCalled();
   });
 });

@@ -49,46 +49,29 @@ export const parseUserTraceEvent = (body: unknown): UserTraceEvent | undefined =
 
 /**
  * Record a user feedback event (copy / modify / regenerate ...) on a trace.
- *
- * The event is only written when the trace exists and belongs to `userId`, and the
- * observation is only scored when it is part of that trace.
  */
-export const recordUserTraceEvent = async (
-  traceClient: TraceClient,
-  userId: string,
-  event: UserTraceEvent,
-) => {
-  const trace = await traceClient.fetchUserTrace(event.traceId, userId);
-  if (!trace) return;
-
-  const observationId =
-    event.observationId && trace.observations?.some((item) => item.id === event.observationId)
-      ? event.observationId
-      : undefined;
-
+export const recordUserTraceEvent = async (traceClient: TraceClient, event: UserTraceEvent) => {
   const eventClient = traceClient.createEvent(event.traceId);
   if (!eventClient) return;
 
-  const data = { ...event, observationId };
-
-  switch (data.eventType) {
+  switch (event.eventType) {
     case TraceEventType.ModifyMessage: {
-      eventClient.modifyMessage(data);
+      eventClient.modifyMessage(event);
       break;
     }
 
     case TraceEventType.DeleteAndRegenerateMessage: {
-      await eventClient.deleteAndRegenerateMessage(data);
+      await eventClient.deleteAndRegenerateMessage(event);
       break;
     }
 
     case TraceEventType.RegenerateMessage: {
-      await eventClient.regenerateMessage(data);
+      await eventClient.regenerateMessage(event);
       break;
     }
 
     case TraceEventType.CopyMessage: {
-      eventClient.copyMessage(data);
+      eventClient.copyMessage(event);
       break;
     }
   }
