@@ -653,10 +653,15 @@ export class ToolExecutionService {
         argsStr: args,
         clientParams: mcpParams,
         mcpApps: await isMcpAppsEnabled(context.userId),
+        // A connector's session is keyed by the connector's workspace, as its
+        // MCP App view calls (`connector/exec`) are, so they reach this session.
+        owner: {
+          userId: context.userId,
+          workspaceId: relayConnector ? relayConnector.workspaceId : context.workspaceId,
+        },
         processContentBlocks: createRunMcpMediaProcessor(context),
         toolName: apiName,
         elicitation: {
-          scope: JSON.stringify([context.userId, context.workspaceId]),
           signal: context.abortSignal
             ? AbortSignal.any([
                 context.abortSignal,
