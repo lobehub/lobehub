@@ -7,7 +7,6 @@ const createService = (overrides: Partial<MemoryRuntimeService> = {}): MemoryRun
   ({
     addActivityMemory: vi.fn(),
     addContextMemory: vi.fn(),
-    addExperienceMemory: vi.fn(),
     addIdentityMemory: vi.fn(),
     addPreferenceMemory: vi.fn(),
     queryTaxonomyOptions: vi.fn(),

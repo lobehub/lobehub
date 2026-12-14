@@ -176,24 +176,6 @@ export async function persistExtraction(
     );
   }
 
-  const experienceOutput = extraction.outputs.experience;
-  if (experienceOutput?.error) {
-    appendError(LayersEnum.Experience, 'extract', experienceOutput.error);
-  }
-  if (experienceOutput?.data) {
-    await persistWithSpan(LayersEnum.Experience, () =>
-      ctx.persistExperienceMemories(
-        job,
-        messageIds,
-        experienceOutput.data,
-        runtimes.embeddings,
-        memoryServiceConfig.modelConfig.embeddingsModel,
-        memoryServiceConfig.embeddingContextLimit,
-        db,
-      ),
-    );
-  }
-
   const preferenceOutput = extraction.outputs.preference;
   if (preferenceOutput?.error) {
     appendError(LayersEnum.Preference, 'extract', preferenceOutput.error);

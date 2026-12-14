@@ -51,6 +51,7 @@ describe('MemoryExtractionService session affinity', () => {
         sessions.push(new Headers(init?.headers).get('x-opencode-session'));
         const body = JSON.parse(String(init?.body));
         const schemaName = body.response_format.json_schema.name;
+        // Models may still answer the retired experience layer; the gatekeeper schema drops it.
         const result =
           schemaName === 'gatekeeper_decision'
             ? Object.fromEntries(
@@ -85,13 +86,13 @@ describe('MemoryExtractionService session affinity', () => {
         taskId: 'memory-task',
         topicId,
       });
-      expect(result?.layers).toHaveLength(5);
-      expect(Object.values(result!.processedErrorsCount)).toEqual([0, 0, 0, 0, 0]);
+      expect(result?.layers).toHaveLength(4);
+      expect(Object.values(result!.processedErrorsCount)).toEqual([0, 0, 0, 0]);
     }
 
     expect(sessions).toEqual([
-      ...Array.from({ length: 12 }).fill('topic-1'),
-      ...Array.from({ length: 6 }).fill('topic-2'),
+      ...Array.from({ length: 10 }).fill('topic-1'),
+      ...Array.from({ length: 5 }).fill('topic-2'),
     ]);
   });
 
@@ -102,14 +103,14 @@ describe('MemoryExtractionService session affinity', () => {
         createJob(sourceId, MemorySourceType.BenchmarkLocomo),
         createOptions(),
       );
-      expect(result?.layers).toHaveLength(5);
+      expect(result?.layers).toHaveLength(4);
     }
 
-    expect(sessions).toHaveLength(12);
+    expect(sessions).toHaveLength(10);
     expect(sessions[0]).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
-    expect(sessions.slice(0, 6)).toEqual(Array.from({ length: 6 }).fill(sessions[0]));
-    expect(sessions.slice(6)).toEqual(Array.from({ length: 6 }).fill(sessions[6]));
-    expect(sessions[0]).not.toBe(sessions[6]);
+    expect(sessions.slice(0, 5)).toEqual(Array.from({ length: 5 }).fill(sessions[0]));
+    expect(sessions.slice(5)).toEqual(Array.from({ length: 5 }).fill(sessions[5]));
+    expect(sessions[0]).not.toBe(sessions[5]);
   });
 
   it('reuses an explicit task ID across repeated invocations with fresh runtimes', async () => {
@@ -120,6 +121,6 @@ describe('MemoryExtractionService session affinity', () => {
       });
     }
 
-    expect(sessions).toEqual(Array.from({ length: 12 }).fill('extraction-task-1'));
+    expect(sessions).toEqual(Array.from({ length: 10 }).fill('extraction-task-1'));
   });
 });
