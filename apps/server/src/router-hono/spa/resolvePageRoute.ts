@@ -27,6 +27,8 @@ export const toSafeLocale = (locale: string | undefined): Locales =>
 const isUnder = (pathname: string, route: string) =>
   pathname === route || pathname.startsWith(`${route}/`);
 
+const DESKTOP_ONLY_ROUTES = ['/share', '/acceptance', '/u'];
+
 const isAuthSpaRoute = (pathname: string) =>
   authSpaRoutes.some((route) => isUnder(pathname, route));
 
@@ -71,7 +73,9 @@ export const resolvePageRoute = (url: URL, headers: Headers): PageRoute => {
   const explicit = url.searchParams.get('hl') || undefined;
   const cookieLocale = readCookie(headers.get('cookie'), LOBE_LOCALE_COOKIE);
   const locale = toSafeLocale(explicit || cookieLocale || parseBrowserLanguage(headers));
-  const isMobile = new UAParser(headers.get('user-agent') || '').getDevice().type === 'mobile';
+  const isMobile =
+    !DESKTOP_ONLY_ROUTES.some((route) => isUnder(url.pathname, route)) &&
+    new UAParser(headers.get('user-agent') || '').getDevice().type === 'mobile';
   const persistLocale = explicit && !cookieLocale ? toSafeLocale(explicit) : undefined;
 
   return {

@@ -136,6 +136,49 @@ describe('SPA entry', () => {
     },
   );
 
+  it.each([
+    '/cron/nope',
+    '/mcp/foo',
+    '/.well-known/openid-configuration',
+    '/.well-known/oauth-authorization-server',
+  ])('answers the unknown backend path %s with 404 and no session lookup', async (pathname) => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(null);
+
+    const response = await app.request(pathname);
+
+    expect(response.status).toBe(404);
+    expect(auth.api.getSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '/sw.js',
+    '/favicon-missing.png',
+    '/_spa/assets/does-not-exist.js',
+    '/_spa-share/assets/gone.css',
+    '/_spa/missing',
+  ])('answers the missing asset %s with 404 instead of a page', async (pathname) => {
+    signedIn();
+
+    const response = await app.request(pathname);
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get('content-type') ?? '').not.toContain('text/html');
+  });
+
+  it('answers a request that does not accept HTML with 404 instead of a sign-in redirect', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(null);
+
+    const json = await app.request('/agent', { headers: { accept: 'application/json' } });
+    const navigation = await app.request('/agent', {
+      headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
+    });
+    const anything = await app.request('/agent', { headers: { accept: '*/*' } });
+
+    expect(json.status).toBe(404);
+    expect(navigation.status).toBe(302);
+    expect(anything.status).toBe(302);
+  });
+
   it('remembers an explicit hl for a browser without a locale cookie', async () => {
     signedIn();
 

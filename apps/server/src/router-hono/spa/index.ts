@@ -1,10 +1,7 @@
-import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable } from 'node:stream';
 
 import { Hono } from 'hono';
-import { getMimeType, mimes } from 'hono/utils/mime';
 
 import { auth } from '@/auth';
 import { LOBE_LOCALE_COOKIE } from '@/const/locale';
@@ -18,6 +15,7 @@ import { honoExtensions } from '@/server/router-hono/extensions';
 import { buildSignInRedirect } from '@/server/router-hono/signInRedirect';
 import { APP_SIGN_IN_PAGE_PATHS } from '@/utils/oidcAppSignIn';
 
+import { compressResponse, type PublicFile, servePublicFile } from './publicFile';
 import { type PageRoute, resolvePageRoute } from './resolvePageRoute';
 
 const PUBLIC_PAGE_PATTERNS = [
@@ -45,16 +43,10 @@ export const isPublicPage = (pathname: string) =>
     pattern.test(pathname),
   );
 
-const PUBLIC_FILE_MIMES = {
-  ...mimes,
-  md: 'text/markdown; charset=utf-8',
-  webmanifest: 'application/manifest+json',
-};
-
 const publicDir = () =>
   path.resolve(process.env.LOBE_PUBLIC_DIR || path.join(process.cwd(), 'public'));
 
-const resolvePublicFile = async (pathname: string) => {
+const resolvePublicFile = async (pathname: string): Promise<PublicFile | undefined> => {
   let decoded: string;
   try {
     decoded = decodeURIComponent(pathname);
@@ -65,7 +57,7 @@ const resolvePublicFile = async (pathname: string) => {
   const filePath = path.resolve(root, `.${decoded}`);
   if (!filePath.startsWith(`${root}${path.sep}`)) return;
   const stats = await stat(filePath).catch(() => undefined);
-  return stats?.isFile() ? { filePath, size: stats.size } : undefined;
+  return stats?.isFile() ? { filePath, mtimeMs: stats.mtimeMs, size: stats.size } : undefined;
 };
 
 const renderShell = (route: PageRoute) => {
@@ -95,10 +87,22 @@ const BACKEND_PREFIXES = [
   '/f',
   '/market',
   '/artboard-files',
+  '/cron',
+  '/mcp',
+  '/.well-known',
 ];
 
 const isBackendPath = (pathname: string) =>
   BACKEND_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+
+const STATIC_FILE_EXTENSION =
+  /\.(?:avif|css|gif|ico|jpe?g|js|json|map|md|mjs|mp4|otf|png|svg|ttf|txt|wasm|webm|webmanifest|webp|woff2?|xml)$/i;
+
+const isMissingAsset = (pathname: string) =>
+  /^\/_spa[^/]*\//.test(pathname) || STATIC_FILE_EXTENSION.test(pathname);
+
+const acceptsHtml = (accept: string | undefined) =>
+  !accept || accept.includes('text/html') || accept.includes('*/*');
 
 const app = new Hono();
 
@@ -111,21 +115,15 @@ app.on(['GET', 'HEAD'], '*', async (c) => {
     (url.pathname.startsWith('/app-images/')
       ? await resolvePublicFile(`/static${url.pathname}`)
       : undefined);
-  if (file) {
-    const body =
-      c.req.method === 'HEAD'
-        ? null
-        : (Readable.toWeb(createReadStream(file.filePath)) as ReadableStream<Uint8Array>);
+  if (file) return servePublicFile(c.req.raw, file, url.pathname);
 
-    return new Response(body, {
-      headers: {
-        'content-length': String(file.size),
-        'content-type': getMimeType(file.filePath, PUBLIC_FILE_MIMES) || 'application/octet-stream',
-      },
-    });
+  if (
+    isBackendPath(url.pathname) ||
+    isMissingAsset(url.pathname) ||
+    !acceptsHtml(c.req.header('accept'))
+  ) {
+    return c.notFound();
   }
-
-  if (isBackendPath(url.pathname)) return c.notFound();
 
   const route = resolvePageRoute(url, c.req.raw.headers);
 
@@ -143,7 +141,7 @@ app.on(['GET', 'HEAD'], '*', async (c) => {
     );
   }
 
-  return response;
+  return compressResponse(c.req.raw, response);
 });
 
 export default app;

@@ -91,4 +91,31 @@ describe('resolvePageRoute', () => {
   it('never trusts an invalid locale inside a gateway prefix', () => {
     expect(resolve('/spa/..%2Fapi__0/agent').locale).toBe('en-US');
   });
+
+  it.each(['/share/t/topic-1', '/acceptance/acc-1', '/u/someone', '/u'])(
+    'keeps %s on the desktop bundle for a phone',
+    (pathname) => {
+      const route = resolvePageRoute(
+        new URL(`https://app.example.com${pathname}`),
+        new Headers({
+          'user-agent':
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148',
+        }),
+      );
+
+      expect(route.isMobile).toBe(false);
+    },
+  );
+
+  it('still gives other pages the mobile bundle on a phone', () => {
+    const route = resolvePageRoute(
+      new URL('https://app.example.com/user/someone'),
+      new Headers({
+        'user-agent':
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148',
+      }),
+    );
+
+    expect(route.isMobile).toBe(true);
+  });
 });
