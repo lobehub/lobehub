@@ -42,7 +42,19 @@ interface MagpieModelCard {
   /** A model thinks when it has levels, or says so. */
   reasoning?: boolean;
   reasoning_levels?: string[];
+  /**
+   * OpenRouter-shaped list of request fields the model accepts. Magpie sets
+   * `tools` (and `tool_choice`) on every chat model, including a routing
+   * group whose id is the user's own name.
+   */
+  supported_parameters?: string[];
   supported_reasoning_levels?: { effort: string }[];
+  /**
+   * models.dev-shaped flag that the model takes tools. Magpie sets this on
+   * every chat model so a client that cannot match a routing group by id
+   * still offers tools.
+   */
+  tool_call?: boolean;
 }
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:3425';
@@ -107,11 +119,27 @@ const findKnownModel = (
 ): any | undefined => byId.get(id) ?? index.get(magpieModelKey(id));
 
 /**
+ * Whether magpie says this chat model takes tools.
+ *
+ * Magpie marks every chat model — including a user-named routing group — with
+ * `tool_call: true` and `supported_parameters` containing `tools`. Without
+ * that, a group whose name never matches model-bank would leave
+ * `functionCall` unknown and hide the runtime selector.
+ */
+const takesTools = (model: MagpieModelCard): boolean | undefined => {
+  if (model.tool_call === true) return true;
+  if (model.tool_call === false) return false;
+  if (model.supported_parameters?.includes('tools')) return true;
+  return undefined;
+};
+
+/**
  * magpie's own fields for one model, laid over model-bank's.
  *
  * Only what magpie can rewrite is written here, since a field this card hands
- * over wins over model-bank's. Tool calls are left to model-bank alone: magpie's
- * list says nothing of them, and `false` would turn a model's tool calls off.
+ * over wins over model-bank's. Tool calls are merged separately: magpie now
+ * advertises them with `tool_call` / `supported_parameters`, and a `false`
+ * from nowhere else should not turn a model's tool calls off.
  */
 const fromMagpie = (model: MagpieModelCard): Partial<ChatModelCard> => {
   const contextWindow = model.context_length ?? model.max_input_tokens;
@@ -215,14 +243,16 @@ const fetchMagpieModels = async (client: OpenAI): Promise<ChatModelCard[]> => {
   const prepared = rows.map((row) => {
     const known = findKnownModel(row.id, index, byId);
     const card = fromMagpie(row);
+    // Prefer model-bank when it knows the model. For a user-named routing
+    // group that never matches, take magpie's tool_call /
+    // supported_parameters instead of leaving functionCall undefined.
+    const functionCall =
+      known?.abilities?.functionCall !== undefined ? known.abilities.functionCall : takesTools(row);
 
     return {
       id: row.id,
       ...card,
-      // What magpie never says anything about, and only model-bank knows.
-      ...(known?.abilities?.functionCall === undefined
-        ? {}
-        : { functionCall: known.abilities.functionCall }),
+      ...(functionCall === undefined ? {} : { functionCall }),
       // `card.reasoning` is magpie's own answer, so a model it reports as not
       // thinking offers no strength to choose.
       ...knownSettings(known, card.reasoning),
