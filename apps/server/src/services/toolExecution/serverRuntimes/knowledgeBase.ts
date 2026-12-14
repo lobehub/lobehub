@@ -104,8 +104,18 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
         addFilesToKnowledgeBase: async (knowledgeBaseId, ids) => {
           // Same gate as the lambda route: only items the caller can already
           // open may be filed into a library.
+          // A public agent works only with the workspace's shared files, the
+          // same as `documentModel` above; filing would otherwise move the
+          // caller's private file into the library's visibility.
+          const accessibleFiles = {
+            findByIds: async (fileIds: string[]) => {
+              const rows = await fileModel.findByIds(fileIds);
+              if (!workspaceId || agentVisibility !== 'public') return rows;
+              return rows.filter((row) => !row.visibility || row.visibility === 'public');
+            },
+          };
           await assertKnowledgeItemsAccessible(
-            { documentModel, fileModel, serverDB, userId, workspaceId },
+            { documentModel, fileModel: accessibleFiles, serverDB, userId, workspaceId },
             ids,
           );
           try {

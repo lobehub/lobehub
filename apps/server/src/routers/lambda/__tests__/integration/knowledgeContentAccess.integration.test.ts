@@ -854,6 +854,55 @@ describe('knowledge base tool addFiles', () => {
     expect(await linkedFileIds('content-kb-outsider')).toEqual([]);
   });
 
+  it("keeps a public agent from filing the caller's private workspace file", async () => {
+    const workspaceId = 'content-workspace';
+    await db.insert(schema.knowledgeBases).values({
+      id: 'content-kb-ws-shared',
+      name: 'Shared library',
+      userId: owner,
+      visibility: 'public',
+      workspaceId,
+    });
+    await db.insert(schema.files).values(
+      [
+        { id: 'file_content_ws_private', visibility: 'private' as const },
+        { id: 'file_content_ws_shared', visibility: 'public' as const },
+      ].map((file) => ({
+        ...file,
+        fileType: 'text/plain',
+        name: `${file.id}.txt`,
+        size: 10,
+        url: `storage/${file.id}`,
+        userId: owner,
+        workspaceId,
+      })),
+    );
+    const runtime = (await knowledgeBaseRuntime.factory({
+      agentVisibility: 'public',
+      serverDB: db,
+      userId: owner,
+      workspaceId,
+    } as any)) as any;
+
+    const denied = await runtime.addFiles({
+      fileIds: ['file_content_ws_private'],
+      knowledgeBaseId: 'content-kb-ws-shared',
+    });
+    expect(denied.success).toBe(false);
+    const [privateFile] = await db
+      .select({ visibility: schema.files.visibility })
+      .from(schema.files)
+      .where(eq(schema.files.id, 'file_content_ws_private'));
+    expect(privateFile.visibility).toBe('private');
+
+    const allowed = await runtime.addFiles({
+      fileIds: ['file_content_ws_shared'],
+      knowledgeBaseId: 'content-kb-ws-shared',
+    });
+    expect(allowed.success).toBe(true);
+    expect(await linkedFileIds('content-kb-ws-shared')).toEqual(['file_content_ws_shared']);
+  });
+
   it("still files the caller's own items", async () => {
     const result = await (
       await runtimeFor(owner)
