@@ -1,3 +1,5 @@
+import { register } from '@lobechat/observability-otel/node';
+
 import { version } from '../../../../package.json';
 import { installFetchDataCache } from '../utils/fetchDataCache';
 
@@ -44,6 +46,5 @@ export const bootstrapServer = async (
 
   if (registerTelemetry) return registerTelemetry();
 
-  const { register } = await import('@lobechat/observability-otel/node');
   register({ version });
 };
