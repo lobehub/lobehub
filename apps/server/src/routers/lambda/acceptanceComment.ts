@@ -655,6 +655,13 @@ export const acceptanceCommentRouter = router({
           code: 'FORBIDDEN',
           message: 'Only the creator or a workspace member with edit access can answer this',
         });
+      // A grant is someone else's yes. A decider who asked for themselves waits
+      // for another decider like any requester; they may still withdraw it.
+      if (input.decision === 'grant' && comment.authorUserId === ctx.userId)
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'Another decider has to answer your own request',
+        });
 
       const transition = ACCESS_TRANSITIONS[input.decision];
       const current = comment.metadata?.accessRequest;

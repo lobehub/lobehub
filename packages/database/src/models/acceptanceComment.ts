@@ -436,7 +436,11 @@ export class AcceptanceCommentModel {
     return row;
   };
 
-  /** Whether a decider has granted this person `permission` on this acceptance. */
+  /**
+   * Whether a decider has granted this person `permission` on this acceptance.
+   * A grant the requester answered themselves does not count: the yes has to
+   * come from someone else.
+   */
   hasAccessGrant = async (
     acceptanceId: string,
     userId: string,
@@ -444,7 +448,11 @@ export class AcceptanceCommentModel {
   ) => {
     const request = (await this.findLatestAccessRequest(acceptanceId, userId))?.metadata
       ?.accessRequest;
-    return request?.status === 'granted' && request.permission === permission;
+    return (
+      request?.status === 'granted' &&
+      request.permission === permission &&
+      request.decidedByUserId !== userId
+    );
   };
 
   /**

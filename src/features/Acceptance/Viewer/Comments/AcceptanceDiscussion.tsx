@@ -261,7 +261,7 @@ const AcceptanceDiscussion = memo<{ onOpenChecks?: () => void }>(({ onOpenChecks
         >
           <AccessRequestEntry
             at={entry.at}
-            canManage={canManageAccess}
+            canManage={canManageAccess && entry.request.authorUserId !== viewerId}
             request={entry.request}
             onAnswer={answerAccessRequest}
           />

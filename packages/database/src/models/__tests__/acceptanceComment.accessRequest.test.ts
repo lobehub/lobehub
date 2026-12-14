@@ -121,6 +121,17 @@ describe('AcceptanceCommentModel · access requests', () => {
     it('stays false when nobody asked', async () => {
       expect(await model.hasAccessGrant(acceptanceId, otherReviewer, 'collaborate')).toBe(false);
     });
+
+    it('does not count a grant the requester answered themselves', async () => {
+      const { comment } = await askForAccess(reviewer);
+      await model.answerAccessRequest(comment.id, 'pending', {
+        decidedByUserId: reviewer,
+        permission: 'collaborate',
+        status: 'granted',
+      });
+
+      expect(await model.hasAccessGrant(acceptanceId, reviewer, 'collaborate')).toBe(false);
+    });
   });
 
   describe('answerAccessRequest', () => {
