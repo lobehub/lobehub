@@ -1,6 +1,10 @@
 import { claudeCodeAgentEnvPicksLogin } from '@lobechat/heterogeneous-agents/quota';
 import type { ExecAgentResult } from '@lobechat/types';
-import { ChatErrorType, getWorkingDirSessionPath } from '@lobechat/types';
+import {
+  ChatErrorType,
+  DEVICE_LOGIN_RUN_ACCOUNT_ID,
+  getWorkingDirSessionPath,
+} from '@lobechat/types';
 import debug from 'debug';
 
 import type { AccountPoolAssignment, AccountPoolRunFailure } from '@/business/server/accountPool';
@@ -482,7 +486,8 @@ export const dispatchToCliDevice = async (
             topicId,
             topicModel: deps.topicModel,
           });
-          planPurchaseId = accountId;
+          // An explicit choice of the device's own login names no plan to describe or skip.
+          planPurchaseId = accountId === DEVICE_LOGIN_RUN_ACCOUNT_ID ? undefined : accountId;
           return resolveDeviceAgentRunCredential({
             ...scope,
             ...(accountId ? { accountId } : {}),
