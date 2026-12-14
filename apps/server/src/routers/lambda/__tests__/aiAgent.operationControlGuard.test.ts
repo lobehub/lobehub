@@ -226,6 +226,19 @@ describe('aiAgentRouter operation control guard', () => {
       expect(mockInterruptTask).not.toHaveBeenCalled();
     });
 
+    // A runtime read that failed must not read as "nobody owns this id".
+    it('refuses the stop when the runtime owner cannot be read', async () => {
+      mockRuntimeMetadata.mockRejectedValue(new Error('redis down'));
+
+      await expect(
+        callerFor(otherUserId).interruptTask({ operationId: 'op-runtime-unreadable' }),
+      ).rejects.toThrow();
+      expect(mockInterruptTask).not.toHaveBeenCalled();
+      expect(mockRuntimeMetadata).toHaveBeenCalledWith('op-runtime-unreadable', {
+        throwOnError: true,
+      });
+    });
+
     it('leaves an id nobody owns to the runtime, as before (stop only)', async () => {
       await callerFor(otherUserId).interruptTask({ operationId: 'op-unknown' });
 

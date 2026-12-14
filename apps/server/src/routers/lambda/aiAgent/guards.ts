@@ -97,9 +97,11 @@ const operationNotFound = () =>
  * The initial operation insert is non-fatal, so a live run may only exist in
  * runtime metadata; its starter is then the only one allowed. An id known to
  * neither side is left to the endpoint only for a stop (`requireKnownOperation`
- * unset): stopping nothing is harmless and keeps retried stops idempotent.
- * Resume and start queue work that runs later, and a runtime metadata read
- * that failed also returns nothing, so they fail closed instead.
+ * unset): stopping nothing is harmless, keeps retried stops idempotent, and
+ * still reaches a device-hosted run whose row insert failed (those keep no
+ * runtime metadata). Resume and start queue work that runs later, so they fail
+ * closed instead. A runtime read that fails is an error for every caller,
+ * never an unknown id.
  * Everything else resolves as NOT_FOUND so the endpoint does not confirm
  * which ids exist.
  *
@@ -141,7 +143,11 @@ export const assertCanControlOperation = async (params: {
     return;
   }
 
-  const metadata = await createAgentStateManager().getOperationMetadata(operationId);
+  // A failed runtime read throws instead of reading as "unknown id": an
+  // unknown id may pass through to a stop, a lookup that failed may not.
+  const metadata = await createAgentStateManager().getOperationMetadata(operationId, {
+    throwOnError: true,
+  });
   if (metadata?.streamOwnerUserId) throw operationNotFound();
   if (!metadata?.userId) {
     if (requireKnownOperation) throw operationNotFound();
