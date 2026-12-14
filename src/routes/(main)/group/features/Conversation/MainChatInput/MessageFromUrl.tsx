@@ -6,19 +6,26 @@ import { useParams, useSearchParams } from 'react-router';
 import { useConversationStore } from '@/features/Conversation';
 import { useConversationResourceAccess } from '@/features/Conversation/hooks/useConversationResourceAccess';
 import { isOnRouteTopic } from '@/features/Conversation/utils/isOnRouteTopic';
+import {
+  consumeUrlMessageSend,
+  isUrlMessageSendRequested,
+} from '@/features/Conversation/utils/urlMessageSend';
 import { usePermission } from '@/hooks/usePermission';
 
 /**
  * MessageFromUrl
  *
- * Handles sending messages from URL query parameters.
- * Uses ConversationStore for input and send operations.
+ * Handles `?message=` on a group conversation URL. A message the app opened
+ * itself (see `buildSendMessagePath`) is sent; any other link only fills the
+ * composer and waits for the user.
  */
 const MessageFromUrl = () => {
-  const [sendMessage, agentId, topicId] = useConversationStore((s) => [
+  const [sendMessage, agentId, topicId, editor, updateInputMessage] = useConversationStore((s) => [
     s.sendMessage,
     s.context.agentId,
     s.context.topicId,
+    s.editor,
+    s.updateInputMessage,
   ]);
   const { topicId: routeTopicId } = useParams<{ topicId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -47,6 +54,10 @@ const MessageFromUrl = () => {
     if (!canCreate) return;
     if (isAccessLoading) return;
 
+    const shouldSend = isUrlMessageSendRequested(message);
+    // A message that only fills the composer needs the editor mounted.
+    if (!shouldSend && canUseResource && !editor) return;
+
     hasProcessedRef.current = true;
 
     // Use functional update to safely remove message param without affecting other params
@@ -59,15 +70,28 @@ const MessageFromUrl = () => {
       { replace: true },
     );
 
+    consumeUrlMessageSend(message);
+
     // View-only: consume the param (so it doesn't linger in the URL) but never send.
     if (!canUseResource) return;
 
-    // Send the message
-    sendMessage({ message });
+    if (shouldSend) {
+      sendMessage({ message });
+      return;
+    }
+
+    if (!editor) return;
+    // setDocument alone does not fire the change handler that keeps
+    // inputMessage in sync, so Send would stay disabled without the update.
+    editor.setDocument('markdown', message);
+    updateInputMessage(message);
+    editor.focus();
   }, [
     searchParams,
     setSearchParams,
     sendMessage,
+    editor,
+    updateInputMessage,
     agentId,
     canCreate,
     canUseResource,
