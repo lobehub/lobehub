@@ -644,15 +644,16 @@ export class MessagePluginStore extends MessageScope {
    * `tool_call_id` is provider-supplied and not unique, so the match is held to
    * the same scope `updateToolMessage` writes in: the plugin row's
    * user/workspace plus the message ownership (live topic, share-visitor
-   * exclusion). A reused id outside it must never resolve here. Inside the scope, a row whose `state` carries `preferStateKey` wins
-   * over one that does not — e.g. the parked `asyncShell` placeholder over an
-   * unrelated earlier call with the same id — and the newest message breaks ties.
+   * exclusion). A reused id outside it must never resolve here. Inside the
+   * scope the id can still repeat, so a caller that needs one specific call
+   * narrows it with `stateContains` (JSONB containment on `state`, e.g. the
+   * operation that parked the row); the newest message breaks any tie.
    */
   findMessagePluginByToolCallId = async (
     toolCallId: string,
-    options: { preferStateKey?: string } = {},
+    options: { stateContains?: Record<string, unknown> } = {},
   ): Promise<Pick<MessagePluginItem, 'id' | 'state' | 'toolCallId'> | undefined> => {
-    const { preferStateKey } = options;
+    const { stateContains } = options;
 
     const [row] = await this.db
       .select({
@@ -665,14 +666,16 @@ export class MessagePluginStore extends MessageScope {
       // Both scopes, the way `updateToolMessage` writes: a row it cannot match
       // (another topic owner, a share-visitor turn) must not be returned here.
       .where(
-        and(eq(messagePlugins.toolCallId, toolCallId), this.pluginsOwnership(), this.ownership()),
+        and(
+          eq(messagePlugins.toolCallId, toolCallId),
+          this.pluginsOwnership(),
+          this.ownership(),
+          stateContains
+            ? sql`${messagePlugins.state} @> ${JSON.stringify(stateContains)}::jsonb`
+            : undefined,
+        ),
       )
-      .orderBy(
-        ...(preferStateKey
-          ? [desc(sql<boolean>`(${messagePlugins.state} -> ${preferStateKey}) is not null`)]
-          : []),
-        desc(messages.createdAt),
-      )
+      .orderBy(desc(messages.createdAt))
       .limit(1);
 
     if (!row) return undefined;

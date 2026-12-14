@@ -102,9 +102,10 @@ describe('completeDeferredShell', () => {
     expect(updateToolMessage).not.toHaveBeenCalled();
   });
 
-  it('falls back to a scoped call-id lookup before the pause persists', async () => {
-    // `tool_call_id` is not unique: an unscoped lookup could pick another
-    // user's row, miss on the scoped backfill and drop this answer as gone.
+  it('before the pause persists, only accepts a row this operation parked', async () => {
+    // `tool_call_id` can repeat even within one scope: another live parked
+    // shell's placeholder must never take this answer, so the fallback is
+    // narrowed to rows that record this operation.
     const { deps, findMessagePluginByToolCallId } = buildDeps();
 
     await completeDeferredShell(deps, {
@@ -113,7 +114,7 @@ describe('completeDeferredShell', () => {
     });
 
     expect(findMessagePluginByToolCallId).toHaveBeenCalledWith('call_1', {
-      preferStateKey: 'asyncShell',
+      stateContains: { asyncShell: { operationId: 'op_1' } },
     });
   });
 

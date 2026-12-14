@@ -261,14 +261,14 @@ describe('MessageModel.findMessagePluginByToolCallId', () => {
     });
 
     await expect(
-      messageModel.findMessagePluginByToolCallId('call-shared', { preferStateKey: 'asyncShell' }),
+      messageModel.findMessagePluginByToolCallId('call-shared'),
     ).resolves.toBeUndefined();
 
     await seedToolMessage({ id: 'plug-by-tc-own', toolCallId: 'call-shared' });
 
-    await expect(
-      messageModel.findMessagePluginByToolCallId('call-shared', { preferStateKey: 'asyncShell' }),
-    ).resolves.toMatchObject({ id: 'plug-by-tc-own' });
+    await expect(messageModel.findMessagePluginByToolCallId('call-shared')).resolves.toMatchObject({
+      id: 'plug-by-tc-own',
+    });
   });
 
   it('skips a share-visitor row the backfill could not write', async () => {
@@ -288,31 +288,39 @@ describe('MessageModel.findMessagePluginByToolCallId', () => {
     });
 
     await expect(
-      messageModel.findMessagePluginByToolCallId('call-visitor-reuse', {
-        preferStateKey: 'asyncShell',
-      }),
+      messageModel.findMessagePluginByToolCallId('call-visitor-reuse'),
     ).resolves.toMatchObject({ id: 'plug-by-tc-creator' });
   });
 
-  it('prefers the row carrying the requested state key over a newer one without it', async () => {
+  it('narrows a reused id to the row whose state contains the given fields', async () => {
+    // Two live parked shells in one scope share a provider id; only the
+    // operation recorded on the row tells them apart.
     await seedToolMessage({
       createdAt: new Date('2026-10-01T00:00:00Z'),
-      id: 'plug-by-tc-parked',
-      state: { asyncShell: { commandId: 'sh-1' } },
+      id: 'plug-by-tc-op-a',
+      state: { asyncShell: { commandId: 'sh-a', operationId: 'op-a' }, status: 'pending' },
       toolCallId: 'call-reused',
     });
     await seedToolMessage({
       createdAt: new Date('2026-10-02T00:00:00Z'),
-      id: 'plug-by-tc-newer',
+      id: 'plug-by-tc-op-b',
+      state: { asyncShell: { commandId: 'sh-b', operationId: 'op-b' }, status: 'pending' },
       toolCallId: 'call-reused',
     });
 
     await expect(
-      messageModel.findMessagePluginByToolCallId('call-reused', { preferStateKey: 'asyncShell' }),
-    ).resolves.toMatchObject({ id: 'plug-by-tc-parked' });
-    // Without a preference the newest row wins.
+      messageModel.findMessagePluginByToolCallId('call-reused', {
+        stateContains: { asyncShell: { operationId: 'op-a' } },
+      }),
+    ).resolves.toMatchObject({ id: 'plug-by-tc-op-a' });
+    await expect(
+      messageModel.findMessagePluginByToolCallId('call-reused', {
+        stateContains: { asyncShell: { operationId: 'op-unknown' } },
+      }),
+    ).resolves.toBeUndefined();
+    // Without a narrowing the newest row wins.
     await expect(messageModel.findMessagePluginByToolCallId('call-reused')).resolves.toMatchObject({
-      id: 'plug-by-tc-newer',
+      id: 'plug-by-tc-op-b',
     });
   });
 });

@@ -89,6 +89,8 @@ interface AsyncShellPluginState {
       workspaceId?: string;
     };
     commandId?: string;
+    /** The run that parked on this row (absent on rows parked before it was recorded). */
+    operationId?: string;
     startedAt?: string;
     timeoutMs?: number;
   };
@@ -188,10 +190,13 @@ const findPlaceholder = async (
   const { attempts, intervalMs } = deps.placeholderWait ?? PLACEHOLDER_WAIT;
 
   for (let attempt = 0; ; attempt++) {
-    // Before the pause persists, fall back to the call id: scoped to the run's
-    // user/workspace, the parked (`asyncShell`) row first, then the newest.
+    // Before the pause persists, fall back to the call id — but only to a row
+    // this operation parked: the id can repeat even within one scope, and
+    // another live shell's placeholder must never take this answer. Until it
+    // shows up the caller keeps the result (`placeholder_missing` → resend),
+    // by which time the pause has usually persisted.
     const plugin = await deps.messageModel.findMessagePluginByToolCallId(toolCallId, {
-      preferStateKey: 'asyncShell',
+      stateContains: { asyncShell: { operationId } },
     });
     if (plugin) return { found: true, plugin };
     if (attempt >= attempts) return { found: false, reason: 'placeholder_missing' };
