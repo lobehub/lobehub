@@ -8,6 +8,7 @@ import {
   compileRouteTrees,
   fileRoutes,
   matchRoute,
+  routePathOf,
 } from './fileRoutes';
 
 const echo =
@@ -136,5 +137,14 @@ describe('compileRouteTrees', () => {
     expect((await (await treeApp.request('/oidc/consent')).json()).name).toBe('oss-consent');
     expect((await (await treeApp.request('/oidc/auth')).json()).name).toBe('cloud-catch-all');
     expect((await (await treeApp.request('/cron/reset')).json()).name).toBe('cloud-cron');
+  });
+});
+
+describe('routePathOf', () => {
+  it('serves the well-known directory at /.well-known, which bundler globs never enter', () => {
+    expect(routePathOf('/root/well-known/oauth-protected-resource/mcp/route.ts', '/root')).toBe(
+      '/.well-known/oauth-protected-resource/mcp',
+    );
+    expect(routePathOf('/root/api/well-known/route.ts', '/root')).toBe('/api/well-known');
   });
 });

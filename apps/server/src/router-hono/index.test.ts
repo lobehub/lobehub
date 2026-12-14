@@ -20,7 +20,7 @@ vi.mock('./webhooks', () => ({
 vi.mock('../routeHandlers/api/version/route', () => ({
   GET: () => new Response('version'),
 }));
-vi.mock('../routeHandlers/.well-known/oauth-protected-resource/api/v1/route', () => ({
+vi.mock('../routeHandlers/well-known/oauth-protected-resource/api/v1/route', () => ({
   GET: () => new Response('protected-resource'),
 }));
 vi.mock('./spa', async () => {

@@ -96,8 +96,13 @@ export const matchRoute = (segments: Segment[], pathname: string): RouteParams |
   return parts.length === segments.length ? params : undefined;
 };
 
+// The bundler's import.meta.glob never descends into dot directories, so the handlers for
+// /.well-known/* live under well-known/.
 export const routePathOf = (file: string, rootPrefix: string) =>
-  file.slice(rootPrefix.length).replace(/\/route\.ts$/, '') || '/';
+  file
+    .slice(rootPrefix.length)
+    .replace(/\/route\.ts$/, '')
+    .replace(/^\/well-known(?=\/|$)/, '/.well-known') || '/';
 
 export interface RouteModuleTree {
   modules: Record<string, RouteModuleSource>;

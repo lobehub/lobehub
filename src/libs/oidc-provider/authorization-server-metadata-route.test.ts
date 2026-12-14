@@ -12,7 +12,7 @@ vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.lobehub.com' } })
 vi.mock('@/envs/auth', () => ({ authEnv: auth }));
 
 const { GET: getAuthorizationServerMetadata } =
-  await import('@/server/routeHandlers/.well-known/oauth-authorization-server/oidc/route');
+  await import('@/server/routeHandlers/well-known/oauth-authorization-server/oidc/route');
 
 const DISCOVERY = {
   authorization_endpoint: 'https://app.lobehub.com/oidc/auth',
