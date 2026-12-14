@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { betterAuth } from 'better-auth';
 import { memoryAdapter } from 'better-auth/adapters/memory';
-import { type BetterAuthPlugin } from 'better-auth/types';
+import { hashPassword, verifyPassword } from 'better-auth/crypto';
+import { type BetterAuthOptions, type BetterAuthPlugin } from 'better-auth/types';
 import { describe, expect, it, vi } from 'vitest';
 
 import { resetPasswordEmailBinding } from './reset-password-email-binding';
@@ -33,22 +34,42 @@ const createMemoryStorage = () => {
  * test runs Better Auth's own token and email-change flows instead of asserting hook wiring.
  */
 const createAuth = ({
+  databaseHooks,
+  onHashPassword,
   plugins = [resetPasswordEmailBinding()],
   secondaryStorage = false,
-}: { plugins?: BetterAuthPlugin[]; secondaryStorage?: boolean } = {}) => {
+}: {
+  databaseHooks?: BetterAuthOptions['databaseHooks'];
+  /** Runs while Better Auth hashes a password, i.e. between the reset checks and the write. */
+  onHashPassword?: () => Promise<void>;
+  plugins?: BetterAuthPlugin[];
+  secondaryStorage?: boolean;
+} = {}) => {
   const db: Record<string, any[]> = { account: [], session: [], user: [], verification: [] };
   const resetTokens: string[] = [];
+  const resetRecipients: string[] = [];
   const verificationUrls: string[] = [];
 
   const auth = betterAuth({
     baseURL: BASE_URL,
     database: memoryAdapter(db),
+    databaseHooks,
     emailAndPassword: {
       enabled: true,
+      password: {
+        hash: async (password) => {
+          await onHashPassword?.();
+          return hashPassword(password);
+        },
+        verify: verifyPassword,
+      },
       revokeSessionsOnPasswordReset: true,
-      sendResetPassword: vi.fn(async ({ token }: { token: string }) => {
-        resetTokens.push(token);
-      }),
+      sendResetPassword: vi.fn(
+        async ({ token, user }: { token: string; user: { email: string } }) => {
+          resetTokens.push(token);
+          resetRecipients.push(user.email);
+        },
+      ),
     },
     emailVerification: {
       sendVerificationEmail: vi.fn(async ({ url }: { url: string }) => {
@@ -61,7 +82,7 @@ const createAuth = ({
     user: { changeEmail: { enabled: true } },
   });
 
-  return { auth, db, resetTokens, verificationUrls };
+  return { auth, db, resetRecipients, resetTokens, verificationUrls };
 };
 
 type TestAuth = ReturnType<typeof createAuth>;
@@ -99,6 +120,12 @@ const changeEmail = async (
 
 const resetPassword = ({ auth }: TestAuth, token: string) =>
   auth.api.resetPassword({ body: { newPassword: NEW_PASSWORD, token } });
+
+/** Move the account to another address directly, as a concurrent verified email change would. */
+const setEmail = async ({ auth }: TestAuth, userId: string, email: string) => {
+  const context = await auth.$context;
+  await context.internalAdapter.updateUser(userId, { email });
+};
 
 const signIn = ({ auth }: TestAuth, email: string, password: string) =>
   auth.api.signInEmail({ body: { email, password } });
@@ -151,6 +178,73 @@ describe.each([
     );
 
     expect(response.headers.get('location')).toContain('error=INVALID_TOKEN');
+  });
+
+  it('rejects a stale query token when the body token is an empty string', async () => {
+    const instance = createAuth({ secondaryStorage });
+    const headers = await signUp(instance, 'old@example.com');
+    const token = await requestReset(instance, 'old@example.com');
+    await changeEmail(instance, headers, 'new@example.com');
+
+    await expect(
+      instance.auth.api.resetPassword({
+        body: { newPassword: NEW_PASSWORD, token: '' },
+        query: { token },
+      }),
+    ).rejects.toMatchObject({ body: { code: 'INVALID_TOKEN' } });
+    await expect(signIn(instance, 'new@example.com', PASSWORD)).resolves.toBeTruthy();
+  });
+
+  it('binds the link to the address it is mailed to when the address changes mid-request', async () => {
+    let changed = false;
+    const instance: TestAuth = createAuth({
+      databaseHooks: {
+        verification: {
+          create: {
+            // After Better Auth looked the user up by the old address, before the token is stored.
+            before: async (verification) => {
+              if (changed || !verification.identifier.startsWith('reset-password:')) return;
+              changed = true;
+              await setEmail(instance, verification.value, 'new@example.com');
+            },
+          },
+        },
+      },
+      secondaryStorage,
+    });
+    await signUp(instance, 'old@example.com');
+
+    const token = await requestReset(instance, 'old@example.com');
+
+    expect(instance.resetRecipients.at(-1)).toBe('old@example.com');
+    await expect(resetPassword(instance, token)).rejects.toMatchObject({
+      body: { code: 'INVALID_TOKEN' },
+    });
+    await expect(signIn(instance, 'new@example.com', PASSWORD)).resolves.toBeTruthy();
+  });
+
+  it('rejects the reset when the address changes after the link was checked', async () => {
+    let changeEmailDuringReset = false;
+    let userId = '';
+    const instance: TestAuth = createAuth({
+      onHashPassword: async () => {
+        if (!changeEmailDuringReset) return;
+        changeEmailDuringReset = false;
+        await setEmail(instance, userId, 'new@example.com');
+      },
+      secondaryStorage,
+    });
+    await signUp(instance, 'old@example.com');
+    userId = instance.db.user[0].id;
+    const token = await requestReset(instance, 'old@example.com');
+
+    changeEmailDuringReset = true;
+    await expect(resetPassword(instance, token)).rejects.toMatchObject({
+      body: { code: 'INVALID_TOKEN' },
+    });
+    expect(changeEmailDuringReset).toBe(false);
+    await expect(signIn(instance, 'new@example.com', PASSWORD)).resolves.toBeTruthy();
+    await expect(signIn(instance, 'new@example.com', NEW_PASSWORD)).rejects.toBeTruthy();
   });
 });
 
