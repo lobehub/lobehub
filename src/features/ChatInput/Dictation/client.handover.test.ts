@@ -6,11 +6,16 @@ import { RealtimeDictationClient } from './client';
 import {
   REALTIME_ASR_AUDIO,
   REALTIME_ASR_DEFERRED_LIMITS,
+  REALTIME_ASR_EXTENDED_LIMITS,
   REALTIME_ASR_LIMITS,
   type RealtimeAsrSessionResponse,
 } from './contract';
 import type { DictationEditorAdapter } from './editor';
-import { DICTATION_MAX_DURATION_MS, DICTATION_ROTATION } from './rotation';
+import {
+  DICTATION_EXTENDED_SESSION_MAX_MS,
+  DICTATION_MAX_DURATION_MS,
+  DICTATION_ROTATION,
+} from './rotation';
 
 const TEST_JWT = [
   'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9',
@@ -85,7 +90,7 @@ class FakeSocket {
   }
 }
 
-const createFixture = ({ deferred = true } = {}) => {
+const createFixture = ({ deferred = true, extended = false } = {}) => {
   const sockets: FakeSocket[] = [];
   let sessionCount = 0;
   let onFrame: ((frame: ArrayBuffer) => void) | undefined;
@@ -109,7 +114,7 @@ const createFixture = ({ deferred = true } = {}) => {
     return {
       audio: REALTIME_ASR_AUDIO,
       expiresAt: new Date(Date.now() + 30_000).toISOString(),
-      limits: REALTIME_ASR_LIMITS,
+      limits: extended ? REALTIME_ASR_EXTENDED_LIMITS : REALTIME_ASR_LIMITS,
       protocolVersion: 1,
       sessionId,
       token: TEST_JWT,
@@ -128,13 +133,13 @@ const createFixture = ({ deferred = true } = {}) => {
           ? {
               audio: REALTIME_ASR_AUDIO,
               deferredLimits: REALTIME_ASR_DEFERRED_LIMITS,
-              limits: REALTIME_ASR_LIMITS,
+              limits: extended ? REALTIME_ASR_EXTENDED_LIMITS : REALTIME_ASR_LIMITS,
               protocolVersion: 1,
               type: 'session.accepted',
             }
           : {
               audio: REALTIME_ASR_AUDIO,
-              limits: REALTIME_ASR_LIMITS,
+              limits: extended ? REALTIME_ASR_EXTENDED_LIMITS : REALTIME_ASR_LIMITS,
               protocolVersion: 1,
               type: 'session.ready',
             },
@@ -282,5 +287,32 @@ describe('RealtimeDictationClient session handover', () => {
     await vi.waitFor(() => expect(sockets[0].controls).toContain('session.end'));
     expect(sockets).toHaveLength(1);
     expect(sockets[0].frames).toBeLessThan(REALTIME_ASR_LIMITS.maxFrames);
+  });
+});
+
+describe('RealtimeDictationClient with the 5 minute session profile', () => {
+  it('carries the whole dictation on one session and never relays', async () => {
+    const { client, editor, emitFrames, sockets } = createFixture({ extended: true });
+    await client.start();
+    await vi.waitFor(() =>
+      expect(client.getSnapshot().maxDurationMs).toBe(DICTATION_EXTENDED_SESSION_MAX_MS),
+    );
+
+    emitFrames(DICTATION_ROTATION.hardHandoverFrames + 50);
+    sockets[0].final('a', '一口气说很久。');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sockets).toHaveLength(1);
+    expect(client.getSnapshot().status).toBe('listening');
+
+    emitFrames(
+      DICTATION_ROTATION.extendedSessionFrames - DICTATION_ROTATION.hardHandoverFrames - 50,
+    );
+    await vi.waitFor(() => expect(sockets[0].controls).toContain('session.end'));
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0].frames).toBe(DICTATION_ROTATION.extendedSessionFrames);
+    expect(sockets[0].frames).toBeLessThan(REALTIME_ASR_EXTENDED_LIMITS.maxFrames);
+
+    sockets[0].serverEvent({ forwardedAudioMs: 299_600, type: 'session.completed' });
+    expect(editor.finalize).toHaveBeenCalledWith('一口气说很久。');
   });
 });

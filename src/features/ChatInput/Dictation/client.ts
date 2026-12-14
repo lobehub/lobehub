@@ -9,6 +9,7 @@ import type {
   RealtimeDictationSnapshot,
 } from './contract';
 import {
+  isExtendedLimits,
   parseRealtimeAsrServerEvent,
   REALTIME_ASR_DEFERRED_LIMITS,
   REALTIME_ASR_LIMITS,
@@ -19,6 +20,7 @@ import { BoundedWebSocketFrameQueue } from './frameQueue';
 import { attachDictationLifecycle } from './lifecycle';
 import { DictationPrefetcher } from './prefetch';
 import {
+  DICTATION_EXTENDED_SESSION_MAX_MS,
   DICTATION_MAX_DURATION_MS,
   DICTATION_ROTATION,
   DICTATION_SINGLE_SESSION_MAX_MS,
@@ -416,13 +418,20 @@ export class RealtimeDictationClient {
     }
   };
 
+  /** A Gateway that granted the 5 minute profile carries the whole dictation alone. */
+  #isExtendedSession() {
+    return isExtendedLimits(this.#session?.limits);
+  }
+
   #frameBudget() {
+    if (this.#isExtendedSession()) return DICTATION_ROTATION.extendedSessionFrames;
     return this.#socket && !this.#deferred
       ? DICTATION_ROTATION.singleSessionFrames
       : DICTATION_ROTATION.totalFrames;
   }
 
   #maxDurationMs() {
+    if (this.#isExtendedSession()) return DICTATION_EXTENDED_SESSION_MAX_MS;
     return this.#socket && !this.#deferred
       ? DICTATION_SINGLE_SESSION_MAX_MS
       : DICTATION_MAX_DURATION_MS;
@@ -437,7 +446,14 @@ export class RealtimeDictationClient {
   }
 
   #planHandover() {
-    if (!this.#deferred || this.#handingOver || this.#snapshot.status !== 'listening') return;
+    if (
+      !this.#deferred ||
+      this.#isExtendedSession() ||
+      this.#handingOver ||
+      this.#snapshot.status !== 'listening'
+    ) {
+      return;
+    }
     // The current session can carry the dictation to its end on its own.
     const framesLeft = DICTATION_ROTATION.totalFrames - this.#totalFrames;
     if (DICTATION_ROTATION.hardHandoverFrames - this.#sessionFrames >= framesLeft) return;
@@ -590,7 +606,10 @@ export class RealtimeDictationClient {
 
   #elapsedSincePress() {
     const elapsed = Math.round(this.#now() - (this.#startedAt ?? this.#now()));
-    return Math.min(REALTIME_ASR_LIMITS.maxSessionMs, Math.max(0, elapsed));
+    return Math.min(
+      this.#session?.limits.maxSessionMs ?? REALTIME_ASR_LIMITS.maxSessionMs,
+      Math.max(0, elapsed),
+    );
   }
 
   async #requestMicrophone(runId: number) {
