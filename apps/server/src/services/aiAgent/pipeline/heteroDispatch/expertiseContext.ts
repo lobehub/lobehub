@@ -2,6 +2,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import type { ExpertisePromptDomain, ExpertisePromptLesson } from '@lobechat/prompts';
 import { promptExpertise } from '@lobechat/prompts';
 import { RequestTrigger } from '@lobechat/types';
+import pMap from 'p-map';
 
 import { ExpertiseModel } from '@/database/models/expertise';
 import { UserModel } from '@/database/models/user';
@@ -19,6 +20,9 @@ import type { AgentShareGate } from '../../shareGate';
  * turn.
  */
 export const HETERO_EXPERTISE_MAX_BYTES = 48 * 1024;
+
+/** How many domains' lessons are read at once: an agent may have any number mounted. */
+const LESSON_READ_CONCURRENCY = 5;
 
 const byteLength = (text: string) => Buffer.byteLength(text, 'utf8');
 
@@ -132,11 +136,13 @@ export const buildHeteroExpertiseContext = async (
     const bindings = await expertiseModel.listDomainsForAgent(agentId);
     if (bindings.length === 0) return;
 
-    const domains = await Promise.all(
-      bindings.map(async ({ domain }) => ({
+    const domains = await pMap(
+      bindings,
+      async ({ domain }) => ({
         ...domain,
         lessons: await expertiseModel.listLessons(domain.id),
-      })),
+      }),
+      { concurrency: LESSON_READ_CONCURRENCY },
     );
     const rendered = renderExpertiseWithinBudget(domains);
     if (!rendered) {
