@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from 'hono';
 
 import { auth } from '@/auth';
+import { honoExtensions } from '@/server/router-hono/extensions';
 import { buildSignInRedirect } from '@/server/router-hono/signInRedirect';
 
 // Protocol endpoints a client reads before, or without, a browser session; every other /oidc path
@@ -19,7 +20,9 @@ const PUBLIC_OIDC_PATHS = new Set([
 ]);
 
 export const isPublicOidcPath = (pathname: string) =>
-  PUBLIC_OIDC_PATHS.has(pathname) || pathname.startsWith('/oidc/interaction/');
+  PUBLIC_OIDC_PATHS.has(pathname) ||
+  pathname.startsWith('/oidc/interaction/') ||
+  (honoExtensions.publicPaths ?? []).some((pattern) => pattern.test(pathname));
 
 export const oidcSignInGate = (): MiddlewareHandler => async (c, next) => {
   const url = new URL(c.req.url);

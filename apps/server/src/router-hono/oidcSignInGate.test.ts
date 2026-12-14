@@ -17,6 +17,9 @@ vi.mock('@lobechat/business-const', async (importOriginal) => ({
   ],
 }));
 vi.mock('@/auth', () => ({ auth: { api: { getSession: vi.fn() } } }));
+vi.mock('@/server/router-hono/extensions', () => ({
+  honoExtensions: { middleware: [], mounts: [], publicPaths: [/^\/oidc\/callback\/example$/] },
+}));
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
 vi.mock('@/envs/auth', async (importOriginal) => {
   const { authEnv } = await importOriginal<{ authEnv: Record<string, unknown> }>();
@@ -44,6 +47,12 @@ describe('oidcSignInGate', () => {
 
     expect(await response.text()).toBe('handler');
     expect(auth.api.getSession).not.toHaveBeenCalled();
+  });
+
+  it('lets a signed-out browser reach a path the hosted build lists as public', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(null);
+
+    expect(await (await app.request('/oidc/callback/example')).text()).toBe('handler');
   });
 
   it('lets a signed-in browser reach the authorization endpoint', async () => {

@@ -41,7 +41,7 @@ const PUBLIC_PAGE_PATTERNS = [
 );
 
 export const isPublicPage = (pathname: string) =>
-  [...PUBLIC_PAGE_PATTERNS, ...(honoExtensions.publicPages ?? [])].some((pattern) =>
+  [...PUBLIC_PAGE_PATTERNS, ...(honoExtensions.publicPaths ?? [])].some((pattern) =>
     pattern.test(pathname),
   );
 

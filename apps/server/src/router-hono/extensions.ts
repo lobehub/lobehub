@@ -8,7 +8,8 @@ export interface HonoExtensions {
   lifecycle?: Pick<LifecycleOptions, 'extendMetrics' | 'trpcRouters'>;
   middleware: MiddlewareHandler[];
   mounts: { app: Pick<Hono, 'fetch'>; path: string; template: string }[];
-  publicPages?: RegExp[];
+  publicPaths?: RegExp[];
+  registerTelemetry?: () => Promise<void>;
   routes?: RouteModuleTree;
 }
 

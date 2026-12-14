@@ -10,8 +10,8 @@ import honoApp, { routeModuleLoaders, routeTemplates } from './index';
 import { topLevelRouters } from './lifecycle/metrics/trpcRouters';
 import { startStandalone } from './startStandalone';
 
-await bootstrapServer();
 await honoExtensions.bootstrap?.();
+await bootstrapServer(process.env, { registerTelemetry: honoExtensions.registerTelemetry });
 
 void startStandalone(honoApp, {
   lifecycle: {

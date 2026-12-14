@@ -49,6 +49,15 @@ describe('bootstrapServer', () => {
     expect(mocks.register).toHaveBeenCalledWith({ version: expect.any(String) });
   });
 
+  it('lets the hosted build register telemetry in place of the default', async () => {
+    const registerTelemetry = vi.fn(async () => {});
+
+    await bootstrapServer({ ENABLE_TELEMETRY: '1', NODE_ENV: 'production' }, { registerTelemetry });
+
+    expect(registerTelemetry).toHaveBeenCalledOnce();
+    expect(mocks.register).not.toHaveBeenCalled();
+  });
+
   it('leaves the gateway to the cron job on a hosted deployment', async () => {
     await bootstrapServer({
       DATABASE_URL: 'postgres://db',

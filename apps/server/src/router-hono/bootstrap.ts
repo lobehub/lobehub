@@ -9,7 +9,10 @@ const runInBackground = (label: string, work: () => Promise<unknown>) => {
   });
 };
 
-export const bootstrapServer = async (env: Env = process.env) => {
+export const bootstrapServer = async (
+  env: Env = process.env,
+  { registerTelemetry }: { registerTelemetry?: () => Promise<void> } = {},
+) => {
   installFetchDataCache();
 
   const isDev = env.NODE_ENV !== 'production';
@@ -38,6 +41,8 @@ export const bootstrapServer = async (env: Env = process.env) => {
 
   if (isDev && !env.ENABLE_TELEMETRY_IN_DEV) return;
   if (!env.ENABLE_TELEMETRY) return;
+
+  if (registerTelemetry) return registerTelemetry();
 
   const { register } = await import('@lobechat/observability-otel/node');
   register({ version });

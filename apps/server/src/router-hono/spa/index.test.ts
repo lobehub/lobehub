@@ -11,7 +11,7 @@ import app from './index';
 vi.mock('@/auth', () => ({ auth: { api: { getSession: vi.fn() } } }));
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
 vi.mock('@/server/router-hono/extensions', () => ({
-  honoExtensions: { middleware: [], mounts: [], publicPages: [/^\/a\/[^/]+\/?$/] },
+  honoExtensions: { middleware: [], mounts: [], publicPaths: [/^\/a\/[^/]+\/?$/] },
 }));
 vi.mock('@/libs/spaHtml/shells', () => {
   const shell = (name: string) => async (options: object) =>
