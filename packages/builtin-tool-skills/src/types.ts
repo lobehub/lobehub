@@ -19,6 +19,7 @@ export const normalizeSkillsIdentifier = <T>(identifier: T): T | typeof SkillsId
 export const SkillsApiName = {
   execScript: 'execScript',
   exportFile: 'exportFile',
+  getCommandOutput: 'getCommandOutput',
   readReference: 'readReference',
   runCommand: 'runCommand',
   activateSkill: 'activateSkill',
@@ -117,8 +118,8 @@ export interface ExecScriptState {
   /** The sandbox workspace was recreated before this command. */
   sessionExpiredAndRecreated?: boolean;
   /**
-   * Shell handle for a still-running command, pollable via
-   * `local-system.getCommandOutput`.
+   * Shell handle for a still-running command, pollable via `getCommandOutput` (this tool's for a
+   * sandbox command, `local-system.getCommandOutput` for a device one).
    */
   shellId?: string;
   success: boolean;
@@ -166,6 +167,13 @@ export interface CommandResult {
 export interface RunCommandParams {
   command: string;
   description?: string;
+  /** How long to wait for the command, in milliseconds; it keeps running after the wait. */
+  timeout?: number;
+}
+
+export interface GetCommandOutputParams {
+  /** The `shell_id` a still-running `runCommand` reported. */
+  shell_id: string;
 }
 
 export interface ReadReferenceParams {

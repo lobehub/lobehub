@@ -45,6 +45,7 @@
   "builtins.builtin-skills.apiName.createSkill": "创建技能",
   "builtins.builtin-skills.apiName.execScript": "执行脚本",
   "builtins.builtin-skills.apiName.exportFile": "导出文件",
+  "builtins.builtin-skills.apiName.getCommandOutput": "获取命令输出",
   "builtins.builtin-skills.apiName.getSkill": "读取技能",
   "builtins.builtin-skills.apiName.importFromMarket": "从市场导入",
   "builtins.builtin-skills.apiName.importSkill": "导入技能",

@@ -820,6 +820,7 @@ export default {
   'builtins.lobe-skill-store.title': 'Skill store',
   'builtins.builtin-skills.apiName.execScript': 'Run script',
   'builtins.builtin-skills.apiName.exportFile': 'Export file',
+  'builtins.builtin-skills.apiName.getCommandOutput': 'Get command output',
   'builtins.builtin-skills.apiName.importFromMarket': 'Import from Market',
   'builtins.builtin-skills.apiName.importSkill': 'Import skill',
   'builtins.builtin-skills.apiName.readReference': 'Read reference',
