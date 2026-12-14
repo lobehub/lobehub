@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -219,5 +220,67 @@ describe.skipIf(process.platform === 'win32')('auto-run guard in file tools', ()
     });
 
     expect(result.success).toBe(false);
+  });
+});
+
+const hasGit = (() => {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+describe.skipIf(process.platform === 'win32' || !hasGit)('configured git hooks folder', () => {
+  let repo: string;
+  // Set up the repository without any GIT_* the test process may have inherited.
+  const git = (...args: string[]) =>
+    execFileSync('git', args, {
+      cwd: repo,
+      env: Object.fromEntries(
+        Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
+      ),
+    });
+
+  beforeEach(async () => {
+    repo = await mkdtemp(path.join(os.tmpdir(), 'auto-run-hooks-'));
+    git('init', '-q');
+    await mkdir(path.join(repo, 'hooks'));
+  });
+
+  afterEach(async () => {
+    await rm(repo, { force: true, recursive: true });
+  });
+
+  it('refuses a write into the folder core.hooksPath points at', async () => {
+    git('config', 'core.hooksPath', 'hooks');
+
+    const result = await writeLocalFile({
+      content: 'echo hi',
+      cwd: repo,
+      path: 'hooks/pre-commit',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('core.hooksPath');
+  });
+
+  it('refuses a move into the configured hooks folder', async () => {
+    git('config', 'core.hooksPath', 'hooks');
+    await writeFile(path.join(repo, 'script.sh'), 'echo hi');
+
+    const [result] = await moveLocalFiles({
+      cwd: repo,
+      items: [{ newPath: 'hooks/pre-commit', oldPath: 'script.sh' }],
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('writes a folder named hooks when git does not run hooks from it', async () => {
+    const result = await writeLocalFile({ content: 'x', cwd: repo, path: 'hooks/readme.md' });
+
+    expect(result.success).toBe(true);
   });
 });

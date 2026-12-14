@@ -1,9 +1,13 @@
-import { lstat, realpath } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { lstat, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 import fg from 'fast-glob';
 
 import { AUTO_RUN_NAMES, isAutoRunPath } from './paths';
+
+const execFileAsync = promisify(execFile);
 
 /**
  * The path `target` really names on disk: the real path of its deepest
@@ -33,19 +37,81 @@ const canonicalPath = async (target: string): Promise<string> => {
 const canonicalEntryPath = async (target: string): Promise<string> =>
   path.join(await canonicalPath(path.dirname(path.resolve(target))), path.basename(target));
 
+/** The nearest existing directory at or above `target`'s parent. */
+const existingDirectory = async (target: string): Promise<string | undefined> => {
+  let current = path.dirname(path.resolve(target));
+
+  for (;;) {
+    try {
+      if ((await stat(current))?.isDirectory()) return current;
+    } catch {
+      // Missing: keep walking up.
+    }
+    const parent = path.dirname(current);
+    if (parent === current) return;
+    current = parent;
+  }
+};
+
+/**
+ * The folder git runs hooks from in the repository holding `target`. A
+ * repository can move it anywhere with `core.hooksPath`, which no fixed list
+ * of names covers, so git itself answers. Outside a repository, or without
+ * git, nothing runs hooks and there is no answer.
+ */
+const effectiveHooksDirectory = async (target: string): Promise<string | undefined> => {
+  const cwd = await existingDirectory(target);
+  if (!cwd) return;
+
+  try {
+    const { stdout } = await execFileAsync('git', ['rev-parse', '--git-path', 'hooks'], {
+      cwd,
+      env: gitEnvironment(),
+      timeout: 5000,
+    });
+    const hooksPath = stdout.trim();
+    return hooksPath ? await canonicalPath(path.resolve(cwd, hooksPath)) : undefined;
+  } catch {
+    return;
+  }
+};
+
+/**
+ * The process environment without `GIT_*` overrides: a process started from a
+ * git hook inherits `GIT_DIR` and friends, which would make git answer for
+ * that repository instead of the one holding the target.
+ */
+const gitEnvironment = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+
+const foldCase = (input: string) =>
+  process.platform === 'win32' || process.platform === 'darwin' ? input.toLowerCase() : input;
+
+const isWithin = (target: string, directory: string) => {
+  const foldedTarget = foldCase(target);
+  const foldedDirectory = foldCase(directory);
+  return foldedTarget === foldedDirectory || foldedTarget.startsWith(foldedDirectory + path.sep);
+};
+
 /**
  * Why changing `target` must not go ahead: it looks like an ordinary path, so
- * the call was not shown for approval, yet through a symlink it lands in an
- * auto-run location (see `./paths`). Paths that name such a location directly
- * pass: the approval audit already asked about them.
+ * the call was not shown for approval, yet it lands in an auto-run location
+ * (see `./paths`) through a symlink, or in the folder the repository has git
+ * run hooks from. Paths that name a protected location directly pass: the
+ * approval audit already asked about them.
  */
-export const symlinkedAutoRunError = async (target: string): Promise<string | undefined> => {
+export const hiddenAutoRunError = async (target: string): Promise<string | undefined> => {
   if (isAutoRunPath(path.resolve(target))) return;
 
   const canonical = await canonicalPath(target);
-  if (!isAutoRunPath(canonical)) return;
+  if (isAutoRunPath(canonical)) {
+    return `${target} resolves through a symlink to ${canonical}, which other tools run as code. Use the real path ${canonical} instead, so the change is shown to the user for approval.`;
+  }
 
-  return `${target} resolves through a symlink to ${canonical}, which other tools run as code. Use the real path ${canonical} instead, so the change is shown to the user for approval.`;
+  const hooksDirectory = await effectiveHooksDirectory(canonical);
+  if (hooksDirectory && isWithin(canonical, hooksDirectory)) {
+    return `${target} is inside ${hooksDirectory}, the folder git runs hooks from in this repository (core.hooksPath). Change it with runCommand instead, so the user can review it.`;
+  }
 };
 
 /**
@@ -59,7 +125,7 @@ export const movedAutoRunError = async (
   source: string,
   destination: string,
 ): Promise<string | undefined> => {
-  const destinationError = await symlinkedAutoRunError(destination);
+  const destinationError = await hiddenAutoRunError(destination);
   if (destinationError) return destinationError;
   if (isAutoRunPath(path.resolve(source)) || isAutoRunPath(path.resolve(destination))) return;
 
@@ -70,8 +136,13 @@ export const movedAutoRunError = async (
     return `${source} resolves through a symlink to ${canonicalSource}, which other tools run as code. Use the real path ${canonicalSource} instead, so the move is shown to the user for approval.`;
   }
 
-  const stats = await lstat(source).catch(() => undefined);
-  if (!stats?.isDirectory()) return;
+  let isDirectory = false;
+  try {
+    isDirectory = Boolean((await lstat(source))?.isDirectory());
+  } catch {
+    // Nothing to scan.
+  }
+  if (!isDirectory) return;
 
   const stream = fg.stream(
     AUTO_RUN_NAMES.map((name) => `**/${name}`),
