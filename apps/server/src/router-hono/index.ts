@@ -2,13 +2,15 @@ import './polyfills';
 
 import { Hono } from 'hono';
 
+import { honoExtensions } from '@/server/router-hono/extensions';
+
 import { requestScope } from '../utils/requestScope';
 import acceptanceReview from './acceptance-review';
 import agent from './agent';
 import composio from './composio';
 import device from './device';
 import devtools from './devtools';
-import { compileRouteModules, fileRoutes, type RouteModule, routePathOf } from './fileRoutes';
+import { compileRouteTrees, fileRoutes, type RouteModule, routePathOf } from './fileRoutes';
 import { oidcSignInGate } from './oidcSignInGate';
 import spa from './spa';
 import seoRoutes from './spa/seoRoutes';
@@ -22,11 +24,21 @@ import workflows from './workflows';
 
 const ROUTE_HANDLERS_ROOT = '../routeHandlers';
 
-export const routeModuleLoaders = import.meta.glob<RouteModule>([
+const ossRouteModules = import.meta.glob<RouteModule>([
   '../routeHandlers/**/route.ts',
   // Globs skip dot directories unless a pattern names them.
   '../routeHandlers/.well-known/**/route.ts',
 ]);
+
+const routeTrees = [
+  { modules: ossRouteModules, root: ROUTE_HANDLERS_ROOT },
+  ...(honoExtensions.routes ? [honoExtensions.routes] : []),
+];
+
+export const routeModuleLoaders = Object.assign(
+  {},
+  ...routeTrees.map((tree) => tree.modules),
+) as Record<string, () => Promise<RouteModule>>;
 
 export const routeTemplates = [
   '/health',
@@ -37,12 +49,16 @@ export const routeTemplates = [
   '/api/device/managed/[...route]',
   '/api/webhooks/[...route]',
   '/api/workflows/[[...route]]',
-  ...Object.keys(routeModuleLoaders).map((file) => routePathOf(file, ROUTE_HANDLERS_ROOT)),
+  ...honoExtensions.mounts.map((mount) => mount.template),
+  ...routeTrees.flatMap(({ modules, root }) =>
+    Object.keys(modules).map((file) => routePathOf(file, root)),
+  ),
 ];
 
 const app = new Hono();
 
 app.use('*', requestScope());
+for (const middleware of honoExtensions.middleware) app.use('*', middleware);
 app.use('*', siteRules());
 
 app.get('/health', (c) =>
@@ -51,6 +67,15 @@ app.get('/health', (c) =>
     service: '@lobechat/server',
   }),
 );
+
+// File routes come before the mounted apps so the hosted build can claim paths under them.
+app.use('/oidc/*', oidcSignInGate());
+app.use('*', fileRoutes(compileRouteTrees(routeTrees)));
+
+for (const { app: mounted, path } of honoExtensions.mounts) {
+  app.all(path, (c) => mounted.fetch(c.req.raw));
+  app.all(`${path}/*`, (c) => mounted.fetch(c.req.raw));
+}
 
 app.all('/api/agent', (c) => agent.fetch(c.req.raw));
 app.all('/api/agent/*', (c) => agent.fetch(c.req.raw));
@@ -65,9 +90,6 @@ app.all('/trpc/async/*', (c) => trpcAsync.fetch(c.req.raw));
 app.all('/trpc/lambda/*', (c) => trpcLambda.fetch(c.req.raw));
 app.all('/trpc/mobile/*', (c) => trpcMobile.fetch(c.req.raw));
 app.all('/trpc/tools/*', (c) => trpcTools.fetch(c.req.raw));
-
-app.use('/oidc/*', oidcSignInGate());
-app.use('*', fileRoutes(compileRouteModules(routeModuleLoaders, ROUTE_HANDLERS_ROOT)));
 
 app.route('/', seoRoutes);
 app.route('/', spa);

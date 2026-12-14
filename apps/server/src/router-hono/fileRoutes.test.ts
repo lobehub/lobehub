@@ -2,7 +2,13 @@ import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 
 import type { RouteRequest } from '../utils/routeRequest';
-import { compileRouteModules, compileRoutePath, fileRoutes, matchRoute } from './fileRoutes';
+import {
+  compileRouteModules,
+  compileRoutePath,
+  compileRouteTrees,
+  fileRoutes,
+  matchRoute,
+} from './fileRoutes';
 
 const echo =
   (name: string) =>
@@ -101,5 +107,34 @@ describe('matchRoute', () => {
     expect(
       matchRoute(compileRoutePath('/oidc/interaction/[uid]'), '/oidc/interaction/u/x'),
     ).toBeUndefined();
+  });
+});
+
+describe('compileRouteTrees', () => {
+  it('lets a later tree replace a route at the same path and keeps the rest ordered', async () => {
+    const routes = compileRouteTrees([
+      {
+        modules: {
+          '/oss/oidc/[...oidc]/route.ts': { GET: echo('oss-catch-all') },
+          '/oss/oidc/consent/route.ts': { GET: echo('oss-consent') },
+        },
+        root: '/oss',
+      },
+      {
+        modules: {
+          '/cloud/oidc/[...oidc]/route.ts': { GET: echo('cloud-catch-all') },
+          '/cloud/cron/reset/route.ts': { GET: echo('cloud-cron') },
+        },
+        root: '/cloud',
+      },
+    ]);
+    const treeApp = new Hono().use('*', fileRoutes(routes));
+
+    const paths = routes.map((route) => route.path);
+    expect(paths).toHaveLength(3);
+    expect(paths.indexOf('/oidc/consent')).toBeLessThan(paths.indexOf('/oidc/[...oidc]'));
+    expect((await (await treeApp.request('/oidc/consent')).json()).name).toBe('oss-consent');
+    expect((await (await treeApp.request('/oidc/auth')).json()).name).toBe('cloud-catch-all');
+    expect((await (await treeApp.request('/cron/reset')).json()).name).toBe('cloud-cron');
   });
 });

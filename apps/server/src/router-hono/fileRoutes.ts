@@ -99,17 +99,26 @@ export const matchRoute = (segments: Segment[], pathname: string): RouteParams |
 export const routePathOf = (file: string, rootPrefix: string) =>
   file.slice(rootPrefix.length).replace(/\/route\.ts$/, '') || '/';
 
-export const compileRouteModules = (
-  modules: Record<string, RouteModuleSource>,
-  rootPrefix: string,
-): CompiledRoute[] =>
-  Object.entries(modules)
-    .map(([file, source]) => {
-      const path = routePathOf(file, rootPrefix);
+export interface RouteModuleTree {
+  modules: Record<string, RouteModuleSource>;
+  root: string;
+}
+
+// A later tree replaces the routes an earlier one declares at the same path.
+export const compileRouteTrees = (trees: RouteModuleTree[]): CompiledRoute[] => {
+  const byPath = new Map<string, CompiledRoute>();
+  for (const { modules, root } of trees) {
+    for (const [file, source] of Object.entries(modules)) {
+      const path = routePathOf(file, root);
       const load = typeof source === 'function' ? source : () => Promise.resolve(source);
-      return { load, path, segments: compileRoutePath(path) };
-    })
-    .sort(compareRoutes);
+      byPath.set(path, { load, path, segments: compileRoutePath(path) });
+    }
+  }
+  return [...byPath.values()].sort(compareRoutes);
+};
+
+export const compileRouteModules = (modules: Record<string, RouteModuleSource>, root: string) =>
+  compileRouteTrees([{ modules, root }]);
 
 // Next.js file-system route semantics for handler modules that export GET, POST, …
 export const fileRoutes = (routes: CompiledRoute[]): MiddlewareHandler => {
