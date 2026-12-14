@@ -1,5 +1,6 @@
 import { KnowledgeBaseIdentifier } from '@lobechat/builtin-tool-knowledge-base';
 import { KnowledgeBaseExecutionRuntime } from '@lobechat/builtin-tool-knowledge-base/executionRuntime';
+import { TRPCError } from '@trpc/server';
 
 import { AgentModel } from '@/database/models/agent';
 import { DocumentModel } from '@/database/models/document';
@@ -7,12 +8,18 @@ import { FileModel } from '@/database/models/file';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import { ProjectModel } from '@/database/models/project';
 import { KnowledgeRepo } from '@/database/repositories/knowledge';
+import { DEDICATED_KNOWLEDGE_BASE_TYPES } from '@/database/schemas';
 import { DocumentService } from '@/server/services/document';
 import { resolveDocumentWrite } from '@/server/services/document/editorData';
 import { updateDocumentFromInput } from '@/server/services/document/writeFlow';
 import { FileService } from '@/server/services/file';
 import { KnowledgeBaseSearchService } from '@/server/services/knowledgeBase';
-import { getKnowledgeBaseIdsMountedByBrowsers } from '@/server/services/knowledgeBaseAccess';
+import {
+  assertContentsNotInRestrictedKnowledgeBase,
+  assertKnowledgeBaseBrowsable,
+  getKnowledgeBaseIdsMountedByBrowsers,
+  getRestrictedKnowledgeBaseIds,
+} from '@/server/services/knowledgeBaseAccess';
 
 import { type ServerRuntimeRegistration } from './types';
 
@@ -61,20 +68,51 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
       return [...new Set([...agentIds, ...projectIds])];
     };
 
+    const accessCtx = { serverDB, userId, workspaceId };
+
+    // "No access" keeps a knowledge base usable on the agents it is mounted on.
+    const resolveUsableKnowledgeBaseIds = async (restrictedIds: string[]) => {
+      const mounted = new Set(await resolveAgentKnowledgeBaseIds());
+      return getKnowledgeBaseIdsMountedByBrowsers(
+        { serverDB, workspaceId },
+        { agentId, projectId, taskId },
+        restrictedIds.filter((id) => mounted.has(id)),
+      );
+    };
+
+    /** Restricted knowledge bases this run may not read: the caller's, minus the ones mounted on the agent. */
+    const getUnreadableKnowledgeBaseIds = async (): Promise<string[]> => {
+      const restricted = await getRestrictedKnowledgeBaseIds(accessCtx);
+      if (restricted.length === 0) return [];
+      const usable = new Set(await resolveUsableKnowledgeBaseIds(restricted));
+      return restricted.filter((id) => !usable.has(id));
+    };
+
+    /**
+     * Same check as the knowledge base pages: only members who may browse a
+     * knowledge base see its details and file list. A restricted knowledge base
+     * mounted on this agent stays readable, the same as its search results.
+     */
+    const assertKnowledgeBaseReadable = async (knowledgeBaseId: string) => {
+      try {
+        await assertKnowledgeBaseBrowsable(accessCtx, knowledgeBaseId);
+      } catch (error) {
+        if (error instanceof TRPCError && error.code === 'FORBIDDEN') {
+          const restricted = await getRestrictedKnowledgeBaseIds(accessCtx);
+          if (
+            restricted.includes(knowledgeBaseId) &&
+            (await resolveUsableKnowledgeBaseIds([knowledgeBaseId])).includes(knowledgeBaseId)
+          )
+            return;
+        }
+        throw error;
+      }
+    };
+
     return new KnowledgeBaseExecutionRuntime(
       {
         getFileContents: (fileIds) =>
-          searchService.getFileContents(fileIds, {
-            // "No access" keeps a knowledge base usable on the agents it is mounted on.
-            resolveUsableKnowledgeBaseIds: async (restrictedIds) => {
-              const mounted = new Set(await resolveAgentKnowledgeBaseIds());
-              return getKnowledgeBaseIdsMountedByBrowsers(
-                { serverDB, workspaceId },
-                { agentId, projectId, taskId },
-                restrictedIds.filter((id) => mounted.has(id)),
-              );
-            },
-          }),
+          searchService.getFileContents(fileIds, { resolveUsableKnowledgeBaseIds }),
         semanticSearchForChat: async ({ knowledgeIds, query, topK }) => {
           const effectiveKnowledgeIds = await resolveAgentKnowledgeBaseIds(knowledgeIds);
           // No enabled KB in scope (none attached, or all turned off) → both search paths would return nothing (BM25 is
@@ -99,6 +137,7 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
       },
       {
         addFilesToKnowledgeBase: async (knowledgeBaseId, ids) => {
+          await assertKnowledgeBaseBrowsable(accessCtx, knowledgeBaseId);
           try {
             return await knowledgeBaseModel.addFilesToKnowledgeBase(knowledgeBaseId, ids);
           } catch (e: any) {
@@ -120,6 +159,7 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
         getKnowledgeBaseById: async (id) => {
           const item = await knowledgeBaseModel.findById(id);
           if (!item) return undefined;
+          await assertKnowledgeBaseReadable(id);
           return {
             avatar: item.avatar ?? null,
             description: item.description,
@@ -145,6 +185,7 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
           }));
         },
         getKnowledgeItems: async ({ knowledgeBaseId, limit, offset }) => {
+          await assertKnowledgeBaseReadable(knowledgeBaseId);
           const items = await knowledgeRepo.query({
             includeContent: false,
             knowledgeBaseId,
@@ -165,9 +206,20 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
             })),
           };
         },
-        removeFilesFromKnowledgeBase: (knowledgeBaseId, ids) =>
-          knowledgeBaseModel.removeFilesFromKnowledgeBase(knowledgeBaseId, ids),
+        removeFilesFromKnowledgeBase: async (knowledgeBaseId, ids) => {
+          await assertKnowledgeBaseBrowsable(accessCtx, knowledgeBaseId);
+          return knowledgeBaseModel.removeFilesFromKnowledgeBase(knowledgeBaseId, ids);
+        },
         removeKnowledgeBase: async (id) => {
+          const existing = await knowledgeBaseModel.findById(id);
+          if (!existing) throw new Error(`Knowledge base "${id}" not found.`);
+          // A dedicated space follows its agent or project; it is never removed on its own.
+          if (
+            (DEDICATED_KNOWLEDGE_BASE_TYPES as readonly (string | null)[]).includes(existing.type)
+          ) {
+            throw new Error('This knowledge base belongs to an agent or project.');
+          }
+          await assertKnowledgeBaseBrowsable(accessCtx, id);
           await knowledgeBaseModel.deleteWithFiles(id);
         },
       },
@@ -232,6 +284,9 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
         getFileItemById: async (id) => {
           const item = await fileModel.findById(id);
           if (!item) return undefined;
+          await assertContentsNotInRestrictedKnowledgeBase(accessCtx, [id], {
+            resolveUsableKnowledgeBaseIds,
+          });
           return {
             createdAt: item.createdAt,
             fileType: item.fileType,
@@ -247,6 +302,7 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
         getKnowledgeItems: async ({ category, limit, offset, q, showFilesInKnowledgeBase }) => {
           const items = await knowledgeRepo.query({
             category,
+            excludeKnowledgeBaseIds: await getUnreadableKnowledgeBaseIds(),
             includeContent: false,
             limit: limit + 1,
             offset,
