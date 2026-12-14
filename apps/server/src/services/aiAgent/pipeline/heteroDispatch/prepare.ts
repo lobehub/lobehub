@@ -43,6 +43,7 @@ import { traceHeteroStage } from '../sendTracing';
 import { buildViewedGoalContextPrompt } from '../viewedGoalContext';
 import { buildViewedTaskContextPrompt, joinSystemContext } from '../viewedTaskContext';
 import { resolveDispatchCollaborationMode } from './codexCollaboration';
+import { buildHeteroExpertiseContext } from './expertiseContext';
 import { resolveDispatchPermissionMode } from './permissionMode';
 import { formatSourceDeviceContext } from './sourceDeviceContext';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
@@ -302,7 +303,7 @@ export const prepareHeteroRun = async (
     githubToken,
     { conversationHistory, unansweredUserTurns },
     sandbox,
-    [viewedTaskContext, viewedGoalContext, projectContext],
+    [viewedTaskContext, viewedGoalContext, projectContext, expertiseContext],
     inlineImages,
   ] = await settleInOrder([
     githubTokenPromise,
@@ -324,6 +325,13 @@ export const prepareHeteroRun = async (
         // A share visitor must not read the owner's goal graph.
         ctx.shareGate ? undefined : buildViewedGoalContextPrompt(deps, appContext),
         buildHeteroProjectContext(deps, appContext?.projectId, agentConfig.id),
+        // The agent's learned expertise, which an in-app run gets from the
+        // context engine; a hetero run is dispatched before that is built.
+        buildHeteroExpertiseContext(deps, {
+          agentId: appContext?.agentSignal?.agentId ?? agentConfig.id,
+          shareGate,
+          trigger: ctx.trigger,
+        }),
       ]),
     ),
     // Images pasted into the message body ride in the markdown as file links,
@@ -370,19 +378,25 @@ export const prepareHeteroRun = async (
   const agentSystemContext = shareGate
     ? baseSystemContext
     : withConversationGoalPrompt(baseSystemContext, prompt);
+  // Learned expertise opens only a session that starts fresh (like the
+  // recovery history): a resumed CLI session keeps the copy its first turn
+  // received, so sending it every turn would stack one copy per turn in the
+  // session and send it twice in a resumed run's payload.
   const systemContext = buildCloudHeteroContext({
     agentSystemContext,
     conversationHistory: resumeSessionId ? undefined : conversationHistory,
+    expertiseContext: resumeSessionId ? undefined : expertiseContext,
     githubToken,
     repos: topicRepos,
     sandbox: sandboxPlacement,
     unansweredUserTurns,
   });
   const resumeFallbackSystemContext =
-    resumeSessionId && conversationHistory
+    resumeSessionId && (conversationHistory || expertiseContext)
       ? buildCloudHeteroContext({
           agentSystemContext,
           conversationHistory,
+          expertiseContext,
           githubToken,
           repos: topicRepos,
           sandbox: sandboxPlacement,
@@ -464,6 +478,7 @@ export const prepareHeteroRun = async (
   return {
     agentSystemContext,
     conversationHistory,
+    expertiseContext,
     heteroExecArgs,
     heteroParams,
     resumeSessionId,
