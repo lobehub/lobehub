@@ -4,7 +4,7 @@ import { ChatErrorType, getWorkingDirSessionPath } from '@lobechat/types';
 import debug from 'debug';
 
 import type { AccountPoolAssignment, AccountPoolRunFailure } from '@/business/server/accountPool';
-import { describeDeviceAgentRunAccount } from '@/business/server/deviceAgentRunAccount';
+import { describeDeviceAgentRunAccount } from '@/business/server/deviceAgentRunAccountDescription';
 import { resolveDeviceAgentRunCredential } from '@/business/server/deviceAgentRunCredential';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { DeviceModel } from '@/database/models/device';
