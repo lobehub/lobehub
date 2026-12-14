@@ -11654,6 +11654,12 @@ components:
           propertyNames:
             type: string
           additionalProperties: {}
+        skip:
+          type: object
+          properties:
+            requestedByOperationId:
+              type: string
+          additionalProperties: false
       additionalProperties: {}
     TaskLabelRef:
       type: object
@@ -12163,6 +12169,8 @@ components:
                   minimum: -9007199254740991
                   maximum: 9007199254740991
                 - type: "null"
+            notifyOnSuccess:
+              type: boolean
             pattern:
               type:
                 - string

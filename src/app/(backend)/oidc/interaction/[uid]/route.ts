@@ -66,6 +66,8 @@ async function interaction(request: NextRequest, props: { params: Promise<{ uid:
         : undefined;
     const clientAccess =
       details.prompt.name === 'consent' ? await clientAccessOf(clientId) : undefined;
+    const signInConfirmed =
+      details.prompt.name === 'consent' && Boolean(details.lastSubmission?.login);
 
     return NextResponse.json<OidcInteractionDetailsResponse>({
       acceptanceReview,
@@ -75,6 +77,7 @@ async function interaction(request: NextRequest, props: { params: Promise<{ uid:
       prompt: details.prompt.name,
       redirectUri: details.params.redirect_uri as string,
       scopes,
+      signInConfirmed,
       uid,
     });
   } catch (error) {

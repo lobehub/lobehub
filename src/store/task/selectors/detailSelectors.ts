@@ -132,6 +132,10 @@ const activeTaskScheduleTimezone = (s: TaskStoreState) =>
 const activeTaskScheduleMaxExecutions = (s: TaskStoreState) =>
   activeTaskDetail(s)?.schedule?.maxExecutions ?? null;
 
+// `config.schedule.notifyOnSuccess`; missing = on. Failures always notify.
+const activeTaskScheduleNotifyOnSuccess = (s: TaskStoreState) =>
+  activeTaskDetail(s)?.schedule?.notifyOnSuccess ?? true;
+
 const activeTaskCheckpoint = (s: TaskStoreState) => activeTaskDetail(s)?.checkpoint;
 
 // Read the RESOLVED verify config that getTaskDetail populates via
@@ -224,6 +228,7 @@ export const taskDetailSelectors = {
   activeTaskProvider,
   activeTaskRuntimeConfig,
   activeTaskScheduleMaxExecutions,
+  activeTaskScheduleNotifyOnSuccess,
   activeTaskSchedulePattern,
   activeTaskScheduleTimezone,
   activeTaskStatus,

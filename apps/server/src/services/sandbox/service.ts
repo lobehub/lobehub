@@ -509,15 +509,27 @@ export const normalizeSandboxCommandResult = (
 
   const raw = result.result || {};
   const rawExitCode = raw.exitCode ?? raw.exit_code;
-  const exitCode = typeof rawExitCode === 'number' ? rawExitCode : 0;
+  const reportedExitCode = typeof rawExitCode === 'number' ? rawExitCode : undefined;
+  // A command that outlived the provider's wait (or a poll that caught it mid-run)
+  // has no exit code yet. Reporting it as exit 0 would claim it finished.
+  const running = raw.running === true || (raw.running !== false && reportedExitCode === undefined);
   const output = String(raw.stdout || raw.output || '');
   const stderr = raw.stderr === undefined ? undefined : String(raw.stderr);
-  const success = typeof raw.success === 'boolean' ? raw.success : exitCode === 0;
+  const success =
+    typeof raw.success === 'boolean' ? raw.success : running || reportedExitCode === 0;
+  const exitCode = running ? undefined : (reportedExitCode ?? (success ? 0 : 1));
+  const shellId =
+    typeof raw.commandId === 'string'
+      ? raw.commandId
+      : typeof raw.shell_id === 'string'
+        ? raw.shell_id
+        : undefined;
 
   return {
     ...sessionState,
-    exitCode,
+    ...(exitCode !== undefined && { exitCode }),
     output,
+    ...(running && shellId && { shellId }),
     stderr,
     success,
   };

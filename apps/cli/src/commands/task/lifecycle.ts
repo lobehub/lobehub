@@ -354,6 +354,27 @@ export function registerLifecycleCommands(task: Command) {
       }
     });
 
+  // ── skip ──────────────────────────────────────────────
+
+  task
+    .command('skip <id>')
+    .description(
+      'Inside a run of a recurring task: report this run had nothing to do (recorded as skipped, no success notification)',
+    )
+    .action(async (id: string) => {
+      const operationId = process.env.LOBEHUB_OPERATION_ID?.trim();
+      if (!operationId) {
+        throw new Error(
+          'lh task skip only works inside a running agent run of the task (LOBEHUB_OPERATION_ID is not set).',
+        );
+      }
+      const client = await getTrpcClient();
+      const result = await client.task.skipRun.mutate({ id, operationId });
+      log.info(
+        `This run of ${pc.bold(result.data.identifier)} will be recorded as skipped when it finishes. The schedule keeps running.`,
+      );
+    });
+
   // ── cancel ──────────────────────────────────────────────
 
   task

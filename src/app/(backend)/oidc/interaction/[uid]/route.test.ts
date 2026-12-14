@@ -99,10 +99,24 @@ describe('GET /oidc/interaction/[uid]', () => {
       prompt: 'consent',
       redirectUri: 'https://example.com/callback',
       scopes: ['openid', 'profile', 'email'],
+      signInConfirmed: false,
       uid: 'uid-1',
     });
     expect(mocks.getInteractionDetails).toHaveBeenCalledWith('uid-1');
     expect(mocks.getConsentClientMetadata).toHaveBeenCalledWith('lobehub-desktop');
+  });
+
+  it('tells the consent page when this authorization already confirmed the sign-in', async () => {
+    mocks.getInteractionDetails.mockResolvedValue({
+      lastSubmission: { login: { accountId: 'user-1' } },
+      params: { client_id: 'lobehub-desktop', scope: 'profile' },
+      prompt: { name: 'consent' },
+    });
+    mocks.getConsentClientMetadata.mockResolvedValue({ isFirstParty: true });
+
+    const response = await GET(createRequest('uid-4'), createProps('uid-4'));
+
+    expect((await response.json()).signInConfirmed).toBe(true);
   });
 
   it('tells the consent page when the user may not authorize a gated client', async () => {
