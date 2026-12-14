@@ -408,7 +408,13 @@ class SkillServerRuntimeService implements SkillRuntimeService {
 
       log('getCommandOutput response: %O', response);
 
-      return { ...normalizeSandboxCommandResult(response), executionEnv: 'sandbox' };
+      const result = normalizeSandboxCommandResult(response);
+      return {
+        ...result,
+        executionEnv: 'sandbox',
+        // Still running: the poll answers with output only, so keep the handle it was read by.
+        ...(result.exitCode === undefined && result.success && { shellId: options.commandId }),
+      };
     } catch (error) {
       log('Error reading command output: %O', error);
       return {

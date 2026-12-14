@@ -318,6 +318,19 @@ describe('skillsRuntime cloud sandbox commands', () => {
     expect(result.state).toMatchObject({ executionEnv: 'sandbox', exitCode: 2 });
   });
 
+  it('keeps the shell id while a polled command is still running', async () => {
+    mocks.sandboxService.callTool.mockResolvedValueOnce({
+      result: { output: 'step 1', running: true, success: true },
+      success: true,
+    });
+    const runtime = await createRuntime();
+
+    const result = await runtime.getCommandOutput({ shell_id: 'cmd-1' });
+
+    expect(result.success).toBe(true);
+    expect(result.state).toMatchObject({ exitCode: undefined, shellId: 'cmd-1' });
+  });
+
   it('refuses the sandbox getCommandOutput while a device is routed', async () => {
     const runtime = await createRuntime({ activeDeviceId: 'device-1' });
 
