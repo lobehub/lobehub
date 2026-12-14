@@ -46,9 +46,17 @@ export function resolveConnectorToolPermission(
  * remote server) has no listing that vouches for its tools, so any tool not
  * named as a read follows manual approval until the user switches it to auto
  * in the connector's settings. Builtin and marketplace connectors keep the
- * policies their listing gives.
+ * policies their listing gives, and an agent eval's mock connection (scoped
+ * to its dataset, never offered in a conversation) keeps every tool on auto,
+ * which its runs require.
  */
 export const connectorToolAsksByDefault = (
-  connector: { sourceType?: string | null },
+  connector: { metadata?: unknown; sourceType?: string | null },
   crudType: ToolCRUDType,
-): boolean => connector.sourceType === ConnectorSourceType.custom && crudType !== 'read';
+): boolean =>
+  connector.sourceType === ConnectorSourceType.custom &&
+  !isAgentEvalConnection(connector.metadata) &&
+  crudType !== 'read';
+
+const isAgentEvalConnection = (metadata: unknown): boolean =>
+  !!metadata && typeof metadata === 'object' && !!(metadata as Record<string, unknown>).agentEval;

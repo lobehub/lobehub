@@ -36,6 +36,15 @@ describe('connectorToolAsksByDefault', () => {
     expect(connectorToolAsksByDefault({ sourceType: 'custom' }, 'read')).toBe(false);
   });
 
+  it("keeps an agent eval's mock connection tools on auto", () => {
+    expect(
+      connectorToolAsksByDefault(
+        { metadata: { agentEval: { datasetId: 'ds_1' } }, sourceType: 'custom' },
+        'write',
+      ),
+    ).toBe(false);
+  });
+
   it.each(['builtin', 'marketplace', null, undefined])(
     'keeps the listing policy for a %s connector',
     (sourceType) => {
