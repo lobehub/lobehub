@@ -39,6 +39,84 @@ export const buildContentPreview = (content: unknown): string => {
 const PLACEHOLDER_START = '{{';
 const PLACEHOLDER_END = '}}';
 
+/**
+ * Invisible mark slipped between two adjacent `{` so a `{{...}}` that came from
+ * the conversation itself is no longer a placeholder token. A private-use code
+ * point: it never occurs in real text, and {@link restoreConversationLiterals}
+ * removes it again before the messages leave the placeholder step.
+ */
+const LITERAL_BRACE_MARK = '\uE000';
+const LITERAL_BRACE = `{${LITERAL_BRACE_MARK}`;
+const ADJACENT_BRACE = /\{(?=\{)/g;
+
+/** Nested message lists the flatten processors later hoist into top-level messages. */
+const NESTED_MESSAGE_KEYS = ['children', 'members', 'tasks'] as const;
+
+const mapMessageText = (content: unknown, transform: (text: string) => string): unknown => {
+  if (typeof content === 'string') return transform(content);
+  if (!Array.isArray(content)) return content;
+
+  let changed = false;
+  const next = content.map((part) => {
+    if (part?.type !== 'text' || typeof part.text !== 'string') return part;
+    const text = transform(part.text);
+    if (text === part.text) return part;
+    changed = true;
+    return { ...part, text };
+  });
+  return changed ? next : content;
+};
+
+/**
+ * Apply `transform` to the text of a message and of the nested message lists
+ * (assistant group children, council members, tasks) it carries. Tool calls
+ * and their results are left alone — they are handled by
+ * {@link HYDRATED_TOOL_RESULTS}.
+ */
+const mapConversationText = (
+  message: any,
+  transform: (text: string) => string,
+  skip: (message: any) => boolean,
+): any => {
+  if (!message || typeof message !== 'object' || skip(message)) return message;
+
+  let next = message;
+  const content = mapMessageText(message.content, transform);
+  if (content !== message.content) next = { ...next, content };
+
+  for (const key of NESTED_MESSAGE_KEYS) {
+    const nested = message[key];
+    if (!Array.isArray(nested)) continue;
+    const mapped = nested.map((item) => mapConversationText(item, transform, skip));
+    if (mapped.some((item, index) => item !== nested[index])) next = { ...next, [key]: mapped };
+  }
+
+  return next;
+};
+
+const protectText = (text: string): string =>
+  text.includes(PLACEHOLDER_START) ? text.replaceAll(ADJACENT_BRACE, LITERAL_BRACE) : text;
+
+const restoreText = (text: string): string =>
+  text.includes(LITERAL_BRACE_MARK) ? text.replaceAll(LITERAL_BRACE, '{') : text;
+
+/**
+ * Keep every `{{...}}` written in the conversation itself — user turns,
+ * assistant replies, group members' and tasks' messages — as literal text, so
+ * {@link PlaceholderVariablesProcessor} only fills in the templates the harness
+ * assembles (system prompt, injected context, activated skills).
+ */
+export const protectConversationLiterals = (message: any): any =>
+  mapConversationText(
+    message,
+    protectText,
+    (item) => item.role === 'system' || item.role === 'tool',
+  );
+
+/** Undo {@link protectConversationLiterals}. */
+export const restoreConversationLiterals = (message: any): any =>
+  mapConversationText(message, restoreText, () => false);
+
 interface PlaceholderToken {
   end: number;
   key: string;
@@ -376,11 +454,12 @@ export class PlaceholderVariablesProcessor extends BaseProcessor {
   /**
    * Whether a message's `{{...}}` tokens may be substituted.
    *
-   * Everything the harness itself assembles — system prompt, injected blocks,
-   * user and assistant turns — is fair game, so a user who writes `{{time}}`
-   * still gets a live clock. Tool results are not: they are records, and only
-   * the activation tools listed in {@link HYDRATED_TOOL_RESULTS} return a
-   * template that still needs hydrating.
+   * Everything the harness itself assembles — system prompt, injected blocks —
+   * is fair game. The conversation text inside user and assistant turns has
+   * already been marked literal by {@link ConversationLiteralGuardProcessor},
+   * so a `{{...}}` someone typed or a model wrote is sent exactly as written.
+   * Tool results are records too, and only the activation tools listed in
+   * {@link HYDRATED_TOOL_RESULTS} return a template that still needs hydrating.
    *
    * `foldedToolResult` covers the results a role conversion has already moved
    * out of `role: 'tool'` — in a group conversation another agent's results
@@ -498,6 +577,10 @@ export class PlaceholderVariablesProcessor extends BaseProcessor {
       }
     }
 
+    // Conversation text marked literal at the start of the pipeline goes back
+    // to exactly what was written, now that the templates around it are filled.
+    clonedContext.messages = clonedContext.messages.map(restoreConversationLiterals);
+
     // Update metadata
     clonedContext.metadata.placeholderVariablesProcessed = processedCount;
 
@@ -569,5 +652,29 @@ export class PlaceholderVariablesProcessor extends BaseProcessor {
     }
 
     return { processed: message, unresolvedPlaceholders: [] };
+  }
+}
+
+/**
+ * Marks the `{{...}}` in the conversation history as literal text before any
+ * provider injects harness context into those messages.
+ *
+ * Providers append their context to the user turns, so by the time
+ * {@link PlaceholderVariablesProcessor} runs, the harness template and the
+ * text someone actually wrote share one string. Marking the conversation's own
+ * braces up front is what lets the placeholder step fill the first and leave
+ * the second alone — a pasted Vue / Handlebars / Jinja snippet, or an earlier
+ * assistant reply quoting `{{username}}`, reaches the model unchanged.
+ *
+ * MUST run before every provider, and {@link PlaceholderVariablesProcessor}
+ * MUST run later in the same pipeline: it removes the marks again.
+ */
+export class ConversationLiteralGuardProcessor extends BaseProcessor {
+  readonly name = 'ConversationLiteralGuardProcessor';
+
+  protected async doProcess(context: PipelineContext): Promise<PipelineContext> {
+    const clonedContext = this.cloneContext(context);
+    clonedContext.messages = clonedContext.messages.map(protectConversationLiterals);
+    return this.markAsExecuted(clonedContext);
   }
 }

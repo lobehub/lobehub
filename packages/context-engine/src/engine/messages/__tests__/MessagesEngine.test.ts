@@ -673,6 +673,7 @@ describe('MessagesEngine', () => {
 
       const params = createBasicParams({
         messages,
+        systemRole: 'The date is {{date}}',
         variableGenerators: {
           date: () => '2024-01-01',
         },
@@ -681,8 +682,12 @@ describe('MessagesEngine', () => {
 
       const result = await engine.process();
 
+      const systemMessage = result.messages.find((m) => m.role === 'system');
+      expect(systemMessage?.content).toContain('The date is 2024-01-01');
+
+      // What the user typed is sent as written
       const userMessage = result.messages.find((m) => m.role === 'user');
-      expect(userMessage?.content).toBe('Today is 2024-01-01');
+      expect(userMessage?.content).toBe('Today is {{date}}');
     });
   });
 

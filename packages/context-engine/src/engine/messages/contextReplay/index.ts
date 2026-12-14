@@ -69,6 +69,7 @@ const systemProviders = new Set([
   'AgentDocumentSystemReplaceInjector',
 ]);
 const structuralProcessors = new Set([
+  'ConversationLiteralGuardProcessor',
   'PlaceholderMessageFilterProcessor',
   'HistoryTruncateProcessor',
   'ContextSelectionsInjector',
