@@ -139,14 +139,20 @@ const listManagedSettingsFiles = async (dir: string): Promise<string[]> => {
   ];
 };
 
+const containsPath = (root: string, target: string) => {
+  const relative = path.relative(root, target);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+};
+
 /**
- * `autoMemoryDirectory` from the settings scope Claude Code lets win: the
- * file-based managed settings (a later drop-in over an earlier one), then
- * project local, shared project and user settings. Local settings sit at the
- * repository root (the main checkout for a worktree), with a file an older CLI
- * left in the working directory as the fallback; shared project settings sit in
- * the working directory. MDM and server-managed policy and `--settings` are not
- * on disk here.
+ * `autoMemoryDirectory` from the settings that live outside the repository: the
+ * file-based managed settings (a later drop-in over an earlier one), then the
+ * user settings in the config dir. A repository's own `.claude/settings.json`
+ * and `.claude/settings.local.json` are project files anyone working in the
+ * checkout can edit, so they never move the memory directory here (Claude Code
+ * itself ignores the key in shared project settings). The same holds for a
+ * config dir that sits inside the project. MDM and server-managed policy and
+ * `--settings` are not on disk here.
  */
 const readMemoryDirectoryOverride = async ({
   configDir,
@@ -161,12 +167,10 @@ const readMemoryDirectoryOverride = async ({
   managedSettingsDir: string;
   projectRoot: string;
 }): Promise<string | undefined> => {
+  const configDirInProject = containsPath(projectRoot, configDir) || containsPath(cwd, configDir);
   const files = [
     ...(await listManagedSettingsFiles(managedSettingsDir)).reverse(),
-    path.join(projectRoot, '.claude', 'settings.local.json'),
-    path.join(cwd, '.claude', 'settings.local.json'),
-    path.join(cwd, '.claude', 'settings.json'),
-    path.join(configDir, 'settings.json'),
+    ...(configDirInProject ? [] : [path.join(configDir, 'settings.json')]),
   ];
   const settings = await Promise.all(files.map(readJsonObject));
 
@@ -181,7 +185,7 @@ const readMemoryDirectoryOverride = async ({
  * Where Claude Code keeps auto memory for `cwd`:
  * `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<project key>/memory`, where a
  * valid `CLAUDE_CODE_PROJECT_DIR_NAME` beside a `CLAUDE_CONFIG_DIR` replaces the
- * key, unless the settings point `autoMemoryDirectory` elsewhere.
+ * key, unless managed or user settings point `autoMemoryDirectory` elsewhere.
  */
 export const resolveClaudeCodeMemoryDir = async (
   cwd: string,
@@ -298,18 +302,13 @@ const readMemoryFile = async (
   }
 };
 
-const containsPath = (root: string, target: string) => {
-  const relative = path.relative(root, target);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-};
-
 /**
  * List Claude Code's auto-memory files for a project: the `MEMORY.md` index
  * first, then each memory with its frontmatter. An absent directory yields an
  * empty list. Approves the directory for the host preview protocol so the
  * files open (and save) from the workspace panel, unless it contains the
- * project itself: a repository setting pointing `autoMemoryDirectory` at `~`
- * or `/` must not open the whole tree.
+ * project itself: a setting pointing `autoMemoryDirectory` at `~` or `/`
+ * must not open the whole tree.
  */
 export const listClaudeCodeMemory = async (
   params: ListClaudeCodeMemoryParams,
