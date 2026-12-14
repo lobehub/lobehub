@@ -40,3 +40,5 @@ export interface SPAServerConfig {
   featureFlags: Partial<IFeatureFlags>;
   isMobile: boolean;
 }
+
+export type MainSPAConfig = Omit<SPAServerConfig, 'isMobile'>;

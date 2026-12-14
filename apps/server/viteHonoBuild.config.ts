@@ -1,4 +1,4 @@
-import { cpSync } from 'node:fs';
+import { cpSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,33 @@ const pdfkitFontsPlugin: Plugin = {
     });
   },
   name: 'lobe-hono-pdfkit-fonts',
+};
+
+const MISSING_TEMPLATE_PREFIX = '\0lobe-spa-template-missing:';
+
+// Generated SPA templates exist only after build:spa:copy; a server build without them still
+// succeeds, and shells.ts rejects the page request instead of serving an empty document.
+const spaTemplatesPlugin: Plugin = {
+  load(id) {
+    if (!id.startsWith(MISSING_TEMPLATE_PREFIX)) return;
+    return [
+      'authHtmlTemplate',
+      'desktopHtmlTemplate',
+      'mobileHtmlTemplate',
+      'shareHtmlTemplate',
+      'workbenchHtmlTemplate',
+    ]
+      .map((name) => `export const ${name} = undefined;`)
+      .join('\n');
+  },
+  name: 'lobe-hono-missing-spa-templates',
+  resolveId(source, importer) {
+    if (!importer || !source.startsWith('./templates/')) return;
+    if (!importer.replaceAll('\\', '/').endsWith('src/libs/spaHtml/shells.ts')) return;
+    const file = path.resolve(path.dirname(importer), `${source}.ts`);
+    if (existsSync(file)) return;
+    return `${MISSING_TEMPLATE_PREFIX}${source.slice('./templates/'.length)}`;
+  },
 };
 
 export default defineConfig({
@@ -55,7 +82,7 @@ export default defineConfig({
   },
   // CommonJS dependencies inlined into the ESM bundle still reference __dirname / __filename
   define: { __dirname: 'import.meta.dirname', __filename: 'import.meta.filename' },
-  plugins: [...honoServerPlugins(), pdfkitFontsPlugin],
+  plugins: [spaTemplatesPlugin, ...honoServerPlugins(), pdfkitFontsPlugin],
   resolve: {
     alias: honoServerAlias,
     dedupe: honoServerDedupe,

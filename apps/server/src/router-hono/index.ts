@@ -8,6 +8,7 @@ import composio from './composio';
 import device from './device';
 import devtools from './devtools';
 import { nextCompat } from './next-compat/context';
+import spa from './spa';
 import trpcAsync from './trpc/async';
 import trpcLambda from './trpc/lambda';
 import trpcMobile from './trpc/mobile';
@@ -39,5 +40,7 @@ app.all('/trpc/async/*', (c) => trpcAsync.fetch(c.req.raw));
 app.all('/trpc/lambda/*', (c) => trpcLambda.fetch(c.req.raw));
 app.all('/trpc/mobile/*', (c) => trpcMobile.fetch(c.req.raw));
 app.all('/trpc/tools/*', (c) => trpcTools.fetch(c.req.raw));
+
+app.route('/', spa);
 
 export default app;

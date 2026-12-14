@@ -9,6 +9,7 @@ import {
 } from './spaHtmlPaths.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
+const templatesDir = path.resolve(root, 'src/libs/spaHtml/templates');
 
 const desktopHtml = readFileSync(path.resolve(root, 'dist/desktop/index.html'), 'utf8');
 
@@ -45,13 +46,9 @@ export { mobileHtmlTemplate };
 `;
 }
 
-writeFileSync(
-  path.resolve(root, 'src/app/spa/[variants]/[[...path]]/spaHtmlTemplates.ts'),
-  output,
-  'utf8',
-);
+writeFileSync(path.join(templatesDir, 'mainHtmlTemplates.ts'), output, 'utf8');
 
-console.log(`Generated spaHtmlTemplates.ts (mobile from ${hasMobileBuild ? 'build' : 'source'})`);
+console.log(`Generated mainHtmlTemplates.ts (mobile from ${hasMobileBuild ? 'build' : 'source'})`);
 
 const authHtmlPath = path.resolve(root, 'dist/auth/index.auth.html');
 
@@ -64,7 +61,7 @@ if (existsSync(authHtmlPath)) {
 export const authHtmlTemplate = ${JSON.stringify(authHtml)};
 `;
 
-  writeFileSync(path.resolve(root, 'src/app/spa-auth/authHtmlTemplate.ts'), authOutput, 'utf8');
+  writeFileSync(path.join(templatesDir, 'authHtmlTemplate.ts'), authOutput, 'utf8');
 
   console.log('Generated authHtmlTemplate.ts');
 } else {
@@ -85,11 +82,7 @@ if (resolvedWorkbenchHtmlPath) {
 export const workbenchHtmlTemplate = ${JSON.stringify(workbenchHtml)};
 `;
 
-  writeFileSync(
-    path.resolve(root, 'src/app/spa-workbench/workbenchHtmlTemplate.ts'),
-    workbenchOutput,
-    'utf8',
-  );
+  writeFileSync(path.join(templatesDir, 'workbenchHtmlTemplate.ts'), workbenchOutput, 'utf8');
 
   console.log('Generated workbenchHtmlTemplate.ts');
 } else {
@@ -108,7 +101,7 @@ if (resolvedShareHtmlPath) {
 export const shareHtmlTemplate = ${JSON.stringify(shareHtml)};
 `;
 
-  writeFileSync(path.resolve(root, 'src/app/spa-share/shareHtmlTemplate.ts'), shareOutput, 'utf8');
+  writeFileSync(path.join(templatesDir, 'shareHtmlTemplate.ts'), shareOutput, 'utf8');
 
   console.log('Generated shareHtmlTemplate.ts');
 } else {

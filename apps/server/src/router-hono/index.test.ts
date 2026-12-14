@@ -17,6 +17,10 @@ vi.mock('./devtools', () => ({
 vi.mock('./webhooks', () => ({
   default: { fetch: () => new Response('webhooks') },
 }));
+vi.mock('./spa', async () => {
+  const { Hono } = await import('hono');
+  return { default: new Hono().get('*', (c) => c.text('spa')) };
+});
 vi.mock('./trpc/async', () => ({
   default: { fetch: () => new Response('async') },
 }));
@@ -42,6 +46,7 @@ describe('standalone Hono routes', () => {
     ['/api/composio/oauth/callback', 'composio'],
     ['/api/dev/agent-tracing', 'devtools'],
     ['/api/webhooks/logto', 'webhooks'],
+    ['/agent/agt_1', 'spa'],
   ])('forwards %s to its sub app', async (path, expected) => {
     const response = await app.request(path);
 

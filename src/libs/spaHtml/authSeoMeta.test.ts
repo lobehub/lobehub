@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildAuthSeoEntry, buildSeoMeta } from './seoMeta';
+import { buildAuthSeoEntry, buildSeoMeta } from './authSeoMeta';
 
 describe('buildAuthSeoEntry', () => {
   it('maps /signin to signin metadata', async () => {

@@ -1,0 +1,127 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { auth } from '@/auth';
+
+import app from './index';
+
+vi.mock('@/auth', () => ({ auth: { api: { getSession: vi.fn() } } }));
+vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
+vi.mock('@/libs/spaHtml/shells', () => {
+  const shell = (name: string) => async (options: object) =>
+    new Response(JSON.stringify({ name, ...options }), {
+      headers: { 'content-type': 'text/html' },
+    });
+  return {
+    renderAuthShell: shell('auth'),
+    renderMainShell: shell('main'),
+    renderShareShell: shell('share'),
+    renderWorkbenchShell: shell('workbench'),
+  };
+});
+
+let publicDir: string;
+
+beforeAll(() => {
+  publicDir = mkdtempSync(path.join(tmpdir(), 'hono-spa-public-'));
+  mkdirSync(path.join(publicDir, 'acceptance'));
+  writeFileSync(path.join(publicDir, 'acceptance/skill.md'), '# skill');
+  writeFileSync(path.join(publicDir, 'favicon.ico'), 'ico');
+  process.env.LOBE_PUBLIC_DIR = publicDir;
+});
+
+afterAll(() => {
+  rmSync(publicDir, { force: true, recursive: true });
+  delete process.env.LOBE_PUBLIC_DIR;
+});
+
+beforeEach(() => {
+  vi.mocked(auth.api.getSession).mockReset();
+});
+
+const signedIn = () =>
+  vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: 'user-1' } } as any);
+
+describe('SPA entry', () => {
+  it('sends a signed-out visitor of a protected page to sign-in with the page as callback', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(null);
+
+    const response = await app.request('/agent/agt_1?hl=ja-JP');
+
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get('location')!);
+    expect(location.origin + location.pathname).toBe('https://app.example.com/signin');
+    expect(location.searchParams.get('callbackUrl')).toBe(
+      'https://app.example.com/agent/agt_1?hl=ja-JP',
+    );
+    expect(location.searchParams.get('hl')).toBe('ja-JP');
+  });
+
+  it('renders the main shell for a signed-in visitor with the resolved variant', async () => {
+    signedIn();
+
+    const response = await app.request('/agent/agt_1', {
+      headers: { 'accept-language': 'zh-CN' },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ isMobile: false, locale: 'zh-CN', name: 'main' });
+  });
+
+  it.each([
+    ['/signin', 'auth'],
+    ['/share/t/topic-1', 'share'],
+    ['/verify/run-1', 'workbench'],
+    ['/acceptance/acc-1', 'main'],
+  ])('serves the public page %s without a session lookup', async (pathname, name) => {
+    const response = await app.request(pathname);
+
+    expect(auth.api.getSession).not.toHaveBeenCalled();
+    expect((await response.json()).name).toBe(name);
+  });
+
+  it('trusts the variant and session gate of a gateway-rewritten request', async () => {
+    const response = await app.request('/spa/ja-JP__1/agent/agt_1');
+
+    expect(auth.api.getSession).not.toHaveBeenCalled();
+    expect(await response.json()).toEqual({ isMobile: true, locale: 'ja-JP', name: 'main' });
+  });
+
+  it('serves a public file before any page routing', async () => {
+    const response = await app.request('/acceptance/skill.md');
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('# skill');
+    expect(response.headers.get('content-type')).toContain('text/markdown');
+    expect(auth.api.getSession).not.toHaveBeenCalled();
+  });
+
+  it('never serves a file outside the public directory', async () => {
+    signedIn();
+
+    const response = await app.request(`/${'..%2F'.repeat(20)}etc%2Fpasswd`);
+
+    expect(await response.json()).toMatchObject({ name: 'main' });
+  });
+
+  it.each(['/api/unknown', '/trpc', '/webapi/nope', '/oidc/unknown'])(
+    'answers the unknown backend path %s with a 404 instead of the shell',
+    async (pathname) => {
+      const response = await app.request(pathname);
+
+      expect(response.status).toBe(404);
+      expect(auth.api.getSession).not.toHaveBeenCalled();
+    },
+  );
+
+  it('remembers an explicit hl for a browser without a locale cookie', async () => {
+    signedIn();
+
+    const response = await app.request('/agent?hl=ko-KR');
+
+    expect(response.headers.get('set-cookie')).toMatch(/^LOBE_LOCALE=ko-KR; Path=\//);
+  });
+});
