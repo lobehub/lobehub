@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import Avatar from '@/components/Avatar';
-import { buildSendMessagePath } from '@/features/Conversation/utils/urlMessageSend';
+import { buildAgentSendMessagePath } from '@/features/Conversation/utils/urlMessageSend';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
@@ -59,7 +59,7 @@ const AskAIMenu = memo(() => {
 
   const handleAgentSelect = (agentId: string) => {
     if (search.trim()) {
-      navigate(buildSendMessagePath(`/agent/${agentId}`, search.trim()));
+      navigate(buildAgentSendMessagePath(agentId, search.trim()));
     } else {
       navigate(`/agent/${agentId}`);
     }

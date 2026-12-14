@@ -6,22 +6,17 @@ import { useParams, useSearchParams } from 'react-router';
 import { useConversationStore } from '@/features/Conversation';
 import { useConversationResourceAccess } from '@/features/Conversation/hooks/useConversationResourceAccess';
 import { isOnRouteTopic } from '@/features/Conversation/utils/isOnRouteTopic';
-import {
-  consumeUrlMessageSend,
-  isUrlMessageSendRequested,
-} from '@/features/Conversation/utils/urlMessageSend';
 import { usePermission } from '@/hooks/usePermission';
 
 /**
  * MessageFromUrl
  *
- * Handles `?message=` on a group conversation URL. A message the app opened
- * itself (see `buildSendMessagePath`) is sent; any other link only fills the
- * composer and waits for the user.
+ * Handles `?message=` on a group conversation URL: the text fills the composer
+ * and waits for the user to press Send. Nothing in the app opens a group with
+ * a message to send (see `urlMessageSend` for the agent counterpart).
  */
 const MessageFromUrl = () => {
-  const [sendMessage, agentId, topicId, editor, updateInputMessage] = useConversationStore((s) => [
-    s.sendMessage,
+  const [agentId, topicId, editor, updateInputMessage] = useConversationStore((s) => [
     s.context.agentId,
     s.context.topicId,
     s.editor,
@@ -45,7 +40,7 @@ const MessageFromUrl = () => {
     const message = searchParams.get('message');
     if (!message) return;
 
-    // Wait for agentId to be available before sending
+    // Wait for agentId to be available
     if (!agentId) return;
     // A topic URL's message belongs to that topic; sending before the
     // conversation has switched to it would start a new topic instead.
@@ -54,9 +49,8 @@ const MessageFromUrl = () => {
     if (!canCreate) return;
     if (isAccessLoading) return;
 
-    const shouldSend = isUrlMessageSendRequested(message);
-    // A message that only fills the composer needs the editor mounted.
-    if (!shouldSend && canUseResource && !editor) return;
+    // Filling the composer needs the editor mounted.
+    if (canUseResource && !editor) return;
 
     hasProcessedRef.current = true;
 
@@ -70,15 +64,8 @@ const MessageFromUrl = () => {
       { replace: true },
     );
 
-    consumeUrlMessageSend(message);
-
-    // View-only: consume the param (so it doesn't linger in the URL) but never send.
+    // View-only: consume the param (so it doesn't linger in the URL), leave the composer alone.
     if (!canUseResource) return;
-
-    if (shouldSend) {
-      sendMessage({ message });
-      return;
-    }
 
     if (!editor) return;
     // setDocument alone does not fire the change handler that keeps
@@ -89,7 +76,6 @@ const MessageFromUrl = () => {
   }, [
     searchParams,
     setSearchParams,
-    sendMessage,
     editor,
     updateInputMessage,
     agentId,

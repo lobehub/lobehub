@@ -7,7 +7,7 @@ import type { FtsSearchResult } from '@/database/repositories/ftsSearch';
 import { useOpenCreateAgentModal } from '@/features/AgentIdentityModal/useOpenCreateAgentModal';
 import { createTaskModal } from '@/features/AgentTasks/CreateTaskModal';
 import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
-import { buildSendMessagePath } from '@/features/Conversation/utils/urlMessageSend';
+import { buildAgentSendMessagePath } from '@/features/Conversation/utils/urlMessageSend';
 import { useCreateMenuItems } from '@/features/HomeSidebar/hooks';
 import { useCreateNewModal } from '@/features/LibraryModal';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -135,7 +135,7 @@ export const useCommandMenu = () => {
   const handleAskLobeAI = useCallback(() => {
     // Navigate to inbox agent with the message query parameter
     if (inboxAgentId && search.trim()) {
-      navigate(buildSendMessagePath(`/agent/${inboxAgentId}`, search.trim()));
+      navigate(buildAgentSendMessagePath(inboxAgentId, search.trim()));
       onClose();
     }
   }, [inboxAgentId, search, navigate, onClose]);
@@ -155,7 +155,7 @@ export const useCommandMenu = () => {
 
   const handleSendToSelectedAgent = useCallback(() => {
     if (selectedAgent && search.trim()) {
-      navigate(buildSendMessagePath(`/agent/${selectedAgent.id}`, search.trim()));
+      navigate(buildAgentSendMessagePath(selectedAgent.id, search.trim()));
       setSelectedAgent(undefined);
       onClose();
     }

@@ -1,7 +1,10 @@
 import { render } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildSendMessagePath } from '@/features/Conversation/utils/urlMessageSend';
+import {
+  buildAgentSendMessagePath,
+  URL_MESSAGE_SEND_TTL_MS,
+} from '@/features/Conversation/utils/urlMessageSend';
 
 import MessageFromUrl from './MessageFromUrl';
 
@@ -92,9 +95,16 @@ describe('MessageFromUrl (agent)', () => {
     expect(mocks.sendMessage).not.toHaveBeenCalled();
   });
 
-  it('sends a message the app opened through buildSendMessagePath, once', () => {
-    const path = buildSendMessagePath('/agent/agt_inbox', 'ask from cmd+k');
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const openPath = (path: string) => {
     mocks.searchParams = new URL(path, 'https://app.test').searchParams;
+  };
+
+  it('sends a message the app opened through buildAgentSendMessagePath, once', () => {
+    openPath(buildAgentSendMessagePath('agt_inbox', 'ask from cmd+k'));
 
     render(<MessageFromUrl />);
 
@@ -106,6 +116,52 @@ describe('MessageFromUrl (agent)', () => {
     render(<MessageFromUrl />);
     expect(mocks.sendMessage).not.toHaveBeenCalled();
     expect(mocks.editor!.setDocument).toHaveBeenCalledWith('markdown', 'ask from cmd+k');
+  });
+
+  it('does not send when the mark was made for another agent', () => {
+    // A navigation to another agent that never arrived leaves its mark behind.
+    buildAgentSendMessagePath('agt_other', 'same text');
+    mocks.searchParams = new URLSearchParams({ message: 'same text' });
+
+    render(<MessageFromUrl />);
+
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.editor!.setDocument).toHaveBeenCalledWith('markdown', 'same text');
+  });
+
+  it('does not send once the mark has expired', () => {
+    vi.useFakeTimers();
+    buildAgentSendMessagePath('agt_inbox', 'abandoned');
+    vi.advanceTimersByTime(URL_MESSAGE_SEND_TTL_MS + 1);
+    mocks.searchParams = new URLSearchParams({ message: 'abandoned' });
+
+    render(<MessageFromUrl />);
+
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.editor!.setDocument).toHaveBeenCalledWith('markdown', 'abandoned');
+  });
+
+  it('keeps only the latest mark', () => {
+    buildAgentSendMessagePath('agt_inbox', 'first');
+    buildAgentSendMessagePath('agt_inbox', 'second');
+    mocks.searchParams = new URLSearchParams({ message: 'first' });
+
+    render(<MessageFromUrl />);
+
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('sends an in-app message after a link already drafted the same text', () => {
+    mocks.searchParams = new URLSearchParams({ message: 'same text' });
+    const { rerender } = render(<MessageFromUrl />);
+    expect(mocks.editor!.setDocument).toHaveBeenCalledWith('markdown', 'same text');
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+
+    // Still mounted: ⌘K sends the same text to the same agent.
+    openPath(buildAgentSendMessagePath('agt_inbox', 'same text'));
+    rerender(<MessageFromUrl />);
+
+    expect(mocks.sendMessage).toHaveBeenCalledWith({ message: 'same text' });
   });
 
   it('neither sends nor fills for a view-only member', () => {
