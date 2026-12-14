@@ -8,7 +8,7 @@ import {
   type ModelExtendParams,
   resolveDefaultEnableAdaptiveThinkingForModel,
 } from '@lobechat/model-runtime/utils/modelExtendParams';
-import type { LobeAgentChatConfig } from '@lobechat/types';
+import type { LobeAgentChatConfig, LobeAgentConfig } from '@lobechat/types';
 import type { EnabledAiModel, LobeDefaultAiModelListItem } from 'model-bank';
 import { getChatCardImageResolutions } from 'model-bank/aiModel';
 
@@ -100,6 +100,7 @@ export interface BrowserModelParamsContext {
   /** The group the run belongs to, when any. */
   groupId?: string;
   model: string;
+  params?: LobeAgentConfig['params'];
   provider: string;
   searchDecision?: ModelParamsRequest['searchDecision'];
   /** Raw sub-agent chatConfig override; explicit reasoning fields here win. */
@@ -120,6 +121,7 @@ export const resolveBrowserModelParams = (
       agent: {
         chatConfig: ctx.chatConfig,
         id: ctx.agentId,
+        params: ctx.params,
         subAgentChatConfigOverride: ctx.subAgentChatConfigOverride,
       },
       model: ctx.model,
