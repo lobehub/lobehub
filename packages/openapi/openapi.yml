@@ -48681,10 +48681,13 @@ paths:
           name: category
           schema:
             type: string
+            maxLength: 64
         - in: query
           name: cursor
           schema:
             type: string
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$
         - in: query
           name: isRead
           schema:
@@ -49403,10 +49406,12 @@ paths:
               properties:
                 ids:
                   minItems: 1
+                  maxItems: 100
                   type: array
                   items:
                     type: string
-                    minLength: 1
+                    format: uuid
+                    pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$
               required:
                 - ids
       parameters:
@@ -49747,7 +49752,8 @@ paths:
           name: id
           schema:
             type: string
-            minLength: 1
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$
           required: true
         - $ref: "#/components/parameters/WorkspaceId"
         - $ref: "#/components/parameters/IdempotencyKey"
