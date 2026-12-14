@@ -100,9 +100,10 @@ if (isMain) {
   const outDir = path.resolve(option('--out') ?? 'apps/server/runtime');
   const patchesDir = path.resolve(option('--patches') ?? 'patches');
   const workspaceFile = path.resolve(option('--workspace') ?? 'pnpm-workspace.yaml');
+  const extras = option('--with')?.split(',').filter(Boolean) ?? [];
 
   const { allowBuilds, dependencies, missing, packageManager, patchedDependencies } =
-    buildRuntimeManifest(honoNativeExternals, distDir, patchesDir, workspaceFile);
+    buildRuntimeManifest([...honoNativeExternals, ...extras], distDir, patchesDir, workspaceFile);
   writeFileSync(
     path.join(outDir, 'package.json'),
     JSON.stringify(

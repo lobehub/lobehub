@@ -194,4 +194,3 @@ apps/desktop/core-dist
 /apps/desktop/core.asar
 /apps/desktop/core.asar.unpacked/
 
-!apps/server/Dockerfile.dockerignore
