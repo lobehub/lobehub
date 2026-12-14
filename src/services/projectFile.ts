@@ -471,7 +471,7 @@ class ProjectFileService {
           ...(topicId && { topicId }),
           workingDirectory,
         })
-      : localFileService.writeFile({ content, path });
+      : localFileService.writeFile({ content, path, userInitiated: true });
   }
 
   /**

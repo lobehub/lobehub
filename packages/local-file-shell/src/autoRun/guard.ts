@@ -37,9 +37,9 @@ const canonicalPath = async (target: string): Promise<string> => {
 const canonicalEntryPath = async (target: string): Promise<string> =>
   path.join(await canonicalPath(path.dirname(path.resolve(target))), path.basename(target));
 
-/** The nearest existing directory at or above `target`'s parent. */
-const existingDirectory = async (target: string): Promise<string | undefined> => {
-  let current = path.dirname(path.resolve(target));
+/** The nearest existing directory at or above `directory`. */
+const existingDirectory = async (directory: string): Promise<string | undefined> => {
+  let current = path.resolve(directory);
 
   for (;;) {
     try {
@@ -54,13 +54,13 @@ const existingDirectory = async (target: string): Promise<string | undefined> =>
 };
 
 /**
- * The folder git runs hooks from in the repository holding `target`. A
+ * The folder git runs hooks from in the repository holding `directory`. A
  * repository can move it anywhere with `core.hooksPath`, which no fixed list
  * of names covers, so git itself answers. Outside a repository, or without
  * git, nothing runs hooks and there is no answer.
  */
-const effectiveHooksDirectory = async (target: string): Promise<string | undefined> => {
-  const cwd = await existingDirectory(target);
+const effectiveHooksDirectory = async (directory: string): Promise<string | undefined> => {
+  const cwd = await existingDirectory(directory);
   if (!cwd) return;
 
   try {
@@ -105,7 +105,10 @@ const isWithin = (target: string, directory: string) => {
  * run hooks from. Paths that name a protected location directly pass: the
  * approval audit already asked about them.
  */
-export const hiddenAutoRunError = async (target: string): Promise<string | undefined> => {
+export const hiddenAutoRunError = async (
+  target: string,
+  cwd?: string,
+): Promise<string | undefined> => {
   if (isAutoRunPath(path.resolve(target))) return;
 
   const canonical = await canonicalPath(target);
@@ -113,9 +116,15 @@ export const hiddenAutoRunError = async (target: string): Promise<string | undef
     return `${target} resolves through a symlink to ${canonical}, which other tools run as code. Use the real path ${canonical} instead, so the change is shown to the user for approval.`;
   }
 
-  const hooksDirectory = await effectiveHooksDirectory(canonical);
-  if (hooksDirectory && isWithin(canonical, hooksDirectory)) {
-    return `${target} is inside ${hooksDirectory}, the folder git runs hooks from in this repository (core.hooksPath). Change it with runCommand instead, so the user can review it.`;
+  // Ask both the repository holding the target and the one the agent works
+  // in: `core.hooksPath` may point outside the repository (say, under /tmp),
+  // where the target's own folder knows nothing of it.
+  const askFrom = [path.dirname(canonical), ...(cwd ? [cwd] : [])];
+  for (const from of askFrom) {
+    const hooksDirectory = await effectiveHooksDirectory(from);
+    if (hooksDirectory && isWithin(canonical, hooksDirectory)) {
+      return `${target} is inside ${hooksDirectory}, the folder git runs hooks from in this repository (core.hooksPath). Change it with runCommand instead, so the user can review it.`;
+    }
   }
 };
 
@@ -129,8 +138,9 @@ export const hiddenAutoRunError = async (target: string): Promise<string | undef
 export const movedAutoRunError = async (
   source: string,
   destination: string,
+  cwd?: string,
 ): Promise<string | undefined> => {
-  const destinationError = await hiddenAutoRunError(destination);
+  const destinationError = await hiddenAutoRunError(destination, cwd);
   if (destinationError) return destinationError;
   if (isAutoRunPath(path.resolve(source)) || isAutoRunPath(path.resolve(destination))) return;
 

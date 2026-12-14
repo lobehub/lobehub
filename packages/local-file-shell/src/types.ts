@@ -172,6 +172,8 @@ export interface WriteFileParams {
   /** Working directory a relative `path` resolves against. See {@link ReadFileParams.cwd}. */
   cwd?: string;
   path: string;
+  /** The user saved this file themselves (the editor), not an agent tool call. See {@link MoveFilesParams.userInitiated}. */
+  userInitiated?: boolean;
 }
 
 export interface WriteFileResult {

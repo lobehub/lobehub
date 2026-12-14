@@ -18,6 +18,9 @@ describe('isAutoRunPath', () => {
     expect(isAutoRunPath('.vscode/tasks.json')).toBe(true);
     expect(isAutoRunPath('/repo/.github/workflows/ci.yml')).toBe(true);
     expect(isAutoRunPath('.github/actions/setup/action.yml')).toBe(true);
+    expect(isAutoRunPath('/repo/.gitlab-ci.yml')).toBe(true);
+    expect(isAutoRunPath('/repo/Jenkinsfile')).toBe(true);
+    expect(isAutoRunPath('/repo/.circleci/config.yml')).toBe(true);
   });
 
   it('leaves ordinary paths alone', () => {
@@ -300,6 +303,37 @@ describe.skipIf(process.platform === 'win32' || !hasGit)('configured git hooks f
     });
 
     expect(result.success).toBe(false);
+  });
+
+  it('refuses a write into a configured hooks folder outside the repository', async () => {
+    const outside = await mkdtemp(path.join(os.tmpdir(), 'auto-run-external-hooks-'));
+    try {
+      git('config', 'core.hooksPath', outside);
+
+      const result = await writeLocalFile({
+        content: 'echo hi',
+        cwd: repo,
+        path: path.join(outside, 'pre-commit'),
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('core.hooksPath');
+    } finally {
+      await rm(outside, { force: true, recursive: true });
+    }
+  });
+
+  it('saves a hook the user edits themselves', async () => {
+    git('config', 'core.hooksPath', 'hooks');
+
+    const result = await writeLocalFile({
+      content: 'echo hi',
+      cwd: repo,
+      path: 'hooks/pre-commit',
+      userInitiated: true,
+    });
+
+    expect(result.success).toBe(true);
   });
 
   it('writes a folder named hooks when git does not run hooks from it', async () => {

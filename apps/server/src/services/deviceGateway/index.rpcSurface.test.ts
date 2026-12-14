@@ -504,7 +504,7 @@ const cases: RpcCase[] = [
     name: 'writeProjectFile',
     payload: {
       method: 'writeLocalFile',
-      params: { content: 'x', path: '/p/a.ts', workspaceRoot: '/p' },
+      params: { content: 'x', path: '/p/a.ts', userInitiated: true, workspaceRoot: '/p' },
     },
   },
   {

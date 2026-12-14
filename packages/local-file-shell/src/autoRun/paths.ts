@@ -12,21 +12,37 @@
  * Directories: git runs hooks and config-defined commands on commit/checkout
  * (`.git` may also be a file in worktrees and submodules that points git
  * elsewhere), hook managers install from their folder, editors run workspace
- * tasks and settings.
+ * tasks and settings, CI services run the pipelines kept in theirs.
  */
-const AUTO_RUN_DIRECTORIES = new Set(['.git', '.githooks', '.husky', '.vscode']);
+const AUTO_RUN_DIRECTORIES = new Set([
+  '.buildkite',
+  '.circleci',
+  '.git',
+  '.githooks',
+  '.husky',
+  '.vscode',
+  '.woodpecker',
+]);
 
 /**
  * Files a routine command turns into a process: package lifecycle scripts and
- * package-manager config on install, direnv on `cd`, hook managers on commit.
+ * package-manager config on install, direnv on `cd`, hook managers on commit,
+ * CI services on push.
  */
 const AUTO_RUN_FILES = new Set([
+  '.drone.yml',
   '.envrc',
+  '.gitlab-ci.yml',
   '.npmrc',
   '.pnpmfile.cjs',
   '.pre-commit-config.yaml',
+  '.travis.yml',
+  '.woodpecker.yml',
   '.yarnrc',
   '.yarnrc.yml',
+  'azure-pipelines.yml',
+  'bitbucket-pipelines.yml',
+  'jenkinsfile',
   'lefthook.yml',
   'package.json',
 ]);

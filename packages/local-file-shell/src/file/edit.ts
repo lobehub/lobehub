@@ -86,10 +86,10 @@ const findOccurrenceLines = (content: string, search: string, cap: number): numb
 
 const applyEdit = async (
   filePath: string,
-  { old_string, new_string, replace_all = false }: EditFileParams,
+  { cwd, old_string, new_string, replace_all = false }: EditFileParams,
 ): Promise<EditFileResult> => {
   try {
-    const autoRunError = await hiddenAutoRunError(filePath);
+    const autoRunError = await hiddenAutoRunError(filePath, cwd);
     if (autoRunError) return { error: autoRunError, replacements: 0, success: false };
 
     const content = await readFile(filePath, 'utf8');

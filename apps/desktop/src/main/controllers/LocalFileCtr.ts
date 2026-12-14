@@ -560,9 +560,9 @@ export default class LocalFileCtr extends ControllerModule {
   }
 
   @IpcMethod()
-  async handleWriteFile({ path: filePath, content, cwd }: WriteLocalFileParams) {
+  async handleWriteFile({ path: filePath, content, cwd, userInitiated }: WriteLocalFileParams) {
     logger.debug(`Writing file ${filePath}`, { contentLength: content?.length });
-    return writeLocalFile({ content, cwd, path: filePath });
+    return writeLocalFile({ content, cwd, path: filePath, userInitiated });
   }
 
   /** Create a new file. Fails instead of overwriting when the path is taken. */

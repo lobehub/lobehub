@@ -65,7 +65,9 @@ export async function moveLocalFiles({
 
       // Only a move that would go ahead needs this check, and only one an
       // agent asked for (see `userInitiated`).
-      const autoRunError = userInitiated ? undefined : await movedAutoRunError(sourcePath, newPath);
+      const autoRunError = userInitiated
+        ? undefined
+        : await movedAutoRunError(sourcePath, newPath, cwd);
       if (autoRunError) {
         resultItem.error = autoRunError;
         results.push(resultItem);

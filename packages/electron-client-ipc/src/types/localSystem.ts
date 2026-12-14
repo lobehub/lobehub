@@ -177,6 +177,8 @@ export interface WriteLocalFileParams {
    * File path to write to
    */
   path: string;
+  /** A save the user made in the editor, not an agent tool call. See local-file-shell `WriteFileParams`. */
+  userInitiated?: boolean;
 }
 
 export interface AuditSafePathsParams {

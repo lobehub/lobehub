@@ -453,6 +453,7 @@ export const executeDeviceRpc = async (
       const { workspaceRoot, ...rest } = params as WorkspaceScoped<{
         content: string;
         path: string;
+        userInitiated?: boolean;
       }>;
       await guardLegacyMutation(workspaceRoot, [rest.path]);
       return writeLocalFile(rest);
