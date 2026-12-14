@@ -167,7 +167,13 @@ const readMemoryDirectoryOverride = async ({
   managedSettingsDir: string;
   projectRoot: string;
 }): Promise<string | undefined> => {
-  const configDirInProject = containsPath(projectRoot, configDir) || containsPath(cwd, configDir);
+  // Compare real paths: the project root is already resolved, and a symlinked
+  // checkout or config dir must not hide that one sits inside the other.
+  const toRealPath = (target: string) => realpath(target).catch(() => target);
+  const [realConfigDir, realCwd] = await Promise.all([toRealPath(configDir), toRealPath(cwd)]);
+  const configDirInProject = [projectRoot, cwd, realCwd].some(
+    (root) => containsPath(root, configDir) || containsPath(root, realConfigDir),
+  );
   const files = [
     ...(await listManagedSettingsFiles(managedSettingsDir)).reverse(),
     ...(configDirInProject ? [] : [path.join(configDir, 'settings.json')]),

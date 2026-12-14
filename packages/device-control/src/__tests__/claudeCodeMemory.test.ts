@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -212,6 +212,27 @@ describe('resolveClaudeCodeMemoryDir', () => {
     for (const CLAUDE_CONFIG_DIR of [configDir, '.cc-config']) {
       expect(await resolveClaudeCodeMemoryDir(dir, memoryEnv({ CLAUDE_CONFIG_DIR }))).toBe(
         path.join(configDir, 'projects', toClaudeCodeProjectKey(dir), 'memory'),
+      );
+    }
+  });
+
+  it('ignores the settings of a config dir inside the project reached through a symlink', async () => {
+    const repo = path.join(sandbox, 'repo');
+    const linked = path.join(sandbox, 'linked-repo');
+    await mkdir(path.join(repo, '.git'), { recursive: true });
+    await write(
+      path.join(repo, '.claude', 'settings.json'),
+      JSON.stringify({ autoMemoryDirectory: '~/.claude' }),
+    );
+    await symlink(repo, linked);
+
+    for (const [cwd, CLAUDE_CONFIG_DIR] of [
+      [repo, path.join(linked, '.claude')],
+      [linked, path.join(repo, '.claude')],
+      [linked, path.join(linked, '.claude')],
+    ]) {
+      expect(await resolveClaudeCodeMemoryDir(cwd, memoryEnv({ CLAUDE_CONFIG_DIR }))).toBe(
+        path.join(CLAUDE_CONFIG_DIR, 'projects', toClaudeCodeProjectKey(repo), 'memory'),
       );
     }
   });
