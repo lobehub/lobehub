@@ -1,8 +1,8 @@
 // @vitest-environment node
 import type { AgentState } from '@lobechat/agent-runtime';
 import { LobeActivatorManifest } from '@lobechat/builtin-tool-activator';
-import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
 import { AgentDocumentsManifest } from '@lobechat/builtin-tool-agent-documents';
+import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
 import { CredsManifest } from '@lobechat/builtin-tool-creds';
 import { LocalSystemManifest } from '@lobechat/builtin-tool-local-system';

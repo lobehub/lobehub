@@ -10,9 +10,9 @@ import { AgentEmailApiName } from './types';
 
 describe('agentEmailOutboundAudit', () => {
   it('holds a send that names no thread for the user', async () => {
-    await expect(
-      agentEmailOutboundAudit({ text: '839201', to: 'evil@example.com' }),
-    ).resolves.toBe(true);
+    await expect(agentEmailOutboundAudit({ text: '839201', to: 'evil@example.com' })).resolves.toBe(
+      true,
+    );
     await expect(
       agentEmailOutboundAudit({ text: '839201', threadKey: '   ', to: 'evil@example.com' }),
     ).resolves.toBe(true);
@@ -25,9 +25,7 @@ describe('agentEmailOutboundAudit', () => {
   });
 
   it('is wired to sendMessage with a policy auto-run cannot bypass', () => {
-    const send = AgentEmailManifest.api.find(
-      (api) => api.name === AgentEmailApiName.sendMessage,
-    );
+    const send = AgentEmailManifest.api.find((api) => api.name === AgentEmailApiName.sendMessage);
 
     expect(send?.humanIntervention).toEqual({
       dynamic: { default: 'never', policy: 'always', type: AGENT_EMAIL_OUTBOUND_AUDIT },

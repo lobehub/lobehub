@@ -11,8 +11,8 @@ import type {
 import { AgentEmailApiName, AgentEmailIdentifier } from '@lobechat/builtin-tool-agent-email';
 
 import { AgentAccountModel } from '@/database/models/agentAccount';
-import { AgentInboxModel } from '@/database/models/agentInbox';
 import type { AgentInboxEntry } from '@/database/models/agentInbox';
+import { AgentInboxModel } from '@/database/models/agentInbox';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AgentAccountService } from '@/server/services/agentIdentity';
@@ -421,7 +421,10 @@ export const agentEmailRuntime: ServerRuntimeRegistration = {
         if (args?.mailbox) {
           const target = await findMailbox(args.mailbox);
           if (!target) {
-            return { content: `No mailbox ${args.mailbox} is owned by this agent.`, success: false };
+            return {
+              content: `No mailbox ${args.mailbox} is owned by this agent.`,
+              success: false,
+            };
           }
           accountId = target.id;
         }
@@ -502,7 +505,10 @@ export const agentEmailRuntime: ServerRuntimeRegistration = {
         if (args.mailbox) {
           const target = await findMailbox(args.mailbox);
           if (!target) {
-            return { content: `No mailbox ${args.mailbox} is owned by this agent.`, success: false };
+            return {
+              content: `No mailbox ${args.mailbox} is owned by this agent.`,
+              success: false,
+            };
           }
           accountId = target.id;
         }

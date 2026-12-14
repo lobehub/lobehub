@@ -1,12 +1,12 @@
 import { A2uiManifest } from '@lobechat/builtin-tool-a2ui';
 import { AcceptanceEvidenceManifest } from '@lobechat/builtin-tool-acceptance-evidence';
 import { LobeActivatorManifest } from '@lobechat/builtin-tool-activator';
-import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
 import { AgentBuilderManifest } from '@lobechat/builtin-tool-agent-builder';
 import {
   AgentDocumentsManifest,
   resolveAgentDocumentsRestrictedManifest,
 } from '@lobechat/builtin-tool-agent-documents';
+import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
 import {
   AgentManagementManifest,
   resolveAgentManagementManifest,

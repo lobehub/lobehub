@@ -33,53 +33,53 @@ export const AgentEmailApiName = {
 export interface ListMailboxesArgs {}
 
 export interface CreateMailboxArgs {
-  /** Preferred local part for the new address, when the provider can honour one. */
-  prefix?: string;
   /** How the address is labelled in the UI. */
   displayName?: string;
+  /** Preferred local part for the new address, when the provider can honour one. */
+  prefix?: string;
 }
 
 export interface ReadInboxArgs {
-  /** Only read this mailbox (id or address). Omit to read every mailbox. */
-  mailbox?: string;
   /** How many messages, newest first. Defaults to 10, at most 20. */
   limit?: number;
+  /** Only read this mailbox (id or address). Omit to read every mailbox. */
+  mailbox?: string;
   /** Only unread messages. Defaults to true. */
   unreadOnly?: boolean;
 }
 
 export interface SearchMessagesArgs {
-  /** Only search this mailbox (id or address). Omit to search every mailbox. */
-  mailbox?: string;
+  /** The `nextCursor` of the previous page: returns what is older than it. */
+  cursor?: string;
   /** Case-insensitive substring of the sender. */
   from?: string;
-  /** Case-insensitive substring of the subject. */
-  subjectIncludes?: string;
+  /** How many messages per page. Defaults to 10, at most 20. */
+  limit?: number;
+  /** Only search this mailbox (id or address). Omit to search every mailbox. */
+  mailbox?: string;
   /** Case-insensitive substring of the subject, sender or preview. */
   query?: string;
   /** Only messages received at or after this ISO timestamp. */
   since?: string;
-  /** Only messages received before this ISO timestamp. */
-  until?: string;
+  /** Case-insensitive substring of the subject. */
+  subjectIncludes?: string;
   /** Only unread messages. Defaults to false. */
   unreadOnly?: boolean;
-  /** How many messages per page. Defaults to 10, at most 20. */
-  limit?: number;
-  /** The `nextCursor` of the previous page: returns what is older than it. */
-  cursor?: string;
+  /** Only messages received before this ISO timestamp. */
+  until?: string;
 }
 
 /** What a list or search returns: metadata only, never bodies. */
 export interface MailSummary {
+  from: string;
   /** Pass to `readMessage`. */
   id: string;
-  from: string;
-  subject?: string | null;
-  preview?: string | null;
-  threadKey?: string | null;
-  receivedAt: string;
-  readAt?: string | null;
   mailbox?: string | null;
+  preview?: string | null;
+  readAt?: string | null;
+  receivedAt: string;
+  subject?: string | null;
+  threadKey?: string | null;
 }
 
 export interface SearchMessagesResult {
@@ -94,11 +94,11 @@ export interface ReadMessageArgs {
 }
 
 export interface ReadThreadArgs {
-  threadKey: string;
-  /** Only read this mailbox. Omit to search every mailbox. */
-  mailbox?: string;
   /** How many messages, newest first. Defaults to 20, at most 50. */
   limit?: number;
+  /** Only read this mailbox. Omit to search every mailbox. */
+  mailbox?: string;
+  threadKey: string;
 }
 
 export interface SendMessageArgs {
@@ -120,9 +120,9 @@ export interface SendMessageResult {
 }
 
 export interface WaitForMessageArgs {
-  mailbox?: string;
   /** Only match a message from this sender. */
   from?: string;
+  mailbox?: string;
   /** Only messages that arrived after this ISO timestamp; defaults to the start of this run. */
   since?: string;
   /** Case-insensitive substring the subject must contain. */
@@ -146,8 +146,7 @@ export interface ReadMessageResult {
 }
 
 export type WaitForMessageResult =
-  | { matched: true; message: ReadMessageResult }
-  | { matched: false; reason: 'timed-out' };
+  { matched: true; message: ReadMessageResult } | { matched: false; reason: 'timed-out' };
 
 export interface ListMailboxesResult {
   mailboxes: AgentAccountContextItem[];

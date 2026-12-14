@@ -88,7 +88,10 @@ export const AgentEmailManifest: BuiltinToolManifest = {
             type: 'string',
           },
           from: { description: 'Case-insensitive substring of the sender.', type: 'string' },
-          limit: { description: 'How many messages per page. Defaults to 10, at most 20.', type: 'number' },
+          limit: {
+            description: 'How many messages per page. Defaults to 10, at most 20.',
+            type: 'number',
+          },
           mailbox: {
             description: 'Only search this mailbox (id or address). Omit to search every mailbox.',
             type: 'string',
@@ -122,7 +125,10 @@ export const AgentEmailManifest: BuiltinToolManifest = {
       name: AgentEmailApiName.readMessage,
       parameters: {
         properties: {
-          messageId: { description: 'The id from `readInbox` or `searchMessages`.', type: 'string' },
+          messageId: {
+            description: 'The id from `readInbox` or `searchMessages`.',
+            type: 'string',
+          },
         },
         required: ['messageId'],
         type: 'object',
@@ -142,8 +148,14 @@ export const AgentEmailManifest: BuiltinToolManifest = {
             description: 'How many messages, newest first. Defaults to 20, at most 50.',
             type: 'number',
           },
-          mailbox: { description: 'Only read this mailbox. Omit to search every mailbox.', type: 'string' },
-          threadKey: { description: 'The `threadKey` a message or a search result carried.', type: 'string' },
+          mailbox: {
+            description: 'Only read this mailbox. Omit to search every mailbox.',
+            type: 'string',
+          },
+          threadKey: {
+            description: 'The `threadKey` a message or a search result carried.',
+            type: 'string',
+          },
         },
         required: ['threadKey'],
         type: 'object',
@@ -212,8 +224,7 @@ export const AgentEmailManifest: BuiltinToolManifest = {
   identifier: AgentEmailIdentifier,
   meta: {
     avatar: '📧',
-    description:
-      'Search, read, send and wait on the mailboxes the agent owns, and open a new one',
+    description: 'Search, read, send and wait on the mailboxes the agent owns, and open a new one',
     title: 'Email',
   },
   systemRole: systemPrompt,
