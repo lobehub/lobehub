@@ -111,21 +111,23 @@ const ExecutionScopeBar = memo<ExecutionScopeBarProps>(({ agentId, effective, vi
   };
 
   const banner = (() => {
-    if (scope === 'self') return { title: t('settingAgent.envScope.banner.self'), type: 'success' };
-    if (canEditDefault)
-      return fixed
-        ? { title: t('settingAgent.envScope.banner.managerFixed'), type: 'warning' }
-        : { title: t('settingAgent.envScope.banner.workspace'), type: 'info' };
-    if (fixed)
+    if (scope === 'self')
       return {
-        title: t(
-          hasOverride
-            ? 'settingAgent.envScope.banner.memberFixedKept'
-            : 'settingAgent.envScope.banner.memberFixed',
-        ),
-        type: 'warning',
+        title: t('settingAgent.envScope.banner.self', { name: defaultName }),
+        type: 'success',
       };
-    return { title: t('settingAgent.envScope.banner.workspaceReadOnly'), type: 'info' };
+    if (fixed)
+      return canEditDefault
+        ? { title: t('settingAgent.envScope.banner.managerFixed'), type: 'warning' }
+        : { title: t('settingAgent.envScope.banner.memberFixed'), type: 'warning' };
+    if (!canEditDefault)
+      return { title: t('settingAgent.envScope.banner.workspaceReadOnly'), type: 'info' };
+    if (hasOverride)
+      return {
+        title: t('settingAgent.envScope.banner.workspaceOwnPick', { name: targetName(effective) }),
+        type: 'info',
+      };
+    return { title: t('settingAgent.envScope.banner.workspace'), type: 'info' };
   })();
 
   return (
@@ -188,7 +190,7 @@ const ExecutionScopeBar = memo<ExecutionScopeBarProps>(({ agentId, effective, vi
         </button>
       )}
 
-      {scope === 'workspace' && canEditDefault && (
+      {scope === 'workspace' && canEditPolicies && (
         <Flexbox horizontal align={'flex-start'} gap={12}>
           <Flexbox flex={1} gap={2}>
             <Text weight={500}>{t('settingAgent.envScope.memberPolicy.title')}</Text>
@@ -203,10 +205,8 @@ const ExecutionScopeBar = memo<ExecutionScopeBarProps>(({ agentId, effective, vi
           <Switch
             aria-label={t('settingAgent.envScope.memberPolicy.title')}
             checked={executionTargetPolicy !== 'fixed'}
+            disabled={executionTargetPolicy !== 'fixed' && !canFixExecutionTarget}
             size={'small'}
-            disabled={
-              !canEditPolicies || (executionTargetPolicy !== 'fixed' && !canFixExecutionTarget)
-            }
             onChange={(allowed) => setExecutionTargetPolicy(allowed ? 'member' : 'fixed')}
           />
         </Flexbox>

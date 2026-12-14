@@ -1702,25 +1702,25 @@ export default {
   'settingAgent.envPage.fixedNotice':
     'This environment is fixed by workspace policy. Members cannot switch it.',
   'settingAgent.envScope.banner.managerFixed':
-    'Members can’t change this. You can still pick your own under Only me.',
+    'Fixed for everyone: members can’t change it, and nobody can pick their own.',
   'settingAgent.envScope.banner.memberFixed': 'Admins fixed this agent’s environment for everyone.',
-  'settingAgent.envScope.banner.memberFixedKept':
-    'Admins fixed this agent’s environment for everyone. Your own choice is kept and comes back if they allow personal choices again.',
   'settingAgent.envScope.banner.self':
-    'You’re choosing your own environment. Other members aren’t affected.',
+    'Only your runs change. Everyone else stays on the workspace default ({{name}}).',
   'settingAgent.envScope.banner.workspace':
-    'You’re editing the workspace default. It applies to every member who hasn’t picked their own.',
+    'You’re editing the workspace default. It applies to every member who hasn’t picked Only me.',
+  'settingAgent.envScope.banner.workspaceOwnPick':
+    'You run on your own pick ({{name}}), so this change doesn’t affect your runs.',
   'settingAgent.envScope.banner.workspaceReadOnly':
     'Admins set this for everyone. Pick your own under Only me.',
   'settingAgent.envScope.followDefault.desc': 'Now {{name}}. Moves with it when admins change it.',
   'settingAgent.envScope.followDefault.title': 'Same as workspace default',
   'settingAgent.envScope.memberPolicy.off':
-    'Everyone runs on the default. Personal choices are paused and come back when you turn this on.',
+    'Everyone runs on the default and only admins can change it. Personal picks are paused and come back when you turn this on.',
   'settingAgent.envScope.memberPolicy.on':
-    'They can switch to a sandbox or their own device. Only their own runs change.',
-  'settingAgent.envScope.memberPolicy.title': 'Members can pick their own',
+    'Members can change the default for everyone, or pick their own under Only me.',
+  'settingAgent.envScope.memberPolicy.title': 'Members can change it',
   'settingAgent.envScope.privateOwner':
-    'Only you use this agent for now. Once it’s published, this becomes the workspace default.',
+    'Only you use this agent for now. Once it’s published, this becomes the workspace default, and a pick of this computer stays yours under Only me.',
   'settingAgent.envScope.runsOn': 'Your new topics run on',
   'settingAgent.envScope.source.default': 'Workspace default',
   'settingAgent.envScope.source.fixed': 'Fixed by admins',
@@ -1777,7 +1777,7 @@ export default {
   'settingAgent.devicePolicy.privateDeviceFixed':
     'A fixed environment can only use public workspace devices',
   'settingAgent.devicePolicy.privateDevicePublicAgent':
-    'Private devices are for private agents only — other members cannot reach them',
+    'Private device: only you can reach it. Pick it under Only me',
   'settingAgent.devicePolicy.selectTarget': 'Select environment',
   'settingAgent.devicePolicy.title': 'Execution environment',
   'settingAgent.device.label': 'Device',

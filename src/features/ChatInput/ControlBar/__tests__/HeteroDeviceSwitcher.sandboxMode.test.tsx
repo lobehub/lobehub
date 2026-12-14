@@ -9,7 +9,8 @@ const state = vi.hoisted(() => ({
   agentWorkspaceId: undefined as string | undefined,
   agentVisibility: undefined as 'private' | 'public' | undefined,
   clearOverride: vi.fn(),
-  overridden: false,
+  scopeView: {} as Record<string, unknown>,
+  selectExecutionTarget: vi.fn(),
   capability: undefined as object | undefined,
   devices: [] as object[],
   isDesktop: false,
@@ -63,7 +64,10 @@ vi.mock('@/features/ChatInput/hooks/useLocalSandboxCapability', () => ({
 }));
 vi.mock('@/features/ChatInput/hooks/useSelectExecutionTarget', () => ({
   useClearExecutionTargetOverride: () => state.clearOverride,
-  useSelectExecutionTarget: () => vi.fn(),
+  useSelectExecutionTarget: () => state.selectExecutionTarget,
+}));
+vi.mock('@/features/HeterogeneousAgent/ExecutionEnvironment/useExecutionScope', () => ({
+  useExecutionScope: () => state.scopeView,
 }));
 vi.mock('@/features/DeviceManager/DeviceLoadMeter', () => ({
   default: () => null,
@@ -78,7 +82,6 @@ vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
     agencyConfig: state.agencyConfig,
     canDisplayExecutionTarget: true,
     canSelectExecutionTarget: true,
-    executionTargetOverridden: state.overridden,
     isPreferenceLoading: false,
     topicDeviceUnknown: false,
     workspaceScoped: false,
@@ -129,7 +132,14 @@ beforeEach(() => {
   state.agentWorkspaceId = undefined;
   state.agentVisibility = undefined;
   state.clearOverride.mockReset().mockResolvedValue(true);
-  state.overridden = false;
+  state.scopeView = {
+    canEditDefault: false,
+    canEditSelf: false,
+    hasOverride: false,
+    scoped: false,
+    setScope: vi.fn(),
+    workspaceDefault: { target: 'sandbox' },
+  };
   state.capability = undefined;
   state.devices = [];
   state.isDesktop = false;
@@ -137,6 +147,7 @@ beforeEach(() => {
   state.revalidateCapability.mockReset();
   state.sandboxSelection = {};
   state.selectTarget.mockReset().mockResolvedValue(undefined);
+  state.selectExecutionTarget.mockReset().mockResolvedValue(true);
   state.toTemporary.mockReset().mockResolvedValue(undefined);
   state.useLocalSandboxCapability.mockReset();
 });
@@ -413,37 +424,82 @@ describe('HeteroDeviceSwitcher — local sandbox entry on desktop', () => {
 });
 
 describe('HeteroDeviceSwitcher — whose environment a pick changes', () => {
+  const EVERYONE = 'heteroAgent.executionTarget.scope.workspace';
+  const ONLY_ME = 'heteroAgent.executionTarget.scope.self';
   const ONLY_YOU = 'heteroAgent.executionTarget.onlyYou';
+  const SHARED = 'heteroAgent.executionTarget.sharedNotice';
   const USE_DEFAULT = 'heteroAgent.executionTarget.useWorkspaceDefault';
+  const LOCAL_BLOCKED = 'heteroAgent.executionTarget.sharedLocalUnavailable';
 
-  it('says a pick on a published workspace agent applies only to the caller', () => {
+  const published = (view: Record<string, unknown>) => {
     state.agentWorkspaceId = 'ws-1';
     state.agentVisibility = 'public';
+    state.scopeView = {
+      ...state.scopeView,
+      canEditDefault: true,
+      canEditSelf: true,
+      runSource: 'default',
+      scope: 'workspace',
+      scoped: true,
+      ...view,
+    };
+  };
+
+  it('says a pick on the workspace default reaches everyone not on Only me', () => {
+    published({});
 
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
 
-    expect(screen.getByText(ONLY_YOU)).toBeTruthy();
+    expect(screen.getByText(EVERYONE)).toBeTruthy();
+    expect(screen.getAllByText(ONLY_ME).length).toBeGreaterThan(0);
+    expect(screen.getByText(SHARED)).toBeTruthy();
     expect(screen.queryByText(USE_DEFAULT)).toBeNull();
   });
 
-  it('offers the way back to the workspace default once the caller has their own', () => {
-    state.agentWorkspaceId = 'ws-1';
-    state.agentVisibility = 'public';
-    state.overridden = true;
+  it('marks an Only-me pick on the chip and offers the way back to the default', () => {
+    published({ hasOverride: true, runSource: 'self', scope: 'self' });
 
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
-    fireEvent.click(screen.getByText(USE_DEFAULT));
 
+    expect(screen.getAllByTestId('chip')[0].textContent).toContain(ONLY_ME);
+    expect(screen.getByText(ONLY_YOU)).toBeTruthy();
+    fireEvent.click(screen.getByText(USE_DEFAULT));
     expect(state.clearOverride).toHaveBeenCalledTimes(1);
   });
 
-  it('says nothing about scope for a personal or private agent', () => {
-    render(<HeteroDeviceSwitcher agentId="agent-1" />);
-    expect(screen.queryByText(ONLY_YOU)).toBeNull();
+  it('offers this computer only under Only me', () => {
+    state.isDesktop = true;
+    state.agencyConfig = { executionTarget: 'sandbox' };
+    published({});
+    const { unmount } = render(<HeteroDeviceSwitcher agentId="agent-1" />);
+    expect(screen.getByText(LOCAL_BLOCKED)).toBeTruthy();
+    unmount();
 
-    state.agentWorkspaceId = 'ws-1';
-    state.agentVisibility = 'private';
+    published({ scope: 'self' });
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
-    expect(screen.queryByText(ONLY_YOU)).toBeNull();
+    expect(screen.queryByText(LOCAL_BLOCKED)).toBeNull();
+  });
+
+  it("leaves the caller's own topic alone while they edit everyone else's default", async () => {
+    published({ hasOverride: true, runSource: 'self' });
+
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+    fireEvent.click(screen.getByTestId('cloud-sandbox-row'));
+    await Promise.resolve();
+
+    expect(state.selectExecutionTarget).toHaveBeenCalledWith('sandbox', undefined);
+    expect(state.selectTarget).not.toHaveBeenCalled();
+    expect(state.toTemporary).not.toHaveBeenCalled();
+  });
+
+  it('checks no row under Only me until the caller has a pick of their own', () => {
+    published({});
+    const { unmount } = render(<HeteroDeviceSwitcher agentId="agent-1" />);
+    expect(screen.getByTestId('cloud-sandbox-row').querySelector('.lucide-check')).not.toBeNull();
+    unmount();
+
+    published({ scope: 'self' });
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+    expect(screen.getByTestId('cloud-sandbox-row').querySelector('.lucide-check')).toBeNull();
   });
 });

@@ -33,6 +33,12 @@ export interface AgentDeviceOverride {
   executionTarget?: DeviceExecutionTarget;
   localSandbox?: boolean;
   localSandboxNetwork?: boolean;
+  /**
+   * Set only by an explicit "Only me" pick. On a public Workspace Agent an
+   * override without it predates that choice and stays dormant, so members do
+   * not silently drift off the shared environment again.
+   */
+  scope?: 'self';
 }
 
 /**

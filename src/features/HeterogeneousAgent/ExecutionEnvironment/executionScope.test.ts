@@ -38,19 +38,23 @@ describe('resolveExecutionScope', () => {
     ).toBe('self');
   });
 
-  it('lets a manager keep their own choice while the default is fixed for members', () => {
-    expect(
-      resolveExecutionScope({ ...base, canManageAgent: true, policy: 'fixed' }).canEditSelf,
-    ).toBe(true);
-  });
-
-  it('opens a member on their own choice and never on an editable default', () => {
-    expect(resolveExecutionScope(base)).toEqual({
-      canEditDefault: false,
-      canEditSelf: true,
-      initialScope: 'self',
+  it('gives nobody an own choice while the default is fixed, managers included', () => {
+    expect(resolveExecutionScope({ ...base, canManageAgent: true, policy: 'fixed' })).toEqual({
+      canEditDefault: true,
+      canEditSelf: false,
+      initialScope: 'workspace',
       scoped: true,
     });
+  });
+
+  it('opens a member on the shared default, which they may change under the member policy', () => {
+    expect(resolveExecutionScope(base)).toEqual({
+      canEditDefault: true,
+      canEditSelf: true,
+      initialScope: 'workspace',
+      scoped: true,
+    });
+    expect(resolveExecutionScope({ ...base, hasOverride: true }).initialScope).toBe('self');
   });
 
   it('shows a member the fixed default when admins fixed it', () => {
@@ -77,10 +81,10 @@ describe('resolveRunSource', () => {
     expect(resolveRunSource({ ...base, hasOverride: true, policy: 'fixed' })).toBe('fixed');
   });
 
-  it("keeps a manager's own choice under a fixed policy", () => {
+  it('reports a manager on a fixed default too', () => {
     expect(
       resolveRunSource({ ...base, canManageAgent: true, hasOverride: true, policy: 'fixed' }),
-    ).toBe('self');
+    ).toBe('fixed');
   });
 });
 

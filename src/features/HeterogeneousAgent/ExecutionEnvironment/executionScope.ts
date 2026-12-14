@@ -27,28 +27,18 @@ export const resolveExecutionScope = (params: ExecutionScopeParams): ExecutionSc
     return { canEditDefault: false, canEditSelf: false, initialScope: undefined, scoped: false };
   }
 
-  const { canManageAgent, hasOverride, policy } = params;
-  if (canManageAgent) {
-    return {
-      canEditDefault: true,
-      canEditSelf: true,
-      initialScope: hasOverride ? 'self' : 'workspace',
-      scoped: true,
-    };
-  }
-
-  const fixed = policy === 'fixed';
+  const fixed = params.policy === 'fixed';
   return {
-    canEditDefault: false,
+    canEditDefault: params.canManageAgent || !fixed,
     canEditSelf: !fixed,
-    initialScope: fixed ? 'workspace' : 'self',
+    initialScope: params.hasOverride && !fixed ? 'self' : 'workspace',
     scoped: true,
   };
 };
 
 export const resolveRunSource = (params: ExecutionScopeParams): RunSource | undefined => {
   if (!isScoped(params)) return;
-  if (!params.canManageAgent && params.policy === 'fixed') return 'fixed';
+  if (params.policy === 'fixed') return 'fixed';
   return params.hasOverride ? 'self' : 'default';
 };
 

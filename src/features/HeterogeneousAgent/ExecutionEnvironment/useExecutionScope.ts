@@ -1,4 +1,5 @@
 import { isDesktop, isHeterogeneousAgentModelId } from '@lobechat/const';
+import { applicableAgentDeviceOverride } from '@lobechat/types';
 import { useState } from 'react';
 
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
@@ -43,10 +44,14 @@ export const useExecutionScope = (agentId: string): ExecutionScopeView => {
   const { data: fetchedPreference } = useUserStore((s) => s.useFetchWorkspaceUserPreference)();
   const storePreference = useUserStore((s) => s.workspaceUserPreference);
   const preference = fetchedPreference === undefined ? storePreference : (fetchedPreference ?? {});
-  const override = preference.agentDeviceOverrides?.[agentId];
   const [chosenScope, setScope] = useState<ExecutionScope>();
 
   const policy = sharedAgencyConfig?.executionTargetSelectionPolicy;
+  const override = applicableAgentDeviceOverride(preference.agentDeviceOverrides?.[agentId], {
+    selectionPolicy: policy,
+    visibility: agent?.visibility,
+    workspaceId: agent?.workspaceId,
+  });
   const params = {
     canManageAgent,
     hasOverride: override?.executionTarget !== undefined,

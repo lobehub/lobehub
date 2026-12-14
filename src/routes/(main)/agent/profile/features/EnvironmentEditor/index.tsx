@@ -31,8 +31,7 @@ import { resolveServerDefaultAgentModels } from '@/features/HeterogeneousAgent/m
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
-import { deviceSelectors, useDeviceStore } from '@/store/device';
-import { useDeviceList } from '@/store/device';
+import { deviceSelectors, useDeviceList, useDeviceStore } from '@/store/device';
 
 import CloudHeterogeneousConfig from '../ProfileEditor/CloudHeterogeneousConfig';
 import ExternalAgentConfigCard from '../ProfileEditor/ExternalAgentConfigCard';
