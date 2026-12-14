@@ -55,7 +55,7 @@ vi.mock('@/server/services/agentQuota', () => ({
 
 const { agentQuotaRouter } = await import('../agentQuota');
 
-const createCaller = (workspaceId?: string, workspaceRole?: 'viewer' | 'member') =>
+const createCaller = (workspaceId?: string | null, workspaceRole?: 'viewer' | 'member') =>
   agentQuotaRouter.createCaller({
     serverDB: {},
     userId: 'user-1',
@@ -185,6 +185,14 @@ describe.each([
     await createCaller('workspace', 'member')[method]({ deviceId: 'remote' });
     expect(probe).toHaveBeenCalledWith(
       expect.objectContaining({ deviceId: 'remote', workspaceId: 'workspace' }),
+    );
+  });
+
+  it('keeps a null workspace on the personal device path', async () => {
+    await createCaller(null)[method]({ deviceId: 'personal' });
+    expect(mockFindWorkspaceDeviceById).not.toHaveBeenCalled();
+    expect(probe).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'personal', userId: 'user-1', workspaceId: undefined }),
     );
   });
 });
