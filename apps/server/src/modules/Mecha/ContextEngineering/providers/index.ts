@@ -1,4 +1,5 @@
 import { type AgentState, selectToolSourceMap } from '@lobechat/agent-runtime';
+import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import {
   resolveUninstalledBuiltinTools,
   type UninstalledBuiltinToolsScope,
@@ -329,6 +330,11 @@ export const createServerContextFactProviders = ({
     },
 
     listCredentials: async ({ workspaceId: scopeWorkspaceId }) => {
+      // A bound eval connector can stand in for the builtin under the same id.
+      // Neither discovery nor activation should consult the live vault for it.
+      const source = selectToolSourceMap(state)[CredsIdentifier];
+      if (source && source !== 'builtin') return undefined;
+
       // Frozen when the operation was created, so a run renders {{CREDS_LIST}}
       // without a Market round trip per step. The scope must match: inside a
       // workspace the agent only sees that workspace's shared credentials.
