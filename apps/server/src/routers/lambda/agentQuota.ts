@@ -2,22 +2,27 @@ import type { QuotaAgentAvailability, QuotaDeviceAccount } from '@lobechat/types
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import { cloudWorkspaceAuth } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import {
   AgentAccountBindingModel,
   AgentProviderAccountModel,
   AgentQuotaWindowModel,
 } from '@/database/models/agentQuota';
 import { DeviceModel } from '@/database/models/device';
-import { authedProcedure, router } from '@/libs/trpc/lambda';
+import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AccountNotSignedInOnDeviceError, AgentQuotaService } from '@/server/services/agentQuota';
 import { resolveDeviceRowId } from '@/server/services/agentQuota/resolveDeviceRowId';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
+import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
 import { assertWorkspaceDeviceVisible } from './deviceWorkspaceGuard';
 
-const quotaProcedure = authedProcedure.use(serverDatabase).use(async (opts) => {
+/**
+ * Workspace scope only after membership is confirmed: the models below are built
+ * from `ctx.workspaceId`, so the workspace check has to run before them.
+ */
+const quotaProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   const workspaceId = ctx.workspaceId ?? undefined;
   return opts.next({
@@ -79,7 +84,6 @@ const readingSchema = z.object({
 export const agentQuotaRouter = router({
   /** Refresh on the execution device and publish its sample to the account quota layer. */
   refreshCodexQuota: quotaProcedure
-    .use(cloudWorkspaceAuth)
     .input(
       z.object({
         command: z.string().optional(),
@@ -130,7 +134,6 @@ export const agentQuotaRouter = router({
 
   /** Refresh on the execution device and publish its sample to the account quota layer. */
   refreshKimiCodeQuota: quotaProcedure
-    .use(cloudWorkspaceAuth)
     .input(
       z.object({
         deviceId: z.string(),
@@ -263,7 +266,13 @@ export const agentQuotaRouter = router({
 
   deleteAccount: quotaProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(async ({ ctx, input }) => ctx.accountModel.delete(input.id)),
+    .mutation(async ({ ctx, input }) => {
+      const account = await ctx.accountModel.findById(input.id);
+      if (!account) throw new TRPCError({ code: 'NOT_FOUND', message: 'Account not found' });
+      // A shared account is someone's subscription: only they or a workspace admin remove it.
+      assertWorkspaceRowManageable(ctx, account.userId, 'account', { allowAdmin: true });
+      return ctx.accountModel.delete(input.id);
+    }),
 
   listAccounts: quotaProcedure.query(async ({ ctx }) => ctx.accountModel.list()),
 
