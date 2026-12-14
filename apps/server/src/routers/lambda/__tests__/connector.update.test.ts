@@ -96,6 +96,63 @@ describe('connectorRouter.update', () => {
     expect(connectorModelMock.update).not.toHaveBeenCalled();
   });
 
+  describe('a pre-registered OAuth client resent by the edit form', () => {
+    const stored = {
+      authorizationEndpoint: 'https://login.provider.example/authorize',
+      clientId: 'mine',
+      clientSecret: 'old-secret',
+      issuer: 'https://login.provider.example',
+      scheme: 'pre_registration',
+      tokenEndpoint: 'https://login.provider.example/token',
+    };
+
+    beforeEach(() => {
+      connectorModelMock.findById.mockResolvedValue({
+        id: CONNECTOR_ID,
+        metadata: {},
+        oidcConfig: stored,
+        userId: 'me',
+      });
+    });
+
+    it('keeps the saved authorization server when the secret is left blank', async () => {
+      await update({ oidcConfig: { clientId: 'mine', scheme: 'pre_registration' } });
+
+      expect(connectorModelMock.update.mock.calls[0][1].oidcConfig).toEqual(stored);
+    });
+
+    it('discovers the authorization server again for a newly entered secret', async () => {
+      await update({
+        oidcConfig: { clientId: 'mine', clientSecret: 'new-secret', scheme: 'pre_registration' },
+      });
+
+      const { oidcConfig } = connectorModelMock.update.mock.calls[0][1];
+      expect(oidcConfig).toMatchObject({
+        clientId: 'mine',
+        clientSecret: 'new-secret',
+        scheme: 'pre_registration',
+      });
+      expect(oidcConfig.issuer).toBeUndefined();
+      expect(oidcConfig.tokenEndpoint).toBeUndefined();
+      expect(oidcConfig.authorizationEndpoint).toBeUndefined();
+    });
+
+    it('keeps an authorization server given with the new secret', async () => {
+      await update({
+        oidcConfig: {
+          clientId: 'mine',
+          clientSecret: 'new-secret',
+          issuer: 'https://login.provider.example',
+          scheme: 'pre_registration',
+        },
+      });
+
+      expect(connectorModelMock.update.mock.calls[0][1].oidcConfig.issuer).toBe(
+        'https://login.provider.example',
+      );
+    });
+  });
+
   it('keeps the status of an edit that brings no OAuth client', async () => {
     await update({ name: 'Renamed' });
 

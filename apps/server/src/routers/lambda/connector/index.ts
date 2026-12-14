@@ -598,11 +598,20 @@ const connectorCoreRouter = router({
       if (patch.oidcConfig?.clientId && patch.oidcConfig.clientId === target.oidcConfig?.clientId) {
         // A form/CLI may resend the client without its resolved server fields.
         // Undefined fields mean omitted, including an unfilled client secret.
+        const resent = Object.fromEntries(
+          Object.entries(patch.oidcConfig).filter(([, value]) => value !== undefined),
+        );
         patch.oidcConfig = {
           ...target.oidcConfig,
-          ...Object.fromEntries(
-            Object.entries(patch.oidcConfig).filter(([, value]) => value !== undefined),
-          ),
+          // A newly entered client secret may belong to another authorization
+          // server: the next authorization discovers it again, unless given.
+          ...(resent.clientSecret !== undefined && {
+            authorizationEndpoint: undefined,
+            issuer: undefined,
+            registrationEndpoint: undefined,
+            tokenEndpoint: undefined,
+          }),
+          ...resent,
         };
       }
       // Checked against who will run the connector after this write
