@@ -114,7 +114,12 @@ const app = new Hono();
 app.on(['GET', 'HEAD'], '*', async (c) => {
   const url = new URL(c.req.url);
 
-  const file = await resolvePublicFile(url.pathname);
+  // Old clients keep their /app-images URLs after the files moved under /static/app-images.
+  const file =
+    (await resolvePublicFile(url.pathname)) ??
+    (url.pathname.startsWith('/app-images/')
+      ? await resolvePublicFile(`/static${url.pathname}`)
+      : undefined);
   if (file) {
     const body =
       c.req.method === 'HEAD'

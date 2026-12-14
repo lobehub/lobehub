@@ -35,6 +35,13 @@ vi.mock('./trpc/tools', () => ({
 }));
 
 describe('standalone Hono routes', () => {
+  it('applies the site redirects before any route', async () => {
+    const response = await app.request('/login');
+
+    expect(response.status).toBe(308);
+    expect(response.headers.get('location')).toBe('/signin');
+  });
+
   it.each([
     ['/trpc/async/healthcheck', 'async'],
     ['/trpc/lambda/healthcheck', 'lambda'],

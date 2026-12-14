@@ -30,6 +30,8 @@ beforeAll(() => {
   mkdirSync(path.join(publicDir, 'acceptance'));
   writeFileSync(path.join(publicDir, 'acceptance/skill.md'), '# skill');
   writeFileSync(path.join(publicDir, 'favicon.ico'), 'ico');
+  mkdirSync(path.join(publicDir, 'static/app-images'), { recursive: true });
+  writeFileSync(path.join(publicDir, 'static/app-images/logo.png'), 'png');
   process.env.LOBE_PUBLIC_DIR = publicDir;
 });
 
@@ -97,6 +99,13 @@ describe('SPA entry', () => {
     expect(await response.text()).toBe('# skill');
     expect(response.headers.get('content-type')).toContain('text/markdown');
     expect(auth.api.getSession).not.toHaveBeenCalled();
+  });
+
+  it('serves an old /app-images URL from its new static location', async () => {
+    const response = await app.request('/app-images/logo.png');
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('png');
   });
 
   it('never serves a file outside the public directory', async () => {

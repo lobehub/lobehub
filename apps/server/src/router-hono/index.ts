@@ -9,6 +9,7 @@ import device from './device';
 import devtools from './devtools';
 import { nextCompat } from './next-compat/context';
 import spa from './spa';
+import { siteRules } from './spa/siteRules';
 import trpcAsync from './trpc/async';
 import trpcLambda from './trpc/lambda';
 import trpcMobile from './trpc/mobile';
@@ -19,6 +20,7 @@ import workflows from './workflows';
 const app = new Hono();
 
 app.use('*', nextCompat());
+app.use('*', siteRules());
 
 app.get('/health', (c) =>
   c.json({
