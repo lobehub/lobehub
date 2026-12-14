@@ -1,6 +1,7 @@
 import { runInNewContext } from 'node:vm';
 
 import { IssuerMismatchError } from '@modelcontextprotocol/client';
+import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConnectorModel } from '@/database/models/connector';
@@ -46,6 +47,8 @@ vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
 vi.mock('@/server/services/connector/oauth', () => ({
   discoverConnectorAuthorizationServerMetadata: mockDiscover,
   exchangeConnectorCode: mockExchange,
+  isSameAuthorizationServer: (a: string, b: string) =>
+    a.replace(/\/+$/, '') === b.replace(/\/+$/, ''),
   toClientInformation: (oidc: { clientId: string; clientSecret?: string }) => ({
     client_id: oidc.clientId,
     client_secret: oidc.clientSecret,
@@ -55,6 +58,31 @@ vi.mock('@/server/services/connector/tokens', () => ({
   tokensToCredentials: vi
     .fn()
     .mockReturnValue({ credentials: { accessToken: 'tok', type: 'oauth2' }, tokenExpiresAt: null }),
+}));
+const { InactiveError, mockAssertActive, mockGetMember, mockGetSession, mockMemberManage } =
+  vi.hoisted(() => ({
+    InactiveError: class extends Error {},
+    mockAssertActive: vi.fn(),
+    mockGetMember: vi.fn(),
+    mockGetSession: vi.fn(),
+    mockMemberManage: vi.fn(),
+  }));
+const mockValidateJWT = vi.hoisted(() => vi.fn());
+vi.mock('@/auth', () => ({ auth: { api: { getSession: mockGetSession } } }));
+vi.mock('@/libs/oidc-provider/jwt', () => ({ validateOIDCJWT: mockValidateJWT }));
+vi.mock('@/libs/oidc-provider/access-control', () => ({
+  assertOIDCUserActive: mockAssertActive,
+  isOIDCUserInactiveError: (error: unknown) => error instanceof InactiveError,
+}));
+vi.mock('@/database/models/workspace', () => ({
+  WorkspaceModel: vi.fn(function () {
+    return { getConnectorMemberManage: mockMemberManage };
+  }),
+}));
+vi.mock('@/database/models/workspaceMember', () => ({
+  WorkspaceMemberModel: vi.fn(function () {
+    return { getMember: mockGetMember };
+  }),
 }));
 const mockSaveCompletion = vi.hoisted(() => vi.fn());
 vi.mock('@/server/services/connector/stateStore', () => ({
@@ -79,8 +107,11 @@ const runScheduled = async () => {
   for (const work of scheduled.splice(0)) await work();
 };
 
-const makeReq = (query = 'code=abc&state=xyz') =>
-  ({ nextUrl: { searchParams: new URLSearchParams(query) } }) as any;
+const makeReq = (query = 'code=abc&state=xyz', headers: Record<string, string> = {}) =>
+  ({
+    headers: new Headers(headers),
+    nextUrl: { pathname: '/oauth/connector/callback', searchParams: new URLSearchParams(query) },
+  }) as any;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -111,7 +142,148 @@ beforeEach(() => {
   mockRefresh.mockResolvedValue(undefined);
   mockSaveCompletion.mockResolvedValue(undefined);
   mockExchange.mockResolvedValue({ tokens: { access_token: 'tok' } });
+  mockGetSession.mockResolvedValue({ user: { id: 'u1' } });
+  mockGetMember.mockResolvedValue({ role: 'member' });
+  mockMemberManage.mockResolvedValue('all_members');
+  mockAssertActive.mockResolvedValue(undefined);
   vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+describe('connector OAuth callback account check', () => {
+  const expectNothingStored = () => {
+    expect(mockExchange).not.toHaveBeenCalled();
+    expect(mockApplyAuthorization).not.toHaveBeenCalled();
+    expect(mockSaveCompletion).not.toHaveBeenCalled();
+  };
+
+  it('refuses to finish an authorization started by another account', async () => {
+    mockGetSession.mockResolvedValue({ user: { id: 'u2' } });
+
+    const body = await (await GET(makeReq())).text();
+
+    expect(body).toContain('Authorization failed.');
+    expect(body).toContain('started by another LobeHub account');
+    expectNothingStored();
+  });
+
+  it('asks a signed-out browser to sign in, keeping the state for a reload', async () => {
+    mockGetSession.mockResolvedValue(null);
+
+    const body = await (await GET(makeReq())).text();
+
+    expect(body).toContain('Sign in to LobeHub in this browser');
+    expect(mockConsume).not.toHaveBeenCalled();
+    expectNothingStored();
+  });
+
+  it('accepts the desktop app access token for the account that started it', async () => {
+    mockGetSession.mockResolvedValue(null);
+    mockValidateJWT.mockResolvedValue({ tokenData: {}, userId: 'u1' });
+
+    const body = await (await GET(makeReq(undefined, { 'Oidc-Auth': 'desktop-token' }))).text();
+
+    expect(body).toContain('"success":true');
+    expect(mockValidateJWT).toHaveBeenCalledWith('desktop-token', {
+      pathname: '/oauth/connector/callback',
+    });
+    expect(mockAssertActive).toHaveBeenCalledWith({}, 'u1');
+  });
+
+  it('rejects an access token of another account', async () => {
+    mockValidateJWT.mockResolvedValue({ tokenData: {}, userId: 'u2' });
+
+    const body = await (await GET(makeReq(undefined, { 'Oidc-Auth': 'other-token' }))).text();
+
+    expect(body).toContain('started by another LobeHub account');
+    expectNothingStored();
+  });
+
+  it.each([
+    [
+      'an invalid access token',
+      () => mockValidateJWT.mockRejectedValue(new TRPCError({ code: 'UNAUTHORIZED' })),
+    ],
+    [
+      'a purpose-scoped access token',
+      () => mockValidateJWT.mockResolvedValue({ tokenData: { purpose: 'run' }, userId: 'u1' }),
+    ],
+    [
+      'an access token of a banned user',
+      () => {
+        mockValidateJWT.mockResolvedValue({ tokenData: {}, userId: 'u1' });
+        mockAssertActive.mockRejectedValue(new InactiveError('inactive'));
+      },
+    ],
+  ])('does not fall back to the session for %s', async (_name, arrange) => {
+    arrange();
+
+    const body = await (await GET(makeReq(undefined, { 'Oidc-Auth': 'token' }))).text();
+
+    expect(body).toContain('Sign in to LobeHub in this browser');
+    expect(mockGetSession).not.toHaveBeenCalled();
+    expectNothingStored();
+  });
+
+  it('reports a failed session lookup instead of asking to sign in', async () => {
+    mockGetSession.mockRejectedValue(new Error('session store unavailable'));
+
+    const body = await (await GET(makeReq())).text();
+
+    expect(body).toContain('session store unavailable');
+    expect(body).not.toContain('Sign in to LobeHub');
+    expect(mockConsume).not.toHaveBeenCalled();
+    expectNothingStored();
+  });
+
+  it('reports a server failure while checking the access token instead of asking to sign in', async () => {
+    mockValidateJWT.mockRejectedValue(new Error('jwks unavailable'));
+
+    const body = await (await GET(makeReq(undefined, { 'Oidc-Auth': 'token' }))).text();
+
+    expect(body).toContain('jwks unavailable');
+    expect(body).not.toContain('Sign in to LobeHub');
+    expect(mockGetSession).not.toHaveBeenCalled();
+    expectNothingStored();
+  });
+
+  describe('in a workspace', () => {
+    beforeEach(() => {
+      mockConsume.mockResolvedValue({
+        authorizationServerUrl: 'https://as',
+        codeVerifier: 'v',
+        connectorId: 'c1',
+        lobeUserId: 'u1',
+        workspaceId: 'ws1',
+      });
+    });
+
+    it.each([
+      ['no longer a member', null, 'all_members'],
+      ['now a viewer', { role: 'viewer' }, 'all_members'],
+      ['a member after connectors became admins-only', { role: 'member' }, 'admins_only'],
+    ])('refuses to store the authorization for a user %s', async (_name, member, manage) => {
+      mockGetMember.mockResolvedValue(member);
+      mockMemberManage.mockResolvedValue(manage);
+
+      const body = await (await GET(makeReq())).text();
+
+      expect(body).toContain('workspace_forbidden');
+      expect(mockGetMember).toHaveBeenCalledWith('ws1', 'u1');
+      expectNothingStored();
+    });
+
+    it.each([
+      [{ role: 'member' }, 'all_members'],
+      [{ role: 'admin' }, 'admins_only'],
+    ])('stores it for %o while connectors are %s', async (member, manage) => {
+      mockGetMember.mockResolvedValue(member);
+      mockMemberManage.mockResolvedValue(manage);
+
+      const body = await (await GET(makeReq())).text();
+
+      expect(body).toContain('"success":true');
+    });
+  });
 });
 
 describe('connector OAuth callback', () => {
@@ -300,6 +472,45 @@ describe('connector OAuth callback', () => {
           tokenEndpointAuthMethod: 'client_secret_post',
         }),
       }),
+    );
+  });
+
+  it('restarts a flow begun against an authorization server other than the saved one', async () => {
+    mockFindById.mockResolvedValue({
+      id: 'c1',
+      mcpServerUrl: 'https://mcp.example.com',
+      oidcConfig: {
+        clientId: 'cid',
+        clientSecret: 'secret',
+        issuer: 'https://other-as',
+        redirectUri: 'https://app.example.com/oauth/connector/callback',
+      },
+    });
+
+    const body = await (await GET(makeReq())).text();
+
+    expect(body).toContain('>connector_config_changed</p>');
+    expect(mockDiscover).not.toHaveBeenCalled();
+    expect(mockExchange).not.toHaveBeenCalled();
+  });
+
+  it('exchanges the code with the saved authorization server', async () => {
+    mockFindById.mockResolvedValue({
+      id: 'c1',
+      mcpServerUrl: 'https://mcp.example.com',
+      oidcConfig: {
+        clientId: 'cid',
+        clientSecret: 'secret',
+        issuer: 'https://as/',
+        redirectUri: 'https://app.example.com/oauth/connector/callback',
+      },
+    });
+
+    const body = await (await GET(makeReq())).text();
+
+    expect(body).toContain('"success":true');
+    expect(mockExchange).toHaveBeenCalledWith(
+      expect.objectContaining({ authorizationServerUrl: 'https://as' }),
     );
   });
 

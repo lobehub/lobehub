@@ -5798,6 +5798,8 @@ When I am ___, I need ___
     "Other members' private agents. Only their owners can see them.",
   'subscriptionAccounts.pools.deleteConfirm.descBound':
     "{{count}} agents are bound to this pool and can't run until they are bound to another pool or a device. The accounts themselves are kept.",
+  'settingAgent.quota.title': 'Quota',
+  'settingAgent.quota.desc': 'Usage and scheduling of subscription accounts',
   'settingAgent.subscriptionAccounts.title': 'Subscription accounts',
   'settingAgent.subscriptionAccounts.managePools': 'Manage pools',
   'settingAgent.subscriptionAccounts.unboundHint':

@@ -1,5 +1,9 @@
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
-import { type ConversationContext, resolveAgentAgencyConfig } from '@lobechat/types';
+import {
+  applicableAgentDeviceOverride,
+  type ConversationContext,
+  resolveAgentAgencyConfig,
+} from '@lobechat/types';
 
 import {
   ensureAgentManagementAccess,
@@ -73,7 +77,10 @@ export const shouldUseConfiguredGatewayResume = async (
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
   const deviceOverride = agent?.workspaceId
-    ? useUserStore.getState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
+    ? applicableAgentDeviceOverride(
+        useUserStore.getState().workspaceUserPreference.agentDeviceOverrides?.[agentId],
+        agent,
+      )
     : undefined;
   // Same topic machine binding as sendMessage, so the resume takes the path
   // the paused run was dispatched on.

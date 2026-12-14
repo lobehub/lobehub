@@ -13,12 +13,16 @@ import { WorktreeCleanupService } from '@/server/services/worktreeCleanup';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { assertWorkspaceRootApproved } from '../deviceWorkspaceGuard';
+import { assertDeviceOperable } from './guards';
 import { deviceProcedure } from './procedures';
 
 const log = debug('lobe-server:device-git');
 
 /** A device's home directory rarely changes; reuse a recent system-info read. */
 const WORKTREE_HOME_MAX_AGE_MS = 10 * 60 * 1000;
+
+/** Changing a checkout on a shared device is operating it, not just reading it. */
+const GIT_WRITE_ACTION = 'change repositories';
 
 /**
  * A gateway read that resolved to `undefined` (gateway unconfigured, device
@@ -243,8 +247,9 @@ export const gitRouter = router({
         startPoint: z.string().optional(),
       }),
     )
-    .mutation(async ({ ctx, input }) =>
-      deviceGateway.checkoutGitBranch({
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, GIT_WRITE_ACTION);
+      return deviceGateway.checkoutGitBranch({
         branch: input.branch,
         create: input.create,
         deviceId: input.deviceId,
@@ -252,8 +257,8 @@ export const gitRouter = router({
         startPoint: input.startPoint,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
-      }),
-    ),
+      });
+    }),
   /**
    * Rename a branch in a directory on a remote device, via the device's
    * `renameGitBranch` RPC.
@@ -267,16 +272,17 @@ export const gitRouter = router({
         to: z.string(),
       }),
     )
-    .mutation(async ({ ctx, input }) =>
-      deviceGateway.renameGitBranch({
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, GIT_WRITE_ACTION);
+      return deviceGateway.renameGitBranch({
         deviceId: input.deviceId,
         from: input.from,
         path: input.path,
         to: input.to,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
-      }),
-    ),
+      });
+    }),
   /**
    * Delete a branch in a directory on a remote device, via the device's
    * `deleteGitBranch` RPC.
@@ -289,15 +295,16 @@ export const gitRouter = router({
         path: z.string(),
       }),
     )
-    .mutation(async ({ ctx, input }) =>
-      deviceGateway.deleteGitBranch({
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, GIT_WRITE_ACTION);
+      return deviceGateway.deleteGitBranch({
         branch: input.branch,
         deviceId: input.deviceId,
         path: input.path,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
-      }),
-    ),
+      });
+    }),
   /**
    * Remove a worktree in a directory's repository on a remote device,
    * via the device's `removeGitWorktree` RPC.
@@ -310,15 +317,16 @@ export const gitRouter = router({
         worktreePath: z.string(),
       }),
     )
-    .mutation(async ({ ctx, input }) =>
-      deviceGateway.removeGitWorktree({
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, GIT_WRITE_ACTION);
+      return deviceGateway.removeGitWorktree({
         deviceId: input.deviceId,
         path: input.path,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
         worktreePath: input.worktreePath,
-      }),
-    ),
+      });
+    }),
   /**
    * Add a linked worktree on a fresh branch in a directory's repository on a
    * remote device, via the device's `addGitWorktree` RPC.
@@ -355,6 +363,7 @@ export const gitRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, GIT_WRITE_ACTION);
       const systemInfo = await deviceGateway.queryDeviceSystemInfo(
         ctx.userId,
         input.deviceId,
@@ -396,15 +405,16 @@ export const gitRouter = router({
         path: z.string(),
       }),
     )
-    .mutation(async ({ ctx, input }) =>
-      deviceGateway.pullGitBranch({
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, GIT_WRITE_ACTION);
+      return deviceGateway.pullGitBranch({
         branch: input.branch,
         deviceId: input.deviceId,
         path: input.path,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
-      }),
-    ),
+      });
+    }),
   /**
    * Push the current branch of a directory on a remote device, via the device's
    * `pushGitBranch` RPC.
@@ -418,15 +428,16 @@ export const gitRouter = router({
         path: z.string(),
       }),
     )
-    .mutation(async ({ ctx, input }) =>
-      deviceGateway.pushGitBranch({
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, GIT_WRITE_ACTION);
+      return deviceGateway.pushGitBranch({
         branch: input.branch,
         deviceId: input.deviceId,
         path: input.path,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
-      }),
-    ),
+      });
+    }),
   /**
    * Run a `gh pr` mutation (merge, auto-merge, ready, comment, close, ...) on a
    * directory on a remote device, via the device's `runPullRequestAction` RPC.
@@ -557,13 +568,14 @@ export const gitRouter = router({
    */
   revertGitFile: deviceProcedure
     .input(z.object({ deviceId: z.string(), filePath: z.string(), path: z.string() }))
-    .mutation(async ({ ctx, input }) =>
-      deviceGateway.revertGitFile({
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, GIT_WRITE_ACTION);
+      return deviceGateway.revertGitFile({
         deviceId: input.deviceId,
         filePath: input.filePath,
         path: input.path,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
-      }),
-    ),
+      });
+    }),
 });

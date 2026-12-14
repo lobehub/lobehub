@@ -37,13 +37,33 @@ def redact(raw, values):
     # A very short credential could itself occur in the marker.
     return '' if any(v in result for v in values) else result
 
-def reap(children):
+def child_pids(children, my_pid_bytes, proc_root='/proc'):
+    if children is not None:
+        children.seek(0)
+        return [int(pid) for pid in children.read().split()]
+    # Fallback for Linux kernels built without CONFIG_PROC_CHILDREN (e.g. Kata guest kernels).
+    # Kernel-populated ppid in /proc/<pid>/stat preserves the same subreaper ownership check.
+    pids = []
+    with os.scandir(proc_root) as entries:
+        for entry in entries:
+            if not (entry.name.isascii() and entry.name.isdigit()): continue
+            try:
+                with open(f'{proc_root}/{entry.name}/stat', 'rb') as stat:
+                    data = stat.read()
+            except OSError: continue
+            end = data.rfind(b')')
+            if end < 0: continue
+            fields = data[end + 1:].split()
+            if len(fields) >= 2 and fields[1] == my_pid_bytes:
+                pids.append(int(entry.name))
+    return pids
+
+def reap(children, my_pid_bytes):
     # When a child dies, its remaining children are reparented here, even if they
     # daemonized. Do not reap PIDs until after signalling (no PID reuse race).
     while True:
-        children.seek(0)
-        for pid in children.read().split():
-            try: os.kill(int(pid), signal.SIGKILL)
+        for pid in child_pids(children, my_pid_bytes):
+            try: os.kill(pid, signal.SIGKILL)
             except ProcessLookupError: pass
         try:
             pid, _ = os.waitpid(-1, os.WNOHANG)
@@ -75,39 +95,47 @@ def run():
     memory = min([4 * 1024**3] + [v for v in resource.getrlimit(resource.RLIMIT_AS) if v >= 0])
     resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
     spec = json.loads(sys.stdin.buffer.readline())
-    with open('/proc/thread-self/children', 'rb', buffering=0) as children, selectors.DefaultSelector() as sel:
-        sel.register(sys.stdin, selectors.EVENT_READ, None)  # parent EOF cancels the job
-        stdout, stderr = bytearray(), bytearray()
-        env = {**spec['baseEnv'], **spec['env'], '_LH_MANAGED_COMMAND': spec['command']}
-        deadline = time.monotonic() + spec['timeoutMs'] / 1000
-        proc = subprocess.Popen(spec['argv'], cwd=spec.get('cwd'), env=env,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                preexec_fn=isolate_processes)
-        try:
-            sel.register(proc.stdout, selectors.EVENT_READ, stdout)
-            sel.register(proc.stderr, selectors.EVENT_READ, stderr)
-            while True:
-                if time.monotonic() >= deadline: return FAILED
-                # Reclaim descendants immediately on leader exit, not on pipe EOF: a
-                # background process may still own either descriptor.
-                code = proc.poll()
-                if code is not None:
-                    reap(children)
-                    if len(sel.get_map()) == 1: break
-                for key, _ in sel.select(0.05):
-                    if key.data is None: return FAILED
-                    chunk = os.read(key.fd, 16384)
-                    if chunk:
-                        if len(stdout) + len(stderr) + len(chunk) > LIMIT: return FAILED
-                        key.data.extend(chunk)
-                    else: sel.unregister(key.fd)
-        finally:
-            reap(children)
-        if code < 0: return FAILED
-        result = {'success': code == 0, 'exitCode': code,
-                  'stdout': redact(stdout, spec['env'].values()), 'stderr': redact(stderr, spec['env'].values())}
-        if len(result['stdout'].encode()) + len(result['stderr'].encode()) > LIMIT: return FAILED
-        return result
+    my_pid_bytes = str(os.getpid()).encode()
+    try: children = open('/proc/thread-self/children', 'rb', buffering=0)
+    except FileNotFoundError:
+        if not os.path.exists('/proc/self/stat'): return FAILED
+        children = None
+    try:
+        with selectors.DefaultSelector() as sel:
+            sel.register(sys.stdin, selectors.EVENT_READ, None)  # parent EOF cancels the job
+            stdout, stderr = bytearray(), bytearray()
+            env = {**spec['baseEnv'], **spec['env'], '_LH_MANAGED_COMMAND': spec['command']}
+            deadline = time.monotonic() + spec['timeoutMs'] / 1000
+            proc = subprocess.Popen(spec['argv'], cwd=spec.get('cwd'), env=env,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    preexec_fn=isolate_processes)
+            try:
+                sel.register(proc.stdout, selectors.EVENT_READ, stdout)
+                sel.register(proc.stderr, selectors.EVENT_READ, stderr)
+                while True:
+                    if time.monotonic() >= deadline: return FAILED
+                    # Reclaim descendants immediately on leader exit, not on pipe EOF: a
+                    # background process may still own either descriptor.
+                    code = proc.poll()
+                    if code is not None:
+                        reap(children, my_pid_bytes)
+                        if len(sel.get_map()) == 1: break
+                    for key, _ in sel.select(0.05):
+                        if key.data is None: return FAILED
+                        chunk = os.read(key.fd, 16384)
+                        if chunk:
+                            if len(stdout) + len(stderr) + len(chunk) > LIMIT: return FAILED
+                            key.data.extend(chunk)
+                        else: sel.unregister(key.fd)
+            finally:
+                reap(children, my_pid_bytes)
+            if code < 0: return FAILED
+            result = {'success': code == 0, 'exitCode': code,
+                      'stdout': redact(stdout, spec['env'].values()), 'stderr': redact(stderr, spec['env'].values())}
+            if len(result['stdout'].encode()) + len(result['stderr'].encode()) > LIMIT: return FAILED
+            return result
+    finally:
+        if children is not None: children.close()
 
 try: result = run()
 except Exception: result = FAILED  # Exceptions and tracebacks may contain redeemed fields.

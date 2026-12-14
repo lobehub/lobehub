@@ -239,7 +239,8 @@ export function defineConfig() {
     // Make only the consent view public (GET page), not other oauth paths
     '/oauth/consent/(.*)',
     // Custom connector OAuth callback — hit via a cross-site redirect from the
-    // provider, carries its own code+state, so it must not be session-gated.
+    // provider. The route checks the account itself (browser session, or the
+    // desktop app's access token), so it must not be redirected to sign-in here.
     '/oauth/connector/callback',
     // Client ID Metadata Document — fetched by the provider's authorization server.
     '/oauth/connector/client-metadata.json',
