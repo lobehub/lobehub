@@ -18,7 +18,7 @@ describe('SPA proxy route matching', () => {
     },
   );
 
-  it.each(['/api/chat', '/trpc/lambda/share.getSharedAgent', '/webapi/chat'])(
+  it.each(['/api/chat', '/trpc/lambda/share.getSharedTopic', '/webapi/chat'])(
     'keeps backend authentication in the handler for %s',
     (pathname) => {
       expect(
