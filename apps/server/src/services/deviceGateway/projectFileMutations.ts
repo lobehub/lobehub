@@ -57,7 +57,11 @@ export async function moveProjectFiles(
   const result = await invokeWorkspaceFileRpc<DeviceMoveProjectFileResultItem[]>(
     client,
     { deviceId, timeout, userId, workspaceId },
-    { method: 'moveLocalFiles', params: { items, workspaceRoot: workingDirectory } },
+    // The user's own move from the Files tree, not an agent tool call.
+    {
+      method: 'moveLocalFiles',
+      params: { items, userInitiated: true, workspaceRoot: workingDirectory },
+    },
     params.worktree,
   );
 

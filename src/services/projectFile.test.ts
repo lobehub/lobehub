@@ -438,6 +438,17 @@ describe('projectFileService', () => {
       expect(mockLocalFileService.copyLocalFiles).toHaveBeenCalledWith({ items });
     });
 
+    it('marks a local Files-tree move as made by the user', async () => {
+      const items = [{ newPath: '/repo/packages/pkg', oldPath: '/repo/pkg' }];
+
+      await projectFileService.moveProjectFiles({ ...LOCAL, items });
+
+      expect(mockLocalFileService.moveLocalFiles).toHaveBeenCalledWith({
+        items,
+        userInitiated: true,
+      });
+    });
+
     it('trashes through the device RPC or local IPC', async () => {
       await projectFileService.trashProjectFiles({ ...REMOTE, paths: ['/repo/a.ts'] });
       await projectFileService.trashProjectFiles({ ...LOCAL, paths: ['/repo/a.ts'] });

@@ -31,8 +31,21 @@ const AUTO_RUN_FILES = new Set([
   'package.json',
 ]);
 
-/** Every protected name, for scanning a directory tree. */
-export const AUTO_RUN_NAMES: readonly string[] = [...AUTO_RUN_DIRECTORIES, ...AUTO_RUN_FILES];
+/**
+ * Folders that only run as code under a given parent: CI runs workflows and
+ * the local actions they call on every push or pull request.
+ */
+const AUTO_RUN_NESTED_DIRECTORIES: readonly (readonly [string, string])[] = [
+  ['.github', 'actions'],
+  ['.github', 'workflows'],
+];
+
+/** Every protected name or nested folder, as glob suffixes for scanning a directory tree. */
+export const AUTO_RUN_NAMES: readonly string[] = [
+  ...AUTO_RUN_DIRECTORIES,
+  ...AUTO_RUN_FILES,
+  ...AUTO_RUN_NESTED_DIRECTORIES.map((pair) => pair.join('/')),
+];
 
 /**
  * Whether a path lies in an auto-run location. Either separator is accepted
@@ -49,6 +62,11 @@ export const isAutoRunPath = (targetPath: string): boolean => {
   if (segments.length === 0) return false;
 
   if (segments.some((segment) => AUTO_RUN_DIRECTORIES.has(segment))) return true;
+
+  const nested = AUTO_RUN_NESTED_DIRECTORIES.some(([parent, child]) =>
+    segments.some((segment, index) => segment === parent && segments[index + 1] === child),
+  );
+  if (nested) return true;
 
   return AUTO_RUN_FILES.has(segments.at(-1)!);
 };

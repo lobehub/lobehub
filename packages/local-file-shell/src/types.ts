@@ -309,6 +309,12 @@ export interface MoveFilesParams {
    */
   cwd?: string;
   items: MoveFileItem[];
+  /**
+   * The user moved these entries themselves (the Files tree), rather than an
+   * agent tool call. The auto-run guard stands in for the approval prompt a
+   * tool call would need, so it does not apply to the user's own move.
+   */
+  userInitiated?: boolean;
 }
 
 export interface MoveFileResultItem {

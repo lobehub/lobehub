@@ -538,9 +538,13 @@ export default class LocalFileCtr extends ControllerModule {
   }
 
   @IpcMethod()
-  async handleMoveFiles({ items, cwd }: MoveLocalFilesParams): Promise<LocalMoveFilesResultItem[]> {
+  async handleMoveFiles({
+    items,
+    cwd,
+    userInitiated,
+  }: MoveLocalFilesParams): Promise<LocalMoveFilesResultItem[]> {
     logger.debug('Starting batch file move:', { itemsCount: items?.length });
-    return moveLocalFiles({ cwd, items });
+    return moveLocalFiles({ cwd, items, userInitiated });
   }
 
   @IpcMethod()

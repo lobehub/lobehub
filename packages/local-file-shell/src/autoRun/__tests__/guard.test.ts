@@ -15,11 +15,15 @@ describe('isAutoRunPath', () => {
     expect(isAutoRunPath('C:\\repo\\.GIT\\config')).toBe(true);
     expect(isAutoRunPath('apps/web/package.json')).toBe(true);
     expect(isAutoRunPath('.vscode/tasks.json')).toBe(true);
+    expect(isAutoRunPath('/repo/.github/workflows/ci.yml')).toBe(true);
+    expect(isAutoRunPath('.github/actions/setup/action.yml')).toBe(true);
   });
 
   it('leaves ordinary paths alone', () => {
     expect(isAutoRunPath('/repo/src/git/hooks.ts')).toBe(false);
     expect(isAutoRunPath('/repo/package.json.bak')).toBe(false);
+    expect(isAutoRunPath('/repo/.github/CODEOWNERS')).toBe(false);
+    expect(isAutoRunPath('/repo/docs/workflows/ci.md')).toBe(false);
     expect(isAutoRunPath('')).toBe(false);
   });
 });
@@ -143,6 +147,55 @@ describe.skipIf(process.platform === 'win32')('auto-run guard in file tools', ()
       }
     },
   );
+
+  it('refuses to move a hook out through a symlinked parent', async () => {
+    await symlink(path.join(root, '.git', 'hooks'), path.join(root, 'scripts'));
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'notes/pre-commit', oldPath: 'scripts/pre-commit' }],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain(hook);
+    expect(await readFile(hook, 'utf8')).toBe('#!/bin/sh\nexit 0\n');
+  });
+
+  it('moves a symlink itself even when it points at a hook', async () => {
+    await symlink(hook, path.join(root, 'alias'));
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'renamed-alias', oldPath: 'alias' }],
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('lets the user move a package directory themselves', async () => {
+    await mkdir(path.join(root, 'incoming', 'pkg'), { recursive: true });
+    await writeFile(path.join(root, 'incoming', 'pkg', 'package.json'), '{}');
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'packages/pkg', oldPath: 'incoming' }],
+      userInitiated: true,
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('refuses to move a directory that carries a CI workflow', async () => {
+    await mkdir(path.join(root, 'vendor', '.github', 'workflows'), { recursive: true });
+    await writeFile(path.join(root, 'vendor', '.github', 'workflows', 'ci.yml'), '');
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'lib', oldPath: 'vendor' }],
+    });
+
+    expect(result.success).toBe(false);
+  });
 
   it('moves ordinary files and directories', async () => {
     await mkdir(path.join(root, 'docs'));

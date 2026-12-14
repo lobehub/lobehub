@@ -27,6 +27,13 @@ const canonicalPath = async (target: string): Promise<string> => {
 };
 
 /**
+ * Where the entry `target` names really lives: its parent is followed through
+ * symlinks, the entry itself is not — moving a symlink moves the link.
+ */
+const canonicalEntryPath = async (target: string): Promise<string> =>
+  path.join(await canonicalPath(path.dirname(path.resolve(target))), path.basename(target));
+
+/**
  * Why changing `target` must not go ahead: it looks like an ordinary path, so
  * the call was not shown for approval, yet through a symlink it lands in an
  * auto-run location (see `./paths`). Paths that name such a location directly
@@ -55,6 +62,13 @@ export const movedAutoRunError = async (
   const destinationError = await symlinkedAutoRunError(destination);
   if (destinationError) return destinationError;
   if (isAutoRunPath(path.resolve(source)) || isAutoRunPath(path.resolve(destination))) return;
+
+  // Moving an existing hook out of `.git` through a symlinked parent is as
+  // unaudited as writing one.
+  const canonicalSource = await canonicalEntryPath(source);
+  if (isAutoRunPath(canonicalSource)) {
+    return `${source} resolves through a symlink to ${canonicalSource}, which other tools run as code. Use the real path ${canonicalSource} instead, so the move is shown to the user for approval.`;
+  }
 
   const stats = await lstat(source).catch(() => undefined);
   if (!stats?.isDirectory()) return;

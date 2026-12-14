@@ -577,6 +577,27 @@ describe('executeDeviceRpc', () => {
     expect(result[0].newPath).toBe(newPath);
   });
 
+  it('passes the Files tree flag through so the user can move a package directory', async () => {
+    const oldPath = path.join(root, 'user-move-src');
+    const newPath = path.join(root, 'user-move-dst');
+    await mkdir(oldPath, { recursive: true });
+    await writeFile(path.join(oldPath, 'package.json'), '{}');
+
+    const asAgent = (await executeDeviceRpc(
+      'moveLocalFiles',
+      { items: [{ newPath, oldPath }] },
+      makeDeps(),
+    )) as { success: boolean }[];
+    const asUser = (await executeDeviceRpc(
+      'moveLocalFiles',
+      { items: [{ newPath, oldPath }], userInitiated: true },
+      makeDeps(),
+    )) as { success: boolean }[];
+
+    expect(asAgent[0].success).toBe(false);
+    expect(asUser[0].success).toBe(true);
+  });
+
   it('routes renameLocalFile to the shared local-file-shell impl', async () => {
     const filePath = path.join(root, 'rename-src.txt');
     await writeFile(filePath, 'hello');

@@ -10,6 +10,7 @@ import { resolveAgainstCwd } from './expandTilde';
 export async function moveLocalFiles({
   items,
   cwd,
+  userInitiated,
 }: MoveFilesParams): Promise<MoveFileResultItem[]> {
   const results: MoveFileResultItem[] = [];
 
@@ -62,8 +63,9 @@ export async function moveLocalFiles({
         continue;
       }
 
-      // Only a move that would go ahead needs this check.
-      const autoRunError = await movedAutoRunError(sourcePath, newPath);
+      // Only a move that would go ahead needs this check, and only one an
+      // agent asked for (see `userInitiated`).
+      const autoRunError = userInitiated ? undefined : await movedAutoRunError(sourcePath, newPath);
       if (autoRunError) {
         resultItem.error = autoRunError;
         results.push(resultItem);

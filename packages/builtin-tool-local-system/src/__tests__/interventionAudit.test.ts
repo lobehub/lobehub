@@ -269,6 +269,9 @@ describe('writePathScopeAudit', () => {
     ).resolves.toBe(true);
     await expect(writePathScopeAudit({ path: '.npmrc' }, metadata)).resolves.toBe(true);
     await expect(writePathScopeAudit({ path: '.envrc' }, metadata)).resolves.toBe(true);
+    await expect(writePathScopeAudit({ path: '.github/workflows/ci.yml' }, metadata)).resolves.toBe(
+      true,
+    );
     await expect(writePathScopeAudit({ path: '.vscode/tasks.json' }, metadata)).resolves.toBe(true);
   });
 

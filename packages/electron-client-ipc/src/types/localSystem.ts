@@ -70,6 +70,8 @@ export interface MoveLocalFilesParams {
   /** Working directory each item's relative paths resolve against. See {@link ListLocalFileParams.cwd}. */
   cwd?: string;
   items: MoveLocalFileParams[];
+  /** A move the user made in the Files tree, not an agent tool call. See local-file-shell `MoveFilesParams`. */
+  userInitiated?: boolean;
 }
 
 export interface LocalMoveFilesResultItem {
