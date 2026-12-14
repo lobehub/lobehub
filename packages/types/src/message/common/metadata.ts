@@ -1,11 +1,18 @@
 import { z } from 'zod';
 
 import { RequestTrigger } from '../../agentRuntime';
+import type { ConversationMode } from '../../topic';
 import type { WorkRegistrationIntent } from '../../work';
+import type { MessageContextAccounting } from './contextAccounting';
+import { MessageContextAccountingSchema } from './contextAccounting';
+import type { ContextReplaySnapshot } from './contextReplay';
+import { ContextReplaySnapshotSchema } from './contextReplay';
 import type { ContextSelection } from './contextSelection';
 import { ContextSelectionSchema } from './contextSelection';
 import type { PageSelection } from './pageSelection';
 import { PageSelectionSchema } from './pageSelection';
+import type { MessagePromptCache } from './promptCache';
+import { MessagePromptCacheSchema } from './promptCache';
 
 const ToolWorkRegistrationSchema: z.ZodType<WorkRegistrationIntent> = z.union([
   z.object({
@@ -237,7 +244,13 @@ export const MessageSignalSchema = z.object({
   sequence: z.number().optional(),
   sourceToolCallId: z.string(),
   sourceToolName: z.string(),
+  taskStatus: z.enum(['completed', 'failed', 'stopped']).optional(),
+  taskSummary: z.string().optional(),
   type: z.enum(['tool-stdout', 'tool-callback', 'task-completion']),
+});
+
+export const MessageMcpAppSourceSchema = z.object({
+  identifier: z.string(),
 });
 
 export const MessageSubAgentCallbackSchema = z.object({
@@ -272,6 +285,50 @@ export interface AgentDispatchMetadata {
   kind: 'callAgent';
   visibility: 'internal';
 }
+
+/**
+ * A multi-member group-management call (`executeAgentTasks`, `broadcast`) parks
+ * the supervisor on one group tool message and writes one `role: 'tool'` anchor
+ * per member under it. The server backfills an anchor when its member finishes,
+ * and the supervisor resumes once every anchor is filled. An isolated member's
+ * thread uses its anchor as `sourceMessageId`.
+ *
+ * Anchors are bookkeeping, not tool calls of their own: no assistant lists them
+ * in `tools[]`, so the reader must hide them instead of rendering orphan tool
+ * calls.
+ */
+export interface GroupMemberAnchorMetadata {
+  /** The member's agent id. */
+  agentId: string;
+  /** Position of the member in the call's `tasks` / `agentIds`. */
+  index: number;
+}
+
+/** Legacy anchors (written before the marker) only carry this tool_call_id suffix. */
+const LEGACY_GROUP_MEMBER_ANCHOR_CALL_ID = /::m(\d+)$/;
+
+interface GroupMemberAnchorCandidate {
+  metadata?: { groupMemberAnchor?: GroupMemberAnchorMetadata } | null;
+  role: string;
+  tool_call_id?: string | null;
+}
+
+/**
+ * Member index of a group-member anchor row, or `undefined` when the row is not
+ * one. Rows written before the `groupMemberAnchor` marker are recognized by
+ * their `::m<index>` tool_call_id suffix under a `role: 'tool'` parent.
+ */
+export const getGroupMemberAnchorIndex = (
+  message: GroupMemberAnchorCandidate,
+  parentRole?: string,
+): number | undefined => {
+  if (message.role !== 'tool') return;
+  const marker = message.metadata?.groupMemberAnchor;
+  if (marker) return marker.index;
+  if (parentRole !== 'tool') return;
+  const legacy = message.tool_call_id?.match(LEGACY_GROUP_MEMBER_ANCHOR_CALL_ID);
+  return legacy ? Number(legacy[1]) : undefined;
+};
 
 /**
  * The agent that authored a user turn on another agent's behalf (agent → agent
@@ -371,6 +428,44 @@ export const ExternalOriginMetadataSchema = z.object({
   url: z.string().optional(),
 });
 
+/**
+ * The user's registered device a user message was sent from (a desktop app
+ * connected to the device gateway). Written only by the server after it checks
+ * the device belongs to the sender; the `auto` execution target routes to it
+ * and the context engine tells the model which machine the user is on.
+ */
+export interface SourceDeviceMetadata {
+  /** Gateway device id. */
+  id: string;
+  /** Display name: the user-set alias, else the hostname. */
+  name?: string;
+  /** OS platform, e.g. `darwin`, `win32`, `linux`. */
+  platform?: string;
+}
+
+export const SourceDeviceMetadataSchema = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+  platform: z.string().optional(),
+});
+
+/**
+ * When the user sent a message, in the timezone they were in. Stamped by the
+ * server when it creates the user message, so the context engine renders the
+ * same `<sent_at>` tag every time the message is replayed from history.
+ */
+export interface SentAtMetadata {
+  /** Local wall-clock time with its UTC offset, e.g. `2026-12-11T23:52:07+08:00`. */
+  time: string;
+  /** IANA timezone the time is rendered in, e.g. `Asia/Shanghai`. */
+  timezone: string;
+}
+
+export const SentAtMetadataSchema = z.object({
+  time: z.string(),
+  timezone: z.string(),
+});
+
 export const BotSenderMetadataSchema = z.object({
   avatar: z.string().optional(),
   fullName: z.string().optional(),
@@ -399,11 +494,18 @@ export interface BotSenderMetadata {
 }
 
 export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSchema).extend({
+  contextReplay: ContextReplaySnapshotSchema.optional(),
+  conversationMode: z.enum(['agent', 'chat']).optional(),
   botSender: BotSenderMetadataSchema.optional(),
   externalOrigin: ExternalOriginMetadataSchema.optional(),
   agentDispatch: AgentDispatchMetadataSchema.optional(),
   agentSender: AgentSenderMetadataSchema.optional(),
   collapsed: z.boolean().optional(),
+  // Server-computed estimate of the request behind an assistant message. Listed
+  // so client-runtime writes through UpdateMessageParamsSchema keep it.
+  contextAccounting: MessageContextAccountingSchema.optional(),
+  // Server-written prompt-cache lifetime of the request behind an assistant message.
+  promptCache: MessagePromptCacheSchema.optional(),
   contextSelections: z.array(ContextSelectionSchema).optional(),
   // Hetero-agent (Claude Code) per-message provenance. Listed here so zod does
   // NOT strip them from writes going through UpdateMessageParamsSchema /
@@ -419,6 +521,8 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
   isMultimodal: z.boolean().optional(),
   isSupervisor: z.boolean().optional(),
   localSystemToolSnapshots: z.array(LocalSystemToolSnapshotSchema).optional(),
+  // User message an MCP App view posted; its bubble names that view.
+  mcpAppSource: MessageMcpAppSourceSchema.optional(),
   // Creation provenance (agent operation that produced this message). Listed
   // here so zod does NOT strip the runtime's stamp from writes going through
   // CreateMessageParamsSchema / UpdateMessageParamsSchema.
@@ -432,8 +536,11 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
   reactions: z.array(EmojiReactionSchema).optional(),
   scope: z.string().optional(),
   selectedSkillIds: z.array(z.string()).optional(),
+  selectedToolIds: z.array(z.string()).optional(),
   // External-signal lineage for Monitor-style callback turns ().
   signal: MessageSignalSchema.optional(),
+  sentAt: SentAtMetadataSchema.optional(),
+  sourceDevice: SourceDeviceMetadataSchema.optional(),
   steer: z.boolean().optional(),
   // User message carrying a background sub-agent's answer back to its parent;
   // its sender is that sub-agent.
@@ -461,13 +568,41 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
  * (see `resolveAgentSenderFromOperation`), and the renderer trusts it over the
  * persisted human sender. A client-supplied copy would let any caller make a
  * message read as another agent's, so client-writable inputs drop it.
+ * `sourceDevice` is server-owned for the same reason: it routes `auto` runs,
+ * so a client copy could point a run at a device the sender does not own.
+ * `sentAt` is the server's clock at send time; a client copy could tell the
+ * model a message was sent at another time.
  */
-export const ClientMessageMetadataSchema = MessageMetadataSchema.omit({ agentSender: true });
+export const ClientMessageMetadataSchema = MessageMetadataSchema.omit({
+  agentSender: true,
+  conversationMode: true,
+  contextReplay: true,
+  sentAt: true,
+  sourceDevice: true,
+});
 
 /** Drops server-owned blocks from metadata a client sent untyped (passthrough / record inputs). */
 export const omitServerOwnedMessageMetadata = <T>(metadata: T): T => {
-  if (!metadata || typeof metadata !== 'object' || !('agentSender' in metadata)) return metadata;
-  const { agentSender: _agentSender, ...rest } = metadata as Record<string, unknown>;
+  if (
+    !metadata ||
+    typeof metadata !== 'object' ||
+    !(
+      'agentSender' in metadata ||
+      'conversationMode' in metadata ||
+      'contextReplay' in metadata ||
+      'sentAt' in metadata ||
+      'sourceDevice' in metadata
+    )
+  )
+    return metadata;
+  const {
+    agentSender: _agentSender,
+    conversationMode: _conversationMode,
+    contextReplay: _contextReplay,
+    sentAt: _sentAt,
+    sourceDevice: _sourceDevice,
+    ...rest
+  } = metadata as Record<string, unknown>;
   return rest as T;
 };
 
@@ -542,10 +677,21 @@ export interface MessageMetadata {
   collapsed?: boolean;
   compare?: boolean;
   /**
+   * Estimated token accounting of the request that produced this assistant
+   * message (system messages, `tools` array and every message part), written
+   * by the agent runtime. The chat input's context breakdown reads the latest
+   * one; see {@link MessageContextAccounting}.
+   */
+  contextAccounting?: MessageContextAccounting;
+  /** Private runtime input delta committed before this assistant generation. */
+  contextReplay?: ContextReplaySnapshot;
+  /**
    * Generic context selections attached to user messages.
    * Page selections remain mirrored in `pageSelections` for compatibility.
    */
   contextSelections?: ContextSelection[];
+  /** Server-confirmed mode of the user turn, independent of model capabilities. */
+  conversationMode?: ConversationMode;
   /**
    * This row is a DUPLICATED transcript (agent/group copy, workspace import),
    * not a generation event in its current scope: the tokens were consumed by
@@ -571,6 +717,11 @@ export interface MessageMetadata {
    */
   externalOrigin?: ExternalOriginMetadata;
   finishType?: string;
+  /**
+   * Marks a `role: 'tool'` row as one member's completion anchor under a
+   * multi-member group-management tool call. See {@link GroupMemberAnchorMetadata}.
+   */
+  groupMemberAnchor?: GroupMemberAnchorMetadata;
   /** Operation owning the durable heterogeneous tool-state watermark. */
   heterogeneousToolStateOperationId?: string;
   /** Last persisted replace-snapshot sequence for this tool message. */
@@ -631,6 +782,11 @@ export interface MessageMetadata {
    */
   instruction?: string;
   /**
+   * The run was stopped while generating this assistant turn. Set by the server
+   * runtime, including on a placeholder stopped before its first output.
+   */
+  interruptedMidStream?: boolean;
+  /**
    * Flag indicating if message content is multimodal (serialized MessageContentPart[])
    */
   isMultimodal?: boolean;
@@ -641,11 +797,17 @@ export interface MessageMetadata {
   isSupervisor?: boolean;
   /** @deprecated use `metadata.performance` instead */
   latency?: number;
-
   /**
    * Local-system tool snapshots materialized when the user sent @file mentions.
    */
   localSystemToolSnapshots?: LocalSystemToolSnapshot[];
+
+  /**
+   * Present on a user message an MCP App view posted into the conversation
+   * (`ui/message`). The bubble names the view, so the message reads as a
+   * follow-up from it rather than something the user typed.
+   */
+  mcpAppSource?: MessageMcpAppSource;
   /**
    * Orchestration role of the message author within a group conversation.
    * `'supervisor'` = the group's coordinating agent, `'member'` = a delegated
@@ -684,6 +846,13 @@ export interface MessageMetadata {
    */
   pinned?: boolean;
   /**
+   * Prompt-cache lifetime of the request that produced this assistant message,
+   * written by the agent runtime. The chat input reads the latest one to tell
+   * the user when an idle conversation's next reply re-reads the whole history;
+   * see {@link MessagePromptCache}.
+   */
+  promptCache?: MessagePromptCache;
+  /**
    * Emoji reactions on this message
    */
   reactions?: EmojiReaction[];
@@ -700,6 +869,14 @@ export interface MessageMetadata {
    * on this and every later turn of the topic by the server runtime.
    */
   selectedSkillIds?: string[];
+  /**
+   * Tools the user selected (or triggered via @agent mention) for this user
+   * turn, kept enabled on this and every later turn of the topic by the server
+   * runtime so the prompt-cache prefix and tool availability stay stable.
+   */
+  selectedToolIds?: string[];
+  /** When the user sent this message; see `SentAtMetadata`. */
+  sentAt?: SentAtMetadata;
   /**
    * External-signal lineage for messages produced as reactive replies
    * to an out-of-band trigger (Monitor stdout push, webhook callback,
@@ -718,6 +895,8 @@ export interface MessageMetadata {
    * `@lobechat/types` stays free of an adapter-package dependency.
    */
   signal?: MessageSignal;
+  /** Device the user sent this message from; see `SourceDeviceMetadata`. */
+  sourceDevice?: SourceDeviceMetadata;
   /**
    * User message sent from the input queue while the previous turn was still
    * running. Renders as a continuation of that turn instead of a new one.
@@ -801,6 +980,12 @@ export interface MessageWorkMetadata {
 }
 
 /** Who sent a background sub-agent's answer — see `MessageMetadata.subAgentCallback`. */
+/** The MCP App view a user message came from — see `MessageMetadata.mcpAppSource`. */
+export interface MessageMcpAppSource {
+  /** The MCP server (plugin or connector identifier) whose view posted the message. */
+  identifier: string;
+}
+
 export interface MessageSubAgentCallback {
   /**
    * The agent that answered: a `callAgent` target, or the parent agent itself
@@ -839,6 +1024,9 @@ export interface MessageTaskCallback {
  * promotes to a dedicated `messages.signal` column with the same
  * shape (plus `rootSourceId` / `scopeKey` for agent-signal alignment).
  */
+/** How a background task ended, as recorded on its `task-completion` signal. */
+export type MessageTaskStatus = 'completed' | 'failed' | 'stopped';
+
 export interface MessageSignal {
   /** Nth push from the same source (1 = first repeat result). */
   sequence?: number;
@@ -846,6 +1034,18 @@ export interface MessageSignal {
   sourceToolCallId: string;
   /** Tool name for UI labelling, e.g. `Monitor`. */
   sourceToolName: string;
+  /**
+   * How the background task ended, from CC's `task_notification.status`
+   * (`killed` normalized to `stopped`). Only on `task-completion`; absent on
+   * messages persisted before it was recorded.
+   */
+  taskStatus?: MessageTaskStatus;
+  /**
+   * CC's one-line `task_notification.summary`, e.g. `Agent "Review" finished`
+   * or `Background command "Run tests" failed with exit code 1`. Only on
+   * `task-completion`.
+   */
+  taskSummary?: string;
   /**
    * Discriminator for the trigger source.
    *

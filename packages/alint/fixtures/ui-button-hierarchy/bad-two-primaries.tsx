@@ -1,6 +1,5 @@
 // Fixture: a connection card whose secondary actions are all primary.
-import { Flexbox } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui';
+import { Button, Flexbox, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,11 +16,11 @@ const ChannelCard = memo<ChannelCardProps>(({ name, onCheckUpdate, onReconnect }
     <Flexbox horizontal align={'center'} justify={'space-between'}>
       <Text>{name}</Text>
       <Flexbox horizontal gap={8}>
-        <Button size={'small'} type={'primary'} onClick={onCheckUpdate}>
+        <Button size={'small'} variant={'primary'} onClick={onCheckUpdate}>
           {t('device.checkUpdate')}
         </Button>
         {/* alint-expect */}
-        <Button type={'primary'} onClick={onReconnect}>
+        <Button variant={'primary'} onClick={onReconnect}>
           {t('device.reconnect')}
         </Button>
       </Flexbox>

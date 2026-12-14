@@ -1,7 +1,6 @@
 'use client';
 
-import { Empty, Flexbox } from '@lobehub/ui';
-import { Button, confirmModal, type ModalInstance, Text, toast } from '@lobehub/ui';
+import { Button, confirmModal, Empty, Flexbox, type ModalInstance, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
@@ -10,19 +9,17 @@ import { memo, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import SurfaceSkeleton from '@/components/Skeleton/Surface';
-import { DOCUMENT_HISTORY_QUERY_LIST_LIMIT } from '@/const/documentHistory';
 import NavHeader from '@/features/NavHeader';
 import ToggleRightPanelButton from '@/features/RightPanel/ToggleRightPanelButton';
 import { useEventCallback } from '@/hooks/useEventCallback';
-import { useClientDataSWR } from '@/libs/swr';
 import type {
   DocumentHistoryListItem,
   DocumentHistorySaveSource,
-  ListHistoryOutput,
 } from '@/server/routers/lambda/_schema/documentHistory';
 import { documentService } from '@/services/document';
 import { useDocumentStore } from '@/store/document';
 import { editorSelectors } from '@/store/document/slices/editor';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { usePageAgentPanelControl } from '../RightPanel/OverrideContext';
 import { selectors, usePageEditorStore } from '../store';
@@ -46,9 +43,9 @@ const styles = stylex.create({
     display: 'flex',
     gap: '8px',
     alignItems: 'baseline',
-    paddingBlockStart: '14px',
+    paddingBlockStart: densityTokens['--lobe-density-space-lg'],
     paddingBlockEnd: '6px',
-    paddingInline: '16px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorSplit,
@@ -63,7 +60,7 @@ const styles = stylex.create({
     flex: '1',
     minHeight: '0',
     paddingBlockStart: '0',
-    paddingBlockEnd: '20px',
+    paddingBlockEnd: densityTokens['--lobe-density-space2xl'],
   },
 });
 
@@ -84,16 +81,10 @@ const HistoryPanel = memo(() => {
   const [restoringHistoryId, setRestoringHistoryId] = useState<string | null>(null);
   const compareInstanceRef = useRef<ModalInstance | null>(null);
 
-  const { data, isLoading } = useClientDataSWR<ListHistoryOutput>(
-    documentId ? ['page-editor-document-history', documentId, lastUpdatedTime] : null,
-    async () =>
-      documentService.listDocumentHistory({
-        documentId: documentId!,
-        includeCurrent: true,
-        limit: DOCUMENT_HISTORY_QUERY_LIST_LIMIT,
-      }),
-    { keepPreviousData: true },
-  );
+  // Painted from the document store's history replica; a save re-reads it
+  // while the last list stays on screen.
+  const useFetchDocumentHistory = useDocumentStore((s) => s.useFetchDocumentHistory);
+  const { data, isLoading } = useFetchDocumentHistory(documentId, lastUpdatedTime);
 
   const items = useMemo(() => data?.items ?? [], [data?.items]);
   const historyItemsById = useMemo<Record<string, DocumentHistoryListItem>>(() => {
@@ -216,7 +207,7 @@ const HistoryPanel = memo(() => {
               className={stylex.props(styles.headerButton).className}
               icon={ArrowLeftIcon}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setRightPanelMode('copilot')}
             >
               {t('pageEditor.history.backToCopilot', { ns: 'file' })}

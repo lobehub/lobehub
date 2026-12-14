@@ -33,7 +33,18 @@ export {
 } from './PlaceholderVariables';
 export { ReactionFeedbackProcessor } from './ReactionFeedback';
 export {
+  collectDocumentReads,
+  type DocumentRead,
+  formatRevokedDocumentResult,
+  formatUnverifiedDocumentResult,
+  type RevokedDocumentReads,
+  RevokedDocumentResultFilter,
+  type RevokedDocumentResultFilterConfig,
+  withholdRevokedDocumentReads,
+} from './RevokedDocumentResultFilter';
+export {
   cacheEconomicsForProvider,
+  DEFAULT_PROTECTED_TOOL_IDENTIFIERS,
   type StaleToolResultTrimConfig,
   StaleToolResultTrimProcessor,
 } from './StaleToolResultTrim';
@@ -42,6 +53,10 @@ export { SupervisorRoleRestoreProcessor } from './SupervisorRoleRestore';
 export { TaskCallbackMessageProcessor } from './TaskCallbackMessage';
 export { TaskMessageProcessor } from './TaskMessage';
 export { TasksFlattenProcessor } from './TasksFlatten';
+export {
+  type ToolActivationAnchorConfig,
+  ToolActivationAnchorProcessor,
+} from './ToolActivationAnchor';
 export { ToolCallProcessor } from './ToolCall';
 export { ToolMessageReorder } from './ToolMessageReorder';
 export { VerifyMessageProcessor } from './VerifyMessage';

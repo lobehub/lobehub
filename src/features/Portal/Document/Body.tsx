@@ -5,7 +5,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, PencilIcon, XIcon } from 'lucide-react';
 import type { ChangeEvent } from 'react';
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
@@ -15,8 +15,10 @@ import Loading from '@/components/Loading/CircleLoading';
 import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
 import FileNotFound from '@/features/FileNotFound';
 import { FileDocumentPreview } from '@/features/FileViewer/FileDocumentPreview';
+import TableOfContents, { TOC_RAIL_GUTTER } from '@/features/PageEditor/TableOfContents';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useDocumentStore } from '@/store/document';
+import { densityTokens } from '@/styles/density.stylex';
 import { getDocumentRenderMode } from '@/utils/documentRenderMode';
 import {
   getSkillMarkdownMetadataError,
@@ -30,9 +32,19 @@ import TodoList from './TodoList';
 import { useHighlightSave } from './useHighlightSave';
 
 const styles = stylex.create({
-  content: { overflow: 'auto', flex: '1', paddingInline: '16px' },
+  content: {
+    overflow: 'auto',
+    flex: '1',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+  },
   // Width is handled by WideScreenContainer; keep only the scroll host.
   contentFull: { overflow: 'auto', flex: '1' },
+  // The TOC rail is hidden at this width (see TableOfContents).
+  contentWithToc: (gutter: number) => ({
+    // The editor bleeds tables past the column, which would run under the rail.
+    '--lobe-table-bleed': { 'default': null, '@media not all and (max-width: 1024px)': '0px' },
+    'paddingInlineEnd': { 'default': null, '@media not all and (max-width: 1024px)': gutter },
+  }),
   textArea: { fontFamily: cssVar.fontFamilyCode },
 });
 
@@ -122,7 +134,7 @@ const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(({ documentId, fr
               icon={CheckIcon}
               loading={saving}
               size="small"
-              type="primary"
+              variant="primary"
               onClick={handleSave}
             >
               {t('confirm')}
@@ -218,6 +230,8 @@ const DocumentBody = memo(() => {
       : ['', undefined],
   );
   const isSkillMarkdown = contentFormat === 'skillMarkdown';
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [tocVisible, setTocVisible] = useState(false);
 
   const useFetchDocumentDetail = useDocumentStore((s) => s.useFetchDocumentDetail);
   const beginDocumentDetailPatch = useDocumentStore((s) => s.beginDocumentDetailPatch);
@@ -285,20 +299,33 @@ const DocumentBody = memo(() => {
   if (!documentMeta) return <FileNotFound />;
 
   return (
-    <Flexbox flex={1} height={'100%'} style={{ overflow: 'hidden' }}>
+    <Flexbox flex={1} height={'100%'} style={{ overflow: 'hidden', position: 'relative' }}>
       {/* Above the scroll host, so the plan page-size notice stays in view. */}
       {(renderMode.mode === 'editor' || renderMode.mode === 'highlight') && (
         <Flexbox paddingInline={16}>
           <CharLimitBanner documentId={documentId} />
         </Flexbox>
       )}
-      <div {...stylex.props(fullPage ? styles.contentFull : styles.content)}>
+      <div
+        ref={scrollRef}
+        {...stylex.props(
+          fullPage ? styles.contentFull : styles.content,
+          !fullPage && tocVisible && styles.contentWithToc(TOC_RAIL_GUTTER),
+        )}
+      >
         {fullPage && renderMode.mode !== 'file' ? (
           <WideScreenContainer>{editorContent}</WideScreenContainer>
         ) : (
           editorContent
         )}
       </div>
+      {renderMode.mode === 'editor' && (
+        <TableOfContents
+          contentRef={scrollRef}
+          scrollRef={scrollRef}
+          onVisibleChange={setTocVisible}
+        />
+      )}
       {renderMode.mode !== 'file' && <TodoList />}
     </Flexbox>
   );

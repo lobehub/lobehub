@@ -1,3 +1,4 @@
+import { CRAWL_SAVE_MAX_CHARS } from '@lobechat/builtin-tool-web-browsing/executionRuntime';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WebBrowsingDocumentService } from '../index';
@@ -246,6 +247,39 @@ describe('WebBrowsingDocumentService.upsertCrawledDocument ()', () => {
     expect(result).toEqual({ id: 'doc-legacy', status: 'updated' });
   });
 
+  // The editor snapshot runs synchronously on the main thread; a client built
+  // before the save limit dropped can still send a page well past it.
+  it('refuses a page over the save limit before snapshotting or touching storage', async () => {
+    const { createAgentMarkdownSnapshot } =
+      await import('@/server/services/agentDocuments/headlessEditor');
+    vi.mocked(createAgentMarkdownSnapshot).mockClear();
+
+    await expect(
+      service.upsertCrawledDocument({
+        content: 'x'.repeat(CRAWL_SAVE_MAX_CHARS + 1),
+        title: 'Huge page',
+        url: 'https://example.com/huge',
+      }),
+    ).rejects.toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+
+    expect(createAgentMarkdownSnapshot).not.toHaveBeenCalled();
+    expect(mocks.documentModel.findBySource).not.toHaveBeenCalled();
+    expect(mocks.documentModel.create).not.toHaveBeenCalled();
+  });
+
+  it('saves a page right at the save limit', async () => {
+    mocks.documentModel.findBySource.mockResolvedValueOnce(undefined);
+    mocks.documentModel.create.mockResolvedValueOnce({ id: 'doc-at-limit' });
+
+    const result = await service.upsertCrawledDocument({
+      content: 'x'.repeat(CRAWL_SAVE_MAX_CHARS),
+      title: 'Page at limit',
+      url: 'https://example.com/at-limit',
+    });
+
+    expect(result).toEqual({ id: 'doc-at-limit', status: 'created' });
+  });
+
   // T-775: upsertCrawledDocument routes through the guarded agent snapshot, so
   // a body Markdown parsing empties (raw HTML/XML crawl pages) rejects the save
   // instead of persisting an empty-parse shell (content='' + childless root
@@ -322,6 +356,40 @@ describe('WebBrowsingDocumentService.upsertCrawledDocument ()', () => {
 
     expect(result).toEqual({ id: 'doc-json', status: 'unchanged' });
     expect(mocks.documentModel.create).not.toHaveBeenCalled();
+    expect(mocks.documentService.updateDocument).not.toHaveBeenCalled();
+  });
+
+  it('strips NUL characters, which PostgreSQL text and jsonb columns reject', async () => {
+    mocks.documentModel.findBySource.mockResolvedValueOnce(undefined);
+    mocks.documentModel.create.mockResolvedValueOnce({ id: 'doc-nul' });
+
+    await service.upsertCrawledDocument({
+      content: 'before\u0000after\u0000',
+      title: 'Page with NUL',
+      url: 'https://example.com/nul',
+    });
+
+    expect(mocks.documentModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: 'beforeafter',
+        editorData: { root: { fakeNodeFor: 'beforeafter' } },
+      }),
+    );
+  });
+
+  it('compares the NUL-stripped body so an unchanged re-crawl short-circuits', async () => {
+    mocks.documentModel.findBySource.mockResolvedValueOnce({
+      content: 'beforeafter',
+      id: 'doc-nul',
+    } as any);
+
+    const result = await service.upsertCrawledDocument({
+      content: 'before\u0000after',
+      title: 'Page with NUL',
+      url: 'https://example.com/nul',
+    });
+
+    expect(result).toEqual({ id: 'doc-nul', status: 'unchanged' });
     expect(mocks.documentService.updateDocument).not.toHaveBeenCalled();
   });
 });

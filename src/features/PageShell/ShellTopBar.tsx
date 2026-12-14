@@ -10,7 +10,9 @@ import { useActiveWorkspace } from '@/business/client/hooks/useActiveWorkspace';
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
 import { ProductLogo } from '@/components/Branding';
 import WorkspaceAvatar from '@/components/WorkspaceAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import UserAvatar from '@/features/User/UserAvatar';
+import { densityTokens } from '@/styles/density.stylex';
 
 /**
  * The application bar for pages that live OUTSIDE the main left-nav shell.
@@ -74,7 +76,7 @@ const styles = stylex.create({
   root: {
     flex: 'none',
     blockSize: '48px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorBorderSecondary,
@@ -86,6 +88,7 @@ const styles = stylex.create({
     paddingBlock: '3px',
     paddingInline: '6px',
     borderRadius: cssVar.borderRadius,
+    fontSize: '13px',
   },
 });
 
@@ -109,11 +112,11 @@ const ShellTopBar = ({ actions, onBack, scope, title, titleExtra }: ShellTopBarP
         onClick={onBack}
       >
         <div {...stylex.props(styles.mark, onBack && styles.markInteractive)}>
-          <ProductLogo size={22} />
+          <ProductLogo size={ICON_SIZE.xl} />
         </div>
         {onBack && (
           <div {...stylex.props(styles.back)}>
-            <Icon icon={ArrowLeft} size={17} />
+            <Icon icon={ArrowLeft} size={ICON_SIZE.md} />
           </div>
         )}
       </div>
@@ -137,7 +140,9 @@ const ShellTopBar = ({ actions, onBack, scope, title, titleExtra }: ShellTopBarP
             <Text fontSize={13} weight={600}>
               {scopeName}
             </Text>
-            {switchable && <ChevronsUpDownIcon color={cssVarValue.colorTextQuaternary} size={12} />}
+            {switchable && (
+              <ChevronsUpDownIcon color={cssVarValue.colorTextQuaternary} size="1em" />
+            )}
           </Flexbox>
         ))}
 

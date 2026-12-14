@@ -1,9 +1,11 @@
 'use client';
 
-import './index.css';
-
 import { isDesktop } from '@lobechat/const';
-import { Flexbox } from '@lobehub/ui';
+import {
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the antd textarea inside a message has no slot
+  createStaticStyles,
+  Flexbox,
+} from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { type MouseEvent, type ReactNode } from 'react';
@@ -11,8 +13,6 @@ import { memo, Suspense, useCallback } from 'react';
 
 import BubblesLoading from '@/components/BubblesLoading';
 import SafeBoundary from '@/components/ErrorBoundary';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 import { sx } from '@/styles/sx';
 
 import History from '../components/History';
@@ -28,7 +28,11 @@ import PendingRetryTurn from './components/PendingRetryTurn';
 import TextSelectionActionLayer from './components/TextSelectionActionLayer';
 import CompressedGroupMessage from './CompressedGroup';
 import GroupTasksMessage from './GroupTasks';
-import { getMessageInteractionState } from './messageInteraction';
+import {
+  canUseTextSelectionActions,
+  getMessageContextMenuAction,
+  getMessageInteractionState,
+} from './messageInteraction';
 import TaskMessage from './Task';
 import TaskCallbackMessage from './TaskCallback';
 import TasksMessage from './Tasks';
@@ -41,11 +45,22 @@ const styles = stylex.create({
   message: { position: 'relative' },
 });
 
+const fallback = createStaticStyles(({ css }) => ({
+  message: css`
+    /* Prevent the antd textarea from growing too long. */
+    .ant-input {
+      max-height: 900px;
+    }
+  `,
+}));
+
 export interface MessageItemProps {
   className?: string;
   continuations?: SteerContinuation[];
   defaultWorkflowExpandLevel?: WorkflowExpandLevelDefault;
   disableEditing?: boolean;
+  /** Keep the row out of multi-select (compressed history rows). */
+  disableSelection?: boolean;
   enableHistoryDivider?: boolean;
   endRender?: ReactNode;
   footerRender?: ReactNode;
@@ -65,14 +80,12 @@ const MessageItem = memo<MessageItemProps>(
     endRender,
     footerRender,
     disableEditing,
+    disableSelection,
     inPortalThread = false,
     index,
     isLatestItem,
   }) => {
     const topic = useConversationStore((s) => s.context.topicId);
-    const enableMessageTextSelectionActions = useUserStore(
-      labPreferSelectors.enableMessageTextSelectionActions,
-    );
 
     // Get message from ConversationStore
     const message = useConversationStore(dataSelectors.getDisplayMessageById(id), isEqual);
@@ -98,13 +111,14 @@ const MessageItem = memo<MessageItemProps>(
     // render the same anchored footer (e.g. AgentSignalReceiptList) a second time.
     const shouldInjectFooter =
       role === 'assistant' || role === 'assistantGroup' || role === 'supervisor';
-    const supportsTextSelectionActions =
-      role === 'user' || role === 'assistant' || role === 'assistantGroup';
     const shouldDimCreatingMessage = isMessageCreating && role !== 'user';
 
     const onContextMenu = useCallback(
       async (event: MouseEvent<HTMLDivElement>) => {
-        if (shouldSuppressContextMenu) {
+        const action = getMessageContextMenuAction(event.target, shouldSuppressContextMenu);
+        if (action === 'native') return;
+
+        if (action === 'suppress') {
           event.preventDefault();
           return;
         }
@@ -268,8 +282,11 @@ const MessageItem = memo<MessageItemProps>(
     );
 
     const selectableContent =
-      enableMessageTextSelectionActions && supportsTextSelectionActions ? (
-        <TextSelectionActionLayer>{content}</TextSelectionActionLayer>
+      message &&
+      canUseTextSelectionActions({ disableEditing: effectiveDisableEditing, editing, role }) ? (
+        <TextSelectionActionLayer message={message} messageId={id}>
+          {content}
+        </TextSelectionActionLayer>
       ) : (
         content
       );
@@ -281,12 +298,12 @@ const MessageItem = memo<MessageItemProps>(
           {...sx(
             styles.message,
             shouldDimCreatingMessage && styles.loading,
-            ['lobe-messages-0fc10b22-message', className].filter(Boolean).join(' '),
+            [fallback.message, className].filter(Boolean).join(' '),
           )}
           data-index={index}
           onContextMenu={onContextMenu}
         >
-          <MessageSelectionWrapper id={id} role={role}>
+          <MessageSelectionWrapper id={id} readOnlyHistory={disableSelection} role={role}>
             {selectableContent}
           </MessageSelectionWrapper>
           {!shouldInjectFooter && footerRender}

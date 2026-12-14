@@ -1,20 +1,34 @@
 import { IssuerMismatchError } from '@modelcontextprotocol/client';
+import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { type NextRequest, NextResponse } from 'next/server';
 
+import { withNoStore } from '@/app/(backend)/middleware/cacheControl';
+import { auth } from '@/auth';
 import { ConnectorModel } from '@/database/models/connector';
+import { ConnectorLinkModel } from '@/database/models/connectorLink';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { serverDB } from '@/database/server';
 import { appEnv } from '@/envs/app';
+import { LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
+import { assertOIDCUserActive, isOIDCUserInactiveError } from '@/libs/oidc-provider/access-control';
+import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { resolveLinkIdentity } from '@/server/services/connector/identity';
 import {
   discoverConnectorAuthorizationServerMetadata,
   exchangeConnectorCode,
+  isSameAuthorizationServer,
   toClientInformation,
 } from '@/server/services/connector/oauth';
-import { consumeConnectorOAuthState } from '@/server/services/connector/stateStore';
+import { canFinishConnectorOAuth } from '@/server/services/connector/oauthCallbackAccess';
+import {
+  consumeConnectorOAuthState,
+  saveConnectorOAuthCompletion,
+} from '@/server/services/connector/stateStore';
 import { syncConnectorToolsById } from '@/server/services/connector/sync';
 import { tokensToCredentials } from '@/server/services/connector/tokens';
+import { scheduleRefreshByConnector } from '@/server/services/inboundWebhook/lifecycle';
 
 const log = debug('lobe-server:connector:oauth-callback');
 
@@ -57,6 +71,8 @@ const renderResultPage = (result: {
   success: boolean;
   /** Whether the tool list synced. `false` = authorized but tools unavailable. */
   synced?: boolean;
+  linkId?: string;
+  outcome?: 'created' | 'reauthorized' | 'matchedExisting';
 }): NextResponse => {
   const payload = jsonForScript({ type: 'lobe-connector-oauth', ...result });
   const html = `<!doctype html>
@@ -90,7 +106,35 @@ const renderFailure = (error: string, cause?: unknown): NextResponse => {
   return renderResultPage({ error, success: false });
 };
 
-export const GET = async (req: NextRequest) => {
+/**
+ * The LobeHub user finishing the authorization: the browser's session, or the
+ * desktop app's access token, which it adds to the callback request because its
+ * authorization window does not share the app's cookies. `null` when neither is
+ * present or valid; server-side failures while checking them still throw.
+ */
+const resolveCallbackUserId = async (req: NextRequest): Promise<string | null> => {
+  const accessToken = req.headers.get(LOBE_CHAT_OIDC_AUTH_HEADER);
+  if (accessToken) {
+    try {
+      const { tokenData, userId } = await validateOIDCJWT(accessToken, {
+        pathname: req.nextUrl.pathname,
+      });
+      // Tokens minted for a narrower purpose (device runs and the like) do not act as the user here.
+      if (tokenData.purpose) return null;
+      await assertOIDCUserActive(serverDB, userId);
+      return userId;
+    } catch (error) {
+      if (!(error instanceof TRPCError) && !isOIDCUserInactiveError(error)) throw error;
+      log('access token rejected: %O', error);
+      return null;
+    }
+  }
+
+  const session = await auth.api.getSession({ headers: req.headers });
+  return session?.user?.id ?? null;
+};
+
+const connectorOAuthCallback = async (req: NextRequest) => {
   const searchParams = req.nextUrl.searchParams;
   const code = searchParams.get('code');
   const state = searchParams.get('state');
@@ -107,9 +151,24 @@ export const GET = async (req: NextRequest) => {
   }
 
   try {
+    // Only the account that started the authorization may finish it. Checked before
+    // the state is used up, so signing in and reloading this page still completes it.
+    const userId = await resolveCallbackUserId(req);
+    if (!userId) {
+      return renderFailure(
+        'Sign in to LobeHub in this browser with the account that started the authorization, then reload this page.',
+      );
+    }
+
     const payload = await consumeConnectorOAuthState(state);
     if (!payload) {
       return renderFailure('invalid_or_expired_state');
+    }
+    if (payload.lobeUserId !== userId) {
+      log('state for user=%s finished by another account', payload.lobeUserId);
+      return renderFailure(
+        'This authorization was started by another LobeHub account. Start it again from your own account.',
+      );
     }
 
     const gateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();
@@ -126,10 +185,25 @@ export const GET = async (req: NextRequest) => {
     if (!connector) {
       return renderFailure('connector_not_found');
     }
+    if (
+      !(await canFinishConnectorOAuth(serverDB, {
+        connector,
+        userId,
+        workspaceId: payload.workspaceId,
+      }))
+    ) {
+      return renderFailure('workspace_forbidden');
+    }
 
     const oidc = connector.oidcConfig;
     if (!oidc?.clientId) {
       return renderFailure('connector_missing_client');
+    }
+
+    // The stored client belongs to the authorization server saved with it. A
+    // flow started against another server (the config changed since) restarts.
+    if (oidc.issuer && !isSameAuthorizationServer(oidc.issuer, payload.authorizationServerUrl)) {
+      return renderFailure('connector_config_changed');
     }
 
     const metadata = await discoverConnectorAuthorizationServerMetadata(
@@ -150,15 +224,31 @@ export const GET = async (req: NextRequest) => {
       resource: connector.mcpServerUrl ?? undefined,
     });
 
-    const { credentials, tokenExpiresAt } = tokensToCredentials(tokens, {
+    const { credentials } = tokensToCredentials(tokens, {
       clientSecret: oidc.clientSecret,
     });
 
-    await connectorModel.update(payload.connectorId, {
-      credentials: JSON.stringify(credentials),
-      // Remember the auth method that worked so refreshes don't fail the same way.
-      ...(authMethod && { oidcConfig: { ...oidc, tokenEndpointAuthMethod: authMethod } }),
-      tokenExpiresAt,
+    if (authMethod)
+      await connectorModel.update(payload.connectorId, {
+        oidcConfig: { ...oidc, tokenEndpointAuthMethod: authMethod },
+      });
+    const connectorLinkModel = new ConnectorLinkModel(
+      serverDB,
+      payload.lobeUserId,
+      payload.workspaceId,
+      gateKeeper,
+    );
+    if (credentials.type !== 'oauth2') return renderFailure('invalid_credentials');
+    const earliestLink = payload.linkTarget
+      ? undefined
+      : (await connectorLinkModel.listByConnectorIds([payload.connectorId]))[0];
+    const authorization = await connectorLinkModel.applyAuthorization(payload.connectorId, {
+      target:
+        payload.linkTarget ??
+        (earliestLink ? { kind: 'existing', linkId: earliestLink.id } : { kind: 'new' }),
+      identity: await resolveLinkIdentity({ tokens, metadata }),
+      credentials,
+      authorizerId: payload.lobeUserId,
     });
 
     // Sync the tool list server-side so the connector is immediately usable —
@@ -171,10 +261,18 @@ export const GET = async (req: NextRequest) => {
     );
     let synced = false;
     try {
-      const { toolCount } = await syncConnectorToolsById(payload.connectorId, {
-        connectorModel,
-        connectorToolModel,
-      });
+      const { toolCount } = await syncConnectorToolsById(
+        payload.connectorId,
+        {
+          connectorModel,
+          connectorLinkModel,
+          connectorToolModel,
+          // A connector set to connect through the device lists on the user's device
+          serverDB,
+          userId: payload.lobeUserId,
+        },
+        { linkId: authorization.linkId },
+      );
       synced = true;
       log('connector %s authorized + synced %d tools', payload.connectorId, toolCount);
     } catch (err) {
@@ -184,10 +282,34 @@ export const GET = async (req: NextRequest) => {
       log('post-OAuth tool sync failed for connector=%s: %O', payload.connectorId, err);
     }
 
-    return renderResultPage({ connectorId: payload.connectorId, success: true, synced });
+    // Only a fallback for a window that misses the result below: the account
+    // is stored, so failing to record how the flow ended must not fail it.
+    await saveConnectorOAuthCompletion(state, {
+      connectorId: payload.connectorId,
+      lobeUserId: payload.lobeUserId,
+      workspaceId: payload.workspaceId,
+      ...authorization,
+    }).catch((err) => {
+      log('recording the OAuth completion of connector=%s failed: %O', payload.connectorId, err);
+    });
+    // After the response: the popup must not wait on renewing this connector's subscriptions.
+    scheduleRefreshByConnector(
+      serverDB,
+      { userId: payload.lobeUserId, workspaceId: payload.workspaceId },
+      payload.connectorId,
+    );
+    return renderResultPage({
+      connectorId: payload.connectorId,
+      success: true,
+      synced,
+      ...authorization,
+    });
   } catch (err) {
     if (IssuerMismatchError.isInstance(err)) return renderFailure('issuer_mismatch', err);
     const message = err instanceof Error ? err.message : 'internal_error';
     return renderFailure(message, err);
   }
 };
+
+// The callback consumes one-time `code`/`state` and issues credentials: never cache it.
+export const GET = async (req: NextRequest) => withNoStore(await connectorOAuthCallback(req));

@@ -12,6 +12,7 @@ import {
   groupTopicsByStatus,
   groupTopicsByTime,
   groupTopicsByUpdatedTime,
+  isTopicRunningOnServer,
 } from './topic';
 
 // Mock current date to ensure consistent test results
@@ -569,6 +570,21 @@ describe('groupTopicsByStatus', () => {
     expect(result[1].children.map((t) => t.id)).toEqual(['idle']);
   });
 
+  // A run started elsewhere (`lh topic send`) leaves the topic `active` with
+  // only the server's run marker; the list's live `runStartedAt` vouches for it.
+  it('should bucket an active topic with a live server run as running', () => {
+    const marker = { runningOperation: { assistantMessageId: 'm', operationId: 'op' } };
+    const topics = [
+      { ...createTopic('cli', 'active'), metadata: marker, runStartedAt: '2026-01-01T00:00:00Z' },
+      { ...createTopic('stale', 'active'), metadata: marker, runStartedAt: null },
+    ];
+
+    const result = groupTopicsByStatus(topics, 'updatedAt');
+
+    expect(result.map((g) => g.id)).toEqual(['running', 'active']);
+    expect(result[0].children.map((t) => t.id)).toEqual(['cli']);
+  });
+
   it('should keep a loading topic in pending (it outranks the running overlay)', () => {
     const topics = [createTopic('waiting', 'waitingForHuman')];
 
@@ -597,6 +613,90 @@ it('keeps project directory bindings and device identities separate', () => {
     { ...base, id: 'd', metadata: { workingDirectory: '/repo', boundDeviceId: 'device-b' } },
   ];
   expect(groupTopicsByProject(topics, 'updatedAt')).toHaveLength(4);
+});
+
+describe('groupTopicsByProject on one machine with several device identities', () => {
+  const row = (id: string, updatedAt: number, boundDeviceId?: string): ChatTopic => ({
+    createdAt: updatedAt,
+    id,
+    metadata: { boundDeviceId, workingDirectory: '/home/me/workspaces/cpc' },
+    title: id,
+    updatedAt,
+  });
+
+  it('merges one folder used through both identities of this machine', () => {
+    const topics = [row('desk', 3, 'local-personal'), row('shared', 2, 'local-workspace')];
+
+    expect(
+      groupTopicsByProject(topics, 'updatedAt', {
+        localDeviceIds: ['local-personal', 'local-workspace'],
+      }),
+    ).toEqual([
+      {
+        children: [topics[0], topics[1]],
+        id: 'project:local-personal:/home/me/workspaces/cpc',
+        title: 'cpc',
+      },
+    ]);
+  });
+
+  it('keeps the folder of another machine apart, naming its device to tell them apart', () => {
+    const topics = [row('desk', 3, 'local-personal'), row('remote', 2, 'other-machine')];
+
+    expect(
+      groupTopicsByProject(topics, 'updatedAt', { localDeviceIds: ['local-personal'] }).map(
+        ({ deviceId, id, title }) => ({ deviceId, id, title }),
+      ),
+    ).toEqual([
+      {
+        deviceId: 'local-personal',
+        id: 'project:local-personal:/home/me/workspaces/cpc',
+        title: 'cpc',
+      },
+      {
+        deviceId: 'other-machine',
+        id: 'project:other-machine:/home/me/workspaces/cpc',
+        title: 'cpc',
+      },
+    ]);
+  });
+
+  it('names no device when the folder title is already unambiguous', () => {
+    const [group] = groupTopicsByProject([row('only', 1, 'other-machine')], 'updatedAt');
+
+    expect(group.title).toBe('cpc');
+    expect(group).not.toHaveProperty('deviceId');
+  });
+
+  it('keeps the short name when a project registers the same folder', () => {
+    const projectTopic: ChatTopic = {
+      ...row('project', 4, 'local-personal'),
+      projectId: 'pro_1',
+      projectWorkingDirectoryId: 'dir_1',
+    };
+    const topics = [projectTopic, row('desk', 3, 'local-personal'), row('remote', 2, 'other')];
+
+    expect(
+      groupTopicsByProject(topics, 'updatedAt').map(({ id, title }) => ({ id, title })),
+    ).toEqual([
+      { id: 'project-id:pro_1', title: 'cpc' },
+      { id: 'project:local-personal:/home/me/workspaces/cpc', title: 'cpc' },
+      { id: 'project:other:/home/me/workspaces/cpc', title: 'cpc' },
+    ]);
+  });
+
+  it('still lengthens the name of different folders that share a basename', () => {
+    const other: ChatTopic = {
+      ...row('elsewhere', 1, 'local-personal'),
+      metadata: { boundDeviceId: 'local-personal', workingDirectory: '/srv/cpc' },
+    };
+
+    expect(
+      groupTopicsByProject([row('desk', 3, 'local-personal'), other], 'updatedAt').map(
+        (group) => group.title,
+      ),
+    ).toEqual(['workspaces/cpc', 'srv/cpc']);
+  });
 });
 
 describe('groupTopicsByProject project merging', () => {
@@ -915,6 +1015,28 @@ describe('groupTopicsByDevice', () => {
     ]);
   });
 
+  it("merges this machine's device identities into one group under its first id", () => {
+    const topics = [
+      createRow('desk', 3, { metadata: { boundDeviceId: 'local-personal' } }),
+      createRow('shared', 2, { projectWorkingDirectoryId: 'dir-shared' }),
+      createRow('remote', 1, { metadata: { boundDeviceId: 'other-machine' } }),
+    ];
+
+    expect(
+      groupTopicsByDevice(
+        topics,
+        'updatedAt',
+        [{ deviceId: 'local-workspace', id: 'dir-shared' }],
+        {
+          localDeviceIds: ['local-personal', 'local-workspace'],
+        },
+      ),
+    ).toEqual([
+      { children: [topics[0], topics[1]], id: 'device:local-personal' },
+      { children: [topics[2]], id: 'device:other-machine' },
+    ]);
+  });
+
   it('sorts children and groups by the chosen field descending', () => {
     const topics = [
       createRow('old', 1, { metadata: { boundDeviceId: 'device-x' } }),
@@ -971,5 +1093,41 @@ describe('filterTopics', () => {
     expect(
       filterTopics(topics, { device: 'device-x', status: 'running' }, { directories }),
     ).toEqual([]);
+  });
+});
+
+describe('isTopicRunningOnServer', () => {
+  const marker = { runningOperation: { assistantMessageId: 'm', operationId: 'op' } };
+  const startedAt = '2026-01-01T00:00:00Z';
+
+  it('trusts a persisted running status', () => {
+    expect(isTopicRunningOnServer({ status: 'running' })).toBe(true);
+  });
+
+  it('reads a live run marker on an active or status-less topic as running', () => {
+    expect(
+      isTopicRunningOnServer({ metadata: marker, runStartedAt: startedAt, status: 'active' }),
+    ).toBe(true);
+    expect(
+      isTopicRunningOnServer({ metadata: marker, runStartedAt: startedAt, status: null }),
+    ).toBe(true);
+  });
+
+  it('needs both the live run start and the marker', () => {
+    // The server found no live operation behind the marker (ended or abandoned).
+    expect(isTopicRunningOnServer({ metadata: marker, runStartedAt: null, status: 'active' })).toBe(
+      false,
+    );
+    // This client settled the run and cleared the marker before the next fetch.
+    expect(
+      isTopicRunningOnServer({ metadata: {}, runStartedAt: startedAt, status: 'active' }),
+    ).toBe(false);
+  });
+
+  it('leaves other statuses to their own meaning', () => {
+    for (const status of ['unread', 'failed', 'waitingForHuman', 'completed', 'scheduled'] as const)
+      expect(isTopicRunningOnServer({ metadata: marker, runStartedAt: startedAt, status })).toBe(
+        false,
+      );
   });
 });

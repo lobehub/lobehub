@@ -6,7 +6,11 @@ import type {
   ConversationContext,
   HeterogeneousProviderConfig,
 } from '@lobechat/types';
-import { applyTopicModelToHeterogeneousProvider, resolveAgentAgencyConfig } from '@lobechat/types';
+import {
+  applicableAgentDeviceOverride,
+  applyTopicModelToHeterogeneousProvider,
+  resolveAgentAgencyConfig,
+} from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
@@ -101,12 +105,11 @@ export const getEffectiveAgencyConfig = (agentId: string, topic?: ChatTopic | nu
   });
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-  // Every workspace caller's override matters — a manager's / private owner's
-  // `local` pick also lives in `agentDeviceOverrides` (the shared row must
-  // never reference a personal device); `resolveAgentAgencyConfig` decides how
-  // it applies per role.
   const deviceOverride = agent?.workspaceId
-    ? getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
+    ? applicableAgentDeviceOverride(
+        getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId],
+        { ...agent, selectionPolicy: sharedAgencyConfig?.executionTargetSelectionPolicy },
+      )
     : undefined;
 
   const { agencyConfig, workspaceScoped } = applyTopicDeviceBinding(
@@ -205,6 +208,8 @@ export const runHeterogeneousFromExistingMessage = async (
     /** Non-image attachments from the original user message — forwarded to the CLI as download links */
     attachedFiles?: HeteroAttachedFileRef[];
     context: ConversationContext;
+    /** Continues a run that already paid its agent fee, so this one holds none. */
+    continuesRun?: boolean;
     heterogeneousProvider: HeterogeneousProviderConfig;
     /** Image attachments from the original user message — forwarded to the CLI for vision support */
     imageList?: ChatImageItem[];
@@ -302,6 +307,7 @@ export const runHeterogeneousFromExistingMessage = async (
     assistantMessageId: assistantMsg.id,
     attachedFiles: attachedFiles?.length ? attachedFiles : undefined,
     context,
+    continuesRun: params.continuesRun,
     heterogeneousProvider: effectiveHeterogeneousProvider,
     imageList: imageList?.length ? imageList : undefined,
     message: prompt,

@@ -39,7 +39,7 @@ export function registerLifecycleCommands(task: Command) {
 
   task
     .command('start <id>')
-    .description('Start a task (pending → running)')
+    .description('Start a task (backlog → running)')
     .option('--no-run', 'Only update status, do not trigger agent execution')
     .option('-p, --prompt <text>', 'Additional context for the agent')
     .option('-f, --follow', 'Follow agent output in real-time (default: run in background)')
@@ -354,6 +354,27 @@ export function registerLifecycleCommands(task: Command) {
       }
     });
 
+  // ── skip ──────────────────────────────────────────────
+
+  task
+    .command('skip <id>')
+    .description(
+      'Inside a run of a recurring task: report this run had nothing to do (recorded as skipped, no success notification)',
+    )
+    .action(async (id: string) => {
+      const operationId = process.env.LOBEHUB_OPERATION_ID?.trim();
+      if (!operationId) {
+        throw new Error(
+          'lh task skip only works inside a running agent run of the task (LOBEHUB_OPERATION_ID is not set).',
+        );
+      }
+      const client = await getTrpcClient();
+      const result = await client.task.skipRun.mutate({ id, operationId });
+      log.info(
+        `This run of ${pc.bold(result.data.identifier)} will be recorded as skipped when it finishes. The schedule keeps running.`,
+      );
+    });
+
   // ── cancel ──────────────────────────────────────────────
 
   task
@@ -361,7 +382,20 @@ export function registerLifecycleCommands(task: Command) {
     .description('Cancel a task')
     .action(async (id: string) => {
       const client = await getTrpcClient();
-      const result = await client.task.updateStatus.mutate({ id, status: 'canceled' });
+      // Inside an agent run, cancelling the task being executed is deferred to
+      // the end of the run instead of interrupting it.
+      const operationId = process.env.LOBEHUB_OPERATION_ID?.trim() || undefined;
+      const result = (await client.task.updateStatus.mutate({
+        id,
+        operationId,
+        status: 'canceled',
+      })) as any;
+      if (result.cancellationDeferred) {
+        log.info(
+          `Task ${pc.bold(result.data.identifier)} cancellation requested. It will be applied when the current run finishes.`,
+        );
+        return;
+      }
       log.info(`Task ${pc.bold(result.data.identifier)} canceled.`);
     });
 

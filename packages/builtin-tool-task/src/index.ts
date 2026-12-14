@@ -1,3 +1,9 @@
+export {
+  buildScheduleConfigPatch,
+  formatTaskRunSkipped,
+  type ScheduleConfigPatch,
+  SKIP_TASK_RUN_NO_RUN,
+} from './automation';
 export type { TaskCompletedWindow } from './constants';
 export {
   MISSING_TASK_NAME_ERROR,
@@ -6,10 +12,12 @@ export {
   TASK_STATUSES,
   UNFINISHED_TASK_STATUSES,
 } from './constants';
+export { resolveToolLabelIds, type ToolLabelResolution } from './labels';
 export {
   DEFAULT_LIST_TASK_LIMIT,
   normalizeListTasksParams,
   normalizeOptionalFilterValues,
+  validateListTasksParams,
 } from './listTasks';
 export {
   DEFAULT_LIST_WORKSPACE_MEMBERS_LIMIT,

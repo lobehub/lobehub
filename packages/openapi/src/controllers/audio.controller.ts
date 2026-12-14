@@ -1,6 +1,8 @@
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
+import { hasApiKeyScope, isFullAccessApiKey } from '@/const/apiKeyScope';
+import { asrRouter } from '@/server/routers/lambda/asr';
 import {
   INLINE_TTS_AUDIO_FORMATS,
   resolveTTSModelRef,
@@ -10,8 +12,42 @@ import {
 } from '@/server/services/tts';
 
 import { BaseController, TRPC_CODE_TO_STATUS } from '../common/base.controller';
+import { ApiException, detailsFromZodIssues } from '../common/errors';
 import type { SpeechRequest } from '../types/audio.type';
 import { SpeechRequestSchema } from '../types/audio.type';
+import {
+  MAX_TRANSCRIPTION_UPLOAD_BYTES,
+  TranscriptionFieldsSchema,
+} from '../types/generation.type';
+
+/**
+ * A provider failure (bad key, quota, upstream outage) reaches us as a tRPC
+ * INTERNAL_SERVER_ERROR without a message, its model-runtime payload
+ * (`{ errorType, error }`) in `cause`. Answer a 500 `upstream_error` with the
+ * provider's reason instead of an empty 500 (not a 502: the edge in front of
+ * the app replaces a 502's body with its own error page).
+ */
+const toTranscriptionProviderError = (error: unknown): unknown => {
+  if (!(error instanceof Error) || error.name !== 'TRPCError') return error;
+  const cause = (error as Error & { cause?: unknown }).cause as
+    { error?: { message?: unknown }; errorType?: unknown; message?: unknown } | undefined;
+  if (typeof cause?.errorType !== 'string') return error;
+
+  const reason =
+    (typeof cause.error?.message === 'string' && cause.error.message) ||
+    (typeof cause.message === 'string' && cause.message) ||
+    cause.errorType;
+  return new ApiException(
+    500,
+    'upstream_error',
+    `Transcription provider error (${cause.errorType}): ${reason}`,
+  );
+};
+
+const validationError = (message: string, path: string) =>
+  new ApiException(400, 'validation_error', `Invalid request: ${path} ${message}`, [
+    { message, path },
+  ]);
 
 type OpenAIErrorType =
   | 'authentication_error'
@@ -37,7 +73,6 @@ const errorTypeForStatus = (status: number): OpenAIErrorType => {
   if (status === 401) return 'authentication_error';
   if (status === 403) return 'permission_error';
   if (status === 429) return 'rate_limit_error';
-  if (status === 502) return 'upstream_error';
   if (status >= 400 && status < 500) return 'invalid_request_error';
   return 'server_error';
 };
@@ -116,14 +151,96 @@ export class AudioController extends BaseController {
     }
   }
 
+  /**
+   * POST /api/v1/audio/transcriptions
+   * multipart/form-data: `file` (or `fileId`), `model`, optional `provider`,
+   * `language`, `prompt`, `response_format`. Answers `{ text }`.
+   */
+  async handleTranscription(c: Context): Promise<Response> {
+    try {
+      const form = await c.req.parseBody().catch(() => {
+        throw validationError('must be multipart/form-data', 'body');
+      });
+      const { file, ...rest } = form;
+      const fields = TranscriptionFieldsSchema.safeParse(
+        Object.fromEntries(
+          Object.entries(rest).filter(([, value]) => typeof value === 'string' && value !== ''),
+        ),
+      );
+      if (!fields.success) {
+        const details = detailsFromZodIssues('body', fields.error.issues);
+        throw new ApiException(
+          400,
+          'validation_error',
+          `Invalid request: ${details[0]?.path} ${details[0]?.message}`,
+          details,
+        );
+      }
+
+      const upload = file instanceof File ? file : undefined;
+      if (Boolean(upload) === Boolean(fields.data.fileId)) {
+        throw validationError('provide exactly one of `file` or `fileId`', 'body.file');
+      }
+      if (upload && upload.size === 0) throw validationError('is empty', 'body.file');
+      if (upload && upload.size > MAX_TRANSCRIPTION_UPLOAD_BYTES) {
+        throw new ApiException(
+          413,
+          'payload_too_large',
+          `Audio uploads are limited to ${MAX_TRANSCRIPTION_UPLOAD_BYTES / 1024 / 1024} MB; upload the file to /files and pass fileId instead`,
+        );
+      }
+
+      // Transcribing a stored file reads it: a restricted key needs `file:read` too.
+      // `asr.transcribe` has the same rule, but it reads the key's scopes from its
+      // context, and the caller below leaves them out — passing them would also
+      // re-apply the tRPC `asr` namespace rule (`model:invoke`) on top of the
+      // `generation:write` scope this route already checked.
+      const scopes = c.get('apiKeyScopes') as string[] | null | undefined;
+      if (
+        fields.data.fileId &&
+        c.get('authType') === 'apikey' &&
+        !isFullAccessApiKey(scopes) &&
+        !hasApiKeyScope(scopes, 'file:read')
+      ) {
+        throw new HTTPException(403, {
+          message: "insufficient_scope: this API key is missing required scope 'file:read'",
+        });
+      }
+
+      const { fileId, language, model, prompt, provider, response_format } = fields.data;
+      const result = await asrRouter
+        .createCaller({ userId: this.getUserId(c)!, workspaceId: this.getWorkspaceId(c) })
+        .transcribe({
+          ...(upload
+            ? {
+                audioBase64: Buffer.from(await upload.arrayBuffer()).toString('base64'),
+                fileName: upload.name || 'audio',
+                mimeType: upload.type || undefined,
+              }
+            : { fileId }),
+          language,
+          model,
+          prompt,
+          ...(provider ? { provider } : {}),
+          responseFormat: response_format,
+        });
+
+      return c.json({ text: result.text });
+    } catch (error) {
+      return this.handleError(c, toTranscriptionProviderError(error));
+    }
+  }
+
   private handleSpeechError(c: Context, error: unknown): Response {
     if (error instanceof TTSRequestError) {
       return this.openAIError(c, 400, error.message, undefined, error.reason);
     }
     if (error instanceof TTSProviderError) {
       console.error('[audio/speech] provider error:', error.detail ?? error);
-      const status = error.errorType === 'RateLimitExceeded' ? 429 : 502;
-      return this.openAIError(c, status, error.message, undefined, error.errorType);
+      if (error.errorType === 'RateLimitExceeded') {
+        return this.openAIError(c, 429, error.message, undefined, error.errorType);
+      }
+      return this.openAIError(c, 500, error.message, undefined, error.errorType, 'upstream_error');
     }
     if (error instanceof HTTPException) return this.openAIError(c, error.status, error.message);
     if (error instanceof Error && error.name === 'TRPCError') {
@@ -148,6 +265,7 @@ export class AudioController extends BaseController {
     message: string,
     param?: string,
     code?: string,
+    type: OpenAIErrorType = errorTypeForStatus(status),
   ): Response {
     return c.json(
       {
@@ -155,7 +273,7 @@ export class AudioController extends BaseController {
           code: code ?? null,
           message,
           param: param || null,
-          type: errorTypeForStatus(status),
+          type,
         },
       },
       status as any,

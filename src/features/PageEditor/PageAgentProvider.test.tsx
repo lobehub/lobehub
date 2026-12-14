@@ -33,6 +33,11 @@ vi.mock('@/components/Skeleton/Conversation/Segment', () => ({
   default: () => <div data-testid="conversation-skeleton" />,
 }));
 
+// Render the fallback as if the 200ms delay had passed (or a route skeleton handed over).
+vi.mock('@/components/Skeleton/Delayed', () => ({
+  default: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+
 vi.mock('@/components/Skeleton/Surface', () => ({
   default: ({ variant }: { variant?: string }) => (
     <div data-testid="surface-skeleton" data-variant={variant} />
@@ -118,6 +123,20 @@ describe('PageAgentProvider', () => {
 
     expect(getByTestId('surface-skeleton').dataset.variant).toBe('editor');
     expect(queryByTestId('conversation-skeleton')).toBeNull();
+  });
+
+  it('shows the caller-supplied fallback while the page agent is initializing', () => {
+    agentState.activeAgentId = undefined;
+    agentState.pageAgentId = '';
+
+    const { queryByTestId, getByTestId } = render(
+      <PageAgentProvider fallback={<div data-testid="page-skeleton" />} pageId="doc-1">
+        <div>child</div>
+      </PageAgentProvider>,
+    );
+
+    expect(getByTestId('page-skeleton')).toBeTruthy();
+    expect(queryByTestId('surface-skeleton')).toBeNull();
   });
 
   it('resets a stale page topic on initial scoped agent sync only', async () => {

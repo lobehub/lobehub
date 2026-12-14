@@ -5,6 +5,7 @@ import {
   AccordionRoot,
   AccordionTrigger,
   createStaticStyles,
+  cssVar,
   Flexbox,
   Icon,
   Tag,
@@ -16,8 +17,10 @@ import type { FC } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { matchLocale } from '@/locales/resources';
+import { densityVars } from '@/styles/densityVars';
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
-import { getModelDescriptionI18nKey } from '@/utils/modelDescriptionI18n';
+import { getModelDescriptionI18nKey, resolveModelDescription } from '@/utils/modelDescriptionI18n';
 
 import type { FormattedUnitPrice } from '../hooks/useModelDetailPanel';
 import { UNIT_ICON_MAP, useModelDetailPanel } from '../hooks/useModelDetailPanel';
@@ -34,7 +37,7 @@ export type { PricingMode } from '../types';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   actionText: css`
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     font-weight: 500;
     color: ${cssVar.colorText};
   `,
@@ -52,7 +55,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   radarClickable: css`
     cursor: pointer;
-    border-radius: 8px;
+    border-radius: ${densityVars.radius};
     transition: background 0.2s ${cssVar.motionEaseInOut};
 
     &:hover {
@@ -85,9 +88,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     display: inline-flex;
     gap: 4px;
     align-items: baseline;
+    font-variant-numeric: tabular-nums;
   `,
   titleText: css`
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     font-weight: 400;
     color: ${cssVar.colorTextSecondary};
   `,
@@ -115,6 +119,19 @@ const PriceValue: FC<PriceValueProps> = ({ price, prefix = '', suffix = '' }) =>
   </span>
 );
 
+/** The short colored bar before a section title; tokens keep it in step with the theme. */
+const SectionAccent: FC<{ color: string }> = ({ color }) => (
+  <div
+    style={{
+      background: color,
+      borderRadius: 2,
+      flexShrink: 0,
+      height: 14,
+      width: 3,
+    }}
+  />
+);
+
 interface ModelDetailPanelProps {
   enabledList?: EnabledProviderWithModels[];
   model?: string;
@@ -124,7 +141,7 @@ interface ModelDetailPanelProps {
 
 const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
   ({ model: modelId, provider, enabledList: enabledListProp, pricingMode }) => {
-    const { t } = useTranslation(['components', 'models']);
+    const { i18n, t } = useTranslation(['components', 'models']);
     const {
       approximatePriceLabel,
       contextWindowLabel,
@@ -139,7 +156,6 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
       hasCachedInputPricing,
       hasPricing,
       isAbilitiesExpanded,
-      isCreditPricing,
       isPricingExpanded,
       model,
       pricingGroups,
@@ -177,16 +193,25 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
     // Model ids can contain `:` (e.g. `gemini-3-pro-image-preview:image`). i18next
     // defaults nsSeparator to `:`, so without disabling it the lookup splits into the
     // wrong namespace and never hits `models.lobehub.<id>.description`.
-    const description = model.description
-      ? String(
-          t(getModelDescriptionI18nKey(model.id, provider) as any, {
+    const descriptionKey = getModelDescriptionI18nKey(model.id, provider);
+    const description = resolveModelDescription({
+      hasLanguageKey: !!i18n.getResource(i18n.language, 'models', descriptionKey, {
+        keySeparator: false,
+      }),
+      // `auto` language passes the raw browser tag (e.g. `zh-Hans-CN`) to i18next, while config
+      // translations are keyed by app locale (`zh-CN`).
+      language: matchLocale(i18n.language),
+      model,
+      translate: () =>
+        String(
+          t(descriptionKey as any, {
             defaultValue: model.description,
             keySeparator: false,
             ns: 'models',
             nsSeparator: false,
           }),
-        ).trim()
-      : undefined;
+        ),
+    });
 
     return (
       <Flexbox className={styles.container}>
@@ -209,15 +234,7 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
                 <AccordionHeader>
                   <AccordionTrigger style={{ paddingBlock: 6, paddingInline: 8 }}>
                     <Flexbox horizontal align={'center'} gap={8}>
-                      <div
-                        style={{
-                          background: '#eb2f96',
-                          borderRadius: 2,
-                          flexShrink: 0,
-                          height: 14,
-                          width: 3,
-                        }}
-                      />
+                      <SectionAccent color={cssVar.magenta} />
                       <span className={styles.titleText}>
                         {t('ModelSwitchPanel.detail.rating')}
                       </span>
@@ -278,15 +295,7 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
               <AccordionItem disabled value="context">
                 <AccordionHeader style={{ paddingBlock: 6, paddingInline: 8 }}>
                   <Flexbox horizontal align={'center'} flex={1} gap={8}>
-                    <div
-                      style={{
-                        background: '#1677ff',
-                        borderRadius: 2,
-                        flexShrink: 0,
-                        height: 14,
-                        width: 3,
-                      }}
-                    />
+                    <SectionAccent color={cssVar.blue} />
                     <span className={styles.titleText}>{t('ModelSwitchPanel.detail.context')}</span>
                   </Flexbox>
                   <span className={styles.actionText}>{contextWindowLabel}</span>
@@ -300,15 +309,7 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
                 <AccordionHeader>
                   <AccordionTrigger style={{ paddingBlock: 6, paddingInline: 8 }}>
                     <Flexbox horizontal align={'center'} gap={8}>
-                      <div
-                        style={{
-                          background: '#722ed1',
-                          borderRadius: 2,
-                          flexShrink: 0,
-                          height: 14,
-                          width: 3,
-                        }}
-                      />
+                      <SectionAccent color={cssVar.purple} />
                       <span className={styles.titleText}>
                         {t('ModelSwitchPanel.detail.abilities')}
                       </span>
@@ -362,15 +363,7 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
                 <AccordionHeader>
                   <AccordionTrigger style={{ paddingBlock: 6, paddingInline: 8 }}>
                     <Flexbox horizontal align={'center'} gap={8}>
-                      <div
-                        style={{
-                          background: '#fa8c16',
-                          borderRadius: 2,
-                          flexShrink: 0,
-                          height: 14,
-                          width: 3,
-                        }}
-                      />
+                      <SectionAccent color={cssVar.orange} />
                       <span className={styles.titleText}>
                         {t('ModelSwitchPanel.detail.pricing')}
                       </span>
@@ -390,20 +383,20 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
                           >
                             <Flexbox horizontal align={'center'} gap={2}>
                               <Icon icon={CircleFadingArrowUp} size={'small'} />
-                              <PriceValue price={formatPrice!.cachedInput} />
+                              <PriceValue prefix="$" price={formatPrice!.cachedInput} />
                             </Flexbox>
                           </Tooltip>
                         )}
                         <Tooltip title={getPricingTooltip('input', formatPrice!.input.current)}>
                           <Flexbox horizontal align={'center'} gap={2}>
                             <Icon icon={ArrowUpFromDot} size={'small'} />
-                            <PriceValue price={formatPrice!.input} />
+                            <PriceValue prefix="$" price={formatPrice!.input} />
                           </Flexbox>
                         </Tooltip>
                         <Tooltip title={getPricingTooltip('output', formatPrice!.output.current)}>
                           <Flexbox horizontal align={'center'} gap={2}>
                             <Icon icon={ArrowDownToDot} size={'small'} />
-                            <PriceValue price={formatPrice!.output} />
+                            <PriceValue prefix="$" price={formatPrice!.output} />
                           </Flexbox>
                         </Tooltip>
                       </Flexbox>
@@ -440,7 +433,7 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
                               </span>
                             </Flexbox>
                             <PriceValue
-                              prefix={isCreditPricing ? '' : '$'}
+                              prefix="$"
                               price={formatUnitPrice(unit)}
                               suffix={getUnitPriceSuffix(unit.unit)}
                             />

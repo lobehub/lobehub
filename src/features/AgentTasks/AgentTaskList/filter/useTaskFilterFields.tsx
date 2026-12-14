@@ -2,6 +2,7 @@ import { TASK_STATUSES } from '@lobechat/builtin-tool-task';
 import { DEFAULT_INBOX_AVATAR } from '@lobechat/const';
 import {
   agentDisplayName,
+  formatTaskLabelPath,
   TASK_LIST_FILTER_NONE,
   type TaskListFilterDateField,
   type TaskListFilterSetField,
@@ -18,6 +19,7 @@ import {
   CircleDashedIcon,
   FolderClosedIcon,
   SignalHighIcon,
+  TagIcon,
   UserRoundIcon,
   UserRoundPenIcon,
 } from 'lucide-react';
@@ -29,23 +31,31 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
 import { useWorkspaceMembers } from '@/business/client/hooks/useWorkspaceMembers';
 import UserAvatar from '@/components/UserAvatar';
+import TaskLabelDot from '@/features/TaskLabels/TaskLabelDot';
 import { useFetchAgentList } from '@/hooks/useFetchAgentList';
+import { useFetchTaskLabels } from '@/hooks/useFetchTaskLabels';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
 import { useCurrentProjectList, useProjectStore } from '@/store/project';
+import { useTaskStore } from '@/store/task';
+import { taskLabelSelectors } from '@/store/task/selectors';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { getWorkspaceMemberName } from '@/utils/workspaceMemberName';
 
 import { PRIORITY_META } from '../../features/TaskPriorityTag';
 import TaskStatusIcon from '../../features/TaskStatusIcon';
 import { UnassignedAssigneeIcon } from '../../features/UnassignedAssigneeIcon';
 import { hasWorkspaceMemberDirectory } from '../../shared/memberAssigneeMode';
 import { toAgentFilterOption } from './agentFilterOption';
+import { buildMemberFilterOptions } from './memberFilterOptions';
 import type { TaskFilterValue } from './taskFilterState';
 
 export interface TaskFilterOption {
+  /** Menu section title; the submenu groups consecutive options that share it. */
+  group?: string;
   icon?: ReactNode;
   label: string;
   value: TaskFilterValue;
@@ -111,6 +121,9 @@ export const useTaskFilterFields = ({
   const useFetchProjectList = useProjectStore((s) => s.useFetchProjectList);
   useFetchProjectList(!projectId);
   const projects = useCurrentProjectList();
+
+  useFetchTaskLabels();
+  const taskLabels = useTaskStore(taskLabelSelectors.labels);
 
   return useMemo(() => {
     const statusField: TaskFilterSetFieldDef = {
@@ -180,16 +193,21 @@ export const useTaskFilterFields = ({
       options: agentOptions,
     };
 
+    // Same order as the Assign picker: the viewer first, then the directory.
     const memberOptions: TaskFilterOption[] = hasMembers
-      ? members.map((member) => {
-          const name =
-            member.user?.fullName || member.user?.username || member.user?.email || member.userId;
-          return {
-            icon: <UserAvatar avatar={member.user?.avatar} name={name} size={OPTION_ICON_SIZE} />,
-            label: name,
-            value: member.userId,
-          };
-        })
+      ? buildMemberFilterOptions(
+          members,
+          selfUserId,
+          t('taskList.assigneeSelector.workspaceMemberGroup'),
+          (member) => {
+            const name = getWorkspaceMemberName(member);
+            return {
+              icon: <UserAvatar avatar={member.user?.avatar} name={name} size={OPTION_ICON_SIZE} />,
+              label: name,
+              value: member.userId,
+            };
+          },
+        )
       : selfUserId
         ? [
             {
@@ -225,6 +243,8 @@ export const useTaskFilterFields = ({
           .filter((option) => option.value !== TASK_LIST_FILTER_NONE)
           .map((option) => ({
             ...option,
+            // Titled so the agents do not read as more rows of the member section.
+            group: hasMembers ? t('taskList.assigneeSelector.agentGroup') : undefined,
             value: toTaskListFilterAgentCreator(String(option.value)),
           })),
       ],
@@ -251,6 +271,40 @@ export const useTaskFilterFields = ({
           value: project.id,
         })),
       ],
+    };
+
+    // A group value matches any label of the group; groups are listed before
+    // their labels so "Type" reads as "any Type".
+    const labelOptions: TaskFilterOption[] = [
+      {
+        icon: <Icon icon={TagIcon} size={OPTION_ICON_SIZE} />,
+        label: t('taskLabel.noLabels'),
+        value: TASK_LIST_FILTER_NONE,
+      },
+    ];
+    for (const label of taskLabels) {
+      if (label.parentId) continue;
+      labelOptions.push({
+        icon: <TaskLabelDot color={label.color} />,
+        label: label.isGroup ? t('taskLabel.anyInGroup', { name: label.name }) : label.name,
+        value: label.id,
+      });
+      if (!label.isGroup) continue;
+      for (const child of taskLabels) {
+        if (child.parentId !== label.id) continue;
+        labelOptions.push({
+          icon: <TaskLabelDot color={child.color} />,
+          label: formatTaskLabelPath(child, taskLabels),
+          value: child.id,
+        });
+      }
+    }
+    const labelField: TaskFilterSetFieldDef = {
+      icon: TagIcon,
+      key: 'label',
+      kind: 'set',
+      label: t('taskList.filter.field.label'),
+      options: labelOptions,
     };
 
     const dateFields: TaskFilterDateFieldDef[] = [
@@ -281,6 +335,7 @@ export const useTaskFilterFields = ({
       assigneeField,
       creatorField,
       ...(projectId ? [] : [projectField]),
+      labelField,
       ...dateFields,
     ];
   }, [
@@ -296,5 +351,6 @@ export const useTaskFilterFields = ({
     selfUserId,
     sidebarAgents,
     t,
+    taskLabels,
   ]);
 };

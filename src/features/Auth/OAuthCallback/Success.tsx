@@ -1,11 +1,13 @@
 'use client';
 
-import '../resultStyles.css';
-
 import { FluentEmoji, Result, Text } from '@lobehub/ui';
 import React, { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
+
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+
+import { resultStyles } from '../resultStyles';
 
 const SuccessPage = memo(() => {
   const { t } = useTranslation('oauth');
@@ -48,8 +50,8 @@ const SuccessPage = memo(() => {
 
   return (
     <Result
-      className={'lobe-result-styles-cb01c08e-full-width-sub-title'}
-      icon={<FluentEmoji emoji={'✅'} size={96} type={'anim'} />}
+      className={resultStyles.fullWidthSubTitle}
+      icon={<FluentEmoji emoji={'✅'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />}
       status="success"
       subTitle={
         <Text align="center" as="span" fontSize={16} style={{ display: 'block' }} type="secondary">

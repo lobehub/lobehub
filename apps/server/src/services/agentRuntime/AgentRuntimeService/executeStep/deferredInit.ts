@@ -33,10 +33,13 @@ export type DeferredInitRunner = (params: {
 }>;
 
 export interface DeferredInitDeps {
+  /** Terminate a run whose owner's account was banned. */
+  abortOwnerBannedRun: (state: AgentState) => Promise<AgentExecutionResult>;
   /** Terminate a shared run whose authorization was revoked. */
   abortShareRun: (state: AgentState) => Promise<AgentExecutionResult>;
   agentOperationModel: AgentOperationModel;
   coordinator: AgentRuntimeCoordinator;
+  isOwnerBanned: () => Promise<boolean>;
   isShareRunRevoked: (state: AgentState) => Promise<boolean>;
   runDeferredInit?: DeferredInitRunner;
   /** Settle a step that will not run: completion signals and hooks, no step event. */
@@ -60,8 +63,7 @@ const persistStopBeforeInit = async (
   operationId: string,
   state: AgentState,
 ): Promise<void> => {
-  const alreadyPersisted =
-    (await coordinator.loadAgentState(operationId))?.status === 'interrupted';
+  const alreadyPersisted = (await coordinator.loadAgentStatus(operationId)) === 'interrupted';
   state.status = 'interrupted';
   if (alreadyPersisted) return;
   await coordinator.saveAgentState(operationId, {
@@ -184,6 +186,12 @@ export const runPendingInit = async (
   // the per-step authorization re-check comes too late for that.
   if (await deps.isShareRunRevoked(agentState)) {
     return { result: await deps.abortShareRun(agentState) };
+  }
+
+  // Same for an owner banned between enqueue and step 0: the init already
+  // reads their data and connector credentials, before the per-step check.
+  if (await deps.isOwnerBanned()) {
+    return { result: await deps.abortOwnerBannedRun(agentState) };
   }
 
   if (!deps.runDeferredInit) {

@@ -9,7 +9,22 @@ import type {
   TrashRootFilter,
 } from '@lobechat/types';
 import type { SQL } from 'drizzle-orm';
-import { and, asc, count, desc, eq, inArray, isNull, lt, lte, not, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  not,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import type { NewTrashItemRow, TrashItemRow } from '../schemas';
@@ -21,6 +36,7 @@ import {
   dashboards,
   messages,
   projects,
+  tasks,
   topics,
   trashItems,
   widgets,
@@ -37,6 +53,14 @@ export interface TrashRegisterEntry {
   resourceId: string;
   resourceType: TrashResourceType;
   title?: string | null;
+}
+
+/**
+ * Restricts a query to these kinds. Lets a caller leave out registry rows it
+ * cannot restore or purge, such as kinds whose handler is not installed.
+ */
+export interface TrashKindScope {
+  resourceTypes?: readonly TrashResourceType[];
 }
 
 export interface TrashRegisterParams {
@@ -64,6 +88,7 @@ const ROOT_TABLES: Record<TrashResourceType, { id: any; isDeleted: any; table: a
   },
   dashboard: { id: dashboards.id, isDeleted: dashboards.isDeleted, table: dashboards },
   message: { id: messages.id, isDeleted: messages.isDeleted, table: messages },
+  task: { id: tasks.id, isDeleted: tasks.isDeleted, table: tasks },
   topic: { id: topics.id, isDeleted: topics.isDeleted, table: topics },
   widget: { id: widgets.id, isDeleted: widgets.isDeleted, table: widgets },
 };
@@ -74,6 +99,13 @@ const privateGroup = (id: AnyPgColumn) =>
   sql`EXISTS (SELECT 1 FROM ${chatGroups} WHERE ${chatGroups.id} = ${id} AND ${chatGroups.visibility} = 'private')`;
 const privateProject = (id: AnyPgColumn) =>
   sql`EXISTS (SELECT 1 FROM ${projects} WHERE ${projects.id} = ${id} AND ${projects.visibility} = 'private')`;
+
+/** `undefined` matches every kind; an empty list matches none. */
+const kindsWhere = (resourceTypes?: readonly TrashResourceType[]): SQL | undefined => {
+  if (!resourceTypes) return undefined;
+  if (resourceTypes.length === 0) return sql`false`;
+  return inArray(trashItems.resourceType, [...resourceTypes]);
+};
 
 /** A topic is private when its agent, group or project is. */
 const privateTopic = (id: AnyPgColumn) =>
@@ -125,6 +157,11 @@ const livePrivateWhere = (): SQL =>
     and(
       eq(trashItems.resourceType, 'message'),
       sql`EXISTS (SELECT 1 FROM ${messages} WHERE ${messages.id} = ${trashItems.resourceId} AND (${privateAgent(messages.agentId)} OR ${privateGroup(messages.groupId)} OR ${privateTopic(messages.topicId)}))`,
+    ),
+    // A task is private on its own (`visibility`), or under a private project.
+    and(
+      eq(trashItems.resourceType, 'task'),
+      sql`EXISTS (SELECT 1 FROM ${tasks} WHERE ${tasks.id} = ${trashItems.resourceId} AND (${tasks.visibility} = 'private' OR ${privateProject(tasks.projectId)}))`,
     ),
     and(
       eq(trashItems.resourceType, 'widget'),
@@ -206,12 +243,14 @@ export class TrashModel {
     deletedByUserId,
     projectId,
     resourceType,
+    resourceTypes,
     visibility,
-  }: TrashRootFilter = {}) =>
+  }: TrashRootFilter & TrashKindScope = {}) =>
     and(
       this.ownership(),
       isNull(trashItems.rootId),
       resourceType ? eq(trashItems.resourceType, resourceType) : undefined,
+      kindsWhere(resourceTypes),
       deletedByUserId ? eq(trashItems.deletedByUserId, deletedByUserId) : undefined,
       // Personal bins have no sides: every row there is the caller's own.
       !this.workspaceId || !visibility
@@ -356,30 +395,86 @@ export class TrashModel {
   };
 
   /**
+   * Children registered under an agent root that its FK cascade will not reach:
+   * rows an earlier cascade stamped through a legacy session shell. The bin
+   * already promised to delete them, so the purge has to remove them itself.
+   */
+  findChildrenOutsideAgents = async (rootId: string, agentIds: string[]) => {
+    const childIds = (resourceType: 'message' | 'topic') =>
+      this.db
+        .select({ id: trashItems.resourceId })
+        .from(trashItems)
+        .where(
+          and(
+            this.ownership(),
+            eq(trashItems.rootId, rootId),
+            eq(trashItems.resourceType, resourceType),
+          ),
+        );
+    const topicRows = await this.db
+      .select({ id: topics.id })
+      .from(topics)
+      .where(
+        and(
+          inArray(topics.id, childIds('topic')),
+          or(isNull(topics.agentId), notInArray(topics.agentId, agentIds)),
+        ),
+      );
+    const messageRows = await this.db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(
+        and(
+          inArray(messages.id, childIds('message')),
+          or(isNull(messages.agentId), notInArray(messages.agentId, agentIds)),
+        ),
+      );
+    return {
+      messageIds: messageRows.map((row) => row.id),
+      topicIds: topicRows.map((row) => row.id),
+    };
+  };
+
+  /**
    * Drop the roots of topics / messages that were trashed on their own before
-   * the agent they belong to (directly or through its legacy session shells),
-   * and so kept separate registry rows. Called while that agent is being
-   * purged: the FK cascade deletes those resources, so their rows would
-   * otherwise linger in the bin pointing at nothing.
+   * the agent they belong to, and so kept separate registry rows. `topicIds`
+   * adds the topics the purge removes by id ({@link findChildrenOutsideAgents}).
+   * Called while that agent is being purged: those resources are deleted, so
+   * their rows would otherwise linger in the bin pointing at nothing.
+   *
+   * Starts from the caller's own roots and probes each one through the
+   * `topics` / `messages` primary keys (correlated EXISTS), so the cost follows
+   * the size of the caller's bin. `resource_id IN (SELECT … FROM messages
+   * WHERE agent_id IN … OR topic_id IN (SELECT …))` under an OR can be neither
+   * a semi-join nor a BitmapOr, and scanned the whole messages table.
    */
   removeRootsUnderAgents = async (
-    parents: { agentIds: string[]; sessionIds: string[] },
+    parents: { agentIds: string[]; topicIds?: string[] },
     trx?: Transaction,
   ) => {
     if (parents.agentIds.length === 0) return;
     const db = trx ?? this.db;
-    const topicOwner =
-      parents.sessionIds.length > 0
-        ? or(
-            inArray(topics.agentId, parents.agentIds),
-            inArray(topics.sessionId, parents.sessionIds),
-          )
-        : inArray(topics.agentId, parents.agentIds);
-    const ownedTopicIds = db.select({ id: topics.id }).from(topics).where(topicOwner);
-    const messageOwner = or(
-      inArray(messages.agentId, parents.agentIds),
-      parents.sessionIds.length > 0 ? inArray(messages.sessionId, parents.sessionIds) : undefined,
-      inArray(messages.topicId, ownedTopicIds),
+    const topicOwner = parents.topicIds?.length
+      ? or(inArray(topics.agentId, parents.agentIds), inArray(topics.id, parents.topicIds))
+      : inArray(topics.agentId, parents.agentIds);
+    // Built with the query builder so the correlated columns render qualified.
+    const ownedTopic = (topicId: AnyPgColumn) =>
+      exists(
+        db
+          .select({ value: sql`1` })
+          .from(topics)
+          .where(and(eq(topics.id, topicId), topicOwner)),
+      );
+    const ownedMessage = exists(
+      db
+        .select({ value: sql`1` })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.id, trashItems.resourceId),
+            or(inArray(messages.agentId, parents.agentIds), ownedTopic(messages.topicId)),
+          ),
+        ),
     );
 
     await db
@@ -389,17 +484,8 @@ export class TrashModel {
           this.ownership(),
           isNull(trashItems.rootId),
           or(
-            and(
-              eq(trashItems.resourceType, 'topic'),
-              inArray(trashItems.resourceId, ownedTopicIds),
-            ),
-            and(
-              eq(trashItems.resourceType, 'message'),
-              inArray(
-                trashItems.resourceId,
-                db.select({ id: messages.id }).from(messages).where(messageOwner),
-              ),
-            ),
+            and(eq(trashItems.resourceType, 'topic'), ownedTopic(trashItems.resourceId)),
+            and(eq(trashItems.resourceType, 'message'), ownedMessage),
           ),
         ),
       );
@@ -430,7 +516,7 @@ export class TrashModel {
    * Roots in the caller's scope, newest first, keyset-paginated on
    * `(deleted_at, id)`.
    */
-  list = async (params: TrashListParams = {}): Promise<TrashListResult> => {
+  list = async (params: TrashListParams & TrashKindScope = {}): Promise<TrashListResult> => {
     const limit = Math.min(Math.max(params.limit ?? TRASH_LIST_PAGE_SIZE, 1), 200);
     const cursor = decodeCursor(params.cursor);
 
@@ -461,7 +547,7 @@ export class TrashModel {
 
   /** Roots per type under the same filter as `list` (the type filter itself aside). */
   countByType = async (
-    filter: Omit<TrashRootFilter, 'resourceType'> = {},
+    filter: Omit<TrashRootFilter, 'resourceType'> & TrashKindScope = {},
   ): Promise<TrashCountByType> => {
     const rows = await this.db
       .select({ resourceType: trashItems.resourceType, total: count() })
@@ -470,6 +556,7 @@ export class TrashModel {
         this.rootsWhere({
           deletedByUserId: filter.deletedByUserId,
           projectId: filter.projectId,
+          resourceTypes: filter.resourceTypes,
           visibility: filter.visibility,
         }),
       )
@@ -515,6 +602,25 @@ export class TrashModel {
     });
   };
 
+  /** The roots (not cascaded children) registered for these resources of one kind. */
+  findRootsByResources = async (
+    resourceType: TrashResourceType,
+    resourceIds: string[],
+  ): Promise<TrashItemRow[]> => {
+    if (resourceIds.length === 0) return [];
+    return this.db
+      .select()
+      .from(trashItems)
+      .where(
+        and(
+          eq(trashItems.resourceType, resourceType),
+          inArray(trashItems.resourceId, resourceIds),
+          isNull(trashItems.rootId),
+          this.ownership(),
+        ),
+      );
+  };
+
   /** Registry rows cascaded under a root (any type). */
   findChildren = async (rootId: string, trx?: Transaction): Promise<TrashItemRow[]> => {
     const db = trx ?? this.db;
@@ -523,10 +629,11 @@ export class TrashModel {
 
   /** Roots matching a recycle-bin view, oldest first — used by "empty trash". */
   listAllRootIds = async (
-    options: TrashRootFilter & {
-      /** Cap the ids returned — empty-trash works one bounded batch per request. */
-      limit?: number;
-    } = {},
+    options: TrashRootFilter &
+      TrashKindScope & {
+        /** Cap the ids returned — empty-trash works one bounded batch per request. */
+        limit?: number;
+      } = {},
   ): Promise<string[]> => {
     const query = this.db
       .select({ id: trashItems.id })
@@ -545,13 +652,19 @@ export class TrashModel {
    */
   static listExpiredRoots = async (
     db: LobeChatDatabase,
-    params: { limit: number; now?: Date },
+    params: TrashKindScope & { limit: number; now?: Date },
   ): Promise<TrashItemRow[]> => {
     const now = params.now ?? new Date();
     return db
       .select()
       .from(trashItems)
-      .where(and(isNull(trashItems.rootId), lte(trashItems.expiresAt, now)))
+      .where(
+        and(
+          isNull(trashItems.rootId),
+          lte(trashItems.expiresAt, now),
+          kindsWhere(params.resourceTypes),
+        ),
+      )
       .orderBy(asc(trashItems.expiresAt), asc(trashItems.id))
       .limit(params.limit);
   };

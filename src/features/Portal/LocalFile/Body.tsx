@@ -20,6 +20,7 @@ import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { createLocalFileTabId } from '@/store/chat/slices/portal/helpers';
 import { useLocalFilePreview, useLocalFilePreviewStore } from '@/store/localFilePreview';
+import { densityTokens } from '@/styles/density.stylex';
 import {
   parseSkillMarkdownFrontmatter,
   parseSkillMarkdownMetadata,
@@ -94,7 +95,7 @@ const frontmatterStyles = stylex.create({
   },
   row: {
     paddingBlock: '8px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderBlockEndWidth: { 'default': '1px', ':last-child': 0 },
     borderBlockEndStyle: { 'default': 'solid', ':last-child': 'none' },
     borderBlockEndColor: { 'default': cssVar.colorBorderSecondary, ':last-child': 'currentColor' },
@@ -146,6 +147,7 @@ interface TextPreviewPaneProps {
   reloading?: boolean;
   resourceBaseUrl?: string;
   sandboxTopicId?: string;
+  topicId?: string;
   workingDirectory: string;
 }
 
@@ -163,6 +165,7 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
     reloading = false,
     resourceBaseUrl,
     sandboxTopicId,
+    topicId,
     workingDirectory,
   }) => {
     const { t } = useTranslation('chat');
@@ -239,11 +242,12 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
               {...props}
               deviceId={deviceId}
               markdownFilePath={filePath}
+              topicId={topicId}
               workingDirectory={workingDirectory}
             />
           ),
         }) satisfies MarkdownProps['components'],
-      [deviceId, filePath, workingDirectory],
+      [deviceId, filePath, topicId, workingDirectory],
     );
 
     const [modeByScope, setModeByScope] = useState<Record<string, TextPreviewMode>>({});
@@ -315,12 +319,12 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
                     variant={'outlined'}
                     options={[
                       {
-                        icon: <EyeIcon size={14} />,
+                        icon: <EyeIcon size="1em" />,
                         label: t('workingPanel.localFile.preview.render'),
                         value: 'render',
                       },
                       {
-                        icon: <CodeIcon size={14} />,
+                        icon: <CodeIcon size="1em" />,
                         label: t(
                           isHtml
                             ? 'workingPanel.localFile.preview.source'
@@ -393,6 +397,7 @@ interface ActiveFileViewProps {
   filePath: string;
   /** Read the file live from the topic's cloud sandbox instead of a filesystem. */
   sandboxTopicId?: string;
+  topicId?: string;
   workingDirectory: string;
 }
 
@@ -403,6 +408,7 @@ const ActiveFileView = memo<ActiveFileViewProps>(
     deviceId,
     filePath,
     sandboxTopicId,
+    topicId,
     workingDirectory,
   }) => {
     const { t } = useTranslation('chat');
@@ -415,9 +421,10 @@ const ActiveFileView = memo<ActiveFileViewProps>(
         deviceId,
         filePath,
         sandboxTopicId,
+        topicId,
         workingDirectory,
       }),
-      [allowExternalFilePreview, deviceId, filePath, sandboxTopicId, workingDirectory],
+      [allowExternalFilePreview, deviceId, filePath, sandboxTopicId, topicId, workingDirectory],
     );
     const [useFetchPreview, beginSave, refreshPreview] = useLocalFilePreviewStore((s) => [
       s.useFetchPreview,
@@ -515,6 +522,7 @@ const ActiveFileView = memo<ActiveFileViewProps>(
         reloading={isValidating}
         resourceBaseUrl={preview.resourceBaseUrl}
         sandboxTopicId={sandboxTopicId}
+        topicId={topicId}
         workingDirectory={workingDirectory}
         onReload={handleReload}
         onSaveStart={handleSaveStart}
@@ -550,6 +558,7 @@ const Body = memo(() => {
         deviceId={activeFile.deviceId}
         filePath={activeFile.filePath}
         sandboxTopicId={activeFile.sandboxTopicId}
+        topicId={activeFile.topicId}
         workingDirectory={activeFile.workingDirectory}
       />
     </Flexbox>

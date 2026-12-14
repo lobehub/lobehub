@@ -1,3 +1,4 @@
+import { AgentChatConfigSchema } from '@lobechat/types';
 import { z } from 'zod';
 
 /**
@@ -56,17 +57,63 @@ export const evalCaseSelectionSchema = z
   });
 
 /**
+ * Contender settings of a model-only run; applied to every case's hidden Agent.
+ * The model settings the chat model-params panel offers (reasoning switch and
+ * effort, thinking level and budget, verbosity …), validated as the Agent
+ * chatConfig validates them.
+ */
+export const evalRunChatConfigSchema = AgentChatConfigSchema.pick({
+  disableContextCaching: true,
+  enableAdaptiveThinking: true,
+  enableReasoning: true,
+  preserveThinking: true,
+  reasoningBudgetToken: true,
+  reasoningBudgetToken32k: true,
+  reasoningBudgetToken80k: true,
+  reasoningEffort: true,
+  reasoningMode: true,
+  textVerbosity: true,
+  thinking: true,
+  thinkingBudget: true,
+}).strict();
+
+export const evalRunModelParamsSchema = z
+  .object({
+    frequency_penalty: z.number().min(-2).max(2).optional(),
+    presence_penalty: z.number().min(-2).max(2).optional(),
+    temperature: z.number().min(0).max(2).optional(),
+    top_p: z.number().min(0).max(1).optional(),
+  })
+  .strict();
+
+/**
  * User-facing config for creating an eval run. Shared by the internal
  * (agentEval) and external (agentEvalExternal) routers.
  */
-export const evalRunInputConfigSchema = z.object({
-  caseSelection: evalCaseSelectionSchema.optional(),
-  k: z.number().min(1).max(10).optional(),
-  maxConcurrency: z.number().min(1).max(20).optional(),
-  maxSteps: z.number().min(1).max(1000).optional(),
-  timeout: z
-    .number()
-    .min(60_000)
-    .max(6 * 3_600_000)
-    .optional(),
-});
+export const evalRunInputConfigSchema = z
+  .object({
+    caseSelection: evalCaseSelectionSchema.optional(),
+    chatConfig: evalRunChatConfigSchema.optional(),
+    /** The judge of this run; absent, the case, case set or benchmark judge applies. */
+    judgeModel: z.string().trim().min(1).optional(),
+    judgeProvider: z.string().trim().min(1).optional(),
+    k: z.number().min(1).max(10).optional(),
+    maxConcurrency: z.number().min(1).max(20).optional(),
+    maxSteps: z.number().min(1).max(1000).optional(),
+    model: z.string().trim().min(1).optional(),
+    params: evalRunModelParamsSchema.optional(),
+    provider: z.string().trim().min(1).optional(),
+    timeout: z
+      .number()
+      .min(60_000)
+      .max(6 * 3_600_000)
+      .optional(),
+  })
+  .refine((config) => Boolean(config.model) === Boolean(config.provider), {
+    message: 'model and provider must be set together',
+    path: ['provider'],
+  })
+  .refine((config) => Boolean(config.judgeModel) === Boolean(config.judgeProvider), {
+    message: 'judgeModel and judgeProvider must be set together',
+    path: ['judgeProvider'],
+  });

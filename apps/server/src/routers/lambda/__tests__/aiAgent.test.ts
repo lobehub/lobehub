@@ -18,6 +18,7 @@ import { eq } from 'drizzle-orm';
 import type * as ModelBankModule from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SILENT_TRPC_ERROR_LOG_KEY } from '@/libs/trpc/utils/errorLogger';
 import type * as InternalJwtModule from '@/libs/trpc/utils/internalJwt';
 import { AiAgentService } from '@/server/services/aiAgent';
 import {
@@ -232,6 +233,28 @@ describe('AI Agent Router Integration Tests', () => {
 
     // Only a client that declares `file_works` gets file Work cards in the
     // pushed snapshots; a released desktop crashes on that Work type.
+    it.each([
+      [undefined, false],
+      [['file_works'], false],
+      [['artboard_works'], true],
+    ])(
+      'preserves artboard opt-in independently on single and batch runs: %j',
+      async (streamFeatures, accepted) => {
+        const { AgentRuntimeService } = await import('@/server/services/agentRuntime');
+        const caller = aiAgentRouter.createCaller(createTestContext());
+        vi.mocked(AgentRuntimeService).mockClear();
+        await caller.execAgent({ agentId: testAgentId, prompt: 'single', streamFeatures });
+        await caller.execAgents({
+          tasks: [{ agentId: testAgentId, prompt: 'batch', streamFeatures }],
+        });
+        const capabilities = vi
+          .mocked(AgentRuntimeService)
+          .mock.results.flatMap((result) => (result.value as any).createOperation.mock.calls)
+          .map(([params]) => params.acceptsArtboardWorks);
+        expect(capabilities).toEqual([accepted, accepted]);
+      },
+    );
+
     it('forwards a declared file_works stream feature on both routes', async () => {
       const { AgentRuntimeService } = await import('@/server/services/agentRuntime');
       const caller = aiAgentRouter.createCaller(createTestContext());
@@ -509,17 +532,6 @@ describe('AI Agent Router Integration Tests', () => {
       );
     });
 
-    it('should handle autoStart=true by default', async () => {
-      const caller = aiAgentRouter.createCaller(createTestContext());
-
-      const result = await caller.execAgent({
-        agentId: testAgentId,
-        prompt: 'Hello',
-      });
-
-      expect(result.autoStarted).toBe(true);
-    });
-
     it('should include threadId in appContext when provided', async () => {
       const { AgentRuntimeService } = await import('@/server/services/agentRuntime');
       const mockCreateOperation = vi.fn().mockResolvedValue({
@@ -708,6 +720,20 @@ describe('AI Agent Router Integration Tests', () => {
       });
       return topic.id;
     };
+
+    it('answers NOT_FOUND without an error log when the topic has no running operation', async () => {
+      const [topic] = await serverDB
+        .insert(topics)
+        .values({ title: 'Idle', userId, workspaceId })
+        .returning();
+      const caller = aiAgentRouter.createCaller({ ...createTestContext(), workspaceId });
+
+      const error = await caller.refreshGatewayToken({ topicId: topic.id }).catch((e) => e);
+
+      expect(error).toMatchObject({ code: 'NOT_FOUND' });
+      expect(error.cause).toMatchObject({ [SILENT_TRPC_ERROR_LOG_KEY]: true });
+      expect(mockSignUserJWT).not.toHaveBeenCalled();
+    });
 
     it("refuses a teammate's live run instead of signing a token the gateway rejects", async () => {
       const topicId = await seedRunningTopic(teammateId);

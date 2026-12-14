@@ -36,7 +36,7 @@ interface TaskTitleProps {
   title?: string;
 }
 
-const TaskStatusIndicator = memo<{ status?: ThreadStatus }>(({ status }) => {
+export const TaskStatusIndicator = memo<{ status?: ThreadStatus }>(({ status }) => {
   const isCompleted = status === ThreadStatus.Completed;
   const isError = status === ThreadStatus.Failed || status === ThreadStatus.Cancel;
   const isProcessing = status ? isProcessingStatus(status) : false;
@@ -80,7 +80,7 @@ interface MetricsDisplayProps {
   status?: ThreadStatus;
 }
 
-const MetricsDisplay = memo<MetricsDisplayProps>(({ metrics, status }) => {
+export const MetricsDisplay = memo<MetricsDisplayProps>(({ metrics, status }) => {
   const { t } = useTranslation('chat');
   const { llmCalls, toolCalls, startTime, duration, isLoading } = metrics;
   const [elapsedTime, setElapsedTime] = useState(0);
@@ -119,8 +119,8 @@ const MetricsDisplay = memo<MetricsDisplayProps>(({ metrics, status }) => {
     <Flexbox horizontal align="center" gap={8}>
       {/* LLM calls */}
       {hasLlmCalls && (
-        <Flexbox horizontal align="center" gap={2}>
-          <Icon color={cssVar.colorTextTertiary} icon={BrainCircuit} size={12} />
+        <Flexbox horizontal align="center" gap={2} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorTextTertiary} icon={BrainCircuit} />
           <Text fontSize={12} type="secondary">
             {llmCalls}
           </Text>
@@ -128,8 +128,8 @@ const MetricsDisplay = memo<MetricsDisplayProps>(({ metrics, status }) => {
       )}
       {/* Tool calls */}
       {hasToolCalls && (
-        <Flexbox horizontal align="center" gap={2}>
-          <Icon color={cssVar.colorTextTertiary} icon={Wrench} size={12} />
+        <Flexbox horizontal align="center" gap={2} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorTextTertiary} icon={Wrench} />
           <Text fontSize={12} type="secondary">
             {toolCalls}
           </Text>

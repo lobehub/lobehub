@@ -1,9 +1,10 @@
-import { electronAPI } from '@electron-toolkit/preload';
 import type { RendererMemoryInfo, ScreenCaptureSession } from '@lobechat/electron-client-ipc';
 import { contextBridge, ipcRenderer } from 'electron';
 
+import { readExposeStoresArg } from '~common/remoteDebugging';
 import { readSystemLanguageArg } from '~common/systemLanguage';
 
+import { electronBridge } from './electronBridge';
 import { invoke } from './invoke';
 import { onStreamInvoke } from './streamer';
 
@@ -25,7 +26,7 @@ export const setupElectronApi = () => {
   // just add to the DOM global.
 
   try {
-    contextBridge.exposeInMainWorld('electron', electronAPI);
+    contextBridge.exposeInMainWorld('electron', electronBridge);
   } catch (error) {
     console.error(error);
   }
@@ -73,6 +74,7 @@ export const setupElectronApi = () => {
     chromeVersion: process.versions.chrome,
     darwinMajorVersion,
     electronVersion: process.versions.electron,
+    exposeStores: readExposeStoresArg(process.argv),
     isMacTahoe: process.platform === 'darwin' && darwinMajorVersion >= 25,
     nodeVersion: process.versions.node,
     platform: process.platform,

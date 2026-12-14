@@ -40,6 +40,7 @@ const styles = stylex.create({
     paddingBlock: '2px',
     paddingInline: '10px',
     borderRadius: '999px',
+    fontSize: '12px',
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
   },
@@ -151,7 +152,7 @@ const BrowserMcpInspector = memo<BuiltinInspectorProps<BrowserMcpArgs>>(
         </span>
         {value && (
           <span {...stylex.props(styles.chip)}>
-            <Icon className={stylex.props(styles.icon).className} size={14} />
+            <Icon className={stylex.props(styles.icon).className} size="1em" />
             <span {...stylex.props(styles.value)}>{value}</span>
           </span>
         )}

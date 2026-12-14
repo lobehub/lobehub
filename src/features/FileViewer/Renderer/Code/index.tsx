@@ -2,13 +2,14 @@
 
 import { Center, Flexbox, Highlighter, Spin } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 
 import AsyncError from '@/components/AsyncError';
 import { getLanguageFromFilename } from '@/utils/fileLanguage';
 
 import { useTextFileLoader } from '../../hooks/useTextFileLoader';
 import NotSupport from '../../NotSupport';
+import { formatJsonForPreview } from './formatJson';
 
 const styles = stylex.create({
   page: { width: '100%', height: '100%', paddingInlineStart: '24px', paddingInlineEnd: '4px' },
@@ -23,6 +24,10 @@ interface CodeViewerProps {
 const CodeViewer = memo<CodeViewerProps>(({ url, fileName }) => {
   const { error, fileData, loading, tooLarge } = useTextFileLoader(url);
   const language = getLanguageFromFilename(fileName);
+  const content = useMemo(
+    () => (fileData === null ? null : formatJsonForPreview(fileData, language)),
+    [fileData, language],
+  );
 
   if (!loading && fileData === null)
     return (
@@ -34,9 +39,9 @@ const CodeViewer = memo<CodeViewerProps>(({ url, fileName }) => {
 
   return (
     <Flexbox className={stylex.props(styles.page).className}>
-      {!loading && fileData !== null ? (
+      {!loading && content !== null ? (
         <Highlighter language={language} showLanguage={false} variant={'borderless'}>
-          {fileData}
+          {content}
         </Highlighter>
       ) : (
         <Center height={'100%'}>

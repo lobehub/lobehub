@@ -111,6 +111,8 @@ export const createServerAgentToolsEngine = (
     executionPlan,
     globalMemoryEnabled = false,
     hasEnabledKnowledgeBases = false,
+    hasMailAccount = false,
+    hasEventConnector = false,
     hasOversizedFiles = false,
     isBotConversation = false,
     isGroupSupervisor = false,
@@ -159,6 +161,8 @@ export const createServerAgentToolsEngine = (
     disabledPluginIds,
     executionTarget,
     hasEnabledKnowledgeBases,
+    hasMailAccount,
+    hasEventConnector,
     hasOversizedFiles,
     isBotConversation,
     isGroupSupervisor,
@@ -209,6 +213,8 @@ export const createServerAgentToolsEngine = (
     manifestContext,
     enableChecker: createEnableChecker({
       allowExplicitActivation: resolved.allowExplicitActivation,
+      explicitActivationIds:
+        resolved.toolMode === 'custom' ? params.allowedConnectorIds : undefined,
       rules: resolved.rules,
     }),
   });

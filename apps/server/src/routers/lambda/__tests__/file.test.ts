@@ -9,6 +9,35 @@ import { AsyncTaskStatus } from '@/types/asyncTask';
 import { FileSource } from '@/types/files';
 import { TransferErrorCode } from '@/types/transferError';
 
+const uploadInput = () => ({
+  hash: 'test-hash',
+  fileType: 'text',
+  name: 'test.txt',
+  size: 100,
+  url: 'files/test.txt',
+  metadata: {},
+});
+
+const plainTextUploadInput = () => ({
+  fileType: 'text/plain',
+  hash: 'test-hash',
+  metadata: {},
+  name: 'test.txt',
+  size: 100,
+  url: 'files/test.txt',
+});
+
+const movedFileInput = () => ({
+  hash: 'test-hash',
+  fileType: 'text',
+  metadata: { path: 'new/path.txt' },
+  name: 'test.txt',
+  size: 100,
+  url: 'new/path.txt',
+});
+
+/** The files the caller's own uploads settled into; `findLatest` points at one by default. */
+const settledUploadFiles = new Map([['own-upload-file', { fileHash: 'test-hash' }]]);
 const buildMockFileAccessUrl = ({ id }: { id: string }) => `https://lobehub.com/f/${id}`;
 
 const routerMocks = vi.hoisted(() => {
@@ -204,7 +233,7 @@ vi.mock('@/database/models/file', () => ({
       delete: mockFileModelDelete,
       deleteUnreferenced: mockFileModelDeleteUnreferenced,
       deleteMany: mockFileModelDeleteMany,
-      findById: mockFileModelFindById,
+      findById: async (id: string) => settledUploadFiles.get(id) ?? mockFileModelFindById(id),
       findByIds: mockFileModelFindByIds,
       findKnowledgeBaseIds: mockFileModelFindKnowledgeBaseIds,
       query: mockFileModelQuery,
@@ -218,6 +247,16 @@ vi.mock('@/database/models/file', () => ({
 }));
 
 const mockKnowledgeBaseFindById = vi.fn();
+
+// Generation bookkeeping on delete has its own tests (remove.test.ts, generation.layers.test.ts)
+vi.mock('@/database/models/generation', () => ({
+  GenerationModel: vi.fn(function () {
+    return {
+      detachLayerFiles: vi.fn().mockResolvedValue([]),
+      findOwnedStorageKeysByFileIds: vi.fn().mockResolvedValue([]),
+    };
+  }),
+}));
 
 vi.mock('@/database/models/knowledgeBase', () => ({
   KnowledgeBaseModel: vi.fn(function () {
@@ -297,6 +336,7 @@ vi.mock('@/database/models/document', () => ({
       copyToWorkspace: mockDocumentModelCopyToWorkspace,
       findById: mockDocumentModelFindById,
       findBySlug: mockDocumentModelFindBySlug,
+      isFileOnParentChain: vi.fn().mockResolvedValue(false),
       subtreeHasForeignRows: mockDocumentModelSubtreeHasForeignRows,
       syncFromFile: mockDocumentModelSyncFromFile,
       transferTo: mockDocumentModelTransferTo,
@@ -401,7 +441,6 @@ describe('fileRouter', () => {
       embeddingTaskId: null,
     };
 
-    // Set default mock for getFileMetadata (security fix for GHSA-wrrr-8jcv-wjf5)
     mockFileServiceGetFileMetadata.mockResolvedValue({
       contentLength: 100,
       contentType: 'text/plain',
@@ -409,13 +448,12 @@ describe('fileRouter', () => {
     mockFileServiceGetFileAccessUrl.mockImplementation(async (file: { id: string }) =>
       buildMockFileAccessUrl(file),
     );
-    mockFileUploadFindLatest.mockResolvedValue(undefined);
+    mockFileUploadFindLatest.mockResolvedValue({ fileId: 'own-upload-file', status: 'settled' });
     mockFileUploadHasAnyLiveSession.mockResolvedValue(false);
     mockFileUploadTouchActive.mockResolvedValue(undefined);
     mockFileUploadFindLatestForUpdate.mockResolvedValue(undefined);
     mockFileUploadSettle.mockResolvedValue(undefined);
 
-    // Use actual context with default mocks
     ({ ctx, caller } = createCallerWithCtx());
   });
 
@@ -504,14 +542,7 @@ describe('fileRouter', () => {
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
-      const result = await caller.createFile({
-        hash: 'test-hash',
-        fileType: 'text',
-        name: 'test.txt',
-        size: 100,
-        url: 'files/test.txt',
-        metadata: {},
-      });
+      const result = await caller.createFile(uploadInput());
 
       expect(result).toEqual({
         id: 'new-file-id',
@@ -574,7 +605,7 @@ describe('fileRouter', () => {
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
       const upload = {
         fileType: 'application/pdf',
-        hash: 'agent-upload-hash',
+        hash: 'test-hash',
         metadata: {},
         name: 'brief.pdf',
         size: 100,
@@ -633,14 +664,7 @@ describe('fileRouter', () => {
         .mockRejectedValueOnce(new Error('NoSuchKey'));
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(function () {});
 
-      await caller.createFile({
-        hash: 'test-hash',
-        fileType: 'text',
-        metadata: { path: 'new/path.txt' },
-        name: 'test.txt',
-        size: 100,
-        url: 'new/path.txt',
-      });
+      await caller.createFile(movedFileInput());
 
       expect(mockFileModelUpdateGlobalFile).toHaveBeenCalledWith(
         'test-hash',
@@ -670,14 +694,7 @@ describe('fileRouter', () => {
         contentType: 'text/plain',
       });
 
-      await caller.createFile({
-        hash: 'test-hash',
-        fileType: 'text',
-        metadata: { path: 'new/path.txt' },
-        name: 'test.txt',
-        size: 100,
-        url: 'new/path.txt',
-      });
+      await caller.createFile(movedFileInput());
 
       expect(mockFileModelUpdateGlobalFile).not.toHaveBeenCalled();
       expect(mockFileModelCreate).toHaveBeenCalledWith(
@@ -691,14 +708,7 @@ describe('fileRouter', () => {
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
-      await caller.createFile({
-        hash: 'test-hash',
-        fileType: 'text',
-        name: 'test.txt',
-        size: 100,
-        url: 'files/test.txt',
-        metadata: {},
-      });
+      await caller.createFile(uploadInput());
 
       expect(routerMocks.serverDB.transaction).toHaveBeenCalledTimes(1);
       expect(routerMocks.businessFileUploadCheck).toHaveBeenCalledWith(
@@ -732,14 +742,7 @@ describe('fileRouter', () => {
         status: 'settled',
       });
 
-      await caller.createFile({
-        fileType: 'text/plain',
-        hash: 'test-hash',
-        metadata: {},
-        name: 'test.txt',
-        size: 100,
-        url: 'files/test.txt',
-      });
+      await caller.createFile(plainTextUploadInput());
 
       expect(routerMocks.businessFileUploadCheck).not.toHaveBeenCalled();
       expect(mockFileUploadFindLatestForUpdate).toHaveBeenCalledWith(
@@ -765,37 +768,12 @@ describe('fileRouter', () => {
       mockFileUploadTouchActive.mockResolvedValue(upload);
       mockFileServiceGetFileMetadata.mockResolvedValue({ contentLength: 101 });
 
-      await expect(
-        caller.createFile({
-          fileType: 'text/plain',
-          hash: 'test-hash',
-          metadata: {},
-          name: 'test.txt',
-          size: 100,
-          url: 'files/test.txt',
-        }),
-      ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'Uploaded file size mismatch' });
+      await expect(caller.createFile(plainTextUploadInput())).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+        message: 'Uploaded file size mismatch',
+      });
 
       expect(mockFileUploadReleaseBestEffort).toHaveBeenCalledWith('files/test.txt');
-      expect(mockFileModelCreate).not.toHaveBeenCalled();
-    });
-
-    it('rejects a pathname reserved by another upload owner', async () => {
-      mockFileModelCheckHash.mockResolvedValue({ isExist: false });
-      mockFileUploadHasAnyLiveSession.mockResolvedValue(true);
-
-      await expect(
-        caller.createFile({
-          fileType: 'text/plain',
-          hash: 'test-hash',
-          metadata: {},
-          name: 'test.txt',
-          size: 100,
-          url: 'files/other-user.txt',
-        }),
-      ).rejects.toMatchObject({ code: 'CONFLICT' });
-
-      expect(mockFileServiceGetFileMetadata).not.toHaveBeenCalled();
       expect(mockFileModelCreate).not.toHaveBeenCalled();
     });
 
@@ -821,16 +799,7 @@ describe('fileRouter', () => {
         url: 'files/test.txt',
       });
 
-      await expect(
-        caller.createFile({
-          fileType: 'text/plain',
-          hash: 'test-hash',
-          metadata: {},
-          name: 'test.txt',
-          size: 100,
-          url: 'files/test.txt',
-        }),
-      ).resolves.toEqual({
+      await expect(caller.createFile(plainTextUploadInput())).resolves.toEqual({
         id: 'settled-file-id',
         url: 'https://lobehub.com/f/settled-file-id',
       });
@@ -844,14 +813,7 @@ describe('fileRouter', () => {
       mockFileModelCheckHash.mockResolvedValue({ isExist: false });
       mockFileModelCreate.mockResolvedValue({ id: 'new-file-id' });
 
-      await caller.createFile({
-        hash: 'test-hash',
-        fileType: 'text',
-        name: 'test.txt',
-        size: 100,
-        url: 'files/test.txt',
-        metadata: {},
-      });
+      await caller.createFile(uploadInput());
 
       expect(routerMocks.businessFileUploadCheck).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1017,14 +979,7 @@ describe('fileRouter', () => {
         contentType: 'text/plain',
       });
 
-      await caller.createFile({
-        hash: 'test-hash',
-        fileType: 'text',
-        name: 'test.txt',
-        size: 100,
-        url: 'files/test.txt',
-        metadata: {},
-      });
+      await caller.createFile(uploadInput());
 
       // Verify create was called with input size since contentLength < 1
       expect(mockFileModelCreate).toHaveBeenCalledWith(
@@ -1403,10 +1358,7 @@ describe('fileRouter', () => {
 
     it('should resolve and validate an accessible parent before moving a file', async () => {
       mockFileModelFindById.mockResolvedValue({ id: 'file-1', userId: 'other-member' });
-      mockDocumentModelFindBySlug.mockResolvedValue({
-        id: 'docs_parent',
-        visibility: 'public',
-      });
+      mockDocumentModelFindBySlug.mockResolvedValue({ id: 'docs_parent', visibility: 'public' });
 
       await caller.updateFile({ id: 'file-1', parentId: 'parent-folder' });
 

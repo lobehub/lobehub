@@ -3,6 +3,8 @@ import { createStaticStyles } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 
+import { densityTokens } from '@/styles/density.stylex';
+
 /** Max rendered height of an image inside the comment composer / edit box. */
 export const COMMENT_EDITOR_IMAGE_MAX_HEIGHT = 400;
 /** Max rendered height of an image inside a published comment. */
@@ -145,14 +147,14 @@ export const styles = stylex.create({
   bodyCompact: {
     marginInlineStart: 0,
     paddingBlockStart: '6px',
-    fontSize: '14px',
+    fontSize: densityTokens['--lobe-density-font-size'],
     lineHeight: 1.6,
   },
   card: {
     marginInline: '-12px',
     paddingBlockStart: '20px',
     paddingBlockEnd: '12px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderRadius: cssVar.borderRadiusLG,
     transition: {
       'default': `background-color 600ms ${cssVar.motionEaseOut}`,
@@ -192,7 +194,7 @@ export const styles = stylex.create({
     paddingBlockEnd: 0,
     paddingInline: 0,
   },
-  commentEditor: { minWidth: 0, paddingInline: '16px' },
+  commentEditor: { minWidth: 0, paddingInline: densityTokens['--lobe-density-card-padding'] },
   commentEditorFlush: { paddingInline: 0 },
   composer: {
     minWidth: 0,
@@ -232,7 +234,7 @@ export const styles = stylex.create({
     cursor: 'default',
     position: 'absolute',
     paddingBlock: '10px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
@@ -277,9 +279,16 @@ export const styles = stylex.create({
   highlighted: { backgroundColor: cssVar.colorPrimaryBg },
   meta: { color: cssVar.colorTextTertiary },
   replyBody: { marginInlineStart: '36px' },
-  replyCard: { paddingBlockStart: '12px', paddingBlockEnd: '8px' },
+  replyCard: {
+    paddingBlockStart: densityTokens['--lobe-density-content-gap'],
+    paddingBlockEnd: '8px',
+  },
   replyCardActions: { marginInlineStart: '36px' },
-  replyList: { marginInlineStart: '40px', paddingBlock: '4px', paddingInlineStart: '16px' },
+  replyList: {
+    marginInlineStart: '40px',
+    paddingBlock: '4px',
+    paddingInlineStart: densityTokens['--lobe-density-card-padding'],
+  },
   /** Replies in a panel card list flat under the root, separated by rhythm alone. */
   replyListCompact: {
     marginBlockStart: '4px',

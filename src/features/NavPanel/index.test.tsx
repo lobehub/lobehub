@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NavPanel from './index';
 import { NavPanelPortal } from './NavPanelPortal';
@@ -58,24 +58,6 @@ vi.mock('./components/NavPanelDraggable', () => ({
 vi.mock('@/features/HomeSidebar/Content', () => ({
   default: () => <div>Home sidebar</div>,
 }));
-
-const layout = vi.hoisted(() => ({ imLayout: false }));
-
-vi.mock('@/features/NavRail/useImLayout', () => ({ useImLayout: () => layout.imLayout }));
-
-// Under `im_layout` the shell registers the Messages list as `home` instead.
-vi.mock('@/features/MessageList', async () => {
-  const { NavPanelPortal } = await import('./NavPanelPortal');
-  return {
-    default: () => (
-      <NavPanelPortal navKey="home">
-        <div>Messages list</div>
-      </NavPanelPortal>
-    ),
-  };
-});
-vi.mock('@/features/ContactList', () => ({ default: () => null }));
-vi.mock('@/features/TaskNav', () => ({ default: () => null }));
 
 describe('NavPanel', () => {
   beforeEach(() => {
@@ -157,6 +139,24 @@ describe('NavPanel', () => {
     expect(screen.getByTestId('nav-panel')).toHaveAttribute('data-nav-key', 'home');
   });
 
+  it('keeps the Home entry behind the collapsed panel on a full screen artboard page', async () => {
+    pathname = '/lobe-team/artboards/art-1';
+
+    render(
+      <>
+        <NavPanelPortal navKey="home">
+          <div>Home sidebar</div>
+        </NavPanelPortal>
+        <NavPanel />
+      </>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Home sidebar')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('nav-panel')).toHaveAttribute('data-nav-key', 'home');
+  });
+
   it('shows a route-keyed fallback instead of stale Home content while a dedicated portal loads', async () => {
     pathname = '/lobe-team/community';
 
@@ -200,7 +200,7 @@ describe('NavPanel', () => {
   });
 
   it('shapes the skeleton per nav key: discover is header-plus-nav with no body', async () => {
-    pathname = '/community';
+    pathname = '/marketplace';
 
     render(<NavPanel />);
 
@@ -260,7 +260,7 @@ describe('NavPanelShell', () => {
   });
 
   it('still yields to a dedicated route panel', async () => {
-    pathname = '/community';
+    pathname = '/marketplace';
 
     render(<NavPanelShell />);
 
@@ -288,7 +288,7 @@ describe('SideBarLayout scroll restoration', () => {
   });
 
   it('keeps offsets isolated per nav key', () => {
-    pathname = '/community';
+    pathname = '/marketplace';
     const first = render(<SideBarLayout body={<div>body</div>} />);
     const viewport = getViewport(first.container);
     viewport.scrollTop = 80;
@@ -298,36 +298,5 @@ describe('SideBarLayout scroll restoration', () => {
     pathname = '/memory';
     const second = render(<SideBarLayout body={<div>body</div>} />);
     expect(getViewport(second.container).scrollTop).toBe(0);
-  });
-});
-
-describe('NavPanel under the im_layout trial', () => {
-  beforeEach(() => {
-    clearNavPanelRegistry();
-    layout.imLayout = true;
-  });
-
-  afterEach(() => {
-    layout.imLayout = false;
-  });
-
-  it('renders no list column on the full-page project index', () => {
-    pathname = '/projects';
-    registerNavPanelContent('home', Symbol('home'), <div>Home sidebar</div>);
-
-    render(<NavPanel />);
-
-    expect(screen.queryByTestId('nav-panel')).not.toBeInTheDocument();
-  });
-
-  it('registers the Messages list as the home entry', async () => {
-    pathname = '/';
-
-    render(<NavPanelShell />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Messages list')).toBeInTheDocument();
-    });
-    expect(screen.queryByText('Home sidebar')).not.toBeInTheDocument();
   });
 });

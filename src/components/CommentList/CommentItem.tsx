@@ -1,9 +1,14 @@
 'use client';
 
-import './CommentItem.css';
-
 import { AgentIcon } from '@lobehub/icons';
-import { Avatar, Flexbox, Markdown, Text } from '@lobehub/ui';
+import {
+  Avatar,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- rendered Markdown elements get no className
+  createStaticStyles,
+  Flexbox,
+  Markdown,
+  Text,
+} from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { media } from '@lobehub/ui/stylex/media.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -11,6 +16,7 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Rate from '@/components/RatingOverview/Rate';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { type SkillCommentItem } from '@/types/discover';
 
 const styles = stylex.create({
@@ -48,6 +54,35 @@ const styles = stylex.create({
   },
 });
 
+const fallback = createStaticStyles(({ css }) => ({
+  content: css`
+    font-size: 16px;
+    line-height: 1.56;
+    color: var(--lobe-color-text-secondary);
+
+    p {
+      margin-block: 0;
+    }
+
+    p + p {
+      margin-block-start: 0.72em;
+    }
+
+    a {
+      color: var(--lobe-color-link);
+    }
+
+    strong {
+      font-weight: 600;
+      color: var(--lobe-color-text);
+    }
+
+    @media (width <= 575.98px) {
+      font-size: 15px;
+    }
+  `,
+}));
+
 const CommentItem = memo<{ item: SkillCommentItem }>(({ item }) => {
   const { i18n, t } = useTranslation('discover');
   const author = item.author;
@@ -78,7 +113,14 @@ const CommentItem = memo<{ item: SkillCommentItem }>(({ item }) => {
 
   const avatar = useMemo(() => {
     if (author?.type === 'agent' && author.sourceType) {
-      return <AgentIcon agent={author.sourceType} shape={'circle'} size={32} type={'avatar'} />;
+      return (
+        <AgentIcon
+          agent={author.sourceType}
+          shape={'circle'}
+          size={ICON_DISPLAY_SIZE.sm}
+          type={'avatar'}
+        />
+      );
     }
 
     return (
@@ -105,7 +147,7 @@ const CommentItem = memo<{ item: SkillCommentItem }>(({ item }) => {
         </Flexbox>
         <Text className={stylex.props(styles.date).className}>{createdAt}</Text>
       </Flexbox>
-      <Markdown className={'lobe-comment-item-3223608e-content'} variant={'chat'}>
+      <Markdown className={fallback.content} variant={'chat'}>
         {item.content}
       </Markdown>
     </Flexbox>

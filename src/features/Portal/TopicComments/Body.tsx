@@ -66,6 +66,7 @@ const Body = memo(() => {
             const pending = pendingCommentIds.has(root.id);
             return (
               <CommentCard
+                divided
                 comment={root}
                 key={root.id}
                 pending={pending}
@@ -88,7 +89,7 @@ const Body = memo(() => {
         ) : (
           hasMore && (
             <Center paddingBlock={12}>
-              <Button loading={isLoadingMore} type={'text'} onClick={() => void loadMore()}>
+              <Button loading={isLoadingMore} variant={'ghost'} onClick={() => void loadMore()}>
                 {t('topicComment.loadMore')}
               </Button>
             </Center>

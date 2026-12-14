@@ -24,6 +24,7 @@ import {
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   artifactIconOf,
   openTargetOf,
@@ -38,6 +39,7 @@ import type {
 import { KIND_ICON } from '@/features/AgentGoals/ProcessControl/shared';
 import { useGoalNodeSelect } from '@/features/AgentGoals/ProcessControl/useGoalProcessActions';
 import { goalSelectors, useGoalStore } from '@/store/goal';
+import { densityTokens } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
 import type { LifecycleNote } from './lifecycleEvent';
@@ -122,7 +124,7 @@ const styles = stylex.create({
     backgroundImage: 'none',
   },
   dayPlain: {
-    paddingBlockStart: '12px',
+    paddingBlockStart: densityTokens['--lobe-density-content-gap'],
     paddingBlockEnd: '6px',
     fontSize: '12px',
     fontWeight: 600,
@@ -175,6 +177,7 @@ const styles = stylex.create({
     borderStyle: 'none',
     borderRadius: cssVar.borderRadiusSM,
     font: 'inherit',
+    fontSize: '13px',
     color: cssVar.colorText,
     textAlign: 'start',
     backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
@@ -284,7 +287,7 @@ const Subject = memo<{ onSelect: (nodeId: string) => void; view: GoalNodeView }>
       type={'button'}
       onClick={() => onSelect(view.node.id)}
     >
-      <Icon color={cssVarValue.colorTextTertiary} icon={KIND_ICON[view.node.kind]} size={13} />
+      <Icon color={cssVarValue.colorTextTertiary} icon={KIND_ICON[view.node.kind]} />
       <span {...stylex.props(styles.subjectTitle)}>{view.node.title}</span>
     </button>
   ),
@@ -338,7 +341,7 @@ const ArtifactCard = memo<{ artifact: GoalArtifactView }>(({ artifact }) => {
       {...(openable ? { onClick: () => open(artifact), type: 'button' as const } : {})}
     >
       <span {...stylex.props(styles.artifactIcon)}>
-        <Icon color={cssVarValue.colorTextSecondary} icon={icon} size={16} />
+        <Icon color={cssVarValue.colorTextSecondary} icon={icon} size={ICON_SIZE.md} />
       </span>
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
         <Text ellipsis fontSize={13} weight={500}>
@@ -350,7 +353,9 @@ const ArtifactCard = memo<{ artifact: GoalArtifactView }>(({ artifact }) => {
           </Text>
         )}
       </Flexbox>
-      {openable && <Icon color={cssVarValue.colorTextQuaternary} icon={ArrowUpRight} size={14} />}
+      {openable && (
+        <Icon color={cssVarValue.colorTextQuaternary} icon={ArrowUpRight} size={ICON_SIZE.sm} />
+      )}
     </Flexbox>
   );
 });
@@ -377,9 +382,8 @@ Actor.displayName = 'GoalMetricLifecycleActor';
 
 const noteText = (note: LifecycleNote, t: (key: any, options?: any) => string) => {
   if (!('key' in note)) return note.text;
-  if (note.key === 'mainAgent')
-    return t('goalProcess.lifecycle.note.mainAgent', { text: note.text });
-  return t(`goalProcess.lifecycle.note.${note.key}` as const);
+  const { key, ...params } = note;
+  return t(`goalProcess.lifecycle.note.${key}` as const, params);
 };
 
 const EventItem = memo<{
@@ -425,7 +429,7 @@ const EventItem = memo<{
       gap={10}
     >
       <span {...sx(styles.badge, { background: tone.bg })}>
-        <Icon color={tone.fg} icon={icon} size={12} />
+        <Icon color={tone.fg} icon={icon} size={ICON_SIZE.xs} />
       </span>
       <Flexbox flex={1} gap={6} style={{ minWidth: 0 }}>
         <Flexbox horizontal align={'center'} gap={6} style={{ minHeight: BADGE, minWidth: 0 }}>

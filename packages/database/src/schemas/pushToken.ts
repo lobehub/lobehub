@@ -1,4 +1,4 @@
-import type { ApnsEnvironment } from '@lobechat/types';
+import type { ApnsEnvironment, PushApp } from '@lobechat/types';
 import { sql } from 'drizzle-orm';
 import { check, index, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
@@ -6,7 +6,7 @@ import { createdAt, timestamptz } from './_helpers';
 import { users } from './user';
 
 /**
- * Stores Expo push notification tokens registered by mobile clients.
+ * Stores push notification tokens registered by mobile clients.
  *
  * One row per (userId, deviceId) — a single user may have multiple devices
  * (e.g. iPhone + Android tablet), each receiving its own notifications.
@@ -24,7 +24,7 @@ export const pushTokens = pgTable(
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
 
-    /** Expo push token, format `ExponentPushToken[xxx]` */
+    /** Expo push token (`ExponentPushToken[xxx]`), or Lobot's hex APNs device token */
     expoToken: text('expo_token').notNull(),
 
     /** Stable device id persisted on the client (expo-secure-store) */
@@ -33,7 +33,10 @@ export const pushTokens = pgTable(
     /** `ios` | `android` */
     platform: text('platform').notNull(),
 
-    /** APNs environment used by native ActivityKit pushes. */
+    /** The app the token belongs to; a push for one app never reaches the other. */
+    app: text('app').$type<PushApp>().default('lobehub').notNull(),
+
+    /** APNs environment of native pushes: ActivityKit, and every push to Lobot. */
     apnsEnvironment: text('apns_environment').$type<ApnsEnvironment>(),
 
     appVersion: text('app_version'),

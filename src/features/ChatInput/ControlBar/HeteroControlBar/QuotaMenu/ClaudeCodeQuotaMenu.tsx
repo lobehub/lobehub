@@ -5,6 +5,8 @@ import type { ClaudeCodeQuotaSnapshot } from '@lobechat/electron-client-ipc';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AccountPoolQuotaPicker from '@/business/client/accountPool/AccountPoolQuotaPicker';
+import HeteroQuotaDeviceFooter from '@/business/client/heteroQuota/HeteroQuotaDeviceFooter';
 import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { useSingleton } from '@/hooks/useSingleton';
 import { agentQuotaService } from '@/services/agentQuota';
@@ -13,6 +15,7 @@ import { fetchClaudeCodeQuotaSnapshot } from '@/services/heteroAgentQuota';
 import { getAgentQuotaStoreState } from '@/store/agentQuota';
 import { getElectronStoreState } from '@/store/electron';
 
+import { useSelectedHeteroModel } from '../../HeteroModel/useEffectiveHeteroProvider';
 import QuotaAccountSwitcher from './QuotaAccountSwitcher';
 import type { FetchQuotaOptions, QuotaWindowItem } from './QuotaMenu';
 import QuotaMenu, { createQuotaSourceKey } from './QuotaMenu';
@@ -20,6 +23,7 @@ import {
   buildClaudePanelSnapshot,
   hasRenderableWindow,
   isQuotaStale,
+  isScopedQuotaModel,
   newestCapturedAt,
 } from './quotaViewModel';
 
@@ -94,6 +98,7 @@ interface ClaudeCodeQuotaMenuProps {
 const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) => {
   const { t } = useTranslation('chat');
   const agentId = useAgentId();
+  const selectedModel = useSelectedHeteroModel();
   const sourceKey = createQuotaSourceKey('claude-code', agentId, deviceId ?? 'local', env);
   // A persisted account becomes eligible for a device only after this mounted
   // menu has observed that device return the same external account identity.
@@ -257,6 +262,8 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
             {
               compactGroup: 'scopedWeekly',
               compactLabel: quota.scopedWeekly.modelName,
+              // A model's own weekly limit only bounds runs on that model.
+              hideInCompact: !isScopedQuotaModel(selectedModel, quota.scopedWeekly.modelName),
               key: 'scopedWeekly',
               label: t('heteroAgent.claudeQuota.scopedWeekly', {
                 model: quota.scopedWeekly.modelName,
@@ -266,7 +273,7 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
           ]
         : []),
     ],
-    [t],
+    [selectedModel, t],
   );
 
   const getReasonText = useCallback(
@@ -324,6 +331,7 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
     <QuotaMenu
       // The account manager is where accounts are added and switched, and an
       // account with no readings yet is exactly when it is needed.
+      alwaysRenderFooter
       alwaysRenderHeader
       autoRefreshMs={QUOTA_REFRESH_MS}
       createErrorSnapshot={createErrorSnapshot}
@@ -336,6 +344,20 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
       sourceKey={sourceKey}
       title={t('heteroAgent.claudeQuota.title')}
       tooltip={t('heteroAgent.claudeQuota.tooltip')}
+      renderFooter={() =>
+        agentId ? (
+          <>
+            <AccountPoolQuotaPicker agentId={agentId} providerType="claude-code" />
+            {deviceId && (
+              <HeteroQuotaDeviceFooter
+                agentId={agentId}
+                deviceId={deviceId}
+                providerType="claude-code"
+              />
+            )}
+          </>
+        ) : null
+      }
       renderHeader={(quota) => (
         <QuotaAccountSwitcher
           deviceId={deviceId}

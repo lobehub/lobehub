@@ -193,7 +193,12 @@ export function registerSkillCommand(program: Command) {
       }
 
       const client = await getTrpcClient();
-      await client.agentSkills.delete.mutate({ id });
+      const result = await client.agentSkills.delete.mutate({ id });
+      if (!(result as { success?: boolean } | undefined)?.success) {
+        log.error(`Skill not found: ${id}`);
+        process.exit(1);
+        return;
+      }
       console.log(`${pc.green('✓')} Deleted skill ${pc.bold(id)}`);
     });
 

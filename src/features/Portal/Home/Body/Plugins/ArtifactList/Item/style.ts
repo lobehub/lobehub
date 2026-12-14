@@ -1,13 +1,15 @@
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 
+import { densityTokens } from '@/styles/density.stylex';
+
 export const styles = stylex.create({
   container: {
     cursor: 'pointer',
     width: '100%',
     paddingBlock: '10px',
     paddingInlineStart: '8px',
-    paddingInlineEnd: '12px',
+    paddingInlineEnd: densityTokens['--lobe-density-content-gap'],
     borderRadius: '8px',
     color: cssVar.colorText,
     backgroundColor: { 'default': cssVar.colorBgElevated, ':hover': cssVar.colorFillSecondary },

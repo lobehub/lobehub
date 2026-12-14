@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, lt, or, sql } from 'drizzle-orm';
 
 import type { NewProjectMember, NewProjectSite, ProjectMemberItem } from '../schemas';
 import { projectMembers, projects, projectSites, workspaceMembers } from '../schemas';
@@ -25,6 +25,23 @@ export class ProjectSiteModel {
       .where(eq(projectSites.id, id))
       .limit(1);
     return site ?? null;
+  }
+
+  async markSeen(id: string) {
+    const sites = await this.db
+      .update(projectSites)
+      .set({ lastSeenAt: new Date() })
+      .where(
+        and(
+          eq(projectSites.id, id),
+          or(
+            isNull(projectSites.lastSeenAt),
+            lt(projectSites.lastSeenAt, sql`now() - interval '1 hour'`),
+          ),
+        ),
+      )
+      .returning({ id: projectSites.id });
+    return sites.length > 0;
   }
 
   listByProject(projectId: string) {
@@ -99,6 +116,29 @@ export class ProjectMemberModel {
       .where(and(eq(projectMembers.projectId, projectId), isNull(workspaceMembers.deletedAt)))
       .orderBy(asc(projectMembers.createdAt));
     return rows.map(({ member }) => member);
+  }
+
+  /**
+   * Every role override of the project, flagging the people who no longer hold
+   * an active membership of its workspace. Leaving a workspace normally deletes
+   * these rows; the flag lets an admin clear any that remain. A flagged row
+   * grants nothing: `findActive` still requires an active membership.
+   */
+  async listWithDepartures(projectId: string) {
+    const rows = await this.db
+      .select({ activeMemberId: workspaceMembers.userId, member: projectMembers })
+      .from(projectMembers)
+      .leftJoin(
+        workspaceMembers,
+        and(
+          eq(workspaceMembers.workspaceId, projectMembers.workspaceId),
+          eq(workspaceMembers.userId, projectMembers.userId),
+          isNull(workspaceMembers.deletedAt),
+        ),
+      )
+      .where(eq(projectMembers.projectId, projectId))
+      .orderBy(asc(projectMembers.createdAt));
+    return rows.map(({ activeMemberId, member }) => ({ ...member, left: !activeMemberId }));
   }
 
   async findById(id: string) {

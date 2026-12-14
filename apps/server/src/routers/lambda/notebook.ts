@@ -20,6 +20,7 @@ import {
 } from '@/server/services/resourcePermission';
 
 import { isWorkspaceNonOwner } from './_helpers/assertWorkspaceRowManageable';
+import { assertCanViewTopicTargets } from './_helpers/conversationResourceGuard';
 import { resolveRootOperation } from './_helpers/runProvenance';
 
 /** Request-size backstop for document content, independent of the per-plan limit. */
@@ -212,6 +213,10 @@ export const notebookRouter = router({
       }),
     )
     .query(async ({ ctx, input }): Promise<{ data: NotebookDocument[]; total: number }> => {
+      await assertCanViewTopicTargets(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        [input.topicId],
+      );
       const documents = await ctx.topicDocumentModel.findByTopicId(input.topicId, {
         type: input.type,
       });

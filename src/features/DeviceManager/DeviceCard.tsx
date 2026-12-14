@@ -1,6 +1,8 @@
 'use client';
 
 import type { DeviceListItem } from '@lobechat/types';
+import { isManagedCloudDevice } from '@lobechat/types';
+import { deviceClientKinds } from '@lobechat/utils/deviceLabel';
 import {
   ActionIcon,
   confirmModal,
@@ -15,6 +17,7 @@ import {
 } from '@lobehub/ui';
 import { useInViewport } from 'ahooks';
 import {
+  CloudIcon,
   EyeOffIcon,
   GlobeIcon,
   MoreVerticalIcon,
@@ -25,16 +28,25 @@ import {
 import { memo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import PrivateLockIcon from '@/components/PrivateLockIcon';
 import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { densityVars } from '@/styles/densityVars';
 
 import { DeviceRunningSummaryValue } from './DeviceActivity/RunningUsers';
+import {
+  canOfferDeviceShare,
+  getDeviceCardViewState,
+  removeConfirmDescKey,
+} from './deviceCardActions';
 import { useDeviceMetricSeries } from './DeviceHealth/shared';
 import UsageMeter, { UsageMeterGroup, UsageMeterSkeleton } from './DeviceHealth/UsageMeter';
 import { latestUsageView } from './DeviceHealth/viewState';
 import { getDeviceIcon, getPlatformLabel } from './getDeviceIcon';
+import { getManagedDeviceStatus, presenceDotColor } from './managedDeviceStatus';
 import { openShareDeviceModal } from './ShareDeviceModal';
 import { useCanEditDevice } from './useCanEditDevice';
 import { useDeviceActivityText } from './useDeviceActivityText';
@@ -84,8 +96,9 @@ const styles = createStaticStyles(({ css }) => ({
     white-space: nowrap;
   `,
   footer: css`
+    min-height: 46px;
     margin-block-start: auto;
-    padding-block: 12px;
+    padding-block: ${densityVars.contentGap};
     padding-inline: 20px;
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
 
@@ -108,7 +121,13 @@ const styles = createStaticStyles(({ css }) => ({
   infoGrid: css`
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 16px;
+    gap: ${densityVars.sectionGap};
+  `,
+  infoRow: css`
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
   `,
   // Presence dot leading the footer's status text, so "online" reads as one
   // unit in the corner rather than a badge on the icon plus a label below.
@@ -118,16 +137,29 @@ const styles = createStaticStyles(({ css }) => ({
     height: 8px;
     border-radius: 50%;
   `,
+  statusNotice: css`
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    padding-block: 12px;
+    padding-inline: 12px;
+    border-radius: ${cssVar.borderRadius};
+
+    background: ${cssVar.colorFillQuaternary};
+  `,
 }));
 
 interface DeviceCardProps {
   device: DeviceListItem;
+  /** Id fragment shown beside the name when another device shares it. */
+  idFragment?: string;
   isCurrent?: boolean;
   /** Open this device's detail page. */
   onOpen: () => void;
 }
 
-const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
+const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpen }) => {
   // Cards are not virtualized; only cards on screen keep their usage meters polling.
   const cardRef = useRef<HTMLDivElement>(null);
   const [inViewport] = useInViewport(cardRef);
@@ -139,11 +171,20 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
 
   const { removeDevice, setVisibility } = useDeviceCardMutations(device.scope);
 
-  const displayName = device.friendlyName || device.hostname || device.deviceId;
   const isFallback = device.identitySource === 'fallback';
+  const isManaged = isManagedCloudDevice(device);
+  const managedStatus = getManagedDeviceStatus(device);
   // Online when the device has at least one live connection in `device.channels`.
   const channels = device.channels ?? [];
   const online = channels.length > 0;
+  const usage = latestUsageView({ data, error });
+  const { displayName, hasDistinctHostname, healthVariant, runningTopicsReachable } =
+    getDeviceCardViewState({
+      device,
+      managedStatus,
+      online,
+      usageLoading: usage.loading,
+    });
   // Rendered inline (not as a dot tooltip): "when was this machine last
   // reachable" is the answer needed to pick between rows, and hover can't
   // answer it for a whole list at once — nor at all on touch.
@@ -175,13 +216,14 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
     });
 
   // Only persisted workspace rows carry a visibility to toggle — ghosts
-  // (unregistered) and personal devices don't. The toggle is enroller-only
-  //: an owner demoting another member's public device would
-  // move it into that member's private list, appropriating their data. The
-  // server rejects non-enroller writes as the backstop.
+  // (unregistered) and personal devices don't. The enroller may toggle both
+  // ways; a workspace owner / admin manages a PUBLIC device with the enroller's
+  // rights (`canEdit`), so they may pull it back to private — it returns to
+  // the enroller's private list. The server enforces the same rule.
   const isEnroller = !!currentUserId && device.enroller?.userId === currentUserId;
+  const canToggleVisibility = isEnroller || (device.visibility === 'public' && canEdit);
   const visibilityItems =
-    device.scope === 'workspace' && device.registered && isEnroller
+    device.scope === 'workspace' && device.registered && canToggleVisibility
       ? device.visibility === 'private'
         ? [
             {
@@ -204,25 +246,24 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
   // Share-to-workspace entry for personal enrollments. The share
   // handshake needs a live connection to mint the workspace identity, so the
   // item stays disabled (with an explanatory desc) while the device is offline.
-  const shareItems =
-    device.scope === 'personal' && device.registered
-      ? [
-          {
-            desc: online ? undefined : t('devices.share.offlineDesc'),
-            disabled: !online,
-            icon: <Icon icon={Share2Icon} />,
-            key: 'share',
-            label: t('devices.share.menu'),
-            onClick: () => openShareDeviceModal(device),
-          },
-        ]
-      : [];
+  const shareItems = canOfferDeviceShare(device)
+    ? [
+        {
+          desc: online ? undefined : t('devices.share.offlineDesc'),
+          disabled: !online,
+          icon: <Icon icon={Share2Icon} />,
+          key: 'share',
+          label: t('devices.share.menu'),
+          onClick: () => openShareDeviceModal(device),
+        },
+      ]
+    : [];
 
   const handleRemove = () =>
     confirmModal({
       content: isCurrent
-        ? `${t('devices.remove.confirmDesc')}\n\n${t('devices.remove.currentSessionWarning')}`
-        : t('devices.remove.confirmDesc'),
+        ? `${t(removeConfirmDescKey(device))}\n\n${t('devices.remove.currentSessionWarning')}`
+        : t(removeConfirmDescKey(device)),
       okButtonProps: { danger: true },
       okText: t('devices.actions.remove'),
       onOk: async () => {
@@ -235,8 +276,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
     device.enroller?.fullName ||
     device.enroller?.username ||
     t('workspaceSetting.devices.unknownEnroller');
-  const platformLabel = getPlatformLabel(device.platform, device.architecture);
-  const usage = latestUsageView({ data, error });
+  const platformLabel = getPlatformLabel(device.platform, device.architecture, device.metadata);
 
   return (
     <div
@@ -256,16 +296,37 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
     >
       <Flexbox className={styles.body} gap={20}>
         <Flexbox horizontal align={'flex-start'} gap={16}>
-          <div className={styles.iconTile}>{getDeviceIcon(device.platform, 22)}</div>
+          <div className={styles.iconTile}>
+            {isManaged ? (
+              <Icon icon={CloudIcon} size={ICON_SIZE.xl} />
+            ) : (
+              getDeviceIcon(device.platform, ICON_SIZE.xl)
+            )}
+          </div>
 
           <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
-            <Text ellipsis fontSize={16} weight={600}>
-              {displayName}
-            </Text>
+            <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+              <Text ellipsis fontSize={16} weight={600}>
+                {displayName}
+              </Text>
+              {device.scope === 'workspace' && device.visibility === 'private' && (
+                <PrivateLockIcon />
+              )}
+            </Flexbox>
             <Flexbox horizontal align={'center'} gap={6} wrap={'wrap'}>
               {platformLabel && (
                 <Text fontSize={13} type={'secondary'}>
                   {platformLabel}
+                </Text>
+              )}
+              {deviceClientKinds(device).map((kind) => (
+                <Tag key={kind} size={'small'}>
+                  {kind}
+                </Tag>
+              ))}
+              {idFragment && (
+                <Text fontSize={12} type={'secondary'}>
+                  #{idFragment}
                 </Text>
               )}
               {isCurrent && <Tag size={'small'}>{t('devices.currentBadge')}</Tag>}
@@ -327,24 +388,54 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
           </Flexbox>
         </Flexbox>
 
-        <div className={styles.infoGrid}>
-          <Flexbox gap={4} style={{ minWidth: 0 }}>
-            <Text fontSize={13} type={'secondary'}>
-              {t('devices.card.hostname')}
-            </Text>
-            <span className={styles.code} title={device.hostname ?? undefined}>
-              {device.hostname || '—'}
-            </span>
-          </Flexbox>
-          <Flexbox gap={4} style={{ minWidth: 0 }}>
+        {hasDistinctHostname ? (
+          <div className={styles.infoGrid}>
+            <Flexbox gap={4} style={{ minWidth: 0 }}>
+              <Text fontSize={13} type={'secondary'}>
+                {t('devices.card.hostname')}
+              </Text>
+              <span className={styles.code} title={device.hostname ?? undefined}>
+                {device.hostname || '--'}
+              </span>
+            </Flexbox>
+            <Flexbox gap={4} style={{ minWidth: 0 }}>
+              <Text fontSize={13} type={'secondary'}>
+                {t('devices.card.runningTopics')}
+              </Text>
+              <DeviceRunningSummaryValue
+                deviceId={device.deviceId}
+                online={runningTopicsReachable}
+              />
+            </Flexbox>
+          </div>
+        ) : (
+          <div className={styles.infoRow}>
             <Text fontSize={13} type={'secondary'}>
               {t('devices.card.runningTopics')}
             </Text>
-            <DeviceRunningSummaryValue deviceId={device.deviceId} />
-          </Flexbox>
-        </div>
+            <DeviceRunningSummaryValue deviceId={device.deviceId} online={runningTopicsReachable} />
+          </div>
+        )}
 
-        {usage.loading ? (
+        {healthVariant === 'sleeping' ? (
+          <div className={styles.statusNotice}>
+            <Text fontSize={13} weight={500}>
+              {t('devices.card.sleepingTitle')}
+            </Text>
+            <Text color={cssVar.colorTextTertiary} fontSize={12}>
+              {t('devices.card.sleepingDesc')}
+            </Text>
+          </div>
+        ) : healthVariant === 'offline' ? (
+          <div className={styles.statusNotice}>
+            <Text fontSize={13} type={'secondary'} weight={500}>
+              {t('devices.card.offlineTitle')}
+            </Text>
+            <Text color={cssVar.colorTextTertiary} fontSize={12}>
+              {t('devices.card.offlineDesc')}
+            </Text>
+          </div>
+        ) : usage.loading || healthVariant === 'loading' ? (
           <UsageMeterGroup loading>
             <UsageMeterSkeleton />
             <UsageMeterSkeleton />
@@ -364,9 +455,14 @@ const DeviceCard = memo<DeviceCardProps>(({ device, isCurrent, onOpen }) => {
         <span
           aria-hidden
           className={styles.presence}
-          style={{ background: online ? cssVar.colorSuccess : cssVar.colorTextQuaternary }}
+          style={{ background: presenceDotColor(managedStatus, online) }}
         />
-        <Text ellipsis fontSize={13} style={{ minWidth: 0 }} type={'secondary'}>
+        <Text
+          ellipsis
+          fontSize={13}
+          style={{ minWidth: 0 }}
+          type={managedStatus === 'failed' ? 'danger' : 'secondary'}
+        >
           {activityText}
         </Text>
       </Flexbox>

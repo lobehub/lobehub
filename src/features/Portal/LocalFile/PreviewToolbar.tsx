@@ -5,6 +5,9 @@ import { Loader2Icon, type LucideIcon } from 'lucide-react';
 import type { MouseEventHandler, ReactNode } from 'react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+import { densityTokens } from '@/styles/density.stylex';
+
 import PathBreadcrumb from './PathBreadcrumb';
 
 const styles = stylex.create({
@@ -35,7 +38,7 @@ const styles = stylex.create({
     containerType: 'inline-size',
     flexShrink: 0,
     height: '40px',
-    paddingInlineStart: '12px',
+    paddingInlineStart: densityTokens['--lobe-density-content-gap'],
     paddingInlineEnd: '8px',
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
@@ -86,7 +89,7 @@ export const ToolbarActionButton = memo<ToolbarActionButtonProps>(
         <Icon
           className={stylex.props(styles.actionIcon).className}
           icon={loading ? Loader2Icon : icon}
-          size={14}
+          size={ICON_SIZE.sm}
           spin={loading}
         />
         {label && <span {...stylex.props(styles.actionLabel)}>{label}</span>}

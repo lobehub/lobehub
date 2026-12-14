@@ -1,4 +1,10 @@
 import type {
+  ExternalAgentDescriptor,
+  ExternalAgentInvocation,
+  ExternalAgentListing,
+  ExternalAgentPresetType,
+  ExternalAgentRegistration,
+  ExternalAgentType,
   HeterogeneousAgentDescriptor,
   HeterogeneousAgentMenuLabelKey,
   HeterogeneousAgentType,
@@ -10,13 +16,37 @@ import type {
   RemoteHeterogeneousAgentType,
 } from '@lobechat/types';
 import {
+  CUSTOM_EXTERNAL_AGENT_TYPE,
+  EXTERNAL_AGENT_CONFIGS,
+  EXTERNAL_AGENT_TYPES,
+  getExternalAgentPreset,
   HETEROGENEOUS_AGENT_CONFIGS,
+  isExternalAgentType,
   LOCAL_HETEROGENEOUS_AGENT_TYPES,
   LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
   REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
 } from '@lobechat/types';
 
+import { ampDefinition } from './adapters/amp/definition';
+import { claudeCodeDefinition } from './adapters/claudeCode/definition';
+import { codeBuddyDefinition } from './adapters/codeBuddy/definition';
+import { codexDefinition } from './adapters/codex/definition';
+import { copilotDefinition } from './adapters/copilot/definition';
+import { cursorDefinition } from './adapters/cursor/definition';
+import { getHarnessDefinition } from './adapters/definitions';
+import { droidDefinition } from './adapters/droid/definition';
+import { grokBuildDefinition } from './adapters/grokBuild/definition';
+import { openCodeDefinition } from './adapters/opencode/definition';
+import { piDefinition } from './adapters/pi/definition';
+import { qoderDefinition } from './adapters/qoder/definition';
+
 export type {
+  ExternalAgentDescriptor,
+  ExternalAgentInvocation,
+  ExternalAgentListing,
+  ExternalAgentPresetType,
+  ExternalAgentRegistration,
+  ExternalAgentType,
   HeterogeneousAgentDescriptor,
   HeterogeneousAgentMenuLabelKey,
   HeterogeneousAgentType,
@@ -28,7 +58,12 @@ export type {
   RemoteHeterogeneousAgentType,
 };
 export {
+  CUSTOM_EXTERNAL_AGENT_TYPE,
+  EXTERNAL_AGENT_CONFIGS,
+  EXTERNAL_AGENT_TYPES,
+  getExternalAgentPreset,
   HETEROGENEOUS_AGENT_CONFIGS,
+  isExternalAgentType,
   LOCAL_HETEROGENEOUS_AGENT_TYPES,
   LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
   REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
@@ -36,13 +71,10 @@ export {
 
 /** @deprecated Use `LocalHeterogeneousAgentDescriptor`. */
 export type HeterogeneousAgentConfig = LocalHeterogeneousAgentDescriptor;
-/** @deprecated Use `RemoteHeterogeneousAgentDescriptor`. */
-export type RemoteHeterogeneousAgentConfig = RemoteHeterogeneousAgentDescriptor;
+/** @deprecated Use `ExternalAgentDescriptor`. */
+export type RemoteHeterogeneousAgentConfig = ExternalAgentDescriptor;
 
 const LOCAL_HETERO_TYPES = new Set<string>(LOCAL_HETEROGENEOUS_AGENT_TYPES);
-const REMOTE_HETERO_TYPES = new Set<string>(
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
-);
 const LOCAL_RUNTIME_HETERO_TYPES = new Set<string>(
   LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
 );
@@ -50,8 +82,9 @@ const LOCAL_RUNTIME_HETERO_TYPES = new Set<string>(
 export const isLocalHeterogeneousType = (type: string): type is LocalHeterogeneousAgentType =>
   LOCAL_HETERO_TYPES.has(type);
 
+/** @deprecated Use `isExternalAgentType`. */
 export const isRemoteHeterogeneousType = (type: string): type is RemoteHeterogeneousAgentType =>
-  REMOTE_HETERO_TYPES.has(type);
+  isExternalAgentType(type);
 
 export const isLocalRuntimeHeterogeneousType = (
   type: string,
@@ -67,6 +100,17 @@ export const getHeterogeneousAgentConfigOrThrow = (
   if (!config) throw new Error(`Unknown local heterogeneous agent type: "${type}"`);
   return config;
 };
+
+export const usesHeterogeneousSessionInitialModel = (type: string): boolean =>
+  !!getHarnessDefinition(type)?.sessionInitialModel;
+
+/**
+ * Whether the agent's core instruction (`systemRole`) reaches this external
+ * agent (`HarnessDefinition.appendsSystemPrompt`). Every other agent runs on its
+ * own system prompt alone, so settings neither offer nor promise the instruction.
+ */
+export const usesHeterogeneousAgentSystemRole = (type: string | undefined): boolean =>
+  !!type && !!getHarnessDefinition(type)?.appendsSystemPrompt;
 
 export const resolveHeterogeneousAgentCommand = (type: string, command?: string): string => {
   const configuredCommand = command?.trim();
@@ -143,16 +187,17 @@ export const isHeterogeneousAgentAuthRequired = (agentType: string, detail: stri
 
 // Compatibility exports for existing IPC consumers. Values are derived from
 // the descriptor catalog rather than maintained as a second metadata table.
-const ampDescriptor = getHeterogeneousAgentConfigOrThrow('amp');
-const claudeCodeDescriptor = getHeterogeneousAgentConfigOrThrow('claude-code');
-const codeBuddyDescriptor = getHeterogeneousAgentConfigOrThrow('codebuddy');
-const codexDescriptor = getHeterogeneousAgentConfigOrThrow('codex');
-const cursorDescriptor = getHeterogeneousAgentConfigOrThrow('cursor');
-const droidDescriptor = getHeterogeneousAgentConfigOrThrow('droid');
-const grokBuildDescriptor = getHeterogeneousAgentConfigOrThrow('grok-build');
-const openCodeDescriptor = getHeterogeneousAgentConfigOrThrow('opencode');
-const piDescriptor = getHeterogeneousAgentConfigOrThrow('pi');
-const qoderDescriptor = getHeterogeneousAgentConfigOrThrow('qoder');
+const ampDescriptor = getHeterogeneousAgentConfigOrThrow(ampDefinition.type);
+const claudeCodeDescriptor = getHeterogeneousAgentConfigOrThrow(claudeCodeDefinition.type);
+const codeBuddyDescriptor = getHeterogeneousAgentConfigOrThrow(codeBuddyDefinition.type);
+const codexDescriptor = getHeterogeneousAgentConfigOrThrow(codexDefinition.type);
+const copilotDescriptor = getHeterogeneousAgentConfigOrThrow(copilotDefinition.type);
+const cursorDescriptor = getHeterogeneousAgentConfigOrThrow(cursorDefinition.type);
+const droidDescriptor = getHeterogeneousAgentConfigOrThrow(droidDefinition.type);
+const grokBuildDescriptor = getHeterogeneousAgentConfigOrThrow(grokBuildDefinition.type);
+const openCodeDescriptor = getHeterogeneousAgentConfigOrThrow(openCodeDefinition.type);
+const piDescriptor = getHeterogeneousAgentConfigOrThrow(piDefinition.type);
+const qoderDescriptor = getHeterogeneousAgentConfigOrThrow(qoderDefinition.type);
 
 export const AMP_CLI_INSTALL_COMMANDS = ampDescriptor.install.commands;
 export const AMP_CLI_INSTALL_DOCS_URL = ampDescriptor.install.docsUrl;
@@ -162,6 +207,8 @@ export const CODEBUDDY_CLI_INSTALL_COMMANDS = codeBuddyDescriptor.install.comman
 export const CODEBUDDY_CLI_INSTALL_DOCS_URL = codeBuddyDescriptor.install.docsUrl;
 export const CODEX_CLI_INSTALL_COMMANDS = codexDescriptor.install.commands;
 export const CODEX_CLI_INSTALL_DOCS_URL = codexDescriptor.install.docsUrl;
+export const COPILOT_CLI_INSTALL_COMMANDS = copilotDescriptor.install.commands;
+export const COPILOT_CLI_INSTALL_DOCS_URL = copilotDescriptor.install.docsUrl;
 export const CURSOR_CLI_INSTALL_COMMANDS = cursorDescriptor.install.commands;
 export const CURSOR_CLI_INSTALL_DOCS_URL = cursorDescriptor.install.docsUrl;
 export const DROID_CLI_INSTALL_COMMANDS = droidDescriptor.install.commands;

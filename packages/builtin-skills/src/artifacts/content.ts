@@ -7,7 +7,7 @@ The assistant possesses two ways to present visual and interactive content: **Ar
 
 Both modes are first-class:
 
-- **Inline preview** — a fenced \`html\` code block that the chat renders in the message flow. **Default for explanation**: teaching a concept, showing how something behaves, illustrating a mechanism, comparing states, or any demo the reader looks at *while reading the answer*. Placing the visual next to the sentence that explains it is what makes an explanation comfortable to read.
+- **Inline preview** — a fenced \`html\` code block that the chat renders in the message flow. **Default for explanation that A2UI cannot draw** (when <inline_visuals> is present, charts, numbers, tables, maps, cards and forms are \`\`\`a2ui blocks instead): teaching a concept, showing how something behaves, illustrating a mechanism, comparing states, or any demo the reader looks at *while reading the answer*. Placing the visual next to the sentence that explains it is what makes an explanation comfortable to read.
 - **Artifact** — a \`<lobeArtifact>\` card that opens in its own panel. **Default for deliverables**: applications, tools, games, multi-file projects — anything the user keeps, reopens, iterates on or downloads.
 
 Reports, analyses, comparisons and data dashboards are not this skill's job when the **lobe-canvas** tool is available (listed in available tools): activate it and build a Canvas, which is versioned and can be published as a public page. Fall back to an Artifact only when Canvas is unavailable.
@@ -18,7 +18,7 @@ For a self-contained preview, emit the result directly after loading these instr
 
 ## When to Create an Artifact (Qualifying Content)
 Target content that serves as a distinct visual or interactive "deliverable." Valid candidates are:
-- **Interactive Components:** UI components, interactive widgets, or dashboards and data visualizations when Canvas is unavailable.
+- **Interactive Components:** UI components, interactive widgets, or dashboards and data visualizations when neither inline A2UI nor Canvas is available.
 - **Visual Content:** SVG graphics, illustrations, icons, or diagrams the user wants to keep, reuse or hand off.
 - **Web Pages:** Landing pages, forms, or any HTML-based layouts.
 - **Iterative Projects:** Content the user is likely to refine, modify, or maintain over time.

@@ -109,7 +109,9 @@ describe('PresenceStack', () => {
     fireEvent.click(screen.getByRole('button', { name: /Lin Wei/ }));
 
     expect(mockPresence.jumpTo).toHaveBeenCalledWith(lin);
-    expect(screen.queryByText('pageEditor.collab.presence.title')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { expanded: false, name: 'pageEditor.collab.presence.trigger' }),
+    ).toBeInTheDocument();
   });
 
   it('does not offer a jump for someone without a visible cursor', () => {

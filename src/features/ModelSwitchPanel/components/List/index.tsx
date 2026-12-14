@@ -1,6 +1,17 @@
-import { Flexbox } from '@lobehub/ui';
-import { type ComponentType, type FC } from 'react';
-import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { ICON_SIZE } from '@lobechat/const/iconSize';
+import { type FavoriteModel, favoriteModelKey } from '@lobechat/types';
+import { Center, cssVar, Flexbox, Icon, toast } from '@lobehub/ui';
+import { StarIcon } from 'lucide-react';
+import {
+  type ComponentType,
+  type FC,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBusinessModelListGuard } from '@/business/client/hooks/useBusinessModelListGuard';
@@ -8,60 +19,124 @@ import { useBusinessModelPricing } from '@/business/client/hooks/useBusinessMode
 import { useBusinessModelRating } from '@/business/client/hooks/useBusinessModelRating';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import { useSingleton } from '@/hooks/useSingleton';
+import { useGlobalStore } from '@/store/global';
+import { systemStatusSelectors } from '@/store/global/selectors';
+import { useUserStore } from '@/store/user';
+import { preferenceSelectors } from '@/store/user/selectors';
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
+import { filterHiddenModels } from '@/utils/filterHiddenModels';
 
 import { FOOTER_HEIGHT, ITEM_HEIGHT, MAX_PANEL_HEIGHT, TOOLBAR_HEIGHT } from '../../const';
-import { useBuildListItems } from '../../hooks/useBuildListItems';
+import {
+  FAVORITES_TAB,
+  resolveListGuardOptions,
+  useBuildListItems,
+} from '../../hooks/useBuildListItems';
 import { useModelAndProvider } from '../../hooks/useModelAndProvider';
 import { usePanelHandlers } from '../../hooks/usePanelHandlers';
 import { styles } from '../../styles';
-import { type GroupMode } from '../../types';
-import { menuKey } from '../../utils';
+import { getListItemKey, menuKey, resolvePanelHiddenPredicate } from '../../utils';
 import type { PricingMode } from '../ModelDetailPanel';
+import { ProviderRail } from '../ProviderRail';
+import { Toolbar } from '../Toolbar';
 import GenerationListItemRenderer from './GenerationListItemRenderer';
 import { ListItemRenderer } from './ListItemRenderer';
 import { MetaColumnsContext, resolveMetaColumns } from './metaColumns';
+import { type RowFavorite } from './ModelRowRender';
 
 interface ListProps {
   /** Muted text shown after the active model's name, e.g. its reasoning effort */
   activeSecondaryText?: string;
   enabledList?: EnabledProviderWithModels[];
-  groupMode: GroupMode;
   model?: string;
   ModelItemComponent?: ComponentType<any>;
   onModelChange?: (params: { model: string; provider: string }) => Promise<void>;
   onOpenChange?: (open: boolean) => void;
   pricingMode?: PricingMode;
   provider?: string;
-  searchKeyword?: string;
 }
 
 export const List: FC<ListProps> = ({
   ModelItemComponent,
   activeSecondaryText,
   enabledList: enabledListProp,
-  groupMode,
   model: modelProp,
   onModelChange: onModelChangeProp,
   onOpenChange,
   pricingMode,
   provider: providerProp,
-  searchKeyword = '',
 }) => {
+  const [searchKeyword, setSearchKeyword] = useState('');
+  /**
+   * The rail tab picked while this panel is open; until then the list opens on the tab picked last
+   * time, saved across opens.
+   */
+  const [pickedProvider, setPickedProvider] = useState<string>();
+  const lastPickedTab = useGlobalStore(systemStatusSelectors.modelSwitchPanelTab);
+  const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
+  const listId = useId();
   const { t: tCommon } = useTranslation('common');
+  const { t } = useTranslation('components');
   const newLabel = tCommon('new');
-  const { isModelRestricted, onBeforeModelSelect, onRestrictedModelClick, sortModelLast } =
-    useBusinessModelListGuard();
-  const proLabel = isModelRestricted ? tCommon('pro') : undefined;
+  const {
+    featuredModels,
+    getModelDisabledReason,
+    isModelHidden,
+    isModelRestricted,
+    onBeforeModelSelect,
+    onRestrictedModelClick,
+    restrictedBadgeLabel,
+    sortModelLast,
+  } = useBusinessModelListGuard();
+  const proLabel = tCommon('pro');
+  const getRestrictedLabel = useCallback(
+    (modelId: string, providerId: string) =>
+      restrictedBadgeLabel?.(modelId, providerId) ?? proLabel,
+    [proLabel, restrictedBadgeLabel],
+  );
 
   const chatEnabledList = useEnabledChatModels();
-  const enabledList = enabledListProp ?? chatEnabledList;
+  // Only the chat rows render a disabled state; generation rows (custom `ModelItemComponent`)
+  // would make such a model selectable, so they keep hiding it.
+  const isHiddenInPanel = useMemo(
+    () =>
+      resolvePanelHiddenPredicate(
+        isModelHidden,
+        ModelItemComponent ? undefined : getModelDisabledReason,
+      ),
+    [ModelItemComponent, getModelDisabledReason, isModelHidden],
+  );
+  const enabledList = useMemo(
+    () => filterHiddenModels(enabledListProp ?? chatEnabledList, isHiddenInPanel),
+    [chatEnabledList, enabledListProp, isHiddenInPanel],
+  );
   const { model, provider } = useModelAndProvider(modelProp, providerProp);
+  const storedFavorites = useUserStore(preferenceSelectors.favoriteModels);
+  const setFavoriteModel = useUserStore((s) => s.setFavoriteModel);
+  // Generation lists render the host's own row component, which has no star, so they get no
+  // Favorites tab either.
+  const favoriteModels = ModelItemComponent ? undefined : storedFavorites;
   const { handleModelChange, handleClose } = usePanelHandlers({
     onModelChange: onModelChangeProp,
     onOpenChange,
   });
-  const listItems = useBuildListItems(enabledList, groupMode, searchKeyword, sortModelLast);
+  // Generation lists (image, video, music) are the only ones rendered with their own row
+  // component.
+  const {
+    activeProvider,
+    hasFavoritesTab,
+    items: listItems,
+    providers,
+    favoritesEmpty,
+  } = useBuildListItems(enabledList, {
+    currentProvider: provider,
+    favoriteModels,
+    featuredModels: resolveListGuardOptions(!!ModelItemComponent, featuredModels),
+    lastProvider: lastPickedTab,
+    provider: pickedProvider,
+    searchKeyword,
+    sortModelLast,
+  });
 
   const resolvePricing = useBusinessModelPricing();
   const resolveRating = useBusinessModelRating();
@@ -118,72 +193,164 @@ export const List: FC<ListProps> = ({
     hasInitializedPositionRef.current = true;
   }, [listHeight, activeKey]);
 
+  const handleProviderChange = useCallback(
+    (providerId: string) => {
+      setPickedProvider(providerId);
+      updateSystemStatus({ modelSwitchPanelTab: providerId });
+      // A provider pick browses that provider, so it leaves the search that spanned all of them.
+      setSearchKeyword('');
+      if (listRef.current) listRef.current.scrollTop = 0;
+    },
+    [updateSystemStatus],
+  );
+
+  const favoriteKeys = useMemo(
+    () => new Set(favoriteModels?.map((item) => favoriteModelKey(item.provider, item.model))),
+    [favoriteModels],
+  );
+  const toggleFavorite = useCallback(
+    async (item: FavoriteModel, favorite: boolean) => {
+      // Pin the tab the panel opened on, so taking back the last star of the default Favorites
+      // tab leaves its empty state in place instead of switching to a provider under the cursor.
+      if (!pickedProvider && !searchKeyword) setPickedProvider(activeProvider);
+      try {
+        await setFavoriteModel(item, favorite);
+      } catch (error) {
+        console.error('[ModelSwitchPanel] favorite save failed', error);
+        toast.error(t('ModelSwitchPanel.favoriteSaveFailed'));
+      }
+    },
+    [activeProvider, pickedProvider, searchKeyword, setFavoriteModel, t],
+  );
+  const inFavoritesTab = activeProvider === FAVORITES_TAB;
+  /** Rows name their provider only when the stars come from more than one. */
+  const favoritesMixProviders = useMemo(
+    () =>
+      inFavoritesTab &&
+      new Set(
+        listItems.map((item) =>
+          item.type === 'featured-model-item'
+            ? item.provider.id
+            : item.type === 'no-provider'
+              ? ''
+              : item.data.providers[0]?.id,
+        ),
+      ).size > 1,
+    [inFavoritesTab, listItems],
+  );
+  const getRowFavorite = useCallback(
+    (modelId: string, providerId: string): RowFavorite | undefined => {
+      if (!favoriteModels) return;
+      const favorite = favoriteKeys.has(favoriteModelKey(providerId, modelId));
+
+      return {
+        favorite,
+        inFavoritesTab,
+        provider: favoritesMixProviders
+          ? providers.find((item) => item.id === providerId)
+          : undefined,
+        onToggle: () => void toggleFavorite({ model: modelId, provider: providerId }, !favorite),
+      };
+    },
+    [
+      favoriteKeys,
+      favoriteModels,
+      favoritesMixProviders,
+      inFavoritesTab,
+      providers,
+      toggleFavorite,
+    ],
+  );
+
   return (
-    <Flexbox
-      className={styles.list}
-      flex={1}
-      ref={listRef}
-      // No fixed height: flex-shrink within the height-capped panel so the list
-      // scrolls internally on short viewports while the toolbar stays pinned.
-      style={{ minHeight: 0 }}
-      onScroll={handleListScroll}
-    >
-      <MetaColumnsContext value={metaColumns}>
-        {listItems.map((item, index) => {
-          const itemKey = menuKey(
-            'provider' in item && item.provider ? item.provider.id : '',
-            'model' in item && item.model
-              ? item.model.id
-              : 'data' in item && item.data
-                ? item.data.displayName
-                : `${item.type}-${index}`,
-          );
-          const isActive =
-            (item.type === 'provider-model-item' &&
-              menuKey(item.provider.id, item.model.id) === activeKey) ||
-            (item.type === 'model-item-single' &&
-              menuKey(item.data.providers[0].id, item.data.model.id) === activeKey) ||
-            (item.type === 'model-item-multiple' &&
-              item.data.providers.some((p) => menuKey(p.id, item.data.model.id) === activeKey));
+    <Flexbox horizontal flex={1} style={{ minHeight: 0 }}>
+      {/* A single provider without Favorites leaves nothing to switch between, so the list keeps
+          the full width. */}
+      {(providers.length > 1 || hasFavoritesTab) && (
+        <ProviderRail
+          activeProvider={activeProvider}
+          panelId={listId}
+          providers={providers}
+          showFavorites={hasFavoritesTab}
+          onProviderChange={handleProviderChange}
+        />
+      )}
+      <Flexbox flex={1} style={{ minHeight: 0, minWidth: 0 }}>
+        <Toolbar searchKeyword={searchKeyword} onSearchKeywordChange={setSearchKeyword} />
+        <Flexbox
+          className={styles.list}
+          flex={1}
+          id={listId}
+          ref={listRef}
+          // No fixed height: flex-shrink within the height-capped panel so the list
+          // scrolls internally on short viewports while the toolbar stays pinned.
+          style={{ minHeight: 0 }}
+          onScroll={handleListScroll}
+        >
+          <MetaColumnsContext value={metaColumns}>
+            {listItems.map((item) => {
+              const itemKey = getListItemKey(item);
+              const isActive =
+                (item.type === 'featured-model-item' &&
+                  menuKey(item.provider.id, item.model.id) === activeKey) ||
+                (item.type === 'model-item-single' &&
+                  menuKey(item.data.providers[0].id, item.data.model.id) === activeKey) ||
+                (item.type === 'model-item-multiple' &&
+                  item.data.providers.some((p) => menuKey(p.id, item.data.model.id) === activeKey));
 
-          const renderItem = (key?: string) =>
-            ModelItemComponent ? (
-              <GenerationListItemRenderer
-                ModelItemComponent={ModelItemComponent}
-                activeKey={activeKey}
-                enabledList={enabledList}
-                item={item}
-                key={key}
-                pricingMode={pricingMode}
-                onClose={handleClose}
-                onModelChange={handleModelChange}
-              />
-            ) : (
-              <ListItemRenderer
-                activeKey={activeKey}
-                activeSecondaryText={activeSecondaryText}
-                isModelRestricted={isModelRestricted}
-                item={item}
-                key={key}
-                newLabel={newLabel}
-                proLabel={proLabel}
-                subscribeScroll={subscribeScroll}
-                onBeforeModelSelect={onBeforeModelSelect}
-                onClose={handleClose}
-                onModelChange={handleModelChange}
-                onRestrictedModelClick={onRestrictedModelClick}
-              />
-            );
+              const renderItem = (key?: string) =>
+                ModelItemComponent ? (
+                  <GenerationListItemRenderer
+                    ModelItemComponent={ModelItemComponent}
+                    activeKey={activeKey}
+                    enabledList={enabledList}
+                    item={item}
+                    key={key}
+                    pricingMode={pricingMode}
+                    onClose={handleClose}
+                    onModelChange={handleModelChange}
+                  />
+                ) : (
+                  <ListItemRenderer
+                    activeKey={activeKey}
+                    activeSecondaryText={activeSecondaryText}
+                    getDisabledReason={getModelDisabledReason}
+                    getRestrictedLabel={getRestrictedLabel}
+                    getRowFavorite={getRowFavorite}
+                    isModelRestricted={isModelRestricted}
+                    item={item}
+                    key={key}
+                    newLabel={newLabel}
+                    subscribeScroll={subscribeScroll}
+                    onBeforeModelSelect={onBeforeModelSelect}
+                    onClose={handleClose}
+                    onModelChange={handleModelChange}
+                    onRestrictedModelClick={onRestrictedModelClick}
+                  />
+                );
 
-          return isActive ? (
-            <div key={itemKey} ref={activeItemRef}>
-              {renderItem()}
-            </div>
-          ) : (
-            renderItem(itemKey)
-          );
-        })}
-      </MetaColumnsContext>
+              return isActive ? (
+                <div key={itemKey} ref={activeItemRef}>
+                  {renderItem()}
+                </div>
+              ) : (
+                renderItem(itemKey)
+              );
+            })}
+          </MetaColumnsContext>
+          {inFavoritesTab && favoritesEmpty && (
+            <Center
+              flex={1}
+              gap={8}
+              paddingInline={24}
+              style={{ color: cssVar.colorTextTertiary, textAlign: 'center' }}
+            >
+              <Icon icon={StarIcon} size={ICON_SIZE.xl} />
+              {t('ModelSwitchPanel.favoritesEmpty')}
+            </Center>
+          )}
+        </Flexbox>
+      </Flexbox>
     </Flexbox>
   );
 };

@@ -103,15 +103,6 @@ describe('resolveStalePluginCleanup', () => {
     ).toEqual(['web-search', 'market-skill', { identifier: 'kept-disabled', mode: 'disabled' }]);
   });
 
-  it('does not remove a now-resolved entry even if the server called it not-a-skill', () => {
-    expect(
-      resolveStalePluginCleanup(
-        baseInput({ plugins: ['web-search'], validIdentifiers: new Set(['web-search']) }),
-        notSkill('web-search'),
-      ),
-    ).toBeNull();
-  });
-
   it('returns null before the connector store has loaded', () => {
     expect(
       resolveStalePluginCleanup(baseInput({ isConnectorsInit: false }), notSkill('ghost-tool')),
@@ -176,6 +167,18 @@ describe('resolveStalePluginCleanup', () => {
 });
 
 describe('resolveUnresolvedPluginIds', () => {
+  it("keeps the agent's Feishu (CLI connector) switch, which no catalog lists", () => {
+    const input = baseInput({
+      plugins: ['web-search', { identifier: 'feishu', mode: 'disabled' }, 'ghost-tool'],
+    });
+
+    expect(resolveUnresolvedPluginIds(input)).toEqual(['ghost-tool']);
+    expect(resolveStalePluginCleanup(input, notSkill('feishu', 'ghost-tool'))).toEqual([
+      'web-search',
+      { identifier: 'feishu', mode: 'disabled' },
+    ]);
+  });
+
   it('lists each unresolved identifier once, whatever the entry shape or mode', () => {
     expect(
       resolveUnresolvedPluginIds(

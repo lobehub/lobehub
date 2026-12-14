@@ -3,6 +3,8 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { type ReactNode, useEffect, useState } from 'react';
 
+import { densityTokens } from '@/styles/density.stylex';
+
 const styles = stylex.create({
   footer: {
     display: 'flex',
@@ -19,7 +21,7 @@ const styles = stylex.create({
   note: {
     flex: 'none',
     paddingBlock: '6px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
@@ -30,7 +32,7 @@ const styles = stylex.create({
     cursor: 'pointer',
     flex: 'none',
     paddingBlock: '4px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderStyle: 'none',
     borderRadius: '6px',
     fontSize: '12px',

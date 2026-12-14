@@ -5,6 +5,7 @@ import { CircleAlertIcon, FolderOpenIcon } from 'lucide-react';
 import { memo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 
 interface StatusPageProps {
@@ -16,7 +17,7 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
   const { t } = useTranslation('discover');
 
   const handleBackToMarket = () => {
-    navigate('/community/agent');
+    navigate('/marketplace/agent');
   };
 
   // Under review status
@@ -33,9 +34,9 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
         }}
       >
         <Result
-          icon={<FluentEmoji emoji={'⌛'} size={96} type={'anim'} />}
+          icon={<FluentEmoji emoji={'⌛'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />}
           extra={
-            <Button size={'large'} type="primary" onClick={handleBackToMarket}>
+            <Button size={'large'} variant="primary" onClick={handleBackToMarket}>
               {t('assistants.status.backToMarket')}
             </Button>
           }
@@ -84,7 +85,7 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
         icon={statusIcon}
         title={t(`assistants.status.${statusKey}.title`)}
         extra={
-          <Button type="primary" onClick={handleBackToMarket}>
+          <Button variant="primary" onClick={handleBackToMarket}>
             {t('assistants.status.backToMarket')}
           </Button>
         }

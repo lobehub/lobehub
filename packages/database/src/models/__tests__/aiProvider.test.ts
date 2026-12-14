@@ -33,6 +33,17 @@ afterEach(async () => {
   await serverDB.delete(aiProviders).where(eq(aiProviders.userId, userId));
 });
 
+const customProviderRow = (
+  providerId: string,
+  existingKeyVaults: Record<string, string>,
+): typeof aiProviders.$inferInsert => ({
+  id: providerId,
+  keyVaults: JSON.stringify(existingKeyVaults),
+  name: 'AiHubMix',
+  source: 'custom',
+  userId,
+});
+
 describe('AiProviderModel', () => {
   describe('create', () => {
     it('should create a new ai provider', async () => {
@@ -326,13 +337,7 @@ describe('AiProviderModel', () => {
         bearerToken: 'existing-bearer-token',
       };
 
-      await serverDB.insert(aiProviders).values({
-        id: providerId,
-        keyVaults: JSON.stringify(existingKeyVaults),
-        name: 'AiHubMix',
-        source: 'custom',
-        userId,
-      });
+      await serverDB.insert(aiProviders).values(customProviderRow(providerId, existingKeyVaults));
 
       const mockEncryptor = vi.fn().mockImplementation((s: string) => Promise.resolve(s));
       const mockDecryptor = vi
@@ -369,13 +374,7 @@ describe('AiProviderModel', () => {
         oauthAccessToken: 'ghu_oauth_token',
       };
 
-      await serverDB.insert(aiProviders).values({
-        id: providerId,
-        keyVaults: JSON.stringify(existingKeyVaults),
-        name: 'AiHubMix',
-        source: 'custom',
-        userId,
-      });
+      await serverDB.insert(aiProviders).values(customProviderRow(providerId, existingKeyVaults));
 
       const mockEncryptor = vi.fn().mockImplementation((s: string) => Promise.resolve(s));
       const mockDecryptor = vi
@@ -442,13 +441,7 @@ describe('AiProviderModel', () => {
         oauthAccessToken: 'oauth-token',
       };
 
-      await serverDB.insert(aiProviders).values({
-        id: providerId,
-        keyVaults: JSON.stringify(existingKeyVaults),
-        name: 'AiHubMix',
-        source: 'custom',
-        userId,
-      });
+      await serverDB.insert(aiProviders).values(customProviderRow(providerId, existingKeyVaults));
 
       const mockEncryptor = vi.fn().mockImplementation((s: string) => Promise.resolve(s));
       const mockDecryptor = vi
@@ -477,6 +470,52 @@ describe('AiProviderModel', () => {
       expect(updatedKeyVaults.apiKey).toBe('api-key');
       expect(updatedKeyVaults.bearerToken).toBeUndefined();
       expect(updatedKeyVaults.oauthAccessToken).toBeUndefined();
+    });
+
+    it('drops keys sent as null instead of storing null', async () => {
+      const providerId = 'aihubmix';
+      const existingKeyVaults = {
+        apiKey: 'api-key',
+        baseURL: 'https://api.example.com/v1',
+        oauthAccessToken: 'oauth-token',
+      };
+
+      await serverDB.insert(aiProviders).values(customProviderRow(providerId, existingKeyVaults));
+
+      const mockEncryptor = vi.fn().mockImplementation((s: string) => Promise.resolve(s));
+      const mockDecryptor = vi
+        .fn()
+        .mockImplementation((s: string) => Promise.resolve(JSON.parse(s)));
+
+      await aiProviderModel.updateConfig(
+        providerId,
+        { keyVaults: { apiKey: null, baseURL: 'https://new.example.com/v1' } },
+        mockEncryptor,
+        mockDecryptor,
+      );
+
+      const updated = await serverDB.query.aiProviders.findFirst({
+        where: eq(aiProviders.id, providerId),
+      });
+
+      expect(JSON.parse(updated?.keyVaults || '{}')).toEqual({
+        baseURL: 'https://new.example.com/v1',
+        oauthAccessToken: 'oauth-token',
+      });
+    });
+
+    it('drops null keys when there is no stored row to merge from', async () => {
+      const providerId = 'provider-without-row';
+
+      await aiProviderModel.updateConfig(providerId, {
+        keyVaults: { apiKey: 'api-key', baseURL: null },
+      });
+
+      const created = await serverDB.query.aiProviders.findFirst({
+        where: eq(aiProviders.id, providerId),
+      });
+
+      expect(created?.keyVaults).toBe(JSON.stringify({ apiKey: 'api-key' }));
     });
 
     it('seeds empty vaults when the provider has no stored row to merge from', async () => {

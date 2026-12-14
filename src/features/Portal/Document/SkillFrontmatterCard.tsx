@@ -7,6 +7,7 @@ import { ChevronRight } from 'lucide-react';
 import { memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { densityTokens } from '@/styles/density.stylex';
 import { parseSkillMarkdownMetadata } from '@/utils/skillMarkdown';
 
 const styles = stylex.create({
@@ -28,7 +29,7 @@ const styles = stylex.create({
   },
   metadataRow: {
     paddingBlock: '10px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderBlockEndWidth: { 'default': null, ':not(:last-child)': '1px' },
     borderBlockEndStyle: { 'default': null, ':not(:last-child)': 'solid' },
     borderBlockEndColor: { 'default': null, ':not(:last-child)': cssVar.colorBorderSecondary },
@@ -38,7 +39,7 @@ const styles = stylex.create({
   sectionHeaderToggle: { cursor: 'pointer', userSelect: 'none' },
   sectionHeader: {
     paddingBlock: '10px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorBorderSecondary,
@@ -90,7 +91,6 @@ const SkillFrontmatterCard = memo<SkillFrontmatterCardProps>(
             {collapsible && (
               <Icon
                 icon={ChevronRight}
-                size={14}
                 style={{
                   transform: collapsed ? undefined : 'rotate(90deg)',
                   transition: 'transform 0.15s',

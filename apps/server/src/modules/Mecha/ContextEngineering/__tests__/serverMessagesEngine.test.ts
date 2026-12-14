@@ -4,16 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { serverMessagesEngine } from '../index';
 
-// Helper to compute expected date content from SystemDateProvider
-const getCurrentDateContent = () => {
-  const tz = 'UTC';
-  const today = new Date();
-  const year = today.toLocaleString('en-US', { timeZone: tz, year: 'numeric' });
-  const month = today.toLocaleString('en-US', { month: '2-digit', timeZone: tz });
-  const day = today.toLocaleString('en-US', { day: '2-digit', timeZone: tz });
-  return `Current date: ${year}-${month}-${day} (${tz})`;
-};
-
 describe('serverMessagesEngine', () => {
   const createBasicMessages = (): UIChatMessage[] => [
     {
@@ -133,7 +123,6 @@ describe('serverMessagesEngine', () => {
     it('matches client-style stepContext and server planTodo output', async () => {
       const todos = { items, updatedAt: 'same' };
       const clientResult = await new MessagesEngine({
-        enableSystemDate: false,
         messages: createBasicMessages(),
         model: 'gpt-4',
         provider: 'openai',
@@ -167,9 +156,9 @@ describe('serverMessagesEngine', () => {
       });
 
       expect(Array.isArray(result)).toBe(true);
-      // 3 messages: system date + 2 original messages
-      expect(result.length).toBe(3);
-      expect(result[0]).toEqual({ content: getCurrentDateContent(), role: 'system' });
+      // The wall clock never reaches the prompt: no system message is added for it.
+      expect(result.length).toBe(2);
+      expect(result.some((msg) => msg.role === 'system')).toBe(false);
       result.forEach((msg) => {
         expect(msg).toHaveProperty('role');
         expect(msg).toHaveProperty('content');
@@ -191,7 +180,7 @@ describe('serverMessagesEngine', () => {
       });
 
       expect(result[0].role).toBe('system');
-      expect(result[0].content).toBe(systemRole + '\n\n' + getCurrentDateContent());
+      expect(result[0].content).toBe(systemRole);
     });
 
     it('renders the cloud-sandbox workspace placeholders to the ephemeral wording unless the builder supplies them', async () => {
@@ -340,9 +329,7 @@ describe('serverMessagesEngine', () => {
 
       expect(result[0].role).toBe('system');
       expect(result[0].content).toBe(
-        'You are a helpful assistant\n\n' +
-          getCurrentDateContent() +
-          '\n\nModel knowledge cutoff: 2024-06',
+        'You are a helpful assistant\n\nModel knowledge cutoff: 2024-06',
       );
     });
 
@@ -360,9 +347,7 @@ describe('serverMessagesEngine', () => {
 
       expect(result[0].role).toBe('system');
       expect(result[0].content).toBe(
-        'You are a helpful assistant\n\n' +
-          getCurrentDateContent() +
-          '\n\nCurrent model: Fable 5 (claude-fable-5)\nModel knowledge cutoff: 2026-01',
+        'You are a helpful assistant\n\nCurrent model: Fable 5 (claude-fable-5)\nModel knowledge cutoff: 2026-01',
       );
     });
 
@@ -373,8 +358,7 @@ describe('serverMessagesEngine', () => {
         provider: 'openai',
       });
 
-      // SystemDateProvider injects a system date message even with empty input
-      expect(result).toEqual([{ content: getCurrentDateContent(), role: 'system' }]);
+      expect(result).toEqual([]);
     });
 
     it('should include file URLs in server-side file context', async () => {
@@ -917,6 +901,34 @@ describe('serverMessagesEngine', () => {
 
       expect(result).toBeDefined();
       expect(Array.isArray(result)).toBe(true);
+    });
+  });
+
+  describe('inline visuals', () => {
+    const toolDiscoveryConfig = {
+      availableTools: [{ description: 'Draw a card', identifier: 'lobe-a2ui', name: 'Cards' }],
+    };
+    const systemOf = async (inlineVisuals?: boolean, model = 'gpt-6-luna') => {
+      const { messages } = await serverMessagesEngine({
+        inlineVisuals,
+        messages: createBasicMessages(),
+        model,
+        provider: 'openai',
+        toolDiscoveryConfig,
+      });
+      return (messages.find((message) => message.role === 'system')?.content as string) ?? '';
+    };
+
+    it('teaches the a2ui fence by default', async () => {
+      expect(await systemOf()).toContain('<inline_visuals>');
+    });
+
+    it('leaves the guide out when the run turns inline visuals off', async () => {
+      expect(await systemOf(false)).not.toContain('<inline_visuals>');
+    });
+
+    it('leaves the guide out for a model that failed the inline visuals evaluation', async () => {
+      expect(await systemOf(undefined, 'gpt-5.4-nano')).not.toContain('<inline_visuals>');
     });
   });
 

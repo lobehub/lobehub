@@ -1,17 +1,18 @@
-import { ActionIcon, Center, Flexbox } from '@lobehub/ui';
+import { ActionIcon, Center, Flexbox, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon, Settings2Icon } from 'lucide-react';
-import { memo, useCallback, useState } from 'react';
+import { memo, useState } from 'react';
 
+import { SkeletonBar } from '@/components/Skeleton';
 import ActionPopover from '@/features/ChatInput/ActionBar/components/ActionPopover';
-import { conversationSelectors, useConversationStore } from '@/features/Conversation';
+import { useModelLockTooltip } from '@/features/ChatInput/hooks/useModelLockTooltip';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import ControlsForm from '@/features/ModelSwitchPanel/components/ControlsForm';
 import { usePermission } from '@/hooks/usePermission';
-import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
+
+import { useCopilotModel } from './useCopilotModel';
 
 const styles = stylex.create({
   chevron: { color: cssVar.colorTextQuaternary },
@@ -19,7 +20,7 @@ const styles = stylex.create({
     overflow: 'hidden',
     maxWidth: '120px',
     fontSize: '12px',
-    lineHeight: 1,
+    lineHeight: 1.3,
     color: cssVar.colorTextSecondary,
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
@@ -27,6 +28,7 @@ const styles = stylex.create({
   trigger: {
     cursor: 'pointer',
     borderRadius: '6px',
+    fontSize: '12px',
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
     backgroundImage: 'none',
   },
@@ -35,13 +37,15 @@ const styles = stylex.create({
 const CopilotModelSelect = memo(() => {
   const { allowed: canEdit } = usePermission('edit_own_content');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const agentId = useConversationStore(conversationSelectors.agentId);
-
-  const [model, provider, updateAgentConfigById] = useAgentStore((s) => [
-    agentByIdSelectors.getAgentModelById(agentId)(s),
-    agentByIdSelectors.getAgentModelProviderById(agentId)(s),
-    s.updateAgentConfigById,
-  ]);
+  const {
+    canDisplayModel,
+    canSelectModel,
+    isModelLoading,
+    model,
+    provider,
+    selectionLockReason,
+    switchModel,
+  } = useCopilotModel();
 
   const enabledModel = useAiInfraStore(aiModelSelectors.getEnabledModelById(model, provider));
   // Reasoning-family params are hidden below (hideReasoningParams), so gate on
@@ -51,46 +55,54 @@ const CopilotModelSelect = memo(() => {
   );
 
   const displayName = enabledModel?.displayName || model;
+  const lockTooltip = useModelLockTooltip(displayName, selectionLockReason);
 
-  const handleModelChange = useCallback(
-    async (params: { model: string; provider: string }) => {
-      if (!canEdit) return;
+  if (!canDisplayModel)
+    return isModelLoading ? <SkeletonBar height={28} radius={6} width={96} /> : null;
 
-      await updateAgentConfigById(agentId, params);
-    },
-    [canEdit, agentId, updateAgentConfigById],
+  const trigger = (
+    <Center
+      horizontal
+      className={stylex.props(styles.trigger).className}
+      height={28}
+      paddingInline={6}
+      style={canSelectModel ? undefined : { cursor: 'not-allowed', opacity: 0.5 }}
+    >
+      <Flexbox horizontal align={'center'} gap={2}>
+        <span {...stylex.props(styles.name)}>{displayName}</span>
+        <ChevronDownIcon {...stylex.props(styles.chevron)} size="1em" />
+      </Flexbox>
+    </Center>
   );
 
   return (
     <Flexbox horizontal align={'center'}>
-      <ModelSwitchPanel
-        model={model}
-        openOnHover={false}
-        provider={provider}
-        onModelChange={handleModelChange}
-      >
-        <Center
-          horizontal
-          className={stylex.props(styles.trigger).className}
-          height={28}
-          paddingInline={6}
-          style={
-            canEdit ? undefined : { cursor: 'not-allowed', opacity: 0.5, pointerEvents: 'none' }
-          }
+      {canSelectModel ? (
+        <ModelSwitchPanel
+          model={model}
+          openOnHover={false}
+          provider={provider}
+          onModelChange={switchModel}
         >
-          <Flexbox horizontal align={'center'} gap={2}>
-            <span {...stylex.props(styles.name)}>{displayName}</span>
-            <ChevronDownIcon {...stylex.props(styles.chevron)} size={12} />
-          </Flexbox>
-        </Center>
-      </ModelSwitchPanel>
+          {trigger}
+        </ModelSwitchPanel>
+      ) : (
+        <Tooltip title={lockTooltip ?? displayName}>{trigger}</Tooltip>
+      )}
       {isModelHasExtendParams && (
         <ActionPopover
-          content={<ControlsForm hideReasoningParams disabled={!canEdit} />}
           minWidth={350}
           open={settingsOpen}
           placement={'topRight'}
           trigger={'click'}
+          content={
+            <ControlsForm
+              hideReasoningParams
+              disabled={!canEdit}
+              model={model}
+              provider={provider}
+            />
+          }
           onOpenChange={(open) => {
             if (!canEdit) return;
 

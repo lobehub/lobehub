@@ -9,11 +9,12 @@ import { useTranslation } from 'react-i18next';
 
 import { useChatStore } from '@/store/chat';
 import { useNotebookStore } from '@/store/notebook';
+import { densityTokens } from '@/styles/density.stylex';
 
 const styles = stylex.create({
   container: {
     cursor: 'pointer',
-    padding: '12px',
+    padding: densityTokens['--lobe-density-content-gap'],
     borderRadius: '8px',
     backgroundColor: { 'default': cssVar.colorFillTertiary, ':hover': cssVar.colorFillSecondary },
     backgroundImage: { 'default': 'none', ':hover': 'none' },
@@ -64,7 +65,7 @@ const DocumentItem = memo<DocumentItemProps>(({ document, topicId }) => {
       gap={8}
       onClick={handleClick}
     >
-      <FileTextIcon size={16} />
+      <FileTextIcon size="1em" />
       <Flexbox gap={4} style={{ flex: 1, minWidth: 0 }}>
         <Flexbox horizontal align={'center'} distribution={'space-between'}>
           <Text ellipsis className={stylex.props(styles.title).className}>

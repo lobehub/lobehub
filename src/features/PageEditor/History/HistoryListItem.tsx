@@ -10,8 +10,12 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useAuthorInfo } from '@/business/client/hooks/useAuthorInfo';
+import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
+import MemberProfilePopup from '@/features/MemberProfileCard/MemberProfilePopup';
 import { useEventCallback } from '@/hooks/useEventCallback';
 import type { DocumentHistorySaveSource } from '@/server/routers/lambda/_schema/documentHistory';
+import { useDensity } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { formatHistoryAbsoluteTime, formatHistoryRowTime } from './formatHistoryDate';
 import { historyItemSelectors, useHistoryItemsStore } from './HistoryItemsProvider';
@@ -30,7 +34,7 @@ const styles = stylex.create({
   description: {
     overflow: 'hidden',
     fontSize: '12px',
-    lineHeight: 1.2,
+    lineHeight: 1.3,
     color: cssVar.colorTextTertiary,
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
@@ -64,8 +68,8 @@ const styles = stylex.create({
     display: 'flex',
     gap: '8px',
     alignItems: 'center',
-    paddingBlock: '8px',
-    paddingInline: '16px',
+    paddingBlock: densityTokens['--lobe-density-space-sm'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     transition: `background ${cssVar.motionDurationMid} ${cssVar.motionEaseInOut}`,
     backgroundColor: {
       'default': null,
@@ -94,7 +98,10 @@ const styles = stylex.create({
     lineHeight: 1,
     color: cssVar.colorText,
   },
-  rowTimeCurrent: { fontSize: '14px', color: cssVar.colorPrimary },
+  rowTimeCurrent: {
+    fontSize: densityTokens['--lobe-density-font-size'],
+    color: cssVar.colorPrimary,
+  },
   // The source tag steps aside for the row's actions on hover / focus.
   sourceTag: {
     flexShrink: 0,
@@ -119,6 +126,9 @@ export const HistoryListItem = memo<HistoryListItemProps>(({ historyId, onCompar
   const item = useHistoryItemsStore(historyItemSelectors.itemById(historyId));
   const isRestoring = useHistoryItemsStore(historyItemSelectors.isRestoring(historyId));
   const authorInfo = useAuthorInfo(item?.userId);
+  const { compact } = useDensity();
+  const actionSize = { blockSize: compact ? 24 : 26, borderRadius: '50%', size: 14 };
+  useFetchWorkspaceMembers({ enabled: !!item?.userId });
 
   const handleCompare = useEventCallback(() => {
     onCompare(historyId);
@@ -149,7 +159,14 @@ export const HistoryListItem = memo<HistoryListItemProps>(({ historyId, onCompar
           </span>
         </Tooltip>
         <span {...stylex.props(styles.description)}>
-          {authorInfo?.fullName ? `${authorInfo.fullName} · ` : ''}
+          {authorInfo?.fullName && (
+            <>
+              <MemberProfilePopup placement={'left'} userId={item.userId}>
+                {authorInfo.fullName}
+              </MemberProfilePopup>
+              {' · '}
+            </>
+          )}
           {dayjs(item.savedAt).fromNow()}
         </span>
       </Flexbox>
@@ -186,14 +203,14 @@ export const HistoryListItem = memo<HistoryListItemProps>(({ historyId, onCompar
           >
             <ActionIcon
               icon={ArrowLeftRightIcon}
-              size={{ blockSize: 26, borderRadius: '50%', size: 14 }}
+              size={actionSize}
               title={t('pageEditor.history.compare', { ns: 'file' })}
               onClick={handleCompare}
             />
             <ActionIcon
               icon={RotateCcwIcon}
               loading={isRestoring}
-              size={{ blockSize: 26, borderRadius: '50%', size: 14 }}
+              size={actionSize}
               title={t('pageEditor.history.restore', { ns: 'file' })}
               onClick={handleRestore}
             />

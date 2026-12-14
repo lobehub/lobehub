@@ -1,4 +1,5 @@
 import { chmod, mkdir, rename, symlink, unlink, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import { app } from 'electron';
@@ -39,6 +40,29 @@ export function resolveCliScript(): string {
 }
 
 /**
+ * The `@lydell/node-pty` this app ships (inside `app.asar`, native parts
+ * unpacked). The embedded CLI sits outside that tree and cannot resolve it on
+ * its own, so a PTY session would fail without this path.
+ */
+export const resolveAppPtyModule = (): string | undefined => {
+  try {
+    return createRequire(path.join(app.getAppPath(), 'package.json')).resolve('@lydell/node-pty');
+  } catch (error) {
+    logger.warn(
+      `node-pty not resolvable, the embedded CLI runs without a PTY: ${(error as Error).message}`,
+    );
+    return undefined;
+  }
+};
+
+/**
+ * Env var the CLI reads to load node-pty from {@link resolveAppPtyModule}:
+ * `lh term` starts its host from the wrapper, outside any app-spawned process
+ * that could hand the path over.
+ */
+export const NODE_PTY_PATH_ENV = 'LOBEHUB_NODE_PTY_PATH';
+
+/**
  * Get the user-writable bin directory for CLI wrapper.
  */
 export function getCliWrapperDir(): string {
@@ -55,6 +79,7 @@ export async function generateCliWrapper(): Promise<void> {
   const electronBin = resolveElectronBinary();
   const cliScript = resolveCliScript();
   const wrapperDir = getCliWrapperDir();
+  const ptyModule = resolveAppPtyModule();
 
   await mkdir(wrapperDir, { recursive: true });
 
@@ -62,6 +87,7 @@ export async function generateCliWrapper(): Promise<void> {
     const content = [
       '@echo off',
       'set ELECTRON_RUN_AS_NODE=1',
+      ...(ptyModule ? [`set "${NODE_PTY_PATH_ENV}=${ptyModule}"`] : []),
       `"${electronBin}" "${cliScript}" %*`,
     ].join('\r\n');
 
@@ -77,6 +103,12 @@ export async function generateCliWrapper(): Promise<void> {
   } else {
     const content = [
       '#!/bin/sh',
+      ...(ptyModule
+        ? [
+            `${NODE_PTY_PATH_ENV}='${ptyModule.replaceAll("'", `'\\''`)}'`,
+            `export ${NODE_PTY_PATH_ENV}`,
+          ]
+        : []),
       `ELECTRON_RUN_AS_NODE=1 exec "${electronBin}" "${cliScript}" "$@"`,
     ].join('\n');
 

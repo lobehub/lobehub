@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { usePortalDocumentTitleState } from './titleContext';
 
 const styles = stylex.create({
-  root: { minWidth: '0' },
+  root: { minWidth: '0', fontSize: '13px' },
   separator: { flexShrink: 0, color: cssVar.colorTextQuaternary },
   title: { fontSize: '13px', fontWeight: 600 },
   crumbButton: {
@@ -70,7 +70,7 @@ const Header = memo<HeaderProps>(({ onOpenDocumentsIndex }) => {
           {t('menu.allPages', { ns: 'file' })}
         </Text>
       )}
-      <Icon className={stylex.props(styles.separator).className} icon={ChevronRight} size={14} />
+      <Icon className={stylex.props(styles.separator).className} icon={ChevronRight} />
       {/* Display only — renaming goes through the `…` menu's dialog. */}
       <Text
         className={stylex.props(styles.title).className}

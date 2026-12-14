@@ -3,6 +3,12 @@ import { z } from 'zod';
 import { MemoryTypeSchema } from './common';
 
 /**
+ * Experience extraction is retired, so these shapes never come out of the extraction pipeline.
+ * They stay because the `addExperienceMemory` tool and the REST route still accept them, and
+ * `user_memories_experiences` rows stay readable.
+ */
+
+/**
  * Experience-specific fields
  */
 export const WithExperienceSchema = z.object({
@@ -48,17 +54,5 @@ export const ExperienceMemoryItemSchema = z.object({
   withExperience: WithExperienceSchema,
 });
 
-/**
- * Experience memory extraction result
- */
-export const ExperienceMemorySchema = z.object({
-  memories: z
-    .array(ExperienceMemoryItemSchema)
-    .describe(
-      'Array of extracted experience memory items, could be empty if decided no relevant experience to extract',
-    ),
-});
-
 export type WithExperience = z.infer<typeof WithExperienceSchema>;
 export type ExperienceMemoryItem = z.infer<typeof ExperienceMemoryItemSchema>;
-export type ExperienceMemory = z.infer<typeof ExperienceMemorySchema>;

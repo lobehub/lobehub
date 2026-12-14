@@ -1,3 +1,4 @@
+import { getCliConnectorById } from '@lobechat/const';
 import { type AgentPluginEntry, parsePluginEntry } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 import { useEffect, useRef } from 'react';
@@ -62,6 +63,14 @@ export interface StalePluginCleanupInput {
 }
 
 /**
+ * Whether an entry names a known tool. A CLI connector (Feishu) is always known:
+ * its entry is the agent's switch for a personal connection that no workspace
+ * catalog lists, so it must survive the cleanup even while disconnected.
+ */
+const isKnownIdentifier = (validIdentifiers: ReadonlySet<string>, identifier: string) =>
+  validIdentifiers.has(identifier) || !!getCliConnectorById(identifier);
+
+/**
  * Whether the automatic cleanup may touch this agent's plugins at all. The
  * permission inputs matter as much as the staleness ones (automatic corrections
  * must not trigger phantom save-error toasts): this cleanup is automatic, so in
@@ -102,7 +111,7 @@ export const resolveUnresolvedPluginIds = (input: StalePluginCleanupInput): stri
   const unresolved = new Set<string>();
   for (const entry of input.plugins ?? []) {
     const { identifier } = parsePluginEntry(entry);
-    if (!input.validIdentifiers.has(identifier)) unresolved.add(identifier);
+    if (!isKnownIdentifier(input.validIdentifiers, identifier)) unresolved.add(identifier);
   }
   return [...unresolved];
 };
@@ -134,7 +143,7 @@ export const resolveStalePluginCleanup = (
   const rawPlugins = input.plugins ?? [];
   const isRemoved = (entry: AgentPluginEntry) => {
     const { identifier } = parsePluginEntry(entry);
-    return notSkill.has(identifier) && !input.validIdentifiers.has(identifier);
+    return notSkill.has(identifier) && !isKnownIdentifier(input.validIdentifiers, identifier);
   };
 
   if (!rawPlugins.some(isRemoved)) return null;

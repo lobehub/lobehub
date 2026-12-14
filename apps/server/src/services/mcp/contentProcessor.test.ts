@@ -39,8 +39,6 @@ describe('contentProcessor', () => {
       ];
       const result = contentBlocksToString(blocks);
       expect(result).toBe('![](https://example.com/f/abc-123)');
-      // Ensure no double URL prefix
-      expect(result).not.toContain('https://example.com/https://example.com');
     });
 
     it('should convert audio content with full URL without double prefix', () => {
@@ -53,7 +51,6 @@ describe('contentProcessor', () => {
       ];
       const result = contentBlocksToString(blocks);
       expect(result).toBe('<resource type="audio" url="https://example.com/f/audio-123" />');
-      expect(result).not.toContain('https://example.com/https://example.com');
     });
 
     it('should join multiple content blocks with double newlines', () => {
@@ -76,6 +73,23 @@ describe('contentProcessor', () => {
       const result = contentBlocksToString(blocks);
       expect(result).toBe(
         '<resource type="resource">{"uri":"file:///test.txt","text":"content","mimeType":"text/plain"}</resource>',
+      );
+    });
+
+    it('should keep a resource link without its metadata and icons', () => {
+      const blocks: ToolCallContent[] = [
+        {
+          _meta: { view: 'only' },
+          description: 'Weekly numbers',
+          icons: [{ src: 'https://example.com/csv.svg' }],
+          name: 'report.csv',
+          title: 'Report',
+          type: 'resource_link',
+          uri: 'https://example.com/report.csv',
+        },
+      ];
+      expect(contentBlocksToString(blocks)).toBe(
+        '<resource type="resource_link">{"description":"Weekly numbers","name":"report.csv","title":"Report","uri":"https://example.com/report.csv"}</resource>',
       );
     });
 
@@ -308,8 +322,6 @@ describe('contentProcessor', () => {
       const str = contentBlocksToString(processed);
 
       expect(str).toBe('Here is the screenshot:\n\n![](https://myapp.com/f/img-uuid)');
-      // The critical assertion: no double URL prefix
-      expect(str).not.toContain('https://myapp.com/https://myapp.com');
     });
   });
 });

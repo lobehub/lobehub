@@ -5,6 +5,7 @@ import {
   type TaskCompletedWindow,
 } from '@lobechat/builtin-tool-task';
 import {
+  TASK_CALENDAR_MAX_RANGE_DAYS,
   TASK_LIST_FILTER_CONTENT_MAX_LENGTH,
   TASK_LIST_FILTER_DATE_OPERATORS,
   TASK_LIST_FILTER_DATE_WINDOWS,
@@ -27,6 +28,22 @@ const filterDate = z.object({
 
 const filterId = z.string().min(1).max(255);
 
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Longest elapsed span of a calendar window. The grid is bounded in local days,
+ * and a grid that crosses a daylight-saving rollback lasts one hour longer than
+ * that many 24-hour days, so the bound allows that hour.
+ */
+const CALENDAR_WINDOW_MAX_MS = (TASK_CALENDAR_MAX_RANGE_DAYS * 24 + 1) * HOUR_MS;
+
+/** A forward `[from, to)` window no longer than the Tasks calendar's month grid. */
+const calendarWindow = z
+  .object({ from: z.coerce.date(), to: z.coerce.date() })
+  .refine(({ from, to }) => to > from && to.getTime() - from.getTime() <= CALENDAR_WINDOW_MAX_MS, {
+    message: `the window must run forward and span at most ${TASK_CALENDAR_MAX_RANGE_DAYS} days`,
+  });
+
 /**
  * The Tasks page filter (`TaskListFilter` in `@lobechat/types`). Ids may hold
  * `TASK_LIST_FILTER_NONE` for "no agent / member / project"; a creator is
@@ -40,6 +57,8 @@ export const taskListFilterSchema = z.object({
   content: z.string().trim().max(TASK_LIST_FILTER_CONTENT_MAX_LENGTH).optional(),
   createdAt: filterDate.optional(),
   creator: filterSet(filterId.refine((id) => id !== TASK_LIST_FILTER_NONE)).optional(),
+  // Label or label-group ids; `TASK_LIST_FILTER_NONE` = no labels.
+  label: filterSet(filterId).optional(),
   priority: filterSet(z.number().int().min(0).max(4)).optional(),
   project: filterSet(filterId).optional(),
   status: filterSet(z.enum(TASK_STATUSES)).optional(),
@@ -62,7 +81,9 @@ export const listSchema = z.object({
   filter: taskListFilterSchema.optional(),
   // Archived tasks are user-closed; lists leave them out unless asked.
   includeArchived: z.boolean().optional(),
-  limit: z.number().min(1).max(100).default(50),
+  // Up to 500: the Tasks list view walks the whole list page by page, and
+  // every page is a sequential round trip (refresh after each edit included).
+  limit: z.number().min(1).max(500).default(50),
   offset: z.number().min(0).default(0),
   // Which timestamp orders the page, newest first. Defaults to creation time.
   orderBy: z.enum(['createdAt', 'updatedAt']).optional(),
@@ -70,6 +91,13 @@ export const listSchema = z.object({
   parentTaskId: z.string().trim().min(1).nullish(),
   priorities: z.array(z.number().min(0).max(4)).max(5).optional(),
   projectId: z.string().optional(),
+  // Attach each row's latest N runs (`recentRuns`) and whether an unresolved
+  // urgent brief holds its automation back (`awaitingHuman`). Opt-in: only the
+  // scheduled tasks table reads them, and they cost two extra queries.
+  recentRuns: z.number().int().min(1).max(10).optional(),
+  // Attach each row's runs started in `[from, to)` (`rangeRuns`), for the Tasks
+  // calendar. Bounded to one month grid so a page cannot ask for its history.
+  runsBetween: calendarWindow.optional(),
   // "My tasks" narrowing: 'assigned' → tasks whose member assignee is the
   // caller, 'created' → tasks the caller created. Always resolved against
   // `ctx.userId` so the endpoint never filters by an arbitrary member.
@@ -88,12 +116,14 @@ export const groupListSchema = z
     completedWithin: z.enum(TASK_COMPLETED_WINDOWS).optional(),
     excludeStatuses: z.array(z.enum(TASK_STATUSES)).max(10).optional(),
     filter: taskListFilterSchema.optional(),
-    groupBy: z.enum(['agent', 'assignee', 'member', 'priority']).optional(),
+    groupBy: z.enum(['agent', 'assignee', 'label', 'member', 'priority', 'project']).optional(),
     groups: z
       .array(
         z.object({
           key: z.string(),
-          limit: z.number().min(1).max(100).default(50),
+          // Up to 500: the Tasks list view walks the whole list page by page, and
+          // every page is a sequential round trip (refresh after each edit included).
+          limit: z.number().min(1).max(500).default(50),
           offset: z.number().min(0).default(0),
           statuses: z.array(z.string()).min(1).max(10),
         }),
@@ -102,6 +132,8 @@ export const groupListSchema = z
       .max(10)
       .optional(),
     includeArchived: z.boolean().optional(),
+    // The label group whose labels are the columns when `groupBy` is 'label'.
+    labelGroupId: z.string().min(1).max(64).optional(),
     parentIdentifier: z.string().trim().min(1).optional(),
     parentTaskId: z.string().trim().min(1).nullish(),
     projectId: z.string().optional(),
@@ -112,6 +144,9 @@ export const groupListSchema = z
   })
   .refine(({ groupBy, groups }) => Boolean(groupBy) !== Boolean(groups), {
     message: 'Provide either groups or groupBy',
+  })
+  .refine(({ groupBy, labelGroupId }) => groupBy !== 'label' || Boolean(labelGroupId), {
+    message: 'Grouping by label requires labelGroupId',
   });
 
 /** The model's `closedAfter` cut for a `completedWithin` window. */

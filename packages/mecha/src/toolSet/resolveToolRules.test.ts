@@ -74,10 +74,30 @@ describe('resolveToolRules', () => {
     expect(resolved.allowExplicitActivation).toBe(true);
     expect(resolved.rules['my-plugin']).toBe(true);
     expect(resolved.rules['scope-plugin']).toBe(true);
-    expect(resolved.rules['lobe-agent']).toBe(true);
+    expect(resolved.rules['lobe-activator']).toBe(true);
+    expect(resolved.rules['lobe-agent']).toBeUndefined();
+    expect(resolved.rules['lobe-skill-store']).toBeUndefined();
     for (const id of groupSupervisorToolIds) {
       expect(resolved.rules[id]).toBe(true);
       expect(resolved.defaultToolIds).toContain(id);
+    }
+  });
+
+  it('walls off pinned group orchestration tools unless the run is the verified supervisor', () => {
+    const pinned = { chatConfig: {}, plugins: [...groupSupervisorToolIds] };
+
+    const denied = resolveToolRules(request({ agent: pinned, isGroupSupervisor: false }));
+    for (const id of groupSupervisorToolIds) {
+      expect(denied.excludedIdentifiers.has(id)).toBe(true);
+      expect(denied.defaultToolIds).not.toContain(id);
+    }
+
+    for (const isGroupSupervisor of [true, undefined]) {
+      const kept = resolveToolRules(request({ agent: pinned, isGroupSupervisor }));
+      for (const id of groupSupervisorToolIds) {
+        expect(kept.excludedIdentifiers.has(id)).toBe(false);
+        expect(kept.rules[id]).toBe(true);
+      }
     }
   });
 
@@ -130,7 +150,7 @@ describe('resolveToolRules', () => {
       }),
     );
     expect(noGateway.rules['lobe-remote-device']).toBe(false);
-    expect(noGateway.excludedIdentifiers).toEqual(new Set());
+    expect(noGateway.excludedIdentifiers.has('lobe-remote-device')).toBe(true);
 
     const open = resolveToolRules(
       request({
@@ -161,9 +181,10 @@ describe('resolveToolRules', () => {
         executionTarget: 'none',
       }),
     );
-    expect(denied.excludedIdentifiers).toEqual(
-      new Set([
+    expect([...denied.excludedIdentifiers]).toEqual(
+      expect.arrayContaining([
         'my-plugin',
+        'lobe-mcp-events',
         'lobe-local-system',
         'lobe-remote-device',
         'lobe-browser',

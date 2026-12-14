@@ -34,9 +34,7 @@ const PanelBody = memo<{ state: DocumentCommentsState }>(({ state }) => {
     focus,
     gutterThreads,
     handleCreate,
-    handlePinnedRootUpdate,
     handleReplyFocusMissing,
-    handleUpdate,
     isAnchoredInitialError,
     isAnchoredLoading,
     isAnchoredRetrying,
@@ -45,9 +43,6 @@ const PanelBody = memo<{ state: DocumentCommentsState }>(({ state }) => {
     refresh,
     refreshPinned,
     reloadAnchored,
-    updatePinnedReplyCount,
-    updateReplyCount,
-    updateSummaryTotal,
   } = state;
   const { selectedRootId, selectRoot } = useCommentAnchors();
   const { allowed: canComment } = usePermission('create_content');
@@ -150,9 +145,6 @@ const PanelBody = memo<{ state: DocumentCommentsState }>(({ state }) => {
               root={pinnedThreadInGutter.root}
               onFocusMissing={handleReplyFocusMissing}
               onMutated={refreshPinned}
-              onReplyCountChange={updatePinnedReplyCount}
-              onRootUpdate={handlePinnedRootUpdate}
-              onSummaryChange={updateSummaryTotal}
             />,
           )}
         {gutterThreads.map(({ replyCount, root }) =>
@@ -167,9 +159,6 @@ const PanelBody = memo<{ state: DocumentCommentsState }>(({ state }) => {
               root={root}
               onFocusMissing={handleReplyFocusMissing}
               onMutated={refresh}
-              onReplyCountChange={updateReplyCount}
-              onRootUpdate={handleUpdate}
-              onSummaryChange={updateSummaryTotal}
             />,
           ),
         )}

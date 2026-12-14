@@ -354,7 +354,7 @@ describe('getServerDefaultHeterogeneousModels', () => {
             {
               abilities: { functionCall: true },
               enabled: true,
-              id: 'lobehub-onboarding-v1',
+              id: 'hidden-chat-model',
               type: 'chat',
               visible: false,
             },
@@ -599,7 +599,7 @@ describe('resolveServerDefaultHeterogeneousModel', () => {
             {
               abilities: { functionCall: true },
               enabled: true,
-              id: 'lobehub-onboarding-v1',
+              id: 'hidden-chat-model',
               type: 'chat',
               visible: false,
             },
@@ -608,12 +608,12 @@ describe('resolveServerDefaultHeterogeneousModel', () => {
       },
     });
 
-    await expect(resolveServerModel('lobehub', 'lobehub-onboarding-v1')).resolves.toEqual({
-      model: 'lobehub-onboarding-v1',
+    await expect(resolveServerModel('lobehub', 'hidden-chat-model')).resolves.toEqual({
+      model: 'hidden-chat-model',
       provider: 'lobehub',
     });
     await expect(
-      resolveServerDefaultHeterogeneousModel('claude-code', 'lobehub-onboarding-v1'),
+      resolveServerDefaultHeterogeneousModel('claude-code', 'hidden-chat-model'),
     ).rejects.toThrow('not compatible with this heterogeneous agent');
   });
 
@@ -747,11 +747,12 @@ describe('initModelRuntimeWithUserPayload method', () => {
       expect(runtime['_runtime']).toBeInstanceOf(LobeMoonshotAI);
     });
 
-    it('Qwen AI provider: with apikey', async () => {
+    it('Qwen AI provider: with apikey and default endpoint', async () => {
       const jwtPayload: ClientSecretPayload = { apiKey: 'user-qwen-key' };
       const runtime = await initModelRuntimeWithUserPayload(ModelProvider.Qwen, jwtPayload);
       expect(runtime).toBeInstanceOf(ModelRuntime);
       expect(runtime['_runtime']).toBeInstanceOf(LobeQwenAI);
+      expect(runtime['_runtime'].baseURL).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1');
     });
 
     it('Vertex AI provider: with service account json', async () => {
@@ -1023,16 +1024,6 @@ describe('initModelRuntimeWithUserPayload method', () => {
 
       // 假设 LobeQwenAI 是 Qwen 提供者的实现类
       expect(runtime['_runtime']).toBeInstanceOf(LobeQwenAI);
-    });
-
-    it('Qwen AI provider: without endpoint', async () => {
-      const jwtPayload: ClientSecretPayload = { apiKey: 'user-qwen-key' };
-      const runtime = await initModelRuntimeWithUserPayload(ModelProvider.Qwen, jwtPayload);
-
-      // 假设 LobeQwenAI 是 Qwen 提供者的实现类
-      expect(runtime['_runtime']).toBeInstanceOf(LobeQwenAI);
-      // endpoint 不存在，应返回 DEFAULT_BASE_URL
-      expect(runtime['_runtime'].baseURL).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1');
     });
 
     it('Bedrock AI provider: without apikey', async () => {

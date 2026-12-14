@@ -4,6 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AiAgentService } from '../index';
 
+const blueToolResumeInput = (): NonNullable<
+  Parameters<AiAgentService['execAgent']>[0]['resumeToolResult']
+> => ({
+  content: 'blue',
+  parentMessageId: 'tool-msg-1',
+  toolCallId: 'call_ask',
+});
+
 const {
   mockControlToolResult,
   mockCreateOperation,
@@ -106,11 +114,12 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       appendRunningOperationChild: vi.fn().mockResolvedValue(true),
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
       tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
-      findById: vi.fn().mockResolvedValue(null),
+      findById: vi.fn(async (id: string) => ({ id, metadata: {} })),
       updateMetadata: vi.fn(),
     };
   }),
@@ -145,6 +154,7 @@ vi.mock('@/database/models/userMemory/persona', () => ({
 vi.mock('@/server/services/agentRuntime', () => ({
   AgentRuntimeService: vi.fn().mockImplementation(function () {
     return {
+      acceptsArtboardWorks: vi.fn().mockResolvedValue(false),
       acceptsFileWorks: vi.fn().mockResolvedValue(false),
       acceptsMemberRuntimeEnd: vi.fn().mockResolvedValue(false),
       getLlmExecutor: vi.fn().mockResolvedValue(undefined),
@@ -556,11 +566,7 @@ describe('AiAgentService.execAgent - resumeToolResult', () => {
   it('does not persist pluginState when omitted', async () => {
     await service.execAgent({
       ...baseParams,
-      resumeToolResult: {
-        content: 'blue',
-        parentMessageId: 'tool-msg-1',
-        toolCallId: 'call_ask',
-      },
+      resumeToolResult: blueToolResumeInput(),
     });
 
     expect(mockResolveHumanApproval).toHaveBeenCalledWith(
@@ -576,11 +582,7 @@ describe('AiAgentService.execAgent - resumeToolResult', () => {
       await expect(
         service.execAgent({
           ...baseParams,
-          resumeToolResult: {
-            content: 'blue',
-            parentMessageId: 'tool-msg-1',
-            toolCallId: 'call_ask',
-          },
+          resumeToolResult: blueToolResumeInput(),
         }),
       ).rejects.toThrow(/role='tool'/);
     });
@@ -591,11 +593,7 @@ describe('AiAgentService.execAgent - resumeToolResult', () => {
       await expect(
         service.execAgent({
           ...baseParams,
-          resumeToolResult: {
-            content: 'blue',
-            parentMessageId: 'tool-msg-1',
-            toolCallId: 'call_ask',
-          },
+          resumeToolResult: blueToolResumeInput(),
         }),
       ).rejects.toThrow(/toolCallId mismatch/);
     });
@@ -606,11 +604,7 @@ describe('AiAgentService.execAgent - resumeToolResult', () => {
       await expect(
         service.execAgent({
           ...baseParams,
-          resumeToolResult: {
-            content: 'blue',
-            parentMessageId: 'tool-msg-1',
-            toolCallId: 'call_ask',
-          },
+          resumeToolResult: blueToolResumeInput(),
         }),
       ).rejects.toThrow(/no plugin row/);
     });

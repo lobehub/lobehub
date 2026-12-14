@@ -1,37 +1,68 @@
+import { isDesktopOidcClient } from '@lobechat/const';
 import debug from 'debug';
 import { interactionPolicy } from 'oidc-provider';
 
-const { base } = interactionPolicy; // Import Check and base
+import { needsWebSessionLogin } from './acceptanceReview';
+
+const { base, Check } = interactionPolicy;
 const log = debug('lobe-oidc:interaction-policy');
 
 /**
- * Create custom interaction policy
+ * Whether a desktop app's authorization still needs the user to confirm it in the browser.
+ *
+ * A desktop app receives its code through the shared `/oidc/callback/desktop` handoff rather than
+ * a redirect only it can receive, so nothing on the server tells the app that started the
+ * authorization apart from any other caller. The user's confirmation is what ties the sign-in to
+ * them: every authorization for a desktop client goes through the login or consent page at least
+ * once, the way oidc-provider already treats native clients, instead of finishing silently on an
+ * earlier grant.
  */
+export const needsDesktopConfirmation = (
+  clientId: string | undefined,
+  result: { consent?: unknown; login?: unknown } | undefined,
+) => isDesktopOidcClient(clientId) && !result?.login && !result?.consent;
+
 export const createInteractionPolicy = () => {
-  log('Creating custom interaction policy');
   const policy = base();
-
-  log('Base policy details: %O', {
-    promptNames: Array.from(policy.keys()),
-    size: policy.length,
-  });
-
   const loginPrompt = policy.get('login');
-  log('Accessing login prompt from policy: %O', !!loginPrompt);
+  const consentPrompt = policy.get('consent');
 
-  if (loginPrompt) {
-    log('Login prompt details: %O', {
-      checks: Array.from(loginPrompt.checks.keys()),
-      name: loginPrompt.name,
-      requestable: loginPrompt.requestable,
-    });
-  } else {
-    console.warn(
-      "Could not find 'login' prompt in the base policy. Custom session check not applied.",
+  if (consentPrompt) {
+    consentPrompt.checks.add(
+      new Check(
+        'desktop_client_prompt',
+        'desktop clients require End-User interaction',
+        'interaction_required',
+        (ctx) =>
+          needsDesktopConfirmation(ctx.oidc.client?.clientId, ctx.oidc.result)
+            ? Check.REQUEST_PROMPT
+            : Check.NO_NEED_TO_PROMPT,
+      ),
     );
-    log('WARNING: login prompt not found in base policy');
+  } else {
+    console.warn("Could not find 'consent' prompt in the base policy.");
+    log('WARNING: consent prompt not found in base policy');
   }
 
-  log('Custom interaction policy created successfully');
+  if (!loginPrompt) {
+    console.warn("Could not find 'login' prompt in the base policy.");
+    log('WARNING: login prompt not found in base policy');
+    return policy;
+  }
+
+  loginPrompt.checks.add(
+    // The error must be given here: the prompt fills in `login_required` only for checks passed to
+    // its constructor, so a check added later would answer `prompt=none` with `interaction_required`.
+    new Check(
+      'web_session_login',
+      'the web session decides who signs in',
+      'login_required',
+      (ctx) =>
+        needsWebSessionLogin(ctx.oidc.client?.clientId, Boolean(ctx.oidc.result?.login))
+          ? Check.REQUEST_PROMPT
+          : Check.NO_NEED_TO_PROMPT,
+    ),
+  );
+
   return policy;
 };

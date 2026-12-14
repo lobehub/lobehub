@@ -1,4 +1,4 @@
-import type { TaskAutomationMode, TaskStatus } from '@lobechat/types';
+import type { TaskAutomationMode, TaskChannelDeliveryInput, TaskStatus } from '@lobechat/types';
 
 export const TaskApiName = {
   /** Add a comment to a task */
@@ -40,6 +40,9 @@ export const TaskApiName = {
   /** Configure (or clear) the delivery-acceptance (verify) gate of a task */
   setTaskVerify: 'setTaskVerify',
 
+  /** Report that the current automation tick had nothing to do */
+  skipTaskRun: 'skipTaskRun',
+
   /** Update a task comment */
   updateTaskComment: 'updateTaskComment',
 
@@ -59,6 +62,8 @@ export interface CreateTaskParams {
   /** Workspace member (user id) who owns the task outcome; coexists with `assigneeAgentId` (the executing agent). */
   assigneeUserId?: string;
   instruction: string;
+  /** Existing task label names to attach; unknown names fail, nothing is created. */
+  labels?: string[];
   /** Model the task runs with; omitted pins the assignee agent's current model. */
   model?: string;
   name: string;
@@ -144,6 +149,8 @@ export interface CreateTasksState {
 
 export interface ListTasksParams {
   assigneeAgentId?: string;
+  /** Label or label group names; matches tasks carrying any of them. */
+  labels?: string[];
   limit?: number;
   offset?: number;
   parentIdentifier?: string;
@@ -224,6 +231,8 @@ export interface DeleteTaskCommentState {
 
 export interface EditTaskParams {
   addDependencies?: string[];
+  /** Existing label names to add; a grouped label replaces its sibling. */
+  addLabels?: string[];
   assigneeAgentId?: string | null;
   /** Workspace member (user id) to assign the task to; `null` clears the human assignee. */
   assigneeUserId?: string | null;
@@ -238,6 +247,7 @@ export interface EditTaskParams {
   /** Provider for the task model; `null` clears it. */
   provider?: string | null;
   removeDependencies?: string[];
+  removeLabels?: string[];
 }
 
 export interface EditTaskState {
@@ -298,11 +308,18 @@ export interface RunTasksState {
 export interface SetTaskScheduleParams {
   /** Switch automation mode. Pass null to disable automation entirely. */
   automationMode?: TaskAutomationMode | null;
+  /**
+   * Where each run's answer is also posted: `{}` = where the caller is answering now, otherwise
+   * `channelId` (+ `threadId`). Pass null to stop posting.
+   */
+  channelDelivery?: TaskChannelDeliveryInput | null;
   /** Periodic execution interval in seconds (heartbeat mode). Pass 0 to clear. */
   heartbeatInterval?: number;
   identifier: string;
   /** Cap on the number of scheduled executions; null = unlimited. */
   maxExecutions?: number | null;
+  /** Whether a successful scheduled run notifies the owner (default true). Failures always notify. */
+  notifyOnSuccess?: boolean;
   /** Cron expression for scheduled mode. Pass null to clear. */
   schedulePattern?: string | null;
   /** IANA timezone for the cron expression. Pass null to clear. */
@@ -337,6 +354,17 @@ export interface SetTaskVerifyParams {
 export interface SetTaskVerifyState {
   enabled?: boolean | null;
   identifier: string;
+  success: boolean;
+  taskId?: string;
+}
+
+// ==================== skipTaskRun ====================
+
+/** No parameters: it always reports on the run that calls it. */
+export type SkipTaskRunParams = Record<string, never>;
+
+export interface SkipTaskRunState {
+  identifier?: string;
   success: boolean;
   taskId?: string;
 }

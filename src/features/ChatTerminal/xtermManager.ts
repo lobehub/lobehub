@@ -25,6 +25,7 @@ interface TermInstance {
 
 type ExitListener = (sessionId: string, exitCode: number) => void;
 type PaneNavListener = (sessionId: string, direction: -1 | 1) => void;
+type ResizeListener = (sessionId: string, cols: number, rows: number) => void;
 
 /**
  * How one session's terminal talks to its shell.
@@ -51,6 +52,7 @@ class XtermManager {
   private instances = new Map<string, TermInstance>();
   private exitListeners = new Set<ExitListener>();
   private paneNavListeners = new Set<PaneNavListener>();
+  private resizeListeners = new Set<ResizeListener>();
   private ipcBound = false;
   private webglUnavailable = false;
   /** Per-session overrides; absent means the local Electron sink below. */
@@ -117,6 +119,23 @@ class XtermManager {
     return () => this.exitListeners.delete(listener);
   }
 
+  /** A session's grid changed size (after a fit), e.g. for a cols×rows readout. */
+  onSessionResize(listener: ResizeListener) {
+    this.resizeListeners.add(listener);
+    return () => this.resizeListeners.delete(listener);
+  }
+
+  /** The session's current grid, or `undefined` before it is created. */
+  getSize(sessionId: string): { cols: number; rows: number } | undefined {
+    const term = this.instances.get(sessionId)?.term;
+    return term ? { cols: term.cols, rows: term.rows } : undefined;
+  }
+
+  /** Clear the scrollback and screen, keeping the prompt line (like ⌘K). */
+  clear(sessionId: string) {
+    this.instances.get(sessionId)?.term.clear();
+  }
+
   /** ⌘⌥←/→ — the store owns which pane sits next to which, so it resolves the move. */
   onPaneNavigate(listener: PaneNavListener) {
     this.paneNavListeners.add(listener);
@@ -176,6 +195,9 @@ class XtermManager {
     });
     term.onData((data) => {
       this.sinkFor(sessionId).write(sessionId, data);
+    });
+    term.onResize(({ cols, rows }) => {
+      for (const listener of this.resizeListeners) listener(sessionId, cols, rows);
     });
 
     const instance: TermInstance = { container, fit, opened: false, term };

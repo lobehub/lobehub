@@ -6,7 +6,6 @@ import {
   Button,
   confirmModal,
   Flexbox,
-  Skeleton,
   Tabs,
   Tag,
   Text,
@@ -24,8 +23,10 @@ import OAuthAppStats from '@/business/client/OAuthAppStats';
 import AsyncError from '@/components/AsyncError';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 import { oauthAppSelectors, useOAuthAppStore } from '@/store/oauthApp';
+import { densityTokens } from '@/styles/density.stylex';
 import { type UpdateOAuthAppParams } from '@/types/oauthApp';
 
+import AppDetailSkeleton from '../AppDetailSkeleton';
 import { confirmDisableOAuthApp } from '../confirmDisable';
 import { showClientSecretModal } from '../SecretModal';
 import BasicInfoCard from './BasicInfoCard';
@@ -36,17 +37,8 @@ import RedirectUrisCard from './RedirectUrisCard';
 import SectionCard from './SectionCard';
 
 const styles = stylex.create({
-  card: {
-    padding: '16px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadiusLG,
-    backgroundColor: cssVar.colorBgContainer,
-    backgroundImage: 'none',
-  },
   dangerCard: {
-    padding: '16px',
+    padding: densityTokens['--lobe-density-card-padding'],
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorErrorBorder,
@@ -57,14 +49,14 @@ const styles = stylex.create({
   dangerDesc: { fontSize: '12px', color: cssVar.colorTextSecondary },
   dangerRow: {
     display: 'flex',
-    gap: '16px',
+    gap: densityTokens['--lobe-density-section-gap'],
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   // The stats slot is a business stub that renders nothing in the open-source
   // build; an empty bordered card must not be left behind.
   statsCard: {
-    padding: '16px',
+    padding: densityTokens['--lobe-density-card-padding'],
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
@@ -76,15 +68,7 @@ const styles = stylex.create({
   meta: { fontSize: '12px', color: cssVar.colorTextTertiary },
 });
 
-/** The app page while it loads; also shown while the Labs flag resolves on a direct visit. */
-export const AppDetailSkeleton = () => (
-  <Flexbox gap={16}>
-    <Skeleton.Text rows={1} width={200} />
-    <div {...stylex.props(styles.card)}>
-      <Skeleton.Text rows={4} />
-    </div>
-  </Flexbox>
-);
+export { default as AppDetailSkeleton } from '../AppDetailSkeleton';
 
 const TAB_KEYS = ['overview', 'credentials', 'advanced'] as const;
 
@@ -285,7 +269,7 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
           </Flexbox>
           <Button
             disabled={!canEdit}
-            icon={isDisabled ? <PowerIcon size={16} /> : <PowerOffIcon size={16} />}
+            icon={isDisabled ? <PowerIcon size="1em" /> : <PowerOffIcon size="1em" />}
             loading={enabledPending}
             style={{ flex: 'none' }}
             onClick={isDisabled ? handleEnable : handleDisable}
@@ -305,7 +289,7 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
           <Button
             danger
             disabled={!canEdit}
-            icon={<Trash2Icon size={16} />}
+            icon={<Trash2Icon size="1em" />}
             style={{ flex: 'none' }}
             onClick={handleDelete}
           >

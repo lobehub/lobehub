@@ -6,11 +6,15 @@ import { useTranslation } from 'react-i18next';
 
 import { useFileStore } from '@/store/file';
 import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { usePageEditorStore } from '../store';
 
 const styles = stylex.create({
-  breadcrumb: { fontSize: '14px', color: cssVar.colorTextSecondary },
+  breadcrumb: {
+    fontSize: densityTokens['--lobe-density-font-size'],
+    color: cssVar.colorTextSecondary,
+  },
   breadcrumbItem: {
     cursor: 'pointer',
     transition: `color ${cssVar.motionDurationSlow}`,

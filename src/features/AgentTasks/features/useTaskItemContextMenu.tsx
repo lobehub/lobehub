@@ -141,7 +141,7 @@ export const useTaskContextMenuActions = (
         return {
           extra: renderMenuExtra(String(index + 1), isCurrent),
           icon: (
-            <PriorityIcon color={isUrgent ? cssVar.orange : cssVar.colorTextSecondary} size={16} />
+            <PriorityIcon color={isUrgent ? cssVar.orange : cssVar.colorTextSecondary} size="1em" />
           ),
           key: `priority-${level}`,
           label: t(`taskDetail.${meta.labelKey}` as never, { defaultValue: meta.label }),

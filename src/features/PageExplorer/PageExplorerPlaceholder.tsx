@@ -13,12 +13,17 @@ import useNotionImport from '@/features/ResourceManager/components/Header/hooks/
 import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
 import { pageActions } from '@/store/page';
+import { densityTokens } from '@/styles/density.stylex';
 import { DocumentSourceType } from '@/types/document';
 
 const ICON_SIZE = 80;
 
 const styles = stylex.create({
-  actionTitle: { marginBlockStart: '12px', fontSize: '16px', color: cssVar.colorTextSecondary },
+  actionTitle: {
+    marginBlockStart: '12px',
+    fontSize: densityTokens['--lobe-density-page-title-font-size'],
+    color: cssVar.colorTextSecondary,
+  },
   card: {
     cursor: 'pointer',
     position: 'relative',

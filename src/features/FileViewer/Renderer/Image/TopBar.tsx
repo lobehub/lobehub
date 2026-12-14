@@ -90,7 +90,7 @@ const TopBar = ({
           className={stylex.props(styles.zoomLabel).className}
           size={'small'}
           title={t('imageViewer.fitToScreen')}
-          type={'text'}
+          variant={'ghost'}
           onClick={onFit}
         >
           {percent}

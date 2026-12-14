@@ -10,6 +10,7 @@ import { chapterMap } from '@/features/AgentGoals/ProcessControl/Graph/chapterMa
 import { useEntityMarkdown } from '@/features/EntityLink';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useReportChapter, useReportGraph } from './useReportGraph';
 
@@ -22,7 +23,7 @@ import { useReportChapter, useReportGraph } from './useReportGraph';
 const styles = stylex.create({
   detour: {
     paddingBlock: '10px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderWidth: '1px',
     borderStyle: 'dashed',
     borderColor: cssVar.colorWarningBorder,

@@ -10,7 +10,6 @@ import type {
   ActivityMemoryItemSchema,
   AddIdentityActionSchema,
   ContextMemoryItemSchema,
-  ExperienceMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
   UpdateIdentityToolInputSchema,
@@ -18,7 +17,6 @@ import type {
 import type {
   AddActivityMemoryResult,
   AddContextMemoryResult,
-  AddExperienceMemoryResult,
   AddIdentityMemoryResult,
   AddPreferenceMemoryResult,
   QueryTaxonomyOptionsParams,
@@ -29,7 +27,8 @@ import type {
   SpendOrigin,
   UpdateIdentityMemoryResult,
 } from '@lobechat/types';
-import { LayersEnum, RequestTrigger, toAgentShareVisitorIds } from '@lobechat/types';
+import { LayersEnum } from '@lobechat/types';
+import { errorTextFrom } from '@lobechat/utils';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 
@@ -46,6 +45,7 @@ import {
   initModelRuntimeFromDB,
   initModelRuntimeWithUserPayload,
 } from '@/server/modules/ModelRuntime';
+import { AgentEvalMemoryService } from '@/server/services/agentEvalMemory';
 import {
   emitToolOutcomeSafely,
   resolveToolOutcomeScope,
@@ -61,6 +61,7 @@ import {
 } from '@/server/services/memory/userMemory/searchParams';
 
 import type { ToolExecutionMemoryEmbeddingRuntime } from '../types';
+import { buildToolSpendOrigin } from './spendOrigin';
 import type { ServerRuntimeRegistration } from './types';
 
 type MemoryEffort = 'high' | 'low' | 'medium';
@@ -110,7 +111,7 @@ const createEmbedder = (
   };
 };
 
-class MemoryServerRuntimeService implements MemoryRuntimeService {
+export class MemoryServerRuntimeService implements MemoryRuntimeService {
   private agentId?: string;
   private emitOutcome?: typeof emitToolOutcomeSafely;
   private messageId?: string;
@@ -172,6 +173,8 @@ class MemoryServerRuntimeService implements MemoryRuntimeService {
     summary: string;
     toolAction: string;
   }) => {
+    // Eval trials and fixture seeding run without an outcome emitter.
+    if (!this.emitOutcome) return;
     const { scope, scopeKey } = resolveToolOutcomeScope({
       agentId: this.agentId,
       taskId: this.taskId,
@@ -314,14 +317,14 @@ class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'addContextMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         status: 'failed',
         summary: 'Memory tool failed to save contextual memory.',
         toolAction: 'create',
       });
 
       return {
-        message: `Failed to save memory: ${(error as Error).message}`,
+        message: `Failed to save memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }
@@ -393,87 +396,14 @@ class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'addActivityMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         status: 'failed',
         summary: 'Memory tool failed to save activity memory.',
         toolAction: 'create',
       });
 
       return {
-        message: `Failed to save memory: ${(error as Error).message}`,
-        success: false,
-      };
-    }
-  };
-
-  addExperienceMemory = async (
-    input: z.infer<typeof ExperienceMemoryItemSchema>,
-  ): Promise<AddExperienceMemoryResult> => {
-    try {
-      const { agentRuntime, embeddingModel } = await getEmbeddingRuntime(
-        this.serverDB,
-        this.userId,
-        this.workspaceId,
-      );
-      const embed = createEmbedder(agentRuntime, embeddingModel, this.userId, this.spendOrigin);
-
-      const summaryEmbedding = await embed(input.summary);
-      const detailsEmbedding = await embed(input.details);
-      const situationVector = await embed(input.withExperience.situation);
-      const actionVector = await embed(input.withExperience.action);
-      const keyLearningVector = await embed(input.withExperience.keyLearning);
-
-      const { experience, memory } = await this.memoryModel.createExperienceMemory({
-        details: input.details || '',
-        detailsEmbedding,
-        experience: {
-          action: input.withExperience.action ?? null,
-          actionVector: actionVector ?? null,
-          keyLearning: input.withExperience.keyLearning ?? null,
-          keyLearningVector: keyLearningVector ?? null,
-          metadata: {},
-          possibleOutcome: input.withExperience.possibleOutcome ?? null,
-          reasoning: input.withExperience.reasoning ?? null,
-          scoreConfidence: input.withExperience.scoreConfidence ?? null,
-          situation: input.withExperience.situation ?? null,
-          situationVector: situationVector ?? null,
-          tags: input.tags ?? [],
-          type: input.memoryType,
-        },
-        memoryCategory: input.memoryCategory,
-        memoryLayer: LayersEnum.Experience,
-        memoryType: input.memoryType,
-        summary: input.summary,
-        summaryEmbedding,
-        title: input.title,
-      });
-
-      await this.emitUserMemoryOutcome({
-        apiName: 'addExperienceMemory',
-        objectId: memory.id,
-        relation: 'created',
-        status: 'succeeded',
-        summary: 'Memory tool saved experience memory.',
-        toolAction: 'create',
-      });
-
-      return {
-        experienceId: experience.id,
-        memoryId: memory.id,
-        message: 'Memory saved successfully',
-        success: true,
-      };
-    } catch (error) {
-      await this.emitUserMemoryOutcome({
-        apiName: 'addExperienceMemory',
-        errorReason: (error as Error).message,
-        status: 'failed',
-        summary: 'Memory tool failed to save experience memory.',
-        toolAction: 'create',
-      });
-
-      return {
-        message: `Failed to save memory: ${(error as Error).message}`,
+        message: `Failed to save memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }
@@ -551,14 +481,14 @@ class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'addIdentityMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         status: 'failed',
         summary: 'Memory tool failed to save identity memory.',
         toolAction: 'create',
       });
 
       return {
-        message: `Failed to save identity memory: ${(error as Error).message}`,
+        message: `Failed to save identity memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }
@@ -628,14 +558,14 @@ class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'addPreferenceMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         status: 'failed',
         summary: 'Memory tool failed to save a user preference.',
         toolAction: 'create',
       });
 
       return {
-        message: `Failed to save memory: ${(error as Error).message}`,
+        message: `Failed to save memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }
@@ -768,7 +698,7 @@ class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'updateIdentityMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         objectId: input.id,
         relation: 'updated',
         status: 'failed',
@@ -777,7 +707,7 @@ class MemoryServerRuntimeService implements MemoryRuntimeService {
       });
 
       return {
-        message: `Failed to update identity memory: ${(error as Error).message}`,
+        message: `Failed to update identity memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }
@@ -823,7 +753,7 @@ class MemoryServerRuntimeService implements MemoryRuntimeService {
     } catch (error) {
       await this.emitUserMemoryOutcome({
         apiName: 'removeIdentityMemory',
-        errorReason: (error as Error).message,
+        errorReason: errorTextFrom(error),
         objectId: input.id,
         relation: 'removed',
         status: 'failed',
@@ -832,7 +762,7 @@ class MemoryServerRuntimeService implements MemoryRuntimeService {
       });
 
       return {
-        message: `Failed to remove identity memory: ${(error as Error).message}`,
+        message: `Failed to remove identity memory: ${errorTextFrom(error)}`,
         success: false,
       };
     }
@@ -848,7 +778,27 @@ export const memoryRuntime: ServerRuntimeRegistration = {
       throw new Error('userId is required for Memory execution');
     }
 
-    // Resolve memoryEffort from user settings
+    // An eval attempt reads and writes only its own Memory entries. An attempt
+    // without a reference must fail rather than fall back to the caller's
+    // memories, and the reference is checked against this exact topic / thread.
+    if (context.isEval && !context.evalMemory) {
+      throw new Error('Eval Memory requires an initialized attempt reference');
+    }
+    if (context.evalMemory) {
+      const service = await new AgentEvalMemoryService(
+        context.serverDB,
+        context.userId,
+        context.workspaceId,
+      ).runtime({
+        context,
+        // An eval attempt uses its Agent's effort setting.
+        memoryEffort: normalizeMemoryEffort(context.memoryEffort),
+        memoryEmbeddingRuntime: context.memoryEmbeddingRuntime,
+        reference: context.evalMemory,
+      });
+      return new MemoryExecutionRuntime({ service, toolPermission: context.memoryToolPermission });
+    }
+
     let memoryEffort: MemoryEffort = 'medium';
     try {
       const userSettingsRow = await context.serverDB.query.userSettings.findFirst({
@@ -880,14 +830,7 @@ export const memoryRuntime: ServerRuntimeRegistration = {
       memoryModel,
       operationId: context.operationId,
       serverDB: context.serverDB,
-      // Projected fields only — `context.agentShareVisitor` also carries the
-      // run's tool/memory permissions, which have no place in billing metadata.
-      spendOrigin: context.agentShareVisitor
-        ? {
-            agentShare: toAgentShareVisitorIds(context.agentShareVisitor),
-            trigger: RequestTrigger.AgentShare,
-          }
-        : undefined,
+      spendOrigin: buildToolSpendOrigin(context),
       taskId: context.taskId,
       toolCallId: context.toolCallId,
       topicId: context.topicId,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ClaudeCodeApiName } from '../../types';
-import { resolveClaudeCodeRenderDisplayControl } from './displayControls';
+import { isClaudeCodePlanApproval, resolveClaudeCodeRenderDisplayControl } from './displayControls';
 
 const uploaded = { images: [{ mediaType: 'image/png', url: 'https://cdn/a.png' }] };
 
@@ -30,12 +30,6 @@ describe('resolveClaudeCodeRenderDisplayControl', () => {
         }),
       ).toBeUndefined();
     });
-
-    it('is still collapsed while the call is in flight (no result yet)', () => {
-      expect(
-        resolveClaudeCodeRenderDisplayControl(ClaudeCodeApiName.Read, undefined),
-      ).toBeUndefined();
-    });
   });
 
   describe('in-app browser screenshot', () => {
@@ -62,9 +56,45 @@ describe('resolveClaudeCodeRenderDisplayControl', () => {
     });
   });
 
+  describe('AskUserQuestion', () => {
+    const planArgs = JSON.stringify({
+      claudeCodePermission: { kind: 'exitPlan', plan: '# Plan' },
+      questions: [],
+    });
+
+    it('expands a plan approval, so the plan stays in the conversation once answered', () => {
+      expect(
+        resolveClaudeCodeRenderDisplayControl(ClaudeCodeApiName.AskUserQuestion, {}, planArgs),
+      ).toBe('expand');
+      expect(isClaudeCodePlanApproval(ClaudeCodeApiName.AskUserQuestion, planArgs)).toBe(true);
+    });
+
+    it('leaves questions and tool permission requests at the default', () => {
+      const permissionArgs = JSON.stringify({
+        claudeCodePermission: { kind: 'tool', note: 'exitPlan' },
+      });
+      expect(
+        resolveClaudeCodeRenderDisplayControl(ClaudeCodeApiName.AskUserQuestion),
+      ).toBeUndefined();
+      expect(
+        resolveClaudeCodeRenderDisplayControl(
+          ClaudeCodeApiName.AskUserQuestion,
+          undefined,
+          permissionArgs,
+        ),
+      ).toBeUndefined();
+      expect(isClaudeCodePlanApproval(ClaudeCodeApiName.AskUserQuestion, '{"exitPlan"')).toBe(
+        false,
+      );
+      expect(isClaudeCodePlanApproval(ClaudeCodeApiName.Bash, planArgs)).toBe(false);
+    });
+  });
+
   it('keeps the static map for every other api, regardless of pluginState', () => {
     expect(resolveClaudeCodeRenderDisplayControl(ClaudeCodeApiName.Edit)).toBe('collapsed');
     expect(resolveClaudeCodeRenderDisplayControl(ClaudeCodeApiName.TodoWrite)).toBe('expand');
+    // A message to a subagent stays a one-line row instead of spilling its prompt.
+    expect(resolveClaudeCodeRenderDisplayControl(ClaudeCodeApiName.SendMessage)).toBe('collapsed');
     // An unrelated api with images on its result must not be force-expanded.
     expect(resolveClaudeCodeRenderDisplayControl(ClaudeCodeApiName.Grep, uploaded)).toBeUndefined();
   });

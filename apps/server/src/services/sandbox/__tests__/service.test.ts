@@ -6,6 +6,23 @@ import type { MarketService } from '@/server/services/market';
 import type { SandboxInitialization } from '../environmentInit';
 import type { SandboxProvider, SandboxProviderKind } from '../types';
 
+const pythonSandboxCapabilities = (): SandboxProvider['capabilities'] => ({
+  backgroundCommands: true,
+  exportFile: true,
+  files: true,
+  languages: ['python'],
+  persistentSession: true,
+  shell: true,
+  skillScripts: true,
+});
+
+const uploadServiceOptions = (fileService: FileService) => ({
+  fileService,
+  marketService: {} as MarketService,
+  topicId: 'topic-1',
+  userId: 'user-1',
+});
+
 describe('normalizeSandboxCommandResult', () => {
   it('preserves recreation when the command fails inside a successful response', async () => {
     const { normalizeSandboxCommandResult } = await import('../service');
@@ -51,6 +68,42 @@ describe('normalizeSandboxCommandResult', () => {
   });
 });
 
+describe('normalizeSandboxCommandResult while a command is running', () => {
+  it('reports a command without an exit code as still running with its handle', async () => {
+    const { normalizeSandboxCommandResult } = await import('../service');
+
+    expect(
+      normalizeSandboxCommandResult({
+        result: { commandId: 'cmd-1', stdout: 'partial' },
+        success: true,
+      }),
+    ).toEqual({ output: 'partial', shellId: 'cmd-1', stderr: undefined, success: true });
+  });
+
+  it('keeps a poll that is still running from reading as exit 0', async () => {
+    const { normalizeSandboxCommandResult } = await import('../service');
+
+    const result = normalizeSandboxCommandResult({
+      result: { output: 'step 1', running: true, success: true },
+      success: true,
+    });
+
+    expect(result.exitCode).toBeUndefined();
+    expect(result.success).toBe(true);
+  });
+
+  it('treats a finished poll without an exit code as completed', async () => {
+    const { normalizeSandboxCommandResult } = await import('../service');
+
+    expect(
+      normalizeSandboxCommandResult({
+        result: { output: 'done', running: false, success: true },
+        success: true,
+      }),
+    ).toMatchObject({ exitCode: 0, output: 'done', success: true });
+  });
+});
+
 describe('SandboxMiddlewareService', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -58,15 +111,7 @@ describe('SandboxMiddlewareService', () => {
   });
 
   describe('initializing from an environment', () => {
-    const capabilities = {
-      backgroundCommands: true,
-      exportFile: true,
-      files: true,
-      languages: ['python'],
-      persistentSession: true,
-      shell: true,
-      skillScripts: true,
-    };
+    const capabilities = pythonSandboxCapabilities();
     const init = {
       environmentId: 'env-1',
       name: 'Hello',
@@ -217,15 +262,7 @@ describe('SandboxMiddlewareService', () => {
       success: true,
     }));
     const provider = {
-      capabilities: {
-        backgroundCommands: true,
-        exportFile: true,
-        files: true,
-        languages: ['python'],
-        persistentSession: true,
-        shell: true,
-        skillScripts: true,
-      },
+      capabilities: pythonSandboxCapabilities(),
       callTool: vi.fn(),
       exportFileToUploadUrl,
       kind: 'onlyboxes',
@@ -243,12 +280,7 @@ describe('SandboxMiddlewareService', () => {
       })),
     } as unknown as FileService;
 
-    const service = new TestSandboxMiddlewareService(provider, {
-      fileService,
-      marketService: {} as MarketService,
-      topicId: 'topic-1',
-      userId: 'user-1',
-    });
+    const service = new TestSandboxMiddlewareService(provider, uploadServiceOptions(fileService));
 
     const result = await service.exportAndUploadFile('/workspace/result.csv', 'result.csv');
 
@@ -272,7 +304,7 @@ describe('SandboxMiddlewareService', () => {
         name: 'result.csv',
         size: 42,
         url: expect.stringMatching(
-          /^code-interpreter-exports\/\d{4}-\d{2}-\d{2}\/topic-1\/result\.csv$/,
+          /^code-interpreter-exports\/\d{4}-\d{2}-\d{2}\/topic-1\/[\da-f-]{36}-result\.csv$/,
         ),
       }),
     );
@@ -285,15 +317,7 @@ describe('SandboxMiddlewareService', () => {
       success: true,
     }));
     const provider = {
-      capabilities: {
-        backgroundCommands: true,
-        exportFile: true,
-        files: true,
-        languages: ['python'],
-        persistentSession: true,
-        shell: true,
-        skillScripts: true,
-      },
+      capabilities: pythonSandboxCapabilities(),
       callTool: vi.fn(),
       exportFileToUploadUrl,
       kind: 'onlyboxes',
@@ -308,12 +332,7 @@ describe('SandboxMiddlewareService', () => {
       getFileMetadata: vi.fn(async () => ({ contentLength: 42, contentType: 'text/csv' })),
     } as unknown as FileService;
 
-    const service = new TestSandboxMiddlewareService(provider, {
-      fileService,
-      marketService: {} as MarketService,
-      topicId: 'topic-1',
-      userId: 'user-1',
-    });
+    const service = new TestSandboxMiddlewareService(provider, uploadServiceOptions(fileService));
 
     const result = await service.exportAndUploadFile('/workspace/result.csv', 'result.csv', {
       storageName: 'deadbeefdeadbeef-result.csv',
@@ -340,17 +359,69 @@ describe('SandboxMiddlewareService', () => {
     );
   });
 
+  it('keeps a filename with path separators inside the topic folder', async () => {
+    const { SandboxMiddlewareService: TestSandboxMiddlewareService } = await import('../service');
+    const provider = {
+      capabilities: pythonSandboxCapabilities(),
+      callTool: vi.fn(),
+      exportFileToUploadUrl: vi.fn(async () => ({ result: {}, success: true })),
+      kind: 'onlyboxes',
+    } satisfies SandboxProvider;
+    const fileService = {
+      createPreSignedUpload: vi.fn(async () => ({
+        headers: {},
+        url: 'https://uploads.example.com/put',
+      })),
+      createFileRecord: vi.fn(async () => ({ fileId: 'file-1', url: '/f/file-1' })),
+      getFileMetadata: vi.fn(async () => ({ contentLength: 1, contentType: 'text/plain' })),
+    } as unknown as FileService;
+
+    const service = new TestSandboxMiddlewareService(provider, uploadServiceOptions(fileService));
+
+    const result = await service.exportAndUploadFile('/workspace/a.txt', '../../nested\\x/a.txt');
+
+    expect(result.filename).toBe('../../nested\\x/a.txt');
+    expect(fileService.createPreSignedUpload).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^code-interpreter-exports\/\d{4}-\d{2}-\d{2}\/topic-1\/[\da-f-]{36}-\.\._\.\._nested_x_a\.txt$/,
+      ),
+    );
+    expect(fileService.createFileRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ name: '../../nested\\x/a.txt' }),
+    );
+  });
+
+  it('gives every default export of the same filename its own object key', async () => {
+    const { SandboxMiddlewareService: TestSandboxMiddlewareService } = await import('../service');
+    const provider = {
+      capabilities: pythonSandboxCapabilities(),
+      callTool: vi.fn(),
+      exportFileToUploadUrl: vi.fn(async () => ({ success: true })),
+      kind: 'onlyboxes',
+    } satisfies SandboxProvider;
+    const createPreSignedUpload = vi.fn(async () => ({
+      headers: {},
+      url: 'https://u.example/put',
+    }));
+    const fileService = {
+      createFileRecord: vi.fn(async () => ({ fileId: 'file-1', url: '/f/file-1' })),
+      createPreSignedUpload,
+      getFileMetadata: vi.fn(async () => ({ contentLength: 1, contentType: 'text/csv' })),
+    } as unknown as FileService;
+
+    const service = new TestSandboxMiddlewareService(provider, uploadServiceOptions(fileService));
+    await service.exportAndUploadFile('/workspace/result.csv', 'result.csv');
+    await service.exportAndUploadFile('/workspace/result.csv', 'result.csv');
+
+    // A same-day re-export must not overwrite the first object: its download
+    // link and any Work version reusing its file record stay on the old bytes.
+    const [firstKey, secondKey] = createPreSignedUpload.mock.calls.map(([key]) => key);
+    expect(firstKey).not.toBe(secondKey);
+  });
+
   it('normalizes provider export failures before storage metadata is read', async () => {
     const provider = {
-      capabilities: {
-        backgroundCommands: true,
-        exportFile: true,
-        files: true,
-        languages: ['python'],
-        persistentSession: true,
-        shell: true,
-        skillScripts: true,
-      },
+      capabilities: pythonSandboxCapabilities(),
       callTool: vi.fn(),
       exportFileToUploadUrl: vi.fn(async () => ({
         error: { message: 'no such file', name: 'not_found' },
@@ -366,12 +437,7 @@ describe('SandboxMiddlewareService', () => {
       getFileMetadata: vi.fn(),
     } as unknown as FileService;
 
-    const service = new SandboxMiddlewareService(provider, {
-      fileService,
-      marketService: {} as MarketService,
-      topicId: 'topic-1',
-      userId: 'user-1',
-    });
+    const service = new SandboxMiddlewareService(provider, uploadServiceOptions(fileService));
 
     const result = await service.exportAndUploadFile('/workspace/missing.txt', 'missing.txt');
 

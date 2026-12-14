@@ -14,13 +14,14 @@ import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { dashboardSelectors, useDashboardStore } from '@/store/dashboard';
 import { useServerConfigStore } from '@/store/serverConfig';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useOpenDashboard } from './useOpenDashboard';
 
 const styles = stylex.create({
   label: { fontSize: '12px', fontWeight: 600, color: cssVar.colorTextSecondary },
   preview: {
-    padding: '12px',
+    padding: densityTokens['--lobe-density-content-gap'],
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
@@ -138,7 +139,7 @@ const Body = memo(() => {
               data-portal-all-dashboards
               icon={LayoutDashboardIcon}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => openDashboard(undefined, widget.projectId)}
             >
               {t('portal.goToDashboards')}

@@ -211,6 +211,10 @@ Better Auth supports built-in providers (Google, GitHub, Microsoft, Apple, AWS C
 
 Set the `AUTH_SSO_PROVIDERS` environment variable with a comma-separated list, e.g., `google,github,microsoft`. The order determines the display order on the login page.
 
+When a user signs in with an SSO provider for the first time and an account with the same email already exists, LobeHub links the provider to that account only if the provider reports the email as verified. Otherwise the sign-in is rejected and the user keeps signing in with their existing method.
+
+Providers that do not report verified emails (for example Feishu, WeChat, or an OIDC provider that omits the `email_verified` claim) can neither be linked by email at sign-in nor linked manually from the profile settings unless they are listed in `AUTH_TRUSTED_SSO_PROVIDERS`. Only list a provider there if you operate it and it guarantees every user owns their email address. WeChat uses an internal per-user address that never matches an existing account, so listing `wechat` only enables manual linking from the profile settings.
+
 ### What if Casdoor users only have username without email?
 
 The current authentication system requires email. Please configure a valid email address for users in Casdoor. Using a real, valid email is strongly recommended, otherwise features like password reset and magic link login will not work.

@@ -38,6 +38,14 @@ describe('validateOIDCJWT', () => {
     importJWKMock.mockResolvedValue('public-key');
   });
 
+  it('rejects a signed MCP callback ticket as general user authentication', async () => {
+    jwtVerifyMock.mockResolvedValueOnce({
+      payload: { sub: 'initiator', purpose: 'mcp-device-callback', grant: { operationId: 'op' } },
+    });
+    const { validateOIDCJWT } = await import('./jwt');
+    await expect(validateOIDCJWT('signed-ticket')).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
   it('should preserve the original jose error as TRPCError cause', async () => {
     const joseError = Object.assign(new Error('"exp" claim timestamp check failed'), {
       code: 'ERR_JWT_EXPIRED',
@@ -113,6 +121,7 @@ describe('acceptance review tokens', () => {
     const { verifyAcceptanceReviewJWT } = await import('./jwt');
     await expect(verifyAcceptanceReviewJWT('t')).resolves.toEqual({
       acceptanceId: '7f0c9a7e-0000-4000-8000-000000000001',
+      clientId: 'lobehub-acceptance',
       expiresAt: 1_800_000_000,
       userId: 'user-1',
     });

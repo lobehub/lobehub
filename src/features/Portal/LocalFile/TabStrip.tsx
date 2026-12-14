@@ -10,6 +10,7 @@ import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { localFileService } from '@/services/electron/localFileService';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
@@ -240,11 +241,11 @@ const TabStrip = memo(() => {
                 <Icon
                   className={stylex.props(styles.tabIcon).className}
                   icon={SkillsIcon}
-                  size={12}
+                  size={ICON_SIZE.xs}
                 />
               ) : (
                 <span {...stylex.props(styles.tabIcon)}>
-                  <FileIcon fileName={filename} size={14} variant={'raw'} />
+                  <FileIcon fileName={filename} size={ICON_SIZE.xs} variant={'raw'} />
                 </span>
               )}
               <span {...stylex.props(styles.tabLabel)}>{label}</span>
@@ -259,7 +260,7 @@ const TabStrip = memo(() => {
                 }}
               >
                 <span {...stylex.props(styles.closeX, dirty && styles.closeXDirty)}>
-                  <XIcon size={12} />
+                  <XIcon size={ICON_SIZE.xs} />
                 </span>
                 <span {...stylex.props(styles.closeDot, dirty && styles.closeDotDirty)} />
               </button>

@@ -8,6 +8,41 @@ export interface RuntimeAdditionalContextProviderConfig {
   additionalContexts?: readonly RuntimeAdditionalContextFragment[];
 }
 
+const renderFragment = (fragment: RuntimeAdditionalContextFragment) => {
+  const attributes = Object.entries(fragment.wrapper.attributes ?? {})
+    .map(([key, value]) => ` ${key}="${escapeXmlAttr(value)}"`)
+    .join('');
+  const content =
+    fragment.content.type === 'text'
+      ? escapeXmlContent(fragment.content.text)
+      : fragment.content.sections
+          .map((section) => {
+            const value =
+              section.format === 'text'
+                ? escapeXmlContent(String(section.value))
+                : JSON.stringify(
+                    section.value,
+                    null,
+                    section.format === 'compact_json' ? undefined : 2,
+                  )
+                    .replaceAll('<', '\\u003c')
+                    .replaceAll('>', '\\u003e');
+
+            return [`<${section.tag}>`, value, `</${section.tag}>`].join(
+              section.format === 'text' ? '' : '\n',
+            );
+          })
+          .join('\n');
+
+  return [`<${fragment.wrapper.tag}${attributes}>`, content, `</${fragment.wrapper.tag}>`].join(
+    '\n',
+  );
+};
+
+/** Function names providers accept: letters, digits, `_` and `-`, at most 64. */
+const toolNameOf = (fragment: RuntimeAdditionalContextFragment) =>
+  fragment.wrapper.tag.replaceAll(/[^\w-]/g, '_').slice(0, 64) || 'context';
+
 export class RuntimeAdditionalContextProvider extends BaseProcessor {
   readonly name = 'RuntimeAdditionalContextProvider';
 
@@ -22,46 +57,19 @@ export class RuntimeAdditionalContextProvider extends BaseProcessor {
     const fragments = this.config.additionalContexts;
     if (!fragments?.length) return this.markAsExecuted(context);
 
+    const asToolResult = (fragment: RuntimeAdditionalContextFragment) =>
+      fragment.placement === 'virtual_tail' && fragment.presentation === 'tool_result';
     const render = (placement: RuntimeAdditionalContextFragment['placement']) =>
       fragments
-        .filter((fragment) => fragment.placement === placement)
-        .map((fragment) => {
-          const attributes = Object.entries(fragment.wrapper.attributes ?? {})
-            .map(([key, value]) => ` ${key}="${escapeXmlAttr(value)}"`)
-            .join('');
-          const content =
-            fragment.content.type === 'text'
-              ? escapeXmlContent(fragment.content.text)
-              : fragment.content.sections
-                  .map((section) => {
-                    const value =
-                      section.format === 'text'
-                        ? escapeXmlContent(String(section.value))
-                        : JSON.stringify(
-                            section.value,
-                            null,
-                            section.format === 'compact_json' ? undefined : 2,
-                          )
-                            .replaceAll('<', '\\u003c')
-                            .replaceAll('>', '\\u003e');
-
-                    return [`<${section.tag}>`, value, `</${section.tag}>`].join(
-                      section.format === 'text' ? '' : '\n',
-                    );
-                  })
-                  .join('\n');
-
-          return [
-            `<${fragment.wrapper.tag}${attributes}>`,
-            content,
-            `</${fragment.wrapper.tag}>`,
-          ].join('\n');
-        })
+        .filter((fragment) => fragment.placement === placement && !asToolResult(fragment))
+        .map(renderFragment)
         .join('\n\n');
+    const toolResultFragments = fragments.filter(asToolResult);
 
     const stableContent = render('stable_prefix');
     const tailContent = render('virtual_tail');
-    if (!stableContent && !tailContent) return this.markAsExecuted(context);
+    if (!stableContent && !tailContent && toolResultFragments.length === 0)
+      return this.markAsExecuted(context);
 
     const clonedContext = this.cloneContext(context);
 
@@ -127,6 +135,43 @@ export class RuntimeAdditionalContextProvider extends BaseProcessor {
           updatedAt: now,
         });
       }
+    }
+
+    // Last, so the model reads the environment right before it answers, and
+    // after any tail text: one synthetic assistant turn calling every
+    // tool-result fragment, then one result per call. Ids are positional, not
+    // time-based, so an unchanged fragment renders byte-identically each step.
+    if (toolResultFragments.length > 0) {
+      const now = Date.now();
+      const calls = toolResultFragments.map((fragment, index) => ({
+        content: renderFragment(fragment),
+        id: `call_ctx_${index}_${toolNameOf(fragment)}`,
+        name: toolNameOf(fragment),
+      }));
+      clonedContext.messages.push(
+        {
+          content: '',
+          createdAt: now,
+          id: `synthetic-assistant-${this.name}-${now}`,
+          meta: { injectType: this.name },
+          role: 'assistant',
+          tool_calls: calls.map((call) => ({
+            function: { arguments: '{}', name: call.name },
+            id: call.id,
+            type: 'function',
+          })),
+          updatedAt: now,
+        },
+        ...calls.map((call) => ({
+          content: call.content,
+          createdAt: now,
+          id: `synthetic-tool-${this.name}-${call.id}-${now}`,
+          meta: { injectType: this.name },
+          role: 'tool',
+          tool_call_id: call.id,
+          updatedAt: now,
+        })),
+      );
     }
 
     return this.markAsExecuted(clonedContext);

@@ -9,6 +9,7 @@ import { nanoid } from 'nanoid';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
@@ -133,10 +134,10 @@ const CollaborationRequestBanner = () => {
       <Icon
         color={pending ? cssVar.colorWarning : cssVar.colorTextSecondary}
         icon={UsersRound}
-        size={16}
+        size={ICON_SIZE.sm}
       />
       <Flexbox flex={1} gap={2} style={{ minWidth: 200 }}>
-        <Text fontSize={13} weight={500}>
+        <Text fontSize={14} weight={500}>
           {pending ? t('acceptance.access.pendingTitle') : t('acceptance.access.title')}
         </Text>
         <span {...stylex.props(styles.description)}>
@@ -152,7 +153,7 @@ const CollaborationRequestBanner = () => {
           {t('acceptance.access.withdraw')}
         </Button>
       ) : (
-        <Button size={'small'} type={'primary'} onClick={request}>
+        <Button size={'small'} variant={'primary'} onClick={request}>
           {note ? t('acceptance.access.requestAgain') : t('acceptance.access.request')}
         </Button>
       )}

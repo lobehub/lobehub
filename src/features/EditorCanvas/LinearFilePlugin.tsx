@@ -17,6 +17,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { sx } from '@/styles/sx';
 import { formatSize, formatSpeed, formatTime } from '@/utils/format';
 
@@ -197,7 +198,7 @@ export const LinearFileCard = memo<LinearFileCardProps>(({ node, uploadTracker }
 
     return (
       <div {...stylex.props(styles.uploadCard)}>
-        <FileIcon fileName={name} fileType={upload?.file.type} size={36} />
+        <FileIcon fileName={name} fileType={upload?.file.type} size={ICON_DISPLAY_SIZE.sm} />
         <div {...stylex.props(styles.info)}>
           <div {...stylex.props(styles.name)}>{name}</div>
           <div {...stylex.props(styles.uploadMeta)}>
@@ -234,7 +235,7 @@ export const LinearFileCard = memo<LinearFileCardProps>(({ node, uploadTracker }
 
   return (
     <div {...stylex.props(styles.card, stylex.defaultMarker())}>
-      <FileIcon fileName={name} size={36} />
+      <FileIcon fileName={name} size={ICON_DISPLAY_SIZE.sm} />
       <div {...stylex.props(styles.info)}>
         <div {...stylex.props(styles.name)}>{name}</div>
         {typeof size === 'number' && size > 0 ? (

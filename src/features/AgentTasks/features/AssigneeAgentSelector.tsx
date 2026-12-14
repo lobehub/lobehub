@@ -1,4 +1,3 @@
-import { DEFAULT_INBOX_AVATAR } from '@lobechat/const';
 import { agentDisplayName } from '@lobechat/types';
 import {
   confirmModal,
@@ -10,38 +9,32 @@ import {
   Text,
   Tooltip,
 } from '@lobehub/ui';
-import isEqual from 'fast-deep-equal';
 import { ChevronDown, ChevronRight, UserRoundX } from 'lucide-react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import { type SidebarAgentItem } from '@/database/repositories/home';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import AgentItem from '@/features/PageEditor/Copilot/AgentSelector/AgentItem';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
-import { useFetchAgentList } from '@/hooks/useFetchAgentList';
 import { usePermission } from '@/hooks/usePermission';
-import { useAgentStore } from '@/store/agent';
-import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
-import { useHomeStore } from '@/store/home';
-import { homeAgentListSelectors } from '@/store/home/selectors';
 import { useTaskStore } from '@/store/task';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { densityVars } from '@/styles/densityVars';
 
 import {
-  type AssigneeAgentSection,
-  buildAssigneeAgentSections,
   filterAssigneeSections,
   matchesAssigneeSearch,
   pickRecentAssignees,
-  pushRecentAssignee,
   shouldOfferPrivateAgents,
 } from './assigneeAgentSections';
+import { useAssigneeAgentScopes } from './useAssigneeAgentScopes';
 
 interface AssigneeAgentSelectorProps {
   /** Offer the "unassigned" option; off where an owner is required. */
@@ -79,18 +72,12 @@ type PickerRow =
       title: string;
     };
 
-interface PickerScope {
-  id: string;
-  sections: AssigneeAgentSection[];
-  title?: string;
-}
-
 const RECENT_SECTION_ID = 'recent';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   searchInput: css`
     width: 100%;
-    padding-block: 6px;
+    padding-block: ${densityVars.spaceXs};
     padding-inline: 10px;
     border: none;
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
@@ -107,7 +94,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     }
   `,
   sectionHeader: css`
-    padding-block: 4px;
+    padding-block: ${densityVars.space2xs};
     padding-inline: 8px;
 
     font-size: 12px;
@@ -122,7 +109,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     align-items: center;
 
     width: 100%;
-    padding-block: 4px;
+    padding-block: ${densityVars.space2xs};
     padding-inline: 4px 8px;
     border: none;
     border-radius: ${cssVar.borderRadiusSM};
@@ -189,30 +176,9 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
     const updateTask = useTaskStore((s) => s.updateTask);
     const updateTaskVisibility = useTaskStore((s) => s.updateTaskVisibility);
     const currentUserId = useUserStore(userProfileSelectors.userId);
-    const pinnedAgents = useHomeStore(homeAgentListSelectors.pinnedAgents, isEqual);
-    const agentGroups = useHomeStore(homeAgentListSelectors.agentGroups, isEqual);
-    const ungroupedAgents = useHomeStore(homeAgentListSelectors.ungroupedAgents, isEqual);
-    const privateAgentGroups = useHomeStore(homeAgentListSelectors.privateAgentGroups, isEqual);
-    const privatePinnedAgents = useHomeStore(homeAgentListSelectors.privatePinnedAgents, isEqual);
-    const privateUngroupedAgents = useHomeStore(
-      homeAgentListSelectors.privateUngroupedAgents,
-      isEqual,
-    );
-    const hasPrivateAgents = useHomeStore(homeAgentListSelectors.hasPrivateAgents);
-    const isAgentListInit = useHomeStore(homeAgentListSelectors.isAgentListInit);
-
-    const inboxAgentId = useAgentStore(builtinAgentSelectors.inboxAgentId);
-    const inboxMeta = useAgentStore((s) =>
-      inboxAgentId ? agentSelectors.getAgentMetaById(inboxAgentId)(s) : undefined,
-    );
-
-    useFetchAgentList();
-
-    const workspaceId = useActiveWorkspaceId();
-    const recentKey = workspaceId ?? 'personal';
-    const recentIds = useGlobalStore((s) => s.status.recentAssigneeAgentIds?.[recentKey]);
     const collapsedGroups = useGlobalStore((s) => s.status.assigneeAgentSelectorCollapsedGroups);
     const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
+    const workspaceId = useActiveWorkspaceId();
 
     const {
       offer: offerPrivateAgents,
@@ -227,78 +193,15 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
       workspaceId,
     });
 
-    const scopes = useMemo<PickerScope[]>(() => {
-      const labels = {
-        pinned: t('navPanel.pinned', { ns: 'common' }),
-        ungrouped: t('defaultList', { ns: 'chat' }),
-      };
-      const result: PickerScope[] = [];
-
-      if (offerPrivateAgents)
-        result.push({
-          id: 'private',
-          sections: buildAssigneeAgentSections({
-            groups: privateAgentGroups,
-            labels,
-            pinned: privatePinnedAgents,
-            scope: 'private',
-            ungrouped: privateUngroupedAgents,
-          }),
-          title: takesOver
-            ? t('taskManager.agentSelector.privateGroupTakesOver', { ns: 'topic' })
-            : offerPrivateOnPublic
-              ? t('taskManager.agentSelector.privateGroupMakesPrivate', { ns: 'topic' })
-              : t('taskManager.agentSelector.privateGroup', { ns: 'topic' }),
-        });
-
-      const workspaceSections = buildAssigneeAgentSections({
-        groups: agentGroups,
-        labels,
-        pinned: pinnedAgents,
-        scope: 'workspace',
-        ungrouped: ungroupedAgents,
+    const { inboxAgent, isAgentListInit, privateAgentIds, recentIds, rememberAssignee, scopes } =
+      useAssigneeAgentScopes({
+        offerPrivate: offerPrivateAgents,
+        privateTitle: takesOver
+          ? t('taskManager.agentSelector.privateGroupTakesOver', { ns: 'topic' })
+          : offerPrivateOnPublic
+            ? t('taskManager.agentSelector.privateGroupMakesPrivate', { ns: 'topic' })
+            : t('taskManager.agentSelector.privateGroup', { ns: 'topic' }),
       });
-      result.push({
-        id: 'workspace',
-        sections: workspaceSections,
-        title: hasPrivateAgents
-          ? t('taskManager.agentSelector.workspaceGroup', { ns: 'topic' })
-          : undefined,
-      });
-
-      return result;
-    }, [
-      agentGroups,
-      hasPrivateAgents,
-      offerPrivateAgents,
-      offerPrivateOnPublic,
-      pinnedAgents,
-      privateAgentGroups,
-      privatePinnedAgents,
-      privateUngroupedAgents,
-      t,
-      takesOver,
-      ungroupedAgents,
-    ]);
-
-    // The sidebar keeps the inbox above every group, so it leads the list here
-    // too, ahead of Recent, where a header-less row would read as a recent pick.
-    const inboxAgent = useMemo<SidebarAgentItem | undefined>(() => {
-      if (!inboxAgentId) return;
-      const listed = scopes.some((scope) =>
-        scope.sections.some((section) => section.agents.some((agent) => agent.id === inboxAgentId)),
-      );
-      if (listed) return;
-      return {
-        avatar: inboxMeta?.avatar || DEFAULT_INBOX_AVATAR,
-        description: null,
-        id: inboxAgentId,
-        pinned: false,
-        title: agentDisplayName(inboxMeta, t('inbox.title', { ns: 'chat' })),
-        type: 'agent' as const,
-        updatedAt: new Date(),
-      };
-    }, [inboxAgentId, inboxMeta, scopes, t]);
 
     const query = search.trim().toLowerCase();
     const recentAgents = useMemo(
@@ -395,24 +298,9 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
       setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0);
     }, [currentAgentId, flatOptions, query]);
 
-    const privateAgentIds = useMemo(
-      () =>
-        new Set(
-          scopes
-            .find((scope) => scope.id === 'private')
-            ?.sections.flatMap((section) => section.agents.map((agent) => agent.id)),
-        ),
-      [scopes],
-    );
-
     const assignAgent = useCallback(
       (agentId: string | null, agent?: SidebarAgentItem) => {
-        if (agentId) {
-          const current = useGlobalStore.getState().status.recentAssigneeAgentIds?.[recentKey];
-          updateSystemStatus({
-            recentAssigneeAgentIds: { [recentKey]: pushRecentAssignee(current, agentId) },
-          });
-        }
+        if (agentId) rememberAssignee(agentId);
         if (onChange) {
           onChange(agentId);
           return;
@@ -437,7 +325,7 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
           },
         );
       },
-      [onChange, recentKey, taskIdentifier, updateSystemStatus, updateTask],
+      [onChange, rememberAssignee, taskIdentifier, updateTask],
     );
 
     const handleAgentChange = useCallback(
@@ -574,9 +462,11 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
           ) : (
             <NavItem
               active={active}
-              icon={<Icon color={cssVar.colorTextDescription} icon={UserRoundX} size={18} />}
               style={{ flexShrink: 0 }}
               title={unassignedLabel}
+              icon={
+                <Icon color={cssVar.colorTextDescription} icon={UserRoundX} size={ICON_SIZE.lg} />
+              }
               onClick={() => handleSelect(option)}
             />
           )}
@@ -608,7 +498,7 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
           // Keep focus in the search box so the arrow keys still move the list.
           onMouseDown={(event) => event.preventDefault()}
         >
-          <Icon icon={row.collapsed ? ChevronRight : ChevronDown} size={14} />
+          <Icon icon={row.collapsed ? ChevronRight : ChevronDown} />
           <span className={styles.sectionToggleTitle}>{row.title}</span>
           {row.collapsed && <span>{row.count}</span>}
         </button>
@@ -663,8 +553,8 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
                   </Flexbox>
                 ) : (
                   <Flexbox
-                    gap={4}
-                    padding={8}
+                    gap={densityVars.space2xs}
+                    padding={densityVars.spaceSm}
                     ref={listRef}
                     style={{ maxHeight: '50vh', overflowY: 'auto', width: '100%' }}
                   >

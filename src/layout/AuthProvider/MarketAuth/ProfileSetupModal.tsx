@@ -21,6 +21,9 @@ import { z } from 'zod';
 
 import EmojiPicker from '@/components/EmojiPicker';
 import ImperativeModal from '@/components/ImperativeModal';
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { lambdaClient } from '@/libs/trpc/client';
 import { useFileStore } from '@/store/file';
 import { useGlobalStore } from '@/store/global';
@@ -101,6 +104,13 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
     // Avatar state
     const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
     const [avatarUploading, setAvatarUploading] = useState(false);
+    /**
+     * Upload and save failures render beside the control that caused them: the modal stays
+     * open, so a corner toast would sit far from the avatar / banner / footer buttons.
+     */
+    const [avatarError, setAvatarError] = useState('');
+    const [bannerError, setBannerError] = useState<InlineErrorState | null>(null);
+    const [submitError, setSubmitError] = useState<InlineErrorState | null>(null);
 
     // Banner state
     const [bannerUrl, setBannerUrl] = useState<string | null>(null);
@@ -179,8 +189,9 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
     // Handle avatar upload
     const handleAvatarUpload = useCallback(
       async (file: File) => {
+        setAvatarError('');
         if (file.size > MAX_FILE_SIZE) {
-          toast.error(t('profileSetup.errors.fileTooLarge'));
+          setAvatarError(t('profileSetup.errors.fileTooLarge'));
           return;
         }
 
@@ -192,7 +203,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
           }
         } catch (error) {
           console.error('[ProfileSetupModal] Avatar upload failed:', error);
-          toast.error(t('profileSetup.errors.uploadFailed'));
+          setAvatarError(t('profileSetup.errors.uploadFailed'));
         } finally {
           setAvatarUploading(false);
         }
@@ -208,8 +219,9 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
     // Handle banner upload
     const handleBannerUpload = useCallback(
       async (file: File) => {
+        setBannerError(null);
         if (file.size > MAX_FILE_SIZE) {
-          toast.error(t('profileSetup.errors.fileTooLarge'));
+          setBannerError(toInlineError(t('profileSetup.errors.fileTooLarge')));
           return;
         }
 
@@ -221,7 +233,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
           }
         } catch (error) {
           console.error('[ProfileSetupModal] Banner upload failed:', error);
-          toast.error(t('profileSetup.errors.uploadFailed'));
+          setBannerError(toInlineError(t('profileSetup.errors.uploadFailed'), error));
         } finally {
           setBannerUploading(false);
         }
@@ -236,8 +248,9 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
 
     const doSubmit = useCallback(async () => {
       // If not in automatic authorization mode, need to validate accessToken
+      setSubmitError(null);
       if (!enableMarketTrustedClient && !accessToken) {
-        toast.error(t('profileSetup.errors.notAuthenticated'));
+        setSubmitError(toInlineError(t('profileSetup.errors.notAuthenticated')));
         return;
       }
 
@@ -314,9 +327,10 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
             errorMessage.toLowerCase().includes('already taken') ||
             errorMessage.includes('CONFLICT')
           ) {
-            toast.error(t('profileSetup.errors.usernameTaken'));
+            // Shown under the User ID field; form.setErrors clears it when the user edits it
+            form.setErrors({ userName: t('profileSetup.errors.usernameTaken') });
           } else {
-            toast.error(t('profileSetup.errors.updateFailed'));
+            setSubmitError(toInlineError(t('profileSetup.errors.updateFailed'), error));
           }
         }
       } finally {
@@ -424,7 +438,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                   <Flexbox horizontal align="center" gap={4}>
                     {t('profileSetup.fields.userName.label')}
                     <Tooltip title={t('profileSetup.fields.userName.tooltip')}>
-                      <CircleHelp size={14} style={{ cursor: 'help', opacity: 0.5 }} />
+                      <CircleHelp size="1em" style={{ cursor: 'help', opacity: 0.5 }} />
                     </Tooltip>
                   </Flexbox>
                 }
@@ -445,20 +459,27 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
             </Flexbox>
             {/* Avatar Section */}
             <Form.Field>
-              <EmojiPicker
-                allowDelete={!!avatarUrl}
-                loading={avatarUploading}
-                locale={locale}
-                shape="square"
-                size={80}
-                value={avatarUrl || undefined}
-                allowUpload={{
-                  enableEmoji: false,
-                }}
-                onChange={handleAvatarChange}
-                onDelete={handleAvatarDelete}
-                onUpload={handleAvatarUpload}
-              />
+              <Flexbox align="center" gap={6} style={{ maxWidth: 120 }}>
+                <EmojiPicker
+                  allowDelete={!!avatarUrl}
+                  loading={avatarUploading}
+                  locale={locale}
+                  shape="square"
+                  size={80}
+                  value={avatarUrl || undefined}
+                  allowUpload={{
+                    enableEmoji: false,
+                  }}
+                  onChange={handleAvatarChange}
+                  onDelete={handleAvatarDelete}
+                  onUpload={handleAvatarUpload}
+                />
+                {avatarError && (
+                  <Text style={{ color: cssVar.colorError, fontSize: 12, textAlign: 'center' }}>
+                    {avatarError}
+                  </Text>
+                )}
+              </Flexbox>
             </Form.Field>
           </Flexbox>
           <Form.Field
@@ -487,7 +508,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                   <Flexbox horizontal align="center" gap={4}>
                     {t('profileSetup.fields.bannerUrl.label')}
                     <Tooltip title={t('profileSetup.fields.bannerUrl.tooltip')}>
-                      <CircleHelp size={14} style={{ cursor: 'help', opacity: 0.5 }} />
+                      <CircleHelp size="1em" style={{ cursor: 'help', opacity: 0.5 }} />
                     </Tooltip>
                   </Flexbox>
                 }
@@ -530,7 +551,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                       >
                         <Flexbox align="center" gap={8}>
                           <ImagePlus
-                            size={24}
+                            size={ICON_SIZE.xxl}
                             style={{ color: bannerUrl ? '#fff' : cssVar.colorTextSecondary }}
                           />
                           <Text
@@ -547,6 +568,11 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                       </Center>
                     </div>
                   </Upload>
+                  {bannerError && (
+                    <InlineErrorText detail={bannerError.detail}>
+                      {bannerError.summary}
+                    </InlineErrorText>
+                  )}
                   {bannerUrl && (
                     <Flexbox horizontal align="center" gap={8} justify="flex-end">
                       <Text
@@ -561,7 +587,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                         }}
                       >
                         <Flexbox horizontal align="center" gap={4}>
-                          <Trash2 size={12} />
+                          <Trash2 size="1em" />
                           {t('profileSetup.fields.bannerUrl.remove')}
                         </Flexbox>
                       </Text>
@@ -619,6 +645,9 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                 />
               </Form.Field>
             </>
+          )}
+          {submitError && (
+            <InlineErrorText detail={submitError.detail}>{submitError.summary}</InlineErrorText>
           )}
         </Form>
       </ImperativeModal>

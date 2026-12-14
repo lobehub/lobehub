@@ -1,0 +1,53 @@
+import type { InboundWebhookItem } from '@lobechat/types';
+import { describe, expect, it } from 'vitest';
+
+import { hasWebhookDetails } from './hasWebhookDetails';
+
+const webhook = (patch: Partial<InboundWebhookItem> = {}): InboundWebhookItem => ({
+  canConfigure: false,
+  canManage: false,
+  channel: null,
+  createdAt: '2026-12-01T00:00:00.000Z',
+  endpoint: null,
+  id: 'wh_1',
+  identifier: 'support',
+  instructions: null,
+  lastDeliveryAt: null,
+  name: 'Support',
+  routes: [],
+  source: { autoApprove: false, delivery: null, kind: 'generic', topicId: null, topicMode: 'new' },
+  status: 'active',
+  statusReason: null,
+  topic: null,
+  ...patch,
+});
+
+describe('hasWebhookDetails', () => {
+  it('hides route-only details when Channels are disabled', () => {
+    const item = webhook({
+      routes: [
+        {
+          channelId: 'ch_1',
+          channelTitle: 'Support',
+          enabled: true,
+          id: 'rt_1',
+          instructions: 'Refunds',
+          projectId: null,
+          threadId: null,
+          threadTitle: null,
+        },
+      ],
+    });
+
+    expect(hasWebhookDetails(item, { channelsEnabled: true })).toBe(true);
+    expect(hasWebhookDetails(item, { channelsEnabled: false })).toBe(false);
+  });
+
+  it('opens details for configurable generic webhooks when Channels are enabled and agentId is known', () => {
+    const item = webhook({ canConfigure: true });
+
+    expect(hasWebhookDetails(item, { agentId: 'agt_1', channelsEnabled: true })).toBe(true);
+    expect(hasWebhookDetails(item, { agentId: 'agt_1', channelsEnabled: false })).toBe(false);
+    expect(hasWebhookDetails(item, { channelsEnabled: true })).toBe(false);
+  });
+});

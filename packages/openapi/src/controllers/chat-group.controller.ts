@@ -3,11 +3,15 @@ import type { Context } from 'hono';
 import { BaseController } from '../common/base.controller';
 import { ChatGroupService } from '../services/chat-group.service';
 import type {
+  BatchCreateChatGroupAgentsRequest,
   ChatGroupMembersRequest,
   CreateChatGroupRequest,
+  DuplicateChatGroupRequest,
   GetChatGroupsRequest,
+  UpdateChatGroupMemberRequest,
   UpdateChatGroupRequest,
 } from '../types/chat-group.type';
+import type { DeletedResource } from '../types/common.type';
 
 export class ChatGroupController extends BaseController {
   private async getService(c: Context) {
@@ -23,7 +27,10 @@ export class ChatGroupController extends BaseController {
     try {
       const request = this.getQuery<GetChatGroupsRequest>(c);
       const service = await this.getService(c);
-      return this.success(c, await service.listChatGroups(request), 'Chat groups retrieved');
+      return this.list(c, 'chatGroups', await service.listChatGroups(request), {
+        message: 'Chat groups retrieved',
+        pagination: request,
+      });
     } catch (error) {
       return this.handleError(c, error);
     }
@@ -65,7 +72,7 @@ export class ChatGroupController extends BaseController {
       const { id } = this.getParams<{ id: string }>(c);
       const service = await this.getService(c);
       await service.deleteChatGroup(id);
-      return this.success(c, null, 'Chat group deleted');
+      return this.success(c, { deleted: true, id } satisfies DeletedResource, 'Chat group deleted');
     } catch (error) {
       return this.handleError(c, error);
     }
@@ -91,6 +98,56 @@ export class ChatGroupController extends BaseController {
         c,
         await service.removeMembers(id, agentIds),
         'Chat group members removed',
+      );
+    } catch (error) {
+      return this.handleError(c, error);
+    }
+  }
+
+  /** POST /api/v1/chat-groups/:id/duplicate */
+  async duplicateChatGroup(c: Context): Promise<Response> {
+    try {
+      const { id } = this.getParams<{ id: string }>(c);
+      const body = await this.getBody<DuplicateChatGroupRequest>(c);
+      const service = await this.getService(c);
+      return this.success(
+        c,
+        await service.duplicateChatGroup(id, body),
+        'Chat group duplicated',
+        201,
+      );
+    } catch (error) {
+      return this.handleError(c, error);
+    }
+  }
+
+  /** POST /api/v1/chat-groups/:id/agents */
+  async batchCreateAgents(c: Context): Promise<Response> {
+    try {
+      const { id } = this.getParams<{ id: string }>(c);
+      const body = await this.getBody<BatchCreateChatGroupAgentsRequest>(c);
+      const service = await this.getService(c);
+      return this.success(
+        c,
+        await service.batchCreateAgents(id, body),
+        'Chat group agents created',
+        201,
+      );
+    } catch (error) {
+      return this.handleError(c, error);
+    }
+  }
+
+  /** PATCH /api/v1/chat-groups/:id/members/:agentId */
+  async updateMember(c: Context): Promise<Response> {
+    try {
+      const { agentId, id } = this.getParams<{ agentId: string; id: string }>(c);
+      const body = await this.getBody<UpdateChatGroupMemberRequest>(c);
+      const service = await this.getService(c);
+      return this.success(
+        c,
+        await service.updateMember(id, agentId, body),
+        'Chat group member updated',
       );
     } catch (error) {
       return this.handleError(c, error);

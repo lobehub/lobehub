@@ -17,13 +17,17 @@ import { MessageCircle, MoreHorizontal, Pencil, Trash } from 'lucide-react';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
 import RichTextMessage from '@/features/Conversation/Messages/User/components/RichTextMessage';
+import MemberProfilePopup from '@/features/MemberProfileCard/MemberProfilePopup';
 import { useTopicCommentMutations } from '@/features/TopicComment/hooks';
 import { useActivityTime } from '@/hooks/useActivityTime';
+import { useEnterToSend } from '@/hooks/useEnterToSend';
+import { sx } from '@/styles/sx';
 
 import AnchorPreview from './AnchorPreview';
 import { createTopicCommentUpdateInput, hasTopicCommentEditorData } from './commentContent';
-import { styles } from './styles';
+import { fallbackStyles, styles } from './styles';
 import TopicCommentEditor, {
   type TopicCommentEditorRef,
   type TopicCommentEditorValue,
@@ -31,25 +35,28 @@ import TopicCommentEditor, {
 
 interface CommentCardProps {
   comment: TopicCommentItem;
+  /** A thread in the comment list: separated from its neighbours by a hairline. */
+  divided?: boolean;
   onDeleted?: (mode: 'hard' | 'moderated' | 'soft') => void;
   onMutated?: () => void;
   onOpenThread?: () => void;
   pending?: boolean;
   replyCount?: number;
-  replyStyle?: boolean;
   rootReplyCount?: number;
 }
 
 const CommentContent = memo<Pick<TopicCommentItem, 'content' | 'editorData'>>(
-  ({ content, editorData }) => {
-    return hasTopicCommentEditorData(editorData) ? (
-      <RichTextMessage editorState={editorData} />
-    ) : (
-      <Markdown fontSize={14} variant={'chat'}>
-        {content}
-      </Markdown>
-    );
-  },
+  ({ content, editorData }) => (
+    <div {...sx(styles.content, fallbackStyles.content)}>
+      {hasTopicCommentEditorData(editorData) ? (
+        <RichTextMessage editorState={editorData} />
+      ) : (
+        <Markdown fontSize={14} variant={'chat'}>
+          {content}
+        </Markdown>
+      )}
+    </div>
+  ),
 );
 
 CommentContent.displayName = 'TopicCommentContent';
@@ -57,15 +64,16 @@ CommentContent.displayName = 'TopicCommentContent';
 const CommentCard = memo<CommentCardProps>(
   ({
     comment,
+    divided,
     onDeleted,
     onMutated,
     onOpenThread,
     pending,
     replyCount,
-    replyStyle,
     rootReplyCount,
   }) => {
-    const { t } = useTranslation('chat');
+    const { t } = useTranslation(['chat', 'common']);
+    const shouldSendOnEnter = useEnterToSend();
 
     const { text: time, title: timeTitle } = useActivityTime(comment.createdAt);
     const { mutatingIds, remove, restore, update } = useTopicCommentMutations();
@@ -78,6 +86,8 @@ const CommentCard = memo<CommentCardProps>(
     const moderated = Boolean(comment.moderatedAt);
     const authorName =
       comment.author.fullName || comment.author.username || t('topicComment.author.deactivated');
+    // The author's member card reads the shared workspace directory.
+    useFetchWorkspaceMembers({ enabled: !!comment.authorUserId });
     const edited = new Date(comment.updatedAt).getTime() > new Date(comment.createdAt).getTime();
 
     const handleUpdate = useCallback(async () => {
@@ -158,14 +168,18 @@ const CommentCard = memo<CommentCardProps>(
         data-topic-comment-id={comment.id}
         gap={8}
         className={
-          stylex.props(styles.card, replyStyle && styles.reply, stylex.defaultMarker()).className
+          stylex.props(styles.card, divided && styles.cardDivided, stylex.defaultMarker()).className
         }
       >
         <Flexbox horizontal align={'center'} gap={8}>
-          <Avatar avatar={comment.author.avatar || authorName} size={24} />
-          <Text fontSize={13} weight={500}>
-            {authorName}
-          </Text>
+          <MemberProfilePopup userId={comment.authorUserId}>
+            <Avatar avatar={comment.author.avatar || authorName} size={24} />
+          </MemberProfilePopup>
+          <MemberProfilePopup userId={comment.authorUserId}>
+            <Text fontSize={13} weight={500}>
+              {authorName}
+            </Text>
+          </MemberProfilePopup>
           {comment.author.status === 'former' && (
             <Text fontSize={12} type={'secondary'}>
               {t('topicComment.author.former')}
@@ -236,13 +250,18 @@ const CommentCard = memo<CommentCardProps>(
                   setNextContent(content);
                   setNextEditorData(editorData);
                 }}
+                onPressEnter={(event) => {
+                  if (!shouldSendOnEnter(event)) return;
+                  void handleUpdate();
+                  return true;
+                }}
               />
             </div>
             <Flexbox horizontal gap={8} justify={'flex-end'}>
               <Button disabled={mutating} size={'small'} onClick={() => setEditing(false)}>
                 {t('topicComment.cancel')}
               </Button>
-              <Button loading={mutating} size={'small'} type={'primary'} onClick={handleUpdate}>
+              <Button loading={mutating} size={'small'} variant={'primary'} onClick={handleUpdate}>
                 {t('topicComment.save')}
               </Button>
             </Flexbox>
@@ -252,11 +271,12 @@ const CommentCard = memo<CommentCardProps>(
         )}
 
         {onOpenThread && (
-          <Flexbox horizontal justify={'flex-end'}>
+          <Flexbox horizontal>
             <Button
+              className={stylex.props(styles.cardFooter).className}
               icon={<Icon icon={MessageCircle} />}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={onOpenThread}
             >
               {replyCount
@@ -269,7 +289,12 @@ const CommentCard = memo<CommentCardProps>(
         {!editing && menuItems.length > 0 && (
           <div {...stylex.props(styles.cardActions)}>
             <DropdownMenu items={menuItems}>
-              <ActionIcon icon={MoreHorizontal} loading={mutating} size={'small'} />
+              <ActionIcon
+                icon={MoreHorizontal}
+                loading={mutating}
+                size={'small'}
+                title={t('more', { ns: 'common' })}
+              />
             </DropdownMenu>
           </div>
         )}

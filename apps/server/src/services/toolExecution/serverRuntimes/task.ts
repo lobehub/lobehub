@@ -1,14 +1,16 @@
-import type { ListWorkspaceMembersParams } from '@lobechat/builtin-tool-task';
+import type { ListWorkspaceMembersParams, ToolLabelResolution } from '@lobechat/builtin-tool-task';
 import {
   describeTaskModelChange,
   MISSING_TASK_NAME_ERROR,
   normalizeListTasksParams,
   normalizeListWorkspaceMembersParams,
   normalizeSetTaskVerifyParams,
+  resolveToolLabelIds,
   selectAssignableMembers,
   TaskIdentifier,
   toCreateTaskModelConfig,
   toTaskModelConfigPatch,
+  validateListTasksParams,
 } from '@lobechat/builtin-tool-task';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { TaskAssignableMember, TaskCreatedItem } from '@lobechat/prompts';
@@ -24,8 +26,8 @@ import {
   formatWorkspaceMembers,
   priorityLabel,
 } from '@lobechat/prompts';
-import type { TaskAutomationMode, TaskStatus } from '@lobechat/types';
-import { formatInvalidScheduleMessage, validateScheduleUpdate } from '@lobechat/utils/cronEval';
+import type { TaskStatus } from '@lobechat/types';
+import { invertTaskLabelChange } from '@lobechat/types';
 import pMap from 'p-map';
 
 import { AgentModel } from '@/database/models/agent';
@@ -37,11 +39,13 @@ import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import { appEnv } from '@/envs/app';
 import { formatPgError, unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 import { taskRouter } from '@/server/routers/lambda/task';
+import { taskLabelRouter } from '@/server/routers/lambda/taskLabel';
 import { TaskService } from '@/server/services/task';
 import { resolveTaskOrThrow, resolveTasksOrThrow } from '@/server/services/task/utils';
 
 import { resolveTaskWorkspaceId } from './resolveWorkspaceScope';
 import { createTaskAssigneeHelpers } from './taskAssignees';
+import { createTaskAutomationRuntime } from './taskAutomation';
 import { taskResult, taskResultLabel } from './taskResults';
 import { type ServerRuntimeRegistration } from './types';
 
@@ -69,6 +73,7 @@ export interface TaskRuntimeDeps {
   scope?: string | null;
   taskCaller: ReturnType<typeof taskRouter.createCaller>;
   taskId?: string;
+  taskLabelCaller?: ReturnType<typeof taskLabelRouter.createCaller>;
   taskModel: TaskModel;
   taskService: TaskService;
   threadId?: string | null;
@@ -97,6 +102,18 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
   const taskService = () => deps.taskService;
   const taskCaller = () => deps.taskCaller;
 
+  /** Resolve agent-supplied label names against the registry; never creates labels. */
+  const resolveLabels = async (
+    names: string[] | undefined,
+    allowGroups = false,
+  ): Promise<ToolLabelResolution> => {
+    if (!names?.some((name) => name.trim())) return { ids: [] };
+    if (!deps.taskLabelCaller) {
+      return { error: 'Task labels are unavailable in this context.', ids: [] };
+    }
+    return resolveToolLabelIds(await deps.taskLabelCaller.list(), names, { allowGroups });
+  };
+
   // Base URL for task deep-links embedded in tool results. These results can be
   // pushed to IM / bot channels and mobile, so the link must be ABSOLUTE — and
   // workspace-scoped tasks live under `/{slug}/task/...`, so the slug has to be
@@ -119,6 +136,7 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
       requirement?: string | null;
       title?: string;
     };
+    labels?: string[];
     model?: string;
     name: string;
     parentIdentifier?: string;
@@ -165,6 +183,9 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
 
     const assigneeResult = await resolveAssigneeAgent(args.assigneeAgentId, projectId);
     if (!assigneeResult.success) return { content: assigneeResult.content, success: false };
+    // Resolved before the insert so a bad label name creates nothing.
+    const labelResult = await resolveLabels(args.labels);
+    if (labelResult.error) return { content: labelResult.error, success: false };
 
     // Capture where this task was spawned from so the lifecycle can later
     // bridge the handoff result back to the creator conversation.
@@ -211,6 +232,28 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
       return { content: `Failed to create task: ${formatPgError(pgError)}`, success: false };
     }
 
+    let labels: { name: string }[] | undefined;
+    if (labelResult.ids.length > 0) {
+      try {
+        labels = await deps.taskLabelCaller!.addToTask({
+          labelIds: labelResult.ids,
+          taskId: task.id,
+        });
+      } catch (error) {
+        // Roll the task back (as task.create does) so a failed call leaves
+        // nothing behind and a retry cannot produce a duplicate.
+        await taskModel()
+          .delete(task.id)
+          .catch(() => {});
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          content: `Failed to create task: its labels could not be attached (${message}). Nothing was created.`,
+          success: false,
+        };
+      }
+    }
+
+    // Only once the task is complete, so a rolled-back task never notifies.
     notifyMemberAssigned(task);
 
     return {
@@ -225,6 +268,7 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
         id: task.id,
         identifier: task.identifier,
         instruction: args.instruction,
+        labels,
         name: task.name,
         parentLabel,
         parentTaskId,
@@ -238,6 +282,8 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
   };
 
   return {
+    ...createTaskAutomationRuntime(deps),
+
     addTaskComment: async (args: { content: string; identifier?: string }) => {
       const id = args.identifier?.trim() || taskId;
       if (!id) {
@@ -360,6 +406,7 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
 
     editTask: async (args: {
       addDependencies?: string[];
+      addLabels?: string[];
       assigneeAgentId?: string | null;
       assigneeUserId?: string | null;
       description?: string;
@@ -371,138 +418,216 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
       priority?: number;
       provider?: string | null;
       removeDependencies?: string[];
+      removeLabels?: string[];
     }) => {
       const task = await taskModel().resolve(args.identifier);
       if (!task) return { content: `Task not found: ${args.identifier}`, success: false };
+      const addLabels = await resolveLabels(args.addLabels);
+      if (addLabels.error) return { content: addLabels.error, success: false };
+      const removeLabels = await resolveLabels(args.removeLabels);
+      if (removeLabels.error) return { content: removeLabels.error, success: false };
 
-      const updateData: {
-        assigneeAgentId?: string | null;
-        assigneeUserId?: string | null;
-        description?: string;
-        instruction?: string;
-        name?: string;
-        parentTaskId?: string | null;
-        priority?: number;
-      } = {};
-      const changes: string[] = [];
-      const ops: Promise<unknown>[] = [];
-
-      if (args.name !== undefined) {
-        updateData.name = args.name;
-        changes.push(`name → "${args.name}"`);
-      }
-      if (args.assigneeAgentId !== undefined) {
-        const assigneeResult = await resolveAssigneeAgent(args.assigneeAgentId, task.projectId);
-        if (!assigneeResult.success) return assigneeResult;
-
-        updateData.assigneeAgentId = args.assigneeAgentId;
-        changes.push(
-          args.assigneeAgentId ? `assignee agent → ${args.assigneeAgentId}` : 'assignee cleared',
+      // Labels first, in one transaction (removals apply first, so "swap Bug
+      // for Feature" ends with Feature): a label failure then writes nothing
+      // else. If a later write of this edit fails, only this label change is
+      // undone — not the whole set replaced — so a concurrent edit survives.
+      const labelDelta = { add: addLabels.ids, remove: removeLabels.ids };
+      let undoLabels = async () => {};
+      if (labelDelta.add.length > 0 || labelDelta.remove.length > 0) {
+        const labelCaller = deps.taskLabelCaller!;
+        const { addLabels: _a, identifier: _i, removeLabels: _r, ...otherArgs } = args;
+        const hasOtherEdits = Object.values(otherArgs).some((value) => value !== undefined);
+        const readLabels = async () =>
+          (await taskCaller().detail({ id: task.id })).data?.labels ?? [];
+        const before = hasOtherEdits ? await readLabels() : undefined;
+        const after = (await labelCaller.changeForTask({ ...labelDelta, taskId: task.id })).map(
+          (label) => label.id,
         );
-      }
-      // Independent of the agent side: the member is the human owner and the
-      // two assignees coexist, so touching one never clears the other.
-      if (args.assigneeUserId !== undefined) {
-        updateData.assigneeUserId = args.assigneeUserId;
-        changes.push(
-          args.assigneeUserId
-            ? `assignee member → ${await resolveMemberLabel(args.assigneeUserId)}`
-            : 'assignee member cleared',
-        );
-      }
-      if (args.instruction !== undefined) {
-        updateData.instruction = args.instruction;
-        changes.push(`instruction updated`);
-      }
-      if (args.description !== undefined) {
-        updateData.description = args.description;
-        changes.push('description updated');
-      }
-      if (args.parentIdentifier !== undefined) {
-        const parentIdentifier = args.parentIdentifier?.trim() || null;
-        updateData.parentTaskId = parentIdentifier
-          ? (await resolveTaskOrThrow(taskModel(), parentIdentifier)).id
-          : null;
-        changes.push(parentIdentifier ? `parent → ${parentIdentifier}` : 'parent cleared');
-      }
-      if (args.priority !== undefined) {
-        updateData.priority = args.priority;
-        changes.push(`priority → ${priorityLabel(args.priority)}`);
+        if (before) {
+          undoLabels = async () => {
+            try {
+              // Re-read so a teammate's change made since is not rolled over.
+              const undo = invertTaskLabelChange(before, labelDelta, after, await readLabels());
+              if (undo.add.length === 0 && undo.remove.length === 0) return;
+              await labelCaller.changeForTask({ ...undo, taskId: task.id });
+            } catch {
+              /* best-effort: the edit already reports its own failure */
+            }
+          };
+        }
       }
 
-      // Deep-merged into `config` so checkpoint / review / execution keys survive.
-      const configPatch = toTaskModelConfigPatch(args);
-      if (configPatch) changes.push(describeTaskModelChange(configPatch));
+      // Every failure from here on — a validation exit or a rejected write —
+      // undoes this edit's label change, so the edit never half-applies.
+      try {
+        const result = await (async () => {
+          const updateData: {
+            assigneeAgentId?: string | null;
+            assigneeUserId?: string | null;
+            description?: string;
+            instruction?: string;
+            name?: string;
+            parentTaskId?: string | null;
+            priority?: number;
+          } = {};
+          const changes: string[] = [];
+          const ops: Promise<unknown>[] = [];
 
-      if (Object.keys(updateData).length > 0 || configPatch) {
-        // Attribution rides the caller's context, not this payload — see
-        // `AuthContext.actingAgentId`.
-        ops.push(
-          taskCaller().update({
-            id: task.id,
-            ...updateData,
-            ...(configPatch && { configPatch }),
-          }),
-        );
+          if (args.name !== undefined) {
+            updateData.name = args.name;
+            changes.push(`name → "${args.name}"`);
+          }
+          if (args.assigneeAgentId !== undefined) {
+            const assigneeResult = await resolveAssigneeAgent(args.assigneeAgentId, task.projectId);
+            if (!assigneeResult.success) return assigneeResult;
+
+            updateData.assigneeAgentId = args.assigneeAgentId;
+            changes.push(
+              args.assigneeAgentId
+                ? `assignee agent → ${args.assigneeAgentId}`
+                : 'assignee cleared',
+            );
+          }
+          // Independent of the agent side: the member is the human owner and the
+          // two assignees coexist, so touching one never clears the other.
+          if (args.assigneeUserId !== undefined) {
+            updateData.assigneeUserId = args.assigneeUserId;
+            changes.push(
+              args.assigneeUserId
+                ? `assignee member → ${await resolveMemberLabel(args.assigneeUserId)}`
+                : 'assignee member cleared',
+            );
+          }
+          if (args.instruction !== undefined) {
+            updateData.instruction = args.instruction;
+            changes.push(`instruction updated`);
+          }
+          if (args.description !== undefined) {
+            updateData.description = args.description;
+            changes.push('description updated');
+          }
+          if (args.parentIdentifier !== undefined) {
+            const parentIdentifier = args.parentIdentifier?.trim() || null;
+            updateData.parentTaskId = parentIdentifier
+              ? (await resolveTaskOrThrow(taskModel(), parentIdentifier)).id
+              : null;
+            changes.push(parentIdentifier ? `parent → ${parentIdentifier}` : 'parent cleared');
+          }
+          if (args.priority !== undefined) {
+            updateData.priority = args.priority;
+            changes.push(`priority → ${priorityLabel(args.priority)}`);
+          }
+
+          // Deep-merged into `config` so checkpoint / review / execution keys survive.
+          const configPatch = toTaskModelConfigPatch(args);
+          if (configPatch) changes.push(describeTaskModelChange(configPatch));
+
+          if (Object.keys(updateData).length > 0 || configPatch) {
+            // Attribution rides the caller's context, not this payload — see
+            // `AuthContext.actingAgentId`.
+            ops.push(
+              taskCaller().update({
+                id: task.id,
+                ...updateData,
+                ...(configPatch && { configPatch }),
+              }),
+            );
+          }
+
+          const applyDeps = async (
+            ids: string[],
+            apply: (depId: string) => Promise<unknown>,
+            onChange: (depIdentifier: string) => void,
+          ): Promise<string | undefined> => {
+            const resolved = await resolveTasksOrThrow(taskModel(), ids, {
+              duplicates: 'collapse',
+            });
+            await pMap(resolved.tasks, (dep) => apply(dep.id), { concurrency: 5 });
+            resolved.tasks.forEach((dep) => onChange(taskResultLabel(dep)));
+            return undefined;
+          };
+
+          const depResults: Promise<string | undefined>[] = [];
+          if (args.addDependencies?.length) {
+            depResults.push(
+              applyDeps(
+                args.addDependencies,
+                (depId) => taskModel().addDependency(task.id, depId),
+                (depIdentifier) =>
+                  changes.push(formatDependencyAdded(task.identifier, depIdentifier)),
+              ),
+            );
+          }
+          if (args.removeDependencies?.length) {
+            depResults.push(
+              applyDeps(
+                args.removeDependencies,
+                (depId) => taskModel().removeDependency(task.id, depId),
+                (depIdentifier) =>
+                  changes.push(formatDependencyRemoved(task.identifier, depIdentifier)),
+              ),
+            );
+          }
+
+          if (removeLabels.ids.length > 0) {
+            changes.push(`labels removed: ${args.removeLabels!.join(', ')}`);
+          }
+          if (addLabels.ids.length > 0) changes.push(`labels added: ${args.addLabels!.join(', ')}`);
+
+          const hasLabelEdit = labelDelta.add.length > 0 || labelDelta.remove.length > 0;
+          if (ops.length === 0 && depResults.length === 0 && !hasLabelEdit) {
+            return { content: 'No fields provided; nothing to update.', success: false };
+          }
+
+          // Settle every started write before reporting: fail-fast would return
+          // while a sibling write is still running and could commit afterwards.
+          const [opResults, depSettled] = await Promise.all([
+            Promise.allSettled(ops),
+            Promise.allSettled(depResults),
+          ]);
+          const failedOp = [...opResults, ...depSettled].find(
+            (result): result is PromiseRejectedResult => result.status === 'rejected',
+          );
+          if (failedOp) throw failedOp.reason;
+          const depErrors = depSettled.map((result) =>
+            result.status === 'fulfilled' ? result.value : undefined,
+          );
+          const firstDepError = depErrors.find((e) => e);
+          if (firstDepError) return { content: firstDepError, success: false };
+
+          return taskResult(task, formatTaskEdited(taskResultLabel(task), changes));
+        })();
+        if (!result.success) await undoLabels();
+        return result;
+      } catch (error) {
+        await undoLabels();
+        throw error;
       }
-
-      const applyDeps = async (
-        ids: string[],
-        apply: (depId: string) => Promise<unknown>,
-        onChange: (depIdentifier: string) => void,
-      ): Promise<string | undefined> => {
-        const resolved = await resolveTasksOrThrow(taskModel(), ids, { duplicates: 'collapse' });
-        await pMap(resolved.tasks, (dep) => apply(dep.id), { concurrency: 5 });
-        resolved.tasks.forEach((dep) => onChange(taskResultLabel(dep)));
-        return undefined;
-      };
-
-      const depResults: Promise<string | undefined>[] = [];
-      if (args.addDependencies?.length) {
-        depResults.push(
-          applyDeps(
-            args.addDependencies,
-            (depId) => taskModel().addDependency(task.id, depId),
-            (depIdentifier) => changes.push(formatDependencyAdded(task.identifier, depIdentifier)),
-          ),
-        );
-      }
-      if (args.removeDependencies?.length) {
-        depResults.push(
-          applyDeps(
-            args.removeDependencies,
-            (depId) => taskModel().removeDependency(task.id, depId),
-            (depIdentifier) =>
-              changes.push(formatDependencyRemoved(task.identifier, depIdentifier)),
-          ),
-        );
-      }
-
-      if (ops.length === 0 && depResults.length === 0) {
-        return { content: 'No fields provided; nothing to update.', success: false };
-      }
-
-      const [, depErrors] = await Promise.all([Promise.all(ops), Promise.all(depResults)]);
-      const firstDepError = depErrors.find((e) => e);
-      if (firstDepError) return { content: firstDepError, success: false };
-
-      return taskResult(task, formatTaskEdited(taskResultLabel(task), changes));
     },
 
     listTasks: async (args: {
       assigneeAgentId?: string;
+      labels?: string[];
       limit?: number;
       offset?: number;
       parentIdentifier?: string;
       priorities?: number[];
       statuses?: TaskStatus[];
     }) => {
+      const invalidParams = validateListTasksParams(args);
+      if (invalidParams) return { content: invalidParams, success: false };
+
       const normalized = normalizeListTasksParams(args, {
         currentAgentId: agentId,
         defaultScope: scope === 'task' ? 'allAgents' : 'currentAgent',
       });
 
       try {
+        const labelFilter = await resolveLabels(args.labels, true);
+        if (labelFilter.error) return { content: labelFilter.error, success: false };
+        if (labelFilter.ids.length > 0) {
+          normalized.query.filter = { label: { operator: 'is', values: labelFilter.ids } };
+        }
         const result = await taskCaller().list(normalized.query);
 
         return {
@@ -548,7 +673,7 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
           : (() => {
               const self = selectAssignableMembers([{ id: userId, isSelf: true }], args);
               return {
-                rows: self.members.map((m) => ({ role: null, userId: m.id })),
+                rows: self.members.map((m) => ({ nickname: null, role: null, userId: m.id })),
                 total: self.total,
               };
             })();
@@ -584,7 +709,8 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
             id: m.userId,
             imAccounts: imMap.get(m.userId),
             isSelf: m.userId === userId,
-            name: profile?.fullName,
+            // The name they go by in this workspace, as everywhere else it lists them.
+            name: m.nickname ?? profile?.fullName,
             role: m.role,
             username: profile?.username,
           };
@@ -599,102 +725,6 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
         const message = error instanceof Error ? error.message : 'Failed to list members';
         return { content: `Failed to list workspace members: ${message}`, success: false };
       }
-    },
-
-    setTaskSchedule: async (args: {
-      automationMode?: TaskAutomationMode | null;
-      heartbeatInterval?: number;
-      identifier: string;
-      maxExecutions?: number | null;
-      schedulePattern?: string | null;
-      scheduleTimezone?: string | null;
-    }) => {
-      const task = await taskModel().resolve(args.identifier);
-      if (!task) return { content: `Task not found: ${args.identifier}`, success: false };
-
-      // Validate the schedule the task will end up with before writing anything,
-      // so an unsupported pattern is refused instead of stored and misfired.
-      const schedule = validateScheduleUpdate(
-        { pattern: task.schedulePattern, timezone: task.scheduleTimezone },
-        args,
-      );
-      if (schedule && !schedule.valid) {
-        return {
-          content: formatInvalidScheduleMessage(task.identifier, schedule.error),
-          success: false,
-        };
-      }
-      const schedulePreview = schedule?.valid ? schedule.preview : undefined;
-
-      const changes: string[] = [];
-      const ops: Promise<unknown>[] = [];
-
-      // Mirrors client executor: schedule columns go through taskCaller.update;
-      // maxExecutions lives in `tasks.config.schedule.maxExecutions` (JSONB) and
-      // routes through updateConfig so server-side merge preserves siblings.
-      const scheduleUpdate: {
-        automationMode?: TaskAutomationMode | null;
-        heartbeatInterval?: number;
-        schedulePattern?: string | null;
-        scheduleTimezone?: string | null;
-      } = {};
-      if (args.automationMode !== undefined) {
-        scheduleUpdate.automationMode = args.automationMode;
-        changes.push(
-          args.automationMode ? `automation mode → ${args.automationMode}` : 'automation disabled',
-        );
-      }
-      if (args.heartbeatInterval !== undefined) {
-        scheduleUpdate.heartbeatInterval = args.heartbeatInterval;
-        changes.push(
-          args.heartbeatInterval > 0
-            ? `heartbeat interval → ${args.heartbeatInterval}s`
-            : 'heartbeat interval cleared',
-        );
-      }
-      if (args.schedulePattern !== undefined) {
-        scheduleUpdate.schedulePattern = args.schedulePattern;
-        changes.push(
-          args.schedulePattern
-            ? `schedule pattern → "${args.schedulePattern}"`
-            : 'schedule pattern cleared',
-        );
-      }
-      if (args.scheduleTimezone !== undefined) {
-        scheduleUpdate.scheduleTimezone = args.scheduleTimezone;
-        changes.push(
-          args.scheduleTimezone
-            ? `schedule timezone → ${args.scheduleTimezone}`
-            : 'schedule timezone cleared',
-        );
-      }
-      if (Object.keys(scheduleUpdate).length > 0) {
-        ops.push(taskCaller().update({ id: task.id, ...scheduleUpdate }));
-      }
-
-      if (args.maxExecutions !== undefined) {
-        ops.push(
-          taskCaller().updateConfig({
-            config: { schedule: { maxExecutions: args.maxExecutions } },
-            id: task.id,
-          }),
-        );
-        changes.push(
-          args.maxExecutions === null
-            ? 'max executions cleared (unlimited)'
-            : `max executions → ${args.maxExecutions}`,
-        );
-      }
-
-      if (ops.length === 0) {
-        return { content: 'No schedule fields provided; nothing to update.', success: false };
-      }
-
-      await Promise.all(ops);
-
-      if (schedulePreview) changes.push(schedulePreview);
-
-      return taskResult(task, formatTaskEdited(taskResultLabel(task), changes));
     },
 
     setTaskVerify: async (args: {
@@ -895,12 +925,10 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
       try {
         const target = await resolveTaskOrThrow(taskModel(), id);
         // Completing the task that owns the current operation is a delivery
-        // request, not an external cancellation. TaskService.updateStatus
-        // interrupts every still-running topic when a task leaves `running`;
-        // calling it here would therefore make the agent cancel itself and
-        // leave an `interrupted` operation / `canceled` topic. Persist the
-        // intent instead and let onTopicComplete finalize it after the runtime
-        // has reached `done`.
+        // request, not an external cancellation. updateStatus interrupts every
+        // still-running topic when a task leaves `running`, so persist the intent
+        // and let onTopicComplete finalize it after the runtime reached `done`.
+        // A cancel goes through updateStatus, which defers it for the own run.
         if (args.status === 'completed' && operationId && taskId && target?.id === taskId) {
           await taskModel().updateContext(target.id, {
             completion: { requestedByOperationId: operationId },
@@ -915,12 +943,14 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
         const result = await taskCaller().updateStatus({
           error: args.error,
           id: target.id,
+          operationId,
           status: args.status,
         });
 
         return {
-          content:
-            args.status === 'failed' && args.error
+          content: result.cancellationDeferred
+            ? `Task ${taskResultLabel(result.data)} cancellation requested. It will be applied when the current run finishes.`
+            : args.status === 'failed' && args.error
               ? `Task ${taskResultLabel(result.data)} status updated to failed. Error: ${args.error}`
               : `Task ${taskResultLabel(result.data)} status updated to ${args.status}.`,
           success: true,
@@ -951,7 +981,7 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
       }
 
       const task = await resolveTaskOrThrow(taskModel(), id);
-      const detail = await taskService().getTaskDetail(task.id);
+      const detail = await taskService().getTaskDetail(task.id, task);
       if (!detail) return { content: `Task not found: ${id}`, success: false };
 
       return {
@@ -1027,6 +1057,7 @@ export const taskRuntime: ServerRuntimeRegistration = {
       // reassignment activity). Server-side only by contract — it must never
       // reach the router through a client-supplied field.
       taskCaller: taskRouter.createCaller({ actingAgentId: agentId, userId }),
+      taskLabelCaller: taskLabelRouter.createCaller({ userId }),
     } as TaskRuntimeDeps;
 
     let modelsPromise: Promise<void> | undefined;
@@ -1048,6 +1079,7 @@ export const taskRuntime: ServerRuntimeRegistration = {
           userId,
           workspaceId: wsId,
         });
+        deps.taskLabelCaller = taskLabelRouter.createCaller({ userId, workspaceId: wsId });
       })());
 
     const baseRuntime = createTaskRuntime(deps);

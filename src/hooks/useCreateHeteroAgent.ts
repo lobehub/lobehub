@@ -1,6 +1,6 @@
-import { type HeterogeneousAgentClientConfig } from '@lobechat/heterogeneous-agents/client';
 import { useCallback } from 'react';
 
+import { type HeterogeneousAgentClientConfig } from '@/features/HeterogeneousAgent/clientConfig';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAgentStore } from '@/store/agent';
 import { useHomeStore } from '@/store/home';

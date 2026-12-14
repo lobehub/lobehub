@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hookDispatcher } from '../../hooks';
 import { type AgentExecutionParams } from '../../types';
 import { AgentRuntimeService } from '..';
+import { DurableStatusUnavailableError } from '../executionErrors';
+import { stubRunningDurableOperation } from './testUtils';
 
 vi.mock('@lobechat/model-runtime', (...args) =>
   import('./testUtils').then((m) =>
@@ -146,6 +148,7 @@ describe('AgentRuntimeService executeStep', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    stubRunningDurableOperation();
     process.env.AGENT_RUNTIME_BASE_URL = 'http://localhost:3010';
   });
 
@@ -417,6 +420,29 @@ describe('AgentRuntimeService executeStep', () => {
       });
     });
 
+    it('leaves the run for a queue retry when the durable row cannot be read after init', async () => {
+      const runDeferredInit = vi.fn().mockResolvedValue({
+        context: { phase: 'user_input', payload: {} },
+        state: { operationToolSet: { enabledToolIds: ['lobe-web-browsing'] } },
+      });
+      const svc = buildService(runDeferredInit);
+      const { coordinator, step } = wireStep(svc);
+      coordinator.isInterrupted.mockResolvedValue(false);
+      vi.spyOn((svc as any).agentOperationModel, 'findById')
+        .mockResolvedValueOnce({ id: 'test-operation-1', status: 'running' })
+        .mockRejectedValue(new Error('connection reset'));
+      const dispatch = vi.spyOn((svc as any).completionLifecycle, 'dispatchHooks');
+
+      await expect(svc.executeStep({ ...mockParams, stepIndex: 0 })).rejects.toBeInstanceOf(
+        DurableStatusUnavailableError,
+      );
+
+      expect(runDeferredInit).toHaveBeenCalledTimes(1);
+      expect(step).not.toHaveBeenCalled();
+      expect(coordinator.saveAgentState).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+
     it('does not initialize a shared run whose share was revoked after enqueue', async () => {
       const runDeferredInit = vi.fn();
       const verifyShareRunStillAuthorized = vi.fn().mockResolvedValue(false);
@@ -433,6 +459,24 @@ describe('AgentRuntimeService executeStep', () => {
       await svc.executeStep({ ...mockParams, stepIndex: 0 });
 
       expect(verifyShareRunStillAuthorized).toHaveBeenCalled();
+      expect(runDeferredInit).not.toHaveBeenCalled();
+      expect(step).not.toHaveBeenCalled();
+    });
+
+    it('does not initialize a run whose owner was banned after enqueue', async () => {
+      const runDeferredInit = vi.fn();
+      const svc = buildService(runDeferredInit);
+      const { coordinator, step } = wireStep(svc);
+      coordinator.loadAgentState.mockResolvedValue(pendingState());
+      const limit = vi.fn().mockResolvedValue([{ banExpires: null, banned: true }]);
+      mockDb.select.mockReturnValueOnce({ from: () => ({ where: () => ({ limit }) }) });
+      const abort = vi
+        .spyOn(svc as any, 'buildShareAbortResult')
+        .mockResolvedValue({ success: false });
+
+      await svc.executeStep({ ...mockParams, stepIndex: 0 });
+
+      expect(abort).toHaveBeenCalledWith('test-operation-1', expect.anything(), 'owner-banned');
       expect(runDeferredInit).not.toHaveBeenCalled();
       expect(step).not.toHaveBeenCalled();
     });

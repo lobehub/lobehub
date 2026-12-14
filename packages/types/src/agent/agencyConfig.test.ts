@@ -12,7 +12,6 @@ import {
   isServerDefaultHeterogeneousRelayInvocation,
   normalizeHeterogeneousProviderConfig,
   resolveAgencyConfig,
-  resolveAgentAgencyConfig,
   resolveAgentTopicSharePolicy,
   resolveHeterogeneousProviderTopicModel,
   resolveHeterogeneousTopicRuntimeSnapshot,
@@ -20,7 +19,6 @@ import {
 } from './agencyConfig';
 import {
   AMP_AGENT_MODES,
-  codexModelSupportsFastSpeed,
   getCodexReasoningEffortLevels,
   HETEROGENEOUS_AGENT_DEFAULT_SELECTION,
   resolveAmpAgentMode,
@@ -886,18 +884,6 @@ describe('codex speed mode', () => {
     );
   });
 
-  it('reports fast support for catalog models and the default selection', () => {
-    expect(codexModelSupportsFastSpeed(HETEROGENEOUS_AGENT_DEFAULT_SELECTION)).toBe(true);
-    expect(codexModelSupportsFastSpeed('gpt-5.6')).toBe(true);
-    expect(codexModelSupportsFastSpeed('gpt-5.6-sol')).toBe(true);
-    expect(codexModelSupportsFastSpeed('gpt-5.6-terra')).toBe(true);
-    expect(codexModelSupportsFastSpeed('gpt-5.6-luna')).toBe(true);
-    expect(codexModelSupportsFastSpeed('gpt-5.5')).toBe(true);
-    expect(codexModelSupportsFastSpeed('gpt-5.4')).toBe(true);
-    expect(codexModelSupportsFastSpeed('gpt-5.4-mini')).toBe(false);
-    expect(codexModelSupportsFastSpeed('gpt-5.3-codex-spark')).toBe(false);
-  });
-
   it('appends service_tier config for Codex spawns when fast is selected', () => {
     expect(buildHeteroSpawnArgs({ speed: 'fast', type: 'codex' })).toEqual([
       '-c',
@@ -1044,14 +1030,6 @@ describe('resolveAgencyConfig', () => {
     expect(resolveAgencyConfig(undefined, undefined)).toBeUndefined();
   });
 
-  it('an override with only executionTarget leaves the shared boundDeviceId in place', () => {
-    const shared = { boundDeviceId: 'ws-device', executionTarget: 'device' as const };
-    expect(resolveAgencyConfig(shared, { executionTarget: 'sandbox' })).toEqual({
-      boundDeviceId: 'ws-device',
-      executionTarget: 'sandbox',
-    });
-  });
-
   it('an override that unsets executionTarget by setting it to a defined value replaces the shared', () => {
     // Merge semantics: `undefined` in the override is treated as "not overriding".
     // Only *defined* values in the override win. Test both branches.
@@ -1060,80 +1038,6 @@ describe('resolveAgencyConfig', () => {
     expect(resolveAgencyConfig(shared, { executionTarget: 'none' })).toEqual({
       executionTarget: 'none',
     });
-  });
-});
-
-describe('resolveAgentAgencyConfig', () => {
-  it('applies the fixed member policy to a public Workspace Agent', () => {
-    const shared = {
-      boundDeviceId: 'shared-device',
-      executionTarget: 'device' as const,
-      executionTargetSelectionPolicy: 'fixed' as const,
-    };
-
-    expect(
-      resolveAgentAgencyConfig(
-        shared,
-        { boundDeviceId: 'member-device', executionTarget: 'local' },
-        { visibility: 'public', workspaceId: 'workspace-1' },
-      ),
-    ).toEqual(shared);
-  });
-
-  // A `local` / this-machine pick is per-user even for the owner: the shared
-  // row must never reference a personal device (the server rejects it), so the
-  // owner's pick lives in the same override slot members use and must merge
-  // back at read time — bypassing `fixed`, which constrains members only.
-  it("applies the owner's own override on a private Workspace Agent, stripping the member policy", () => {
-    expect(
-      resolveAgentAgencyConfig(
-        {
-          boundDeviceId: 'shared-device',
-          executionTarget: 'device',
-          executionTargetSelectionPolicy: 'fixed',
-        },
-        { boundDeviceId: 'owner-desktop', executionTarget: 'local' },
-        { visibility: 'private', workspaceId: 'workspace-1' },
-      ),
-    ).toEqual({ boundDeviceId: 'owner-desktop', executionTarget: 'local' });
-  });
-
-  it("applies an author's or Workspace admin's own override on a public Workspace Agent", () => {
-    expect(
-      resolveAgentAgencyConfig(
-        {
-          boundDeviceId: 'shared-device',
-          executionTarget: 'device',
-          executionTargetSelectionPolicy: 'fixed',
-        },
-        { boundDeviceId: 'manager-desktop', executionTarget: 'local' },
-        { canManage: true, visibility: 'public', workspaceId: 'workspace-1' },
-      ),
-    ).toEqual({ boundDeviceId: 'manager-desktop', executionTarget: 'local' });
-  });
-
-  it('keeps the shared config (policy stripped) for an owner without an override', () => {
-    expect(
-      resolveAgentAgencyConfig(
-        {
-          boundDeviceId: 'shared-device',
-          executionTarget: 'device',
-          executionTargetSelectionPolicy: 'fixed',
-        },
-        undefined,
-        { canManage: true, visibility: 'public', workspaceId: 'workspace-1' },
-      ),
-    ).toEqual({ boundDeviceId: 'shared-device', executionTarget: 'device' });
-  });
-
-  it('never applies an override on a personal agent', () => {
-    expect(
-      resolveAgentAgencyConfig(
-        { executionTarget: 'sandbox' },
-        { boundDeviceId: 'stale-device', executionTarget: 'local' },
-        { workspaceId: null },
-      ),
-    ).toEqual({ executionTarget: 'sandbox' });
   });
 });
 
@@ -1324,12 +1228,12 @@ describe('applyTopicModelToHeterogeneousProvider - speed pin', () => {
     expect(applyTopicModelToHeterogeneousProvider(config, { effort: undefined })).toBe(config);
   });
 
-  it('drops a Fast pin the effective model cannot run', () => {
+  it('leaves native speed capability validation to the execution device', () => {
     const effective = applyTopicModelToHeterogeneousProvider(
       { model: 'gpt-5.6-sol', type: 'codex' },
-      { model: 'gpt-5.3-codex', provider: 'codex', speed: 'fast' },
+      { model: 'gpt-6.1-sol', provider: 'codex', speed: 'fast' },
     );
 
-    expect(effective.speed).toBe('default');
+    expect(effective.speed).toBe('fast');
   });
 });

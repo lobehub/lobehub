@@ -59,6 +59,78 @@ describe('GeneralChatAgent — remembered tools in manual mode', () => {
     type: 'builtin',
   };
 
+  it.each(['manual', 'allow-list', 'auto-run'] as const)(
+    'blocks tools that need approval without parking an unattended %s run',
+    async (approvalMode) => {
+      const tools = [
+        { ...bash, apiName: 'renderUI', id: 'a2ui', identifier: 'lobe-a2ui' },
+        { ...bash, apiName: 'deliverToRoute', id: 'delivery', identifier: 'lobe-webhook-delivery' },
+        { ...bash, id: 'remembered', identifier: 'remembered' },
+        bash,
+        { ...bash, id: 'always', identifier: 'always' },
+      ];
+      const state = createState({
+        toolManifestMap: {
+          'always': { humanIntervention: 'always', identifier: 'always' },
+          'bash': { humanIntervention: 'required', identifier: 'bash' },
+          'lobe-a2ui': { humanIntervention: 'never', identifier: 'lobe-a2ui' },
+          'lobe-webhook-delivery': {
+            humanIntervention: 'never',
+            identifier: 'lobe-webhook-delivery',
+          },
+          'remembered': { humanIntervention: 'required', identifier: 'remembered' },
+        },
+        principal: {
+          policy: {
+            userIntervention: {
+              allowList: [
+                'remembered/bash',
+                'lobe-a2ui/renderUI',
+                'lobe-webhook-delivery/deliverToRoute',
+              ],
+              approvalMode,
+              unattended: true,
+            },
+          },
+        },
+      });
+      const result = await createAgent().runner(createContext(tools), state);
+      expect(result).toEqual([
+        {
+          payload: {
+            parentMessageId: 'msg-1',
+            toolsCalling: tools.slice(0, approvalMode === 'auto-run' ? 4 : 3),
+          },
+          type: 'call_tools_batch',
+        },
+        {
+          payload: expect.objectContaining({
+            blockedReason: 'human_intervention_unavailable',
+            toolsCalling: tools.slice(approvalMode === 'auto-run' ? 4 : 3),
+          }),
+          type: 'resolve_blocked_tools',
+        },
+      ]);
+    },
+  );
+
+  it('blocks an unlisted tool with no manifest approval policy in an unattended allow-list run', async () => {
+    const state = createState({
+      toolManifestMap: { bash: { identifier: 'bash' } },
+      userInterventionConfig: { allowList: [], approvalMode: 'allow-list', unattended: true },
+    });
+
+    expect(await createAgent().runner(createContext([bash]), state)).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          blockedReason: 'human_intervention_unavailable',
+          toolsCalling: [bash],
+        }),
+        type: 'resolve_blocked_tools',
+      }),
+    ]);
+  });
+
   it('runs a remembered tool without asking', async () => {
     const state = createState({
       toolManifestMap: { bash: { humanIntervention: 'required', identifier: 'bash' } },

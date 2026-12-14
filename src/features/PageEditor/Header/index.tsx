@@ -14,12 +14,13 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ShareButton from '@/business/client/features/PageShare/ShareButton';
-import { DESKTOP_HEADER_ICON_SMALL_SIZE } from '@/const/layoutTokens';
 import { AutoSaveHint } from '@/features/EditorCanvas';
 import { FavoriteButton } from '@/features/Favorites';
 import NavHeader from '@/features/NavHeader';
 import ToggleRightPanelButton from '@/features/RightPanel/ToggleRightPanelButton';
 import { usePermission } from '@/hooks/usePermission';
+import { useHeaderActionSize } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { useDocumentComments } from '../DocumentComments/context';
 import EditingIndicator from '../EditingIndicator';
@@ -41,6 +42,8 @@ const styles = stylex.create({
 });
 
 const Header = memo(() => {
+  const headerActionSize = useHeaderActionSize(true);
+  const mobile = isMobileSurface();
   const { t } = useTranslation('file');
   const [documentId, emoji, title, parentId, onBack] = usePageEditorStore((s) => [
     s.documentId,
@@ -58,7 +61,8 @@ const Header = memo(() => {
   // surface, so viewers can't open it; History is read-only and stays available
   // to everyone. Without this guard the button toggles the store, then disappears
   // via `hideWhenExpanded` while the panel refuses to open — a no-op control.
-  const canExpandRightPanel = hasEditPermission || rightPanelMode === 'history';
+  // Mobile mounts no right panel, so there is nothing for the toggle to open.
+  const canExpandRightPanel = !mobile && (hasEditPermission || rightPanelMode === 'history');
   // Comments exist only for workspace documents with a comments panel to show
   // them in; the provider is absent otherwise.
   const comments = useDocumentComments();
@@ -69,9 +73,12 @@ const Header = memo(() => {
 
   return (
     <NavHeader
+      // A page with its own back leads to its list; mobile drops the shell's
+      // history back so there is one.
+      showTogglePanelButton={!(mobile && onBack)}
       left={
         <>
-          {onBack && <ActionIcon icon={ArrowLeftIcon} onClick={onBack} />}
+          {onBack && <ActionIcon icon={ArrowLeftIcon} size={headerActionSize} onClick={onBack} />}
           {/* Breadcrumb - show when page has a parent folder */}
           {parentId && <Breadcrumb />}
           {/* Show icon and title only when there's no parent folder */}
@@ -103,6 +110,9 @@ const Header = memo(() => {
               {t('pageEditor.artifactTag')}
             </Tag>
           ) : (
+            // A phone header has room for the title and the actions, not the
+            // save status.
+            !mobile &&
             documentId && <AutoSaveHint documentId={documentId} style={{ marginLeft: 6 }} />
           )}
         </>
@@ -110,7 +120,7 @@ const Header = memo(() => {
       right={
         <>
           <EditingIndicator />
-          <PresenceStack />
+          {!mobile && <PresenceStack />}
           {documentId && <ShareButton documentId={documentId} />}
           {/* Three-dot menu */}
           <DropdownMenu
@@ -123,7 +133,7 @@ const Header = memo(() => {
               },
             }}
           >
-            <ActionIcon icon={MoreHorizontal} size={DESKTOP_HEADER_ICON_SMALL_SIZE} />
+            <ActionIcon icon={MoreHorizontal} size={headerActionSize} />
           </DropdownMenu>
           {(comments?.panelAvailable || canExpandRightPanel) && (
             // The framed segment control only earns its frame with two
@@ -142,7 +152,7 @@ const Header = memo(() => {
                 <ActionIcon
                   active={isCommentsPanelOpen}
                   icon={MessageSquareTextIcon}
-                  size={DESKTOP_HEADER_ICON_SMALL_SIZE}
+                  size={headerActionSize}
                   title={t('pageEditor.comments.toggle')}
                   onClick={() => setCommentsPanelOpen(!isCommentsPanelOpen)}
                 />

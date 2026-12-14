@@ -8,10 +8,12 @@ import { ChevronDown, ChevronUp, ListTodo } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { useNotebookStore } from '@/store/notebook';
 import { notebookSelectors } from '@/store/notebook/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
 interface TodoItem {
@@ -30,7 +32,7 @@ const styles = stylex.create({
     cursor: 'pointer',
     userSelect: 'none',
     paddingBlock: '8px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
@@ -88,7 +90,11 @@ const styles = stylex.create({
     backgroundImage: 'none',
     transition: `width 0.3s ${cssVar.motionEaseInOut}`,
   },
-  root: { flexShrink: 0, paddingBlockEnd: '12px', paddingInline: '12px' },
+  root: {
+    flexShrink: 0,
+    paddingBlockEnd: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+  },
   textChecked: { color: cssVar.colorTextQuaternary, textDecoration: 'line-through' },
 });
 
@@ -125,12 +131,8 @@ const TodoList = memo(() => {
       <div {...stylex.props(styles.container)} onClick={toggleExpanded}>
         {/* Header */}
         <Flexbox horizontal align="center" gap={8} justify="space-between">
-          <Flexbox horizontal align="center" gap={8} style={{ flex: 1, minWidth: 0 }}>
-            <Icon
-              icon={ListTodo}
-              size={16}
-              style={{ color: cssVarValue.colorPrimary, flexShrink: 0 }}
-            />
+          <Flexbox horizontal align="center" gap={8} style={{ flex: 1, fontSize: 13, minWidth: 0 }}>
+            <Icon icon={ListTodo} style={{ color: cssVarValue.colorPrimary, flexShrink: 0 }} />
             <span {...stylex.props(styles.header)}>
               {currentPendingTask?.text || t('document.todos.allCompleted')}
             </span>
@@ -142,7 +144,7 @@ const TodoList = memo(() => {
           </Flexbox>
           <Icon
             icon={expanded ? ChevronUp : ChevronDown}
-            size={16}
+            size={ICON_SIZE.md}
             style={{ color: cssVarValue.colorTextTertiary, flexShrink: 0 }}
           />
         </Flexbox>

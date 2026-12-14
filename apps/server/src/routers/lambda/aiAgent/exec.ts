@@ -1,32 +1,48 @@
 import { randomUUID } from 'node:crypto';
 
 import type { ExecAgentResult } from '@lobechat/types';
-import { RequestTrigger } from '@lobechat/types';
+import {
+  ComposerUserMessageSchema,
+  entityIdPattern,
+  firstSendWorktreeSchema,
+  RequestTrigger,
+  UserInterventionConfigSchema,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import pMap from 'p-map';
+import { z } from 'zod';
 
 import {
   type AgentInterventionShareVisitorScope,
   type AgentInterventionSourceAction,
   resolveAgentInterventionBySource,
 } from '@/business/server/agent-run/agentInterventionReview';
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import type { MessageModel } from '@/database/models/message';
 import { HumanApprovalAlreadyResolvedError } from '@/database/models/message';
+import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 import { toClientExecAgentResult } from '@/server/routers/lambda/_helpers/groupMemberContinuationResult';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { startComposerRun } from '@/server/services/aiAgent/composerRun';
+import { createAgentConfigResolver } from '@/server/services/aiAgent/pipeline/precreatedTopic';
+import { wakeWorktreeTurn } from '@/server/services/aiAgent/pipeline/scheduledTopicDispatch';
+import { submitWorktreeTurn } from '@/server/services/aiAgent/pipeline/submitWorktreeTurn';
 import { RequestedDeviceIgnoredError } from '@/server/services/aiAgent/pipeline/turnSetup';
 import { AgentRelayHopLimitError } from '@/server/services/aiAgent/sourceAttribution';
 import {
   ForeignLiveRunError,
   TopicStartReservationError,
+  TopicStartTopicNotFoundError,
 } from '@/server/services/aiAgent/topicStartReservation';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { ExecAgentInput } from './execSchemas';
 import {
+  ClientRequestTriggerSchema,
+  ExecAgentExtensionsSchema,
   ExecAgentSchema,
   ExecAgentsSchema,
   ExecGroupAgentSchema,
@@ -38,9 +54,40 @@ import { assertCanUseAgentRunConversation } from './guards';
 import type { AgentInterventionDispatchContext } from './interventionDispatch';
 import { dispatchClaimedAgentIntervention } from './interventionDispatch';
 import { aiAgentWriteProcedure } from './procedures';
-import { acceptsFileWorksOf, acceptsMemberRuntimeEndOf } from './utils';
+import { acceptsArtboardWorksOf, acceptsFileWorksOf, acceptsMemberRuntimeEndOf } from './utils';
 
 const log = debug('lobe-server:ai-agent-router');
+
+const SubmitWorktreeTurnSchema = z.object({
+  agentId: z.string().min(1),
+  assistantMessageId: z.string().regex(entityIdPattern('messages')),
+  /** Deployment-specific parameters of the new topic; see `ExecAgentExtensionsSchema`. */
+  extensions: ExecAgentExtensionsSchema.optional(),
+  fileIds: z.array(z.string()).optional(),
+  mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  /** The model the new topic pins instead of the agent's; see `ExecAgentFieldsSchema.model`. */
+  model: z.string().optional(),
+  prompt: z.string(),
+  projectId: z.string().optional(),
+  /** Provider of `model`. */
+  provider: z.string().optional(),
+  projectWorkingDirectoryId: z.string().optional(),
+  selectedSkillIds: z.array(z.string()).optional(),
+  selectedToolIds: z.array(z.string()).optional(),
+  topicId: z.string().regex(entityIdPattern('topics')),
+  userInterventionConfig: UserInterventionConfigSchema.optional(),
+  userMessage: ComposerUserMessageSchema.optional(),
+  userMessageId: z.string().regex(entityIdPattern('messages')),
+  worktree: firstSendWorktreeSchema,
+  /** The conversation this topic is opened from; see `ExecAgentFieldsSchema.openedByTopicId`. */
+  openedByTopicId: z.string().optional(),
+  /** The launching agent's operation; see `ExecAgentFieldsSchema.sourceOperationId`. */
+  sourceOperationId: z.string().optional(),
+  /** Title of the new topic; without it the topic is named after the prompt. */
+  title: z.string().max(255).optional(),
+  /** What initiated the run (`cli`, …); defaults to `chat`. */
+  trigger: ClientRequestTriggerSchema.optional(),
+});
 
 /**
  * Cross-version bridge: older Web clients call execAgent directly with resume
@@ -64,7 +111,11 @@ export const bridgeLegacyResumeToSourceIntervention = async (
   },
   ctx: AgentInterventionDispatchContext,
   /** Forwarded to {@link dispatchClaimedAgentIntervention}; see its `options`. */
-  options: { acceptsFileWorks?: boolean; acceptsMemberRuntimeEnd?: boolean } = {},
+  options: {
+    acceptsArtboardWorks?: boolean;
+    acceptsFileWorks?: boolean;
+    acceptsMemberRuntimeEnd?: boolean;
+  } = {},
 ): Promise<ExecAgentResult | undefined> => {
   const {
     messageModel,
@@ -112,11 +163,7 @@ export const bridgeLegacyResumeToSourceIntervention = async (
           sourceAction = { type: 'skip_interaction' };
         } else {
           const pluginState = resumeToolResult.pluginState as
-            | {
-                askUserAnswers?: Record<string, unknown>;
-                selectedAgentIds?: unknown;
-              }
-            | undefined;
+            { askUserAnswers?: Record<string, unknown> } | undefined;
           const answers = pluginState?.askUserAnswers;
           if (
             answers &&
@@ -130,19 +177,6 @@ export const bridgeLegacyResumeToSourceIntervention = async (
             sourceAction = {
               result: answers as Record<string, string | string[]>,
               type: 'submit_answers',
-            };
-          } else if (
-            plugins[0]?.identifier === 'lobe-web-onboarding' &&
-            plugins[0]?.apiName === 'showAgentMarketplace' &&
-            Array.isArray(pluginState?.selectedAgentIds) &&
-            pluginState.selectedAgentIds.every((id) => typeof id === 'string')
-          ) {
-            sourceAction = {
-              result: {
-                kind: 'agent_marketplace',
-                selectedTemplateIds: pluginState.selectedAgentIds as string[],
-              },
-              type: 'submit_custom',
             };
           }
         }
@@ -248,6 +282,8 @@ export const execRouter = router({
           ...(resumeApprovals ?? []).map((decision) => decision.parentMessageId),
           resumeToolResult?.parentMessageId,
         ],
+        // The topic this one is opened from receives its reports: authorize it too.
+        openedByTopicId: input.openedByTopicId,
         topicId: appContext?.topicId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
@@ -263,6 +299,7 @@ export const execRouter = router({
         },
         ctx,
         {
+          acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
         },
@@ -282,6 +319,7 @@ export const execRouter = router({
         },
         {
           ...request,
+          acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
           // A non-superseding start waits on the surface like a server-started
@@ -296,6 +334,12 @@ export const execRouter = router({
 
       if (error instanceof TRPCError) {
         throw error;
+      }
+
+      // The topic was deleted before the run could start on it; nothing was
+      // written, and retrying cannot succeed.
+      if (error instanceof TopicStartTopicNotFoundError) {
+        throw new TRPCError({ cause: error, code: 'NOT_FOUND', message: 'Topic not found.' });
       }
 
       // A send that must not interrupt found the topic owned by a live run;
@@ -391,6 +435,101 @@ export const execRouter = router({
         });
       }
     }),
+
+  submitWorktreeTurn: aiAgentWriteProcedure
+    .input(SubmitWorktreeTurnSchema)
+    .mutation(async ({ ctx, input }) => {
+      const workspaceId = ctx.workspaceId ?? undefined;
+      await assertCanUseWorkspaceAgent({
+        agentId: input.agentId,
+        db: ctx.serverDB,
+        userId: ctx.userId,
+        workspaceId,
+      });
+      // The parent topic receives the new topic's reports: authorize it like `execAgent` does.
+      await assertCanUseAgentRunConversation({
+        db: ctx.serverDB,
+        openedByTopicId: input.openedByTopicId,
+        userId: ctx.userId,
+        workspaceId,
+      });
+
+      let result: Awaited<ReturnType<typeof submitWorktreeTurn>>;
+      try {
+        result = await submitWorktreeTurn(
+          {
+            db: ctx.serverDB,
+            resolveAgentConfigOrThrow: createAgentConfigResolver(
+              ctx.serverDB,
+              ctx.userId,
+              workspaceId,
+            ),
+            resolveAgentSender: ctx.aiAgentService.resolveSourceAgentSnapshot,
+            userId: ctx.userId,
+            workspaceId,
+          },
+          input,
+        );
+      } catch (error) {
+        // An agent → agent send past the relay bound; nothing was written.
+        if (error instanceof AgentRelayHopLimitError) {
+          throw new TRPCError({ cause: error, code: 'TOO_MANY_REQUESTS', message: error.message });
+        }
+        throw error;
+      }
+      if (result.topic.status === 'scheduled') {
+        afterUnscoped(() =>
+          wakeWorktreeTurn(result.topic.id).catch((error) => {
+            console.error('[aiAgent:submitWorktreeTurn] wakeup failed', error);
+          }),
+        );
+      }
+      return result;
+    }),
+
+  cancelWorktreeTurn: aiAgentWriteProcedure
+    .input(z.object({ topicId: z.string() }))
+    .mutation(({ ctx, input }) =>
+      new TopicRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).cancelWorktreeStart(input.topicId),
+    ),
+
+  retryWorktreeTurn: aiAgentWriteProcedure
+    .input(z.object({ topicId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const topic = await ctx.topicModel.findOwnTopicById(input.topicId);
+      const run = topic?.metadata?.scheduledRun;
+      if (!topic || run?.kind !== 'worktree_start' || !topic.agentId)
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Worktree send not found.' });
+      const workspaceId = ctx.workspaceId ?? undefined;
+      await assertCanUseWorkspaceAgent({
+        agentId: topic.agentId,
+        db: ctx.serverDB,
+        userId: ctx.userId,
+        workspaceId,
+      });
+      const operation = await new AgentOperationModel(
+        ctx.serverDB,
+        ctx.userId,
+        workspaceId,
+      ).findById(run.operationId);
+      if (operation?.status !== 'idle' || operation.topicId !== topic.id)
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'The worktree send has already been dispatched.',
+        });
+      const scheduledRun = await ctx.topicModel.retryWorktreeStart(topic.id);
+      if (!scheduledRun) return false;
+      afterUnscoped(() =>
+        wakeWorktreeTurn(topic.id, scheduledRun.runAt).catch((error) => {
+          console.error('[aiAgent:retryWorktreeTurn] wakeup failed', error);
+        }),
+      );
+      return true;
+    }),
   /**
    * Batch execute multiple agents
    * Supports parallel or sequential execution
@@ -446,6 +585,7 @@ export const execRouter = router({
           workspaceId: ctx.workspaceId,
         });
         const result = await ctx.aiAgentService.execAgent({
+          acceptsArtboardWorks: acceptsArtboardWorksOf(task.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(task.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(task.streamFeatures),
           clientProtocol: task.clientProtocol,
@@ -456,6 +596,8 @@ export const execRouter = router({
           autoStart,
           deviceId,
           existingMessageIds,
+          // A task that opens a topic carries its deployment parameters too.
+          extensions: task.extensions,
           parentMessageId,
           prompt,
           // When parentMessageId is provided, this is a regeneration/continue — skip user message creation

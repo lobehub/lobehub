@@ -4,6 +4,7 @@ import type {
   TaskDetailSubtask,
   TaskRunVerifySummary,
 } from '@lobechat/types';
+import { TASK_RUN_SKIPPED_STATUS } from '@lobechat/types';
 
 /**
  * Where a run that has stopped executing is waiting inside its acceptance round.
@@ -26,7 +27,13 @@ export interface TaskAcceptanceWait {
   total: number;
 }
 
-const TERMINAL_RUN_STATUSES = new Set(['canceled', 'completed', 'failed', 'timeout']);
+const TERMINAL_RUN_STATUSES = new Set([
+  'canceled',
+  'completed',
+  'failed',
+  TASK_RUN_SKIPPED_STATUS,
+  'timeout',
+]);
 
 type RunActivity = Pick<
   TaskDetailActivity,

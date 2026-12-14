@@ -1,6 +1,8 @@
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 
+import { densityTokens } from '@/styles/density.stylex';
+
 export const styles = stylex.create({
   kv: {
     display: 'grid',
@@ -122,10 +124,14 @@ export const styles = stylex.create({
     color: cssVar.colorTextQuaternary,
   },
   hint: { fontSize: '11.5px', lineHeight: 1.6, color: cssVar.colorTextQuaternary },
-  section: { display: 'flex', flexDirection: 'column', gap: '12px' },
+  section: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: densityTokens['--lobe-density-content-gap'],
+  },
   sectionHead: {
     display: 'flex',
-    gap: '12px',
+    gap: densityTokens['--lobe-density-content-gap'],
     alignItems: 'center',
     fontSize: '15px',
     fontWeight: 600,

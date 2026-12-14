@@ -1,4 +1,17 @@
-import { acceptanceIdFromReviewResource, siteReviewFromResource } from '@lobechat/const';
+import {
+  ACCEPTANCE_EXTENSION_CLIENT_ID,
+  ACCEPTANCE_EXTENSION_RESOURCE,
+  ACCEPTANCE_REVIEW_SCOPE,
+  ACCEPTANCE_REVIEW_TOKEN_TTL_SECONDS,
+  acceptanceReviewFromResource,
+  siteReviewFromResource,
+} from '@lobechat/const';
+import {
+  DEVICE_EXEC_JWT_PURPOSE,
+  MANAGED_DEVICE_JWT_PURPOSE,
+  TUNNEL_ACCESS_JWT_PURPOSE,
+  WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import type { JSONWebKeySet, JWK, JWK_RSA_Public } from 'jose';
@@ -6,9 +19,22 @@ import { calculateJwkThumbprint } from 'jose';
 
 import { authEnv } from '@/envs/auth';
 
-import { isAcceptanceReviewClient, isAcceptanceReviewIssued } from './acceptanceReview';
+import {
+  isAcceptanceExtensionClient,
+  isAcceptanceReviewClient,
+  isAcceptanceReviewIssued,
+} from './acceptanceReview';
+import { isAudienceAllowedOn } from './businessResources';
 
 const log = debug('oidc-jwt');
+
+/** See `@lobechat/types` `deviceGatewayToken`: these tokens are not logins. */
+const DEVICE_GATEWAY_ONLY_PURPOSES = new Set<unknown>([
+  DEVICE_EXEC_JWT_PURPOSE,
+  MANAGED_DEVICE_JWT_PURPOSE,
+  TUNNEL_ACCESS_JWT_PURPOSE,
+  WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
+]);
 
 /**
  * Get JWKS key string from environment
@@ -46,7 +72,14 @@ export const getJWKS = (): object => {
       throw new Error('No RSA key with RS256 algorithm found in JWKS');
     }
 
-    return jwks;
+    // oidc-provider 9.14+ rejects any `key_ops` member ("jwks.keys[0].key_ops is not
+    // supported"), but keys exported through Web Crypto carry `key_ops: ['sign']`.
+    // The provider only signs with these keys, so dropping the member keeps existing
+    // JWKS_KEY values working without asking deployments to regenerate them.
+    return {
+      ...jwks,
+      keys: jwks.keys.map(({ key_ops: _keyOps, ...key }: Record<string, unknown>) => key),
+    };
   } catch (error) {
     console.error('Failed to parse JWKS:', error);
     throw new Error(`JWKS_KEY parse error: ${(error as Error).message}`, { cause: error });
@@ -137,7 +170,11 @@ const verifyJwt = async (token: string, publicKeys: JWK_RSA_Public[]) => {
  * @param token - JWT access token
  * @returns Parsed token payload and user information
  */
-export const validateOIDCJWT = async (token: string) => {
+export const validateOIDCJWT = async (
+  token: string,
+  /** Where the token is used; tokens for a deployment's own resource work only on its paths. */
+  options: { pathname?: string } = {},
+) => {
   log('Starting OIDC JWT token validation');
 
   // JWKS / signing key retrieval is an infrastructure concern (misconfigured
@@ -151,6 +188,12 @@ export const validateOIDCJWT = async (token: string) => {
     const { payload } = await verifyJwt(token, publicKeys);
 
     log('JWT validation successful, payload: %O', payload);
+
+    if (payload.purpose === 'mcp-device-callback')
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'MCP device callback tickets cannot authenticate a user',
+      });
 
     const userId = payload.sub;
     const clientId = payload.client_id;
@@ -168,6 +211,20 @@ export const validateOIDCJWT = async (token: string) => {
       throw new TRPCError({
         code: 'UNAUTHORIZED',
         message: 'Acceptance review tokens are not accepted here',
+      });
+    }
+
+    if (!isAudienceAllowedOn(payload.aud, options.pathname)) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'This token is issued for another resource',
+      });
+    }
+
+    if (DEVICE_GATEWAY_ONLY_PURPOSES.has(payload.purpose)) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'Device gateway tokens are not accepted here',
       });
     }
 
@@ -206,13 +263,62 @@ export const validateOIDCJWT = async (token: string) => {
 export const verifyAcceptanceReviewJWT = async (token: string) => {
   const publicKeys = await getVerificationKeys();
   const { payload } = await verifyJwt(token, publicKeys);
-  const acceptanceId = acceptanceIdFromReviewResource(payload.aud);
+  const acceptance = acceptanceReviewFromResource(payload.aud);
+  const acceptanceId = acceptance?.acceptanceId;
   const site = siteReviewFromResource(payload.aud);
+  const clientId = payload.client_id as string | undefined;
   if (
-    !isAcceptanceReviewClient(payload.client_id as string) ||
+    !(isAcceptanceReviewClient(clientId) || isAcceptanceExtensionClient(clientId)) ||
     (!acceptanceId && !site) ||
     !payload.sub
   )
     throw new Error('Not an acceptance review token');
-  return { acceptanceId, expiresAt: payload.exp, site, userId: payload.sub };
+  return {
+    acceptanceId,
+    acceptanceOrigin: acceptance?.origin,
+    clientId,
+    expiresAt: payload.exp,
+    site,
+    userId: payload.sub,
+  };
+};
+
+export const verifyAcceptanceExtensionJWT = async (token: string) => {
+  const publicKeys = await getVerificationKeys();
+  const { payload } = await verifyJwt(token, publicKeys);
+  if (
+    !isAcceptanceExtensionClient(payload.client_id as string | undefined) ||
+    payload.aud !== ACCEPTANCE_EXTENSION_RESOURCE ||
+    !payload.sub
+  )
+    throw new Error('Not an acceptance extension token');
+  return { userId: payload.sub };
+};
+
+// The extension trades its own access token for these, so the review API sees
+// the same short-lived, single-target token the page client would get.
+export const signAcceptanceReviewToken = async ({
+  resource,
+  userId,
+}: {
+  resource: string;
+  userId: string;
+}) => {
+  const jwks = getJWKS() as JSONWebKeySet;
+  const signingKey = jwks.keys.find((key) => key.alg === 'RS256' && key.kty === 'RSA')!;
+  const { importJWK, SignJWT } = await import('jose');
+  const kid = signingKey.kid ?? (await calculateJwkThumbprint(signingKey));
+  const expiresAt = Math.floor(Date.now() / 1000) + ACCEPTANCE_REVIEW_TOKEN_TTL_SECONDS;
+  const token = await new SignJWT({
+    client_id: ACCEPTANCE_EXTENSION_CLIENT_ID,
+    scope: ACCEPTANCE_REVIEW_SCOPE,
+  })
+    .setProtectedHeader({ alg: 'RS256', kid, typ: 'at+jwt' })
+    .setAudience(resource)
+    .setSubject(userId)
+    .setIssuedAt()
+    .setJti(crypto.randomUUID())
+    .setExpirationTime(expiresAt)
+    .sign(await importJWK(signingKey, 'RS256'));
+  return { expiresAt, token };
 };

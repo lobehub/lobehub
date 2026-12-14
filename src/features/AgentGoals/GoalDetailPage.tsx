@@ -1,7 +1,8 @@
 'use client';
 
-import { Button, createStaticStyles, Flexbox, Text, toast } from '@lobehub/ui';
-import { PauseIcon, PlayIcon } from 'lucide-react';
+import { getGoalOriginalInput } from '@lobechat/utils/goalOriginalInput';
+import { Button, createStaticStyles, Flexbox, Tag, Text, toast } from '@lobehub/ui';
+import { ArchiveIcon, ArchiveRestoreIcon, PauseIcon, PlayIcon } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -34,6 +35,7 @@ import { GoalConversationContext } from './goalConversation';
 import GoalDetailActions from './GoalDetailActions';
 import GoalDetailTitle from './GoalDetailTitle';
 import GoalHeaderMetrics from './GoalHeaderMetrics';
+import GoalOriginalInput from './GoalOriginalInput';
 import { goalManagerConversation } from './goalPresentation';
 import GoalRequirement from './GoalRequirement';
 import { GoalSupervision } from './GoalSupervision';
@@ -82,6 +84,8 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
   const pauseGoal = useGoalStore((s) => s.pauseGoal);
   const resumeGoal = useGoalStore((s) => s.resumeGoal);
   const startGoal = useGoalStore((s) => s.startGoal);
+  const archiveGoal = useGoalStore((s) => s.archiveGoal);
+  const [restoring, setRestoring] = useState(false);
   // The server lets only a draft's creator or a workspace owner launch it.
   const canStart = useResourceManageable(snapshot?.goal.userId);
 
@@ -188,6 +192,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
     );
 
   const { goal, nodes } = snapshot;
+  const originalInput = getGoalOriginalInput(goal.requirement, goal.config?.originalInput);
   const managerConversation = goalManagerConversation(goal);
 
   // Who supervises this page: the agent the route names, the agent behind the
@@ -288,6 +293,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                   be deletable, and this menu is the only place that can do it. */}
                 <GoalDetailActions
                   agentId={agentId}
+                  archivedAt={goal.archivedAt ?? null}
                   goalId={goal.id}
                   projectId={goal.projectId}
                   onRename={focusTitleEditor}
@@ -330,13 +336,38 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                 <Flexbox horizontal align={'center'} gap={10} paddingBlock={'8px 0'} wrap={'wrap'}>
                   {/* One control at a time: a draft is started, a moving goal is
                       paused or resumed — the two states never overlap. */}
-                  {goal.status === 'draft' ? (
+                  {goal.archivedAt ? (
+                    // Archived goals stay put: start / resume refuse them until
+                    // restored, so restoring is the one control offered.
+                    <>
+                      <Tag icon={<ArchiveIcon size={'1em'} />}>{t('goalList.archived')}</Tag>
+                      {canEdit && canStart && (
+                        <Button
+                          icon={ArchiveRestoreIcon}
+                          loading={restoring}
+                          onClick={async () => {
+                            setRestoring(true);
+                            try {
+                              await archiveGoal(goal.id, false);
+                              toast.success(t('goalList.unarchiveSuccess'));
+                            } catch {
+                              toast.error(t('goalList.unarchiveFailed'));
+                            } finally {
+                              setRestoring(false);
+                            }
+                          }}
+                        >
+                          {t('goalList.unarchive')}
+                        </Button>
+                      )}
+                    </>
+                  ) : goal.status === 'draft' ? (
                     canEdit &&
                     canStart && (
                       <Button
                         icon={PlayIcon}
                         loading={starting}
-                        type={'primary'}
+                        variant={'primary'}
                         onClick={async () => {
                           setStarting(true);
                           try {
@@ -354,7 +385,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                   ) : canPause ? (
                     <Button
                       icon={paused ? PlayIcon : PauseIcon}
-                      type={paused ? 'primary' : 'default'}
+                      variant={paused ? 'primary' : 'outline'}
                       onClick={() => void (paused ? resumeGoal(goal.id) : pauseGoal(goal.id))}
                     >
                       {paused ? t('goalProcess.resume') : t('goalProcess.pause')}
@@ -372,7 +403,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                     }
                   />
                   <GoalVisibilitySelector goalId={goal.id} />
-                  {goal.status === 'draft' && (
+                  {goal.status === 'draft' && !goal.archivedAt && (
                     <Text fontSize={12} type={'secondary'}>
                       {t('goalProcess.draft')}
                     </Text>
@@ -381,6 +412,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                 {goal.requirement && (
                   <GoalRequirement goalId={goal.id} requirement={goal.requirement} />
                 )}
+                {originalInput && <GoalOriginalInput content={originalInput} />}
                 {/* North-star strip follows the requirement it measures: the
                   numbers are what executing that requirement has observed so
                   far, so they read as its outcome, below it. */}

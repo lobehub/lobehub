@@ -17,10 +17,11 @@ import {
 import { verifyService } from '@/services/verify';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors, threadSelectors } from '@/store/chat/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 
 const styles = stylex.create({
   confidenceCard: {
-    padding: '12px',
+    padding: densityTokens['--lobe-density-content-gap'],
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
@@ -43,7 +44,7 @@ const styles = stylex.create({
   metaKey: { color: cssVar.colorTextTertiary },
   metaRow: {
     display: 'flex',
-    gap: '12px',
+    gap: densityTokens['--lobe-density-content-gap'],
     alignItems: 'center',
     justifyContent: 'space-between',
     fontSize: '13px',
