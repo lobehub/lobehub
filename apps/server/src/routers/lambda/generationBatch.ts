@@ -77,6 +77,11 @@ export const generationBatchRouter = router({
       return ctx.generationBatchModel.queryRecentWithGenerations(input);
     }),
 
+  /** Real number of results in the current space per type, independent of how many pages a client loaded. */
+  countGenerations: generationBatchProcedure.query(async ({ ctx }) => {
+    return ctx.generationBatchModel.countGenerationsByType();
+  }),
+
   getGenerationBatches: generationBatchProcedure
     .input(z.object({ topicId: z.string(), type: z.enum(['image', 'music', 'video']).optional() }))
     .query(async ({ ctx, input }) => {
