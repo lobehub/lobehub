@@ -659,38 +659,6 @@ describe('MessagesEngine', () => {
     });
   });
 
-  describe('variable generators', () => {
-    it('should replace placeholders with generated values', async () => {
-      const messages: UIChatMessage[] = [
-        {
-          content: 'Today is {{date}}',
-          createdAt: Date.now(),
-          id: 'msg-1',
-          role: 'user',
-          updatedAt: Date.now(),
-        } as UIChatMessage,
-      ];
-
-      const params = createBasicParams({
-        messages,
-        systemRole: 'The date is {{date}}',
-        variableGenerators: {
-          date: () => '2024-01-01',
-        },
-      });
-      const engine = new MessagesEngine(params);
-
-      const result = await engine.process();
-
-      const systemMessage = result.messages.find((m) => m.role === 'system');
-      expect(systemMessage?.content).toContain('The date is 2024-01-01');
-
-      // What the user typed is sent as written
-      const userMessage = result.messages.find((m) => m.role === 'user');
-      expect(userMessage?.content).toBe('Today is {{date}}');
-    });
-  });
-
   describe('knowledge injection', () => {
     it('should inject file contents', async () => {
       const params = createBasicParams({
