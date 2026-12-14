@@ -48,7 +48,9 @@ export const electronUpdaterEngine: UpdateEngine = {
           : { owner: 'lobehub', provider: 'github', repo: 'lobehub' },
       );
     }
-    // The channel setter mutates this flag. Windows/Linux retain rollback support.
+    // The channel setter mutates this flag. Windows/Linux retain rollback support; on Windows a
+    // republished older yml must first be signed with
+    // scripts/electronWorkflow/signWindowsUpdateManifests.js.
     autoUpdater.allowDowngrade = true;
     requireSignedInstallers(autoUpdater as unknown as SignableUpdater, {
       publicKey: shellInfo?.publicKey,

@@ -54,7 +54,9 @@ const configureUpdater = (
     autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl });
   }
   // The channel setter flips allowDowngrade; republishing an older yml is how a broken
-  // release gets rolled back, so rescue must accept it.
+  // release gets rolled back, so rescue must accept it. On Windows that yml must carry a release
+  // signature: sign an older one with scripts/electronWorkflow/signWindowsUpdateManifests.js
+  // before republishing it.
   autoUpdater.allowDowngrade = true;
   requireSignedInstallers(autoUpdater, { publicKey });
 };
