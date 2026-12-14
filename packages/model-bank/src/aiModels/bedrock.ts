@@ -580,8 +580,8 @@ const bedrockChatModels: AIChatModelCard[] = [
     knowledgeCutoff: '2023-12',
     pricing: {
       units: [
-        { name: 'textInput', rate: 0.99, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.99, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.72, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.72, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
