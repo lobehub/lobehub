@@ -2,10 +2,12 @@
 import { betterAuth } from 'better-auth';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
+import { username } from 'better-auth/plugins';
 import { type BetterAuthOptions, type BetterAuthPlugin } from 'better-auth/types';
 import { describe, expect, it, vi } from 'vitest';
 
 import { resetPasswordEmailBinding } from './reset-password-email-binding';
+import { usernameSignIn } from './username-sign-in';
 
 const BASE_URL = 'http://localhost:3000';
 const PASSWORD = 'password-123456';
@@ -178,6 +180,20 @@ describe.each([
     );
 
     expect(response.headers.get('location')).toContain('error=INVALID_TOKEN');
+  });
+
+  it('binds a link requested by username to the account address', async () => {
+    const instance = createAuth({
+      plugins: [username(), usernameSignIn(), resetPasswordEmailBinding()],
+      secondaryStorage,
+    });
+    await signUp(instance, 'owner@example.com');
+    instance.db.user[0].username = 'owner';
+
+    const token = await requestReset(instance, 'owner');
+
+    expect(instance.resetRecipients.at(-1)).toBe('owner@example.com');
+    await expect(resetPassword(instance, token)).resolves.toEqual({ status: true });
   });
 
   it('rejects a stale query token when the body token is an empty string', async () => {
