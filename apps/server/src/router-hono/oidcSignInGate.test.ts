@@ -37,6 +37,7 @@ describe('oidcSignInGate', () => {
     '/oidc/acceptance/callback?error=invalid_target&state=s',
     '/oidc/token/revocation',
     '/oidc/token/introspection',
+    '/oidc/reg',
     '/oidc/interaction/uid-1',
   ])('serves %s without looking up a session', async (path) => {
     const response = await app.request(path);

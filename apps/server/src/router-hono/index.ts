@@ -11,6 +11,7 @@ import devtools from './devtools';
 import { compileRouteModules, fileRoutes, type RouteModule, routePathOf } from './fileRoutes';
 import { oidcSignInGate } from './oidcSignInGate';
 import spa from './spa';
+import seoRoutes from './spa/seoRoutes';
 import { siteRules } from './spa/siteRules';
 import trpcAsync from './trpc/async';
 import trpcLambda from './trpc/lambda';
@@ -68,6 +69,7 @@ app.all('/trpc/tools/*', (c) => trpcTools.fetch(c.req.raw));
 app.use('/oidc/*', oidcSignInGate());
 app.use('*', fileRoutes(compileRouteModules(routeModuleLoaders, ROUTE_HANDLERS_ROOT)));
 
+app.route('/', seoRoutes);
 app.route('/', spa);
 
 export default app;

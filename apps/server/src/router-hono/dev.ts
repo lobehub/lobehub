@@ -30,4 +30,7 @@ if (dotenvResult.parsed) {
 
 (process.env as Record<string, string | undefined>).NODE_ENV ||= 'development';
 
+// public/ and the prebuilt workers resolve from the working directory, as in the image.
+process.chdir(rootEnvPath(''));
+
 await import('./standalone');

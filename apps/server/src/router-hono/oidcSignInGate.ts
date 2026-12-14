@@ -14,6 +14,7 @@ const PUBLIC_OIDC_PATHS = new Set([
   '/oidc/handoff',
   '/oidc/jwks',
   '/oidc/me',
+  '/oidc/reg',
   '/oidc/token',
   '/oidc/token/introspection',
   '/oidc/token/revocation',
