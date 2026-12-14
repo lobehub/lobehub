@@ -407,57 +407,52 @@ export const credsRouter = router({
         keys: z.array(z.string()),
         sandbox: z.boolean().optional().default(true),
         topicId: z.string(),
-        userId: z.string().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       log('inject input: %O', input);
 
-      try {
-        // The authenticated caller wins: the session is keyed by this id, and
-        // the placement and claim below are resolved for it.
-        const userId = ctx.userId || input.userId;
-        if (!userId) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: 'userId is required for credential injection',
-          });
-        }
+      // The session is keyed by the signed-in user, and the placement and
+      // claim below are resolved for them, so injection needs a session.
+      const userId = ctx.userId;
+      if (!userId) {
+        throw new TRPCError({
+          code: 'UNAUTHORIZED',
+          message: 'Sign in to inject credentials',
+        });
+      }
 
+      try {
         // Injection often creates the topic's sandbox, so it has to land where
         // the topic's tool calls run. Resolved here, as `execInSandbox` does,
         // rather than taken from the client: the browser cannot see the
         // topic's placement, and without the storage claim on the signed
         // identity Market ignores the mode and uses the throwaway runtime.
-        // Read as the authenticated caller only, so a request cannot resolve
-        // someone else's topic placement.
-        const sandbox =
-          input.sandbox && ctx.userId
-            ? await resolveSandboxSessionConfig({
-                forExecution: true,
-                // Direct client call, so the caller is always acting as themselves.
-                isShareVisitorRun: false,
-                serverDB: ctx.serverDB,
-                topicId: input.topicId,
-                userId: ctx.userId,
-                workspaceId: ctx.workspaceId ?? undefined,
-              })
-            : undefined;
+        const sandbox = input.sandbox
+          ? await resolveSandboxSessionConfig({
+              forExecution: true,
+              // Direct client call, so the caller is always acting as themselves.
+              isShareVisitorRun: false,
+              serverDB: ctx.serverDB,
+              topicId: input.topicId,
+              userId,
+              workspaceId: ctx.workspaceId ?? undefined,
+            })
+          : undefined;
 
         // The claim has to ride on the signed identity: Market reads the
         // entitlement off the trusted-client token, and `ctx.marketService`
         // was built before it was known.
-        const marketService =
-          sandbox?.claim && ctx.userId
-            ? new MarketService({
-                accessToken: ctx.marketAccessToken,
-                userInfo: {
-                  ...ctx.marketUserInfo,
-                  sandboxStorage: sandbox.claim,
-                  userId: ctx.userId,
-                },
-              })
-            : ctx.marketService;
+        const marketService = sandbox?.claim
+          ? new MarketService({
+              accessToken: ctx.marketAccessToken,
+              userInfo: {
+                ...ctx.marketUserInfo,
+                sandboxStorage: sandbox.claim,
+                userId,
+              },
+            })
+          : ctx.marketService;
 
         const result = await marketService.market.creds.inject({
           keys: input.keys,
