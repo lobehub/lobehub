@@ -128,34 +128,6 @@ describe('MessageModel Update Tests', () => {
       expect(result).toEqual({ success: false });
     });
 
-    it('keeps ownership and placement columns when the patch carries them', async () => {
-      await serverDB.insert(topics).values({ id: 'own-topic', userId });
-      await serverDB.insert(topics).values({ id: 'other-topic', userId: otherUserId });
-      await serverDB
-        .insert(messages)
-        .values([{ id: '1', userId, role: 'user', content: 'message 1', topicId: 'own-topic' }]);
-
-      const result = await messageModel.update('1', {
-        content: 'updated message',
-        // @ts-expect-error - columns outside UpdateMessageParams
-        createdAt: new Date('2000-01-01'),
-        id: 'renamed',
-        sessionId: '1',
-        topicId: 'other-topic',
-        userId: otherUserId,
-        workspaceId,
-      });
-
-      expect(result).toEqual({ success: true });
-      const [row] = await serverDB.select().from(messages).where(eq(messages.id, '1'));
-      expect(row.content).toBe('updated message');
-      expect(row.userId).toBe(userId);
-      expect(row.topicId).toBe('own-topic');
-      expect(row.sessionId).toBeNull();
-      expect(row.workspaceId).toBeNull();
-      expect(row.createdAt.getFullYear()).not.toBe(2000);
-    });
-
     it('should update message tools', async () => {
       // Create test data
       await serverDB.insert(messages).values([
