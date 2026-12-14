@@ -120,6 +120,34 @@ describe('aiAgentRouter operation control guard', () => {
     });
   });
 
+  // Resume and start queue a step that runs later. An id with neither a row
+  // nor runtime metadata (which also covers a runtime read that failed) must
+  // not get through, or the queued step could land on a run that reappears.
+  describe('unknown operation id on resume / start', () => {
+    it('refuses to resume or start an operation it cannot resolve', async () => {
+      await expect(
+        callerFor(otherUserId).processHumanIntervention(approveInput('op-unknown')),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      await expect(
+        callerFor(otherUserId).startExecution({ operationId: 'op-unknown' }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+      expect(mockProcessHumanIntervention).not.toHaveBeenCalled();
+      expect(mockStartExecution).not.toHaveBeenCalled();
+    });
+
+    it('still lets the starter resume a run that only exists in runtime state', async () => {
+      const liveOnlyId = `op-live-only-${crypto.randomUUID()}`;
+      mockRuntimeMetadata.mockResolvedValue({ userId: ownerId });
+
+      await callerFor(ownerId).processHumanIntervention(approveInput(liveOnlyId));
+
+      expect(mockProcessHumanIntervention).toHaveBeenCalledWith(
+        expect.objectContaining({ operationId: liveOnlyId }),
+      );
+    });
+  });
+
   describe('startExecution', () => {
     it("rejects starting another user's run", async () => {
       await expect(callerFor(otherUserId).startExecution({ operationId })).rejects.toMatchObject({
@@ -198,7 +226,7 @@ describe('aiAgentRouter operation control guard', () => {
       expect(mockInterruptTask).not.toHaveBeenCalled();
     });
 
-    it('leaves an id nobody owns to the runtime, as before', async () => {
+    it('leaves an id nobody owns to the runtime, as before (stop only)', async () => {
       await callerFor(otherUserId).interruptTask({ operationId: 'op-unknown' });
 
       expect(mockInterruptTask).toHaveBeenCalledWith(

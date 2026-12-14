@@ -96,7 +96,10 @@ const operationNotFound = () =>
  * workspace rows fall through, like {@link assertCanUseOperationAgent}).
  * The initial operation insert is non-fatal, so a live run may only exist in
  * runtime metadata; its starter is then the only one allowed. An id known to
- * neither side names nothing to control and is left to the endpoint.
+ * neither side is left to the endpoint only for a stop (`requireKnownOperation`
+ * unset): stopping nothing is harmless and keeps retried stops idempotent.
+ * Resume and start queue work that runs later, and a runtime metadata read
+ * that failed also returns nothing, so they fail closed instead.
  * Everything else resolves as NOT_FOUND so the endpoint does not confirm
  * which ids exist.
  *
@@ -108,10 +111,12 @@ const operationNotFound = () =>
 export const assertCanControlOperation = async (params: {
   db: LobeChatDatabase;
   operationId: string;
+  /** Reject an id found neither in the database nor in runtime metadata. */
+  requireKnownOperation?: boolean;
   userId: string;
   workspaceId?: string | null;
 }) => {
-  const { db, operationId, userId, workspaceId } = params;
+  const { db, operationId, requireKnownOperation, userId, workspaceId } = params;
 
   const [row] = await db
     .select({
@@ -138,7 +143,11 @@ export const assertCanControlOperation = async (params: {
 
   const metadata = await createAgentStateManager().getOperationMetadata(operationId);
   if (metadata?.streamOwnerUserId) throw operationNotFound();
-  if (metadata?.userId && metadata.userId !== userId) throw operationNotFound();
+  if (!metadata?.userId) {
+    if (requireKnownOperation) throw operationNotFound();
+    return;
+  }
+  if (metadata.userId !== userId) throw operationNotFound();
 };
 
 /**

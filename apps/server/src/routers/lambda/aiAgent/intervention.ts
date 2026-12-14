@@ -330,6 +330,7 @@ export const interventionRouter = router({
       await assertCanControlOperation({
         db: ctx.serverDB,
         operationId,
+        requireKnownOperation: true,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
       });
