@@ -77,6 +77,50 @@ describe('reply ordering against its parent', () => {
     expect(flatList.map((message) => message.role)).toEqual(['user', 'assistantGroup']);
   });
 
+  it('keeps a different-agent continuation below the skewed group it continues', () => {
+    const tool = {
+      apiName: 'search',
+      arguments: '{}',
+      id: 'call_1',
+      identifier: 'web',
+      type: 'builtin' as const,
+    };
+
+    const flatList = parse([
+      row({ content: 'q1', createdAt: T0 + 10 * MIN, id: 'u1' }),
+      row({
+        agentId: 'agent-a',
+        content: 'step',
+        createdAt: T0 + 8 * MIN,
+        id: 'a1',
+        parentId: 'u1',
+        role: 'assistant',
+        tools: [tool],
+      }),
+      row({
+        content: 'out',
+        createdAt: T0 + 8 * MIN + 1000,
+        id: 't1',
+        parentId: 'a1',
+        plugin: tool,
+        role: 'tool',
+        tool_call_id: 'call_1',
+      }),
+      // Another agent picks up from the tool result absorbed into a1's group.
+      row({
+        agentId: 'agent-b',
+        content: 'continued',
+        createdAt: T0 + 9 * MIN,
+        id: 'a2',
+        parentId: 't1',
+        role: 'assistant',
+      }),
+    ]).flatList;
+
+    expect(flatList.map((message) => message.id)).toEqual(['u1', expect.any(String), 'a2']);
+    expect(flatList[1].role).toBe('assistantGroup');
+  });
+
   it('still orders unrelated rows by time', () => {
     expect(
       ids([
