@@ -2016,6 +2016,8 @@
   "settingAgent.prompt.mode.visual": "所见即所得",
   "settingAgent.prompt.placeholder": "请输入助理指令",
   "settingAgent.prompt.title": "核心指令",
+  "settingAgent.quota.desc": "订阅账号的用量与调度",
+  "settingAgent.quota.title": "额度",
   "settingAgent.readiness.localDesc": "电脑合盖休眠或离线时，触发的任务与机器人将无法执行本地工具。改用云主机可实现全天候自动唤醒。",
   "settingAgent.readiness.localTitle": "当前运行在个人设备「{{name}}」上",
   "settingAgent.readiness.sandboxDesc": "每次会话结束后文件会被回收。如需跨触发保留文件与依赖环境，建议切换到云主机。",
