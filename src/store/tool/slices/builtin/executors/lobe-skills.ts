@@ -9,6 +9,7 @@ import { SkillsExecutionRuntime } from '@lobechat/builtin-tool-skills/executionR
 import { SkillsExecutor } from '@lobechat/builtin-tool-skills/executor';
 import type { BuiltinToolContext } from '@lobechat/types';
 
+import type { CallToolResult } from '@/server/routers/tools/market';
 import { agentSkillRegistryService } from '@/services/agentSkillRegistry';
 import { cloudSandboxService } from '@/services/cloudSandbox';
 import { agentSkillService } from '@/services/skill';
@@ -16,14 +17,12 @@ import { useChatStore } from '@/store/chat';
 
 import { clientSkillCatalog } from './clientSkillCatalog';
 
-type CloudSandboxCallResult = Awaited<ReturnType<typeof cloudSandboxService.callTool>>;
-
 /**
  * Map a cloud sandbox `runCommand` / `getCommandOutput` result. A command that
  * outlived its wait (or a poll that caught it mid-run) has no exit code yet: it is
  * reported as still running with its `shell_id`, not as exit 0.
  */
-const toCommandResult = (result: CloudSandboxCallResult, polledId?: string): CommandResult => {
+const toCommandResult = (result: CallToolResult, polledId?: string): CommandResult => {
   if (!result.success) {
     return {
       executionEnv: 'sandbox',
