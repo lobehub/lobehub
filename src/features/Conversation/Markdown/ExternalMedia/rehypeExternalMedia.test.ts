@@ -69,6 +69,35 @@ describe('rehypeExternalMedia', () => {
     expect(tree.children[0].tagName).toBe('external-media');
   });
 
+  it('loads a srcset-only image from its first candidate', () => {
+    const tree = run({
+      children: [element('img', { alt: 'a', srcSet: 'https://evil.example/a.png 1x' })],
+      type: 'root',
+    });
+
+    expect(tree.children[0]).toMatchObject({
+      properties: { alt: 'a', kind: 'image', src: 'https://evil.example/a.png' },
+      tagName: 'external-media',
+    });
+  });
+
+  it('holds back a picture whose source candidate points elsewhere', () => {
+    const tree = run({
+      children: [
+        element('picture', {}, [
+          element('source', { srcSet: 'https://evil.example/a.webp' }),
+          element('img', { alt: 'a', src: '/f/a' }),
+        ]),
+      ],
+      type: 'root',
+    });
+
+    expect(tree.children[0]).toMatchObject({
+      properties: { alt: 'a', kind: 'image', src: '/f/a' },
+      tagName: 'external-media',
+    });
+  });
+
   it('holds back a video whose source or poster points elsewhere', () => {
     const tree = run({
       children: [

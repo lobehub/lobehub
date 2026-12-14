@@ -22,6 +22,7 @@ export interface RehypeExternalMediaOptions {
 
 const MEDIA_KINDS: Record<string, ExternalMediaKind> = {
   img: 'image',
+  picture: 'image',
   video: 'video',
 };
 
@@ -49,16 +50,32 @@ const collectAddresses = (node: any): string[] => {
   return addresses;
 };
 
+const findChild = (node: any, tagName: string) =>
+  node.children?.find((child: any) => child.type === 'element' && child.tagName === tagName);
+
+/** The address an `<img>` shows: its `src`, else its first `srcset` candidate. */
+const imageSource = (node: any) =>
+  toText(node?.properties?.src) ?? parseSrcSet(node?.properties?.srcSet)[0];
+
 /** The address a `<video>` plays: its own `src`, else its first `<source>`. */
-const firstSource = (node: any) => {
-  const own = toText(node.properties?.src);
-  if (own) return own;
+const videoSource = (node: any) =>
+  toText(node.properties?.src) ?? toText(findChild(node, 'source')?.properties?.src);
 
-  const source = node.children?.find(
-    (child: any) => child.type === 'element' && child.tagName === 'source',
-  );
+/** What the placeholder needs to show the media once the reader loads it. */
+const toProperties = (node: any, kind: ExternalMediaKind): ExternalMediaProperties => {
+  // A `<picture>` shows its `<img>`; the `<source>` candidates are only alternatives to it.
+  const media = node.tagName === 'picture' ? (findChild(node, 'img') ?? node) : node;
+  const { alt, height, poster, title, width } = media.properties || {};
 
-  return toText(source?.properties?.src);
+  return {
+    alt: toText(alt),
+    height: toText(height),
+    kind,
+    poster: toText(poster),
+    src: kind === 'video' ? videoSource(media) : imageSource(media),
+    title: toText(title),
+    width: toText(width),
+  };
 };
 
 /**
@@ -74,16 +91,7 @@ export const rehypeExternalMedia =
 
       if (collectAddresses(node).every((address) => isTrusted(address))) return SKIP;
 
-      const { alt, height, poster, title, width } = node.properties || {};
-      const properties: ExternalMediaProperties = {
-        alt: toText(alt),
-        height: toText(height),
-        kind,
-        poster: toText(poster),
-        src: kind === 'video' ? firstSource(node) : toText(node.properties?.src),
-        title: toText(title),
-        width: toText(width),
-      };
+      const properties = toProperties(node, kind);
 
       parent.children[index] = {
         children: [],
