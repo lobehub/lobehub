@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { socialRouter } from './social';
+
 const mockMarketSDK = vi.hoisted(() => ({
   follows: {
     getFollowers: vi.fn(),
@@ -30,10 +32,7 @@ const account = {
   userName: 'alice',
 };
 
-const createCaller = async () => {
-  const { socialRouter } = await import('./social');
-  return socialRouter.createCaller({} as any);
-};
+const createCaller = () => socialRouter.createCaller({} as any);
 
 describe('socialRouter follow lists', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -43,7 +42,7 @@ describe('socialRouter follow lists', () => {
     async (name) => {
       mockMarketSDK.follows[name].mockResolvedValue({ data: [account], totalCount: 1 });
 
-      const caller = await createCaller();
+      const caller = createCaller();
       const result = await caller[name]({ limit: 10, offset: 0, userId: 7 });
 
       expect(mockMarketSDK.follows[name]).toHaveBeenCalledWith(7, { limit: 10, offset: 0 });
