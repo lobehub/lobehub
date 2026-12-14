@@ -93,7 +93,7 @@ describe('HistoryTruncateProcessor', () => {
             id: '3',
             parentId: '2',
             role: 'assistant',
-            tools: [{ id: '4' }],
+            tools: [{ id: 'call-1' }],
           },
           { id: '4', content: 'Tool result', parentId: '3', role: 'tool', tool_call_id: 'call-1' },
           {
@@ -128,7 +128,7 @@ describe('HistoryTruncateProcessor', () => {
             id: '2',
             parentId: '1',
             role: 'assistant',
-            tools: [{ id: '3' }],
+            tools: [{ id: 'call-1' }],
           },
           { id: '3', content: 'Tool result', parentId: '2', role: 'tool', tool_call_id: 'call-1' },
           {
@@ -188,6 +188,109 @@ describe('HistoryTruncateProcessor', () => {
         expect(result.map((m: any) => m.id)).toEqual(['2', '3', '4']);
       });
 
+      it('should resolve tool messages by result_msg_id instead of tool_call_id', () => {
+        const messagesWithGroup = [
+          { id: 'msg_u1', content: 'Earlier turn', role: 'user' },
+          { id: 'msg_u2', content: 'Check Tokyo weather', role: 'user' },
+          {
+            agentId: 'agent-1',
+            content: '',
+            id: 'msg_a1',
+            parentId: 'msg_u2',
+            role: 'assistant',
+            tools: [{ id: 'call_weather_1', result_msg_id: 'msg_t1' }],
+          },
+          {
+            content: '{"temp":"22C"}',
+            id: 'msg_t1',
+            parentId: 'msg_a1',
+            role: 'tool',
+            tool_call_id: 'call_weather_1',
+          },
+          {
+            agentId: 'agent-1',
+            content: 'It is 22°C.',
+            id: 'msg_a2',
+            parentId: 'msg_t1',
+            role: 'assistant',
+          },
+          { id: 'msg_u3', content: 'What about tomorrow?', parentId: 'msg_a2', role: 'user' },
+        ];
+
+        const result = getSlicedMessages(messagesWithGroup, {
+          enableHistoryCount: true,
+          historyCount: 2,
+        });
+
+        expect(result.map((m: any) => m.id)).toEqual(['msg_a1', 'msg_t1', 'msg_a2', 'msg_u3']);
+      });
+
+      it('should collect assistant-anchored continuations next to tool messages', () => {
+        const messagesWithGroup = [
+          { id: '1', content: 'User message', role: 'user' },
+          {
+            agentId: 'agent-1',
+            content: 'First assistant',
+            id: '2',
+            parentId: '1',
+            role: 'assistant',
+            tools: [{ id: 'call-1' }],
+          },
+          { id: '3', content: 'Tool result', parentId: '2', role: 'tool', tool_call_id: 'call-1' },
+          {
+            agentId: 'agent-1',
+            content: 'Second assistant',
+            id: '4',
+            parentId: '2',
+            role: 'assistant',
+          },
+          { id: '5', content: 'Next user message', parentId: '4', role: 'user' },
+        ];
+
+        const result = getSlicedMessages(messagesWithGroup, {
+          enableHistoryCount: true,
+          historyCount: 2,
+        });
+
+        expect(result.map((m: any) => m.id)).toEqual(['2', '3', '4', '5']);
+      });
+
+      it('should resolve AgentCouncil member tool messages by tool_call_id', () => {
+        const messagesWithCouncil = [
+          { id: '1', content: 'User message', role: 'user' },
+          {
+            id: '2',
+            content: 'Tool message',
+            metadata: { agentCouncil: true },
+            parentId: '1',
+            role: 'tool',
+          },
+          {
+            agentId: 'agent-1',
+            content: 'Agent 1 response',
+            id: '3',
+            parentId: '2',
+            role: 'assistant',
+            tools: [{ id: 'call-1', result_msg_id: '5' }],
+          },
+          {
+            agentId: 'agent-2',
+            content: 'Agent 2 response',
+            id: '4',
+            parentId: '2',
+            role: 'assistant',
+          },
+          { id: '5', content: 'Tool result', parentId: '3', role: 'tool', tool_call_id: 'call-1' },
+        ];
+
+        const result = getSlicedMessages(messagesWithCouncil, {
+          enableHistoryCount: true,
+          historyCount: 1,
+        });
+
+        expect(result.map((m: any) => m.id)).toEqual(['2', '3', '4', '5']);
+      });
+
       it('should count Tasks group as a single unit', () => {
         const messagesWithTasks = [
           { id: '1', content: 'User message', role: 'user' },
@@ -236,9 +339,9 @@ describe('HistoryTruncateProcessor', () => {
             id: '4',
             parentId: '3',
             role: 'assistant',
-            tools: [{ id: '5' }],
+            tools: [{ id: 'call-1' }],
           },
-          { id: '5', parentId: '4', role: 'tool' },
+          { id: '5', parentId: '4', role: 'tool', tool_call_id: 'call-1' },
           { agentId: 'agent-1', content: 'Final assistant', id: '6', parentId: '5', role: 'assistant' },
           { id: '7', content: 'User 3', role: 'user' },
         ];
