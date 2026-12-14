@@ -13,7 +13,6 @@ const createService = () =>
       layerModels: {
         [LayersEnum.Activity]: 'glm-5',
         [LayersEnum.Context]: 'glm-5',
-        [LayersEnum.Experience]: 'glm-5',
         [LayersEnum.Identity]: 'glm-5',
         [LayersEnum.Preference]: 'glm-5',
       },

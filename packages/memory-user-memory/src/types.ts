@@ -13,8 +13,7 @@ import type {
 } from './extractors';
 
 /**
- * Layers the extraction pipeline still runs. `LayersEnum.Experience` stays in the enum because
- * `user_memories_experiences` rows are still stored and readable — it is simply never extracted.
+ * Layers the extraction pipeline runs. `LayersEnum.Experience` only names legacy stored rows.
  */
 export type MemoryExtractionLayer = Exclude<LayersEnum, 'experience'>;
 
@@ -96,7 +95,7 @@ export interface BaseExtractorDependencies {
 export interface MemoryExtractionLLMConfig {
   embeddingsModel?: string;
   gateModel: string;
-  layerModels: Partial<Record<LayersEnum, string>>;
+  layerModels: Partial<Record<MemoryExtractionLayer, string>>;
   provider?: string;
 }
 

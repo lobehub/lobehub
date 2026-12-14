@@ -6,7 +6,6 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
@@ -63,19 +62,6 @@ export const queryMemories = async (
         return {
           entity: 'memoryContexts' as const,
           fields: ['parent_text', 'title', 'description', 'current_status'],
-        };
-      }
-      case LayersEnum.Experience: {
-        return {
-          entity: 'memoryExperiences' as const,
-          fields: [
-            'parent_title',
-            'parent_summary',
-            'parent_details',
-            'situation',
-            'key_learning',
-            'action',
-          ],
         };
       }
       case LayersEnum.Identity: {
@@ -390,101 +376,6 @@ export const queryMemories = async (
           return {
             activity: row.activity,
             layer: LayersEnum.Activity,
-            memory: row.memory,
-          };
-        }),
-        page: normalizedPage,
-        pageSize: normalizedPageSize,
-        total: Number(totalResult[0]?.count ?? 0),
-      };
-    }
-    case LayersEnum.Experience: {
-      const scoreColumn =
-        sort === 'scoreConfidence'
-          ? userMemoriesExperiences.scoreConfidence
-          : userMemoriesExperiences.capturedAt;
-
-      const orderByClauses = buildOrderBy(
-        scoreColumn,
-        userMemoriesExperiences.updatedAt,
-        userMemoriesExperiences.createdAt,
-      );
-      const joinCondition = and(
-        eq(userMemories.id, userMemoriesExperiences.userMemoryId),
-        ctx.memoryWhere(userMemoriesExperiences),
-      );
-
-      const experienceFilters: Array<SQL | undefined> = [
-        whereClause,
-        candidateIds
-          ? inJsonStringArray(userMemoriesExperiences.id, candidateIds)
-          : buildTextSearchCondition({
-              bm25MatchQuery,
-              groups: [
-                {
-                  fallbackColumns: [userMemories.title, userMemories.summary, userMemories.details],
-                  fields: ['title', 'summary', 'details'],
-                  keyColumn: userMemories.id,
-                },
-                {
-                  fallbackColumns: [
-                    userMemoriesExperiences.situation,
-                    userMemoriesExperiences.keyLearning,
-                    userMemoriesExperiences.action,
-                  ],
-                  fields: ['situation', 'key_learning', 'action'],
-                  keyColumn: userMemoriesExperiences.id,
-                },
-              ],
-              normalizedQuery,
-              supportsBm25,
-            }),
-        types && types.length > 0 ? inArray(userMemoriesExperiences.type, types) : undefined,
-        tags && tags.length > 0
-          ? or(...tags.map((tag) => sql<boolean>`${tag} = ANY(${userMemoriesExperiences.tags})`))
-          : undefined,
-      ];
-      const experienceWhereClause = and(...experienceFilters);
-
-      const rowsQuery = ctx.db
-        .select({
-          experience: {
-            accessedAt: userMemoriesExperiences.accessedAt,
-            action: userMemoriesExperiences.action,
-            capturedAt: userMemoriesExperiences.capturedAt,
-            createdAt: userMemoriesExperiences.createdAt,
-            id: userMemoriesExperiences.id,
-            keyLearning: userMemoriesExperiences.keyLearning,
-            metadata: userMemoriesExperiences.metadata,
-            scoreConfidence: userMemoriesExperiences.scoreConfidence,
-            situation: userMemoriesExperiences.situation,
-            tags: userMemoriesExperiences.tags,
-            type: userMemoriesExperiences.type,
-            updatedAt: userMemoriesExperiences.updatedAt,
-            userId: userMemoriesExperiences.userId,
-            userMemoryId: userMemoriesExperiences.userMemoryId,
-          },
-          memory: baseSelection,
-        })
-        .from(userMemories)
-        .innerJoin(userMemoriesExperiences, joinCondition)
-        .where(experienceWhereClause)
-        .orderBy(...orderByClauses)
-        .limit(normalizedPageSize)
-        .offset(offset);
-      const totalQuery = ctx.db
-        .select({ count: sql<number>`COUNT(*)::int` })
-        .from(userMemories)
-        .innerJoin(userMemoriesExperiences, joinCondition)
-        .where(experienceWhereClause);
-
-      const [rows, totalResult] = await Promise.all([rowsQuery, totalQuery]);
-
-      return {
-        items: rows.map((row) => {
-          return {
-            experience: row.experience,
-            layer: LayersEnum.Experience,
             memory: row.memory,
           };
         }),

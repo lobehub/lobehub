@@ -3,6 +3,7 @@ import type {
   BenchmarkLocomoContextProvider,
   BenchmarkLocomoPart,
   MemoryExtractionJob,
+  MemoryExtractionLayer,
   MemoryExtractionResult,
   PersistedMemoryResult,
 } from '@lobechat/memory-user-memory';
@@ -539,11 +540,19 @@ export class MemoryExtractionExecutor {
     return recordJobMetrics(job, status, durationMs);
   }
 
-  private recordLayerEntries(job: MemoryExtractionJob, layer: LayersEnum, count: number) {
+  private recordLayerEntries(
+    job: MemoryExtractionJob,
+    layer: MemoryExtractionLayer,
+    count: number,
+  ) {
     return recordLayerEntries(job, layer, count);
   }
 
-  private normalizeLayerError(layer: LayersEnum, stage: 'extract' | 'persist', error: unknown) {
+  private normalizeLayerError(
+    layer: MemoryExtractionLayer,
+    stage: 'extract' | 'persist',
+    error: unknown,
+  ) {
     return normalizeLayerError(layer, stage, error);
   }
 

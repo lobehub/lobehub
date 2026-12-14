@@ -39,7 +39,6 @@ describe('MemoryExtractionService topic metadata', () => {
       layerModels: {
         [LayersEnum.Activity]: 'layer-model',
         [LayersEnum.Context]: 'layer-model',
-        [LayersEnum.Experience]: 'layer-model',
         [LayersEnum.Identity]: 'layer-model',
         [LayersEnum.Preference]: 'layer-model',
       },
