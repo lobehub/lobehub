@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "Run #{{seq}} · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "Wacht op je antwoord",
   "taskList.scheduled.state.awaitingHuman.hint": "Runs worden overgeslagen totdat je de vraag bij deze taak beantwoordt",
-  "taskList.scheduled.state.awaitingReview": "Wacht op beoordeling",
   "taskList.scheduled.state.awaitingReview.hint": "Open de taak om het laatste resultaat te beoordelen",
   "taskList.scheduled.state.nextRunUnknown": "Planning kan niet worden gelezen",
   "taskList.scheduled.state.overrun": "Draait al {{duration}}, nog niet voltooid",

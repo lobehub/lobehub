@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "Esecuzione #{{seq}} · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "In attesa della tua risposta",
   "taskList.scheduled.state.awaitingHuman.hint": "Le esecuzioni vengono saltate finché non rispondi alla domanda su questa attività",
-  "taskList.scheduled.state.awaitingReview": "In attesa di revisione",
   "taskList.scheduled.state.awaitingReview.hint": "Apri l'attività per rivedere il risultato più recente",
   "taskList.scheduled.state.nextRunUnknown": "Impossibile leggere la pianificazione",
   "taskList.scheduled.state.overrun": "In esecuzione da {{duration}}, non terminata",
