@@ -112,7 +112,6 @@ describe('MCPService MCP Apps sessions', () => {
       service.callTool({
         argsStr: '{}',
         clientParams: httpParams,
-        owner,
         mcpApps,
         owner: { userId },
         toolName: 'forecast',
