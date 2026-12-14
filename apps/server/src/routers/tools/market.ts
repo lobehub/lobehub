@@ -117,11 +117,21 @@ const lobehubSkillBaseProcedure = wsCompatProcedure
 const lobehubSkillAuthProcedure = lobehubSkillBaseProcedure.use(requireMarketAuth);
 
 /**
- * Calling a skill tool or changing a connection acts on the linked third-party
- * account — workspace viewers (read-only) are gated out, personal mode passes.
+ * Calling a skill tool or renewing a connection's token acts on the linked
+ * third-party account — workspace viewers (read-only) are gated out, personal
+ * mode passes.
  */
 const lobehubSkillWriteProcedure = lobehubSkillAuthProcedure.use(
   requireWorkspaceRoleWhenScoped('member'),
+);
+
+/**
+ * A workspace's connection serves every member, so authorizing (or replacing)
+ * and revoking it is the admins' call, as in the settings UI
+ * (`useLobehubSkillScope`). Personal mode passes.
+ */
+const lobehubSkillManageProcedure = lobehubSkillAuthProcedure.use(
+  requireWorkspaceRoleWhenScoped('admin'),
 );
 
 // ============================== Schema Definitions ==============================
@@ -657,7 +667,7 @@ export const marketRouter = router({
    * Get authorize URL for a provider
    * This calls the SDK's authorize method which generates a secure authorization URL
    */
-  connectGetAuthorizeUrl: lobehubSkillWriteProcedure
+  connectGetAuthorizeUrl: lobehubSkillManageProcedure
     .input(
       z.object({
         provider: z.string(),
@@ -846,7 +856,7 @@ export const marketRouter = router({
   /**
    * Revoke connection for a provider
    */
-  connectRevoke: lobehubSkillWriteProcedure
+  connectRevoke: lobehubSkillManageProcedure
     .input(z.object({ provider: z.string() }))
     .mutation(async ({ input, ctx }) => {
       log('connectRevoke: provider=%s', input.provider);

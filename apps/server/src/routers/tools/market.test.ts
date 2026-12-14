@@ -115,9 +115,11 @@ vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async (importOrigina
   const { trpc } = await import('@/libs/trpc/lambda/init');
   return {
     ...actual,
-    requireWorkspaceRoleWhenScoped: () =>
+    requireWorkspaceRoleWhenScoped: (minRole: string) =>
       trpc.middleware(async (opts) => {
-        if ((opts.ctx as { testRole?: string }).testRole === 'viewer') {
+        const rank = ['viewer', 'member', 'admin', 'owner'];
+        const role = (opts.ctx as { testRole?: string }).testRole;
+        if (role && rank.indexOf(role) < rank.indexOf(minRole)) {
           throw new TRPCError({ code: 'FORBIDDEN' });
         }
         return opts.next();
@@ -686,6 +688,41 @@ describe('tools marketRouter', () => {
       expect(mockMarketSDK.connect.revoke).not.toHaveBeenCalled();
       expect(mockMarketSDK.connect.refresh).not.toHaveBeenCalled();
       expect(mockMarketSDK.connect.authorize).not.toHaveBeenCalled();
+    });
+
+    // A workspace connection serves every member: only admins authorize or revoke it.
+    it('keeps authorizing and revoking a workspace connection to admins', async () => {
+      const as = (testRole: string) =>
+        marketRouter.createCaller({
+          serverDB: {},
+          testRole,
+          userId: 'user-1',
+          workspaceId: 'workspace-1',
+        } as any);
+
+      await expect(as('member').connectRevoke({ provider: 'linear' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(
+        as('member').connectGetAuthorizeUrl({ provider: 'linear' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      expect(mockMarketSDK.connect.revoke).not.toHaveBeenCalled();
+      expect(mockMarketSDK.connect.authorize).not.toHaveBeenCalled();
+
+      mockMarketSDK.connect.revoke.mockResolvedValueOnce(undefined);
+      await expect(as('admin').connectRevoke({ provider: 'linear' })).resolves.toEqual({
+        success: true,
+      });
+
+      // a member still runs the workspace's tools and renews its token
+      mockMarketSDK.skills.callTool.mockResolvedValueOnce({ data: 'ok', success: true });
+      await expect(
+        as('member').connectCallTool({ provider: 'linear', toolName: 'createIssue' }),
+      ).resolves.toMatchObject({ success: true });
+      mockMarketSDK.connect.refresh.mockResolvedValueOnce({ connection: {}, refreshed: true });
+      await expect(as('member').connectRefresh({ provider: 'linear' })).resolves.toMatchObject({
+        refreshed: true,
+      });
     });
 
     it('still lets a viewer read a connection status', async () => {
