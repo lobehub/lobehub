@@ -4,7 +4,7 @@ import type { SQL } from 'drizzle-orm';
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import type { DeviceItem } from '../schemas';
-import { agents, devices, workspaces } from '../schemas';
+import { agents, devices, environmentInstances, projectEnvironments, workspaces } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { buildWorkspaceWhere } from '../utils/workspace';
 
@@ -445,18 +445,46 @@ export class DeviceModel {
    * Remove a PERSONAL device. Workspace devices the user enrolled keep their
    * rows; they go through `deleteWorkspaceDevice`. Returns the removed rows.
    */
-  delete = async (deviceId: string): Promise<DeviceItem[]> => {
-    return this.db
-      .delete(devices)
-      .where(
-        and(
-          eq(devices.userId, this.userId),
-          eq(devices.deviceId, deviceId),
-          isNull(devices.workspaceId),
-        ),
-      )
-      .returning();
-  };
+  delete = async (deviceId: string): Promise<DeviceItem[]> =>
+    this.deleteWhere(
+      and(
+        eq(devices.userId, this.userId),
+        eq(devices.deviceId, deviceId),
+        isNull(devices.workspaceId),
+      ),
+    );
+
+  /**
+   * Delete device rows together with the environment instances that live on
+   * them. An instance's `device_id` is `ON DELETE RESTRICT` and a device-kind
+   * instance cannot exist without one, so a leftover instance (a project folder
+   * bound on that machine, or a half-saved environment) would otherwise fail the
+   * delete with a foreign-key error the user cannot act on. The folders
+   * themselves stay on the machine; only the server's record of them goes, the
+   * same way `project_working_directories.device_id` is set null. A project that
+   * picked one of these instances as its default falls back to choosing again.
+   */
+  private deleteWhere = async (where: SQL | undefined): Promise<DeviceItem[]> =>
+    this.db.transaction(async (tx) => {
+      const rows = await tx.select({ id: devices.id }).from(devices).where(where).for('update');
+      if (rows.length === 0) return [];
+      const ids = rows.map((row) => row.id);
+
+      const instances = await tx
+        .select({ id: environmentInstances.id })
+        .from(environmentInstances)
+        .where(inArray(environmentInstances.deviceId, ids));
+      if (instances.length > 0) {
+        const instanceIds = instances.map((row) => row.id);
+        await tx
+          .update(projectEnvironments)
+          .set({ defaultInstanceId: null, updatedAt: new Date() })
+          .where(inArray(projectEnvironments.defaultInstanceId, instanceIds));
+        await tx.delete(environmentInstances).where(inArray(environmentInstances.id, instanceIds));
+      }
+
+      return tx.delete(devices).where(inArray(devices.id, ids)).returning();
+    });
 
   /**
    * Update a WORKSPACE device's user-editable fields, scoped by `workspace_id`
@@ -533,10 +561,9 @@ export class DeviceModel {
    */
   deleteWorkspaceDevice = async (deviceId: string): Promise<DeviceItem[] | undefined> => {
     if (!this.workspaceId) return;
-    return this.db
-      .delete(devices)
-      .where(and(eq(devices.workspaceId, this.workspaceId), eq(devices.deviceId, deviceId)))
-      .returning();
+    return this.deleteWhere(
+      and(eq(devices.workspaceId, this.workspaceId), eq(devices.deviceId, deviceId)),
+    );
   };
 
   /**
