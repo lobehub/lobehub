@@ -24,11 +24,11 @@ import workflows from './workflows';
 
 const ROUTE_HANDLERS_ROOT = '../routeHandlers';
 
-const ossRouteModules = import.meta.glob<RouteModule>([
+const ossRouteModules = import.meta.glob([
   '../routeHandlers/**/route.ts',
   // Globs skip dot directories unless a pattern names them.
   '../routeHandlers/.well-known/**/route.ts',
-]);
+]) as Record<string, () => Promise<RouteModule>>;
 
 const routeTrees = [
   { modules: ossRouteModules, root: ROUTE_HANDLERS_ROOT },
