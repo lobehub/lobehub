@@ -1,4 +1,5 @@
 import type { MemoryExtractionTraceError } from '@lobechat/types';
+import { ChatErrorType } from '@lobechat/types';
 
 import type { AsyncTaskErrorBody, AsyncTaskStructuredErrorItem } from '@/types/asyncTask';
 import { AsyncTaskError, AsyncTaskErrorType } from '@/types/asyncTask';
@@ -85,6 +86,41 @@ export const classifyExtractionError = (message: string): AsyncTaskErrorType | u
   if (BUDGET_ERROR.test(message)) return AsyncTaskErrorType.SubscriptionPlanLimit;
   if (CONTENT_POLICY_ERROR.test(message)) return AsyncTaskErrorType.ProviderContentModeration;
   return undefined;
+};
+
+/**
+ * LobeHub's own refusals of a model call for the user's account: the plan gate (a 403 such as
+ * `Model "x" is available on paid plans only` / `needs a Plus, Pro or Max subscription`), an
+ * exhausted budget, or a retired model. Retrying the same call minutes later hits the same
+ * refusal, so a background job should skip the user instead of failing and being retried.
+ */
+const MODEL_ACCESS_REFUSAL_TYPES = new Set<unknown>([
+  ChatErrorType.Forbidden,
+  ChatErrorType.FreePlanLimit,
+  ChatErrorType.InsufficientBudgetForModel,
+  ChatErrorType.LobeHubModelDeprecated,
+  ChatErrorType.SubscriptionPlanLimit,
+  ChatErrorType.WorkspaceModelRestricted,
+]);
+
+/**
+ * Whether a model runtime error is LobeHub refusing the call for the user's plan, budget or
+ * model choice (deterministic), as opposed to a transient failure worth retrying.
+ *
+ * Use when:
+ * - A background memory job must tell "skip this user" apart from "retry this step"
+ *
+ * Expects:
+ * - The raw value a model runtime threw; payloads carry `errorType`, other errors do not
+ *
+ * Returns:
+ * - `true` only for a refusal listed in `MODEL_ACCESS_REFUSAL_TYPES`; timeouts, upstream 5xx and
+ *   plain `Error`s return `false`
+ */
+export const isModelAccessRefusal = (error: unknown): boolean => {
+  if (!error || typeof error !== 'object') return false;
+
+  return MODEL_ACCESS_REFUSAL_TYPES.has((error as { errorType?: unknown }).errorType);
 };
 
 type MemoryExtractionErrorStage = 'extract' | 'persist' | 'retrieval';
