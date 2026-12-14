@@ -32,6 +32,7 @@ const makePopup = () => {
       session: {
         setPermissionCheckHandler: vi.fn(),
         setPermissionRequestHandler: vi.fn(),
+        webRequest: { onBeforeSendHeaders: vi.fn() },
       },
       setWindowOpenHandler: vi.fn(),
     }),
@@ -49,6 +50,7 @@ describe('ConnectorOAuthCtr', () => {
   let controller: ConnectorOAuthCtr;
   let remoteUrl: string;
   let remoteLookup: Promise<string> | undefined;
+  let accessToken: string | null;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -57,12 +59,16 @@ describe('ConnectorOAuthCtr', () => {
     parent = new EventEmitter();
     remoteUrl = 'https://server.example';
     remoteLookup = undefined;
+    accessToken = 'desktop-token';
     vi.mocked(BrowserWindow).mockImplementation(function () {
       return popup as unknown as BrowserWindow;
     });
     controller = new ConnectorOAuthCtr({
       browserManager: { getMainWindow: () => ({ browserWindow: parent }) },
-      getController: () => ({ getRemoteServerUrl: async () => remoteLookup ?? remoteUrl }),
+      getController: () => ({
+        getAccessToken: async () => accessToken,
+        getRemoteServerUrl: async () => remoteLookup ?? remoteUrl,
+      }),
     } as unknown as App);
   });
 
@@ -125,6 +131,39 @@ describe('ConnectorOAuthCtr', () => {
     expect(popup.destroy).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
     expect(parent.listenerCount('closed')).toBe(0);
+  });
+
+  it('sends the access token to the callback only, so the server knows who finishes it', async () => {
+    void controller.authorize(params);
+    await Promise.resolve();
+    const [listener] = vi.mocked(popup.webContents.session.webRequest.onBeforeSendHeaders).mock
+      .calls[0] as unknown as [
+      (
+        details: { requestHeaders: Record<string, string>; url: string },
+        callback: (response: { requestHeaders: Record<string, string> }) => void,
+      ) => void,
+    ];
+    const headersFor = (url: string) =>
+      new Promise<Record<string, string>>((resolve) => {
+        listener({ requestHeaders: { Accept: 'text/html' }, url }, ({ requestHeaders }) =>
+          resolve(requestHeaders),
+        );
+      });
+
+    await expect(headersFor(`${callback}?code=code&state=expected-state`)).resolves.toEqual({
+      'Accept': 'text/html',
+      'Oidc-Auth': 'desktop-token',
+    });
+    for (const url of [
+      authorizationUrl,
+      'https://server.example/oauth/connector/other',
+      'https://evil.example/oauth/connector/callback?state=expected-state',
+      'not a url',
+    ]) {
+      await expect(headersFor(url)).resolves.toEqual({ Accept: 'text/html' });
+    }
+    accessToken = null;
+    await expect(headersFor(callback)).resolves.toEqual({ Accept: 'text/html' });
   });
 
   it.each([

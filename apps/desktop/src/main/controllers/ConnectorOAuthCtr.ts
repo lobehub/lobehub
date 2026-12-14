@@ -17,6 +17,15 @@ import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
 const logger = createLogger('controllers:ConnectorOAuthCtr');
 
+const isCallbackRequest = (requestUrl: string, callbackUrl: URL) => {
+  try {
+    const url = new URL(requestUrl);
+    return url.origin === callbackUrl.origin && url.pathname === callbackUrl.pathname;
+  } catch {
+    return false;
+  }
+};
+
 interface PendingAuthorization {
   cancel: () => void;
   canceled: boolean;
@@ -94,6 +103,24 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
     );
     popup.webContents.session.setPermissionCheckHandler(() => false);
     popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    // The window has none of the app's cookies, so the server only knows who is
+    // finishing the authorization from the app's access token: send it to the
+    // callback, and to nothing else.
+    const remoteServerConfig = this.app.getController(RemoteServerConfigCtr);
+    popup.webContents.session.webRequest.onBeforeSendHeaders((details, callback) => {
+      if (!isCallbackRequest(details.url, callbackUrl)) {
+        callback({ requestHeaders: details.requestHeaders });
+        return;
+      }
+      void remoteServerConfig
+        .getAccessToken()
+        .catch(() => null)
+        .then((token) => {
+          const requestHeaders = { ...details.requestHeaders };
+          if (token) requestHeaders['Oidc-Auth'] = token;
+          callback({ requestHeaders });
+        });
+    });
     const guardNavigation = (event: Electron.Event, url: string) => {
       if (!['https:', 'http:'].includes(new URL(url).protocol)) event.preventDefault();
     };
