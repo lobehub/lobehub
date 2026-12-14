@@ -277,6 +277,9 @@ export const getLLMConfig = () => {
       ENABLED_STREAMLAKE: z.boolean(),
       STREAMLAKE_API_KEY: z.string().optional(),
 
+      ENABLED_SINOGATE: z.boolean(),
+      SINOGATE_API_KEY: z.string().optional(),
+
       ENABLED_ANTGROUP: z.boolean(),
       ANTGROUP_API_KEY: z.string().optional(),
     },
@@ -558,6 +561,9 @@ export const getLLMConfig = () => {
 
       ENABLED_STREAMLAKE: !!process.env.STREAMLAKE_API_KEY,
       STREAMLAKE_API_KEY: process.env.STREAMLAKE_API_KEY,
+
+      ENABLED_SINOGATE: !!process.env.SINOGATE_API_KEY,
+      SINOGATE_API_KEY: process.env.SINOGATE_API_KEY,
 
       ENABLED_ANTGROUP: !!process.env.ANTGROUP_API_KEY,
       ANTGROUP_API_KEY: process.env.ANTGROUP_API_KEY,
