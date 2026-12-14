@@ -1102,11 +1102,11 @@ export default {
   'heteroAgent.executionTarget.unselected': 'Not selected',
   'heteroAgent.executionTarget.sandboxUnsupported':
     '{{name}} currently runs only on a local or connected device',
-  'heteroAgent.executionTarget.scope.fixedNote': 'Admins fixed this for everyone',
+  'heteroAgent.executionTarget.scope.fixedNote': 'Admins fixed the environment for everyone.',
   'heteroAgent.executionTarget.scope.ownPickNote':
-    'You’re on your own pick. This edits everyone else’s default',
+    'You use Only me, so this changes the default for others, not for you.',
   'heteroAgent.executionTarget.scope.self': 'Only me',
-  'heteroAgent.executionTarget.scope.workspace': 'Everyone',
+  'heteroAgent.executionTarget.scope.workspace': 'Workspace default',
   'heteroAgent.executionTarget.auto': 'Auto-select device',
   'heteroAgent.executionTarget.autoAgentPicks': 'Auto · Agent picks',
   'heteroAgent.executionTarget.autoDesc':
@@ -1131,7 +1131,8 @@ export default {
     'Let sandboxed commands reach package registries and source forges — npm, PyPI, crates.io, RubyGems, Go, GitHub, GitLab. Every other domain stays blocked; the sandbox cannot open the network entirely.',
   'heteroAgent.executionTarget.localSandboxUnavailable': 'Not available on this device: {{reason}}',
   'heteroAgent.executionTarget.manage': 'Manage',
-  'heteroAgent.executionTarget.onlyYou': 'Only you. Others stay on the workspace default',
+  'heteroAgent.executionTarget.onlyYou':
+    'Changes only your new topics. Others keep the workspace default.',
   'heteroAgent.executionTarget.noDevices':
     'No other devices yet. Run lh connect on another computer to add one.',
   'heteroAgent.executionTarget.noWorkspaceDevices':
@@ -1144,7 +1145,8 @@ export default {
   'heteroAgent.executionTarget.presenceChecking': 'Checking status…',
   'heteroAgent.executionTarget.sharedLocalUnavailable':
     'Only you can reach it. Pick it under Only me, or publish it to the workspace first',
-  'heteroAgent.executionTarget.sharedNotice': 'Changes the default for everyone not on Only me',
+  'heteroAgent.executionTarget.sharedNotice':
+    'Changes the default for the workspace. Members who chose Only me keep their own.',
   'heteroAgent.executionTarget.switchProjectTopic.content':
     'This topic will run in the project directory "{{directory}}" on {{device}}. Its next turn starts a fresh session there.',
   'heteroAgent.executionTarget.reconnect': 'Reconnect',

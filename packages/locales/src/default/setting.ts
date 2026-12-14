@@ -1712,19 +1712,20 @@ export default {
     'You run on your own pick ({{name}}), so this change doesn’t affect your runs.',
   'settingAgent.envScope.banner.workspaceReadOnly':
     'Admins set this for everyone. Pick your own under Only me.',
-  'settingAgent.envScope.followDefault.desc': 'Now {{name}}. Moves with it when admins change it.',
+  'settingAgent.envScope.followDefault.desc':
+    'Now {{name}}. Follows the workspace default when it changes.',
   'settingAgent.envScope.followDefault.title': 'Same as workspace default',
   'settingAgent.envScope.memberPolicy.off':
-    'Everyone runs on the default and only admins can change it. Personal picks are paused and come back when you turn this on.',
+    'Everyone runs on the default and only admins can change it. Only me picks are paused and come back when you turn this on.',
   'settingAgent.envScope.memberPolicy.on':
-    'Members can change the default for everyone, or pick their own under Only me.',
-  'settingAgent.envScope.memberPolicy.title': 'Members can change it',
+    'Members can change the workspace default, or pick their own under Only me.',
+  'settingAgent.envScope.memberPolicy.title': 'Members can change the environment',
   'settingAgent.envScope.privateOwner':
-    'Only you use this agent for now. Once it’s published, this becomes the workspace default, and a pick of this computer stays yours under Only me.',
+    'Only you use this agent for now. Once it’s published, this becomes the workspace default. If you picked this computer, it stays your Only me choice.',
   'settingAgent.envScope.runsOn': 'Your new topics run on',
   'settingAgent.envScope.source.default': 'Workspace default',
   'settingAgent.envScope.source.fixed': 'Fixed by admins',
-  'settingAgent.envScope.source.self': 'Only you',
+  'settingAgent.envScope.source.self': 'Only me',
   'settingAgent.envScope.tab.self': 'Only me',
   'settingAgent.envScope.tab.workspace': 'Workspace default',
   'settingAgent.readiness.localTitle': 'Running on personal device “{{name}}”',
