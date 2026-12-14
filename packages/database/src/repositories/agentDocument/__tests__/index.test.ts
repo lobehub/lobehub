@@ -93,6 +93,50 @@ describe('AgentDocumentRepository', () => {
     );
   });
 
+  it('takes a document out of the space when it becomes a skill index', async () => {
+    const repo = new AgentDocumentRepository(serverDB, userId);
+    const skill = {
+      source: SKILL_MANAGEMENT_SOURCE,
+      sourceType: SKILL_MANAGEMENT_SOURCE_TYPE,
+    } as const;
+    const [library] = await serverDB
+      .insert(knowledgeBases)
+      .values({ name: 'Library', userId })
+      .returning();
+    const inSpace = await repo.create(agentId, 'space-note.md', '# Note');
+    const inLibrary = await repo.create(agentId, 'library-note.md', '# Note');
+    await serverDB
+      .update(documents)
+      .set({ knowledgeBaseId: library.id })
+      .where(eq(documents.id, inLibrary.documentId));
+
+    for (const source of [inSpace, inLibrary]) {
+      const bundle = await repo.create(agentId, `${source.filename}-bundle`, '', {
+        fileType: 'skills/bundle',
+        ...skill,
+      });
+      await repo.convertToSkillIndex({
+        ...skill,
+        agentDocumentId: source.id,
+        content: '# Skill',
+        filename: source.filename,
+        metadata: {},
+        parentId: bundle.documentId,
+        title: source.filename,
+      });
+    }
+
+    const knowledgeBaseIdOf = async (id: string) => {
+      const [row] = await serverDB
+        .select({ knowledgeBaseId: documents.knowledgeBaseId })
+        .from(documents)
+        .where(eq(documents.id, id));
+      return row.knowledgeBaseId;
+    };
+    await expect(knowledgeBaseIdOf(inSpace.documentId)).resolves.toBeNull();
+    await expect(knowledgeBaseIdOf(inLibrary.documentId)).resolves.toBe(library.id);
+  });
+
   it('rolls back the document row when the binding insert fails', async () => {
     const repo = new AgentDocumentRepository(serverDB, userId);
 
