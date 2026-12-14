@@ -28,7 +28,6 @@
   "table.columns.trigger.enums.chat": "Tin nhắn Chat",
   "table.columns.trigger.enums.cli": "CLI",
   "table.columns.trigger.enums.context_compression": "Nén Ngữ Cảnh",
-  "table.columns.trigger.enums.cron": "Tác vụ Định kỳ",
   "table.columns.trigger.enums.eval": "Đánh giá Hiệu suất",
   "table.columns.trigger.enums.expertise": "Tự Phát Triển của Agent",
   "table.columns.trigger.enums.file_embedding": "Nhúng Tệp",

@@ -28,7 +28,6 @@
   "table.columns.trigger.enums.chat": "Chatbericht",
   "table.columns.trigger.enums.cli": "CLI",
   "table.columns.trigger.enums.context_compression": "Contextcompressie",
-  "table.columns.trigger.enums.cron": "Geplande Taak",
   "table.columns.trigger.enums.eval": "Benchmark Evaluatie",
   "table.columns.trigger.enums.expertise": "Agent Zelf-Evolutie",
   "table.columns.trigger.enums.file_embedding": "Bestandsinbedding",

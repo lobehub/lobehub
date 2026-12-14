@@ -28,7 +28,6 @@
   "table.columns.trigger.enums.chat": "Message Chat",
   "table.columns.trigger.enums.cli": "CLI",
   "table.columns.trigger.enums.context_compression": "Compression du Contexte",
-  "table.columns.trigger.enums.cron": "Tâche Planifiée",
   "table.columns.trigger.enums.eval": "Évaluation de Référence",
   "table.columns.trigger.enums.expertise": "Auto-Évolution de l'Agent",
   "table.columns.trigger.enums.file_embedding": "Intégration de Fichier",

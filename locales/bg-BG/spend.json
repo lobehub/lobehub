@@ -28,7 +28,6 @@
   "table.columns.trigger.enums.chat": "Съобщение в чат",
   "table.columns.trigger.enums.cli": "CLI",
   "table.columns.trigger.enums.context_compression": "Компресия на контекста",
-  "table.columns.trigger.enums.cron": "Планирана задача",
   "table.columns.trigger.enums.eval": "Оценка на производителност",
   "table.columns.trigger.enums.expertise": "Саморазвитие на агента",
   "table.columns.trigger.enums.file_embedding": "Вграждане на файл",

@@ -28,7 +28,6 @@
   "table.columns.trigger.enums.chat": "رسالة دردشة",
   "table.columns.trigger.enums.cli": "واجهة سطر الأوامر",
   "table.columns.trigger.enums.context_compression": "ضغط السياق",
-  "table.columns.trigger.enums.cron": "مهمة مجدولة",
   "table.columns.trigger.enums.eval": "تقييم الأداء",
   "table.columns.trigger.enums.expertise": "تطور الوكيل الذاتي",
   "table.columns.trigger.enums.file_embedding": "تضمين ملف",

@@ -3250,7 +3250,6 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "O modelo dela está disponível apenas em planos pagos. Faça upgrade ou mude para um modelo disponível e execute-a agora",
   "taskList.scheduled.state.stopped_one": "Parada após {{count}} execução com falha",
   "taskList.scheduled.state.stopped_other": "Parada após {{count}} execuções com falha",
-  "taskList.scheduled.title": "Tarefas agendadas",
   "taskList.subtaskProgress.loadFailed": "Não foi possível carregar as subtarefas. Clique no indicador de progresso para tentar novamente.",
   "taskList.title": "Tarefas",
   "taskList.truncated": "Mostrando as primeiras {{loaded}} de {{total}} tarefas",

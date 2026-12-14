@@ -28,7 +28,6 @@
   "table.columns.trigger.enums.chat": "チャットメッセージ",
   "table.columns.trigger.enums.cli": "CLI",
   "table.columns.trigger.enums.context_compression": "コンテキスト圧縮",
-  "table.columns.trigger.enums.cron": "スケジュールタスク",
   "table.columns.trigger.enums.eval": "ベンチマーク評価",
   "table.columns.trigger.enums.expertise": "エージェント自己進化",
   "table.columns.trigger.enums.file_embedding": "ファイル埋め込み",

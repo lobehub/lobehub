@@ -28,7 +28,6 @@
   "table.columns.trigger.enums.chat": "پیام چت",
   "table.columns.trigger.enums.cli": "خط فرمان",
   "table.columns.trigger.enums.context_compression": "فشرده‌سازی زمینه",
-  "table.columns.trigger.enums.cron": "وظیفه زمان‌بندی‌شده",
   "table.columns.trigger.enums.eval": "ارزیابی بنچمارک",
   "table.columns.trigger.enums.expertise": "خود-تکامل عامل",
   "table.columns.trigger.enums.file_embedding": "جاسازی فایل",

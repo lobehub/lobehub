@@ -3250,7 +3250,6 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "Il suo modello è disponibile solo nei piani a pagamento. Passa a un piano superiore o imposta un modello disponibile, poi eseguila subito",
   "taskList.scheduled.state.stopped_one": "Arrestata dopo {{count}} esecuzione non riuscita",
   "taskList.scheduled.state.stopped_other": "Arrestata dopo {{count}}",
-  "taskList.scheduled.title": "Compiti programmati",
   "taskList.subtaskProgress.loadFailed": "Impossibile caricare le sottoattività. Fai clic sul badge di avanzamento per riprovare.",
   "taskList.title": "Attività",
   "taskList.truncated": "Mostrati i primi {{loaded}} di {{total}} compiti",

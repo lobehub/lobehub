@@ -28,7 +28,6 @@
   "table.columns.trigger.enums.chat": "채팅 메시지",
   "table.columns.trigger.enums.cli": "CLI",
   "table.columns.trigger.enums.context_compression": "컨텍스트 압축",
-  "table.columns.trigger.enums.cron": "예약 작업",
   "table.columns.trigger.enums.eval": "벤치마크 평가",
   "table.columns.trigger.enums.expertise": "에이전트 자기 진화",
   "table.columns.trigger.enums.file_embedding": "파일 임베딩",

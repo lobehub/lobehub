@@ -28,7 +28,6 @@
   "table.columns.trigger.enums.chat": "聊天訊息",
   "table.columns.trigger.enums.cli": "命令列介面",
   "table.columns.trigger.enums.context_compression": "上下文壓縮",
-  "table.columns.trigger.enums.cron": "排程任務",
   "table.columns.trigger.enums.eval": "基準評估",
   "table.columns.trigger.enums.expertise": "代理自我進化",
   "table.columns.trigger.enums.file_embedding": "檔案嵌入",

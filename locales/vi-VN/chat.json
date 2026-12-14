@@ -3250,7 +3250,6 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "Mô hình của nó chỉ khả dụng trên các gói trả phí. Hãy nâng cấp, hoặc chuyển sang một mô hình khả dụng, rồi chạy ngay",
   "taskList.scheduled.state.stopped_one": "Đã dừng sau {{count}} lần chạy thất bại",
   "taskList.scheduled.state.stopped_other": "Đã dừng sau {{count}} lần chạy thất bại",
-  "taskList.scheduled.title": "Nhiệm vụ đã lên lịch",
   "taskList.subtaskProgress.loadFailed": "Không thể tải các nhiệm vụ con. Nhấp vào huy hiệu tiến độ để thử lại.",
   "taskList.title": "Công Việc",
   "taskList.truncated": "Hiển thị {{loaded}} đầu tiên trong số {{total}} nhiệm vụ",

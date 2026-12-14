@@ -3250,7 +3250,6 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "Моделът ѝ е достъпен само с платени планове. Надградете или превключете към наличен модел, след което я стартирайте сега",
   "taskList.scheduled.state.stopped_one": "Спряно след {{count}} неуспешно изпълнение",
   "taskList.scheduled.state.stopped_other": "Спряно след {{count}} неуспешни изпълнения",
-  "taskList.scheduled.title": "Планирани задачи",
   "taskList.subtaskProgress.loadFailed": "Неуспешно зареждане на подзадачите. Кликнете върху значката за напредък, за да опитате отново.",
   "taskList.title": "Задачи",
   "taskList.truncated": "Показани са първите {{loaded}} от {{total}} задачи",

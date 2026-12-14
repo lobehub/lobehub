@@ -3250,7 +3250,6 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "Modeli yalnızca ücretli planlarda kullanılabilir. Yükseltin veya kullanılabilir bir modele geçin, ardından şimdi çalıştırın",
   "taskList.scheduled.state.stopped_one": "{{count}} başarısız çalıştırmadan sonra durduruldu",
   "taskList.scheduled.state.stopped_other": "{{count}} başarısız çalıştırmadan sonra durduruldu",
-  "taskList.scheduled.title": "Planlanmış Görevler",
   "taskList.subtaskProgress.loadFailed": "Alt görevler yüklenemedi. Yeniden denemek için ilerleme rozetine tıklayın.",
   "taskList.title": "Görevler",
   "taskList.truncated": "İlk {{loaded}}/{{total}} görev gösteriliyor",

@@ -3250,7 +3250,6 @@
   "taskList.scheduled.state.stopped.paidModelRequired.hint": "このモデルは有料プランでのみ利用できます。アップグレードするか、利用可能なモデルに切り替えてから、今すぐ実行してください",
   "taskList.scheduled.state.stopped_one": "{{count}} 回の実行失敗後に停止しました",
   "taskList.scheduled.state.stopped_other": "{{count}} 回の実行失敗後に停止しました",
-  "taskList.scheduled.title": "スケジュールされたタスク",
   "taskList.subtaskProgress.loadFailed": "サブタスクを読み込めませんでした。進捗バッジをクリックして再試行してください。",
   "taskList.title": "タスク",
   "taskList.truncated": "{{total}} タスクのうち最初の {{loaded}} 件を表示中",
