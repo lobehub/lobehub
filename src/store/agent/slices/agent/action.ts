@@ -4,6 +4,7 @@ import { getHeterogeneousTypeLabel } from '@lobechat/heterogeneous-agents';
 import {
   applyWorkingDirByDevicePatch,
   isChatGroupSessionId,
+  isSharedExecutionTarget,
   type LobeAgentAgencyConfig,
 } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
@@ -80,6 +81,12 @@ interface AgentConfigUpdateOptions {
   replaceWorkingDirDeviceIds?: string[];
   /** Propagate the persistence failure so a scoped editor can render failed + Retry. */
   rethrow?: boolean;
+  /**
+   * The patch is a public Workspace Agent's shared execution-target pick: save
+   * it through the narrow `updateAgentExecutionTarget` route, which members may
+   * call without edit access. Only `executionTarget` / `boundDeviceId` are sent.
+   */
+  sharedExecutionTarget?: boolean;
   /** Keep generic error messaging for ordinary config controls. @default true */
   showErrorMessage?: boolean;
 }
@@ -898,12 +905,21 @@ export class AgentSliceActionImpl {
 
     try {
       // 2. API call returns updated agent data
-      const result = await agentService.updateAgentConfig(
-        id,
-        mergedData,
-        signal,
-        replaceWorkingDirDeviceIds,
-      );
+      const sharedTarget = options?.sharedExecutionTarget
+        ? data.agencyConfig?.executionTarget
+        : undefined;
+      const result = isSharedExecutionTarget(sharedTarget)
+        ? await agentService.updateAgentExecutionTarget(
+            id,
+            {
+              executionTarget: sharedTarget,
+              ...(sharedTarget === 'device'
+                ? { boundDeviceId: data.agencyConfig?.boundDeviceId }
+                : {}),
+            },
+            signal,
+          )
+        : await agentService.updateAgentConfig(id, mergedData, signal, replaceWorkingDirDeviceIds);
 
       // 3. Apply returned data, then invalidate the SWR key for later subscribers.
       if (result?.success && result.agent) {

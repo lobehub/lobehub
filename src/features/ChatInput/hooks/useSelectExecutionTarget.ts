@@ -2,6 +2,7 @@
 
 import { isDesktop } from '@lobechat/const';
 import type { DeviceExecutionTarget } from '@lobechat/types';
+import { isSharedExecutionTarget, isSharedExecutionTargetAgent } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 import { useCallback } from 'react';
@@ -51,24 +52,22 @@ export interface SelectExecutionTargetOptions {
  * - **Personal agent** — writes go straight into the shared
  *   `agents.agencyConfig` (there's only ever one owner, so there's nothing to
  *   isolate).
- * - **Public Workspace agent** — writes go into
- *   `workspace_user_settings.preference.agentDeviceOverrides[agentId]`
- *   (per-user per-workspace) so each member's Cloud Sandbox / workspace-device
- *   / this-machine choice stays independent. The shared `agents.agencyConfig`
- *   is left as-is, becoming the group-wide fallback for members who haven't
- *   chosen anything yet. Reads / writes are cached through the
- *   `workspaceUserSettings` slice of the user store, keyed on the active
- *   workspaceId.
+ * - **Public Workspace agent** — ONE target for the whole workspace: the pick
+ *   writes `agents.agencyConfig` through the narrow
+ *   `updateAgentExecutionTarget` route, so it changes the device for every
+ *   member (their runs, member cards and presence all read that row; personal
+ *   `agentDeviceOverrides` no longer apply). Members may switch it under the
+ *   `member` selection policy; under `fixed` only managers may. `local`, this
+ *   machine's private row, and any private device are refused: they would send
+ *   every member's requests to one person's computer. Publish the device to
+ *   the workspace first.
  * - **Private Workspace agent** — like a personal agent, writes go directly to
  *   `agents.agencyConfig`; the member-selection policy takes effect only after
- *   the Agent is published.
- * - **`local` on ANY workspace agent** — always the per-user override, even for
- *   managers and private-agent owners who otherwise write the shared row: a
- *   `local` pick binds this member's personal desktop device, and the server
- *   rejects a workspace agent whose shared config references a device not
- *   enrolled in the workspace (`WorkspaceAgentRequiresWorkspaceDevice`).
- *   Conversely, a manager's shared-target pick clears their own override's
- *   routing keys so a previous `local` pick cannot keep shadowing it.
+ *   the Agent is published. Its owner's `local` pick is the one exception: it
+ *   binds a personal desktop device the shared row must never reference
+ *   (`WorkspaceAgentRequiresWorkspaceDevice`), so it lands in the owner's
+ *   per-user override, and a later shared-target pick clears that override's
+ *   routing keys so it cannot keep shadowing it.
  *
  * `local` is stored verbatim (`{ executionTarget: 'local', boundDeviceId: <me> }`)
  * so both desktop dispatch (in-process IPC — the fast path) and web dispatch
@@ -86,10 +85,9 @@ export const useSelectExecutionTarget = (agentId: string) => {
   const isWorkspaceAgent = useAgentStore((s) => Boolean(s.agentMap[agentId]?.workspaceId));
   const isPublicWorkspaceAgent = useAgentStore((s) => {
     const agent = s.agentMap[agentId];
-    return !!agent?.workspaceId && agent.visibility !== 'private';
+    return !!agent && isSharedExecutionTargetAgent(agent);
   });
   const { canManageAgent, isAccessLoading } = useAgentManagementAccess(agentId);
-  const usesWorkspaceMemberSelection = isPublicWorkspaceAgent && !canManageAgent;
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
 
   const updateWorkspaceUserPreference = useUserStore((s) => s.updateWorkspaceUserPreference);
@@ -112,11 +110,49 @@ export const useSelectExecutionTarget = (agentId: string) => {
     ): Promise<boolean> => {
       if (isAccessLoading) return false;
 
-      // Fixed workspace agents are author-controlled. Keep any existing member
-      // override dormant (so switching back to member choice restores it), but
-      // never let this picker create or update an override while fixed.
-      if (usesWorkspaceMemberSelection && agencyConfig?.executionTargetSelectionPolicy === 'fixed')
+      // Fixed workspace agents are author-controlled: only a manager may move
+      // the shared target.
+      if (
+        isPublicWorkspaceAgent &&
+        !canManageAgent &&
+        agencyConfig?.executionTargetSelectionPolicy === 'fixed'
+      )
         return false;
+
+      // A published Workspace Agent's target is shared by every member, so it
+      // can only name somewhere everyone can reach: never this computer's
+      // `local`, never a private device (the server refuses both).
+      if (isPublicWorkspaceAgent) {
+        const device =
+          target === 'device' && deviceId
+            ? deviceSelectors.getDeviceById(deviceId)(getDeviceStoreState())
+            : undefined;
+        if (!isSharedExecutionTarget(target) || device?.visibility === 'private') {
+          if (!options?.silent)
+            toast.error(t('heteroAgent.executionTarget.sharedLocalUnavailable', { ns: 'chat' }));
+          return false;
+        }
+        try {
+          await updateAgentConfigById(
+            agentId,
+            {
+              agencyConfig: {
+                ...agencyConfig,
+                executionTarget: target,
+                ...(target === 'device' && deviceId ? { boundDeviceId: deviceId } : {}),
+              },
+            },
+            {
+              rethrow: true,
+              sharedExecutionTarget: true,
+              ...(options?.silent ? { showErrorMessage: false } : {}),
+            },
+          );
+        } catch {
+          return false;
+        }
+        return true;
+      }
 
       const boundDeviceId = agencyConfig?.boundDeviceId;
       let nextBoundDeviceId = target === 'device' ? deviceId : boundDeviceId;
@@ -158,21 +194,18 @@ export const useSelectExecutionTarget = (agentId: string) => {
           : { localSandboxNetwork: options.localSandboxNetwork }),
       };
 
-      // A `local` pick on a workspace agent is always this caller's own
+      // A `local` pick on a private workspace agent is its owner's own
       // machine — a personal device the workspace-shared row must never
-      // reference (the server rejects it) — so it routes to the per-user
-      // override even for managers and private-agent owners. Picking this
-      // machine's own PRIVATE workspace row is the same choice made through
-      // the gateway: binding it on the shared row would point every other
-      // member at a device they cannot see. A row shared as public stays a
-      // shared pick, like any other workspace device.
+      // reference (the server rejects it) — so it routes to the owner's
+      // per-user override. Picking this machine's own PRIVATE workspace row is
+      // the same choice made through the gateway.
       const picksThisMachine =
         target === 'local' ||
         (target === 'device' &&
           !!deviceId &&
           localMachineDeviceIds.includes(deviceId) &&
           deviceSelectors.getDeviceById(deviceId)(getDeviceStoreState())?.visibility === 'private');
-      if (usesWorkspaceMemberSelection || (isWorkspaceAgent && picksThisMachine)) {
+      if (isWorkspaceAgent && picksThisMachine) {
         const nextOverrides = {
           ...workspaceUserPreference.agentDeviceOverrides,
           [agentId]: {
@@ -218,8 +251,8 @@ export const useSelectExecutionTarget = (agentId: string) => {
         return false;
       }
 
-      // A manager's earlier `local` pick lives in their own override and would
-      // keep shadowing the shared target they just wrote — drop the override's
+      // A private-agent owner's earlier `local` pick lives in their own override
+      // and would keep shadowing the shared target they just wrote — drop the override's
       // routing keys. The sandbox fence stays: it qualifies their machine, not
       // this pick.
       const prevOverride = workspaceUserPreference.agentDeviceOverrides?.[agentId];
@@ -262,8 +295,9 @@ export const useSelectExecutionTarget = (agentId: string) => {
       isWorkspaceAgent,
       localMachineDeviceIds,
       updateAgentConfigById,
+      canManageAgent,
+      isPublicWorkspaceAgent,
       updateWorkspaceUserPreference,
-      usesWorkspaceMemberSelection,
       workspaceUserPreference,
     ],
   );
