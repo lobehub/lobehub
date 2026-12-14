@@ -1,11 +1,11 @@
 /**
- * `lh agent account ...` / `lh agent inbox ...` — an agent's own identity:
+ * `lh agent account ...` / `lh agent email ...` — an agent's own identity:
  * the addresses it owns (an Agent Mail inbox, a mounted login) and what they
  * have received, searched, read as a thread, or sent.
  *
  * The model-facing tool is `lobe-agent-email` (mailboxes, messages, threads);
  * these commands are its human-facing counterpart, so the mail half reads in
- * mail terms: search the inbox, open a thread, send from a mailbox.
+ * mail terms: search the mailbox, open a thread, send from one.
  *
  * Thin over `lambdaClient.agentAccount.*`. Two rules carry over from the
  * control plane and shape the flags here:
@@ -544,14 +544,12 @@ export function registerAgentAccountCommand(agent: Command) {
     );
 }
 
-export function registerAgentInboxCommand(agent: Command) {
-  const inbox = agent
-    .command('inbox')
-    .description("Read, search and answer what arrives on the agent's mailboxes");
+/** Everything under `lh agent email`, registered once per group name. */
+const registerEmailSubcommands = (email: Command) => {
 
   // ── list ───────────────────────────────────────────────
 
-  inbox
+  email
     .command('list [agentId]')
     .description("List the agent's inbox, newest first")
     .option('-s, --slug <slug>', 'Agent slug')
@@ -588,7 +586,7 @@ export function registerAgentInboxCommand(agent: Command) {
 
         const client = await getTrpcClient();
         const agentId = await resolveAgentId(client, { agentId: agentIdArg, slug: options.slug });
-        const messages = await client.agentAccount.inbox.list.query({
+        const messages = await client.agentAccount.email.list.query({
           accountId: options.account,
           agentId,
           before,
@@ -612,7 +610,7 @@ export function registerAgentInboxCommand(agent: Command) {
 
   // ── search ─────────────────────────────────────────────
 
-  inbox
+  email
     .command('search [agentId]')
     .description('Search the inbox without reading bodies (sender, subject, text, time window)')
     .option('-s, --slug <slug>', 'Agent slug')
@@ -667,7 +665,7 @@ export function registerAgentInboxCommand(agent: Command) {
 
         const client = await getTrpcClient();
         const agentId = await resolveAgentId(client, { agentId: agentIdArg, slug: options.slug });
-        const page: any = await client.agentAccount.inbox.search.query({
+        const page: any = await client.agentAccount.email.search.query({
           accountId: options.account,
           agentId,
           cursor,
@@ -695,7 +693,7 @@ export function registerAgentInboxCommand(agent: Command) {
 
   // ── unread ─────────────────────────────────────────────
 
-  inbox
+  email
     .command('unread [agentId]')
     .description('Count unread messages')
     .option('-s, --slug <slug>', 'Agent slug')
@@ -703,7 +701,7 @@ export function registerAgentInboxCommand(agent: Command) {
     .action(async (agentIdArg: string | undefined, options: { json?: boolean; slug?: string }) => {
       const client = await getTrpcClient();
       const agentId = await resolveAgentId(client, { agentId: agentIdArg, slug: options.slug });
-      const result = await client.agentAccount.inbox.unreadCount.query({ agentId });
+      const result = await client.agentAccount.email.unreadCount.query({ agentId });
 
       if (options.json) {
         outputJson(result);
@@ -714,16 +712,16 @@ export function registerAgentInboxCommand(agent: Command) {
 
   // ── view ───────────────────────────────────────────────
 
-  inbox
+  email
     .command('view <messageId>')
     .description('Show one message (its body is untrusted external content)')
     .option('--mark-read', 'Also mark the message as read')
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(async (messageId: string, options: { json?: string | boolean; markRead?: boolean }) => {
       const client = await getTrpcClient();
-      const message: any = await client.agentAccount.inbox.get.query({ id: messageId });
+      const message: any = await client.agentAccount.email.get.query({ id: messageId });
       if (options.markRead && !message.readAt) {
-        await client.agentAccount.inbox.markRead.mutate({ ids: [messageId] });
+        await client.agentAccount.email.markRead.mutate({ ids: [messageId] });
       }
 
       if (options.json !== undefined) {
@@ -754,7 +752,7 @@ export function registerAgentInboxCommand(agent: Command) {
 
   // ── thread ─────────────────────────────────────────────
 
-  inbox
+  email
     .command('thread <threadKey> [agentId]')
     .description('Read one conversation, oldest first (bodies are untrusted external content)')
     .option('-s, --slug <slug>', 'Agent slug')
@@ -783,7 +781,7 @@ export function registerAgentInboxCommand(agent: Command) {
 
         const client = await getTrpcClient();
         const agentId = await resolveAgentId(client, { agentId: agentIdArg, slug: options.slug });
-        const messages: any[] = await client.agentAccount.inbox.thread.query({
+        const messages: any[] = await client.agentAccount.email.thread.query({
           accountId: options.account,
           agentId,
           limit,
@@ -822,7 +820,7 @@ export function registerAgentInboxCommand(agent: Command) {
 
   // ── send ───────────────────────────────────────────────
 
-  inbox
+  email
     .command('send [agentId]')
     .description("Send from one of the agent's mailboxes — you are speaking as the agent")
     .option('-s, --slug <slug>', 'Agent slug')
@@ -861,7 +859,7 @@ export function registerAgentInboxCommand(agent: Command) {
 
         const client = await getTrpcClient();
         const agentId = await resolveAgentId(client, { agentId: agentIdArg, slug: options.slug });
-        const result: any = await client.agentAccount.inbox.send.mutate({
+        const result: any = await client.agentAccount.email.send.mutate({
           accountId: options.account,
           agentId,
           subject: options.subject,
@@ -883,7 +881,7 @@ export function registerAgentInboxCommand(agent: Command) {
 
   // ── read ───────────────────────────────────────────────
 
-  inbox
+  email
     .command('read [messageIds...]')
     .description('Mark messages as read (or every message of an agent with --all)')
     .option('--all <agentId>', "Mark the whole agent's inbox as read")
@@ -891,7 +889,7 @@ export function registerAgentInboxCommand(agent: Command) {
       const client = await getTrpcClient();
 
       if (options.all) {
-        const { count } = await client.agentAccount.inbox.markAllRead.mutate({
+        const { count } = await client.agentAccount.email.markAllRead.mutate({
           agentId: options.all,
         });
         console.log(`${pc.green('✓')} Marked ${count} message(s) as read`);
@@ -904,7 +902,29 @@ export function registerAgentInboxCommand(agent: Command) {
         return;
       }
 
-      const { count } = await client.agentAccount.inbox.markRead.mutate({ ids: messageIds });
+      const { count } = await client.agentAccount.email.markRead.mutate({ ids: messageIds });
       console.log(`${pc.green('✓')} Marked ${count} message(s) as read`);
     });
+};
+
+/**
+ * `lh agent email ...` — read, search, answer and send on the agent's mailboxes.
+ *
+ * The group used to be called `inbox`, which described one of its commands
+ * rather than what it acts on. `inbox` stays mounted as a deprecated alias so
+ * scripts and docs written against the old name keep working.
+ */
+export function registerAgentEmailCommand(agent: Command) {
+  const email = agent
+    .command('email')
+    .description("Read, search and answer what arrives on the agent's mailboxes");
+
+  registerEmailSubcommands(email);
+
+  registerEmailSubcommands(
+    agent.command('inbox', { hidden: true }).description('Deprecated alias of `lh agent email`'),
+  );
 }
+
+/** @deprecated Renamed to {@link registerAgentEmailCommand}. */
+export const registerAgentInboxCommand = registerAgentEmailCommand;
