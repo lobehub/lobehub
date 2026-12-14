@@ -30,6 +30,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import AsyncError from '@/components/AsyncError';
 import { toFavoritePath } from '@/features/Favorites/path';
+import EmptyNavItem from '@/features/NavPanel/components/EmptyNavItem';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SectionTitle, {
   sectionItemClassName,
@@ -136,6 +137,16 @@ const Projects = memo<ProjectsProps>(({ itemKey }) => {
     if (listState === 'error')
       return <AsyncError error={error} variant="inline" onRetry={() => revalidate()} />;
     if (listState === 'loading') return <SkeletonList rows={3} />;
+    // Without projects the panel would be blank; offer the first one instead.
+    // Members who cannot create still see the row, disabled, so the state reads.
+    if (sorted.length === 0)
+      return (
+        <EmptyNavItem
+          disabled={!canManage}
+          title={t('sidebar.emptyAction')}
+          onClick={() => openCreateProjectModal()}
+        />
+      );
 
     return (
       <Flexbox gap={1} paddingBlock={1}>
