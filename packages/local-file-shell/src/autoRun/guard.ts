@@ -141,6 +141,10 @@ export const movedAutoRunError = async (
     return `${source} resolves through a symlink to ${canonicalSource}, which other tools run as code. Use the real path ${canonicalSource} instead, so the move is shown to the user for approval.`;
   }
 
+  // The dependency tree itself is not scanned either (see above). A single
+  // package moved out of it is, since it may become a project of its own.
+  if (path.basename(path.resolve(source)).toLowerCase() === 'node_modules') return;
+
   let isDirectory = false;
   try {
     isDirectory = Boolean((await lstat(source))?.isDirectory());

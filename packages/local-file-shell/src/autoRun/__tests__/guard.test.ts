@@ -198,6 +198,30 @@ describe.skipIf(process.platform === 'win32')('auto-run guard in file tools', ()
     expect(result.success).toBe(false);
   });
 
+  it('moves the dependency tree itself without scanning it', async () => {
+    await mkdir(path.join(root, 'node_modules', 'dep'), { recursive: true });
+    await writeFile(path.join(root, 'node_modules', 'dep', 'package.json'), '{}');
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'node_modules.bak', oldPath: 'node_modules' }],
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('still checks a single package moved out of the dependency tree', async () => {
+    await mkdir(path.join(root, 'node_modules', 'dep'), { recursive: true });
+    await writeFile(path.join(root, 'node_modules', 'dep', 'package.json'), '{}');
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'packages/dep', oldPath: 'node_modules/dep' }],
+    });
+
+    expect(result.success).toBe(false);
+  });
+
   it('moves ordinary files and directories', async () => {
     await mkdir(path.join(root, 'docs'));
     await writeFile(path.join(root, 'docs', 'a.md'), '');
