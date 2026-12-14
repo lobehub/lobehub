@@ -136,9 +136,14 @@ const formatCursor = (message: any) =>
  * One page of a mail list, whether it came from `list` or `search`: the same
  * columns, the same next-page hint, so the two commands stay interchangeable.
  */
-const printMessagePage = (messages: any[], limit: number, nextCursor?: string) => {
+const printMessagePage = (
+  messages: any[],
+  limit: number,
+  nextCursor?: string,
+  emptyMessage = 'No messages found.',
+) => {
   if (messages.length === 0) {
-    console.log('No messages found.');
+    console.log(emptyMessage);
     return;
   }
 
@@ -596,7 +601,12 @@ export function registerAgentInboxCommand(agent: Command) {
           return;
         }
 
-        printMessagePage(messages, limit);
+        printMessagePage(
+          messages,
+          limit,
+          undefined,
+          options.unread ? 'No unread messages.' : 'Inbox is empty.',
+        );
       },
     );
 
