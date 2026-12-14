@@ -327,7 +327,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     isHetero,
     workspaceScoped,
   });
-  // A read-only member receives the safe target type but not `boundDeviceId`.
+  // A read-only member receives the safe target type, and `boundDeviceId` only
+  // when it is a public device of the workspace.
   // Use the stored type for the summary so a fixed, bound `local` target is
   // described as a workspace device instead of being client-coerced to sandbox.
   const chipExecutionTarget = canShowExecutionTargetSelector
