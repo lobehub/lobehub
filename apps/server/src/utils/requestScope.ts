@@ -7,6 +7,7 @@ export type AfterTask = Promise<unknown> | (() => unknown | Promise<unknown>);
 
 interface RequestScope {
   afterTasks: AfterTask[];
+  flushed: boolean;
   request: Request;
 }
 
@@ -30,7 +31,7 @@ export const requestCookies = (): Map<string, string> => {
 };
 
 export const runWithRequestScope = <T>(request: Request, fn: () => T): T =>
-  storage.run({ afterTasks: [], request }, fn);
+  storage.run({ afterTasks: [], flushed: false, request }, fn);
 
 const pendingAfterTasks = new Set<Promise<void>>();
 
@@ -51,7 +52,7 @@ const runAfterTask = (task: AfterTask) => {
 
 export const afterResponse = (task: AfterTask): void => {
   const scope = storage.getStore();
-  if (scope) {
+  if (scope && !scope.flushed) {
     scope.afterTasks.push(task);
     return;
   }
@@ -63,15 +64,49 @@ export const drainAfterTasks = async () => {
   while (pendingAfterTasks.size > 0) await Promise.allSettled(pendingAfterTasks);
 };
 
+const flush = (scope: RequestScope) => {
+  if (scope.flushed) return;
+  scope.flushed = true;
+  for (const task of scope.afterTasks.splice(0)) void runAfterTask(task);
+};
+
+const flushWhenBodyEnds = (body: ReadableStream<Uint8Array>, scope: RequestScope) => {
+  const reader = body.getReader();
+  return new ReadableStream<Uint8Array>({
+    cancel: async (reason) => {
+      try {
+        await reader.cancel(reason);
+      } finally {
+        flush(scope);
+      }
+    },
+    pull: async (controller) => {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          flush(scope);
+          return;
+        }
+        controller.enqueue(value);
+      } catch (error) {
+        controller.error(error);
+        flush(scope);
+      }
+    },
+  });
+};
+
 export const requestScope = (): MiddlewareHandler => async (c, next) => {
-  const scope: RequestScope = { afterTasks: [], request: c.req.raw };
+  const scope: RequestScope = { afterTasks: [], flushed: false, request: c.req.raw };
 
   await storage.run(scope, next);
 
-  if (scope.afterTasks.length > 0) {
-    const tasks = scope.afterTasks;
-    setImmediate(() => {
-      for (const task of tasks) void runAfterTask(task);
-    });
+  const body = c.res.body;
+  if (!body) {
+    setImmediate(() => flush(scope));
+    return;
   }
+
+  c.res = new Response(flushWhenBodyEnds(body, scope), c.res);
 };

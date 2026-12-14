@@ -8,7 +8,7 @@ import agent from './agent';
 import composio from './composio';
 import device from './device';
 import devtools from './devtools';
-import { compileRouteModules, fileRoutes, type RouteModule } from './fileRoutes';
+import { compileRouteModules, fileRoutes, type RouteModule, routePathOf } from './fileRoutes';
 import { oidcSignInGate } from './oidcSignInGate';
 import spa from './spa';
 import { siteRules } from './spa/siteRules';
@@ -18,6 +18,26 @@ import trpcMobile from './trpc/mobile';
 import trpcTools from './trpc/tools';
 import webhooks from './webhooks';
 import workflows from './workflows';
+
+const ROUTE_HANDLERS_ROOT = '../routeHandlers';
+
+export const routeModuleLoaders = import.meta.glob<RouteModule>([
+  '../routeHandlers/**/route.ts',
+  // Globs skip dot directories unless a pattern names them.
+  '../routeHandlers/.well-known/**/route.ts',
+]);
+
+export const routeTemplates = [
+  '/health',
+  '/api/agent/[[...route]]',
+  '/api/acceptance-review/[...route]',
+  '/api/composio/[...route]',
+  '/api/dev/[...route]',
+  '/api/device/managed/[...route]',
+  '/api/webhooks/[...route]',
+  '/api/workflows/[[...route]]',
+  ...Object.keys(routeModuleLoaders).map((file) => routePathOf(file, ROUTE_HANDLERS_ROOT)),
+];
 
 const app = new Hono();
 
@@ -46,19 +66,7 @@ app.all('/trpc/mobile/*', (c) => trpcMobile.fetch(c.req.raw));
 app.all('/trpc/tools/*', (c) => trpcTools.fetch(c.req.raw));
 
 app.use('/oidc/*', oidcSignInGate());
-app.use(
-  '*',
-  fileRoutes(
-    compileRouteModules(
-      // Globs skip dot directories unless a pattern names them.
-      import.meta.glob<RouteModule>([
-        '../routeHandlers/**/route.ts',
-        '../routeHandlers/.well-known/**/route.ts',
-      ]),
-      '../routeHandlers',
-    ),
-  ),
-);
+app.use('*', fileRoutes(compileRouteModules(routeModuleLoaders, ROUTE_HANDLERS_ROOT)));
 
 app.route('/', spa);
 

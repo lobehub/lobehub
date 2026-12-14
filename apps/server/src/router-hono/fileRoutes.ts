@@ -96,13 +96,16 @@ export const matchRoute = (segments: Segment[], pathname: string): RouteParams |
   return parts.length === segments.length ? params : undefined;
 };
 
+export const routePathOf = (file: string, rootPrefix: string) =>
+  file.slice(rootPrefix.length).replace(/\/route\.ts$/, '') || '/';
+
 export const compileRouteModules = (
   modules: Record<string, RouteModuleSource>,
   rootPrefix: string,
 ): CompiledRoute[] =>
   Object.entries(modules)
     .map(([file, source]) => {
-      const path = file.slice(rootPrefix.length).replace(/\/route\.ts$/, '') || '/';
+      const path = routePathOf(file, rootPrefix);
       const load = typeof source === 'function' ? source : () => Promise.resolve(source);
       return { load, path, segments: compileRoutePath(path) };
     })

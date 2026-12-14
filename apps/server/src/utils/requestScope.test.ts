@@ -38,6 +38,67 @@ describe('requestCookies', () => {
 });
 
 describe('afterResponse', () => {
+  it('waits for a streamed body to finish before running the task', async () => {
+    const task = vi.fn();
+    let finish!: () => void;
+    const app = createApp().get('/stream', () => {
+      afterResponse(task);
+      const body = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          controller.enqueue(new TextEncoder().encode('a'));
+          finish = () => controller.close();
+        },
+      });
+      return new Response(body);
+    });
+
+    const response = await app.request('/stream');
+    const reader = response.body!.getReader();
+    await reader.read();
+    await nextTick();
+    await nextTick();
+    expect(task).not.toHaveBeenCalled();
+
+    finish();
+    await reader.read();
+    await nextTick();
+    expect(task).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a task scheduled while the body streams', async () => {
+    const task = vi.fn();
+    const app = createApp().get('/stream', () => {
+      const body = new ReadableStream<Uint8Array>({
+        pull: async (controller) => {
+          await nextTick();
+          afterResponse(task);
+          controller.close();
+        },
+      });
+      return new Response(body);
+    });
+
+    await (await app.request('/stream')).text();
+    await nextTick();
+    await nextTick();
+
+    expect(task).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the tasks when the client cancels the body', async () => {
+    const task = vi.fn();
+    const app = createApp().get('/stream', () => {
+      afterResponse(task);
+      return new Response(new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) }));
+    });
+
+    const response = await app.request('/stream');
+    await response.body!.cancel();
+    await nextTick();
+
+    expect(task).toHaveBeenCalledTimes(1);
+  });
+
   it('runs the task only after the response was produced', async () => {
     const task = vi.fn();
     const app = createApp().get('/after', (c) => {
@@ -46,10 +107,10 @@ describe('afterResponse', () => {
     });
 
     const response = await app.request('/after');
+    await nextTick();
+    expect(task).not.toHaveBeenCalled();
 
     expect(await response.text()).toBe('sent');
-    expect(task).not.toHaveBeenCalled();
-    await nextTick();
     await nextTick();
     expect(task).toHaveBeenCalledTimes(1);
   });
