@@ -27,9 +27,11 @@ interface TreeHealthParams {
  *
  * `unreachable` counts every row below those tops, children included, so a
  * banner can say how much is hidden rather than how many repairs are pending.
- * The root walk uses `UNION` and the parent walk a depth cap: an inspection
- * that hung on a stored cycle could not be used to find the very thing it
- * looks for.
+ * The root walk uses `UNION`; the parent walk carries its path and stops at the
+ * first row it has already visited (plus a depth cap): an inspection that hung
+ * on a stored cycle could not be used to find the very thing it looks for, and
+ * one that went round the loop to the cap for every row below it would cost
+ * `rows × 512`.
  */
 export const inspectDocumentTree = async (
   db: LobeChatDatabase,
@@ -67,14 +69,18 @@ export const inspectDocumentTree = async (
         AND ${scope}
         AND reachable.id IS NULL
     ),
-    walk (origin, id, parent_id, depth) AS (
-      SELECT broken.id, broken.id, broken.parent_id, 1
+    walk (origin, id, parent_id, path) AS (
+      SELECT broken.id, broken.id, broken.parent_id, ARRAY[broken.id::text]
       FROM broken
-      UNION
-      SELECT walk.origin, parent.id, parent.parent_id, walk.depth + 1
+      UNION ALL
+      SELECT walk.origin, parent.id, parent.parent_id, walk.path || parent.id::text
       FROM documents parent
       JOIN walk ON parent.id = walk.parent_id
-      WHERE walk.depth < ${MAX_DOCUMENT_PARENT_WALK_DEPTH}
+      WHERE parent.id::text <> ALL (walk.path)
+        AND cardinality(walk.path) < ${MAX_DOCUMENT_PARENT_WALK_DEPTH}
+    ),
+    cycle_member AS (
+      SELECT DISTINCT walk.origin AS id FROM walk WHERE walk.parent_id = walk.origin
     )
     SELECT
       broken.id AS id,
@@ -82,14 +88,9 @@ export const inspectDocumentTree = async (
       broken.title AS title,
       broken.filename AS filename,
       broken.parent_present AS parent_present,
-      EXISTS (
-        SELECT 1
-        FROM walk
-        WHERE walk.origin = broken.id
-          AND walk.id = broken.id
-          AND walk.depth > 1
-      ) AS in_cycle
+      cycle_member.id IS NOT NULL AS in_cycle
     FROM broken
+    LEFT JOIN cycle_member ON cycle_member.id = broken.id
   `);
 
   const rows = (Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? [])) as {
