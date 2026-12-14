@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   deleteWorkspaceDevice: vi.fn(),
   findWorkspaceDeviceById: vi.fn(),
   hasFixedAgentBinding: vi.fn(),
+  listBoundDirectories: vi.fn(),
   record: vi.fn(),
   setWorkspaceDeviceVisibility: vi.fn(),
   updateWorkspaceDevice: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('@/database/models/device', () => ({
     deleteWorkspaceDevice = mocks.deleteWorkspaceDevice;
     findWorkspaceDeviceById = mocks.findWorkspaceDeviceById;
     hasFixedAgentBinding = mocks.hasFixedAgentBinding;
+    listBoundDirectories = mocks.listBoundDirectories;
     setWorkspaceDeviceVisibility = mocks.setWorkspaceDeviceVisibility;
     updateWorkspaceDevice = mocks.updateWorkspaceDevice;
   },
@@ -66,6 +68,7 @@ describe('workspace device rename / remove by an admin', () => {
     vi.clearAllMocks();
     mocks.findWorkspaceDeviceById.mockResolvedValue(managedRow);
     mocks.hasFixedAgentBinding.mockResolvedValue(false);
+    mocks.listBoundDirectories.mockResolvedValue({ directories: [], hiddenCount: 0, total: 0 });
     mocks.deleteWorkspaceDevice.mockResolvedValue([managedRow]);
   });
 

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   deleteWorkspaceDevice: vi.fn(),
   findWorkspaceDeviceById: vi.fn(),
   hasFixedAgentBinding: vi.fn(),
+  listBoundDirectories: vi.fn(),
   onManagedDeviceRemoved: vi.fn(),
   queryDeviceList: vi.fn(),
   unenrollWorkspace: vi.fn(),
@@ -30,11 +31,13 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
   serverDatabase: async (opts: any) => opts.next({ ctx: { ...opts.ctx, serverDB: {} } }),
 }));
 vi.mock('@/database/models/device', () => ({
+  DeviceHasBoundDirectoriesError: class extends Error {},
   DeviceModel: class {
     delete = mocks.delete;
     deleteWorkspaceDevice = mocks.deleteWorkspaceDevice;
     findWorkspaceDeviceById = mocks.findWorkspaceDeviceById;
     hasFixedAgentBinding = mocks.hasFixedAgentBinding;
+    listBoundDirectories = mocks.listBoundDirectories;
   },
   WorkspaceDevicePrivateConflictError: class extends Error {},
 }));
@@ -66,6 +69,7 @@ describe('removing a managed cloud device', () => {
     mocks.onManagedDeviceRemoved.mockResolvedValue(undefined);
     mocks.findWorkspaceDeviceById.mockResolvedValue(row('machine-id', 'workspace-1'));
     mocks.hasFixedAgentBinding.mockResolvedValue(false);
+    mocks.listBoundDirectories.mockResolvedValue({ directories: [], hiddenCount: 0, total: 0 });
     mocks.queryDeviceList.mockResolvedValue([]);
     mocks.unenrollWorkspace.mockResolvedValue({ success: true });
   });
@@ -77,7 +81,7 @@ describe('removing a managed cloud device', () => {
       success: true,
     });
 
-    expect(mocks.delete).toHaveBeenCalledWith('device-1');
+    expect(mocks.delete).toHaveBeenCalledWith('device-1', { unbindDirectories: undefined });
     expect(mocks.onManagedDeviceRemoved).toHaveBeenCalledExactlyOnceWith({
       deviceId: 'device-1',
       userId: 'user-1',
@@ -116,7 +120,9 @@ describe('removing a managed cloud device', () => {
       workspaceCaller().removeWorkspaceDevice({ deviceId: 'device-1' }),
     ).resolves.toEqual({ success: true });
 
-    expect(mocks.deleteWorkspaceDevice).toHaveBeenCalledWith('device-1');
+    expect(mocks.deleteWorkspaceDevice).toHaveBeenCalledWith('device-1', {
+      unbindDirectories: undefined,
+    });
     expect(mocks.onManagedDeviceRemoved).toHaveBeenCalledExactlyOnceWith({
       deviceId: 'device-1',
       userId: 'user-1',
@@ -175,7 +181,9 @@ describe('removing a managed cloud device', () => {
         workspaceCaller().removeWorkspaceDevice({ deviceId: 'device-1' }),
       ).resolves.toEqual({ success: true });
 
-      expect(mocks.deleteWorkspaceDevice).toHaveBeenCalledWith('device-1');
+      expect(mocks.deleteWorkspaceDevice).toHaveBeenCalledWith('device-1', {
+        unbindDirectories: undefined,
+      });
       expect(mocks.onManagedDeviceRemoved).toHaveBeenCalledExactlyOnceWith({
         deviceId: 'device-1',
         userId: 'user-1',
@@ -201,7 +209,69 @@ describe('removing a managed cloud device', () => {
         workspaceCaller().removeWorkspaceDevice({ deviceId: 'device-1' }),
       ).resolves.toEqual({ success: true });
 
-      expect(mocks.deleteWorkspaceDevice).toHaveBeenCalledWith('device-1');
+      expect(mocks.deleteWorkspaceDevice).toHaveBeenCalledWith('device-1', {
+        unbindDirectories: undefined,
+      });
     });
+  });
+});
+
+describe('removing a device with bound project folders', () => {
+  const bound = {
+    directories: [{ name: 'repo', path: '/srv/repo', projectId: 'p1', projectName: 'App' }],
+    hiddenCount: 0,
+    total: 1,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.onManagedDeviceRemoved.mockResolvedValue(undefined);
+    mocks.findWorkspaceDeviceById.mockResolvedValue(row('machine-id', 'workspace-1'));
+    mocks.hasFixedAgentBinding.mockResolvedValue(false);
+    mocks.listBoundDirectories.mockResolvedValue(bound);
+    mocks.queryDeviceList.mockResolvedValue([]);
+    mocks.unenrollWorkspace.mockResolvedValue({ success: true });
+    mocks.delete.mockResolvedValue([row('machine-id', null)]);
+    mocks.deleteWorkspaceDevice.mockResolvedValue([row('machine-id', 'workspace-1')]);
+  });
+
+  // Regression: a device with a bound folder failed removal with an opaque
+  // foreign-key "Internal server error"; unbinding now needs the user's
+  // confirmation, asked for by a distinct error code.
+  it('asks for confirmation before unenrolling the workspace device', async () => {
+    await expect(
+      workspaceCaller().removeWorkspaceDevice({ deviceId: 'device-1' }),
+    ).rejects.toMatchObject({
+      cause: { data: { code: 'DeviceHasBoundDirectories' } },
+      code: 'PRECONDITION_FAILED',
+    });
+
+    expect(mocks.listBoundDirectories).toHaveBeenCalledWith('device-1', 'workspace');
+    expect(mocks.unenrollWorkspace).not.toHaveBeenCalled();
+    expect(mocks.deleteWorkspaceDevice).not.toHaveBeenCalled();
+  });
+
+  it('unbinds and removes the workspace device once confirmed', async () => {
+    await expect(
+      workspaceCaller().removeWorkspaceDevice({ deviceId: 'device-1', unbindDirectories: true }),
+    ).resolves.toEqual({ success: true });
+
+    expect(mocks.deleteWorkspaceDevice).toHaveBeenCalledWith('device-1', {
+      unbindDirectories: true,
+    });
+  });
+
+  it('asks for confirmation before removing a personal device', async () => {
+    await expect(personalCaller().removeDevice({ deviceId: 'device-1' })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
+    expect(mocks.listBoundDirectories).toHaveBeenCalledWith('device-1', 'personal');
+    expect(mocks.delete).not.toHaveBeenCalled();
+  });
+
+  it('unbinds and removes a personal device once confirmed', async () => {
+    await personalCaller().removeDevice({ deviceId: 'device-1', unbindDirectories: true });
+
+    expect(mocks.delete).toHaveBeenCalledWith('device-1', { unbindDirectories: true });
   });
 });

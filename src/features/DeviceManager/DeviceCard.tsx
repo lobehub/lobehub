@@ -32,10 +32,12 @@ import PrivateLockIcon from '@/components/PrivateLockIcon';
 import UserAvatar from '@/components/UserAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
+import { lambdaClient } from '@/libs/trpc/client';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { densityVars } from '@/styles/densityVars';
 
+import { confirmRemoveDevice } from './confirmRemoveDevice';
 import { DeviceRunningSummaryValue } from './DeviceActivity/RunningUsers';
 import {
   canOfferDeviceShare,
@@ -260,15 +262,19 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
     : [];
 
   const handleRemove = () =>
-    confirmModal({
+    confirmRemoveDevice({
       content: isCurrent
         ? `${t(removeConfirmDescKey(device))}\n\n${t('devices.remove.currentSessionWarning')}`
         : t(removeConfirmDescKey(device)),
-      okButtonProps: { danger: true },
+      loadBoundDirectories: () =>
+        device.scope === 'workspace'
+          ? lambdaClient.device.listWorkspaceDeviceBoundDirectories.query({
+              deviceId: device.deviceId,
+            })
+          : lambdaClient.device.listDeviceBoundDirectories.query({ deviceId: device.deviceId }),
       okText: t('devices.actions.remove'),
-      onOk: async () => {
-        await removeDevice.mutateAsync({ deviceId: device.deviceId });
-      },
+      remove: (unbindDirectories) =>
+        removeDevice.mutateAsync({ deviceId: device.deviceId, unbindDirectories }),
       title: t('devices.remove.confirm'),
     });
 

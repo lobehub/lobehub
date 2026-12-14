@@ -8,6 +8,13 @@ import { t } from 'i18next';
 export const DEVICE_BOUND_TO_FIXED_AGENT = 'DeviceBoundToFixedAgent';
 
 /**
+ * Server refusal to remove a device that still has project folders bound to it
+ * without the user's confirmation — reached when a folder was bound after the
+ * remove dialog listed them.
+ */
+export const DEVICE_HAS_BOUND_DIRECTORIES = 'DeviceHasBoundDirectories';
+
+/**
  * Toast copy for a failed device-management mutation (publish / make private /
  * remove / share). Known refusals map to localized, actionable copy; other
  * server messages are user-facing and shown verbatim, with a generic fallback
@@ -17,6 +24,8 @@ export const getDeviceActionErrorMessage = (error: unknown): string => {
   const data = (error as { data?: { errorData?: { code?: unknown } } } | null)?.data;
   if (data?.errorData?.code === DEVICE_BOUND_TO_FIXED_AGENT)
     return t('devices.errors.boundToFixedAgent', { ns: 'setting' });
+  if (data?.errorData?.code === DEVICE_HAS_BOUND_DIRECTORIES)
+    return t('devices.errors.hasBoundDirectories', { ns: 'setting' });
 
   const message = (error as { message?: unknown } | null)?.message;
   if (typeof message === 'string' && message.trim()) return message;

@@ -28,7 +28,13 @@ import { filterAuthorizedDevicePresence } from '@/server/services/deviceGateway/
 
 import { loadAgentDeviceBindings, loadDeviceBoundAgents } from '../deviceBoundAgents';
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
-import { clientIdentitySourceSchema, toRegistrationError } from './guards';
+import {
+  assertBoundDirectoriesConfirmed,
+  clientIdentitySourceSchema,
+  removeDeviceInputSchema,
+  toDeviceRemovalError,
+  toRegistrationError,
+} from './guards';
 import { reportManagedDevicesRemoved } from './managedDeviceRemoval';
 import { deviceProcedure } from './procedures';
 
@@ -464,13 +470,22 @@ export const registryRouter = router({
         throw toRegistrationError(error);
       }
     }),
-  removeDevice: deviceProcedure
+  /** Project folders bound to a PERSONAL device, for the removal confirmation. */
+  listDeviceBoundDirectories: deviceProcedure
     .input(z.object({ deviceId: z.string() }))
-    .mutation(async ({ ctx, input }) => {
-      const removed = await ctx.deviceModel.delete(input.deviceId);
-      await reportManagedDevicesRemoved(removed);
-      return { success: true };
-    }),
+    .query(async ({ ctx, input }) =>
+      ctx.deviceModel.listBoundDirectories(input.deviceId, 'personal'),
+    ),
+  removeDevice: deviceProcedure.input(removeDeviceInputSchema).mutation(async ({ ctx, input }) => {
+    await assertBoundDirectoriesConfirmed(ctx.deviceModel, input, 'personal');
+    const removed = await ctx.deviceModel
+      .delete(input.deviceId, { unbindDirectories: input.unbindDirectories })
+      .catch((error) => {
+        throw toDeviceRemovalError(error);
+      });
+    await reportManagedDevicesRemoved(removed);
+    return { success: true };
+  }),
   status: deviceProcedure.query(async ({ ctx }) => {
     return deviceGateway.queryDeviceStatus(ctx.userId, ctx.workspaceId);
   }),
