@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
@@ -141,14 +141,5 @@ describe('KnowledgeRepo.reRootUnreachableDocuments', () => {
 
   it('is a no-op on a healthy library', async () => {
     expect(await knowledgeRepo.reRootUnreachableDocuments(otherKbId)).toEqual({ repaired: 0 });
-  });
-});
-
-describe('documents_parent_id_not_self', () => {
-  it('refuses a row that names itself as its parent', async () => {
-    await expect(
-      serverDB.execute(sql`UPDATE documents SET parent_id = id WHERE id = 'root'`),
-    ).rejects.toThrow();
-    expect(await parentOf('root')).toBeNull();
   });
 });

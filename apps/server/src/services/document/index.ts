@@ -37,8 +37,8 @@ import { normalizeParseFileError } from '../fileParse/normalizeError';
 import { dropPageRooms } from '../pageCollab/notify';
 import { publishResourceEvent } from '../resourceEvents';
 import { countEditorDataText } from './editorData';
-import { assertValidDocumentParent } from './parentGuard';
 import { DocumentHistoryService } from './history';
+import { assertValidDocumentParent } from './parentGuard';
 import type {
   CompareDocumentHistoryItemsParams,
   CompareDocumentHistoryItemsResult,

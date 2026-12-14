@@ -18,13 +18,15 @@ export type DocumentParentRejection =
   | 'DOCUMENT_PARENT_OUTSIDE_KNOWLEDGE_BASE'
   | 'DOCUMENT_PARENT_SELF';
 
-const rejectParent = (code: DocumentParentRejection, parentId: string): never => {
+// A function declaration, not an arrow: TS only narrows on a `never` call
+// (`if (!parent) rejectParent(...)`) when the callee is explicitly typed.
+function rejectParent(code: DocumentParentRejection, parentId: string): never {
   throw new TRPCError({
     cause: { data: { code, parentId } },
     code: 'BAD_REQUEST',
     message: code,
   });
-};
+}
 
 export interface DocumentParentInput {
   /** The row being written. Absent on create, where the insert assigns the id. */
