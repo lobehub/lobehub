@@ -10,7 +10,10 @@ import type { ShellBackend, ShellOutputFiles } from './backend';
 import { ChildProcessBackend } from './child-process-backend';
 import { registerDeviceOperationResource } from './deviceOperation';
 import type { ShellProcess, ShellProcessManager } from './process-manager';
-import { DEFAULT_OBSERVATION_TIMEOUT_MS } from './process-manager';
+import {
+  DEFAULT_OBSERVATION_TIMEOUT_MS,
+  DEFAULT_RUN_COMMAND_IDLE_TIMEOUT_MS,
+} from './process-manager';
 import { detectWindowsShell, getShellConfig, normalizeEnvVarRefs } from './utils';
 
 export interface RunCommandOptions {
@@ -150,6 +153,7 @@ export async function runCommand(
     cwd,
     description,
     env: extraEnv,
+    idle_timeout = DEFAULT_RUN_COMMAND_IDLE_TIMEOUT_MS,
     run_in_background,
     timeout = DEFAULT_OBSERVATION_TIMEOUT_MS,
   }: RunCommandParams,
@@ -295,6 +299,7 @@ export async function runCommand(
 
     if (run_in_background) {
       return {
+        cursor: '0:0',
         output: cwdNotice ?? '',
         output_files: processManager.getOutputFilesInfo(shellOutputFiles),
         sandboxed,
@@ -304,6 +309,7 @@ export async function runCommand(
     }
 
     const observation = await processManager.getRunCommandOutput({
+      idle_timeout,
       shell_id: shellId,
       timeout,
     });

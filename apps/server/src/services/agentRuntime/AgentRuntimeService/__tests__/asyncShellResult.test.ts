@@ -536,6 +536,27 @@ describe('completeDeferredShell background task snapshot', () => {
     expect(written).toMatchObject({ endedAt: expect.any(Number), status, taskId: 'sh-1' });
   });
 
+  it('leaves the task running when the device reports the command went quiet', async () => {
+    const { deps, tryResumeParentFromAsyncTool, updateToolMessage } = buildDeps(pluginWithTask);
+
+    const outcome = await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      result: {
+        content: 'Command is still running but has printed nothing for a while.',
+        state: { cursor: '42:0', idle: true, running: true },
+        success: true,
+        toolCallId: 'call_1',
+      },
+    });
+
+    const written = (updateToolMessage.mock.calls[0] as any[])[1];
+    expect(written.pluginState.backgroundTask).toEqual(runningTask);
+    expect(written.pluginState.status).toBe('completed');
+    expect(written.content).toContain('printed nothing for a while');
+    expect(outcome).toEqual({ handled: true, resumed: true });
+    expect(tryResumeParentFromAsyncTool).toHaveBeenCalled();
+  });
+
   it('leaves the task running when the wait expired without a result', async () => {
     const { deps, updateToolMessage } = buildDeps(pluginWithTask);
 

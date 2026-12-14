@@ -211,7 +211,7 @@ describe('bindGatewayClientHandlers tool_call_request completion', () => {
     });
     expect(executeToolCall).toHaveBeenLastCalledWith(
       'getCommandOutput',
-      JSON.stringify({ shell_id: 'sh-1', timeout: 600_000 }),
+      JSON.stringify({ idle_timeout: 60_000, shell_id: 'sh-1', timeout: 600_000 }),
       600_000,
       expect.anything(),
     );

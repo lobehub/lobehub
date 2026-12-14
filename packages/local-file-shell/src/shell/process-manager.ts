@@ -7,7 +7,7 @@ import type { GetCommandOutputParams, GetCommandOutputResult, KillCommandResult 
 import type { ShellBackend, ShellHandle, ShellOutputFile, ShellOutputFiles } from './backend';
 import { ChildProcessBackend } from './child-process-backend';
 import { decodeClixml } from './clixml';
-import { buildOutputPreview } from './utils';
+import { buildOutputPreview, readOutputRange } from './utils';
 
 export const DEFAULT_OBSERVATION_TIMEOUT_MS = 60_000;
 /**
@@ -62,6 +62,51 @@ const resolveWaitTimeout = (budget: number): number => {
 
   return Math.max(budget - headroom, 0);
 };
+/**
+ * `runCommand` returns early when a still-running command has written nothing
+ * for this long. A command waiting on input nobody will type — a `[y/N]`, a
+ * password prompt, a pager, an editor — otherwise holds the caller for its
+ * whole wait window and then for every later wait, because nothing about it
+ * changes. Twenty seconds is long enough for most quiet build steps to print
+ * again and short enough that a stuck prompt is noticed while it still matters.
+ */
+export const DEFAULT_RUN_COMMAND_IDLE_TIMEOUT_MS = 20_000;
+/** How often a wait checks the output files for growth or a `wait_for` match. */
+const OUTPUT_POLL_INTERVAL_MS = 250;
+/** Most new output scanned per poll for `wait_for`; older bytes were scanned before. */
+const WAIT_FOR_SCAN_MAX_BYTES = 64 * 1024;
+/** Kept from the previous scan so a match split across two polls is still found. */
+const WAIT_FOR_CARRY_CHARS = 4096;
+
+/** `<stdout bytes>:<stderr bytes>` — what the caller has already been shown. */
+export const formatOutputCursor = (stdout: number, stderr: number): string => `${stdout}:${stderr}`;
+
+export const parseOutputCursor = (
+  cursor: string | undefined,
+): { stderr: number; stdout: number } | undefined => {
+  if (typeof cursor !== 'string') return undefined;
+  const match = /^(\d+):(\d+)$/.exec(cursor.trim());
+  if (!match) return undefined;
+  return { stderr: Number(match[2]), stdout: Number(match[1]) };
+};
+
+const fileSize = (filePath: string): number => {
+  try {
+    return fs.statSync(filePath).size;
+  } catch {
+    return 0;
+  }
+};
+
+const compileWaitFor = (pattern: string | undefined): RegExp | undefined => {
+  if (!pattern) return undefined;
+  try {
+    return new RegExp(pattern, 'm');
+  } catch {
+    return undefined;
+  }
+};
+
 const RUN_COMMAND_HEAD_RATIO = 0.2;
 const GET_COMMAND_OUTPUT_HEAD_RATIO = 0;
 const OUTPUT_PREVIEW_TOTAL_MAX_BYTES = 22 * 1024;
@@ -264,7 +309,7 @@ export class ShellProcessManager {
   }
 
   private async observeOutput(
-    { filter, shell_id, timeout }: GetCommandOutputParams,
+    { filter, idle_timeout, shell_id, since, timeout, wait_for }: GetCommandOutputParams,
     headRatio: number,
   ): Promise<GetCommandOutputResult> {
     const shellProcess = this.processes.get(shell_id);
@@ -280,8 +325,12 @@ export class ShellProcessManager {
     }
 
     const { process: handle } = shellProcess;
+    const { stderr: stderrFile, stdout: stdoutFile } = shellProcess.outputFiles;
+    const startCursor = parseOutputCursor(since);
 
     let exitCode = handle.exitCode ?? shellProcess.exitCode;
+    let idle = false;
+    let matched = false;
     // A signal-terminated child (killCommand on POSIX) never gets an exitCode
     // and its 'exit' event has already fired — waiting would just burn the
     // full observation timeout before returning the killed command's output.
@@ -291,28 +340,92 @@ export class ShellProcessManager {
           ? Math.min(Math.max(Math.trunc(timeout), 0), MAX_OBSERVATION_TIMEOUT_MS)
           : DEFAULT_OBSERVATION_TIMEOUT_MS;
       const waitTimeout = resolveWaitTimeout(budget);
+      const idleTimeout =
+        typeof idle_timeout === 'number' && Number.isFinite(idle_timeout) && idle_timeout > 0
+          ? Math.trunc(idle_timeout)
+          : undefined;
+      const waitFor = compileWaitFor(wait_for);
 
       if (waitTimeout > 0) {
         let timer: ReturnType<typeof setTimeout> | undefined;
+        let poller: ReturnType<typeof setInterval> | undefined;
         let onError: (() => void) | undefined;
         let onExit: (() => void) | undefined;
 
+        const waits: Promise<void>[] = [
+          new Promise<void>((resolve) => {
+            onError = resolve;
+            handle.once('error', onError);
+          }),
+          new Promise<void>((resolve) => {
+            onExit = resolve;
+            handle.once('exit', onExit);
+          }),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, waitTimeout);
+          }),
+        ];
+
+        // Idle and `wait_for` need to see the output as it is written, so
+        // they poll the files' sizes; a plain wait does not, and stays a race.
+        if ((idleTimeout && idleTimeout < waitTimeout) || waitFor) {
+          waits.push(
+            new Promise<void>((resolve) => {
+              let lastStdout = fileSize(stdoutFile.path);
+              let lastStderr = fileSize(stderrFile.path);
+              let lastGrowthAt = Date.now();
+              // `wait_for` looks at output newer than the cursor (or than
+              // this call), so a line the caller already saw cannot end it.
+              let scannedStdout = startCursor?.stdout ?? lastStdout;
+              let scannedStderr = startCursor?.stderr ?? lastStderr;
+              let carry = '';
+
+              const scan = (filePath: string, from: number, to: number): boolean => {
+                if (!waitFor || to <= from) return false;
+                const text = carry + readOutputRange(filePath, from, to, WAIT_FOR_SCAN_MAX_BYTES);
+                carry = text.slice(-WAIT_FOR_CARRY_CHARS);
+                return waitFor.test(text);
+              };
+
+              const check = () => {
+                const stdoutSize = fileSize(stdoutFile.path);
+                const stderrSize = fileSize(stderrFile.path);
+                const now = Date.now();
+
+                if (stdoutSize !== lastStdout || stderrSize !== lastStderr) {
+                  lastStdout = stdoutSize;
+                  lastStderr = stderrSize;
+                  lastGrowthAt = now;
+                }
+
+                if (
+                  scan(stdoutFile.path, scannedStdout, stdoutSize) ||
+                  scan(stderrFile.path, scannedStderr, stderrSize)
+                ) {
+                  matched = true;
+                  resolve();
+                  return;
+                }
+                scannedStdout = Math.max(scannedStdout, stdoutSize);
+                scannedStderr = Math.max(scannedStderr, stderrSize);
+
+                if (idleTimeout && now - lastGrowthAt >= idleTimeout) {
+                  idle = true;
+                  resolve();
+                }
+              };
+
+              check();
+              if (!matched) poller = setInterval(check, OUTPUT_POLL_INTERVAL_MS);
+            }),
+          );
+        }
+
         try {
-          await Promise.race([
-            new Promise<void>((resolve) => {
-              onError = resolve;
-              handle.once('error', onError);
-            }),
-            new Promise<void>((resolve) => {
-              onExit = resolve;
-              handle.once('exit', onExit);
-            }),
-            new Promise<void>((resolve) => {
-              timer = setTimeout(resolve, waitTimeout);
-            }),
-          ]);
+          await Promise.race(waits);
         } finally {
           if (timer) clearTimeout(timer);
+          if (poller) clearInterval(poller);
           if (onError) handle.off('error', onError);
           if (onExit) handle.off('exit', onExit);
         }
@@ -325,18 +438,28 @@ export class ShellProcessManager {
       await shellProcess.closed;
     }
 
-    const stdoutFileInfo = this.getOutputFileInfo(shellProcess.outputFiles.stdout);
-    const stderrFileInfo = this.getOutputFileInfo(shellProcess.outputFiles.stderr);
-    const previewBytes = allocateOutputPreviewBytes(stdoutFileInfo.size, stderrFileInfo.size);
+    const stdoutFileInfo = this.getOutputFileInfo(stdoutFile);
+    const stderrFileInfo = this.getOutputFileInfo(stderrFile);
+    // Past the end means the cursor is not from this file; read it whole.
+    const stdoutStart =
+      startCursor && startCursor.stdout <= stdoutFileInfo.size ? startCursor.stdout : 0;
+    const stderrStart =
+      startCursor && startCursor.stderr <= stderrFileInfo.size ? startCursor.stderr : 0;
+    const previewBytes = allocateOutputPreviewBytes(
+      stdoutFileInfo.size - stdoutStart,
+      stderrFileInfo.size - stderrStart,
+    );
     const stdoutPreview = buildOutputPreview(
-      shellProcess.outputFiles.stdout.path,
+      stdoutFile.path,
       headRatio,
       previewBytes.stdout,
+      stdoutStart,
     );
     const stderrPreview = buildOutputPreview(
-      shellProcess.outputFiles.stderr.path,
+      stderrFile.path,
       headRatio,
       previewBytes.stderr,
+      stderrStart,
     );
     let stdout = stdoutPreview.content;
     // PowerShell serializes non-stdout streams as CLIXML when stderr is
@@ -371,20 +494,25 @@ export class ShellProcessManager {
     const running = exitCode === null && !signal && !shellProcess.spawnError;
 
     return {
+      cursor: formatOutputCursor(stdoutPreview.size, stderrPreview.size),
       duration_ms: durationMs,
       error: shellProcess.spawnError?.message,
+      // Ternaries, not `&&`: both flags are set inside the wait's callbacks,
+      // which TypeScript's narrowing does not see.
+      ...(running && idle ? { idle: true } : {}),
+      ...(running && matched ? { matched: true } : {}),
       exit_code: shellProcess.spawnError ? undefined : (exitCode ?? undefined),
       running,
       signal,
       output: stdout + stderr,
       output_files: {
         stderr: {
-          path: shellProcess.outputFiles.stderr.path,
+          path: stderrFile.path,
           size: stderrPreview.size,
           truncated: stderrPreview.truncated,
         },
         stdout: {
-          path: shellProcess.outputFiles.stdout.path,
+          path: stdoutFile.path,
           size: stdoutPreview.size,
           truncated: stdoutPreview.truncated,
         },
