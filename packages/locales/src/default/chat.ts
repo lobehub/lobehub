@@ -1108,6 +1108,11 @@ export default {
   'heteroAgent.executionTarget.unselected': 'Not selected',
   'heteroAgent.executionTarget.sandboxUnsupported':
     '{{name}} currently runs only on a local or connected device',
+  'heteroAgent.executionTarget.scope.fixedNote': 'Admins fixed the environment for everyone.',
+  'heteroAgent.executionTarget.scope.ownPickNote':
+    'You use Only me, so this changes the default for others, not for you.',
+  'heteroAgent.executionTarget.scope.self': 'Only me',
+  'heteroAgent.executionTarget.scope.workspace': 'Workspace default',
   'heteroAgent.executionTarget.auto': 'Auto-select device',
   'heteroAgent.executionTarget.autoAgentPicks': 'Auto · Agent picks',
   'heteroAgent.executionTarget.autoDesc':
@@ -1132,6 +1137,8 @@ export default {
     'Let sandboxed commands reach package registries and source forges — npm, PyPI, crates.io, RubyGems, Go, GitHub, GitLab. Every other domain stays blocked; the sandbox cannot open the network entirely.',
   'heteroAgent.executionTarget.localSandboxUnavailable': 'Not available on this device: {{reason}}',
   'heteroAgent.executionTarget.manage': 'Manage',
+  'heteroAgent.executionTarget.onlyYou':
+    'Changes only your new topics. Others keep the workspace default.',
   'heteroAgent.executionTarget.noDevices':
     'No other devices yet. Run lh connect on another computer to add one.',
   'heteroAgent.executionTarget.noWorkspaceDevices':
@@ -1143,8 +1150,9 @@ export default {
   'heteroAgent.executionTarget.onlineConnections_other': 'Online · {{count}} connections',
   'heteroAgent.executionTarget.presenceChecking': 'Checking status…',
   'heteroAgent.executionTarget.sharedLocalUnavailable':
-    "Can't be shared with the workspace — publish this device to the workspace first",
-  'heteroAgent.executionTarget.sharedNotice': 'Switching here applies to everyone in the workspace',
+    'Only you can reach it. Pick it under Only me, or publish it to the workspace first',
+  'heteroAgent.executionTarget.sharedNotice':
+    'Changes the default for the workspace. Members who chose Only me keep their own.',
   'heteroAgent.executionTarget.switchProjectTopic.content':
     'This topic will run in the project directory "{{directory}}" on {{device}}. Its next turn starts a fresh session there.',
   'heteroAgent.executionTarget.reconnect': 'Reconnect',
@@ -1166,6 +1174,7 @@ export default {
   'heteroAgent.executionTarget.downloadDesktopDesc': 'Run agents with access to your computer',
   'heteroAgent.executionTarget.downloadDesktopTitle': 'Get the desktop app',
   'heteroAgent.executionTarget.title': 'Execution environment',
+  'heteroAgent.executionTarget.useWorkspaceDefault': 'Use workspace default',
   'heteroAgent.executionTarget.topicTag': 'This topic',
   'heteroAgent.executionTarget.switchTopic.content':
     'This topic has been running on {{name}}, where its working directory and agent session are kept. After switching, its next turn starts a fresh session in the new environment. New topics will use this choice too.',

@@ -1679,6 +1679,33 @@ export default {
   'settingAgent.envPage.device.manageDevices': 'Manage devices',
   'settingAgent.envPage.fixedNotice':
     'This environment is fixed by workspace policy. Members cannot switch it.',
+  'settingAgent.envScope.banner.managerFixed':
+    'Fixed for everyone: members can’t change it, and nobody can pick their own.',
+  'settingAgent.envScope.banner.memberFixed': 'Admins fixed this agent’s environment for everyone.',
+  'settingAgent.envScope.banner.self':
+    'Only your runs change. Everyone else stays on the workspace default ({{name}}).',
+  'settingAgent.envScope.banner.workspace':
+    'You’re editing the workspace default. It applies to every member who hasn’t picked Only me.',
+  'settingAgent.envScope.banner.workspaceOwnPick':
+    'You run on your own pick ({{name}}), so this change doesn’t affect your runs.',
+  'settingAgent.envScope.banner.workspaceReadOnly':
+    'Admins set this for everyone. Pick your own under Only me.',
+  'settingAgent.envScope.followDefault.desc':
+    'Now {{name}}. Follows the workspace default when it changes.',
+  'settingAgent.envScope.followDefault.title': 'Same as workspace default',
+  'settingAgent.envScope.memberPolicy.off':
+    'Everyone runs on the default and only admins can change it. Only me picks are paused and come back when you turn this on.',
+  'settingAgent.envScope.memberPolicy.on':
+    'Members can change the workspace default, or pick their own under Only me.',
+  'settingAgent.envScope.memberPolicy.title': 'Members can change the environment',
+  'settingAgent.envScope.privateOwner':
+    'Only you use this agent for now. Once it’s published, this becomes the workspace default. If you picked this computer, it stays your Only me choice.',
+  'settingAgent.envScope.runsOn': 'Your new topics run on',
+  'settingAgent.envScope.source.default': 'Workspace default',
+  'settingAgent.envScope.source.fixed': 'Fixed by admins',
+  'settingAgent.envScope.source.self': 'Only me',
+  'settingAgent.envScope.tab.self': 'Only me',
+  'settingAgent.envScope.tab.workspace': 'Workspace default',
   'settingAgent.readiness.localTitle': 'Running on personal device “{{name}}”',
   'settingAgent.readiness.localDesc':
     'If this computer sleeps or goes offline, triggered runs cannot use files or commands. Switch to a cloud machine for 24/7 availability.',
@@ -1729,7 +1756,7 @@ export default {
   'settingAgent.devicePolicy.privateDeviceFixed':
     'A fixed environment can only use public workspace devices',
   'settingAgent.devicePolicy.privateDevicePublicAgent':
-    'Private devices are for private agents only — other members cannot reach them',
+    'Private device: only you can reach it. Pick it under Only me',
   'settingAgent.devicePolicy.selectTarget': 'Select environment',
   'settingAgent.devicePolicy.title': 'Execution environment',
   'settingAgent.device.label': 'Device',

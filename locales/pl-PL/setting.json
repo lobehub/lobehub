@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "Piaskownica w chmurze",
   "settingAgent.devicePolicy.noPublicDevice": "Opublikuj urządzenie przestrzeni roboczej przed jego ustaleniem dla tego Agenta.",
   "settingAgent.devicePolicy.privateDeviceFixed": "Stałe środowisko może używać tylko publicznych urządzeń przestrzeni roboczej",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "Prywatne urządzenia są przeznaczone tylko dla prywatnych agentów — inni członkowie nie mają do nich dostępu",
   "settingAgent.devicePolicy.selectTarget": "Wybierz środowisko",
   "settingAgent.devicePolicy.title": "Urządzenie wykonawcze",
   "settingAgent.driver.brings.harness": "Ty wybierasz model, narzędzia i instrukcję.",

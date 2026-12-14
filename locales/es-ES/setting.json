@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "Espacio aislado en la nube",
   "settingAgent.devicePolicy.noPublicDevice": "No hay dispositivos públicos",
   "settingAgent.devicePolicy.privateDeviceFixed": "Un entorno fijo solo puede usar dispositivos públicos del espacio de trabajo",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "Los dispositivos privados son solo para agentes privados: otros miembros no pueden acceder a ellos",
   "settingAgent.devicePolicy.selectTarget": "Seleccionar entorno",
   "settingAgent.devicePolicy.title": "Entorno de ejecución",
   "settingAgent.driver.brings.harness": "Tú eliges el modelo, las herramientas y las instrucciones.",
