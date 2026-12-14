@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../core/getTestDB';
 import { deleteTestUsers } from '../../core/testCleanup';
 import { ProjectRepository } from '../../repositories/project';
-import { agents, chatGroups, topics, users, workspaces } from '../../schemas';
+import { agents, chatGroups, chatGroupsAgents, topics, users, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import type { CreateProjectInput } from '../project';
 import { ProjectModel } from '../project';
@@ -84,6 +84,65 @@ describe('ProjectModel.listTopics visibility', () => {
       'private-agent-topic',
       'private-group-topic',
       'shared-agent-topic',
+    ]);
+  });
+
+  // A group made private keeps its virtual members public, and their topics carry no group id;
+  // the guard still follows the member to its group, so the listing must too.
+  it("leaves a virtual member's conversations out when its group is another member's private one", async () => {
+    const workspaceId = 'project-topics-virtual-parent-workspace';
+    await serverDB.insert(workspaces).values({
+      id: workspaceId,
+      name: 'Virtual parent workspace',
+      primaryOwnerId: userId,
+      slug: workspaceId,
+    });
+    const project = await createProject(new ProjectRepository(serverDB, userId, workspaceId), {
+      name: 'Shared',
+      visibility: 'public',
+    });
+    const [virtualMember, linkedAgent] = await serverDB
+      .insert(agents)
+      .values([
+        { title: 'Virtual member', userId, virtual: true, visibility: 'public', workspaceId },
+        // A standalone agent linked into the group keeps its own access, as in the guard.
+        { title: 'Linked agent', userId, visibility: 'public', workspaceId },
+      ])
+      .returning();
+    const [privateGroup] = await serverDB
+      .insert(chatGroups)
+      .values({ title: 'Private group', userId, visibility: 'private', workspaceId })
+      .returning();
+    await serverDB.insert(chatGroupsAgents).values(
+      [virtualMember, linkedAgent].map((agent) => ({
+        agentId: agent.id,
+        chatGroupId: privateGroup.id,
+        userId,
+        workspaceId,
+      })),
+    );
+    await serverDB.insert(topics).values(
+      [
+        ['virtual-member-topic', virtualMember.id],
+        ['linked-agent-topic', linkedAgent.id],
+      ].map(([id, agentId]) => ({
+        agentId,
+        id,
+        projectId: project.id,
+        title: id,
+        userId,
+        workspaceId,
+      })),
+    );
+    const ids = async (m: ProjectModel) =>
+      (await m.listTopics(project.id)).map((row) => row.id).toSorted();
+
+    expect(await ids(new ProjectModel(serverDB, otherUserId, workspaceId))).toEqual([
+      'linked-agent-topic',
+    ]);
+    expect(await ids(new ProjectModel(serverDB, userId, workspaceId))).toEqual([
+      'linked-agent-topic',
+      'virtual-member-topic',
     ]);
   });
 });
