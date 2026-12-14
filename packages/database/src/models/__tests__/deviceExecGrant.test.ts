@@ -13,7 +13,7 @@ beforeEach(async () => {
   await serverDB.insert(users).values({ id: 'admin-1' });
   await serverDB
     .insert(workspaces)
-    .values({ id: 'ws-1', name: 'w', ownerId: 'admin-1', slug: 'w' } as any);
+    .values({ id: 'ws-1', name: 'w', primaryOwnerId: 'admin-1', slug: 'w' } as any);
   await serverDB
     .insert(devices)
     .values({ deviceId: 'dev-1', identitySource: 'machine-id', userId: 'admin-1', workspaceId: 'ws-1' });
