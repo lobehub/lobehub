@@ -230,7 +230,7 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
           },
           parentId: {
             description:
-              'Optional ID of a folder or document in the same knowledge base to move this document under. Omit to keep its current location.',
+              'Optional ID of a folder in the same knowledge base to move this document under. Omit to keep its current location.',
             type: 'string',
           },
           title: {

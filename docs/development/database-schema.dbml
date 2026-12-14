@@ -2890,6 +2890,7 @@ table documents {
     workspace_id [name: 'documents_workspace_id_idx']
     (workspace_id, visibility, user_id) [name: 'documents_workspace_visibility_idx']
     (workspace_id, slug) [name: 'documents_slug_workspace_id_unique', unique]
+    
   }
 }
 

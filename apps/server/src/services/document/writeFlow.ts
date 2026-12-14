@@ -207,6 +207,9 @@ export const updateDocumentFromInput = async (
         // service's create path only.
         await assertValidDocumentParent(ctx.documentModel, {
           documentId: id,
+          // An uploaded file's page is listed in the library under its `docs_`
+          // id but carries no `knowledge_base_id` of its own.
+          fileBacked: !!currentDocument?.fileId,
           knowledgeBaseId: currentDocument?.knowledgeBaseId ?? null,
           parentId: nextParentId,
         });

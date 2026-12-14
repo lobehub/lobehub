@@ -359,9 +359,9 @@ export class DocumentModel {
    * own ancestor). The write path uses it to reject a move that would make a
    * document its own ancestor and put the subtree out of reach of the root.
    *
-   * The walk is depth-capped and uses `UNION`: a tree that already contains a
-   * cycle — written before the write path validated parents — must make this
-   * return instead of recursing until the connection is killed.
+   * The walk is depth-capped: a tree that already contains a cycle — written
+   * before the write path validated parents — must make this return instead of
+   * recursing until the connection is killed.
    */
   isAncestorOf = async (ancestorId: string, nodeId: string): Promise<boolean> => {
     const result = await this.db.execute(sql`
@@ -376,6 +376,32 @@ export class DocumentModel {
         WHERE ancestors.depth < ${MAX_DOCUMENT_PARENT_WALK_DEPTH}
       )
       SELECT 1 AS found FROM ancestors WHERE ancestors.id = ${ancestorId} LIMIT 1
+    `);
+
+    const rows = Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? []);
+
+    return rows.length > 0;
+  };
+
+  /**
+   * Whether a document backed by `fileId` sits on `nodeId`'s parent chain
+   * (`nodeId` included). Moving that file under `nodeId` would, through
+   * `syncFromFile`, make its own page an ancestor of itself. Depth-capped for
+   * the same reason as `isAncestorOf`.
+   */
+  isFileOnParentChain = async (fileId: string, nodeId: string): Promise<boolean> => {
+    const result = await this.db.execute(sql`
+      WITH RECURSIVE ancestors (id, parent_id, file_id, depth) AS (
+        SELECT documents.id, documents.parent_id, documents.file_id, 1
+        FROM documents
+        WHERE documents.id = ${nodeId}
+        UNION ALL
+        SELECT documents.id, documents.parent_id, documents.file_id, ancestors.depth + 1
+        FROM documents
+        JOIN ancestors ON documents.id = ancestors.parent_id
+        WHERE ancestors.depth < ${MAX_DOCUMENT_PARENT_WALK_DEPTH}
+      )
+      SELECT 1 AS found FROM ancestors WHERE ancestors.file_id = ${fileId} LIMIT 1
     `);
 
     const rows = Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? []);

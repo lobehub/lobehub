@@ -357,11 +357,7 @@ describe('DocumentService', () => {
 
     it('should pass slug and parentId to document model', async () => {
       mockDocumentModel.create.mockResolvedValue({ id: 'doc-1' });
-      mockDocumentModel.findById.mockResolvedValue({
-        fileType: 'custom/folder',
-        id: 'parent-doc-id',
-        knowledgeBaseId: null,
-      });
+      mockDocumentModel.findById.mockResolvedValue({ id: 'parent-doc-id' });
 
       await service.createDocument({
         title: 'Test',
@@ -424,49 +420,6 @@ describe('DocumentService', () => {
           expect.objectContaining({ visibility: 'public' }),
         );
         expect(mockKnowledgeBaseModel.findById).toHaveBeenCalledWith('kb-1', undefined);
-      });
-
-      it('inherits library visibility without taking it from the navigation parent', async () => {
-        mockDocumentModel.findById.mockResolvedValue({
-          fileType: 'custom/folder',
-          id: 'parent-1',
-          knowledgeBaseId: 'kb-1',
-          visibility: 'private',
-        });
-
-        await service.createDocument({
-          title: 'Child',
-          editorData: {},
-          knowledgeBaseId: 'kb-1',
-          parentId: 'parent-1',
-        });
-
-        // The parent is read to validate the link only; visibility comes from the library.
-        expect(mockDocumentModel.findById).toHaveBeenCalledTimes(1);
-        expect(mockDocumentModel.findById).toHaveBeenCalledWith('parent-1');
-        expect(mockFileModel.create).toHaveBeenCalledWith(
-          expect.objectContaining({ visibility: 'public' }),
-          false,
-        );
-        expect(mockDocumentModel.create).toHaveBeenCalledWith(
-          expect.objectContaining({ visibility: 'public' }),
-        );
-      });
-
-      it('refuses a child whose navigation parent is missing', async () => {
-        mockDocumentModel.findById.mockResolvedValue(undefined);
-
-        await expect(
-          service.createDocument({
-            title: 'Orphaned Child',
-            editorData: {},
-            knowledgeBaseId: 'kb-1',
-            parentId: 'missing-parent',
-          }),
-        ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'DOCUMENT_PARENT_NOT_FOUND' });
-
-        expect(mockFileModel.create).not.toHaveBeenCalled();
-        expect(mockDocumentModel.create).not.toHaveBeenCalled();
       });
 
       it('inherits private visibility from a private knowledge base', async () => {

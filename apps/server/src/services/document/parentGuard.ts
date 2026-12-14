@@ -29,6 +29,14 @@ const rejectParent = (code: DocumentParentRejection, parentId: string): never =>
 export interface DocumentParentInput {
   /** The row being written. Absent on create, where the insert assigns the id. */
   documentId?: string;
+  /**
+   * The row is the page derived from an uploaded file (`file_id` set, no
+   * `knowledge_base_id`). Its library membership lives on the file
+   * (`knowledge_base_files`), not on the row, so the library and folder rules
+   * cannot be judged from the document alone; the self and cycle rules still
+   * apply because they are what strands a subtree.
+   */
+  fileBacked?: boolean;
   /** Library the child belongs to. Absent for a standalone page tree. */
   knowledgeBaseId?: string | null;
   parentId: string;
@@ -42,11 +50,12 @@ export interface DocumentParentInput {
  * The parent must exist in the caller's scope, live in the same library, be a
  * folder when the child is filed in a library, differ from the child, and not
  * sit under it. Standalone pages nest under pages, so the folder rule is scoped
- * to library rows.
+ * to library rows. A file-backed page without a library of its own is only held
+ * to the self and cycle rules (see `fileBacked`).
  */
 export const assertValidDocumentParent = async (
   documentModel: DocumentModel,
-  { documentId, knowledgeBaseId, parentId }: DocumentParentInput,
+  { documentId, fileBacked, knowledgeBaseId, parentId }: DocumentParentInput,
 ): Promise<DocumentItem> => {
   if (documentId && documentId === parentId) {
     rejectParent('DOCUMENT_PARENT_SELF', parentId);
@@ -55,7 +64,8 @@ export const assertValidDocumentParent = async (
   const parent = await documentModel.findById(parentId);
   if (!parent) rejectParent('DOCUMENT_PARENT_NOT_FOUND', parentId);
 
-  if ((parent.knowledgeBaseId ?? null) !== (knowledgeBaseId ?? null)) {
+  const libraryUnknown = fileBacked && !knowledgeBaseId;
+  if (!libraryUnknown && (parent.knowledgeBaseId ?? null) !== (knowledgeBaseId ?? null)) {
     rejectParent('DOCUMENT_PARENT_OUTSIDE_KNOWLEDGE_BASE', parentId);
   }
 
@@ -68,4 +78,22 @@ export const assertValidDocumentParent = async (
   }
 
   return parent;
+};
+
+/**
+ * The file-side counterpart: `file.updateFile` copies a file's new parent onto
+ * the document row(s) backed by it (`DocumentModel.syncFromFile`), and the
+ * library tree is read from those rows. Filing a file under its own page, or
+ * under anything below that page, writes the same self-reference or loop the
+ * document write path refuses — this runs the same two rules on that path.
+ */
+export const assertValidFileParent = async (
+  documentModel: DocumentModel,
+  { fileId, parent }: { fileId: string; parent: Pick<DocumentItem, 'fileId' | 'id'> },
+): Promise<void> => {
+  if (parent.fileId === fileId) rejectParent('DOCUMENT_PARENT_SELF', parent.id);
+
+  if (await documentModel.isFileOnParentChain(fileId, parent.id)) {
+    rejectParent('DOCUMENT_PARENT_CYCLE', parent.id);
+  }
 };
