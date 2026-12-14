@@ -26,7 +26,7 @@ import {
 } from '@lobechat/local-file-shell/shell';
 import { managedProcessEnvironment, spawnManagedFor } from '@lobechat/utils/managedProcess';
 
-import { isPlainCliInvocation } from '@/utils/cliInvocation';
+import { isPlainCliInvocation, runsCliInCommandPosition } from '@/utils/cliInvocation';
 import { createLogger } from '@/utils/logger';
 
 import CliCtr from './CliCtr';
@@ -46,30 +46,16 @@ const safeSegment = (value: string): string => value.replaceAll(/[^\w-]/g, '') |
 const SIMPLE_LH_PREFIX = /^\s*(?:lh|lobe|lobehub)(?=\s|$)/;
 
 /**
- * A command that runs `lh` / `lobe` / `lobehub` anywhere in command position,
- * not only first: after `;` `&&` `||` `|`, a newline, a subshell, a quote
- * (`bash -lc 'lh whoami'`), a shell keyword or a wrapper (`which`, `xargs`,
- * `timeout 60`), optionally behind `VAR=value` prefixes.
- *
- * Agents rarely send a bare `lh …`. They write `which lh; lh --help` or
- * `echo "== vault =="; lh vault list`, and those used to fall through to the
- * plain runner: whatever `lh` the user had installed ran with the run's
- * `LOBEHUB_OPERATION_ID` but no sign-in, and the CLI — which inside a run never
- * reads the machine's own login — refused every call. A run on the user's own
- * device should act as the user signed in to this app, whichever way the
- * command spells it.
- */
-const LH_ANYWHERE =
-  /(?:^|[\n;&|(`{'"]|\b(?:do|then|else|if|elif|while|until|which|command|exec|xargs|time|timeout\s+\S+|nohup|env)\b)[\t ]*(?:[A-Za-z_]\w*=(?:'[^']*'|"[^"]*"|[^\s'"&;|]*)[\t ]+)*(?:lh|lobe|lobehub)(?=[\s;&|)'"`]|$)/;
-
-/**
  * Whether `lh` in this command gets the app's sign-in. A bare `lh …` always
  * does, sandboxed or not (see the carve-out below). One reached later in a
- * compound command only outside the sandbox: a sandboxed command is
- * model-authored shell, and the sandbox keeps credentials away from it.
+ * compound command (`which lh; lh --help`, `echo …; lh vault list`) only
+ * outside the sandbox: agents rarely send a bare `lh …`, and without this the
+ * user's own `lh` ran with the run's `LOBEHUB_OPERATION_ID` but no sign-in, so
+ * the CLI refused every call. A sandboxed command is model-authored shell, and
+ * the sandbox keeps credentials away from it.
  */
 const needsCliEnv = (command: string, sandbox?: boolean): boolean =>
-  SIMPLE_LH_PREFIX.test(command) || (!sandbox && LH_ANYWHERE.test(command));
+  SIMPLE_LH_PREFIX.test(command) || (!sandbox && runsCliInCommandPosition(command));
 
 export default class ShellCommandCtr extends ControllerModule {
   static override readonly groupName = 'shellCommand';

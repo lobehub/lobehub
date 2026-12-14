@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isPlainCliInvocation } from './cliInvocation';
+import { isPlainCliInvocation, runsCliInCommandPosition } from './cliInvocation';
 
 describe('isPlainCliInvocation', () => {
   it.each([
@@ -63,5 +63,48 @@ describe('isPlainCliInvocation', () => {
     'lh status # trailing',
   ])('rejects %j', (command) => {
     expect(isPlainCliInvocation(command)).toBe(false);
+  });
+});
+
+describe('runsCliInCommandPosition', () => {
+  it.each([
+    'lh status',
+    'which lh; echo "---"; lh --version',
+    'echo "=== vault ==="; lh vault list',
+    'echo "a; b" && lh whoami',
+    'cd /repo && FOO=1 lobehub agent list',
+    'FOO="a b" lh status',
+    'timeout 60 lh status',
+    'cat ids.txt | xargs lh task view',
+    'if true; then lh status; fi',
+    '(lh status)',
+    'echo "$(lh whoami)"',
+    'echo `lh whoami`',
+    "bash -lc 'lh whoami'",
+    'sh -c "echo hi; lh status"',
+    'zsh -l -c "lh status"',
+    'echo x\nlh status',
+  ])('detects %j', (command) => {
+    expect(runsCliInCommandPosition(command)).toBe(true);
+  });
+
+  it.each([
+    // the CLI named as data, not run
+    'env; echo "lh"',
+    "env; echo 'lh'",
+    'echo "a; lh status"',
+    "echo 'x && lh status'",
+    'printf "%s\\n" "lh"',
+    'echo \\"lh\\"',
+    'which lh',
+    'grep -n lh notes.txt',
+    // words that merely contain it
+    'ls -lh /tmp',
+    'dig +short MX lobe.id',
+    'cat lh.txt',
+    'lhx status',
+    'printenv | grep lh',
+  ])('ignores %j', (command) => {
+    expect(runsCliInCommandPosition(command)).toBe(false);
   });
 });

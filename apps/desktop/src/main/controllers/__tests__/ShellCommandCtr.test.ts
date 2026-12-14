@@ -322,7 +322,7 @@ describe('ShellCommandCtr (thin wrapper)', () => {
       });
     });
 
-    it.each(['ls -lh /tmp', 'dig +short MX lobe.id', 'cat lh.txt'])(
+    it.each(['ls -lh /tmp', 'dig +short MX lobe.id', 'cat lh.txt', 'env; echo "lh"'])(
       'leaves commands that never run lh alone: %s',
       async (command) => {
         exitWith(0);
