@@ -175,38 +175,50 @@ describe('ConnectorOAuthCtr', () => {
     await expect(headersFor(listener, callback)).resolves.toEqual(withoutToken);
   });
 
-  it('keeps sending the token to an earlier window while a later one is open', async () => {
-    const first = controller.authorize(params);
+  it('stops sending the token once the app has switched to another server', async () => {
+    void controller.authorize(params);
     await Promise.resolve();
+    const listener = lastHeadersListener(popup);
+    await expect(headersFor(listener, callback)).resolves.toEqual(withToken);
 
+    // The token now belongs to the other server.
+    remoteUrl = 'https://other.example';
+    await expect(headersFor(listener, callback)).resolves.toEqual(withoutToken);
+  });
+
+  it('keeps sending the token to an earlier window while a later one is open', async () => {
+    // The official server has two callback origins, so two windows can wait on different ones.
+    remoteUrl = 'https://lobehub.com';
+    const appCallback = 'https://app.lobehub.com/oauth/connector/callback';
+    const siteCallback = 'https://lobehub.com/oauth/connector/callback';
+    const authorizeVia = (redirectUri: string, requestId: string) => {
+      const url = new URL(authorizationUrl);
+      url.searchParams.set('redirect_uri', redirectUri);
+      return controller.authorize({ ...params, authorizationUrl: url.href, requestId });
+    };
+
+    const first = authorizeVia(appCallback, 'attempt-1');
+    await Promise.resolve();
     const second = makePopup();
     vi.mocked(BrowserWindow).mockImplementation(function () {
       return second as unknown as BrowserWindow;
     });
-    remoteUrl = 'https://other.example';
-    const otherCallback = 'https://other.example/oauth/connector/callback';
-    const url = new URL(authorizationUrl);
-    url.searchParams.set('redirect_uri', otherCallback);
-    const later = controller.authorize({
-      ...params,
-      authorizationUrl: url.href,
-      requestId: 'attempt-2',
-    });
+    const later = authorizeVia(siteCallback, 'attempt-2');
     await Promise.resolve();
     // Both windows share one partition, so the listener registered last serves both.
     const listener = lastHeadersListener(second);
 
-    await expect(headersFor(listener, callback)).resolves.toEqual(withToken);
-    await expect(headersFor(listener, otherCallback)).resolves.toEqual(withToken);
+    await expect(headersFor(listener, appCallback)).resolves.toEqual(withToken);
+    await expect(headersFor(listener, siteCallback)).resolves.toEqual(withToken);
 
-    controller.cancel({ requestId: params.requestId });
+    controller.cancel({ requestId: 'attempt-1' });
     await expect(first).resolves.toBe('dismissed');
-    await expect(headersFor(listener, callback)).resolves.toEqual(withoutToken);
-    await expect(headersFor(listener, otherCallback)).resolves.toEqual(withToken);
+    await expect(headersFor(listener, appCallback)).resolves.toEqual(withoutToken);
+    await expect(headersFor(listener, siteCallback)).resolves.toEqual(withToken);
 
     controller.cancel({ requestId: 'attempt-2' });
     await expect(later).resolves.toBe('dismissed');
-    await expect(headersFor(listener, otherCallback)).resolves.toEqual(withoutToken);
+    await expect(headersFor(listener, siteCallback)).resolves.toEqual(withoutToken);
   });
 
   it.each([

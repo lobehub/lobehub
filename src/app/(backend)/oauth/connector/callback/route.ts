@@ -129,10 +129,7 @@ const resolveCallbackUserId = async (req: NextRequest): Promise<string | null> =
     }
   }
 
-  const session = await auth.api.getSession({ headers: req.headers }).catch((error) => {
-    log('getSession failed: %O', error);
-    return null;
-  });
+  const session = await auth.api.getSession({ headers: req.headers });
   return session?.user?.id ?? null;
 };
 

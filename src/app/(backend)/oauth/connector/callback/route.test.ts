@@ -222,6 +222,17 @@ describe('connector OAuth callback account check', () => {
     expectNothingStored();
   });
 
+  it('reports a failed session lookup instead of asking to sign in', async () => {
+    mockGetSession.mockRejectedValue(new Error('session store unavailable'));
+
+    const body = await (await GET(makeReq())).text();
+
+    expect(body).toContain('session store unavailable');
+    expect(body).not.toContain('Sign in to LobeHub');
+    expect(mockConsume).not.toHaveBeenCalled();
+    expectNothingStored();
+  });
+
   it('reports a server failure while checking the access token instead of asking to sign in', async () => {
     mockValidateJWT.mockRejectedValue(new Error('jwks unavailable'));
 

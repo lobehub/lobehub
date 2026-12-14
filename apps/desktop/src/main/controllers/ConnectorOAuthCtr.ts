@@ -17,6 +17,12 @@ import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
 const logger = createLogger('controllers:ConnectorOAuthCtr');
 
+/** Origins a server's connector callback may use: official API and app origins differ. */
+const callbackOriginsOf = (remoteOrigin: string) =>
+  [OFFICIAL_CLOUD_URL, OFFICIAL_URL].includes(remoteOrigin)
+    ? [OFFICIAL_CLOUD_URL, OFFICIAL_URL]
+    : [remoteOrigin];
+
 /** `origin + pathname` of a URL, or `undefined` when it does not parse. */
 const callbackKey = (value: string) => {
   try {
@@ -80,8 +86,18 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
         callback({ requestHeaders: details.requestHeaders });
         return;
       }
-      void remoteServerConfig
-        .getAccessToken()
+      // The token belongs to the server the app uses now. If the user switched
+      // servers while the window was open, it is not the callback's to receive.
+      void Promise.all([
+        remoteServerConfig.getRemoteServerUrl(),
+        remoteServerConfig.getAccessToken(),
+      ])
+        .then(([remoteUrl, token]) =>
+          token &&
+          callbackOriginsOf(new URL(remoteUrl).origin).includes(new URL(details.url).origin)
+            ? token
+            : null,
+        )
         .catch(() => null)
         .then((token) => {
           const requestHeaders = { ...details.requestHeaders };
@@ -107,12 +123,8 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
     const authorizationUrl = new URL(params.authorizationUrl);
     const remoteUrl = await this.app.getController(RemoteServerConfigCtr).getRemoteServerUrl();
     if (pending.canceled) return 'dismissed';
-    const remoteOrigin = new URL(remoteUrl).origin;
-    // Official API and app origins differ; self-hosted servers trust only their own origin.
-    const callbackOrigins = [OFFICIAL_CLOUD_URL, OFFICIAL_URL].includes(remoteOrigin)
-      ? [OFFICIAL_CLOUD_URL, OFFICIAL_URL]
-      : [remoteOrigin];
-    const callbackUrl = callbackOrigins
+    // Self-hosted servers trust only their own origin.
+    const callbackUrl = callbackOriginsOf(new URL(remoteUrl).origin)
       .map((origin) => new URL('/oauth/connector/callback', origin))
       .find((url) => url.href === authorizationUrl.searchParams.get('redirect_uri'));
     const state = authorizationUrl.searchParams.get('state');
