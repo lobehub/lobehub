@@ -165,7 +165,10 @@ export class GenerationModel {
             this.db
               .select({ id: generationBatches.id })
               .from(generationBatches)
-              .innerJoin(generationTopics, eq(generationTopics.id, generationBatches.generationTopicId))
+              .innerJoin(
+                generationTopics,
+                eq(generationTopics.id, generationBatches.generationTopicId),
+              )
               .where(
                 and(
                   eq(generationBatches.generationTopicId, topicId),

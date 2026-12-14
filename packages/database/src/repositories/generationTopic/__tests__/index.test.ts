@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
+import { GenerationModel } from '../../../models/generation';
 import {
   generationBatches,
   generations,
@@ -11,7 +12,6 @@ import {
   workspaces,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
-import { GenerationModel } from '../../../models/generation';
 import { GenerationTopicRepo } from '../index';
 
 vi.mock('@/server/services/file', () => ({
