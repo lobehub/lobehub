@@ -13,7 +13,7 @@
  * - A credential is never read back, and never taken from argv by default:
  *   `set-credential` reads a JSON object from a file or stdin, so the secret
  *   stays out of shell history and process listings.
- * - Inbox content is written by whoever mails the agent. `inbox view` prints it
+ * - Mail content is written by whoever sends it. `email view` prints it
  *   fenced and labelled as untrusted, so an agent reading it through the CLI
  *   does not mistake it for an instruction.
  */
@@ -551,7 +551,7 @@ const registerEmailSubcommands = (email: Command) => {
 
   email
     .command('list [agentId]')
-    .description("List the agent's inbox, newest first")
+    .description("List received mail for the agent, newest first")
     .option('-s, --slug <slug>', 'Agent slug')
     .option('--account <accountId>', 'Only messages delivered to this account')
     .option('-u, --unread', 'Only unread messages')
@@ -612,7 +612,7 @@ const registerEmailSubcommands = (email: Command) => {
 
   email
     .command('search [agentId]')
-    .description('Search the inbox without reading bodies (sender, subject, text, time window)')
+    .description('Search received mail without reading bodies (sender, subject, text, time window)')
     .option('-s, --slug <slug>', 'Agent slug')
     .option('--account <accountId>', 'Only search this mailbox')
     .option('--from <text>', 'Case-insensitive substring of the sender')
@@ -884,7 +884,7 @@ const registerEmailSubcommands = (email: Command) => {
   email
     .command('read [messageIds...]')
     .description('Mark messages as read (or every message of an agent with --all)')
-    .option('--all <agentId>', "Mark the whole agent's inbox as read")
+    .option('--all <agentId>', "Mark everything the agent has received as read")
     .action(async (messageIds: string[], options: { all?: string }) => {
       const client = await getTrpcClient();
 
