@@ -151,7 +151,7 @@ export const spawnInCloudSandbox = async (
     )
   ) {
     const message =
-      'The required cloud sandbox credential is disabled for this agent. Enable it in Tools and connections to continue.';
+      'The required cloud sandbox credential is disabled for this agent. Enable it in the agent’s Credentials settings to continue.';
     return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
   }
 

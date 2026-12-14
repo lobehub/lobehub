@@ -4,7 +4,6 @@ import { Flexbox, Text } from '@lobehub/ui';
 import { memo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { AgentCredentialList } from '@/features/ProfileEditor/AgentCredentialList';
 import AgentUserTools from '@/features/ProfileEditor/AgentUserTools';
 import { useItemDetailStore } from '@/features/ProfileEditor/itemDetailStore';
 
@@ -29,7 +28,6 @@ const ToolsEditor = memo(() => {
         <Text type={'secondary'}>{t('settingAgent.toolsPage.desc')}</Text>
       </Flexbox>
 
-      <AgentCredentialList />
       <AgentUserTools
         filterAvailableInWeb
         useAllMetaList

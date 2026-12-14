@@ -116,7 +116,7 @@ export const assertToolDispatchPolicy = (input: {
   if (disabled?.length && input.credentialKeys?.some((key) => disabled.includes(key)))
     throw new ToolDispatchRefusedError(
       'tool_disabled',
-      'A requested credential is disabled for this agent. Ask the user to enable it in Tools and connections before trying again.',
+      'A requested credential is disabled for this agent. Ask the user to enable it in the agent’s Credentials settings before trying again.',
     );
 
   const isDeviceTool = isDeviceToolIdentifier(input.identifier);

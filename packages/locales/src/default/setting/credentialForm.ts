@@ -1,11 +1,12 @@
 export const credentialFormMessages = {
   'creds.agent.desc':
-    'All credentials are enabled by default, including new ones. Turn one off to hide it from this agent and prevent the agent from loading it.',
+    'All credentials, including new ones, are on by default. Turn one off to hide it from this agent and prevent it from loading the credential.',
   'creds.agent.empty': 'Add credentials to your vault to manage them here.',
+  'creds.agent.group': 'Credentials for this agent',
   'creds.agent.noneEnabled': 'No credentials enabled for this agent',
   'creds.agent.title': 'Credentials',
   'creds.agent.toolDisabled':
-    'The Credentials tool is off. Turn it on below so this agent can load the credentials selected here.',
+    'The Credentials tool is off. Enable it in Tools and connectors to let this agent load credentials.',
   'creds.form.addEnvVar': 'Add variable',
   'creds.form.addHeader': 'Add header',
   'creds.form.cancel': 'Cancel',

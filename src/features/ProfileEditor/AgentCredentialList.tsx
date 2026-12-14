@@ -2,12 +2,14 @@
 
 import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { getDisabledPluginIds } from '@lobechat/types';
-import { Icon, Switch } from '@lobehub/ui';
+import { Button, Flexbox, Icon, Switch, Text } from '@lobehub/ui';
 import { KeyRoundIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { useCredsForContext } from '@/hooks/useScopedCreds';
 import { useAgentStore } from '@/store/agent';
@@ -16,8 +18,9 @@ import { agentSelectors } from '@/store/agent/selectors';
 import ItemRow from './ItemRow';
 import ToolListGroup from './ToolListGroup';
 
-export const AgentCredentialList = memo(() => {
+const AgentCredentialList = memo(() => {
   const { t } = useTranslation('setting');
+  const navigate = useWorkspaceAwareNavigate();
   const agentId = useAgentStore((s) => s.activeAgentId);
   const config = useAgentStore(agentSelectors.currentAgentConfig);
   const toolDisabled = getDisabledPluginIds(config?.plugins).includes(CredsIdentifier);
@@ -43,34 +46,58 @@ export const AgentCredentialList = memo(() => {
   };
 
   return (
-    <AsyncBoundary data={data} error={error} isLoading={isLoading} onRetry={mutate}>
-      <ToolListGroup
-        plain
-        activeCount={data?.filter(({ key }) => !disabled.has(key)).length}
-        desc={t(toolDisabled ? 'creds.agent.toolDisabled' : 'creds.agent.desc')}
-        emptyText={t('creds.agent.empty')}
-        title={t('creds.agent.title')}
-        total={data?.length}
-        rows={(data ?? []).map(({ description, key, name }) => (
-          <ItemRow
-            description={description || (name && name !== key ? key : undefined)}
-            icon={<Icon icon={KeyRoundIcon} />}
-            key={key}
-            title={name || key}
-            actions={
-              <Switch
-                aria-label={name || key}
-                checked={!disabled.has(key)}
-                disabled={!canEdit || !config || saving}
-                size={'small'}
-                onChange={(enabled) => toggle(key, enabled)}
-              />
+    <Flexbox gap={24} paddingBlock={'8px 48px'}>
+      <Flexbox gap={4}>
+        <Text fontSize={24} weight={600}>
+          {t('creds.agent.title')}
+        </Text>
+        <Text type={'secondary'}>{t('creds.agent.desc')}</Text>
+      </Flexbox>
+      <AsyncBoundary data={data} error={error} isLoading={isLoading} onRetry={mutate}>
+        <Flexbox gap={8}>
+          {toolDisabled && <Text type={'secondary'}>{t('creds.agent.toolDisabled')}</Text>}
+          <ToolListGroup
+            plain
+            activeCount={data?.filter(({ key }) => !disabled.has(key)).length}
+            emptyText={t('creds.agent.empty')}
+            fold={false}
+            title={t('creds.agent.group')}
+            total={data?.length}
+            extra={
+              toolDisabled && agentId ? (
+                <Button
+                  size={'small'}
+                  variant={'ghost'}
+                  onClick={() => navigate(buildAgentProfileTabPath(agentId, 'tools'))}
+                >
+                  {t('settingAgent.toolsPage.title')}
+                </Button>
+              ) : undefined
             }
+            rows={(data ?? []).map(({ description, key, name }) => (
+              <ItemRow
+                description={description || (name && name !== key ? key : undefined)}
+                icon={<Icon icon={KeyRoundIcon} />}
+                key={key}
+                title={name || key}
+                actions={
+                  <Switch
+                    aria-label={name || key}
+                    checked={!disabled.has(key)}
+                    disabled={!canEdit || !config || saving}
+                    size={'small'}
+                    onChange={(enabled) => toggle(key, enabled)}
+                  />
+                }
+              />
+            ))}
           />
-        ))}
-      />
-    </AsyncBoundary>
+        </Flexbox>
+      </AsyncBoundary>
+    </Flexbox>
   );
 });
 
 AgentCredentialList.displayName = 'AgentCredentialList';
+
+export default AgentCredentialList;

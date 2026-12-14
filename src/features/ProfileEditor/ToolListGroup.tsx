@@ -132,7 +132,6 @@ const ToolListGroup = memo<ToolListGroupProps>(
             {heading}
             {extra}
           </Flexbox>
-          {desc && <Text type={'secondary'}>{desc}</Text>}
           <Flexbox style={{ borderBlockStart: `1px solid ${cssVar.colorFillSecondary}` }}>
             {content}
           </Flexbox>
