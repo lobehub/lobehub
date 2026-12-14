@@ -13,6 +13,11 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { deviceTunnels, TUNNEL_MAX_TTL_SECONDS } from '@/server/services/deviceGateway/tunnels';
 
+import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
+import type { LobeChatDatabase } from '@/database/type';
+
+import { isUserExecGrantEnforced } from '@/server/services/deviceGateway/execGrant';
+
 import { assertDeviceOperable } from './guards';
 import { deviceProcedure } from './procedures';
 
@@ -383,8 +388,27 @@ export const operateRouter = router({
       }
       await assertDeviceOperable(ctx, input.deviceId, 'run a command');
 
+      // Grant layer sits ON TOP of the operate check above (never replaces it).
+      // Off by default for users until existing members are backfilled; agents
+      // always need a grant (see `issueAgentDeviceExecToken`).
+      let grantId: string | undefined;
+      if (isUserExecGrantEnforced()) {
+        const grant = await new DeviceExecGrantModel(
+          (ctx as unknown as { serverDB: LobeChatDatabase }).serverDB,
+          ctx.workspaceId,
+        ).findActive({ deviceId: input.deviceId, subjectId: ctx.userId, subjectType: 'user' });
+        if (!grant) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: 'No active exec grant for this device. Ask a workspace owner or admin.',
+          });
+        }
+        grantId = grant.id;
+      }
+
       const { expiresAt, token } = await signDeviceExecToken({
         deviceId: input.deviceId,
+        grantId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
       });

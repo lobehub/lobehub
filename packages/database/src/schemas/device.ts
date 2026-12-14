@@ -122,3 +122,57 @@ export const devices = pgTable(
 
 export type DeviceItem = typeof devices.$inferSelect;
 export type NewDevice = typeof devices.$inferInsert;
+
+/**
+ * Who may run commands on a workspace device, beyond the device-access check.
+ *
+ * `effective = canOperateWorkspaceDevice(...) AND active grant` — this table
+ * only narrows; device visibility stays decided by the existing device guards.
+ * Bound to the device ROW (`devices.id`), not a connection or session, so a
+ * device reconnecting never invalidates its grants.
+ *
+ * Only one ACTIVE grant per (workspace, device, subject). Expiry cannot be a
+ * partial-index predicate (`now()` is not immutable), so an expired row stays
+ * `active` until `DeviceExecGrantModel.create` retires it; every read checks
+ * `expires_at` as well.
+ */
+export const deviceExecGrants = pgTable(
+  'device_exec_grants',
+  {
+    id: uuid('id').defaultRandom().primaryKey().notNull(),
+
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    deviceId: uuid('device_id')
+      .references(() => devices.id, { onDelete: 'cascade' })
+      .notNull(),
+
+    subjectType: text('subject_type', { enum: ['user', 'agent'] }).notNull(),
+    subjectId: text('subject_id').notNull(),
+
+    status: text('status', { enum: ['active', 'revoked'] })
+      .default('active')
+      .notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+
+    grantedBy: text('granted_by')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    grantedAt: timestamptz('granted_at').defaultNow().notNull(),
+    revokedBy: text('revoked_by'),
+    revokedAt: timestamptz('revoked_at'),
+    revokeReason: text('revoke_reason'),
+    lastUsedAt: timestamptz('last_used_at'),
+  },
+  (t) => [
+    uniqueIndex('device_exec_grants_active_unique')
+      .on(t.workspaceId, t.deviceId, t.subjectType, t.subjectId)
+      .where(sql`${t.status} = 'active'`),
+    index('device_exec_grants_workspace_idx').on(t.workspaceId, t.status),
+    index('device_exec_grants_device_idx').on(t.deviceId),
+  ],
+);
+
+export type DeviceExecGrantItem = typeof deviceExecGrants.$inferSelect;
+export type NewDeviceExecGrant = typeof deviceExecGrants.$inferInsert;

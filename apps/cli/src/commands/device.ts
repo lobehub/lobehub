@@ -30,6 +30,7 @@ import { log } from '../utils/logger';
 import { setPtyModulePath } from '../utils/pty';
 import { runWithSignalAbort } from '../utils/signals';
 import { registerDeviceSecretCommand } from './deviceSecret';
+import { registerDeviceGrantCommand } from './deviceGrant';
 import { registerDeviceWakeCommand } from './deviceWake';
 import {
   addRemoteExecOptions,
@@ -340,6 +341,7 @@ export function registerDeviceCommand(program: Command) {
 
   registerDeviceSecretCommand(device);
   registerDeviceWakeCommand(device);
+  registerDeviceGrantCommand(device);
 
   // ── use ───────────────────────────────────────────────
 

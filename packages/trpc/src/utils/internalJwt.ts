@@ -375,6 +375,9 @@ export const signManagedDeviceToken = async (params: {
 /** Lifetime of a device exec token: it only has to reach `POST /api/exec/open`. */
 export const DEVICE_EXEC_TOKEN_TTL_SECONDS = 5 * 60;
 
+/** Lifetime of a grant-backed exec token: the revocation window, so keep it short. */
+export const DEVICE_EXEC_GRANT_TOKEN_TTL_SECONDS = 60;
+
 /**
  * Sign the ticket a caller presents to the device gateway's `POST
  * /api/exec/open`. Unlike {@link signWorkspaceDeviceToken}, whose principal is
@@ -385,15 +388,22 @@ export const DEVICE_EXEC_TOKEN_TTL_SECONDS = 5 * 60;
  */
 export const signDeviceExecToken = async (params: {
   deviceId: string;
+  /** Present when backed by an exec grant: adds `gid` + `jti` and shortens the TTL to 60s. */
+  grantId?: string;
   userId: string;
   workspaceId?: string;
-}): Promise<{ expiresAt: string; token: string }> => {
+}): Promise<{ expiresAt: string; jti?: string; token: string }> => {
   const { key, kid } = await getSigningKey();
   const issuedAt = Math.floor(Date.now() / 1000);
-  const expiresAt = issuedAt + DEVICE_EXEC_TOKEN_TTL_SECONDS;
+  const expiresAt =
+    issuedAt +
+    (params.grantId ? DEVICE_EXEC_GRANT_TOKEN_TTL_SECONDS : DEVICE_EXEC_TOKEN_TTL_SECONDS);
+  const jti = params.grantId ? crypto.randomUUID() : undefined;
 
   const token = await new SignJWT({
     device_id: params.deviceId,
+    ...(params.grantId ? { gid: params.grantId } : {}),
+    ...(jti ? { jti } : {}),
     purpose: DEVICE_EXEC_JWT_PURPOSE,
     ...(params.workspaceId ? { workspace_id: params.workspaceId } : {}),
   })
@@ -403,7 +413,7 @@ export const signDeviceExecToken = async (params: {
     .setExpirationTime(expiresAt)
     .sign(key);
 
-  return { expiresAt: new Date(expiresAt * 1000).toISOString(), token };
+  return { expiresAt: new Date(expiresAt * 1000).toISOString(), ...(jti ? { jti } : {}), token };
 };
 
 /** Device-only identity. This verifier is not an alternative to OIDC user authentication. */
