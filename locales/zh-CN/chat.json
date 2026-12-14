@@ -3630,7 +3630,7 @@
   "voiceDictation.retry": "重试听写",
   "voiceDictation.statusLabel": "实时听写",
   "voiceDictation.stop": "完成听写",
-  "voiceDictation.timerHint": "单次听写最长 {{limit}}，到时会自动结束并保留已识别文字。还剩 {{remaining}}。",
+  "voiceDictation.timerHint": "单次听写最长 {{limit}}，到时自动结束并保留文字（还剩 {{remaining}}）。点击文字可在该处结束听写，按 Esc 撤销本次听写。",
   "voiceMessage.action": "发送语音消息",
   "voiceMessage.cancel": "取消录音",
   "voiceMessage.cancelUpload": "取消发送语音消息",

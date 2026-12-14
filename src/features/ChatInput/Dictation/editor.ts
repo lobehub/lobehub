@@ -8,6 +8,7 @@ import {
   $isTextNode,
   $setSelection,
   type RangeSelection,
+  type TextNode,
 } from 'lexical';
 
 export const DICTATION_UPDATE_TAG = 'realtime-dictation';
@@ -18,11 +19,23 @@ export interface DictationAnchorSnapshot {
   suffix: string;
 }
 
+export interface DictationGestureHandlers {
+  /** Escape while dictating: drop everything this dictation typed. */
+  onEscape?: () => void;
+  /** A click into the text: finish dictating and leave the caret where it landed. */
+  onPlaceCaret?: () => void;
+}
+
 export interface DictationEditorAdapter {
-  begin: (onUserEdit: () => void) => DictationAnchorSnapshot | undefined;
+  begin: (
+    onUserEdit: () => void,
+    gestures?: DictationGestureHandlers,
+  ) => DictationAnchorSnapshot | undefined;
   dispose: () => void;
   finalize: (text: string) => void;
   render: (text: string) => void;
+  /** Swap the text of the last finished dictation, only if the user has not touched it. */
+  replaceFinalized?: (original: string, next: string) => boolean;
 }
 
 const collapseAtFocus = (selection: RangeSelection) => {
@@ -30,6 +43,21 @@ const collapseAtFocus = (selection: RangeSelection) => {
 
   selection.anchor.set(selection.focus.key, selection.focus.offset, selection.focus.type);
   return selection;
+};
+
+/**
+ * Keep the caret the user placed. When it sits inside the dictated node, clamp
+ * it to the node's new length instead of throwing it to the end.
+ */
+const restoreUserSelection = (node: TextNode, selection: RangeSelection | undefined) => {
+  if (!selection) return false;
+  const key = node.getKey();
+  const length = node.getTextContentSize();
+  for (const point of [selection.anchor, selection.focus]) {
+    if (point.key === key) point.set(key, Math.min(point.offset, length), 'text');
+  }
+  $setSelection(selection);
+  return true;
 };
 
 const getTextAnchor = (selection: RangeSelection) => {
@@ -47,7 +75,9 @@ const getTextAnchor = (selection: RangeSelection) => {
 export class LexicalDictationEditor implements DictationEditorAdapter {
   readonly #editor: IEditor;
   #active = false;
+  #finalizedText?: string;
   #nodeKey?: string;
+  #userPlacedCaret = false;
   #savedSelection?: RangeSelection;
   #unregisterRoot?: () => void;
   #unregisterUpdate?: () => void;
@@ -56,8 +86,13 @@ export class LexicalDictationEditor implements DictationEditorAdapter {
     this.#editor = editor;
   }
 
-  begin(onUserEdit: () => void): DictationAnchorSnapshot | undefined {
+  begin(
+    onUserEdit: () => void,
+    gestures: DictationGestureHandlers = {},
+  ): DictationAnchorSnapshot | undefined {
     this.dispose();
+    this.#finalizedText = undefined;
+    this.#userPlacedCaret = false;
     const lexicalEditor = this.#editor.getLexicalEditor();
     if (!lexicalEditor) return;
 
@@ -87,15 +122,33 @@ export class LexicalDictationEditor implements DictationEditorAdapter {
       this.#active = false;
       onUserEdit();
     };
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!this.#active || event.button !== 0 || !gestures.onPlaceCaret) return;
+      // The browser places the caret after this event; render/finalize keep it.
+      this.#userPlacedCaret = true;
+      gestures.onPlaceCaret();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!this.#active || event.key !== 'Escape' || event.isComposing || !gestures.onEscape) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      gestures.onEscape();
+    };
     this.#unregisterRoot = lexicalEditor.registerRootListener((root, previousRoot) => {
       previousRoot?.removeEventListener('beforeinput', handleUserEdit);
       previousRoot?.removeEventListener('cut', handleUserEdit);
       previousRoot?.removeEventListener('drop', handleUserEdit);
       previousRoot?.removeEventListener('paste', handleUserEdit);
+      previousRoot?.removeEventListener('pointerdown', handlePointerDown);
+      previousRoot?.removeEventListener('keydown', handleKeyDown, true);
       root?.addEventListener('beforeinput', handleUserEdit);
       root?.addEventListener('cut', handleUserEdit);
       root?.addEventListener('drop', handleUserEdit);
       root?.addEventListener('paste', handleUserEdit);
+      root?.addEventListener('pointerdown', handlePointerDown);
+      root?.addEventListener('keydown', handleKeyDown, true);
     });
     this.#unregisterUpdate = lexicalEditor.registerUpdateListener(
       ({ dirtyElements, dirtyLeaves, tags }) => {
@@ -128,19 +181,23 @@ export class LexicalDictationEditor implements DictationEditorAdapter {
             selection.focus.key !== existingNode.getKey()
               ? selection.clone()
               : undefined;
+          const userSelection =
+            this.#userPlacedCaret && $isRangeSelection(selection) ? selection.clone() : undefined;
           existingNode.setTextContent(text);
           if (preservedSelection) $setSelection(preservedSelection);
-          else existingNode.selectEnd();
+          else if (!restoreUserSelection(existingNode, userSelection)) existingNode.selectEnd();
           return;
         }
 
         if (!text || !this.#savedSelection) return;
+        const userSelection = this.#userPlacedCaret ? $getSelection() : undefined;
         $setSelection(this.#savedSelection.clone());
         const node = $createTextNode(text).setMode('segmented');
         const selection = $getSelection();
         if (!$isRangeSelection(selection)) return;
         selection.insertNodes([node]);
-        node.selectEnd();
+        if ($isRangeSelection(userSelection)) $setSelection(userSelection.clone());
+        else node.selectEnd();
         this.#nodeKey = node.getKey();
       },
       { discrete: true, tag: DICTATION_UPDATE_TAG },
@@ -161,10 +218,12 @@ export class LexicalDictationEditor implements DictationEditorAdapter {
               selection.focus.key !== existingNode.getKey()
                 ? selection.clone()
                 : undefined;
+            const userSelection =
+              this.#userPlacedCaret && $isRangeSelection(selection) ? selection.clone() : undefined;
             if (text) {
               existingNode.setTextContent(text).setMode('normal');
               if (preservedSelection) $setSelection(preservedSelection);
-              else existingNode.selectEnd();
+              else if (!restoreUserSelection(existingNode, userSelection)) existingNode.selectEnd();
             } else {
               existingNode.remove();
               if (preservedSelection) $setSelection(preservedSelection);
@@ -183,7 +242,52 @@ export class LexicalDictationEditor implements DictationEditorAdapter {
         { discrete: true, tag: DICTATION_UPDATE_TAG },
       );
     }
+    this.#finalizedText = text || undefined;
     this.dispose();
+  }
+
+  replaceFinalized(original: string, next: string) {
+    const lexicalEditor = this.#editor.getLexicalEditor();
+    if (this.#finalizedText !== original || !lexicalEditor || this.#active) return false;
+
+    let replaced = false;
+    lexicalEditor.update(
+      () => {
+        // Lexical merges the finished segment into its neighbours, so find it by
+        // content. Anything but a single exact occurrence means the user changed
+        // it, and their edit wins.
+        const matches = $getRoot()
+          .getAllTextNodes()
+          .filter((node) => node.getTextContent().includes(original));
+        if (matches.length !== 1) return;
+        const [node] = matches;
+        const content = node.getTextContent();
+        const start = content.indexOf(original);
+        if (content.includes(original, start + 1)) return;
+
+        const selection = $getSelection();
+        const caret =
+          $isRangeSelection(selection) &&
+          selection.isCollapsed() &&
+          selection.anchor.key === node.getKey()
+            ? selection.anchor.offset
+            : undefined;
+        node.spliceText(start, original.length, next);
+        if (caret !== undefined) {
+          const shifted =
+            caret <= start
+              ? caret
+              : caret >= start + original.length
+                ? caret + next.length - original.length
+                : start + next.length;
+          node.select(shifted, shifted);
+        }
+        replaced = true;
+      },
+      { discrete: true },
+    );
+    if (replaced) this.#finalizedText = undefined;
+    return replaced;
   }
 
   dispose() {
