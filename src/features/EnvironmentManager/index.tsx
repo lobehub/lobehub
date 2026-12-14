@@ -10,6 +10,7 @@ import {
   Empty,
   Flexbox,
   Icon,
+  SearchBar,
   Text,
 } from '@lobehub/ui';
 import { ContainerIcon, PlusIcon, RefreshCwIcon } from 'lucide-react';
@@ -23,6 +24,7 @@ import VisibilityFilter, {
 } from '@/components/VisibilityFilter';
 
 import { openCreateEnvironmentModal } from './CreateEnvironmentModal';
+import { filterEnvironments } from './environmentFilter';
 import EnvironmentItem from './EnvironmentItem';
 import { EnvironmentListSkeleton } from './Skeleton';
 import { type CreatedEnvironment, useEnvironments } from './useEnvironmentData';
@@ -97,6 +99,7 @@ const EnvironmentManager = memo<EnvironmentManagerProps>(
     const [refreshing, setRefreshing] = useState(false);
 
     const list = environments ?? [];
+    const [keyword, setKeyword] = useState('');
     // Workspace pages only (where a new environment has a pool to land in):
     // narrow the one list to private or published environments.
     const [ownFilter, setVisibilityFilter] = useState<VisibilityFilterValue>('all');
@@ -104,10 +107,11 @@ const EnvironmentManager = memo<EnvironmentManagerProps>(
     const isPrivateEnvironment = (environment: (typeof list)[number]) =>
       !!environment.workspaceId && environment.visibility === 'private';
     const showVisibilityFilter = !hostFilter && !!createVisibility && list.length > 0;
-    const visibleList =
+    const visibilityFilteredList =
       createVisibility || hostFilter
         ? list.filter((e) => matchesVisibilityFilter(isPrivateEnvironment(e), visibilityFilter))
         : list;
+    const visibleList = filterEnvironments(visibilityFilteredList, keyword);
 
     // Open what was just made. Nothing is built: an environment is applied to
     // a working directory when a conversation picks it.
@@ -138,9 +142,6 @@ const EnvironmentManager = memo<EnvironmentManagerProps>(
       // names the list. Left shrinkable, the group gets compressed by a wide
       // neighbour.
       <Flexbox horizontal align={'center'} gap={8} style={{ flex: 'none' }}>
-        {showVisibilityFilter && (
-          <VisibilityFilter value={visibilityFilter} onChange={setVisibilityFilter} />
-        )}
         <Button
           icon={<Icon icon={PlusIcon} />}
           variant={'primary'}
@@ -230,6 +231,21 @@ const EnvironmentManager = memo<EnvironmentManagerProps>(
           )}
           {actions}
         </Flexbox>
+        {list.length > 0 && (
+          <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
+            <SearchBar
+              allowClear
+              placeholder={t('environments.searchPlaceholder')}
+              style={{ flex: '1 1 200px', minWidth: 160 }}
+              value={keyword}
+              variant={'filled'}
+              onChange={(e) => setKeyword(e.target.value)}
+            />
+            {showVisibilityFilter && (
+              <VisibilityFilter value={visibilityFilter} onChange={setVisibilityFilter} />
+            )}
+          </Flexbox>
+        )}
         {content}
       </Flexbox>
     );

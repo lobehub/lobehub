@@ -49,6 +49,29 @@ export const credItemSubtitle = (
   cred: Pick<UserCredSummary, 'description' | 'fileName' | 'oauthUsername'>,
 ): string => [cred.oauthUsername, cred.fileName, cred.description].filter(Boolean).join(' · ');
 
+const timestampOf = (value?: string): number => {
+  if (!value) return 0;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? 0 : ms;
+};
+
+/**
+ * Most recently updated credentials first (falling back to `createdAt`), with
+ * higher `id` breaking ties — matching the environments tab instead of
+ * ordering by the hidden generated `key`.
+ */
+export const sortCredsByUpdatedDesc = <
+  T extends Partial<Pick<UserCredSummary, 'createdAt' | 'id' | 'updatedAt'>>,
+>(
+  creds: T[],
+): T[] =>
+  [...creds].sort((a, b) => {
+    const timeDiff =
+      timestampOf(b.updatedAt || b.createdAt) - timestampOf(a.updatedAt || a.createdAt);
+    if (timeDiff !== 0) return timeDiff;
+    return (b.id ?? 0) - (a.id ?? 0);
+  });
+
 /**
  * Non-empty credential groups in filter-bar order (`CRED_TYPES`). When all
  * visible rows share a single type (`groups.length <= 1`), callers render a

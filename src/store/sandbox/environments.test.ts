@@ -70,6 +70,7 @@ const storedRow = (overrides: Partial<SandboxEnvironment> = {}): SandboxEnvironm
   kind: 'code',
   name: 'Lobehub Dev',
   repository: 'lobehub/lobehub',
+  updatedAt: '2026-10-01T00:00:00.000Z',
   userId: 'user-1',
   visibility: 'private',
   workspaceId: 'ws-1',
@@ -318,5 +319,115 @@ describe('sandbox environments replica', () => {
       expect(sandboxSelectors.environments('private')(state())?.[0].name).toBe('Renamed'),
     );
     await waitFor(async () => expect((await stored('private'))?.[0].name).toBe('Renamed'));
+  });
+
+  it('places an updated or published environment first (updatedAt descending)', async () => {
+    const older = raw({
+      createdAt: new Date('2026-09-01T00:00:00Z'),
+      id: 'env-old',
+      name: 'Older',
+      updatedAt: new Date('2026-09-01T00:00:00Z'),
+      visibility: 'private',
+    });
+    const newer = raw({
+      createdAt: new Date('2026-10-01T00:00:00Z'),
+      id: 'env-new',
+      name: 'Newer',
+      updatedAt: new Date('2026-10-01T00:00:00Z'),
+      visibility: 'public',
+    });
+
+    vi.spyOn(environmentService, 'listEnvironments').mockImplementation(async (params) => {
+      if (params?.visibility === 'public') return listed(newer);
+      if (params?.visibility === 'private') return listed(older);
+      return listed(newer, older);
+    });
+    vi.spyOn(environmentService, 'setEnvironmentVisibility').mockResolvedValue({} as never);
+
+    renderHook(
+      () => {
+        sandboxActions.useFetchEnvironments();
+        sandboxActions.useFetchEnvironments('private');
+        sandboxActions.useFetchEnvironments('public');
+      },
+      { wrapper },
+    );
+    await waitFor(() => expect(sandboxSelectors.environments()(state())).toHaveLength(2));
+    await waitFor(() => expect(sandboxSelectors.environments('public')(state())).toHaveLength(1));
+
+    vi.mocked(environmentService.listEnvironments).mockImplementation(pending);
+    await act(async () => {
+      void sandboxActions.setEnvironmentVisibility({ id: 'env-old', visibility: 'public' });
+    });
+
+    await waitFor(() =>
+      expect(
+        sandboxSelectors
+          .environments('public')(state())
+          ?.map((e) => e.id),
+      ).toEqual(['env-old', 'env-new']),
+    );
+    expect(
+      sandboxSelectors
+        .environments()(state())
+        ?.map((e) => e.id),
+    ).toEqual(['env-old', 'env-new']);
+  });
+
+  it('moves an updated environment to the top of every loaded pool using the server updatedAt', async () => {
+    const older = raw({
+      createdAt: new Date('2026-09-01T00:00:00Z'),
+      id: 'env-old',
+      name: 'Older',
+      updatedAt: new Date('2026-09-01T00:00:00Z'),
+      visibility: 'private',
+    });
+    const newer = raw({
+      createdAt: new Date('2026-10-01T00:00:00Z'),
+      id: 'env-new',
+      name: 'Newer',
+      updatedAt: new Date('2026-10-01T00:00:00Z'),
+      visibility: 'private',
+    });
+
+    vi.spyOn(environmentService, 'listEnvironments').mockResolvedValue(listed(newer, older));
+    vi.spyOn(environmentService, 'updateEnvironment').mockResolvedValue({
+      ...older,
+      name: 'Older Renamed',
+      updatedAt: new Date('2026-11-01T00:00:00Z'),
+    } as never);
+
+    renderHook(
+      () => {
+        sandboxActions.useFetchEnvironments();
+        sandboxActions.useFetchEnvironments('private');
+      },
+      { wrapper },
+    );
+    await waitFor(() =>
+      expect(
+        sandboxSelectors
+          .environments('private')(state())
+          ?.map((e) => e.id),
+      ).toEqual(['env-new', 'env-old']),
+    );
+
+    vi.mocked(environmentService.listEnvironments).mockImplementation(pending);
+    await act(async () => {
+      void sandboxActions.updateEnvironment({ id: 'env-old', name: 'Older Renamed' });
+    });
+
+    await waitFor(() =>
+      expect(
+        sandboxSelectors
+          .environments('private')(state())
+          ?.map((e) => e.id),
+      ).toEqual(['env-old', 'env-new']),
+    );
+    expect(
+      sandboxSelectors
+        .environments()(state())
+        ?.map((e) => e.id),
+    ).toEqual(['env-old', 'env-new']);
   });
 });
