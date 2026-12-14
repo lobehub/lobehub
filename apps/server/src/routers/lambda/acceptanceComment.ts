@@ -17,6 +17,7 @@ import {
   ACCEPTANCE_COMMENT_RATE_LIMITED,
   AcceptanceCommentModel,
   acceptanceReactionClientId,
+  effectiveAccessRequest,
 } from '@/database/models/acceptanceComment';
 import {
   agents,
@@ -282,7 +283,10 @@ const enrich = async (
   return rows
     .filter((row) => row.kind !== 'reaction')
     .map((row) => ({
-      accessRequest: row.kind === 'access_request' ? (row.metadata?.accessRequest ?? null) : null,
+      accessRequest:
+        row.kind === 'access_request'
+          ? effectiveAccessRequest(row.metadata?.accessRequest ?? null, row.authorUserId)
+          : null,
       acceptanceId: row.acceptanceId,
       anchorType: row.anchorType,
       attachments: (row.attachments ?? []).flatMap((item) => {
@@ -654,6 +658,13 @@ export const acceptanceCommentRouter = router({
         throw new TRPCError({
           code: 'FORBIDDEN',
           message: 'Only the creator or a workspace member with edit access can answer this',
+        });
+      // A grant is someone else's yes. A decider who asked for themselves waits
+      // for another decider like any requester; they may still withdraw it.
+      if (input.decision === 'grant' && comment.authorUserId === ctx.userId)
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'Another decider has to answer your own request',
         });
 
       const transition = ACCESS_TRANSITIONS[input.decision];
