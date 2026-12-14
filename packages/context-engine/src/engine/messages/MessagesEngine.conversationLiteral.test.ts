@@ -92,4 +92,19 @@ describe('MessagesEngine — `{{...}}` written in the conversation', () => {
     const user = result.messages.find((message) => message.role === 'user');
     expect(textOf(user?.content)).toContain('x {{{email}}} y {{{{username}}}}');
   });
+
+  it('keeps private-use characters someone typed after `{` as written', async () => {
+    const typed = 'a {{username}} b { c {{email}}';
+    const result = await run([{ content: typed, id: 'u1', role: 'user' }] as UIChatMessage[], {
+      systemRole: 'Keep { here, {{username}}',
+    });
+
+    const user = result.messages.find((message) => message.role === 'user');
+    expect(textOf(user?.content)).toContain(typed);
+
+    const system = result.messages.find((message) => message.role === 'system');
+    expect(system?.content).toContain('Keep { here, Owner');
+
+    expect(JSON.stringify(result.messages)).not.toContain('owner@example.com');
+  });
 });

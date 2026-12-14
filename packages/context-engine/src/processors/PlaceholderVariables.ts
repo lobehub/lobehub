@@ -7,6 +7,12 @@ import { truncateSurrogateSafe } from '../utils/truncateSurrogateSafe';
 
 declare module '../types' {
   interface PipelineContextMetadataOverrides {
+    /**
+     * Mark {@link ConversationLiteralGuardProcessor} slipped between adjacent
+     * `{` in this run's conversation text; {@link PlaceholderVariablesProcessor}
+     * removes exactly this mark again.
+     */
+    conversationLiteralMark?: string;
     placeholderVariablesProcessed?: number;
   }
 }
@@ -41,13 +47,40 @@ const PLACEHOLDER_END = '}}';
 
 /**
  * Invisible mark slipped between two adjacent `{` so a `{{...}}` that came from
- * the conversation itself is no longer a placeholder token. A private-use code
- * point: it never occurs in real text, and {@link restoreConversationLiterals}
- * removes it again before the messages leave the placeholder step.
+ * the conversation itself is no longer a placeholder token.
+ *
+ * It is generated per pipeline run and checked against the messages it guards,
+ * so text that already contains private-use code points — whatever someone
+ * pasted — can never be mistaken for the mark and rewritten when
+ * {@link restoreConversationLiterals} removes it again.
  */
-const LITERAL_BRACE_MARK = '\uE000';
-const LITERAL_BRACE = `{${LITERAL_BRACE_MARK}`;
+const LITERAL_MARK_OPEN = '\uE000';
+const LITERAL_MARK_CLOSE = '\uE001';
 const ADJACENT_BRACE = /\{(?=\{)/g;
+
+const randomMarkBody = (): string => {
+  const bytes = new Uint8Array(12);
+  const cryptoApi = (globalThis as { crypto?: Crypto }).crypto;
+  if (cryptoApi?.getRandomValues) cryptoApi.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, (byte) => byte.toString(36).padStart(2, '0')).join('');
+};
+
+/** A mark that occurs nowhere in `messages`. */
+export const createConversationLiteralMark = (messages: unknown): string => {
+  let serialized = '';
+  try {
+    serialized = JSON.stringify(messages) ?? '';
+  } catch {
+    // Unserializable input: the random body alone keeps a collision out of reach.
+  }
+
+  let mark: string;
+  do {
+    mark = `${LITERAL_MARK_OPEN}${randomMarkBody()}${LITERAL_MARK_CLOSE}`;
+  } while (serialized.includes(mark));
+  return mark;
+};
 
 /** Nested message lists the flatten processors later hoist into top-level messages. */
 const NESTED_MESSAGE_KEYS = ['children', 'members', 'tasks'] as const;
@@ -94,28 +127,31 @@ const mapConversationText = (
   return next;
 };
 
-const protectText = (text: string): string =>
-  text.includes(PLACEHOLDER_START) ? text.replaceAll(ADJACENT_BRACE, LITERAL_BRACE) : text;
-
-const restoreText = (text: string): string =>
-  text.includes(LITERAL_BRACE_MARK) ? text.replaceAll(LITERAL_BRACE, '{') : text;
-
 /**
  * Keep every `{{...}}` written in the conversation itself — user turns,
  * assistant replies, group members' and tasks' messages — as literal text, so
  * {@link PlaceholderVariablesProcessor} only fills in the templates the harness
  * assembles (system prompt, injected context, activated skills).
  */
-export const protectConversationLiterals = (message: any): any =>
-  mapConversationText(
+export const protectConversationLiterals = (message: any, mark: string): any => {
+  const literalBrace = `{${mark}`;
+  return mapConversationText(
     message,
-    protectText,
+    (text) =>
+      text.includes(PLACEHOLDER_START) ? text.replaceAll(ADJACENT_BRACE, literalBrace) : text,
     (item) => item.role === 'system' || item.role === 'tool',
   );
+};
 
-/** Undo {@link protectConversationLiterals}. */
-export const restoreConversationLiterals = (message: any): any =>
-  mapConversationText(message, restoreText, () => false);
+/** Undo {@link protectConversationLiterals} for the same `mark`. */
+export const restoreConversationLiterals = (message: any, mark: string): any => {
+  const literalBrace = `{${mark}`;
+  return mapConversationText(
+    message,
+    (text) => (text.includes(mark) ? text.replaceAll(literalBrace, '{') : text),
+    () => false,
+  );
+};
 
 interface PlaceholderToken {
   end: number;
@@ -579,7 +615,12 @@ export class PlaceholderVariablesProcessor extends BaseProcessor {
 
     // Conversation text marked literal at the start of the pipeline goes back
     // to exactly what was written, now that the templates around it are filled.
-    clonedContext.messages = clonedContext.messages.map(restoreConversationLiterals);
+    const literalMark = clonedContext.metadata.conversationLiteralMark;
+    if (literalMark) {
+      clonedContext.messages = clonedContext.messages.map((message) =>
+        restoreConversationLiterals(message, literalMark),
+      );
+    }
 
     // Update metadata
     clonedContext.metadata.placeholderVariablesProcessed = processedCount;
@@ -674,7 +715,11 @@ export class ConversationLiteralGuardProcessor extends BaseProcessor {
 
   protected async doProcess(context: PipelineContext): Promise<PipelineContext> {
     const clonedContext = this.cloneContext(context);
-    clonedContext.messages = clonedContext.messages.map(protectConversationLiterals);
+    const mark = createConversationLiteralMark(clonedContext.messages);
+    clonedContext.messages = clonedContext.messages.map((message) =>
+      protectConversationLiterals(message, mark),
+    );
+    clonedContext.metadata.conversationLiteralMark = mark;
     return this.markAsExecuted(clonedContext);
   }
 }
