@@ -342,6 +342,19 @@ describe('requiredApiKeyScopeForTrpc', () => {
       blocked: true,
     });
     expect(requiredApiKeyScopeForTrpc('market.oidc.getToken', 'query')).toEqual({ blocked: true });
+    // LobeHub Skill connections run tools on, and manage, linked third-party accounts
+    expect(requiredApiKeyScopeForTrpc('market.connectCallTool', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.connectRevoke', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.connectRefresh', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.connectListConnections', 'query')).toEqual({
+      blocked: true,
+    });
     // gateway token minting: a restricted key must never obtain a user JWT
     // that `oidcAuth` would accept as unscoped auth
     expect(requiredApiKeyScopeForTrpc('aiAgent.refreshGatewayToken', 'query')).toEqual({
