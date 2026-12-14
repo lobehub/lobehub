@@ -70,8 +70,7 @@ const ExternalMediaRender = memo<ExternalMediaRenderProps>(({ node }) => {
   const { alt, height, kind = 'image', poster, src, title, width } = node?.properties || {};
 
   if (loaded && src) {
-    if (kind === 'video')
-      return <Video controls height={height} poster={poster} src={src} width={width} />;
+    if (kind === 'video') return <Video height={height} poster={poster} src={src} width={width} />;
 
     return <Image alt={alt} height={height} src={src} title={title} width={width} />;
   }

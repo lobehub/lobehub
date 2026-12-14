@@ -1,6 +1,6 @@
 import { type MarkdownProps } from '@lobehub/ui';
 import { Markdown } from '@lobehub/ui';
-import { memo, useMemo } from 'react';
+import { type FC, memo, useMemo } from 'react';
 
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
@@ -20,8 +20,11 @@ const MarkdownMessage = memo<MarkdownProps>(
       () => [...(rehypePlugins ?? []), externalMediaGuard] as MarkdownProps['rehypePlugins'],
       [rehypePlugins, externalMediaGuard],
     );
-    const guardedComponents = useMemo(
-      () => ({ ...components, [EXTERNAL_MEDIA_TAG]: ExternalMediaRender }),
+    const guardedComponents = useMemo<MarkdownProps['components']>(
+      () => ({
+        ...(components as Record<string, FC>),
+        [EXTERNAL_MEDIA_TAG]: ExternalMediaRender as FC,
+      }),
       [components],
     );
 
