@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   agents,
@@ -15,6 +15,7 @@ import {
 import type { LobeChatDatabase } from '@/database/type';
 
 import { ExpertiseIngestionService } from './ingestion';
+import * as modelConfig from './modelConfig';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 const userId = 'expertise-history-user';
@@ -103,6 +104,7 @@ describe('ExpertiseIngestionService historical topic resolution', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await serverDB.delete(users);
   });
 
@@ -195,6 +197,47 @@ describe('ExpertiseIngestionService historical topic resolution', () => {
     expect(listed.map((t) => t.topicId)).not.toEqual(
       expect.arrayContaining(['topic-visitor-explicit', 'topic-visitor-legacy']),
     );
+  });
+
+  it('excludes Channel runs from both history query paths and explicit selections', async () => {
+    await serverDB
+      .update(topics)
+      .set({ trigger: 'channel' })
+      .where(eq(topics.agentId, 'hist-agent'));
+    const service = new ExpertiseIngestionService(serverDB, userId);
+    await expect(service.countHistoricalTopics('hist-agent')).resolves.toBe(0);
+    await expect(
+      service.resolveHistoricalTopicSelection('hist-agent', {
+        topicIds: ['topic-explicit', 'topic-legacy'],
+      }),
+    ).resolves.toEqual([]);
+  });
+
+  it('skips Channel content when a previously queued ingestion names the topic directly', async () => {
+    const resolveModel = vi
+      .spyOn(modelConfig, 'resolveExpertiseModelConfig')
+      .mockRejectedValue(new Error('Channel content reached model selection'));
+    await serverDB
+      .update(topics)
+      .set({ trigger: 'channel' })
+      .where(eq(topics.id, 'topic-explicit'));
+    await serverDB.insert(expertiseDomains).values({
+      anchorChosenAt: new Date(),
+      domainFilter: 'filter',
+      id: 'dom-channel',
+      slug: 'dom-channel',
+      title: 'Domain',
+      userId,
+    });
+    await serverDB
+      .insert(expertiseBindings)
+      .values({ agentId: 'hist-agent', domainId: 'dom-channel' });
+    const service = new ExpertiseIngestionService(serverDB, userId);
+    await expect(service.ingestHistoricalTopic('hist-agent', 'topic-explicit')).resolves.toEqual({
+      ingested: 0,
+      reason: 'empty-context',
+    });
+    expect(resolveModel).not.toHaveBeenCalled();
   });
 
   it('lists topic summaries newest-first with pagination, title search, and reviewed status', async () => {
