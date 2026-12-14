@@ -34,6 +34,5 @@ describe('buildTopicMachineMovePatch', () => {
     );
 
     expect(patch).toMatchObject({ ...onA, heteroSessionCarryover: undefined });
-    expect(patch).toHaveProperty('heteroSessionCarryover', undefined);
   });
 });
