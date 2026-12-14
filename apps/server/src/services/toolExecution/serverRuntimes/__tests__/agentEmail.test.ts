@@ -234,7 +234,7 @@ describe('agent-email server runtime', () => {
 
   it('lets a genuine reply to the thread sender through to the provider', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'friend@example.com',
       kind: 'mail',
@@ -260,7 +260,7 @@ describe('agent-email server runtime', () => {
   it('records the mail the agent sent, threaded under the message it answered', async () => {
     sendProvider.enabled = true;
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'friend@example.com',
       providerMessageId: 'msg_friend_sent',
@@ -286,7 +286,7 @@ describe('agent-email server runtime', () => {
       .where(eq(agentMails.direction, 'outbound'));
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       fromAddress: 'toby-agent@lobe.id',
       providerMessageId: 'msg_out_1',
       subject: 'Re: Lunch',
@@ -399,7 +399,7 @@ describe('agent-email server runtime', () => {
 
   it('readInbox shows what a sender attached, as the provider holds it', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: '+15550001111',
       kind: 'mail',

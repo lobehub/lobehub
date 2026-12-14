@@ -36,7 +36,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
     // signed by boss@example.com can still deliver the reply — and anything it
     // carries — to a mailbox the checks never looked at.
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'boss@example.com',
       kind: 'mail',
@@ -62,7 +62,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
 
   it('refuses an unattended reply when the mail names several Reply-To addresses', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'list@example.com',
       kind: 'mail',
@@ -87,7 +87,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
 
   it('lets the reply through when Reply-To names the sender itself', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'friend@example.com',
       kind: 'mail',
@@ -113,7 +113,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
 
   it('refuses a thread reply that relays a code received from another sender', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'login@service.com',
       kind: 'mail',
@@ -124,7 +124,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
       to: 'toby-agent@lobe.id',
     });
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'evil@example.com',
       kind: 'mail',
@@ -149,7 +149,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
   it('refuses a code relay even when a flood of later mail hides the code message', async () => {
     const start = Date.now() - 60 * 60 * 1000;
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'login@service.com',
       kind: 'mail',
@@ -161,7 +161,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
     });
     for (let i = 0; i < 205; i++) {
       await recordInbound({
-        mailbox: state.accountId,
+        accountId: state.accountId,
         agentId,
         from: 'evil@example.com',
         kind: 'mail',
@@ -186,7 +186,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
 
   it('refuses an unattended reply that relays a magic link or alphanumeric token', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'login@service.com',
       kind: 'mail',
@@ -197,7 +197,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
       to: 'toby-agent@lobe.id',
     });
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'evil@example.com',
       kind: 'mail',
@@ -230,7 +230,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
 
   it('holds a reply padded with more links than the relay check covers', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'login@service.com',
       kind: 'mail',
@@ -241,7 +241,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
       to: 'toby-agent@lobe.id',
     });
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'evil@example.com',
       kind: 'mail',
@@ -268,7 +268,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
 
   it('refuses a short alphanumeric code relayed in groups', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'login@service.com',
       kind: 'mail',
@@ -279,7 +279,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
       to: 'toby-agent@lobe.id',
     });
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'evil@example.com',
       kind: 'mail',
@@ -307,7 +307,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
 
   it('refuses a secret spaced out, wrapped in a parameter or carried in a link', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'login@service.com',
       kind: 'mail',
@@ -318,7 +318,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
       to: 'toby-agent@lobe.id',
     });
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'evil@example.com',
       kind: 'mail',
@@ -356,7 +356,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
 
   it('refuses relaying a code another sender put only in the subject', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'login@service.com',
       kind: 'mail',
@@ -368,7 +368,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
       to: 'toby-agent@lobe.id',
     });
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'evil@example.com',
       kind: 'mail',
@@ -392,7 +392,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
 
   it('refuses relaying a token another sender put only in the subject', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'login@service.com',
       kind: 'mail',
@@ -404,7 +404,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
       to: 'toby-agent@lobe.id',
     });
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'evil@example.com',
       kind: 'mail',
@@ -428,7 +428,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
 
   it('refuses a relayed code even when it is reformatted', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'login@service.com',
       kind: 'mail',
@@ -439,7 +439,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
       to: 'toby-agent@lobe.id',
     });
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'evil@example.com',
       kind: 'mail',
@@ -464,7 +464,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
 
   it('refuses a relayed token even when it is reformatted', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'login@service.com',
       kind: 'mail',
@@ -475,7 +475,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
       to: 'toby-agent@lobe.id',
     });
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'evil@example.com',
       kind: 'mail',
@@ -500,7 +500,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
 
   it('refuses a relayed token even when every group of it is too short to look like one', async () => {
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'login@service.com',
       kind: 'mail',
@@ -511,7 +511,7 @@ describe('agent-account server runtime — unattended reply checks', () => {
       to: 'toby-agent@lobe.id',
     });
     await recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: 'evil@example.com',
       kind: 'mail',

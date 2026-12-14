@@ -39,7 +39,7 @@ export interface InboundDelivery {
  * returns the helpers the tests drive it with.
  */
 export const useAgentEmailRuntime = (serverDB: LobeChatDatabase) => {
-  const state = { mailbox: '' };
+  const state = { accountId: '' };
 
   beforeAll(() => {
     // A real 32-byte AES-GCM key so the send path reaches the provider registry.
@@ -116,7 +116,7 @@ export const useAgentEmailRuntime = (serverDB: LobeChatDatabase) => {
     }> = {},
   ) =>
     recordInbound({
-      mailbox: state.accountId,
+      accountId: state.accountId,
       agentId,
       from: overrides.from ?? 'login@service.com',
       providerMessageId: overrides.providerMessageId ?? 'msg_1',
