@@ -1,6 +1,11 @@
+import { promptExpertise } from '@lobechat/prompts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildHeteroExpertiseContext } from './expertiseContext';
+import {
+  buildHeteroExpertiseContext,
+  HETERO_EXPERTISE_MAX_BYTES,
+  renderExpertiseWithinBudget,
+} from './expertiseContext';
 
 const mocks = vi.hoisted(() => ({
   ExpertiseModel: vi.fn(),
@@ -114,5 +119,73 @@ describe('buildHeteroExpertiseContext', () => {
     ).resolves.toBeUndefined();
     expect(consoleError).toHaveBeenCalled();
     consoleError.mockRestore();
+  });
+});
+
+describe('renderExpertiseWithinBudget', () => {
+  const makeLesson = (code: string, hitCount: number, body = 'x'.repeat(200)) => ({
+    code,
+    hitCount,
+    layer: null,
+    polarity: 'rule' as const,
+    sections: [{ body, key: 'rule' as const }],
+    title: `Lesson ${code}`,
+  });
+  const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
+
+  it('keeps every lesson when they fit', () => {
+    const domains = [{ ...domain, lessons: [makeLesson('P-01', 3), makeLesson('P-02', 0)] }];
+
+    expect(renderExpertiseWithinBudget(domains, 64 * 1024)).toEqual({
+      content: promptExpertise(domains),
+      omitted: 0,
+    });
+  });
+
+  it('leaves out the least-applied lessons first, keeping each domain in its own order', () => {
+    const other = { ...domain, id: 'epd_2', slug: 'reviews', title: 'Reviews' };
+    const domains = [
+      { ...domain, lessons: [makeLesson('P-01', 9), makeLesson('P-02', 1)] },
+      { ...other, lessons: [makeLesson('R-01', 5), makeLesson('R-02', 0)] },
+    ];
+    const full = bytes(promptExpertise(domains));
+
+    // Room for everything but about one lesson.
+    const result = renderExpertiseWithinBudget(domains, full - 150)!;
+
+    expect(bytes(result.content)).toBeLessThanOrEqual(full - 150);
+    expect(result.omitted).toBe(1);
+    expect(result.content).not.toContain('R-02');
+    expect(result.content).toContain('P-01');
+    expect(result.content).toContain('P-02');
+    expect(result.content).toContain('R-01');
+    expect(result.content).toContain('1 less-applied lessons are left out');
+    expect(result.content.endsWith('</expertise>')).toBe(true);
+  });
+
+  it('gives up when not even the domains fit', () => {
+    const domains = [{ ...domain, lessons: [makeLesson('P-01', 1)] }];
+
+    expect(renderExpertiseWithinBudget(domains, 50)).toBeUndefined();
+  });
+
+  it('cuts the largest measured lesson base to the payload budget', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // About the largest mounted base: ~300 lessons, ~235 KB of mostly CJK text.
+    const lessons = Array.from({ length: 300 }, (_, index) =>
+      makeLesson(`P-${index}`, 300 - index, '规则正文'.repeat(65)),
+    );
+    mocks.listLessons.mockResolvedValue(lessons);
+
+    const context = (await buildHeteroExpertiseContext(deps, {
+      agentId: 'agt-1',
+      trigger: 'chat',
+    }))!;
+
+    expect(bytes(context)).toBeLessThanOrEqual(HETERO_EXPERTISE_MAX_BYTES);
+    expect(context).toContain('### P-0 ·');
+    expect(context).not.toContain('### P-299 ·');
+    expect(consoleWarn).toHaveBeenCalled();
+    consoleWarn.mockRestore();
   });
 });
