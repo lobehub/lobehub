@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 describe('buildRuntimeManifest', () => {
-  it('pins installed externals, skips missing ones and carries pnpm settings over', () => {
+  it('pins installed externals, skips missing ones and carries pnpm settings over, build decisions included', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'hono-runtime-deps-'));
     testRoots.push(root);
     const distDir = path.join(root, 'apps/server/dist');
@@ -34,11 +34,11 @@ describe('buildRuntimeManifest', () => {
     const workspaceFile = path.join(root, 'pnpm-workspace.yaml');
     writeFileSync(
       path.join(root, 'package.json'),
-      JSON.stringify({ packageManager: 'pnpm@10.0.0' }),
+      JSON.stringify({ packageManager: 'pnpm@12.4.1' }),
     );
     writeFileSync(
       workspaceFile,
-      "packages:\n  - .\n\nonlyBuiltDependencies:\n  - 'sharp'\n  - '@lobehub/editor'\n\noverrides:\n  jose: ^6\n",
+      "packages:\n  - .\n\nallowBuilds:\n  '@lobehub/editor': true\n  '@upstash/qstash': true\n  sharp: false\n\noverrides:\n  jose: ^6\n",
     );
 
     expect(
@@ -54,9 +54,9 @@ describe('buildRuntimeManifest', () => {
         'buffer.js': 'npm:buffer@6.0.3',
         'sharp': '0.34.5',
       },
+      allowBuilds: { '@upstash/qstash': true, 'sharp': false },
       missing: ['pg-native'],
-      onlyBuiltDependencies: ['sharp'],
-      packageManager: 'pnpm@10.0.0',
+      packageManager: 'pnpm@12.4.1',
       patchedDependencies: { '@upstash/qstash': 'patches/@upstash__qstash.patch' },
     });
   });

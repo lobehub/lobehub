@@ -34,18 +34,20 @@ export const patchedDependenciesFor = (names: Set<string>, patchesDir: string) =
   return patched;
 };
 
-export const onlyBuiltDependenciesFor = (names: Set<string>, workspaceFile: string) => {
-  if (!existsSync(workspaceFile)) return [];
+// pnpm 12 fails an install whose dependencies have build scripts it was not told about, so the
+// runtime install repeats the workspace's allowBuilds decision for every package it pins.
+export const allowBuildsFor = (names: Set<string>, workspaceFile: string) => {
+  const allow: Record<string, boolean> = {};
+  if (!existsSync(workspaceFile)) return allow;
   const lines = readFileSync(workspaceFile, 'utf8').split('\n');
-  const start = lines.indexOf('onlyBuiltDependencies:');
-  if (start === -1) return [];
-  const listed: string[] = [];
+  const start = lines.indexOf('allowBuilds:');
+  if (start === -1) return allow;
   for (const line of lines.slice(start + 1)) {
-    const match = line.match(/^\s+-\s*['"]?([^\s'"]+)/);
+    const match = line.match(/^\s+['"]?([^'":]+)['"]?:\s*(true|false)\s*$/);
     if (!match) break;
-    listed.push(match[1]);
+    if (names.has(match[1]!)) allow[match[1]!] = match[2] === 'true';
   }
-  return listed.filter((name) => names.has(name));
+  return allow;
 };
 
 export const packageManagerOf = (workspaceFile: string): string | undefined => {
@@ -55,9 +57,9 @@ export const packageManagerOf = (workspaceFile: string): string | undefined => {
 };
 
 export interface RuntimeManifest {
+  allowBuilds: Record<string, boolean>;
   dependencies: Record<string, string>;
   missing: string[];
-  onlyBuiltDependencies: string[];
   packageManager?: string;
   patchedDependencies: Record<string, string>;
 }
@@ -78,9 +80,9 @@ export const buildRuntimeManifest = (
 
   const names = new Set(Object.keys(dependencies));
   return {
+    allowBuilds: allowBuildsFor(names, workspaceFile),
     dependencies,
     missing,
-    onlyBuiltDependencies: onlyBuiltDependenciesFor(names, workspaceFile),
     packageManager: packageManagerOf(workspaceFile),
     patchedDependencies: patchedDependenciesFor(names, patchesDir),
   };
@@ -99,7 +101,7 @@ if (isMain) {
   const patchesDir = path.resolve(option('--patches') ?? 'patches');
   const workspaceFile = path.resolve(option('--workspace') ?? 'pnpm-workspace.yaml');
 
-  const { dependencies, missing, onlyBuiltDependencies, packageManager, patchedDependencies } =
+  const { allowBuilds, dependencies, missing, packageManager, patchedDependencies } =
     buildRuntimeManifest(honoNativeExternals, distDir, patchesDir, workspaceFile);
   writeFileSync(
     path.join(outDir, 'package.json'),
@@ -112,8 +114,8 @@ if (isMain) {
   writeFileSync(
     path.join(outDir, 'pnpm-workspace.yaml'),
     [
-      'onlyBuiltDependencies:',
-      ...onlyBuiltDependencies.map((name) => `  - '${name}'`),
+      'allowBuilds:',
+      ...Object.entries(allowBuilds).map(([name, allowed]) => `  '${name}': ${allowed}`),
       'patchedDependencies:',
       ...Object.entries(patchedDependencies).map(([name, file]) => `  '${name}': ${file}`),
       '',
