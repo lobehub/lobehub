@@ -48,6 +48,7 @@ import {
   StaleHeteroOperationError,
 } from './HeterogeneousPersistenceHandler';
 import { type HeteroTraceLog, HeteroTraceRecorder } from './HeteroTraceRecorder';
+import { findLiveSteer, LIVE_STEER_METADATA_KEY } from './liveSteer';
 import { redactOutputSecrets } from './outputSecrets';
 import { settlePermissionModeReport } from './permissionModeReport';
 
@@ -356,6 +357,9 @@ export class HeterogeneousAgentService {
       return this.rejectIngest(operationId, 'operation-not-running', events.length);
     }
 
+    const liveSteer = findLiveSteer(events);
+    if (liveSteer !== undefined) await this.recordLiveSteer(operationId, liveSteer);
+
     // Record the execution trace WHILE the batch is persisted and published,
     // and answer only once it is written. The device sends its next batch only
     // after this one is acked, so every R2 round trip here delayed everything
@@ -382,6 +386,22 @@ export class HeterogeneousAgentService {
     } finally {
       if (!resynced) startTracing();
       await tracing;
+    }
+  }
+
+  /**
+   * Keeps on the operation whether the run takes messages mid-run (see
+   * `LIVE_STEER_METADATA_KEY`), so follow-ups the server queues behind it can
+   * tell a run that will never read them from one that will. Best-effort: the
+   * batch is ingested whatever happens here.
+   */
+  private async recordLiveSteer(operationId: string, liveSteer: boolean) {
+    try {
+      await this.agentOperationModel.mergeMetadata(operationId, {
+        [LIVE_STEER_METADATA_KEY]: liveSteer,
+      });
+    } catch (error) {
+      log('heteroIngest: recording liveSteer failed op=%s: %O', operationId, error);
     }
   }
 
