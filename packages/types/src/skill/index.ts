@@ -113,6 +113,14 @@ export interface SkillVersionOrigin {
   kind: 'agent' | 'editor' | 'fork' | 'import' | 'migration' | 'rollback' | 'system';
   /** The operation the write ran in, when one did. */
   operationId?: string;
+  /**
+   * For `migration`: the `documents` row (a `skills/bundle`) of the legacy
+   * store the version was moved from. A backfill checks it to skip rows it
+   * already moved.
+   */
+  sourceDocumentId?: string;
+  /** For `migration`: the origin the legacy store recorded for this version. */
+  sourceOrigin?: Record<string, unknown>;
 }
 
 // ===== Parsed Skill =====
