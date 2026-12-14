@@ -17,12 +17,13 @@ import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
 const logger = createLogger('controllers:ConnectorOAuthCtr');
 
-const isCallbackRequest = (requestUrl: string, callbackUrl: URL) => {
+/** `origin + pathname` of a URL, or `undefined` when it does not parse. */
+const callbackKey = (value: string) => {
   try {
-    const url = new URL(requestUrl);
-    return url.origin === callbackUrl.origin && url.pathname === callbackUrl.pathname;
+    const url = new URL(value);
+    return url.origin + url.pathname;
   } catch {
-    return false;
+    return undefined;
   }
 };
 
@@ -35,6 +36,12 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
   static override readonly groupName = 'connectorOAuth';
 
   #pendingAuthorizations = new Map<string, PendingAuthorization>();
+  /**
+   * Callback URLs (`origin + pathname`) of the windows open now, with how many
+   * use each. One listener on the shared partition serves them all: a listener
+   * per window would replace the one an earlier, still-open window relies on.
+   */
+  #activeCallbacks = new Map<string, number>();
 
   @IpcMethod()
   async authorize(params: ConnectorOAuthRequest): Promise<ConnectorOAuthResult> {
@@ -55,6 +62,42 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
   @IpcMethod()
   async cancel({ requestId }: { requestId: string }): Promise<void> {
     this.#pendingAuthorizations.get(requestId)?.cancel();
+  }
+
+  /**
+   * The window has none of the app's cookies, so the server only knows who is
+   * finishing the authorization from the app's access token: send it to the
+   * callback of an open window, and to nothing else. Returns the release for
+   * when the window is done.
+   */
+  #sendAccessTokenTo(session: Electron.Session, callbackUrl: URL): () => void {
+    const key = callbackUrl.origin + callbackUrl.pathname;
+    this.#activeCallbacks.set(key, (this.#activeCallbacks.get(key) ?? 0) + 1);
+    const remoteServerConfig = this.app.getController(RemoteServerConfigCtr);
+    session.webRequest.onBeforeSendHeaders((details, callback) => {
+      const requestKey = callbackKey(details.url);
+      if (!requestKey || !this.#activeCallbacks.has(requestKey)) {
+        callback({ requestHeaders: details.requestHeaders });
+        return;
+      }
+      void remoteServerConfig
+        .getAccessToken()
+        .catch(() => null)
+        .then((token) => {
+          const requestHeaders = { ...details.requestHeaders };
+          if (token) requestHeaders['Oidc-Auth'] = token;
+          callback({ requestHeaders });
+        });
+    });
+
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const count = (this.#activeCallbacks.get(key) ?? 1) - 1;
+      if (count > 0) this.#activeCallbacks.set(key, count);
+      else this.#activeCallbacks.delete(key);
+    };
   }
 
   async #authorizeWindow(
@@ -103,24 +146,7 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
     );
     popup.webContents.session.setPermissionCheckHandler(() => false);
     popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    // The window has none of the app's cookies, so the server only knows who is
-    // finishing the authorization from the app's access token: send it to the
-    // callback, and to nothing else.
-    const remoteServerConfig = this.app.getController(RemoteServerConfigCtr);
-    popup.webContents.session.webRequest.onBeforeSendHeaders((details, callback) => {
-      if (!isCallbackRequest(details.url, callbackUrl)) {
-        callback({ requestHeaders: details.requestHeaders });
-        return;
-      }
-      void remoteServerConfig
-        .getAccessToken()
-        .catch(() => null)
-        .then((token) => {
-          const requestHeaders = { ...details.requestHeaders };
-          if (token) requestHeaders['Oidc-Auth'] = token;
-          callback({ requestHeaders });
-        });
-    });
+    const releaseCallback = this.#sendAccessTokenTo(popup.webContents.session, callbackUrl);
     const guardNavigation = (event: Electron.Event, url: string) => {
       if (!['https:', 'http:'].includes(new URL(url).protocol)) event.preventDefault();
     };
@@ -132,6 +158,7 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
       const finish = (result: ConnectorOAuthResult) => {
         if (settled) return;
         settled = true;
+        releaseCallback();
         clearTimeout(timer);
         parent.removeListener('closed', onParentClosed);
         if (!popup.isDestroyed()) popup.destroy();

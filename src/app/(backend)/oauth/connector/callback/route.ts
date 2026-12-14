@@ -1,4 +1,5 @@
 import { IssuerMismatchError } from '@modelcontextprotocol/client';
+import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { type NextRequest, NextResponse } from 'next/server';
 
@@ -11,9 +12,10 @@ import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import { serverDB } from '@/database/server';
 import { appEnv } from '@/envs/app';
 import { LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
-import { assertOIDCUserActive } from '@/libs/oidc-provider/access-control';
+import { assertOIDCUserActive, isOIDCUserInactiveError } from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { assertConnectorMaintainable } from '@/server/routers/lambda/_helpers/connectorManagePolicy';
 import { resolveLinkIdentity } from '@/server/services/connector/identity';
 import {
   discoverConnectorAuthorizationServerMetadata,
@@ -104,14 +106,11 @@ const renderFailure = (error: string, cause?: unknown): NextResponse => {
   return renderResultPage({ error, success: false });
 };
 
-/** Workspace roles that may change a workspace's connectors (viewers are read-only). */
-const CONNECTOR_WRITE_ROLES: ReadonlySet<string> = new Set(['owner', 'admin', 'member']);
-
 /**
  * The LobeHub user finishing the authorization: the browser's session, or the
  * desktop app's access token, which it adds to the callback request because its
  * authorization window does not share the app's cookies. `null` when neither is
- * present or valid.
+ * present or valid; server-side failures while checking them still throw.
  */
 const resolveCallbackUserId = async (req: NextRequest): Promise<string | null> => {
   const accessToken = req.headers.get(LOBE_CHAT_OIDC_AUTH_HEADER);
@@ -125,6 +124,7 @@ const resolveCallbackUserId = async (req: NextRequest): Promise<string | null> =
       await assertOIDCUserActive(serverDB, userId);
       return userId;
     } catch (error) {
+      if (!(error instanceof TRPCError) && !isOIDCUserInactiveError(error)) throw error;
       log('access token rejected: %O', error);
       return null;
     }
@@ -137,11 +137,14 @@ const resolveCallbackUserId = async (req: NextRequest): Promise<string | null> =
   return session?.user?.id ?? null;
 };
 
-/** Whether the user may still change connectors in the workspace the flow started in. */
-const canWriteConnectorScope = async (userId: string, workspaceId?: string | null) => {
-  if (!workspaceId) return true;
+/**
+ * The user's current role in the workspace the flow started in: `undefined` for
+ * a personal flow, `null` when they are no longer a member.
+ */
+const resolveWorkspaceRole = async (userId: string, workspaceId?: string | null) => {
+  if (!workspaceId) return undefined;
   const member = await new WorkspaceMemberModel(serverDB, userId).getMember(workspaceId, userId);
-  return !!member?.role && CONNECTOR_WRITE_ROLES.has(member.role);
+  return member?.role ?? null;
 };
 
 const connectorOAuthCallback = async (req: NextRequest) => {
@@ -181,9 +184,8 @@ const connectorOAuthCallback = async (req: NextRequest) => {
       );
     }
     // Membership can change between starting the authorization and finishing it.
-    if (!(await canWriteConnectorScope(userId, payload.workspaceId))) {
-      return renderFailure('workspace_forbidden');
-    }
+    const workspaceRole = await resolveWorkspaceRole(userId, payload.workspaceId);
+    if (workspaceRole === null) return renderFailure('workspace_forbidden');
 
     const gateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();
     // Same scope the connector was created in; otherwise a workspace connector
@@ -198,6 +200,16 @@ const connectorOAuthCallback = async (req: NextRequest) => {
     const connector = await connectorModel.findById(payload.connectorId);
     if (!connector) {
       return renderFailure('connector_not_found');
+    }
+    // So can the workspace's connector policy: apply it as it stands now, as `startOAuth` did.
+    try {
+      await assertConnectorMaintainable(
+        { serverDB, userId, workspaceId: payload.workspaceId, workspaceRole },
+        connector,
+      );
+    } catch (error) {
+      if (error instanceof TRPCError) return renderFailure('workspace_forbidden');
+      throw error;
     }
 
     const oidc = connector.oidcConfig;

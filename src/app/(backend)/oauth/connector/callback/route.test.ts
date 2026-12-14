@@ -1,6 +1,7 @@
 import { runInNewContext } from 'node:vm';
 
 import { IssuerMismatchError } from '@modelcontextprotocol/client';
+import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConnectorModel } from '@/database/models/connector';
@@ -56,15 +57,26 @@ vi.mock('@/server/services/connector/tokens', () => ({
     .fn()
     .mockReturnValue({ credentials: { accessToken: 'tok', type: 'oauth2' }, tokenExpiresAt: null }),
 }));
-const { mockAssertActive, mockGetMember, mockGetSession, mockValidateJWT } = vi.hoisted(() => ({
-  mockAssertActive: vi.fn(),
-  mockGetMember: vi.fn(),
-  mockGetSession: vi.fn(),
-  mockValidateJWT: vi.fn(),
-}));
+const { InactiveError, mockAssertActive, mockGetMember, mockGetSession, mockMemberManage } =
+  vi.hoisted(() => ({
+    InactiveError: class extends Error {},
+    mockAssertActive: vi.fn(),
+    mockGetMember: vi.fn(),
+    mockGetSession: vi.fn(),
+    mockMemberManage: vi.fn(),
+  }));
+const mockValidateJWT = vi.hoisted(() => vi.fn());
 vi.mock('@/auth', () => ({ auth: { api: { getSession: mockGetSession } } }));
 vi.mock('@/libs/oidc-provider/jwt', () => ({ validateOIDCJWT: mockValidateJWT }));
-vi.mock('@/libs/oidc-provider/access-control', () => ({ assertOIDCUserActive: mockAssertActive }));
+vi.mock('@/libs/oidc-provider/access-control', () => ({
+  assertOIDCUserActive: mockAssertActive,
+  isOIDCUserInactiveError: (error: unknown) => error instanceof InactiveError,
+}));
+vi.mock('@/database/models/workspace', () => ({
+  WorkspaceModel: vi.fn(function () {
+    return { getConnectorMemberManage: mockMemberManage };
+  }),
+}));
 vi.mock('@/database/models/workspaceMember', () => ({
   WorkspaceMemberModel: vi.fn(function () {
     return { getMember: mockGetMember };
@@ -130,6 +142,7 @@ beforeEach(() => {
   mockExchange.mockResolvedValue({ tokens: { access_token: 'tok' } });
   mockGetSession.mockResolvedValue({ user: { id: 'u1' } });
   mockGetMember.mockResolvedValue({ role: 'member' });
+  mockMemberManage.mockResolvedValue('all_members');
   mockAssertActive.mockResolvedValue(undefined);
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -184,7 +197,10 @@ describe('connector OAuth callback account check', () => {
   });
 
   it.each([
-    ['an invalid access token', () => mockValidateJWT.mockRejectedValue(new Error('bad token'))],
+    [
+      'an invalid access token',
+      () => mockValidateJWT.mockRejectedValue(new TRPCError({ code: 'UNAUTHORIZED' })),
+    ],
     [
       'a purpose-scoped access token',
       () => mockValidateJWT.mockResolvedValue({ tokenData: { purpose: 'run' }, userId: 'u1' }),
@@ -193,7 +209,7 @@ describe('connector OAuth callback account check', () => {
       'an access token of a banned user',
       () => {
         mockValidateJWT.mockResolvedValue({ tokenData: {}, userId: 'u1' });
-        mockAssertActive.mockRejectedValue(new Error('inactive'));
+        mockAssertActive.mockRejectedValue(new InactiveError('inactive'));
       },
     ],
   ])('does not fall back to the session for %s', async (_name, arrange) => {
@@ -206,9 +222,19 @@ describe('connector OAuth callback account check', () => {
     expectNothingStored();
   });
 
-  it.each([null, { role: 'viewer' }])(
-    'refuses a workspace authorization once the user may no longer edit it (%o)',
-    async (member) => {
+  it('reports a server failure while checking the access token instead of asking to sign in', async () => {
+    mockValidateJWT.mockRejectedValue(new Error('jwks unavailable'));
+
+    const body = await (await GET(makeReq(undefined, { 'Oidc-Auth': 'token' }))).text();
+
+    expect(body).toContain('jwks unavailable');
+    expect(body).not.toContain('Sign in to LobeHub');
+    expect(mockGetSession).not.toHaveBeenCalled();
+    expectNothingStored();
+  });
+
+  describe('in a workspace', () => {
+    beforeEach(() => {
       mockConsume.mockResolvedValue({
         authorizationServerUrl: 'https://as',
         codeVerifier: 'v',
@@ -216,15 +242,35 @@ describe('connector OAuth callback account check', () => {
         lobeUserId: 'u1',
         workspaceId: 'ws1',
       });
+    });
+
+    it.each([
+      ['no longer a member', null, 'all_members'],
+      ['now a viewer', { role: 'viewer' }, 'all_members'],
+      ['a member after connectors became admins-only', { role: 'member' }, 'admins_only'],
+    ])('refuses to store the authorization for a user %s', async (_name, member, manage) => {
       mockGetMember.mockResolvedValue(member);
+      mockMemberManage.mockResolvedValue(manage);
 
       const body = await (await GET(makeReq())).text();
 
       expect(body).toContain('workspace_forbidden');
       expect(mockGetMember).toHaveBeenCalledWith('ws1', 'u1');
       expectNothingStored();
-    },
-  );
+    });
+
+    it.each([
+      [{ role: 'member' }, 'all_members'],
+      [{ role: 'admin' }, 'admins_only'],
+    ])('stores it for %o while connectors are %s', async (member, manage) => {
+      mockGetMember.mockResolvedValue(member);
+      mockMemberManage.mockResolvedValue(manage);
+
+      const body = await (await GET(makeReq())).text();
+
+      expect(body).toContain('"success":true');
+    });
+  });
 });
 
 describe('connector OAuth callback', () => {

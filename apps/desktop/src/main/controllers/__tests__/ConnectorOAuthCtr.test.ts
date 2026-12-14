@@ -133,37 +133,80 @@ describe('ConnectorOAuthCtr', () => {
     expect(parent.listenerCount('closed')).toBe(0);
   });
 
-  it('sends the access token to the callback only, so the server knows who finishes it', async () => {
-    void controller.authorize(params);
-    await Promise.resolve();
-    const [listener] = vi.mocked(popup.webContents.session.webRequest.onBeforeSendHeaders).mock
-      .calls[0] as unknown as [
-      (
-        details: { requestHeaders: Record<string, string>; url: string },
-        callback: (response: { requestHeaders: Record<string, string> }) => void,
-      ) => void,
-    ];
-    const headersFor = (url: string) =>
-      new Promise<Record<string, string>>((resolve) => {
-        listener({ requestHeaders: { Accept: 'text/html' }, url }, ({ requestHeaders }) =>
-          resolve(requestHeaders),
-        );
-      });
-
-    await expect(headersFor(`${callback}?code=code&state=expected-state`)).resolves.toEqual({
-      'Accept': 'text/html',
-      'Oidc-Auth': 'desktop-token',
+  type HeadersListener = (
+    details: { requestHeaders: Record<string, string>; url: string },
+    callback: (response: { requestHeaders: Record<string, string> }) => void,
+  ) => void;
+  const lastHeadersListener = (window: ReturnType<typeof makePopup>) =>
+    vi
+      .mocked(window.webContents.session.webRequest.onBeforeSendHeaders)
+      .mock.calls.at(-1)![0] as unknown as HeadersListener;
+  const headersFor = (listener: HeadersListener, url: string) =>
+    new Promise<Record<string, string>>((resolve) => {
+      listener({ requestHeaders: { Accept: 'text/html' }, url }, ({ requestHeaders }) =>
+        resolve(requestHeaders),
+      );
     });
+  const withToken = { 'Accept': 'text/html', 'Oidc-Auth': 'desktop-token' };
+  const withoutToken = { Accept: 'text/html' };
+
+  it('sends the access token to the callback only, so the server knows who finishes it', async () => {
+    const result = controller.authorize(params);
+    await Promise.resolve();
+    const listener = lastHeadersListener(popup);
+
+    await expect(
+      headersFor(listener, `${callback}?code=code&state=expected-state`),
+    ).resolves.toEqual(withToken);
     for (const url of [
       authorizationUrl,
       'https://server.example/oauth/connector/other',
       'https://evil.example/oauth/connector/callback?state=expected-state',
       'not a url',
     ]) {
-      await expect(headersFor(url)).resolves.toEqual({ Accept: 'text/html' });
+      await expect(headersFor(listener, url)).resolves.toEqual(withoutToken);
     }
     accessToken = null;
-    await expect(headersFor(callback)).resolves.toEqual({ Accept: 'text/html' });
+    await expect(headersFor(listener, callback)).resolves.toEqual(withoutToken);
+
+    accessToken = 'desktop-token';
+    send();
+    await expect(result).resolves.toBe('success');
+    await expect(headersFor(listener, callback)).resolves.toEqual(withoutToken);
+  });
+
+  it('keeps sending the token to an earlier window while a later one is open', async () => {
+    const first = controller.authorize(params);
+    await Promise.resolve();
+
+    const second = makePopup();
+    vi.mocked(BrowserWindow).mockImplementation(function () {
+      return second as unknown as BrowserWindow;
+    });
+    remoteUrl = 'https://other.example';
+    const otherCallback = 'https://other.example/oauth/connector/callback';
+    const url = new URL(authorizationUrl);
+    url.searchParams.set('redirect_uri', otherCallback);
+    const later = controller.authorize({
+      ...params,
+      authorizationUrl: url.href,
+      requestId: 'attempt-2',
+    });
+    await Promise.resolve();
+    // Both windows share one partition, so the listener registered last serves both.
+    const listener = lastHeadersListener(second);
+
+    await expect(headersFor(listener, callback)).resolves.toEqual(withToken);
+    await expect(headersFor(listener, otherCallback)).resolves.toEqual(withToken);
+
+    controller.cancel({ requestId: params.requestId });
+    await expect(first).resolves.toBe('dismissed');
+    await expect(headersFor(listener, callback)).resolves.toEqual(withoutToken);
+    await expect(headersFor(listener, otherCallback)).resolves.toEqual(withToken);
+
+    controller.cancel({ requestId: 'attempt-2' });
+    await expect(later).resolves.toBe('dismissed');
+    await expect(headersFor(listener, otherCallback)).resolves.toEqual(withoutToken);
   });
 
   it.each([
