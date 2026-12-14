@@ -181,6 +181,9 @@ jobs:
       - name: Verify standalone workspace manifests
         run: node --test .github/scripts/standalone-workspaces.test.mjs
 
+      - name: Verify PR branch metadata handling in workflows
+        run: node --test .github/scripts/workflow-pr-metadata.test.mjs
+
       - name: Install CLI deps
         run: pnpm install
         working-directory: apps/cli
