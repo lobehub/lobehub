@@ -17,6 +17,7 @@ import type {
 import {
   DEFAULT_DOCS_PAGE_SECTION_VIEW,
   DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS,
+  DEFAULT_SIDEBAR_PROJECT_PAGE_SIZE,
   INITIAL_STATUS,
   MODEL_DETAIL_PANEL_EXPANDABLE_KEYS,
   WORKSPACE_OVERRIDABLE_FIELDS,
@@ -153,6 +154,8 @@ const agentPageSize = (s: GlobalState): number => s.status.agentPageSize || 5;
 const privateAgentPageSize = (s: GlobalState): number => s.status.privateAgentPageSize || 5;
 
 const recentPageSize = (s: GlobalState): number => s.status.recentPageSize || 5;
+const sidebarProjectPageSize = (s: GlobalState): number =>
+  s.status.sidebarProjectPageSize || DEFAULT_SIDEBAR_PROJECT_PAGE_SIZE;
 
 const pagePageSize = (s: GlobalState): number => s.status.pagePageSize || 20;
 const taskListViewOptions = (s: GlobalState) =>
@@ -780,6 +783,7 @@ export const systemStatusSelectors = {
   taskListViewOptions,
   teamBoardAttentionCollapsed,
   sidebarExpandedKeys,
+  sidebarProjectPageSize,
   agentSidebarSections,
   projectOnboardingDismissed,
   projectSidebarSections,
