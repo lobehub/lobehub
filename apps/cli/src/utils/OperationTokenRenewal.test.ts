@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
 
-import { createCodexJwtFile } from '@lobechat/heterogeneous-agents/spawn';
+import { createRunJwtFile } from '@lobechat/heterogeneous-agents/spawn';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { hydrateJwtFromFile } from '../auth/envJwt';
 import { createOperationTokenRenewal } from './OperationTokenRenewal';
 
 vi.mock('./logger', () => ({ log: { warn: vi.fn() } }));
@@ -60,10 +61,11 @@ describe('createOperationTokenRenewal', () => {
     renewal.stop();
   });
 
-  it('hands the renewed token to a running Codex agent through its JWT file', async () => {
-    process.env.LOBEHUB_JWT = operationToken(NOW + 4 * HOUR);
+  it('hands the renewed token to any running heterogeneous agent through its JWT file', async () => {
+    const initial = operationToken(NOW + 4 * HOUR);
+    process.env.LOBEHUB_JWT = initial;
     const next = operationToken(NOW + 7 * HOUR);
-    const jwtFile = await createCodexJwtFile(process.env.LOBEHUB_JWT);
+    const jwtFile = await createRunJwtFile(initial);
     const renew = vi.fn().mockResolvedValueOnce({ jwt: next });
 
     const renewal = createOperationTokenRenewal({ operationId: 'op-1', renew });
@@ -72,6 +74,15 @@ describe('createOperationTokenRenewal', () => {
       expect(renew).toHaveBeenCalledWith('op-1');
       // The rewrite is real file I/O that fake timers do not settle.
       await vi.waitFor(async () => expect(await readFile(jwtFile.path, 'utf8')).toBe(next));
+
+      // A nested `lh` inside a long-running agent shell inherits both the stale
+      // spawned LOBEHUB_JWT and LOBEHUB_JWT_FILE; hydration must pick up the renewal.
+      const nestedCliEnv: NodeJS.ProcessEnv = {
+        LOBEHUB_JWT: initial,
+        LOBEHUB_JWT_FILE: jwtFile.path,
+      };
+      hydrateJwtFromFile(nestedCliEnv);
+      expect(nestedCliEnv.LOBEHUB_JWT).toBe(next);
     } finally {
       renewal.stop();
       await jwtFile.cleanup();

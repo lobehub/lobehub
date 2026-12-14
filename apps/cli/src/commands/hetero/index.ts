@@ -37,6 +37,7 @@ import {
 import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
+import { JWT_FILE_ENV } from '../../auth/envJwt';
 import { cliVersion } from '../../pkg';
 import type { CoalescingBatchIngester } from '../../utils/CoalescingBatchIngester';
 import { withHeteroSteer } from '../../utils/heteroSteer';
@@ -399,6 +400,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
             (await getTrpcClient()).aiAgent.refreshHeteroOperationToken.mutate({ operationId: id }),
         })
       : undefined;
+  // If an operation token arrived via LOBEHUB_JWT_FILE (already hydrated into
+  // LOBEHUB_JWT at startup), drop the inherited file pointer so spawned agents
+  // receive a per-run file tracked by `refreshRunJwtFiles`.
+  if (operationTokenRenewal?.active) delete process.env[JWT_FILE_ENV];
 
   // DSH (an `acp`-profile runtime, no CLI descriptor) keeps the CLI agents' surface and
   // identity echo, but drives its ACP session directly on the validated `dsh` + its PATH.

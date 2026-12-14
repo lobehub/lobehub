@@ -1,5 +1,9 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refreshRunJwtFiles } from '../../../spawn/runJwtFile';
 import { createPiRpcAgentHandle, toPiRpcPrompt } from './agentHandle';
 import type { PiRpcEvent } from './protocol';
 
@@ -234,5 +238,51 @@ describe('createPiRpcAgentHandle', () => {
     expect(mocks.abort).toHaveBeenCalled();
     await emit({ type: 'agent_settled' });
     await handle.exit;
+  });
+
+  it('gives Pi RPC a renewable 0600 JWT file and removes it on exit or startup failure', async () => {
+    mocks.start.mockResolvedValue(undefined);
+    mocks.command.mockImplementation((command: { type: string }) =>
+      Promise.resolve({ success: true, type: 'response', command: command.type }),
+    );
+    mocks.close.mockResolvedValue(undefined);
+
+    const handle = await createPiRpcAgentHandle({
+      args: [],
+      commandPath: 'pi',
+      cwd: '/workspace',
+      env: { LOBEHUB_JWT: 'pi-initial-jwt' },
+      operationId: 'op-pi-jwt',
+      prompt: { text: 'hello' },
+    });
+
+    const jwtPath = mocks.clientInstances.at(-1)!.options.env.LOBEHUB_JWT_FILE as string;
+    expect(jwtPath).toBeDefined();
+    expect(readFileSync(jwtPath, 'utf8')).toBe('pi-initial-jwt');
+    if (process.platform !== 'win32') {
+      expect(statSync(jwtPath).mode & 0o777).toBe(0o600);
+    }
+
+    await refreshRunJwtFiles('pi-renewed-jwt');
+    expect(readFileSync(jwtPath, 'utf8')).toBe('pi-renewed-jwt');
+
+    await emit({ type: 'agent_settled' });
+    await handle.exit;
+    await vi.waitFor(() => expect(existsSync(path.dirname(jwtPath))).toBe(false));
+
+    mocks.start.mockRejectedValue(new Error('pi handshake failed'));
+    await expect(
+      createPiRpcAgentHandle({
+        args: [],
+        commandPath: 'pi',
+        cwd: '/workspace',
+        env: { LOBEHUB_JWT: 'pi-fail-jwt' },
+        operationId: 'op-pi-fail',
+        prompt: { text: 'hello' },
+      }),
+    ).rejects.toThrow(/handshake/);
+    const failedJwtPath = mocks.clientInstances.at(-1)!.options.env.LOBEHUB_JWT_FILE as string;
+    expect(failedJwtPath).toBeDefined();
+    expect(existsSync(path.dirname(failedJwtPath))).toBe(false);
   });
 });
