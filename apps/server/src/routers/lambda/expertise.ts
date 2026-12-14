@@ -1,4 +1,8 @@
-import { EXPERTISE_ENFORCEMENTS, EXPERTISE_RULE_DIRECTIONS } from '@lobechat/types';
+import {
+  EXPERTISE_ENFORCEMENTS,
+  EXPERTISE_RULE_DIRECTIONS,
+  type ExpertiseHistoryTopicsPage,
+} from '@lobechat/types';
 import { z } from 'zod';
 
 import {
@@ -490,7 +494,7 @@ export const expertiseRouter = router({
         search: z.string().max(200).optional(),
       }),
     )
-    .query(async ({ ctx, input }) =>
+    .query(async ({ ctx, input }): Promise<ExpertiseHistoryTopicsPage> =>
       ctx.expertiseIngestionService.listHistoricalTopicSummaries(input.agentId, {
         cursor: input.cursor
           ? {

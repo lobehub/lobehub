@@ -1,4 +1,9 @@
 import { expertiseRuns, messages, topics } from '@lobechat/database/schemas';
+import type {
+  ExpertiseHistoryTopicItem,
+  ExpertiseHistoryTopicsPage,
+  ExpertiseIngestHistoryOptions,
+} from '@lobechat/types';
 import {
   and,
   asc,
@@ -33,18 +38,8 @@ export interface HistoricalTopicCursor {
   topicId: string;
 }
 
-export interface HistoricalTopicSummary {
-  lastActivityAt: Date;
-  messageCount: number;
-  reviewed: boolean;
-  title: string | null;
-  topicId: string;
-}
-
-export interface HistoricalTopicSelectionOptions {
-  limit?: number;
-  topicIds?: string[];
-}
+export type HistoricalTopicSummary = ExpertiseHistoryTopicItem;
+export type HistoricalTopicSelectionOptions = ExpertiseIngestHistoryOptions;
 
 const escapeLike = (value: string) => value.replaceAll(/[\\%_]/g, '\\$&');
 
@@ -158,10 +153,7 @@ export const listHistoricalTopicSummaries = async (
   scope: HistoricalTopicScope,
   agentId: string,
   options: { cursor?: HistoricalTopicCursor; limit?: number; search?: string } = {},
-): Promise<{
-  items: HistoricalTopicSummary[];
-  nextCursor?: { lastActivityAt: string; topicId: string };
-}> => {
+): Promise<ExpertiseHistoryTopicsPage> => {
   const pageSize = Math.min(Math.max(options.limit ?? 30, 1), 100);
   const candidates = historicalTopicCandidates(db, scope, agentId);
   const scopeWhere = messageScopeWhere(scope);

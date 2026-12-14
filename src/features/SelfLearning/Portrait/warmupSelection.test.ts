@@ -5,6 +5,7 @@ import {
   getInitialWarmupMode,
   getVisiblePresetCounts,
   LARGE_HISTORY_THRESHOLD,
+  mergeHistoryTopicPages,
   resolveWarmupRequest,
   shouldUseTrialPrimaryAction,
   toggleSelectedTopicId,
@@ -58,5 +59,60 @@ describe('warmupSelection', () => {
     const removed = toggleSelectedTopicId(capped.next, 't-1', 2);
     expect(removed.capped).toBe(false);
     expect([...removed.next]).toEqual(['t-2']);
+  });
+
+  it('preserves first-page cursor for empty search until extra pages are loaded and guards missing items', () => {
+    const t1 = {
+      lastActivityAt: new Date('2026-01-02T00:00:00Z'),
+      messageCount: 3,
+      reviewed: false,
+      title: 'First',
+      topicId: 't-1',
+    };
+    const t2 = {
+      lastActivityAt: new Date('2026-01-01T00:00:00Z'),
+      messageCount: 2,
+      reviewed: true,
+      title: 'Second',
+      topicId: 't-2',
+    };
+    const cursor1 = { lastActivityAt: '2026-01-02T00:00:00.000Z', topicId: 't-1' };
+    const cursor2 = { lastActivityAt: '2026-01-01T00:00:00.000Z', topicId: 't-2' };
+
+    // Initial unfiltered load (query === '') must keep firstPage.nextCursor when extraPages is null.
+    expect(mergeHistoryTopicPages({ items: [t1], nextCursor: cursor1 }, null, '')).toEqual({
+      items: [t1],
+      nextCursor: cursor1,
+    });
+
+    // Once extra pages load for the same query, append them and advance the cursor.
+    expect(
+      mergeHistoryTopicPages(
+        { items: [t1], nextCursor: cursor1 },
+        { items: [t2], nextCursor: cursor2, query: '' },
+        '',
+      ),
+    ).toEqual({
+      items: [t1, t2],
+      nextCursor: cursor2,
+    });
+
+    // When the search query changes, ignore stale extraPages and fall back to the new first page.
+    expect(
+      mergeHistoryTopicPages(
+        { items: [t1], nextCursor: cursor1 },
+        { items: [t2], nextCursor: undefined, query: '' },
+        'design',
+      ),
+    ).toEqual({
+      items: [t1],
+      nextCursor: cursor1,
+    });
+
+    // Guard against a server payload omitting `items`.
+    expect(mergeHistoryTopicPages({}, null, '')).toEqual({
+      items: [],
+      nextCursor: undefined,
+    });
   });
 });

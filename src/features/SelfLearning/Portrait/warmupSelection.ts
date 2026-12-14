@@ -1,4 +1,9 @@
-import type { IngestHistoryOptions } from '@/services/expertise';
+import type {
+  HistoryTopicItem,
+  HistoryTopicsCursor,
+  HistoryTopicsPage,
+  IngestHistoryOptions,
+} from '@/services/expertise';
 
 /** Above this count, the card defaults to a bounded trial run instead of ingesting everything at once. */
 export const LARGE_HISTORY_THRESHOLD = 50;
@@ -49,4 +54,25 @@ export const toggleSelectedTopicId = (
   }
   next.add(topicId);
   return { capped: false, next };
+};
+
+export interface HistoryTopicExtraPages {
+  items: HistoryTopicItem[];
+  nextCursor?: HistoryTopicsCursor;
+  query: string;
+}
+
+export const mergeHistoryTopicPages = (
+  firstPage: Partial<HistoryTopicsPage> | undefined,
+  extraPages: HistoryTopicExtraPages | null,
+  query: string,
+): { items: HistoryTopicItem[]; nextCursor?: HistoryTopicsCursor } => {
+  const firstItems = firstPage?.items ?? [];
+  if (!firstPage) return { items: [], nextCursor: undefined };
+
+  const hasExtraForQuery = extraPages !== null && extraPages.query === query;
+  return {
+    items: hasExtraForQuery ? [...firstItems, ...extraPages.items] : firstItems,
+    nextCursor: hasExtraForQuery ? extraPages.nextCursor : firstPage.nextCursor,
+  };
 };

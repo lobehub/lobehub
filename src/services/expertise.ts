@@ -1,3 +1,10 @@
+import type {
+  ExpertiseHistoryTopicItem,
+  ExpertiseHistoryTopicsCursor,
+  ExpertiseHistoryTopicsPage,
+  ExpertiseIngestHistoryOptions,
+} from '@lobechat/types';
+
 import { lambdaClient, withLlmRelay } from '@/libs/trpc/client';
 import { oneShotRelay, type OneShotRelayHandle } from '@/services/llmRelay';
 import { useUserStore } from '@/store/user';
@@ -51,15 +58,10 @@ export type UpdateRuleInput = Omit<
   'lessonId'
 >;
 
-export type HistoryTopicsPage = Awaited<
-  ReturnType<typeof lambdaClient.expertise.listHistoryTopics.query>
->;
-export type HistoryTopicItem = HistoryTopicsPage['items'][number];
-export type HistoryTopicsCursor = NonNullable<HistoryTopicsPage['nextCursor']>;
-export type IngestHistoryOptions = {
-  limit?: number;
-  topicIds?: string[];
-};
+export type HistoryTopicsPage = ExpertiseHistoryTopicsPage;
+export type HistoryTopicItem = ExpertiseHistoryTopicItem;
+export type HistoryTopicsCursor = ExpertiseHistoryTopicsCursor;
+export type IngestHistoryOptions = ExpertiseIngestHistoryOptions;
 
 class ExpertiseService {
   listByAgent = async (agentId: string) => lambdaClient.expertise.listByAgent.query({ agentId });
@@ -152,7 +154,7 @@ class ExpertiseService {
     cursor?: HistoryTopicsCursor;
     limit?: number;
     search?: string;
-  }) => lambdaClient.expertise.listHistoryTopics.query(params);
+  }): Promise<HistoryTopicsPage> => lambdaClient.expertise.listHistoryTopics.query(params);
 
   ingestHistory = async (agentId: string, options?: IngestHistoryOptions) =>
     lambdaClient.expertise.ingestHistory.mutate({ agentId, ...options });

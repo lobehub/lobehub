@@ -25,17 +25,14 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useClientDataSWR } from '@/libs/swr';
-import {
-  expertiseService,
-  type HistoryTopicItem,
-  type HistoryTopicsCursor,
-  type IngestHistoryOptions,
-} from '@/services/expertise';
+import { expertiseService, type IngestHistoryOptions } from '@/services/expertise';
 
 import {
   getInitialWarmupMode,
   getVisiblePresetCounts,
+  type HistoryTopicExtraPages,
   MAX_MANUAL_WARMUP_TOPICS,
+  mergeHistoryTopicPages,
   resolveWarmupRequest,
   toggleSelectedTopicId,
   type WarmupSelectionMode,
@@ -162,22 +159,13 @@ const WarmupTopicPickerContent = ({
     { revalidateOnFocus: false },
   );
 
-  // Additional pages loaded via "Load more" are scoped to the query string they were fetched for.
-  const [extraState, setExtraState] = useState<{
-    items: HistoryTopicItem[];
-    nextCursor?: HistoryTopicsCursor;
-    query: string;
-  }>({ items: [], query: '' });
+  // Additional pages loaded via "Load more" stay null until fetched so the initial empty
+  // search query keeps the first page's cursor.
+  const [extraState, setExtraState] = useState<HistoryTopicExtraPages | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const extraMatchesQuery = extraState.query === debouncedSearch;
-  const items = firstPage
-    ? extraMatchesQuery
-      ? [...firstPage.items, ...extraState.items]
-      : firstPage.items
-    : [];
-  const nextCursor = extraMatchesQuery ? extraState.nextCursor : firstPage?.nextCursor;
+  const { items, nextCursor } = mergeHistoryTopicPages(firstPage, extraState, debouncedSearch);
 
   const loadMore = async () => {
     if (!nextCursor || loadingMore) return;
@@ -190,9 +178,10 @@ const WarmupTopicPickerContent = ({
         limit: PAGE_SIZE,
         search: query || undefined,
       });
+      const pageItems = page?.items ?? [];
       setExtraState((prev) => ({
-        items: prev.query === query ? [...prev.items, ...page.items] : page.items,
-        nextCursor: page.nextCursor,
+        items: prev?.query === query ? [...prev.items, ...pageItems] : pageItems,
+        nextCursor: page?.nextCursor,
         query,
       }));
     } catch {
