@@ -1,6 +1,6 @@
 import type { AgentAccountContextItem } from '@lobechat/types';
 
-export const AgentEmailIdentifier = 'lobe-agent-email';
+export const AgentEmailIdentifier = 'builtin-agent-mail';
 
 /**
  * The mail tool's surface, in mail terms: mailboxes, messages, threads.
