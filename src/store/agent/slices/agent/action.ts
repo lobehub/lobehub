@@ -944,13 +944,10 @@ export class AgentSliceActionImpl {
         if (options?.showErrorMessage !== false) {
           toast.error(t('saveAgentConfigFail', { ns: 'common' }));
         }
-        // Roll back only agencyConfig patches: those are discrete picks the
-        // server actively validates (e.g. a workspace agent binding a
-        // non-workspace device is rejected), so keeping the optimistic value
-        // just shows a selection that never persisted. Other config fields keep
-        // the optimistic value on purpose — refetching would clobber in-flight
-        // form edits on a transient failure (see #16337).
-        if (data.agencyConfig) await this.#get().internal_refreshAgentConfig(id, undefined, scope);
+        // Roll back discrete device and credential selections. Refetching for
+        // ordinary form edits could clobber in-flight changes (see #16337).
+        if (data.agencyConfig || data.chatConfig?.disabledCredentialKeys)
+          await this.#get().internal_refreshAgentConfig(id, undefined, scope);
       }
       if (options?.rethrow) throw error;
     }

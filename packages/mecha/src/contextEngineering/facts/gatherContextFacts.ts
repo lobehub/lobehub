@@ -37,7 +37,7 @@ import {
   type WorkspaceContext,
 } from '@lobechat/context-engine';
 import { credentialDiscoveryPrompt } from '@lobechat/prompts';
-import { agentDisplayName } from '@lobechat/types';
+import { agentDisplayName, filterEnabledCredentials } from '@lobechat/types';
 import debug from 'debug';
 import pMap from 'p-map';
 
@@ -329,8 +329,15 @@ const gatherCredentials = async (request: ContextFactRequest, providers: Context
   if (!enabled && !discoverable) return undefined;
 
   return attempt('credentials', async () => {
-    const credentials = await listCredentials({ workspaceId: request.workspaceId });
-    if (!credentials) return undefined;
+    const scoped = await listCredentials({ workspaceId: request.workspaceId });
+    if (!scoped) return undefined;
+    const credentials = filterEnabledCredentials(
+      scoped,
+      request.agent.chatConfig?.disabledCredentialKeys,
+    );
+
+    if (scoped.length && !credentials.length)
+      return { list: enabled ? 'No credentials are enabled for this agent.' : '' };
 
     // Discovery stays anchored across activation. Decorate only this run's copy,
     // never the shared manifest. Only the activated tool receives credential keys.

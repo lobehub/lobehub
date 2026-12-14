@@ -127,6 +127,38 @@ describe('gatherContextFacts', () => {
   });
 
   describe('credentials and Composio', () => {
+    it('limits discovery and activation to this agent without changing the shared vault', async () => {
+      const vault = [
+        { description: 'Deploy staging', key: 'infra', name: 'Infra CLI', type: 'kv-env' as const },
+        { key: 'ledger', name: 'Reports', type: 'file' as const },
+      ];
+      const gather = (disabledCredentialKeys?: string[]) =>
+        gatherContextFacts(
+          request({
+            agent: { chatConfig: { disabledCredentialKeys } },
+            enabledToolIds: ['lobe-creds'],
+            toolDiscoveryConfig: discovery('lobe-creds'),
+          }),
+          { listCredentials: async () => vault },
+        );
+
+      const one = await gather(['infra']);
+      expect(one.toolDiscoveryConfig?.availableTools?.[0].description).toContain('Reports');
+      expect(one.variables.CREDS_LIST).toContain('ledger');
+      expect(JSON.stringify(one)).not.toMatch(/infra|Infra CLI|Deploy staging/);
+      const none = await gather(['infra', 'ledger']);
+      expect(none.variables.CREDS_LIST).toBe('No credentials are enabled for this agent.');
+      expect(none.toolDiscoveryConfig?.availableTools?.[0].description).not.toContain('Reports');
+      for (const keys of [undefined, [], ['retired']]) {
+        const all = await gather(keys);
+        expect(all.toolDiscoveryConfig?.availableTools?.[0].description).toContain(
+          'Deploy staging',
+        );
+        expect(all.variables.CREDS_LIST).toContain('infra');
+        expect(all.variables.CREDS_LIST).toContain('ledger');
+      }
+    });
+
     it('previews names and usage notes before activation, then supplies keys only to the enabled tool', async () => {
       const toolDiscoveryConfig = discovery('lobe-creds');
       const listCredentials = vi.fn(async () => [
