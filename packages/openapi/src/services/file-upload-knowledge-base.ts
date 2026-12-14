@@ -1,3 +1,5 @@
+import { TRPCError } from '@trpc/server';
+
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import type { LobeChatDatabase } from '@/database/type';
 import { assertKnowledgeBaseBrowsable } from '@/server/services/knowledgeBaseAccess';
@@ -30,7 +32,11 @@ export const assertKnowledgeBaseAcceptsUpload = async (
       visibility: knowledgeBase.visibility ?? null,
       workspaceId: knowledgeBase.workspaceId ?? null,
     });
-  } catch {
-    throw namedError('AuthorizationError', '无权向该知识库添加文件');
+  } catch (error) {
+    // Only a denial is the caller's fault; anything else (a failed lookup) must
+    // surface as a server error so the client can retry.
+    if (error instanceof TRPCError && (error.code === 'FORBIDDEN' || error.code === 'NOT_FOUND'))
+      throw namedError('AuthorizationError', '无权向该知识库添加文件');
+    throw error;
   }
 };

@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { assertKnowledgeBaseAcceptsUpload } from './file-upload-knowledge-base';
@@ -57,10 +58,19 @@ describe('assertKnowledgeBaseAcceptsUpload', () => {
   });
 
   it('refuses a library the caller cannot browse', async () => {
-    mocks.assertKnowledgeBaseBrowsable.mockRejectedValue(new Error('FORBIDDEN'));
+    mocks.assertKnowledgeBaseBrowsable.mockRejectedValue(new TRPCError({ code: 'FORBIDDEN' }));
 
     await expect(
       assertKnowledgeBaseAcceptsUpload(db, 'member-1', 'ws-1', { knowledgeBaseId: 'kb-1' }),
     ).rejects.toMatchObject({ name: 'AuthorizationError' });
+  });
+
+  it('lets an unexpected failure of the check through unchanged', async () => {
+    const failure = new Error('connection reset');
+    mocks.assertKnowledgeBaseBrowsable.mockRejectedValue(failure);
+
+    await expect(
+      assertKnowledgeBaseAcceptsUpload(db, 'member-1', 'ws-1', { knowledgeBaseId: 'kb-1' }),
+    ).rejects.toBe(failure);
   });
 });
