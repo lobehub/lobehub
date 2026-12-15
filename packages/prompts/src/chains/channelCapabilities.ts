@@ -60,6 +60,7 @@ export type ChannelCapabilityId =
   | 'readThread'
   | 'readExchange'
   | 'createThread'
+  | 'renameThread'
   | 'stopThread'
   | 'archiveThread'
   | 'steerThread'
@@ -200,6 +201,15 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
       'Open a Thread for one piece of work and start it, e.g. to split work so parts run in parallel, or because the person asks for one or it needs several rounds of discussion. Give a short title and a self-contained request. When you open one for the request you are answering, you answer there in a new run, so here say in one sentence that it continues in that Thread and stop.',
     native: ['createThread'],
     title: 'Open a Thread',
+  },
+  renameThread: {
+    cli: '`lh channel rename-thread [threadId] --title "<title>"` (omit `threadId` to rename the Thread you are answering in; add `--channel <channelId>` with your own login)',
+    cliCommands: ['channel rename-thread'],
+    group: 'threads',
+    guide: () =>
+      'Rename a Thread when the person asks for a clearer title, or when a Thread opened from a long message needs a short topic title. Omit threadId to rename the Thread you are answering in.',
+    native: ['renameThread'],
+    title: 'Rename a Thread',
   },
   stopThread: {
     group: 'threads',

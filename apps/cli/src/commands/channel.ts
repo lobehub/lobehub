@@ -26,6 +26,9 @@ const NO_RUN_THREAD =
 const NO_RUN_POST =
   'Posting needs a running Agent conversation: run it from an Agent run that answers in a Channel';
 
+const NO_RUN_RENAME_THREAD =
+  'No running Agent conversation to rename a Thread in: pass <threadId> and --channel <channelId> (from `lh channel list`) to rename a Thread as yourself';
+
 const NO_RUN_CHANNEL =
   'No running Agent conversation to read: pass --channel <channelId> (from `lh channel list`) to read a Channel as yourself';
 
@@ -236,6 +239,41 @@ export const registerChannelCommand = (program: Command) => {
         outputJson({ archived, channelId: options.channel, threadId });
       });
   }
+  channel
+    .command('rename-thread [threadId]')
+    .description(
+      'Rename a Thread in the current Channel (omit threadId to rename the Thread you are answering in), or pass --channel <channelId> with a threadId as yourself',
+    )
+    .requiredOption(
+      '-t, --title <title>',
+      'New short title for the Thread (at most 100 characters)',
+    )
+    .option(
+      '--channel <channelId>',
+      'Rename a Thread of this Channel as yourself (requires threadId)',
+    )
+    .option('--json', 'Print structured JSON')
+    .action(async (threadId: string | undefined, options: { channel?: string; title: string }) => {
+      if (options.channel) {
+        if (!threadId) throw new Error('Passing --channel requires a <threadId>');
+        const api = await getChannelUserApi();
+        const { data } = await api.renameThread.mutate({
+          channelId: options.channel,
+          threadId,
+          title: options.title,
+        });
+        outputJson({ channelId: options.channel, threadId: data.threadId, title: data.title });
+        return;
+      }
+      if (!inChannelRun()) throw new Error(NO_RUN_RENAME_THREAD);
+      const channel = await getChannelApi();
+      outputJson(
+        await channel.setThreadTitle.mutate({
+          threadId,
+          title: options.title,
+        }),
+      );
+    });
   channel
     .command('create-thread')
     .description(

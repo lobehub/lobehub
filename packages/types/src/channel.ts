@@ -567,6 +567,19 @@ export interface ChannelCreatedThread {
   title: string;
 }
 
+/** Renames an existing Thread in the current Channel. */
+export interface ChannelRenameThreadParams {
+  /** Thread to rename (from `listThreads`); omit to rename the Thread you are answering in. */
+  threadId?: string;
+  /** New short title for the Thread. */
+  title: string;
+}
+
+export interface ChannelRenamedThread {
+  threadId: string;
+  title: string;
+}
+
 export interface ChannelThreadPage {
   hasMore: boolean;
   /** Cursor for the next older page: the last threadId here. `null` when this is the last page. */

@@ -27,7 +27,9 @@ const {
   readMessages,
   readMessage,
   react,
+  renameThread,
   sendMessage,
+  setThreadTitle,
   unarchiveThread,
   output,
 } = vi.hoisted(() => ({
@@ -42,7 +44,9 @@ const {
   readMessages: vi.fn(),
   readMessage: vi.fn(),
   react: vi.fn(),
+  renameThread: vi.fn(),
   sendMessage: vi.fn(),
+  setThreadTitle: vi.fn(),
   unarchiveThread: vi.fn(),
   output: vi.fn(),
 }));
@@ -66,7 +70,9 @@ vi.mock('../api/client', () => ({
       readMessages: { query: readMessages },
       readMessage: { query: readMessage },
       react: { mutate: react },
+      renameThread: { mutate: renameThread },
       sendMessage: { mutate: sendMessage },
+      setThreadTitle: { mutate: setThreadTitle },
     },
   }),
 }));
@@ -635,5 +641,59 @@ describe('Channel CLI', () => {
       await run(['channel', 'unarchive-thread', 'cht_a', '--channel', 'chn_b']);
       expect(unarchiveThread).toHaveBeenCalledWith({ channelId: 'chn_b', threadId: 'cht_a' });
     });
+
+    it('renames a Thread with --channel and requires a threadId', async () => {
+      renameThread.mockResolvedValue({
+        data: { threadId: 'cht_a', title: 'Realtime Voice (LiveKit)' },
+        success: true,
+      });
+      await run([
+        'channel',
+        'rename-thread',
+        'cht_a',
+        '--channel',
+        'chn_b',
+        '--title',
+        'Realtime Voice (LiveKit)',
+        '--json',
+      ]);
+      expect(renameThread).toHaveBeenCalledWith({
+        channelId: 'chn_b',
+        threadId: 'cht_a',
+        title: 'Realtime Voice (LiveKit)',
+      });
+      expect(output).toHaveBeenLastCalledWith({
+        channelId: 'chn_b',
+        threadId: 'cht_a',
+        title: 'Realtime Voice (LiveKit)',
+      });
+      await expect(
+        run(['channel', 'rename-thread', '--channel', 'chn_b', '--title', 'Short']),
+      ).rejects.toThrow('--channel requires a <threadId>');
+    });
+
+    it('refuses rename-thread without --channel outside a Channel run', async () => {
+      await expect(run(['channel', 'rename-thread', '--title', 'Short'])).rejects.toThrow(
+        'pass <threadId> and --channel',
+      );
+    });
+  });
+
+  it('renames the current or a named Thread in a Channel run', async () => {
+    setThreadTitle.mockResolvedValue({ threadId: 'cht_cur', title: 'LiveKit Call' });
+    await run(['channel', 'rename-thread', '--title', 'LiveKit Call', '--json']);
+    expect(setThreadTitle).toHaveBeenLastCalledWith({
+      threadId: undefined,
+      title: 'LiveKit Call',
+    });
+    expect(output).toHaveBeenLastCalledWith({ threadId: 'cht_cur', title: 'LiveKit Call' });
+
+    setThreadTitle.mockResolvedValue({ threadId: 'cht_other', title: 'Other Topic' });
+    await run(['channel', 'rename-thread', 'cht_other', '-t', 'Other Topic', '--json']);
+    expect(setThreadTitle).toHaveBeenLastCalledWith({
+      threadId: 'cht_other',
+      title: 'Other Topic',
+    });
+    expect(output).toHaveBeenLastCalledWith({ threadId: 'cht_other', title: 'Other Topic' });
   });
 });
