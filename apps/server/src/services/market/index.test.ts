@@ -51,7 +51,12 @@ vi.mock('@lobehub/market-sdk', () => {
       plugins: {
         callCloudGateway: vi.fn(),
         createEvent: vi.fn(),
+        getCategories: vi.fn(),
+        getComments: vi.fn(),
+        getPluginDetail: vi.fn(),
+        getPluginList: vi.fn(),
         getPluginManifest: vi.fn(),
+        getRatingDistribution: vi.fn(),
         reportCall: vi.fn(),
         reportInstallation: vi.fn(),
         runBuildInTool: vi.fn(),
@@ -947,6 +952,64 @@ describe('MarketService', () => {
       expect(manifests).toEqual([]);
       expect(onError).toHaveBeenCalledTimes(1);
       expect(onError).toHaveBeenCalledWith(lookupError);
+    });
+  });
+
+  describe('MCP discovery', () => {
+    it('forwards search filters and caches the plugin list under the MCP tag', async () => {
+      const service = new MarketService();
+      const filters = { connectionType: 'stdio', q: 'notes', sort: 'stars' } as const;
+      const page = {
+        categories: [],
+        currentPage: 1,
+        items: [],
+        pageSize: 20,
+        totalCount: 0,
+        totalPages: 0,
+      };
+      vi.mocked(service.market.plugins.getPluginList).mockResolvedValue(page);
+
+      expect(await service.searchMcp(filters)).toEqual(page);
+      expect(service.market.plugins.getPluginList).toHaveBeenCalledWith(filters, {
+        next: { revalidate: CacheRevalidate.List, tags: [CacheTag.Discover, CacheTag.MCP] },
+      });
+    });
+
+    it('requests the precise version and locale without scanning the list', async () => {
+      const service = new MarketService();
+      const options = { locale: 'zh-CN', version: '1.4.0' };
+
+      await service.getMcpDetail('notes', options);
+
+      expect(service.market.plugins.getPluginDetail).toHaveBeenCalledExactlyOnceWith({
+        identifier: 'notes',
+        ...options,
+      });
+      expect(service.market.plugins.getPluginList).not.toHaveBeenCalled();
+    });
+
+    it('keeps comments scoped to the plugin and the requested page and sort', async () => {
+      const service = new MarketService();
+      const params = { page: 2, sort: 'upvotes' } as const;
+      const page = { currentPage: 2, items: [], pageSize: 10, totalCount: 10, totalPages: 1 };
+      vi.mocked(service.market.plugins.getComments).mockResolvedValue(page);
+
+      expect(await service.getMcpComments('notes', params)).toEqual(page);
+      expect(service.market.plugins.getComments).toHaveBeenCalledWith('notes', params);
+    });
+
+    it('forwards the category filters and looks up ratings by plugin identifier', async () => {
+      const service = new MarketService();
+      const filters = { locale: 'zh-CN', q: 'notes' };
+      const categories = [{ category: 'productivity', count: 3 }];
+      const ratings = { 1: 0, 2: 0, 3: 0, 4: 1, 5: 2, totalCount: 3 };
+      vi.mocked(service.market.plugins.getCategories).mockResolvedValue(categories);
+      vi.mocked(service.market.plugins.getRatingDistribution).mockResolvedValue(ratings);
+
+      expect(await service.getMcpCategories(filters)).toEqual(categories);
+      expect(service.market.plugins.getCategories).toHaveBeenCalledWith(filters);
+      expect(await service.getMcpRatingDistribution('notes')).toEqual(ratings);
+      expect(service.market.plugins.getRatingDistribution).toHaveBeenCalledWith('notes');
     });
   });
 

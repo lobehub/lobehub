@@ -104,6 +104,16 @@ describe('mcpRouter.getMcpComments', () => {
     vi.clearAllMocks();
   });
 
+  it('should surface a Market conflict without converting it to a server error', async () => {
+    mockGetMcpComments.mockRejectedValueOnce(new MarketAPIError(409, 'Conflict', undefined));
+    const caller = await createCaller();
+
+    await expect(caller.getMcpComments({ identifier: 'notes' })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: 'Conflict',
+    });
+  });
+
   it('should forward pagination and sort parameters', async () => {
     const response = {
       currentPage: 2,
@@ -155,6 +165,15 @@ describe('mcpRouter.getMcpList', () => {
 
     await expect(caller.getMcpList({})).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(mockSearchMcp).not.toHaveBeenCalled();
+  });
+
+  it('should use the default Market query when the caller omits all filters', async () => {
+    const caller = await createCaller();
+    mockSearchMcp.mockResolvedValueOnce({ items: [] });
+
+    await caller.getMcpList();
+
+    expect(mockSearchMcp).toHaveBeenCalledWith({});
   });
 
   it('should accept full Market SDK sort fields including stars, ratingAverage, and commentCount', async () => {
@@ -235,6 +254,24 @@ describe('mcpRouter.getMcpList', () => {
 describe('mcpRouter.getMcpCategories & getMcpRatingDistribution', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('should preserve rate limiting on categories', async () => {
+    mockGetMcpCategories.mockRejectedValueOnce(new MarketAPIError(429, 'Throttled', undefined));
+    const caller = await createCaller();
+
+    await expect(caller.getMcpCategories()).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+  });
+
+  it('should report a missing plugin when looking up ratings', async () => {
+    mockGetMcpRatingDistribution.mockRejectedValueOnce(
+      new MarketAPIError(404, 'Plugin not found', undefined),
+    );
+    const caller = await createCaller();
+
+    await expect(caller.getMcpRatingDistribution({ identifier: 'missing' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
   });
 
   it('should return categories and rating distribution', async () => {
