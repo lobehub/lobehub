@@ -2944,6 +2944,8 @@ describe('LobeOpenAICompatibleFactory', () => {
             messages: payload.messages,
             model: payload.model,
             response_format: { json_schema: payload.schema, type: 'json_schema' },
+            stream: true,
+            stream_options: { include_usage: true },
             user: undefined,
           },
           { headers: undefined, signal: undefined },
@@ -2991,6 +2993,8 @@ describe('LobeOpenAICompatibleFactory', () => {
             model: payload.model,
             prompt_cache_key: 'lobe:test-user-123:gpt-4o',
             response_format: { json_schema: payload.schema, type: 'json_schema' },
+            stream: true,
+            stream_options: { include_usage: true },
             user: options.user,
           },
           { headers: options.headers, signal: options.signal },
@@ -3334,6 +3338,8 @@ describe('LobeOpenAICompatibleFactory', () => {
           {
             messages: payload.messages,
             model: payload.model,
+            stream: true,
+            stream_options: { include_usage: true },
             tool_choice: 'required',
             tools: [
               {
@@ -3766,6 +3772,8 @@ describe('LobeOpenAICompatibleFactory', () => {
           {
             messages: payload.messages,
             model: payload.model,
+            stream: true,
+            stream_options: { include_usage: true },
             tool_choice: { function: { name: 'person_extractor' }, type: 'function' },
             tools: [
               {
