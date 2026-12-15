@@ -8,6 +8,7 @@ import { getUserIdFromApiKey } from '../auth/apiKey';
 import { saveCredentials } from '../auth/credentials';
 import { parseJwtSub } from '../auth/resolveToken';
 import { readCliApiKeyEnv } from '../constants/auth';
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { CLI_PRODUCT_NAME } from '../constants/identity';
 import { OFFICIAL_SERVER_URL } from '../constants/urls';
 import { registerDevice, resolveDeviceIdentity } from '../device/register';
@@ -111,7 +112,7 @@ export function registerLoginCommand(program: Command) {
               resource: 'urn:lobehub:chat',
               scope: SCOPES,
             }),
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            headers: { ...cliClientHeaders, 'Content-Type': 'application/x-www-form-urlencoded' },
             method: 'POST',
           });
 
@@ -166,7 +167,7 @@ export function registerLoginCommand(program: Command) {
               device_code: deviceAuth.device_code,
               grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
             }),
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            headers: { ...cliClientHeaders, 'Content-Type': 'application/x-www-form-urlencoded' },
             method: 'POST',
           });
 

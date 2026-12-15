@@ -1,3 +1,4 @@
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { CLI_PRIMARY_BIN, isInsideAgentRun } from '../constants/identity';
 import { resolveServerUrl } from '../settings';
 import { loadCredentials, saveCredentials, type StoredCredentials } from './credentials';
@@ -188,7 +189,7 @@ async function refreshAccessToken(serverUrl: string, refreshToken: string): Prom
         grant_type: 'refresh_token',
         refresh_token: refreshToken,
       }),
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: { ...cliClientHeaders, 'Content-Type': 'application/x-www-form-urlencoded' },
       method: 'POST',
     });
   } catch (error) {

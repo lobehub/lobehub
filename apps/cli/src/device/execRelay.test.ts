@@ -8,6 +8,7 @@ import { createRootResolver, ExecutorServer } from 'boxide';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocketClient, { type WebSocket, WebSocketServer } from 'ws';
 
+import { cliClientHeaders } from '../constants/clientIdentity';
 import {
   buildExecRelayWebSocketOptions,
   handleExecSessionOpen,
@@ -202,7 +203,7 @@ describe('execRelay end-to-end (client <-> relay <-> device)', () => {
       { HTTPS_PROXY: 'http://proxy.internal:3128' },
     );
     expect(withProxy.agent).toBeInstanceOf(http.Agent);
-    expect(withProxy.headers).toEqual({ Authorization: 'Bearer client-tok' });
+    expect(withProxy.headers).toEqual({ ...cliClientHeaders, Authorization: 'Bearer client-tok' });
 
     const withoutProxy = buildExecRelayWebSocketOptions(
       'wss://device-gateway.lobehub.com/ws/exec/sess-1?role=client',

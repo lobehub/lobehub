@@ -7,6 +7,7 @@ import type { ToolsRouter } from '@/server/routers/tools';
 import { describeTokenLookup, getValidToken } from '../auth/refresh';
 import { pickAuthSource } from '../auth/source';
 import { CLI_API_KEY_ENV } from '../constants/auth';
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { CLI_PRIMARY_BIN } from '../constants/identity';
 import { cliPackageName } from '../pkg';
 import { resolveServerUrl } from '../settings';
@@ -38,14 +39,17 @@ async function getAuthAndServer(): Promise<{
     // Read per request: `hetero exec` renews its operation token in place, and
     // its clients live for the whole run.
     const envToken = () => process.env.LOBEHUB_JWT || source.token!;
-    return { headers: () => ({ 'Oidc-Auth': envToken() }), serverUrl };
+    return {
+      headers: () => ({ ...cliClientHeaders, 'Oidc-Auth': envToken() }),
+      serverUrl,
+    };
   }
 
   if (source.kind === 'env-api-key') {
     const serverUrl = resolveServerUrl();
 
     return {
-      headers: () => ({ 'X-API-Key': source.token! }),
+      headers: () => ({ ...cliClientHeaders, 'X-API-Key': source.token! }),
       serverUrl,
     };
   }
@@ -71,7 +75,7 @@ async function getAuthAndServer(): Promise<{
         const report = describeTokenLookup(current);
         throw new Error(report ? `${report.detail} ${report.fix}` : 'No authentication found');
       }
-      return { 'Oidc-Auth': current.credentials.accessToken };
+      return { ...cliClientHeaders, 'Oidc-Auth': current.credentials.accessToken };
     },
     serverUrl,
   };
@@ -137,6 +141,7 @@ export function createPublicLambdaClient(serverUrl: string = resolveServerUrl())
   return createTRPCClient<LambdaRouter>({
     links: [
       httpLink({
+        headers: cliClientHeaders,
         transformer: superjson,
         url: `${serverUrl}/trpc/lambda`,
       }),
@@ -160,8 +165,10 @@ export function createLambdaClient(
   /** When set, scopes the request to a workspace (e.g. workspace-device enrollment). */
   workspaceId?: string,
 ): TrpcClient {
-  const headers: Record<string, string> =
-    auth.tokenType === 'apiKey' ? { 'X-API-Key': auth.token } : { 'Oidc-Auth': auth.token };
+  const headers: Record<string, string> = {
+    ...cliClientHeaders,
+    ...(auth.tokenType === 'apiKey' ? { 'X-API-Key': auth.token } : { 'Oidc-Auth': auth.token }),
+  };
 
   return createTRPCClient<LambdaRouter>({
     links: [

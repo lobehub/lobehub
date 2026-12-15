@@ -13,6 +13,8 @@ import { delay, retry } from 'es-toolkit';
 import { decodeJwt } from 'jose';
 import { z } from 'zod';
 
+import { cliClientHeaders } from '../constants/clientIdentity';
+
 const MANAGED_DEVICE_ID_ENV = 'LOBEHUB_MANAGED_DEVICE_ID';
 export const MANAGED_DEVICE_SECRET_ENV = 'LOBEHUB_MANAGED_DEVICE_SECRET';
 const MANAGED_SERVER_ENV = 'LOBEHUB_SERVER';
@@ -196,7 +198,7 @@ export async function exchangeManagedDeviceToken({
     // Relative to the server URL with a trailing slash, so a path prefix is kept.
     response = await fetch(new URL(MANAGED_TOKEN_PATH, `${serverUrl}/`).href, {
       body: JSON.stringify({ deviceId, secret }),
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...cliClientHeaders, 'Content-Type': 'application/json' },
       method: 'POST',
       signal: AbortSignal.timeout(MANAGED_TOKEN_REQUEST_TIMEOUT_MS),
     });

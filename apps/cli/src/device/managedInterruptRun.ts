@@ -1,3 +1,5 @@
+import { cliClientHeaders } from '../constants/clientIdentity';
+
 const INTERRUPT_PATH = 'api/device/managed/interrupt-run';
 // The server waits up to 10s for this device to confirm the process gone.
 const INTERRUPT_TIMEOUT_MS = 30_000;
@@ -26,7 +28,11 @@ export const interruptManagedRun = async (
   const response = await fetch(new URL(INTERRUPT_PATH, `${serverUrl}/`).href, {
     body: JSON.stringify({ operationId }),
     cache: 'no-store',
-    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+    headers: {
+      ...cliClientHeaders,
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(INTERRUPT_TIMEOUT_MS),

@@ -1,3 +1,4 @@
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { normalizeUrl, resolveServerUrl } from '../settings';
 
 interface CurrentUserResponse {
@@ -27,6 +28,7 @@ export async function getUserIdFromApiKey(apiKey: string, serverUrl?: string): P
   try {
     response = await fetch(`${normalizedServerUrl}/api/v1/users/me?includeCount=0`, {
       headers: {
+        ...cliClientHeaders,
         Authorization: `Bearer ${apiKey}`,
       },
     });

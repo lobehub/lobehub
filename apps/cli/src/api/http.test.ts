@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as RefreshModule from '../auth/refresh';
+import { cliClientHeaders } from '../constants/clientIdentity';
 
 const mockGetValidToken = vi.hoisted(() => vi.fn());
 const mockResolveServerUrl = vi.hoisted(() => vi.fn(() => 'https://app.lobehub.com'));
@@ -47,6 +48,7 @@ describe('api/http auth helpers', () => {
     expect(result).toEqual({
       accessToken: 'env-jwt',
       headers: {
+        ...cliClientHeaders,
         'Content-Type': 'application/json',
         'Oidc-Auth': 'env-jwt',
         'X-Workspace-Id': 'workspace-1',
@@ -80,6 +82,7 @@ describe('api/http auth helpers', () => {
     const result = await getAgentStreamAuthInfo();
 
     expect(result.headers).toEqual({
+      ...cliClientHeaders,
       'Oidc-Auth': 'env-jwt',
       'X-Workspace-Id': 'workspace-1',
     });

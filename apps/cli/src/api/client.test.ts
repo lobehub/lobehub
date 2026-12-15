@@ -112,7 +112,10 @@ describe('api/client workspace scoping', () => {
     expect(mockHttpLink).toHaveBeenCalledWith(
       expect.objectContaining({ url: 'https://app.lobehub.com/trpc/lambda' }),
     );
-    expect(headersOfLastLink()).toBeUndefined();
+    const headers = headersOfLastLink();
+    expect(headers).not.toHaveProperty('Oidc-Auth');
+    expect(headers).not.toHaveProperty('X-API-Key');
+    expect(headers).toMatchObject({ 'User-Agent': expect.stringContaining('@lobehub/cli/') });
   });
 
   it('does not attach an environment credential to public downloads', async () => {
@@ -120,7 +123,10 @@ describe('api/client workspace scoping', () => {
 
     createPublicLambdaClient();
 
-    expect(headersOfLastLink()).toBeUndefined();
+    const headers = headersOfLastLink();
+    expect(headers).not.toHaveProperty('Oidc-Auth');
+    expect(headers).not.toHaveProperty('X-API-Key');
+    expect(headers).toMatchObject({ 'User-Agent': expect.stringContaining('@lobehub/cli/') });
   });
 
   // The tools router is workspace aware like lambda; without the header every

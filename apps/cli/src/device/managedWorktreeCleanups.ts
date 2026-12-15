@@ -1,3 +1,5 @@
+import { cliClientHeaders } from '../constants/clientIdentity';
+
 const DRAIN_PATH = 'api/device/managed/drain-worktree-cleanups';
 const DRAIN_TIMEOUT_MS = 10_000;
 
@@ -15,7 +17,7 @@ export const drainManagedWorktreeCleanups = async (
   // Relative to the server URL with a trailing slash, so a path prefix is kept.
   const response = await fetch(new URL(DRAIN_PATH, `${serverUrl}/`).href, {
     cache: 'no-store',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { ...cliClientHeaders, Authorization: `Bearer ${token}` },
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(DRAIN_TIMEOUT_MS),

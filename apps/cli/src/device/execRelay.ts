@@ -17,6 +17,7 @@ import {
 import WebSocket from 'ws';
 import { z } from 'zod';
 
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { cliVersion } from '../pkg';
 import { loadPty } from '../utils/pty';
 import {
@@ -105,7 +106,7 @@ export const buildExecRelayWebSocketOptions = (
   return {
     ...(agent ? { agent } : {}),
     handshakeTimeout: timeoutMs,
-    headers: { Authorization: `Bearer ${bearerToken}` },
+    headers: { ...cliClientHeaders, Authorization: `Bearer ${bearerToken}` },
   };
 };
 
@@ -355,6 +356,7 @@ export async function openExecRelayConnection(
       workspaceId: options.workspaceId,
     }),
     headers: {
+      ...cliClientHeaders,
       'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
