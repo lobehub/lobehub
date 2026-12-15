@@ -42,13 +42,14 @@ const styles = stylex.create({
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorBorderSecondary,
   },
-  popover: { width: '292px' },
+  popover: { width: '312px' },
   progressFill: {
     height: '100%',
     borderRadius: 'inherit',
     backgroundColor: cssVar.colorSuccess,
     backgroundImage: 'none',
   },
+  progressFillExhausted: { backgroundColor: cssVar.colorTextQuaternary },
   progressFillWarning: { backgroundColor: cssVar.colorWarning },
   progressTrack: {
     overflow: 'hidden',
@@ -103,10 +104,16 @@ const styles = stylex.create({
   windowLabel: { flex: 'none', width: '84px', color: cssVar.colorTextSecondary },
 });
 
-const clampPercent = (value: number) => Math.min(100, Math.max(0, Math.round(value)));
-const LOW_QUOTA_THRESHOLD = 15;
+const clampPercent = (value: number) => {
+  const clamped = Math.min(100, Math.max(0, value));
+  const rounded = Math.round(clamped);
+  if (clamped > 0 && rounded === 0) return 1;
+  if (clamped < 100 && rounded === 100) return 99;
+  return rounded;
+};
+const HIGH_USAGE_THRESHOLD = 85;
 
-const isLowQuota = (leftPercent: number) => leftPercent < LOW_QUOTA_THRESHOLD;
+const isHighUsage = (usedPercent: number) => usedPercent > HIGH_USAGE_THRESHOLD;
 
 type QuotaSourcePart = Record<string, string | undefined> | string | null | undefined;
 
@@ -131,7 +138,7 @@ export interface QuotaSnapshotBase {
 }
 
 export interface QuotaWindowItem {
-  /** Windows in the same compact group collapse to their tightest remaining value. */
+  /** Windows in the same compact group collapse to their highest usage value. */
   compactGroup?: string;
   /** Optional scope label shown before this window's compact percentage. */
   compactLabel?: string;
@@ -145,7 +152,7 @@ export interface QuotaWindowItem {
 export interface CompactQuotaItem {
   key: string;
   label?: string;
-  leftPercent: number;
+  usedPercent: number;
 }
 
 export interface QuotaMenuHelpers<S> {
@@ -155,7 +162,7 @@ export interface QuotaMenuHelpers<S> {
 }
 
 export interface QuotaBodyHelpers<S> extends QuotaMenuHelpers<S> {
-  /** The standard window row (label · bar · NN% · reset), for bodies that group windows. */
+  /** The standard window row (label · bar · used% · reset), for bodies that group windows. */
   renderWindow: (item: QuotaWindowItem) => ReactNode;
 }
 
@@ -239,8 +246,8 @@ interface PendingQuotaError<S> {
 }
 
 /**
- * Shared quota popover for local CLI agents: gauge trigger with the tightest
- * remaining percent in each compact group, plus per-window progress bars and
+ * Shared quota popover for local CLI agents: gauge trigger with the highest
+ * usage percent in each compact group, plus per-window progress bars and
  * reset countdowns. Agent specifics come in through the props.
  */
 const QuotaMenu = <S extends QuotaSnapshotBase>({
@@ -541,15 +548,15 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
     // With nothing left to show, the trigger falls back to its icon; the panel lists every window.
     if (!item.window || item.hideInCompact) continue;
 
-    const leftPercent = clampPercent(100 - item.window.usedPercent);
+    const usedPercent = clampPercent(item.window.usedPercent);
     const compactGroup = item.compactGroup ?? 'default';
     const existing = compactItemsByGroup.get(compactGroup);
 
-    if (!existing || leftPercent < existing.leftPercent) {
+    if (!existing || usedPercent > existing.usedPercent) {
       compactItemsByGroup.set(compactGroup, {
         key: compactGroup,
         label: item.compactLabel,
-        leftPercent,
+        usedPercent,
       });
     }
   }
@@ -588,14 +595,13 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   const renderQuotaWindow = ({ key, label, window }: QuotaWindowItem) => {
     if (!window) return null;
 
-    const leftPercent = clampPercent(100 - window.usedPercent);
+    const usedPercent = clampPercent(window.usedPercent);
     const resetShort = window.resetsAt ? formatDuration(window.resetsAt - now) : undefined;
-    const exhausted = leftPercent === 0;
+    const exhausted = usedPercent >= 100;
     // Exhausted reads as "nothing to do until reset" → grey it out, not alarm-orange.
-    const lowQuota = !exhausted && isLowQuota(leftPercent);
+    const highUsage = !exhausted && isHighUsage(usedPercent);
 
-    // One compact row per window: label · bar · NN% · short reset. The bar fill
-    // already reads as "remaining", so the percent stands alone without "left".
+    // One compact row per window: label · bar · used% · short reset.
     return (
       <Flexbox
         horizontal
@@ -613,18 +619,24 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
         </Text>
         <div {...stylex.props(styles.progressTrack)}>
           <div
-            data-quota-level={lowQuota ? 'low' : 'normal'}
-            style={{ width: `${leftPercent}%` }}
+            data-quota-level={highUsage ? 'low' : 'normal'}
+            style={{ width: `${usedPercent}%` }}
             className={
-              stylex.props(styles.progressFill, lowQuota && styles.progressFillWarning).className
+              stylex.props(
+                styles.progressFill,
+                exhausted && styles.progressFillExhausted,
+                highUsage && styles.progressFillWarning,
+              ).className
             }
           />
         </div>
         <Text
-          className={stylex.props(styles.value, lowQuota && styles.valueWarning).className}
+          className={stylex.props(styles.value, highUsage && styles.valueWarning).className}
           style={{ fontSize: 12 }}
         >
-          {exhausted ? t('heteroAgent.quota.exhausted') : `${leftPercent}%`}
+          {exhausted
+            ? t('heteroAgent.quota.exhausted')
+            : t('heteroAgent.quota.used', { percent: usedPercent })}
         </Text>
         {resetShort && (
           <Text
@@ -739,7 +751,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
 
   const triggerQuotaLevel =
     compactItems.length === 1
-      ? isLowQuota(compactItems[0].leftPercent)
+      ? isHighUsage(compactItems[0].usedPercent)
         ? 'low'
         : 'normal'
       : undefined;
@@ -763,7 +775,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
           {compactItems.map((item, index) => {
             const itemQuotaLevel =
               compactItems.length > 1
-                ? isLowQuota(item.leftPercent)
+                ? isHighUsage(item.usedPercent)
                   ? 'low'
                   : 'normal'
                 : undefined;
@@ -782,9 +794,9 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
                   )}
                 >
                   {item.label && `${item.label} `}
-                  {item.leftPercent === 0 && !item.label
+                  {item.usedPercent >= 100 && !item.label
                     ? t('heteroAgent.quota.exhausted')
-                    : t('heteroAgent.quota.compactLeft', { percent: item.leftPercent })}
+                    : t('heteroAgent.quota.used', { percent: item.usedPercent })}
                 </span>
               </span>
             );

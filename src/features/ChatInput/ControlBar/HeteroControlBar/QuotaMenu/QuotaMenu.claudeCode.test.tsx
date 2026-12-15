@@ -259,12 +259,10 @@ describe('ClaudeCodeQuotaMenu', () => {
     expect(await screen.findByText('heteroAgent.quota.session')).toBeTruthy();
     expect(screen.getByText('heteroAgent.quota.weekly')).toBeTruthy();
     expect(screen.getByText('heteroAgent.claudeQuota.scopedWeekly:Fable')).toBeTruthy();
-    expect(screen.getByText('92%')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.quota.used:8')).toBeTruthy();
     const trigger = screen.getByRole('button', { name: 'heteroAgent.claudeQuota.tooltip' });
-    expect(trigger.textContent).toContain(
-      'heteroAgent.quota.weekly heteroAgent.quota.compactLeft:87',
-    );
-    expect(trigger.textContent).toContain('Fable heteroAgent.quota.compactLeft:76');
+    expect(trigger.textContent).toContain('heteroAgent.quota.weekly heteroAgent.quota.used:13');
+    expect(trigger.textContent).toContain('Fable heteroAgent.quota.used:24');
     expect(mockService.getClaudeCodeQuota).toHaveBeenCalledWith({
       env: { CLAUDE_CONFIG_DIR: '/custom' },
     });
@@ -286,10 +284,8 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     expect(await screen.findByText('heteroAgent.quota.exhausted')).toBeTruthy();
     const trigger = screen.getByRole('button', { name: 'heteroAgent.claudeQuota.tooltip' });
-    expect(trigger.textContent).toContain(
-      'heteroAgent.quota.weekly heteroAgent.quota.compactLeft:47',
-    );
-    expect(trigger.textContent).toContain('Fable heteroAgent.quota.compactLeft:0');
+    expect(trigger.textContent).toContain('heteroAgent.quota.weekly heteroAgent.quota.used:53');
+    expect(trigger.textContent).toContain('Fable heteroAgent.quota.used:100');
     expect(trigger.textContent).not.toContain('heteroAgent.quota.exhausted');
     expect(
       [...trigger.querySelectorAll('[data-quota-level]')].map((item) =>
@@ -316,8 +312,8 @@ describe('ClaudeCodeQuotaMenu', () => {
 
       expect(await screen.findByText('heteroAgent.claudeQuota.scopedWeekly:Fable')).toBeTruthy();
       const trigger = screen.getByRole('button', { name: 'heteroAgent.claudeQuota.tooltip' });
-      expect(trigger.textContent).toContain('heteroAgent.quota.compactLeft:47');
-      expect(trigger.textContent).not.toContain('Fable heteroAgent.quota.compactLeft');
+      expect(trigger.textContent).toContain('heteroAgent.quota.used:53');
+      expect(trigger.textContent).not.toContain('Fable heteroAgent.quota.used');
     } finally {
       selectedModel.current = 'fable';
     }
@@ -340,13 +336,13 @@ describe('ClaudeCodeQuotaMenu', () => {
       expect(await screen.findByText('heteroAgent.claudeQuota.scopedWeekly:Fable')).toBeTruthy();
       const trigger = screen.getByRole('button', { name: 'heteroAgent.claudeQuota.tooltip' });
       expect(trigger.textContent).not.toContain('Fable');
-      expect(trigger.textContent).not.toContain('heteroAgent.quota.compactLeft');
+      expect(trigger.textContent).not.toContain('heteroAgent.quota.used');
     } finally {
       selectedModel.current = 'fable';
     }
   });
 
-  it('warns below 15 percent and keeps compact zero quota numeric', async () => {
+  it('warns above 85 percent used and keeps compact full quota numeric', async () => {
     mockService.getClaudeCodeQuota.mockResolvedValue(
       claudeSnapshot({
         session: { resetsAt: null, usedPercent: 100, windowMinutes: 300 },
@@ -357,12 +353,16 @@ describe('ClaudeCodeQuotaMenu', () => {
     render(<ClaudeCodeQuotaMenu />);
 
     expect(await screen.findAllByText('heteroAgent.quota.exhausted')).toHaveLength(1);
-    expect(screen.getByText('14%')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.quota.used:86')).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'heteroAgent.claudeQuota.tooltip' }).textContent,
-    ).toContain('heteroAgent.quota.session heteroAgent.quota.compactLeft:0');
-    // Only the 14%-left weekly window warns; the exhausted session reads as
-    // "nothing to do until reset" and stays grey rather than alarm-orange.
+    ).toContain('heteroAgent.quota.session heteroAgent.quota.used:100');
+    // Only the 86%-used weekly window warns; the exhausted session reads as
+    // "nothing to do until reset" and stays grey rather than green or alarm-orange.
+    const fills = [...document.querySelectorAll<HTMLElement>('div[data-quota-level]')];
+    expect(fills[0].style.width).toBe('100%');
+    expect(fills[1].style.width).toBe('86%');
+    expect(fills[0].className).not.toBe(fills[1].className);
     expect(document.querySelectorAll('[data-quota-level="low"]')).toHaveLength(2);
   });
 
@@ -476,7 +476,7 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
     expect(screen.getByText('heteroAgent.claudeQuota.refreshRateLimited')).toBeTruthy();
     expect(screen.queryByText('heteroAgent.claudeQuota.errorRateLimited')).toBeNull();
   });
@@ -494,7 +494,7 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
     expect(mockQuotaService.ingestClaudeSnapshot).not.toHaveBeenCalled();
   });
 
@@ -511,7 +511,7 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
   });
 
   it('degrades to the unavailable state when the live quota request rejects', async () => {
@@ -546,12 +546,12 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('quota-trigger'));
 
     await waitFor(() => expect(mockService.getClaudeCodeQuota).toHaveBeenCalledTimes(2));
-    expect(screen.getByText('92%')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.quota.used:8')).toBeTruthy();
     expect(screen.queryByText('Anthropic usage API returned 429')).toBeNull();
     expect(screen.queryByText('heteroAgent.claudeQuota.refreshRateLimited')).toBeNull();
 
@@ -573,12 +573,12 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('refresh'));
 
     await screen.findByText('heteroAgent.claudeQuota.refreshRateLimited');
-    expect(screen.getByText('92%')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.quota.used:8')).toBeTruthy();
     expect(screen.queryByText('Anthropic usage API returned 429')).toBeNull();
   });
 
@@ -595,13 +595,13 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     const { rerender } = render(<ClaudeCodeQuotaMenu env={{ CLAUDE_CONFIG_DIR: '/profile-a' }} />);
 
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
 
     rerender(<ClaudeCodeQuotaMenu env={{ CLAUDE_CONFIG_DIR: '/profile-b' }} />);
 
     await waitFor(() => expect(mockService.getClaudeCodeQuota).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('heteroAgent.claudeQuota.errorRateLimited')).toBeTruthy();
-    expect(screen.queryByText('92%')).toBeNull();
+    expect(screen.queryByText('heteroAgent.quota.used:8')).toBeNull();
   });
 
   it('ignores stale request loading updates after switching Claude Code credential source', async () => {
@@ -641,7 +641,7 @@ describe('ClaudeCodeQuotaMenu', () => {
       );
     });
 
-    expect(await screen.findByText('80%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:20')).toBeTruthy();
     expect((screen.getByTestId('refresh') as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -675,8 +675,8 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    // 96% left from the live sample — not the reset row's 100%, and not empty.
-    expect(await screen.findByText('96%')).toBeTruthy();
+    // 4% used from the live sample — not the reset row's 0%, and not empty.
+    expect(await screen.findByText('heteroAgent.quota.used:4')).toBeTruthy();
     expect(screen.queryByText('heteroAgent.quota.noData')).toBeNull();
   });
 
@@ -699,9 +699,9 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    // The reset window reads as refilled; the unattributable 96% is not shown.
-    expect(await screen.findByText('100%')).toBeTruthy();
-    expect(screen.queryByText('96%')).toBeNull();
+    // The reset window reads as refilled (0% used); the unattributable 4% is not shown.
+    expect(await screen.findByText('heteroAgent.quota.used:0')).toBeTruthy();
+    expect(screen.queryByText('heteroAgent.quota.used:4')).toBeNull();
   });
 
   it('keeps the 5-hour row on screen as refilled once its window resets', async () => {
@@ -730,9 +730,9 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    // Session refilled to 100% left, weekly still at 79% — two rows, not one.
-    expect(await screen.findByText('100%')).toBeTruthy();
-    expect(screen.getByText('79%')).toBeTruthy();
+    // Session refilled to 0% used, weekly still at 21% used — two rows, not one.
+    expect(await screen.findByText('heteroAgent.quota.used:0')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.quota.used:21')).toBeTruthy();
     expect(mockService.getClaudeCodeQuota).not.toHaveBeenCalled();
   });
 
@@ -744,7 +744,7 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
     expect(mockService.getClaudeCodeQuota).not.toHaveBeenCalled();
   });
 
@@ -768,9 +768,9 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
     expect(mockQuotaService.getDeviceAccount).toHaveBeenCalledWith('agent-1', 'device-a');
-    expect(screen.queryByText('50%')).toBeNull();
+    expect(screen.queryByText('heteroAgent.quota.used:50')).toBeNull();
   });
 
   it('refreshes from the live API when the newest persisted reading is stale', async () => {
@@ -784,7 +784,7 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
     await waitFor(() =>
       expect(mockService.getClaudeCodeQuota).toHaveBeenCalledWith({ env: undefined }),
     );
@@ -804,7 +804,7 @@ describe('ClaudeCodeQuotaMenu', () => {
     expect(
       await screen.findByText('heteroAgent.claudeQuota.unavailableRequestBlocked'),
     ).toBeTruthy();
-    expect(screen.getByText('92%')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.quota.used:8')).toBeTruthy();
   });
 
   it('paints persisted windows while a stale live refresh is still in flight', async () => {
@@ -823,7 +823,7 @@ describe('ClaudeCodeQuotaMenu', () => {
     render(<ClaudeCodeQuotaMenu />);
 
     // The persisted snapshot lands before the live promise resolves — no skeleton.
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
     expect(screen.queryByTestId('skeleton')).toBeNull();
     expect((screen.getByTestId('refresh') as HTMLButtonElement).disabled).toBe(true);
 
@@ -831,7 +831,7 @@ describe('ClaudeCodeQuotaMenu', () => {
       requests[0](claudeSnapshot());
     });
 
-    expect(screen.getByText('92%')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.quota.used:8')).toBeTruthy();
     expect((screen.getByTestId('refresh') as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -846,7 +846,7 @@ describe('ClaudeCodeQuotaMenu', () => {
     render(<ClaudeCodeQuotaMenu />);
 
     // Fresh persisted data: nothing hits the live API on mount…
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
     await waitForQuotaIdle();
     expect(mockService.getClaudeCodeQuota).not.toHaveBeenCalled();
 
@@ -872,7 +872,7 @@ describe('ClaudeCodeQuotaMenu', () => {
         env: undefined,
       }),
     );
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
     expect(mockService.getClaudeCodeQuota).not.toHaveBeenCalled();
   });
 
@@ -892,7 +892,9 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     await waitFor(() => expect(mockLambdaClaudeQuota).toHaveBeenCalled());
     await waitForQuotaIdle();
-    await waitFor(() => expect(screen.getAllByText('92%').length).toBeGreaterThan(0));
+    await waitFor(() =>
+      expect(screen.getAllByText('heteroAgent.quota.used:8').length).toBeGreaterThan(0),
+    );
     expect(screen.queryByText('heteroAgent.quota.unavailable')).toBeNull();
     expect(await storage.get(row)).toMatchObject({ data: { status: 'ok' } });
   });
@@ -910,7 +912,7 @@ describe('ClaudeCodeQuotaMenu', () => {
     );
 
     const { rerender } = render(<ClaudeCodeQuotaMenu deviceId="device-a" />);
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
 
     mockLambdaClaudeQuota.mockResolvedValueOnce(null);
     rerender(<ClaudeCodeQuotaMenu deviceId="device-b" />);
@@ -921,7 +923,7 @@ describe('ClaudeCodeQuotaMenu', () => {
         env: undefined,
       }),
     );
-    await waitFor(() => expect(screen.queryByText('92%')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('heteroAgent.quota.used:8')).toBeNull());
   });
 
   it('auto-refreshes on the poll cadence while the tab stays visible', async () => {
@@ -940,7 +942,7 @@ describe('ClaudeCodeQuotaMenu', () => {
 
       render(<ClaudeCodeQuotaMenu />);
 
-      expect(await screen.findByText('92%')).toBeTruthy();
+      expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
       expect(mockService.getClaudeCodeQuota).not.toHaveBeenCalled();
 
       await act(async () => {
@@ -970,7 +972,7 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
     await waitForQuotaIdle();
 
     await act(async () => {
@@ -992,7 +994,7 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
     await waitForQuotaIdle();
 
     await act(async () => {
@@ -1015,7 +1017,7 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     render(<ClaudeCodeQuotaMenu />);
 
-    expect(await screen.findByText('92%')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.used:8')).toBeTruthy();
     await waitForQuotaIdle();
 
     await act(async () => {

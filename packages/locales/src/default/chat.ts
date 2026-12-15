@@ -906,7 +906,7 @@ export default {
   'heteroAgent.claudeQuota.manage.remove': 'Remove account',
   'heteroAgent.claudeQuota.manage.title': 'Claude Code accounts',
   'heteroAgent.claudeQuota.manage.use': 'Use',
-  'heteroAgent.claudeQuota.manage.weeklyLeft': '{{percent}}% weekly',
+  'heteroAgent.claudeQuota.manage.weeklyUsed': '{{percent}}% weekly used',
   'heteroAgent.claudeQuota.errorGeneric': "Couldn't reach the quota service. Tap refresh to retry.",
   'heteroAgent.claudeQuota.errorRateLimited':
     'Claude Code quota is temporarily rate limited. Please try again later.',
@@ -978,7 +978,6 @@ export default {
     'Kimi Code login has expired. Sign in with the kimi CLI again, then refresh.',
   'heteroAgent.kimiCodeQuota.unavailableNotFound':
     'No Kimi Code login found. Run kimi in a terminal to sign in first.',
-  'heteroAgent.quota.compactLeft': '{{percent}}%',
   'heteroAgent.quota.exhausted': 'Exhausted',
   'heteroAgent.quota.duration.day_one': '{{count}}d',
   'heteroAgent.quota.duration.day_other': '{{count}}d',
@@ -986,7 +985,7 @@ export default {
   'heteroAgent.quota.duration.hour_other': '{{count}}h',
   'heteroAgent.quota.duration.minute_one': '{{count}}m',
   'heteroAgent.quota.duration.minute_other': '{{count}}m',
-  'heteroAgent.quota.left': '{{percent}}% left',
+  'heteroAgent.quota.used': '{{percent}}% used',
   'heteroAgent.quota.noData': 'Quota is not available yet.',
   'heteroAgent.quota.refresh': 'Refresh quota',
   'heteroAgent.quota.refreshFailed': "Couldn't refresh quota. Showing the last available data.",
