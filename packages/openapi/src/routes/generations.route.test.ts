@@ -128,6 +128,7 @@ const { workspaceAuthMiddleware } = await import('../middleware/workspace');
 const { GenerationBatchCreatedSchema, GenerationListResponseSchema, GenerationSchema } =
   await import('../types/generation.type');
 const { DeletedResourceSchema } = await import('../types/common.type');
+const { GenerationRestService } = await import('../services/generation.service');
 const GenerationRoutes = (await import('./generations.route')).default;
 const ImageRoutes = (await import('./images.route')).default;
 const VideoRoutes = (await import('./videos.route')).default;
@@ -399,6 +400,22 @@ describe('image generation', () => {
       type: 'image',
       userId: OWNER,
     });
+  });
+
+  it('never holds the request past 100 seconds, below the CDN cut, whatever the caller asks', async () => {
+    const wait = vi
+      .spyOn(GenerationRestService.prototype as any, 'waitForGenerations')
+      .mockImplementation(function (this: any, ids: unknown) {
+        return this.findFresh(ids);
+      });
+    try {
+      await generateImages({ prompt: 'slow fox', waitTimeoutSeconds: 120 });
+      await generateImages({ prompt: 'slow owl', waitTimeoutSeconds: 30 });
+
+      expect(wait.mock.calls.map(([, seconds]) => seconds)).toEqual([100, 30]);
+    } finally {
+      wait.mockRestore();
+    }
   });
 
   it('answers with pending generations when not waiting, then reports them by id', async () => {

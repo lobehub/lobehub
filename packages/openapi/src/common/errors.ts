@@ -43,6 +43,10 @@ export const API_ERROR_CODES = {
     description: 'The request is valid but cannot be applied to the resource.',
   },
   upstream_error: { description: 'An upstream provider failed while serving the request.' },
+  upstream_timeout: {
+    description:
+      'The upstream model did not answer within the time limit of a non-streaming request. Retry with `stream: true`, which has no such limit.',
+  },
   validation_error: {
     description: 'The request failed schema validation; `details` lists each failing field.',
   },
