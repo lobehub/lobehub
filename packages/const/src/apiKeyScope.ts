@@ -70,6 +70,45 @@ export const API_KEY_SCOPES = [
    */
   'generation:read',
   'generation:write',
+  /**
+   * Projects on the public REST API (`/api/v1/projects`): the project itself,
+   * its member agents, linked knowledge bases, works and completion review.
+   * The tRPC `project` namespace keeps requiring `agent:*`.
+   */
+  'project:read',
+  'project:write',
+  /**
+   * Widgets on the public REST API (`/api/v1/widgets`). `widget:write` covers
+   * the widget and its drafts; running a script — a dry run, a manual run, a
+   * refresh schedule — or publishing a version is `widget:publish`, its own
+   * tier: those execute the script in the sandbox with the owner's connector
+   * credentials, so editing a widget must not imply running it.
+   */
+  'widget:read',
+  'widget:write',
+  'widget:publish',
+  /**
+   * Dashboards on the public REST API (`/api/v1/dashboards`): boards and widget
+   * layout. Reading a board shows the cards on it — each widget's latest output
+   * — as the app does; editing or running those widgets stays `widget:*`.
+   */
+  'dashboard:read',
+  'dashboard:write',
+  /**
+   * Publishing an HTML artifact to a public URL (`POST /api/v1/artifacts`).
+   * Its own REST tier with no read twin: it puts content in front of anyone
+   * with the link. The tRPC `market` namespace keeps its `agent:*` rule.
+   */
+  'artifact:publish',
+  /**
+   * Documents / Pages and topic notebooks on the public REST API
+   * (`/api/v1/documents`, `/api/v1/notebooks`), including the pages that live
+   * inside a knowledge base. It does not reach the knowledge-base resources
+   * themselves (libraries, their files, chunks, retrieval) — those stay behind
+   * `knowledge:*`. The tRPC document namespaces keep requiring `knowledge:*`.
+   */
+  'document:read',
+  'document:write',
   'mcp:read',
   'mcp:write',
   /**
@@ -79,6 +118,30 @@ export const API_KEY_SCOPES = [
    * not imply "may run their tools". Approval-gated tools stay refused.
    */
   'tool:invoke',
+  /**
+   * OAuth applications on the public REST API (`/api/v1/oauth-apps`): list and
+   * read them, and — with write — create, edit, enable/disable, delete and
+   * rotate their client secret. Writes inside a workspace also need the
+   * issuer's admin role. The tRPC `oauthApp` namespace stays blocked.
+   */
+  'oauth_app:read',
+  'oauth_app:write',
+  /**
+   * The recycle bin on the public REST API (`/api/v1/trash`): list and count
+   * deleted items, and — with write — restore, purge or empty them. Purging is
+   * permanent and reaches every resource type, so it is its own domain rather
+   * than riding on each resource's write scope. The tRPC `trash` namespace
+   * stays blocked.
+   */
+  'trash:read',
+  'trash:write',
+  /**
+   * Public share links (topics, pages, agents, artifacts). Turning one on puts
+   * content in front of anyone holding the URL, so it is its own tier: a key
+   * that may edit a topic must not by that alone be able to publish it.
+   */
+  'share:read',
+  'share:write',
   'usage:read',
   'workspace:read',
   'workspace:write',
@@ -92,6 +155,27 @@ export const API_KEY_SCOPES = [
    */
   'run:read',
   'run:write',
+  /**
+   * Remote devices and cloud sandboxes the issuer can reach: their list,
+   * status and metrics, project files, and git state. Reading only.
+   */
+  'device:read',
+  /**
+   * Operating those devices and sandboxes: running commands, writing files,
+   * changing git state, creating sandboxes. A key that holds it can do on the
+   * machine whatever its owner could from a terminal, so it is an
+   * {@link API_KEY_EXPLICIT_SCOPES explicit} scope — never implied by full
+   * access, never held by a key issued before it existed.
+   */
+  'device:operate',
+  /**
+   * Agent bots over the public REST API (`/api/v1/bots`): reading the bots
+   * wired to agents in the space (credentials always masked), and managing
+   * them — create, update, delete, enable / disable, test the connection, and
+   * send a message as the bot.
+   */
+  'bot:read',
+  'bot:write',
 ] as const;
 
 /**
@@ -104,12 +188,12 @@ export const API_KEY_SCOPES = [
  * - `bot:message` — sending and reading through the user's connected bots
  * - `device:exec` — minting the per-device ticket `lh device exec` opens a
  *   workspace device's remote shell with
- * - `device:read` — listing the user's devices, to pick one for a run
  * - `device:wake` — starting one of the user's sleeping cloud devices
  * - `emoji:write` — the user's own custom emojis
  * - `trace:read` — reading agent run traces
  *
- * All of them are for a device run's caller token (`HETERO_CALLER_SCOPES`).
+ * All of them are for a device run's caller token (`HETERO_CALLER_SCOPES`),
+ * which also carries the issuable `device:read` to pick a device for a run.
  */
 export const INTERNAL_API_KEY_SCOPES = [
   'acceptance:read',
@@ -118,7 +202,6 @@ export const INTERNAL_API_KEY_SCOPES = [
   'artboard:write',
   'bot:message',
   'device:exec',
-  'device:read',
   'device:wake',
   'emoji:write',
   'trace:read',
@@ -158,6 +241,42 @@ export const HETERO_CALLER_SCOPES: readonly ApiKeyScope[] = [
 
 const API_KEY_SCOPE_SET: ReadonlySet<string> = new Set(API_KEY_SCOPES);
 
+/**
+ * Scopes a key only holds when they are listed on it by name. Full access
+ * (`NULL` or `['*']`) does not imply them on the public REST API, so no key
+ * issued before one was added gains it, and the creator has to tick it on
+ * purpose. A full-access key that also holds one is stored as `['*', '<scope>']`.
+ *
+ * Every scope gate (`hasApiKeyScope` and the REST middlewares) consults this
+ * list, so a scope added here is enforced even for full-access credentials.
+ *
+ * Boundary: the app's own tRPC surface is unchanged — `device` and
+ * `sandboxStorage` stay blocked for restricted keys and reachable for
+ * full-access ones, which is how `lh` signed in with a key drives devices.
+ * Requiring the explicit scope there too is a separate decision.
+ */
+export const API_KEY_EXPLICIT_SCOPES = ['device:operate'] as const satisfies readonly ApiKeyScope[];
+
+const API_KEY_EXPLICIT_SCOPE_SET: ReadonlySet<string> = new Set<string>(API_KEY_EXPLICIT_SCOPES);
+
+export const isExplicitApiKeyScope = (scope: string): boolean =>
+  API_KEY_EXPLICIT_SCOPE_SET.has(scope);
+
+/**
+ * The scope list to store for a key: full access collapses to `['*']`, but
+ * keeps the explicit scopes ticked beside it, since `*` does not carry them.
+ */
+export const normalizeApiKeyScopes = <T extends string>(
+  scopes: T[] | null | undefined,
+): T[] | null | undefined => {
+  if (!scopes?.includes(API_KEY_FULL_ACCESS_SCOPE as T)) return scopes;
+
+  return [
+    API_KEY_FULL_ACCESS_SCOPE as T,
+    ...scopes.filter((scope) => isExplicitApiKeyScope(scope)),
+  ];
+};
+
 export const isValidApiKeyScope = (scope: string): scope is ApiKeyScope =>
   API_KEY_SCOPE_SET.has(scope);
 
@@ -179,6 +298,20 @@ export const resolveAgentInboxAgentId = (scopes?: string[] | null): string | und
 };
 
 /**
+ * The explicit scopes in `requested` that the issuing API key does not hold
+ * itself. A key — even a full-access one — must not mint or widen a key past
+ * those: full access never carried them, so handing one out would be an
+ * escalation. `issuerScopes` is the calling key's own list.
+ */
+export const explicitScopesBeyondIssuer = (
+  requested: readonly string[] | null | undefined,
+  issuerScopes: readonly string[] | null | undefined,
+): string[] =>
+  (requested ?? []).filter(
+    (scope) => isExplicitApiKeyScope(scope) && !issuerScopes?.includes(scope),
+  );
+
+/**
  * `NULL` (legacy key) and `['*']` both mean full access.
  */
 export const isFullAccessApiKey = (scopes?: string[] | null): boolean =>
@@ -186,12 +319,14 @@ export const isFullAccessApiKey = (scopes?: string[] | null): boolean =>
 
 /**
  * Does this scope list satisfy `required`? `x:write` implies `x:read` so a
- * write-capable key never has to double-select the read box.
+ * write-capable key never has to double-select the read box. An explicit
+ * scope is satisfied only by naming it — full access does not count.
  */
 export const hasApiKeyScope = (
   scopes: string[] | null | undefined,
   required: ApiKeyScope,
 ): boolean => {
+  if (isExplicitApiKeyScope(required)) return !!scopes?.includes(required);
   if (isFullAccessApiKey(scopes)) return true;
   if (scopes!.includes(required)) return true;
 
@@ -740,4 +875,37 @@ export const requiredApiKeyScopeForTrpc = (
   ] as ApiKeyScope[];
 
   return scopes.length > 0 ? { scopes } : { open: true };
+};
+
+// ---------------------------------------------------------------------------
+// OAuth projection: API key scope → OAuth scope
+// ---------------------------------------------------------------------------
+
+/**
+ * The API key scopes an OAuth client may request, spelled exactly as the key
+ * scopes (`agent:read`, `model:invoke`, …) so one catalog governs both
+ * credentials. Full access (`*`) is not an OAuth scope: a third-party app always
+ * names what it needs, and the user sees each capability on the consent page.
+ */
+export const OAUTH_API_SCOPES = API_KEY_SCOPES.filter(
+  (scope): scope is Exclude<(typeof API_KEY_SCOPES)[number], typeof API_KEY_FULL_ACCESS_SCOPE> =>
+    scope !== API_KEY_FULL_ACCESS_SCOPE,
+);
+
+export type OAuthApiScope = (typeof OAUTH_API_SCOPES)[number];
+
+const OAUTH_API_SCOPE_SET: ReadonlySet<string> = new Set(OAUTH_API_SCOPES);
+
+export const isOAuthApiScope = (scope: string): scope is OAuthApiScope =>
+  OAUTH_API_SCOPE_SET.has(scope);
+
+/**
+ * Picks the API capability scopes out of an OAuth `scope` value (space
+ * separated, as carried by an access token). OIDC scopes such as `openid` or
+ * `offline_access` are not capabilities and are dropped.
+ */
+export const apiScopesFromOAuthScope = (scope?: string | null): OAuthApiScope[] => {
+  if (!scope) return [];
+
+  return [...new Set(scope.split(' ').filter(isOAuthApiScope))];
 };
