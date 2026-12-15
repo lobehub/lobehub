@@ -182,7 +182,7 @@ describe('AgentSpaceRepository', () => {
 
       const spaceId = await repository.findId(agentId);
       expect(spaceId).toBeDefined();
-      expect(result).toEqual({ done: true, migrated: 2, skipped: false });
+      expect(result).toEqual({ done: true, ejected: 0, migrated: 2, skipped: false });
       await expect(knowledgeBaseIdOf('doc-a')).resolves.toBe(spaceId);
       await expect(knowledgeBaseIdOf('doc-trashed')).resolves.toBe(spaceId);
       const [row] = await db.select().from(documents).where(eq(documents.id, 'doc-a'));
@@ -214,6 +214,7 @@ describe('AgentSpaceRepository', () => {
 
       await expect(repository.migrateBatch(agentId)).resolves.toEqual({
         done: true,
+        ejected: 0,
         migrated: 0,
         skipped: false,
       });
@@ -230,6 +231,7 @@ describe('AgentSpaceRepository', () => {
 
       await expect(repository.migrateBatch(agentId, 2)).resolves.toEqual({
         done: false,
+        ejected: 0,
         migrated: 2,
         skipped: false,
       });
@@ -240,11 +242,13 @@ describe('AgentSpaceRepository', () => {
 
       await expect(repository.migrateBatch(agentId, 2)).resolves.toEqual({
         done: true,
+        ejected: 0,
         migrated: 1,
         skipped: false,
       });
       await expect(repository.migrateBatch(agentId, 2)).resolves.toEqual({
         done: true,
+        ejected: 0,
         migrated: 0,
         skipped: false,
       });
@@ -265,6 +269,84 @@ describe('AgentSpaceRepository', () => {
       );
     });
 
+    describe('skill files an earlier migration filed into the space', () => {
+      const skill = {
+        source: SKILL_MANAGEMENT_SOURCE,
+        sourceType: SKILL_MANAGEMENT_SOURCE_TYPE,
+      } as const;
+      const owned = { templateId: AGENT_SKILL_TEMPLATE_ID };
+
+      it('takes them back out and keeps the ordinary documents in', async () => {
+        await insertDocument('doc-ordinary');
+        await repository.migrateBatch(agentId);
+        const spaceId = (await repository.findId(agentId))!;
+        await insertDocument('skill-bundle', { ...skill, knowledgeBaseId: spaceId }, owned);
+        await insertDocument('skill-index', { ...skill, knowledgeBaseId: spaceId }, owned);
+
+        await expect(repository.migrateBatch(agentId)).resolves.toEqual({
+          done: true,
+          ejected: 2,
+          migrated: 0,
+          skipped: false,
+        });
+
+        await expect(knowledgeBaseIdOf('skill-bundle')).resolves.toBeNull();
+        await expect(knowledgeBaseIdOf('skill-index')).resolves.toBeNull();
+        await expect(knowledgeBaseIdOf('doc-ordinary')).resolves.toBe(spaceId);
+        const [row] = await db.select().from(documents).where(eq(documents.id, 'skill-index'));
+        expect(row.updatedAt).toEqual(editedAt);
+        // A repeat finds nothing left in either direction.
+        await expect(repository.migrateBatch(agentId)).resolves.toEqual({
+          done: true,
+          ejected: 0,
+          migrated: 0,
+          skipped: false,
+        });
+      });
+
+      it('leaves skill files in a user library, and files that are not its own skills', async () => {
+        await insertDocument('doc-ordinary');
+        await repository.migrateBatch(agentId);
+        const spaceId = (await repository.findId(agentId))!;
+        await db.insert(knowledgeBases).values({ id: 'kb-user', name: 'Mine', userId });
+        await insertDocument('skill-in-library', { ...skill, knowledgeBaseId: 'kb-user' }, owned);
+        // Borrowed: no skill template on the binding, so it is not this agent's skill.
+        await insertDocument('skill-borrowed', { ...skill, knowledgeBaseId: spaceId });
+        await insertDocument('doc-page', {
+          knowledgeBaseId: spaceId,
+          source: 'page',
+          sourceType: 'api',
+        });
+
+        await expect(repository.migrateBatch(agentId)).resolves.toMatchObject({ ejected: 0 });
+
+        await expect(knowledgeBaseIdOf('skill-in-library')).resolves.toBe('kb-user');
+        await expect(knowledgeBaseIdOf('skill-borrowed')).resolves.toBe(spaceId);
+        await expect(knowledgeBaseIdOf('doc-page')).resolves.toBe(spaceId);
+      });
+
+      it('resumes across batches until every misfiled skill file is out', async () => {
+        await insertDocument('doc-ordinary');
+        await repository.migrateBatch(agentId);
+        const spaceId = (await repository.findId(agentId))!;
+        for (const id of ['skill-1', 'skill-2', 'skill-3'])
+          await insertDocument(id, { ...skill, knowledgeBaseId: spaceId }, owned);
+
+        await expect(repository.migrateBatch(agentId, 2)).resolves.toEqual({
+          done: false,
+          ejected: 2,
+          migrated: 0,
+          skipped: false,
+        });
+        await expect(repository.migrateBatch(agentId, 2)).resolves.toEqual({
+          done: true,
+          ejected: 1,
+          migrated: 0,
+          skipped: false,
+        });
+      });
+    });
+
     // Try-lock needs a second session to observe the holder, which PGlite cannot provide.
     it.skipIf(!isServerDB)(
       'skips instead of waiting when another batch holds the agent',
@@ -278,6 +360,7 @@ describe('AgentSpaceRepository', () => {
 
           await expect(repository.migrateBatch(agentId)).resolves.toEqual({
             done: false,
+            ejected: 0,
             migrated: 0,
             skipped: true,
           });
