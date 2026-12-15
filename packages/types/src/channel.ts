@@ -548,6 +548,8 @@ export interface ChannelThreadSummary {
   run: ChannelThreadRun | null;
   status: ChannelThreadStatus;
   threadId: string;
+  /** Explicit short title set on the Thread, if any. */
+  title?: string | null;
 }
 
 /** Opens a new Thread in the current Channel and gives an Agent its first request there. */

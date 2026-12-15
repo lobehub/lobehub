@@ -689,6 +689,9 @@ describe('Channel CLI', () => {
       await expect(
         run(['channel', 'thread', 'rename', '--channel', 'chn_b', '--title', 'Short']),
       ).rejects.toThrow('--channel requires a <threadId>');
+      await expect(
+        run(['channel', 'thread', 'rename', '   ', '--channel', 'chn_b', '--title', 'Short']),
+      ).rejects.toThrow('--channel requires a <threadId>');
     });
 
     it('refuses thread rename without --channel outside a Channel run', async () => {

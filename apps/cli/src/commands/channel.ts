@@ -50,7 +50,7 @@ export const registerChannelCommand = (program: Command) => {
   const channel = program
     .command('channel')
     .description(
-      'Read the current Agent run’s Channel conversation and ask Agents in other Channels; with your own login, read and archive Threads of your Channels',
+      'Read the current Agent run’s Channel conversation and ask Agents in other Channels; with your own login, read, rename and archive Threads of your Channels',
     );
   channel
     .command('history')
@@ -305,7 +305,7 @@ export const registerChannelCommand = (program: Command) => {
     .option('--json', 'Print structured JSON')
     .action(async (threadId: string | undefined, options: { channel?: string; title: string }) => {
       if (options.channel) {
-        if (!threadId) throw new Error('Passing --channel requires a <threadId>');
+        if (!threadId?.trim()) throw new Error('Passing --channel requires a <threadId>');
         const api = await getChannelUserApi();
         const { data } = await api.renameThread.mutate({
           channelId: options.channel,
