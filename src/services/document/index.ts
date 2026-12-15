@@ -1,5 +1,6 @@
 import { type DocumentItem } from '@lobechat/database/schemas';
 
+import { notifyStorageUsageChanged } from '@/business/client/onStorageUsageChanged';
 import { lambdaClient } from '@/libs/trpc/client';
 import type {
   CompareHistoryItemsInput,
@@ -223,11 +224,13 @@ export class DocumentService {
 
   async deleteDocument(id: string): Promise<void> {
     await lambdaClient.document.deleteDocument.mutate({ id });
+    notifyStorageUsageChanged();
     await refreshWorksAfterDocumentDelete();
   }
 
   async deleteDocuments(ids: string[]): Promise<void> {
     await lambdaClient.document.deleteDocuments.mutate({ ids });
+    if (ids.length > 0) notifyStorageUsageChanged();
     await refreshWorksAfterDocumentDelete();
   }
 

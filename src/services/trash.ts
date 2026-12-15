@@ -5,6 +5,7 @@ import type {
   TrashVisibility,
 } from '@lobechat/types';
 
+import { notifyStorageUsageChanged } from '@/business/client/onStorageUsageChanged';
 import { lambdaClient } from '@/libs/trpc/client';
 
 /**
@@ -39,8 +40,10 @@ class TrashService {
     return lambdaClient.trash.restore.mutate({ ids });
   }
 
-  purge(ids: string[]) {
-    return lambdaClient.trash.purge.mutate({ ids });
+  async purge(ids: string[]) {
+    const outcome = await lambdaClient.trash.purge.mutate({ ids });
+    if (outcome.purged > 0) notifyStorageUsageChanged();
+    return outcome;
   }
 
   /**

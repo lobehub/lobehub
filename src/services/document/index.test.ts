@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentService as DocumentServiceType } from './index';
 
+const mockDeleteDocument = vi.fn();
+const mockDeleteDocuments = vi.fn();
 const mockMutate = vi.fn();
+const mockNotifyStorageUsageChanged = vi.fn();
 
 describe('DocumentService.updateDocument', () => {
   let DocumentService: typeof DocumentServiceType;
@@ -10,13 +13,28 @@ describe('DocumentService.updateDocument', () => {
 
   beforeEach(async () => {
     vi.resetModules();
+    vi.doMock('@/business/client/onStorageUsageChanged', () => ({
+      notifyStorageUsageChanged: mockNotifyStorageUsageChanged,
+    }));
     vi.doMock('@/libs/trpc/client', () => ({
       lambdaClient: {
         document: {
+          deleteDocument: {
+            mutate: mockDeleteDocument,
+          },
+          deleteDocuments: {
+            mutate: mockDeleteDocuments,
+          },
           updateDocument: {
             mutate: mockMutate,
           },
         },
+      },
+    }));
+    vi.doMock('@/services/work', () => ({
+      workService: {
+        refreshAllConversations: vi.fn().mockResolvedValue(undefined),
+        refreshWorkspaceLists: vi.fn().mockResolvedValue(undefined),
       },
     }));
     ({ DocumentService } = await import('./index'));
@@ -95,5 +113,19 @@ describe('DocumentService.updateDocument', () => {
     const result = await service.updateDocument({ id: 'doc-5', title: 'New Title' });
 
     expect(result.updatedAt).toBe(updatedAt.toISOString());
+  });
+
+  it('notifies storage usage listeners after deleting a document or batch of documents', async () => {
+    mockDeleteDocument.mockResolvedValue(undefined);
+    mockDeleteDocuments.mockResolvedValue(undefined);
+
+    await service.deleteDocument('docs_1');
+    expect(mockNotifyStorageUsageChanged).toHaveBeenCalledTimes(1);
+
+    await service.deleteDocuments([]);
+    expect(mockNotifyStorageUsageChanged).toHaveBeenCalledTimes(1);
+
+    await service.deleteDocuments(['docs_2', 'docs_3']);
+    expect(mockNotifyStorageUsageChanged).toHaveBeenCalledTimes(2);
   });
 });

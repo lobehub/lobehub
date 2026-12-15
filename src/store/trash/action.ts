@@ -2,6 +2,7 @@ import type { TrashCountByType, TrashItem } from '@lobechat/types';
 
 import { forgetThreadRemovals } from '@/business/client/channel/storeHooks';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { notifyStorageUsageChanged } from '@/business/client/onStorageUsageChanged';
 import {
   cacheScope,
   createReplicaSlice,
@@ -256,42 +257,49 @@ export class TrashActionImpl {
     // A blocked root stays listed, so later batches report it again: the largest
     // batch count is the number left behind, not the sum.
     let blocked = 0;
-    await this.#withLoading(
-      ids,
-      async () => {
-        // The server purges one bounded batch per call so no single request runs
-        // away on a large bin; keep going until it reports nothing left.
-        for (;;) {
-          if (cacheScope.get() !== scope) throw new TrashEmptyScopeChangedError();
-          const batch = await trashService.emptyTrash(filter, workspaceId);
-          blocked = Math.max(blocked, batch.blocked);
-          if (!batch.hasMore) break;
-        }
-        // The view lives in the scope the sweep ran in; do not touch another's.
-        // Blocked roots are still in the bin: leave the rows to the refresh that
-        // follows instead of collapsing the view to empty.
-        if (cacheScope.get() !== scope || blocked > 0) return;
-        // Its rows are gone from every other loaded view too (the same root can
-        // sit under "All", its type and its project).
-        this.#dropRows(ids);
-        // The view is swept server-side across every page, so it collapses to an
-        // empty head page rather than dropping only loaded rows.
-        this.#trashList.update(key, (data) =>
-          data
-            ? {
-                ...data,
-                currentPage: 0,
-                hasMore: false,
-                items: [],
-                nextCursor: null,
-                pages: [{ count: 0, next: null }],
-                total: 0,
-              }
-            : data,
-        );
-      },
-      { sweep: true },
-    );
+    let purged = 0;
+    try {
+      await this.#withLoading(
+        ids,
+        async () => {
+          // The server purges one bounded batch per call so no single request runs
+          // away on a large bin; keep going until it reports nothing left.
+          for (;;) {
+            if (cacheScope.get() !== scope) throw new TrashEmptyScopeChangedError();
+            const batch = await trashService.emptyTrash(filter, workspaceId);
+            blocked = Math.max(blocked, batch.blocked);
+            purged += batch.purged;
+            if (!batch.hasMore) break;
+          }
+          // The view lives in the scope the sweep ran in; do not touch another's.
+          // Blocked roots are still in the bin: leave the rows to the refresh that
+          // follows instead of collapsing the view to empty.
+          if (cacheScope.get() !== scope || blocked > 0) return;
+          // Its rows are gone from every other loaded view too (the same root can
+          // sit under "All", its type and its project).
+          this.#dropRows(ids);
+          // The view is swept server-side across every page, so it collapses to an
+          // empty head page rather than dropping only loaded rows.
+          this.#trashList.update(key, (data) =>
+            data
+              ? {
+                  ...data,
+                  currentPage: 0,
+                  hasMore: false,
+                  items: [],
+                  nextCursor: null,
+                  pages: [{ count: 0, next: null }],
+                  total: 0,
+                }
+              : data,
+          );
+        },
+        { sweep: true },
+      );
+    } finally {
+      // Notify once for the whole sweep, and never into a scope switched to mid-flight.
+      if (purged > 0 && cacheScope.get() === scope) notifyStorageUsageChanged();
+    }
     return { blocked };
   };
 

@@ -10,6 +10,7 @@ import type { TrashItem } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { forgetThreadRemovals } from '@/business/client/channel/storeHooks';
+import { notifyStorageUsageChanged } from '@/business/client/onStorageUsageChanged';
 import { cacheScope, createReplicaState } from '@/libs/replica';
 import { mutate } from '@/libs/swr';
 import { trashService, type TrashViewFilter } from '@/services/trash';
@@ -34,6 +35,10 @@ vi.mock('@/libs/swr/useCacheScope', () => ({
 
 vi.mock('@/business/client/channel/storeHooks', () => ({
   forgetThreadRemovals: vi.fn(),
+}));
+
+vi.mock('@/business/client/onStorageUsageChanged', () => ({
+  notifyStorageUsageChanged: vi.fn(),
 }));
 
 vi.mock('@/services/trash', () => ({
@@ -214,6 +219,7 @@ describe('TrashAction', () => {
         .mockResolvedValueOnce({ blocked: 0, hasMore: false, purged: 7 });
       await useTrashStore.getState().emptyTrash({});
       expect(trashService.emptyTrash).toHaveBeenCalledTimes(3);
+      expect(notifyStorageUsageChanged).toHaveBeenCalledTimes(1);
       expect(ids()).toEqual([]);
     });
 
@@ -293,8 +299,21 @@ describe('TrashAction', () => {
         TrashEmptyScopeChangedError,
       );
       expect(trashService.emptyTrash).toHaveBeenCalledTimes(1);
+      expect(notifyStorageUsageChanged).not.toHaveBeenCalled();
       expect(useTrashStore.getState().loadingIds).toEqual([]);
       vi.restoreAllMocks();
+    });
+
+    it('emptyTrash skips storage usage notification when nothing was purged', async () => {
+      vi.mocked(trashService.emptyTrash).mockResolvedValueOnce({
+        blocked: 1,
+        hasMore: false,
+        purged: 0,
+      });
+
+      await useTrashStore.getState().emptyTrash({});
+
+      expect(notifyStorageUsageChanged).not.toHaveBeenCalled();
     });
   });
 

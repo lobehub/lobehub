@@ -1,3 +1,4 @@
+import { notifyStorageUsageChanged } from '@/business/client/onStorageUsageChanged';
 import { lambdaClient } from '@/libs/trpc/client';
 import { type CreateKnowledgeBaseParams } from '@/types/knowledgeBase';
 
@@ -25,7 +26,9 @@ class KnowledgeBaseService {
   };
 
   deleteKnowledgeBase = async (id: string) => {
-    return lambdaClient.knowledgeBase.removeKnowledgeBase.mutate({ id });
+    const result = await lambdaClient.knowledgeBase.removeKnowledgeBase.mutate({ id });
+    notifyStorageUsageChanged();
+    return result;
   };
 
   transferKnowledgeBase = async (

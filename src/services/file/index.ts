@@ -1,5 +1,6 @@
 import { CUSTOM_DOCUMENT_FILE_TYPE, DERIVED_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 
+import { notifyStorageUsageChanged } from '@/business/client/onStorageUsageChanged';
 import { lambdaClient, scopedLambdaClient } from '@/libs/trpc/client';
 import {
   type CheckFileHashResult,
@@ -71,14 +72,17 @@ export class FileService {
 
   removeFile = async (id: string): Promise<void> => {
     await lambdaClient.file.removeFile.mutate({ id });
+    notifyStorageUsageChanged();
   };
 
   removeUnreferencedFile = async (id: string): Promise<void> => {
     await lambdaClient.file.removeUnreferencedFile.mutate({ id });
+    notifyStorageUsageChanged();
   };
 
   removeFiles = async (ids: string[]): Promise<void> => {
     await lambdaClient.file.removeFiles.mutate({ ids });
+    if (ids.length > 0) notifyStorageUsageChanged();
   };
 
   // V2.0 Migrate from getFiles to getKnowledgeItems
@@ -97,9 +101,11 @@ export class FileService {
   deleteKnowledgeItemsByQuery = async (
     params: QueryFileListParams & { excludedIds?: string[] },
   ) => {
-    return lambdaClient.file.deleteKnowledgeItemsByQuery.mutate(
+    const result = await lambdaClient.file.deleteKnowledgeItemsByQuery.mutate(
       params as QueryFileListSchemaType & { excludedIds?: string[] },
     );
+    if (result.count > 0) notifyStorageUsageChanged();
+    return result;
   };
 
   // V2.0 Migrate from getFileItem to getKnowledgeItem

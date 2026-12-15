@@ -4,9 +4,26 @@ import { isPdfFile } from '@/features/FileViewer/fileType';
 
 import { FileService } from './index';
 
-const { mockGetDocumentById, mockGetFileItemById } = vi.hoisted(() => ({
+const {
+  mockDeleteKnowledgeItemsByQuery,
+  mockGetDocumentById,
+  mockGetFileItemById,
+  mockNotifyStorageUsageChanged,
+  mockRemoveFile,
+  mockRemoveFiles,
+  mockRemoveUnreferencedFile,
+} = vi.hoisted(() => ({
+  mockDeleteKnowledgeItemsByQuery: vi.fn(),
   mockGetDocumentById: vi.fn(),
   mockGetFileItemById: vi.fn(),
+  mockNotifyStorageUsageChanged: vi.fn(),
+  mockRemoveFile: vi.fn(),
+  mockRemoveFiles: vi.fn(),
+  mockRemoveUnreferencedFile: vi.fn(),
+}));
+
+vi.mock('@/business/client/onStorageUsageChanged', () => ({
+  notifyStorageUsageChanged: mockNotifyStorageUsageChanged,
 }));
 
 vi.mock('@/libs/trpc/client', () => {
@@ -15,7 +32,11 @@ vi.mock('@/libs/trpc/client', () => {
       getDocumentById: { query: mockGetDocumentById },
     },
     file: {
+      deleteKnowledgeItemsByQuery: { mutate: mockDeleteKnowledgeItemsByQuery },
       getFileItemById: { query: mockGetFileItemById },
+      removeFile: { mutate: mockRemoveFile },
+      removeFiles: { mutate: mockRemoveFiles },
+      removeUnreferencedFile: { mutate: mockRemoveUnreferencedFile },
     },
   };
   return { lambdaClient, scopedLambdaClient: () => lambdaClient };
@@ -95,5 +116,57 @@ describe('FileService.getKnowledgeItem', () => {
     expect(
       isPdfFile({ fileName: result?.name, fileType: result?.fileType, path: result?.url }),
     ).toBe(false);
+  });
+});
+
+describe('FileService delete storage usage notification', () => {
+  const service = new FileService();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('notifies storage usage listeners after deleting a file', async () => {
+    mockRemoveFile.mockResolvedValue(undefined);
+
+    await service.removeFile('file_1');
+
+    expect(mockRemoveFile).toHaveBeenCalledWith({ id: 'file_1' });
+    expect(mockNotifyStorageUsageChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not notify storage usage listeners when file deletion fails', async () => {
+    mockRemoveFile.mockRejectedValue(new Error('delete failed'));
+
+    await expect(service.removeFile('file_1')).rejects.toThrow('delete failed');
+    expect(mockNotifyStorageUsageChanged).not.toHaveBeenCalled();
+  });
+
+  it('notifies storage usage listeners after removeUnreferencedFile', async () => {
+    mockRemoveUnreferencedFile.mockResolvedValue(undefined);
+
+    await service.removeUnreferencedFile('file_2');
+
+    expect(mockNotifyStorageUsageChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('notifies storage usage listeners only when removeFiles deletes non-empty ids', async () => {
+    mockRemoveFiles.mockResolvedValue(undefined);
+
+    await service.removeFiles([]);
+    expect(mockNotifyStorageUsageChanged).not.toHaveBeenCalled();
+
+    await service.removeFiles(['file_1', 'file_2']);
+    expect(mockNotifyStorageUsageChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('notifies storage usage listeners only when deleteKnowledgeItemsByQuery deletes items', async () => {
+    mockDeleteKnowledgeItemsByQuery.mockResolvedValueOnce({ count: 0 });
+    await service.deleteKnowledgeItemsByQuery({ q: 'missing' });
+    expect(mockNotifyStorageUsageChanged).not.toHaveBeenCalled();
+
+    mockDeleteKnowledgeItemsByQuery.mockResolvedValueOnce({ count: 3 });
+    await service.deleteKnowledgeItemsByQuery({ q: 'pdf' });
+    expect(mockNotifyStorageUsageChanged).toHaveBeenCalledTimes(1);
   });
 });
