@@ -385,6 +385,47 @@ describe('dispatchHeteroAgent — caller tools', () => {
     expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
   });
 
+  it('tells the device to drop the lh guide only on a runtimePrompt none run', async () => {
+    await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
+    expect(mocks.dispatchAgentRun.mock.calls[0]![0].runtimePrompt).toBe('none');
+
+    mocks.dispatchAgentRun.mockClear();
+    await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), {
+      ...input,
+      runtimePrompt: undefined,
+    });
+    expect(mocks.dispatchAgentRun.mock.calls[0]![0]).not.toHaveProperty('runtimePrompt');
+  });
+
+  it('runs a Codex agent with its own tools and no lh guide on runtimePrompt none', async () => {
+    await dispatchHeteroAgent(
+      createDeps(),
+      createCtx({ ...deviceConfig, heterogeneousProvider: { type: 'codex' } }),
+      { ...input, callerContexts: undefined, callerTools: undefined, heteroType: 'codex' },
+    );
+
+    expect(mocks.finalizeHeteroDispatchError).not.toHaveBeenCalled();
+    const sent = mocks.dispatchAgentRun.mock.calls[0]![0];
+    expect(sent).toMatchObject({ agentType: 'codex', runtimePrompt: 'none' });
+    expect(sent).not.toHaveProperty('builtinTools');
+  });
+
+  it('tells the cloud sandbox to drop the lh guide on a runtimePrompt none run', async () => {
+    const deps = createDeps();
+    deps.getMarketService = vi.fn().mockResolvedValue({});
+    mocks.spawnHeteroSandbox.mockResolvedValue(undefined);
+
+    await dispatchHeteroAgent(deps, createCtx({ heterogeneousProvider: { type: 'claude-code' } }), {
+      ...input,
+      callerContexts: undefined,
+      callerTools: undefined,
+    });
+
+    expect(mocks.spawnHeteroSandbox).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimePrompt: 'none' }),
+    );
+  });
+
   it('refuses caller tools named like the lobe_cc tools mounted next to them', async () => {
     await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), {
       ...input,

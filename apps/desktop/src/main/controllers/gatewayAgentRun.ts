@@ -183,6 +183,7 @@ export const executeGatewayAgentRun = async (
       prompt: request.prompt,
       resumeFallbackSystemContext: request.resumeFallbackSystemContext,
       resumeSessionId: request.resumeSessionId,
+      runtimePrompt: request.runtimePrompt,
       serverUrl,
       systemContext: request.systemContext,
       systemPrompt: request.systemPrompt,

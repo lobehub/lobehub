@@ -531,6 +531,7 @@ export const prepareHeteroRun = async (
     ),
     ...(callerToolPlan.builtinTools && { builtinTools: callerToolPlan.builtinTools }),
     ...(callerToolPlan.callerTools && { callerTools: callerToolPlan.callerTools }),
+    ...(bareRuntime && { runtimePrompt: 'none' as const }),
     topicId,
     userId: deps.userId,
   };
