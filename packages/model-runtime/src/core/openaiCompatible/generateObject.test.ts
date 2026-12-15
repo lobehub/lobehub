@@ -604,4 +604,77 @@ describe('generateObject streaming collection (Chat Completions)', () => {
     expect(createMock).toHaveBeenCalledTimes(2);
     expect(result).toEqual({ summary: 'Recovered', title: 'Fallback' });
   });
+
+  it('should respect chatCompletion.handlePayload non-streaming opt-out without leaking chat-only mutations', async () => {
+    const ToolNonStreamRuntime = createOpenAICompatibleRuntime({
+      baseURL: 'https://api.test.com/v1',
+      chatCompletion: {
+        handlePayload: (payload) =>
+          ({
+            ...payload,
+            extraChatOnlyField: 'should-not-leak',
+            stream: !payload.tools,
+          }) as any,
+      },
+      provider: 'testprovider',
+    });
+    const instance = new ToolNonStreamRuntime({ apiKey: 'test' });
+    const createMock = vi
+      .spyOn((instance as any).client.chat.completions, 'create')
+      .mockResolvedValueOnce({
+        choices: [
+          {
+            message: {
+              tool_calls: [
+                {
+                  function: { arguments: '{"city":"Tokyo"}', name: 'get_weather' },
+                  id: 'call_1',
+                  type: 'function',
+                },
+              ],
+            },
+          },
+        ],
+      } as any)
+      .mockResolvedValueOnce(
+        createMockStream([
+          { choices: [{ delta: { content: '{"title":"Ok","summary":"Streamed"}' }, index: 0 }] },
+        ]) as any,
+      );
+
+    // Request with tools: chatCompletion.handlePayload returns stream: false -> stay non-streaming
+    const toolResult = await instance.generateObject({
+      messages: [{ content: 'Weather', role: 'user' as const }],
+      model: 'gpt-4o',
+      responseApi: false,
+      tools: [
+        {
+          function: {
+            name: 'get_weather',
+            parameters: { properties: { city: { type: 'string' } }, type: 'object' },
+          },
+          type: 'function',
+        },
+      ],
+    });
+
+    const toolRequest = createMock.mock.calls[0][0] as any;
+    expect(toolRequest.stream).toBeUndefined();
+    expect(toolRequest.stream_options).toBeUndefined();
+    expect(toolRequest.extraChatOnlyField).toBeUndefined();
+    expect(toolResult).toEqual([{ arguments: { city: 'Tokyo' }, name: 'get_weather' }]);
+
+    // Request without tools (json_schema): still streams
+    const schemaResult = await instance.generateObject({
+      ...generateObjectPayload,
+      model: 'gpt-4o',
+      responseApi: false,
+    });
+
+    const schemaRequest = createMock.mock.calls[1][0] as any;
+    expect(schemaRequest.stream).toBe(true);
+    expect(schemaRequest.stream_options).toEqual({ include_usage: true });
+    expect(schemaRequest.extraChatOnlyField).toBeUndefined();
+    expect(schemaResult).toEqual({ summary: 'Streamed', title: 'Ok' });
+  });
 });

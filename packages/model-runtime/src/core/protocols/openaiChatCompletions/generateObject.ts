@@ -166,9 +166,39 @@ const handleGenerateObjectPayload = (
     : requestPayload;
 };
 
-const shouldStreamGenerateObject = (runtime: Runtime, model: string): boolean => {
+const shouldStreamGenerateObject = (
+  runtime: Runtime,
+  factory: Factory,
+  requestPayload: ChatCompletionCreateParamsWithPromptCacheKey,
+): boolean => {
+  const { model } = requestPayload;
   const mappedModel = runtime.getMappedModelId(model);
-  return !disableStreamModels.has(model) && !disableStreamModels.has(mappedModel);
+  if (disableStreamModels.has(model) || disableStreamModels.has(mappedModel)) {
+    return false;
+  }
+
+  // Respect providers whose `chatCompletion.handlePayload` explicitly disables
+  // streaming for this request shape (e.g. Ai360/Ai21 when `tools` are present,
+  // Straico globally, or GitHub/Azure for o1/o3 models) without forwarding
+  // chat-only payload mutations into `generateObject`.
+  if (factory.chatCompletion?.handlePayload) {
+    try {
+      const probe = factory.chatCompletion.handlePayload(
+        {
+          messages: [...requestPayload.messages] as any,
+          model,
+          stream: true,
+          ...(requestPayload.tools ? { tools: [...requestPayload.tools] as any } : {}),
+        },
+        runtime._options,
+      ) as { stream?: boolean | null } | undefined;
+      if (probe?.stream === false) return false;
+    } catch {
+      // Ignore chat-only handlePayload assumptions and fall back to streaming.
+    }
+  }
+
+  return true;
 };
 
 const finalizeGenerateObjectPayload = (
@@ -177,7 +207,7 @@ const finalizeGenerateObjectPayload = (
   payload: GenerateObjectPayload,
   requestPayload: ChatCompletionCreateParamsWithPromptCacheKey,
 ) => {
-  const stream = shouldStreamGenerateObject(runtime, payload.model);
+  const stream = shouldStreamGenerateObject(runtime, factory, requestPayload);
   const basePayload: ChatCompletionCreateParamsWithPromptCacheKey = stream
     ? {
         ...requestPayload,
