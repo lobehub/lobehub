@@ -505,6 +505,21 @@ export default {
   'confirmRemoveSessionItemAlertWithOthersCount_other':
     'This agent has {{count}} topics started by other members. Deleting the agent moves those topics and their comments to the trash too, not just your own. They can be restored within 30 days.',
   'confirmRemoveSessionSuccess': 'Agent removed successfully',
+  'credentialRequest.allow': 'Allow',
+  'credentialRequest.allowedHint':
+    'Allowed: the agent has these in its environment from its next run in this conversation.',
+  'credentialRequest.continueMessage': 'I allowed {{keys}}. Please continue.',
+  'credentialRequest.dismiss': 'Not now',
+  'credentialRequest.dismissedHint': 'Closed without allowing.',
+  'credentialRequest.failed': "Couldn't update this request. Try again",
+  'credentialRequest.hint':
+    'Save each key to your vault, then allow it. The agent never sees the values; they are in its environment from its next run here.',
+  'credentialRequest.reopen': 'Reopen',
+  'credentialRequest.revoke': 'Take back',
+  'credentialRequest.revokedHint': 'Taken back: the agent no longer gets these here.',
+  'credentialRequest.save': 'Save',
+  'credentialRequest.saved': 'Saved',
+  'credentialRequest.title': 'The agent needs keys',
   'defaultAgent': 'Default agent',
   'defaultGroupChat': 'Group',
   'defaultList': 'Default list',

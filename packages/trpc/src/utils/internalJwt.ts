@@ -62,6 +62,11 @@ export type HeteroOperationCapability =
   | 'model:invoke'
   | 'model:relay'
   | 'tools:exec'
+  /**
+   * Post a credential card in the run's own conversation (`vault.requestCredential`, a normal
+   * topic's `lh vault request`). The keys reach the agent's next run there, never this token.
+   */
+  | 'vault:request'
   | 'work:write';
 
 export interface HeteroOperationJwtClaims {
@@ -284,6 +289,7 @@ export const validateHeteroOperationClaims = (
         'hetero:finish',
         'hetero:intervention:read',
         'tools:exec',
+        'vault:request',
         'work:write',
       ].includes(capability as string),
     ) ||
