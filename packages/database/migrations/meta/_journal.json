@@ -1729,6 +1729,13 @@
       "when": 1797327056437,
       "tag": "0246_query_lookup_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 247,
+      "version": "7",
+      "when": 1797346562058,
+      "tag": "0247_flowery_falcon",
+      "breakpoints": true
     }
   ],
   "version": "6"

@@ -1946,6 +1946,20 @@ table channel_message_files {
   }
 }
 
+table channel_message_pins {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  channel_id text [not null]
+  message_id uuid [not null]
+  pinned_by_member_id uuid
+  pinned_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (channel_id, message_id) [name: 'channel_message_pins_channel_message_unique', unique]
+    channel_id [name: 'channel_message_pins_channel_id_idx']
+    
+  }
+}
+
 table channel_message_reactions {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   channel_id text [not null]
