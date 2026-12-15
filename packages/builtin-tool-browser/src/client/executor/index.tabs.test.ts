@@ -151,6 +151,23 @@ describe('browserExecutor tabs', () => {
     expect(snapshot).toHaveBeenLastCalledWith({ sessionId: BASE });
   });
 
+  it('reports a current tab the user closed from the sidebar instead of acting on main', async () => {
+    openPages.push(page(`${BASE}:tab:xyz12345`, 'https://b.example'));
+    const { browserExecutor } = await import('./index');
+    await browserExecutor.switchTab({ tabId: 'xyz12345' }, ctx);
+    const { releaseClosedSidebarTabs } = await import('@/services/electron/browserTabs');
+
+    // The sidebar closes the tab: its guest is released and main forgets the page.
+    releaseClosedSidebarTabs(BASE, ['browser:xyz12345']);
+    openPages = openPages.filter((p) => p.sessionId === BASE);
+    const result = await browserExecutor.click({ ref: 'e1' }, ctx);
+
+    expect(release).toHaveBeenCalledWith(`${BASE}:tab:xyz12345`);
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('xyz12345 is no longer open');
+    expect(click).not.toHaveBeenCalled();
+  });
+
   it('moves to the tab a clicked link opened', async () => {
     const { handleOpenTabRequest } = await import('@/services/electron/browserTabs');
     click.mockImplementation(async () => {

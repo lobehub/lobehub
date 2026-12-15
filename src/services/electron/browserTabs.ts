@@ -128,13 +128,19 @@ export const closeBrowserTab = (baseSessionId: string, tabId: string) => {
   if (getAgentTab(baseSessionId) === tabId) setAgentTab(baseSessionId, BROWSER_MAIN_TAB_ID);
 };
 
-/** The user closed sidebar tabs: an extra tab's page goes with it, as in any browser. */
+/**
+ * The user closed sidebar tabs: an extra tab's page goes with it, as in any browser.
+ *
+ * The agent's current tab is left pointing at a closed tab on purpose: its next
+ * call then fails once, telling it the tab is gone, instead of quietly acting on
+ * main with refs read from the closed page.
+ */
 export const releaseClosedSidebarTabs = (baseSessionId: string, sidebarTabs: string[]) => {
   for (const tab of sidebarTabs) {
     if (!tab.startsWith('browser:')) continue;
-    const tabId = tab.slice('browser:'.length);
-    browserWebviewRegistry.release(browserTabSessionId(baseSessionId, tabId));
-    if (getAgentTab(baseSessionId) === tabId) setAgentTab(baseSessionId, BROWSER_MAIN_TAB_ID);
+    browserWebviewRegistry.release(
+      browserTabSessionId(baseSessionId, tab.slice('browser:'.length)),
+    );
   }
 };
 
