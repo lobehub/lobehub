@@ -19,7 +19,12 @@ export async function onOperationComplete(c: Context) {
   await runVerifyOnCompletionFromQueue(
     db,
     body.userId,
-    { deliverable: body.deliverable, goal: body.goal ?? '', operationId: body.operationId },
+    {
+      deliverable: body.deliverable,
+      goal: body.goal ?? '',
+      operationId: body.operationId,
+      runtimeCapabilities: body.runtimeCapabilities,
+    },
     body.workspaceId,
   );
   return c.json({ success: true });
