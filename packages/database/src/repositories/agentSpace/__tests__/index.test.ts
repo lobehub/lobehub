@@ -189,7 +189,7 @@ describe('AgentSpaceRepository', () => {
       expect(row.updatedAt).toEqual(editedAt);
     });
 
-    it('migrates managed skills only when this agent owns the binding', async () => {
+    it('leaves managed skills out of the space, even ones this agent owns', async () => {
       const skill = {
         source: SKILL_MANAGEMENT_SOURCE,
         sourceType: SKILL_MANAGEMENT_SOURCE_TYPE,
@@ -197,10 +197,11 @@ describe('AgentSpaceRepository', () => {
       await insertDocument('skill-owned', skill, { templateId: AGENT_SKILL_TEMPLATE_ID });
       await insertDocument('skill-borrowed', skill);
 
-      await repository.migrateBatch(agentId);
+      await expect(repository.migrateBatch(agentId)).resolves.toMatchObject({ migrated: 0 });
 
-      await expect(knowledgeBaseIdOf('skill-owned')).resolves.toBeTruthy();
+      await expect(knowledgeBaseIdOf('skill-owned')).resolves.toBeNull();
       await expect(knowledgeBaseIdOf('skill-borrowed')).resolves.toBeNull();
+      await expect(repository.findId(agentId)).resolves.toBeUndefined();
     });
 
     it('leaves associated documents and documents already in a library untouched', async () => {
