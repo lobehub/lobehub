@@ -10,6 +10,7 @@ import * as schema from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { observePoolErrors } from './poolErrors';
 import { MAIN_DB_POOL_NAME, registerPoolForMetrics } from './poolMetrics';
+import { PreparedStatementClient } from './preparedStatements';
 import { withTransactionRetry } from './transactionRetry';
 
 const DEFAULT_POOL_ACQUIRE_TIMEOUT_MS = 30_000;
@@ -46,6 +47,7 @@ export const buildPoolOptions = (env: {
 
 type DBInstanceEnv = Parameters<typeof buildPoolOptions>[0] & {
   DATABASE_DRIVER: 'neon' | 'node';
+  DATABASE_PREPARED_STATEMENTS?: boolean;
   DATABASE_URL?: string;
   KEY_VAULTS_SECRET?: string;
 };
@@ -72,7 +74,11 @@ If you don't have it, please run \`openssl rand -base64 32\` to create one.
   const poolOptions = buildPoolOptions(env);
 
   if (env.DATABASE_DRIVER === 'node') {
-    const client = new NodePool({ connectionString, ...poolOptions });
+    const client = new NodePool({
+      connectionString,
+      ...poolOptions,
+      ...(env.DATABASE_PREPARED_STATEMENTS ? { Client: PreparedStatementClient } : {}),
+    });
     // Without an 'error' listener a dropped connection becomes an uncaughtException and exits
     // the process; a checked-out connection that drops is also removed from the pool right away.
     observePoolErrors(client, 'NodePool');
