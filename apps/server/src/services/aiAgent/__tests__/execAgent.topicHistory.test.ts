@@ -154,6 +154,7 @@ vi.mock('@/server/modules/Mecha', () => ({
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return {
+      getFileAccessUrl: async (file: { url?: string | null }) => `https://signed/${file.url}`,
       uploadFromUrl: vi.fn(),
     };
   }),
@@ -215,8 +216,18 @@ describe('AiAgentService.execAgent - topic history loading', () => {
     it('should load history messages from the topic and include them in initialMessages', async () => {
       // Simulate existing conversation history in the topic
       const existingMessages = [
-        { content: '你看得见这个引用吗', id: 'msg-prev-1', role: 'user' },
-        { content: '你好！是的，我可以看到你的消息。', id: 'msg-prev-2', role: 'assistant' },
+        {
+          content: '你看得见这个引用吗',
+          id: 'msg-prev-1',
+          imageList: [{ alt: 'a.png', id: 'file-1', url: 'files/a.png' }],
+          role: 'user',
+        },
+        {
+          content: '你好！是的，我可以看到你的消息。',
+          id: 'msg-prev-2',
+          parentId: 'msg-prev-1',
+          role: 'assistant',
+        },
       ];
       mockMessageQuery.mockResolvedValue(existingMessages);
 
@@ -226,15 +237,13 @@ describe('AiAgentService.execAgent - topic history loading', () => {
         prompt: '你能复述我说的第一句话吗',
       });
 
-      // Verify messageModel.query was called to load history for the topic.
-      // `allowShareVisitor` must be false for a non-share run — the history
-      // loader must not opt out of the creator-facing agent-share exclusion.
+      // The topic is read once, to place the new turn, and that read is the history.
+      // `allowShareVisitor` must be false for a non-share run: it must not opt out of the
+      // creator-facing agent-share exclusion.
+      expect(mockMessageQuery).toHaveBeenCalledTimes(1);
       expect(mockMessageQuery).toHaveBeenCalledWith(
         expect.objectContaining({ topicId: 'topic-existing' }),
-        expect.objectContaining({
-          allowShareVisitor: false,
-          postProcessUrl: expect.any(Function),
-        }),
+        expect.objectContaining({ allowShareVisitor: false }),
       );
 
       // Verify createOperation received all history messages + the new user message
@@ -244,7 +253,11 @@ describe('AiAgentService.execAgent - topic history loading', () => {
 
       // Should contain the 2 history messages + 1 new user message = 3 total
       expect(initialMessages.length).toBe(3);
-      expect(initialMessages[0]).toMatchObject({ content: '你看得见这个引用吗', role: 'user' });
+      expect(initialMessages[0]).toMatchObject({
+        content: '你看得见这个引用吗',
+        imageList: [{ url: 'https://signed/files/a.png' }],
+        role: 'user',
+      });
       expect(initialMessages[1]).toMatchObject({
         content: '你好！是的，我可以看到你的消息。',
         role: 'assistant',
