@@ -538,6 +538,71 @@ export class MarketService {
     return this.market.plugins.createEvent(params);
   }
 
+  // ============================== MCP Owner Management Methods ==============================
+
+  /**
+   * List MCP plugins owned by the authenticated user
+   */
+  async listOwnPlugins() {
+    log('listOwnPlugins');
+
+    return this.market.userPublish.listPlugins();
+  }
+
+  /**
+   * Claim ownership of an existing MCP plugin by identifier
+   */
+  async claimPlugin(identifier: string, options?: { repositoryUrl?: string }) {
+    log('claimPlugin: %s, options: %O', identifier, options);
+
+    return this.market.userPublish.claimAssetByIdentifier(identifier, 'plugin', options);
+  }
+
+  /**
+   * Update the listing status of an owned MCP plugin (publish / unpublish)
+   */
+  async updatePluginStatus(identifier: string, status: 'published' | 'unpublished') {
+    log('updatePluginStatus: %s -> %s', identifier, status);
+
+    return this.market.userPublish.updatePluginStatus(identifier, status);
+  }
+
+  /**
+   * Permanently delete an owned MCP plugin
+   */
+  async deletePlugin(identifier: string) {
+    log('deletePlugin: %s', identifier);
+
+    return this.market.userPublish.deletePlugin(identifier);
+  }
+
+  /**
+   * Start GitHub OAuth connection flow for Market publisher verification
+   */
+  async authorizeGithubConnect() {
+    log('authorizeGithubConnect');
+
+    return this.market.connect.authorize('github');
+  }
+
+  /**
+   * Check GitHub OAuth connection status for the authenticated user
+   */
+  async getGithubConnectStatus() {
+    log('getGithubConnectStatus');
+
+    return this.market.connect.getStatus('github');
+  }
+
+  /**
+   * Revoke GitHub OAuth connection for the authenticated user
+   */
+  async revokeGithubConnect() {
+    log('revokeGithubConnect');
+
+    return this.market.connect.revoke('github');
+  }
+
   // ============================== Agent Methods ==============================
 
   /**

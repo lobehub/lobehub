@@ -15,3 +15,9 @@ export const oidcIssuerOrigin = () => new URL(authEnv.OIDC_ISSUER_ORIGIN || appE
 
 /** The issuer identifier, `<origin>/oidc`. */
 export const oidcIssuerUrl = () => urlJoin(oidcIssuerOrigin(), OIDC_ISSUER_PATH);
+
+/**
+ * The issuer before `OIDC_ISSUER_ORIGIN` moved it: `<APP_URL>/oidc`. Grants created under it keep
+ * it (see `grantIssuer.ts`); without the override it is the issuer itself.
+ */
+export const legacyOidcIssuerUrl = () => urlJoin(new URL(appEnv.APP_URL!).origin, OIDC_ISSUER_PATH);

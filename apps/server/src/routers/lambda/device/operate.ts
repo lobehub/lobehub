@@ -2,6 +2,7 @@ import { TUNNEL_TOKEN_PARAM } from '@lobechat/device-gateway-client';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
 import { signDeviceExecToken, signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
 import { deviceGateway } from '@/server/services/deviceGateway';
@@ -13,7 +14,7 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { deviceTunnels, TUNNEL_MAX_TTL_SECONDS } from '@/server/services/deviceGateway/tunnels';
 
-import { assertDeviceOperable } from './guards';
+import { assertDeviceExecAllowed, assertDeviceOperable } from './guards';
 import { deviceProcedure } from './procedures';
 
 /** Exposing a port is at least as sensitive as reading the filesystem. */
@@ -382,6 +383,10 @@ export const operateRouter = router({
         });
       }
       await assertDeviceOperable(ctx, input.deviceId, 'run a command');
+      const { grantId } = await assertDeviceExecAllowed(ctx, input.deviceId);
+      if (grantId) {
+        await new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId).touch(grantId);
+      }
 
       const { expiresAt, token } = await signDeviceExecToken({
         deviceId: input.deviceId,

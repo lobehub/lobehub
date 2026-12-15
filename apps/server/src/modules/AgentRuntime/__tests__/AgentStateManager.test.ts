@@ -626,6 +626,24 @@ describe('AgentStateManager', () => {
       expect(redisMock.get).not.toHaveBeenCalled();
     });
 
+    it('isStepLockHeld checks the step lock key', async () => {
+      redisMock.exists.mockResolvedValueOnce(1);
+      expect(await stateManager.isStepLockHeld('op-lock')).toBe(true);
+
+      redisMock.exists.mockResolvedValueOnce(0);
+      expect(await stateManager.isStepLockHeld('op-lock')).toBe(false);
+
+      expect(redisMock.exists).toHaveBeenCalledWith('agent_runtime_operation_lock:op-lock');
+    });
+
+    it('isStepLockHeld fails open on a Redis error', async () => {
+      // Reporting "free" would make a caller give up on a step that may be running.
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      redisMock.exists.mockRejectedValueOnce(new Error('redis down'));
+
+      expect(await stateManager.isStepLockHeld('op-lock')).toBe(true);
+    });
+
     it('deleteAgentOperation removes the sentinel with the other keys', async () => {
       await stateManager.deleteAgentOperation('op-del');
 

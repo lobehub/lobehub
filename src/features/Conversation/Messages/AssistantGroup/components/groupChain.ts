@@ -294,6 +294,37 @@ export const hasRenderedContentAfter = (segments: GroupRenderSegment[], index: n
 export const hasPendingIntervention = (blocks: RenderableAssistantContentBlock[]): boolean =>
   blocks.some((block) => block.tools?.some((tool) => tool.intervention?.status === 'pending'));
 
+export const isWorkflowSegmentChromeComplete = (
+  view: Pick<GroupChainView, 'segments' | 'workflowChromeComplete'>,
+  index: number,
+  blocks: RenderableAssistantContentBlock[],
+): boolean =>
+  (view.workflowChromeComplete || hasRenderedContentAfter(view.segments, index)) &&
+  !hasPendingIntervention(blocks);
+
+export const buildChainViews = (
+  chains: GroupChainInput[],
+  state: {
+    activeFlags: boolean[];
+    enableMcpApps?: boolean;
+    generatingFlags: boolean[];
+    showImageReads?: boolean;
+  },
+): GroupChainView[] =>
+  chains.map((chain, index) => {
+    // Earlier chains in a steered turn are already settled once a continuation
+    // follows them, even while the shared run operation keeps streaming later
+    // chains under the same operation id.
+    const isContinued = index < chains.length - 1;
+
+    return buildChainView(chain, {
+      enableMcpApps: state.enableMcpApps,
+      hasActiveOperation: !!state.activeFlags[index],
+      isGenerating: !isContinued && !!state.generatingFlags[index],
+      showImageReads: state.showImageReads,
+    });
+  });
+
 export const buildChainView = (
   chain: GroupChainInput,
   state: {

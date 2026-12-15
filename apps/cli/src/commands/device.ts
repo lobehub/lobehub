@@ -29,6 +29,7 @@ import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
 import { setPtyModulePath } from '../utils/pty';
 import { runWithSignalAbort } from '../utils/signals';
+import { registerDeviceGrantCommands } from './deviceGrant';
 import { registerDeviceSecretCommand } from './deviceSecret';
 import { registerDeviceWakeCommand } from './deviceWake';
 import {
@@ -340,6 +341,7 @@ export function registerDeviceCommand(program: Command) {
 
   registerDeviceSecretCommand(device);
   registerDeviceWakeCommand(device);
+  registerDeviceGrantCommands(device);
 
   // ── use ───────────────────────────────────────────────
 

@@ -84,6 +84,23 @@ describe('InMemoryAgentStateManager', () => {
       await expect(manager.tryClaimStep('op-lock', 2, 60, 'owner-b')).resolves.toBe(true);
     });
 
+    it('reports whether a step currently holds the lock', async () => {
+      await expect(manager.isStepLockHeld('op-held')).resolves.toBe(false);
+
+      await manager.tryClaimStep('op-held', 1, 60, 'owner-a');
+      await expect(manager.isStepLockHeld('op-held')).resolves.toBe(true);
+
+      await manager.releaseStepLock('op-held', 1, 'owner-a');
+      await expect(manager.isStepLockHeld('op-held')).resolves.toBe(false);
+    });
+
+    it('treats an expired lock as free', async () => {
+      // A step that died stops refreshing; its lock lapses after the TTL.
+      await manager.tryClaimStep('op-expired', 1, 0, 'owner-a');
+
+      await expect(manager.isStepLockHeld('op-expired')).resolves.toBe(false);
+    });
+
     it('refreshes only the caller-owned lock', async () => {
       await manager.tryClaimStep('op-refresh', 1, 60, 'owner-a');
 

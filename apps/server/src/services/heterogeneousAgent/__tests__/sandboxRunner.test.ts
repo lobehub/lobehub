@@ -160,6 +160,23 @@ describe('spawnHeteroSandbox', () => {
     expect(payload).toEqual([lobeHubCliGuideBlock, { text: 'hi', type: 'text' }]);
   });
 
+  it('gives a runtimePrompt none run no lh guide and tells lh to load none', async () => {
+    await spawnHeteroSandbox({
+      agentType: 'claude-code',
+      assistantMessageId: 'msg-1',
+      jwt: 'jwt',
+      marketService: {} as any,
+      operationId: 'op-1',
+      prompt: 'hi',
+      runtimePrompt: 'none',
+      topicId: 'topic-1',
+      userId: 'user-1',
+    });
+
+    const payload = JSON.parse(decodeStdinPayload(mockCallTool.mock.calls[0][1].command));
+    expect(payload).toEqual({ content: [{ text: 'hi', type: 'text' }], runtimePrompt: 'none' });
+  });
+
   it('does not repeat the CLI introduction on a resumed session', async () => {
     await spawnHeteroSandbox({
       agentType: 'claude-code',

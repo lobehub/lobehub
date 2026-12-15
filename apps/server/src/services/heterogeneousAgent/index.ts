@@ -689,6 +689,9 @@ export class HeterogeneousAgentService {
     // Where the user's follow-ups queue: unknown (and never drained) until the
     // operation row says this is a top-level run.
     let steerScope: SteerQueueScope | undefined;
+    // When the run started, so the terminal row keeps its processing time (and the
+    // Agent's deliveries their working time) instead of writing it as null.
+    let operationStartedAt: Date | undefined;
 
     // The operation row is the durable lifecycle owner. The frontend may have
     // already consumed the in-stream terminal event and cleared the topic's
@@ -702,6 +705,7 @@ export class HeterogeneousAgentService {
         assistantMessageId = metadata.assistantMessageId;
       }
       isolationThreadId = operation?.threadId ?? undefined;
+      operationStartedAt = operation?.startedAt ?? operation?.createdAt ?? undefined;
       // A child run (group member, sub-agent) is not where the user types.
       if (operation && !operation.parentOperationId) {
         steerScope = { threadId: operation.threadId ?? null, topicId, userId: this.userId };
@@ -980,6 +984,7 @@ export class HeterogeneousAgentService {
         provider: totals?.provider ?? assistantProvider,
         serializedHooks,
         shareVisitor: this.shareVisitor,
+        startedAt: operationStartedAt,
         stepCount: totals?.stepCount ?? null,
         topicId,
         usage: {

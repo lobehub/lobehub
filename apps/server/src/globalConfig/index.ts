@@ -221,6 +221,9 @@ export const getServerGlobalConfig = async () => {
     // then does the browser drop its own provider fallback for the one-shot relay.
     llmRelayAvailable: isLlmRelayDeploymentReady(),
 
+    // The host `/f/:id` links are built on (`getFileProxyUrl`), so the client
+    // recognizes them as this app's files.
+    ...(appEnv.LOBEHUB_URL ? { fileLinkOrigin: new URL(appEnv.LOBEHUB_URL).origin } : undefined),
     image: cleanObject({
       defaultImageNum: imageEnv.AI_IMAGE_DEFAULT_IMAGE_NUM,
     }),

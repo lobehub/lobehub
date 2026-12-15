@@ -213,8 +213,6 @@ const dispatchHeteroAgentImpl = async (
     cliDeviceWorkspaceId,
     deviceAccessDenied,
     deviceHeteroPlan,
-    poolAssignment,
-    poolFailure,
     remoteDeviceId,
     remoteDeviceUserId,
     remoteDeviceWorkspaceId,
@@ -536,8 +534,6 @@ const dispatchHeteroAgentImpl = async (
       cliDeviceWorkspaceId,
       heteroType,
       heterogeneousProvider,
-      poolAssignment,
-      poolFailure,
       prepared,
     };
     let failure: ExecAgentResult | undefined;

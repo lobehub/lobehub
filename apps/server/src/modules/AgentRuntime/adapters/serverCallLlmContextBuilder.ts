@@ -50,7 +50,6 @@ import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRun
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimeExecutorContext } from '../context';
-import { resolveLlmImageUrls } from './resolveLlmImageUrls';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -459,7 +458,7 @@ export const buildServerCallLlmContext = async ({
     }),
   };
 
-  const { messages: engineMessages, metadata: ceMetadata } =
+  const { messages: processedMessages, metadata: ceMetadata } =
     await agentRuntimeTracer.startActiveSpan(
       CONTEXT_ENGINEERING_SPAN_NAME,
       {
@@ -509,11 +508,6 @@ export const buildServerCallLlmContext = async ({
         }
       },
     );
-
-  const processedMessages = await resolveLlmImageUrls(engineMessages, {
-    serverDB: ctx.serverDB,
-    userId: ctx.userId,
-  });
 
   const {
     messages: _inputMsgs,

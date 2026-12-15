@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { AssistantContentBlock } from '@/types/index';
 
-import { buildChainView, getChainDurationsMs } from './groupChain';
+import {
+  buildChainView,
+  buildChainViews,
+  getChainDurationsMs,
+  isWorkflowSegmentChromeComplete,
+} from './groupChain';
 
 const blk = (id: string) => ({ content: '', id }) as AssistantContentBlock;
 
@@ -222,5 +227,91 @@ describe('buildChainView image reads', () => {
         showImageReads: false,
       }),
     ).toHaveLength(3);
+  });
+});
+
+describe('buildChainViews steered continuations', () => {
+  const doneTool = (id: string) => ({
+    apiName: 'command_execution',
+    arguments: '{}',
+    id,
+    identifier: 'test',
+    result: { content: 'ok', id: `r-${id}` },
+    type: 'default' as const,
+  });
+
+  it('settles earlier chains once a steer continuation follows while the shared run streams', () => {
+    const views = buildChainViews(
+      [
+        {
+          blocks: [{ content: '', id: 'a1', tools: [doneTool('t1'), doneTool('t2')] }],
+          id: 'group-1',
+        },
+        {
+          blocks: [
+            {
+              content: '',
+              id: 'b1',
+              tools: [doneTool('t3'), { ...doneTool('t4'), result: undefined }],
+            },
+          ],
+          id: 'group-2',
+          steerUserId: 'steer-1',
+        },
+      ],
+      {
+        activeFlags: [true, true],
+        generatingFlags: [true, true],
+      },
+    );
+
+    expect(views[0]!.isGenerating).toBe(false);
+    expect(views[0]!.workflowChromeComplete).toBe(true);
+    expect(views[1]!.isGenerating).toBe(true);
+    expect(views[1]!.workflowChromeComplete).toBe(false);
+
+    const firstWorkflow = views[0]!.segments[0]!;
+    const secondWorkflow = views[1]!.segments[0]!;
+    expect(firstWorkflow.kind).toBe('workflow');
+    expect(secondWorkflow.kind).toBe('workflow');
+    if (firstWorkflow.kind === 'workflow' && secondWorkflow.kind === 'workflow') {
+      expect(isWorkflowSegmentChromeComplete(views[0]!, 0, firstWorkflow.blocks)).toBe(true);
+      expect(isWorkflowSegmentChromeComplete(views[1]!, 0, secondWorkflow.blocks)).toBe(false);
+    }
+  });
+
+  it('keeps workflow chrome incomplete when an earlier steered chain holds a pending intervention', () => {
+    const views = buildChainViews(
+      [
+        {
+          blocks: [
+            {
+              content: '',
+              id: 'a1',
+              tools: [
+                doneTool('t1'),
+                { ...doneTool('t2'), intervention: { status: 'pending' }, result: undefined },
+              ],
+            },
+          ],
+          id: 'group-1',
+        },
+        {
+          blocks: [{ content: 'Continuing.', id: 'b1' }],
+          id: 'group-2',
+          steerUserId: 'steer-1',
+        },
+      ],
+      {
+        activeFlags: [true, true],
+        generatingFlags: [true, true],
+      },
+    );
+
+    const firstWorkflow = views[0]!.segments[0]!;
+    expect(firstWorkflow.kind).toBe('workflow');
+    if (firstWorkflow.kind === 'workflow') {
+      expect(isWorkflowSegmentChromeComplete(views[0]!, 0, firstWorkflow.blocks)).toBe(false);
+    }
   });
 });

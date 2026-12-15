@@ -303,6 +303,13 @@ export class AgentRuntimeCoordinator {
   }
 
   /**
+   * Whether a step is executing for the operation right now (its step lock is held).
+   */
+  async isStepLockHeld(operationId: string): Promise<boolean> {
+    return this.stateManager.isStepLockHeld(operationId);
+  }
+
+  /**
    * Record whether the client holds user messages queued behind the operation.
    */
   async setQueuedMessages(

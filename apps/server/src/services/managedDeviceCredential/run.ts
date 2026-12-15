@@ -1,5 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { isManagedCloudDevice, readChannelRun } from '@lobechat/types';
+import { isManagedCloudDevice } from '@lobechat/types';
 import pMap from 'p-map';
 
 import { managedDeviceProvider } from '@/business/server/managedDevice';
@@ -12,7 +12,7 @@ import { redisService } from '@/server/services/redis';
 import type { ManagedCredentialRunInput } from '@/server/services/redis/managedCredentialCommand';
 
 import { lookupManagedCredential, resolveManagedCredentialEnv } from './market';
-import { attachedCredentialKeys } from './policy';
+import { attachedCredentialKeys, isRequesterAuthoredRun } from './policy';
 import { credentialSource } from './source';
 
 /**
@@ -38,7 +38,7 @@ const runCredentials = async (
     operation.parentOperationId ||
     operation.userId !== userId ||
     operation.workspaceId !== (runWorkspaceId ?? null) ||
-    !readChannelRun(operation.metadata)?.requesterAuthored ||
+    !isRequesterAuthoredRun(operation.metadata) ||
     !(await managedDeviceProvider.isAvailable())
   )
     return none;
