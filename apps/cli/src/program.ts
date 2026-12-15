@@ -29,6 +29,7 @@ import { registerKbCommand } from './commands/kb';
 import { registerLoginCommand } from './commands/login';
 import { registerLogoutCommand } from './commands/logout';
 import { registerManCommand } from './commands/man';
+import { registerMarketCommand } from './commands/market';
 import { registerMeetingCommand } from './commands/meeting';
 import { registerMemoryCommand } from './commands/memory';
 import { registerMessageCommand } from './commands/message';
@@ -134,6 +135,7 @@ export function createProgram() {
   registerWidgetCommand(program);
   registerLegacyPluginCommand(program);
   registerConnectorCommand(program);
+  registerMarketCommand(program);
   registerVaultCommand(program);
   registerWebhookCommand(program);
   registerAutomationCommand(program);
