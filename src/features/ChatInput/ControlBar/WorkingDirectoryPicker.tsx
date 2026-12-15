@@ -2,7 +2,11 @@
 
 import { isDesktop } from '@lobechat/const';
 import type { WorkingDirEntry } from '@lobechat/types';
-import { getWorkingDirSourcePath } from '@lobechat/types';
+import {
+  getFixedAgentWorkingDirectory,
+  getWorkingDirSourcePath,
+  isWorkingDirectorySelectionFixed,
+} from '@lobechat/types';
 import { ActionIcon, Flexbox, Icon, Input, Popover, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -11,6 +15,7 @@ import {
   ChevronDownIcon,
   FolderOpenIcon,
   FolderPlusIcon,
+  LockIcon,
   SearchIcon,
   StarIcon,
   XIcon,
@@ -529,6 +534,32 @@ const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) =
       <Icon icon={ChevronDownIcon} />
     </div>
   );
+
+  // The author fixed the directory for members (the effective config keeps
+  // the policy only for them): every run lands in the agent's own directory
+  // and the server ignores any pick, so offer none. A use-only member does
+  // not receive the path itself, so the chip then names the lock instead.
+  if (isWorkingDirectorySelectionFixed(agencyConfig)) {
+    const fixedDir = getFixedAgentWorkingDirectory(agencyConfig);
+    return (
+      <Tooltip
+        title={
+          fixedDir
+            ? `${t('workingDirectory.fixedTooltip')} · ${fixedDir}`
+            : t('workingDirectory.fixedTooltip')
+        }
+      >
+        <div aria-disabled {...stylex.props(workingDirectoryChipStyles.chip)}>
+          <Icon icon={LockIcon} size={ICON_SIZE.xs} />
+          <span {...stylex.props(workingDirectoryChipStyles.label)}>
+            {fixedDir
+              ? (getWorkingDirectoryName(fixedDir) ?? fixedDir)
+              : t('workingDirectory.fixed')}
+          </span>
+        </div>
+      </Tooltip>
+    );
+  }
 
   return (
     <Popover

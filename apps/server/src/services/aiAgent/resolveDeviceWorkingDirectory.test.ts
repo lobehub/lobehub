@@ -268,3 +268,39 @@ describe('repo identifiers are never a device cwd', () => {
     ).toBe('lobehub/lobehub');
   });
 });
+
+describe('resolveDeviceWorkingDirectoryConfig with a fixed directory', () => {
+  const base = {
+    deviceDefaultCwd: '/default',
+    deviceId: 'device-1',
+    fixedToAgentDirectory: true,
+    workingDirByDevice: { 'device-1': '/fixed' },
+  };
+
+  it('ignores a member-picked topic directory and initial directory', () => {
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        ...base,
+        initialWorkingDirectory: '/initial',
+        topicWorkingDirectory: '/topic',
+      }),
+    ).toEqual({ path: '/fixed' });
+  });
+
+  it("keeps the topic's own worktree of the fixed repo", () => {
+    const worktree = { git: { activeWorktree: '/fixed/.wt/a' }, path: '/fixed' };
+    expect(
+      resolveDeviceWorkingDirectoryConfig({ ...base, topicWorkingDirectoryConfig: worktree }),
+    ).toEqual(worktree);
+  });
+
+  it('falls back to the device default when the agent has no pick', () => {
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        ...base,
+        topicWorkingDirectory: '/topic',
+        workingDirByDevice: {},
+      }),
+    ).toEqual({ path: '/default' });
+  });
+});

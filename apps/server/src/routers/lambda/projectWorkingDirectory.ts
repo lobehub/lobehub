@@ -1,3 +1,4 @@
+import { allowsAgentWorkingDirectory } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, eq } from 'drizzle-orm';
 import pMap from 'p-map';
@@ -486,6 +487,9 @@ export const projectWorkingDirectoryRouter = router({
         agent.agencyConfig.boundDeviceId !== directory.deviceId
       )
         throw new Error('This agent is fixed to another execution target');
+      // Mirrors the run path (`turnSetup`), which refuses the same directory.
+      if (!allowsAgentWorkingDirectory(agent.agencyConfig, directory))
+        throw new Error('This agent is fixed to another working directory');
       const stat = await deviceGateway.statPath({
         deviceId: directory.deviceId,
         path: directory.path,

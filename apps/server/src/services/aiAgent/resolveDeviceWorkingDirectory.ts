@@ -62,6 +62,14 @@ export const resolveDeviceWorkingDirectoryConfig = (params: {
   deviceDefaultCwd?: string | null;
   deviceId?: string;
   devicePlatform?: string | null;
+  /**
+   * The agent's author fixed the directory for members
+   * (`isWorkingDirectorySelectionFixed` on the run's EFFECTIVE config). The
+   * member-chosen sources — the topic pin and a new topic's initial directory —
+   * are then skipped, so the run lands in the agent's own directory whatever a
+   * member picked for the conversation.
+   */
+  fixedToAgentDirectory?: boolean;
   initialWorkingDirectory?: string;
   initialWorkingDirectoryConfig?: WorkingDirConfig;
   /** Repos this run carries (`topic.metadata.repos`, seeded from a Task's own selection). */
@@ -79,9 +87,31 @@ export const resolveDeviceWorkingDirectoryConfig = (params: {
   const isRepoIdentifier = (path?: string): boolean =>
     !!path && (params.repos ?? []).includes(path);
 
+  const agentChoice = toWorkingDirConfig(
+    params.deviceId ? params.workingDirByDevice?.[params.deviceId] : undefined,
+  );
   const topicPin =
     params.topicWorkingDirectoryConfig ??
     (params.topicWorkingDirectory ? { path: params.topicWorkingDirectory } : undefined);
+
+  if (params.fixedToAgentDirectory) {
+    const fixed =
+      agentChoice && !isRepoIdentifier(agentChoice.path)
+        ? agentChoice
+        : params.deviceDefaultCwd
+          ? { path: params.deviceDefaultCwd }
+          : undefined;
+    // A conversation's own worktree of the fixed repo still counts as that
+    // repo: keep the pin (and its `git` state) when its source is the same path.
+    const sameSource = (config?: WorkingDirConfig) =>
+      !!fixed && config?.path === fixed.path ? config : undefined;
+    return (
+      (topicPinFitsDevice(topicPin?.path, params) ? sameSource(topicPin) : undefined) ??
+      sameSource(params.initialWorkingDirectoryConfig) ??
+      fixed
+    );
+  }
+
   if (topicPin && topicPinFitsDevice(topicPin.path, params) && !isRepoIdentifier(topicPin.path)) {
     return topicPin;
   }
@@ -92,9 +122,6 @@ export const resolveDeviceWorkingDirectoryConfig = (params: {
     return { path: params.initialWorkingDirectory };
   }
 
-  const agentChoice = toWorkingDirConfig(
-    params.deviceId ? params.workingDirByDevice?.[params.deviceId] : undefined,
-  );
   if (agentChoice) return agentChoice;
   if (params.deviceDefaultCwd) return { path: params.deviceDefaultCwd };
 };
