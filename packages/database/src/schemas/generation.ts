@@ -1,7 +1,9 @@
 import type { GenerationAsset } from '@lobechat/types';
+import { sql } from 'drizzle-orm';
 import { index, integer, jsonb, pgTable, text, uuid, varchar } from 'drizzle-orm/pg-core';
 import { createInsertSchema } from 'drizzle-zod';
 
+import type { GenerationTopicType } from '../types/generation';
 import { idGenerator } from '../utils/idGenerator';
 import { softDeleteColumns, timestamps } from './_helpers';
 import type { AsyncTaskSelectItem } from './asyncTask';
@@ -151,6 +153,19 @@ export const generations = pgTable(
     /** Generation seed value */
     seed: integer('seed'),
 
+    /**
+     * Denormalized copy of the owning topic's `type` ('image' | 'video' | 'music'), so per-type
+     * counts are a single-table `GROUP BY`. Written at insert time from the topic; NULL only on
+     * rows not backfilled yet (`scripts/backfillGenerationTopicFields`).
+     */
+    type: varchar('type', { length: 32 }).$type<GenerationTopicType>(),
+
+    /**
+     * Denormalized copy of the owning topic's `visibility`, kept in step by
+     * `GenerationTopicModel.setVisibility`. NULL reads as public, like the topic column's history.
+     */
+    visibility: text('visibility', { enum: ['private', 'public'] }),
+
     /** Generated asset information, including S3 storage key, actual image dimensions, thumbnail key, etc. */
     asset: jsonb('asset').$type<GenerationAsset>(),
 
@@ -163,6 +178,13 @@ export const generations = pgTable(
     index('generations_batch_id_idx').on(t.generationBatchId),
     index('generations_file_id_idx').on(t.fileId),
     index('generations_workspace_id_idx').on(t.workspaceId),
+    // Per-type counts of a personal space / a workspace (`GenerationBatchModel.countGenerationsByType`).
+    index('generations_personal_type_idx')
+      .on(t.userId, t.type)
+      .where(sql`${t.workspaceId} IS NULL AND ${t.isDeleted} IS NOT TRUE`),
+    index('generations_workspace_type_idx')
+      .on(t.workspaceId, t.type, t.visibility, t.userId)
+      .where(sql`${t.workspaceId} IS NOT NULL AND ${t.isDeleted} IS NOT TRUE`),
   ],
 );
 
