@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS "device_exec_grants" (
 	"device_id" varchar(64) NOT NULL,
 	"grantee_id" text NOT NULL,
 	"granted_by" text NOT NULL,
+	"note" text,
 	"expires_at" timestamp with time zone,
 	"revoked_at" timestamp with time zone,
 	"revoked_by" text,
@@ -21,4 +22,6 @@ ALTER TABLE "device_exec_grants" DROP CONSTRAINT IF EXISTS "device_exec_grants_g
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_granted_by_users_id_fk" FOREIGN KEY ("granted_by") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "device_exec_grants" DROP CONSTRAINT IF EXISTS "device_exec_grants_revoked_by_users_id_fk";--> statement-breakpoint
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_revoked_by_users_id_fk" FOREIGN KEY ("revoked_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "device_exec_grants_lookup_idx" ON "device_exec_grants" USING btree ("workspace_id","device_id","grantee_id") WHERE "device_exec_grants"."revoked_at" IS NULL;
+CREATE INDEX IF NOT EXISTS "device_exec_grants_lookup_idx" ON "device_exec_grants" USING btree ("workspace_id","device_id","grantee_id") WHERE "device_exec_grants"."revoked_at" IS NULL;--> statement-breakpoint
+COMMENT ON TABLE "device_exec_grants" IS 'Members allowed to run commands (lh device exec) on a shared workspace device besides its enroller and workspace owners. Revoked by stamping revoked_at, never deleted, so the history stays auditable.';--> statement-breakpoint
+COMMENT ON COLUMN "device_exec_grants"."note" IS 'Why the grant was given, written by the approver. Optional.';

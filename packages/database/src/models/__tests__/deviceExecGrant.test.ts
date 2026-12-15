@@ -71,4 +71,16 @@ describe('DeviceExecGrantModel', () => {
     await model.grant({ deviceId: 'dev-1', grantedBy: owner, granteeId: member });
     expect(await model.listActive('dev-1')).toHaveLength(1);
   });
+
+  it('stores the note, trimmed, and leaves it null when blank', async () => {
+    await model.grant({
+      deviceId: 'dev-1',
+      grantedBy: owner,
+      granteeId: member,
+      note: '  deploy staging this week ',
+    });
+    expect((await model.findActive('dev-1', member))?.note).toBe('deploy staging this week');
+    await model.grant({ deviceId: 'dev-1', grantedBy: owner, granteeId: member, note: '   ' });
+    expect((await model.findActive('dev-1', member))?.note).toBeNull();
+  });
 });

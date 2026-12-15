@@ -37,6 +37,13 @@ export const deviceExecGrants = pgTable(
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
 
+    /**
+     * Why the member was granted exec, written by the approver (e.g. "deploy
+     * the staging build this week"). Optional; shown when listing grants so
+     * whoever reviews them later knows what each one was for.
+     */
+    note: text('note'),
+
     /** NULL = no expiry. */
     expiresAt: timestamptz('expires_at'),
     revokedAt: timestamptz('revoked_at'),

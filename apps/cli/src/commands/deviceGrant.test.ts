@@ -43,6 +43,18 @@ describe('lh device grant / revoke / grants', () => {
     expect(client.device.grantDeviceExec.mutate.mock.calls[0][0].expiresAt).toBeUndefined();
   });
 
+  it('passes --note through and shows it in the list', async () => {
+    client.device.grantDeviceExec.mutate.mockResolvedValue({ id: 'g1' });
+    const out = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await run('grant', 'dev-1', 'user-2', '--workspace', 'ws', '--note', 'deploy staging');
+    expect(client.device.grantDeviceExec.mutate.mock.calls[0][0].note).toBe('deploy staging');
+    client.device.listDeviceExecGrants.query.mockResolvedValue([
+      { expiresAt: null, grantedBy: 'owner', granteeId: 'user-2', note: 'deploy staging' },
+    ]);
+    await run('grants', 'dev-1', '--workspace', 'ws');
+    expect(out).toHaveBeenCalledWith('user-2  no expiry  granted by owner  — deploy staging');
+  });
+
   it('requires a workspace', async () => {
     vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     await expect(run('grant', 'dev-1', 'user-2')).rejects.toThrow();

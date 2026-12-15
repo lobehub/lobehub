@@ -9,6 +9,7 @@ import { log } from '../utils/logger';
 interface GrantOptions {
   expiresIn?: number;
   json?: boolean;
+  note?: string;
   workspace: string;
 }
 
@@ -41,6 +42,7 @@ export function registerDeviceGrantCommands(device: Command) {
       'Revoke the grant automatically after this many hours',
       parseHours,
     )
+    .option('--note <text>', 'Why this member needs exec, kept with the grant')
     .option('--json', 'Output JSON')
     .requiredOption(...workspaceOption)
     .action(async (deviceId: string, userId: string, options: GrantOptions) => {
@@ -53,6 +55,7 @@ export function registerDeviceGrantCommands(device: Command) {
           deviceId,
           expiresAt,
           granteeId: userId,
+          note: options.note,
         });
         if (options.json) return outputJson(grant);
         console.log(
@@ -101,7 +104,7 @@ export function registerDeviceGrantCommands(device: Command) {
         if (rows.length === 0) return console.log('No active exec grants.');
         for (const r of rows) {
           console.log(
-            `${r.granteeId}  ${r.expiresAt ? `until ${new Date(r.expiresAt).toISOString()}` : 'no expiry'}  granted by ${r.grantedBy}`,
+            `${r.granteeId}  ${r.expiresAt ? `until ${new Date(r.expiresAt).toISOString()}` : 'no expiry'}  granted by ${r.grantedBy}${r.note ? `  — ${r.note}` : ''}`,
           );
         }
       } catch (error) {

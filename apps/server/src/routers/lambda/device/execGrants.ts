@@ -43,6 +43,8 @@ export const execGrantsRouter = router({
         deviceId: deviceIdInput,
         expiresAt: z.coerce.date().optional(),
         granteeId: z.string().min(1),
+        /** Why the member needs exec, kept with the grant for later review. */
+        note: z.string().max(500).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -64,8 +66,9 @@ export const execGrantsRouter = router({
         expiresAt: input.expiresAt,
         grantedBy: ctx.userId,
         granteeId: input.granteeId,
+        note: input.note,
       });
-      return { expiresAt: grant.expiresAt, id: grant.id };
+      return { expiresAt: grant.expiresAt, id: grant.id, note: grant.note };
     }),
 
   listDeviceExecGrants: execGrantProcedure
@@ -79,6 +82,7 @@ export const execGrantsRouter = router({
         granteeId: r.granteeId,
         id: r.id,
         lastUsedAt: r.lastUsedAt,
+        note: r.note,
       }));
     }),
 

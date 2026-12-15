@@ -10,6 +10,8 @@ export interface GrantDeviceExecParams {
   expiresAt?: Date | null;
   grantedBy: string;
   granteeId: string;
+  /** Why the grant was given; shown when listing grants. */
+  note?: string | null;
 }
 
 /** Grants to run commands on workspace devices; every query is scoped to one workspace. */
@@ -51,6 +53,7 @@ export class DeviceExecGrantModel {
           expiresAt: params.expiresAt ?? null,
           grantedBy: params.grantedBy,
           granteeId: params.granteeId,
+          note: params.note?.trim() || null,
           workspaceId: this.workspaceId,
         })
         .returning();
