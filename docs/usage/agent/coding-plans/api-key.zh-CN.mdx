@@ -21,9 +21,10 @@ tags:
 | --- | --- | --- | --- | --- |
 | **Anthropic Messages API** | `https://api.lobehub.com/coding` | `POST /v1/messages`、`POST /v1/messages/count_tokens`（不扣额度） | `x-api-key` 或 `Authorization: Bearer` | Claude Code |
 | **OpenAI Responses API** | `https://api.lobehub.com/coding/v1` | `POST /v1/responses` | `Authorization: Bearer` | Codex |
+| **只读模型发现** | `https://api.lobehub.com/coding` 或 `/v1` | `GET /v1/models`、`GET /v1/models/:model`（同时兼容不带 `/v1`） | 带 `x-api-key` 或 `anthropic-version` 返回 Anthropic 格式，否则按 `Authorization: Bearer` 返回 OpenAI 格式 | 不扣额度 |
 
 <Callout type={'warning'}>
-  **不支持 `/v1/chat/completions`。** 编程套餐代理层仅转发 Anthropic Messages（`/v1/messages`、`/v1/messages/count_tokens`）与 OpenAI Responses（`/v1/responses`），其他路径均会返回 `404`（`CODING_PLAN_ENDPOINT_NOT_FOUND`）。配置第三方工具时，请选择原生 Anthropic 服务商或 OpenAI Responses 协议，不要使用仅调用 `/v1/chat/completions` 的「OpenAI 兼容」模式。
+  **不支持 `/v1/chat/completions`。** 编程套餐代理层仅转发 Anthropic Messages（`POST /v1/messages`、`POST /v1/messages/count_tokens`）、OpenAI Responses（`POST /v1/responses`）与只读模型发现接口（`GET /v1/models`、`GET /v1/models/:model`），其他路径均会返回 `404`（`CODING_PLAN_ENDPOINT_NOT_FOUND`）。配置第三方工具时，请选择原生 Anthropic 服务商或 OpenAI Responses 协议，不要使用仅调用 `/v1/chat/completions` 的「OpenAI 兼容」模式。
 </Callout>
 
 ### Base URL 是否带 `/v1` 速查

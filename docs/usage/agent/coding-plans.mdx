@@ -72,7 +72,7 @@ To get started, open **Settings → Plans & billing → Coding Plans → My plan
 | [SDKs, Amp & Custom Clients](/docs/usage/agent/coding-plans/sdk-and-api) | Both | Anthropic SDK, OpenAI Responses SDK, Amp, cURL |
 
 <Callout type={'info'}>
-  The coding plan API only forwards `POST /v1/messages`, `POST /v1/messages/count_tokens`, and `POST /v1/responses`. Standard OpenAI Chat Completions (`POST /v1/chat/completions`) is not supported.
+  The coding plan API forwards `POST /v1/messages`, `POST /v1/messages/count_tokens`, `POST /v1/responses`, and read-only `GET /v1/models` (plus `GET /v1/models/:model`). Standard OpenAI Chat Completions (`POST /v1/chat/completions`) is not supported.
 </Callout>
 
 ## Allowance and usage

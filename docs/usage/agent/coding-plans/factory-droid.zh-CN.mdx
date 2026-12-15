@@ -82,11 +82,13 @@ tags:
 
 ## 第 3 步：选择模型并运行
 
-运行 `droid` 进入交互界面后输入 `/model`，在 **Custom Models** 下选择对应模型；也可以在命令行直接指定：
+运行 `droid` 进入交互界面后输入 `/model`，在 **Custom Models** 下选择对应模型；也可以在命令行中使用 Droid 自动生成的自定义模型 ID（未显式配置 `"id"` 时，按 `displayName` 空格转连字符并追加从 0 开始的索引生成）：
 
 ```bash
-droid exec --model custom:claude-sonnet-4-6 "总结当前仓库的架构"
+droid exec --model custom:LobeHub-Claude-Sonnet-4.6-0 "总结当前仓库的架构"
 ```
+
+随时可以运行 `droid exec --help` 查看当前 `~/.factory/settings.json` 中已生效的完整自定义模型 ID 列表。
 
 ## 常见问题排查
 

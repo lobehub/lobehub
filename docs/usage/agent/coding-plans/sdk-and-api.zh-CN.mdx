@@ -20,6 +20,7 @@ tags:
 | --- | --- | --- | --- |
 | Anthropic Messages | `https://api.lobehub.com/coding` | `POST /v1/messages`、`POST /v1/messages/count_tokens` | `x-api-key: lhcp_...` 或 `Authorization: Bearer lhcp_...` |
 | OpenAI Responses | `https://api.lobehub.com/coding/v1` | `POST /v1/responses` | `Authorization: Bearer lhcp_...` |
+| 只读模型发现（免费） | `https://api.lobehub.com/coding` 或 `/v1` | `GET /v1/models`、`GET /v1/models/:model`（同时兼容不带 `/v1`） | `x-api-key` / `anthropic-version`（Anthropic 格式）或 `Authorization: Bearer`（OpenAI 格式） |
 
 单次请求体大小上限为 **32 MB**；不支持传统 OpenAI Chat Completions（`POST /v1/chat/completions`）。
 

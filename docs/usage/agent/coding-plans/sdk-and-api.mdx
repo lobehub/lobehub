@@ -20,6 +20,7 @@ Any client or SDK that speaks the **Anthropic Messages API** (`POST /v1/messages
 | --- | --- | --- | --- |
 | Anthropic Messages | `https://api.lobehub.com/coding` | `POST /v1/messages`, `POST /v1/messages/count_tokens` | `x-api-key: lhcp_...` or `Authorization: Bearer lhcp_...` |
 | OpenAI Responses | `https://api.lobehub.com/coding/v1` | `POST /v1/responses` | `Authorization: Bearer lhcp_...` |
+| Model Discovery (Read-only, free) | `https://api.lobehub.com/coding` or `/v1` | `GET /v1/models`, `GET /v1/models/:model` (also without `/v1`) | `x-api-key` / `anthropic-version` (Anthropic) or `Authorization: Bearer` (OpenAI) |
 
 Maximum request body size: **32 MB**. Standard OpenAI Chat Completions (`POST /v1/chat/completions`) is not supported.
 

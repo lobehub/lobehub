@@ -72,7 +72,7 @@ LobeHub 编程套餐（Coding Plans）将编程 Agent 所需的全部核心能�
 | [SDK、Amp 与自定义客户端](/zh/docs/usage/agent/coding-plans/sdk-and-api) | 双协议 | Anthropic SDK、OpenAI Responses SDK、Amp、cURL |
 
 <Callout type={'info'}>
-  编程套餐 API 仅转发 `POST /v1/messages`、`POST /v1/messages/count_tokens` 与 `POST /v1/responses`，不支持传统 OpenAI Chat Completions（`POST /v1/chat/completions`）。
+  编程套餐 API 支持 `POST /v1/messages`、`POST /v1/messages/count_tokens`、`POST /v1/responses` 以及只读模型查询 `GET /v1/models`（含 `GET /v1/models/:model`），不支持传统 OpenAI Chat Completions（`POST /v1/chat/completions`）。
 </Callout>
 
 ## 额度与用量

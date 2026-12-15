@@ -82,11 +82,13 @@ Add entries for Claude (`provider: "anthropic"`) and Codex (`provider: "openai"`
 
 ## Step 3: Select your model
 
-Start `droid` interactively and run `/model` to select any entry under **Custom Models**, or run a headless command directly:
+Start `droid` interactively and run `/model` to select any entry under **Custom Models**, or run a headless command using Droid's generated custom model ID (derived from `displayName` with spaces replaced by hyphens plus its 0-based index, unless you set an explicit `"id"`):
 
 ```bash
-droid exec --model custom:claude-sonnet-4-6 "Summarize the repository architecture"
+droid exec --model custom:LobeHub-Claude-Sonnet-4.6-0 "Summarize the repository architecture"
 ```
+
+Run `droid exec --help` anytime to list the exact custom model IDs configured in your `~/.factory/settings.json`.
 
 ## Troubleshooting
 
