@@ -14,6 +14,7 @@ import { HeteroOperationPrincipalError } from '@/server/services/heterogeneousAg
 import {
   decideTopicCredentialRequest,
   dismissTopicCredentialRequest,
+  keepRecentRequests,
   listTopicCredentialRequests,
   recordTopicRunCredentials,
   requestTopicCredential,
@@ -374,6 +375,41 @@ describe('topic credential cards', () => {
           userId: stranger,
         }),
       ).toEqual([]);
+    });
+  });
+
+  describe('keepRecentRequests', () => {
+    const cards = (statuses: string[]) =>
+      statuses.map(
+        (status, index) =>
+          ({ id: `creq_${index}`, status }) as unknown as Parameters<
+            typeof keepRecentRequests
+          >[0][number],
+      );
+
+    it('drops closed cards first, then the oldest unanswered, never an allowed one', () => {
+      const requests = cards([
+        'allowed',
+        ...Array.from({ length: 9 }, () => 'pending'),
+        'revoked',
+        ...Array.from({ length: 9 }, () => 'allowed'),
+        'dismissed',
+        'pending',
+      ]);
+      const kept = keepRecentRequests(requests);
+
+      expect(kept).toHaveLength(20);
+      expect(kept.filter((card) => card.status === 'allowed')).toHaveLength(10);
+      expect(kept.map((card) => card.id)).not.toContain('creq_10');
+      expect(kept.map((card) => card.id)).not.toContain('creq_20');
+      // The new card is kept.
+      expect(kept.at(-1)!.id).toBe('creq_21');
+    });
+
+    it('keeps every allowed card even past the cap, so its keys can always be taken back', () => {
+      const requests = cards([...Array.from({ length: 21 }, () => 'allowed'), 'pending']);
+
+      expect(keepRecentRequests(requests)).toHaveLength(22);
     });
   });
 });

@@ -102,14 +102,25 @@ const writeTopicCredentialMetadata = (
     })
     .where(eq(topics.id, topicId));
 
-/** The cards to keep once `next` is added: the newest, dropping settled ones before pending. */
-const keepRecent = (requests: TopicCredentialRequest[]) => {
-  if (requests.length <= MAX_TOPIC_CREDENTIAL_REQUESTS) return requests;
-  const overflow = requests.length - MAX_TOPIC_CREDENTIAL_REQUESTS;
-  const settled = requests.filter((request) => request.status !== 'pending').slice(0, overflow);
-  const dropped = new Set(settled.map((request) => request.id));
-  const kept = requests.filter((request) => !dropped.has(request.id));
-  return kept.slice(-MAX_TOPIC_CREDENTIAL_REQUESTS);
+/**
+ * The cards to keep once the newest (last) is added: at most the cap, dropping the oldest closed
+ * or taken-back cards first, then the oldest unanswered ones. An allowed card is never dropped:
+ * it is where the person takes its keys back, and its allowance outlives any cap. Nor is the card
+ * just posted.
+ */
+export const keepRecentRequests = (requests: TopicCredentialRequest[]) => {
+  let overflow = requests.length - MAX_TOPIC_CREDENTIAL_REQUESTS;
+  if (overflow <= 0) return requests;
+  const older = requests.slice(0, -1);
+  const dropped = new Set<string>();
+  for (const droppable of [['dismissed', 'revoked'], ['pending']])
+    for (const request of older) {
+      if (overflow <= 0) break;
+      if (!droppable.includes(request.status)) continue;
+      dropped.add(request.id);
+      overflow -= 1;
+    }
+  return requests.filter((request) => !dropped.has(request.id));
 };
 
 export const normalizeCredentialKeys = (input: { key?: string; keys?: string[] }) => {
@@ -274,7 +285,7 @@ export const requestTopicCredential = async (
       status: 'pending',
     };
     await writeTopicCredentialMetadata(tx, topicId, {
-      credentialRequests: keepRecent([...requests, next]),
+      credentialRequests: keepRecentRequests([...requests, next]),
     });
     created = true;
     return next;
