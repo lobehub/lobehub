@@ -8,6 +8,7 @@ import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useAccountPoolRouting } from '@/business/client/accountPool/useAccountPoolRouting';
+import AgentInputGuide from '@/business/client/features/AgentInputGuide';
 import { useHeteroAgentCloudConfig } from '@/business/client/hooks/useHeteroAgentCloudConfig';
 import { isDesktop } from '@/const/version';
 import { type ActionKeys } from '@/features/ChatInput';
@@ -99,6 +100,11 @@ const HeterogeneousChatInput = memo(() => {
   // The conversation's own topic: a side-by-side pane must gate on its topic's
   // device binding, not the main column's.
   const topicId = useConversationStore(contextSelectors.topicId);
+  // Same rule as the welcome screen: a new conversation (no topic) has nothing to
+  // fetch, so it is blank right away; a topic is blank once its messages loaded empty.
+  const isBlankConversation = useConversationStore(
+    (s) => (!topicId || s.messagesInit) && s.displayMessages.length === 0,
+  );
   const { isConfigured, goToConfig } = useHeteroAgentCloudConfig(agentId);
   const navigate = useWorkspaceAwareNavigate();
 
@@ -432,6 +438,9 @@ const HeterogeneousChatInput = memo(() => {
   // The guards go through `notices` rather than as siblings above `ChatInput`:
   // the running-status / queue trays float above this column, so a sibling
   // guard would sit underneath them. The slot puts it on top of that stack.
+  // With no guard up, a blank conversation offers the same strip to the business
+  // guide slot, so a next-step hint sits where the user is about to type rather
+  // than under the welcome line — and never stacks on top of a guard.
   const notices = hasGuard ? (
     <>
       {renderApiModeTargetGuard()}
@@ -441,6 +450,8 @@ const HeterogeneousChatInput = memo(() => {
       {renderDeviceGuard()}
       {renderDeviceWakeGuard()}
     </>
+  ) : isBlankConversation ? (
+    <AgentInputGuide agentId={agentId} topicId={scopeTopicId} />
   ) : undefined;
 
   return (

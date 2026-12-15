@@ -4,7 +4,6 @@ import { Flexbox } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { memo } from 'react';
 
-import AgentHomeGuide from '@/business/client/features/AgentHomeGuide';
 import ToolAuthAlert from '@/features/Conversation/AgentWelcome/ToolAuthAlert';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
@@ -25,7 +24,6 @@ const AgentHome = memo(() => {
         <Flexbox gap={16}>
           <AgentInfo />
           <StagedProjectHint />
-          <AgentHomeGuide />
         </Flexbox>
         {extra}
         {openingQuestions.length > 0 && <OpeningQuestions questions={openingQuestions} />}
