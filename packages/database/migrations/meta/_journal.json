@@ -1722,6 +1722,13 @@
       "when": 1797150000000,
       "tag": "0245_device_exec_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 246,
+      "version": "7",
+      "when": 1797327056437,
+      "tag": "0246_query_lookup_indexes",
+      "breakpoints": true
     }
   ],
   "version": "6"
