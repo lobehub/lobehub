@@ -79,7 +79,8 @@ export class MessageConversationQueries extends MessageScope {
           ne(messages.content, ''),
         ),
       )
-      .orderBy(messages.topicId, desc(messages.createdAt));
+      // The id decides between equal timestamps, so every plan picks the same message.
+      .orderBy(messages.topicId, desc(messages.createdAt), desc(messages.id));
 
     const result = new Map<string, string>();
     for (const row of rows) {

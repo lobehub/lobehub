@@ -3,7 +3,12 @@ import { getLegacyDisabledBuiltinToolIds } from '@lobechat/builtin-tools';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getLegacyDisabledBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import { buildSentAt } from '@lobechat/prompts';
-import type { AgentSenderMetadata, ExecAgentResult, UserInterventionConfig } from '@lobechat/types';
+import type {
+  AgentSenderMetadata,
+  ExecAgentResult,
+  UIChatMessage,
+  UserInterventionConfig,
+} from '@lobechat/types';
 import {
   agentShareFileAccessScope,
   ordinaryFileAccessScope,
@@ -629,6 +634,7 @@ export const execAgentTurn = async (
     provider,
     requestTriggerMetadata,
     runAttachments,
+    priorMessages,
     selfMessageIds,
     topicId,
   } = turn;
@@ -804,6 +810,10 @@ export const execAgentTurn = async (
       effectiveResume,
       existingMessageIds,
       parentMessageId,
+      // A run this start stopped may have saved more text since the turn was anchored.
+      priorMessages: params.followsStoppedRun
+        ? undefined
+        : (priorMessages as UIChatMessage[] | undefined),
       resumeParentMessage,
       selfMessageIds,
     },

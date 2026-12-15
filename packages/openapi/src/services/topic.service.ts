@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { and, count, desc, eq, ilike, inArray, isNull, notInArray } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
 import { agentsToSessions, messages, topics, users } from '@/database/schemas';
@@ -102,14 +102,17 @@ export class TopicService extends BaseService {
       // Build base list query
       const baseListQuery = this.db
         .select({
-          messageCount: count(messages.id),
+          // Counted per returned row. Joining and grouping messages counted those of every topic
+          // the account has before the page was cut.
+          messageCount: sql<number>`(${this.db
+            .select({ value: count() })
+            .from(messages)
+            .where(eq(messages.topicId, topics.id))})`.mapWith(Number),
           topic: topics,
           user: users,
         })
         .from(topics)
-        .leftJoin(messages, eq(topics.id, messages.topicId))
         .innerJoin(users, eq(topics.userId, users.id))
-        .groupBy(topics.id, users.id)
         .orderBy(desc(topics.favorite), desc(topics.createdAt))
         .where(whereExpr);
 

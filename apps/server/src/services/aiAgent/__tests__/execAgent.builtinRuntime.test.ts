@@ -244,6 +244,7 @@ vi.mock('@/server/services/composio', () => ({
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return {
+      getFileAccessUrl: (file: { url?: string | null }) => Promise.resolve(file.url || ''),
       getFullFileUrl: (path: string | null) => Promise.resolve(path || ''),
       uploadFromUrl: vi.fn(),
     };
