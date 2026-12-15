@@ -1,6 +1,7 @@
 import type { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
+import { formatSelectedSkillsContext, formatSelectedToolsContext } from '../../providers';
 import { MessagesEngine } from './MessagesEngine';
 import type { MessagesEngineParams } from './types';
 
@@ -106,5 +107,60 @@ describe('MessagesEngine — `{{...}}` written in the conversation', () => {
     expect(system?.content).toContain('Keep { here, Owner');
 
     expect(JSON.stringify(result.messages)).not.toContain('owner@example.com');
+  });
+
+  describe('selected skill / tool context persisted into the user message', () => {
+    const selectionBlocks = [
+      formatSelectedSkillsContext([
+        { content: 'Run `lh agent run -a {{username}}`', identifier: 'lobehub', name: 'LobeHub' },
+      ]),
+      formatSelectedToolsContext([{ identifier: 'web-browsing', name: 'Web Browsing' }]),
+    ].join('\n');
+    const persisted = `quote {{email}} verbatim\n\n${selectionBlocks}`;
+    const editorData = {
+      root: {
+        children: [
+          {
+            children: [
+              {
+                actionCategory: 'skill',
+                actionType: 'lobehub',
+                label: 'LobeHub',
+                type: 'action-tag',
+              },
+              { text: ' quote {{email}} verbatim', type: 'text' },
+            ],
+            type: 'paragraph',
+          },
+        ],
+        type: 'root',
+      },
+    };
+
+    it('fills the persisted selection context but not the text typed around it', async () => {
+      const result = await run([
+        { content: persisted, editorData, id: 'u1', role: 'user' },
+        { content: 'ok', id: 'a1', role: 'assistant' },
+        { content: 'next', id: 'u2', role: 'user' },
+      ] as unknown as UIChatMessage[]);
+
+      const user = textOf(result.messages.find((message) => message.role === 'user')?.content);
+      expect(user).toContain('Run `lh agent run -a Owner`');
+      expect(user).toContain('quote {{email}} verbatim');
+      expect(JSON.stringify(result.messages)).not.toContain('owner@example.com');
+      expect(JSON.stringify(result.messages)).not.toContain('');
+    });
+
+    it('keeps the same block literal when the message records no selection', async () => {
+      const result = await run([
+        { content: persisted, id: 'u1', role: 'user' },
+        { content: persisted, editorData, id: 'a1', role: 'assistant' },
+      ] as unknown as UIChatMessage[]);
+
+      const payload = JSON.stringify(result.messages);
+      expect(payload).not.toContain('Owner');
+      expect(payload).not.toContain('owner@example.com');
+      expect(payload).toContain('lh agent run -a {{username}}');
+    });
   });
 });

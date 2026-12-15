@@ -1,6 +1,8 @@
 import debug from 'debug';
+import { escapeRegExp } from 'es-toolkit';
 
 import { BaseProcessor } from '../base/BaseProcessor';
+import { CONTEXT_INSTRUCTION, SYSTEM_CONTEXT_END, SYSTEM_CONTEXT_START } from '../base/constants';
 import { PLUGIN_SCHEMA_SEPARATOR } from '../const/plugin';
 import type { PipelineContext, ProcessorOptions } from '../types';
 import { truncateSurrogateSafe } from '../utils/truncateSurrogateSafe';
@@ -58,13 +60,10 @@ const LITERAL_MARK_OPEN = '\uE000';
 const LITERAL_MARK_CLOSE = '\uE001';
 const ADJACENT_BRACE = /\{(?=\{)/g;
 
-const randomMarkBody = (): string => {
-  const bytes = new Uint8Array(12);
-  const cryptoApi = (globalThis as { crypto?: Crypto }).crypto;
-  if (cryptoApi?.getRandomValues) cryptoApi.getRandomValues(bytes);
-  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
-  return Array.from(bytes, (byte) => byte.toString(36).padStart(2, '0')).join('');
-};
+const randomMarkBody = (): string =>
+  Array.from(globalThis.crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
 
 /** A mark that occurs nowhere in `messages`. */
 export const createConversationLiteralMark = (messages: unknown): string => {
@@ -108,13 +107,13 @@ const mapMessageText = (content: unknown, transform: (text: string) => string): 
  */
 const mapConversationText = (
   message: any,
-  transform: (text: string) => string,
+  transform: (text: string, message: any) => string,
   skip: (message: any) => boolean,
 ): any => {
   if (!message || typeof message !== 'object' || skip(message)) return message;
 
   let next = message;
-  const content = mapMessageText(message.content, transform);
+  const content = mapMessageText(message.content, (text) => transform(text, message));
   if (content !== message.content) next = { ...next, content };
 
   for (const key of NESTED_MESSAGE_KEYS) {
@@ -127,18 +126,69 @@ const mapConversationText = (
   return next;
 };
 
+const SELECTION_ACTION_CATEGORIES = new Set(['credential', 'skill', 'tool']);
+
+/** Whether the Lexical `editorData` of a message carries a skill / tool selection. */
+const hasSelectionActionTag = (node: any): boolean => {
+  if (!node || typeof node !== 'object') return false;
+  if (node.type === 'action-tag' && SELECTION_ACTION_CATEGORIES.has(node.actionCategory))
+    return true;
+  return Array.isArray(node.children) && node.children.some(hasSelectionActionTag);
+};
+
+/**
+ * The selected skill / tool context a client-mode send persists into the user
+ * message (`formatSelectedSkillsContext` / `formatSelectedToolsContext`). It is
+ * a harness template — a skill body may reference `{{agent_id}}` — so it keeps
+ * being filled on every turn.
+ */
+const PERSISTED_SELECTION_BLOCK = new RegExp(
+  [
+    escapeRegExp(SYSTEM_CONTEXT_START),
+    escapeRegExp(CONTEXT_INSTRUCTION),
+    '<selected_(skill|tool)_context>\\n[\\s\\S]*?\\n</selected_\\1_context>',
+    escapeRegExp(SYSTEM_CONTEXT_END),
+  ].join('\\n'),
+  'g',
+);
+
+const markAdjacentBraces = (text: string, literalBrace: string): string =>
+  text.includes(PLACEHOLDER_START) ? text.replaceAll(ADJACENT_BRACE, literalBrace) : text;
+
+/** Mark `text`, except for the persisted selection blocks it carries. */
+const markOutsideSelectionBlocks = (text: string, literalBrace: string): string => {
+  let output = '';
+  let cursor = 0;
+  for (const match of text.matchAll(PERSISTED_SELECTION_BLOCK)) {
+    output += markAdjacentBraces(text.slice(cursor, match.index), literalBrace) + match[0];
+    cursor = match.index + match[0].length;
+  }
+  return cursor === 0
+    ? markAdjacentBraces(text, literalBrace)
+    : output + markAdjacentBraces(text.slice(cursor), literalBrace);
+};
+
 /**
  * Keep every `{{...}}` written in the conversation itself — user turns,
  * assistant replies, group members' and tasks' messages — as literal text, so
  * {@link PlaceholderVariablesProcessor} only fills in the templates the harness
  * assembles (system prompt, injected context, activated skills).
+ *
+ * The one harness template that lives inside a user turn is the selected skill
+ * / tool context persisted by a client-mode send. It stays fillable only in a
+ * user message whose `editorData` records that selection, and only in the exact
+ * shape the harness writes it — the text around it is still marked.
  */
 export const protectConversationLiterals = (message: any, mark: string): any => {
   const literalBrace = `{${mark}`;
+  const carriesSelection =
+    message?.role === 'user' && hasSelectionActionTag(message.editorData?.root);
   return mapConversationText(
     message,
-    (text) =>
-      text.includes(PLACEHOLDER_START) ? text.replaceAll(ADJACENT_BRACE, literalBrace) : text,
+    (text, owner) =>
+      carriesSelection && owner === message
+        ? markOutsideSelectionBlocks(text, literalBrace)
+        : markAdjacentBraces(text, literalBrace),
     (item) => item.role === 'system' || item.role === 'tool',
   );
 };
