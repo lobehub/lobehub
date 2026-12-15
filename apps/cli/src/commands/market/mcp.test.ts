@@ -74,9 +74,19 @@ describe('lh market mcp & lh mcp discovery commands', () => {
     createProgram().exitOverride().parseAsync(args, { from: 'user' });
 
   describe('pure helpers', () => {
-    it('should format compact counts and agent comment authors', () => {
-      expect(formatCompactCount(42)).toBe('42');
-      expect(formatCompactCount(1540)).toBe('1.5k');
+    it.each([
+      [undefined, '0'],
+      [null, '0'],
+      [42, '42'],
+      [1540, '1.5K'],
+      [999_999, '1M'],
+      [1_234_500, '1.2M'],
+      [2_500_000_000, '2.5B'],
+    ] as const)('should display %s installs as %s', (count, expected) => {
+      expect(formatCompactCount(count)).toBe(expected);
+    });
+
+    it('should format agent comment authors', () => {
       expect(formatCommentAuthor({ displayName: 'Alice', type: 'user' })).toBe('Alice');
       expect(
         formatCommentAuthor({
@@ -116,6 +126,34 @@ describe('lh market mcp & lh mcp discovery commands', () => {
 
   describe('connector setup requirements', () => {
     it.each([
+      ['linux', "'O'\\''Brien'"],
+      ['win32', "'O''Brien'"],
+    ] as const)('should quote a connector command for %s', (platform, quotedName) => {
+      const platformSpy = vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
+      try {
+        const connection = {
+          args: ["O'Brien", 'hello world', ''],
+          command: 'node',
+          type: 'stdio',
+        };
+        expect(buildConnectorInstallHint('demo', [{ connection }])).toBe(
+          `lh connector add --identifier demo --stdio-cmd node --stdio-arg ${quotedName} --stdio-arg 'hello world' --stdio-arg ''`,
+        );
+      } finally {
+        platformSpy.mockRestore();
+      }
+    });
+
+    it('should keep a URL with query parameters together as one argument', () => {
+      const url = 'https://example.com/mcp?lang=en&limit=10';
+      expect(buildConnectorInstallHint('demo', [{ connection: { type: 'http', url } }])).toBe(
+        `lh connector add --identifier demo --url '${url}'`,
+      );
+    });
+
+    it.each([
+      { args: ['first\nsecond'], command: 'node', type: 'stdio' },
+      { type: 'http', url: 'https://example.com/mcp\u001B[0m' },
       { command: 'npx', configSchema: { required: ['OPENAPI_MCP_HEADERS'] }, type: 'stdio' },
       { args: ['--key={{config.API_KEY}}'], command: 'npx', type: 'stdio' },
       { type: 'http', url: 'https://example.com/mcp?key={{API_KEY}}' },
@@ -209,7 +247,7 @@ describe('lh market mcp & lh mcp discovery commands', () => {
       expect(rendered).toContain('IDENTIFIER');
       expect(rendered).toContain('joshuayoes-ios-simulator-mcp');
       expect(rendered).toContain('4.8/5');
-      expect(rendered).toContain('2.3k');
+      expect(rendered).toContain('2.3K');
     });
 
     it('should support legacy --q and --output json envelope as well as --json field projection', async () => {

@@ -5,6 +5,7 @@ import pc from 'picocolors';
 
 import { getTrpcClient, type TrpcClient } from '../../api/client';
 import { CLI_PRIMARY_BIN } from '../../constants/identity';
+import { joinCommandLine } from '../../term/text';
 import { isMissingProcedure } from '../../utils/error';
 import { printTable, truncate } from '../../utils/format';
 import { log } from '../../utils/logger';
@@ -96,11 +97,13 @@ const parsePositiveInt = (value: string, flagName: string): number => {
   return parsed;
 };
 
-export const formatCompactCount = (value: number | undefined | null): string => {
-  const n = value ?? 0;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
-  return String(n);
-};
+const compactCountFormatter = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 1,
+  notation: 'compact',
+});
+
+export const formatCompactCount = (value: number | undefined | null): string =>
+  compactCountFormatter.format(value ?? 0);
 
 export const formatCommentAuthor = (author: CommentAuthor | null | undefined): string => {
   const name = author?.displayName || `${author?.type || 'unknown'}#${author?.id || '?'}`;
@@ -109,9 +112,6 @@ export const formatCommentAuthor = (author: CommentAuthor | null | undefined): s
   }
   return `${name} [${author.tags.join(', ')}]`;
 };
-
-const shellQuote = (value: string): string =>
-  /^[\w./:=@%+-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 
 /**
  * Build an actionable `lh connector add ...` command hint from a plugin's
@@ -137,27 +137,22 @@ export const buildConnectorInstallHint = (
     if (Object.keys(conn.headers ?? {}).length || Object.keys(conn.env ?? {}).length) continue;
     const auth = conn.auth?.type ?? 'none';
 
+    const argv = [CLI_PRIMARY_BIN, 'connector', 'add', '--identifier', identifier];
     if ((conn.type === 'http' || conn.type === 'sse') && conn.url) {
-      if (conn.url.includes('{{') || (auth !== 'none' && auth !== 'oauth2')) continue;
-      const command = `${CLI_PRIMARY_BIN} connector add --identifier ${shellQuote(identifier)} --url ${shellQuote(conn.url)}`;
-      return auth === 'oauth2' ? `${command} --auth oauth2` : command;
+      if (auth !== 'none' && auth !== 'oauth2') continue;
+      argv.push('--url', conn.url);
+      if (auth === 'oauth2') argv.push('--auth', 'oauth2');
+    } else if (conn.type === 'stdio' && conn.command) {
+      if (auth !== 'none') continue;
+      argv.push('--stdio-cmd', conn.command);
+      for (const arg of conn.args ?? []) argv.push('--stdio-arg', arg);
+    } else {
+      continue;
     }
 
-    if (conn.type === 'stdio' && conn.command) {
-      if (
-        auth !== 'none' ||
-        conn.command.includes('{{') ||
-        conn.args?.some((arg) => arg.includes('{{'))
-      )
-        continue;
-      const argFlags = (conn.args ?? []).map((arg) => `--stdio-arg ${shellQuote(arg)}`).join(' ');
-      return [
-        `${CLI_PRIMARY_BIN} connector add`,
-        `--identifier ${shellQuote(identifier)}`,
-        `--stdio-cmd ${shellQuote(conn.command)}`,
-        ...(argFlags ? [argFlags] : []),
-      ].join(' ');
-    }
+    // Only suggest a complete, single-line command without terminal control characters.
+    if (argv.some((arg) => arg.includes('{{') || /\p{Cc}/u.test(arg))) continue;
+    return joinCommandLine(argv);
   }
 
   return undefined;
