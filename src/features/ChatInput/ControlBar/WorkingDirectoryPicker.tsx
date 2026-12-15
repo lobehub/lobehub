@@ -5,7 +5,7 @@ import type { WorkingDirEntry } from '@lobechat/types';
 import {
   getFixedAgentWorkingDirectory,
   getWorkingDirSourcePath,
-  isWorkingDirectorySelectionFixed,
+  hasFixedWorkingDirectoryPolicy,
 } from '@lobechat/types';
 import { ActionIcon, Flexbox, Icon, Input, Popover, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -539,7 +539,10 @@ const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) =
   // the policy only for them): every run lands in the agent's own directory
   // and the server ignores any pick, so offer none. A use-only member does
   // not receive the path itself, so the chip then names the lock instead.
-  if (isWorkingDirectorySelectionFixed(agencyConfig)) {
+  // Read from the policy summary, not the full check: a use-only member's
+  // config has the device binding redacted, yet the server still holds them
+  // to the author's directory.
+  if (hasFixedWorkingDirectoryPolicy(agencyConfig)) {
     const fixedDir = getFixedAgentWorkingDirectory(agencyConfig);
     return (
       <Tooltip

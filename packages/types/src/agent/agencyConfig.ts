@@ -809,6 +809,25 @@ export const DEFAULT_WORKSPACE_AGENT_SELECTION_POLICIES = {
  * {@link resolveAgentAgencyConfig}), which already lifts both policies for a
  * managing caller and for a private agent.
  */
+/**
+ * The policy half of {@link isWorkingDirectorySelectionFixed}, readable from
+ * the redacted summary a use-only member receives (`redactAgentConfig` keeps
+ * the selection policies and `executionTarget` but drops `boundDeviceId`).
+ * For display only: the server still resolves the full check on the real row.
+ */
+export const hasFixedWorkingDirectoryPolicy = (
+  agencyConfig:
+    | Pick<
+        LobeAgentAgencyConfig,
+        'executionTarget' | 'executionTargetSelectionPolicy' | 'workingDirectorySelectionPolicy'
+      >
+    | null
+    | undefined,
+): boolean =>
+  agencyConfig?.workingDirectorySelectionPolicy === 'fixed' &&
+  agencyConfig.executionTargetSelectionPolicy === 'fixed' &&
+  agencyConfig.executionTarget === 'device';
+
 export const isWorkingDirectorySelectionFixed = (
   agencyConfig:
     | Pick<
@@ -820,11 +839,7 @@ export const isWorkingDirectorySelectionFixed = (
       >
     | null
     | undefined,
-): boolean =>
-  agencyConfig?.workingDirectorySelectionPolicy === 'fixed' &&
-  agencyConfig.executionTargetSelectionPolicy === 'fixed' &&
-  agencyConfig.executionTarget === 'device' &&
-  !!agencyConfig.boundDeviceId;
+): boolean => hasFixedWorkingDirectoryPolicy(agencyConfig) && !!agencyConfig?.boundDeviceId;
 
 /**
  * The directory a fixed-directory run is held to: the source path of the

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   allowsAgentWorkingDirectory,
   getFixedAgentWorkingDirectory,
+  hasFixedWorkingDirectoryPolicy,
   isWorkingDirectorySelectionFixed,
   resolveAgentAgencyConfig,
 } from './agencyConfig';
@@ -28,6 +29,12 @@ describe('working-directory selection policy', () => {
     expect(
       isWorkingDirectorySelectionFixed({ ...fixedBoth, workingDirectorySelectionPolicy: 'member' }),
     ).toBe(false);
+  });
+
+  it('reads the lock from a redacted summary without the device binding', () => {
+    const { boundDeviceId: _id, workingDirByDevice: _dirs, ...summary } = fixedBoth;
+    expect(hasFixedWorkingDirectoryPolicy(summary)).toBe(true);
+    expect(isWorkingDirectorySelectionFixed(summary)).toBe(false);
   });
 
   it('holds the run to the source path on the fixed device', () => {
