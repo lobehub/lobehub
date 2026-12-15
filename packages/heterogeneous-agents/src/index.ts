@@ -139,7 +139,7 @@ export {
   isBlockedDeviceAgentEnvKey,
   isSecretEnvKey,
   sanitizeDeviceAgentEnv,
-} from './protocol/deviceAgentEnv';
+} from './deviceAgentEnv';
 export type {
   EnabledProviderBindingModelRef,
   HeterogeneousProviderBindingCapability,
