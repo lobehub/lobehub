@@ -1,3 +1,4 @@
+import { toRecord } from './object';
 import { isLocalOrPrivateUrl } from './url';
 
 /**
@@ -20,6 +21,17 @@ export interface McpEndpointShape {
   /** HTTP endpoint (`mcpServerUrl` on connector rows). */
   url?: string | null;
 }
+
+/** Market deployments may require input at the schema level or on individual fields. */
+export const doesMcpConfigRequireInput = (configSchema: unknown): boolean => {
+  const schema = toRecord(configSchema);
+  return (
+    (Array.isArray(schema?.required) && schema.required.some(Boolean)) ||
+    Object.values(toRecord(schema?.properties) ?? {}).some(
+      (field) => toRecord(field)?.required === true,
+    )
+  );
+};
 
 /**
  * Whether an MCP endpoint is reachable only from the user's own machine: a
