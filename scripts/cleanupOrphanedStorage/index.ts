@@ -10,6 +10,7 @@
  *                 retention sweep owns them)
  * - agentShare    uploads visitors made through a share that no longer exists
  * - toolResult    tool-result images no tool call, Work, attachment or document shows
+ * - meeting       meeting recordings no meeting points at (never attached, or replaced)
  *
  * A file any live row references is never deleted, and neither is one created
  * in the last `--min-age-hours` (an upload still being attached). Files whose

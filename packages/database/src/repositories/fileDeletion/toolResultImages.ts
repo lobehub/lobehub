@@ -141,3 +141,83 @@ export const toolResultFileUnreferenced = (trx: Transaction) =>
       trx.select({ id: documents.id }).from(documents).where(eq(documents.fileId, files.id)),
     ),
   );
+
+const textArray = (values: string[]) =>
+  sql`${`{${values.map((value) => `"${value.replaceAll(/["\\]/g, '\\$&')}"`).join(',')}}`}::text[]`;
+
+const rowsOf = <Row>(result: unknown): Row[] =>
+  Array.isArray(result) ? (result as Row[]) : ((result as { rows?: Row[] }).rows ?? []);
+
+/**
+ * Of `fileIds`, all owned by `owner`, the ones a tool call or Work version in
+ * that owner's scope shows: the batched form of
+ * {@link fileNotShownByToolCallOrWork}. The correlated predicate re-reads the
+ * owner's tool calls once per file; this reads them once for the whole set,
+ * which keeps an interactive list or delete of hundreds of files cheap.
+ *
+ * Each owner column is its own plain `=` filter, never an `OR`, so Postgres
+ * uses the `message_plugins` / `works` owner indexes.
+ */
+export const findFileIdsShownByToolCallOrWork = async (
+  db: Pick<Transaction, 'execute'>,
+  owner: { userId: string; workspaceId?: string | null },
+  fileIds: string[],
+): Promise<Set<string>> => {
+  const shown = new Set<string>();
+  if (fileIds.length === 0) return shown;
+
+  const ids = textArray([...new Set(fileIds)]);
+  const scopes = [
+    {
+      plugin: sql`${messagePlugins.userId} = ${owner.userId}`,
+      work: sql`${works.userId} = ${owner.userId}`,
+    },
+    ...(owner.workspaceId
+      ? [
+          {
+            plugin: sql`${messagePlugins.workspaceId} = ${owner.workspaceId}`,
+            work: sql`${works.workspaceId} = ${owner.workspaceId}`,
+          },
+        ]
+      : []),
+  ];
+
+  for (const scope of scopes) {
+    const plugins = await db.execute(sql`
+      SELECT DISTINCT shown.file_id FROM ${messagePlugins}
+      CROSS JOIN LATERAL (
+        SELECT image ->> 'fileId' AS file_id
+        FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(${messagePlugins.state} -> 'images') = 'array'
+            THEN ${messagePlugins.state} -> 'images' ELSE '[]'::jsonb END
+        ) AS image
+        UNION ALL
+        SELECT ${messagePlugins.state} ->> 'fileId'
+      ) AS shown
+      WHERE ${scope.plugin} AND shown.file_id = ANY(${ids})
+    `);
+    const workRows = await db.execute(sql`
+      SELECT DISTINCT shown.file_id FROM ${works}
+      JOIN ${workVersions} ON ${workVersions.workId} = ${works.id}
+      CROSS JOIN LATERAL (
+        SELECT ${workVersions.metadata} ->> 'fileId' AS file_id
+        UNION ALL
+        SELECT ${workVersions.metadata} -> 'collection' ->> 'coverFileId'
+        UNION ALL
+        SELECT item ->> 'fileId'
+        FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(${workVersions.metadata} -> 'collection' -> 'items') = 'array'
+            THEN ${workVersions.metadata} -> 'collection' -> 'items' ELSE '[]'::jsonb END
+        ) AS item
+      ) AS shown
+      WHERE ${scope.work} AND shown.file_id = ANY(${ids})
+    `);
+    for (const row of [
+      ...rowsOf<{ file_id: string | null }>(plugins),
+      ...rowsOf<{ file_id: string | null }>(workRows),
+    ]) {
+      if (row.file_id) shown.add(row.file_id);
+    }
+  }
+  return shown;
+};

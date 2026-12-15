@@ -4,6 +4,7 @@ import {
   and,
   asc,
   count,
+  desc,
   eq,
   exists,
   gt,
@@ -26,6 +27,7 @@ import {
   expertiseDomains,
   files,
   fileShares,
+  generations,
   meetingMinutes,
   taskDocuments,
   topicDocuments,
@@ -36,8 +38,12 @@ import type { LobeChatDatabase } from '../../type';
 import { fileUnreferenced } from '../../utils/fileReferences';
 import { notAgentShareFile } from '../../utils/fileVisibility';
 import { notTrashed } from '../../utils/softDelete';
+import { buildWorkspaceWhere } from '../../utils/workspace';
 import { FileDeletionRepository } from '../fileDeletion';
-import { fileNotShownByToolCallOrWork } from '../fileDeletion/toolResultImages';
+import {
+  fileNotShownByToolCallOrWork,
+  findFileIdsShownByToolCallOrWork,
+} from '../fileDeletion/toolResultImages';
 
 /**
  * Kinds of `files` rows the leaks fixed for #23571 left behind: rows nothing
@@ -50,12 +56,16 @@ import { fileNotShownByToolCallOrWork } from '../fileDeletion/toolResultImages';
  * - `agentShare`: an upload a visitor made through a share that no longer
  *   exists (the share goes with its agent).
  * - `toolResult`: an image a tool returned whose messages are gone.
+ * - `meeting`: a recording uploaded for a meeting but never attached, or one
+ *   whose replacement or meeting delete failed to reclaim it (both are best
+ *   effort). Meeting audio never shows in the library.
  */
 export const ORPHAN_CATEGORIES = [
   'generation',
   'agentDocument',
   'agentShare',
   'toolResult',
+  'meeting',
 ] as const;
 export type OrphanCategory = (typeof ORPHAN_CATEGORIES)[number];
 
@@ -65,9 +75,43 @@ export type OrphanStatus = 'ambiguous' | 'orphan';
 export interface OrphanScanOptions {
   /** Only rows created before this instant, so an upload still being attached is never taken. */
   createdBefore: Date;
+  /**
+   * Leave the tool-call / Work check out of the SQL predicate; the caller runs
+   * the batched {@link findFileIdsShownByToolCallOrWork} instead.
+   */
+  skipToolCallCheck?: boolean;
   /** Only this uploader's rows. */
   userId?: string;
 }
+
+/** One user's rows in one scope: their personal space, or one workspace. */
+export interface OrphanOwner {
+  userId: string;
+  workspaceId?: string;
+}
+
+/** An orphan as the user's own "unlinked files" list shows it. */
+export interface OwnedOrphanFile {
+  category: OrphanCategory;
+  createdAt: Date;
+  fileType: string;
+  id: string;
+  name: string;
+  size: number;
+  url: string;
+}
+
+export interface OwnedOrphanSummary {
+  bytes: number;
+  category: OrphanCategory;
+  files: number;
+}
+
+/**
+ * Most rows read per category for one owner's list. Accounts beyond it are
+ * leak victims at a scale an operator cleans up; the list says it is partial.
+ */
+export const OWNED_ORPHAN_SCAN_LIMIT = 1000;
 
 export interface OrphanTally {
   bytes: number;
@@ -194,8 +238,22 @@ const CATEGORY_RULES: Record<OrphanCategory, CategoryRule> = {
     candidate: (db) => and(sql`${files.metadata} ? 'agentShare'`, missingShare(db)),
   },
   generation: {
-    candidate: () =>
-      and(inArray(files.source, AI_GENERATED_FILE_SOURCES), notAgentShareFile(files.metadata)),
+    // A layer of a layer decomposition has its own row, named only from the
+    // generation's `asset.layers[].fileId`; it stays while that generation does.
+    candidate: (db) =>
+      and(
+        inArray(files.source, AI_GENERATED_FILE_SOURCES),
+        notAgentShareFile(files.metadata),
+        notExists(
+          db
+            .select({ id: generations.id })
+            .from(generations)
+            .where(sql`${generations.id} = ${files.metadata} ->> 'generationId'`),
+        ),
+      ),
+  },
+  meeting: {
+    candidate: () => and(eq(files.source, FileSource.Meeting), notAgentShareFile(files.metadata)),
   },
   toolResult: {
     candidate: () =>
@@ -219,7 +277,11 @@ export class OrphanedStorageRepository {
   constructor(private readonly db: LobeChatDatabase) {}
 
   /** The rows of `category` in `status`, as a `files` predicate. */
-  where = (category: OrphanCategory, status: OrphanStatus, options: OrphanScanOptions) => {
+  where = (
+    category: OrphanCategory,
+    status: OrphanStatus,
+    options: OrphanScanOptions & { owner?: OrphanOwner },
+  ) => {
     const rule = CATEGORY_RULES[category];
     const ambiguous = rule.ambiguous?.(this.db);
     if (status === 'ambiguous' && !ambiguous) return;
@@ -229,8 +291,11 @@ export class OrphanedStorageRepository {
       lt(files.createdAt, options.createdBefore),
       notTrashed(files.isDeleted),
       options.userId ? eq(files.userId, options.userId) : undefined,
+      options.owner
+        ? and(eq(files.userId, options.owner.userId), buildWorkspaceWhere(options.owner, files))
+        : undefined,
       fileUnreferenced(this.db, { documents: rule.documents?.(this.db) }),
-      fileNotShownByToolCallOrWork(this.db),
+      options.skipToolCallCheck ? undefined : fileNotShownByToolCallOrWork(this.db),
       notExists(
         this.db
           .select({ id: fileShares.id })
@@ -327,6 +392,115 @@ export class OrphanedStorageRepository {
       deleted.push(...result.deleted);
       released.push(...result.released);
     }
+    return { deleted, released };
+  };
+
+  /**
+   * One user's own orphans in one scope, for the drive's "unlinked files" view:
+   * at most {@link OWNED_ORPHAN_SCAN_LIMIT} per category, largest first.
+   * Ambiguous rows are never listed: deleting them would change what something
+   * else shows, so they stay with the operator script. Reads only.
+   */
+  listOwned = async (
+    owner: OrphanOwner,
+    options: { createdBefore: Date },
+  ): Promise<{ items: OwnedOrphanFile[]; summary: OwnedOrphanSummary[]; truncated: boolean }> => {
+    const items: OwnedOrphanFile[] = [];
+    const summary: OwnedOrphanSummary[] = [];
+    const seen = new Set<string>();
+    let truncated = false;
+
+    for (const category of ORPHAN_CATEGORIES) {
+      const rows = await this.db
+        .select({
+          createdAt: files.createdAt,
+          fileType: files.fileType,
+          id: files.id,
+          name: files.name,
+          size: files.size,
+          url: files.url,
+        })
+        .from(files)
+        .where(
+          this.where(category, 'orphan', {
+            createdBefore: options.createdBefore,
+            owner,
+            skipToolCallCheck: true,
+          }),
+        )
+        .orderBy(desc(files.size), asc(files.id))
+        .limit(OWNED_ORPHAN_SCAN_LIMIT);
+      if (rows.length === OWNED_ORPHAN_SCAN_LIMIT) truncated = true;
+
+      const shown = await findFileIdsShownByToolCallOrWork(
+        this.db,
+        owner,
+        rows.map((row) => row.id),
+      );
+      // Categories can overlap (a generated file carried into a share); list each file once.
+      const orphans = rows.filter((row) => !shown.has(row.id) && !seen.has(row.id));
+      if (orphans.length === 0) continue;
+
+      for (const row of orphans) {
+        seen.add(row.id);
+        items.push({ ...row, category });
+      }
+      summary.push({
+        bytes: orphans.reduce((total, row) => total + row.size, 0),
+        category,
+        files: orphans.length,
+      });
+    }
+
+    return { items, summary, truncated };
+  };
+
+  /**
+   * Delete the given rows of one owner that are still orphans, re-checked
+   * under a row lock with the same rules {@link listOwned} applies, so a file
+   * referenced since the list was read is kept.
+   *
+   * Returns:
+   * - `deleted`: the rows removed.
+   * - `released`: rows whose stored objects the caller removes after this resolves.
+   */
+  deleteOwned = async (
+    owner: OrphanOwner,
+    ids: string[],
+    options: { createdBefore: Date; removeGlobalFile: boolean },
+  ): Promise<{ deleted: FileItem[]; released: FileItem[] }> => {
+    const deleted: FileItem[] = [];
+    const released: FileItem[] = [];
+    let remaining = [...new Set(ids)];
+    const repository = new FileDeletionRepository(this.db, owner.userId, owner.workspaceId);
+
+    for (const category of ORPHAN_CATEGORIES) {
+      if (remaining.length === 0) break;
+
+      const result = await repository.deleteStillMatching(
+        remaining,
+        this.where(category, 'orphan', {
+          createdBefore: options.createdBefore,
+          owner,
+          skipToolCallCheck: true,
+        }),
+        options.removeGlobalFile,
+        {
+          exclude: (trx, rows) =>
+            findFileIdsShownByToolCallOrWork(
+              trx,
+              owner,
+              rows.map((row) => row.id),
+            ),
+        },
+      );
+      deleted.push(...result.deleted);
+      released.push(...result.released);
+
+      const removed = new Set(result.deleted.map((file) => file.id));
+      remaining = remaining.filter((id) => !removed.has(id));
+    }
+
     return { deleted, released };
   };
 }
