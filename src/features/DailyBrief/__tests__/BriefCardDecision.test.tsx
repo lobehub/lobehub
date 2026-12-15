@@ -1,10 +1,19 @@
-import { render, screen } from '@testing-library/react';
+import { RENDERER_HANDLED_LINK_ATTR } from '@lobechat/desktop-bridge';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import BriefCardDecision from '../BriefCardDecision';
 
+const mockNavigate = vi.fn();
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
+}));
+
+vi.mock('@/business/client/hooks/useWorkspaces', () => ({ useWorkspaces: () => [] }));
+
+vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
+  useWorkspaceAwareNavigate: () => mockNavigate,
 }));
 
 describe('BriefCardDecision', () => {
@@ -39,6 +48,50 @@ describe('BriefCardDecision', () => {
     expect(screen.getByText('CI 12/12')).toBeInTheDocument();
     expect(screen.getByText('PR comment')).toBeInTheDocument();
     expect(screen.queryByText('brief.decision.draft')).toBeNull();
+  });
+
+  it('shows evidence that is not code: a quoted message, a figure and an in-app document', () => {
+    render(
+      <BriefCardDecision
+        decision={{
+          refs: [
+            {
+              quote: 'We will cancel unless the export bug is fixed this month.',
+              subtitle: 'Customer A · email',
+              title: 'Renewal email',
+              type: 'message',
+            },
+            { stats: [{ label: '¥12k / yr' }], title: 'Order #8812', type: 'data' },
+            { title: 'Refund policy', type: 'document', url: '/page/docs_abc' },
+          ],
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText('We will cancel unless the export bug is fixed this month.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('¥12k / yr')).toBeInTheDocument();
+
+    const doc = screen.getByText('Refund policy').closest('a')!;
+    expect(doc).toHaveAttribute(RENDERER_HANDLED_LINK_ATTR, 'true');
+    expect(doc).not.toHaveAttribute('target');
+    fireEvent.click(doc);
+    expect(mockNavigate).toHaveBeenCalledWith('/page/docs_abc', undefined);
+  });
+
+  it('opens an outside link in a new tab without routing it', () => {
+    mockNavigate.mockClear();
+    render(
+      <BriefCardDecision
+        decision={{ refs: [{ title: 'Vendor quote', url: 'https://example.com/q.pdf' }] }}
+      />,
+    );
+
+    const link = screen.getByText('Vendor quote').closest('a')!;
+    expect(link).toHaveAttribute('target', '_blank');
+    fireEvent.click(link);
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('renders nothing for an empty decision', () => {

@@ -55,6 +55,46 @@ describe('normalizeBriefDecisionMetadata', () => {
     ).toEqual({ refs: [{ stats: [{ label: 'x' }], title: 'a' }] });
   });
 
+  it('keeps non-code evidence: a quoted message, a figure and an in-app path', () => {
+    expect(
+      normalizeBriefDecisionMetadata({
+        refs: [
+          {
+            quote: '  We will cancel unless the export bug is fixed this month.  ',
+            subtitle: 'Customer A · email · Friday',
+            title: 'Renewal email',
+            type: 'message',
+          },
+          { stats: [{ label: '¥12k / yr' }], title: 'Order #8812', type: 'data' },
+          { title: 'Refund policy', type: 'document', url: '/page/docs_abc' },
+          { title: 'Old link type', type: 'url', url: 'https://example.com' },
+        ],
+      })?.refs,
+    ).toEqual([
+      {
+        quote: 'We will cancel unless the export bug is fixed this month.',
+        subtitle: 'Customer A · email · Friday',
+        title: 'Renewal email',
+        type: 'message',
+      },
+      { stats: [{ label: '¥12k / yr' }], title: 'Order #8812', type: 'data' },
+      { title: 'Refund policy', type: 'document', url: '/page/docs_abc' },
+      { title: 'Old link type', type: 'link', url: 'https://example.com' },
+    ]);
+  });
+
+  it('drops paths that the URL parser would send to another host', () => {
+    const refs = ['//evil.com/x', '/\\evil.com', '/\\/evil.com'].map((url) => ({
+      title: url,
+      url,
+    }));
+    expect(normalizeBriefDecisionMetadata({ refs })?.refs?.map((ref) => ref.url)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('drops a recommended action that names no button', () => {
     expect(
       normalizeBriefDecisionMetadata({ recommendedAction: 'merge', suggestion: 's' }, ['approve']),

@@ -33,9 +33,12 @@ export const BriefManifest: BuiltinToolManifest = {
           },
           draft: {
             description:
-              'Decision briefs only: the exact text an outward action will send if the user approves (a PR comment, a reply to an author), shown for the user to read before deciding.',
+              'Decision briefs only: the exact text an outward action will send if the user approves (a reply to a customer, an email, a post, a PR comment), shown for the user to read before deciding.',
             properties: {
-              label: { description: 'What the draft is, e.g. "PR comment".', type: 'string' },
+              label: {
+                description: 'What the draft is, e.g. "Reply to customer", "PR comment".',
+                type: 'string',
+              },
               text: { description: 'The draft text itself.', type: 'string' },
             },
             required: ['text'],
@@ -54,11 +57,12 @@ export const BriefManifest: BuiltinToolManifest = {
           },
           refs: {
             description:
-              'Decision briefs only: the evidence the decision rests on (PRs, issues, pages, documents), up to 10, each shown as its own row instead of being buried in the summary.',
+              'Decision briefs only: the evidence the decision rests on, up to 10, each shown as its own row instead of being buried in the summary. Evidence is whatever the user should see to decide, not only code: a message someone sent, a figure, an order, a task, a document, a link, a PR.',
             items: {
               properties: {
                 stats: {
-                  description: 'Short counters under the row, e.g. "CI 12/12", "+412 −96".',
+                  description:
+                    'Short tags under the row, e.g. "¥12k / yr", "+18% WoW", "CI 12/12".',
                   items: {
                     properties: {
                       label: { type: 'string' },
@@ -69,13 +73,28 @@ export const BriefManifest: BuiltinToolManifest = {
                   },
                   type: 'array',
                 },
+                quote: {
+                  description:
+                    'The words themselves when they are the evidence, e.g. what a customer wrote; shown as a quote.',
+                  type: 'string',
+                },
                 subtitle: {
-                  description: 'Second line, e.g. "#24765 · all green".',
+                  description:
+                    'Second line, e.g. "Customer A · email · Friday" or "#24765 · all green".',
                   type: 'string',
                 },
                 title: { type: 'string' },
-                type: { enum: ['pr', 'issue', 'url', 'document', 'file'], type: 'string' },
-                url: { description: 'http(s) link opened on click.', type: 'string' },
+                type: {
+                  description:
+                    "Picks the icon: 'message' (feedback, an email, a remark), 'data' (a metric, an order, a bill), 'task', 'document', 'file', 'link', or 'pr' / 'issue' for code.",
+                  enum: ['message', 'data', 'task', 'document', 'file', 'link', 'pr', 'issue'],
+                  type: 'string',
+                },
+                url: {
+                  description:
+                    'Opened on click: an http(s) link, or an app path such as "/task/T-12" for something inside LobeHub.',
+                  type: 'string',
+                },
               },
               required: ['title'],
               type: 'object',
@@ -84,7 +103,7 @@ export const BriefManifest: BuiltinToolManifest = {
           },
           suggestion: {
             description:
-              'Decision briefs only: your advice in one or two sentences, e.g. "Approve; I\'ll watch canary for an hour after merge." Keep it out of the summary.',
+              'Decision briefs only: your advice in one or two sentences, e.g. "Refund in full; it is her second outage this month." Keep it out of the summary.',
             type: 'string',
           },
           summary: {

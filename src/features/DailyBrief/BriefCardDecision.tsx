@@ -1,19 +1,44 @@
+import { isDesktop } from '@lobechat/const';
 import { ICON_SIZE } from '@lobechat/const/iconSize';
-import type { BriefDecisionMetadata, BriefDecisionRef } from '@lobechat/types';
+import { RENDERER_HANDLED_LINK_ATTR } from '@lobechat/desktop-bridge';
+import type {
+  BriefDecisionMetadata,
+  BriefDecisionRef,
+  BriefDecisionRefType,
+} from '@lobechat/types';
 import { Flexbox, Icon, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { ChevronRight, CircleDot, FileText, GitPullRequest, Link2 } from 'lucide-react';
-import { memo } from 'react';
+import type { LucideIcon } from 'lucide-react';
+import {
+  ChartColumn,
+  ChevronRight,
+  CircleDot,
+  FileText,
+  GitPullRequest,
+  Link2,
+  ListTodo,
+  MessageSquareText,
+  Paperclip,
+} from 'lucide-react';
+import type { MouseEvent } from 'react';
+import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-const REF_ICONS = {
+import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
+import { parseInternalLink } from '@/features/EntityLink';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+
+const REF_ICONS: Record<BriefDecisionRefType, LucideIcon> = {
+  data: ChartColumn,
   document: FileText,
-  file: FileText,
+  file: Paperclip,
   issue: CircleDot,
+  link: Link2,
+  message: MessageSquareText,
   pr: GitPullRequest,
-  url: Link2,
-} as const;
+  task: ListTodo,
+};
 
 const styles = stylex.create({
   draft: {
@@ -38,7 +63,22 @@ const styles = stylex.create({
     textDecoration: 'none',
   },
   refBody: { flexGrow: 1, flexShrink: 1, flexBasis: '0%', minWidth: 0 },
+  quote: {
+    display: '-webkit-box',
+    overflow: 'hidden',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 3,
+    paddingInlineStart: '8px',
+    borderInlineStartWidth: '2px',
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: cssVar.colorBorderSecondary,
+    fontSize: '13px',
+    lineHeight: 1.6,
+    color: cssVar.colorTextSecondary,
+  },
+  ref_quoted: { alignItems: 'flex-start' },
   refIcon: { flexShrink: 0, flexGrow: 0, color: cssVar.colorTextTertiary },
+  refIcon_quoted: { marginBlockStart: '3px' },
   refLink: {
     borderRadius: cssVar.borderRadius,
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
@@ -66,12 +106,39 @@ const styles = stylex.create({
 });
 
 const RefRow = memo<{ refItem: BriefDecisionRef }>(({ refItem }) => {
+  const navigate = useWorkspaceAwareNavigate();
+  const workspaces = useWorkspaces();
+  const { quote, url } = refItem;
+
+  // A document, task or conversation in LobeHub opens in the app through the
+  // router, the way `BriefActionLink` does; anything else is a new browser tab.
+  const reference = parseInternalLink(
+    url,
+    typeof window === 'undefined' ? undefined : window.location.origin,
+    workspaces.map((workspace) => workspace.slug),
+  );
+  const isInApp = !!reference && !(isDesktop && reference.type === 'acceptance');
+
+  const handleClick = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>) => {
+      if (!isInApp || !reference || event.button !== 0) return;
+      const modifierClick = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+      if (!isDesktop && modifierClick) return;
+      event.preventDefault();
+      navigate(
+        reference.pathname,
+        'workspaceSlug' in reference && reference.workspaceSlug ? { escape: true } : undefined,
+      );
+    },
+    [isInApp, navigate, reference],
+  );
+
   const body = (
     <>
       <Icon
-        icon={REF_ICONS[refItem.type ?? 'url']}
+        icon={REF_ICONS[refItem.type ?? 'link']}
         size={ICON_SIZE.sm}
-        {...stylex.props(styles.refIcon)}
+        {...stylex.props(styles.refIcon, !!quote && styles.refIcon_quoted)}
       />
       <Flexbox gap={4} {...stylex.props(styles.refBody)}>
         <Text ellipsis>{refItem.title}</Text>
@@ -80,6 +147,7 @@ const RefRow = memo<{ refItem: BriefDecisionRef }>(({ refItem }) => {
             {refItem.subtitle}
           </Text>
         )}
+        {quote && <div {...stylex.props(styles.quote)}>{quote}</div>}
         {refItem.stats && (
           <Flexbox horizontal gap={6} wrap={'wrap'}>
             {refItem.stats.map((stat, i) => (
@@ -93,23 +161,23 @@ const RefRow = memo<{ refItem: BriefDecisionRef }>(({ refItem }) => {
           </Flexbox>
         )}
       </Flexbox>
-      {refItem.url && (
-        <Icon icon={ChevronRight} size={ICON_SIZE.sm} {...stylex.props(styles.refIcon)} />
-      )}
+      {url && <Icon icon={ChevronRight} size={ICON_SIZE.sm} {...stylex.props(styles.refIcon)} />}
     </>
   );
 
-  return refItem.url ? (
+  if (!url) return <div {...stylex.props(styles.ref, !!quote && styles.ref_quoted)}>{body}</div>;
+
+  return (
     <a
-      href={refItem.url}
-      rel={'noopener noreferrer'}
-      target={'_blank'}
-      {...stylex.props(styles.ref, styles.refLink)}
+      href={url}
+      {...(isInApp
+        ? { [RENDERER_HANDLED_LINK_ATTR]: 'true' }
+        : { rel: 'noopener noreferrer', target: '_blank' })}
+      onClick={handleClick}
+      {...stylex.props(styles.ref, styles.refLink, !!quote && styles.ref_quoted)}
     >
       {body}
     </a>
-  ) : (
-    <div {...stylex.props(styles.ref)}>{body}</div>
   );
 });
 
