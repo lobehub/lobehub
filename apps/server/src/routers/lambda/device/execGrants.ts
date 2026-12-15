@@ -36,6 +36,23 @@ const execGrantProcedure = deviceProcedure.use(async (opts) => {
 const deviceIdInput = z.string().min(1).max(64);
 
 export const execGrantsRouter = router({
+  /**
+   * Active exec grants on every workspace device the caller manages (the ones
+   * they enrolled; all of them for an owner; public ones for an admin), with
+   * device and member names, for a settings list that spans devices.
+   */
+  listManagedDeviceExecGrants: deviceProcedure.query(async ({ ctx }) => {
+    if (!ctx.workspaceId) return [];
+    const workspaceRole = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
+    const rows = await new DeviceExecGrantModel(
+      ctx.serverDB,
+      ctx.workspaceId,
+    ).listActiveWithContext();
+    return rows.filter((row) =>
+      canEditWorkspaceDevice(workspaceRole, ctx.userId, row.device.enrollerUserId, row.device),
+    );
+  }),
+
   /** Allow a workspace member to run commands on a device, optionally until `expiresAt`. */
   grantDeviceExec: execGrantProcedure
     .input(

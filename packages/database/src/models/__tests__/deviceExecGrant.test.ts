@@ -1,8 +1,9 @@
 // @vitest-environment node
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
-import { deviceExecGrants, users, workspaces } from '../../schemas';
+import { deviceExecGrants, devices, users, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { DeviceExecGrantModel } from '../deviceExecGrant';
 
@@ -23,6 +24,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await serverDB.delete(deviceExecGrants);
+  await serverDB.delete(devices);
   await serverDB.delete(users);
 });
 
@@ -82,5 +84,29 @@ describe('DeviceExecGrantModel', () => {
     expect((await model.findActive('dev-1', member))?.note).toBe('deploy staging this week');
     await model.grant({ deviceId: 'dev-1', grantedBy: owner, granteeId: member, note: '   ' });
     expect((await model.findActive('dev-1', member))?.note).toBeNull();
+  });
+
+  it('lists grants with their device and people, dropping devices that left the workspace', async () => {
+    await serverDB.update(users).set({ fullName: 'Member A' }).where(eq(users.id, member));
+    await serverDB.insert(devices).values({
+      deviceId: 'dev-1',
+      friendlyName: 'Build box',
+      identitySource: 'machine-id',
+      userId: owner,
+      visibility: 'public',
+      workspaceId: wsId,
+    });
+    await model.grant({ deviceId: 'dev-1', grantedBy: owner, granteeId: member, note: 'deploy' });
+    await model.grant({ deviceId: 'gone', grantedBy: owner, granteeId: member });
+
+    const rows = await model.listActiveWithContext();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      device: { enrollerUserId: owner, friendlyName: 'Build box', visibility: 'public' },
+      deviceId: 'dev-1',
+      grantedBy: { id: owner },
+      grantee: { fullName: 'Member A', id: member },
+      note: 'deploy',
+    });
   });
 });
