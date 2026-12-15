@@ -108,6 +108,17 @@ export const renderAuthShell = async ({
   });
 };
 
+/**
+ * Whether this build ships the shell of a micro app. The OSS image requires both; Cloud serves
+ * them from their own Workers and builds neither, so their templates resolve to `undefined`.
+ * The templates are generated files that may be absent, hence the dynamic imports.
+ */
+export const hasMicroAppShell = async (app: 'share' | 'workbench'): Promise<boolean> => {
+  if (app === 'share') return !!(await import('./templates/shareHtmlTemplate')).shareHtmlTemplate;
+
+  return isDev() || !!(await import('./templates/workbenchHtmlTemplate')).workbenchHtmlTemplate;
+};
+
 // Share is developed against its own Vite server (`dev:spa:share`); asking the main one for a
 // shell it does not own returns the main SPA through its HTML fallback, with a 200.
 export const renderShareShell = async ({ locale }: { locale: string }): Promise<Response> => {

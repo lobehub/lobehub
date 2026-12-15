@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { auth } from '@/auth';
+import { hasMicroAppShell } from '@/libs/spaHtml/shells';
 
 import app from './index';
 
@@ -22,6 +23,7 @@ vi.mock('@/libs/spaHtml/shells', () => {
     renderAuthShell: shell('auth'),
     renderMainShell: shell('main'),
     renderShareShell: shell('share'),
+    hasMicroAppShell: vi.fn(),
     renderWorkbenchShell: shell('workbench'),
   };
 });
@@ -45,6 +47,7 @@ afterAll(() => {
 
 beforeEach(() => {
   vi.mocked(auth.api.getSession).mockReset();
+  vi.mocked(hasMicroAppShell).mockResolvedValue(true);
 });
 
 const signedIn = () =>
@@ -185,5 +188,40 @@ describe('SPA entry', () => {
     const response = await app.request('/agent?hl=ko-KR');
 
     expect(response.headers.get('set-cookie')).toMatch(/^LOBE_LOCALE=ko-KR; Path=\//);
+  });
+});
+
+// Cloud serves Share and Workbench from their own Workers and ships neither shell in its image.
+describe('SPA entry in a build without the Share and Workbench shells', () => {
+  const iPhone =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+
+  beforeEach(() => {
+    vi.mocked(hasMicroAppShell).mockResolvedValue(false);
+  });
+
+  it.each([
+    ['/share/t/topic-1', {}, false],
+    ['/verify/run-1', {}, false],
+    ['/agent/agt_1/docs/doc_1', { 'user-agent': iPhone }, true],
+    ['/spa/en-US__0/share/t/topic-1', {}, false],
+  ])('serves the main shell for %s', async (pathname, headers, isMobile) => {
+    signedIn();
+
+    const response = await app.request(pathname, { headers });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ isMobile, name: 'main' });
+  });
+
+  it('keeps a verify run behind sign-in while share pages stay public', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(null);
+
+    const verify = await app.request('/verify/run-1');
+    const share = await app.request('/share/t/topic-1');
+
+    expect(verify.status).toBe(302);
+    expect(share.status).toBe(200);
+    expect((await share.json()).name).toBe('main');
   });
 });

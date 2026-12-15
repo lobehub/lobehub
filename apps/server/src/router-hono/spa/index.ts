@@ -6,6 +6,7 @@ import { Hono } from 'hono';
 import { auth } from '@/auth';
 import { LOBE_LOCALE_COOKIE } from '@/const/locale';
 import {
+  hasMicroAppShell,
   renderAuthShell,
   renderMainShell,
   renderShareShell,
@@ -28,7 +29,6 @@ const PUBLIC_PAGE_PATTERNS = [
   '/oauth/consent/(.*)',
   '/market-auth-callback',
   '/share(.*)',
-  '/verify/(.*)',
   '/acceptance/(.*)',
   '/verify-im',
 ].map(
@@ -59,6 +59,9 @@ const resolvePublicFile = async (pathname: string): Promise<PublicFile | undefin
   const stats = await stat(filePath).catch(() => undefined);
   return stats?.isFile() ? { filePath, mtimeMs: stats.mtimeMs, size: stats.size } : undefined;
 };
+
+// The Workbench shell handles a signed-out verify run itself; the main app has no such page.
+const VERIFY_RUN_PAGE = /^\/verify\/.*$/;
 
 const renderShell = (route: PageRoute) => {
   switch (route.app) {
@@ -125,10 +128,21 @@ app.on(['GET', 'HEAD'], '*', async (c) => {
     return c.notFound();
   }
 
-  const route = resolvePageRoute(url, c.req.raw.headers);
+  const resolved = resolvePageRoute(url, c.req.raw.headers);
+  // Cloud serves Share and Workbench from their own Workers behind the gateway and builds neither
+  // shell into its image. A path of theirs that still reaches this server is a main app page
+  // there, as it was under Next.
+  const route: PageRoute =
+    (resolved.app === 'share' || resolved.app === 'workbench') &&
+    !(await hasMicroAppShell(resolved.app))
+      ? { ...resolved, app: 'main' }
+      : resolved;
+  const isPublic =
+    isPublicPage(route.pathname) ||
+    (route.app === 'workbench' && VERIFY_RUN_PAGE.test(route.pathname));
 
   // The gateway already ran its session gate before rewriting to /spa/<variants>.
-  if (!route.gatewayResolved && !isPublicPage(route.pathname)) {
+  if (!route.gatewayResolved && !isPublic) {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session?.user) return buildSignInRedirect(url);
   }
