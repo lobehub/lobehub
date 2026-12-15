@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,10 +32,17 @@ const gitHookMocks = vi.hoisted(() => ({
   useFetchGitWorktrees: vi.fn(),
 }));
 
+const branchSwitcherProps = vi.hoisted(() => ({ current: undefined as any }));
+
 vi.mock('../BranchSwitcher', () => ({
-  default: ({ children }: { children: ReactNode }) => (
-    <span data-testid="branch-switcher">{children}</span>
-  ),
+  default: (props: {
+    children: ReactNode;
+    onOptimisticCheckout?: (branch: string) => void;
+    selection?: unknown;
+  }) => {
+    branchSwitcherProps.current = props;
+    return <span data-testid="branch-switcher">{props.children}</span>;
+  },
 }));
 
 vi.mock('../DraftGit/useDraftBranch', () => ({
@@ -547,14 +554,33 @@ describe('GitStatus', () => {
     expect(screen.getByTestId('worktree-toggle')).toBeInTheDocument();
   });
 
-  it("shows an existing topic's branch as a label, not a picker", () => {
+  it("offers the branch picker on an existing topic without the draft-only worktree toggle", () => {
+    branchSwitcherProps.current = undefined;
+
     render(
       <GitStatus isGithub agentId="agent-1" path="/repo" sourcePath="/repo" topicId="topic-1" />,
     );
 
     expect(screen.getByText('fix/remote-review')).toBeInTheDocument();
-    expect(screen.queryByTestId('branch-switcher')).not.toBeInTheDocument();
+    expect(screen.getByTestId('branch-switcher')).toBeInTheDocument();
     expect(screen.queryByTestId('worktree-toggle')).not.toBeInTheDocument();
+    // Existing topics check out immediately instead of picking a branch for send.
+    expect(branchSwitcherProps.current.selection).toBeUndefined();
+  });
+
+  it("updates an existing topic's branch label optimistically after a switch", async () => {
+    branchSwitcherProps.current = undefined;
+
+    render(
+      <GitStatus isGithub agentId="agent-1" path="/repo" sourcePath="/repo" topicId="topic-1" />,
+    );
+
+    await act(async () => {
+      branchSwitcherProps.current.onOptimisticCheckout?.('canary');
+    });
+
+    expect(screen.getByText('canary')).toBeInTheDocument();
+    expect(gitHookMocks.useFetchGitWorktrees).toHaveBeenCalled();
   });
 });
 

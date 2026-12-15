@@ -47,12 +47,6 @@ const styles = stylex.create({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  // An existing topic's branch: a label, not a control.
-  branchStatic: {
-    cursor: 'default',
-    backgroundColor: { 'default': null, ':hover': 'transparent' },
-    backgroundImage: { 'default': null, ':hover': 'none' },
-  },
   outdatedStat: { cursor: 'default', color: cssVar.colorWarning },
   diffStat: {
     display: 'inline-flex',
@@ -216,6 +210,14 @@ const GitStatus = memo<GitStatusProps>(
       mutate: mutateWorktrees,
     } = useFetchGitWorktrees(deviceId, livePath);
     const [switcherOpen, setSwitcherOpen] = useState(false);
+    // Existing topics can switch branches too: paint the picked branch right
+    // away, then reconcile with the live probe once the checkout lands (or roll
+    // back to the real branch if it fails).
+    const [optimisticBranch, setOptimisticBranch] = useState<string | undefined>(undefined);
+    useEffect(() => {
+      if (!optimisticBranch) return;
+      if (optimisticBranch === branch) setOptimisticBranch(undefined);
+    }, [branch, optimisticBranch]);
     const [pulling, setPulling] = useState(false);
     const [pushing, setPushing] = useState(false);
     const toggleRightPanel = useGlobalStore((s) => s.toggleRightPanel);
@@ -239,6 +241,11 @@ const GitStatus = memo<GitStatusProps>(
         mutateWorktrees(),
       ]);
     }, [mutateBranch, mutateReviewPatches, mutateAheadBehind, mutateWorktrees]);
+
+    const handleAfterCheckout = useCallback(async () => {
+      await refreshAfterSync();
+      setOptimisticBranch(undefined);
+    }, [refreshAfterSync]);
 
     const syncBusy = pulling || pushing;
     // Stale-first paints the last branch and its counts immediately, but
@@ -387,20 +394,17 @@ const GitStatus = memo<GitStatusProps>(
     const pushTargetName = aheadBehind?.pushTarget ?? '';
     const pushTargetExists = !!aheadBehind?.pushTargetExists;
 
+    const displayBranch = optimisticBranch || (isDraft && draft.selectedBranch) || branch;
     const branchTrigger = (
-      <div {...stylex.props(gitChipStyles.trigger, !isDraft && styles.branchStatic)}>
-        <span {...stylex.props(styles.branchLabel)}>
-          {(isDraft && draft.selectedBranch) || branch}
-        </span>
+      <div {...stylex.props(gitChipStyles.trigger)}>
+        <span {...stylex.props(styles.branchLabel)}>{displayBranch}</span>
       </div>
     );
 
     // No worktree menu: a new topic forks its worktree on send instead (the
-    // toggle below), and an existing one keeps its own.
-    const branchNode = !isDraft ? (
-      // An existing topic stays on its branch; start a new topic to move.
-      <Tooltip title={branchTooltip}>{branchTrigger}</Tooltip>
-    ) : !pickersReady ? (
+    // toggle below). Existing topics can switch branches here as well, which
+    // checks out in place or routes into the worktree already holding it.
+    const branchNode = !pickersReady ? (
       // Hydrated from the last session: hold the checkout entry until this
       // session's branch AND worktree probes answer, so the switcher's "current"
       // branch and its worktree routing are not stale guesses.
@@ -414,14 +418,20 @@ const GitStatus = memo<GitStatusProps>(
         isGithub={isGithub}
         open={switcherOpen}
         path={path}
-        selection={{ branch: draft.selectedBranch, onSelect: draft.select }}
+        {...(isDraft
+          ? { selection: { branch: draft.selectedBranch, onSelect: draft.select } }
+          : {})}
         sourcePath={sourcePath ?? path}
         topicId={topicId}
         worktrees={worktrees}
+        onAfterCheckout={handleAfterCheckout}
         onExternalRefresh={refreshAfterSync}
         onOpenChange={setSwitcherOpen}
+        onOptimisticCheckout={setOptimisticBranch}
       >
-        <Tooltip title={draft.selectedBranch || branchTooltip}>{branchTrigger}</Tooltip>
+        <Tooltip title={optimisticBranch || (isDraft && draft.selectedBranch) || branchTooltip}>
+          {branchTrigger}
+        </Tooltip>
       </BranchSwitcher>
     );
 
