@@ -622,10 +622,9 @@ export class AgentRuntimeService {
     if (status !== 'running') return 'no_step_in_flight';
 
     const row = await this.agentOperationModel.findById(operationId);
+    // Server-run steps only: a heterogeneous run never parks a device shell.
     const leaseFresh =
-      row?.status === 'running' &&
-      row.updatedAt instanceof Date &&
-      isOperationLeaseFresh(row, { heterogeneous: Boolean(row.heteroType) });
+      row?.status === 'running' && row.updatedAt instanceof Date && isOperationLeaseFresh(row);
     return leaseFresh ? 'awaiting' : 'no_step_in_flight';
   }
 
