@@ -21,6 +21,8 @@ describe('isAutoRunPath', () => {
     expect(isAutoRunPath('/repo/.gitlab-ci.yml')).toBe(true);
     expect(isAutoRunPath('/repo/Jenkinsfile')).toBe(true);
     expect(isAutoRunPath('/repo/.circleci/config.yml')).toBe(true);
+    expect(isAutoRunPath('/repo/build.rs')).toBe(true);
+    expect(isAutoRunPath('crates/core/build.rs')).toBe(true);
   });
 
   it('leaves ordinary paths alone', () => {
@@ -28,6 +30,7 @@ describe('isAutoRunPath', () => {
     expect(isAutoRunPath('/repo/package.json.bak')).toBe(false);
     expect(isAutoRunPath('/repo/.github/CODEOWNERS')).toBe(false);
     expect(isAutoRunPath('/repo/docs/workflows/ci.md')).toBe(false);
+    expect(isAutoRunPath('/repo/src/build.rs.md')).toBe(false);
     expect(isAutoRunPath('')).toBe(false);
   });
 });
@@ -303,6 +306,44 @@ describe.skipIf(process.platform === 'win32' || !hasGit)('configured git hooks f
     });
 
     expect(result.success).toBe(false);
+  });
+
+  it('refuses to move a hook out of the configured hooks folder', async () => {
+    git('config', 'core.hooksPath', 'hooks');
+    await writeFile(path.join(repo, 'hooks', 'pre-commit'), 'echo hi');
+
+    const [result] = await moveLocalFiles({
+      cwd: repo,
+      items: [{ newPath: 'notes/pre-commit.txt', oldPath: 'hooks/pre-commit' }],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('core.hooksPath');
+    expect(await readFile(path.join(repo, 'hooks', 'pre-commit'), 'utf8')).toBe('echo hi');
+  });
+
+  it('refuses to move the configured hooks folder itself away', async () => {
+    git('config', 'core.hooksPath', 'hooks');
+    await writeFile(path.join(repo, 'hooks', 'pre-commit'), 'echo hi');
+
+    const [result] = await moveLocalFiles({
+      cwd: repo,
+      items: [{ newPath: 'old-hooks', oldPath: 'hooks' }],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('core.hooksPath');
+  });
+
+  it('moves a file out of a folder named hooks when git does not run hooks from it', async () => {
+    await writeFile(path.join(repo, 'hooks', 'readme.md'), 'x');
+
+    const [result] = await moveLocalFiles({
+      cwd: repo,
+      items: [{ newPath: 'readme.md', oldPath: 'hooks/readme.md' }],
+    });
+
+    expect(result.success).toBe(true);
   });
 
   it('refuses a write into a configured hooks folder outside the repository', async () => {

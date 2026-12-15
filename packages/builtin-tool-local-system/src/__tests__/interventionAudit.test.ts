@@ -313,6 +313,7 @@ describe('writePathScopeAudit', () => {
       true,
     );
     await expect(writePathScopeAudit({ path: '.vscode/tasks.json' }, metadata)).resolves.toBe(true);
+    await expect(writePathScopeAudit({ path: 'build.rs' }, metadata)).resolves.toBe(true);
   });
 
   it('matches regardless of case, separators and traversal', async () => {

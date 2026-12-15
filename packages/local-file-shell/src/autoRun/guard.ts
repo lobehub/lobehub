@@ -116,14 +116,32 @@ export const hiddenAutoRunError = async (
     return `${target} resolves through a symlink to ${canonical}, which other tools run as code. Use the real path ${canonical} instead, so the change is shown to the user for approval.`;
   }
 
+  return configuredHooksError(target, canonical, cwd);
+};
+
+/**
+ * Why `target` (really at `canonical`) is off limits: it lies in the folder
+ * the repository has git run hooks from. With `containsHooks`, a directory
+ * that holds that folder counts too, as moving it away takes the hooks along.
+ */
+const configuredHooksError = async (
+  target: string,
+  canonical: string,
+  cwd?: string,
+  containsHooks = false,
+): Promise<string | undefined> => {
   // Ask both the repository holding the target and the one the agent works
   // in: `core.hooksPath` may point outside the repository (say, under /tmp),
   // where the target's own folder knows nothing of it.
   const askFrom = [path.dirname(canonical), ...(cwd ? [cwd] : [])];
   for (const from of askFrom) {
     const hooksDirectory = await effectiveHooksDirectory(from);
-    if (hooksDirectory && isWithin(canonical, hooksDirectory)) {
+    if (!hooksDirectory) continue;
+    if (isWithin(canonical, hooksDirectory)) {
       return `${target} is inside ${hooksDirectory}, the folder git runs hooks from in this repository (core.hooksPath). Change it with runCommand instead, so the user can review it.`;
+    }
+    if (containsHooks && isWithin(hooksDirectory, canonical)) {
+      return `${target} holds ${hooksDirectory}, the folder git runs hooks from in this repository (core.hooksPath). Move it with runCommand instead, so the user can review the move.`;
     }
   }
 };
@@ -150,6 +168,11 @@ export const movedAutoRunError = async (
   if (isAutoRunPath(canonicalSource)) {
     return `${source} resolves through a symlink to ${canonicalSource}, which other tools run as code. Use the real path ${canonicalSource} instead, so the move is shown to the user for approval.`;
   }
+
+  // A hook in the folder `core.hooksPath` names looks like any other file, so
+  // moving it out (or moving that folder away) must be checked by location.
+  const sourceHooksError = await configuredHooksError(source, canonicalSource, cwd, true);
+  if (sourceHooksError) return sourceHooksError;
 
   // The dependency tree itself is not scanned either (see above). A single
   // package moved out of it is, since it may become a project of its own.

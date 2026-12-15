@@ -26,8 +26,8 @@ const AUTO_RUN_DIRECTORIES = new Set([
 
 /**
  * Files a routine command turns into a process: package lifecycle scripts and
- * package-manager config on install, direnv on `cd`, hook managers on commit,
- * CI services on push.
+ * package-manager config on install, Cargo build scripts on build, direnv on
+ * `cd`, hook managers on commit, CI services on push.
  */
 const AUTO_RUN_FILES = new Set([
   '.drone.yml',
@@ -42,6 +42,7 @@ const AUTO_RUN_FILES = new Set([
   '.yarnrc.yml',
   'azure-pipelines.yml',
   'bitbucket-pipelines.yml',
+  'build.rs',
   'jenkinsfile',
   'lefthook.yml',
   'package.json',
