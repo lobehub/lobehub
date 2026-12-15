@@ -12,6 +12,7 @@ import { log } from '../utils/logger';
 import { defaultRequestKey } from '../utils/requestKey';
 import type { StdioLaunch } from '../utils/stdioTrust';
 import { hashStdioLaunch, isStdioLaunchTrusted, trustStdioLaunch } from '../utils/stdioTrust';
+import { registerMarketMcpReadShortcuts } from './market/mcp';
 
 type TrpcClient = Awaited<ReturnType<typeof getTrpcClient>>;
 type CreateConnectorInput = Parameters<TrpcClient['connector']['create']['mutate']>[0];
@@ -633,4 +634,8 @@ export function registerConnectorCommand(program: Command) {
       await client.connector.delete.mutate({ id });
       console.log(`${pc.green('✓')} Removed connector ${pc.bold(idOrIdentifier)}`);
     });
+
+  // ── search / view (Market discovery shortcuts) ────────
+
+  registerMarketMcpReadShortcuts(connector);
 }

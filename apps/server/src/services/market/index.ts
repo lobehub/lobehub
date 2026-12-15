@@ -4,6 +4,8 @@ import {
   type MarketSDK,
   type OrgRef,
   orgRefToPathSegment,
+  type PluginCommentListQuery,
+  type PluginQueryParams,
   type RunBuildInToolsContext,
 } from '@lobehub/market-sdk';
 import debug from 'debug';
@@ -536,6 +538,60 @@ export class MarketService {
    */
   async createPluginEvent(params: any) {
     return this.market.plugins.createEvent(params);
+  }
+
+  /**
+   * Search MCP plugins in the marketplace
+   */
+  async searchMcp(params: PluginQueryParams = {}) {
+    log('searchMcp: %O', params);
+
+    return this.market.plugins.getPluginList(params, {
+      next: {
+        revalidate: CacheRevalidate.List,
+        tags: [CacheTag.Discover, CacheTag.MCP],
+      },
+    });
+  }
+
+  /**
+   * Get MCP plugin detail from market (single upstream request)
+   */
+  async getMcpDetail(identifier: string, options?: { locale?: string; version?: string }) {
+    log('getMcpDetail: %s, options: %O', identifier, options);
+
+    return this.market.plugins.getPluginDetail({
+      identifier,
+      locale: options?.locale,
+      version: options?.version,
+    });
+  }
+
+  /**
+   * Get MCP plugin comments from market
+   */
+  async getMcpComments(identifier: string, params?: PluginCommentListQuery) {
+    log('getMcpComments: %s, params: %O', identifier, params);
+
+    return this.market.plugins.getComments(identifier, params);
+  }
+
+  /**
+   * Get MCP plugin rating distribution from market
+   */
+  async getMcpRatingDistribution(identifier: string) {
+    log('getMcpRatingDistribution: %s', identifier);
+
+    return this.market.plugins.getRatingDistribution(identifier);
+  }
+
+  /**
+   * Get MCP plugin categories from market
+   */
+  async getMcpCategories(params?: { locale?: string; q?: string }) {
+    log('getMcpCategories: %O', params);
+
+    return this.market.plugins.getCategories(params);
   }
 
   // ============================== Agent Methods ==============================
