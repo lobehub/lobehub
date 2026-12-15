@@ -228,7 +228,8 @@ export async function updateStatus(
         previousContext: resolved.context,
         taskId: task.id,
         taskModel: deps.taskModel,
-        userId: deps.userId,
+        // Same creator-identity rule as the column-write arming path.
+        userId: task.createdByUserId,
       });
     } catch (error) {
       // Never expose a scheduled status without a persisted tick. Restore

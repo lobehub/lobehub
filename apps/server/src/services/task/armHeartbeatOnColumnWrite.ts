@@ -27,8 +27,16 @@ export const heartbeatIntervalToArmOnColumnWrite = (
     automationMode?: string | null;
     heartbeatInterval?: number | null;
   },
+  /**
+   * Status the same request will move the task to after this column write
+   * (the router strips `status` from the patch and applies it via
+   * `updateStatus` afterwards). A combined switch-and-pause must not arm:
+   * the tick would fire for a task the user explicitly paused.
+   */
+  finalStatus?: string,
 ): number | null => {
   if (current.archivedAt || current.status !== 'scheduled') return null;
+  if (finalStatus !== undefined && finalStatus !== 'scheduled') return null;
 
   // Only `undefined` means "not part of this patch"; an explicit `null`
   // clears the field and must not fall back to the locked row's old value.

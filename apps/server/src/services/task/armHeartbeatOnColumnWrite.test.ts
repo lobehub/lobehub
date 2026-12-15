@@ -53,6 +53,23 @@ describe('heartbeatIntervalToArmOnColumnWrite', () => {
     ).toBeNull();
   });
 
+  it('does not arm when the same request pauses the task', () => {
+    expect(
+      heartbeatIntervalToArmOnColumnWrite(
+        idleScheduled,
+        { automationMode: 'heartbeat', heartbeatInterval: 1800 },
+        'paused',
+      ),
+    ).toBeNull();
+    expect(
+      heartbeatIntervalToArmOnColumnWrite(
+        idleScheduled,
+        { automationMode: 'heartbeat', heartbeatInterval: 1800 },
+        'scheduled',
+      ),
+    ).toBe(1800);
+  });
+
   it('does not arm when the write clears the mode or the interval', () => {
     expect(
       heartbeatIntervalToArmOnColumnWrite(idleScheduled, {
