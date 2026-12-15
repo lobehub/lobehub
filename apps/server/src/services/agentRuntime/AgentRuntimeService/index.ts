@@ -26,6 +26,7 @@ import { CompletionLifecycle } from '../CompletionLifecycle';
 import { HumanInterventionHandler } from '../HumanInterventionHandler';
 import { OperationTraceRecorder } from '../OperationTraceRecorder';
 import { createDefaultSnapshotStore } from '../snapshotStore';
+import type { DeferredShellWait } from './asyncShellResult';
 import {
   allPendingToolsFulfilled,
   maybeScheduleAsyncToolVerify,
@@ -591,6 +592,27 @@ export class AgentRuntimeService {
   async findParkedToolMessageId(operationId: string, toolCallId: string) {
     const state = await this.coordinator.loadAgentState(operationId);
     return state?.pendingToolMessageIds?.[toolCallId];
+  }
+
+  /**
+   * Whether the operation can still write a parked shell's placeholder it has
+   * not written yet — see {@link DeferredShellWait}. Asked only when a device
+   * completion found no placeholder, to tell a short race (the command ended
+   * before the park landed) from a park that will never happen.
+   *
+   * The status comes first: a finished run never parks again, even while its
+   * last step is still letting go of the lock. Otherwise the step lock decides —
+   * the park runs inside the step that dispatched the command, so with no step
+   * executing there is nothing left to write it. A crashed step stops
+   * refreshing its lock, which then expires within `STEP_LOCK_TTL_SECONDS`.
+   */
+  async checkDeferredShellWait(operationId: string): Promise<DeferredShellWait> {
+    const status = await this.coordinator.loadAgentStatus(operationId);
+    if (!status) return 'operation_gone';
+    if (status === 'done' || status === 'error' || status === 'interrupted') {
+      return 'operation_ended';
+    }
+    return (await this.coordinator.isStepLockHeld(operationId)) ? 'awaiting' : 'no_step_in_flight';
   }
 
   private maybeScheduleAsyncToolVerify(...args: MethodArgs<typeof maybeScheduleAsyncToolVerify>) {

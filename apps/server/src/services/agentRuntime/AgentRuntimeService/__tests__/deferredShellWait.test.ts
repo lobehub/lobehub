@@ -1,0 +1,158 @@
+/**
+ * @vitest-environment node
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AgentRuntimeService } from '..';
+import { setUpService } from './testUtils';
+
+vi.mock('@lobechat/model-runtime', (...args) =>
+  import('./testUtils').then((m) =>
+    (m.lobechatModelRuntimeModule as (...a: any[]) => any)(...args),
+  ),
+);
+
+const { ssrfSafeFetch: mockSsrfSafeFetch } = vi.hoisted(() => ({ ssrfSafeFetch: vi.fn() }));
+
+vi.mock('@lobechat/ssrf-safe-fetch', () => ({ ssrfSafeFetch: mockSsrfSafeFetch }));
+
+// Mock trusted client to avoid server-side env access
+vi.mock('@/libs/trusted-client', (...args) =>
+  import('./testUtils').then((m) => (m.libsTrustedClientModule as (...a: any[]) => any)(...args)),
+);
+
+// Mock database and models
+vi.mock('@/server/services/file', (...args) =>
+  import('./testUtils').then((m) => (m.serverServicesFileModule as (...a: any[]) => any)(...args)),
+);
+
+vi.mock('@/database/models/message', (...args) =>
+  import('./testUtils').then((m) =>
+    (m.databaseModelsMessageModule as (...a: any[]) => any)(...args),
+  ),
+);
+
+vi.mock('@/database/models/agent', (...args) =>
+  import('./testUtils').then((m) => (m.databaseModelsAgentModule as (...a: any[]) => any)(...args)),
+);
+
+vi.mock('@/database/models/plugin', (...args) =>
+  import('./testUtils').then((m) =>
+    (m.databaseModelsPluginModule as (...a: any[]) => any)(...args),
+  ),
+);
+
+// Mock ModelRuntime to avoid server-side env access
+vi.mock('@/server/modules/ModelRuntime', (...args) =>
+  import('./testUtils').then((m) =>
+    (m.serverModulesModelRuntimeModule as (...a: any[]) => any)(...args),
+  ),
+);
+
+// Mock search service to avoid server-side env access
+vi.mock('@/server/services/search', (...args) =>
+  import('./testUtils').then((m) =>
+    (m.serverServicesSearchModule as (...a: any[]) => any)(...args),
+  ),
+);
+
+// Mock factory and redis dependencies to break env import chains,
+// so the barrel can be imported with real AgentRuntimeCoordinator + InMemory backends
+vi.mock('@/server/modules/AgentRuntime/factory', (...args) =>
+  import('./testUtils').then((m) =>
+    (m.serverModulesAgentRuntimeFactoryModule as (...a: any[]) => any)(...args),
+  ),
+);
+
+vi.mock('@/server/modules/AgentRuntime/redis', (...args) =>
+  import('./testUtils').then((m) =>
+    (m.serverModulesAgentRuntimeRedisModule as (...a: any[]) => any)(...args),
+  ),
+);
+
+// Use real AgentRuntimeCoordinator with InMemory backends; only mock unrelated exports
+vi.mock('@/server/modules/AgentRuntime', (...args) =>
+  import('./testUtils').then((m) =>
+    (m.serverModulesAgentRuntimeModule as (...a: any[]) => any)(...args),
+  ),
+);
+
+// Spread the real module and override only `AgentRuntime` (to stub `.step()`).
+// Keeps the real status predicates + package-hosted executors (e.g. `finish`),
+// so this mock survives future executor migrations without edits.
+vi.mock('@lobechat/agent-runtime', (...args) =>
+  import('./testUtils').then((m) =>
+    (m.lobechatAgentRuntimeModule as (...a: any[]) => any)(...args),
+  ),
+);
+
+vi.mock('@/server/services/queue', (...args) =>
+  import('./testUtils').then((m) => (m.serverServicesQueueModule as (...a: any[]) => any)(...args)),
+);
+
+// Mock Mecha module
+vi.mock('@/server/modules/Mecha', (...args) =>
+  import('./testUtils').then((m) => (m.serverModulesMechaModule as (...a: any[]) => any)(...args)),
+);
+
+describe('AgentRuntimeService.checkDeferredShellWait', () => {
+  let service: AgentRuntimeService;
+  let coordinator: any;
+
+  beforeEach(() => {
+    ({ service, mockCoordinator: coordinator } = setUpService(AgentRuntimeService, 'user_1'));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    delete process.env.AGENT_RUNTIME_BASE_URL;
+  });
+
+  const saveStatus = (operationId: string, status: string) =>
+    coordinator.saveAgentState(operationId, {
+      lastModified: new Date().toISOString(),
+      messages: [],
+      operationId,
+      status,
+      stepCount: 2,
+    });
+
+  it('is gone when the operation has no runtime state', async () => {
+    await expect(service.checkDeferredShellWait('op_missing')).resolves.toBe('operation_gone');
+  });
+
+  it.each(['done', 'error', 'interrupted'])('is over once the run is %s', async (status) => {
+    await saveStatus('op_end', status);
+    // Even while the last step still holds the lock: a finished run never parks.
+    await coordinator.tryClaimStep('op_end', 2, 60, 'owner');
+
+    await expect(service.checkDeferredShellWait('op_end')).resolves.toBe('operation_ended');
+  });
+
+  it('awaits while a step is executing', async () => {
+    await saveStatus('op_live', 'running');
+    await coordinator.tryClaimStep('op_live', 2, 60, 'owner');
+
+    await expect(service.checkDeferredShellWait('op_live')).resolves.toBe('awaiting');
+  });
+
+  it('awaits an approved call whose resume step runs before the status is saved', async () => {
+    // The approval resume flips the status in memory only; the persisted one
+    // stays `waiting_for_human` until the step that runs the command saves.
+    await saveStatus('op_approved', 'waiting_for_human');
+    await coordinator.tryClaimStep('op_approved', 2, 60, 'owner');
+
+    await expect(service.checkDeferredShellWait('op_approved')).resolves.toBe('awaiting');
+  });
+
+  it.each(['running', 'waiting_for_async_tool'])(
+    'gives up on a %s run with no step executing',
+    async (status) => {
+      // `running` with no lock: the step that dispatched the command died
+      // (e.g. its Pod was replaced mid-step) and its lock expired.
+      await saveStatus('op_idle', status);
+
+      await expect(service.checkDeferredShellWait('op_idle')).resolves.toBe('no_step_in_flight');
+    },
+  );
+});

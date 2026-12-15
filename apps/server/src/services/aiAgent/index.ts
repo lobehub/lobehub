@@ -444,6 +444,8 @@ export class AiAgentService {
           ).content,
         // The parked step never returned through `ServerToolTransport`, so this
         // is the only place an `afterToolCall` policy can see its answer.
+        checkDeferredShellWait: (operationId) =>
+          this.agentRuntimeService.checkDeferredShellWait(operationId),
         controlCompletedToolResult: (input) =>
           this.agentRuntimeService.controlCompletedToolResult(input),
         findParkedToolMessageId: (operationId, toolCallId) =>

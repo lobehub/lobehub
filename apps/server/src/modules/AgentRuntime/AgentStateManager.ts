@@ -1016,6 +1016,20 @@ export class AgentStateManager {
     }
   }
 
+  /**
+   * Fail-open like `tryClaimStep`: on a Redis error report the lock as held, so
+   * a caller deciding whether a step may still write something keeps waiting
+   * rather than giving up on a step that is in fact running.
+   */
+  async isStepLockHeld(operationId: string): Promise<boolean> {
+    try {
+      return (await this.redis.exists(this.executionLockKey(operationId))) === 1;
+    } catch (error) {
+      console.error('Failed to read step lock:', error);
+      return true;
+    }
+  }
+
   async refreshStepLock(
     operationId: string,
     _stepIndex: number,
