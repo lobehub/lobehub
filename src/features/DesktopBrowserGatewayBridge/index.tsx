@@ -1,9 +1,13 @@
 'use client';
 
+import type { BrowserSidebarOpenTabRequest } from '@lobechat/electron-client-ipc';
 import { useWatchBroadcast } from '@lobechat/electron-client-ipc';
 import { memo, useCallback } from 'react';
 
 import { electronBrowserControlService } from '@/services/electron/browserControl';
+import { handleOpenTabRequest } from '@/services/electron/browserTabs';
+import { useChatStore } from '@/store/chat';
+import { useGlobalStore } from '@/store/global';
 import { invokeExecutor } from '@/store/tool/slices/builtin/executors';
 
 import { toGatewayToolState } from './toGatewayToolState';
@@ -11,7 +15,8 @@ import { toGatewayToolState } from './toGatewayToolState';
 const BROWSER_IDENTIFIER = 'lobe-browser';
 
 /**
- * Desktop-only bridge for cloud-agent (gateway) browser tool calls.
+ * Desktop-only bridge for cloud-agent (gateway) browser tool calls, and for
+ * pages that open a new window.
  *
  * When an agent runs server-side, its browser tool calls are proxied back to
  * this device by the main process, which broadcasts `browserSidebarGatewayToolCall`.
@@ -63,6 +68,22 @@ const DesktopBrowserGatewayBridge = memo(() => {
   );
 
   useWatchBroadcast('browserSidebarGatewayToolCall', handleToolCall);
+
+  // A page asked for a new window: it becomes a tab of the same conversation,
+  // brought into view only when that conversation is the one on screen.
+  const handleOpenTab = useCallback(async (request: BrowserSidebarOpenTabRequest) => {
+    const activeTopicId = useChatStore.getState().activeTopicId;
+    try {
+      const tabKey = await handleOpenTabRequest(request, {
+        activeBaseSessionId: activeTopicId ? `topic:${activeTopicId}` : undefined,
+      });
+      if (tabKey) useGlobalStore.getState().openWorkingSidebar(tabKey);
+    } catch (error) {
+      console.error('[BrowserSidebar] Failed to open a new tab:', error);
+    }
+  }, []);
+
+  useWatchBroadcast('browserSidebarOpenTabRequested', handleOpenTab);
 
   return null;
 });

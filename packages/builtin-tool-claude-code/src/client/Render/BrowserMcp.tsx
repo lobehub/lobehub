@@ -145,7 +145,9 @@ PageDump.displayName = 'ClaudeCodeBrowserPageDump';
 
 const RENDER_BY_API: Record<BrowserMcpApi, BuiltinRender> = {
   click: PageAction as BuiltinRender,
+  closeTab: PageAction as BuiltinRender,
   fill: PageAction as BuiltinRender,
+  listTabs: PageDump as BuiltinRender,
   navigate: PageAction as BuiltinRender,
   press: PageAction as BuiltinRender,
   readPage: PageDump as BuiltinRender,
@@ -153,6 +155,7 @@ const RENDER_BY_API: Record<BrowserMcpApi, BuiltinRender> = {
   scroll: PageAction as BuiltinRender,
   setViewport: PageAction as BuiltinRender,
   snapshot: PageDump as BuiltinRender,
+  switchTab: PageAction as BuiltinRender,
 };
 
 const renderFor = (apiName: string): BuiltinRender | undefined => {
