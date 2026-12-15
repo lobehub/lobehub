@@ -1,6 +1,6 @@
 'use client';
 
-import { TRASH_RETENTION_DAYS } from '@lobechat/const';
+import { isDesktop, TRASH_RETENTION_DAYS } from '@lobechat/const';
 import type {
   TrashCountByType,
   TrashItem,
@@ -40,6 +40,8 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { useCacheScope } from '@/libs/swr/useCacheScope';
 import type { TrashViewFilter } from '@/services/trash';
+import { getElectronStoreState } from '@/store/electron';
+import { electronSyncSelectors } from '@/store/electron/selectors';
 import { useLoadedProjectList, useProjectStore } from '@/store/project';
 import { trashSelectors, useTrashStore } from '@/store/trash';
 import { TrashEmptyScopeChangedError } from '@/store/trash/action';
@@ -49,6 +51,7 @@ import { useInterfaceDensity } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
 
 import DeletedByCell, { DELETED_BY_TEXT_INSET } from './DeletedByCell';
+import { isMissingPurgeNotice } from './isMissingPurgeNotice';
 import { ProjectFilter } from './ProjectFilter';
 import {
   canEmptyTrashView,
@@ -323,9 +326,18 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
     let notice: Awaited<ReturnType<typeof loadTrashPurgeNotice>>;
     try {
       notice = await loadTrashPurgeNotice({ isWorkspace, target: { view } });
-    } catch {
-      reportFailure();
-      return;
+    } catch (error) {
+      const sync = isDesktop && getElectronStoreState();
+      if (
+        !sync ||
+        electronSyncSelectors.storageMode(sync) !== 'selfHost' ||
+        electronSyncSelectors.isOfficialServer(sync) ||
+        !isMissingPurgeNotice(error)
+      ) {
+        reportFailure();
+        return;
+      }
+      notice = null;
     }
     confirmModal({
       cancelText: tc('cancel'),
