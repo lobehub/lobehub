@@ -283,6 +283,7 @@ export default {
   'agentDeliveries.column.cost': 'Cost',
   'agentDeliveries.column.delivery': 'Delivery',
   'agentDeliveries.column.duration': 'Working time',
+  'agentDeliveries.column.requester': 'Requested by',
   'agentDeliveries.column.result': 'Result',
   'agentDeliveries.column.settledAt': 'Delivered at',
   'agentDeliveries.empty':
@@ -300,8 +301,6 @@ export default {
   'agentDeliveries.summary.firstPassDesc': '{{firstPass}} of {{rounded}} measured',
   'agentDeliveries.summary.medianDuration': 'Typical working time',
   'agentDeliveries.untitled': 'Untitled delivery',
-  'agentDeliveries.visibility.requested':
-    'Showing the deliveries you asked for. Workspace owners and admins see every one.',
   'agentBuilder.installPlugin.authRequired': 'Cloud MCP requires sign-in to continue',
   'agentBuilder.installPlugin.cancel': 'Cancel',
   'agentBuilder.installPlugin.clickApproveToConnect':
@@ -361,10 +360,16 @@ export default {
   'agentNotFound.descPersonal': 'It may have been deleted, or the link is wrong.',
   'agentNotFound.title': "This agent doesn't exist or you don't have access",
   'agentNotFound.viewAgents': 'View all agents',
+  'agentOwnedSkill.action.delete': 'Delete',
   'agentOwnedSkill.action.details': 'View details',
   'agentOwnedSkill.action.more': 'More actions',
   'agentOwnedSkill.action.preview': 'Preview',
   'agentOwnedSkill.action.promote': 'Add to library',
+  'agentOwnedSkill.delete.content':
+    'The skill and its version history are removed from this agent. This cannot be undone.',
+  'agentOwnedSkill.delete.error': "Couldn't delete the skill. Try again.",
+  'agentOwnedSkill.delete.success': '“{{name}}” deleted',
+  'agentOwnedSkill.delete.title': 'Delete “{{name}}”?',
   'agentOwnedSkill.detail.backToContent': 'Back to content',
   'agentOwnedSkill.detail.notFound':
     'This skill no longer belongs to this agent. It may have been deleted or added to the library.',
@@ -388,10 +393,16 @@ export default {
   'agentOwnedSkill.sidebar.allAgents': 'All agents',
   'agentOwnedSkill.sidebar.empty': 'No agent has a skill of its own yet.',
   'agentOwnedSkill.sidebar.filterByAgent': 'Filter by agent',
+  'agentOwnedSkill.sidebar.groupBy.agent': 'By agent',
+  'agentOwnedSkill.sidebar.groupBy.none': 'No grouping',
+  'agentOwnedSkill.sidebar.groupBy.title': 'Organize',
+  'agentOwnedSkill.sidebar.groupBy.user': 'By member',
   'agentOwnedSkill.sidebar.loadError': 'Could not load the skill list.',
   'agentOwnedSkill.sidebar.noMatch': 'No skills match the filter.',
   'agentOwnedSkill.sidebar.searchPlaceholder': 'Search skills or agents',
   'agentOwnedSkill.sidebar.title': 'Agent skills',
+  'agentOwnedSkill.sidebar.unknownUser': 'Unknown member',
+  'agentOwnedSkill.sidebar.userLeft': '{{name}} (left)',
   'agentOwnedSkill.versions.current': 'Current',
   'agentOwnedSkill.versions.empty': 'No version history yet',
   'agentOwnedSkill.versions.noNote': 'No note',
@@ -895,7 +906,7 @@ export default {
   'heteroAgent.claudeQuota.manage.remove': 'Remove account',
   'heteroAgent.claudeQuota.manage.title': 'Claude Code accounts',
   'heteroAgent.claudeQuota.manage.use': 'Use',
-  'heteroAgent.claudeQuota.manage.weeklyLeft': '{{percent}}% weekly',
+  'heteroAgent.claudeQuota.manage.weeklyUsed': '{{percent}}% weekly used',
   'heteroAgent.claudeQuota.errorGeneric': "Couldn't reach the quota service. Tap refresh to retry.",
   'heteroAgent.claudeQuota.errorRateLimited':
     'Claude Code quota is temporarily rate limited. Please try again later.',
@@ -967,7 +978,6 @@ export default {
     'Kimi Code login has expired. Sign in with the kimi CLI again, then refresh.',
   'heteroAgent.kimiCodeQuota.unavailableNotFound':
     'No Kimi Code login found. Run kimi in a terminal to sign in first.',
-  'heteroAgent.quota.compactLeft': '{{percent}}%',
   'heteroAgent.quota.exhausted': 'Exhausted',
   'heteroAgent.quota.duration.day_one': '{{count}}d',
   'heteroAgent.quota.duration.day_other': '{{count}}d',
@@ -975,7 +985,7 @@ export default {
   'heteroAgent.quota.duration.hour_other': '{{count}}h',
   'heteroAgent.quota.duration.minute_one': '{{count}}m',
   'heteroAgent.quota.duration.minute_other': '{{count}}m',
-  'heteroAgent.quota.left': '{{percent}}% left',
+  'heteroAgent.quota.used': '{{percent}}% used',
   'heteroAgent.quota.noData': 'Quota is not available yet.',
   'heteroAgent.quota.refresh': 'Refresh quota',
   'heteroAgent.quota.refreshFailed': "Couldn't refresh quota. Showing the last available data.",
@@ -1097,6 +1107,11 @@ export default {
   'heteroAgent.executionTarget.unselected': 'Not selected',
   'heteroAgent.executionTarget.sandboxUnsupported':
     '{{name}} currently runs only on a local or connected device',
+  'heteroAgent.executionTarget.scope.fixedNote': 'Admins fixed the environment for everyone.',
+  'heteroAgent.executionTarget.scope.ownPickNote':
+    'You use Only me, so this changes the default for others, not for you.',
+  'heteroAgent.executionTarget.scope.self': 'Only me',
+  'heteroAgent.executionTarget.scope.workspace': 'Workspace default',
   'heteroAgent.executionTarget.auto': 'Auto-select device',
   'heteroAgent.executionTarget.autoAgentPicks': 'Auto · Agent picks',
   'heteroAgent.executionTarget.autoDesc':
@@ -1121,17 +1136,22 @@ export default {
     'Let sandboxed commands reach package registries and source forges — npm, PyPI, crates.io, RubyGems, Go, GitHub, GitLab. Every other domain stays blocked; the sandbox cannot open the network entirely.',
   'heteroAgent.executionTarget.localSandboxUnavailable': 'Not available on this device: {{reason}}',
   'heteroAgent.executionTarget.manage': 'Manage',
+  'heteroAgent.executionTarget.onlyYou':
+    'Changes only your new topics. Others keep the workspace default.',
   'heteroAgent.executionTarget.noDevices':
     'No other devices yet. Run lh connect on another computer to add one.',
   'heteroAgent.executionTarget.noWorkspaceDevices':
     'No workspace devices yet. Run `{{cmd}}` on a machine to enroll it for every member.',
   'heteroAgent.executionTarget.none': 'No device',
-  'heteroAgent.executionTarget.noneDesc': 'No device enabled',
   'heteroAgent.executionTarget.offline': 'Offline',
   'heteroAgent.executionTarget.online': 'Online',
   'heteroAgent.executionTarget.onlineConnections_one': 'Online · {{count}} connection',
   'heteroAgent.executionTarget.onlineConnections_other': 'Online · {{count}} connections',
   'heteroAgent.executionTarget.presenceChecking': 'Checking status…',
+  'heteroAgent.executionTarget.sharedLocalUnavailable':
+    'Only you can reach it. Pick it under Only me, or publish it to the workspace first',
+  'heteroAgent.executionTarget.sharedNotice':
+    'Changes the default for the workspace. Members who chose Only me keep their own.',
   'heteroAgent.executionTarget.switchProjectTopic.content':
     'This topic will run in the project directory "{{directory}}" on {{device}}. Its next turn starts a fresh session there.',
   'heteroAgent.executionTarget.reconnect': 'Reconnect',
@@ -1153,9 +1173,10 @@ export default {
   'heteroAgent.executionTarget.downloadDesktopDesc': 'Run agents with access to your computer',
   'heteroAgent.executionTarget.downloadDesktopTitle': 'Get the desktop app',
   'heteroAgent.executionTarget.title': 'Execution environment',
+  'heteroAgent.executionTarget.useWorkspaceDefault': 'Use workspace default',
   'heteroAgent.executionTarget.topicTag': 'This topic',
   'heteroAgent.executionTarget.switchTopic.content':
-    'This topic has been running on {{name}}, where its working directory and agent session are kept. After switching, its next turn starts a fresh session in the new environment. New topics will use this choice too.',
+    "This topic has been running on {{name}}, where its working directory and agent session are kept. After switching, the previous context is restored when you send the first message in the new environment, but the restore is lossy. The agent's context still refers to paths on {{name}}, so tell it the device and working directory have changed. New topics will use this choice too.",
   'heteroAgent.executionTarget.switchTopic.ok': 'Switch',
   'heteroAgent.executionTarget.switchTopic.title': 'Move this topic to another environment?',
   'heteroAgent.executionTarget.unknownDevice': 'Unknown device',
@@ -1880,6 +1901,12 @@ export default {
   'connectAgent.create.createFailed': 'Connect failed',
   'connectAgent.create.doneTitle': '{{name}} connected',
   'connectAgent.create.doneTitleMany': '{{total}} agents connected',
+  'connectAgent.create.syncHistory': 'Sync chat history',
+  'connectAgent.create.syncHistoryHint':
+    'Bring earlier local sessions into LobeHub as topics you can continue',
+  'connectAgent.create.syncHistoryNone': 'No local history to sync',
+  'connectAgent.create.syncHistoryResult': 'Synced {{sessions}} sessions · {{messages}} messages',
+  'connectAgent.create.syncHistoryFailed': ', {{count}} failed',
   'connectAgent.create.doneHint': 'All set — open one to give it its first task.',
   'connectAgent.create.openChat': 'Open chat',
   'connectAgent.create.done': 'Done',
@@ -2419,6 +2446,10 @@ export default {
   'taskSchedule.maxExecutionsPlaceholder': 'Unlimited',
   'taskSchedule.minutes': 'Minutes',
   'taskSchedule.nextRun': 'Next run',
+  'taskSchedule.notification': 'Notifications',
+  'taskSchedule.notifyOnSuccess': 'Notify me when a run succeeds',
+  'taskSchedule.notifyOnSuccessDesc':
+    'Turn off to stop success notifications for this task. Failed runs still notify you.',
   'taskSchedule.nextRun.format': 'MMM D HH:mm',
   'taskSchedule.scheduleType.daily': 'Daily',
   'taskSchedule.scheduleType.hourly': 'Hourly',
@@ -2646,6 +2677,7 @@ export default {
   'taskDetail.status.completed': 'Completed',
   'taskDetail.status.failed': 'Failed',
   'taskDetail.status.paused': 'Pending review',
+  'taskDetail.status.pausedScheduled': 'Paused',
   'taskDetail.status.running': 'In progress',
   'taskDetail.status.scheduled': 'Scheduled',
   'taskDetail.statusCascade.applyFailed': 'Could not update the task status. Try again.',
@@ -3803,13 +3835,14 @@ export default {
   'taskList.scheduled.runs.outcome.failed': 'Failed',
   'taskList.scheduled.runs.outcome.interrupted': 'Interrupted',
   'taskList.scheduled.runs.outcome.running': 'Running',
+  'taskList.scheduled.runs.outcome.skipped': 'Skipped (nothing to do)',
   'taskList.scheduled.runs.outcome.succeeded': 'Succeeded',
   'taskList.scheduled.runs.tooltip': 'Run #{{seq}} · {{outcome}} · {{time}}',
   'taskList.scheduled.state.awaitingHuman': 'Waiting for your reply',
   'taskList.scheduled.state.awaitingHuman.hint':
     'Runs are skipped until you answer the question on this task',
-  'taskList.scheduled.state.awaitingReview': 'Pending review',
   'taskList.scheduled.state.awaitingReview.hint': 'Open the task to review its latest result',
+  'taskList.scheduled.state.paused': 'Paused',
   'taskList.scheduled.state.nextRunUnknown': 'Schedule can’t be read',
   'taskList.scheduled.state.overrun': 'Running for {{duration}}, not finished',
   'taskList.scheduled.state.overrun.hint': 'Later runs are skipped until this run ends',
@@ -3823,7 +3856,7 @@ export default {
     'Out of usage. Upgrade or top up, or wait for your usage to reset, then run it now',
   'taskList.scheduled.state.stopped.paidModelRequired.hint':
     'Its model is available on paid plans only. Upgrade, or switch to an available model, then run it now',
-  'taskList.scheduled.title': 'Scheduled tasks',
+  'taskList.scheduled.title': 'Scheduled',
   'taskList.subtaskProgress.loadFailed':
     "Couldn't load sub-tasks. Click the progress badge to retry.",
   'taskList.title': 'Tasks',
@@ -4180,7 +4213,6 @@ export default {
   'workflow.toolDisplayName.activateTools': 'Activated tools',
   'workflow.toolDisplayName.addActivityMemory': 'Saved memory',
   'workflow.toolDisplayName.addContextMemory': 'Saved memory',
-  'workflow.toolDisplayName.addExperienceMemory': 'Saved memory',
   'workflow.toolDisplayName.addIdentityMemory': 'Saved memory',
   'workflow.toolDisplayName.addPreferenceMemory': 'Saved memory',
   'workflow.toolDisplayName.calculate': 'Calculated',

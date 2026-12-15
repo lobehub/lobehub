@@ -148,7 +148,14 @@ export interface ArtboardItem {
   updatedAt: Date;
 }
 
+// Who said it, as shown on the comment: the agent for an agent-signed row, else the person.
+export interface ArtboardCommentAuthor {
+  avatar: string | null;
+  name: string | null;
+}
+
 export interface ArtboardCommentView {
+  author?: ArtboardCommentAuthor | null;
   authorAgentId: string | null;
   authorUserId: string | null;
   content: string;

@@ -240,6 +240,30 @@ describe('buildServerCallLlmContext - system-message context reaches the engine'
     );
   });
 
+  it('forwards the user input template off the agent chat config', async () => {
+    await buildServerCallLlmContext({
+      ctx: createCtx(),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({
+        world: {
+          agent: {
+            ...agent,
+            chatConfig: { inputTemplate: 'PREPROCESSED: {{text}}' },
+          } as unknown as AgentWorldSnapshot['agent'],
+        },
+      }),
+      tooling,
+    });
+
+    // The client path has always fed this into the engine (`chatConfig.inputTemplate`);
+    // the server builder dropped it, so Gateway runs skipped the user's preprocessing.
+    expect(serverMessagesEngineMock).toHaveBeenCalledWith(
+      expect.objectContaining({ inputTemplate: 'PREPROCESSED: {{text}}' }),
+    );
+  });
+
   it('forwards the connector ownership note off the world snapshot', async () => {
     await buildServerCallLlmContext({
       ctx: createCtx(),

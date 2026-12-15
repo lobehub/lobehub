@@ -17,6 +17,7 @@ import {
   runExecStdioBridge,
 } from '../device/execBridge';
 import { handleExecSessionOpen, runRemoteDeviceContext } from '../device/execRelay';
+import { resolveExecToken } from '../device/execToken';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import {
   clearSessionDevice,
@@ -28,6 +29,7 @@ import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
 import { setPtyModulePath } from '../utils/pty';
 import { runWithSignalAbort } from '../utils/signals';
+import { registerDeviceGrantCommands } from './deviceGrant';
 import { registerDeviceSecretCommand } from './deviceSecret';
 import { registerDeviceWakeCommand } from './deviceWake';
 import {
@@ -339,6 +341,7 @@ export function registerDeviceCommand(program: Command) {
 
   registerDeviceSecretCommand(device);
   registerDeviceWakeCommand(device);
+  registerDeviceGrantCommands(device);
 
   // ── use ───────────────────────────────────────────────
 
@@ -531,7 +534,9 @@ export function registerDeviceCommand(program: Command) {
           relaySource = {
             deviceId,
             gatewayUrl: gw.endpoint.url,
-            token: auth.token,
+            // Each bridged session opens with a fresh token: a workspace exec
+            // token is bound to this device and lasts only minutes.
+            token: () => resolveExecToken(auth, { deviceId, workspaceId }),
             workspaceId,
           };
         }
@@ -625,7 +630,7 @@ export function registerDeviceCommand(program: Command) {
           deviceId,
           gatewayUrl: gw.endpoint.url,
           path: targetPath,
-          token: auth.token,
+          token: () => resolveExecToken(auth, { deviceId, workspaceId }),
           workspaceId,
         });
         if (options.json) {

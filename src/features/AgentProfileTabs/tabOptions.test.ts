@@ -11,6 +11,7 @@ import {
 const labels = {
   'automations': 'tab.automations',
   'channel': 'tab.integration',
+  'credentials': 'creds.agent.title',
   'deliveries': 'tab.deliveries',
   'engine': 'tab.engine',
   'environment': 'tab.environment',
@@ -92,6 +93,7 @@ describe('buildAgentProfileTabOptions', () => {
       'environment',
       'tools',
       'skills',
+      'credentials',
       'channel',
       'statistics',
       'share',
@@ -117,6 +119,7 @@ describe('buildAgentProfileTabOptions', () => {
       'environment',
       'tools',
       'skills',
+      'credentials',
       'channel',
       'statistics',
     ]);
@@ -183,6 +186,7 @@ describe('buildAgentProfileTabOptions', () => {
       'environment',
       'tools',
       'skills',
+      'credentials',
       'mail',
       'channel',
       'statistics',
@@ -374,6 +378,8 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
     ['/acme/agent/agt_1/tools', 'tools'],
     ['/agent/agt_1/instruction', 'instruction'],
     ['/agent/agt_1/skills', 'skills'],
+    ['/agent/agt_1/credentials', 'credentials'],
+    ['/acme/agent/agt_1/credentials/', 'credentials'],
     ['/agent/agt_1/knowledge', 'knowledge'],
   ])('maps %s to its tab', (pathname, tab) => {
     expect(getAgentProfileTab(pathname)).toBe(tab);
@@ -397,6 +403,7 @@ describe('groupAgentProfileTabOptions', () => {
           'environment',
           'tools',
           'skills',
+          'credentials',
           'inbox',
           'mail',
           'channel',
@@ -411,7 +418,7 @@ describe('groupAgentProfileTabOptions', () => {
     expect(groups.map((group) => [group.key, group.options.map((item) => item.value)])).toEqual([
       ['profile', ['profile']],
       ['shape', ['instruction', 'knowledge']],
-      ['setup', ['engine', 'environment', 'tools', 'skills']],
+      ['setup', ['engine', 'environment', 'tools', 'skills', 'credentials']],
       ['connections', ['inbox', 'mail', 'channel']],
       ['growth', ['self-evolving', 'deliveries', 'statistics']],
       ['general', ['share']],
@@ -595,7 +602,7 @@ describe('opening and graph tabs', () => {
       groups.find((group) => group.key === key)?.options.map((option) => option.value);
 
     expect(tabsOf('shape')).toEqual(['instruction', 'knowledge', 'opening']);
-    expect(tabsOf('setup')).toEqual(['engine', 'environment', 'tools', 'skills']);
+    expect(tabsOf('setup')).toEqual(['engine', 'environment', 'tools', 'skills', 'credentials']);
     expect(tabsOf('advanced')).toEqual(['graph']);
     expect(groups.map((group) => group.key)).toEqual([
       'profile',

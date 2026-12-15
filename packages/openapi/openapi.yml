@@ -6232,87 +6232,6 @@ components:
               - userMemoryId
               - userMemoryIds
             additionalProperties: false
-        experiences:
-          type: array
-          items:
-            type: object
-            properties:
-              accessedAt:
-                type: string
-                format: date-time
-              capturedAt:
-                type: string
-                format: date-time
-              createdAt:
-                type: string
-                format: date-time
-              id:
-                type: string
-              metadata:
-                anyOf:
-                  - type: object
-                    propertyNames:
-                      type: string
-                    additionalProperties: {}
-                  - type: "null"
-              tags:
-                anyOf:
-                  - type: array
-                    items:
-                      type: string
-                  - type: "null"
-              type:
-                type:
-                  - string
-                  - "null"
-              updatedAt:
-                type: string
-                format: date-time
-              action:
-                type:
-                  - string
-                  - "null"
-              keyLearning:
-                type:
-                  - string
-                  - "null"
-              possibleOutcome:
-                type:
-                  - string
-                  - "null"
-              reasoning:
-                type:
-                  - string
-                  - "null"
-              scoreConfidence:
-                type:
-                  - number
-                  - "null"
-              situation:
-                type:
-                  - string
-                  - "null"
-              userMemoryId:
-                type:
-                  - string
-                  - "null"
-            required:
-              - accessedAt
-              - capturedAt
-              - createdAt
-              - id
-              - metadata
-              - tags
-              - type
-              - updatedAt
-              - action
-              - keyLearning
-              - possibleOutcome
-              - reasoning
-              - scoreConfidence
-              - situation
-              - userMemoryId
-            additionalProperties: false
         identities:
           type: array
           items:
@@ -6437,24 +6356,6 @@ components:
                         - returned
                         - total
                       additionalProperties: false
-                    experiences:
-                      type: object
-                      properties:
-                        hasMore:
-                          type: boolean
-                        returned:
-                          type: integer
-                          minimum: -9007199254740991
-                          maximum: 9007199254740991
-                        total:
-                          type: integer
-                          minimum: -9007199254740991
-                          maximum: 9007199254740991
-                      required:
-                        - hasMore
-                        - returned
-                        - total
-                      additionalProperties: false
                     identities:
                       type: object
                       properties:
@@ -6494,7 +6395,6 @@ components:
                   required:
                     - activities
                     - contexts
-                    - experiences
                     - identities
                     - preferences
                   additionalProperties: false
@@ -6607,7 +6507,6 @@ components:
       required:
         - activities
         - contexts
-        - experiences
         - identities
         - meta
         - preferences
@@ -6668,10 +6567,6 @@ components:
               minimum: 0
               maximum: 50
             contexts:
-              type: integer
-              minimum: 0
-              maximum: 50
-            experiences:
               type: integer
               minimum: 0
               maximum: 50
@@ -7697,173 +7592,6 @@ components:
           type: string
           maxLength: 50
       additionalProperties: false
-    MemoryExperience:
-      type: object
-      properties:
-        accessedAt:
-          type: string
-          format: date-time
-        capturedAt:
-          type: string
-          format: date-time
-        createdAt:
-          type: string
-          format: date-time
-        id:
-          type: string
-        metadata:
-          anyOf:
-            - type: object
-              propertyNames:
-                type: string
-              additionalProperties: {}
-            - type: "null"
-        tags:
-          anyOf:
-            - type: array
-              items:
-                type: string
-            - type: "null"
-        type:
-          type:
-            - string
-            - "null"
-        updatedAt:
-          type: string
-          format: date-time
-        userId:
-          type:
-            - string
-            - "null"
-        action:
-          type:
-            - string
-            - "null"
-        keyLearning:
-          type:
-            - string
-            - "null"
-        possibleOutcome:
-          type:
-            - string
-            - "null"
-        reasoning:
-          type:
-            - string
-            - "null"
-        scoreConfidence:
-          type:
-            - number
-            - "null"
-        situation:
-          type:
-            - string
-            - "null"
-        userMemoryId:
-          type:
-            - string
-            - "null"
-      required:
-        - accessedAt
-        - capturedAt
-        - createdAt
-        - id
-        - metadata
-        - tags
-        - type
-        - updatedAt
-        - userId
-        - action
-        - keyLearning
-        - possibleOutcome
-        - reasoning
-        - scoreConfidence
-        - situation
-        - userMemoryId
-      additionalProperties: false
-    CreateMemoryExperience:
-      type: object
-      properties:
-        category:
-          description: Free-form memory category, e.g. `work`, `health`. Defaults to
-            `general`.
-          type: string
-          minLength: 1
-          maxLength: 100
-        details:
-          description: Longer supporting notes.
-          type: string
-          maxLength: 10000
-        memoryType:
-          description: What kind of fact this is. Each layer has its own default.
-          type: string
-          enum:
-            - activity
-            - context
-            - event
-            - fact
-            - location
-            - other
-            - people
-            - preference
-            - technology
-            - topic
-        summary:
-          type: string
-          minLength: 1
-          maxLength: 2000
-          description: One-paragraph overview; it is embedded.
-        tags:
-          maxItems: 50
-          type: array
-          items:
-            type: string
-            minLength: 1
-            maxLength: 100
-        title:
-          type: string
-          minLength: 1
-          maxLength: 255
-          description: Short headline.
-        action:
-          type: string
-          maxLength: 4000
-        keyLearning:
-          type: string
-          maxLength: 4000
-        possibleOutcome:
-          type: string
-          maxLength: 4000
-        reasoning:
-          type: string
-          maxLength: 4000
-        scoreConfidence:
-          type: number
-          minimum: 0
-          maximum: 1
-        situation:
-          type: string
-          minLength: 1
-          maxLength: 4000
-          description: The situation that was faced.
-      required:
-        - summary
-        - title
-        - situation
-      additionalProperties: false
-    UpdateMemoryExperience:
-      type: object
-      properties:
-        action:
-          type: string
-          maxLength: 4000
-        keyLearning:
-          type: string
-          maxLength: 4000
-        situation:
-          type: string
-          maxLength: 4000
-      additionalProperties: false
     MemoryCategoryEntries:
       anyOf:
         - type: array
@@ -7878,9 +7606,6 @@ components:
         - type: array
           items:
             $ref: "#/components/schemas/MemoryActivity"
-        - type: array
-          items:
-            $ref: "#/components/schemas/MemoryExperience"
     MessageTranslationWrite:
       type: object
       properties:
@@ -12554,6 +12279,12 @@ components:
           propertyNames:
             type: string
           additionalProperties: {}
+        skip:
+          type: object
+          properties:
+            requestedByOperationId:
+              type: string
+          additionalProperties: false
       additionalProperties: {}
     TaskLabelRef:
       type: object
@@ -13063,6 +12794,8 @@ components:
                   minimum: -9007199254740991
                   maximum: 9007199254740991
                 - type: "null"
+            notifyOnSuccess:
+              type: boolean
             pattern:
               type:
                 - string
@@ -15904,6 +15637,12 @@ components:
           type:
             - number
             - "null"
+        layers:
+          description: 'Layers of a layer decomposition (`params.imageTask: "layers"`),
+            background first; `url` is their composite.'
+          type: array
+          items:
+            $ref: "#/components/schemas/GenerationLayer"
         thumbnailUrl:
           description: Resized preview URL.
           type:
@@ -15921,6 +15660,29 @@ components:
       required:
         - coverUrl
         - duration
+        - height
+        - thumbnailUrl
+        - url
+        - width
+      additionalProperties: false
+    GenerationLayer:
+      type: object
+      properties:
+        height:
+          type:
+            - number
+            - "null"
+        thumbnailUrl:
+          type: string
+          description: Resized preview URL.
+        url:
+          type: string
+          description: Full-size layer URL (transparent PNG, except the background layer).
+        width:
+          type:
+            - number
+            - "null"
+      required:
         - height
         - thumbnailUrl
         - url
@@ -53506,295 +53268,6 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UpdateMemoryActivity"
-  /api/v1/memories/experiences:
-    post:
-      operationId: memories.createExperience
-      description: >-
-        Writes a experience memory and embeds its text so `POST
-        /memories/search` can find it; answers with the stored entry. Memory
-        belongs to the user, not to a workspace: a workspace-bound key writes
-        the same personal memory.
-
-
-        **API key scopes:** `user:write`.
-      summary: Create a experience memory
-      tags:
-        - memories
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    $ref: "#/components/schemas/MemoryExperience"
-                  message:
-                    type: string
-                  success:
-                    type: boolean
-                    const: true
-                  timestamp:
-                    type: string
-                    format: date-time
-                required:
-                  - data
-                  - success
-                  - timestamp
-                additionalProperties: false
-          description: Successful response
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-            Idempotent-Replayed:
-              $ref: "#/components/headers/IdempotentReplayed"
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Invalid request
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Authentication required
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Insufficient permission
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "429":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Rate limit exceeded
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-            Retry-After:
-              $ref: "#/components/headers/RetryAfter"
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-      x-required-scopes:
-        - user:write
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateMemoryExperience"
-      parameters:
-        - $ref: "#/components/parameters/WorkspaceId"
-        - $ref: "#/components/parameters/IdempotencyKey"
-  /api/v1/memories/experiences/{id}:
-    patch:
-      operationId: memories.updateExperience
-      description: >-
-        Patches a experience memory the caller owns. Memory belongs to the user,
-        not to a workspace, so a workspace-bound key edits the same personal
-        memory.
-
-
-        **API key scopes:** `user:write`.
-      summary: Update a experience memory
-      tags:
-        - memories
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    $ref: "#/components/schemas/MemoryExperience"
-                  message:
-                    type: string
-                  success:
-                    type: boolean
-                    const: true
-                  timestamp:
-                    type: string
-                    format: date-time
-                required:
-                  - data
-                  - success
-                  - timestamp
-                additionalProperties: false
-          description: Successful response
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Invalid request
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Authentication required
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Insufficient permission
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Resource not found
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "429":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Rate limit exceeded
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-            Retry-After:
-              $ref: "#/components/headers/RetryAfter"
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-      x-required-scopes:
-        - user:write
-      parameters:
-        - in: path
-          name: id
-          schema:
-            type: string
-            minLength: 1
-          required: true
-        - $ref: "#/components/parameters/WorkspaceId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UpdateMemoryExperience"
   /api/v1/memories:
     delete:
       operationId: memories.deleteAll
@@ -54047,7 +53520,6 @@ paths:
               - preferences
               - contexts
               - activities
-              - experiences
           required: true
         - in: path
           name: id
@@ -54190,7 +53662,6 @@ paths:
               - preferences
               - contexts
               - activities
-              - experiences
           required: true
         - $ref: "#/components/parameters/WorkspaceId"
   /api/v1/message-translations/{messageId}:
@@ -58727,10 +58198,13 @@ paths:
           name: category
           schema:
             type: string
+            maxLength: 64
         - in: query
           name: cursor
           schema:
             type: string
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$
         - in: query
           name: isRead
           schema:
@@ -59449,10 +58923,12 @@ paths:
               properties:
                 ids:
                   minItems: 1
+                  maxItems: 100
                   type: array
                   items:
                     type: string
-                    minLength: 1
+                    format: uuid
+                    pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$
               required:
                 - ids
       parameters:
@@ -59793,7 +59269,8 @@ paths:
           name: id
           schema:
             type: string
-            minLength: 1
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$
           required: true
         - $ref: "#/components/parameters/WorkspaceId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -65802,6 +65279,19 @@ paths:
                   items:
                     type: string
                     minLength: 1
+                builtinTools:
+                  description: "Agents on an external runtime only: whether the agent keeps its
+                    own built-in tools (shell, file editing, the device owner's
+                    MCP servers, LobeHub tools) next to your `tools`. `none`
+                    leaves only your `tools`; only Claude Code agents can turn
+                    them off, and `tools` or `none` on another runtime answer
+                    400. Default: `none` when `tools` are given, else `default`.
+                    Not available on group or scheduled runs. Ignored on
+                    LobeHub's own runtime."
+                  type: string
+                  enum:
+                    - default
+                    - none
                 contexts:
                   maxItems: 16
                   type: array
@@ -65867,7 +65357,9 @@ paths:
                     limit. Best effort: on models that refuse a forced choice
                     (Claude and DeepSeek V4 while reasoning, Claude Opus 5.5 /
                     Sonnet 5.5 and later) the call is asked for in the prompt
-                    instead, so a reply without a tool call is still possible.'
+                    instead, so a reply without a tool call is still possible.
+                    Agents on an external runtime (Claude Code, Codex) ignore
+                    it.'
                   anyOf:
                     - type: string
                       enum:

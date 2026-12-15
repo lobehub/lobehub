@@ -32,6 +32,8 @@ const directories = vi.hoisted(() => [
 
 const pickerProps = vi.hoisted(() => ({ current: undefined as any }));
 
+const pool = vi.hoisted(() => ({ routed: false }));
+
 const move = vi.hoisted(() => ({
   confirm: vi.fn<(options: { onOk: () => Promise<void> }) => void>(),
   error: vi.fn(),
@@ -83,6 +85,16 @@ vi.mock('@/store/projectWorkingDirectory', () => ({
 
 vi.mock('../useBlankProjectAuto', () => ({ useBlankProjectAuto: () => undefined }));
 
+vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
+  useEffectiveAgencyConfig: () => ({ agencyConfig: { accountPoolId: 'pool-1' } }),
+}));
+vi.mock('@/business/client/accountPool/useAccountPoolRouting', () => ({
+  useAccountPoolRouting: () => ({ gatePending: false, routed: pool.routed }),
+}));
+vi.mock('@/business/client/accountPool/AccountPoolDeviceChip', () => ({
+  default: ({ agentId }: { agentId: string }) => <div>pool-chip:{agentId}</div>,
+}));
+
 vi.mock('../HeteroDeviceSwitcher', () => ({
   default: () => <div>general-picker</div>,
 }));
@@ -101,6 +113,7 @@ describe('DeviceSwitcher', () => {
     state.setPendingNewTopicDirectory.mockClear();
     state.topics = {};
     pickerProps.current = undefined;
+    pool.routed = false;
     directoryState.all = directories;
     directoryState.directoriesMap = { 'project-1': directories };
   });
@@ -228,6 +241,22 @@ describe('DeviceSwitcher', () => {
     render(<DeviceSwitcher agentId="agent-1" />);
 
     expect(screen.getByText('general-picker')).toBeInTheDocument();
+  });
+
+  it('shows the account pool instead of a device for a pool-placed agent', () => {
+    pool.routed = true;
+
+    render(<DeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.getByText('pool-chip:agent-1')).toBeInTheDocument();
+    expect(screen.queryByText('general-picker')).not.toBeInTheDocument();
+  });
+
+  it('keeps the device picker for an agent no pool places', () => {
+    render(<DeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.getByText('general-picker')).toBeInTheDocument();
+    expect(screen.queryByText(/pool-chip/)).not.toBeInTheDocument();
   });
 
   it('keeps a sandbox project conversation on the project picker', () => {

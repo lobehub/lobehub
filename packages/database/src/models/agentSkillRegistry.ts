@@ -71,6 +71,8 @@ export interface OwnedSkillWithAgent {
   agentId: string;
   agentName: string | null;
   agentTitle: string | null;
+  /** The member who created the owning agent: the sidebar's "by user" grouping. */
+  agentUserId: string;
   description: string;
   id: string;
   name: string;
@@ -176,6 +178,7 @@ export class AgentSkillRegistryModel {
         agentId: agents.id,
         agentName: agents.name,
         agentTitle: agents.title,
+        agentUserId: agents.userId,
         description: agentSkills.description,
         id: agentSkills.id,
         name: agentSkills.name,
@@ -387,7 +390,26 @@ export class AgentSkillRegistryModel {
       return row;
     });
 
-  /** Keeps an agent's own skills at the agent's visibility. */
+  /**
+   * Deletes one of an agent's own skills; its versions go with it (FK
+   * cascade). Scoped by ownership, not the read scope, like
+   * {@link syncOwnedVisibility}: the caller must already be allowed to manage
+   * the agent, and may remove a skill another member's run wrote.
+   */
+  deleteOwned = async (agentId: string, skillId: string): Promise<RegistrySkill | undefined> => {
+    const [row] = await this.db
+      .delete(agentSkills)
+      .where(
+        and(
+          eq(agentSkills.id, skillId),
+          eq(agentSkills.ownerAgentId, agentId),
+          this.ownershipScope(agentSkills),
+        ),
+      )
+      .returning(skillColumns);
+    return row;
+  };
+
   /**
    * Keeps an agent's own skills at the agent's visibility. Every owned skill
    * of the agent follows, whoever wrote it and whatever its current

@@ -443,7 +443,8 @@ export default {
   'channel.updateFailed': 'Failed to update status',
   'channel.validationError': 'Please fill in Application ID and Token',
   'channel.verificationToken': 'Verification Token',
-  'channel.verificationTokenHint': 'Optional. Used to verify webhook event source.',
+  'channel.verificationTokenHint':
+    'Required in Webhook mode, optional in WebSocket mode. Copy it from Encryption Strategy on the event subscription page; events without it are rejected.',
   'channel.verificationTokenPlaceholder': 'Paste your verification token here',
 
   'channel.appSecretHint':
@@ -1557,6 +1558,7 @@ export default {
   'share.settings.profile.preview.unsaved': 'Unsaved changes',
   'webhook.actions.delete': 'Delete',
   'webhook.actions.details': 'Details',
+  'webhook.columns.creator': 'Creator',
   'webhook.columns.delivery': 'Delivery',
   'webhook.columns.lastCall': 'Last call',
   'webhook.columns.name': 'Webhook',
@@ -1602,6 +1604,7 @@ export default {
   'webhook.created.done': 'Done',
   'webhook.created.title': 'Webhook created',
   'webhook.created.tryIt': 'Try it now',
+  'webhook.creator.me': 'Me',
   'webhook.defaultName': 'Webhook',
   'webhook.delete.content':
     'The URL of "{{name}}" stops working at once, and its calls no longer wake this agent. This cannot be undone.',

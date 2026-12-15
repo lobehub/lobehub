@@ -21,6 +21,7 @@ import {
   acquireTopicStartReservation,
   ForeignLiveRunError,
   TopicStartReservationError,
+  TopicStartTopicNotFoundError,
 } from '../topicStartReservation';
 import type { InternalExecAgentParams } from '../types';
 
@@ -317,7 +318,7 @@ export const runWithTopicStart = async (
   });
 
   if (!reserved) {
-    throw new TopicStartReservationError(`Topic not found: ${topicId}`);
+    throw new TopicStartTopicNotFoundError(topicId);
   }
 
   try {
@@ -328,7 +329,10 @@ export const runWithTopicStart = async (
             params.topicStartOwnerOperationId,
           ])
         : undefined;
-    const result = await run(params);
+    const result = await run({
+      ...params,
+      followsStoppedRun: Boolean(superseded || replacesOperationId),
+    });
     if (superseded) {
       await recordSupersede(deps, topicId, result.operationId, superseded, params);
     }

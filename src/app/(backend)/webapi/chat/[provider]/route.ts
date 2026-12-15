@@ -41,7 +41,11 @@ export const POST = checkAuth(async (req: Request, { params, userId, serverDB })
       let traceOptions = {};
       // If user enable trace
       if (tracePayload?.enabled) {
-        traceOptions = createTraceOptions(data, { provider, trace: tracePayload });
+        // the trace always belongs to the signed-in user, whatever the header says
+        traceOptions = createTraceOptions(data, {
+          provider,
+          trace: { ...tracePayload, userId },
+        });
       }
 
       const response = await modelRuntime.chat(data, {

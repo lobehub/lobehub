@@ -444,10 +444,13 @@ export class AiAgentService {
           ).content,
         // The parked step never returned through `ServerToolTransport`, so this
         // is the only place an `afterToolCall` policy can see its answer.
+        checkDeferredShellWait: (operationId) =>
+          this.agentRuntimeService.checkDeferredShellWait(operationId),
         controlCompletedToolResult: (input) =>
           this.agentRuntimeService.controlCompletedToolResult(input),
+        findParkedToolMessageId: (operationId, toolCallId) =>
+          this.agentRuntimeService.findParkedToolMessageId(operationId, toolCallId),
         messageModel: this.messageModel,
-        serverDB: this.db,
         tryResumeParentFromAsyncTool: (resumeParams, options) =>
           this.agentRuntimeService.tryResumeParentFromAsyncTool(resumeParams, options),
       },
@@ -707,7 +710,7 @@ export class AiAgentService {
    * from the caller's own operation row; `resolveAgentSenderFromOperation` owns the
    * trust and shareability rules.
    */
-  private resolveSourceAgentSnapshot = (
+  resolveSourceAgentSnapshot = (
     destinationAgentId: string,
     sourceOperationId?: string,
   ): Promise<AgentSenderMetadata | undefined> =>

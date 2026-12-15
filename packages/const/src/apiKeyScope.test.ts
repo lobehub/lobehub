@@ -78,7 +78,17 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.browseDirectory', 'query'],
     ['device.getGitBranchDiff', 'query'],
     ['device.readTerminal', 'mutation'],
+    ['device.createTerminalSession', 'mutation'],
     ['device.removeDevice', 'mutation'],
+    // the workspace-wide connect token names no device, so it would let a run
+    // past the per-device operate check `device.mintDeviceExecToken` makes
+    ['device.mintWorkspaceConnectToken', 'mutation'],
+    // waking and the exec ticket are the only device writes a run may make;
+    // renaming, sharing and visibility changes stay with the user
+    ['device.updateDevice', 'mutation'],
+    ['device.updateWorkspaceDevice', 'mutation'],
+    ['device.setWorkspaceDeviceVisibility', 'mutation'],
+    ['device.shareDeviceToWorkspace', 'mutation'],
     // Channels open only the caller's own emojis
     ['channel.list', 'query'],
     ['channel.sendMessage', 'mutation'],
@@ -95,6 +105,10 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['botMessage.sendMessage', 'mutation'],
     ['botMessage.readMessages', 'query'],
     ['device.listDevices', 'query'],
+    // `lh device wake`, before `lh device exec` on a sleeping cloud device
+    ['device.wakeManagedDevice', 'mutation'],
+    // `lh device exec` on a workspace device (the per-device exec ticket)
+    ['device.mintDeviceExecToken', 'mutation'],
     ['agentTrace.listOperations', 'query'],
     ['agentTrace.getSnapshotUrl', 'query'],
     // `lh artboard create|list|read|update|files`
@@ -126,6 +140,8 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['channel.emoji.createPack', 'mutation'],
     ['channel.emoji.favorites', 'query'],
     ['channel.emoji.packs', 'query'],
+    ['device.wakeManagedDevice', 'mutation'],
+    ['device.mintDeviceExecToken', 'mutation'],
     ['agentTrace.listOperations', 'query'],
     ['artboard.list', 'query'],
     ['artboard.update', 'mutation'],
@@ -407,6 +423,19 @@ describe('requiredApiKeyScopeForTrpc', () => {
       blocked: true,
     });
     expect(requiredApiKeyScopeForTrpc('market.oidc.getToken', 'query')).toEqual({ blocked: true });
+    // LobeHub Skill connections run tools on, and manage, linked third-party accounts
+    expect(requiredApiKeyScopeForTrpc('market.connectCallTool', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.connectRevoke', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.connectRefresh', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.connectListConnections', 'query')).toEqual({
+      blocked: true,
+    });
     // gateway token minting: a restricted key must never obtain a user JWT
     // that `oidcAuth` would accept as unscoped auth
     expect(requiredApiKeyScopeForTrpc('aiAgent.refreshGatewayToken', 'query')).toEqual({

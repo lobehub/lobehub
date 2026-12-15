@@ -384,10 +384,10 @@ const cases: RpcCase[] = [
   },
   {
     address: address(10_000),
-    call: (g) => g.listListeningPorts({ ...base, cwd: '/p' }),
+    call: (g) => g.listListeningPorts({ ...base, cwd: '/p', topicId: 'tpc_1' }),
     failure: UNDEFINED,
     name: 'listListeningPorts',
-    payload: { method: 'listListeningPorts', params: { cwd: '/p' } },
+    payload: { method: 'listListeningPorts', params: { cwd: '/p', topicId: 'tpc_1' } },
   },
   // ─── project files (reads) ───
   {

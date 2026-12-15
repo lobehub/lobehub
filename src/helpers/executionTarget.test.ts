@@ -113,11 +113,11 @@ describe('resolveExecutionTarget', () => {
     ).toBe('sandbox');
   });
 
-  it('defaults to local on desktop, none on web when unset', () => {
+  it('defaults to local on desktop, auto on web when unset', () => {
     expect(resolveExecutionTarget(undefined, { clientExecutionAvailable: true })).toBe('local');
-    expect(resolveExecutionTarget(undefined, { clientExecutionAvailable: false })).toBe('none');
+    expect(resolveExecutionTarget(undefined, { clientExecutionAvailable: false })).toBe('auto');
     expect(resolveExecutionTarget(cfg(), { clientExecutionAvailable: true })).toBe('local');
-    expect(resolveExecutionTarget(cfg(), { clientExecutionAvailable: false })).toBe('none');
+    expect(resolveExecutionTarget(cfg(), { clientExecutionAvailable: false })).toBe('auto');
   });
 
   it('coerces a stored `local` to `sandbox` on web (no local filesystem)', () => {
@@ -172,15 +172,6 @@ describe('resolveExecutionTarget', () => {
         clientExecutionAvailable: false,
       }),
     ).toBe('device');
-  });
-
-  it('keeps an explicit `none` on both platforms', () => {
-    expect(
-      resolveExecutionTarget(cfg({ executionTarget: 'none' }), { clientExecutionAvailable: true }),
-    ).toBe('none');
-    expect(
-      resolveExecutionTarget(cfg({ executionTarget: 'none' }), { clientExecutionAvailable: false }),
-    ).toBe('none');
   });
 
   it('coerces `none` for hetero agents — they must execute somewhere', () => {
@@ -309,13 +300,13 @@ describe('resolveExecutionTarget', () => {
   });
 
   describe('workspaceScoped — a workspace agent never executes on the member client', () => {
-    it('suppresses the desktop `local` default (unset → none, hetero → sandbox)', () => {
+    it('suppresses the desktop `local` default (unset → auto, hetero → sandbox)', () => {
       expect(
         resolveExecutionTarget(undefined, {
           clientExecutionAvailable: true,
           workspaceScoped: true,
         }),
-      ).toBe('none');
+      ).toBe('auto');
       expect(
         resolveExecutionTarget(undefined, {
           clientExecutionAvailable: true,
@@ -394,8 +385,8 @@ describe('resolveExecutionTarget', () => {
       ).toBe('device');
     });
 
-    it('leaves `none` / `sandbox` / `device` untouched — explicit intent', () => {
-      for (const executionTarget of ['none', 'sandbox', 'device'] as const) {
+    it('leaves `sandbox` / `device` untouched — explicit intent', () => {
+      for (const executionTarget of ['sandbox', 'device'] as const) {
         expect(
           resolveExecutionTarget(cfg({ executionTarget }), {
             clientExecutionAvailable: true,
@@ -649,27 +640,6 @@ describe('resolveExecutionPlan', () => {
     ).toEqual({ kind: 'sandbox', target: 'sandbox' });
   });
 
-  describe('none — never routes to a device', () => {
-    it('stays none even with a bound device and exactly one device online', () => {
-      // the historical bug: single-online-device auto-activation used to
-      // bypass an explicit `none`
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: cfg({ executionTarget: 'none' }),
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ kind: 'none', target: 'none' });
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: cfg({ boundDeviceId: 'device-a', executionTarget: 'none' }),
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ kind: 'none', target: 'none' });
-    });
-  });
-
   describe('sandbox — mutually exclusive with devices', () => {
     it('resolves to sandbox regardless of bound / online devices', () => {
       expect(
@@ -748,14 +718,14 @@ describe('resolveExecutionPlan', () => {
       ).toEqual({ kind: 'device-unrouted', reason: 'no-bound-device', target: 'local' });
     });
 
-    it('resolves the unset web target to none', () => {
+    it('resolves the unset web target to auto', () => {
       expect(
         resolveExecutionPlan({
           agencyConfig: undefined,
           clientExecutionAvailable: false,
           onlineDeviceIds: ONLINE_A,
         }),
-      ).toEqual({ kind: 'none', target: 'none' });
+      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'auto' });
     });
   });
 
@@ -910,17 +880,6 @@ describe('resolveExecutionPlan', () => {
           trigger: RequestTrigger.Bot,
         }),
       ).toEqual({ kind: 'device-unrouted', reason: 'bound-device-offline', target: 'device' });
-    });
-
-    it('does NOT upgrade `none` — an explicit opt-out stays plain chat', () => {
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: cfg({ executionTarget: 'none' }),
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-          trigger: RequestTrigger.Bot,
-        }),
-      ).toEqual({ kind: 'none', target: 'none' });
     });
 
     it('does NOT upgrade `sandbox` — an explicit cloud choice stays', () => {

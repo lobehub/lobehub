@@ -1,8 +1,8 @@
 /**
  * @vitest-environment happy-dom
  *
- * The four offset-paged memory lists (activities, contexts, experiences,
- * preferences) share one implementation (`MemoryQueryList` +
+ * The three offset-paged memory lists (activities, contexts, preferences)
+ * share one implementation (`MemoryQueryList` +
  * `OffsetListPager`). This suite runs the same local-first, query, purge, edit
  * and delete/paging guarantees against each of them through the store, with
  * the real replica engine and IndexedDB-backed storage.
@@ -25,16 +25,15 @@ import { useUserMemoryStore } from '../store';
 import { identityScopeOf, MAX_RECENT_MEMORY_QUERIES, memoryListKey } from '../utils/replica';
 import { activityListResource } from './activity/projection';
 import { contextListResource } from './context/projection';
-import { experienceListResource } from './experience/projection';
 import { preferenceListResource } from './preference/projection';
 
 type Row = { id: string; title?: string };
 type ListData = ReplicaPagedData<Row, number> & { q?: string; sort?: string };
 
 interface ListCase {
-  deleteMethod: 'deleteActivity' | 'deleteContext' | 'deleteExperience' | 'deletePreference';
+  deleteMethod: 'deleteActivity' | 'deleteContext' | 'deletePreference';
   /** Fetch method on `userMemoryService`. */
-  fetch: 'queryActivities' | 'queryExperiences' | 'queryMemories';
+  fetch: 'queryActivities' | 'queryMemories';
   /** Extra args the fetch is scoped by (the memory layer). */
   fetchArgs?: Record<string, unknown>;
   name: string;
@@ -76,18 +75,6 @@ const CASES: ListCase[] = [
     resource: contextListResource,
     s: 'context',
     sort: 'scoreImpact',
-  },
-  {
-    P: 'Experiences',
-    S: 'Experience',
-    deleteMethod: 'deleteExperience',
-    fetch: 'queryExperiences',
-    name: 'experiences',
-    p: 'experiences',
-    raw: flat,
-    resource: experienceListResource,
-    s: 'experience',
-    sort: 'scoreConfidence',
   },
   {
     P: 'Preferences',

@@ -568,6 +568,7 @@ describe('syncConnectorToolsById', () => {
       expect(mcpService.listRawTools).toHaveBeenCalledWith(expect.anything(), {
         mcpApps: enabled,
         mcpEvents: false,
+        owner: { userId: 'user-1', workspaceId: undefined },
       });
     },
   );

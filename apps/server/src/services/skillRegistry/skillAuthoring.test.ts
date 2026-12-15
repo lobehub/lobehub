@@ -37,6 +37,7 @@ describe('createSkillAuthoringService', () => {
       body: '# body',
       description: 'd',
       name: 'weekly-report',
+      note: 'first version',
     });
 
     const files = createAgentSkill.mock.calls[0][0].files ?? [];
@@ -53,6 +54,7 @@ describe('createSkillAuthoringService', () => {
       description: 'd',
       files: [own],
       name: 'weekly-report',
+      note: 'first version',
     });
 
     expect(createAgentSkill.mock.calls[0][0].files).toEqual([own]);

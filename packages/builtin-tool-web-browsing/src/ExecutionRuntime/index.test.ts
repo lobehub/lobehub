@@ -1,7 +1,7 @@
 import { EMPTY_SEARCH_RESULTS_PROMPT } from '@lobechat/prompts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { WebBrowsingExecutionRuntime } from './index';
+import { CRAWL_SAVE_MAX_CHARS, WebBrowsingExecutionRuntime } from './index';
 
 describe('WebBrowsingExecutionRuntime', () => {
   describe('search', () => {
@@ -229,6 +229,76 @@ describe('WebBrowsingExecutionRuntime', () => {
       } finally {
         consoleWarn.mockRestore();
       }
+    });
+
+    describe('save size limit', () => {
+      const docsPage = (chars: number) => {
+        const section = (i: number) =>
+          `## Section ${i}\n\nRun \`claude mcp add\` to register a [server](https://example.com/${i}).\n\n`;
+        let page = '';
+        for (let i = 0; page.length < chars; i++) page += section(i);
+        return page.slice(0, chars);
+      };
+      const crawlRuntime = (content: string, createDocument?: ReturnType<typeof vi.fn>) =>
+        new WebBrowsingExecutionRuntime({
+          canReadSavedDocuments: true,
+          ...(createDocument && {
+            documentService: {
+              associateDocument: vi.fn().mockResolvedValue({ id: 'agent-doc-1' }),
+              createDocument,
+            },
+          }),
+          searchService: {
+            crawlPages: vi.fn().mockResolvedValue({
+              results: [
+                {
+                  data: { content, title: 'Docs', url: 'https://example.com/docs' },
+                  originalUrl: 'https://example.com/docs',
+                },
+              ],
+            }),
+            webSearch: vi.fn(),
+          } as any,
+        });
+
+      it('does not save a 730,000-character docs page but returns it to the model unchanged', async () => {
+        // Snapshotting a page this size into a document blocked the event loop for
+        // close to a minute; only the save is skipped, the model sees the same window.
+        const page = docsPage(730_000);
+        const createDocument = vi.fn().mockResolvedValue({ id: 'docs-1' });
+        const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        try {
+          const result = await crawlRuntime(page, createDocument).crawlMultiPages({
+            urls: ['https://example.com/docs'],
+          });
+          const unsaved = await crawlRuntime(page).crawlMultiPages({
+            urls: ['https://example.com/docs'],
+          });
+
+          expect(createDocument).not.toHaveBeenCalled();
+          expect(consoleWarn).toHaveBeenCalledWith(
+            expect.stringContaining(`exceeds the ${CRAWL_SAVE_MAX_CHARS} limit`),
+          );
+          expect(result.success).toBe(true);
+          expect(result.content).toBe(unsaved.content);
+          expect(result.content).toContain('## Section 0');
+        } finally {
+          consoleWarn.mockRestore();
+        }
+      });
+
+      it('still saves a page right at the limit', async () => {
+        const createDocument = vi.fn().mockResolvedValue({ id: 'docs-1' });
+
+        const result = await crawlRuntime(
+          docsPage(CRAWL_SAVE_MAX_CHARS),
+          createDocument,
+        ).crawlMultiPages({ urls: ['https://example.com/docs'] });
+
+        expect(createDocument).toHaveBeenCalledTimes(1);
+        expect(result.content).toContain('readDocument with id="agent-doc-1"');
+      });
     });
 
     it('logs a save failure by its driver cause instead of the query parameters', async () => {

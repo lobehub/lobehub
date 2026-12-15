@@ -1,4 +1,9 @@
-import type { CodexCollaborationMode, HeteroPermissionMode } from '@lobechat/types';
+import type {
+  CodexCollaborationMode,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
+  HeteroPermissionMode,
+} from '@lobechat/types';
 
 import { buildHeterogeneousPrompt } from './promptEngine';
 
@@ -44,6 +49,8 @@ export interface HeteroExecImageRef {
  * an older `lh` drops it and keeps raising permission cards.
  */
 export const buildHeteroExecStdinPayload = (params: {
+  builtinTools?: HeteroBuiltinTools;
+  callerTools?: HeteroCallerTool[];
   collaborationMode?: CodexCollaborationMode;
   /** Claude Code: deny tool permission requests instead of raising cards. */
   denyToolPermissions?: boolean;
@@ -60,6 +67,8 @@ export const buildHeteroExecStdinPayload = (params: {
   systemPrompt?: string;
 }): string => {
   const {
+    builtinTools,
+    callerTools,
     collaborationMode,
     denyToolPermissions,
     imageList = [],
@@ -70,16 +79,27 @@ export const buildHeteroExecStdinPayload = (params: {
     systemContext,
     systemPrompt,
   } = params;
-  const blocks = buildHeterogeneousPrompt({ imageList, isNewSession, prompt, systemContext });
+  const lobeHubCli = builtinTools !== 'none';
+  const blocks = buildHeterogeneousPrompt({
+    imageList,
+    isNewSession,
+    lobeHubCli,
+    prompt,
+    systemContext,
+  });
 
   if (
     resumeFallbackSystemContext !== undefined ||
     permissionMode ||
     collaborationMode ||
     systemPrompt ||
-    denyToolPermissions
+    denyToolPermissions ||
+    builtinTools ||
+    callerTools?.length
   ) {
     return JSON.stringify({
+      ...(builtinTools && { builtinTools }),
+      ...(callerTools?.length && { callerTools }),
       ...(collaborationMode && { collaborationMode }),
       content: blocks,
       ...(denyToolPermissions && { denyToolPermissions: true }),
@@ -90,6 +110,7 @@ export const buildHeteroExecStdinPayload = (params: {
           : buildHeterogeneousPrompt({
               imageList,
               isNewSession: true,
+              lobeHubCli,
               prompt,
               systemContext: resumeFallbackSystemContext,
             }),

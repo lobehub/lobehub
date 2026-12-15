@@ -708,7 +708,6 @@ describe('serverMessagesEngine', () => {
                 title: 'Test',
               },
             ],
-            experiences: [],
             preferences: [],
           },
         },

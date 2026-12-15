@@ -4,6 +4,7 @@ import { computeAgentMailSignature } from '@lobechat/agent-address-mail';
 import type { AgentAccountRef } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
+import { AgentAccountError } from '../errors';
 import { createAgentMailProvider } from '../providers/agentMail';
 
 /** A claim store of its own, so one test's accepted ids never leak into the next. */
@@ -202,6 +203,35 @@ describe('agent-mail provider — provisioning', () => {
     expect(result.identifier).toBe('agent-7@lobe.id');
     expect(result.metadata).toEqual({ clientId: 'cli_1', inboxId: 'inb_1' });
     expect(calls.some((c) => c.method === 'POST' && c.path === '/v1/inboxes')).toBe(true);
+  });
+
+  it('asks for the inbox on behalf of the person who owns it', async () => {
+    const { calls, fetchImpl } = createMailFetch();
+    const provider = createAgentMailProvider({ ...isolated(), apiKey: 'am_test', fetchImpl });
+
+    await provider.provision({ agentId: 'agent_7', prefix: 'sales', userId: 'user_1' });
+
+    // The address is the person's, not the agent's: reopening it later goes through `ownerId`.
+    expect(calls.find((c) => c.method === 'POST' && c.path === '/v1/inboxes')?.body).toMatchObject({
+      endUserId: 'agent_7',
+      ownerId: 'user_1',
+      username: 'sales',
+    });
+  });
+
+  it('answers a refused prefix as a conflict with the provider\'s reason', async () => {
+    // A released address, or one another agent holds, is a state refusal — never a failed
+    // provision, which is what a generic 500 would say.
+    const fetchImpl: typeof fetch = async () =>
+      json({ error: { code: 'address_reserved', message: 'sales@lobe.id was released' } }, 409);
+    const provider = createAgentMailProvider({ ...isolated(), apiKey: 'am_test', fetchImpl });
+
+    const error = await provider
+      .provision({ agentId: 'agent_7', prefix: 'sales', userId: 'user_1' })
+      .catch((e) => e);
+
+    expect(error).toBeInstanceOf(AgentAccountError);
+    expect(error.message).toBe('sales@lobe.id was released');
   });
 
   it('registers the webhook and returns its one-time secret as the credential', async () => {

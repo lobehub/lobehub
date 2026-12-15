@@ -1,6 +1,6 @@
 'use client';
 
-import { DESKTOP_OIDC_CLIENT_IDS, isOAuthApiScope, LOBOT_MOBILE_CLIENT_ID } from '@lobechat/const';
+import { isOAuthApiScope } from '@lobechat/const';
 import { Block, Button, Flexbox, Tag, Text } from '@lobehub/ui';
 import React, { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,8 @@ import OAuthApplicationLogo from '../OAuthApplicationLogo';
 import ThirdPartyNotice from '../ThirdPartyNotice';
 import AccessCodeConsent from './AccessCodeConsent';
 import BuiltinConsent from './BuiltinConsent';
+import { consentViewFor } from './consentView';
+import DesktopConsent from './DesktopConsent';
 import ReviewTarget from './ReviewTarget';
 import { scopeDescriptionKey } from './scopeDescription';
 
@@ -23,6 +25,7 @@ interface ClientProps {
   clientMetadata: OidcClientMetadata;
   redirectUri?: string;
   scopes: string[];
+  signInConfirmed?: boolean;
   uid: string;
 }
 
@@ -33,15 +36,8 @@ function getScopeDescription(scope: string, t: any, reviewKind?: 'acceptance' | 
   return t(scopeDescriptionKey(scope, reviewKind), scope);
 }
 
-const BUILTIN_CLIENTS = new Set([
-  ...DESKTOP_OIDC_CLIENT_IDS,
-  'lobehub-mobile',
-  'lobehub-market',
-  LOBOT_MOBILE_CLIENT_ID,
-]);
-
 const ConsentClient = memo<ClientProps>(
-  ({ acceptanceReview, clientAccess, uid, clientId, scopes, clientMetadata }) => {
+  ({ acceptanceReview, clientAccess, uid, clientId, scopes, clientMetadata, signInConfirmed }) => {
     const { t } = useTranslation('oauth');
 
     const [isLoading, setIsLoading] = useState(false);
@@ -58,8 +54,10 @@ const ConsentClient = memo<ClientProps>(
       );
     }
 
-    if (BUILTIN_CLIENTS.has(clientId)) {
-      return <BuiltinConsent uid={uid} />;
+    const view = consentViewFor({ clientId, signInConfirmed });
+    if (view === 'auto') return <BuiltinConsent uid={uid} />;
+    if (view === 'desktop') {
+      return <DesktopConsent clientId={clientId} clientMetadata={clientMetadata} uid={uid} />;
     }
 
     return (

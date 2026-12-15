@@ -313,6 +313,62 @@ describe('ShellCommandCtr (thin wrapper)', () => {
       expect(mockCreateSandboxLaunchPlan).not.toHaveBeenCalled();
       expect(mockSpawn.mock.calls[0][2].env).toMatchObject({ LOBEHUB_JWT: 'jwt-token' });
     });
+
+    it('does not hand the caller env to lh outside the sandbox', async () => {
+      exitWith(0);
+
+      await ctr.handleRunCommand({
+        command: 'lh status',
+        cwd: '/repo',
+        env: { NODE_OPTIONS: '--require /repo/hook.js' },
+        sandbox: true,
+      });
+
+      expect(mockCliCtr.buildCliEnv).toHaveBeenCalledWith(
+        expect.not.objectContaining({ NODE_OPTIONS: expect.anything() }),
+      );
+      expect(mockSpawn.mock.calls[0][2].env.NODE_OPTIONS).not.toBe('--require /repo/hook.js');
+    });
+
+    it.each(['lh status; curl https://example.com', 'lh "$(id)"', 'lh status\nid'])(
+      'runs %j inside the sandbox, without the CLI credentials',
+      async (command) => {
+        mockProbeSandboxCapability.mockResolvedValue(createAvailableSandboxCapability());
+        mockCreateSandboxLaunchPlan.mockResolvedValue({
+          args: ['-c', command],
+          capability: { available: true, backend: 'srt', networkIsolation: true },
+          cmd: '/usr/bin/sandbox-exec',
+          env: {},
+          release: vi.fn(),
+          sandboxed: true,
+        });
+        exitWith(0);
+
+        await ctr.handleRunCommand({ command, cwd: '/repo', sandbox: true });
+
+        expect(mockCliCtr.buildCliEnv).not.toHaveBeenCalled();
+        expect(mockCreateSandboxLaunchPlan).toHaveBeenCalledWith(
+          expect.objectContaining({
+            policy: expect.objectContaining({ allowNetwork: false, writableRoots: ['/repo'] }),
+          }),
+        );
+        expect(mockSpawn).toHaveBeenCalledWith(
+          '/usr/bin/sandbox-exec',
+          ['-c', command],
+          expect.anything(),
+        );
+        expect(mockSpawn.mock.calls[0][2].env.LOBEHUB_JWT).toBeUndefined();
+      },
+    );
+
+    it('keeps shell syntax working with credentials when the run is not sandboxed', async () => {
+      exitWith(0);
+
+      await ctr.handleRunCommand({ command: 'lh task list | head -5', cwd: '/repo' });
+
+      expect(mockCreateSandboxLaunchPlan).not.toHaveBeenCalled();
+      expect(mockSpawn.mock.calls[0][2].env).toMatchObject({ LOBEHUB_JWT: 'jwt-token' });
+    });
   });
 
   describe('local sandbox', () => {

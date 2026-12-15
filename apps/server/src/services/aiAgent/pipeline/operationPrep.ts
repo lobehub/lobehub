@@ -16,6 +16,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import type {
   EvalMemoryReference,
   LobeAgentAgencyConfig,
+  UIChatMessage,
   WorkspaceInitResult,
 } from '@lobechat/types';
 import { getWorkingDirEffectivePath, RequestTrigger } from '@lobechat/types';
@@ -33,6 +34,7 @@ import { AgentEvalMemoryService } from '@/server/services/agentEvalMemory';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { isDesktopChannel } from '@/server/services/deviceGateway/deviceChannels';
 import { FileService } from '@/server/services/file';
+import { resolveMessageFileUrls } from '@/server/services/message/resolveMessageFileUrls';
 import { redisService } from '@/server/services/redis';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
@@ -64,6 +66,8 @@ export interface HistoryLoaderInput {
   effectiveResume: boolean;
   existingMessageIds: string[];
   parentMessageId?: string;
+  /** The topic as this send already read it, file URLs unresolved; read here when absent. */
+  priorMessages?: UIChatMessage[];
   resumeParentMessage: Awaited<ReturnType<MessageModel['findById']>>;
   selfMessageIds: Set<string>;
 }
@@ -88,6 +92,7 @@ export const createHistoryMessagesLoader = (
     effectiveResume,
     existingMessageIds,
     parentMessageId,
+    priorMessages,
     resumeParentMessage,
     selfMessageIds,
   } = input;
@@ -133,15 +138,17 @@ export const createHistoryMessagesLoader = (
       // Exclude the turn we just persisted above (`selfMessageIds`) — history
       // must be the PRIOR turns only; the current prompt is appended separately
       // as the in-memory `userMessage`, so leaving it in would double-count it.
-      const messages = await deps.messageModel.query(
-        {
-          groupId: appContext?.groupId ?? undefined,
-          sessionId: appContext?.sessionId,
-          threadId: appContext?.threadId,
-          topicId: appContext?.topicId,
-        },
-        historyQueryOptions,
-      );
+      const messages = priorMessages
+        ? await resolveMessageFileUrls(priorMessages, (file) => fileService.getFileAccessUrl(file))
+        : await deps.messageModel.query(
+            {
+              groupId: appContext?.groupId ?? undefined,
+              sessionId: appContext?.sessionId,
+              threadId: appContext?.threadId,
+              topicId: appContext?.topicId,
+            },
+            historyQueryOptions,
+          );
       historyMessagesCache = messages.filter((msg) => !selfMessageIds.has(msg.id));
     } else {
       historyMessagesCache = [];
@@ -595,7 +602,6 @@ export const prepareOperation = async (
           fetchedAt: Date.now(),
           memories: {
             contexts: [],
-            experiences: [],
             persona: {
               narrative: persona.persona,
               tagline: persona.tagline,

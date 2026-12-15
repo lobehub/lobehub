@@ -3,7 +3,12 @@ import { getLegacyDisabledBuiltinToolIds } from '@lobechat/builtin-tools';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getLegacyDisabledBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import { buildSentAt } from '@lobechat/prompts';
-import type { AgentSenderMetadata, ExecAgentResult, UserInterventionConfig } from '@lobechat/types';
+import type {
+  AgentSenderMetadata,
+  ExecAgentResult,
+  UIChatMessage,
+  UserInterventionConfig,
+} from '@lobechat/types';
 import {
   agentShareFileAccessScope,
   ordinaryFileAccessScope,
@@ -140,6 +145,7 @@ export const execAgentTurn = async (
     fileIds: attachedFileIds,
     files,
     functionTools,
+    builtinTools,
     hooks,
     instructions,
     chatConfigOverride,
@@ -153,6 +159,7 @@ export const execAgentTurn = async (
     cronJobId,
     webhookThread,
     openedByTopicId,
+    extensions,
     taskId,
     additionalContexts,
     evalContext,
@@ -584,6 +591,7 @@ export const execAgentTurn = async (
         cronJobId,
         webhookThread,
         openedByTopicId,
+        extensions,
         files,
         hasMentionedAgents,
         modelOverride,
@@ -626,6 +634,7 @@ export const execAgentTurn = async (
     provider,
     requestTriggerMetadata,
     runAttachments,
+    priorMessages,
     selfMessageIds,
     topicId,
   } = turn;
@@ -720,6 +729,9 @@ export const execAgentTurn = async (
         },
         runContext,
         {
+          builtinTools,
+          callerContexts: additionalContexts,
+          callerTools: functionTools,
           canManageAgent,
           effectiveRequestedDeviceId: turn.effectiveRequestedDeviceId,
           hasOrchestration,
@@ -745,6 +757,7 @@ export const execAgentTurn = async (
           requestTrigger: requestTriggerMetadata.trigger,
           requestedDeviceId: turn.requestedDeviceId,
           runAttachments,
+          runtimePrompt,
           selfMessageIds:
             params.reservedAssistantMessageId && parentMessageId
               ? new Set([...selfMessageIds, parentMessageId])
@@ -797,6 +810,10 @@ export const execAgentTurn = async (
       effectiveResume,
       existingMessageIds,
       parentMessageId,
+      // A run this start stopped may have saved more text since the turn was anchored.
+      priorMessages: params.followsStoppedRun
+        ? undefined
+        : (priorMessages as UIChatMessage[] | undefined),
       resumeParentMessage,
       selfMessageIds,
     },

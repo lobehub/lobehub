@@ -77,6 +77,7 @@ const createBom = () =>
       { content: '# Rules', path: 'references/rules.md' },
     ],
     name: 'bom-dedupe',
+    note: 'first version',
     origin: { agentId, kind: 'agent' },
   });
 
@@ -162,7 +163,7 @@ describe('SkillRegistryService', () => {
     expect(detail.files).toEqual([{ content: 'print("v2")', path: 'scripts/dedupe.py' }]);
     expect(detail.versions?.map((v) => [v.version, v.note])).toEqual([
       [2, 'simplify'],
-      [1, null],
+      [1, 'first version'],
     ]);
   });
 
@@ -225,6 +226,18 @@ describe('SkillRegistryService', () => {
     expect(promoted.ownerAgentId).toBeNull();
     expect((await new AgentSkillModel(serverDB, userId).findAll()).data).toHaveLength(1);
     await expect(service().getAgentSkill(agentId, { id: skill.id })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+
+  it('deletes an agent’s own skill and reports a missing one', async () => {
+    const skill = await createBom();
+
+    await expect(service().deleteAgentSkill(agentId, skill.id)).resolves.toMatchObject({
+      id: skill.id,
+    });
+    expect(await service().listAgentSkills(agentId)).toEqual([]);
+    await expect(service().deleteAgentSkill(agentId, skill.id)).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
   });
@@ -328,6 +341,12 @@ describe('SkillRegistryService', () => {
           ownerAgent,
           skill.id,
           'public',
+        ),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(
+        new SkillRegistryService(serverDB, memberId, workspaceId).deleteAgentSkill(
+          ownerAgent,
+          skill.id,
         ),
       ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 

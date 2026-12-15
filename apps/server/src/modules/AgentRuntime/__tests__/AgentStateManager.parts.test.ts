@@ -470,4 +470,16 @@ describe('AgentStateManager operation metadata', () => {
   it('returns null for an operation without metadata', async () => {
     expect(await new AgentStateManager().getOperationMetadata('missing')).toBeNull();
   });
+
+  it('rethrows a failed read only when asked, so it is not mistaken for a missing operation', async () => {
+    const manager = new AgentStateManager();
+    const redis = (manager as unknown as { redis: { hmget: () => Promise<unknown> } }).redis;
+    vi.spyOn(redis, 'hmget').mockRejectedValue(new Error('redis down'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(await manager.getOperationMetadata('op-1')).toBeNull();
+    await expect(manager.getOperationMetadata('op-1', { throwOnError: true })).rejects.toThrow(
+      'redis down',
+    );
+  });
 });

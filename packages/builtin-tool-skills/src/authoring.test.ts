@@ -135,6 +135,7 @@ describe('SkillsExecutionRuntime authoring', () => {
       body: 'b',
       description: 'd',
       name: 'weekly-report',
+      note: 'first version',
     } as never);
 
     expect(result.success).toBe(true);
@@ -165,6 +166,7 @@ describe('SkillsExecutionRuntime authoring', () => {
       body: 'b',
       description: 'd',
       name: 'weekly-report',
+      note: 'first version',
     });
 
     expect(result.content).toContain('https://app.lobehub.com/skills/skl_1');

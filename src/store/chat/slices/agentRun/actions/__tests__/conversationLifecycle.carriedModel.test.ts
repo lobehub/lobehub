@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentService } from '@/services/agent';
 import { aiAgentService } from '@/services/aiAgent';
+import { aiChatService } from '@/services/aiChat';
+import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { getSessionStoreState } from '@/store/session';
 
 import { useChatStore } from '../../../../store';
@@ -110,6 +112,78 @@ describe('sendMessage from a blank conversation that carried a model over', () =
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({ model: staged.model, provider: staged.provider, worktree }),
       null,
+    );
+  });
+});
+
+/**
+ * Client-mode runs execute on the topic's pinned model, so the assistant placeholder the
+ * server persists must carry that model too, or the reply's model tag names the agent default.
+ */
+describe('client-mode sendMessage records the model the run executes on', () => {
+  const sendInClientMode = async (
+    state: Partial<ReturnType<typeof useChatStore.getState>>,
+    topicId: string | null,
+  ) => {
+    const sendMessageInServer = vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
+      assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+      messages: [],
+      userMessageId: TEST_IDS.USER_MESSAGE_ID,
+    } as any);
+    act(() => {
+      useChatStore.setState({
+        activeAgentId: agentId,
+        activeTopicId: topicId ?? undefined,
+        executeClientAgent: vi.fn(),
+        isGatewayModeEnabled: () => false,
+        mainInputEditor: null,
+        refreshMessages: vi.fn(),
+        refreshTopic: vi.fn(),
+        ...state,
+      });
+    });
+
+    await act(async () => {
+      await useChatStore.getState().sendMessage({
+        context: { agentId, threadId: null, topicId },
+        message: 'A new question',
+      });
+    });
+    return sendMessageInServer.mock.calls[0][0];
+  };
+
+  it('stamps the staged deep-link model on the first reply of a new topic', async () => {
+    const request = await sendInClientMode({ pendingNewTopicModel: staged }, null);
+
+    expect(request.newTopic).toEqual(
+      expect.objectContaining({ model: staged.model, provider: staged.provider }),
+    );
+    expect(request.newAssistantMessage).toEqual(
+      expect.objectContaining({ model: staged.model, provider: staged.provider }),
+    );
+  });
+
+  it("stamps an existing topic's switched model on its reply", async () => {
+    const topicId = TEST_IDS.TOPIC_ID;
+    const request = await sendInClientMode(
+      {
+        topicDataMap: {
+          [topicMapKey({ agentId })]: {
+            currentPage: 0,
+            hasMore: false,
+            isExpandingPageSize: false,
+            isLoadingMore: false,
+            items: [{ id: topicId, model: staged.model, provider: staged.provider } as any],
+            pageSize: 20,
+            total: 1,
+          },
+        } as any,
+      },
+      topicId,
+    );
+
+    expect(request.newAssistantMessage).toEqual(
+      expect.objectContaining({ model: staged.model, provider: staged.provider }),
     );
   });
 });

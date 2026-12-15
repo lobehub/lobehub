@@ -5,7 +5,6 @@ import type { SearchMemoryResult } from '@lobechat/types';
  */
 type ContextResult = SearchMemoryResult['contexts'][number];
 type ActivityResult = SearchMemoryResult['activities'][number];
-type ExperienceResult = SearchMemoryResult['experiences'][number];
 type IdentityResult = NonNullable<SearchMemoryResult['identities']>[number];
 type PreferenceResult = SearchMemoryResult['preferences'][number];
 
@@ -115,34 +114,6 @@ const formatActivityResult = (item: ActivityResult): string => {
 };
 
 /**
- * Format a single experience memory item for search results
- * Format: attributes for metadata, situation and keyLearning as child elements
- */
-const formatExperienceResult = (item: ExperienceResult): string => {
-  const attrs: string[] = [`id="${item.id || ''}"`];
-
-  if (item.type) {
-    attrs.push(`type="${item.type}"`);
-  }
-  if (item.scoreConfidence !== null && item.scoreConfidence !== undefined) {
-    attrs.push(`confidence=${item.scoreConfidence}`);
-  }
-
-  const children: string[] = [];
-
-  if (item.situation) {
-    children.push(`    <situation>${item.situation}</situation>`);
-  }
-  if (item.keyLearning) {
-    children.push(`    <keyLearning>${item.keyLearning}</keyLearning>`);
-  }
-
-  const content = children.length > 0 ? `\n${children.join('\n')}\n  ` : '';
-
-  return `  <experience ${attrs.join(' ')}>${content}</experience>`;
-};
-
-/**
  * Format a single preference memory item for search results
  * Format: attributes for metadata, directives as text content
  */
@@ -191,14 +162,9 @@ export const formatMemorySearchResults = ({
   query,
   results,
 }: FormatSearchResultsOptions): string => {
-  const { activities, contexts, experiences, preferences } = results;
+  const { activities, contexts, preferences } = results;
   const identities = results.identities ?? [];
-  const total =
-    activities.length +
-    contexts.length +
-    experiences.length +
-    identities.length +
-    preferences.length;
+  const total = activities.length + contexts.length + identities.length + preferences.length;
 
   if (total === 0) {
     return `<memories query="${query}">
@@ -217,12 +183,6 @@ export const formatMemorySearchResults = ({
   if (activities.length > 0) {
     const activitiesXml = activities.map(formatActivityResult).join('\n');
     sections.push(`<activities count="${activities.length}">\n${activitiesXml}\n</activities>`);
-  }
-
-  // Add experiences section
-  if (experiences.length > 0) {
-    const experiencesXml = experiences.map(formatExperienceResult).join('\n');
-    sections.push(`<experiences count="${experiences.length}">\n${experiencesXml}\n</experiences>`);
   }
 
   if (identities.length > 0) {

@@ -52,7 +52,13 @@ describe('agentSkillRegistryRouter', () => {
     await expect(update).rejects.toMatchObject({ code: 'FORBIDDEN', message });
 
     await expect(
-      caller.createSkill({ agentId: 'agent-of-member-1', body: 'b', description: 'd', name: 'n' }),
+      caller.createSkill({
+        agentId: 'agent-of-member-1',
+        body: 'b',
+        description: 'd',
+        name: 'n',
+        note: 'why',
+      }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN', message });
   });
 

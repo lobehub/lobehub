@@ -167,6 +167,8 @@ export default {
   'response.ModelContentModerationCooldownUntil':
     'The selected model and related models are temporarily unavailable due to content safety restrictions. Access is expected to resume at {{time}}. You can use a different model meanwhile.',
   'response.NoOpenAIAPIKey': 'OpenAI API key is empty, please add a custom OpenAI API key',
+  'response.OperationAbandonedDeviceStopped':
+    'The cloud device this reply was running on stopped, so the reply could not finish. What it already did is kept; continue to pick up where it left off.',
   'response.PluginApiNotFound':
     "Sorry, the API does not exist in the connector's manifest. Please check if your request method matches the connector manifest API",
   'response.PluginApiParamsError':

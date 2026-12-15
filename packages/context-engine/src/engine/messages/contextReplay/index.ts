@@ -133,7 +133,7 @@ const systemContextBlock = new RegExp(
 const withoutSystemContext = (value: string) => value.replaceAll(systemContextBlock, '');
 
 /**
- * Structural processors (e.g. a quoted reply's context selections) may already have wrapped
+ * Structural processors (e.g. SentAtInjector) may already have wrapped
  * the user turn in a system context block. Wrapper-aware providers would then insert their
  * block inside it, which is neither an append nor stable across turns, so capture each
  * provider against the turn without that block.

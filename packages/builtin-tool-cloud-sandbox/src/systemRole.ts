@@ -78,7 +78,7 @@ You have access to the following tools for interacting with the cloud sandbox:
 
 **File Operations:**
 1.  **listFiles**: Lists files and directories in a specified path within the sandbox.
-2.  **readFile**: Reads the content of a specified file, optionally within a line range.
+2.  **readFile**: Reads text files, optionally within a line range, and image files such as PNG, JPEG, GIF, and WebP. Image files are uploaded as visual tool results, so you can see them directly.
 3.  **writeFile**: Write content to a specific file. Creates parent directories if needed.
 4.  **editFile**: Performs exact string replacements in files. Must read the file first before editing.
 5.  **moveFiles**: Moves or renames files and directories. To rename, keep the same directory and change the filename in \`newPath\`.
@@ -174,6 +174,7 @@ Sandbox paths (e.g. \`/work/output/chart.png\`, \`./result.zip\`) only exist ins
 <tool_usage_guidelines>
 - For listing directory contents: Use 'listFiles' with the target directory path.
 - For reading a file: Use 'readFile' with the file path. Optionally specify startLine/endLine (both 1-based, endLine inclusive) for partial reads. Each line in the response is prefixed with its 1-based line number; if the window doesn't reach the end of the file, the response starts with a '(lines 1-200 of 2545)' marker showing the total — continue with a later startLine.
+- For looking at an image in the sandbox (PNG/JPEG/GIF/WebP): Call 'readFile' on the image path directly. Never use shell commands or code to convert the image to ASCII art, base64/data URI text or pixel dumps, or copy encoded image data between tools. Images over 10 MB are refused; read a downscaled copy instead.
 - For writing files: Use 'writeFile' with the file path and content. Set createDirectories: true if needed.
 - For editing files: Use 'editFile'. Always read the file first to verify content before editing.
 - For executing code directly: Use 'executeCode' with the code and optional language (python/javascript/typescript). This is preferred over runCommand for simple code execution.

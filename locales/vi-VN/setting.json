@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "Sandbox đám mây",
   "settingAgent.devicePolicy.noPublicDevice": "Xuất bản một thiết bị không gian làm việc trước khi cố định nó vào Tác nhân này.",
   "settingAgent.devicePolicy.privateDeviceFixed": "Môi trường cố định chỉ có thể dùng thiết bị công khai của không gian làm việc",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "Thiết bị riêng tư chỉ dành cho tác nhân riêng tư — các thành viên khác không thể truy cập",
   "settingAgent.devicePolicy.selectTarget": "Chọn môi trường",
   "settingAgent.devicePolicy.title": "Thiết bị thực thi",
   "settingAgent.driver.brings.harness": "Bạn chọn mô hình, công cụ và chỉ dẫn.",

@@ -338,6 +338,7 @@
   "localFiles.readFileError": "Failed to read file, please check if the file path is correct",
   "localFiles.readFiles": "Read files",
   "localFiles.readFilesError": "Failed to read files, please check if the file path is correct",
+  "localFiles.runCommand.env": "Environment variables",
   "localFiles.searchFiles.keywords": "Keywords",
   "localFiles.securityBlacklist.warning": "Security Alert: This operation has been flagged by security rules and requires your explicit approval.",
   "localFiles.writeFile.characters": "characters",
