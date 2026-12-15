@@ -20,6 +20,8 @@ import { type ReviewResult, TaskReviewService } from '../taskReview';
 import { TaskRunnerService } from '../taskRunner';
 import { trashTasksInTransaction } from '../trash';
 import { writeKeepingArchivedIdle } from './archiveGuard';
+import { heartbeatIntervalToArmOnColumnWrite } from './armHeartbeatOnColumnWrite';
+import { armHeartbeatTick } from './armHeartbeatTick';
 import { armScheduleOnColumnWrite } from './armScheduleOnColumnWrite';
 import { armScheduleOnCreate } from './armScheduleOnCreate';
 import type { TaskServiceDeps } from './deps';
@@ -768,9 +770,12 @@ export class TaskService {
         // "pattern set, window unstamped" row and replay a grace-window
         // occurrence. A status transition stamps inside `updateStatus` instead,
         // so the arming is skipped there to avoid double-stamping.
+        let heartbeatArm: { context: unknown; current: TaskItem; interval: number } | null = null;
         if (
           !data.status &&
-          (data.automationMode !== undefined || data.schedulePattern !== undefined)
+          (data.automationMode !== undefined ||
+            data.heartbeatInterval !== undefined ||
+            data.schedulePattern !== undefined)
         ) {
           await model.lockForUpdate(taskId);
           const current = await model.findById(taskId);
@@ -793,9 +798,45 @@ export class TaskService {
               status: current.status,
             });
             if (arming.context) data.context = arming.context;
+
+            // Switching an idle `scheduled` task to heartbeat never passes
+            // through the status transition that seeds the first tick, nor
+            // the lifecycle re-arm (no run finishes), so seed it here once
+            // the column write lands (#25192).
+            const interval = heartbeatIntervalToArmOnColumnWrite(current, data);
+            if (interval) {
+              heartbeatArm = { context: data.context ?? current.context, current, interval };
+            }
           }
         }
-        return model.updateWithLog(taskId, data, actor, options);
+        const updated = await model.updateWithLog(taskId, data, actor, options);
+        if (updated && heartbeatArm) {
+          try {
+            await armHeartbeatTick({
+              heartbeatInterval: heartbeatArm.interval,
+              previousContext: heartbeatArm.context,
+              taskId,
+              taskModel: model,
+              userId: this.userId,
+            });
+          } catch (error) {
+            // Never leave a heartbeat task `scheduled` without a persisted
+            // tick: undo the automation columns (logged, like the write
+            // itself) so the user sees the switch did not take.
+            const { current } = heartbeatArm;
+            await model.updateWithLog(
+              taskId,
+              {
+                automationMode: current.automationMode,
+                heartbeatInterval: current.heartbeatInterval,
+                schedulePattern: current.schedulePattern,
+              },
+              actor,
+            );
+            throw error;
+          }
+        }
+        return updated;
       }),
     );
   }
