@@ -76,7 +76,6 @@ it('does not retain a removed memory when other memories remain enabled', async 
       { id: 'live', description: 'LIVE MEMORY' },
     ],
     preferences: [],
-    experiences: [],
   };
   const first = await run('a1', [user('u1')], { userMemory: { enabled: true, memories } });
   const next = await run(
@@ -123,7 +122,6 @@ it('does not re-inject a stale current retrieval after live memory validation re
       memories: {
         contexts: [{ id: 'deleted', description: 'STALE MEMORY' }],
         preferences: [],
-        experiences: [],
       },
     },
     contextReplay: { invocationId: 'a1', validateSources: async (sources) => sources },

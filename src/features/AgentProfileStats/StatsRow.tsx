@@ -24,11 +24,11 @@ const StatsRow = memo<{ loading?: boolean; stats?: AgentProfileStats }>(({ loadi
       value: stats ? formatIntergerNumber(stats.deliveredTasks) : EMPTY,
     },
     {
-      key: 'avgDuration',
+      key: 'medianDuration',
       value:
-        stats?.avgDurationMs === null || stats?.avgDurationMs === undefined
+        stats?.medianDurationMs === null || stats?.medianDurationMs === undefined
           ? EMPTY
-          : formatDuration(stats.avgDurationMs),
+          : formatDuration(stats.medianDurationMs),
     },
     {
       key: 'avgTokens',

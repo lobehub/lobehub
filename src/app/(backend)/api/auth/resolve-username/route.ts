@@ -5,15 +5,20 @@ import { NextResponse } from 'next/server';
 import { users } from '@/database/schemas/user';
 import { serverDB } from '@/database/server';
 
+import { hasPasswordSignIn } from '../_utils/hasPasswordSignIn';
+
 export interface ResolveUsernameResponseData {
-  email?: string | null;
   exists: boolean;
+  hasPassword?: boolean;
 }
 
 /**
- * Resolve a username to the associated email address.
+ * Check whether a username belongs to an account that can sign in, and how.
+ *
+ * The account's email address is not returned: the sign-in page submits the username itself
+ * and the auth server resolves it (see the `usernameSignIn` Better Auth plugin).
  * @param req - POST request with { username: string }
- * @returns { exists: boolean, email?: string | null }
+ * @returns { exists: boolean, hasPassword?: boolean }
  */
 export async function POST(req: NextRequest) {
   try {
@@ -31,7 +36,7 @@ export async function POST(req: NextRequest) {
     }
 
     const [user] = await serverDB
-      .select({ email: users.email })
+      .select({ email: users.email, id: users.id })
       .from(users)
       .where(eq(users.username, normalizedUsername))
       .limit(1);
@@ -41,11 +46,11 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({
-      email: user.email,
       exists: true,
+      hasPassword: await hasPasswordSignIn(user.id),
     } satisfies ResolveUsernameResponseData);
   } catch (error) {
-    console.error('Error resolving username to email:', error);
+    console.error('Error resolving username:', error);
     return NextResponse.json({ error: 'Internal server error', exists: false }, { status: 500 });
   }
 }

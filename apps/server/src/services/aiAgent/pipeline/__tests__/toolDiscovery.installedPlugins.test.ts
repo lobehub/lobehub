@@ -205,7 +205,7 @@ describe('Agent first-turn tool payload', () => {
         toolIds: [
           ...capabilities,
           'lobe-attachments',
-          'lobe-agent-account',
+          'builtin-agent-mail',
           'lobe-browser',
           'lobe-knowledge-base',
           'lobe-mcp-events',

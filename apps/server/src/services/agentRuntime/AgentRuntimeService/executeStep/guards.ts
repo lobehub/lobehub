@@ -3,6 +3,7 @@ import debug from 'debug';
 
 import { type AgentExecutionParams, type AgentExecutionResult } from '../../types';
 import { STEP_LOCK_RETRY_MAX_ATTEMPTS } from '../constants';
+import { isRunOwnerBanned } from '../ownerBanGate';
 import { isShareRunRevoked } from '../shareRunGate';
 import { loadTerminalDurableStatus } from '../terminalStatus';
 import type { AgentRuntimeServiceContext } from '../types';
@@ -25,9 +26,11 @@ export type StepGuardsDeps = Pick<
   | 'handleSubAgentTimeout'
   | 'queueService'
   | 'recordInterventionLifecycleCompletion'
+  | 'serverDB'
   | 'shouldReplayPendingInterventionLifecycle'
   | 'traceRecorder'
   | 'tryResumeParentFromAsyncTool'
+  | 'userId'
 >;
 
 /**
@@ -441,6 +444,13 @@ export async function skipUnrunnableStep(
     )
   ) {
     return deps.buildShareAbortResult(operationId, agentState);
+  }
+
+  // A ban only rejects new requests; a run created before it would otherwise
+  // keep calling the model and running tools as the banned account until it
+  // ends. Re-check the owner on every step so the ban stops it here.
+  if (await isRunOwnerBanned(deps.serverDB, deps.userId, operationId, stepIndex)) {
+    return deps.buildShareAbortResult(operationId, agentState, 'owner-banned');
   }
 
   return undefined;

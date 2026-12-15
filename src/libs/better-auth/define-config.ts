@@ -25,6 +25,7 @@ import { createExistingUserSignUpNotifier } from '@/libs/better-auth/existing-us
 import { changeEmailUniqueness } from '@/libs/better-auth/plugins/change-email-uniqueness';
 import { deferredSessionRefresh } from '@/libs/better-auth/plugins/deferred-session-refresh';
 import { emailWhitelist } from '@/libs/better-auth/plugins/email-whitelist';
+import { usernameSignIn } from '@/libs/better-auth/plugins/username-sign-in';
 import { sessionOptions } from '@/libs/better-auth/session-options';
 import { initBetterAuthSSOProviders, resolveSSOProviderId } from '@/libs/better-auth/sso';
 import {
@@ -115,7 +116,14 @@ const resolveCookieDomain = (cookieDomain?: string): string | undefined => {
 const MAGIC_LINK_EXPIRES_IN = 900;
 // OTP expiration time (in seconds) - 5 minutes for mobile OTP verification
 const OTP_EXPIRES_IN = 300;
-const enableMagicLink = authEnv.AUTH_ENABLE_MAGIC_LINK;
+/**
+ * `AUTH_DISABLE_EMAIL_PASSWORD` makes SSO the only way in. Email OTP and magic link each
+ * sign in, and create, an account from nothing more than a code or link sent to an inbox, so
+ * they are email sign-in methods too and are turned off with it. The sign-in page already
+ * hides the email form in that mode; this keeps their endpoints from staying reachable.
+ */
+const enableEmailSignIn = !authEnv.AUTH_DISABLE_EMAIL_PASSWORD;
+const enableMagicLink = enableEmailSignIn && authEnv.AUTH_ENABLE_MAGIC_LINK;
 const enabledSSOProviders = parseSSOProviders(authEnv.AUTH_SSO_PROVIDERS);
 /**
  * Providers whose sign-ins may join an existing account by email even when the provider does
@@ -129,6 +137,31 @@ const trustedSSOProviders = resolveTrustedSSOProviders(
 );
 
 const { socialProviders, genericOAuthProviders } = initBetterAuthSSOProviders();
+
+const createEmailOTPPlugin = () =>
+  emailOTP({
+    expiresIn: OTP_EXPIRES_IN,
+    otpLength: 6,
+    allowedAttempts: 3,
+    // Don't automatically send OTP on sign up - let mobile client manually trigger it
+    sendVerificationOnSignUp: false,
+    async sendVerificationOTP({ email, otp }) {
+      const emailService = new EmailService();
+
+      // For all OTP types, use the same template
+      // userName is optional and will be null since we don't have user context here
+      const template = getVerificationOTPEmailTemplate({
+        expiresInSeconds: OTP_EXPIRES_IN,
+        otp,
+        userName: null,
+      });
+
+      await emailService.sendMail({
+        to: email,
+        ...template,
+      });
+    },
+  });
 
 interface CustomBetterAuthOptions {
   /**
@@ -331,36 +364,16 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
       },
     },
     plugins: [
+      // Resolve a username typed on the sign-in page before any other plugin reads the email
+      usernameSignIn(),
       ...customOptions.plugins,
       deferredSessionRefresh(),
       changeEmailUniqueness(),
       emailWhitelist(),
       expo(),
       admin(),
-      // Email OTP plugin for mobile verification
-      emailOTP({
-        expiresIn: OTP_EXPIRES_IN,
-        otpLength: 6,
-        allowedAttempts: 3,
-        // Don't automatically send OTP on sign up - let mobile client manually trigger it
-        sendVerificationOnSignUp: false,
-        async sendVerificationOTP({ email, otp }) {
-          const emailService = new EmailService();
-
-          // For all OTP types, use the same template
-          // userName is optional and will be null since we don't have user context here
-          const template = getVerificationOTPEmailTemplate({
-            expiresInSeconds: OTP_EXPIRES_IN,
-            otp,
-            userName: null,
-          });
-
-          await emailService.sendMail({
-            to: email,
-            ...template,
-          });
-        },
-      }),
+      // Email OTP for mobile email verification and sign-in; an email sign-in method, so off in SSO-only mode
+      ...(enableEmailSignIn ? [createEmailOTPPlugin()] : []),
       passkey({
         // Surfaced by the browser/OS passkey prompt ("Create a passkey for …"),
         // so a hardcoded value leaks the upstream brand into native UI that no

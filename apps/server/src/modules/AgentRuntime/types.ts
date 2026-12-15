@@ -87,9 +87,13 @@ export interface IAgentStateManager {
   getExecutionHistory: (operationId: string, limit?: number) => Promise<any[]>;
 
   /**
-   * Get operation metadata
+   * Get operation metadata. A failed read resolves `null` like a missing
+   * operation unless `throwOnError` is set, which rethrows the read error.
    */
-  getOperationMetadata: (operationId: string) => Promise<AgentOperationMetadata | null>;
+  getOperationMetadata: (
+    operationId: string,
+    options?: { throwOnError?: boolean },
+  ) => Promise<AgentOperationMetadata | null>;
 
   /**
    * The Follow-up behavior the client flagged its queued messages with, or

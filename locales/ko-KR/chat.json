@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "실행 #{{seq}} · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "답변을 기다리는 중",
   "taskList.scheduled.state.awaitingHuman.hint": "이 작업에 대한 질문에 답변할 때까지 실행이 건너뛰어집니다",
-  "taskList.scheduled.state.awaitingReview": "검토 대기 중",
   "taskList.scheduled.state.awaitingReview.hint": "작업을 열어 최신 결과를 검토하세요",
   "taskList.scheduled.state.nextRunUnknown": "일정을 읽을 수 없음",
   "taskList.scheduled.state.overrun": "{{duration}} 동안 실행 중이며 아직 완료되지 않음",

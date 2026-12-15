@@ -47,6 +47,8 @@ vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
 vi.mock('@/server/services/connector/oauth', () => ({
   discoverConnectorAuthorizationServerMetadata: mockDiscover,
   exchangeConnectorCode: mockExchange,
+  isSameAuthorizationServer: (a: string, b: string) =>
+    a.replace(/\/+$/, '') === b.replace(/\/+$/, ''),
   toClientInformation: (oidc: { clientId: string; clientSecret?: string }) => ({
     client_id: oidc.clientId,
     client_secret: oidc.clientSecret,
@@ -470,6 +472,45 @@ describe('connector OAuth callback', () => {
           tokenEndpointAuthMethod: 'client_secret_post',
         }),
       }),
+    );
+  });
+
+  it('restarts a flow begun against an authorization server other than the saved one', async () => {
+    mockFindById.mockResolvedValue({
+      id: 'c1',
+      mcpServerUrl: 'https://mcp.example.com',
+      oidcConfig: {
+        clientId: 'cid',
+        clientSecret: 'secret',
+        issuer: 'https://other-as',
+        redirectUri: 'https://app.example.com/oauth/connector/callback',
+      },
+    });
+
+    const body = await (await GET(makeReq())).text();
+
+    expect(body).toContain('>connector_config_changed</p>');
+    expect(mockDiscover).not.toHaveBeenCalled();
+    expect(mockExchange).not.toHaveBeenCalled();
+  });
+
+  it('exchanges the code with the saved authorization server', async () => {
+    mockFindById.mockResolvedValue({
+      id: 'c1',
+      mcpServerUrl: 'https://mcp.example.com',
+      oidcConfig: {
+        clientId: 'cid',
+        clientSecret: 'secret',
+        issuer: 'https://as/',
+        redirectUri: 'https://app.example.com/oauth/connector/callback',
+      },
+    });
+
+    const body = await (await GET(makeReq())).text();
+
+    expect(body).toContain('"success":true');
+    expect(mockExchange).toHaveBeenCalledWith(
+      expect.objectContaining({ authorizationServerUrl: 'https://as' }),
     );
   });
 

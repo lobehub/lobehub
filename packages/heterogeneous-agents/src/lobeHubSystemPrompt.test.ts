@@ -65,6 +65,12 @@ describe('buildHeterogeneousSystemPrompt', () => {
   it('sends nothing to an agent that runs on its own system prompt alone', () => {
     expect(buildHeterogeneousSystemPrompt('codex', { systemRole: 'Answer.' })).toBeUndefined();
   });
+
+  it('keeps only the identity and the role when the built-in tools are off', () => {
+    expect(
+      buildHeterogeneousSystemPrompt('claude-code', { builtinTools: 'none', systemRole: 'Role' }),
+    ).toBe(`${lobeHubIdentityPrompt}\n\nRole`);
+  });
 });
 
 describe('shareVisitorContextPrompt', () => {

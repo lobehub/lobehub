@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   assertSsrfSafeUrl,
   isSSRFBlockedError,
+  LINK_LOCAL_IP_ADDRESS_LIST,
   SSRFBlockedError,
   ssrfSafeAgent,
   ssrfSafeFetch,
@@ -669,6 +670,42 @@ describe('assertSsrfSafeUrl', () => {
     it('respects a per-call allowPrivateIPAddress override', async () => {
       await expect(
         assertSsrfSafeUrl('http://192.168.1.1/', { allowPrivateIPAddress: true }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('LINK_LOCAL_IP_ADDRESS_LIST with private addresses allowed', () => {
+    const policy = {
+      allowPrivateIPAddress: true,
+      denyIPAddressList: [...LINK_LOCAL_IP_ADDRESS_LIST],
+    };
+
+    it.each([
+      'http://169.254.169.254/',
+      'http://[::ffff:169.254.169.254]/',
+      'http://[fe80::1]/',
+      'http://[64:ff9b::a9fe:a9fe]/',
+      'http://[64:ff9b:1::a9fe:a9fe]/',
+    ])('rejects %s', async (url) => {
+      await expect(assertSsrfSafeUrl(url, policy)).rejects.toThrow(/denyIPAddressList/);
+    });
+
+    it.each([
+      // private addresses stay reachable
+      'http://10.0.0.1/',
+      'http://127.0.0.1/',
+      // a public IPv4 host reached through DNS64 on the well-known NAT64 prefix (93.184.215.14)
+      'http://[64:ff9b::5db8:d70e]/',
+    ])('allows %s', async (url) => {
+      await expect(assertSsrfSafeUrl(url, policy)).resolves.toBeUndefined();
+    });
+
+    it('still lets an allow-listed link-local address through', async () => {
+      await expect(
+        assertSsrfSafeUrl('http://169.254.169.254/', {
+          ...policy,
+          allowIPAddressList: ['169.254.169.254'],
+        }),
       ).resolves.toBeUndefined();
     });
   });

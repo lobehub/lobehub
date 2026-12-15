@@ -15,6 +15,7 @@ import {
 } from '@lobechat/agent-runtime';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { isSkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { getToolCredentialKeys } from '@lobechat/mecha';
 import { SpanStatusCode } from '@lobechat/observability-otel/api';
 import {
   buildExecuteToolAttributes,
@@ -203,6 +204,7 @@ export class ServerToolTransport implements ToolTransport {
           topicId: this.ctx.topicId ?? context.state.origin.topicId,
           identifier: chatToolPayload.identifier,
           apiName: chatToolPayload.apiName,
+          credentialKeys: getToolCredentialKeys(chatToolPayload),
           expectedDeviceId: resolveRunActiveDeviceId(context.state),
           expectedBinding: context.state.binding?.executionBinding,
           grantedToolIds,

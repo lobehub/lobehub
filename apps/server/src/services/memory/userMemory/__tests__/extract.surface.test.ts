@@ -15,7 +15,6 @@ const privateConfig: MemoryExtractionPrivateConfig = {
     layers: {
       activity: 'layer-act',
       context: 'layer-ctx',
-      experience: 'layer-exp',
       identity: 'layer-id',
       preference: 'layer-pref',
     },

@@ -58,7 +58,6 @@ const {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
   userPersonaDocumentHistories,
@@ -176,13 +175,6 @@ const CATEGORIES = [
     patch: { narrative: 'Hijacked' },
     table: userMemoriesActivities,
   },
-  {
-    body: { situation: 'Flaky CI on Fridays', summary: 'Pin the runner image', title: 'CI lesson' },
-    category: 'experiences',
-    field: 'situation',
-    patch: { situation: 'Hijacked' },
-    table: userMemoriesExperiences,
-  },
 ] as const;
 
 type Category = (typeof CATEGORIES)[number];
@@ -214,7 +206,6 @@ beforeEach(async () => {
   for (const table of [
     userMemoriesActivities,
     userMemoriesContexts,
-    userMemoriesExperiences,
     userMemoriesIdentities,
     userMemoriesPreferences,
     userMemories,
@@ -301,11 +292,6 @@ describe('POST /memories/{category}', () => {
       'activities',
       { narrative: 'Met the design team about onboarding', summary: 'Design sync', title: 'Sync' },
       'narrative',
-    ],
-    [
-      'experiences',
-      { situation: 'Flaky CI on Fridays', summary: 'Pin the runner image', title: 'CI lesson' },
-      'situation',
     ],
   ])('writes a %s entry and reads it back', async (category, body, field) => {
     const res = await call(`/memories/${category}`, { body, key: KEYS.write });

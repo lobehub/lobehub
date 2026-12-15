@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "Uruchomienie #{{seq}} · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "Czeka na Twoją odpowiedź",
   "taskList.scheduled.state.awaitingHuman.hint": "Uruchomienia są pomijane, dopóki nie odpowiesz na pytanie w tym zadaniu",
-  "taskList.scheduled.state.awaitingReview": "Oczekuje na przegląd",
   "taskList.scheduled.state.awaitingReview.hint": "Otwórz zadanie, aby przejrzeć jego najnowszy wynik",
   "taskList.scheduled.state.nextRunUnknown": "Nie można odczytać harmonogramu",
   "taskList.scheduled.state.overrun": "Działa od {{duration}}, nieukończone",

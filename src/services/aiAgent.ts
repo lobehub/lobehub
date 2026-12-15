@@ -410,7 +410,9 @@ class AiAgentService {
   }
 
   /** `removed: false` means the follow-up already left the queue to be delivered. */
-  async removeQueuedFollowUp(params: QueuedFollowUpSurface & { id: string }) {
+  async removeQueuedFollowUp(
+    params: QueuedFollowUpSurface & { cancelDelivery?: boolean; id: string },
+  ) {
     return await lambdaClient.agentSteerQueue.remove.mutate(params);
   }
 

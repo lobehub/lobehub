@@ -176,6 +176,20 @@ describe('site review access', () => {
     expect(await resolveProjectReviewRole(db, strangerId, project)).toBeNull();
   });
 
+  it('gives nobody but the creator a role on a private project', async () => {
+    await db.update(projects).set({ visibility: 'private' }).where(eq(projects.id, projectId));
+    const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
+    await add(teammateId, 'admin');
+
+    expect(await resolveProjectReviewRole(db, ownerId, project)).toBe('admin');
+    expect(await resolveProjectReviewRole(db, teammateId, project)).toBeNull();
+    expect(await resolveProjectReviewRole(db, viewerId, project)).toBeNull();
+    await notFound(teammateId);
+    expect(await resolveAcceptanceCommentAccess(db, ownerId, siteAcceptanceId)).toMatchObject({
+      canComment: true,
+    });
+  });
+
   it('opens a project delivery filed outside the workspace to whoever may discuss it', async () => {
     const [acceptance] = await db
       .insert(acceptances)

@@ -206,13 +206,12 @@ describe('searchUserMemoryProjector', () => {
       pluginState,
     } as Partial<UIChatMessage>);
 
-  it('reduces the five buckets to the one number the chip shows', () => {
+  it('reduces the buckets to the one number the chip shows', () => {
     const [projected] = projectToolViewModels(
       [
         memoryMessage({
           activities: [{ content: 'x'.repeat(400) }, { content: 'y' }],
           contexts: [{ content: 'z' }],
-          experiences: [],
           identities: [{ content: 'a' }],
           preferences: [],
         }),

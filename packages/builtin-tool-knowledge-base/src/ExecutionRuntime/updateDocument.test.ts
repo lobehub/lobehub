@@ -209,8 +209,21 @@ describe('KnowledgeBaseExecutionRuntime.updateDocument', () => {
     const self = await runtime.updateDocument({ documentId: 'docs_a', parentId: 'docs_a' });
 
     expect(crossKb.success).toBe(false);
-    expect(crossKb.content).toContain('must be a folder or document in the same knowledge base');
+    expect(crossKb.content).toContain('must be a folder in the same knowledge base');
     expect(self.success).toBe(false);
+    expect(documentService.updateDocument).not.toHaveBeenCalled();
+  });
+
+  it('refuses a document as the parent, since library documents only live in folders', async () => {
+    const { documentService, runtime } = setup({
+      docs_a: kbDoc,
+      docs_b: { fileType: 'custom/document', id: 'docs_b', knowledgeBaseId: 'kb_1' },
+    });
+
+    const result = await runtime.updateDocument({ documentId: 'docs_a', parentId: 'docs_b' });
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('is a document, not a folder');
     expect(documentService.updateDocument).not.toHaveBeenCalled();
   });
 
@@ -219,7 +232,7 @@ describe('KnowledgeBaseExecutionRuntime.updateDocument', () => {
     const { documentService, runtime } = setup({
       docs_a: kbDoc,
       docs_leaf: {
-        fileType: 'custom/document',
+        fileType: 'custom/folder',
         id: 'docs_leaf',
         knowledgeBaseId: 'kb_1',
         parentId: 'docs_section',

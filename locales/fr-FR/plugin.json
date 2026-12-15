@@ -756,7 +756,6 @@
   "builtins.lobe-user-memory.apiName.updateIdentityMemory": "Mettre à jour la mémoire d'identité",
   "builtins.lobe-user-memory.inspector.noResults": "Aucun résultat",
   "builtins.lobe-user-memory.render.contexts": "Contextes",
-  "builtins.lobe-user-memory.render.experiences": "Expériences",
   "builtins.lobe-user-memory.render.preferences": "Préférences",
   "builtins.lobe-user-memory.title": "Mémoire",
   "builtins.lobe-video-generation.apiName.generateVideo": "Générer une vidéo",

@@ -292,6 +292,8 @@ export function bindGatewayClientHandlers(
             agentType: request.agentType,
             assistantMessageId: request.assistantMessageId,
             args: request.args,
+            builtinTools: request.builtinTools,
+            callerTools: request.callerTools,
             claudeAccountRouting: request.claudeAccountRouting,
             claudeCodeEntrypoint: request.claudeCodeEntrypoint,
             codexAccountRouting: request.codexAccountRouting,

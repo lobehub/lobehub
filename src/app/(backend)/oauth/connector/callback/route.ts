@@ -18,6 +18,7 @@ import { resolveLinkIdentity } from '@/server/services/connector/identity';
 import {
   discoverConnectorAuthorizationServerMetadata,
   exchangeConnectorCode,
+  isSameAuthorizationServer,
   toClientInformation,
 } from '@/server/services/connector/oauth';
 import { canFinishConnectorOAuth } from '@/server/services/connector/oauthCallbackAccess';
@@ -197,6 +198,12 @@ const connectorOAuthCallback = async (req: NextRequest) => {
     const oidc = connector.oidcConfig;
     if (!oidc?.clientId) {
       return renderFailure('connector_missing_client');
+    }
+
+    // The stored client belongs to the authorization server saved with it. A
+    // flow started against another server (the config changed since) restarts.
+    if (oidc.issuer && !isSameAuthorizationServer(oidc.issuer, payload.authorizationServerUrl)) {
+      return renderFailure('connector_config_changed');
     }
 
     const metadata = await discoverConnectorAuthorizationServerMetadata(

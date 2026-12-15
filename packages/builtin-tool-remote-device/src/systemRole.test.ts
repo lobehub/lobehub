@@ -25,6 +25,25 @@ describe('generateSystemPrompt', () => {
     expect(prompt).toContain('<device id="c1" name="cloud-host" os="linux" kind="cloud" />');
     expect(prompt).not.toContain('offline-desktop');
     expect(prompt).not.toContain('No devices are currently online');
+    expect(prompt).toContain('<managed_cloud_device_environment>');
+    expect(prompt).toContain('~/.local/share/fonts/');
+    expect(prompt).toContain('fc-cache -f');
+    expect(prompt).toContain('agent-browser');
+  });
+
+  it('omits managed cloud device environment guidance when no managed device is present', () => {
+    const desktopPrompt = generateSystemPrompt([
+      {
+        deviceId: 'd1',
+        hostname: 'my-mac',
+        lastSeen: '2026-01-01T00:00:00.000Z',
+        online: true,
+        platform: 'darwin',
+      },
+    ]);
+
+    expect(desktopPrompt).not.toContain('<managed_cloud_device_environment>');
+    expect(generateSystemPrompt([])).not.toContain('<managed_cloud_device_environment>');
   });
 
   it("labels the user's own devices and colleagues' public devices by owner", () => {

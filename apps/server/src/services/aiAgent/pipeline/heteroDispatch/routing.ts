@@ -1,4 +1,5 @@
 import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
+import { HETERO_CALLER_TOOLS_RUNTIME } from '@lobechat/types';
 import pMap from 'p-map';
 
 import { scheduleAccountPoolRun, withoutClosedAccountPool } from '@/business/server/accountPool';
@@ -74,6 +75,8 @@ export const resolveHeteroRouting = async (
     Partial<Pick<ExecRunContext, 'deviceAccessReason' | 'topicId'>>,
   input: Pick<
     HeteroDispatchInput,
+    | 'builtinTools'
+    | 'callerTools'
     | 'canManageAgent'
     | 'effectiveRequestedDeviceId'
     | 'heteroType'
@@ -171,6 +174,9 @@ export const resolveHeteroRouting = async (
               ? (await deps.topicModel.findById(topicId))?.metadata?.boundDeviceId
               : undefined) ??
             undefined,
+          ...((input.callerTools?.length || input.builtinTools === 'none') && {
+            requiredRuntimes: [HETERO_CALLER_TOOLS_RUNTIME],
+          }),
           shared: !!shareGate,
         })
       : undefined;
@@ -218,7 +224,12 @@ export const resolveHeteroRouting = async (
     requestedDeviceId,
     // A share visitor's run never falls back to the cloud sandbox: it would
     // hold the creator's credentials in a box the visitor's prompt controls.
-    sandboxExecutionAvailable: !shareGate && supportsCloudHeterogeneousSandbox(heteroType),
+    // Nor does a run with caller tools: the sandbox runner cannot mount them.
+    sandboxExecutionAvailable:
+      !shareGate &&
+      !input.callerTools?.length &&
+      input.builtinTools !== 'none' &&
+      supportsCloudHeterogeneousSandbox(heteroType),
     trigger: requestTrigger,
     wakeableDeviceIds: wakeableCliDevices.map((device) => device.deviceId),
   };

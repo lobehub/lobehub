@@ -29,6 +29,7 @@ import {
 } from '../../types';
 import { STEP_LOCK_TTL_SECONDS } from '../constants';
 import { StepOwnershipLostError } from '../executionErrors';
+import { isRunOwnerBanned } from '../ownerBanGate';
 import { isShareRunRevoked } from '../shareRunGate';
 import type { AgentRuntimeServiceContext } from '../types';
 import { createStepLockOwner } from '../utils';
@@ -257,9 +258,13 @@ export async function executeStep(
         const init = await timer.time('init', () =>
           runPendingInit(
             {
+              abortOwnerBannedRun: (state) =>
+                deps.buildShareAbortResult(operationId, state, 'owner-banned'),
               abortShareRun: (state) => deps.buildShareAbortResult(operationId, state),
               agentOperationModel: deps.agentOperationModel,
               coordinator: deps.coordinator,
+              isOwnerBanned: () =>
+                isRunOwnerBanned(deps.serverDB, deps.userId, operationId, stepIndex),
               isShareRunRevoked: (state) =>
                 isShareRunRevoked(
                   deps.delegate.verifyShareRunStillAuthorized,

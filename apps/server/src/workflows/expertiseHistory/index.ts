@@ -30,7 +30,7 @@ export class ExpertiseHistoryWorkflow {
               db,
               payload.userId,
               payload.workspaceId,
-            ).ingestHistory(payload.agentId);
+            ).ingestHistory(payload.agentId, { topicIds: payload.topicIds });
           } catch (error) {
             log('Local historical ingestion failed error=%O', error);
           }

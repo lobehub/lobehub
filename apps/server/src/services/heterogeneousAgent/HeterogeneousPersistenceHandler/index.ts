@@ -444,7 +444,11 @@ export class HeterogeneousPersistenceHandler {
           return;
         }
       }
-      await this.deps.topicModel.updateMetadata(topicId, { heteroSessionId: sessionId });
+      // The run's own session replaces whatever a machine move left to restore.
+      await this.deps.topicModel.updateMetadata(topicId, {
+        heteroSessionCarryover: undefined,
+        heteroSessionId: sessionId,
+      });
       log('persisted sessionId topic=%s sessionId=%s', topicId, sessionId);
     } catch (err) {
       log('persistSessionId failed topic=%s thread=%s err=%O', topicId, threadId, err);

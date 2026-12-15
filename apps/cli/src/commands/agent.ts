@@ -8,7 +8,7 @@ import { getTrpcClient } from '../api/client';
 import { colorStatus, readOperationStatus } from '../utils/agentRunOutcome';
 import { confirm, outputJson, printTable, truncate } from '../utils/format';
 import { log } from '../utils/logger';
-import { registerAgentAccountCommand, registerAgentInboxCommand } from './agent/account';
+import { registerAgentAccountCommand, registerAgentEmailCommand } from './agent/account';
 import { registerAgentConnectCommand } from './agent/connect';
 import { registerAgentExecCommand } from './agent/exec';
 import { registerAgentMoveCommands } from './agent/move';
@@ -64,7 +64,7 @@ export function registerAgentCommand(program: Command) {
   const agent = program.command('agent').description('Manage agents');
   registerAgentSpaceFsCommand(agent);
   registerAgentAccountCommand(agent);
-  registerAgentInboxCommand(agent);
+  registerAgentEmailCommand(agent);
 
   // ── list ──────────────────────────────────────────────
 

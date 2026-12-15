@@ -1,10 +1,11 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { type NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
-import { account } from '@/database/schemas/betterAuth';
 import { users } from '@/database/schemas/user';
 import { serverDB } from '@/database/server';
+
+import { hasPasswordSignIn } from '../_utils/hasPasswordSignIn';
 
 export interface CheckUserResponseData {
   exists: boolean;
@@ -14,7 +15,7 @@ export interface CheckUserResponseData {
 /**
  * Check if a user exists by email
  * @param req - POST request with { email: string }
- * @returns { exists: boolean, emailVerified?: boolean }
+ * @returns { exists: boolean, hasPassword?: boolean }
  */
 export async function POST(req: NextRequest) {
   try {
@@ -27,10 +28,7 @@ export async function POST(req: NextRequest) {
 
     // Query database for user with this email
     const [user] = await serverDB
-      .select({
-        emailVerified: users.emailVerified,
-        id: users.id,
-      })
+      .select({ id: users.id })
       .from(users)
       .where(eq(users.email, email.toLowerCase().trim()))
       .limit(1);
@@ -39,21 +37,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ exists: false });
     }
 
-    const accounts = await serverDB
-      .select({
-        password: account.password,
-        providerId: account.providerId,
-      })
-      .from(account)
-      .where(and(eq(account.userId, user.id)));
-    const hasPassword = accounts.some(
-      (a) =>
-        a.providerId === 'credential' && typeof a.password === 'string' && a.password.length > 0,
-    );
-
     return NextResponse.json({
       exists: true,
-      hasPassword,
+      hasPassword: await hasPasswordSignIn(user.id),
     } satisfies CheckUserResponseData);
   } catch (error) {
     console.error('Error checking user existence:', error);

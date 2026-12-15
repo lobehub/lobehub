@@ -117,3 +117,126 @@ describe('personaUpdateHandler run guard', () => {
     expect(mocks.composeWriting).not.toHaveBeenCalled();
   });
 });
+
+describe('personaUpdateHandler persona writer failures', () => {
+  const planRefusal = {
+    _responseBody: { plan: 'free', tier: 'pro' },
+    error: {
+      message: 'Model "gpt-6.3-astra" is available on paid plans only (model tier: pro).',
+    },
+    errorType: 403,
+    message: 'Model "gpt-6.3-astra" is available on paid plans only (model tier: pro).',
+    provider: 'lobehub',
+  };
+
+  const stepResultOf = (context: ReturnType<typeof makeContext>, stepName: string) => {
+    const index = context.run.mock.calls.findIndex(([name]) => name === stepName);
+    return context.run.mock.results[index]?.value;
+  };
+
+  const makeContext = (userIds: string[]) => ({
+    requestPayload: { userIds },
+    run: createStepRunner(),
+    workflowRunId: 'wfr_persona',
+  });
+
+  beforeEach(() => {
+    mocks.buildUserPersonaJobInput.mockReset();
+    mocks.checkGuard.mockReset();
+    mocks.composeWriting.mockReset();
+    mocks.ensureWorkflowStarted.mockReset();
+    mocks.getServerDB.mockReset();
+    mocks.isHourlyMemoryExtractionCancellationRequested.mockReset();
+    mocks.buildUserPersonaJobInput.mockResolvedValue({ memoryIds: [] });
+    mocks.checkGuard.mockResolvedValue({ result: true });
+    mocks.ensureWorkflowStarted.mockResolvedValue({ started: true });
+    mocks.getServerDB.mockResolvedValue({});
+    mocks.isHourlyMemoryExtractionCancellationRequested.mockResolvedValue(false);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('writes the persona of every user on the normal path', async () => {
+    mocks.composeWriting.mockImplementation(async ({ userId }: { userId: string }) => ({
+      diff: { id: `diff-${userId}` },
+      document: { id: `doc-${userId}`, version: 2 },
+    }));
+    const context = makeContext(['user-1', 'user-2']);
+
+    await expect(personaUpdateHandler(context as never)).resolves.toEqual({
+      message: 'User persona processed via workflow.',
+      processedUsers: 2,
+    });
+    await expect(
+      stepResultOf(context, 'memory:pipelines:persona:update-writing:users:user-2'),
+    ).resolves.toEqual({
+      diffId: 'diff-user-2',
+      documentId: 'doc-user-2',
+      userId: 'user-2',
+      version: 2,
+    });
+  });
+
+  it('skips a user whose plan cannot use the persona writer model instead of failing the step', async () => {
+    mocks.composeWriting.mockImplementation(async ({ userId }: { userId: string }) => {
+      if (userId === 'free-user') throw planRefusal;
+      return { document: { id: `doc-${userId}`, version: 1 } };
+    });
+    const context = makeContext(['free-user', 'paid-user']);
+
+    // Resolves (HTTP 200) rather than throwing (HTTP 500 → QStash retry).
+    await expect(personaUpdateHandler(context as never)).resolves.toEqual({
+      message: 'User persona processed via workflow.',
+      processedUsers: 1,
+      skippedUsers: 1,
+    });
+    // The refused step completes with a skip result, so Upstash records it and never retries it.
+    await expect(
+      stepResultOf(context, 'memory:pipelines:persona:update-writing:users:free-user'),
+    ).resolves.toEqual({
+      reason: 'lobehub: Model "gpt-6.3-astra" is available on paid plans only (model tier: pro).',
+      skipped: true,
+      userId: 'free-user',
+    });
+    expect(mocks.composeWriting).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['FreePlanLimit'],
+    ['InsufficientBudgetForModel'],
+    ['LobeHubModelDeprecated'],
+    ['SubscriptionPlanLimit'],
+  ])('also skips on the %s refusal', async (errorType) => {
+    mocks.composeWriting.mockRejectedValue({ errorType, provider: 'lobehub' });
+
+    await expect(personaUpdateHandler(makeContext(['user-1']) as never)).resolves.toEqual({
+      message: 'User persona processed via workflow.',
+      processedUsers: 0,
+      skippedUsers: 1,
+    });
+  });
+
+  it.each([
+    ['a usage-security block', { _responseBody: { reason: 'risk' }, errorType: 403 }],
+    [
+      'the subscription-only gate',
+      { errorType: 403, message: 'Model "x" needs a Plus, Pro or Max subscription.' },
+    ],
+  ])('also skips on an explained 403: %s', async (_label, error) => {
+    mocks.composeWriting.mockRejectedValue({ provider: 'lobehub', ...error });
+
+    await expect(personaUpdateHandler(makeContext(['user-1']) as never)).resolves.toMatchObject({
+      processedUsers: 0,
+      skippedUsers: 1,
+    });
+  });
+
+  it.each([
+    ['a bare 403 without the gate explanation', { errorType: 403, provider: 'lobehub' }],
+    ['an upstream 5xx', { errorType: 'ProviderBizError', provider: 'lobehub', status: 502 }],
+    ['a timeout', new Error('The operation was aborted due to timeout')],
+  ])('keeps %s retryable by failing the step', async (_label, error) => {
+    mocks.composeWriting.mockRejectedValue(error);
+
+    await expect(personaUpdateHandler(makeContext(['user-1']) as never)).rejects.toBe(error);
+  });
+});

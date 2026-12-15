@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "クラウドサンドボックス",
   "settingAgent.devicePolicy.noPublicDevice": "このエージェントに固定する前にワークスペースデバイスを公開してください。",
   "settingAgent.devicePolicy.privateDeviceFixed": "固定された環境では、公開ワークスペースデバイスのみ使用できます",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "プライベートデバイスはプライベートエージェント専用です — 他のメンバーはアクセスできません",
   "settingAgent.devicePolicy.selectTarget": "環境を選択",
   "settingAgent.devicePolicy.title": "実行デバイス",
   "settingAgent.driver.brings.harness": "モデル、ツール、指示はあなたが選択します。",
