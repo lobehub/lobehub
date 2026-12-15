@@ -13,7 +13,8 @@ export interface StandaloneOptions {
   host: string;
   keepAliveTimeoutMs: number;
   port: number;
-  shutdownTimeoutMs: number;
+  /** Unset: no bound of its own, as under the Kubernetes lifecycle, whose watchdog bounds it. */
+  shutdownTimeoutMs?: number;
 }
 
 const parseInteger = (value: string | undefined, fallback: number) => {
@@ -26,7 +27,8 @@ export const resolveStandaloneOptions = (
   env: Record<string, string | undefined> = process.env,
 ): StandaloneOptions => ({
   host: env.HONO_HOST || (env.NODE_ENV === 'production' ? '0.0.0.0' : 'localhost'),
-  keepAliveTimeoutMs: parseInteger(env.HONO_KEEP_ALIVE_TIMEOUT_MS, 65_000),
+  // The name the Next standalone server read; production sets it above the ALB's idle timeout.
+  keepAliveTimeoutMs: parseInteger(env.KEEP_ALIVE_TIMEOUT, 65_000),
   port: parseInteger(env.HONO_PORT ?? env.PORT, DEFAULT_PORT),
   shutdownTimeoutMs: parseInteger(env.HONO_SHUTDOWN_TIMEOUT_MS, 10_000),
 });
@@ -136,7 +138,10 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
 
   const close = () => {
     closing ??= new Promise<ShutdownResult>((resolve) => {
-      const timer = setTimeout(() => resolve('timeout'), options.shutdownTimeoutMs);
+      const timer =
+        options.shutdownTimeoutMs === undefined
+          ? undefined
+          : setTimeout(() => resolve('timeout'), options.shutdownTimeoutMs);
       server.close(() => {
         void drainAfterTasks().then(() => {
           clearTimeout(timer);

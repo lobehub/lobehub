@@ -4,9 +4,13 @@ import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { afterResponse as after, requestScope } from '../utils/requestScope';
-import { createStandaloneServer, resolveStandaloneOptions } from './standaloneServer';
+import {
+  createStandaloneServer,
+  resolveStandaloneOptions,
+  type StandaloneOptions,
+} from './standaloneServer';
 
-const baseOptions = {
+const baseOptions: StandaloneOptions = {
   host: '127.0.0.1',
   keepAliveTimeoutMs: 65_000,
   port: 0,
@@ -14,7 +18,7 @@ const baseOptions = {
 };
 const servers: Array<{ close: () => Promise<unknown> }> = [];
 
-const start = async (app: Hono, overrides: Partial<typeof baseOptions> = {}) => {
+const start = async (app: Hono, overrides: Partial<StandaloneOptions> = {}) => {
   const instance = createStandaloneServer(app, { ...baseOptions, ...overrides });
   await instance.listen();
   servers.push(instance);
@@ -41,14 +45,16 @@ describe('resolveStandaloneOptions', () => {
       port: 3011,
       shutdownTimeoutMs: 10_000,
     });
+    // KEEP_ALIVE_TIMEOUT is the name the Next standalone server read and production still sets
+    // (above the ALB's 1800 s idle timeout).
     expect(
       resolveStandaloneOptions({
-        HONO_KEEP_ALIVE_TIMEOUT_MS: '120000',
         HONO_PORT: '4000',
         HONO_SHUTDOWN_TIMEOUT_MS: 'nope',
+        KEEP_ALIVE_TIMEOUT: '1830000',
         PORT: '5000',
       }),
-    ).toMatchObject({ keepAliveTimeoutMs: 120_000, port: 4000, shutdownTimeoutMs: 10_000 });
+    ).toMatchObject({ keepAliveTimeoutMs: 1_830_000, port: 4000, shutdownTimeoutMs: 10_000 });
   });
 });
 
@@ -108,14 +114,38 @@ describe('createStandaloneServer', () => {
   });
 
   it('close() gives up after the shutdown timeout', async () => {
+    const stuck = Promise.withResolvers<void>();
     const app = new Hono().use('*', requestScope()).get('/stuck', (c) => {
-      after(new Promise<void>(() => {}));
+      after(stuck.promise);
       return c.text('queued');
     });
     const { close, url } = await start(app, { shutdownTimeoutMs: 100 });
     await fetch(`${url}/stuck`);
 
     await expect(close()).resolves.toBe('timeout');
+    // Pending after() work is process-wide; left pending, it would hold every later drain.
+    stuck.resolve();
+  });
+
+  // Under the Kubernetes lifecycle its watchdog (SHUTDOWN_TIMEOUT_MS) is the only bound.
+  it('close() without a shutdown timeout of its own waits for after() work however long', async () => {
+    const work = Promise.withResolvers<void>();
+    const app = new Hono().use('*', requestScope()).get('/work', (c) => {
+      after(work.promise);
+      return c.text('queued');
+    });
+    const { close, url } = await start(app, { shutdownTimeoutMs: undefined });
+    await fetch(`${url}/work`);
+
+    let result: string | undefined;
+    const closing = close().then((r) => (result = r));
+    // A real wait, as in the test above: the server and fetch run on real sockets, which fake
+    // timers would stall. Any timer the server arms would fire well within it.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(result).toBeUndefined();
+
+    work.resolve();
+    await expect(closing).resolves.toBe('closed');
   });
 
   it('survives a response body that errors after the headers are sent', async () => {

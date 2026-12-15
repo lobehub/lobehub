@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import type { Hono } from 'hono';
 
 import type { KubernetesLifecycle, LifecycleOptions } from './lifecycle/lifecycle';
-import { DEFAULT_SHUTDOWN_TIMEOUT_MS, startKubernetesLifecycle } from './lifecycle/lifecycle';
+import { startKubernetesLifecycle } from './lifecycle/lifecycle';
 import { waitForEventLoopIdle, warmUpRoutes } from './lifecycle/warmup';
 import { createStandaloneServer, resolveStandaloneOptions } from './standaloneServer';
 
@@ -44,8 +44,9 @@ export const startStandalone = async (
   const standaloneGlobal = globalThis as HonoStandaloneGlobal;
   const withLifecycle = isLifecycleEnabled(env);
   const options = resolveStandaloneOptions(env);
-  // The lifecycle watchdog bounds the shutdown; the server's own timeout must not cut it shorter.
-  if (withLifecycle) options.shutdownTimeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS;
+  // The lifecycle watchdog (SHUTDOWN_TIMEOUT_MS) bounds the shutdown; a timeout of the server's
+  // own would cut it shorter.
+  if (withLifecycle) delete options.shutdownTimeoutMs;
   const { close, listen, server } = createStandaloneServer(app, options);
 
   await closePreviousServer(standaloneGlobal.__lobeHonoStandaloneServer);

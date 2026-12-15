@@ -39,7 +39,7 @@ const { lifecycle, server } = await startStandalone(app, {
   env: {
     DEPLOY_PLATFORM: 'test',
     HONO_HOST: '127.0.0.1',
-    HONO_KEEP_ALIVE_TIMEOUT_MS: '60000',
+    KEEP_ALIVE_TIMEOUT: '60000',
     HONO_PORT: '0',
     NODE_ENV: 'production',
   },
