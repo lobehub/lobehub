@@ -82,3 +82,9 @@ export const DEFAULT_VERIFY_PROVIDER = 'zhipu';
  */
 export const DEFAULT_VERIFY_PLAN_MODEL = 'deepseek-flash';
 export const DEFAULT_VERIFY_PLAN_PROVIDER = 'deepseek';
+
+/** Optional model-specific cache policy. Prices are relative to uncached input. */
+export const getModelCacheEconomics = (
+  _provider: string,
+  _model: string,
+): { readPrice: number; ttlMs: number; writePrice: number } | undefined => undefined;

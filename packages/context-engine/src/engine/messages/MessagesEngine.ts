@@ -684,9 +684,9 @@ export class MessagesEngine {
       // prefix survives; savings land at the operation boundary where the
       // cache is cold anyway. Same pipeline position constraints as
       // ActivationResultTrimProcessor above. Cache economics (TTL, read/write
-      // prices) follow the active provider.
+      // prices) follow the active provider and model.
       new StaleToolResultTrimProcessor({
-        economics: cacheEconomicsForProvider(provider),
+        economics: cacheEconomicsForProvider(provider, model),
         enabled: enableStaleToolResultTrim !== false,
       }),
       // Placeholder variables processing — MUST run AFTER all flatten / role

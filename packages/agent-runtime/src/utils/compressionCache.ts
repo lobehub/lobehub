@@ -63,7 +63,7 @@ export const resolveCompressionCacheSignal = ({
   pendingAssistantId?: string;
   provider?: string;
 }): CompressionCacheSignal => {
-  const fallbackTtlMs = cacheEconomicsForProvider(provider).ttlMs;
+  const fallbackTtlMs = cacheEconomicsForProvider(provider, model).ttlMs;
   const lastAssistant = messages.findLast(
     (message) =>
       REQUEST_ROLES.has(message?.role ?? '') &&

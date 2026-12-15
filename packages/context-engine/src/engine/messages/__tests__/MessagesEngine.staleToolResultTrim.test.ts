@@ -1,9 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { UIChatMessage } from '@/types/index';
 
 import { MessagesEngine } from '../MessagesEngine';
 import type { MessagesEngineParams } from '../types';
+
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getModelCacheEconomics: (provider: string, model: string) =>
+    provider === 'example' && model === 'economy'
+      ? { readPrice: 0.01, ttlMs: 30 * 60_000, writePrice: 1 }
+      : undefined,
+}));
 
 /**
  * The `enableStaleToolResultTrim` engine param gates the
@@ -103,5 +111,63 @@ describe('MessagesEngine — stale tool result trimming switch', () => {
     const payload = payloadText(result.messages);
     expect(payload).toContain(READ_CONTENT);
     expect(payload).not.toContain('superseded by a later write');
+  });
+});
+
+describe('MessagesEngine — model cache economics', () => {
+  // Replacing an early read invalidates the cached suffix, including the live answer.
+  const followUp = async (
+    provider: string,
+    model: string,
+    gapMinutes: number,
+    liveChars = 100_000,
+  ) => {
+    const previous = Date.parse('2026-09-20T08:00:00Z');
+    const messages = [
+      ...supersededReadMessages(),
+      { content: 'a'.repeat(liveChars), createdAt: previous, id: 'answer', role: 'assistant' },
+      { content: 'Next', createdAt: previous + gapMinutes * 60_000, id: 'next', role: 'user' },
+    ] as UIChatMessage[];
+
+    return new MessagesEngine(createParams({ messages, model, provider })).process();
+  };
+
+  it('keeps a warm prefix when the rewrite costs more than the saved reads', async () => {
+    const result = await followUp('example', 'economy', 10);
+
+    expect(result.metadata.staleToolResultTrim).toMatchObject({
+      cacheWarm: true,
+      skippedReason: 'warm-cache',
+    });
+    expect(payloadText(result.messages)).toContain(READ_CONTENT);
+  });
+
+  it.each([
+    ['example', 'gpt-4'],
+    ['other-provider', 'economy'],
+  ])('preserves the existing policy for %s/%s', async (provider, model) => {
+    const result = await followUp(provider, model, 2);
+
+    expect(payloadText(result.messages)).toContain('superseded by a later write');
+  });
+
+  it('still trims history once the cache is cold', async () => {
+    const result = await followUp('example', 'economy', 31);
+
+    expect(result.metadata.staleToolResultTrim).toMatchObject({
+      cacheWarm: false,
+      trimmedMessages: 1,
+    });
+    expect(payloadText(result.messages)).not.toContain(READ_CONTENT);
+  });
+
+  it('still trims on a warm cache when little live content needs rewriting', async () => {
+    const result = await followUp('example', 'economy', 2, 5000);
+
+    expect(result.metadata.staleToolResultTrim).toMatchObject({
+      cacheWarm: true,
+      trimmedMessages: 1,
+    });
+    expect(payloadText(result.messages)).not.toContain(READ_CONTENT);
   });
 });

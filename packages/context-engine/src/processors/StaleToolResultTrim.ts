@@ -1,3 +1,4 @@
+import * as business from '@lobechat/business-const';
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
@@ -295,9 +296,20 @@ const PROVIDER_CACHE_ECONOMICS: Record<string, CacheEconomics> = {
   },
 };
 
-/** Cache economics for a provider id; falls back to Anthropic's (most conservative TTL). */
-export const cacheEconomicsForProvider = (provider?: string): CacheEconomics =>
-  PROVIDER_CACHE_ECONOMICS[provider ?? ''] ?? ANTHROPIC_CACHE_ECONOMICS;
+// Distributions can update the engine before adding the optional policy export.
+const resolveModelPolicy = (source: typeof business) => {
+  if ('getModelCacheEconomics' in source && typeof source.getModelCacheEconomics === 'function') {
+    return source.getModelCacheEconomics;
+  }
+};
+const getModelCacheEconomics = resolveModelPolicy(business);
+
+/** Resolve model overrides before the provider policy and the default fallback. */
+export const cacheEconomicsForProvider = (provider?: string, model?: string): CacheEconomics => {
+  const override = provider && model ? getModelCacheEconomics?.(provider, model) : undefined;
+
+  return override ?? PROVIDER_CACHE_ECONOMICS[provider ?? ''] ?? ANTHROPIC_CACHE_ECONOMICS;
+};
 
 const READ_APIS = new Set(['readFile']);
 const WRITE_APIS = new Set(['writeFile', 'editFile']);
@@ -400,9 +412,7 @@ const readCoverageOf = (
   }
 
   return {
-    end: parseArguments(plugin?.arguments)?.fullContent
-      ? Number.POSITIVE_INFINITY
-      : 200,
+    end: parseArguments(plugin?.arguments)?.fullContent ? Number.POSITIVE_INFINITY : 200,
     start: 0,
     truncated,
   };
@@ -1035,10 +1045,7 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       const coverage = readCoverageOf(message, plugin, identifier);
       const covered = (readWindowsByPath.get(key) ?? []).some(
         (w) =>
-          !w.truncated &&
-          w.index > index &&
-          w.start <= coverage.start &&
-          w.end >= coverage.end,
+          !w.truncated && w.index > index && w.start <= coverage.start && w.end >= coverage.end,
       );
       if (covered) {
         return {
