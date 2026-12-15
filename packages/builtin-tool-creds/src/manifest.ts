@@ -10,6 +10,37 @@ export const CredsManifest: BuiltinToolManifest = {
   api: [
     {
       description:
+        'Check whether a saved environment credential can be used on the selected managed cloud computer. Reads only metadata and returns a reference for approval. Use this alone for availability questions.',
+      name: CredsApiName.checkDeviceCredential,
+      parameters: {
+        additionalProperties: false,
+        properties: { key: { type: 'string' } },
+        required: ['key'],
+        type: 'object',
+      },
+    },
+    {
+      description:
+        'Allow commands in this run to use one credential on the selected managed cloud computer. Pass the exact reference from checkDeviceCredential. The user is asked to approve unless their approval settings already allow it. Approval does not run a command.',
+      // `required`, not `always`: the grant follows the user's approval mode, so
+      // an auto-approve run is not parked on a card. The server tool decides which
+      // unattended runs it covers; being let through by the gate is not enough.
+      humanIntervention: 'required',
+      name: CredsApiName.authorizeDeviceCredential,
+      parameters: {
+        additionalProperties: false,
+        properties: {
+          credentialId: { type: 'integer' },
+          deviceId: { type: 'string' },
+          key: { type: 'string' },
+          workspaceId: { type: ['string', 'null'] },
+        },
+        required: ['credentialId', 'deviceId', 'key', 'workspaceId'],
+        type: 'object',
+      },
+    },
+    {
+      description:
         'Connect a Composio integration service via OAuth. Use this to authorize access to third-party services managed by the Composio platform (e.g., Gmail, Google Calendar, Slack). Check the available Composio services in the credentials context before calling this.',
       name: CredsApiName.connectComposioService,
       parameters: {
@@ -109,7 +140,7 @@ export const CredsManifest: BuiltinToolManifest = {
   meta: {
     avatar: '🔐',
     description:
-      'Manage user credentials for authentication, environment variable injection, and API verification. Use this tool when tasks require API keys, OAuth tokens, or secrets - such as calling third-party APIs, authenticating with external services, or injecting credentials into sandbox environments.',
+      'Activate first to connect a third-party account, manage API keys or tokens, or run code that needs secrets. Collect secrets securely through this tool. Never ask users to paste them into chat.',
     title: 'Credentials',
   },
   systemRole: systemPrompt,

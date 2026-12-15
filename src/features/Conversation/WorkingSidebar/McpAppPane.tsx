@@ -22,6 +22,8 @@ export const McpAppPane = ({ id, scope }: { id: string; scope: string }) => {
       location={'fullscreen'}
       messageId={message.id}
       preferred={mcpApp.preferredModelDisplayMode}
+      relayDeviceId={mcpApp.relayDeviceId}
+      relayWorkspaceId={mcpApp.relayWorkspaceId}
       resourceUri={mcpApp.resourceUri}
       result={{ content, state: unwrapMcpToolState(state) }}
       scope={scope}
@@ -35,6 +37,7 @@ export const McpAppPane = ({ id, scope }: { id: string; scope: string }) => {
           if (!host) throw new Error('No writable conversation');
           await host.sendMessage(params);
         },
+        topicId: message.topicId ?? undefined,
       }}
       onThisDevice={!!mcpApp.deviceId}
     />

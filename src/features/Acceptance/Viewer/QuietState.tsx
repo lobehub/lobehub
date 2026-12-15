@@ -7,6 +7,8 @@ import * as stylex from '@stylexjs/stylex';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const styles = stylex.create({
   root: {
     display: 'flex',
@@ -56,7 +58,7 @@ const QuietState = ({
 }: QuietStateProps) => (
   <div {...stylex.props(styles.root, xstyle)}>
     <span {...stylex.props(styles.icon, styles[tone])}>
-      <Icon icon={icon} size={24} />
+      <Icon icon={icon} size={ICON_SIZE.xxl} />
     </span>
     <div {...stylex.props(styles.title)}>{title}</div>
     {description && <p {...stylex.props(styles.description)}>{description}</p>}

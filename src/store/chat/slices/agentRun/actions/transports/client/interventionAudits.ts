@@ -1,7 +1,8 @@
+import { ACTIVATE_TOOLS_AUDIT, activateToolsAudit } from '@lobechat/builtin-tool-activator';
 import {
-  AGENT_ACCOUNT_OUTBOUND_AUDIT,
-  agentAccountOutboundAudit,
-} from '@lobechat/builtin-tool-agent-account';
+  AGENT_EMAIL_OUTBOUND_AUDIT,
+  agentEmailOutboundAudit,
+} from '@lobechat/builtin-tool-agent-email';
 import { CLOUD_SANDBOX_DELETE_AUDIT, deleteFilesAudit } from '@lobechat/builtin-tool-cloud-sandbox';
 import { createDryRunAudit, DASHBOARD_DRY_RUN_AUDIT } from '@lobechat/builtin-tool-dashboard';
 import { createPathScopeAudit } from '@lobechat/builtin-tool-local-system';
@@ -21,7 +22,8 @@ export const clientInterventionAudits = {
     loadGrants: () => getUserStoreState().settings.tool?.widgetDryRunGrants,
     loadVersion: (widgetId, versionId) => dashboardService.getVersion(widgetId, versionId),
   }),
-  [AGENT_ACCOUNT_OUTBOUND_AUDIT]: agentAccountOutboundAudit,
+  [ACTIVATE_TOOLS_AUDIT]: activateToolsAudit,
+  [AGENT_EMAIL_OUTBOUND_AUDIT]: agentEmailOutboundAudit,
   // Without it a client-driven run falls back to the manifest's `never` and
   // a permanent delete would run unasked.
   [CLOUD_SANDBOX_DELETE_AUDIT]: deleteFilesAudit,

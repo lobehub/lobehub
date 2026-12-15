@@ -5,6 +5,7 @@ import { t } from 'i18next';
 import { produce } from 'immer';
 
 import { topicService } from '@/services/topic';
+import { queuedMessagesFlagOf } from '@/store/chat/slices/agentRun/actions/lifecycle/queuedFollowUpMode';
 import { type ChatStore } from '@/store/chat/store';
 import { type MessageMapKeyInput } from '@/store/chat/utils/messageMapKey';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -1044,6 +1045,7 @@ export class OperationActionsImpl {
         QueuedMessage,
         | 'heldBehindOperationId'
         | 'localSteer'
+        | 'localSteerWithdrawable'
         | 'serverDelivering'
         | 'serverDelivery'
         | 'serverRequest'
@@ -1062,6 +1064,8 @@ export class OperationActionsImpl {
   };
 
   removeQueuedMessage = (contextKey: string, messageId: string): void => {
+    const flag = () => queuedMessagesFlagOf(this.#get().queuedMessages[contextKey]);
+    const flagBefore = flag();
     this.#set(
       produce((state: ChatStore) => {
         const queue = state.queuedMessages[contextKey];
@@ -1074,8 +1078,12 @@ export class OperationActionsImpl {
     );
 
     // The last message only this client holds is gone: let the run finish its
-    // turn normally.
-    if (!this.#get().queuedMessages[contextKey]?.some(isClientHeldQueuedMessage))
+    // turn normally. A new head sent the other way (Cmd/Ctrl+Enter) changes
+    // whether the run hands its turn back.
+    if (
+      !this.#get().queuedMessages[contextKey]?.some(isClientHeldQueuedMessage) ||
+      flag() !== flagBefore
+    )
       this.#get().internal_syncQueuedMessagesFlag(contextKey);
   };
 

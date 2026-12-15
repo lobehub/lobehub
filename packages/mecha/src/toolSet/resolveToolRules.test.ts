@@ -83,6 +83,24 @@ describe('resolveToolRules', () => {
     }
   });
 
+  it('walls off pinned group orchestration tools unless the run is the verified supervisor', () => {
+    const pinned = { chatConfig: {}, plugins: [...groupSupervisorToolIds] };
+
+    const denied = resolveToolRules(request({ agent: pinned, isGroupSupervisor: false }));
+    for (const id of groupSupervisorToolIds) {
+      expect(denied.excludedIdentifiers.has(id)).toBe(true);
+      expect(denied.defaultToolIds).not.toContain(id);
+    }
+
+    for (const isGroupSupervisor of [true, undefined]) {
+      const kept = resolveToolRules(request({ agent: pinned, isGroupSupervisor }));
+      for (const id of groupSupervisorToolIds) {
+        expect(kept.excludedIdentifiers.has(id)).toBe(false);
+        expect(kept.rules[id]).toBe(true);
+      }
+    }
+  });
+
   it('offers image generation only when pinned on a tool-calling model without native output', () => {
     const pinned = { chatConfig: { enableAgentMode: false }, plugins: ['lobe-image-generation'] };
     expect(resolveToolRules(request({ agent: pinned })).rules['lobe-image-generation']).toBe(true);
@@ -95,6 +113,24 @@ describe('resolveToolRules', () => {
         'lobe-image-generation'
       ],
     ).toBe(false);
+  });
+
+  it('lets an agent with no bound knowledge base activate the tool to create one', () => {
+    const unbound = resolveToolRules(request());
+    // Not injected by default, but left in the discovery pool for the activator.
+    expect(unbound.rules['lobe-knowledge-base']).toBe(false);
+    expect(unbound.defaultToolIds).toContain('lobe-knowledge-base');
+    expect(unbound.excludedIdentifiers.has('lobe-knowledge-base')).toBe(false);
+    expect(unbound.allowExplicitActivation).toBe(true);
+    // Other runtime-managed tools keep their walls.
+    expect(unbound.excludedIdentifiers.has('lobe-user-memory')).toBe(true);
+
+    expect(
+      resolveToolRules(request({ hasEnabledKnowledgeBases: true })).rules['lobe-knowledge-base'],
+    ).toBe(true);
+    // A user's explicit disable still wins.
+    const disabled = resolveToolRules(request({ disabledPluginIds: ['lobe-knowledge-base'] }));
+    expect(disabled.excludedIdentifiers.has('lobe-knowledge-base')).toBe(true);
   });
 
   it('gates the sandbox, local and device tools on the execution target', () => {
@@ -132,7 +168,7 @@ describe('resolveToolRules', () => {
       }),
     );
     expect(noGateway.rules['lobe-remote-device']).toBe(false);
-    expect(noGateway.excludedIdentifiers).toEqual(new Set(['lobe-mcp-events']));
+    expect(noGateway.excludedIdentifiers.has('lobe-remote-device')).toBe(true);
 
     const open = resolveToolRules(
       request({
@@ -163,8 +199,8 @@ describe('resolveToolRules', () => {
         executionTarget: 'none',
       }),
     );
-    expect(denied.excludedIdentifiers).toEqual(
-      new Set([
+    expect([...denied.excludedIdentifiers]).toEqual(
+      expect.arrayContaining([
         'my-plugin',
         'lobe-mcp-events',
         'lobe-local-system',

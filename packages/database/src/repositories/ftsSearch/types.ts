@@ -124,6 +124,8 @@ export interface FtsSearchKnowledgeBaseResult extends FtsSearchBaseResult {
 export interface FtsSearchTaskResult extends FtsSearchBaseResult {
   /** Assignee agent, when the task is agent-assigned. */
   agentId: string | null;
+  /** Set when the task runs on a schedule or heartbeat. */
+  automationMode: string | null;
   identifier: string;
   status: string;
   type: 'task';
@@ -231,7 +233,8 @@ export interface FtsSearchTimeRange {
 
 export interface FtsSearchBackendFilters {
   agentId?: string;
-  documentKind?: 'folder' | 'knowledgeBaseDocument' | 'page';
+  documentKind?: 'fileContent' | 'folder' | 'knowledgeBaseDocument' | 'page';
+  excludeFileDerived?: boolean;
   excludeKnowledgeBaseIds?: string[];
   excludeVirtual?: boolean;
   knowledgeBaseIds?: string[];

@@ -171,6 +171,7 @@ export const registerWorkFromIntent = async ({
         deleteDocumentWork: (params) => workModel.deleteDocumentWork(params),
         deleteTaskWork: (params) => workModel.deleteTaskWork(params),
         handleSkillToolResult: (params) => workModel.handleSkillToolResult(params),
+        registerArtboard: (params) => workModel.registerArtboard(params),
         registerCanvas: (params) => workModel.registerCanvas(params),
         registerDocument: (params) => workModel.registerDocument(params),
         registerTask: (params) => workModel.registerTask(params),
@@ -352,6 +353,9 @@ export const buildServerVirtualSubAgentRunner = (
       const result = (await execVirtualSubAgent({
         agentId: targetAgentId ?? agentId,
         background,
+        // The child works for the same IM sender as its parent, so it keeps the
+        // parent's bot conversation context (device policy, message tools).
+        botContext: state.principal?.actor?.bot,
         chatConfig: subAgentChatConfig,
         deviceId: targetAgentId ? undefined : parentDeviceId,
         ...(parentEval && { eval: parentEval }),
@@ -603,6 +607,8 @@ export const buildServerAgentMemberRunner = (
             const result = await execGroupMember({
               agentId: member.agentId,
               anchorMessageId,
+              // Members act for the supervisor's IM sender, like a sub-agent.
+              botContext: state.principal?.actor?.bot,
               disableTools,
               expectedMembers,
               groupId,

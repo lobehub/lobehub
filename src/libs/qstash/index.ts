@@ -5,6 +5,7 @@ import { Client, type PublishRequest, type PublishResponse, Receiver } from '@up
 import { Client as WorkflowClient, type TriggerOptions } from '@upstash/workflow';
 import debug from 'debug';
 
+import { qstashEndpoint } from './endpoint';
 import { verifyInternalCallback } from './internalSignature';
 
 const log = debug('lobe-server:qstash');
@@ -144,6 +145,7 @@ export class OtelWorkflowClient extends WorkflowClient {
 export const qstashClient = new OtelQstashClient({
   headers,
   token: process.env.QSTASH_TOKEN!,
+  ...qstashEndpoint,
 });
 
 /**
@@ -153,6 +155,7 @@ export const qstashClient = new OtelQstashClient({
 export const workflowClient = new OtelWorkflowClient({
   headers,
   token: process.env.QSTASH_TOKEN!,
+  ...qstashEndpoint,
 });
 
 /**

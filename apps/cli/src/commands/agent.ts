@@ -8,7 +8,9 @@ import { getTrpcClient } from '../api/client';
 import { colorStatus, readOperationStatus } from '../utils/agentRunOutcome';
 import { confirm, outputJson, printTable, truncate } from '../utils/format';
 import { log } from '../utils/logger';
-import { registerAgentAccountCommand, registerAgentInboxCommand } from './agent/account';
+import { registerAgentAccountCommand, registerAgentEmailCommand } from './agent/account';
+import { registerAgentConnectCommand } from './agent/connect';
+import { registerAgentExecCommand } from './agent/exec';
 import { registerAgentMoveCommands } from './agent/move';
 import { resolveAgentId } from './agent/resolveAgentId';
 import { registerAgentRunCommand } from './agent/run';
@@ -62,7 +64,7 @@ export function registerAgentCommand(program: Command) {
   const agent = program.command('agent').description('Manage agents');
   registerAgentSpaceFsCommand(agent);
   registerAgentAccountCommand(agent);
-  registerAgentInboxCommand(agent);
+  registerAgentEmailCommand(agent);
 
   // ── list ──────────────────────────────────────────────
 
@@ -457,6 +459,10 @@ export function registerAgentCommand(program: Command) {
 
   registerAgentRunCommand(agent);
 
+  // ── exec ─────────────────────────────────────────────
+
+  registerAgentExecCommand(agent);
+
   // ── pin / unpin ─────────────────────────────────────
 
   agent
@@ -480,6 +486,10 @@ export function registerAgentCommand(program: Command) {
   // ── transfer / move-group ───────────────────────────
 
   registerAgentMoveCommands(agent);
+
+  // ── connect ─────────────────────────────────────────
+
+  registerAgentConnectCommand(agent);
 
   // ── kb-files ───────────────────────────────────────
 

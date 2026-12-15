@@ -16,6 +16,11 @@ const retryFailedAssistantStepMock = vi.fn();
 const navigateMock = vi.fn();
 let isInReasoningMock = false;
 let persistedFinishTypeMock: string | undefined;
+let compactMock = false;
+
+vi.mock('@/styles/density', () => ({
+  useDensity: () => ({ compact: compactMock }),
+}));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -165,6 +170,58 @@ describe('AssistantGroup ContentBlock', () => {
     navigateMock.mockClear();
     isInReasoningMock = false;
     persistedFinishTypeMock = undefined;
+    compactMock = false;
+  });
+
+  it('stacks compact reasoning and tool rows without an extra gap', () => {
+    compactMock = true;
+    const { container } = render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content=""
+        id="step-1"
+        reasoning={{ content: 'thinking' }}
+        tools={[{ id: 'call-1' } as any]}
+      />,
+    );
+
+    expect(
+      (container.firstElementChild as HTMLElement).style.getPropertyValue('--lobe-flex-gap'),
+    ).toBe('0px');
+  });
+
+  it('stacks compact step rows flush once the step persists its tool_use finish type', () => {
+    compactMock = true;
+    const { container } = render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content=""
+        id="step-1"
+        metadata={{ finishType: 'tool_use' }}
+        reasoning={{ content: 'thinking' }}
+        tools={[{ id: 'call-1' } as any]}
+      />,
+    );
+
+    expect(
+      (container.firstElementChild as HTMLElement).style.getPropertyValue('--lobe-flex-gap'),
+    ).toBe('0px');
+  });
+
+  it('keeps the compact gap between prose and tool rows', () => {
+    compactMock = true;
+    const { container } = render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content="Let me look that up"
+        id="step-1"
+        tools={[{ id: 'call-1' } as any]}
+      />,
+    );
+
+    expect(
+      (container.firstElementChild as HTMLElement).style.getPropertyValue('--lobe-flex-gap'),
+    ).toBe('4px');
   });
 
   it('names the finished task above a wake-up step', () => {
@@ -182,7 +239,7 @@ describe('AssistantGroup ContentBlock', () => {
       />,
     );
 
-    expect(screen.getByText('taskCompletion.title')).toBeInTheDocument();
+    expect(screen.getByText('taskCompletion.notice')).toBeInTheDocument();
 
     rerender(
       <ContentBlock
@@ -193,7 +250,7 @@ describe('AssistantGroup ContentBlock', () => {
       />,
     );
 
-    expect(screen.queryByText('taskCompletion.title')).not.toBeInTheDocument();
+    expect(screen.queryByText('taskCompletion.notice')).not.toBeInTheDocument();
   });
 
   it('reads the persisted finish reason when the grouped block projection is stale', () => {
@@ -402,5 +459,25 @@ describe('AssistantGroup ContentBlock', () => {
     // Content is preserved AND the error is surfaced, instead of being dropped.
     expect(screen.getByText('message content')).toBeInTheDocument();
     expect(screen.getByText('guide:claude-code:rate_limit')).toBeInTheDocument();
+  });
+
+  it('keeps reasoning streamed before an error that cut the turn short', () => {
+    render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content=""
+        id="block-1"
+        reasoning={{ content: 'Long reasoning before the step deadline' }}
+        error={
+          {
+            body: { provider: 'anthropic' },
+            message: 'LLM call stopped before the step invocation deadline',
+            type: 'LlmStepTimeout',
+          } as any
+        }
+      />,
+    );
+
+    expect(screen.getByText('reasoning')).toBeInTheDocument();
   });
 });

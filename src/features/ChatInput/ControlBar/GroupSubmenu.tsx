@@ -5,7 +5,6 @@ import * as stylex from '@stylexjs/stylex';
 import { memo, type ReactNode } from 'react';
 
 import OptionRow from './OptionRow';
-import SubmenuHeader from './SubmenuHeader';
 
 const styles = stylex.create({
   list: {
@@ -27,6 +26,8 @@ const SUBMENU_STYLES = {
 interface GroupSubmenuProps {
   /** One of the group's choices is the current one. */
   active?: boolean;
+  /** A ready-made mark beside the label, such as a promotion tag. */
+  badge?: ReactNode;
   /** The submenu's rows. */
   children: ReactNode;
   /** A status line under the label, such as how many machines are online. */
@@ -45,7 +46,7 @@ interface GroupSubmenuProps {
  * level never depends on hover alone.
  */
 const GroupSubmenu = memo<GroupSubmenuProps>(
-  ({ active, children, desc, hint, icon, label, testId }) => (
+  ({ active, badge, children, desc, hint, icon, label, testId }) => (
     <Popover
       arrow={false}
       closeDelay={150}
@@ -53,8 +54,7 @@ const GroupSubmenu = memo<GroupSubmenuProps>(
       styles={SUBMENU_STYLES}
       trigger={['hover', 'click']}
       content={
-        <Flexbox gap={2} style={{ maxWidth: 280, minWidth: 240 }}>
-          <SubmenuHeader title={label} />
+        <Flexbox gap={2} style={{ maxWidth: 280, minWidth: 220 }}>
           <div {...stylex.props(styles.list)}>{children}</div>
         </Flexbox>
       }
@@ -64,6 +64,7 @@ const GroupSubmenu = memo<GroupSubmenuProps>(
           arrow
           compact
           active={active}
+          badge={badge}
           desc={desc}
           hint={hint}
           icon={icon}

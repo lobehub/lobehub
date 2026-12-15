@@ -98,10 +98,10 @@ const AgentDocumentSidebarContent = memo(() => {
       padding={'8px 6px'}
     >
       <a className={styles.backLink} href={agentPath} onClick={handleBack}>
-        <Icon icon={ChevronLeftIcon} size={14} />
+        <Icon icon={ChevronLeftIcon} />
         {t('agentDocument.backToAgent', { name: agentTitle })}
       </a>
-      <ToggleLeftPanelButton />
+      <ToggleLeftPanelButton drawerOnly />
     </Flexbox>
   );
 

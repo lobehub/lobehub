@@ -89,4 +89,109 @@ describe('buildHeteroExecStdinPayload', () => {
       },
     ]);
   });
+
+  it('carries the permission mode in the envelope older lh releases unwrap', () => {
+    const payload = JSON.parse(
+      buildHeteroExecStdinPayload({ permissionMode: 'plan', prompt: 'hello' }),
+    );
+    expect(payload).toEqual({
+      content: [{ text: 'hello', type: 'text' }],
+      permissionMode: 'plan',
+    });
+  });
+
+  it('keeps the resume fallback beside the permission mode', () => {
+    const payload = JSON.parse(
+      buildHeteroExecStdinPayload({
+        permissionMode: 'default',
+        prompt: 'hello',
+        resumeFallbackSystemContext: 'history',
+      }),
+    );
+    expect(payload.permissionMode).toBe('default');
+    expect(payload.resumeFallback).toEqual(
+      expect.arrayContaining([expect.objectContaining({ text: 'hello', type: 'text' })]),
+    );
+  });
+
+  it('carries the Codex Plan switch in the envelope older lh releases unwrap', () => {
+    const payload = JSON.parse(
+      buildHeteroExecStdinPayload({ collaborationMode: 'default', prompt: 'hello' }),
+    );
+    expect(payload).toEqual({
+      collaborationMode: 'default',
+      content: [{ text: 'hello', type: 'text' }],
+    });
+  });
+
+  it('keeps the historical plain shape without a Plan switch', () => {
+    expect(buildHeteroExecStdinPayload({ prompt: 'hello' })).toBe(JSON.stringify('hello'));
+  });
+
+  it('carries the appended system prompt beside the turn, never inside it', () => {
+    const payload = JSON.parse(
+      buildHeteroExecStdinPayload({ prompt: 'hello', systemPrompt: 'Answer in Chinese.' }),
+    );
+    expect(payload).toEqual({
+      content: [{ text: 'hello', type: 'text' }],
+      systemPrompt: 'Answer in Chinese.',
+    });
+  });
+
+  it('carries caller tools and the builtin tool switch in the envelope', () => {
+    const callerTools = [
+      {
+        description: 'Run one CAD step.',
+        name: 'cad_step',
+        parameters: { properties: { op: { type: 'string' } }, required: ['op'], type: 'object' },
+      },
+    ];
+    expect(
+      JSON.parse(
+        buildHeteroExecStdinPayload({ builtinTools: 'none', callerTools, prompt: 'hello' }),
+      ),
+    ).toEqual({
+      builtinTools: 'none',
+      callerTools,
+      content: [{ text: 'hello', type: 'text' }],
+    });
+  });
+
+  it('keeps the historical plain shape with an empty caller tool list', () => {
+    expect(JSON.parse(buildHeteroExecStdinPayload({ callerTools: [], prompt: 'hello' }))).toBe(
+      'hello',
+    );
+  });
+
+  it('carries the permission denial switch in the envelope', () => {
+    expect(
+      JSON.parse(buildHeteroExecStdinPayload({ denyToolPermissions: true, prompt: 'hello' })),
+    ).toEqual({ content: [{ text: 'hello', type: 'text' }], denyToolPermissions: true });
+  });
+
+  it('gives no lh topic instructions to an agent without a shell', () => {
+    const payload = JSON.parse(
+      buildHeteroExecStdinPayload({
+        builtinTools: 'none',
+        isNewSession: false,
+        prompt: 'see <refer_topic id="t1" />',
+      }),
+    );
+
+    expect(JSON.stringify(payload.content)).not.toContain('lh topic view');
+  });
+
+  it('leaves out the lh guide when the agent has no shell to run lh with', () => {
+    const payload = JSON.parse(
+      buildHeteroExecStdinPayload({
+        builtinTools: 'none',
+        isNewSession: true,
+        prompt: 'hello',
+        resumeFallbackSystemContext: 'history',
+      }),
+    );
+
+    expect(JSON.stringify(payload.content)).not.toContain('LobeHub CLI');
+    expect(JSON.stringify(payload.resumeFallback)).not.toContain('LobeHub CLI');
+  });
 });

@@ -10,6 +10,7 @@ import {
 } from '../../utils/agentConnectors';
 import { ConnectorModel } from '../connector';
 import { connectorAgentConfigScope } from '../connectorScope';
+import { ConnectorToolModel } from '../connectorTool';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 
@@ -244,6 +245,15 @@ describe('ConnectorModel agent-scoped resolution', () => {
       expect(byIdentifier.gmail).toBe('Agent Gmail');
       expect(byIdentifier.notion).toBe('Personal Notion');
     });
+
+    it('resolveToolSets skips the excluded identifiers', async () => {
+      await insertConnector({ agentId: agentA, identifier: 'gmail', name: 'Agent Gmail' });
+      await insertConnector({ identifier: 'notion', name: 'Personal Notion' });
+
+      const model = new ConnectorModel(serverDB, userId);
+      const optedOut = await model.resolveToolSets(agentA, undefined, undefined, ['gmail']);
+      expect(optedOut.map((r) => r.identifier)).toEqual(['notion']);
+    });
   });
 
   describe('queryByAgent', () => {
@@ -321,6 +331,27 @@ describe('ConnectorModel agent-scoped resolution', () => {
         .from(userConnectorTools)
         .where(eq(userConnectorTools.userConnectorId, source.id));
       expect(sourceTools).toHaveLength(1);
+    });
+
+    it('refreshes an agent copy independently and keeps missing permission rows out of later copies', async () => {
+      const source = await insertConnector({ identifier: 'fixture', name: 'Fixture' });
+      const tools = new ConnectorToolModel(serverDB, userId);
+      const model = new ConnectorModel(serverDB, userId);
+      await tools.upsertMany(source.id, [
+        { toolName: 'old', crudType: 'read', defaultPermission: 'needs_approval' },
+      ]);
+      const copy = await model.copyToAgent(source.id, agentA);
+      await tools.replaceCatalog(source.id, []);
+      expect((await tools.queryByConnector(copy!.id)).map((tool) => tool.toolName)).toEqual([
+        'old',
+      ]);
+      const laterCopy = await model.copyToAgent(source.id, agentB);
+      expect(await tools.queryByConnector(laterCopy!.id)).toEqual([]);
+      await tools.replaceCatalog(copy!.id, [{ toolName: 'new', crudType: 'read' }]);
+      expect((await tools.queryByConnector(copy!.id)).map((tool) => tool.toolName)).toEqual([
+        'new',
+      ]);
+      expect(await tools.queryByConnector(source.id)).toEqual([]);
     });
 
     it('drops a mount lock from the copied metadata', async () => {

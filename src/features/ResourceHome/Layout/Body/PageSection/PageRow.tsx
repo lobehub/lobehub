@@ -5,6 +5,7 @@ import { FileTextIcon, GlobeIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import Actions from '@/features/Pages/PageLayout/Body/List/Item/Actions';
 import { useDropdownMenu } from '@/features/Pages/PageLayout/Body/List/Item/useDropdownMenu';
@@ -57,7 +58,7 @@ const PageRow = memo<PageRowProps>(({ depth, doc, isOpen, onOpen }) => {
         ) : (
           <Icon
             icon={isArtifactPage(doc) ? GlobeIcon : FileTextIcon}
-            size={{ size: 16, strokeWidth: 1.5 }}
+            size={{ size: ICON_SIZE.md, strokeWidth: 1.5 }}
           />
         )
       }

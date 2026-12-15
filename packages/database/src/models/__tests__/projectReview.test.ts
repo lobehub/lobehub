@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
+import { deleteTestUsers } from '../../core/testCleanup';
 import { ProjectRepository } from '../../repositories/project';
 import { projectMembers, projectSites, users, workspaceMembers, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
@@ -16,7 +17,7 @@ const createProject = () =>
   new ProjectRepository(serverDB, ownerId).create({ identifier: 'SITE', name: 'Fieldnotes' });
 
 beforeEach(async () => {
-  await serverDB.delete(users);
+  await deleteTestUsers(serverDB);
   await serverDB.insert(users).values([
     { email: 'owner@fieldnotes.app', id: ownerId },
     { email: 'alex@studio-north.co', id: guestId },
@@ -24,7 +25,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await serverDB.delete(users);
+  await deleteTestUsers(serverDB);
 });
 
 describe('ProjectSiteModel', () => {
@@ -163,6 +164,21 @@ describe('ProjectMemberModel', () => {
     await serverDB.delete(workspaceMembers).where(eq(workspaceMembers.workspaceId, workspaceId));
     await expect(members.add({ projectId, userId: guestId, role: 'member' })).resolves.toBeNull();
     expect(await serverDB.select().from(projectMembers)).toEqual([]);
+  });
+
+  it('flags a leftover override whose workspace membership is gone', async () => {
+    await members.add({ projectId, userId: guestId, role: 'admin' });
+    expect(await members.listWithDepartures(projectId)).toEqual([
+      expect.objectContaining({ left: false, userId: guestId }),
+    ]);
+    await serverDB
+      .update(workspaceMembers)
+      .set({ deletedAt: new Date() })
+      .where(eq(workspaceMembers.userId, guestId));
+    expect(await members.listWithDepartures(projectId)).toEqual([
+      expect.objectContaining({ left: true, userId: guestId }),
+    ]);
+    expect(await members.listByProject(projectId)).toEqual([]);
   });
 
   it('revokes project access on workspace departure and does not restore it on rejoin', async () => {

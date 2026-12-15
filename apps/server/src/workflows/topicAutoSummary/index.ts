@@ -3,6 +3,7 @@ import type { Client } from '@upstash/workflow';
 
 import { appEnv } from '@/envs/app';
 import { OtelWorkflowClient } from '@/libs/qstash';
+import { qstashEndpoint } from '@/libs/qstash/endpoint';
 
 import type { DispatchTopicAutoSummaryPayload, ExecuteTopicAutoSummaryPayload } from './types';
 
@@ -12,8 +13,11 @@ const EXECUTE_PATH = '/api/workflows/topic-auto-summary/execute';
 const getClient = (): Client => {
   const token = process.env.QSTASH_TOKEN;
   if (!token) throw new Error('QSTASH_TOKEN is required to trigger topic auto-summary workflows');
-  const config: ConstructorParameters<typeof Client>[0] = { token };
-  if (process.env.QSTASH_URL) (config as Record<string, unknown>).url = process.env.QSTASH_URL;
+  // NOTICE: `qstashEndpoint` keeps triggers on the same endpoint as the serve-side client.
+  const config: ConstructorParameters<typeof Client>[0] = {
+    token,
+    ...qstashEndpoint,
+  };
   return new OtelWorkflowClient(config);
 };
 

@@ -296,7 +296,7 @@ export const MobileEvidenceReview = memo<{ model: RejectReviewModel }>(({ model 
       </div>
       <div {...stylex.props(styles.footer)}>
         {drawing ? (
-          <Button type={'primary'} {...stylex.props(styles.footerButton)} onClick={toggleDraw}>
+          <Button variant={'primary'} {...stylex.props(styles.footerButton)} onClick={toggleDraw}>
             {t('acceptance.review.confirmRegions')}
           </Button>
         ) : (
@@ -309,7 +309,7 @@ export const MobileEvidenceReview = memo<{ model: RejectReviewModel }>(({ model 
             <Button
               disabled={!canSubmit}
               loading={loading}
-              type={'primary'}
+              variant={'primary'}
               {...stylex.props(styles.footerButton)}
               onClick={model.submitReject}
             >

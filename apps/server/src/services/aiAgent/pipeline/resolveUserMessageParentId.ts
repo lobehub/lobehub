@@ -1,5 +1,5 @@
 import type { Message } from '@lobechat/conversation-flow';
-import { parse } from '@lobechat/conversation-flow';
+import { parse, toMessageRowId } from '@lobechat/conversation-flow';
 import debug from 'debug';
 import pMap from 'p-map';
 
@@ -62,22 +62,6 @@ const isSpineCandidate = (message: ConversationMessage, threadId: string | null)
   if ((message.threadId ?? null) !== threadId) return false;
   const isSignal = !!message.metadata && 'signal' in message.metadata;
   return !isSignal || (message.tools?.length ?? 0) > 0;
-};
-
-/**
- * `MessageModel.query` folds message groups into synthetic rows whose id is the
- * group's, not a `messages` row, so it cannot be a `parentId`. Resolve them to the
- * real message the client treats as the tail (`findLastMessageIdRecursive`): the
- * last compare column, or the last compressed message.
- */
-const toMessageRowId = (message: ConversationMessage): string | undefined => {
-  if (message.role === 'compareGroup') {
-    return (message as { children?: { id: string }[] }).children?.at(-1)?.id;
-  }
-  if (message.role === 'compressedGroup') {
-    return (message as { lastMessageId?: string }).lastMessageId;
-  }
-  return message.id;
 };
 
 const isDescendantOrSelf = (

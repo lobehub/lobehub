@@ -90,11 +90,6 @@ export interface EdgeConfigData extends BusinessEdgeConfigData {
    * dev deployments point to the dev store, prod deployments point to the prod store, transparent to the LobeHub side.
    */
   billboards?: BillboardSnapshot;
-
-  /**
-   * Feature flags configuration
-   */
-  feature_flags?: Record<string, boolean | string[]>;
 }
 
 export type EdgeConfigKeys = keyof EdgeConfigData;

@@ -7,6 +7,7 @@ import { Beaker, Database, ImportIcon, Plus } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { openCreateBenchmarkModal } from '@/features/LobeBench/BenchmarkModal';
 import { pickRankedSet, rankContenders } from '@/features/LobeBench/benchmarkRanking';
 import { BenchmarkCard, ExperimentCard } from '@/features/LobeBench/DashboardCards';
@@ -33,6 +34,7 @@ import {
 } from '@/features/LobeBench/useLobeBench';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
+import { densityTokens } from '@/styles/density.stylex';
 
 const styles = stylex.create({
   container: {
@@ -49,10 +51,10 @@ const styles = stylex.create({
   sectionTitle: { margin: 0, fontSize: 18, fontWeight: 600 },
   datasetRow: {
     display: 'flex',
-    gap: 12,
+    gap: densityTokens['--lobe-density-content-gap'],
     alignItems: 'center',
     paddingBlock: 14,
-    paddingInline: 16,
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderWidth: 1,
     borderStyle: 'solid',
     borderColor: { 'default': cssVar.colorBorderSecondary, ':hover': cssVar.colorBorder },
@@ -144,7 +146,7 @@ const LobeBenchDashboard = memo(() => {
           <Button
             icon={ImportIcon}
             style={{ marginTop: 16 }}
-            type="primary"
+            variant="primary"
             onClick={() => importDataset()}
           >
             {t('dataset.import.title')}
@@ -163,7 +165,7 @@ const LobeBenchDashboard = memo(() => {
           </Text>
           <Text type={'secondary'}>{t('lobeBench.subtitle')}</Text>
         </Flexbox>
-        <Button icon={Plus} type={'primary'} onClick={createBenchmark}>
+        <Button icon={Plus} variant={'primary'} onClick={createBenchmark}>
           {t('lobeBench.overview.createBenchmark')}
         </Button>
       </Flexbox>
@@ -259,7 +261,7 @@ const LobeBenchDashboard = memo(() => {
                   to={`${LOBE_BENCH_PATH}/datasets/${dataset.id}`}
                 >
                   <div className={stylex.props(styles.datasetIcon).className}>
-                    <Database size={16} style={{ color: cssVar.colorTextSecondary }} />
+                    <Database size={ICON_SIZE.md} style={{ color: cssVar.colorTextSecondary }} />
                   </div>
                   <Flexbox gap={2} style={{ minWidth: 0 }}>
                     <Text ellipsis weight={500}>

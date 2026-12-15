@@ -9,6 +9,10 @@ interface MockOrgCredRow {
 }
 
 const {
+  mockCredsDelete,
+  mockCredsDeleteByKey,
+  mockCredsUpdate,
+  mockOnCredentialChanged,
   mockCredsInject,
   mockMarketSandboxProvider,
   mockResolveSandboxSessionConfig,
@@ -18,6 +22,10 @@ const {
   mockPersonalCredsPublish,
   mockPersonalCredsUnshare,
 } = vi.hoisted(() => ({
+  mockCredsDelete: vi.fn(async () => ({ success: true })),
+  mockCredsDeleteByKey: vi.fn(async () => ({ success: true })),
+  mockCredsUpdate: vi.fn(async (id: number) => ({ id })),
+  mockOnCredentialChanged: vi.fn(async () => {}),
   mockCredsInject: vi.fn(async () => ({ credentials: { env: {} }, success: true })),
   mockMarketSandboxProvider: vi.fn(function (this: any, options: any) {
     this.options = options;
@@ -35,6 +43,10 @@ const {
   mockPersonalCredsPublish: vi.fn(async (id: number) => ({ id, visibility: 'public' })),
   mockPersonalCredsShare: vi.fn(async (id: number) => ({ id, visibility: 'private' })),
   mockPersonalCredsUnshare: vi.fn(async (id: number) => ({ id, visibility: 'private' })),
+}));
+
+vi.mock('@/business/server/credentialVault', () => ({
+  onCredentialChanged: mockOnCredentialChanged,
 }));
 
 vi.mock('@/business/server/trpc-middlewares/rbacPermission', () => ({
@@ -73,16 +85,25 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
   }),
 }));
 
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: class {
+    getAgentToolPolicy = async () => ({ chatConfig: { disabledCredentialKeys: ['disabled'] } });
+  },
+}));
+
 vi.mock('@/server/services/market', () => ({
   MarketService: vi.fn(function () {
     return {
       market: {
         creds: {
+          delete: mockCredsDelete,
+          deleteByKey: mockCredsDeleteByKey,
           inject: mockCredsInject,
           list: mockPersonalCredsList,
           publish: mockPersonalCredsPublish,
           share: mockPersonalCredsShare,
           unshare: mockPersonalCredsUnshare,
+          update: mockCredsUpdate,
         },
         organizations: {
           creds: vi.fn(function () {
@@ -318,6 +339,20 @@ describe('credsRouter inject routes to the topic sandbox', () => {
     vi.clearAllMocks();
   });
 
+  it('refuses a mixed batch before contacting the sandbox or Market', async () => {
+    const { credsRouter } = await import('./creds');
+    const caller = credsRouter.createCaller({ userId: 'user-1' } as any);
+    await expect(
+      caller.inject({
+        agentId: 'agent-1',
+        keys: ['FOO', 'disabled'],
+        topicId: 'topic-1',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mockResolveSandboxSessionConfig).not.toHaveBeenCalled();
+    expect(mockCredsInject).not.toHaveBeenCalled();
+  });
+
   // Regression: this route forwarded only keys/sandbox/topicId/userId and
   // signed no storage claim, so the client-executor path always injected into
   // a throwaway sandbox, never the topic's persistent environment or drive.
@@ -332,7 +367,7 @@ describe('credsRouter inject routes to the topic sandbox', () => {
     const { credsRouter } = await import('./creds');
 
     const caller = credsRouter.createCaller({ userId: 'user-1' } as any);
-    await caller.inject({ keys: ['FOO'], topicId: 'topic-1', userId: 'someone-else' });
+    await caller.inject({ keys: ['FOO'], topicId: 'topic-1', userId: 'someone-else' } as any);
 
     expect(mockResolveSandboxSessionConfig).toHaveBeenCalledWith(
       expect.objectContaining({ topicId: 'topic-1', userId: 'user-1' }),
@@ -393,6 +428,19 @@ describe('credsRouter inject routes to the topic sandbox', () => {
     });
   });
 
+  it('requires a signed-in user and never injects for a userId sent in the request', async () => {
+    const { credsRouter } = await import('./creds');
+
+    const caller = credsRouter.createCaller({ userId: null } as any);
+    await expect(
+      caller.inject({ keys: ['FOO'], topicId: 'topic-1', userId: 'user-2' } as any),
+    ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+    expect(mockResolveSandboxSessionConfig).not.toHaveBeenCalled();
+    expect(mockCredsInject).not.toHaveBeenCalled();
+    expect(mockMarketSandboxProvider).not.toHaveBeenCalled();
+  });
+
   it('skips sandbox resolution when not injecting into a sandbox', async () => {
     const { credsRouter } = await import('./creds');
 
@@ -404,5 +452,76 @@ describe('credsRouter inject routes to the topic sandbox', () => {
       expect.objectContaining({ sandbox: false, sandboxMode: undefined }),
     );
     expect(mockMarketSandboxProvider).not.toHaveBeenCalled();
+  });
+
+  it('answers a topic on a retired drive with PRECONDITION_FAILED, not a 500', async () => {
+    const { SandboxExecutionBlockedError } = await import('@/server/services/sandbox/errors');
+    mockResolveSandboxSessionConfig.mockRejectedValue(
+      new SandboxExecutionBlockedError('This sandbox drive is no longer writable.'),
+    );
+    const { credsRouter } = await import('./creds');
+
+    const caller = credsRouter.createCaller({ userId: 'user-1' } as any);
+    await expect(caller.inject({ keys: ['FOO'], topicId: 'topic-1' })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      message: 'This sandbox drive is no longer writable.',
+    });
+    expect(mockCredsInject).not.toHaveBeenCalled();
+  });
+});
+
+describe('credsRouter reports a deleted or replaced credential to the deployment', () => {
+  const caller = async () => {
+    const { credsRouter } = await import('./creds');
+    return credsRouter.createCaller({
+      isWorkspaceMember: true,
+      userId: 'user-1',
+      workspaceId: 'workspace-1',
+    } as any);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('reports a deletion by id or by key', async () => {
+    await (await caller()).delete({ id: 7 });
+    expect(mockOnCredentialChanged).toHaveBeenLastCalledWith({
+      credentialId: 7,
+      reason: 'deleted',
+      userId: 'user-1',
+      workspaceId: 'workspace-1',
+    });
+
+    await (await caller()).deleteByKey({ key: 'GITHUB_TOKEN' });
+    expect(mockOnCredentialChanged).toHaveBeenLastCalledWith({
+      key: 'GITHUB_TOKEN',
+      reason: 'deleted',
+      userId: 'user-1',
+      workspaceId: 'workspace-1',
+    });
+  });
+
+  it('reports a rotation only when the values change', async () => {
+    await (await caller()).update({ id: 7, name: 'Renamed' });
+    expect(mockOnCredentialChanged).not.toHaveBeenCalled();
+
+    await (await caller()).update({ id: 7, values: { TOKEN: 'new' } });
+    expect(mockOnCredentialChanged).toHaveBeenCalledExactlyOnceWith({
+      credentialId: 7,
+      reason: 'rotated',
+      userId: 'user-1',
+      workspaceId: 'workspace-1',
+    });
+  });
+
+  it('never fails the change, and reports nothing when Market refuses it', async () => {
+    mockOnCredentialChanged.mockRejectedValueOnce(new Error('hook down'));
+    await expect((await caller()).delete({ id: 7 })).resolves.toEqual({ success: true });
+
+    mockOnCredentialChanged.mockClear();
+    mockCredsDelete.mockRejectedValueOnce(new Error('market down'));
+    await expect((await caller()).delete({ id: 7 })).rejects.toThrow();
+    expect(mockOnCredentialChanged).not.toHaveBeenCalled();
   });
 });

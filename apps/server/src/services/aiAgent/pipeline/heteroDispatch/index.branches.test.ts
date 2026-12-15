@@ -1,5 +1,5 @@
 import { HETEROGENEOUS_PROVIDER_BINDING_LOCAL_ONLY_ERROR } from '@lobechat/heterogeneous-agents';
-import { CHANNEL_INSTRUCTIONS } from '@lobechat/prompts';
+import { CHANNEL_CLI_INSTRUCTIONS } from '@lobechat/prompts';
 import { ChatErrorType } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,8 +16,9 @@ const mocks = vi.hoisted(() => ({
   createOperationMetadata: vi.fn(),
   dispatchAgentRun: vi.fn(),
   executeToolCall: vi.fn(),
+  mergeOperationMetadata: vi.fn(),
   finalizeHeteroDispatchError: vi.fn(),
-  planDeviceRouting: vi.fn(),
+  planDeviceRun: vi.fn(),
   publishAgentRuntimeInit: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
   recordStart: vi.fn(),
@@ -52,13 +53,22 @@ vi.mock('@/server/services/agentRuntime/hooks', () => ({
 
 vi.mock('@/server/services/heterogeneousAgent', () => ({
   HeterogeneousAgentService: vi.fn().mockImplementation(function () {
-    return { getHeterogeneousResumeSessionId: vi.fn().mockResolvedValue(undefined) };
+    return {
+      getHeterogeneousResumeSessionId: vi.fn().mockResolvedValue(undefined),
+      getThreadResumeSessionId: vi.fn().mockResolvedValue(undefined),
+    };
   }),
 }));
 
 vi.mock('@/libs/trpc/utils/internalJwt', () => ({
   signHeteroOperationJWT: mocks.signHeteroOperationJWT,
   signUserJWT: mocks.signUserJWT,
+}));
+
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: class {
+    mergeMetadata = mocks.mergeOperationMetadata;
+  },
 }));
 
 vi.mock('@/server/modules/AgentRuntime/factory', () => ({
@@ -69,7 +79,7 @@ vi.mock('@/server/modules/AgentRuntime/factory', () => ({
 vi.mock('@/server/services/agentQuota', () => ({
   AgentQuotaService: vi.fn(function () {
     return {
-      planDeviceRouting: mocks.planDeviceRouting,
+      planDeviceRun: mocks.planDeviceRun,
       resolveDeviceRowId: async (id?: string) => (id ? `row-${id}` : undefined),
     };
   }),
@@ -108,6 +118,11 @@ vi.mock('../finalizeHeteroDispatchError', () => ({
   finalizeHeteroDispatchError: mocks.finalizeHeteroDispatchError,
 }));
 
+// The learned-expertise read is covered by `expertiseContext.test.ts`.
+vi.mock('./expertiseContext', () => ({
+  buildHeteroExpertiseContext: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock('./timeoutConfirmation', () => ({
   scheduleTimedOutDispatchConfirmation: mocks.scheduleTimedOutDispatchConfirmation,
 }));
@@ -128,7 +143,10 @@ const createDeps = (overrides: Partial<HeteroDispatchDeps> = {}) => {
     bindTopicWorkingDirectory: vi.fn().mockResolvedValue(undefined),
     db: {} as any,
     getMarketService: vi.fn().mockRejectedValue(new Error('market unavailable')),
-    messageModel: { query: vi.fn().mockResolvedValue([]) } as any,
+    messageModel: {
+      query: vi.fn().mockResolvedValue([]),
+      updateMetadata: vi.fn().mockResolvedValue(undefined),
+    } as any,
     resolveDeviceWorkspaceId: vi.fn().mockResolvedValue(undefined),
     topicModel: topicModel as any,
     userId: 'user-1',
@@ -205,7 +223,7 @@ beforeEach(() => {
   mocks.resolveSandboxSessionConfig.mockResolvedValue(undefined);
   mocks.selectCodexDeviceDispatch.mockResolvedValue({ kind: 'exec' });
   mocks.dispatchAgentRun.mockResolvedValue({ success: true });
-  mocks.planDeviceRouting.mockResolvedValue(null);
+  mocks.planDeviceRun.mockResolvedValue(null);
   mocks.executeToolCall.mockResolvedValue({ success: true });
   mocks.spawnHeteroSandbox.mockResolvedValue(undefined);
   mocks.publishAgentRuntimeInit.mockResolvedValue('init');
@@ -231,7 +249,7 @@ describe('Channel history context', () => {
       );
       expect(result.success).toBe(true);
       const dispatched = mocks.dispatchAgentRun.mock.calls[0][0];
-      expect((dispatched.systemContext ?? '').includes(CHANNEL_INSTRUCTIONS)).toBe(channel);
+      expect((dispatched.systemContext ?? '').includes(CHANNEL_CLI_INSTRUCTIONS)).toBe(channel);
       const signed = mocks.signHeteroOperationJWT.mock.calls[0][0];
       expect(signed.capabilities.includes('channel:read')).toBe(channel);
     },
@@ -331,7 +349,7 @@ describe('dispatchHeteroAgent — preparation failures', () => {
   });
 });
 
-describe('dispatchHeteroAgent — remote platform agents', () => {
+describe('dispatchHeteroAgent — external agents', () => {
   const remoteConfig = (extra: Record<string, unknown> = {}) => ({
     executionTarget: 'device',
     heterogeneousProvider: { platformAgentId: 'platform-agent', type: 'openclaw' },
@@ -363,6 +381,27 @@ describe('dispatchHeteroAgent — remote platform agents', () => {
     expect(mocks.executeToolCall).not.toHaveBeenCalled();
   });
 
+  it('names the channel when the device is limited to other channels', async () => {
+    const { deps } = createDeps();
+
+    await dispatchHeteroAgent(
+      deps,
+      createCtx(remoteConfig({ boundDeviceId: 'dev-1' }), {
+        canUseDevice: false,
+        deviceAccessReason: 'bot-channel-restricted',
+      }),
+      createInput('openclaw'),
+    );
+
+    expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalledWith(
+      deps,
+      finalizeParams({
+        detail: 'Running agents on a bound device is not allowed in this channel.',
+        message: 'Device access denied',
+      }),
+    );
+  });
+
   it('fails when no device is available', async () => {
     const { deps } = createDeps();
 
@@ -376,13 +415,13 @@ describe('dispatchHeteroAgent — remote platform agents', () => {
       deps,
       finalizeParams({
         detail: 'No local or connected device is available for this agent.',
-        message: 'No execution device for platform agent',
+        message: 'No execution device for external agent',
       }),
     );
     expect(result).toStrictEqual(
       errorResult({
         error: 'No bound device',
-        message: 'Platform agent requires a local or connected device',
+        message: 'External agent requires a local or connected device',
       }),
     );
   });
@@ -439,13 +478,24 @@ describe('dispatchHeteroAgent — remote platform agents', () => {
     expect(args).toEqual({
       agentId: 'agent-1',
       agentType: 'openclaw',
+      // Older device clients read the agent name from `platformAgentId`.
+      externalAgentId: 'platform-agent',
       operationId: result.operationId,
       platformAgentId: 'platform-agent',
       prompt: 'hello',
+      // The run's own identity on the device, scoped to posting its reply.
+      runToken: 'op-jwt',
       taskId: result.operationId,
       topicId: 'topic-1',
       workspaceId: 'ws-1',
     });
+    expect(mocks.signHeteroOperationJWT).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capabilities: ['agent:notify'],
+        deviceId: 'dev-1',
+        operationId: result.operationId,
+      }),
+    );
     expect(topicModel.updateMetadata).toHaveBeenCalledWith(
       'topic-1',
       expect.objectContaining({
@@ -465,6 +515,59 @@ describe('dispatchHeteroAgent — remote platform agents', () => {
       success: true,
       token: 'user-jwt',
     });
+  });
+});
+
+describe('dispatchHeteroAgent — hosted external agents', () => {
+  const hostedConfig = {
+    heterogeneousProvider: { delivery: 'inbox', externalAgentId: 'dot', type: 'external' },
+  };
+
+  it('queues the run in the agent inbox instead of reaching any device', async () => {
+    mocks.mergeOperationMetadata.mockResolvedValue(true);
+    const { deps } = createDeps();
+
+    const result = await dispatchHeteroAgent(
+      deps,
+      // No device, and a sender who may not use one: nothing here runs on a device.
+      createCtx(hostedConfig, { canUseDevice: false }),
+      createInput('external'),
+    );
+
+    expect(mocks.mergeOperationMetadata).toHaveBeenCalledWith(result.operationId, {
+      externalInbox: {
+        channel: false,
+        prompt: 'hello',
+        queuedAt: expect.any(String),
+        state: 'pending',
+      },
+    });
+    // The reply is written to this placeholder; it carries the run's id like a device run's turns.
+    expect(deps.messageModel.updateMetadata).toHaveBeenCalledWith('asst-1', {
+      operationId: result.operationId,
+    });
+    expect(mocks.executeToolCall).not.toHaveBeenCalled();
+    expect(mocks.publishAgentRuntimeInit).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ heteroType: 'external', status: 'created', success: true });
+  });
+
+  it('fails the run when it cannot be queued', async () => {
+    mocks.mergeOperationMetadata.mockResolvedValue(false);
+    const { deps } = createDeps();
+
+    const result = await dispatchHeteroAgent(
+      deps,
+      createCtx(hostedConfig),
+      createInput('external'),
+    );
+
+    expect(result).toStrictEqual(
+      errorResult({
+        error: 'Agent inbox unavailable',
+        message: 'Hosted external agent queue failed',
+      }),
+    );
+    expect(mocks.executeToolCall).not.toHaveBeenCalled();
   });
 });
 
@@ -593,6 +696,30 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     expect(result).toMatchObject({ status: 'created', success: true, token: 'user-jwt' });
   });
 
+  // Regression: every device send waited ~0.5 s for two market requests that
+  // read a GitHub credential only the cloud sandbox receives.
+  it('never reads the GitHub credential for a device run', async () => {
+    const credsList = vi.fn().mockResolvedValue({ data: [{ id: 'cred-1', key: 'github' }] });
+    const marketService = { market: { creds: { get: vi.fn(), list: credsList } } };
+    const { deps } = createDeps({ getMarketService: vi.fn().mockResolvedValue(marketService) });
+
+    await dispatchHeteroAgent(
+      deps,
+      createCtx({
+        boundDeviceId: 'dev-1',
+        executionTarget: 'device',
+        heterogeneousProvider: { type: 'claude-code' },
+      }),
+      createInput('claude-code'),
+    );
+
+    expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'dev-1' }),
+    );
+    expect(deps.getMarketService).not.toHaveBeenCalled();
+    expect(credsList).not.toHaveBeenCalled();
+  });
+
   // Regression: the plan was started without being waited for, so a dispatch that
   // returned first lost it and the builder's `plan state` read null all run.
   it('holds the dispatch until the verify plan has settled', async () => {
@@ -622,11 +749,36 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     expect(mocks.dispatchAgentRun).toHaveBeenCalledTimes(1);
   });
 
+  it('dispatches to the selected device when the topic previously used a read-only drive', async () => {
+    const { deps, topicModel } = createDeps();
+    topicModel.findById.mockResolvedValue({ metadata: { sandboxWorkingDirectory: '.' } });
+    mocks.resolveSandboxSessionConfig.mockResolvedValue({
+      claim: null,
+      drive: 'personal',
+      executionBlocked: 'read-only',
+      mode: 'ephemeral',
+    });
+    const result = await dispatchHeteroAgent(
+      deps,
+      createCtx({
+        boundDeviceId: 'dev-1',
+        executionTarget: 'device',
+        heterogeneousProvider: { type: 'claude-code' },
+      }),
+      createInput('claude-code'),
+    );
+    expect(result.success).toBe(true);
+    expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'dev-1' }),
+    );
+    expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
+  });
+
   it('sends the Claude Code account the agent is routed to', async () => {
     // Without it the device always spawned on its default login, so picking an
     // account in Manage accounts changed nothing for a device-bound agent.
     const routing = { candidates: [{ externalAccountId: 'acc-1' }], mode: 'pinned' };
-    mocks.planDeviceRouting.mockResolvedValueOnce(routing);
+    mocks.planDeviceRun.mockResolvedValueOnce({ accountIds: ['row-acc-1'], routing, skipped: [] });
     const { deps } = createDeps();
     const deviceCtx = {
       boundDeviceId: 'dev-1',
@@ -637,11 +789,18 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     await dispatchHeteroAgent(deps, createCtx(deviceCtx), createInput('claude-code'));
 
     // The routing is asked for this device, so its own account choice applies.
-    expect(mocks.planDeviceRouting).toHaveBeenCalledWith('agent-1', {
+    expect(mocks.planDeviceRun).toHaveBeenCalledWith('agent-1', {
       deviceId: 'row-dev-1',
       provider: 'claude-code',
     });
     expect(mocks.dispatchAgentRun.mock.calls[0][0].claudeAccountRouting).toEqual(routing);
+    expect(mocks.mergeOperationMetadata).toHaveBeenCalledWith(expect.any(String), {
+      runAccount: expect.objectContaining({
+        accountId: 'row-acc-1',
+        deviceId: 'dev-1',
+        source: 'device-choice',
+      }),
+    });
   });
 
   it('dispatches without account routing when the agent env picks the login or routing fails', async () => {
@@ -658,9 +817,9 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
         heterogeneousProvider: { env: { ANTHROPIC_API_KEY: 'sk' }, type: 'claude-code' },
       }),
     );
-    expect(mocks.planDeviceRouting).not.toHaveBeenCalled();
+    expect(mocks.planDeviceRun).not.toHaveBeenCalled();
 
-    mocks.planDeviceRouting.mockRejectedValueOnce(new Error('db down'));
+    mocks.planDeviceRun.mockRejectedValueOnce(new Error('db down'));
     await dispatchHeteroAgent(
       deps,
       createCtx({
@@ -836,6 +995,20 @@ describe('dispatchHeteroAgent — cloud sandbox', () => {
       }),
     );
     expect(result).toMatchObject({ status: 'created', success: true, token: 'user-jwt' });
+  });
+
+  it('skips disabled GitHub access and refuses automatic injection of a disabled login token', async () => {
+    const list = vi.fn();
+    const { deps } = createDeps({
+      getMarketService: vi.fn().mockResolvedValue({ market: { creds: { list } } }),
+    });
+    const ctx = sandboxCtx({ GITHUB_CRED_KEY: 'gh-org' });
+    ctx.agentConfig.chatConfig = { disabledCredentialKeys: ['gh-org', 'CLAUDE_CODE_OAUTH_TOKEN'] };
+    const result = await dispatchHeteroAgent(deps, ctx, createInput('claude-code'));
+
+    expect(list).not.toHaveBeenCalled();
+    expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
   });
 
   it('reads the GitHub credential from the workspace under a custom key', async () => {

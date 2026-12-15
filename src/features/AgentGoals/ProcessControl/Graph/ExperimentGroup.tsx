@@ -3,6 +3,8 @@ import { Handle, type NodeProps, Position } from '@xyflow/react';
 import { ChevronDown, FlaskConical } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { densityVars } from '@/styles/densityVars';
+
 import { KIND_ICON } from '../shared';
 import { experimentStatusVisual } from './experimentStatus';
 import type { GraphNodeData } from './GraphNode';
@@ -24,8 +26,8 @@ const styles = createStaticStyles(({ css }) => ({
     background: color-mix(in srgb, ${cssVar.colorInfo} 3%, transparent);
   `,
   header: css`
-    padding-block: 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: 12px 12px 0 0;
 
@@ -72,8 +74,8 @@ const ExperimentGroup = ({ data }: NodeProps) => {
             onToggle();
           }}
         >
-          <Icon icon={ChevronDown} size={14} />
-          <Icon icon={ContainerIcon} size={14} />
+          <Icon icon={ChevronDown} />
+          <Icon icon={ContainerIcon} />
           <span className={styles.title}>
             {isBatch
               ? `${t('goalProcess.kind.batch')} · ${view.node.title}`
@@ -105,8 +107,8 @@ const ExperimentGroup = ({ data }: NodeProps) => {
         </Flexbox>
       </Flexbox>
       <Flexbox horizontal gap={12} paddingBlock={6} paddingInline={16}>
-        <Flexbox horizontal align={'center'} gap={5}>
-          <Icon color={status.color} icon={status.icon} size={13} />
+        <Flexbox horizontal align={'center'} gap={5} style={{ fontSize: 12 }}>
+          <Icon color={status.color} icon={status.icon} />
           <Text fontSize={12} style={{ color: status.color }}>
             {t(`goalExperiment.status.${nodeStatus}`)}
           </Text>

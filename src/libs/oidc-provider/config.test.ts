@@ -39,6 +39,15 @@ describe('OIDC default clients', () => {
     expect(names['lobehub-mobile']).toBe('Acme Mobile');
   });
 
+  it('leave the Lobot clients to the distribution slot', async () => {
+    vi.resetModules();
+    const { defaultClients } = await import('./config');
+    const ids = defaultClients.map((c) => c.client_id);
+
+    expect(ids).not.toContain('lobot-desktop');
+    expect(ids).not.toContain('lobot-mobile');
+  });
+
   it('register the browser extension as a public PKCE client that can stay signed in', async () => {
     vi.resetModules();
     const { defaultClients } = await import('./config');

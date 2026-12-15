@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import MCPTag from '@/components/Plugins/MCPTag';
 import PluginTag from '@/components/Plugins/PluginTag';
+import { ICON_SIZE } from '@/const/iconSize';
 import McpDetail from '@/features/MCP/MCPDetail';
 import McpDetailLoading from '@/features/MCP/MCPDetail/Loading';
 import { createPluginDetailModal } from '@/features/PluginDetailModal';
@@ -26,6 +27,8 @@ interface McpSkillItemProps {
   /** Feedback line under the title (list row only). */
   description?: ReactNode;
   identifier: string;
+  /** A legacy user_installed_plugins row, not a connector projection of the same identifier. */
+  isLegacyPlugin?: boolean;
   isSelected?: boolean;
   onSelect?: () => void;
   runtimeType?: string;
@@ -34,7 +37,18 @@ interface McpSkillItemProps {
 }
 
 const McpSkillItem = memo<McpSkillItemProps>(
-  ({ identifier, title, avatar, description, type, runtimeType, author, isSelected, onSelect }) => {
+  ({
+    identifier,
+    title,
+    avatar,
+    description,
+    type,
+    runtimeType,
+    author,
+    isLegacyPlugin,
+    isSelected,
+    onSelect,
+  }) => {
     const { t } = useTranslation('plugin');
     const isPage = useSkillListVariant() === 'page';
     const iconSize = isPage ? 20 : 18;
@@ -73,9 +87,17 @@ const McpSkillItem = memo<McpSkillItemProps>(
         <SkillListRow
           active={isSelected}
           description={description}
-          extra={isPage ? <RowMoreMenu onOpenDetail={onSelect} /> : undefined}
           summary={isPage ? author : undefined}
           title={title}
+          extra={
+            isPage ? (
+              isLegacyPlugin ? (
+                <Actions identifier={identifier} isMCP={isMCP} type={type} />
+              ) : (
+                <RowMoreMenu onOpenDetail={onSelect} />
+              )
+            ) : undefined
+          }
           icon={() =>
             avatar && avatar !== 'MCP_AVATAR' ? (
               <Avatar avatar={avatar} shape="square" size={iconSize} />
@@ -107,7 +129,7 @@ const McpSkillItem = memo<McpSkillItemProps>(
               {avatar && avatar !== 'MCP_AVATAR' ? (
                 <Avatar avatar={avatar} shape={'square'} size={16} />
               ) : (
-                <Icon icon={McpIcon} size={16} />
+                <Icon icon={McpIcon} size={ICON_SIZE.md} />
               )}
             </div>
             {/* lobe-design-ignore LOBE-DIV-CLICK: legacy compact row; its Actions menu is the keyboard path to the same detail */}

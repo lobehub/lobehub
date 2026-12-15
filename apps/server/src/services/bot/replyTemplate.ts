@@ -244,6 +244,7 @@ type SystemStrings = {
   cmdModeSetAgent: string;
   cmdModeSetChat: string;
   cmdModeStatus: (mode?: 'agent' | 'chat') => string;
+  cmdModeLockedStatus: (mode: 'agent' | 'chat') => string;
   cmdModeUsage: string;
   cmdNewReset: string;
   cmdStopNotActive: string;
@@ -283,6 +284,7 @@ type SystemStrings = {
   errorTimeout: string;
   errorTransientNetwork: string;
   errorUserGeneric: string;
+  errorWorkspaceModelRestricted: string;
   errorWithDetails: (details: string, operationId?: string) => string;
   errorWithId: (operationId: string) => string;
   groupRejectedAllowlist: string;
@@ -334,8 +336,10 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       `Thanks — your feedback has been sent to the LobeHub team. Tracked at: ${issueUrl}`,
     cmdFeedbackUsage:
       'Usage: `/feedback <your message>` — sends feedback directly to the LobeHub team (no AI reply).',
-    cmdModeSetAgent: 'Switched to Agent Mode — replies can use tools and run multi-step tasks.',
-    cmdModeSetChat: 'Switched to Chat Mode — replies are plain conversation without tools.',
+    cmdModeSetAgent: 'Selected Agent Mode for the next conversation.',
+    cmdModeSetChat: 'Selected Chat Mode for the next conversation.',
+    cmdModeLockedStatus: (mode) =>
+      `Current mode: ${mode === 'chat' ? 'Chat' : 'Agent'} Mode. This conversation's mode is fixed. Use /new to start another conversation.`,
     cmdModeStatus: (mode) =>
       mode
         ? `Current mode: ${mode === 'agent' ? 'Agent Mode' : 'Chat Mode'}. Use \`/mode agent\` or \`/mode chat\` to switch.`
@@ -402,6 +406,8 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       "**Model not found.**\nThe configured model isn't available — it may have been removed or renamed. Please pick a different model in the agent's settings.",
     errorNoAvailableProvider:
       "**No model provider configured.**\nThis bot's agent has no available model provider — please add an API key and enable a provider in the agent's settings, then try again.",
+    errorWorkspaceModelRestricted:
+      "**Model above your tier.**\nThis agent's model is above the highest model tier your workspace admin allows you. Please switch the agent to a lower-tier model, or ask a workspace admin to raise your tier.",
     errorPermissionDenied:
       "**Permission denied by the model provider.**\nThe API key doesn't have access to the requested model or operation. Please check the key's permissions, or switch to a model your account is authorized to use.",
     errorProviderUnavailable:
@@ -466,8 +472,10 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       `已收到，感谢反馈，已转交 LobeHub 团队。跟踪链接：${issueUrl}`,
     cmdFeedbackUsage:
       '用法：`/feedback <你的反馈内容>` —— 反馈会直达 LobeHub 团队，不会触发 AI 回复。',
-    cmdModeSetAgent: '已切换到 Agent 模式 —— 回复可调用工具并执行多步任务。',
-    cmdModeSetChat: '已切换到 Chat 模式 —— 仅进行纯对话，不调用工具。',
+    cmdModeSetAgent: '已为新对话选择 Agent 模式。',
+    cmdModeSetChat: '已为新对话选择 Chat 模式。',
+    cmdModeLockedStatus: (mode) =>
+      `当前模式：${mode === 'chat' ? 'Chat' : 'Agent'}。本对话模式已固定，使用 /new 开始新对话后可重新选择。`,
     cmdModeStatus: (mode) =>
       mode
         ? `当前模式：${mode === 'agent' ? 'Agent 模式' : 'Chat 模式'}。使用 \`/mode agent\` 或 \`/mode chat\` 切换。`
@@ -530,6 +538,8 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       '**未找到对应模型**\n所配置的模型不可用，可能已下线或更名。请在 Agent 设置中选择其他模型后重试。',
     errorNoAvailableProvider:
       '**未配置可用的模型 Provider**\n该机器人的 Agent 当前没有可用的模型 Provider，请在 Agent 设置中添加 API Key 并启用一个 Provider 后重试。',
+    errorWorkspaceModelRestricted:
+      '**模型超出了你的可用档位**\n这个 Agent 使用的模型超出了工作区管理员给你设置的最高档位。请在 Agent 设置中切换到更低档位的模型，或联系工作区管理员调高你的档位。',
     errorPermissionDenied:
       '**模型 Provider 拒绝访问**\nAPI Key 没有访问该模型或操作的权限。请检查 Key 的权限范围，或在 Agent 设置中切换到当前账户已授权的模型。',
     errorProviderUnavailable:
@@ -607,6 +617,10 @@ const FRIENDLY_ERROR_BY_TYPE: Record<string, keyof SystemStrings> = {
   // the legacy tier and told an IM user nothing but an Operation ID.
   DeviceGatewayNotConfigured: 'errorDeviceUnreachable',
   DeviceResponseTimeout: 'errorDeviceResponseTimeout',
+  // A managed device whose service ended is a flavour of the same failure: it
+  // keeps the device guidance instead of the legacy tier's bare Operation ID.
+  ManagedDeviceEnded: 'errorDeviceUnreachable',
+  ManagedDeviceFrozen: 'errorDeviceUnreachable',
   ExceededContextWindow: 'errorExceededContextWindow',
   // Managed credits: all three codes come out of the same cost-admission gate,
   // so the fix is topping up / upgrading — not editing the input (without them
@@ -627,6 +641,9 @@ const FRIENDLY_ERROR_BY_TYPE: Record<string, keyof SystemStrings> = {
   NoAvailableProvider: 'errorNoAvailableProvider',
   PermissionDenied: 'errorPermissionDenied',
   QuotaLimitReached: 'errorQuotaLimitReached',
+  // A workspace admin closed the agent's model to this member: switching the
+  // model or asking an admin fixes it, retrying does not.
+  WorkspaceModelRestricted: 'errorWorkspaceModelRestricted',
   // ── transient provider / capacity (attribution: provider) ──
   ModelEmptyCompletion: 'errorEmptyCompletion',
   ModelRefusal: 'errorModelRefusal',
@@ -906,7 +923,12 @@ export function renderWhoami(params: WhoamiReplyParams, lng?: BotReplyLocale): s
  * per-conversation override when one was set via `/mode agent|chat`; undefined
  * means the conversation follows the agent's configured default.
  */
-export function renderModeStatus(mode?: 'agent' | 'chat', lng?: BotReplyLocale): string {
+export function renderModeStatus(
+  mode?: 'agent' | 'chat',
+  lng?: BotReplyLocale,
+  locked = false,
+): string {
+  if (locked && mode) return getSystemStrings(lng).cmdModeLockedStatus(mode);
   return getSystemStrings(lng).cmdModeStatus(mode);
 }
 

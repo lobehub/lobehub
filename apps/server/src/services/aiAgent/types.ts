@@ -1,4 +1,4 @@
-import type { AgentRunLlmExecutor } from '@lobechat/agent-runtime';
+import type { AgentRunLlmExecutor, AgentRunToolChoice } from '@lobechat/agent-runtime';
 import type { BotPlatformContext } from '@lobechat/context-engine';
 import type {
   AgentSenderMetadata,
@@ -7,9 +7,11 @@ import type {
   ChatTopicWebhookContext,
   ExecAgentParams,
   ExternalOriginMetadata,
+  HeteroBuiltinTools,
   LobeAgentChatConfig,
   LobeAgentConfig,
   MessageMetadata,
+  RuntimeAdditionalContextFragment,
   RuntimeMentionedAgent,
   UserInterventionConfig,
   WorkingDirConfig,
@@ -21,6 +23,10 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 import type { ClientRunSnapshot } from '@/server/services/agentRuntime/foregroundOperation';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks/types';
 import type { EvalRuntimeContext } from '@/server/services/agentRuntime/types';
+import type {
+  WebhookRouteGrant,
+  webhookRouteGrantKey,
+} from '@/server/services/inboundWebhook/routeGrant';
 
 import type { DeviceAccessReason } from './deviceAccessPolicy';
 import type { RunFacts } from './runFacts';
@@ -99,6 +105,7 @@ export interface ExecRunContext {
  * This extends the public ExecAgentParams with server-side only options
  */
 export interface InternalExecAgentParams extends ExecAgentParams {
+  acceptsArtboardWorks?: boolean;
   /**
    * The calling client renders `file` Works in pushed snapshots, derived from
    * the `streamFeatures` it declared on `aiAgent.execAgent`. See
@@ -111,6 +118,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * `OperationCreationParams.acceptsMemberRuntimeEnd`.
    */
   acceptsMemberRuntimeEnd?: boolean;
+  /**
+   * Context the caller attaches to this run (`POST /api/v1/runs`): rendered
+   * into every step's request and never written to the conversation. Replaced
+   * mid-run through `redisService.agentRunContext`.
+   */
+  additionalContexts?: RuntimeAdditionalContextFragment[];
   /** Additional plugin IDs to inject (e.g., task tool during task execution) */
   additionalPluginIds?: string[];
   /** Trusted settings frozen by a durable dispatcher, never accepted from a client. */
@@ -122,6 +135,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * have settled and could no longer vouch for it. Never client-passable.
    */
   agentSender?: AgentSenderMetadata;
+  /** API key that authenticated the originating OpenAPI request; server-derived, never client input. */
+  apiKeyId?: string;
   /**
    * Server-authored generic intervention claim id. When present, the message
    * claim stores this exact id so a retry after dispatch-but-before-publish can
@@ -143,6 +158,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * message as `metadata.botSender` so the UI shows them instead of the owner.
    */
   botSender?: BotSenderMetadata;
+  /**
+   * External agent runtimes (Claude Code, Codex): whether the agent keeps its own
+   * built-in tools next to `functionTools`. Unset: `none` when `functionTools`
+   * are given, else `default`.
+   */
+  builtinTools?: HeteroBuiltinTools;
   /**
    * chatConfig overrides (thinking / reasoning-effort extend params) merged over
    * the executing agent's own chatConfig, skipping nulled keys. Internal-only:
@@ -243,6 +264,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * instead of answering itself. Mirrors the client runtime's mention wiring.
    */
   mentionedAgents?: RuntimeMentionedAgent[];
+  /** OAuth client whose token authenticated the originating OpenAPI request; server-derived. */
+  oauthClientId?: string;
   /** Prepare dependent records after the operation is persisted, before any execution dispatch. */
   onOperationCreated?: (operationId: string) => Promise<void>;
   /** Parent message ID to continue from. Only takes effect when resume is true */
@@ -320,6 +343,7 @@ export interface InternalExecAgentParams extends ExecAgentParams {
     rejectionReason?: string;
     toolCallId: string;
   };
+  runtimePrompt?: 'none';
   /**
    * Skill identifiers the user selected for this message. Persisted on the
    * user message (`metadata.selectedSkillIds`) and, together with the ones
@@ -335,6 +359,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * downstream (connectors, installed plugins) keep it to the caller's own tools.
    */
   selectedToolIds?: string[];
+  /**
+   * When the user sent this turn, when that was before the run started (a
+   * queued follow-up). Server-set only; the run's start time otherwise.
+   */
+  sentAt?: Date;
   /**
    * Shared-agent visitor gate. Set ONLY by the shareChat router after the
    * share access check — never client-passable. Restricts tools/memory/files at
@@ -373,11 +402,17 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   /** Task ID that triggered this execution (if trigger is 'task') */
   taskId?: string;
   /**
+   * Wall-clock budget in ms. Past it the run wraps up with a summary, like at
+   * `maxSteps` (`state.timeLimit`).
+   */
+  timeLimitMs?: number;
+  /**
    * Custom title for the topic.
    * When provided (including empty string), overrides the default prompt-based title.
    * When undefined, falls back to prompt.slice(0, 50).
    */
   title?: string;
+  toolChoice?: AgentRunToolChoice;
   /**
    * Force the effective `chatConfig.toolMode` for this run. Set by IM bot
    * conversations where the user explicitly switched mode via `/mode` —
@@ -399,6 +434,7 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * Use { approvalMode: 'headless' } for async tasks that should never wait for human approval
    */
   userInterventionConfig?: UserInterventionConfig;
+  [webhookRouteGrantKey]?: WebhookRouteGrant;
   /**
    * Server-only: the generic webhook thread a run starts for. Written to a
    * Topic the run creates as `metadata.webhook`, which is how later deliveries

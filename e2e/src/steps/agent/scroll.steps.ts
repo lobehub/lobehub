@@ -200,7 +200,7 @@ async function scrollBy(world: CustomWorld, deltaY: number): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Setting toggle via the chat-appearance settings page
+// Setting toggle via the conversation settings page
 // ---------------------------------------------------------------------------
 
 Before({ tags: '@scroll', timeout: 130_000 }, async function (this: CustomWorld) {
@@ -216,14 +216,14 @@ After({ tags: '@scroll' }, async function (this: CustomWorld) {
 });
 
 async function setAutoScrollEnabled(world: CustomWorld, desired: boolean): Promise<void> {
-  await world.page.goto('/settings/chat-appearance');
+  await world.page.goto('/settings/conversation');
   // The first local dev compile can take a while, so keep an explicit timeout.
   // (Next.js builds the settings route on demand); a generous timeout avoids
   // flakes when the test suite warms up a cold server.
   await world.page.waitForLoadState('domcontentloaded', { timeout: 60_000 });
 
-  // Match both EN ("Auto-scroll During AI Response") and zh-CN ("AI 回复时自动滚动").
-  const title = world.page.getByText(/Auto-scroll During AI Response|AI 回复时自动滚动/);
+  // Match both EN ("Auto-scroll during AI response") and zh-CN ("AI 回复时自动滚动").
+  const title = world.page.getByText(/Auto-scroll during AI response|AI 回复时自动滚动/);
   await expect(title).toBeVisible({ timeout: 45_000 });
 
   // The switch lives inside the same FormGroup as the title.

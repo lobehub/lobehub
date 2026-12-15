@@ -8,7 +8,7 @@ import type {
 import { and, asc, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { isEmpty } from 'es-toolkit/compat';
 import { ModelProvider } from 'model-bank';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 import { merge } from '@/utils/merge';
 
@@ -20,6 +20,9 @@ import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 type DecryptUserKeyVaults = (encryptKeyVaultsStr: string | null) => Promise<any>;
 
 type EncryptUserKeyVaults = (keyVaults: string) => Promise<string>;
+
+const omitNullKeyVaultValues = (keyVaults: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(keyVaults).filter(([, value]) => value !== null));
 
 export class AiProviderModel {
   private userId: string;
@@ -60,7 +63,7 @@ export class AiProviderModel {
   ) => {
     const defaultSerialize = (s: string) => s;
     const encrypt = encryptor ?? defaultSerialize;
-    const keyVaults = await encrypt(JSON.stringify(userKey));
+    const keyVaults = await encrypt(JSON.stringify(userKey && omitNullKeyVaultValues(userKey)));
 
     const [result] = await this.db
       .insert(aiProviders)
@@ -160,7 +163,8 @@ export class AiProviderModel {
       }
     }
 
-    const keyVaults = await encrypt(JSON.stringify(mergedKeyVaults));
+    // A null value means the field was cleared: drop the key rather than store null
+    const keyVaults = await encrypt(JSON.stringify(omitNullKeyVaultValues(mergedKeyVaults)));
 
     const commonFields = {
       checkModel: value.checkModel,
@@ -290,7 +294,7 @@ export class AiProviderModel {
     const runtimeConfig: Record<string, AiProviderRuntimeConfig> = {};
 
     for (const item of result) {
-      const builtin = DEFAULT_MODEL_PROVIDER_LIST.find((provider) => provider.id === item.id);
+      const builtin = getDefaultModelProviderList().find((provider) => provider.id === item.id);
 
       const userSettings = item.settings || {};
 

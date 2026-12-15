@@ -84,3 +84,19 @@ export const requestWorktreeCleanupDrain = async (
   });
   if (!response.ok) throw new Error(`Worktree cleanup drain failed: HTTP ${response.status}`);
 };
+
+/** Call an authed lambda mutation (`router.procedure`), in a workspace when given. */
+export const postLambdaMutation = async (
+  procedure: string,
+  input: unknown,
+  { serverUrl, token }: ServerAuth,
+  workspaceId?: string,
+): Promise<void> => {
+  const response = await fetch(`${serverUrl}/trpc/lambda/${procedure}`, {
+    body: JSON.stringify({ json: input }),
+    headers: authedHeaders(token, workspaceId),
+    method: 'POST',
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`${procedure} failed: HTTP ${response.status}`);
+};

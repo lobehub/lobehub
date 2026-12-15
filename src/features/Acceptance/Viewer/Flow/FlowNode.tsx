@@ -17,6 +17,10 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { flowStateColor } from './flowStateColor';
+
+export { flowStateColor } from './flowStateColor';
+
 export interface FlowNodeData extends Record<string, unknown> {
   attempts: number;
   evidence: number;
@@ -42,23 +46,6 @@ export const flowStateBackground = (state?: string) => {
     }
     default: {
       return cssVar.colorWarningBg;
-    }
-  }
-};
-
-export const flowStateColor = (state?: string) => {
-  switch (state) {
-    case undefined: {
-      return cssVar.colorTextQuaternary;
-    }
-    case 'passed': {
-      return cssVar.colorSuccess;
-    }
-    case 'failed': {
-      return cssVar.colorError;
-    }
-    default: {
-      return cssVar.colorWarning;
     }
   }
 };
@@ -156,6 +143,7 @@ const styles = stylex.create({
     gap: '8px',
     alignItems: 'flex-start',
     paddingInline: '4px',
+    fontSize: '14px',
   },
   title: {
     overflow: 'hidden',
@@ -203,7 +191,7 @@ function FlowNodeDecision({ attempts, review }: Pick<FlowNodeData, 'attempts' | 
     case 'accepted': {
       return (
         <span {...stylex.props(styles.meta, styles.reviewAccepted)}>
-          <Icon icon={BadgeCheck} size={14} />
+          <Icon icon={BadgeCheck} />
           {t('acceptance.focus.state.accepted')}
         </span>
       );
@@ -211,7 +199,7 @@ function FlowNodeDecision({ attempts, review }: Pick<FlowNodeData, 'attempts' | 
     case 'rejected': {
       return (
         <span {...stylex.props(styles.meta, styles.reviewRejected)}>
-          <Icon icon={RotateCcw} size={14} />
+          <Icon icon={RotateCcw} />
           {t('acceptance.focus.state.needsFix')}
         </span>
       );
@@ -256,7 +244,7 @@ export function FlowNode({ data }: { data: FlowNodeData }) {
             style={{ display: 'inline-flex', flex: 'none', marginBlockStart: 3 }}
             title={`${t('acceptance.focus.judgeLabel')} · ${verdict}`}
           >
-            <Icon color={flowStateColor(data.state)} icon={flowStateIcon(data.state)} size={16} />
+            <Icon color={flowStateColor(data.state)} icon={flowStateIcon(data.state)} />
           </span>
           <span {...stylex.props(styles.title)}>{data.title}</span>
         </div>
@@ -264,7 +252,7 @@ export function FlowNode({ data }: { data: FlowNodeData }) {
           <span {...stylex.props(styles.meta)}>
             {data.attempts > 1 && (
               <>
-                <Icon icon={Repeat2} size={12} />
+                <Icon icon={Repeat2} />
                 {data.attempts}
               </>
             )}

@@ -101,3 +101,48 @@ export const deriveWorktreePath = (
   while (he > 0 && isSep(homeDir[he - 1])) he -= 1;
   return [homeDir.slice(0, he), ...WORKTREE_ROOT_SEGMENTS, repoKey, branchFolder].join(sep);
 };
+
+/**
+ * Whether `path` is a worktree folder inside the central root, i.e. it has the
+ * `.lobehub/worktrees/<repoKey>/<branchFolder>` shape {@link deriveWorktreePath}
+ * produces (or a folder nested under one). Matches on path segments, not
+ * anchored to a home directory, so it works for a remote device whose home is
+ * unknown, with either separator; a `.lobehub/worktrees/<a>/<b>` folder at any
+ * depth counts.
+ */
+export const isCentralWorktreePath = (path: string | undefined): boolean => {
+  if (!path) return false;
+  const segments = path.split(/[/\\]+/).filter(Boolean);
+  const [root, sub] = WORKTREE_ROOT_SEGMENTS;
+  for (let i = 0; i + 3 < segments.length; i += 1) {
+    if (segments[i] === root && segments[i + 1] === sub) return true;
+  }
+  return false;
+};
+
+/**
+ * Cap a most-recent-first `workingDirs` list at `max`, evicting the oldest
+ * central worktrees ({@link isCentralWorktreePath}) before any other directory.
+ * Runs record a worktree per topic or Channel Thread, so a plain cut would push
+ * the repositories people actually pick out of the list (and with them the
+ * registered source a topic worktree inherits file access from). Worktrees in
+ * the most recent half are never preferred for eviction: they belong to topics
+ * or Threads still in use, and dropping their entry would revoke the device's
+ * file-access approval for them mid-conversation.
+ */
+export const capWorkingDirs = <T extends { path: string }>(
+  list: readonly T[],
+  max: number,
+): T[] => {
+  let excess = list.length - max;
+  if (excess <= 0) return [...list];
+
+  const protectedCount = Math.max(1, Math.floor(max / 2));
+  const dropped = new Set<number>();
+  for (let i = list.length - 1; i >= protectedCount && excess > 0; i -= 1) {
+    if (!isCentralWorktreePath(list[i].path)) continue;
+    dropped.add(i);
+    excess -= 1;
+  }
+  return list.filter((_, i) => !dropped.has(i)).slice(0, max);
+};

@@ -12,6 +12,7 @@ import {
 } from '../../helpers/heteroErrors';
 import { finalizeHeteroDispatchError } from '../finalizeHeteroDispatchError';
 import type { PreparedHeteroRun } from './prepare';
+import { buildRunAccountRecord, recordRunAccount } from './runAccountRecord';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
 import { failHeteroDispatch } from './utils';
 
@@ -124,6 +125,7 @@ export const spawnInCloudSandbox = async (
   params: {
     /** The sender may not use the agent's device, which is why this run landed here. */
     deviceAccessDenied?: boolean;
+    disabledCredentialKeys?: string[];
     heteroType: HeteroDispatchInput['heteroType'];
     prepared: PreparedHeteroRun;
   },
@@ -132,8 +134,25 @@ export const spawnInCloudSandbox = async (
   const { heteroExecArgs, heteroParams, sandbox } = prepared;
   const { agentId: resolvedAgentId, assistantMessageId, operationId, topicId } = run;
 
+  if (sandbox?.executionBlocked) {
+    const message = sandbox.executionBlocked;
+    return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
+  }
+
   if (!supportsCloudHeterogeneousSandbox(heteroType)) {
     const message = `${getHeterogeneousAgentTitle(heteroType)} requires a local or connected device; cloud sandbox execution is not supported.`;
+    return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
+  }
+
+  // The provider injects its required login credential automatically.
+  // Refuse the launch before that happens if the agent opted out.
+  if (
+    SANDBOX_AGENT_CREDENTIALS[heteroType]?.some((key) =>
+      params.disabledCredentialKeys?.includes(key),
+    )
+  ) {
+    const message =
+      'The required cloud sandbox credential is disabled for this agent. Enable it in the agent’s Credentials settings to continue.';
     return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
   }
 
@@ -153,6 +172,7 @@ export const spawnInCloudSandbox = async (
   // ownership-gated on heteroIngest/heteroFinish) with a run-length TTL
   // so it outlives a multi-hour run.
   const sandboxJwt = await signUserJWT(deps.userId, '4h');
+  const scheduledAt = new Date();
   spawnHeteroSandbox({
     ...heteroParams,
     agentType: heteroType as 'claude-code' | 'codex',
@@ -202,6 +222,7 @@ export const spawnInCloudSandbox = async (
       topicId,
     }).catch((finalizeErr) => log('execAgent: sandbox-failure finalize failed: %O', finalizeErr));
   });
+  await recordRunAccount(deps, operationId, buildRunAccountRecord({ sandbox: true, scheduledAt }));
 
   return undefined;
 };

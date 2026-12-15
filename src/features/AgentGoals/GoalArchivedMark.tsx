@@ -3,6 +3,8 @@ import { ArchiveIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 interface GoalArchivedMarkProps {
   goal: { archivedAt?: Date | string | null };
 }
@@ -17,7 +19,7 @@ const GoalArchivedMark = memo<GoalArchivedMarkProps>(({ goal }) => {
       <Icon
         color={cssVar.colorTextDescription}
         icon={ArchiveIcon}
-        size={14}
+        size={ICON_SIZE.sm}
         style={{ flex: 'none' }}
       />
     </Tooltip>

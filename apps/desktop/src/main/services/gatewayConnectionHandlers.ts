@@ -34,12 +34,18 @@ export interface ToolCallHandler {
  * server and invoke the tool on it.
  */
 export interface McpCallHandler {
-  (mcpCall: {
-    apiName: string;
-    arguments: string;
-    identifier: string;
-    params: GatewayMcpParams;
-  }): Promise<ToolCallResult>;
+  (
+    mcpCall: {
+      apiName: string;
+      arguments: string;
+      identifier: string;
+      params: GatewayMcpParams;
+    },
+    context: {
+      /** Aborts once the connection that delivered the call is lost. */
+      cancelOn: AbortSignal;
+    },
+  ): Promise<ToolCallResult>;
 }
 
 /**

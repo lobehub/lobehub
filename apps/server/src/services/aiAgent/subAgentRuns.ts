@@ -38,6 +38,7 @@ import {
   type ThreadCarryOver,
 } from './hooks/threadRunHooks';
 import type { SubAgentSteerOutcome } from './steerQueue/subAgent';
+import { DEFAULT_SUB_AGENT_MAX_STEPS } from './subAgentStepBudget';
 import type { InternalExecAgentParams } from './types';
 
 const HEADLESS_INTERVENTION: UserInterventionConfig = { approvalMode: 'headless' };
@@ -117,6 +118,12 @@ export interface ExecAgentThreadRunOptions {
   orchestrationRole?: 'member';
   provider?: string;
   resumeParentOnComplete?: boolean;
+  /**
+   * Wall-clock budget of a `callSubAgent` run. Past it the run wraps up with a
+   * summary of its progress, as at its step limit. Group members are stopped by
+   * their own watchdog instead.
+   */
+  timeLimitMs?: number;
   /**
    * Approval policy for the spawned run. Isolated group members inherit the
    * supervisor's; unset keeps the headless default of async sub-agent runs.
@@ -687,6 +694,9 @@ export const execAgentThreadRun = async (
       agentId,
       appContext,
       autoStart: true,
+      // The parent's IM sender: the child resolves device access and its bot
+      // tools for the same person as its parent.
+      botContext: params.botContext,
       chatConfigOverride: options.chatConfig,
       deviceId: options.deviceId,
       ...(inheritedEval?.context && { evalContext: inheritedEval.context }),
@@ -694,12 +704,13 @@ export const execAgentThreadRun = async (
       hooks,
       ...(options.llmExecutor && { llmExecutor: options.llmExecutor }),
       localDeviceId: options.localDeviceId,
-      ...(inheritedEval?.maxSteps && { maxSteps: inheritedEval.maxSteps }),
+      maxSteps: inheritedEval?.maxSteps ?? DEFAULT_SUB_AGENT_MAX_STEPS,
       // Explicit sub-agent model override resolved at the spawn site.
       model: options.model,
       parentOperationId: recordedParentOperationId,
       prompt: instruction,
       provider: options.provider,
+      ...(options.timeLimitMs && { timeLimitMs: options.timeLimitMs }),
       trigger: inheritedTrigger,
       userInterventionConfig: options.userInterventionConfig ?? HEADLESS_INTERVENTION,
     });
@@ -794,6 +805,39 @@ export const execAgentThreadRun = async (
 };
 
 /**
+ * Arm the fallback stop of a `callSubAgent` child that just started — the
+ * sub-agent counterpart of the isolated group member's
+ * `scheduleGroupMemberTimeout`, on the same delayed watchdog. At
+ * `params.timeout` the child wraps up on its own (`timeLimitMs` → a summary,
+ * as at its step limit). When it is still running a grace period later, the
+ * watchdog interrupts it and reports the timeout to the parent, whether the
+ * parent waits on it or runs it in the background.
+ *
+ * Nothing is armed when the call set no positive timeout (the `callSubAgent`
+ * runtime fills in its default; `callAgent` has none), when no run started, or
+ * when the instruction only steered a run that is already going — that run
+ * keeps the deadline it was started with.
+ */
+export const armSubAgentTimeout = async (
+  deps: Pick<SubAgentRunDeps, 'agentRuntimeService'>,
+  params: ExecVirtualSubAgentParams,
+  result: ExecSubAgentResult,
+): Promise<void> => {
+  const { parentMessageId, parentOperationId, timeout } = params;
+  if (!(typeof timeout === 'number' && timeout > 0)) return;
+  if (!result.success || result.steered || !result.operationId || !result.threadId) return;
+  if (!parentOperationId) return;
+
+  await deps.agentRuntimeService.scheduleSubAgentTimeout({
+    operationId: result.operationId,
+    parentOperationId,
+    threadId: result.threadId,
+    timeoutMs: timeout,
+    toolMessageId: parentMessageId,
+  });
+};
+
+/**
  * Run a group member in the shared group session (non-isolated). The member's
  * turns land directly in the group conversation; the supervisor's instruction
  * is injected as a `<speaker name="Supervisor" />`-tagged prompt. Registers the
@@ -881,6 +925,7 @@ export const execAgentMember = async (
     agentId,
     appContext,
     autoStart: true,
+    botContext: params.botContext,
     disableTools,
     ephemeralUserMessage: speakerInstruction,
     hooks: [
@@ -893,6 +938,7 @@ export const execAgentMember = async (
         parentOperationId,
       }),
     ],
+    maxSteps: DEFAULT_SUB_AGENT_MAX_STEPS,
     parentMessageId: supervisorMessageId ?? groupToolMessageId,
     parentOperationId,
     prompt: speakerInstruction,
@@ -934,6 +980,7 @@ export const execIsolatedAgentMember = async (
     deps,
     {
       agentId: params.agentId,
+      botContext: params.botContext,
       groupId: params.groupId,
       instruction: params.instruction ?? 'Please complete the assigned task.',
       parentMessageId: params.anchorMessageId,

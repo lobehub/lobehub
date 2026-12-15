@@ -13,10 +13,11 @@ import type { ReactNode } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 
 import { renderMenuExtra } from './menuExtra';
-import { STATUS_META, USER_SELECTABLE_STATUSES } from './taskStatusMeta';
+import { getTaskStatusMeta, USER_SELECTABLE_STATUSES } from './taskStatusMeta';
 import { useTaskStatusChange } from './useTaskStatusChange';
 
 export { STATUS_META, USER_SELECTABLE_STATUSES } from './taskStatusMeta';
@@ -47,13 +48,23 @@ interface TaskStatusTagProps {
   children?: ReactNode;
   disableDropdown?: boolean;
   onChange?: (status: TaskStatus) => void;
+  /** The task runs on a schedule or heartbeat: its `paused` status reads "Paused". */
+  scheduled?: boolean;
   size?: number;
   status?: TaskStatus;
   taskIdentifier?: string;
 }
 
 const TaskStatusTag = memo<TaskStatusTagProps>(
-  ({ children, disableDropdown, onChange, size = 16, status, taskIdentifier }) => {
+  ({
+    children,
+    disableDropdown,
+    onChange,
+    scheduled,
+    size = ICON_SIZE.md,
+    status,
+    taskIdentifier,
+  }) => {
     const [loading, setLoading] = useState(false);
     const [open, setOpen] = useState(false);
     const { t } = useTranslation('chat');
@@ -61,7 +72,7 @@ const TaskStatusTag = memo<TaskStatusTagProps>(
     const changeTaskStatus = useTaskStatusChange();
 
     const displayStatus = status ?? 'backlog';
-    const meta = STATUS_META[displayStatus];
+    const meta = getTaskStatusMeta(displayStatus, scheduled);
 
     const handleStatusChange = useCallback(
       async (nextStatus: TaskStatus) => {
@@ -105,11 +116,11 @@ const TaskStatusTag = memo<TaskStatusTagProps>(
     const menuItems = useMemo<DropdownItem[]>(
       () =>
         USER_SELECTABLE_STATUSES.map((key, index) => {
-          const statusMeta = STATUS_META[key];
+          const statusMeta = getTaskStatusMeta(key, scheduled);
           const isCurrent = key === displayStatus;
           return {
             extra: renderMenuExtra(String(index + 1), isCurrent),
-            icon: <Icon color={statusMeta.color} icon={statusMeta.icon} size={16} />,
+            icon: <Icon color={statusMeta.color} icon={statusMeta.icon} />,
             key,
             label: t(`taskDetail.${statusMeta.labelKey}`, { defaultValue: statusMeta.label }),
             onClick: ({ domEvent }: MenuInfo) => {
@@ -118,7 +129,7 @@ const TaskStatusTag = memo<TaskStatusTagProps>(
             },
           };
         }),
-      [displayStatus, handleStatusChange, t],
+      [displayStatus, handleStatusChange, scheduled, t],
     );
 
     const triggerNode =

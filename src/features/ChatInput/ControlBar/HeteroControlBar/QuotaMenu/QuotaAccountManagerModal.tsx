@@ -37,7 +37,12 @@ import {
 import { memo, type MouseEvent, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAccountPoolRouting } from '@/business/client/accountPool/useAccountPoolRouting';
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import { cacheScope } from '@/libs/replica';
+import { useAgentStore } from '@/store/agent';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 import {
   agentQuotaSelectors,
   type QuotaAccount,
@@ -166,6 +171,11 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
   const scope = cacheScope.use();
   const { error: accountsError } = useFetchQuotaAccounts();
   useFetchQuotaBindings(agentId);
+  // A pool-bound agent's runs pick their own account and device.
+  // An env that picks its own login keeps the normal controls: the pool is skipped then.
+  const { routed: poolBound } = useAccountPoolRouting(
+    useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId)),
+  );
   // Only the desktop runs Claude Code locally, so only it has logins to show —
   // and only when this agent runs here: in-process, or through the gateway on
   // this desktop's own device row, which spawns on the same logins.
@@ -250,6 +260,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
     [accounts, readingsMap],
   );
   const [busy, setBusy] = useState(false);
+  const [manageError, setManageError] = useState<InlineErrorState | null>(null);
   // Staged account selection — applied only when the user confirms.
   const [pending, setPending] = useState<string | null>(null);
   // Inline rename state (no nested modal).
@@ -326,6 +337,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
       run(async () => {
         const value = pending;
         if (value === null) return;
+        setManageError(null);
         // Never turn this desktop's pick into an agent-wide one.
         if (needsLocalDevice && !targetDeviceId) return;
         if (value !== AUTO && !bindings.some((b) => b.accountId === value)) {
@@ -340,11 +352,14 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
         }
       })
         .then(() => setPending(null))
-        .catch((error: { data?: { code?: string } }) => {
-          toast.error(
-            error?.data?.code === 'PRECONDITION_FAILED'
-              ? t('heteroAgent.claudeQuota.manage.notSignedInOnDevice')
-              : t('heteroAgent.claudeQuota.manage.switchFailed'),
+        .catch((error: { data?: { code?: string }; message?: string }) => {
+          setManageError(
+            toInlineError(
+              error?.data?.code === 'PRECONDITION_FAILED'
+                ? t('heteroAgent.claudeQuota.manage.notSignedInOnDevice')
+                : t('heteroAgent.claudeQuota.manage.switchFailedRetry'),
+              error,
+            ),
           );
         }),
     [
@@ -397,6 +412,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
   const signIn = useCallback(
     async (email?: string) => {
       loginCancelled.current = false;
+      setManageError(null);
       try {
         const local = await loginClaudeAccount(email);
         const account = agentQuotaSelectors
@@ -410,8 +426,12 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
             account: local.identity.email || local.identity.externalAccountId,
           }),
         );
-      } catch {
-        if (!loginCancelled.current) toast.error(t('heteroAgent.claudeQuota.manage.loginFailed'));
+      } catch (error) {
+        console.error('[QuotaAccountManager] Claude login failed:', error);
+        if (!loginCancelled.current)
+          setManageError(
+            toInlineError(t('heteroAgent.claudeQuota.manage.loginFailedRetry'), error),
+          );
       }
     },
     [agentId, bindQuotaAccount, bindingOf, loginClaudeAccount, t],
@@ -425,6 +445,14 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
     event.preventDefault();
     event.stopPropagation();
   }, []);
+
+  // A pool-bound agent's runs pick their own account and device: nothing here applies.
+  if (poolBound)
+    return (
+      <Text style={{ fontSize: 12 }} type={'secondary'}>
+        {t('heteroAgent.claudeQuota.manage.pool.boundHint')}
+      </Text>
+    );
 
   return (
     <Flexbox gap={2}>
@@ -453,7 +481,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
                     className={stylex.props(styles.routing).className}
                     gap={6}
                   >
-                    <Icon icon={ZapIcon} size={14} />
+                    <Icon icon={ZapIcon} />
                     {routeAccount
                       ? t('heteroAgent.claudeQuota.manage.autoRoutingTo', {
                           account: accountName(routeAccount),
@@ -586,13 +614,22 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
             };
           }),
         ]}
-        onChange={setPending}
+        onChange={(value) => {
+          setManageError(null);
+          setPending(value);
+        }}
       />
 
       {accounts.length === 0 && (accountsConfirmed || !!accountsError) && (
         <Text className={stylex.props(styles.hint).className}>
           {t('heteroAgent.claudeQuota.manage.empty')}
         </Text>
+      )}
+
+      {manageError && (
+        <div style={{ marginBlockStart: 8 }}>
+          <InlineErrorText detail={manageError.detail}>{manageError.summary}</InlineErrorText>
+        </div>
       )}
 
       {dirty ? (
@@ -605,7 +642,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
           <Button disabled={busy} onClick={() => setPending(null)}>
             {i18nT('cancel', { ns: 'common' })}
           </Button>
-          <Button loading={busy} type={'primary'} onClick={() => void applySelection()}>
+          <Button loading={busy} variant={'primary'} onClick={() => void applySelection()}>
             {t('heteroAgent.claudeQuota.manage.confirmSwitch')}
           </Button>
         </Flexbox>

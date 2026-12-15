@@ -14,7 +14,7 @@ const createTranslator = (translations: Record<string, string> = {}) =>
 
 describe('SkillDetail localization helpers', () => {
   it.each([
-    [enUS, 'Computer Use'],
+    [enUS, 'Computer use'],
     [zhCN, '使用电脑'],
   ] as const)(
     'localizes the Computer Use skill from shipped translations',

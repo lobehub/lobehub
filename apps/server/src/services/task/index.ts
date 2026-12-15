@@ -11,6 +11,7 @@ import { TaskTopicModel } from '@/database/models/taskTopic';
 import { TopicModel } from '@/database/models/topic';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import type { LobeChatDatabase } from '@/database/type';
+import { takeTaskArtboardsOffline } from '@/server/services/artboard/taskCleanup';
 
 import { AiAgentService } from '../aiAgent';
 import { removeByTopics } from '../inboundWebhook/lifecycle';
@@ -24,6 +25,7 @@ import { armScheduleOnCreate } from './armScheduleOnCreate';
 import type { TaskServiceDeps } from './deps';
 import { TaskDetailService } from './detail';
 import { resolveMissingTaskModelConfig } from './modelSnapshot';
+import { requestRunSkip } from './runSkip';
 import {
   updateStatus,
   updateStatusCascade,
@@ -443,6 +445,16 @@ export class TaskService {
           'The task changed while it was being deleted (it may have just started). Try again.',
       });
     }
+    if (outcome === 'deleted') {
+      try {
+        await takeTaskArtboardsOffline(
+          { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+          [task.id],
+        );
+      } catch (error) {
+        console.error('[task:delete] Artboard share teardown failed', error);
+      }
+    }
     // Remote teardown follows commit: conflicts and rollbacks preserve the live endpoints.
     if (outcome === 'deleted' && removedTopicIds.length > 0) {
       try {
@@ -525,6 +537,15 @@ export class TaskService {
     ...args: Parameters<typeof updateStatus> extends [unknown, ...infer A] ? A : never
   ): Promise<UpdateStatusResult> {
     return updateStatus(this.deps, ...args);
+  }
+
+  /**
+   * The running automation tick reports it had nothing to do; it settles as
+   * `skipped` (no success notification, not charged to `maxExecutions`) once it
+   * finishes. See {@link requestRunSkip}.
+   */
+  async requestRunSkip(input: { id: string; operationId: string }): Promise<TaskItem> {
+    return requestRunSkip(this.deps, input);
   }
 
   /**
@@ -783,7 +804,10 @@ export class TaskService {
     return findTaskOrThrow(this.taskModel, taskId);
   }
 
-  async getTaskDetail(taskId: string): Promise<TaskDetailData | null> {
-    return new TaskDetailService(this.db, this.userId, this.workspaceId).getTaskDetail(taskId);
+  async getTaskDetail(taskId: string, preloaded?: TaskItem): Promise<TaskDetailData | null> {
+    return new TaskDetailService(this.db, this.userId, this.workspaceId).getTaskDetail(
+      taskId,
+      preloaded,
+    );
   }
 }

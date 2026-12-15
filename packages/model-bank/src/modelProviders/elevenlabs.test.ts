@@ -4,8 +4,8 @@ import { LOBE_DEFAULT_MODEL_LIST } from '../aiModels';
 import { ModelProvider } from '../const/modelProvider';
 import ElevenLabsProviderCard from './elevenlabs';
 import {
-  DEFAULT_MODEL_PROVIDER_LIST,
   ElevenLabsProviderCard as ExportedCard,
+  getDefaultModelProviderList,
   getProviderDisplayName,
   isProviderDisableBrowserRequest,
 } from './index';
@@ -14,7 +14,7 @@ describe('ElevenLabs provider', () => {
   it('is registered under the elevenlabs id', () => {
     expect(ModelProvider.ElevenLabs).toBe('elevenlabs');
     expect(ExportedCard).toBe(ElevenLabsProviderCard);
-    expect(DEFAULT_MODEL_PROVIDER_LIST.filter((card) => card.id === 'elevenlabs')).toEqual([
+    expect(getDefaultModelProviderList().filter((card) => card.id === 'elevenlabs')).toEqual([
       ElevenLabsProviderCard,
     ]);
     expect(getProviderDisplayName('elevenlabs')).toBe('ElevenLabs');

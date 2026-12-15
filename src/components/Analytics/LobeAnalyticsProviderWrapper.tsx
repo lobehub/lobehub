@@ -36,7 +36,10 @@ export const LobeAnalyticsProviderWrapper = memo<Props>(
           capture_pageview: 'history_change',
           host: analytics?.posthog?.host ?? '',
           key: analytics?.posthog?.key ?? '',
-          person_profiles: 'always',
+          // Anonymous events stay off the billed identified-events tier; `identify()`
+          // after login still merges them into the person.
+          // https://posthog.com/docs/data/anonymous-vs-identified-events
+          person_profiles: 'identified_only',
         }}
         xAdsConfig={{
           debug: isDev,

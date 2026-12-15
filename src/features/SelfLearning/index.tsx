@@ -30,6 +30,7 @@ import type { ExpertiseDomainItem } from '@/services/expertise';
 import { expertiseService } from '@/services/expertise';
 import { useAgentStore } from '@/store/agent';
 import { expertiseActions, useExpertiseStore } from '@/store/expertise';
+import { useHeaderActionSize } from '@/styles/density';
 
 import { countTiers, habitTier } from './helpers';
 import { useExpertiseOverview, useHistoryCount } from './hooks';
@@ -43,6 +44,7 @@ import TaughtList from './Portrait/TaughtList';
 import TeachBox from './Portrait/TeachBox';
 import { useHistoryWarmup } from './Portrait/useHistoryWarmup';
 import WarmupCard from './Portrait/WarmupCard';
+import { openWarmupTopicPicker } from './Portrait/WarmupTopicPickerModal';
 
 const styles = createStaticStyles(({ css }) => ({
   body: css`
@@ -60,6 +62,7 @@ const styles = createStaticStyles(({ css }) => ({
  */
 const SelfLearning = memo(() => {
   const { t } = useTranslation('selfLearning');
+  const headerActionSize = useHeaderActionSize(true);
   const navigate = useWorkspaceAwareNavigate();
   const { domainId } = useParams();
   const activeAgentId = useAgentStore((s) => s.activeAgentId);
@@ -184,6 +187,15 @@ const SelfLearning = memo(() => {
     navigate(urlJoin('/agent', activeAgentId, 'self-evolving/new'));
   };
 
+  const openWarmupPicker = useCallback(() => {
+    if (!activeAgentId) return;
+    openWarmupTopicPicker({
+      agentId: activeAgentId,
+      candidateCount: history?.candidateCount,
+      onStart: warmup.start,
+    });
+  }, [activeAgentId, history?.candidateCount, warmup.start]);
+
   // Dropping a direction takes its habits and practice history with it — say so before asking.
   const confirmDelete = (domain: ExpertiseDomainItem) => {
     confirmModal({
@@ -219,7 +231,7 @@ const SelfLearning = memo(() => {
             icon: <Icon icon={HistoryIcon} />,
             key: 'warmup',
             label: t('nav.warmup'),
-            onClick: () => void warmup.start(),
+            onClick: openWarmupPicker,
           } satisfies DropdownItem,
         ]),
     ...(current
@@ -265,7 +277,7 @@ const SelfLearning = memo(() => {
               </Button>
               {/* Starting a new direction belongs to the overview, not to one direction's page. */}
               {!domainId && (
-                <Button type={'text'} onClick={openCreate}>
+                <Button variant={'ghost'} onClick={openCreate}>
                   {t('nav.newDomain')}
                 </Button>
               )}
@@ -274,6 +286,7 @@ const SelfLearning = memo(() => {
                   <ActionIcon
                     icon={MoreHorizontalIcon}
                     loading={warmup.starting}
+                    size={headerActionSize}
                     title={t('domain.more')}
                   />
                 </DropdownMenu>
@@ -299,7 +312,7 @@ const SelfLearning = memo(() => {
                   style={{ maxWidth: 420 }}
                   title={t('empty.title')}
                   action={
-                    <Button icon={PlusIcon} type={'primary'} onClick={openCreate}>
+                    <Button icon={PlusIcon} variant={'primary'} onClick={openCreate}>
                       {t('nav.newDomain')}
                     </Button>
                   }
@@ -330,8 +343,8 @@ const SelfLearning = memo(() => {
                             <Button
                               key={d.id}
                               size={'small'}
-                              type={
-                                (teachDomainId ?? scoped[0].id) === d.id ? 'primary' : 'default'
+                              variant={
+                                (teachDomainId ?? scoped[0].id) === d.id ? 'primary' : 'outline'
                               }
                               onClick={() => setTeachDomainId(d.id)}
                             >
@@ -351,6 +364,7 @@ const SelfLearning = memo(() => {
                   candidateCount={history?.candidateCount}
                   domainTitles={warmupTitles}
                   warmup={warmup}
+                  onOpenPicker={openWarmupPicker}
                 />
               )}
 

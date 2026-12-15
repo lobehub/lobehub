@@ -40,6 +40,8 @@ export default {
     'This run reached its tool-call limit. Break the task into smaller steps, or ask the agent owner to adjust the tool-call limit.',
   HarnessJsonParseError:
     'An internal payload could not be read back, so this operation stopped. Retrying the same request will hit the same failure — please start a new message; if it persists, contact support.',
+  InputFileTooLarge:
+    'An attached file is too large for this model. Remove it or use a smaller file, then try again.',
   InsufficientQuota:
     "Sorry, the quota for this key has been reached. Please check if your account balance is sufficient or try again after increasing the key's quota.",
   InvalidBedrockCredentials:
@@ -48,7 +50,7 @@ export default {
   InvalidGithubCopilotToken:
     'GitHub Copilot authentication failed. Ask the bot or agent owner to refresh the GitHub Copilot credentials, then try again.',
   InvalidGithubToken:
-    'The GitHub Personal Access Token is incorrect or empty. Please check your GitHub Personal Access Token and try again.',
+    'The GitHub personal access token is incorrect or empty. Please check your GitHub personal access token and try again.',
   InvalidOllamaArgs:
     'Invalid Ollama configuration, please check Ollama configuration and try again',
   InvalidProviderAPIKey:
@@ -57,18 +59,22 @@ export default {
     'Sorry, the upstream provider rejected the request as malformed. Please check the input or try a different model.',
   InvalidVertexCredentials:
     'Vertex authentication failed. Please check your credentials and try again.',
+  LlmStepTimeout:
+    'The model took too long on this step and was stopped before it finished. Try a lower reasoning effort, or split the work into smaller requests.',
   LobeHubModelDeprecated:
     'The selected model is no longer available. Ask the bot or agent owner to select an available model, then try again.',
   LocationNotSupportError:
     "We're sorry, your current location does not support this model service. This may be due to regional restrictions or the service not being available. Please confirm if the current location supports using this service, or try using a different location.",
   ModelEmptyCompletion:
     'The model provider returned an empty response. Even without visible content, this request may still incur charges. You can retry or switch models and try again.',
+  ModelEmptyCompletionNotCharged:
+    'The model returned no usable response, even after automatic retries. You were not charged for this request. You can retry or switch models.',
   ModelEmptyCompletionWithCost:
     'The model provider returned an empty response. This request cost ${{credits}}. Retrying may incur a similar cost, or you can switch models.',
   ModelRefusal:
     'The model declined to answer this request. Try rephrasing it or choose another model.',
   ModelNotFound:
-    'Sorry, the requested model could not be found. It may not exist or you may not have the necessary access permissions. Please try again after changing the API Key or adjusting your access permissions.',
+    'Sorry, the requested model could not be found. It may not exist or you may not have the necessary access permissions. Please try again after changing the API key or adjusting your access permissions.',
   NoAvailableChannel:
     'Sorry, the proxy or router has no available channel for the requested model. Please switch the channel/key configuration or try again later.',
   OllamaBizError:
@@ -76,9 +82,11 @@ export default {
   OllamaServiceUnavailable:
     'Ollama service is unavailable. Please check if Ollama is running properly or if the cross-origin configuration of Ollama is set correctly.',
   OperationInactivityTimeout:
-    'The agent operation was idle for too long and was terminated. Please retry the request.',
+    'This run made no progress for too long, so the system stopped it. What it already did is kept; continue or retry.',
   PermissionDenied:
     'Sorry, you do not have permission to access this service. Please check if your key has the necessary access rights.',
+  ProviderBaseURLBlocked:
+    'The {{provider}} endpoint points to a private or local network address, which the server is not allowed to reach for security reasons. This address only works from your own device — use a publicly reachable endpoint instead.',
   ProviderBizError:
     'Error requesting {{provider}} service, please troubleshoot or retry based on the following information',
   ProviderContentPolicyViolation:
@@ -113,4 +121,6 @@ export default {
     'The provider returned a malformed response that could not be parsed. Please retry; if it persists, try a different model or provider.',
   UserConfigError:
     'Provider configuration is invalid (incorrect base URL, missing environment variable, virtual-key restriction, etc.). Please review the provider settings.',
+  WorkspaceModelRestricted:
+    'This model is above the highest tier your workspace admin allows you. Pick a lower-tier model, or ask a workspace admin to raise your tier.',
 };

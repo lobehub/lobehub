@@ -1,60 +1,44 @@
 'use client';
 
-import { resolveDefaultThinkingLevelForModel } from '@lobechat/model-runtime/utils/modelExtendParams';
 import isEqual from 'fast-deep-equal';
-import type { AiModelReasoningConfig } from 'model-bank';
-import { MODEL_REASONING_PARAM_DEFAULTS, MODEL_REASONING_PARAM_LEVELS } from 'model-bank/aiModel';
-import { useCallback } from 'react';
+import type {
+  AiModelReasoningConfig,
+  ReasoningEffortLevel,
+  ResolvedReasoningEffortSettings,
+} from 'model-bank';
+import { REASONING_MODES, resolveReasoningEffortLevel } from 'model-bank/aiModel';
+import { useCallback, useEffect, useState } from 'react';
 
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/slices/topic/selectors';
 
-export type EffortKey = Exclude<keyof AiModelReasoningConfig, 'reasoningMode'>;
-/** Every level any effort-family param can take — all have a `reasoningEffort.levels.*` label. */
-type EffortLevel = NonNullable<AiModelReasoningConfig[EffortKey]>;
 type ReasoningMode = NonNullable<AiModelReasoningConfig['reasoningMode']>;
 
 export interface ReasoningEffortControl {
-  /** The single effort-family extend param this model exposes, if any. */
-  effortKey?: EffortKey;
-  effortLevels: readonly EffortLevel[];
-  effortValue?: EffortLevel;
+  /** The levels of the model's effort control; empty when it has none. */
+  effortLevels: readonly ReasoningEffortLevel[];
+  effortValue?: ReasoningEffortLevel;
+  hasEffort: boolean;
   hasReasoningMode: boolean;
   /** False when the model exposes neither an effort level nor a reasoning mode. */
   hasReasoningParams: boolean;
   modeLevels: readonly ReasoningMode[];
   modeValue: ReasoningMode;
+  /** Saves a pick; one made during a save is held, shown, and sent once that save settles. */
   select: (patch: AiModelReasoningConfig) => void;
   updating: boolean;
 }
 
 /**
- * The effort level a model runs at: the saved value when present, otherwise the
- * same model-dependent fallback as the ControlsForm slider.
+ * The effort level a model runs at: the saved pick when the card still offers
+ * it, otherwise the card default — the same level the runtime sends.
  */
 export const resolveReasoningEffortValue = (
-  model: string,
-  effortKey: EffortKey | undefined,
+  settings: ResolvedReasoningEffortSettings | undefined,
   config: AiModelReasoningConfig | undefined,
-): EffortLevel | undefined => {
-  if (!effortKey) return undefined;
-
-  const saved = config?.[effortKey];
-  if (saved) return saved;
-
-  if (effortKey === 'gpt5_2ReasoningEffort' && model === 'gpt-5.5') return 'medium';
-  if (
-    effortKey === 'thinkingLevel' ||
-    effortKey === 'thinkingLevel2' ||
-    effortKey === 'thinkingLevel3' ||
-    effortKey === 'thinkingLevel4' ||
-    effortKey === 'thinkingLevel5'
-  )
-    return resolveDefaultThinkingLevelForModel(model, effortKey);
-
-  return MODEL_REASONING_PARAM_DEFAULTS[effortKey];
-};
+): ReasoningEffortLevel | undefined =>
+  settings ? resolveReasoningEffortLevel(settings, config?.reasoningEffort) : undefined;
 
 /**
  * Reasoning effort / mode for one model instance.
@@ -81,11 +65,14 @@ export const useReasoningEffortControl = (
   topicId?: string,
 ): ReasoningEffortControl => {
   const hasReasoningParams = useAiInfraStore(
-    aiModelSelectors.isModelHasReasoningExtendParams(model, provider),
+    aiModelSelectors.isModelHasReasoningControls(model, provider),
   );
-  const reasoningParams = useAiInfraStore(
-    aiModelSelectors.modelReasoningExtendParams(model, provider),
+  const effortSettings = useAiInfraStore(
+    aiModelSelectors.modelReasoningEffortSettings(model, provider),
     isEqual,
+  );
+  const hasReasoningMode = useAiInfraStore(
+    aiModelSelectors.isModelHasReasoningMode(model, provider),
   );
   const userConfig = useAiInfraStore(
     aiModelSelectors.modelReasoningConfig(model, provider),
@@ -109,9 +96,8 @@ export const useReasoningEffortControl = (
   const updateModelReasoningConfig = useAiInfraStore((s) => s.updateModelReasoningConfig);
   const updateTopicReasoningConfig = useChatStore((s) => s.updateTopicReasoningConfig);
 
-  const select = useCallback(
+  const write = useCallback(
     (patch: AiModelReasoningConfig) => {
-      if (updating) return;
       if (topicId) {
         // Seed a first-time pin from the user-level config so the topic keeps
         // e.g. the user's reasoning mode when only the effort was changed.
@@ -121,31 +107,50 @@ export const useReasoningEffortControl = (
       // failure already rolls back and toasts inside the store action
       void updateModelReasoningConfig(model, provider, patch).catch(() => {});
     },
-    [
-      model,
-      provider,
-      topicId,
-      updateModelReasoningConfig,
-      updateTopicReasoningConfig,
-      updating,
-      userConfig,
-    ],
+    [model, provider, topicId, updateModelReasoningConfig, updateTopicReasoningConfig, userConfig],
   );
 
-  // modelReasoningExtendParams only returns MODEL_REASONING_EXTEND_PARAMS
-  // entries, so the narrowing cast is safe
-  const effortKey = reasoningParams.find((param) => param !== 'reasoningMode') as
-    EffortKey | undefined;
-  const hasReasoningMode = reasoningParams.includes('reasoningMode');
+  /**
+   * Picks made while a save is in flight, merged and sent once it settles, so
+   * the last pick wins instead of being dropped (a slider stepped by arrow
+   * keys, or the mode toggled right after the effort). The user-level save is
+   * not queued in the store, so overlapping requests could land out of order.
+   * Held here rather than in a popup, which may close before the save settles;
+   * keyed by scope so a pick never lands on another model or topic.
+   */
+  const scope = `${topicId ?? ''}/${provider}/${model}`;
+  const [pending, setPending] = useState<{ patch: AiModelReasoningConfig; scope: string }>();
+  const heldPatch = pending?.scope === scope ? pending.patch : undefined;
+
+  const select = useCallback(
+    (patch: AiModelReasoningConfig) => {
+      if (!updating) return write(patch);
+      setPending((previous) => ({
+        patch: previous?.scope === scope ? { ...previous.patch, ...patch } : patch,
+        scope,
+      }));
+    },
+    [scope, updating, write],
+  );
+
+  useEffect(() => {
+    // Leaving the scope drops the pick, so coming back never revives it.
+    if (pending && pending.scope !== scope) return setPending(undefined);
+    if (updating || !heldPatch) return;
+    setPending(undefined);
+    write(heldPatch);
+  }, [heldPatch, pending, scope, updating, write]);
+
+  const shownConfig = heldPatch ? { ...config, ...heldPatch } : config;
 
   return {
-    effortKey,
-    effortLevels: effortKey ? MODEL_REASONING_PARAM_LEVELS[effortKey] : [],
-    effortValue: resolveReasoningEffortValue(model, effortKey, config),
+    effortLevels: effortSettings?.levels ?? [],
+    effortValue: resolveReasoningEffortValue(effortSettings, shownConfig),
+    hasEffort: !!effortSettings,
     hasReasoningMode,
     hasReasoningParams,
-    modeLevels: MODEL_REASONING_PARAM_LEVELS.reasoningMode,
-    modeValue: config?.reasoningMode ?? MODEL_REASONING_PARAM_DEFAULTS.reasoningMode,
+    modeLevels: REASONING_MODES,
+    modeValue: shownConfig?.reasoningMode ?? 'standard',
     select,
     updating,
   };

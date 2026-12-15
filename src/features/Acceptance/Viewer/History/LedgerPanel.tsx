@@ -37,8 +37,8 @@ const LedgerPanel = memo<LedgerPanelProps>(
 
     return (
       <Flexbox gap={12} padding={16}>
-        <Flexbox horizontal align={'center'} gap={8}>
-          <Icon color={cssVar.colorTextSecondary} icon={FileClock} size={16} />
+        <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 14 }}>
+          <Icon color={cssVar.colorTextSecondary} icon={FileClock} />
           <span {...stylex.props(styles.title)}>{t('acceptance.ledger.title')}</span>
           <span {...stylex.props(styles.count)}>{cards.length}</span>
           <Flexbox flex={1} />

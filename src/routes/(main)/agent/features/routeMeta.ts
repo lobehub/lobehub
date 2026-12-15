@@ -3,12 +3,17 @@ import {
   CpuIcon,
   FileTextIcon,
   FileUserIcon,
+  GitBranchIcon,
   GraduationCapIcon,
+  InboxIcon,
+  KeyRoundIcon,
   LibraryBigIcon,
   MailIcon,
   MessageSquare,
+  MessageSquareHeartIcon,
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
+  PackageCheckIcon,
   RadioTowerIcon,
   ScrollTextIcon,
   Share2Icon,
@@ -28,6 +33,7 @@ import AgentShareSkeleton from '@/components/Skeleton/AgentShare';
 import AgentStatisticsSkeleton from '@/components/Skeleton/AgentStatistics';
 import AgentConversationLayoutSkeleton from '@/components/Skeleton/Conversation/AgentLayout';
 import ConversationLayoutSkeleton from '@/components/Skeleton/Conversation/Layout';
+import ReadOnlyConversationSkeleton from '@/components/Skeleton/Conversation/ReadOnly';
 import ProfileSkeleton from '@/components/Skeleton/Profile';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import TopicsSkeleton from '@/components/Skeleton/Topics';
@@ -39,6 +45,16 @@ const AgentDynamicMeta = lazy(() => import('@/features/RouteMeta/AgentDynamicMet
 const TopicsDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.TopicsDynamicMeta,
+  })),
+);
+const OpeningDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.OpeningDynamicMeta,
+  })),
+);
+const GraphDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.GraphDynamicMeta,
   })),
 );
 const EngineDynamicMeta = lazy(() =>
@@ -54,6 +70,11 @@ const InstructionDynamicMeta = lazy(() =>
 const KnowledgeDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.KnowledgeDynamicMeta,
+  })),
+);
+const CredentialsDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.CredentialsDynamicMeta,
   })),
 );
 const SkillsDynamicMeta = lazy(() =>
@@ -79,6 +100,11 @@ const ProfileDynamicMeta = lazy(() =>
 const ChannelDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.ChannelDynamicMeta,
+  })),
+);
+const DeliveriesDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.DeliveriesDynamicMeta,
   })),
 );
 const StatisticsDynamicMeta = lazy(() =>
@@ -127,6 +153,11 @@ const AutomationsDynamicMeta = lazy(() =>
     default: module.AutomationsDynamicMeta,
   })),
 );
+const InboxDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.InboxDynamicMeta,
+  })),
+);
 const WebhookDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.WebhookDynamicMeta,
@@ -145,6 +176,19 @@ export const agentChatDesktopRouteMeta = routeMeta({
   ...agentRouteMeta,
   Skeleton: AgentConversationLayoutSkeleton,
 });
+
+/** A share visitor's run topic, read-only beside the Agent sidebar. */
+export const agentShareVisitorTopicRouteMeta = routeMeta({
+  // Titled like the Topics page (`Topics · <agent>`): the visitor transcript is fetched by the
+  // page, and a background tab should not poll it just to name itself.
+  DynamicMeta: TopicsDynamicMeta,
+  icon: MessagesSquareIcon,
+  Skeleton: ReadOnlyConversationSkeleton,
+  titleKey: 'navigation.topics',
+});
+
+/** A Channel run topic, read-only beside the Agent sidebar; titled like a visitor topic. */
+export const agentChannelRunTopicRouteMeta = agentShareVisitorTopicRouteMeta;
 
 export const topicsRouteMeta = routeMeta({
   DynamicMeta: TopicsDynamicMeta,
@@ -181,6 +225,13 @@ export const agentSkillsRouteMeta = routeMeta({
   titleKey: 'navigation.skills',
 });
 
+export const agentCredentialsRouteMeta = routeMeta({
+  DynamicMeta: CredentialsDynamicMeta,
+  icon: KeyRoundIcon,
+  Skeleton: ProfileSkeleton,
+  titleKey: 'navigation.credentials',
+});
+
 export const agentEngineRouteMeta = routeMeta({
   DynamicMeta: EngineDynamicMeta,
   icon: CpuIcon,
@@ -207,6 +258,13 @@ export const agentMailRouteMeta = routeMeta({
   icon: MailIcon,
   Skeleton: createSurfaceSkeleton('list'),
   titleKey: 'navigation.mail',
+});
+
+export const agentInboxRouteMeta = routeMeta({
+  DynamicMeta: InboxDynamicMeta,
+  icon: InboxIcon,
+  Skeleton: createSurfaceSkeleton('list'),
+  titleKey: 'navigation.inbox',
 });
 
 export const agentAutomationsRouteMeta = routeMeta({
@@ -236,6 +294,13 @@ export const agentChannelDetailRouteMeta = routeMeta({
   Skeleton: AgentChannelDetailSkeleton,
 });
 
+export const agentDeliveriesRouteMeta = routeMeta({
+  DynamicMeta: DeliveriesDynamicMeta,
+  icon: PackageCheckIcon,
+  Skeleton: createSurfaceSkeleton('list'),
+  titleKey: 'navigation.deliveries',
+});
+
 export const agentStatisticsRouteMeta = routeMeta({
   DynamicMeta: StatisticsDynamicMeta,
   icon: ChartColumnBigIcon,
@@ -255,6 +320,20 @@ export const agentSelfLearningRouteMeta = routeMeta({
   icon: GraduationCapIcon,
   Skeleton: createSurfaceSkeleton('list'),
   titleKey: 'navigation.selfLearning',
+});
+
+export const agentOpeningRouteMeta = routeMeta({
+  DynamicMeta: OpeningDynamicMeta,
+  icon: MessageSquareHeartIcon,
+  Skeleton: createSurfaceSkeleton('form'),
+  titleKey: 'navigation.opening',
+});
+
+export const agentGraphRouteMeta = routeMeta({
+  DynamicMeta: GraphDynamicMeta,
+  icon: GitBranchIcon,
+  Skeleton: createSurfaceSkeleton('form'),
+  titleKey: 'navigation.graph',
 });
 
 export const agentPermissionRouteMeta = routeMeta({

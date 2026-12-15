@@ -19,7 +19,6 @@ describe('UserMemoryModel surface', () => {
       'create',
       'createActivityMemory',
       'createContextMemory',
-      'createExperienceMemory',
       'createPreferenceMemory',
       'delete',
       'deleteAll',
@@ -35,13 +34,11 @@ describe('UserMemoryModel surface', () => {
       'queryTags',
       'queryTaxonomyOptions',
       'removeContextEntry',
-      'removeExperienceEntry',
       'removeIdentityEntry',
       'removePreferenceEntry',
       'search',
       'searchActivities',
       'searchContexts',
-      'searchExperiences',
       'searchMemory',
       'searchPreferences',
       'searchWithEmbedding',
@@ -49,7 +46,6 @@ describe('UserMemoryModel surface', () => {
       'updateAccessMetrics',
       'updateActivityVectors',
       'updateContextVectors',
-      'updateExperienceVectors',
       'updateIdentityEntry',
       'updateIdentityVectors',
       'updatePreferenceVectors',
@@ -70,16 +66,12 @@ describe('UserMemoryModel surface', () => {
     const model = createModel();
     const activity = { id: 'a1', userMemoryId: 'm-activity' };
     const context = { id: 'c1', userMemoryIds: ['m-context-1', 'm-context-2'] };
-    const experience = { id: 'e1', userMemoryId: 'm-experience' };
     const preference = { id: 'p1', userMemoryId: 'm-preference' };
 
     const searchActivities = vi
       .spyOn(model, 'searchActivities')
       .mockResolvedValue([activity] as any);
     const searchContexts = vi.spyOn(model, 'searchContexts').mockResolvedValue([context] as any);
-    const searchExperiences = vi
-      .spyOn(model, 'searchExperiences')
-      .mockResolvedValue([experience] as any);
     const searchPreferences = vi
       .spyOn(model, 'searchPreferences')
       .mockResolvedValue([preference] as any);
@@ -89,21 +81,19 @@ describe('UserMemoryModel surface', () => {
 
     const result = await model.search({
       embedding: [0.5],
-      limits: { activities: 1, contexts: 2, experiences: 3, preferences: 4 },
+      limits: { activities: 1, contexts: 2, preferences: 4 },
     });
 
     expect(searchActivities).toHaveBeenCalledWith({ embedding: [0.5], limit: 1 });
     expect(searchContexts).toHaveBeenCalledWith({ embedding: [0.5], limit: 2 });
-    expect(searchExperiences).toHaveBeenCalledWith({ embedding: [0.5], limit: 3 });
     expect(searchPreferences).toHaveBeenCalledWith({ embedding: [0.5], limit: 4 });
     expect(updateAccessMetrics).toHaveBeenCalledWith(
-      ['m-experience', 'm-preference', 'm-activity', 'm-context-1', 'm-context-2'],
+      ['m-preference', 'm-activity', 'm-context-1', 'm-context-2'],
       { contextIds: ['c1'], timestamp: expect.any(Date) },
     );
     expect(result).toEqual({
       activities: [activity],
       contexts: [context],
-      experiences: [experience],
       preferences: [preference],
     });
   });

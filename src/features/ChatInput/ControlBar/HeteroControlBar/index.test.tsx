@@ -42,6 +42,17 @@ vi.mock('@lobechat/electron-client-ipc', async (importOriginal) => ({
   useWatchBroadcast: vi.fn(),
 }));
 
+const deploymentQuota = vi.hoisted(() => ({
+  menu: null as ReactNode,
+  params: undefined as unknown,
+}));
+vi.mock('@/business/client/heteroQuota/useHeteroQuotaMenu', () => ({
+  useHeteroQuotaMenu: (params: unknown) => {
+    deploymentQuota.params = params;
+    return deploymentQuota.menu;
+  },
+}));
+
 vi.mock('@/business/client/features/ChatInputCredits', () => ({
   default: () => <div data-testid="api-credits" />,
 }));
@@ -54,6 +65,13 @@ vi.mock('@/features/ChatInput/ControlBar/HeteroDeviceSwitcher', () => ({
   default: () => <div data-testid="hetero-device-switcher" />,
 }));
 
+// The per-agent mode controls have their own tests; here they only take their slot.
+vi.mock('./PermissionMode', () => ({
+  default: () => <div data-testid="hetero-permission-mode" />,
+}));
+vi.mock('./PlanMode', () => ({
+  default: () => <div data-testid="hetero-plan-mode" />,
+}));
 vi.mock('@/features/AgentQuotaCalendar', () => ({
   openQuotaCalendarModal: vi.fn(),
 }));
@@ -252,6 +270,28 @@ describe('HeteroControlBar', () => {
     expect(mockService.getCodexQuota).not.toHaveBeenCalled();
   });
 
+  it("shows the deployment's own allowance instead of the device login's quota", () => {
+    effectiveAgencyConfig.current = {
+      boundDeviceId: 'remote-device',
+      executionTarget: 'device',
+      heterogeneousProvider: { command: 'codex', type: 'codex' },
+    };
+    deploymentQuota.menu = <div data-testid="deployment-quota" />;
+
+    render(<HeteroControlBar />);
+
+    expect(screen.getByTestId('deployment-quota')).toBeTruthy();
+    // The deployment is told which device the runs execute on: its allowance may be per device.
+    expect(deploymentQuota.params).toMatchObject({
+      deviceId: 'remote-device',
+      executionTarget: 'device',
+      providerType: 'codex',
+    });
+    expect(screen.queryByRole('button', { name: 'heteroAgent.codexQuota.tooltip' })).toBeNull();
+    expect(mockLambdaCodexQuota).not.toHaveBeenCalled();
+    deploymentQuota.menu = null;
+  });
+
   it('shows remote quota for a workspace shared-device fallback', async () => {
     effectiveAgencyConfig.current = {
       boundDeviceId: 'workspace-device',
@@ -274,6 +314,25 @@ describe('HeteroControlBar', () => {
       env: undefined,
     });
     expect(mockService.getCodexQuota).not.toHaveBeenCalled();
+  });
+
+  it('shows the permission mode chip for Claude Code and the Plan switch for Codex', () => {
+    effectiveAgencyConfig.current = {
+      executionTarget: 'local',
+      heterogeneousProvider: { authMode: 'api', type: 'claude-code' },
+    };
+    const { unmount } = render(<HeteroControlBar />);
+    expect(screen.getByTestId('hetero-permission-mode')).toBeTruthy();
+    expect(screen.queryByTestId('hetero-plan-mode')).toBeNull();
+    unmount();
+
+    effectiveAgencyConfig.current = {
+      executionTarget: 'local',
+      heterogeneousProvider: { authMode: 'api', command: 'codex', type: 'codex' },
+    };
+    render(<HeteroControlBar />);
+    expect(screen.getByTestId('hetero-plan-mode')).toBeTruthy();
+    expect(screen.queryByTestId('hetero-permission-mode')).toBeNull();
   });
 
   it('shows platform credits instead of Codex quota in API mode', () => {

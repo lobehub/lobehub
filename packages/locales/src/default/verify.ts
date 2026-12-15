@@ -316,7 +316,7 @@ export default {
   'acceptance.local.badgeHint': 'Rendered on this computer. Nothing was uploaded.',
   'acceptance.local.copied': 'Command copied',
   'acceptance.local.copy': 'Copy command',
-  'acceptance.local.downloaded': 'Reviews saved to Downloads',
+  'acceptance.local.downloaded': 'Reviews saved to downloads',
   'acceptance.local.externalMedia': 'External media is not loaded in local reports.',
   'acceptance.local.noReviews': 'Not reviewed yet',
   'acceptance.local.openExternalMedia': 'Open external media',
@@ -609,23 +609,23 @@ export default {
   'acceptance.status.closed': 'Acceptance closed',
   'acceptance.status.delivered': 'Ready for your decision',
   'acceptance.gate.decidedRevise':
-    'Sent back. The main Agent is rewriting the plan from your correction and re-running the affected units on it; their new results come back here for your review.',
+    'Sent back. The main agent is rewriting the plan from your correction and re-running the affected units on it; their new results come back here for your review.',
   'acceptance.gate.decidedRelease': 'Started. Wave {{wave}} is running.',
   'acceptance.gate.cancel': 'Cancel',
   'acceptance.gate.reviseSubmit': 'Send back to revise',
   'acceptance.gate.reviseHint':
-    'Your correction goes to the main Agent, which writes a new version of the plan skill and re-runs the units it covers on that version. You review their new results before anything is released.',
+    'Your correction goes to the main agent, which writes a new version of the plan skill and re-runs the units it covers on that version. You review their new results before anything is released.',
   'acceptance.gate.revisePlaceholder':
-    'Write the correction. The main Agent writes it into a new version of the plan.',
+    'Write the correction. The main agent writes it into a new version of the plan.',
   'acceptance.gate.revise': 'Revise plan',
   'acceptance.gate.releaseWave': 'Approve and release wave {{wave}} ({{count}})',
   'acceptance.gate.startBatch': 'Approve and start ({{count}})',
   'acceptance.gate.decisionHint':
-    'Start runs the plan on the next wave. Revise has the main Agent rewrite the plan, then it comes back to you.',
+    'Start runs the plan on the next wave. Revise has the main agent rewrite the plan, then it comes back to you.',
   'acceptance.gate.checks':
     'Gate checks {{passed}}/{{total}} passed. They show the experiments finished, not that the plan carries over.',
   'acceptance.gate.remaining':
-    '{{count}} more after that, each wave reviewed by the main Agent. About {{estimate}} tokens in total, estimated from the experiments.',
+    '{{count}} more after that, each wave reviewed by the main agent. About {{estimate}} tokens in total, estimated from the experiments.',
   'acceptance.gate.unitRuns_one': '{{count}} run',
   'acceptance.gate.unitRuns_other': '{{count}} runs',
   'acceptance.gate.unitTokens': '{{tokens}} tokens',
@@ -649,7 +649,7 @@ export default {
   'acceptance.gate.planRead': 'Read the full plan',
   'acceptance.gate.planFold': 'Hide the full plan',
   'acceptance.gate.panelClose': 'Close',
-  'acceptance.gate.agentSays': 'Main Agent: {{reason}}',
+  'acceptance.gate.agentSays': 'Main agent: {{reason}}',
   'acceptance.gate.unitArtifacts': 'Outputs',
   'acceptance.gate.unitArtifactsEmpty': 'No outputs registered for this unit.',
   'acceptance.gate.unitBrief': 'What this unit does',
@@ -659,9 +659,9 @@ export default {
   'acceptance.gate.asker': 'reports the experiments of “{{goal}}” and needs your decision',
   'acceptance.gate.leadRework': 'Reworked: {{codes}}.',
   'acceptance.gate.lead.unattended':
-    'Wave {{wave}} passed its checks, but no main Agent could review the release.',
+    'Wave {{wave}} passed its checks, but no main agent could review the release.',
   'acceptance.gate.lead.escalated':
-    'The main Agent reviewed wave {{wave}} and brought this release back to you instead of releasing it.',
+    'The main agent reviewed wave {{wave}} and brought this release back to you instead of releasing it.',
   'acceptance.gate.leadProbes':
     '{{count}} experiments are done. Once you start, the remaining {{remaining}} units follow this plan in batches.',
   'acceptance.gate.titleWave': 'Release wave {{wave}}?',
@@ -817,7 +817,7 @@ export default {
     'Copy this prompt to your coding agent and let it complete the setup.',
   'acceptance.workspace.onboarding.agent.prompt':
     'Read https://app.lobehub.com/acceptance/skill.md and follow the instructions to install Acceptance.',
-  'acceptance.workspace.onboarding.agent.title': 'Install with an Agent',
+  'acceptance.workspace.onboarding.agent.title': 'Install with an agent',
   'acceptance.workspace.onboarding.enable.description': 'Run this from your project root.',
   'acceptance.workspace.onboarding.enable.title': 'Enable Acceptance',
   'acceptance.workspace.onboarding.install.description': 'Install the CLI once on this device.',
@@ -938,7 +938,7 @@ export default {
   'dock.repairHint':
     'The next round is fixing the failed checks. A new result is produced and the checker re-runs when it finishes.',
   'dock.skip': 'Skip checks',
-  'dock.title': 'Delivery Checker',
+  'dock.title': 'Delivery checker',
 
   'editor.add': '+ Add check',
   'editor.cancel': 'Cancel',
@@ -1044,14 +1044,14 @@ export default {
   'result.repairing.title': 'Draft result',
   'result.title': 'Verification #{{round}}',
 
-  'status.checking': 'Delivery Checker: checking {{passed}}/{{total}}',
-  'status.draft': 'Delivery Checker: awaiting confirmation · {{total}} checks',
-  'status.errored': 'Delivery Checker: could not run',
-  'status.failed': 'Delivery Checker: failed · repair triggered',
-  'status.idle': 'Delivery Checker: not generated',
-  'status.passed': 'Delivery Checker: passed {{passed}}/{{total}}',
-  'status.repairing': 'Delivery Checker: repairing',
-  'status.verifying': 'Delivery Checker: waiting for run to finish',
+  'status.checking': 'Delivery checker: checking {{passed}}/{{total}}',
+  'status.draft': 'Delivery checker: awaiting confirmation · {{total}} checks',
+  'status.errored': 'Delivery checker: could not run',
+  'status.failed': 'Delivery checker: failed · repair triggered',
+  'status.idle': 'Delivery checker: not generated',
+  'status.passed': 'Delivery checker: passed {{passed}}/{{total}}',
+  'status.repairing': 'Delivery checker: repairing',
+  'status.verifying': 'Delivery checker: waiting for run to finish',
 
   'templates.count': '{{count}} saved',
   'templates.empty': 'Save checks as a template from a task to reuse them here.',
@@ -1133,22 +1133,24 @@ export default {
   'acceptance.collaboration.sendFailed': "Couldn't send the message. Try again.",
   'acceptance.collaboration.agentFallback': 'the agent',
   'acceptance.access.submit': 'Send request',
+  'acceptance.comments.createFailedRetry':
+    "Couldn't post the comment. Check your network and try again.",
   'acceptance.repair.description':
-    'The project Agent will create and run a repair task for the unresolved feedback at submission time. Later feedback stays for the next handoff. You confirm the fixes after reviewing the delivery.',
+    'The project agent will create and run a repair task for the unresolved feedback at submission time. Later feedback stays for the next handoff. You confirm the fixes after reviewing the delivery.',
   'acceptance.repair.originDescription':
-    'The publishing Agent will continue in the original conversation with the unresolved feedback at submission time. You confirm the fixes after reviewing the next delivery.',
-  'acceptance.repair.start': 'Ask Agent to fix feedback',
+    'The publishing agent will continue in the original conversation with the unresolved feedback at submission time. You confirm the fixes after reviewing the next delivery.',
+  'acceptance.repair.start': 'Ask agent to fix feedback',
   'acceptance.repair.retry': 'Retry repair',
   'acceptance.repair.instructions': 'Additional repair instructions',
   'acceptance.repair.placeholder': 'For example, fix the menu contrast first',
   'acceptance.repair.starting': 'Preparing the repair task…',
   'acceptance.repair.running': 'Agent is working on the submitted feedback',
-  'acceptance.repair.finished': 'This Agent run has ended. Review the delivery to check the fixes.',
+  'acceptance.repair.finished': 'This agent run has ended. Review the delivery to check the fixes.',
   'acceptance.repair.failed': 'The repair could not continue',
   'acceptance.repair.failureHint':
     'Open the task or original conversation to check the cause, then retry.',
   'acceptance.repair.startError':
-    'The repair could not start. Your feedback is saved; check the task or Agent permissions and retry.',
+    'The repair could not start. Your feedback is saved; check the task or agent permissions and retry.',
   'acceptance.repair.refreshError':
     'Progress could not refresh. Refresh to check the latest repair status.',
   'acceptance.repair.openTask': 'Open repair task',
@@ -1159,7 +1161,7 @@ export default {
   'acceptance.repair.verificationFailed':
     'Verification needs attention. Open the delivery to review the failed or uncertain checks.',
   'acceptance.repair.awaitingDelivery':
-    'This Agent run ended without a verified delivery. Open the task or original conversation to continue.',
+    'This agent run ended without a verified delivery. Open the task or original conversation to continue.',
   'acceptance.repair.awaitingPreview':
     'Verification passed. Waiting for an accessible repaired preview.',
   'acceptance.repair.ready':

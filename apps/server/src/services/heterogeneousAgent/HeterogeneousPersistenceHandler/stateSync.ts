@@ -181,11 +181,15 @@ export async function loadOrCreateState(
     notifiedInterventionTransitions: new Set(),
     processedKeys: new Set(),
     publishedKeys: new Set(),
+    skippedInterventionReviews: new Set(),
     steerMessages: new Map(),
     streamStartAssistantIds: new Map(),
     streamStartParentMessages: new Map(),
     toolMsgIdByCallId: new Map(),
-    threadId: running?.threadId ?? undefined,
+    // A sub-agent run in an isolation thread is only in the topic marker while
+    // its parent's turn runs (never once a background child outlives it); its
+    // seeded assistant message always sits in that thread.
+    threadId: running?.threadId ?? baseAssistantMessage?.threadId ?? undefined,
     topicId,
   };
   await refreshToolMessageIndex(deps, state);
@@ -330,6 +334,9 @@ export async function refreshToolMessageIndex(
             state.notifiedInterventionTransitions.add(
               `${state.operationId}:${plugin.toolCallId}:${transition}`,
             );
+          }
+          if (metadata.reviewSkipped === true) {
+            state.skippedInterventionReviews.add(`${state.operationId}:${plugin.toolCallId}`);
           }
         }
       }

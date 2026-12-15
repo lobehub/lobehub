@@ -221,6 +221,42 @@ describe('DeviceMcpRuntime stdio session reuse (T-801 stateful MCP servers)', ()
     expect(mcpClientMocks).toHaveBeenCalledTimes(1);
   });
 
+  it('carries an uploaded image on state.images at the URL its markdown links', async () => {
+    const pooled = makeClientInstance('pooled');
+    pooled.callTool.mockResolvedValue({
+      content: [
+        { text: 'Screenshot taken', type: 'text' },
+        { data: 'aW1hZ2U=', mimeType: 'image/png', type: 'image' },
+      ],
+      isError: false,
+    });
+    mcpClientMocks.mockReturnValue(pooled);
+
+    const result = await ctr.runStdioMcpTool(createStdioToolInput('take_screenshot', undefined));
+    const url = (result.state as { images: { url: string }[] }).images[0].url;
+
+    expect(url).toMatch(/^https:\/\/files\.test\/mcp\/images\/\d{4}-\d{2}-\d{2}\/[\da-f-]+\.png$/);
+    expect(result.state).toMatchObject({ images: [{ mediaType: 'image/png', url }] });
+    expect(result.content).toBe(`Screenshot taken\n\n![](${url})`);
+  });
+
+  it('keeps the upload note and no state.images when the image cannot be uploaded', async () => {
+    const pooled = makeClientInstance('pooled');
+    pooled.callTool.mockResolvedValue({
+      content: [{ data: 'aW1hZ2U=', mimeType: 'image/png', type: 'image' }],
+      isError: false,
+    });
+    mcpClientMocks.mockReturnValue(pooled);
+    uploadMedia.mockResolvedValue(undefined);
+
+    const result = await ctr.runStdioMcpTool(createStdioToolInput('take_screenshot', undefined));
+
+    expect(result.content).toBe(
+      '[The MCP tool returned an image (image/png) that this device could not upload, so it is not shown.]',
+    );
+    expect(result.state).not.toHaveProperty('images');
+  });
+
   it('does NOT retry when post-processing (media upload) fails after a successful tool run', async () => {
     const pooled = makeClientInstance('pooled');
     // Return an image block so processContentBlocks runs the media upload.

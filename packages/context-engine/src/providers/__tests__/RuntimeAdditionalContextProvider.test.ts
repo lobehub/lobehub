@@ -157,4 +157,80 @@ describe('RuntimeAdditionalContextProvider', () => {
       '<graph_node_context>\nGraph contract.\n</graph_node_context>\n\nExisting stable context',
     );
   });
+
+  it('renders tool-result fragments as one synthetic call batch after the tail text', async () => {
+    const fragments: RuntimeAdditionalContextFragment[] = [
+      {
+        content: {
+          sections: [{ format: 'compact_json', tag: 'boards', value: [{ id: 'b1' }] }],
+          type: 'sections',
+        },
+        id: 'canvas',
+        placement: 'virtual_tail',
+        presentation: 'tool_result',
+        wrapper: { tag: 'canvas_snapshot' },
+      },
+      {
+        content: { text: 'Keep it short.', type: 'text' },
+        placement: 'virtual_tail',
+        wrapper: { tag: 'note' },
+      },
+      {
+        content: { text: 'a < b', type: 'text' },
+        placement: 'virtual_tail',
+        presentation: 'tool_result',
+        wrapper: { tag: 'selection state' },
+      },
+    ];
+
+    const result = await new RuntimeAdditionalContextProvider({
+      additionalContexts: fragments,
+    }).process(createContext());
+
+    expect(result.messages.map((message) => message.role)).toEqual([
+      'user',
+      'user',
+      'assistant',
+      'tool',
+      'tool',
+    ]);
+    expect(result.messages[1].content).toBe('<note>\nKeep it short.\n</note>');
+    expect(result.messages[2].tool_calls).toEqual([
+      {
+        function: { arguments: '{}', name: 'canvas_snapshot' },
+        id: 'call_ctx_0_canvas_snapshot',
+        type: 'function',
+      },
+      {
+        function: { arguments: '{}', name: 'selection_state' },
+        id: 'call_ctx_1_selection_state',
+        type: 'function',
+      },
+    ]);
+    expect(result.messages[3]).toMatchObject({
+      content: '<canvas_snapshot>\n<boards>\n[{"id":"b1"}]\n</boards>\n</canvas_snapshot>',
+      role: 'tool',
+      tool_call_id: 'call_ctx_0_canvas_snapshot',
+    });
+    expect(result.messages[4]).toMatchObject({
+      content: '<selection state>\na &lt; b\n</selection state>',
+      tool_call_id: 'call_ctx_1_selection_state',
+    });
+  });
+
+  it('keeps stable-prefix fragments as messages even when asked for a tool result', async () => {
+    const result = await new RuntimeAdditionalContextProvider({
+      additionalContexts: [
+        {
+          content: { text: 'Project rules.', type: 'text' },
+          placement: 'stable_prefix',
+          presentation: 'tool_result',
+          wrapper: { tag: 'rules' },
+        },
+      ],
+    }).process(createContext());
+
+    expect(result.messages.map((message) => message.role)).toEqual(['user', 'user']);
+    expect(result.messages[0].content).toBe('<rules>\nProject rules.\n</rules>');
+  });
 });

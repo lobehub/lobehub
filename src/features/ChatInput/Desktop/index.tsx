@@ -189,8 +189,8 @@ const DesktopChatInput = memo<DesktopChatInputProps>(
     // one-slot hole between the last action and the expand toggle. Keep the
     // toggle in a row outside that box.
     // NOTICE: The hover-only expand button stays in layout at zero opacity to
-    // prevent shifting. Keep the notice before it so the hidden 32px control
-    // does not create a false gap after the microphone action.
+    // prevent shifting. Keep the notice before it so the hidden control does
+    // not create a false gap after the microphone action.
     const leftSlotContent = (
       <Flexbox horizontal align={'center'} flex={'none'} gap={2}>
         <Flexbox

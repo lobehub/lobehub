@@ -1,7 +1,7 @@
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import { CacheRevalidate, CacheTag } from '@lobechat/types';
 import {
-  MarketSDK,
+  type MarketSDK,
   type OrgRef,
   orgRefToPathSegment,
   type RunBuildInToolsContext,
@@ -19,14 +19,17 @@ import {
 } from '@/server/services/sandbox/storageFiles';
 import { getToolAccessDeniedError } from '@/server/services/toolExecution/errorClassification';
 
+import { getMarketPublicBaseUrl, getMarketServerBaseUrl } from './baseUrl';
 import {
   listSkillToolsWithLiveFallback,
   type SkillToolsClient,
 } from './listSkillToolsWithLiveFallback';
+import { createMarketSDK, resolveMarketSDKBaseUrl } from './sdk';
 
 const log = debug('lobe-server:market-service');
 
-const MARKET_BASE_URL = process.env.MARKET_BASE_URL || 'https://market.lobehub.com';
+/** Public origin, kept for the Market OIDC userinfo request, which belongs to sign-in. */
+const MARKET_BASE_URL = getMarketPublicBaseUrl();
 /** Applies to `listConnections` and to each provider's tool-list request. */
 export const LOBEHUB_SKILL_DISCOVERY_TIMEOUT_MS = 3_000;
 /** Max providers whose tool lists are fetched at once during discovery. */
@@ -100,6 +103,7 @@ export interface MarketOAuthProxyRequest {
   parameters?: MarketOAuthProxyParameter[];
   /** Market OAuth provider identifier. */
   provider: string;
+  signal?: AbortSignal;
 }
 
 /** Provider response returned through the Market OAuth proxy. */
@@ -186,9 +190,8 @@ export class MarketService {
       ...(resolvedTrustedClientToken ? { 'x-lobe-trust-token': resolvedTrustedClientToken } : {}),
     };
 
-    this.market = new MarketSDK({
+    this.market = createMarketSDK({
       accessToken,
-      baseURL: MARKET_BASE_URL,
       clientId: clientCredentials?.clientId,
       clientSecret: clientCredentials?.clientSecret,
       ownerAccountId,
@@ -197,7 +200,10 @@ export class MarketService {
 
     log(
       'MarketService initialized: baseURL=%s, hasAccessToken=%s, hasTrustedToken=%s, hasClientCredentials=%s, ownerAccountId=%s',
-      MARKET_BASE_URL,
+      resolveMarketSDKBaseUrl({
+        clientId: clientCredentials?.clientId,
+        clientSecret: clientCredentials?.clientSecret,
+      }),
       !!accessToken,
       !!resolvedTrustedClientToken,
       !!clientCredentials,
@@ -241,11 +247,12 @@ export class MarketService {
     method,
     parameters,
     provider,
+    signal,
   }: MarketOAuthProxyRequest): Promise<MarketOAuthProxyResponse> => {
     const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
     const url = new URL(
       `/api/v1/proxy/${encodeURIComponent(provider)}${normalizedEndpoint}`,
-      MARKET_BASE_URL,
+      getMarketServerBaseUrl(),
     );
     const forwardedHeaders: Record<string, string> = {};
 
@@ -286,6 +293,7 @@ export class MarketService {
       body: body === undefined ? undefined : JSON.stringify(body),
       headers: forwardedHeaders,
       method,
+      signal,
     });
 
     return { data: (await response.json()) as unknown, status: response.status };
@@ -819,6 +827,16 @@ export class MarketService {
     }
   }
 
+  /** The provider ids of the user's LobeHub Skills connections, without listing their tools. */
+  async listLobehubSkillProviderIds(): Promise<string[]> {
+    const { connections } = await this.market.connect.listConnections({
+      signal: AbortSignal.timeout(LOBEHUB_SKILL_DISCOVERY_TIMEOUT_MS),
+    });
+    return (connections ?? [])
+      .map((connection) => (connection as { providerId?: string }).providerId)
+      .filter((providerId): providerId is string => !!providerId);
+  }
+
   /**
    * Fetch LobeHub Skills manifests from Market API
    * Gets user's connected skills and builds tool manifests for agent execution
@@ -977,7 +995,7 @@ export class MarketService {
       orgSegment === undefined
         ? '/api/v1/user/creds/upload'
         : `/api/v1/organizations/${orgSegment}/creds/upload`;
-    const uploadUrl = `${MARKET_BASE_URL}${uploadPath}`;
+    const uploadUrl = `${getMarketServerBaseUrl()}${uploadPath}`;
     const response = await fetch(uploadUrl, {
       body: formData,
       headers: authHeaders,
@@ -1005,7 +1023,7 @@ export class MarketService {
    */
   getSandboxStorageClient(): SandboxStorageClient {
     return createSandboxStorageClient({
-      baseURL: MARKET_BASE_URL,
+      baseURL: getMarketServerBaseUrl(),
       headers: this.oauthProxyHeaders,
     });
   }

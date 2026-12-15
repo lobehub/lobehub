@@ -24,7 +24,7 @@ import {
 import type { VerifyCheckDecisionDetail } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
-import { and, asc, count, desc, eq, gt, isNotNull, isNull, max, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, max, sql } from 'drizzle-orm';
 import pMap from 'p-map';
 import { z } from 'zod';
 
@@ -33,7 +33,7 @@ import { ExpertiseModel } from '@/database/models/expertise';
 import { FileModel } from '@/database/models/file';
 import { VerifyEvidenceModel } from '@/database/models/verifyEvidence';
 import type { LobeChatDatabase } from '@/database/type';
-import { notShareVisitorMessage, notShareVisitorTopic } from '@/database/utils/shareVisitor';
+import { notShareVisitorMessage } from '@/database/utils/shareVisitor';
 import { notTrashed } from '@/database/utils/softDelete';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import type { CompletionCallbackParams } from '@/server/services/agentSignal/policies/completionPolicy';
@@ -45,6 +45,14 @@ import { resolveModelReadableFrameUrl } from '@/server/services/verify/modelFram
 import { renderAnnotationRegion } from './annotationRegion';
 import type { ConsolidationResult } from './consolidation';
 import { ExpertiseConsolidationService } from './consolidation';
+import {
+  countHistoricalTopics,
+  type HistoricalTopicCursor,
+  type HistoricalTopicSelectionOptions,
+  listHistoricalTopics,
+  listHistoricalTopicSummaries,
+  resolveHistoricalTopicSelection,
+} from './historicalTopics';
 import { resolveExpertiseModelConfig } from './modelConfig';
 import { isProviderAccountError } from './providerAccountError';
 import {
@@ -320,95 +328,31 @@ export class ExpertiseIngestionService {
     } as const;
   };
 
-  /**
-   * The topics an agent has ever spoken in, resolved through indexes rather than a scan.
-   *
-   * A message belongs to the agent when `messages.agentId` says so, or — for rows written
-   * before messages carried an agent — when the topic itself is the agent's. The naive
-   * `COALESCE(messages.agentId, topics.agentId) = ?` form expresses the same thing but forces
-   * Postgres to walk every message the user owns; both arms here start from an agent index.
-   */
-  private historicalTopicCandidates = (agentId: string) => {
-    const scope = this.workspaceId
-      ? eq(messages.workspaceId, this.workspaceId)
-      : and(eq(messages.userId, this.userId), isNull(messages.workspaceId));
-
-    // Share-visitor topics/messages are billed to the creator but are visitor traffic,
-    // not the creator's own activity — they must never feed self-learning/expertise
-    // ingestion. See `notShareVisitorMessage`/`notShareVisitorTopic` for the shared rule.
-    const byMessageAgent = this.db
-      .select({ topicId: messages.topicId })
-      .from(messages)
-      .innerJoin(topics, and(eq(topics.id, messages.topicId), notTrashed(topics.isDeleted)))
-      .where(
-        and(
-          scope,
-          eq(messages.agentId, agentId),
-          isNotNull(messages.topicId),
-          notTrashed(messages.isDeleted),
-          notShareVisitorMessage(),
-        ),
-      );
-    const byTopicAgent = this.db
-      .select({ topicId: messages.topicId })
-      .from(messages)
-      .innerJoin(topics, eq(topics.id, messages.topicId))
-      .where(
-        and(
-          scope,
-          isNull(messages.agentId),
-          eq(topics.agentId, agentId),
-          notTrashed(messages.isDeleted),
-          notTrashed(topics.isDeleted),
-          notShareVisitorTopic(),
-        ),
-      );
-
-    return byMessageAgent.union(byTopicAgent).as('historical_topic_candidates');
-  };
+  private get historyScope() {
+    return { userId: this.userId, workspaceId: this.workspaceId };
+  }
 
   /** Lists existing conversations owned by this agent for an explicit historical backfill. */
   listHistoricalTopics = async (
     agentId: string,
-    options: { cursor?: { lastActivityAt: Date; topicId: string }; limit?: number } = {},
-  ) => {
-    const candidates = this.historicalTopicCandidates(agentId);
-    const scope = this.workspaceId
-      ? eq(messages.workspaceId, this.workspaceId)
-      : and(eq(messages.userId, this.userId), isNull(messages.workspaceId));
+    options: { cursor?: HistoricalTopicCursor; limit?: number } = {},
+  ) => listHistoricalTopics(this.db, this.historyScope, agentId, options);
 
-    const lastActivity = max(messages.createdAt);
-    return this.db
-      .select({
-        lastActivityAt: max(messages.createdAt),
-        topicId: sql<string>`${messages.topicId}`,
-      })
-      .from(messages)
-      .innerJoin(candidates, eq(candidates.topicId, messages.topicId))
-      .where(and(scope, notTrashed(messages.isDeleted)))
-      .groupBy(messages.topicId)
-      .having(
-        options.cursor
-          ? or(
-              gt(lastActivity, options.cursor.lastActivityAt),
-              and(
-                eq(lastActivity, options.cursor.lastActivityAt),
-                gt(messages.topicId, options.cursor.topicId),
-              ),
-            )
-          : undefined,
-      )
-      .limit(options.limit ?? 50)
-      .orderBy(asc(max(messages.createdAt)), asc(messages.topicId));
-  };
+  /** Lists candidate topics newest-first for the warm-up topic picker. */
+  listHistoricalTopicSummaries = async (
+    agentId: string,
+    options: { cursor?: HistoricalTopicCursor; limit?: number; search?: string } = {},
+  ) => listHistoricalTopicSummaries(this.db, this.historyScope, agentId, options);
+
+  /** Validates and orders a bounded warm-up subset (explicit topicIds or recent limit). */
+  resolveHistoricalTopicSelection = async (
+    agentId: string,
+    options: HistoricalTopicSelectionOptions,
+  ) => resolveHistoricalTopicSelection(this.db, this.historyScope, agentId, options);
 
   /** Counts historical topics so the UI can explain the scope before scheduling the backfill. */
-  countHistoricalTopics = async (agentId: string) => {
-    const candidates = this.historicalTopicCandidates(agentId);
-    const [row] = await this.db.select({ count: count() }).from(candidates);
-
-    return row?.count ?? 0;
-  };
+  countHistoricalTopics = async (agentId: string) =>
+    countHistoricalTopics(this.db, this.historyScope, agentId);
 
   /**
    * Imports one old topic with a stable key, so retrying the workflow cannot duplicate runs.
@@ -432,9 +376,21 @@ export class ExpertiseIngestionService {
   };
 
   /** Local-runtime fallback for the durable workflow used in queue deployments. */
-  ingestHistory = async (agentId: string) => {
+  ingestHistory = async (agentId: string, options: HistoricalTopicSelectionOptions = {}) => {
     let ingested = 0;
     let scanned = 0;
+
+    if (options.topicIds?.length || options.limit) {
+      const selected = await this.resolveHistoricalTopicSelection(agentId, options);
+      for (const topic of selected) {
+        const result = await this.ingestHistoricalTopic(agentId, topic.topicId);
+        ingested += result.ingested;
+        scanned += 1;
+        if (result.reason === 'provider-account-error') return { ingested, scanned };
+      }
+      return { ingested, scanned };
+    }
+
     let cursor: { lastActivityAt: Date; topicId: string } | undefined;
     while (true) {
       const topicRows = await this.listHistoricalTopics(agentId, { cursor, limit: 50 });

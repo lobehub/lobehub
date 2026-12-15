@@ -499,4 +499,53 @@ describe('treeNodeToString', () => {
       expect(result).toEqual(`[](citation-1)`);
     });
   });
+  describe('self-closing tag nodes', () => {
+    it('serializes a mention node back to its tag instead of throwing', () => {
+      const nodes = [
+        {
+          type: 'paragraph',
+          children: [
+            { type: 'text', value: 'Ask ' },
+            {
+              type: 'mention',
+              data: { hName: 'mention', hProperties: { id: 'agt_1', name: 'Reviewer' } },
+            },
+            { type: 'text', value: ' to check' },
+          ],
+        },
+      ];
+
+      expect(() => treeNodeToString(nodes as Parent[])).not.toThrow();
+      expect(treeNodeToString(nodes as Parent[])).toBe(
+        'Ask <mention id="agt_1" name="Reviewer" /> to check',
+      );
+    });
+
+    it('keeps boolean attributes and literal values the tag parser can read back', () => {
+      const nodes = [
+        {
+          type: 'localFile',
+          data: {
+            hName: 'localFile',
+            hProperties: { isDirectory: true, name: 'a"b', path: 'AT&T' },
+          },
+        },
+      ];
+
+      expect(treeNodeToString(nodes as Parent[])).toBe(
+        `<localFile isDirectory name='a"b' path="AT&T" />`,
+      );
+    });
+  });
+
+  it('degrades unknown nodes without a handler to empty text', () => {
+    const nodes = [
+      {
+        type: 'paragraph',
+        children: [{ type: 'text', value: 'before ' }, { type: 'unknownCustomNode' }],
+      },
+    ];
+
+    expect(treeNodeToString(nodes as Parent[])).toBe('before');
+  });
 });

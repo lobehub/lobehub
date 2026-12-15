@@ -11,19 +11,21 @@ import {
 import { ChevronDown } from 'lucide-react';
 import { memo, type ReactNode, useMemo, useState } from 'react';
 
+import { densityVars } from '@/styles/densityVars';
+
 import { useMockCases } from './hooks/useMockCases';
 import { useAgentMockStore } from './store/agentMockStore';
 
 const styles = createStaticStyles(({ css }) => ({
   empty: css`
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
     font-size: 12px;
     color: ${cssVar.colorTextTertiary};
     text-align: center;
   `,
   group: css`
     padding-block: 8px 4px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
 
     font-size: 11px;
     font-weight: 500;
@@ -38,7 +40,7 @@ const styles = createStaticStyles(({ css }) => ({
     justify-content: space-between;
 
     padding-block: 6px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border-inline-start: 1px solid transparent;
 
     font-size: 12px;
@@ -226,7 +228,7 @@ export const CaseTrigger = memo<CaseTriggerProps>(({ children, placement = 'bott
           ) : (
             <Text className={styles.triggerPlaceholder}>Pick a case</Text>
           )}
-          <ChevronDown size={12} />
+          <ChevronDown size="1em" />
         </span>
       )}
     </Popover>

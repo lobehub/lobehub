@@ -1,0 +1,265 @@
+---
+title: LobeHub API 流式、Agent 运行与人工审批
+description: >-
+  通过 LobeHub 公开 API 从 POST /responses 流式获取 Agent 回复、跟踪 Agent 运行事件、审批工具调用并回传客户端工具结果。
+tags:
+  - LobeHub
+  - REST API
+  - 流式
+  - SSE
+  - Agent 运行
+  - 人工审批
+---
+
+# LobeHub API 流式、Agent 运行与人工审批
+
+通过公开 API 运行 Agent 有两种方式：
+
+- **`POST /responses`**（已可用）：一个请求输入，一个回复输出，可选流式。它遵循 OpenResponses 格式，OpenAI Responses 客户端稍作修改即可使用。
+- **`/runs`**（已可用）：在后台启动运行，然后读取其状态和事件流、取消运行或在其后排队消息、审批工具调用，并提供你自己的工具结果。
+
+两者都使用 [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html) 进行流式传输：`Content-Type: text/event-stream`，每个事件包含一行指明类型的 `event:` 和一行 JSON 格式的 `data:`。
+
+## Responses
+
+`POST /api/v1/responses` 需要 `model:invoke`、`chat:write` 和 `agent:write` 三个 scope。
+
+| 字段                                                               | 说明                                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `model`                                                          | 必填。要运行的 **Agent id**（`agt_…`）                                       |
+| `input`                                                          | 必填。字符串，或由 `message`、`function_call`、`function_call_output` 项组成的数组   |
+| `instructions`                                                   | 本次请求的额外指令                                                           |
+| `stream`                                                         | 设为 `true` 以流式返回事件                                                   |
+| `previous_response_id`                                           | 延续某个先前响应的对话                                                         |
+| `tools`、`tool_choice`                                            | 你自己的函数工具（`{ "type": "function", "name", "parameters" }`）以及模型使用它们的方式 |
+| `tools_mode`                                                     | `additional`（默认：你的工具加上 Agent 的工具）或 `exclusive`（仅使用你的工具）             |
+| `max_output_tokens`、`temperature`、`top_p`、`reasoning`、`metadata` | 标准生成选项                                                              |
+
+### 非流式
+
+响应是裸的响应对象（没有 `success` 信封）。运行失败时仍返回 `200`，并带有 `"status": "failed"` 和 `error`。务必检查 `status`。
+
+<a id="with-streaming" />
+
+### 流式
+
+```bash
+curl -N https://app.lobehub.com/api/v1/responses \
+  -H "Authorization: Bearer $LOBEHUB_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"agt_xxx","input":"Summarize my week","stream":true}'
+```
+
+```text
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_…","status":"in_progress",…}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_…","output_index":0,"content_index":0,"delta":"This week you…"}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":31,"response":{"id":"resp_…","status":"completed",…}}
+```
+
+每个事件都有 `type` 和 `sequence_number`。
+
+| 事件                                                                                                     | 额外字段                                             |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| `response.created`、`response.in_progress`、`response.completed`、`response.failed`、`response.incomplete` | `response`                                       |
+| `response.output_item.added`、`response.output_item.done`                                               | `item`、`output_index`                            |
+| `response.content_part.added`、`response.content_part.done`                                             | `part`、`item_id`、`output_index`、`content_index`  |
+| `response.output_text.delta`                                                                           | `delta`、`item_id`、`output_index`、`content_index` |
+| `response.output_text.done`                                                                            | `text`、`item_id`、`output_index`、`content_index`  |
+| `response.function_call_arguments.delta` / `.done`                                                     | `delta` / `arguments`、`item_id`、`output_index`   |
+| `response.reasoning_summary_text.delta` / `.done`                                                      | `delta` / `text`、`item_id`、`output_index`        |
+
+流在 `response.completed`、`response.failed` 或 `response.incomplete` 之后结束。`/responses` 流没有事件 id，无法恢复；已结束的响应也没有读取端点 —— 用 `previous_response_id` 重新发起请求**会开启新的一轮 Agent 运行**（topic 相同），重复工具副作用而不是重放中断掉的输出。连接中断时，运行仍会在服务端跑完，回复写进该 Agent 的 topic，可在应用内查看。需要可重放的流时，请使用 `/runs`：`GET /runs/{id}/events` 返回已存储的事件，每条带 `id`，可据此续读。
+
+当模型调用你的某个函数工具时，响应以一个 `function_call` 输出项结束。请自行执行该工具，然后携带 `previous_response_id` 和一个使用相同 `call_id` 的 `function_call_output` 项发送新请求。
+
+## Agent 运行
+
+一次运行对应一次 Agent 操作。`POST /runs` 在后台启动运行并返回 `202` 和运行 id；之后用 `GET /runs/{id}` 或事件流跟踪它，并通过下面的子资源控制它。运行 id 就是 `POST /tasks/{id}/runs` 和 `/im/messages` 返回的 `operationId`，所以这些端点也能跟踪从那里启动的运行。
+
+读取需要 `run:read` scope，控制需要 `run:write`。凡是会让模型运行的操作（启动运行、处理人工介入或回传工具结果后恢复运行、排队消息）还需要 `model:invoke`。
+
+### 端点
+
+| 方法与路径                                            | Scope                      | 用途                                |
+| ------------------------------------------------ | -------------------------- | --------------------------------- |
+| `POST /runs`                                     | `run:write`、`model:invoke` | 启动（或定时启动）Agent 或群组的运行。返回 `202`    |
+| `GET /runs/{id}`                                 | `run:read`                 | 读取运行：状态、步数、用量、费用、结果，以及等待中的运行在等什么  |
+| `GET /runs/{id}/events`                          | `run:read`                 | 事件流（SSE）                          |
+| `POST /runs/{id}/cancel`                         | `run:write`                | 取消正在运行或等待人工介入的运行                  |
+| `GET /runs/{id}/interventions`                   | `run:read`                 | 运行正在等待的工具审批和提问                    |
+| `POST /runs/{id}/interventions/{interventionId}` | `run:write`、`model:invoke` | 批准、拒绝、回答或跳过其中一项                   |
+| `POST /runs/{id}/tool-results`                   | `run:write`、`model:invoke` | 回传你自己的函数工具的结果                     |
+| `PUT /runs/{id}/context`                         | `run:write`                | 替换运行的[上下文](#run-contexts)         |
+| `GET /runs/{id}/messages`                        | `run:read`                 | 列出运行尚未答复的[排队消息](#queued-messages) |
+| `POST /runs/{id}/messages`                       | `run:write`、`model:invoke` | 在当前轮次之后排队一条消息。返回 `202`            |
+| `DELETE /runs/{id}/messages/{messageId}`         | `run:write`                | 撤回一条排队消息                          |
+
+### 启动运行
+
+```bash
+curl -X POST https://app.lobehub.com/api/v1/runs \
+  -H "Authorization: Bearer $LOBEHUB_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"agentId":"agt_xxx","input":"Summarize the open issues labelled bug."}'
+```
+
+| 字段                  | 说明                                                                                                                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `input`             | 必填。启动运行的用户消息                                                                                                                                                                       |
+| `agentId`、`groupId` | 二者必填其一。`groupId` 运行一轮由群组主持人编排的群聊；同时提供时，`agentId` 必须是该群组的成员                                                                                                                         |
+| `topicId`           | 延续已有对话，而不是新开对话                                                                                                                                                                     |
+| `fileIds`           | 附加到输入的已上传文件，最多 50 个                                                                                                                                                                |
+| `model`、`provider`  | 改用该模型运行，而不是 Agent 自己的模型。两者须同时提供，例如 `"provider": "openai"`                                                                                                                          |
+| `tools`             | 由你自己执行的函数工具，最多 64 个：`{ "type": "function", "name", "description", "parameters" }`，其中 `name` 只能包含字母、数字、`_` 或 `-`（最长 64），`parameters` 为 JSON Schema。见[客户端工具结果](#client-tool-results) |
+| `approvalMode`      | `headless`（默认）、`auto-run`、`manual` 或 `allow-list`。见[人工审批](#human-approval)                                                                                                         |
+| `allowList`         | 仅用于 `approvalMode: "allow-list"`：无需审批即可运行的工具，最多 200 个，格式为 `<identifier>/<apiName>`                                                                                                 |
+| `contexts`          | 提供给本次运行每次模型调用的上下文，不会写入对话。见[运行上下文](#run-contexts)                                                                                                                                   |
+| `runtimePrompt`     | `default`，或 `none`：只向模型发送 Agent 的系统角色、对话、`contexts` 和 `tools`，不带 LobeHub 内置工具，也不带 LobeHub 追加的运行时上下文（Agent 身份、模型信息、日期、工作区链接、记忆、技能、Agent 管理）                                         |
+| `scheduledAt`       | 稍后启动：一个以 `Z` 结尾的未来 UTC 时间。到点前不会运行，响应中 `status: "scheduled"` 且 `id: null`                                                                                                           |
+
+群组运行不接受 `tools`、`contexts`、`approvalMode`、`model` 和 `runtimePrompt`。定时运行总是新开对话，因此不接受 `topicId`、`tools`、`contexts` 和 `runtimePrompt`。
+
+响应为 `{ id, status: "queued" | "scheduled", topicId, userMessageId, scheduledAt }`。Agent、群组或话题不存在时返回 `404`，对话正忙时返回 `409`。
+
+### 读取运行
+
+`GET /runs/{id}` 返回 `id`、`status`、`agentId`、`groupId`、`topicId`、`threadId`、`taskId`、`parentRunId`、`trigger`、`model`、`provider`、`stepCount`（目前为止的 LLM 调用次数）、`maxSteps`、`usage`（`inputTokens`、`outputTokens`、`totalTokens`、`cachedInputTokens`、`llmCalls`、`toolCalls`）、`cost`（`currency`、`total`）、`result`（已结束运行的 `{ content, messageId }`）、`error`（`{ message, type }`）、`completionReason`、`pendingInterventionCount`、`pendingToolCalls`、`continuedByRunId`、`createdAt`、`startedAt` 和 `completedAt`。
+
+运行状态：
+
+- `scheduled`、`queued`、`running`
+- `waiting_for_human`：停下等待[人工介入](#human-approval)
+- `waiting_for_tool_results`：停下等待你的[函数工具](#client-tool-results)
+- `waiting_for_async_tool`：等待 LobeHub 自己的工具完成，之后以同一个 id 恢复
+- 终态：`completed`、`failed`、`cancelled`、`abandoned`
+
+`POST /runs/{id}/cancel` 返回 `{ id, status, cancelled }`。已经结束的运行保持原样，`cancelled` 为 `false`。返回 `409` 表示运行时无法确认已停止，请重试。
+
+### 运行事件
+
+每个 SSE 帧包含 `event: <type>`、`data: <json>`，事件被存储时还带有 `id:`。JSON 结构为 `{ id, runId, stepIndex, timestamp, type, data }`。
+
+| 事件                                | `data`                                                          |
+| --------------------------------- | --------------------------------------------------------------- |
+| `run.started`                     | `{}`                                                            |
+| `step.started`、`step.completed`   | `{ llmCalls }`                                                  |
+| `message.delta`、`reasoning.delta` | `{ delta }`                                                     |
+| `message.completed`               | `{ content, reasoning, toolCalls }`                             |
+| `tool_call.started`               | `{ toolCall: { id, name, arguments } }`                         |
+| `tool_call.completed`             | `{ toolCall, content, isSuccess }`                              |
+| `intervention.requested`          | `{ interventions }`                                             |
+| `tool_results.required`           | `{ toolCalls }`                                                 |
+| `run.error`                       | `{ error: { message, type } }`，某个步骤失败                           |
+| `run.waiting`                     | `{ status: "waiting_for_human" \| "waiting_for_tool_results" }` |
+| `run.completed`                   | `{ result: { content, messageId } \| null }`                    |
+| `run.failed`                      | `{ error: { message, type } }`                                  |
+| `run.cancelled`                   | `{}`                                                            |
+
+工具调用的 `name` 对内置工具是 `<identifier>____<apiName>`，对你自己的工具就是工具名本身；`arguments` 是模型生成的 JSON 编码字符串。
+
+- 服务端在 `run.completed`、`run.failed`、`run.cancelled` 或 `run.waiting` 之后关闭流。`abandoned` 的运行以 `run.failed` 结束，`error.type` 为 `"abandoned"`。处于 `waiting_for_async_tool` 的运行不会关闭流。
+- `intervention.requested` 和 `tool_results.required` 由运行落定后的状态生成，不带 `id`。
+- 连接中断后，使用 `Last-Event-ID` 请求头（或 `?after=<id>`，两者同时提供时以请求头为准）**恢复**，值为你收到的最后一个 `id`。不带它时，流会从第一个事件开始重放。`Last-Event-ID` 不是该流的事件 id 时返回 `400`。
+- 流也会在 5 分钟后关闭；使用 `Last-Event-ID` 重新连接即可继续。空闲期间，服务端每 15 秒发送一次 `: ping` 注释。
+
+<a id="run-contexts" />
+
+### 运行上下文
+
+`contexts` 是提供给模型、但不会写入对话的信息，比如用户此刻在你的应用里看到的内容。可以在 `POST /runs` 时传入，在运行进行中用 `PUT /runs/{id}/context` 替换，也可以随 `POST /runs/{id}/tool-results` 一起发送。每次都是整体替换：请发送完整列表。群组运行不支持上下文。
+
+```bash
+curl -X PUT https://app.lobehub.com/api/v1/runs/$RUN_ID/context \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"contexts":[{"name":"canvas_snapshot","content":[{"tag":"boards","value":[{"id":"b1","title":"Front view"}]}]}]}'
+```
+
+最多 16 个上下文，总大小不超过 256 KB。每个上下文包含：
+
+| 字段             | 说明                                                                                                                         |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | 必填。外层标签名（字母、数字、`_` 或 `-`，最长 64）                                                                                            |
+| `content`      | 必填。纯文本，或按顺序渲染的 1 到 32 个带标签片段 `{ tag, value, format }`。`format` 可选 `json`（默认，带缩进）、`compact_json` 或 `text`                   |
+| `attributes`   | 外层标签上的字符串属性，例如 `{ "project": "p1" }`                                                                                       |
+| `placement`    | `tail`（默认）：放在对话之后，每次模型调用都重新渲染，适合会变化的状态。`prefix`：放在第一条消息之前，适合固定不变的背景信息；修改它会使整个对话的提示词缓存失效                                    |
+| `presentation` | 用于 `tail` 上下文：`tool_result`（默认）作为一次名为 `name` 的合成函数调用的结果送达，模型会把它当作环境状态而不是用户说的话；`message` 则追加到一条合成的末尾用户消息中。`prefix` 上下文始终是消息 |
+
+`PUT /runs/{id}/context` 返回 `{ id, state: "next_call" }`：运行会在下一次模型调用时读取新的上下文，正在与模型交互的步骤仍使用旧的上下文完成。通过处理人工介入而开始的后续运行会继承这些上下文。运行已结束或为群组运行时返回 `409`，上下文存储不可用时返回 `503`。
+
+<a id="queued-messages" />
+
+### 排队消息
+
+`POST /runs/{id}/messages` 会把一条用户消息排在当前轮次之后。Agent 在下一个决策点取走它，并作为下一轮来答复。
+
+```bash
+curl -X POST https://app.lobehub.com/api/v1/runs/$RUN_ID/messages \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"content":"Also include issues labelled regression.","id":"msg-001"}'
+```
+
+- 请求体为 `{ content, fileIds, id }`：`fileIds` 最多 50 个已上传文件；`id` 可选，由客户端生成（字母、数字、`_` 或 `-`，最长 64）。用同一个 `id` 重试时，消息最多只会入队一次，所以结果不确定时请带着它重试。
+- 响应为 `{ id, length, state }`，`length` 是排在该运行之后的消息数（包括这一条）。`state` 为 `queued`；如果重试的消息已被运行取走，则为 `delivering` / `taken`。
+- 运行已不在进行中（或对话已由另一个运行接管，此时请启动新运行），或已有 20 条消息在排队时，返回 `409`；队列存储不可用时返回 `503`。
+- `GET /runs/{id}/messages` 按从旧到新列出运行尚未答复的消息：`{ items: [{ id, content, fileIds, createdAt, delivering }] }`。`delivering` 的消息已被取走，不能再撤回。
+- `DELETE /runs/{id}/messages/{messageId}` 撤回一条消息，返回 `{ id, removed, state }`。`state` 为 `removed`，或说明未撤回的原因：`delivering`（已被运行取走）、`taken`（已送达）、`absent`（从未入队）或 `queued`（撤回时发生竞争，请重试）。
+
+<a id="human-approval" />
+
+## 人工审批
+
+当运行使用 `approvalMode: "manual"`，或使用 `allow-list` 且工具不在列表中时，Agent 会在调用需要审批的工具前停下并请求人工处理。`auto-run` 模式下这些工具无需询问即可运行，但始终需要人工处理的调用（例如向用户提问，或被安全检查拦下的命令）仍会停下。默认的 `headless` 模式从不等待：通常需要审批的工具直接运行，始终需要人工处理的调用则被拒绝，Agent 继续往下执行。
+
+1. 流发送 `intervention.requested`，随后发送 `status: "waiting_for_human"` 的 `run.waiting`，然后关闭。
+
+2. 读取待处理项：
+
+   ```bash
+   curl https://app.lobehub.com/api/v1/runs/$RUN_ID/interventions -H "Authorization: Bearer $KEY"
+   ```
+
+   响应为 `{ items }`，每一项为 `{ id, type: "approval" | "question", tool: { identifier, apiName, arguments } }`；`id` 就是待处理工具调用的 id。对于 `question`，`arguments` 中包含需要回答的问题。
+
+3. 处理该项。请求体为以下之一：
+
+   ```json
+   { "action": "approve" }
+   { "action": "reject", "reason": "Do not email customers", "continue": true }
+   { "action": "answer", "content": "Use the EU region" }
+   { "action": "skip" }
+   ```
+
+   `reason` 最多 2000 个字符。`reject` 时传 `continue: true`，Agent 会在不使用该工具的情况下继续，而不是结束运行。`answer` 还可以带一个可选的 `answers` 对象，以问题 id 为键（值为字符串或字符串数组），用于一次包含多个问题的提问。请求体与该介入项不匹配时返回 `400`，已处理过时返回 `409`。
+
+   ```bash
+   curl -X POST https://app.lobehub.com/api/v1/runs/$RUN_ID/interventions/$INTERVENTION_ID \
+     -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+     -d '{"action":"approve"}'
+   ```
+
+4. 响应包含 `continuedByRunId`。Agent 在这个**新运行**中继续：订阅 `GET /runs/{continuedByRunId}/events` 跟踪它。等待中的运行不会以原 id 恢复。
+
+<a id="client-tool-results" />
+
+## 客户端工具结果
+
+如果你在 `POST /runs` 中传入了自己的 `tools`，模型调用其中之一时运行会暂停：
+
+1. 流发送带 `toolCalls` 的 `tool_results.required`，随后发送 `status: "waiting_for_tool_results"` 的 `run.waiting`。
+
+2. 执行这些工具，并为每个待处理调用发送一个结果（`GET /runs/{id}` 的 `pendingToolCalls` 也会列出它们）：
+
+   ```bash
+   curl -X POST https://app.lobehub.com/api/v1/runs/$RUN_ID/tool-results \
+     -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+     -d '{"results":[{"callId":"call_abc","output":"{\"temperature\":21}"}]}'
+   ```
+
+   每个结果为 `{ callId, output, fileIds }`，每次请求 1 到 64 个结果。`fileIds` 可为结果附加最多 8 张已上传的图片，例如工具截取的屏幕截图；视觉模型会连同输出一起看到它们。请求体还可以带 `contexts`，在运行恢复前替换它的[上下文](#run-contexts)。
+
+3. 响应为 `{ id, callIds, state }`。`state: "resumed"` 时，运行以**同一个** id 继续；使用 `Last-Event-ID` 重新连接其事件流。`state: "held"` 时，你的结果已保存，但同一批次中 LobeHub 自己的工具仍在运行，由其中最后完成的那个恢复运行。返回 `409` 表示该运行并未在等待这些结果。

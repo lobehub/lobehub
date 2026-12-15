@@ -12,7 +12,7 @@ import {
 import { matchesTaskListFilter, type TaskListFilter } from '@lobechat/types';
 import { Center, createStaticStyles, cssVar, Empty, Flexbox } from '@lobehub/ui';
 import { ClipboardCheckIcon } from 'lucide-react';
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
@@ -26,6 +26,7 @@ import { useTaskStore } from '@/store/task';
 import { taskLabelSelectors, taskListSelectors } from '@/store/task/selectors';
 import type { TaskListItem } from '@/store/task/slices/list/initialState';
 import { saveToast } from '@/store/utils/saveToast';
+import { densityVars } from '@/styles/densityVars';
 
 import type { TaskItemRouteScope } from '../features/AgentTaskItem';
 import AgentTaskItem from '../features/AgentTaskItem';
@@ -58,10 +59,10 @@ const styles = createStaticStyles(({ css }) => ({
     overflow-x: auto;
     display: flex;
     flex: 1;
-    gap: 8px;
+    gap: ${densityVars.sectionGap};
 
-    padding-block: 0 16px;
-    padding-inline: 12px;
+    padding-block: 0 ${densityVars.pagePaddingBlockEnd};
+    padding-inline: ${densityVars.pagePaddingInline};
   `,
 }));
 
@@ -78,13 +79,24 @@ interface KanbanBoardProps {
    * lack of an automation filter.
    */
   myTaskScope?: 'assigned' | 'created';
+  /** Reports a background refresh of an already painted board, for the page header's spinner. */
+  onRevalidatingChange?: (revalidating: boolean) => void;
   options: TaskListViewOptions;
   projectId?: string;
   routeScope?: TaskItemRouteScope;
 }
 
 const KanbanBoard = memo<KanbanBoardProps>((props) => {
-  const { agentId, emptyDescription, filter, myTaskScope, options, projectId, routeScope } = props;
+  const {
+    agentId,
+    emptyDescription,
+    filter,
+    myTaskScope,
+    onRevalidatingChange,
+    options,
+    projectId,
+    routeScope,
+  } = props;
   // A project's own board does not repeat its badge on every card.
   const hideProject = !!projectId;
   const { t } = useTranslation('chat');
@@ -104,7 +116,7 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
   const useFetchTaskGroupList = useTaskStore((s) => s.useFetchTaskGroupList);
   // Keep the sync handle for `error` + `mutate` (the error/Retry state) and the
   // `queryKey` the groups are read by.
-  const { error, isLoading, mutate, queryKey } = useFetchTaskGroupList({
+  const { error, isLoading, isRevalidating, mutate, queryKey } = useFetchTaskGroupList({
     ...buildKanbanGroupQuery({ agentId, excludeStatuses, groupBy, myTaskScope, projectId }),
     completedWithin: getCompletedWithin(options),
     // A persisted label grouping may point at a deleted group; the page only
@@ -116,6 +128,10 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
     filter,
     includeArchived: options.showArchived,
   });
+  useEffect(() => {
+    onRevalidatingChange?.(isRevalidating);
+    return () => onRevalidatingChange?.(false);
+  }, [isRevalidating, onRevalidatingChange]);
   // Each board query (scope, dimension, filters) is its own store entry, so the
   // settled signal and the groups always describe the same board.
   const isTaskGroupListInit = useTaskStore(taskListSelectors.isTaskGroupListInit(queryKey));

@@ -14,6 +14,15 @@ const log = debug('context-engine:provider:AgentBuilderContextInjector');
 
 const SYSTEM_ROLE_CONTEXT_PREVIEW_LENGTH = 10_000;
 
+/** The chatConfig fields `updateAgentConfig` lets the builder change (see its manifest). */
+const CHAT_CONFIG_CONTEXT_FIELDS = [
+  'enableCompressHistory',
+  'enableHistoryCount',
+  'enableReasoning',
+  'enableStreaming',
+  'historyCount',
+] as const;
+
 /**
  * Official tool item for Agent Builder context
  */
@@ -119,6 +128,21 @@ const defaultFormatAgentContext = (context: AgentBuilderContext): string => {
         .join('\n');
       configFields.push(`  <openingQuestions>\n${questions}\n  </openingQuestions>`);
     }
+    const { chatConfig, params } = context.config;
+    const formatSettings = (tag: string, entries: [string, unknown][]) =>
+      `  <${tag}>\n${entries
+        .map(
+          ([key, value]) =>
+            `    <setting name="${escapeXml(key)}">${escapeXml(typeof value === 'object' ? JSON.stringify(value) : String(value))}</setting>`,
+        )
+        .join('\n')}\n  </${tag}>`;
+    const paramEntries = Object.entries(params ?? {}).filter(([, value]) => value !== undefined);
+    if (paramEntries.length > 0) configFields.push(formatSettings('params', paramEntries));
+    const chatConfigEntries = CHAT_CONFIG_CONTEXT_FIELDS.filter(
+      (key) => chatConfig?.[key] !== undefined,
+    ).map((key): [string, unknown] => [key, chatConfig![key]]);
+    if (chatConfigEntries.length > 0)
+      configFields.push(formatSettings('chatConfig', chatConfigEntries));
     if (context.config.systemRole) {
       const systemRole =
         context.config.systemRole.length > SYSTEM_ROLE_CONTEXT_PREVIEW_LENGTH

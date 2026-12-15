@@ -33,6 +33,22 @@ describe('Anthropic generateObject', () => {
     );
   });
 
+  it('keeps every system message, in order', async () => {
+    const { requestParams } = await buildAnthropicGenerateObjectRequest({
+      messages: [
+        { content: 'Be brief.', role: 'system' as const },
+        { content: 'Always answer in French.', role: 'system' as const },
+        { content: 'Generate data', role: 'user' as const },
+      ],
+      model: 'claude-sonnet-4-5-20250929',
+      schema: { name: 'result', schema: { type: 'object' as const } },
+    });
+
+    expect(requestParams.system).toEqual([
+      { text: 'Be brief.\n\nAlways answer in French.', type: 'text' },
+    ]);
+  });
+
   it('should use auto tool choice with a tool-use instruction when autoToolChoice is set', async () => {
     const schemaRequest = await buildAnthropicGenerateObjectRequest(
       {

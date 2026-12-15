@@ -3,8 +3,14 @@ import debug from 'debug';
 import { type NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
+import { authorizeOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
+import { restartAuthorizationUrl } from '@/libs/oidc-provider/restartAuthorization';
+import {
+  clearCurrentOIDCSession,
+  type OIDCSessionCookieContext,
+} from '@/libs/oidc-provider/session-cleanup';
 import { describeReviewTarget } from '@/server/services/acceptanceReview/reviewTarget';
 import { OIDCService } from '@/server/services/oidc';
 
@@ -15,9 +21,41 @@ const reviewTargetOf = async (resource: unknown) => {
   return describeReviewTarget(await getServerDB(), userId, resource);
 };
 
+const accessCodeOf = (formData: FormData) => {
+  const value = formData.get('accessCode');
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+};
+
 const WRONG_ORIGIN = {
   error: 'wrong_origin',
   error_description: 'Open this acceptance from its preview address',
+};
+
+/**
+ * The provider session still belongs to another account than the one signed in to LobeHub, e.g.
+ * after an account switch the sign-in hook missed. Finishing the interaction would issue a grant
+ * for the signed-in account while the provider resumes the old one, which it rejects with
+ * `accountId mismatch`; submitting a login for the new account instead makes the provider sign
+ * the old one out and revoke its grants. Drop only this browser's provider session, keeping every
+ * grant, and start the same authorization over so it runs for the signed-in account.
+ */
+const restartWithoutStaleSession = async (
+  request: NextRequest,
+  params: Record<string, unknown>,
+) => {
+  const cookieWrites: Parameters<OIDCSessionCookieContext['setCookie']>[] = [];
+  await clearCurrentOIDCSession(await getServerDB(), {
+    getCookie: (name) => request.cookies.get(name)?.value ?? null,
+    setCookie: (...args) => cookieWrites.push(args),
+  });
+  log('Restarting the authorization without the stale OIDC session');
+
+  const response = new NextResponse(null, {
+    headers: { location: restartAuthorizationUrl(params) },
+    status: 303,
+  });
+  for (const cookieWrite of cookieWrites) response.cookies.set(...cookieWrite);
+  return response;
 };
 
 export async function POST(request: NextRequest) {
@@ -74,15 +112,16 @@ export async function POST(request: NextRequest) {
       const { userId } = await getUserAuth();
       log('Obtained userId: %s', userId);
 
+      if (userId && details.session?.accountId && details.session.accountId !== userId) {
+        return await restartWithoutStaleSession(request, details.params);
+      }
+
       if (details.prompt.name === 'login') {
         result = {
           login: { accountId: userId, remember: true },
         };
       } else {
         log(`Handling 'consent' prompt`);
-
-        // 1. Get necessary IDs
-        const clientId = details.params.client_id as string;
 
         if (reviewTarget?.allowed === false) {
           const denied = await oidcService.getInteractionResult(uid, {
@@ -96,41 +135,26 @@ export async function POST(request: NextRequest) {
           });
         }
 
-        // 2. Find or create Grant object
-        const grant = await oidcService.findOrCreateGrants(userId!, clientId, details.grantId);
-
-        // 3. Add user-consented scopes and claims to Grant object
-        //    This information is typically in details.prompt.details
-        const missingOIDCScope = (prompt.details.missingOIDCScope as string[]) || [];
-        if (missingOIDCScope) {
-          grant.addOIDCScope(missingOIDCScope.join(' '));
-          log('Added OIDC scopes to grant: %s', missingOIDCScope.join(' '));
+        // A gated client: without access, send the user back to the consent page to enter an
+        // access code. The interaction stays open, so the client keeps waiting for the result.
+        const clientId = details.params.client_id as string;
+        const access = await authorizeOIDCClientAccess({
+          accessCode: accessCodeOf(formData),
+          clientId,
+          userId: userId!,
+        });
+        if (!access.allowed) {
+          log('Client access denied - client=%s, reason=%s', clientId, access.reason);
+          return new NextResponse(null, {
+            headers: {
+              location: `/oauth/consent/${encodeURIComponent(uid)}?accessError=${access.reason}`,
+            },
+            status: 303,
+          });
         }
-        const missingOIDCClaims = (prompt.details.missingOIDCClaims as string[]) || [];
-        if (missingOIDCClaims) {
-          grant.addOIDCClaims(missingOIDCClaims);
-          log('Added OIDC claims to grant: %s', missingOIDCClaims.join(' '));
-        }
 
-        const missingResourceScopes =
-          (prompt.details.missingResourceScopes as Record<string, string[]>) || {};
-        if (missingResourceScopes) {
-          for (const [indicator, scopes] of Object.entries(missingResourceScopes)) {
-            grant.addResourceScope(indicator, scopes.join(' '));
-            log('Added resource scopes for %s to grant: %s', indicator, scopes.join(' '));
-          }
-        }
-        // If RAR (Rich Authorization Requests) is used, it also needs to be added to grant
-        // if (prompt.details.rar) {
-        //   prompt.details.rar.forEach(detail => grant.addRar(detail));
-        // }
-
-        // 4. Save Grant object to get its jti (grantId)
-        const newGrantId = await grant.save();
-        log('Saved grant with ID: %s', newGrantId);
-
-        // 5. Prepare result containing grantId
-        result = { consent: { grantId: newGrantId } };
+        const grantId = await oidcService.grantConsentPrompt(userId!, details);
+        result = { consent: { grantId } };
 
         log('Consent result prepared with grantId');
       }

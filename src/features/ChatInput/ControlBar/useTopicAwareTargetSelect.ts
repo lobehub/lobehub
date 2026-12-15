@@ -4,14 +4,18 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
+import { resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
 import { getTopicBoundDeviceId, isTopicDeviceUnknown } from '@/helpers/executionTarget';
+import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
 import { localFileService } from '@/services/electron/localFileService';
+import { getAgentStoreState, useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { getElectronStoreState } from '@/store/electron';
 
 import { moveTopicToTarget } from './moveTopicToTarget';
+import { buildTopicMachineMovePatch } from './topicMachineMovePatch';
 import { useCommitWorkingDirectory } from './useCommitWorkingDirectory';
 
 interface TargetDevice {
@@ -31,10 +35,25 @@ interface UseTopicAwareTargetSelectOptions {
 }
 
 /**
+ * Targets that name no machine. Leaving one of them for a machine always
+ * counts as a switch.
+ */
+const NO_MACHINE_TARGETS = new Set<DeviceExecutionTarget>(['auto', 'none', 'sandbox']);
+
+/**
  * Pick an execution target for the agent while honouring the composer topic's
  * machine binding: a topic that already ran on another machine is moved only
- * after confirmation, and the move drops the cwd and CLI session that only hold
- * on the old machine.
+ * after confirmation. The move takes the cwd and CLI session that only hold on
+ * the old machine out of the live fields and stashes them, so the first run on
+ * the new machine restores the context (see `buildTopicMachineMovePatch`).
+ * Until that run, moving again needs no confirmation, and moving back puts the
+ * stash back as it was.
+ *
+ * In a new conversation (no topic yet), switching machines starts with no
+ * working directory: a path picked earlier — on the old machine, or on the new
+ * one some time ago — is not what the user just chose, so the directory chip
+ * returns to "Not selected" until they pick one there. An existing topic keeps
+ * the move-with-confirmation rules above.
  */
 export const useTopicAwareTargetSelect = ({
   agentId,
@@ -52,6 +71,45 @@ export const useTopicAwareTargetSelect = ({
     topicId,
   });
   const { commit: commitWorkingDirectory } = useCommitWorkingDirectory(agentId, topicId);
+  const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
+  const updateAgentRuntimeEnvConfigById = useAgentStore((s) => s.updateAgentRuntimeEnvConfigById);
+
+  // The machine the directory chip currently resolves its cwd against — the
+  // same resolution the picker uses, so "switched" means the chip's machine
+  // changed.
+  const { agencyConfig: effectiveAgencyConfig, workspaceScoped } = useEffectiveAgencyConfig(
+    agentId,
+    { topicId },
+  );
+  const storedTarget = effectiveAgencyConfig?.executionTarget;
+  const shownMachineId =
+    storedTarget && NO_MACHINE_TARGETS.has(storedTarget)
+      ? undefined
+      : resolveTargetDeviceId(effectiveAgencyConfig, currentDeviceId, { workspaceScoped });
+
+  /**
+   * Drop the agent-level directory a new conversation on this machine would
+   * otherwise inherit: its remembered per-device pick and the legacy per-agent
+   * value.
+   */
+  const clearInheritedWorkingDirectory = useCallback(
+    async (machineId: string) => {
+      const agentState = getAgentStoreState();
+      const remembered =
+        agentState.agentMap[agentId]?.agencyConfig?.workingDirByDevice?.[machineId];
+      if (remembered) {
+        await updateAgentConfigById(
+          agentId,
+          { agencyConfig: { workingDirByDevice: { [machineId]: undefined } } },
+          { replaceWorkingDirDeviceIds: [machineId] },
+        );
+      }
+      if (agentState.localAgentWorkingDirectoryMap[agentId]) {
+        await updateAgentRuntimeEnvConfigById(agentId, { workingDirectory: undefined });
+      }
+    },
+    [agentId, updateAgentConfigById, updateAgentRuntimeEnvConfigById],
+  );
 
   /**
    * Give a sandboxed agent somewhere to work when the user has not picked a
@@ -95,6 +153,10 @@ export const useTopicAwareTargetSelect = ({
       undefined,
     ),
   );
+  // Moved here, and nothing has run here since: the topic holds nothing on this machine.
+  const topicMovePending = useChatStore(
+    (s) => !!topicId && !!topicSelectors.getTopicById(topicId)(s)?.metadata?.heteroSessionCarryover,
+  );
   const updateTopicMetadata = useChatStore((s) => s.updateTopicMetadata);
 
   const selectTarget = useCallback(
@@ -106,16 +168,53 @@ export const useTopicAwareTargetSelect = ({
       // only once the move is confirmed — so a cancelled switch changes nothing.
       afterApply?: () => Promise<void>,
     ) => {
-      const apply = async () => {
-        if (localSandbox) await ensureSandboxWorkingDirectory();
-        return selectExecutionTarget(target, deviceId, { localSandbox });
-      };
-
       const nextMachineId =
         target === 'device' ? deviceId : target === 'local' ? currentDeviceId : undefined;
       // `local` before this desktop's id resolved cannot say which machine it
       // is — leave the topic pin alone rather than unbinding it.
       const machineKnown = target !== 'local' || !!currentDeviceId;
+      // Only a new conversation: an existing topic's directory follows the
+      // topic rules below.
+      const clearsDirectory = !topicId && !!nextMachineId && nextMachineId !== shownMachineId;
+
+      const apply = async () => {
+        // A switch empties the directory first, so the sandbox default below
+        // is written into the cleared slot rather than skipped for the old path.
+        if (localSandbox && !clearsDirectory) await ensureSandboxWorkingDirectory();
+        const saved = await selectExecutionTarget(target, deviceId, { localSandbox });
+        if (saved && clearsDirectory && nextMachineId) {
+          await clearInheritedWorkingDirectory(nextMachineId);
+          if (localSandbox) await ensureSandboxWorkingDirectory(true);
+        }
+        return saved;
+      };
+      const move = async (id: string) => {
+        const result = await moveTopicToTarget({
+          afterRepin: localSandbox ? () => ensureSandboxWorkingDirectory(true) : undefined,
+          // Metadata read when the move lands, not from a render-time snapshot.
+          repinTopic: () =>
+            updateTopicMetadata(
+              id,
+              buildTopicMachineMovePatch(
+                topicSelectors.getTopicById(id)(useChatStore.getState())?.metadata,
+                topicDeviceId,
+                nextMachineId,
+              ),
+            ),
+          saveTarget: () => selectExecutionTarget(target, deviceId, { localSandbox }),
+        });
+        // A refused/failed target save already toasted inside the hook.
+        if (result === 'topic-not-saved') toast.error(t('saveAgentConfigFail', { ns: 'common' }));
+        if (result === 'moved') await afterApply?.();
+      };
+
+      // Nothing ran where a moved topic now sits, so moving it on (or back to
+      // its session's machine) loses nothing and asks nothing.
+      if (topicId && topicMovePending && machineKnown && nextMachineId !== topicDeviceId) {
+        await move(topicId);
+        return;
+      }
+
       if (!topicId || !topicDeviceId || !machineKnown || nextMachineId === topicDeviceId) {
         const saved = await apply();
         if (saved) await afterApply?.();
@@ -146,40 +245,22 @@ export const useTopicAwareTargetSelect = ({
                 t('heteroAgent.executionTarget.unknownDevice')),
         }),
         okText: t('heteroAgent.executionTarget.switchTopic.ok'),
-        onOk: async () => {
-          const result = await moveTopicToTarget({
-            afterRepin: localSandbox ? () => ensureSandboxWorkingDirectory(true) : undefined,
-            // The cwd and session are bare values that only hold on the old
-            // machine — drop them with the pin so the next turn resolves fresh
-            // ones where it now runs.
-            repinTopic: () =>
-              updateTopicMetadata(topicId, {
-                boundDeviceId: nextMachineId,
-                heteroSessionBindingKey: undefined,
-                heteroSessionBindingKeyByWorkingDirectory: undefined,
-                heteroSessionId: undefined,
-                heteroSessionIdByWorkingDirectory: undefined,
-                workingDirectory: undefined,
-                workingDirectoryConfig: undefined,
-              }),
-            saveTarget: () => selectExecutionTarget(target, deviceId, { localSandbox }),
-          });
-          // A refused/failed target save already toasted inside the hook.
-          if (result === 'topic-not-saved') toast.error(t('saveAgentConfigFail', { ns: 'common' }));
-          if (result === 'moved') await afterApply?.();
-        },
+        onOk: () => move(topicId),
         title: t('heteroAgent.executionTarget.switchTopic.title'),
       });
     },
     [
+      clearInheritedWorkingDirectory,
       currentDeviceId,
       devices,
       ensureSandboxWorkingDirectory,
       selectExecutionTarget,
+      shownMachineId,
       t,
       topicDeviceId,
       topicDeviceUnknown,
       topicId,
+      topicMovePending,
       updateTopicMetadata,
     ],
   );

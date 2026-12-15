@@ -1,6 +1,6 @@
 import { CloudSandboxApiName, CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
-import { SkillsApiName, SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { isSkillsIdentifier, SkillsApiName } from '@lobechat/builtin-tool-skills';
 
 import type {
   EditedFileCategory,
@@ -22,7 +22,7 @@ export type {
  * (cloud-sandbox + local-system writeFile/editFile/moveFiles, codex
  * file_change, claude-code Edit/Write/MultiEdit) plus HETERO-SHELL command-text
  * scanning (lobe-local-system runCommand, claude-code Bash, codex
- * command_execution, device-routed lobe-skills runCommand/execScript) —
+ * command_execution, device-routed builtin-skills runCommand/execScript) —
  * see `extractShellCommandOps`. Built-in tool identifiers / apiNames use their
  * packages' canonical exported contracts; heterogeneous-agent names remain
  * local because those packages are intentionally not dependencies here.
@@ -75,7 +75,7 @@ const CODEX_FILE_CHANGE_API = 'file_change';
 
 /**
  * Claude Code heterogeneous agent.
- * Source: `@lobechat/heterogeneous-agents` `adapters/claudeCode.ts` — the
+ * Source: `@lobechat/heterogeneous-agents` `adapters/claudeCode/adapter.ts` — the
  * `tool_use` mapping stamps `identifier = 'claude-code'`
  * (`CLAUDE_CODE_IDENTIFIER`), `apiName = block.name`, and
  * `arguments = JSON.stringify(input)`. The file-editing tools all carry a single
@@ -95,13 +95,13 @@ const CLAUDE_CODE_EDIT_APIS = new Set(['Edit', 'Write', 'MultiEdit']);
  *   `LocalSystemIdentifier` + `LocalSystemApiName.runCommand`; state
  *   `@lobechat/tool-runtime` `RunCommandState` (`{ exitCode?, success, … }`).
  * - claude-code Bash. Source: `@lobechat/heterogeneous-agents`
- *   `transcript/claudeCode.ts` `CLAUDE_CODE_IDENTIFIER` + tool name `Bash`;
+ *   `adapters/claudeCode/transcript/index.ts` `CLAUDE_CODE_IDENTIFIER` + tool name `Bash`;
  *   failures surface via the tool-result `error` (is_error), not a state field.
  * - codex command_execution. Source: `@lobechat/heterogeneous-agents`
  *   `adapters/codex/` `CODEX_IDENTIFIER` + `CODEX_COMMAND_API`; state pluginState
  *   carries `{ exitCode?, success, … }`.
  *
- * - lobe-skills runCommand / execScript, DEVICE rows only. Source:
+ * - builtin-skills runCommand / execScript, DEVICE rows only. Source:
  *   `@lobechat/builtin-tool-skills` — both APIs carry the shell text in
  *   `arguments.command` (execScript's script body shares the field name), and
  *   the server runtime stamps `state.executionEnv: 'device' | 'sandbox'` on
@@ -112,9 +112,9 @@ const CLAUDE_CODE_EDIT_APIS = new Set(['Edit', 'Write', 'MultiEdit']);
  *   data) are ambiguous — excluded to preserve the heuristic's precision.
  *
  * Deliberately NOT in scope: `lobe-cloud-sandbox` runCommand and SANDBOX-side
- * `lobe-skills` rows (sandbox delivery is covered by `exportFile` registration;
+ * `builtin-skills` rows (sandbox delivery is covered by `exportFile` registration;
  * un-exported sandbox shell output is usually intermediate). Skill-produced
- * deliverables are still captured: a successful `lobe-skills` exportFile row is
+ * deliverables are still captured: a successful `builtin-skills` exportFile row is
  * a registration source in the server's file-work registration, alongside the
  * sandbox tool's exportFile.
  */
@@ -748,7 +748,7 @@ const extractRecordOps = (record: FileEditToolCallRecord): EditOp[] => {
   }
 
   // Hetero-shell: lobe-local-system runCommand / claude-code Bash / codex
-  // command_execution / DEVICE-routed lobe-skills runCommand+execScript — scan
+  // command_execution / DEVICE-routed builtin-skills runCommand+execScript — scan
   // the raw command text for entity-document write markers. Gated on
   // identifier+apiName so lobe-cloud-sandbox runCommand (covered by exportFile
   // registration) stays out; skills rows additionally require
@@ -759,7 +759,7 @@ const extractRecordOps = (record: FileEditToolCallRecord): EditOp[] => {
       record.apiName === LocalSystemApiName.runCommand) ||
     (record.identifier === CLAUDE_CODE_IDENTIFIER && record.apiName === CLAUDE_CODE_BASH_API) ||
     (record.identifier === CODEX_IDENTIFIER && record.apiName === CODEX_COMMAND_API) ||
-    (record.identifier === SkillsIdentifier &&
+    (isSkillsIdentifier(record.identifier) &&
       SKILLS_SHELL_APIS.has(record.apiName) &&
       isRecord(record.state) &&
       record.state.executionEnv === 'device')

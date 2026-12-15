@@ -9,6 +9,9 @@ import urlJoin from 'url-join';
 import { appEnv } from '@/envs/app';
 import { OIDC_DISCOVERY_PATH } from '@/libs/oidc-provider/routes';
 
+import { setRequestIssuer } from './grantIssuer';
+import { legacyOidcIssuerUrl, oidcIssuerOrigin } from './issuer';
+
 const log = debug('lobe-oidc:http-adapter');
 
 const methodsWithBody = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -29,16 +32,19 @@ export const convertHeadersToNodeHeaders = (nextHeaders: Headers): Record<string
  * verification, discovery endpoints, ...) from the forwarded host. Behind a
  * rewrite such as lobehub.com → the Vercel deployment, that host is the
  * deployment's own domain, so the CLI was told to open `*.vercel.app`. Pin the
- * host to APP_URL, the same origin the issuer is built from.
+ * host to the issuer's origin (see `oidcIssuerOrigin`), which the issuer is built from.
  */
-const pinHostToAppUrl = (headers: Record<string, string>): Record<string, string> => {
-  const appUrl = new URL(appEnv.APP_URL!);
+const pinHostToIssuer = (
+  headers: Record<string, string>,
+  origin: string = oidcIssuerOrigin(),
+): Record<string, string> => {
+  const issuer = new URL(origin);
 
   return {
     ...headers,
-    'host': appUrl.host,
-    'x-forwarded-host': appUrl.host,
-    'x-forwarded-proto': appUrl.protocol.replace(':', ''),
+    'host': issuer.host,
+    'x-forwarded-host': issuer.host,
+    'x-forwarded-proto': issuer.protocol.replace(':', ''),
   };
 };
 
@@ -47,6 +53,28 @@ const pinHostToAppUrl = (headers: Record<string, string>): Record<string, string
  * @param req Next.js request object
  */
 const DISCOVERY_PROVIDER_PATH = '/.well-known/openid-configuration';
+
+/**
+ * The host a request was addressed to. The forwarded host wins: a proxy in front of the app
+ * (the lobehub.com gateway) records the host the client asked for there.
+ */
+const requestedHost = (headers: Record<string, string>) =>
+  (headers['x-forwarded-host'] || headers['host'])?.split(',')[0]?.trim().toLowerCase();
+
+/**
+ * Once the issuer has moved off APP_URL, discovery asked for on APP_URL's own host still
+ * describes the old issuer there: RFC 8414 §3.3 requires a document's `issuer` to equal the
+ * issuer its URL was derived from, and clients that discovered the old issuer keep validating
+ * against it. Returns that old origin, or undefined when the request is not such a discovery.
+ */
+const legacyDiscoveryOrigin = (providerPath: string, headers: Record<string, string>) => {
+  if (providerPath !== DISCOVERY_PROVIDER_PATH || !appEnv.APP_URL) return;
+
+  const legacy = new URL(appEnv.APP_URL);
+  if (legacy.origin === oidcIssuerOrigin()) return;
+
+  return requestedHost(headers) === legacy.host.toLowerCase() ? legacy.origin : undefined;
+};
 
 export const createNodeRequest = async (req: NextRequest): Promise<IncomingMessage> => {
   // Build URL object
@@ -80,9 +108,12 @@ export const createNodeRequest = async (req: NextRequest): Promise<IncomingMessa
    * oidc-provider expects a readable Node request and parses supported body types itself.
    * Passing a pre-parsed `body` triggers its upstream parser warning and bypasses raw-body.
    */
+  const headers = convertHeadersToNodeHeaders(req.headers);
+  const legacyOrigin = legacyDiscoveryOrigin(providerPath, headers);
+
   const nodeRequest = Object.assign(bodyStream, {
     // Basic properties
-    headers: pinHostToAppUrl(convertHeadersToNodeHeaders(req.headers)),
+    headers: pinHostToIssuer(headers, legacyOrigin),
 
     method: req.method,
     // Add extra properties expected by the Node.js server
@@ -94,7 +125,9 @@ export const createNodeRequest = async (req: NextRequest): Promise<IncomingMessa
 
   log('Node.js request created with method %s and path %s', nodeRequest.method, nodeRequest.url);
   // Cast back to IncomingMessage for the function's return signature
-  return nodeRequest as unknown as IncomingMessage;
+  const request = nodeRequest as unknown as IncomingMessage;
+  if (legacyOrigin) setRequestIssuer(request, legacyOidcIssuerUrl());
+  return request;
 };
 
 /**
@@ -229,7 +262,7 @@ export const createContextForInteractionDetails = async (
   uid: string,
 ): Promise<{ req: IncomingMessage; res: ServerResponse }> => {
   log('Creating context for interaction details for uid: %s', uid);
-  const baseUrl = appEnv.APP_URL!;
+  const baseUrl = oidcIssuerOrigin();
   log('Using base URL: %s', baseUrl);
 
   // Extract hostname and protocol from baseUrl for headers

@@ -95,7 +95,7 @@ const ShareImage = memo<{ message: UIChatMessage; mobile?: boolean; uniqueId?: s
           icon={CopyIcon}
           loading={copyLoading}
           size={isMobile ? undefined : 'large'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => onCopy()}
         >
           {t('copy', { ns: 'common' })}

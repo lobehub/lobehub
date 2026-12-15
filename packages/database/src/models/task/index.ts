@@ -354,6 +354,10 @@ export class TaskModel {
     return rows.completeIfCompletionRequested(this.ctx, id, operationId);
   }
 
+  async cancelIfCancellationRequested(id: string, operationId: string): Promise<TaskItem | null> {
+    return rows.cancelIfCancellationRequested(this.ctx, id, operationId);
+  }
+
   async withdrawCompletionRequest(id: string, operationId: string): Promise<boolean> {
     return rows.withdrawCompletionRequest(this.ctx, id, operationId);
   }
@@ -501,6 +505,14 @@ export class TaskModel {
 
   async updateHeartbeat(id: string): Promise<void> {
     return rows.updateHeartbeat(this.ctx, id);
+  }
+
+  /**
+   * Heartbeat-timed-out `running` Tasks the caller can see. The scoped twin of
+   * the static {@link TaskModel.findStuckTasks}, for user-triggered sweeps.
+   */
+  async findOwnStuckTasks(): Promise<TaskItem[]> {
+    return scheduling.findStuckTasks(this.db, taskOwnership(this.ctx));
   }
 
   static async getScheduledTasks(db: LobeChatDatabase): Promise<TaskItem[]> {

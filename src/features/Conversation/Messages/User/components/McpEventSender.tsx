@@ -4,6 +4,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import ConnectorBrandIcon from '@/features/Connectors/ConnectorBrandIcon';
 import { useConnectorDisplay } from '@/features/Connectors/useConnectorDisplay';
 import {
@@ -43,7 +44,7 @@ export const McpEventAvatar = memo<{ source: McpEventAttributes }>(({ source }) 
         avatar={connector.avatar}
         identifier={connector.identifier}
         name={connector.name}
-        size={20}
+        size={ICON_SIZE.xl}
         sourceType={connector.sourceType}
       />
     </span>

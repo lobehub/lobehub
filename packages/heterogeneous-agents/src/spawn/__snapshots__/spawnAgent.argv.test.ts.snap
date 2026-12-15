@@ -1,0 +1,472 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`lh hetero exec argv > amp: fresh 1`] = `
+[
+  "--execute",
+  "--stream-json-thinking",
+  "--stream-json-input",
+  "--visibility",
+  "private",
+  "--no-ide",
+  "--no-notifications",
+  "--no-archive-after-execute",
+]
+`;
+
+exports[`lh hetero exec argv > amp: partial messages and live input 1`] = `
+[
+  "--execute",
+  "--stream-json-thinking",
+  "--stream-json-input",
+  "--visibility",
+  "private",
+  "--no-ide",
+  "--no-notifications",
+  "--no-archive-after-execute",
+]
+`;
+
+exports[`lh hetero exec argv > amp: permission mode without prompts 1`] = `
+[
+  "--execute",
+  "--stream-json-thinking",
+  "--stream-json-input",
+  "--visibility",
+  "private",
+  "--no-ide",
+  "--no-notifications",
+  "--no-archive-after-execute",
+]
+`;
+
+exports[`lh hetero exec argv > amp: resumed with caller args 1`] = `
+[
+  "threads",
+  "continue",
+  "session-1",
+  "--execute",
+  "--stream-json-thinking",
+  "--stream-json-input",
+  "--visibility",
+  "private",
+  "--no-ide",
+  "--no-notifications",
+  "--no-archive-after-execute",
+  "--model",
+  "caller-model",
+]
+`;
+
+exports[`lh hetero exec argv > amp: run context env 1`] = `
+[
+  "--execute",
+  "--stream-json-thinking",
+  "--stream-json-input",
+  "--visibility",
+  "private",
+  "--no-ide",
+  "--no-notifications",
+  "--no-archive-after-execute",
+  "--model",
+  "caller-model",
+]
+`;
+
+exports[`lh hetero exec argv > claude-code: fresh 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--disallowedTools",
+  "AskUserQuestion,Monitor,ScheduleWakeup,CronCreate",
+  "--permission-mode",
+  "bypassPermissions",
+]
+`;
+
+exports[`lh hetero exec argv > claude-code: partial messages and live input 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--disallowedTools",
+  "AskUserQuestion,Monitor,ScheduleWakeup,CronCreate",
+  "--include-partial-messages",
+  "--permission-mode",
+  "bypassPermissions",
+  "--replay-user-messages",
+]
+`;
+
+exports[`lh hetero exec argv > claude-code: permission mode without prompts 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--disallowedTools",
+  "AskUserQuestion,Monitor,ScheduleWakeup,CronCreate",
+  "--permission-mode",
+  "default",
+]
+`;
+
+exports[`lh hetero exec argv > claude-code: resumed with caller args 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--disallowedTools",
+  "AskUserQuestion,Monitor,ScheduleWakeup,CronCreate",
+  "--permission-mode",
+  "bypassPermissions",
+  "--resume",
+  "session-1",
+  "--model",
+  "caller-model",
+]
+`;
+
+exports[`lh hetero exec argv > claude-code: run context env 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--disallowedTools",
+  "AskUserQuestion,Monitor,ScheduleWakeup,CronCreate",
+  "--permission-mode",
+  "bypassPermissions",
+  "--model",
+  "caller-model",
+]
+`;
+
+exports[`lh hetero exec argv > codebuddy: fresh 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--disallowedTools",
+  "AskUserQuestion,Monitor",
+  "--permission-mode",
+  "bypassPermissions",
+]
+`;
+
+exports[`lh hetero exec argv > codebuddy: partial messages and live input 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--disallowedTools",
+  "AskUserQuestion,Monitor",
+  "--include-partial-messages",
+  "--permission-mode",
+  "bypassPermissions",
+]
+`;
+
+exports[`lh hetero exec argv > codebuddy: permission mode without prompts 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--disallowedTools",
+  "AskUserQuestion,Monitor",
+  "--permission-mode",
+  "bypassPermissions",
+]
+`;
+
+exports[`lh hetero exec argv > codebuddy: resumed with caller args 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--disallowedTools",
+  "AskUserQuestion,Monitor",
+  "--permission-mode",
+  "bypassPermissions",
+  "--resume",
+  "session-1",
+  "--model",
+  "caller-model",
+]
+`;
+
+exports[`lh hetero exec argv > codebuddy: run context env 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--disallowedTools",
+  "AskUserQuestion,Monitor",
+  "--permission-mode",
+  "bypassPermissions",
+  "--model",
+  "caller-model",
+]
+`;
+
+exports[`lh hetero exec argv > codex: fresh 1`] = `
+[
+  "exec",
+  "--json",
+  "--skip-git-repo-check",
+  "--dangerously-bypass-approvals-and-sandbox",
+]
+`;
+
+exports[`lh hetero exec argv > codex: partial messages and live input 1`] = `
+[
+  "exec",
+  "--json",
+  "--skip-git-repo-check",
+  "--dangerously-bypass-approvals-and-sandbox",
+]
+`;
+
+exports[`lh hetero exec argv > codex: permission mode without prompts 1`] = `
+[
+  "exec",
+  "--json",
+  "--skip-git-repo-check",
+  "--dangerously-bypass-approvals-and-sandbox",
+]
+`;
+
+exports[`lh hetero exec argv > codex: resumed with caller args 1`] = `
+[
+  "exec",
+  "resume",
+  "--json",
+  "--skip-git-repo-check",
+  "--dangerously-bypass-approvals-and-sandbox",
+  "--model",
+  "caller-model",
+  "session-1",
+  "-",
+]
+`;
+
+exports[`lh hetero exec argv > codex: run context env 1`] = `
+[
+  "exec",
+  "--json",
+  "--skip-git-repo-check",
+  "--dangerously-bypass-approvals-and-sandbox",
+  "-c",
+  "shell_environment_policy.set.LOBEHUB_AGENT_ID="agent-1"",
+  "-c",
+  "shell_environment_policy.set.LOBEHUB_OPERATION_ID="op-1"",
+  "--model",
+  "caller-model",
+]
+`;
+
+exports[`lh hetero exec argv > kimi-code: fresh 1`] = `
+[
+  "--output-format",
+  "stream-json",
+  "--prompt",
+  "hello",
+]
+`;
+
+exports[`lh hetero exec argv > kimi-code: partial messages and live input 1`] = `
+[
+  "--output-format",
+  "stream-json",
+  "--prompt",
+  "hello",
+]
+`;
+
+exports[`lh hetero exec argv > kimi-code: permission mode without prompts 1`] = `
+[
+  "--output-format",
+  "stream-json",
+  "--prompt",
+  "hello",
+]
+`;
+
+exports[`lh hetero exec argv > kimi-code: resumed with caller args 1`] = `
+[
+  "--output-format",
+  "stream-json",
+  "--session",
+  "session-1",
+  "--model",
+  "caller-model",
+  "--prompt",
+  "hello",
+]
+`;
+
+exports[`lh hetero exec argv > kimi-code: run context env 1`] = `
+[
+  "--output-format",
+  "stream-json",
+  "--model",
+  "caller-model",
+  "--prompt",
+  "hello",
+]
+`;
+
+exports[`lh hetero exec argv > opencode: fresh 1`] = `
+[
+  "run",
+  "--format",
+  "json",
+  "--thinking",
+  "--auto",
+]
+`;
+
+exports[`lh hetero exec argv > opencode: partial messages and live input 1`] = `
+[
+  "run",
+  "--format",
+  "json",
+  "--thinking",
+  "--auto",
+]
+`;
+
+exports[`lh hetero exec argv > opencode: permission mode without prompts 1`] = `
+[
+  "run",
+  "--format",
+  "json",
+  "--thinking",
+  "--auto",
+]
+`;
+
+exports[`lh hetero exec argv > opencode: resumed with caller args 1`] = `
+[
+  "run",
+  "--format",
+  "json",
+  "--thinking",
+  "--auto",
+  "--session",
+  "session-1",
+  "--model",
+  "caller-model",
+]
+`;
+
+exports[`lh hetero exec argv > opencode: run context env 1`] = `
+[
+  "run",
+  "--format",
+  "json",
+  "--thinking",
+  "--auto",
+  "--model",
+  "caller-model",
+]
+`;
+
+exports[`lh hetero exec argv > qoder: fresh 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--include-partial-messages",
+  "--permission-mode",
+  "bypass_permissions",
+]
+`;
+
+exports[`lh hetero exec argv > qoder: partial messages and live input 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--include-partial-messages",
+  "--permission-mode",
+  "bypass_permissions",
+]
+`;
+
+exports[`lh hetero exec argv > qoder: permission mode without prompts 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--include-partial-messages",
+  "--permission-mode",
+  "bypass_permissions",
+]
+`;
+
+exports[`lh hetero exec argv > qoder: resumed with caller args 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--include-partial-messages",
+  "--permission-mode",
+  "bypass_permissions",
+  "--resume",
+  "session-1",
+  "--model",
+  "caller-model",
+]
+`;
+
+exports[`lh hetero exec argv > qoder: run context env 1`] = `
+[
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--include-partial-messages",
+  "--permission-mode",
+  "bypass_permissions",
+  "--model",
+  "caller-model",
+]
+`;

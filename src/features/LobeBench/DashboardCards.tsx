@@ -8,6 +8,7 @@ import { ArrowRight, Beaker, Database, Play, User } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { getBenchmarkIcon } from '@/features/LobeBench/benchmarkIcon';
 import type { RankedContender } from '@/features/LobeBench/benchmarkRanking';
 import {
@@ -20,6 +21,7 @@ import {
 import { experimentCaseProgress, overviewAttention } from '@/features/LobeBench/overviewResults';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import RunRow from '@/routes/(main)/eval/features/Experiments/RunRow';
+import { densityTokens } from '@/styles/density.stylex';
 
 // The Evaluation Lab's dashboard cards (features/BenchmarkCard, Experiments/SummaryCard),
 // drawn for Lobe Bench: its pages, its leaderboard rule.
@@ -62,7 +64,7 @@ const styles = stylex.create({
   },
   // The headline band: the leader's pass rate, as the Evaluation Lab shows a best pass rate.
   metricBand: {
-    padding: 16,
+    padding: densityTokens['--lobe-density-card-padding'],
     borderRadius: cssVar.borderRadius,
     backgroundColor: cssVar.colorFillQuaternary,
   },
@@ -75,7 +77,7 @@ const styles = stylex.create({
   },
   ctaBand: {
     paddingBlock: 24,
-    paddingInline: 16,
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: cssVar.colorBorderSecondary,
@@ -126,7 +128,7 @@ const CardHead = memo<{
       </Flexbox>
     </Flexbox>
     <WorkspaceLink className={stylex.props(styles.detailLink).className} to={to}>
-      <Icon icon={ArrowRight} size={16} />
+      <Icon icon={ArrowRight} size={ICON_SIZE.md} />
     </WorkspaceLink>
   </Flexbox>
 ));
@@ -138,7 +140,7 @@ const CtaBand = memo<{
   title: string;
 }>(({ action, hint, icon, title }) => (
   <Flexbox align={'center'} className={stylex.props(styles.ctaBand).className} gap={8}>
-    <Icon icon={icon} size={24} style={{ color: cssVar.colorTextQuaternary }} />
+    <Icon icon={icon} size={ICON_SIZE.xxl} style={{ color: cssVar.colorTextQuaternary }} />
     <Flexbox align={'center'} gap={2}>
       <Text color={cssVar.colorTextTertiary}>{title}</Text>
       <Text color={cssVar.colorTextQuaternary} fontSize={12}>
@@ -187,7 +189,7 @@ export const BenchmarkCard = memo<BenchmarkCardProps>(
               >
                 <Icon
                   icon={own ? User : getBenchmarkIcon(benchmark.id)}
-                  size={22}
+                  size={ICON_SIZE.xl}
                   style={{ color: own ? cssVar.colorSuccess : cssVar.colorPrimary }}
                 />
               </div>
@@ -201,7 +203,7 @@ export const BenchmarkCard = memo<BenchmarkCardProps>(
               title={t('lobeBench.overview.card.noDataset')}
               action={
                 <WorkspaceLink style={{ textDecoration: 'none' }} to={to}>
-                  <Button size={'small'} type={'fill'}>
+                  <Button size={'small'} variant={'secondary'}>
                     {t('lobeBench.overview.card.openBenchmark')}
                   </Button>
                 </WorkspaceLink>
@@ -263,7 +265,7 @@ export const BenchmarkCard = memo<BenchmarkCardProps>(
                       : `${LOBE_BENCH_PATH}/experiments/new`
                   }
                 >
-                  <Button icon={Play} size={'small'} type={'fill'}>
+                  <Button icon={Play} size={'small'} variant={'secondary'}>
                     {t('lobeBench.overview.newExperiment')}
                   </Button>
                 </WorkspaceLink>
@@ -328,7 +330,7 @@ export const ExperimentCard = memo<ExperimentCardProps>(
               className={stylex.props(styles.iconBox).className}
               style={{ background: cssVar.colorInfoBg }}
             >
-              <Icon icon={Beaker} size={22} style={{ color: cssVar.colorInfo }} />
+              <Icon icon={Beaker} size={ICON_SIZE.xl} style={{ color: cssVar.colorInfo }} />
             </div>
           }
         />

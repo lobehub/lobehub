@@ -11,6 +11,7 @@ import {
   formatAgentDocumentChanges,
   noteAgentDocumentChanges,
   resolveAgentDocumentIndex,
+  reusablePinnedAgentDocumentIndex,
   takeAgentDocumentIndexSnapshot,
 } from '../AgentDocumentInjector';
 
@@ -79,7 +80,6 @@ const runTurn = async (
   const result = await new MessagesEngine({
     agentDocumentChanges: agentDocumentChangesByMessage(snapshot),
     agentDocuments: agentDocumentsFromSnapshot(docs, snapshot),
-    enableSystemDate: false,
     ...history,
     messages,
     model: 'claude-sonnet-5-5',
@@ -110,7 +110,6 @@ describe('agent-document index snapshot', () => {
     // Rendered from the live documents, turn 2 rewrites the index at the front.
     const live = await new MessagesEngine({
       agentDocuments: [report(14_100, at(0, 20)), notes(), plan()],
-      enableSystemDate: false,
       messages: turn2,
       model: 'claude-sonnet-5-5',
       provider: 'anthropic',
@@ -211,6 +210,25 @@ describe('agent-document index snapshot', () => {
 
     expect(pin).toBe(true);
     expect(snapshot.rows).toHaveLength(1);
+  });
+
+  it('lets a later step skip the progressive documents only while its pin holds', () => {
+    const pinned = takeAgentDocumentIndexSnapshot([report()], { takenAt: new Date(at(0)) });
+    const laterStep = [...turn1, assistant('a1', at(0, 30))];
+    const compressed = [
+      ...laterStep,
+      { createdAt: at(1), id: 'compressed-1', role: 'compressedGroup' },
+    ];
+
+    expect(reusablePinnedAgentDocumentIndex({ messages: laterStep, pinned })).toBe(pinned);
+    expect(reusablePinnedAgentDocumentIndex({ messages: laterStep })).toBeUndefined();
+    expect(reusablePinnedAgentDocumentIndex({ messages: compressed, pinned })).toBeUndefined();
+    expect(
+      reusablePinnedAgentDocumentIndex({
+        messages: laterStep,
+        pinned: { [REPORT_ID]: { contentCharCount: 9_400 } },
+      }),
+    ).toBeUndefined();
   });
 
   it('renders deleted documents from their snapshot row and hides newer ones', () => {

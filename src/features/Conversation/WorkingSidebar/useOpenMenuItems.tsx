@@ -22,6 +22,8 @@ interface OpenMenuOptions {
   scope?: string;
   terminalAvailable: boolean;
   toggleTerminalPanel: (open: boolean) => void;
+  /** The conversation an app opened from the menu runs in. */
+  topicId?: string;
 }
 export const useOpenMenuItems = ({
   availableTabs,
@@ -35,9 +37,10 @@ export const useOpenMenuItems = ({
   scope,
   terminalAvailable,
   toggleTerminalPanel,
+  topicId,
 }: OpenMenuOptions) => {
   const { t } = useTranslation(['chat', 'setting', 'plugin']);
-  const entries = useMcpAppEntrypoints(agentId);
+  const entries = useMcpAppEntrypoints(agentId, topicId);
   return useCallback((): DropdownItem[] => {
     const itemOf = (key: string): DropdownItem | undefined => {
       const tab = availableTabs.get(key);
@@ -45,7 +48,7 @@ export const useOpenMenuItems = ({
 
       if (key === BROWSER_TAB_KEY) {
         return {
-          icon: <Icon icon={tab.icon} size={14} />,
+          icon: <Icon icon={tab.icon} />,
           key,
           label: tab.label,
           onClick: () => {
@@ -56,7 +59,7 @@ export const useOpenMenuItems = ({
       }
 
       return {
-        icon: <Icon icon={openedTabs.includes(key) ? CheckIcon : tab.icon} size={14} />,
+        icon: <Icon icon={openedTabs.includes(key) ? CheckIcon : tab.icon} />,
         key,
         label: tab.label,
         onClick: () => {
@@ -81,6 +84,7 @@ export const useOpenMenuItems = ({
       'works',
       'comments',
       'skills',
+      'tools',
       'documents',
       'web',
       ...extraTabs.map((tab) => tab.key),
@@ -88,7 +92,7 @@ export const useOpenMenuItems = ({
     const toolChildren = [itemOf('browser')].filter((item): item is DropdownItem => Boolean(item));
     if (terminalAvailable) {
       toolChildren.push({
-        icon: <Icon icon={SquareTerminalIcon} size={14} />,
+        icon: <Icon icon={SquareTerminalIcon} />,
         key: 'terminal',
         label: t('workingPanel.openMenu.terminal'),
         onClick: () => toggleTerminalPanel(true),
@@ -120,7 +124,7 @@ export const useOpenMenuItems = ({
                 icon: entry.icon ? (
                   <img alt={''} height={14} src={entry.icon} width={14} />
                 ) : (
-                  <Icon icon={PanelsTopLeftIcon} size={14} />
+                  <Icon icon={PanelsTopLeftIcon} />
                 ),
                 onClick: () => {
                   if (scope) {
@@ -137,6 +141,7 @@ export const useOpenMenuItems = ({
                             identifier: entry.identifier,
                             linkId: entry.linkId,
                             toolName: entry.toolName,
+                            topicId,
                           }),
                       );
                   }
@@ -166,5 +171,6 @@ export const useOpenMenuItems = ({
     t,
     terminalAvailable,
     toggleTerminalPanel,
+    topicId,
   ]);
 };

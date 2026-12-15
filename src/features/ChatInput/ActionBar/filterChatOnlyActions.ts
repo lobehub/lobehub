@@ -5,6 +5,7 @@ const CHAT_ONLY_ACTIONS = new Set<ActionKey>([
   'clear',
   'fileUpload',
   'history',
+  'launcherPlus',
   'mention',
   'model',
   'plus',

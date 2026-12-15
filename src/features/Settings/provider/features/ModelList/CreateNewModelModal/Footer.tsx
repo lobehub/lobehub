@@ -26,7 +26,7 @@ const CreateNewModelFooter = memo<CreateNewModelFooterProps>(({ formRef }) => {
       <Button onClick={close}>{t('cancel')}</Button>
       <Button
         loading={loading}
-        type="primary"
+        variant="primary"
         onClick={async () => {
           const form = formRef.current;
           if (!editingProvider || !form) return;

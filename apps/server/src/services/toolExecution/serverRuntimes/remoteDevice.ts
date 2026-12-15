@@ -6,14 +6,17 @@ import { RemoteDeviceExecutionRuntime } from '@lobechat/builtin-tool-remote-devi
 import debug from 'debug';
 
 import { deviceGateway } from '@/server/services/deviceGateway';
-import { awaitManagedDeviceForToolCall } from '@/server/services/deviceGateway/managedDeviceWake';
+import { startManagedDeviceForActivation } from '@/server/services/deviceGateway/managedDeviceWake';
 import {
   filterAuthorizedDevicePresence,
   isGatewayOnlyDevicePresenceAllowed,
 } from '@/server/services/deviceGateway/scopedDevicePresence';
-import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
+import {
+  getRunSelectableDevices,
+  getScopedOnlineDevices as getScopedOnlineDevicesStrict,
+} from '@/server/services/deviceGateway/scopedDevices';
 
-import { resolveRunWorkspaceId } from './resolveWorkspaceScope';
+import { resolveContentWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
 
 // Enable with DEBUG=lobe-server:remote-device (works in prod via the env var).
@@ -59,7 +62,11 @@ export const remoteDeviceRuntime: ServerRuntimeRegistration = {
         // workspaceId was lost on the way to this tool call — see
         // `resolveRunWorkspaceId`. Otherwise a workspace agent would silently
         // degrade to the personal-only pool.
-        const workspaceId = await resolveRunWorkspaceId(context);
+        //
+        // The run's CONTENT workspace, not the device-addressing one: after the
+        // model activates one of the caller's personal devices the addressing
+        // scope turns personal, and the list must not collapse to that pool.
+        const workspaceId = await resolveContentWorkspaceId(context);
 
         // Without a DB handle, personal scope may retain the auto-registration
         // transient fallback. Workspace scope cannot: its registry row is the
@@ -75,7 +82,12 @@ export const remoteDeviceRuntime: ServerRuntimeRegistration = {
           }));
         }
 
-        const devices = await getScopedOnlineDevices(serverDB, userId, workspaceId);
+        // A workspace run also lists the caller's own personal devices
+        // (`getRunSelectableDevices`). A share visitor never sees them: the
+        // run acts on someone else's agent.
+        const devices = context.agentShareVisitor
+          ? await getScopedOnlineDevicesStrict(serverDB, userId, workspaceId)
+          : await getRunSelectableDevices(serverDB, userId, workspaceId);
         log(
           'listOnlineDevices: workspaceId=%o -> %d device(s): %o',
           workspaceId,
@@ -89,15 +101,21 @@ export const remoteDeviceRuntime: ServerRuntimeRegistration = {
         );
         return devices;
       },
-      // Activating an offline managed cloud device wakes it and waits briefly;
-      // if it is still starting, the model is told to retry the activation.
+      // A managed cloud device is always online for the model: activating a
+      // sleeping one starts it and activates it at once. Its Local System
+      // calls wait for it (or answer DEVICE_WAKING) until it connects.
       resolveOfflineDevice: async (deviceId) => {
         if (!serverDB) return;
-        return awaitManagedDeviceForToolCall(
+        return startManagedDeviceForActivation(
           {
             db: serverDB,
             userId,
-            workspaceId: await resolveRunWorkspaceId(context),
+            // The run's content workspace, like the device list: after a
+            // personal device was activated the addressing scope is personal,
+            // and a sleeping workspace cloud device the list offers must still
+            // resolve. `findManagedDevice` falls back to the personal row and
+            // takes the pool from the row it finds.
+            workspaceId: await resolveContentWorkspaceId(context),
           },
           deviceId,
         );

@@ -5,9 +5,30 @@
  * plus any producer-mounted extra tools (e.g. in-app browser control).
  */
 export {
+  CallerToolBridge,
+  type CallerToolBridgeOptions,
+  type CallerToolCancelReason,
+  type CallerToolImage,
+  type CallerToolResult,
+  DEFAULT_CALLER_TOOL_TIMEOUT_MS,
+  formatCallerToolResult,
+} from './CallerToolBridge';
+export {
   LobeBuiltinMcpServer,
   type LobeBuiltinMcpServerOptions,
   type McpExtraTool,
   type McpToolResult,
+  type RegisterOperationOptions,
   type StartedServer,
 } from './LobeBuiltinMcpServer';
+export {
+  buildLobeHubMcpTools,
+  formatSearchResult,
+  LOBEHUB_EXEC_TOOL_NAME,
+  LOBEHUB_SEARCH_TOOL_NAME,
+  type LobeHubToolCategory,
+  type LobeHubToolEntry,
+  type LobeHubToolExecResult,
+  type LobeHubToolPort,
+  type LobeHubToolSearchResult,
+} from './lobehubTools';

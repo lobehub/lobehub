@@ -7,6 +7,8 @@ import { Forward, Trash2, X } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { densityTokens } from '@/styles/density.stylex';
+
 import { messageStateSelectors, useConversationStore, useConversationStoreApi } from '../store';
 import { openForwardModal } from './ForwardModal';
 
@@ -14,8 +16,8 @@ const styles = stylex.create({
   bar: {
     position: 'relative',
     inlineSize: '100%',
-    paddingBlock: '12px',
-    paddingInline: '16px',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
@@ -94,14 +96,14 @@ const SelectionFooterBar = memo(() => {
         {t('messageForward.bar.selected', { count: selectedCount })}
       </Text>
       <Flexbox horizontal align={'center'} gap={4}>
-        <Button icon={<Icon icon={X} />} type={'text'} onClick={exitSelectionMode}>
+        <Button icon={<Icon icon={X} />} variant={'ghost'} onClick={exitSelectionMode}>
           {t('messageForward.bar.cancel')}
         </Button>
         <Button
           danger
           disabled={disabled}
           icon={<Icon icon={Trash2} />}
-          type={'text'}
+          variant={'ghost'}
           onClick={handleDelete}
         >
           {t('messageForward.bar.delete')}
@@ -109,7 +111,7 @@ const SelectionFooterBar = memo(() => {
         <Button
           disabled={disabled}
           icon={<Icon icon={Forward} />}
-          type={'text'}
+          variant={'ghost'}
           onClick={handleForward}
         >
           {t('messageForward.bar.forward')}

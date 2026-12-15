@@ -190,6 +190,18 @@ describe('PushTokenModel', () => {
   });
 
   describe('listByUserId', () => {
+    it('should keep the devices of each app apart', async () => {
+      await model.upsert({ deviceId: 'hub', expoToken: 'ExponentPushToken[a]', platform: 'ios' });
+      await model.upsert({ app: 'lobot', deviceId: 'bot', expoToken: 'ab', platform: 'ios' });
+
+      const ids = async (app?: 'lobehub' | 'lobot') =>
+        (await model.listByUserId(app)).map((row) => row.deviceId).sort();
+
+      await expect(ids('lobehub')).resolves.toEqual(['hub']);
+      await expect(ids('lobot')).resolves.toEqual(['bot']);
+      await expect(ids()).resolves.toEqual(['bot', 'hub']);
+    });
+
     it('should return empty array when no tokens', async () => {
       const tokens = await model.listByUserId();
       expect(tokens).toEqual([]);

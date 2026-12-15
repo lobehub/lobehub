@@ -29,7 +29,7 @@ A Canvas is a small web project (HTML, CSS, JS, JSON data and assets) that rende
 There is no fixed template. Shape the page around what this content needs: a comparison leads with the comparison, a plan with its timeline, a data analysis with its main chart.
 
 - Say the answer early, in a heading or the first paragraph. \`<lobe-alert>\` is for a warning, a risk or a result the reader must not miss, not a default opener.
-- \`<lobe-stat>\` is for a few headline numbers the reader will track or compare. Many pages have none; never make up counts ("3 candidates", "5 projects") to fill a grid. Set \`trend\` only when the number is compared with an earlier value or a target.
+- \`<lobe-stat>\` and \`<lobe-stat-group>\` are for a few measured numbers the reader will track or compare. A plan, a timeline, a comparison of options or an explainer usually has none and starts with its own main block. Never restate as stats the dates, names or prices a block below already shows, and never make up counts ("3 candidates", "5 projects") to fill a row. Set \`trend\` only when the number is compared with an earlier value or a target.
 - Every chart and table backs a point stated in its heading. Prefer one clear chart over several similar ones.
 - Close with what the reader should do and with the data's sources, time range and gaps, when they matter.
 - Real numbers only; never placeholder data.
@@ -40,10 +40,18 @@ There is no fixed template. Shape the page around what this content needs: a com
 - Chart \`index\` and \`categories\` values are shown to the reader as axis and legend labels: write them as readable names in the user's language, not code keys.
 - Do not style \`html\` or \`body\` (margin, padding, width, background); the host sets the page frame. Page CSS is for spacing inside your own layout.
 - Keep tables to about five columns; transpose or split a wider one. Keep Mermaid diagrams small and prefer top-down (\`flowchart TD\`); the page is often a narrow side panel.
+- \`<lobe-section>\` splits a long page into its main parts; do not wrap every block in one.
+- One headline number is a \`<lobe-stat>\`; a row of several is one \`<lobe-stat-group>\`, not a grid of stats.
+- \`<lobe-callout>\` is a neutral tip; \`<lobe-alert>\` is for a risk or a result the reader must not miss. Neither is a default opener. Most pages need neither; use at most one of each, never two for the same point.
+- \`<lobe-empty>\` only where the data really is empty.
+- \`<lobe-timeline>\` is for dated milestones, \`<lobe-agenda>\` for meetings or events at a time of day, \`<lobe-steps>\` for steps the reader follows.
+- \`icon\` attributes take a name from the Icons list at the end of the reference; any other name shows no icon.
+- Images go in attributes as project paths (\`src\`, \`image-src\`, \`<lobe-image src>\`), never inside JSON.
+- Math is \`<lobe-math>\` with TeX text; add \`block\` for a formula on its own line.
 
 ## Interactivity
 
-Controls (\`lobe-select\`, \`lobe-segmented\`, \`lobe-switch\`, \`lobe-input\`, \`lobe-slider\`, \`lobe-button\`, …) fire a bubbling \`lobe-change\` event whose \`detail.value\` is the new value. Listen in plain JS and update the page, for example toggling \`hidden\` on sections or setting a chart's \`data\` attribute:
+Controls (\`lobe-select\`, \`lobe-segmented\`, \`lobe-switch\`, \`lobe-input\`, \`lobe-textarea\`, \`lobe-slider\`, \`lobe-chip-select\`, \`lobe-date-picker\`, \`lobe-combobox\`, \`lobe-button\`, …) fire a bubbling \`lobe-change\` event whose \`detail.value\` is the new value. Listen in plain JS and update the page, for example toggling \`hidden\` on sections or setting a chart's \`data\` attribute:
 
 \`\`\`html
 <lobe-segmented id="view" value="chart"><lobe-option value="chart">Chart</lobe-option><lobe-option value="table">Table</lobe-option></lobe-segmented>

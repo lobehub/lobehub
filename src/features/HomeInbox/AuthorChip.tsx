@@ -5,12 +5,14 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useWorkspaceMemberProfiles } from '@/business/client/hooks/useWorkspaceMemberProfiles';
+import { ICON_SIZE } from '@/const/iconSize';
 
 const AVATAR_SIZE = 16;
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   chip: css`
     flex: none;
+    font-size: 11px;
   `,
   label: css`
     font-size: 11px;
@@ -43,7 +45,11 @@ const AuthorChip = memo<AuthorChipProps>(({ avatarOnly, userId, trigger }) => {
   if (trigger === 'cron')
     return (
       <Flexbox horizontal align={'center'} className={styles.chip} gap={4}>
-        <Icon color={cssVar.colorTextQuaternary} icon={AlarmClockIcon} size={12} />
+        <Icon
+          color={cssVar.colorTextQuaternary}
+          icon={AlarmClockIcon}
+          size={avatarOnly ? ICON_SIZE.xs : undefined}
+        />
         {!avatarOnly && <span className={styles.label}>{t('inbox.author.scheduled')}</span>}
       </Flexbox>
     );

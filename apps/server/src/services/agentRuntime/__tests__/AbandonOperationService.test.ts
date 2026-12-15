@@ -56,6 +56,8 @@ const findOperationMock = vi.fn().mockResolvedValue(null);
 const recordCompletionMock = vi.fn().mockResolvedValue(undefined);
 const settleLiveMock = vi.fn().mockResolvedValue(true);
 const claimForAbandonmentMock = vi.fn().mockResolvedValue(true);
+/** Lifecycle options of an abandonment that retired the row itself and wrote the error bubble. */
+const claimedHooks = { skipErrorMessageWrite: true, terminalClaimed: true };
 const markAbandonmentFinalizedMock = vi.fn().mockResolvedValue(undefined);
 const markAbandonmentHandoffPendingMock = vi.fn().mockResolvedValue(undefined);
 vi.mock('@/database/models/agentOperation', () => ({
@@ -213,7 +215,7 @@ describe('AbandonOperationService', () => {
       content: '',
       error: expect.objectContaining({
         message: expect.stringContaining('inactivity_watchdog'),
-        type: 'AgentRuntimeError',
+        type: 'OperationInactivityTimeout',
       }),
     });
   });
@@ -323,7 +325,7 @@ describe('AbandonOperationService', () => {
           userId: 'user_x',
         }),
         'error',
-        { skipErrorMessageWrite: true },
+        claimedHooks,
       );
     });
 
@@ -333,7 +335,7 @@ describe('AbandonOperationService', () => {
       expect(completeOperationMock).toHaveBeenCalledWith(
         expect.objectContaining({ serializedHooks: [taskHook] }),
         'error',
-        { skipErrorMessageWrite: true },
+        claimedHooks,
       );
     });
 
@@ -373,7 +375,7 @@ describe('AbandonOperationService', () => {
         expect(completeOperationMock).toHaveBeenCalledWith(
           expect.objectContaining({ operationId: 'op_x', serializedHooks: undefined }),
           'error',
-          { skipErrorMessageWrite: true },
+          claimedHooks,
         );
       },
     );
@@ -449,7 +451,7 @@ describe('AbandonOperationService', () => {
       });
       expect(completeOperationMock).toHaveBeenCalledWith(expect.anything(), 'error', {
         settledAsAbandoned: true,
-        skipErrorMessageWrite: true,
+        ...claimedHooks,
       });
     });
 
@@ -617,7 +619,7 @@ describe('AbandonOperationService', () => {
         'op_x',
         expect.anything(),
         'error',
-        expect.objectContaining({ settledAsAbandoned: false }),
+        expect.objectContaining({ settledAsAbandoned: false, terminalClaimed: true }),
       );
       // Only once everything landed does the claim stop being resumable.
       expect(markAbandonmentFinalizedMock).toHaveBeenCalledWith('op_x');
@@ -801,9 +803,7 @@ describe('AbandonOperationService', () => {
         'op_x',
         expect.objectContaining({ status: 'error' }),
       );
-      expect(completeOperationMock).toHaveBeenCalledWith(expect.anything(), 'error', {
-        skipErrorMessageWrite: true,
-      });
+      expect(completeOperationMock).toHaveBeenCalledWith(expect.anything(), 'error', claimedHooks);
     });
 
     it('leaves the turn alone when the run settles before the claim lands', async () => {
@@ -934,7 +934,7 @@ describe('AbandonOperationService', () => {
     expect(store.save).toHaveBeenCalledTimes(1);
     const saved = store.save.mock.calls[0][0];
     expect(saved.operationId).toBe('op_x');
-    expect(saved.error?.type).toBe('AgentRuntimeError');
+    expect(saved.error?.type).toBe('OperationInactivityTimeout');
     expect(saved.error?.message).toContain('inactivity_5m');
     expect(saved.completionReason).toBe('error');
     // failedStep synthesized at lastIndex+1
@@ -950,7 +950,7 @@ describe('AbandonOperationService', () => {
     expect(messageUpdateMock).toHaveBeenCalledWith('msg_assist_1', {
       error: expect.objectContaining({
         message: expect.stringContaining('inactivity_5m'),
-        type: 'AgentRuntimeError',
+        type: 'OperationInactivityTimeout',
       }),
     });
     expect(topicSettleRunningOperationMock).toHaveBeenCalledWith('tpc_x', 'op_x');
@@ -959,14 +959,14 @@ describe('AbandonOperationService', () => {
       expect.objectContaining({
         error: expect.objectContaining({
           message: expect.stringContaining('inactivity_5m'),
-          type: 'AgentRuntimeError',
+          type: 'OperationInactivityTimeout',
         }),
         status: 'error',
       }),
       'error',
       // No operation row was readable here, so nothing was claimed and the
       // lifecycle decides for itself.
-      { settledAsAbandoned: false, skipErrorMessageWrite: true },
+      { settledAsAbandoned: false, skipErrorMessageWrite: true, terminalClaimed: false },
     );
 
     // Coordinator state cleaned

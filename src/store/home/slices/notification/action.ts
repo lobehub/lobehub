@@ -1,3 +1,6 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
+
+import { useRealtimeTopic } from '@/libs/realtime';
 import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/replica';
 import { notificationService } from '@/services/notification';
 import {
@@ -53,6 +56,8 @@ const emptyFeed = (feed: InboxNotificationFeed): InboxNotificationFeed => ({
 type Setter = StoreSetter<HomeStore>;
 export const createHomeNotificationSlice = (set: Setter, get: () => HomeStore, _api?: unknown) =>
   new HomeNotificationActionImpl(set, get, _api);
+
+const NOTIFICATIONS_TOPIC = { kind: 'user', topic: REALTIME_USER_TOPICS.notifications } as const;
 
 /**
  * The header inbox modal: the notification stream, its sidebar counts and the
@@ -131,9 +136,19 @@ export class HomeNotificationActionImpl {
     enabled = true,
   ): ReplicaSyncResult => this.#notifications.useSync(params, { enabled });
 
-  /** Read with `homeNotificationSelectors.navigationCounts`. */
-  useFetchInboxNavigationCounts = (enabled = true): ReplicaSyncResult =>
-    this.#counts.useSync(SINGLETON_PARAMS, { enabled, revalidateOnFocus: false });
+  /**
+   * Read with `homeNotificationSelectors.navigationCounts`. While the inbox is open (and only
+   * then), an inbox change pushed from another tab or device or a new delivery re-reads every
+   * mounted view.
+   */
+  useFetchInboxNavigationCounts = (enabled = true): ReplicaSyncResult => {
+    useRealtimeTopic(
+      enabled ? NOTIFICATIONS_TOPIC : null,
+      // Coalesced by the hook: a burst of deliveries re-reads the feeds and counts once more at most.
+      () => this.refreshInboxNotifications(),
+    );
+    return this.#counts.useSync(SINGLETON_PARAMS, { enabled, revalidateOnFocus: false });
+  };
 
   /** Workspace-only. Read with `homeNotificationSelectors.pendingTransferRequests`. */
   useFetchPendingTransferRequests = (enabled = true): ReplicaSyncResult =>

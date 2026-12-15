@@ -9,14 +9,14 @@ import {
 
 describe('server-default heterogeneous agent matrix', () => {
   it('declares the native relay ingress and credential contract for every supported agent', () => {
-    expect(SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES).toEqual([
-      'droid',
+    expect(SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES.toSorted()).toEqual([
       'claude-code',
       'codex',
+      'droid',
       'grok-build',
       'kimi-code',
-      'pi',
       'opencode',
+      'pi',
       'trae',
     ]);
     expect(SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG).toEqual({
