@@ -65,8 +65,17 @@ describe('isCheckoutOfSource', () => {
     ).toBe(true);
   });
 
-  it('rejects other repos, escapes and look-alike prefixes', () => {
-    expect(isCheckoutOfSource('/code/repo-2', '/code/repo')).toBe(false);
+  it('accepts the sibling layout used when the device reports no home', () => {
+    const sibling = deriveWorktreePath('/code/repo', 'feat/x');
+    expect(sibling).toBe('/code/repo-feat-x');
+    expect(isCheckoutOfSource(sibling, '/code/repo')).toBe(true);
+    expect(isCheckoutOfSource(`${sibling}/pkg`, '/code/repo')).toBe(true);
+  });
+
+  it('rejects other repos, escapes and other parents', () => {
+    expect(isCheckoutOfSource('/code/other', '/code/repo')).toBe(false);
+    expect(isCheckoutOfSource('/elsewhere/repo-feat-x', '/code/repo')).toBe(false);
+    expect(isCheckoutOfSource('/code/repo-', '/code/repo')).toBe(false);
     expect(isCheckoutOfSource('/code/repo/../other', '/code/repo')).toBe(false);
     expect(
       isCheckoutOfSource(deriveWorktreePath('/code/other', 'x', { homeDir: '/h' }), '/code/repo'),

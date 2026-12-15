@@ -173,12 +173,21 @@ export const isCheckoutOfSource = (candidate: string, sourcePath: string): boole
   }
 
   const cut = Math.max(source.lastIndexOf('/'), source.lastIndexOf('\\'));
-  const repoKey = `${(cut >= 0 ? source.slice(cut + 1) : source) || 'repo'}-${shortHash(source)}`;
+  const repoName = (cut >= 0 ? source.slice(cut + 1) : source) || 'repo';
+  const repoKey = `${repoName}-${shortHash(source)}`;
   const segments = path.split(/[/\\]+/).filter(Boolean);
   if (segments.includes('..')) return false;
   const [root, sub] = WORKTREE_ROOT_SEGMENTS;
   for (let i = 0; i + 3 < segments.length; i += 1) {
     if (segments[i] === root && segments[i + 1] === sub) return segments[i + 2] === repoKey;
   }
-  return false;
+
+  // The sibling layout a device without a reported home still gets
+  // (`<parent>/<repoName>-<branch>`). Its name carries no hash, so this is the
+  // name pattern only: a sibling folder named like it is accepted too.
+  if (cut < 0) return false;
+  const parent = source.slice(0, cut);
+  if (!path.startsWith(parent) || !isSep(path[parent.length] ?? '')) return false;
+  const folder = path.slice(parent.length + 1).split(/[/\\]+/)[0] ?? '';
+  return folder.length > repoName.length + 1 && folder.startsWith(`${repoName}-`);
 };
