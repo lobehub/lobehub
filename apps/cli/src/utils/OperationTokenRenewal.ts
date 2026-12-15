@@ -1,5 +1,6 @@
 import { refreshRunJwtFiles } from '@lobechat/heterogeneous-agents/spawn';
 
+import { JWT_FILE_ENV } from '../auth/envJwt';
 import { log } from './logger';
 
 /** Renew this long before expiry, so a slow or failed attempt still has room to retry. */
@@ -86,6 +87,15 @@ export const createOperationTokenRenewal = ({
   };
 
   const active = scheduleFromCurrentToken();
+
+  // If the operation token arrived via a non-empty inherited `LOBEHUB_JWT_FILE`
+  // (already hydrated into `LOBEHUB_JWT` at startup), drop that inherited pointer
+  // so spawned agents receive a per-run file tracked by `refreshRunJwtFiles`.
+  // Preserve an explicit empty string (`LOBEHUB_JWT_FILE=''`), which opts out of
+  // per-run JWT files.
+  if (active && process.env[JWT_FILE_ENV]?.trim()) {
+    delete process.env[JWT_FILE_ENV];
+  }
 
   return {
     /** Whether this run holds a token that gets renewed at all. */
