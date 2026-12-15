@@ -615,6 +615,16 @@ export const channelMessages = pgTable(
      * 0 for messages untouched since it was added.
      */
     version: bigint('version', { mode: 'number' }).notNull().default(0),
+    /**
+     * When the message was pinned to its Channel's main timeline; NULL when not pinned. The
+     * application caps a Channel at 5 pins and clears both pin columns on soft delete.
+     */
+    pinnedAt: timestamptz('pinned_at'),
+    /**
+     * Member (person or Agent) who pinned it. No foreign key: adding one would scan this table,
+     * and a purged member just reads back as an unknown pinner.
+     */
+    pinnedByMemberId: uuid('pinned_by_member_id'),
 
     createdAt: createdAt(),
   },
@@ -634,6 +644,8 @@ export const channelMessages = pgTable(
     index('channel_messages_routing_pending_idx')
       .on(t.channelId, t.id)
       .where(sql`${t.routingStatus} = 'pending'`),
+    /** The few pinned messages per Channel, read on every main-timeline view and sync. */
+    index('channel_messages_pinned_idx').on(t.channelId).where(isNotNull(t.pinnedAt)),
     foreignKey({
       columns: [t.channelId, t.threadId],
       foreignColumns: [channelThreads.channelId, channelThreads.id],
@@ -700,35 +712,6 @@ export const channelMessageReactions = pgTable(
       columns: [t.channelId, t.memberId],
       foreignColumns: [channelMembers.channelId, channelMembers.id],
       name: 'channel_message_reactions_member_fk',
-    }).onDelete('cascade'),
-  ],
-);
-
-/**
- * Messages pinned to a Channel's main timeline (capped at 5 per Channel by the application).
- * People and Agents pin through their member row; deleting the message cascades the pin away.
- */
-export const channelMessagePins = pgTable(
-  'channel_message_pins',
-  {
-    id: uuid('id').defaultRandom().primaryKey().notNull(),
-    channelId: text('channel_id')
-      .references(() => channels.id, { onDelete: 'cascade' })
-      .notNull(),
-    messageId: uuid('message_id').notNull(),
-    /** Member (person or Agent) who pinned the message; NULL if that member row is purged. */
-    pinnedByMemberId: uuid('pinned_by_member_id').references(() => channelMembers.id, {
-      onDelete: 'set null',
-    }),
-    pinnedAt: timestamptz('pinned_at').defaultNow().notNull(),
-  },
-  (t) => [
-    uniqueIndex('channel_message_pins_channel_message_unique').on(t.channelId, t.messageId),
-    index('channel_message_pins_channel_id_idx').on(t.channelId),
-    foreignKey({
-      columns: [t.channelId, t.messageId],
-      foreignColumns: [channelMessages.channelId, channelMessages.id],
-      name: 'channel_message_pins_message_fk',
     }).onDelete('cascade'),
   ],
 );
@@ -907,6 +890,5 @@ export type NewChannelCredentialGrant = typeof channelCredentialGrants.$inferIns
 export type ChannelThreadItem = typeof channelThreads.$inferSelect;
 export type ChannelMessageItem = typeof channelMessages.$inferSelect;
 export type NewChannelMessage = typeof channelMessages.$inferInsert;
-export type ChannelMessagePinItem = typeof channelMessagePins.$inferSelect;
 export type ChannelMessageFavoriteItem = typeof channelMessageFavorites.$inferSelect;
 export type ChannelJobItem = typeof channelJobs.$inferSelect;

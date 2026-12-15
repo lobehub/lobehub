@@ -23,6 +23,10 @@ export interface ChannelMessage {
   /** Mentioned member ids. Mentioned Agents run; mentioned people are only notified. */
   mentions: string[];
   metadata: ChannelMessageMetadata | null;
+  /** When the message was pinned to its Channel's main timeline; NULL when not pinned. */
+  pinnedAt: Date | null;
+  /** Member (person or Agent) who pinned it; may name a member that no longer exists. */
+  pinnedByMemberId: string | null;
   /** Agent member ids that actually received a job for this message. */
   recipientMemberIds: string[];
   replyToId: string | null;

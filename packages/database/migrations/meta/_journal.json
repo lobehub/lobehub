@@ -1736,6 +1736,13 @@
       "when": 1797346562058,
       "tag": "0247_flowery_falcon",
       "breakpoints": true
+    },
+    {
+      "idx": 248,
+      "version": "7",
+      "when": 1797354646877,
+      "tag": "0248_channel_message_pin_columns",
+      "breakpoints": true
     }
   ],
   "version": "6"
