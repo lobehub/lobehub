@@ -13,7 +13,7 @@ export interface ClientMetadata {
 }
 
 const MAX_CLIENT_VERSION_LENGTH = 128;
-const CLI_USER_AGENT_PATTERN = /\b@lobehub\/cli\/(\S+)/i;
+const CLI_USER_AGENT_PATTERN = /@lobehub\/cli\/(\S+)/i;
 const DESKTOP_USER_AGENT_PATTERN = /\bLobeHub Desktop\/(\S+)/i;
 const LOBOT_DESKTOP_USER_AGENT_PATTERN = /\bLobot Desktop\/(\S+)/i;
 const MOBILE_USER_AGENT_PATTERN = /\bLobeHub-Mobile\/(android|ios)-v(\S+)/i;
