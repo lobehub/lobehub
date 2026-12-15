@@ -63,6 +63,23 @@ describe('getFileUrlPrefixes', () => {
     expect(getFileUrlPrefixes()).toEqual(['http://localhost:9000/lobe/']);
   });
 
+  it('keeps only the bucket path of the public file domain on a path-style deployment', () => {
+    setEnv(
+      {},
+      {
+        S3_BUCKET: 'lobe',
+        S3_ENABLE_PATH_STYLE: true,
+        S3_ENDPOINT: 'http://localhost:9000',
+        S3_PUBLIC_DOMAIN: 'https://s3.example.com',
+      },
+    );
+
+    expect(getFileUrlPrefixes()).toEqual([
+      'https://s3.example.com/lobe/',
+      'http://localhost:9000/lobe/',
+    ]);
+  });
+
   it('keeps the path of the public file domain', () => {
     setEnv({}, { S3_PUBLIC_DOMAIN: 'https://cdn.example.com/lobe' });
 

@@ -25,6 +25,18 @@ const toPrefix = (value?: string) => {
 };
 
 /**
+ * Public file URLs on a path-style deployment are `S3_PUBLIC_DOMAIN/<bucket>/<key>`
+ * (`S3StaticFileImpl.getFullFileUrl`), and that domain may serve other buckets too, so only this
+ * bucket's path counts.
+ */
+const toPublicDomainPrefix = (domain?: string, bucket?: string, pathStyle?: boolean) => {
+  const prefix = toPrefix(domain);
+  if (!prefix || !pathStyle || !bucket) return prefix;
+
+  return `${prefix}${bucket}/`;
+};
+
+/**
  * The bucket's own address on the S3 endpoint, where presigned preview URLs point. Only the
  * bucket, never the whole endpoint: a shared endpoint (AWS, R2, …) also serves other people's
  * buckets.
@@ -62,7 +74,7 @@ export const getFileUrlPrefixes = (): string[] => {
   const prefixes = [
     appUrl ? `${appUrl.origin}/` : undefined,
     toFileLinkPrefix(appEnv.LOBEHUB_URL),
-    toPrefix(fileEnv.S3_PUBLIC_DOMAIN),
+    toPublicDomainPrefix(fileEnv.S3_PUBLIC_DOMAIN, fileEnv.S3_BUCKET, fileEnv.S3_ENABLE_PATH_STYLE),
     toBucketPrefix(fileEnv.S3_ENDPOINT, fileEnv.S3_BUCKET, fileEnv.S3_ENABLE_PATH_STYLE),
   ].filter((prefix): prefix is string => !!prefix);
 
