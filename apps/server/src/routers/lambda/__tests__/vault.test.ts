@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { requiredApiKeyScopeForTrpc } from '@lobechat/const';
 import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -133,6 +134,15 @@ describe('vaultRouter', () => {
         );
       expect(mocks.decide).not.toHaveBeenCalled();
     });
+  });
+
+  it('keeps every restricted API key and caller token off the card procedures', () => {
+    for (const [path, type] of [
+      ['vault.listCredentialRequests', 'query'],
+      ['vault.decideCredentialRequest', 'mutation'],
+      ['vault.dismissCredentialRequest', 'mutation'],
+    ] as const)
+      expect(requiredApiKeyScopeForTrpc(path, type)).toEqual({ blocked: true });
   });
 
   describe('isPersonSession', () => {
