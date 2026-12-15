@@ -47,7 +47,7 @@ run commands.
 | Module | Description | Reference |
 |--------|-------------|-----------|
 | \`lh workspace\` | Team workspaces, members and the scope every command runs under | \`references/workspace\` |
-| \`lh agent\` | Agent management (create, configure, run) | \`references/agent\` |
+| \`lh agent\` | Agent management (create, configure, run), and the agent's own \`@lobe.id\` mail address: open one with \`lh agent account provision\`, read it with \`lh agent inbox\` | \`references/agent\` |
 | \`lh agent-group\` / \`lh session-group\` | Multi-agent group chats / sidebar folders | \`references/agent-group\` |
 | \`lh topic\` / \`lh thread\` | Conversation topics and their threads | \`references/topic\` |
 | \`lh message\` / \`lh notify\` | Message search and stats / post into a conversation | \`references/message\` |
