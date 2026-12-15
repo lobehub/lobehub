@@ -149,8 +149,8 @@ export const workspaceAuthMiddleware = async (c: Context, next: Next) => {
  * path id becomes the request's workspace context. It must agree with
  * whatever `workspaceAuthMiddleware` already resolved — a workspace-bound key
  * or an `X-Workspace-Id` header naming another workspace is a
- * `workspace_mismatch`, and a personal API key cannot reach workspace data at
- * all, exactly as with the header.
+ * `workspace_mismatch`, and a personal API key or personal OAuth machine token
+ * cannot reach workspace data at all, exactly as with the header.
  */
 export const workspaceFromPath =
   (param: string = 'id') =>
@@ -170,11 +170,14 @@ export const workspaceFromPath =
       return next();
     }
 
-    if (c.get('authType') === 'apikey') {
+    // No workspace resolved, so a workspace-bound credential here is a personal
+    // one (a workspace-bound one would have resolved its workspace above).
+    if (isWorkspaceBoundCredential(c)) {
+      const credential = c.get('authType') === 'apikey' ? 'API Key' : 'OAuth app';
       throw new ApiException(
         403,
         'workspace_mismatch',
-        'Personal API Key cannot access workspace data',
+        `Personal ${credential} cannot access workspace data`,
       );
     }
 

@@ -1,4 +1,3 @@
-import { isFullAccessApiKey } from '@lobechat/const';
 import type { Context, Next } from 'hono';
 import { Hono } from 'hono';
 
@@ -8,7 +7,7 @@ import { routeDoc } from '../common/openapi';
 import { zValidator } from '../common/validator';
 import { ShareLinkController } from '../controllers/share-link.controller';
 import { requireAuth } from '../middleware/auth';
-import { requireApiKeyScope } from '../middleware/permission-check';
+import { isScopeRestrictedCredential, requireApiKeyScope } from '../middleware/permission-check';
 import {
   CreateShareLinkRequestSchema,
   ShareLinkParamSchema,
@@ -43,15 +42,11 @@ const FULL_ACCESS_TO_PUBLISH: ReadonlySet<string> = new Set(['agent', 'artifact'
 /** Refuse a restricted key publishing an agent or artifact (see the header). */
 const publishGate = async (c: Context, next: Next) => {
   const { resourceType } = c.req.valid('json' as never) as { resourceType: string };
-  if (
-    FULL_ACCESS_TO_PUBLISH.has(resourceType) &&
-    c.get('authType') === 'apikey' &&
-    !isFullAccessApiKey(c.get('apiKeyScopes') as string[] | null | undefined)
-  ) {
+  if (FULL_ACCESS_TO_PUBLISH.has(resourceType) && isScopeRestrictedCredential(c)) {
     throw new ApiException(
       403,
       'insufficient_scope',
-      `insufficient_scope: sharing an ${resourceType} needs a full-access API key`,
+      `insufficient_scope: sharing an ${resourceType} needs a full-access API key or an unscoped sign-in`,
     );
   }
   return next();

@@ -65,7 +65,7 @@ const boardPlacement = async (c: Context, next: Next) => {
   const body = (c.req.valid as (target: 'json') => { dashboardId?: string })('json');
   if (
     body.dashboardId &&
-    c.get('authType') === 'apikey' &&
+    c.get('apiKeyScopes') !== undefined &&
     !hasApiKeyScope(c.get('apiKeyScopes'), 'dashboard:write')
   ) {
     throw new HTTPException(403, {
