@@ -818,6 +818,31 @@ describe('modelParse', () => {
     });
 
     describe('Extended tests for processMultiProviderModelList', () => {
+      it('should ignore non-boolean ability values from upstream model metadata', async () => {
+        // OpenRouter's /models returns `reasoning` as a metadata object, not a boolean
+        const modelList = [
+          {
+            id: 'deepseek/deepseek-r1',
+            reasoning: {
+              default_effort: 'medium',
+              default_enabled: true,
+              mandatory: false,
+              supported_efforts: ['low', 'medium', 'high'],
+            },
+          },
+          { id: 'custom/plain-chat-model', reasoning: { mandatory: false }, vision: 'yes' },
+        ];
+
+        const result = await processMultiProviderModelList(modelList);
+
+        const r1 = result.find((m) => m.id === 'deepseek/deepseek-r1')!;
+        expect(r1.reasoning).toBe(true);
+
+        const plain = result.find((m) => m.id === 'custom/plain-chat-model')!;
+        expect(plain.reasoning).toBe(false);
+        expect(plain.vision).toBe(false);
+      });
+
       it('should handle models with identical IDs but different properties', async () => {
         const modelList = [
           { id: 'duplicate-model-id', displayName: 'First Duplicate' },

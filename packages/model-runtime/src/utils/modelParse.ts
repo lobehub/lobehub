@@ -537,6 +537,14 @@ const getModelLocalEnableConfig = (
 };
 
 /**
+ * Upstream model lists (e.g. OpenRouter's `/models`) may use ability field names
+ * for non-boolean metadata, such as `reasoning: { mandatory, supported_efforts, ... }`.
+ * Only accept explicit booleans so such objects never leak into `abilities`.
+ */
+const pickBooleanAbility = (value: unknown): boolean | undefined =>
+  typeof value === 'boolean' ? value : undefined;
+
+/**
  * Common logic for processing model cards
  */
 const processModelCard = (
@@ -641,26 +649,26 @@ const processModelCard = (
     displayName: processDisplayName(model.displayName ?? knownModel?.displayName ?? model.id),
     enabled: model?.enabled || false,
     functionCall:
-      model.functionCall ??
+      pickBooleanAbility(model.functionCall) ??
       knownModel?.abilities?.functionCall ??
       ((isKeywordListMatch(model.id.toLowerCase(), functionCallKeywords) && !isExcludedModel) ||
         false),
     id: model.id,
     imageOutput:
-      model.imageOutput ??
+      pickBooleanAbility(model.imageOutput) ??
       knownModel?.abilities?.imageOutput ??
       ((isKeywordListMatch(model.id.toLowerCase(), imageOutputKeywords) && !isExcludedModel) ||
         false),
     maxOutput: model.maxOutput ?? knownModel?.maxOutput ?? undefined,
     pricing: formatPricing(model?.pricing) ?? undefined,
     reasoning:
-      model.reasoning ??
+      pickBooleanAbility(model.reasoning) ??
       knownModel?.abilities?.reasoning ??
       ((isKeywordListMatch(model.id.toLowerCase(), reasoningKeywords) && !isExcludedModel) ||
         false),
     releasedAt: processReleasedAt(model, knownModel),
     search:
-      model.search ??
+      pickBooleanAbility(model.search) ??
       knownModel?.abilities?.search ??
       ((isKeywordListMatch(model.id.toLowerCase(), searchKeywords) && !isExcludedModel) || false),
     type: modelType,
@@ -670,11 +678,11 @@ const processModelCard = (
     }),
     ...(mergedSettings ? { settings: mergedSettings } : {}),
     video:
-      model.video ??
+      pickBooleanAbility(model.video) ??
       knownModel?.abilities?.video ??
       ((isKeywordListMatch(model.id.toLowerCase(), videoKeywords) && !isExcludedModel) || false),
     vision:
-      model.vision ??
+      pickBooleanAbility(model.vision) ??
       knownModel?.abilities?.vision ??
       ((isKeywordListMatch(model.id.toLowerCase(), visionKeywords) && !isExcludedModel) || false),
   };
