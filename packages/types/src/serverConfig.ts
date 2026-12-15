@@ -234,12 +234,11 @@ export interface GlobalServerConfig {
   /** Workspace pages collaborate live through the gateway's durable rooms (LobeHub Cloud). */
   enableWorkspacePageCollab?: boolean;
   /**
-   * URL prefixes this deployment serves stored files from (the app's `/f/:id`
-   * proxy, the public file domain, the storage bucket). Message content shows
-   * images and videos from these right away; media from any other address
-   * waits until the reader chooses to load it.
+   * Origin of `LOBEHUB_URL` when set: the host the server builds `/f/:id` file
+   * links on. It may differ from the host the client runs on, so the client
+   * counts it as this app when it recognizes file links.
    */
-  fileUrlPrefixes?: string[];
+  fileLinkOrigin?: string;
   image?: PartialDeep<UserImageConfig>;
   /**
    * Whether the server can relay an LLM call to a browser tab (Agent Gateway
