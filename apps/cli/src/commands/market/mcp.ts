@@ -331,7 +331,7 @@ const configureMcpViewSubcommand = (parent: Command, description: string) => {
       ]);
 
       if (isMarketJsonOutput(options)) {
-        const payload: Record<string, unknown> = { ...(detail as Record<string, unknown>) };
+        const payload: Record<string, unknown> = { ...detail };
         if (comments) payload.comments = comments;
         emitMarketJson(payload, options);
         return;
