@@ -1,4 +1,8 @@
-import type { DocumentLoadRule } from '@lobechat/agent-templates';
+import {
+  type DocumentLoadRule,
+  isLoadRuleRegexpSupported,
+  LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE,
+} from '@lobechat/agent-templates';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { AgentDocumentsExecutionRuntime } from '@lobechat/builtin-tool-agent-documents/executionRuntime';
 import { agentShareDocumentAccessScope, ordinaryDocumentAccessScope } from '@lobechat/types';
@@ -358,12 +362,19 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
               summary: 'Agent documents updated a load rule.',
               toolAction: 'update',
             },
-            async () =>
-              (await getService()).updateLoadRuleById(
+            async () => {
+              // Server-executed tools skip the router's input schema, so the
+              // pattern is checked here with the same rule.
+              if (rule.regexp && !isLoadRuleRegexpSupported(rule.regexp)) {
+                throw new Error(LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE);
+              }
+
+              return (await getService()).updateLoadRuleById(
                 id,
                 { ...rule, rule: rule.rule as DocumentLoadRule | undefined },
                 agentId,
-              ),
+              );
+            },
           ),
       },
       {

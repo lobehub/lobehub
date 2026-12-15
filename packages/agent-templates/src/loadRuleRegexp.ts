@@ -202,6 +202,10 @@ export const isLoadRuleRegexpSupported = (pattern: string): boolean => {
   }
 };
 
+/** Explains the limits when a load rule pattern is rejected. */
+export const LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE =
+  'regexp is not supported for load rules: use a valid pattern without back-references or repeated groups that contain a quantifier or "|", with at most one open-ended repetition such as .* or \\s+ (two when it starts with ^) and only a few optional parts or alternatives';
+
 type RegexpRunner = (pattern: string, input: string) => boolean;
 
 interface VmLike {

@@ -2,6 +2,7 @@ import {
   DocumentLoadFormat,
   DocumentLoadRule,
   isLoadRuleRegexpSupported,
+  LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE,
   MAX_LOAD_RULE_REGEXP_LENGTH,
 } from '@lobechat/agent-templates';
 import { MOVE_DOCUMENTS_MAX_IDS } from '@lobechat/builtin-tool-agent-documents';
@@ -32,10 +33,7 @@ const toolLoadRuleSchema = z.object({
   regexp: z
     .string()
     .max(MAX_LOAD_RULE_REGEXP_LENGTH)
-    .refine(isLoadRuleRegexpSupported, {
-      message:
-        'regexp is not supported for load rules: use a valid pattern without back-references or repeated groups that contain a quantifier or "|", with at most one open-ended repetition such as .* or \\s+ (two when it starts with ^) and only a few optional parts or alternatives',
-    })
+    .refine(isLoadRuleRegexpSupported, { message: LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE })
     .optional(),
   rule: z.nativeEnum(DocumentLoadRule).optional(),
   timeRange: z.object({ from: z.string().optional(), to: z.string().optional() }).optional(),
