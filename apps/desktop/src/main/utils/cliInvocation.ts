@@ -83,21 +83,78 @@ const maskQuotedText = (command: string): string => {
   return out;
 };
 
+const CLI_NAMES = new Set(['lh', 'lobe', 'lobehub']);
+
+/** Words that open a compound command; the next word is again a command. */
+const SHELL_KEYWORDS = new Set([
+  '!',
+  '{',
+  '}',
+  'do',
+  'elif',
+  'else',
+  'if',
+  'then',
+  'until',
+  'while',
+]);
+
+/** Wrapper flags that take a separate value, e.g. `xargs -I {}` or `env -u NAME`. */
+const WRAPPER_FLAGS_WITH_VALUE: Record<string, Set<string>> = {
+  env: new Set(['-C', '-S', '-u']),
+  timeout: new Set(['-k', '-s']),
+  xargs: new Set(['-E', '-I', '-L', '-P', '-a', '-d', '-n', '-s']),
+};
+
+/** Wrappers that run the command after their own flags (and, for `timeout`, a duration). */
+const WRAPPERS = new Set(['command', 'env', 'exec', 'nohup', 'time', 'timeout', 'xargs']);
+
+const ASSIGNMENT = /^[A-Za-z_]\w*=/;
+
 /**
- * `lh` / `lobe` / `lobehub` in command position: first, or after `;` `&&`
- * `||` `|`, a newline, a subshell, a brace group or a command substitution, a
- * shell keyword or an exec wrapper (`xargs`, `timeout 60`, …), optionally
- * behind `VAR=value` prefixes. Quotes are not boundaries: by the time this
- * runs, quoted text has been masked out (see `maskQuotedText`).
+ * The word a shell segment runs as its command: past shell keywords,
+ * `VAR=value` prefixes and exec wrappers, each of which only counts in
+ * command position itself — `echo command lh` runs `echo`.
  */
-const CLI_IN_COMMAND_POSITION =
-  /(?:^|[\n;&|(`{]|\b(?:do|then|else|if|elif|while|until|command|exec|xargs|time|timeout[\t ]+\S+|nohup|env)\b)[\t ]*(?:[A-Za-z_]\w*=\S*[\t ]+)*(?:lh|lobe|lobehub)(?=[\s;&|)`]|$)/;
+const commandWordOf = (segment: string): string | undefined => {
+  const words = segment.split(/[\t ]+/).filter(Boolean);
+  let i = 0;
+  while (i < words.length) {
+    const word = words[i];
+    if (SHELL_KEYWORDS.has(word) || ASSIGNMENT.test(word)) {
+      i += 1;
+      continue;
+    }
+    if (!WRAPPERS.has(word)) return word;
+
+    const takesValue = WRAPPER_FLAGS_WITH_VALUE[word];
+    i += 1;
+    while (
+      i < words.length &&
+      (words[i].startsWith('-') || (word === 'env' && ASSIGNMENT.test(words[i])))
+    ) {
+      i += takesValue?.has(words[i]) ? 2 : 1;
+    }
+    // `timeout 60 lh …`: the duration comes before the command.
+    if (word === 'timeout') i += 1;
+  }
+  return undefined;
+};
 
 /**
  * Whether a command line runs the LobeHub CLI anywhere, not only first:
  * `which lh; lh --help`, `echo "== vault =="; lh vault list`,
  * `bash -lc 'lh whoami'`. The CLI named as data — `echo "lh"`, `which lh`,
- * `grep lh notes.txt`, `ls -lh` — does not count.
+ * `echo command lh`, `grep lh notes.txt`, `ls -lh` — does not count.
+ *
+ * Quoted text is masked first (see `maskQuotedText`), then the line is split
+ * wherever a new command starts — `;` `&&` `||` `|`, a newline, a subshell or
+ * a command substitution — and only each segment's command word is checked.
  */
 export const runsCliInCommandPosition = (command: string): boolean =>
-  CLI_IN_COMMAND_POSITION.test(maskQuotedText(command));
+  maskQuotedText(command)
+    .split(/[\n;&|()`]/)
+    .some((segment) => {
+      const word = commandWordOf(segment);
+      return word !== undefined && CLI_NAMES.has(word);
+    });

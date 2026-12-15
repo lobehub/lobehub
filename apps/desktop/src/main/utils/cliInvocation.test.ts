@@ -84,6 +84,18 @@ describe('runsCliInCommandPosition', () => {
     'sh -c "echo hi; lh status"',
     'zsh -l -c "lh status"',
     'echo x\nlh status',
+    'command lh status',
+    'exec lh status',
+    'nohup lh status &',
+    'time lh status',
+    'env FOO=1 lh status',
+    'env -u HOME lh status',
+    'timeout -s KILL 60 lh status',
+    'xargs -n 1 lh task view < ids.txt',
+    'find . -name "*.md" | xargs -I {} lh doc import {}',
+    'while read id; do lh task view $id; done < ids.txt',
+    '{ lh status; }',
+    '! lh status',
   ])('detects %j', (command) => {
     expect(runsCliInCommandPosition(command)).toBe(true);
   });
@@ -104,6 +116,15 @@ describe('runsCliInCommandPosition', () => {
     'cat lh.txt',
     'lhx status',
     'printenv | grep lh',
+    // wrapper and keyword names that are only arguments
+    'env; echo command lh',
+    'env; echo timeout 60 lh',
+    'env; echo exec lh',
+    'env; echo xargs lh',
+    'env; echo then lh',
+    'env; echo do lh',
+    'env; echo FOO=1 lh',
+    'env; echo { lh',
   ])('ignores %j', (command) => {
     expect(runsCliInCommandPosition(command)).toBe(false);
   });
