@@ -3,6 +3,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
+
 import { AgentRuntimeService } from '..';
 import { setUpService } from './testUtils';
 
@@ -145,14 +147,34 @@ describe('AgentRuntimeService.checkDeferredShellWait', () => {
     await expect(service.checkDeferredShellWait('op_approved')).resolves.toBe('awaiting');
   });
 
-  it.each(['running', 'waiting_for_async_tool'])(
-    'gives up on a %s run with no step executing',
-    async (status) => {
-      // `running` with no lock: the step that dispatched the command died
-      // (e.g. its Pod was replaced mid-step) and its lock expired.
-      await saveStatus('op_idle', status);
+  it('gives up on a parked run with no step executing', async () => {
+    // Parked on something else: its pause names no placeholder for this call.
+    await saveStatus('op_parked', 'waiting_for_async_tool');
 
-      await expect(service.checkDeferredShellWait('op_idle')).resolves.toBe('no_step_in_flight');
-    },
-  );
+    await expect(service.checkDeferredShellWait('op_parked')).resolves.toBe('no_step_in_flight');
+  });
+
+  it('gives up on a running run whose step died', async () => {
+    // The step that dispatched the command died (e.g. its Pod was replaced
+    // mid-step): its lock expired and its durable lease went stale.
+    await saveStatus('op_dead', 'running');
+    vi.spyOn(AgentOperationModel.prototype, 'findById').mockResolvedValue({
+      status: 'running',
+      updatedAt: new Date(Date.now() - 10 * 60_000),
+    } as any);
+
+    await expect(service.checkDeferredShellWait('op_dead')).resolves.toBe('no_step_in_flight');
+  });
+
+  it('awaits a step admitted without a lock while its lease is fresh', async () => {
+    // `tryClaimStep` fails open on a Redis error and takes no lock; the step
+    // still refreshes the durable lease and can still park the call.
+    await saveStatus('op_unlocked', 'running');
+    vi.spyOn(AgentOperationModel.prototype, 'findById').mockResolvedValue({
+      status: 'running',
+      updatedAt: new Date(),
+    } as any);
+
+    await expect(service.checkDeferredShellWait('op_unlocked')).resolves.toBe('awaiting');
+  });
 });

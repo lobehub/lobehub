@@ -24,6 +24,7 @@ import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
 
 import { CompletionLifecycle } from '../CompletionLifecycle';
 import { HumanInterventionHandler } from '../HumanInterventionHandler';
+import { isOperationLeaseFresh } from '../operationLease';
 import { OperationTraceRecorder } from '../OperationTraceRecorder';
 import { createDefaultSnapshotStore } from '../snapshotStore';
 import type { DeferredShellWait } from './asyncShellResult';
@@ -601,10 +602,15 @@ export class AgentRuntimeService {
    * before the park landed) from a park that will never happen.
    *
    * The status comes first: a finished run never parks again, even while its
-   * last step is still letting go of the lock. Otherwise the step lock decides —
-   * the park runs inside the step that dispatched the command, so with no step
-   * executing there is nothing left to write it. A crashed step stops
-   * refreshing its lock, which then expires within `STEP_LOCK_TTL_SECONDS`.
+   * last step is still letting go of the lock. Otherwise a step must be
+   * executing — the park runs inside the step that dispatched the command, so
+   * with none running there is nothing left to write it:
+   * - the step lock is the usual evidence. A crashed step stops refreshing it,
+   *   and it expires within `STEP_LOCK_TTL_SECONDS`.
+   * - a `running` run without the lock may still have a step admitted while
+   *   Redis was failing (`tryClaimStep` fails open and takes no lock). That step
+   *   still refreshes the durable lease, so a fresh lease keeps the wait open; a
+   *   dead step's lease goes stale within `OPERATION_LEASE_STALE_MS`.
    */
   async checkDeferredShellWait(operationId: string): Promise<DeferredShellWait> {
     const status = await this.coordinator.loadAgentStatus(operationId);
@@ -612,7 +618,15 @@ export class AgentRuntimeService {
     if (status === 'done' || status === 'error' || status === 'interrupted') {
       return 'operation_ended';
     }
-    return (await this.coordinator.isStepLockHeld(operationId)) ? 'awaiting' : 'no_step_in_flight';
+    if (await this.coordinator.isStepLockHeld(operationId)) return 'awaiting';
+    if (status !== 'running') return 'no_step_in_flight';
+
+    const row = await this.agentOperationModel.findById(operationId);
+    const leaseFresh =
+      row?.status === 'running' &&
+      row.updatedAt instanceof Date &&
+      isOperationLeaseFresh(row, { heterogeneous: Boolean(row.heteroType) });
+    return leaseFresh ? 'awaiting' : 'no_step_in_flight';
   }
 
   private maybeScheduleAsyncToolVerify(...args: MethodArgs<typeof maybeScheduleAsyncToolVerify>) {
