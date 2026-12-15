@@ -71,6 +71,11 @@ const createRequest = (request: IncomingMessage, fallbackHost: string, signal: A
 };
 
 const writeResponse = async (response: Response, outgoing: ServerResponse) => {
+  if (outgoing.destroyed) {
+    await response.body?.cancel().catch(() => {});
+    return;
+  }
+
   outgoing.statusCode = response.status;
   outgoing.statusMessage = response.statusText;
 

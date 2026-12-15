@@ -1,7 +1,7 @@
 import { get } from 'node:http';
 
 import { Hono } from 'hono';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { afterResponse as after, requestScope } from '../utils/requestScope';
 import { createStandaloneServer, resolveStandaloneOptions } from './standaloneServer';
@@ -193,6 +193,39 @@ describe('createStandaloneServer', () => {
     expect(aborted).toBe(true);
     expect(cancelled).toBe(true);
     expect(afterRan).toBe(true);
+  });
+
+  it('cancels the body without logging when the client left before the response was ready', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let cancelled = false;
+    let markLeft: () => void;
+    const left = new Promise<void>((resolve) => (markLeft = resolve));
+    const app = new Hono().get('/slow', async (c) => {
+      c.req.raw.signal.addEventListener('abort', () => markLeft());
+      await left;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          cancel: () => {
+            cancelled = true;
+          },
+        }),
+      );
+    });
+    try {
+      const { url } = await start(app);
+
+      await new Promise<void>((resolve) => {
+        const request = get(`${url}/slow`);
+        request.on('error', () => resolve());
+        setTimeout(() => request.destroy(), 20);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect(cancelled).toBe(true);
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it('takes the first X-Forwarded-Proto value a proxy chain sends', async () => {
