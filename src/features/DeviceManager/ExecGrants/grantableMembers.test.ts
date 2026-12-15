@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { WorkspaceMemberWithProfile } from '@/business/client/hooks/useWorkspaceMembers';
-
 import { expiresAtFor, grantableMembers } from './grantableMembers';
 
-const member = (userId: string, role: string) => ({ role, userId }) as WorkspaceMemberWithProfile;
+const member = (userId: string, role: string) =>
+  ({ role, userId }) as Parameters<typeof grantableMembers>[0][number];
 
 describe('grantableMembers', () => {
   const members = [

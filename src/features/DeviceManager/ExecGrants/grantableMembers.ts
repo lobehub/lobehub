@@ -1,4 +1,7 @@
-import type { WorkspaceMemberWithProfile } from '@/business/client/hooks/useWorkspaceMembers';
+import type { useWorkspaceMembers } from '@/business/client/hooks/useWorkspaceMembers';
+
+/** A member row as the workspace member list returns it (the cloud build enriches it). */
+type WorkspaceMemberRow = ReturnType<typeof useWorkspaceMembers>[number];
 
 /**
  * Members a manager can grant exec on a public workspace device. The enroller,
@@ -7,9 +10,9 @@ import type { WorkspaceMemberWithProfile } from '@/business/client/hooks/useWork
  * already holds a grant.
  */
 export const grantableMembers = (
-  members: WorkspaceMemberWithProfile[],
+  members: WorkspaceMemberRow[],
   { enrollerUserId, grantedUserIds }: { enrollerUserId?: string; grantedUserIds: Set<string> },
-): WorkspaceMemberWithProfile[] =>
+): WorkspaceMemberRow[] =>
   members.filter(
     (member) =>
       member.role === 'member' &&
