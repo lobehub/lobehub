@@ -174,7 +174,7 @@ describe('browserExecutor tabs', () => {
       // The page's new-window request reaches the renderer while the click runs.
       void handleOpenTabRequest(
         { openerSessionId: BASE, url: 'https://b.example' },
-        { activeBaseSessionId: undefined },
+        { getActiveBaseSessionId: () => undefined },
       );
       return { success: true, title: 'A', url: 'https://a.example' };
     });
@@ -192,7 +192,7 @@ describe('browserExecutor tabs', () => {
     const { handleOpenTabRequest } = await import('@/services/electron/browserTabs');
     await handleOpenTabRequest(
       { openerSessionId: BASE, url: 'https://b.example' },
-      { activeBaseSessionId: undefined },
+      { getActiveBaseSessionId: () => undefined },
     );
     click.mockResolvedValue({ success: true, title: 'A', url: 'https://a.example' });
     const { browserExecutor } = await import('./index');

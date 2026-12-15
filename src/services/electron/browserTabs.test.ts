@@ -33,7 +33,7 @@ describe('browser tab limit', () => {
       Array.from({ length: 8 }, () =>
         handleOpenTabRequest(
           { openerSessionId: BASE, url: 'https://b.example' },
-          { activeBaseSessionId: BASE },
+          { getActiveBaseSessionId: () => BASE },
         ),
       ),
     );

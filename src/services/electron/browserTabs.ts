@@ -219,11 +219,13 @@ const openFromPage = async ({
  * it; a page outside a conversation, or one whose conversation is at its tab
  * limit, loads the link itself as before.
  *
- * Resolves with the new tab's sidebar key when it should be brought into view.
+ * Resolves with the new tab's sidebar key when it should be brought into view:
+ * its conversation is the one on screen once the tab exists. That is read only
+ * then, since the user may switch conversations while the tab is being created.
  */
 export const handleOpenTabRequest = (
   request: BrowserSidebarOpenTabRequest,
-  { activeBaseSessionId }: { activeBaseSessionId?: string },
+  { getActiveBaseSessionId }: { getActiveBaseSessionId: () => string | undefined },
 ): Promise<string | undefined> => {
   const opened = openFromPage(request);
   // Recorded synchronously: this request arrives ahead of the reply to the
@@ -232,6 +234,6 @@ export const handleOpenTabRequest = (
 
   const { baseSessionId } = parseBrowserTabSession(request.openerSessionId);
   return opened.then((tabId) =>
-    tabId && baseSessionId === activeBaseSessionId ? browserSidebarTabKey(tabId) : undefined,
+    tabId && baseSessionId === getActiveBaseSessionId() ? browserSidebarTabKey(tabId) : undefined,
   );
 };

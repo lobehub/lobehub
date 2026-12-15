@@ -50,7 +50,7 @@ describe('useBrowserTabSync', () => {
     await act(async () => {
       await handleOpenTabRequest(
         { openerSessionId: BASE, url: 'https://b.example' },
-        { activeBaseSessionId: BASE },
+        { getActiveBaseSessionId: () => BASE },
       );
     });
 
@@ -60,7 +60,7 @@ describe('useBrowserTabSync', () => {
   it('keeps a background conversation’s tabs until its sidebar is shown', async () => {
     await handleOpenTabRequest(
       { openerSessionId: BASE, url: 'https://b.example' },
-      { activeBaseSessionId: 'topic:other' },
+      { getActiveBaseSessionId: () => 'topic:other' },
     );
     const { getTabs, hook } = renderSync(false);
     expect(getTabs()).toEqual(['files', 'browser']);
@@ -76,7 +76,7 @@ describe('useBrowserTabSync', () => {
     await act(async () => {
       await handleOpenTabRequest(
         { openerSessionId: BASE, url: 'https://b.example' },
-        { activeBaseSessionId: BASE },
+        { getActiveBaseSessionId: () => BASE },
       );
     });
     const tab = getTabs()[2];
@@ -90,7 +90,7 @@ describe('useBrowserTabSync', () => {
   it('loads the link in the page itself outside a conversation', async () => {
     await handleOpenTabRequest(
       { openerSessionId: 'draft-agent:a', url: 'https://b.example' },
-      { activeBaseSessionId: undefined },
+      { getActiveBaseSessionId: () => undefined },
     );
 
     expect(navigate).toHaveBeenCalledWith({ sessionId: 'draft-agent:a', url: 'https://b.example' });
