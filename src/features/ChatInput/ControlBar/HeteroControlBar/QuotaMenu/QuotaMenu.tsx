@@ -208,6 +208,12 @@ interface QuotaMenuProps<S extends QuotaSnapshotBase> {
   getWindows: (quota: S) => QuotaWindowItem[];
   /** Extra agent-specific data (beyond windows) that makes the body worth rendering. */
   hasExtraData?: (quota: S) => boolean;
+  /**
+   * A control at the top-right of the panel, on the title row, in every state —
+   * e.g. which account the runs use. The refresh button sits by the "updated"
+   * time instead, so this corner is free for it.
+   */
+  headerAction?: ReactNode;
   renderBody?: (quota: S, helpers: QuotaBodyHelpers<S>) => ReactNode;
   renderFooter?: (quota: S, helpers: QuotaMenuHelpers<S>) => ReactNode;
   /** Agent-specific content rendered above the quota windows (e.g. account switcher). */
@@ -248,6 +254,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   getUnavailableText,
   getWindows,
   getCompactItems,
+  headerAction,
   renderBody,
   hasExtraData,
   renderFooter,
@@ -645,8 +652,8 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
         gap={8}
         justify={'space-between'}
       >
-        <Flexbox horizontal align={'baseline'} gap={6} style={{ minWidth: 0 }}>
-          <Text strong style={{ fontSize: 13 }}>
+        <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+          <Text strong style={{ flex: 'none', fontSize: 13 }}>
             {title}
           </Text>
           {quota?.updatedAt && (
@@ -654,17 +661,20 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
               {formatUpdatedAt(quota.updatedAt)}
             </Text>
           )}
+          {/* Refresh belongs to the "updated" time it renews, not to the panel corner. */}
+          <Tooltip title={t('heteroAgent.quota.refresh')}>
+            <ActionIcon
+              aria-label={t('heteroAgent.quota.refresh')}
+              disabled={loading}
+              icon={RefreshCwIcon}
+              size={'small'}
+              spin={loading}
+              style={{ flex: 'none' }}
+              onClick={() => void loadQuota({ manual: true })}
+            />
+          </Tooltip>
         </Flexbox>
-        <Tooltip title={t('heteroAgent.quota.refresh')}>
-          <ActionIcon
-            aria-label={t('heteroAgent.quota.refresh')}
-            disabled={loading}
-            icon={RefreshCwIcon}
-            size={'small'}
-            spin={loading}
-            onClick={() => void loadQuota({ manual: true })}
-          />
-        </Tooltip>
+        {headerAction}
       </Flexbox>
 
       {loading && !hasQuotaData && !hasStatusMessage ? (
