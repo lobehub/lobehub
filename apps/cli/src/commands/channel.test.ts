@@ -150,7 +150,7 @@ describe('Channel CLI', () => {
   it('lists the Channel Threads and reads one by its id', async () => {
     const threads = { nextBefore: null, threads: [] };
     listThreads.mockResolvedValue(threads);
-    await run(['channel', 'threads', '--active', '--limit', '3', '--json']);
+    await run(['channel', 'thread', 'list', '--active', '--limit', '3', '--json']);
     expect(listThreads).toHaveBeenCalledWith({ activeOnly: true, before: undefined, limit: 3 });
     expect(output).toHaveBeenCalledWith(threads);
 
@@ -230,7 +230,8 @@ describe('Channel CLI', () => {
     startThread.mockResolvedValue(created);
     await run([
       'channel',
-      'create-thread',
+      'thread',
+      'create',
       '--title',
       'Coding plan regions',
       '-c',
@@ -248,7 +249,8 @@ describe('Channel CLI', () => {
 
     await run([
       'channel',
-      'create-thread',
+      'thread',
+      'create',
       '--title',
       'Review',
       '-c',
@@ -410,7 +412,7 @@ describe('Channel CLI', () => {
 
     it('opens no Thread outside an Agent run', async () => {
       await expect(
-        run(['channel', 'create-thread', '--title', 'Work', '-c', 'Do it']),
+        run(['channel', 'thread', 'create', '--title', 'Work', '-c', 'Do it']),
       ).rejects.toThrow('running Agent conversation');
       expect(startThread).not.toHaveBeenCalled();
     });
@@ -460,7 +462,7 @@ describe('Channel CLI', () => {
 
     it('refuses to guess a Channel without --channel instead of calling the run-only route', async () => {
       await expect(run(['channel', 'history'])).rejects.toThrow('--channel <channelId>');
-      await expect(run(['channel', 'threads'])).rejects.toThrow('--channel <channelId>');
+      await expect(run(['channel', 'thread', 'list'])).rejects.toThrow('--channel <channelId>');
       expect(readMessages).not.toHaveBeenCalled();
       expect(listThreads).not.toHaveBeenCalled();
     });
@@ -574,7 +576,7 @@ describe('Channel CLI', () => {
       detail.mockImplementation(async (input: { threadId?: string }) => ({
         data: input.threadId ? olderThreadView : channelView,
       }));
-      await run(['channel', 'threads', '--channel', 'chn_example00001']);
+      await run(['channel', 'thread', 'list', '--channel', 'chn_example00001']);
       expect(detail).toHaveBeenCalledWith({ channelId: 'chn_example00001', limit: 100 });
       expect(detail).toHaveBeenCalledWith({
         channelId: 'chn_example00001',
@@ -607,7 +609,15 @@ describe('Channel CLI', () => {
       ]);
 
       detail.mockClear();
-      await run(['channel', 'threads', '--channel', 'chn_example00001', '--status', 'archived']);
+      await run([
+        'channel',
+        'thread',
+        'list',
+        '--channel',
+        'chn_example00001',
+        '--status',
+        'archived',
+      ]);
       expect(output.mock.calls[1][0].threads.map((t: { threadId: string }) => t.threadId)).toEqual([
         'cht_old000000001',
       ]);
@@ -620,7 +630,15 @@ describe('Channel CLI', () => {
           ? { ...channelView, hasMore: true, messages: [], rootMessage: null, threads: [] }
           : channelView,
       }));
-      await run(['channel', 'threads', '--channel', 'chn_example00001', '--status', 'active']);
+      await run([
+        'channel',
+        'thread',
+        'list',
+        '--channel',
+        'chn_example00001',
+        '--status',
+        'active',
+      ]);
       expect(output.mock.calls[0][0].threads[0]).toMatchObject({
         lastReply: null,
         replyCount: null,
@@ -631,14 +649,14 @@ describe('Channel CLI', () => {
     it('archives and unarchives a Thread', async () => {
       archiveThread.mockResolvedValue({ success: true });
       unarchiveThread.mockResolvedValue({ success: true });
-      await run(['channel', 'archive-thread', 'cht_a', '--channel', 'chn_b']);
+      await run(['channel', 'thread', 'archive', 'cht_a', '--channel', 'chn_b']);
       expect(archiveThread).toHaveBeenCalledWith({ channelId: 'chn_b', threadId: 'cht_a' });
       expect(output).toHaveBeenLastCalledWith({
         archived: true,
         channelId: 'chn_b',
         threadId: 'cht_a',
       });
-      await run(['channel', 'unarchive-thread', 'cht_a', '--channel', 'chn_b']);
+      await run(['channel', 'thread', 'unarchive', 'cht_a', '--channel', 'chn_b']);
       expect(unarchiveThread).toHaveBeenCalledWith({ channelId: 'chn_b', threadId: 'cht_a' });
     });
 
@@ -649,7 +667,8 @@ describe('Channel CLI', () => {
       });
       await run([
         'channel',
-        'rename-thread',
+        'thread',
+        'rename',
         'cht_a',
         '--channel',
         'chn_b',
@@ -668,12 +687,12 @@ describe('Channel CLI', () => {
         title: 'Realtime Voice (LiveKit)',
       });
       await expect(
-        run(['channel', 'rename-thread', '--channel', 'chn_b', '--title', 'Short']),
+        run(['channel', 'thread', 'rename', '--channel', 'chn_b', '--title', 'Short']),
       ).rejects.toThrow('--channel requires a <threadId>');
     });
 
-    it('refuses rename-thread without --channel outside a Channel run', async () => {
-      await expect(run(['channel', 'rename-thread', '--title', 'Short'])).rejects.toThrow(
+    it('refuses thread rename without --channel outside a Channel run', async () => {
+      await expect(run(['channel', 'thread', 'rename', '--title', 'Short'])).rejects.toThrow(
         'pass <threadId> and --channel',
       );
     });
@@ -681,7 +700,7 @@ describe('Channel CLI', () => {
 
   it('renames the current or a named Thread in a Channel run', async () => {
     setThreadTitle.mockResolvedValue({ threadId: 'cht_cur', title: 'LiveKit Call' });
-    await run(['channel', 'rename-thread', '--title', 'LiveKit Call', '--json']);
+    await run(['channel', 'thread', 'rename', '--title', 'LiveKit Call', '--json']);
     expect(setThreadTitle).toHaveBeenLastCalledWith({
       threadId: undefined,
       title: 'LiveKit Call',
@@ -689,11 +708,56 @@ describe('Channel CLI', () => {
     expect(output).toHaveBeenLastCalledWith({ threadId: 'cht_cur', title: 'LiveKit Call' });
 
     setThreadTitle.mockResolvedValue({ threadId: 'cht_other', title: 'Other Topic' });
-    await run(['channel', 'rename-thread', 'cht_other', '-t', 'Other Topic', '--json']);
+    await run(['channel', 'thread', 'rename', 'cht_other', '-t', 'Other Topic', '--json']);
     expect(setThreadTitle).toHaveBeenLastCalledWith({
       threadId: 'cht_other',
       title: 'Other Topic',
     });
     expect(output).toHaveBeenLastCalledWith({ threadId: 'cht_other', title: 'Other Topic' });
+  });
+
+  it('keeps legacy flat Thread commands as hidden backward-compatible aliases', async () => {
+    const program = new Command();
+    registerChannelCommand(program);
+    const channelCmd = program.commands.find((c) => c.name() === 'channel')!;
+    const visibleNames = channelCmd
+      .createHelp()
+      .visibleCommands(channelCmd)
+      .map((c) => c.name());
+
+    expect(visibleNames).toContain('thread');
+    for (const legacy of ['threads', 'create-thread', 'archive-thread', 'unarchive-thread']) {
+      expect(visibleNames).not.toContain(legacy);
+    }
+
+    listThreads.mockResolvedValue({ nextBefore: null, threads: [] });
+    await run(['channel', 'threads', '--active', '--limit', '2', '--json']);
+    expect(listThreads).toHaveBeenCalledWith({ activeOnly: true, before: undefined, limit: 2 });
+
+    startThread.mockResolvedValue({ messageId: 'm1', threadId: 'cht_1', title: 'Legacy' });
+    await run([
+      'channel',
+      'create-thread',
+      '--title',
+      'Legacy',
+      '-c',
+      'Body',
+      '--request-key',
+      'k1',
+    ]);
+    expect(startThread).toHaveBeenCalledWith({
+      agentId: undefined,
+      content: 'Body',
+      requestKey: 'k1',
+      title: 'Legacy',
+    });
+
+    archiveThread.mockResolvedValue({ success: true });
+    await run(['channel', 'archive-thread', 'cht_a', '--channel', 'chn_b']);
+    expect(archiveThread).toHaveBeenCalledWith({ channelId: 'chn_b', threadId: 'cht_a' });
+
+    unarchiveThread.mockResolvedValue({ success: true });
+    await run(['channel', 'unarchive-thread', 'cht_a', '--channel', 'chn_b']);
+    expect(unarchiveThread).toHaveBeenCalledWith({ channelId: 'chn_b', threadId: 'cht_a' });
   });
 });
