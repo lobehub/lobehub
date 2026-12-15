@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-15
 - **Commit / Permalink:** `refactor/cli-command-naming` (base `21b5abeeb4`)
-- **Files / Lines:** `apps/cli/src/commands/deviceGrant.ts#L1-L80`, `apps/cli/src/commands/widget.ts#L280-L360`, `apps/cli/src/commands/goal/objective.ts#L290-L347`, `apps/cli/src/commands/notify.ts#L7-L30`
+- **Files / Lines:** `apps/cli/src/commands/deviceGrant.ts#L38-L114`, `apps/cli/src/commands/widget.ts#L280-L360`, `apps/cli/src/commands/goal/objective.ts#L290-L347`, `apps/cli/src/commands/notify.ts#L7-L30`
 - **Friction Type:** `api-smell`
 
 ## Observation

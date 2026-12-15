@@ -3,8 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { registerCommandWithAliases, registerGroupWithHiddenAliases } from './commandAlias';
 
+const visibleNames = (cmd: Command) =>
+  cmd
+    .createHelp()
+    .visibleCommands(cmd)
+    .map((c) => c.name())
+    .filter((name) => name !== 'help');
+
 describe('commandAlias', () => {
-  it('registers canonical visible command and hidden legacy aliases sharing one handler', async () => {
+  it('registers canonical visible command and cross-depth hidden legacy aliases sharing one handler', async () => {
     const action = vi.fn();
     const program = new Command();
     const kb = program.command('kb');
@@ -21,19 +28,8 @@ describe('commandAlias', () => {
       [{ nameAndArgs: 'add-files <kbId>', parent: kb }],
     );
 
-    const kbVisible = kb
-      .createHelp()
-      .visibleCommands(kb)
-      .map((c) => c.name())
-      .filter((name) => name !== 'help');
-    expect(kbVisible).toEqual(['file']);
-
-    const fileVisible = file
-      .createHelp()
-      .visibleCommands(file)
-      .map((c) => c.name())
-      .filter((name) => name !== 'help');
-    expect(fileVisible).toEqual(['add']);
+    expect(visibleNames(kb)).toEqual(['file']);
+    expect(visibleNames(file)).toEqual(['add']);
 
     await program.parseAsync(['kb', 'file', 'add', 'kb_1', '--ids', 'f1', 'f2'], { from: 'user' });
     expect(action).toHaveBeenLastCalledWith('kb_1', { ids: ['f1', 'f2'] });
@@ -42,32 +38,73 @@ describe('commandAlias', () => {
     expect(action).toHaveBeenLastCalledWith('kb_2', { ids: ['f3'] });
   });
 
-  it('registers canonical group and hidden plural group sharing children', async () => {
+  it('supports multiple same-parent aliases, .argument() inside configure, and exitOverride inheritance', async () => {
     const action = vi.fn();
-    const program = new Command();
-    const artboard = program.command('artboard');
+    const program = new Command().exitOverride().configureOutput({ writeErr: () => {} });
+    const goal = program.command('goal');
 
-    registerGroupWithHiddenAliases(
-      artboard,
-      'file',
-      'Manage artboard files',
-      (group) => {
-        group.command('list <id>').action((id: string) => action(id));
-      },
-      ['files'],
+    registerCommandWithAliases(
+      goal,
+      'view',
+      (cmd) =>
+        cmd
+          .argument('<id>', 'Goal ID')
+          .option('--json', 'JSON output')
+          .action((id: string, opts: { json?: boolean }) => action(id, opts)),
+      [{ nameAndArgs: 'show' }, { nameAndArgs: 'graph' }],
     );
 
-    const visible = artboard
-      .createHelp()
-      .visibleCommands(artboard)
-      .map((c) => c.name())
-      .filter((name) => name !== 'help');
-    expect(visible).toEqual(['file']);
+    expect(visibleNames(goal)).toEqual(['view']);
 
-    await program.parseAsync(['artboard', 'file', 'list', 'ab_1'], { from: 'user' });
-    expect(action).toHaveBeenLastCalledWith('ab_1');
+    await program.parseAsync(['goal', 'view', 'g_1', '--json'], { from: 'user' });
+    expect(action).toHaveBeenLastCalledWith('g_1', { json: true });
 
-    await program.parseAsync(['artboard', 'files', 'list', 'ab_2'], { from: 'user' });
-    expect(action).toHaveBeenLastCalledWith('ab_2');
+    await program.parseAsync(['goal', 'show', 'g_2'], { from: 'user' });
+    expect(action).toHaveBeenLastCalledWith('g_2', {});
+
+    await program.parseAsync(['goal', 'graph', 'g_3'], { from: 'user' });
+    expect(action).toHaveBeenLastCalledWith('g_3', {});
+
+    // Inherited exitOverride throws instead of calling process.exit on missing required arg.
+    await expect(program.parseAsync(['goal', 'show'], { from: 'user' })).rejects.toThrow();
+  });
+
+  it('registers nested canonical groups and hidden plural groups sharing children', async () => {
+    const action = vi.fn();
+    const program = new Command();
+    const bot = program.command('bot');
+
+    registerGroupWithHiddenAliases(
+      bot,
+      'messenger',
+      'Manage messenger installations',
+      (messenger) => {
+        registerGroupWithHiddenAliases(
+          messenger,
+          'link',
+          'Manage account links',
+          (link) => {
+            link.command('list').action(() => action('link-list'));
+          },
+          ['links'],
+        );
+      },
+      ['messengers'],
+    );
+
+    expect(visibleNames(bot)).toEqual(['messenger']);
+    const messengerCmd = bot.commands.find((c) => c.name() === 'messenger')!;
+    expect(visibleNames(messengerCmd)).toEqual(['link']);
+
+    for (const argv of [
+      ['bot', 'messenger', 'link', 'list'],
+      ['bot', 'messenger', 'links', 'list'],
+      ['bot', 'messengers', 'link', 'list'],
+      ['bot', 'messengers', 'links', 'list'],
+    ]) {
+      action.mockClear();
+      await program.parseAsync(argv, { from: 'user' });
+      expect(action).toHaveBeenCalledWith('link-list');
+    }
   });
 });

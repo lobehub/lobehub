@@ -525,7 +525,7 @@ export function registerBotCommand(program: Command) {
   // Register message subcommand group
   registerBotMessageCommands(bot);
 
-  // Register messengers subcommand group (System Bot installations + account links)
+  // Register messenger subcommand group (System Bot installations + account links)
   registerBotMessengersCommands(bot);
 
   // ── platforms ───────────────────────────────────────────
@@ -881,7 +881,7 @@ export function registerBotCommand(program: Command) {
     name: 'group-allowlist',
   });
 
-  // ── watch-keywords () ────────────────────────
+  // ── watch-keyword ──────────────────────────────────────
 
   registerWatchKeywordsCommand(bot);
 

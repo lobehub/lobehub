@@ -636,7 +636,9 @@ export function registerAgentCommand(program: Command) {
 
   const agentKb = agent
     .command('kb')
-    .description('Manage knowledge bases associated with an agent');
+    .description(
+      'Manage knowledge bases associated with an agent (use `agent file list` to list attached files and knowledge bases)',
+    );
 
   registerCommandWithAliases(
     agentKb,

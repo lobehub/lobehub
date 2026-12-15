@@ -23,12 +23,11 @@ export function registerCommandWithAliases(
   canonicalNameAndArgs: string,
   configure: CommandConfigurator,
   hiddenAliases: readonly HiddenCommandAlias[],
-): Command {
-  const canonical = configure(parent.command(canonicalNameAndArgs));
+): void {
+  configure(parent.command(canonicalNameAndArgs));
   for (const alias of hiddenAliases) {
     configure((alias.parent ?? parent).command(alias.nameAndArgs, { hidden: true }));
   }
-  return canonical;
 }
 
 /**
@@ -42,7 +41,7 @@ export function registerGroupWithHiddenAliases(
   description: string,
   registerChildren: (group: Command) => void,
   hiddenNames: readonly string[],
-): Command {
+): void {
   const canonical = parent.command(canonicalName).description(description);
   registerChildren(canonical);
 
@@ -50,6 +49,4 @@ export function registerGroupWithHiddenAliases(
     const legacy = parent.command(legacyName, { hidden: true }).description(description);
     registerChildren(legacy);
   }
-
-  return canonical;
 }

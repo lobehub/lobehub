@@ -1,5 +1,5 @@
 /**
- * `lh bot messengers ...` — manages the user's System Bot installations
+ * `lh bot messenger ...` — manages the user's System Bot installations
  * (Slack workspaces, Discord guilds, Telegram, WeChat), distinct from per-agent bots.
  *
  * Mirrors `bot ...` (per-agent CRUD) and `bot message ...` (send/read), but
@@ -11,7 +11,7 @@
  * **uninstall vs unlink** (recurring confusion — surface in command help):
  * - `uninstall <installationId>` revokes the install for the **whole
  *   workspace**. Other users in that workspace can no longer use the bot.
- * - `links unlink <platform>` only removes the **current user's** account
+ * - `link unlink <platform>` only removes the **current user's** account
  *   binding. Workspace stays installed; colleagues are unaffected.
  */
 import type { Command } from 'commander';

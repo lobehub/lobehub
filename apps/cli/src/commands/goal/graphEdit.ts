@@ -23,13 +23,13 @@ type WritableEdgeKind = (typeof writableEdgeKinds)[number];
 
 const EDGE_DIRECTION_HELP = [
   'Every edge reads `<source> <kind> <target>`. `A depends_on B` means A waits for B: B runs first.',
-  '`A blocks B` is accepted too and stored as `B depends_on A`, the way `lh goal show` prints it.',
+  '`A blocks B` is accepted too and stored as `B depends_on A`, the way `lh goal view` prints it.',
   `Kinds: ${writableEdgeKinds.join(', ')}, blocks.`,
 ].join('\n');
 
 /**
  * Resolve the `<source> <target> <kind>` a person typed into the stored edge.
- * `blocks` is the inverse of `depends_on` and the word `lh goal show` prints,
+ * `blocks` is the inverse of `depends_on` and the word `lh goal view` prints,
  * so it is the one an agent reaches for; it swaps the ends instead of failing.
  */
 export const resolveEdge = (

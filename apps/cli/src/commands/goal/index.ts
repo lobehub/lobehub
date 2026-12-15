@@ -542,8 +542,8 @@ export function registerGoalCommand(program: Command) {
         'From a chat, create it with --topic. The goal opens as a draft bound to this topic: nothing is',
         'dispatched until it is started, so arrange it first:',
         '  1. Place the tasks: -t <titles...>, --task-file <json> for briefs and dependsOn order, or later',
-        '     `lh goal add-node <id> task <title> -d <brief>` and `lh goal add-edge` (`remove-edge` undoes one).',
-        '  2. Check the graph the command prints (or `lh goal show <id>`).',
+        '     `lh goal node add <id> task <title> -d <brief>` and `lh goal edge add` (`edge remove` undoes one).',
+        '  2. Check the graph the command prints (or `lh goal view <id>`).',
         '  3. Start it: `lh goal start <id>` (see `lh man goal start`). The owner can also start it from the',
         '     goal page.',
         '',
@@ -730,7 +730,7 @@ export function registerGoalCommand(program: Command) {
       const undrawn = missingSeedDependencies(result.data!, seedTasks);
       if (undrawn.length)
         log.warn(
-          `The server did not draw these dependsOn edges (it may predate dependsOn); add them with \`lh goal add-edge\`: ${undrawn.join('; ')}`,
+          `The server did not draw these dependsOn edges (it may predate dependsOn); add them with \`lh goal edge add\`: ${undrawn.join('; ')}`,
         );
       const turnToken = 'turnToken' in result ? result.turnToken : undefined;
       await ensureCreatedGoalTaskModel(client, result.data!.goal, taskModel, turnToken);
