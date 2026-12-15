@@ -18,7 +18,7 @@ export const OPENAPI_WORKSPACE_HEADER = 'X-Workspace-Id';
  * personal space) and act there only; a user's session or OAuth sign-in picks
  * the workspace per request.
  */
-const isWorkspaceBoundCredential = (c: Context) =>
+export const isWorkspaceBoundCredential = (c: Context) =>
   c.get('authType') === 'apikey' || c.get('authType') === 'oauth_client';
 
 const resolveWorkspaceId = (c: Context): string | undefined => {

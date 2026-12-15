@@ -32895,7 +32895,7 @@ paths:
         workspace owner may do this. 412 on deployments without page sharing.
 
 
-        **API key scopes:** `document:write`.
+        **API key scopes:** `document:write` + `share:write`.
       summary: Enable the share link of a document
       tags:
         - documents
@@ -33042,6 +33042,7 @@ paths:
               $ref: "#/components/headers/RateLimitReset"
       x-required-scopes:
         - document:write
+        - share:write
       parameters:
         - in: path
           name: id
@@ -33056,7 +33057,7 @@ paths:
       description: |-
         Turns the public link off; the page is private again.
 
-        **API key scopes:** `document:write`.
+        **API key scopes:** `document:write` + `share:write`.
       summary: Disable the share link of a document
       tags:
         - documents
@@ -33201,6 +33202,7 @@ paths:
               $ref: "#/components/headers/RateLimitReset"
       x-required-scopes:
         - document:write
+        - share:write
       parameters:
         - in: path
           name: id

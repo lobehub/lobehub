@@ -8,7 +8,10 @@ import { zValidator } from '../common/validator';
 import { DocumentController } from '../controllers/document.controller';
 import { CursorPaginationQuerySchema } from '../helpers/pagination';
 import { requireAuth } from '../middleware/auth';
-import { requireAnyPermissionWithApiKeyScope } from '../middleware/permission-check';
+import {
+  requireAnyPermissionWithApiKeyScope,
+  requireApiKeyScope,
+} from '../middleware/permission-check';
 import { DeletedResourceSchema, DeletedResourcesSchema } from '../types/common.type';
 import {
   BatchCreateDocumentsRequestSchema,
@@ -82,6 +85,12 @@ const documentDelete = documentGate(
   'DOCUMENT_DELETE',
   'You do not have permission to delete documents',
 );
+
+/**
+ * Turning a public link on or off is publishing, its own scope tier as on
+ * `/share-links`: `document:write` alone must not put a page on the web.
+ */
+const sharePublish = requireApiKeyScope('share:write');
 
 const commentGate = (
   action:
@@ -418,6 +427,7 @@ DocumentRoutes.post(
   }),
   requireAuth,
   documentUpdate,
+  sharePublish,
   zValidator('param', DocumentIdParamSchema),
   async (c) => new DocumentController().enableShare(c),
 );
@@ -435,6 +445,7 @@ DocumentRoutes.delete(
   }),
   requireAuth,
   documentUpdate,
+  sharePublish,
   zValidator('param', DocumentIdParamSchema),
   async (c) => new DocumentController().disableShare(c),
 );

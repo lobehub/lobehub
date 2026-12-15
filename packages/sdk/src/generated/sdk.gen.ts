@@ -1271,7 +1271,7 @@ export class Documents extends HeyApiClient {
      *
      * Turns the public link off; the page is private again.
      *
-     * **API key scopes:** `document:write`.
+     * **API key scopes:** `document:write` + `share:write`.
      */
     public disableShare<ThrowOnError extends boolean = false>(options: Options<DeleteApiV1DocumentsByIdShareData, ThrowOnError>): RequestResult<DeleteApiV1DocumentsByIdShareResponses, DeleteApiV1DocumentsByIdShareErrors, ThrowOnError> {
         return (options.client ?? this.client).delete<DeleteApiV1DocumentsByIdShareResponses, DeleteApiV1DocumentsByIdShareErrors, ThrowOnError>({
@@ -1301,7 +1301,7 @@ export class Documents extends HeyApiClient {
      *
      * Turns on a read-only link anyone can open. Only the page creator or a workspace owner may do this. 412 on deployments without page sharing.
      *
-     * **API key scopes:** `document:write`.
+     * **API key scopes:** `document:write` + `share:write`.
      */
     public enableShare<ThrowOnError extends boolean = false>(options: Options<PostApiV1DocumentsByIdShareData, ThrowOnError>): RequestResult<PostApiV1DocumentsByIdShareResponses, PostApiV1DocumentsByIdShareErrors, ThrowOnError> {
         return (options.client ?? this.client).post<PostApiV1DocumentsByIdShareResponses, PostApiV1DocumentsByIdShareErrors, ThrowOnError>({

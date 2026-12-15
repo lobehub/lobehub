@@ -56,6 +56,7 @@ const OTHER_WORKSPACE = 'r3-docs-other-ws';
 const KEYS = {
   knowledgeOnly: 'sk-lh-r3docsknowonly01',
   ownerRead: 'sk-lh-r3docsownerread1',
+  ownerPublish: 'sk-lh-r3docsownerpub01',
   ownerWrite: 'sk-lh-r3docsownerwrit1',
   stranger: 'sk-lh-r3docsstranger01',
   workspace: 'sk-lh-r3docsworkspace1',
@@ -119,9 +120,10 @@ beforeEach(async () => {
     .insert(apiKeys)
     .values([
       key(KEYS.ownerWrite, OWNER, ['document:write']),
+      key(KEYS.ownerPublish, OWNER, ['document:write', 'share:write']),
       key(KEYS.ownerRead, OWNER, ['document:read']),
       key(KEYS.knowledgeOnly, OWNER, ['knowledge:write']),
-      key(KEYS.stranger, STRANGER, ['document:write']),
+      key(KEYS.stranger, STRANGER, ['document:write', 'share:write']),
       key(KEYS.workspace, OWNER, ['document:write'], WORKSPACE),
     ]);
 });
@@ -446,11 +448,23 @@ describe('share link', () => {
     });
 
     const enable = await call(`/documents/${doc.id}/share`, {
-      key: KEYS.ownerWrite,
+      key: KEYS.ownerPublish,
       method: 'POST',
     });
     expect(enable.status).toBe(412);
     expect((await json(enable)).code).toBe('precondition_failed');
+  });
+
+  it('needs share:write to turn the link on or off, not document:write alone', async () => {
+    const doc = await createDocument({ content: 'Share me', title: 'Shared' });
+
+    for (const method of ['POST', 'DELETE']) {
+      const res = await call(`/documents/${doc.id}/share`, { key: KEYS.ownerWrite, method });
+      const body = await json(res);
+      expect({ method, status: res.status }).toEqual({ method, status: 403 });
+      expect(body.code).toBe('insufficient_scope');
+      expect(body.message).toContain('share:write');
+    }
   });
 });
 
