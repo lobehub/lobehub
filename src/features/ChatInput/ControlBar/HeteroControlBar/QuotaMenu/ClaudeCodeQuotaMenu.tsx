@@ -5,7 +5,6 @@ import type { ClaudeCodeQuotaSnapshot } from '@lobechat/electron-client-ipc';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import AccountPoolQuotaPicker from '@/business/client/accountPool/AccountPoolQuotaPicker';
 import HeteroQuotaDeviceFooter from '@/business/client/heteroQuota/HeteroQuotaDeviceFooter';
 import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { useSingleton } from '@/hooks/useSingleton';
@@ -352,9 +351,6 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
             providerType="claude-code"
           />
         ) : undefined
-      }
-      renderFooter={() =>
-        agentId ? <AccountPoolQuotaPicker agentId={agentId} providerType="claude-code" /> : null
       }
       renderHeader={(quota) => (
         <QuotaAccountSwitcher
