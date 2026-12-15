@@ -13,7 +13,11 @@ import { ERROR_NAME_TO_STATUS, TRPC_CODE_TO_STATUS } from '../common/base.contro
  * `workspaceAuthMiddleware` every REST route runs behind.
  */
 export interface McpCallContext {
-  /** `undefined` unless API-key auth; `null` = full-access key. */
+  /**
+   * The scopes the credential is narrowed to: a restricted API key's or a
+   * scoped OAuth token's list. `undefined` = not narrowed (session, unscoped
+   * OAuth token); `null` = full-access key.
+   */
   apiKeyScopes: string[] | null | undefined;
   authType: string | null;
   db: LobeChatDatabase;
@@ -34,11 +38,13 @@ export const mcpContextFromHono = (c: Context, db: LobeChatDatabase): McpCallCon
 
 /**
  * Does the caller's credential reach a capability that needs all of `scopes`?
- * OIDC tokens and full-access keys are not narrowed — the same rule as the
- * REST scope gates in `middleware/permission-check.ts`.
+ * The same rule as the REST scope gates in `middleware/permission-check.ts`:
+ * a credential not narrowed by scopes (session, unscoped OAuth token) reaches
+ * everything, while a restricted API key and a scoped OAuth token — user
+ * (`oidc`) or machine (`oauth_client`) — reach only what their scopes cover.
  */
 export const allowsScopes = (ctx: McpCallContext, scopes: readonly string[]): boolean =>
-  ctx.authType !== 'apikey' ||
+  ctx.apiKeyScopes === undefined ||
   scopes.every((scope) => hasApiKeyScope(ctx.apiKeyScopes, scope as ApiKeyScope));
 
 /**

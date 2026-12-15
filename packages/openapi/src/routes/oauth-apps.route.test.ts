@@ -50,8 +50,10 @@ const OTHER_WORKSPACE = 'ws_r12_oauth_other';
 
 // `sk-lh-` + exactly 16 lowercase alphanumerics.
 const KEYS = {
+  agentRead: 'sk-lh-r12oaagentread01',
   chatOnly: 'sk-lh-r12oachatonly001',
   memberWs: 'sk-lh-r12oamemberws001',
+  ownerFull: 'sk-lh-r12oaownerfull01',
   ownerRead: 'sk-lh-r12oaownerread01',
   ownerWrite: 'sk-lh-r12oaownerwrite1',
   ownerWs: 'sk-lh-r12oaownerws0001',
@@ -122,6 +124,8 @@ beforeEach(async () => {
     .insert(apiKeys)
     .values([
       key(KEYS.ownerWrite, OWNER, ['oauth_app:write']),
+      key(KEYS.ownerFull, OWNER, ['*']),
+      key(KEYS.agentRead, OWNER, ['oauth_app:write', 'agent:read']),
       key(KEYS.ownerRead, OWNER, ['oauth_app:read']),
       key(KEYS.chatOnly, OWNER, ['chat:write']),
       key(KEYS.stranger, STRANGER, ['oauth_app:write']),
@@ -352,7 +356,10 @@ describe('scopes', () => {
   it('registers requested API scopes when the server offers them', async () => {
     vi.stubEnv('OIDC_ENABLE_API_SCOPES', '1');
 
-    const res = await createApp({ scopes: ['openid', 'agent:read', 'agent:read', 'chat:write'] });
+    const res = await createApp(
+      { scopes: ['openid', 'agent:read', 'agent:read', 'chat:write'] },
+      KEYS.ownerFull,
+    );
     expect(res.status).toBe(201);
     const created = CreatedOAuthAppSchema.parse((await json(res)).data);
     expect(created.scopes).toEqual(['openid', 'agent:read', 'chat:write']);
@@ -362,7 +369,7 @@ describe('scopes', () => {
 
     const patched = await call(`/oauth-apps/${created.id}`, {
       body: { scopes: ['model:invoke'] },
-      key: KEYS.ownerWrite,
+      key: KEYS.ownerFull,
       method: 'PATCH',
     });
     expect(patched.status).toBe(200);
@@ -393,8 +400,64 @@ describe('scopes', () => {
     expect(row.scopes).toEqual(OIDC_DEFAULT);
   });
 
+  it('refuses a restricted key registering API scopes it does not hold', async () => {
+    vi.stubEnv('OIDC_ENABLE_API_SCOPES', '1');
+
+    const res = await createApp(
+      { scopes: ['openid', 'agent:read', 'model:invoke'] },
+      KEYS.agentRead,
+    );
+    const body = await json(res);
+    expect(res.status).toBe(403);
+    expect(body.message).toContain('insufficient_scope');
+    expect(body.message).toContain('model:invoke');
+    expect(body.message).not.toContain('agent:read');
+    expect(await serverDB.select().from(oidcClients)).toHaveLength(0);
+
+    const held = await createApp({ scopes: ['openid', 'agent:read'] }, KEYS.agentRead);
+    expect(held.status).toBe(201);
+  });
+
+  it('refuses a restricted key widening an app past its own scopes', async () => {
+    vi.stubEnv('OIDC_ENABLE_API_SCOPES', '1');
+    const created = (
+      await json(await createApp({ scopes: ['openid', 'chat:write'] }, KEYS.ownerFull))
+    ).data;
+
+    const widened = await call(`/oauth-apps/${created.id}`, {
+      body: { scopes: ['openid', 'chat:write', 'device:operate'] },
+      key: KEYS.agentRead,
+      method: 'PATCH',
+    });
+    expect(widened.status).toBe(403);
+    expect((await json(widened)).message).toContain('device:operate');
+    const [row] = await serverDB.select().from(oidcClients);
+    expect(row.scopes).toEqual(['openid', 'chat:write']);
+
+    // Keeping scopes already on the app, or adding ones the key holds, is fine.
+    const kept = await call(`/oauth-apps/${created.id}`, {
+      body: { scopes: ['openid', 'chat:write', 'agent:read'] },
+      key: KEYS.agentRead,
+      method: 'PATCH',
+    });
+    expect(kept.status).toBe(200);
+    expect(OAuthAppSchema.parse((await json(kept)).data).scopes).toEqual([
+      'openid',
+      'chat:write',
+      'agent:read',
+    ]);
+  });
+
+  it('does not let a full-access key grant an explicit scope it does not name', async () => {
+    vi.stubEnv('OIDC_ENABLE_API_SCOPES', '1');
+
+    const res = await createApp({ scopes: ['openid', 'device:operate'] }, KEYS.ownerFull);
+    expect(res.status).toBe(403);
+    expect((await json(res)).message).toContain('device:operate');
+  });
+
   it('refuses API scopes while the server does not offer them', async () => {
-    const res = await createApp({ scopes: ['openid', 'agent:read'] });
+    const res = await createApp({ scopes: ['openid', 'agent:read'] }, KEYS.ownerFull);
     const body = await json(res);
 
     expect(res.status).toBe(400);
