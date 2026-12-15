@@ -287,6 +287,29 @@ describe('topic credential cards', () => {
     });
   });
 
+  describe('taking keys back', () => {
+    it('takes back every allowed card sharing a key, so no key stays allowed without one', async () => {
+      const both = await ask({ keys: ['GITHUB_TOKEN', 'OPENAI_API_KEY'], requestKey: 'a' });
+      const github = await ask({ keys: ['GITHUB_TOKEN'], requestKey: 'b' });
+      const openai = await ask({ keys: ['OPENAI_API_KEY'], requestKey: 'c' });
+      const unrelated = await ask({ keys: ['NPM_TOKEN'], requestKey: 'd' });
+      for (const { requestId } of [both, github, openai, unrelated])
+        await decideTopicCredentialRequest(db, { allow: true, requestId, topicId, userId: owner });
+
+      const state = await decideTopicCredentialRequest(db, {
+        allow: false,
+        requestId: github.requestId,
+        topicId,
+        userId: owner,
+      });
+
+      expect(state.allowed).toEqual({ [agentId]: ['NPM_TOKEN'] });
+      expect(
+        Object.fromEntries(state.requests.map((card) => [card.requestKey, card.status])),
+      ).toEqual({ a: 'revoked', b: 'revoked', c: 'revoked', d: 'allowed' });
+    });
+  });
+
   describe('recordTopicRunCredentials', () => {
     const startRun = async (patch: Partial<typeof agentOperations.$inferInsert> = {}) => {
       await db.insert(agentOperations).values({
@@ -349,6 +372,17 @@ describe('topic credential cards', () => {
           userId: owner,
         }),
       ).toEqual(['INFRA_CF_ACCESS_CLIENT_ID']);
+    });
+
+    it('gives nothing in a conversation whose allowances were copied from another one', async () => {
+      const copy = await readTopic();
+      expect(
+        await recordTopicRunCredentials(db, {
+          operationId: nextOperationId,
+          topic: { ...copy, id: `tpc_${randomUUID()}` },
+          userId: owner,
+        }),
+      ).toEqual([]);
     });
 
     it("never gives another person's run the keys, even in a conversation holding them", async () => {

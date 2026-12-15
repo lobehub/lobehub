@@ -44,6 +44,8 @@ export interface TopicCredentialAllowance {
   credentialId: number;
   /** The card that allowed it. */
   requestId: string;
+  /** The conversation it was given in; a copy of the topic's metadata elsewhere gives nothing. */
+  topicId: string;
   /** Whose vault it resolves from; always the requester. */
   userId: string;
 }
@@ -60,3 +62,15 @@ export interface TopicCredentialRequestResult {
   keys: string[];
   requestId: string;
 }
+
+/**
+ * A topic's metadata without its credential cards and allowances, for a copy of the topic: they
+ * belong to the conversation they were posted and given in.
+ */
+export const withoutTopicCredentials = <T extends Record<string, any> | null | undefined>(
+  metadata: T,
+): T => {
+  if (!metadata) return metadata;
+  const { credentialAllowances: _allowances, credentialRequests: _requests, ...rest } = metadata;
+  return rest as T;
+};

@@ -337,7 +337,7 @@ const stateOf = (topic: TopicRow | undefined, userId: string): TopicCredentialSt
       Object.entries(allowances).map(([agentId, keys]) => [
         agentId,
         Object.entries(keys)
-          .filter(([, allowance]) => allowance.userId === userId)
+          .filter(([, allowance]) => allowance.userId === userId && allowance.topicId === topic.id)
           .map(([key]) => key),
       ]),
     ),
@@ -457,20 +457,35 @@ export const decideTopicCredentialRequest = async (
           allowedAt: now,
           credentialId: credentialIds[key],
           requestId: request.id,
+          topicId: topic.id,
           userId,
         };
       nextRequests = requests.map((item) =>
         item.id === request.id ? { ...item, status: 'allowed', updatedAt: now } : item,
       );
     } else {
-      for (const key of request.keys) delete forAgent[key];
-      // Every card of this agent that allowed one of these keys stops showing it allowed.
+      // Taking a card back ends its keys, and every allowed card of this agent sharing one of
+      // them is taken back whole, transitively: no card is left showing "allowed" for a key that
+      // is gone, and no key stays allowed without a card that can take it back.
+      const revoked = new Set([request.id]);
+      const ended = new Set(request.keys);
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const item of requests)
+          if (
+            item.agentId === request.agentId &&
+            item.status === 'allowed' &&
+            !revoked.has(item.id) &&
+            item.keys.some((key) => ended.has(key))
+          ) {
+            revoked.add(item.id);
+            for (const key of item.keys) ended.add(key);
+            grew = true;
+          }
+      }
+      for (const key of ended) delete forAgent[key];
       nextRequests = requests.map((item) =>
-        item.agentId === request.agentId &&
-        (item.id === request.id ||
-          (item.status === 'allowed' && item.keys.some((key) => request.keys.includes(key))))
-          ? { ...item, status: 'revoked', updatedAt: now }
-          : item,
+        revoked.has(item.id) ? { ...item, status: 'revoked', updatedAt: now } : item,
       );
     }
     if (Object.keys(forAgent).length) allowances[request.agentId] = forAgent;
@@ -525,16 +540,22 @@ export const dismissTopicCredentialRequest = async (
  * ordinary conversation) carries them, and only from the person's own allowances.
  */
 export const topicAllowedCredentialKeys = (
-  topic: Pick<TopicRow, 'metadata' | 'senderId' | 'trigger' | 'userId' | 'workspaceId'> | undefined,
+  topic:
+    | Pick<TopicRow, 'id' | 'metadata' | 'senderId' | 'trigger' | 'userId' | 'workspaceId'>
+    | undefined,
   run: { agentId?: string | null; userId: string; workspaceId?: string | null },
 ): string[] => {
   if (!run.agentId || !topic) return [];
-  if (!isOwnOrdinaryTopic({ ...topic, agentId: null, id: '' }, run.userId, run.workspaceId))
-    return [];
+  if (!isOwnOrdinaryTopic({ ...topic, agentId: null }, run.userId, run.workspaceId)) return [];
   const forAgent = topic.metadata?.credentialAllowances?.[run.agentId] ?? {};
+  // An allowance is this conversation's own: one copied along with the metadata of a duplicated
+  // or forked topic names the topic it was given in, and gives nothing here.
   return Object.entries(forAgent)
     .filter(
-      ([key, allowance]) => allowance.userId === run.userId && isManagedCredentialEnvName(key),
+      ([key, allowance]) =>
+        allowance.userId === run.userId &&
+        allowance.topicId === topic.id &&
+        isManagedCredentialEnvName(key),
     )
     .map(([key]) => key);
 };
