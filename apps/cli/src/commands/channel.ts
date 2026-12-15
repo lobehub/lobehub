@@ -267,6 +267,8 @@ export const registerChannelCommand = (program: Command) => {
       }
       if (!inChannelRun()) throw new Error(NO_RUN_RENAME_THREAD);
       const channel = await getChannelApi();
+      if (!channel.setThreadTitle)
+        throw new Error('This server does not support renaming Channel Threads');
       outputJson(
         await channel.setThreadTitle.mutate({
           threadId,

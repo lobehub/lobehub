@@ -117,9 +117,10 @@ export interface ChannelCliApi {
   sendMessage: Mutation<ChannelSendMessageParams & WithRequestKey, ChannelSentMessage>;
   /**
    * Renames a Thread in the run's Channel (the Thread the run is answering in when `threadId` is
-   * omitted). Not `renameThread`, the person's procedure that takes `channelId` directly.
+   * omitted). Not `renameThread`, the person's procedure that takes `channelId` directly. Absent
+   * on a server that predates it.
    */
-  setThreadTitle: Mutation<ChannelRenameThreadParams, ChannelRenamedThread>;
+  setThreadTitle?: Mutation<ChannelRenameThreadParams, ChannelRenamedThread>;
   /**
    * Opens a Thread with a request the Agent answers there in a run of its own. Not
    * `createThread`, the person's procedure that opens an empty Thread under a typed name.
