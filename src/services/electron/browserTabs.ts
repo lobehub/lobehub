@@ -102,23 +102,51 @@ export const listBrowserTabs = async (baseSessionId: string) => {
   return pages.map((page) => ({ ...page, tabId: parseBrowserTabSession(page.sessionId).tabId }));
 };
 
-const mintTab = (baseSessionId: string) => {
+/**
+ * Tabs minted but not registered in main yet. A guest registers only once its
+ * `navigate` has created it, so a burst of opens (a page calling `window.open`
+ * in a loop, parallel agent calls) would otherwise all read the same page list
+ * and each pass the limit.
+ */
+const creatingTabs = new Map<string, Set<string>>();
+
+/**
+ * Mint a tab when the conversation has room for it, counting the tabs still
+ * being created. Everything after the list read runs synchronously, so a
+ * concurrent reservation already sees this one.
+ */
+const reserveTab = async (baseSessionId: string): Promise<{ count: number; tabId?: string }> => {
+  const listed = await listBrowserTabs(baseSessionId);
+  const creating = creatingTabs.get(baseSessionId) ?? new Set<string>();
+  const count = new Set([...listed.map((tab) => tab.tabId), ...creating]).size;
+  if (count >= MAX_BROWSER_TABS_PER_CONVERSATION) return { count };
+
   const tabId = nanoid();
+  creating.add(tabId);
+  creatingTabs.set(baseSessionId, creating);
   queueSidebarChange(baseSessionId, tabId, 'open');
-  return tabId;
+  return { count: count + 1, tabId };
 };
 
+/** Load a reserved tab; once `navigate` settles its guest is registered (or gone). */
 const loadInTab = (baseSessionId: string, tabId: string, url: string) =>
-  electronBrowserSidebarService.navigate({
-    sessionId: browserTabSessionId(baseSessionId, tabId),
-    url,
-  });
+  electronBrowserSidebarService
+    .navigate({ sessionId: browserTabSessionId(baseSessionId, tabId), url })
+    .finally(() => {
+      const creating = creatingTabs.get(baseSessionId);
+      creating?.delete(tabId);
+      if (creating?.size === 0) creatingTabs.delete(baseSessionId);
+    });
 
-/** Open `url` in a new tab. Its guest is created on demand by `navigate`. */
+/**
+ * Open `url` in a new tab. Its guest is created on demand by `navigate`.
+ * Without room, nothing is opened and `count` says how many tabs are open.
+ */
 export const openBrowserTab = async (baseSessionId: string, url: string) => {
-  const tabId = mintTab(baseSessionId);
+  const { count, tabId } = await reserveTab(baseSessionId);
+  if (!tabId) return { count };
   const result = await loadInTab(baseSessionId, tabId, url);
-  return { result, tabId };
+  return { count, result, tabId };
 };
 
 export const closeBrowserTab = (baseSessionId: string, tabId: string) => {
@@ -171,13 +199,14 @@ const openFromPage = async ({
   url,
 }: BrowserSidebarOpenTabRequest): Promise<string | undefined> => {
   const { baseSessionId } = parseBrowserTabSession(openerSessionId);
-  const tabs = baseSessionId.startsWith('topic:') ? await listBrowserTabs(baseSessionId) : [];
-  if (!baseSessionId.startsWith('topic:') || tabs.length >= MAX_BROWSER_TABS_PER_CONVERSATION) {
+  const { tabId } = baseSessionId.startsWith('topic:')
+    ? await reserveTab(baseSessionId)
+    : { tabId: undefined };
+  if (!tabId) {
     await electronBrowserSidebarService.navigate({ sessionId: openerSessionId, url });
     return undefined;
   }
 
-  const tabId = mintTab(baseSessionId);
   // Resolve with the tab right away; the click that opened it should not wait for the load.
   void loadInTab(baseSessionId, tabId, url).catch((error) => {
     console.error('[BrowserSidebar] Failed to load a new tab:', error);

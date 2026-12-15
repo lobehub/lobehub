@@ -68,14 +68,14 @@ class BrowserExecutor extends BaseExecutor<typeof BrowserApiEnum> {
       let target: TabTarget;
       if (params.newTab) {
         const baseSessionId = this.baseSessionIdOf(ctx);
-        const open = await tabs.listBrowserTabs(baseSessionId);
-        if (open.length >= tabs.MAX_BROWSER_TABS_PER_CONVERSATION) {
+        // The limit is checked and the tab reserved in one step, so parallel
+        // calls cannot overshoot it. The page itself is created on demand.
+        const { count, result, tabId } = await tabs.openBrowserTab(baseSessionId, params.url);
+        if (!tabId || !result) {
           return this.failure(
-            `This conversation already has ${open.length} tabs open, the most it can hold. Close one with closeTab, or navigate an open tab instead.`,
+            `This conversation already has ${count} tabs open, the most it can hold. Close one with closeTab, or navigate an open tab instead.`,
           );
         }
-        // Minted and loaded in one step; the page is created on demand.
-        const { result, tabId } = await tabs.openBrowserTab(baseSessionId, params.url);
         tabs.setAgentTab(baseSessionId, tabId);
         target = {
           baseSessionId,
