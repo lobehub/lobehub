@@ -37,7 +37,7 @@ vi.mock('@/services/vault', () => ({
   vaultService: { decideCredentialRequest: mocks.decide, dismissCredentialRequest: mocks.dismiss },
 }));
 
-const { pickMessageRequests, useCredentialRequestCard } =
+const { continueMessageParams, pickMessageRequests, useCredentialRequestCard } =
   await import('./useCredentialRequestCard');
 
 const card = (overrides: Partial<TopicCredentialRequest> = {}): TopicCredentialRequest => ({
@@ -71,6 +71,16 @@ describe('pickMessageRequests', () => {
       mine,
     ]);
     expect(pickMessageRequests(undefined, ['msg_reply'])).toEqual([]);
+  });
+});
+
+describe('continueMessageParams', () => {
+  it('queues the carry-on message for a fresh run, never steering the run that asked', () => {
+    expect(continueMessageParams('I allowed GITHUB_TOKEN. Please continue.')).toEqual({
+      followUpMode: 'queue',
+      message: 'I allowed GITHUB_TOKEN. Please continue.',
+      preserveComposer: true,
+    });
   });
 });
 

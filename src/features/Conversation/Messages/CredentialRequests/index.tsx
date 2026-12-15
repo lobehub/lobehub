@@ -13,7 +13,11 @@ import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 
 import { useConversationStore } from '../../store';
-import { pickMessageRequests, useCredentialRequestCard } from './useCredentialRequestCard';
+import {
+  continueMessageParams,
+  pickMessageRequests,
+  useCredentialRequestCard,
+} from './useCredentialRequestCard';
 
 const styles = stylex.create({
   card: {
@@ -145,10 +149,9 @@ const CredentialRequests = memo<CredentialRequestsProps>(({ agentId, messageIds 
 
   const onContinue = useCallback(
     (keys: string[]) => {
-      void sendMessage({
-        message: t('credentialRequest.continueMessage', { keys: keys.join(', ') }),
-        preserveComposer: true,
-      });
+      void sendMessage(
+        continueMessageParams(t('credentialRequest.continueMessage', { keys: keys.join(', ') })),
+      );
     },
     [sendMessage, t],
   );

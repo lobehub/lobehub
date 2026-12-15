@@ -23,6 +23,17 @@ export const pickMessageRequests = (
 ) => (requests ?? []).filter((item) => !!item.messageId && messageIds.includes(item.messageId));
 
 /**
+ * The message an allow sends to have the agent carry on. It always waits for a fresh run: steered
+ * into a run still going, it would reach a process whose environment was fixed before the keys
+ * were allowed, and use up the message meant to start the run that has them.
+ */
+export const continueMessageParams = (message: string) => ({
+  followUpMode: 'queue' as const,
+  message,
+  preserveComposer: true,
+});
+
+/**
  * What a credential card does: which of its keys the person already saved, saving one with its
  * name filled in, and answering the card. Allowing hands the keys to `onContinue`, which asks
  * the agent to carry on, as a Channel card does.
