@@ -15,7 +15,12 @@ import { isDev } from '@/utils/env';
 import { createFileServiceModule } from './impls';
 import type { FileServiceImpl, PreSignedUpload } from './impls/type';
 
-export const getFileProxyUrl = (fileId: string): string => `${appEnv.APP_URL}/f/${fileId}`;
+/**
+ * The public `/f/:id` link for a file. Built on `LOBEHUB_URL` when set (a host that
+ * answers `/f/:id` with the file itself), else on `APP_URL` (a 302 to signed storage).
+ */
+export const getFileProxyUrl = (fileId: string): string =>
+  `${(appEnv.LOBEHUB_URL || appEnv.APP_URL).replace(/\/+$/, '')}/f/${fileId}`;
 
 export interface FileAccessUrlItem {
   fileId?: string | null;

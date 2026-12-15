@@ -7,7 +7,6 @@ import {
 } from '@lobechat/types';
 import debug from 'debug';
 
-import type { AccountPoolAssignment } from '@/business/server/accountPool';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { AgentProviderAccountModel } from '@/database/models/agentQuota';
 import type { DeviceRunPlan } from '@/server/services/agentQuota';
@@ -25,32 +24,17 @@ export interface RunAccountInput {
   deviceId?: string;
   devicePlan?: DeviceRunPlan | null;
   plan?: RunAccountPlanAccount;
-  poolAssignment?: AccountPoolAssignment;
   sandbox?: boolean;
   scheduledAt: Date;
 }
 
 export const buildRunAccountRecord = (input: RunAccountInput): RunAccountRecord => {
-  const { devicePlan, plan, poolAssignment } = input;
+  const { devicePlan, plan } = input;
   const base = {
     ...(input.deviceId && { deviceId: input.deviceId }),
     scheduledAt: input.scheduledAt.toISOString(),
   };
   if (input.sandbox) return { scheduledAt: base.scheduledAt, source: 'sandbox' };
-
-  if (poolAssignment) {
-    const { headroom, skipped } = poolAssignment;
-    return {
-      ...base,
-      accountId: poolAssignment.accountId,
-      deviceId: poolAssignment.deviceId,
-      ...(headroom && { headroom }),
-      poolId: poolAssignment.poolId,
-      ...(skipped?.length && { skipped }),
-      source: 'pool',
-      ...(poolAssignment.wake && { woke: true }),
-    };
-  }
 
   if (plan?.applied)
     return {

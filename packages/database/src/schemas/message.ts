@@ -4,7 +4,7 @@ import type {
   ModelUsage,
   ToolIntervention,
 } from '@lobechat/types';
-import { sql } from 'drizzle-orm';
+import { isNotNull, sql } from 'drizzle-orm';
 import {
   boolean,
   index,
@@ -157,7 +157,12 @@ export const messages = pgTable(
   (table) => [
     index('messages_created_at_idx').on(table.createdAt),
     uniqueIndex('message_client_id_user_unique').on(table.clientId, table.userId),
-    index('messages_topic_id_idx').on(table.topicId),
+    /**
+     * The latest messages of one topic. Without it Postgres may walk
+     * `messages_created_at_idx` back over every newer message of every user
+     * until it meets enough rows of an old topic. Also serves `topic_id` alone.
+     */
+    index('messages_topic_id_created_at_idx').on(table.topicId, table.createdAt),
     index('messages_topic_id_updated_at_idx').on(table.topicId, table.updatedAt),
     index('messages_parent_id_idx').on(table.parentId),
     index('messages_quota_id_idx').on(table.quotaId),
@@ -174,6 +179,8 @@ export const messages = pgTable(
     index('messages_agent_id_idx').on(table.agentId),
     index('messages_group_id_idx').on(table.groupId),
     index('messages_message_group_id_idx').on(table.messageGroupId),
+    // Moving an agent's addressed turns to its successor looks them up by target alone.
+    index('messages_target_id_idx').on(table.targetId).where(isNotNull(table.targetId)),
     // Expression indexes on the promoted `usage` jsonb, so cost / total-token
     // aggregations and range filters don't scan the full column.
     index('messages_usage_cost_idx').on(sql`(("usage"->>'cost')::numeric)`),
@@ -235,6 +242,7 @@ export const messageTTS = pgTable(
     clientIdUnique: uniqueIndex('message_tts_client_id_user_id_unique').on(t.clientId, t.userId),
     userIdIdx: index('message_tts_user_id_idx').on(t.userId),
     workspaceIdIdx: index('message_tts_workspace_id_idx').on(t.workspaceId),
+    fileIdIdx: index('message_tts_file_id_idx').on(t.fileId),
   }),
 );
 

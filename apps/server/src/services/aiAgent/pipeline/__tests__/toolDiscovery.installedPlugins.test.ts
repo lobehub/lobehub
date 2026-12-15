@@ -153,7 +153,7 @@ describe('Agent first-turn tool payload', () => {
     {
       discoverable: ['lobe-user-memory'],
       enabled: ['builtin-skills', 'lobe-activator', 'lobe-web-browsing'],
-      explicitlyActivatable: ['lobe-user-memory', 'lobe-web-browsing'],
+      explicitlyActivatable: ['lobe-knowledge-base', 'lobe-user-memory', 'lobe-web-browsing'],
       memory: true,
       offeredCount: 14,
       search: true,
@@ -161,7 +161,7 @@ describe('Agent first-turn tool payload', () => {
     {
       discoverable: ['lobe-user-memory'],
       enabled: ['builtin-skills', 'lobe-activator'],
-      explicitlyActivatable: ['lobe-user-memory'],
+      explicitlyActivatable: ['lobe-knowledge-base', 'lobe-user-memory'],
       memory: true,
       offeredCount: 11,
       search: false,
@@ -169,7 +169,7 @@ describe('Agent first-turn tool payload', () => {
     {
       discoverable: [],
       enabled: ['builtin-skills', 'lobe-activator', 'lobe-web-browsing'],
-      explicitlyActivatable: ['lobe-web-browsing'],
+      explicitlyActivatable: ['lobe-knowledge-base', 'lobe-web-browsing'],
       memory: false,
       offeredCount: 14,
       search: true,
@@ -177,7 +177,7 @@ describe('Agent first-turn tool payload', () => {
     {
       discoverable: [],
       enabled: ['builtin-skills', 'lobe-activator'],
-      explicitlyActivatable: [],
+      explicitlyActivatable: ['lobe-knowledge-base'],
       memory: false,
       offeredCount: 11,
       search: false,

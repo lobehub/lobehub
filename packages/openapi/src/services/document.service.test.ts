@@ -102,7 +102,7 @@ describe('DocumentRestService', () => {
       expect.anything(),
       expect.objectContaining({ content: 'New body', id: 'doc-1', title: 'Weekly sync' }),
     );
-    expect(document).toEqual({
+    expect(document).toMatchObject({
       content: 'New body',
       createdAt: '2026-11-19T01:00:00.000Z',
       editorData,

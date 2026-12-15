@@ -465,6 +465,12 @@ export interface AgentRunRequestMessage {
    */
   runCredential?: AgentRunCredential;
   /**
+   * `POST /runs` `runtimePrompt: 'none'`: the agent gets no `lh` guide, in its
+   * prompt or as a Claude Code skill. An older `lh` ignores it and still loads
+   * the skill; an older server sends none.
+   */
+  runtimePrompt?: 'none';
+  /**
    * Static context injected before the user prompt (workspace conventions,
    * selected context). The desktop sends it to `lh hetero exec` as the first
    * text block of a content-block array. Optional — omitted for older servers

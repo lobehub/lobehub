@@ -22,6 +22,7 @@ import { agentRouter } from './agent';
 import { agentGroupRouter } from './agentGroup';
 import { credsRouter } from './creds';
 import { mapMarketError } from './marketError';
+import { mcpRouter } from './mcp';
 import { oidcRouter } from './oidc';
 import { skillRouter } from './skill';
 import { socialRouter } from './social';
@@ -63,6 +64,9 @@ export const marketRouter = router({
 
   // ============================== Artifact Deployments (business) ==============================
   deployments: marketDeploymentsRouter,
+
+  // ============================== MCP Management ==============================
+  mcp: mcpRouter,
 
   // ============================== Skill Management ==============================
   skill: skillRouter,

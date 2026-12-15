@@ -1,13 +1,7 @@
 import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
-import { HETERO_CALLER_TOOLS_RUNTIME } from '@lobechat/types';
 import pMap from 'p-map';
 
-import { scheduleAccountPoolRun, withoutClosedAccountPool } from '@/business/server/accountPool';
-import {
-  type ExecutionPlan,
-  resolveExecutionPlan,
-  resolveWorkspaceScoped,
-} from '@/helpers/executionTarget';
+import { resolveExecutionPlan, resolveWorkspaceScoped } from '@/helpers/executionTarget';
 import { findWakeableManagedDevices } from '@/server/services/deviceGateway/managedDeviceWake';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 
@@ -22,8 +16,7 @@ import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
  * explicit target or device pin, route to the caller's sole online device
  * rather than falling back to cloud sandbox or failing with "No bound device".
  * Never guesses across multiple online devices, never overrides explicit
- * `sandbox`/`none`/`device`/`local`/`auto` or account pool routing, and never
- * applies to share visitors.
+ * `sandbox`/`none`/`device`/`local`/`auto`, and never applies to share visitors.
  */
 const resolveSoleOnlineUnboundDevice = async (
   deps: Pick<HeteroDispatchDeps, 'db' | 'userId' | 'workspaceId'>,
@@ -42,7 +35,6 @@ const resolveSoleOnlineUnboundDevice = async (
     params.localDeviceId ||
     params.agencyConfig?.executionTarget !== undefined ||
     params.agencyConfig?.boundDeviceId ||
-    params.agencyConfig?.accountPoolId ||
     params.agencyConfig?.executionTargetSelectionPolicy === 'fixed'
   ) {
     return undefined;
@@ -72,7 +64,7 @@ const resolveSoleOnlineUnboundDevice = async (
 export const resolveHeteroRouting = async (
   deps: HeteroDispatchDeps,
   ctx: Pick<ExecRunContext, 'agentConfig' | 'canUseDevice' | 'shareGate'> &
-    Partial<Pick<ExecRunContext, 'deviceAccessReason' | 'topicId'>>,
+    Partial<Pick<ExecRunContext, 'topicId'>>,
   input: Pick<
     HeteroDispatchInput,
     | 'builtinTools'
@@ -87,10 +79,7 @@ export const resolveHeteroRouting = async (
     | 'requestedDeviceId'
   >,
 ) => {
-  const { canUseDevice, deviceAccessReason, shareGate, topicId } = ctx;
-  // Where account pools are closed the persisted binding is ignored from the first routing
-  // step on, so the run takes the same path as an agent that never had a pool.
-  const agentConfig = await withoutClosedAccountPool(deps, ctx.agentConfig);
+  const { agentConfig, canUseDevice, shareGate } = ctx;
   const {
     canManageAgent,
     effectiveRequestedDeviceId,
@@ -150,61 +139,6 @@ export const resolveHeteroRouting = async (
     ? deps.userId
     : (agentConfig.userId ?? deps.userId);
 
-  // An agent bound to an account pool names no device: the pool picks the
-  // account first, then a device signed in to it. The pick replaces the
-  // device binding for this run; with no account and device available the run
-  // stays unrouted and fails with the pool's reason. A pick on an asleep
-  // managed cloud device is `device-wakeable`: the dispatch wakes it and waits
-  // for it, as for an agent bound to that device. A sender denied device
-  // access never reaches the pool's machines, and one granted only the
-  // agent's device (a share visitor, a bot channel) keeps that device.
-  const poolSchedule =
-    !isRemoteHetero && canUseDevice
-      ? await scheduleAccountPoolRun(deps, {
-          agencyConfig: agentConfig.agencyConfig,
-          deviceAccessReason,
-          heteroType,
-          // The conversation's own machine, so it keeps its cwd and session. Read
-          // from the topic itself: `turnSetup` only routes to the topic's device
-          // for some targets (not `auto`, not a fixed policy).
-          preferDeviceId: async () =>
-            effectiveRequestedDeviceId ??
-            requestedDeviceId ??
-            (topicId
-              ? (await deps.topicModel.findById(topicId))?.metadata?.boundDeviceId
-              : undefined) ??
-            undefined,
-          ...((input.callerTools?.length || input.builtinTools === 'none') && {
-            requiredRuntimes: [HETERO_CALLER_TOOLS_RUNTIME],
-          }),
-          shared: !!shareGate,
-        })
-      : undefined;
-  if (poolSchedule) {
-    const poolAssignment = poolSchedule.ok ? poolSchedule.assignment : undefined;
-    const deviceHeteroPlan: ExecutionPlan = poolAssignment
-      ? {
-          deviceId: poolAssignment.deviceId,
-          kind: poolAssignment.wake ? 'device-wakeable' : 'device',
-          target: 'device',
-        }
-      : { kind: 'device-unrouted', reason: 'no-bound-device', target: 'device' };
-    return {
-      cliDeviceId: poolAssignment?.deviceId,
-      cliDeviceWorkspaceId: poolAssignment
-        ? await deps.resolveDeviceWorkspaceId(poolAssignment.deviceId)
-        : undefined,
-      deviceAccessDenied: false,
-      deviceHeteroPlan,
-      poolAssignment,
-      poolFailure: poolSchedule.ok ? undefined : poolSchedule,
-      remoteDeviceId,
-      remoteDeviceUserId,
-      remoteDeviceWorkspaceId,
-      wakeableCliDevices: poolAssignment?.wake ? [poolAssignment.wake] : [],
-    };
-  }
-
   // Resolve CLI-device routing before persisting the marker. Cancellation
   // must address the same device even though local CLI agents use a different
   // dispatch transport from notify-based external agents.
@@ -258,8 +192,6 @@ export const resolveHeteroRouting = async (
     cliDeviceWorkspaceId,
     deviceAccessDenied,
     deviceHeteroPlan,
-    poolAssignment: undefined,
-    poolFailure: undefined,
     remoteDeviceId,
     remoteDeviceUserId,
     remoteDeviceWorkspaceId,

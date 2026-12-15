@@ -32,7 +32,10 @@ vi.mock('@lobehub/market-sdk', () => {
         getUserInfo: vi.fn(),
       },
       connect: {
+        authorize: vi.fn(),
+        getStatus: vi.fn(),
         listConnections: vi.fn(),
+        revoke: vi.fn(),
       },
       feedback: {
         submitFeedback: vi.fn(),
@@ -64,6 +67,12 @@ vi.mock('@lobehub/market-sdk', () => {
       user: {
         getUserInfo: vi.fn(),
         register: vi.fn(),
+      },
+      userPublish: {
+        claimAssetByIdentifier: vi.fn(),
+        deletePlugin: vi.fn(),
+        listPlugins: vi.fn(),
+        updatePluginStatus: vi.fn(),
       },
     };
   });
@@ -947,6 +956,56 @@ describe('MarketService', () => {
       expect(manifests).toEqual([]);
       expect(onError).toHaveBeenCalledTimes(1);
       expect(onError).toHaveBeenCalledWith(lookupError);
+    });
+  });
+
+  describe('MCP owner management & GitHub connect', () => {
+    it('delegates plugin listing, claiming, status updates, and deletion to userPublish', async () => {
+      const service = new MarketService();
+      const listed = { data: [{ identifier: 'ios-sim', status: 'published' }] };
+      const claimed = { success: true };
+      const statusResult = { identifier: 'ios-sim', status: 'unpublished', success: true };
+      const deleted = { success: true };
+
+      vi.mocked(service.market.userPublish.listPlugins).mockResolvedValue(listed as any);
+      vi.mocked(service.market.userPublish.claimAssetByIdentifier).mockResolvedValue(claimed);
+      vi.mocked(service.market.userPublish.updatePluginStatus).mockResolvedValue(statusResult);
+      vi.mocked(service.market.userPublish.deletePlugin).mockResolvedValue(deleted);
+
+      expect(await service.listOwnPlugins()).toEqual(listed);
+      expect(
+        await service.claimPlugin('ios-sim', { repositoryUrl: 'https://github.com/org/ios-sim' }),
+      ).toEqual(claimed);
+      expect(service.market.userPublish.claimAssetByIdentifier).toHaveBeenCalledWith(
+        'ios-sim',
+        'plugin',
+        { repositoryUrl: 'https://github.com/org/ios-sim' },
+      );
+      expect(await service.updatePluginStatus('ios-sim', 'unpublished')).toEqual(statusResult);
+      expect(service.market.userPublish.updatePluginStatus).toHaveBeenCalledWith(
+        'ios-sim',
+        'unpublished',
+      );
+      expect(await service.deletePlugin('ios-sim')).toEqual(deleted);
+      expect(service.market.userPublish.deletePlugin).toHaveBeenCalledWith('ios-sim');
+    });
+
+    it('delegates GitHub OAuth authorize, status, and revoke to connect', async () => {
+      const service = new MarketService();
+      const auth = { authorize_url: 'https://market.lobehub.com/connect/github/start?code=abc' };
+      const status = { connected: true, username: 'octocat' };
+      const revoked = { success: true };
+
+      vi.mocked(service.market.connect.authorize).mockResolvedValue(auth as any);
+      vi.mocked(service.market.connect.getStatus).mockResolvedValue(status as any);
+      vi.mocked(service.market.connect.revoke).mockResolvedValue(revoked as any);
+
+      expect(await service.authorizeGithubConnect()).toEqual(auth);
+      expect(service.market.connect.authorize).toHaveBeenCalledWith('github');
+      expect(await service.getGithubConnectStatus()).toEqual(status);
+      expect(service.market.connect.getStatus).toHaveBeenCalledWith('github');
+      expect(await service.revokeGithubConnect()).toEqual(revoked);
+      expect(service.market.connect.revoke).toHaveBeenCalledWith('github');
     });
   });
 

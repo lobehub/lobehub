@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   API_KEY_SCOPES,
+  explicitScopesBeyondIssuer,
   hasApiKeyScope,
   HETERO_CALLER_SCOPES,
   INTERNAL_API_KEY_SCOPES,
   isFullAccessApiKey,
   isValidApiKeyScope,
+  normalizeApiKeyScopes,
   requiredApiKeyScopeForPermission,
   requiredApiKeyScopeForTrpc,
   TRPC_NAMESPACE_API_KEY_RULES,
@@ -21,6 +23,24 @@ describe('isValidApiKeyScope', () => {
     expect(isValidApiKeyScope('agent:admin')).toBe(false);
     expect(isValidApiKeyScope('')).toBe(false);
     expect(isValidApiKeyScope('billing:read')).toBe(false);
+  });
+
+  it('keeps running and publishing widgets apart from editing them', () => {
+    expect(hasApiKeyScope(['widget:write'], 'widget:read')).toBe(true);
+    expect(hasApiKeyScope(['widget:write'], 'widget:publish')).toBe(false);
+    expect(hasApiKeyScope(['widget:publish'], 'widget:write')).toBe(false);
+    expect(hasApiKeyScope(['project:write'], 'project:read')).toBe(true);
+    expect(hasApiKeyScope(['dashboard:write'], 'dashboard:read')).toBe(true);
+    expect(hasApiKeyScope(['agent:write'], 'project:write')).toBe(false);
+    expect(isValidApiKeyScope('artifact:publish')).toBe(true);
+    expect(hasApiKeyScope(['file:write'], 'artifact:publish')).toBe(false);
+  });
+
+  it('catalogs the document scopes, with write implying read', () => {
+    expect(isValidApiKeyScope('document:read')).toBe(true);
+    expect(isValidApiKeyScope('document:write')).toBe(true);
+    expect(hasApiKeyScope(['document:write'], 'document:read')).toBe(true);
+    expect(hasApiKeyScope(['knowledge:write'], 'document:read')).toBe(false);
   });
 });
 
@@ -120,7 +140,6 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['channel.emoji.createPack', 'mutation'],
     ['channel.emoji.favorites', 'query'],
     ['channel.emoji.packs', 'query'],
-    ['device.listDevices', 'query'],
     ['device.wakeManagedDevice', 'mutation'],
     ['device.mintDeviceExecToken', 'mutation'],
     ['agentTrace.listOperations', 'query'],
@@ -130,6 +149,15 @@ describe('HETERO_CALLER_SCOPES', () => {
   ] as const)('keeps %s closed to a restricted key holding every issuable scope', (path, type) => {
     const issuable = API_KEY_SCOPES.filter((scope) => !isFullAccessApiKey([scope]));
     expect(reaches(issuable, path, type)).toBe(false);
+  });
+
+  // `device:read` is issuable since the public devices API: a key holding it
+  // lists devices over tRPC as it does over `GET /api/v1/devices`, and still
+  // reaches nothing else in the device namespace.
+  it('lets an issued device:read key list devices and nothing more', () => {
+    expect(reaches(['device:read'], 'device.listDevices', 'query')).toBe(true);
+    expect(reaches(['device:read'], 'device.browseDirectory', 'query')).toBe(false);
+    expect(reaches(['device:read'], 'device.readTerminal', 'mutation')).toBe(false);
   });
 });
 
@@ -161,6 +189,52 @@ describe('hasApiKeyScope', () => {
 
   it('does not cross domains', () => {
     expect(hasApiKeyScope(['agent:write'], 'chat:read')).toBe(false);
+  });
+
+  it('never grants device:operate through full access — only by naming it', () => {
+    // legacy NULL keys, ['*'] keys and every other scope leave it out
+    expect(hasApiKeyScope(null, 'device:operate')).toBe(false);
+    expect(hasApiKeyScope(undefined, 'device:operate')).toBe(false);
+    expect(hasApiKeyScope(['*'], 'device:operate')).toBe(false);
+    expect(hasApiKeyScope(['device:read'], 'device:operate')).toBe(false);
+    expect(
+      hasApiKeyScope(
+        API_KEY_SCOPES.filter((scope) => scope !== 'device:operate'),
+        'device:operate',
+      ),
+    ).toBe(false);
+
+    expect(hasApiKeyScope(['device:operate'], 'device:operate')).toBe(true);
+    expect(hasApiKeyScope(['*', 'device:operate'], 'device:operate')).toBe(true);
+    // full access still reads devices
+    expect(hasApiKeyScope(['*'], 'device:read')).toBe(true);
+  });
+});
+
+describe('explicitScopesBeyondIssuer', () => {
+  it('names the explicit scopes a key would hand out without holding them', () => {
+    expect(explicitScopesBeyondIssuer(['*', 'device:operate'], ['*'])).toEqual(['device:operate']);
+    expect(explicitScopesBeyondIssuer(['device:operate'], null)).toEqual(['device:operate']);
+    expect(explicitScopesBeyondIssuer(['device:operate'], ['*', 'device:operate'])).toEqual([]);
+    // ordinary scopes are left to the existing narrowing rules
+    expect(explicitScopesBeyondIssuer(['*', 'chat:write'], ['chat:read'])).toEqual([]);
+    expect(explicitScopesBeyondIssuer(null, ['*'])).toEqual([]);
+  });
+});
+
+describe('normalizeApiKeyScopes', () => {
+  it('collapses full access but keeps the explicit scopes ticked beside it', () => {
+    expect(normalizeApiKeyScopes(['*', 'chat:read'])).toEqual(['*']);
+    expect(normalizeApiKeyScopes(['chat:read', '*', 'device:operate'])).toEqual([
+      '*',
+      'device:operate',
+    ]);
+    expect(normalizeApiKeyScopes(['chat:read', 'device:operate'])).toEqual([
+      'chat:read',
+      'device:operate',
+    ]);
+    expect(normalizeApiKeyScopes(null)).toBeNull();
+    expect(normalizeApiKeyScopes(undefined)).toBeUndefined();
   });
 });
 

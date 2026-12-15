@@ -16,6 +16,7 @@ import {
   users,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
+import { UserMemoryModel } from '../model';
 import type { LayerBaseMemorySignals } from '../query';
 import { UserMemoryQueryModel } from '../query';
 import { buildUserMemoryWhere } from '../where';
@@ -114,6 +115,39 @@ describe('UserMemoryQueryModel layer retrieval', () => {
 
       expect(lexical.map(({ id }) => id)).toEqual([active.id]);
       expect(semantic.map(({ id }) => id)).toEqual([active.id]);
+    });
+
+    it('matches a context to each memory its list names once', async () => {
+      const memory = await insertBaseMemory('context', {});
+      const foreign = await insertBaseMemory('context', { userId: otherUserId });
+      const context = (id: string, userMemoryIds: string[] | null) => ({
+        descriptionVector: vec(1),
+        id,
+        title: id,
+        userId,
+        userMemoryIds,
+      });
+      await serverDB
+        .insert(userMemoriesContexts)
+        .values([
+          context('repeated', [memory.id, memory.id, 'no-such-memory']),
+          context('foreign', [foreign.id]),
+          context('empty', []),
+          context('none', null),
+        ]);
+      const ctx = contextOf(new UserMemoryQueryModel(serverDB, userId));
+      const model = new UserMemoryModel(serverDB, userId);
+
+      const lexical = await ctx.searchContextsLexical(undefined, 10, {});
+      const semantic = await ctx.searchContextsSemantic(vec(1), 10, {});
+      const listed = await model.listMemories({ layer: LayersEnum.Context });
+      const queried = await model.queryMemories({ layer: LayersEnum.Context });
+
+      expect(lexical.map(({ id }) => id)).toEqual(['repeated']);
+      expect(semantic.map(({ id }) => id)).toEqual(['repeated']);
+      expect(listed.map((item: any) => item.context.id)).toEqual(['repeated']);
+      expect(queried.items.map((item: any) => item.context.id)).toEqual(['repeated']);
+      expect(queried.total).toBe(1);
     });
   });
 

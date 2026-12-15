@@ -312,7 +312,7 @@ export function resolveCommandExecutable(
   return undefined;
 }
 
-async function openBrowser(url: string): Promise<boolean> {
+export async function openBrowser(url: string): Promise<boolean> {
   const runCommand = (cmd: string, args: string[]) =>
     new Promise<boolean>((resolve) => {
       const executable = resolveCommandExecutable(cmd);

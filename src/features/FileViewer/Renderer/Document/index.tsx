@@ -1,8 +1,5 @@
 'use client';
 
-import 'react-pdf/dist/Page/AnnotationLayer.css';
-import 'react-pdf/dist/Page/TextLayer.css';
-
 import { Button, Center, Flexbox, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -12,22 +9,13 @@ import { useTranslation } from 'react-i18next';
 import FileIcon from '@/components/FileIcon';
 import Loading from '@/components/Loading/CircleLoading';
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
-import { Document, Page, pdfjs } from '@/libs/pdfjs';
 import { localFileService } from '@/services/electron/localFileService';
 
+import PdfDocument from '../PDF/PdfDocument';
 import DocxPane from './DocxPane';
 import OfficeOnlinePane from './OfficeOnlinePane';
 import PptxPane from './PptxPane';
 import XlsxPane from './xlsx/XlsxPane';
-
-// Same CDN assets as the FileViewer PDF renderer — cmaps / fonts are required
-// for non-latin PDFs.
-const pdfOptions = {
-  cMapUrl: `https://registry.npmmirror.com/pdfjs-dist/${pdfjs.version}/files/cmaps/`,
-  standardFontDataUrl: `https://registry.npmmirror.com/pdfjs-dist/${pdfjs.version}/files/standard_fonts/`,
-};
-
-const maxPageWidth = 1200;
 
 const styles = stylex.create({
   fallbackIcon: {
@@ -37,63 +25,7 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
   },
-  page: {
-    overflow: 'hidden',
-    marginBlockEnd: '12px',
-    borderRadius: '4px',
-    boxShadow: cssVar.boxShadowTertiary,
-  },
-  pdfContainer: {
-    overflow: 'auto',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    height: '100%',
-    paddingBlock: '10px',
-    backgroundColor: cssVar.colorBgLayout,
-    backgroundImage: 'none',
-  },
 });
-
-const PdfPane = memo<{ blob: Blob }>(({ blob }) => {
-  const [numPages, setNumPages] = useState(0);
-  const [container, setContainer] = useState<HTMLElement | null>(null);
-  const [containerWidth, setContainerWidth] = useState<number>();
-
-  useEffect(() => {
-    if (!container) return;
-
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setContainerWidth(entry.contentRect.width);
-    });
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [container]);
-
-  const width = containerWidth ? Math.min(containerWidth - 32, maxPageWidth) : undefined;
-
-  return (
-    <div {...stylex.props(styles.pdfContainer)} ref={setContainer}>
-      <Document
-        file={blob}
-        loading={<Loading />}
-        options={pdfOptions}
-        onLoadSuccess={(document) => setNumPages(document.numPages)}
-      >
-        {Array.from({ length: numPages }, (_, index) => (
-          <Page
-            className={stylex.props(styles.page).className}
-            key={`page_${index + 1}`}
-            pageNumber={index + 1}
-            width={width}
-          />
-        ))}
-      </Document>
-    </div>
-  );
-});
-
-PdfPane.displayName = 'PdfPane';
 
 /**
  * Modern OOXML formats with an in-app renderer. Legacy binary formats (.doc /
@@ -151,7 +83,7 @@ const DocumentPreview = memo<DocumentPreviewProps>(
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     }, [blob, filename]);
 
-    if (contentType === 'application/pdf') return <PdfPane blob={blob} />;
+    if (contentType === 'application/pdf') return <PdfDocument file={blob} loading={<Loading />} />;
 
     const OfficePane = OFFICE_PANES[contentType];
     if (OfficePane && !renderError) {

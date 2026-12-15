@@ -15,6 +15,7 @@ import {
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
+import { contextMemoryIds } from '../legacyParents';
 import type { UserMemoryQueryContext } from './context';
 
 export async function searchActivitiesSemantic(
@@ -99,6 +100,7 @@ export async function searchContextsSemantic(
     ctx.buildExactTagFilterCondition(userMemoriesContexts.tags, userMemories.tags, params),
   ].filter((condition): condition is SQL => Boolean(condition));
 
+  const memoryIds = contextMemoryIds(ctx.db);
   const contextCandidates = ctx.db.$with('semantic_context_candidates').as(
     ctx.db
       .select({
@@ -139,13 +141,12 @@ export async function searchContextsSemantic(
         userMemoryIds: userMemoriesContexts.userMemoryIds,
       })
       .from(userMemoriesContexts)
+      .innerJoinLateral(memoryIds, sql`true`)
       .innerJoin(
         userMemories,
         and(
+          eq(userMemories.id, memoryIds.memoryId),
           eq(userMemories.userId, userMemoriesContexts.userId),
-          sql<boolean>`
-            COALESCE(${userMemoriesContexts.userMemoryIds}, '[]'::jsonb) ? (${userMemories.id})::text
-          `,
         ),
       )
       .where(and(...conditions)),

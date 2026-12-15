@@ -1,7 +1,8 @@
 /**
  * @vitest-environment happy-dom
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { type ReactNode, useEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { FileListItem } from '@/types/files';
@@ -100,5 +101,61 @@ describe('FileViewer image entry', () => {
 
     expect(screen.queryByTestId('image-viewer')).not.toBeInTheDocument();
     expect(screen.queryByTestId('tools')).not.toBeInTheDocument();
+  });
+});
+
+vi.mock('./Renderer/PDF/useChunkHighlights', () => ({ useChunkHighlights: () => [] }));
+vi.mock('./Renderer/PDF/HighlightLayer', () => ({ default: () => null }));
+vi.mock('@/libs/pdfjs', () => ({
+  Document: ({
+    children,
+    onLoadSuccess,
+  }: {
+    children: ReactNode;
+    onLoadSuccess: (pdf: { numPages: number }) => void;
+  }) => {
+    useEffect(() => {
+      onLoadSuccess({ numPages: 179 });
+    }, [onLoadSuccess]);
+    return <div>{children}</div>;
+  },
+  Page: ({ pageNumber }: { pageNumber: number }) => <div data-page-number={pageNumber} />,
+  pdfjs: { version: 'test' },
+}));
+
+describe('FileViewer PDF entry', () => {
+  it('mounts the first page without starting a render for every offscreen page', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          Object.defineProperty(target, 'offsetParent', {
+            configurable: true,
+            value: document.body,
+          });
+          this.callback(
+            [{ target, contentRect: new DOMRect(0, 0, 900, 800) } as ResizeObserverEntry],
+            this,
+          );
+        }
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    try {
+      const { container } = render(
+        <FileViewer
+          {...baseFile}
+          fileType="application/pdf"
+          name="example.pdf"
+          url="/example.pdf"
+        />,
+      );
+      await waitFor(() => expect(container.querySelector('[data-page-number="1"]')).toBeTruthy());
+      expect(container.querySelectorAll('[data-page-number]').length).toBeLessThan(6);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

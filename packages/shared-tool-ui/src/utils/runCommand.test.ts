@@ -63,6 +63,30 @@ describe('getRunCommandStdout', () => {
     ).toBe('notice\nboom\n');
   });
 
+  it('drops pointers at empty saved logs from the body fallback', () => {
+    const body = [
+      'Command completed successfully.',
+      'Full stdout saved to: /tmp/sh-1/stdout.log (0 bytes)',
+      'Full stderr saved to: /tmp/sh-1/stderr.log (0 bytes)',
+    ].join('\n\n');
+    expect(getRunCommandStdout({ stderr: '', stdout: '' }, body)).toBe(
+      'Command completed successfully.',
+    );
+  });
+
+  it('keeps non-empty saved logs but not the stderr the card already shows', () => {
+    const stderr = '× The term host did not start.\n';
+    const body = [
+      'Command failed with exit code 1',
+      'Full stdout saved to: /tmp/sh-1/stdout.log (0 bytes)',
+      'Full stderr saved to: /tmp/sh-1/stderr.log (83 bytes)',
+      `Stderr:\n${stderr}`,
+    ].join('\n\n');
+    expect(getRunCommandStdout({ stderr, stdout: '' }, body)).toBe(
+      'Command failed with exit code 1\n\nFull stderr saved to: /tmp/sh-1/stderr.log (83 bytes)',
+    );
+  });
+
   it('falls back to the message body when state has no output at all', () => {
     expect(getRunCommandStdout({ stdout: '' }, 'Command failed with exit code 1')).toBe(
       'Command failed with exit code 1',
