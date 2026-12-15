@@ -488,7 +488,7 @@ describe('generateObject streaming collection (Chat Completions)', () => {
     ]);
   });
 
-  it('should omit stream_options when excludeUsage is configured', async () => {
+  it('should stay non-streaming to preserve usage reporting when excludeUsage is configured', async () => {
     const NoUsageRuntime = createOpenAICompatibleRuntime({
       baseURL: 'https://api.test.com/v1',
       chatCompletion: { excludeUsage: true },
@@ -497,22 +497,33 @@ describe('generateObject streaming collection (Chat Completions)', () => {
     const instance = new NoUsageRuntime({ apiKey: 'test' });
     const createMock = vi
       .spyOn((instance as any).client.chat.completions, 'create')
-      .mockResolvedValue(
-        createMockStream([
-          { choices: [{ delta: { content: '{"title":"Ok","summary":"No usage"}' }, index: 0 }] },
-        ]) as any,
-      );
+      .mockResolvedValue({
+        choices: [{ message: { content: '{"title":"Ok","summary":"Preserved usage"}' } }],
+        usage: { completion_tokens: 15, prompt_tokens: 25, total_tokens: 40 },
+      } as any);
 
-    const result = await instance.generateObject({
-      ...generateObjectPayload,
-      model: 'gpt-4o',
-      responseApi: false,
-    });
+    const onUsage = vi.fn();
+    const result = await instance.generateObject(
+      {
+        ...generateObjectPayload,
+        model: 'mistral-large-latest',
+        responseApi: false,
+      },
+      { onUsage },
+    );
 
     const requestPayload = createMock.mock.calls[0][0] as any;
-    expect(requestPayload.stream).toBe(true);
+    expect(requestPayload.stream).toBeUndefined();
     expect(requestPayload.stream_options).toBeUndefined();
-    expect(result).toEqual({ summary: 'No usage', title: 'Ok' });
+    expect(result).toEqual({ summary: 'Preserved usage', title: 'Ok' });
+    expect(onUsage).toHaveBeenCalledTimes(1);
+    expect(onUsage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        totalInputTokens: 25,
+        totalOutputTokens: 15,
+        totalTokens: 40,
+      }),
+    );
   });
 
   it('should stay non-streaming for models in disableStreamModels', async () => {
@@ -676,5 +687,72 @@ describe('generateObject streaming collection (Chat Completions)', () => {
     expect(schemaRequest.stream_options).toEqual({ include_usage: true });
     expect(schemaRequest.extraChatOnlyField).toBeUndefined();
     expect(schemaResult).toEqual({ summary: 'Streamed', title: 'Ok' });
+  });
+
+  it('should separate sequential indexless tool_calls with distinct ids', async () => {
+    const instance = createInstance();
+    vi.spyOn((instance as any).client.chat.completions, 'create').mockResolvedValue(
+      createMockStream([
+        {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    function: { arguments: '{"city":"Paris"}', name: 'get_weather' },
+                    id: 'call_1',
+                    type: 'function',
+                  },
+                ],
+              },
+              index: 0,
+            },
+          ],
+        },
+        {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    function: { arguments: '{"tz":"CET"}', name: 'get_time' },
+                    id: 'call_2',
+                    type: 'function',
+                  },
+                ],
+              },
+              index: 0,
+            },
+          ],
+        },
+      ]) as any,
+    );
+
+    const result = await instance.generateObject({
+      messages: [{ content: 'Weather and time', role: 'user' as const }],
+      model: 'gpt-4o',
+      responseApi: false,
+      tools: [
+        {
+          function: {
+            name: 'get_weather',
+            parameters: { properties: { city: { type: 'string' } }, type: 'object' },
+          },
+          type: 'function',
+        },
+        {
+          function: {
+            name: 'get_time',
+            parameters: { properties: { tz: { type: 'string' } }, type: 'object' },
+          },
+          type: 'function',
+        },
+      ],
+    });
+
+    expect(result).toEqual([
+      { arguments: { city: 'Paris' }, name: 'get_weather' },
+      { arguments: { tz: 'CET' }, name: 'get_time' },
+    ]);
   });
 });

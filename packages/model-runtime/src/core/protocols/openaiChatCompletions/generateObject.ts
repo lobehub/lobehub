@@ -86,8 +86,12 @@ export const collectChatCompletionResponse = async (
     if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
       for (const [fallbackIndex, tc] of delta.tool_calls.entries()) {
         if (typeof tc.index === 'number' && tc.index < 0) continue;
-        const index = typeof tc.index === 'number' ? tc.index : fallbackIndex;
+        let index = typeof tc.index === 'number' ? tc.index : fallbackIndex;
         let entry = toolCallMap.get(index);
+        if (typeof tc.index !== 'number' && tc.id && entry?.id && entry.id !== tc.id) {
+          index = toolCallMap.size;
+          entry = undefined;
+        }
         if (!entry) {
           entry = {
             function: { arguments: '', name: '' },
@@ -171,6 +175,13 @@ const shouldStreamGenerateObject = (
   factory: Factory,
   requestPayload: ChatCompletionCreateParamsWithPromptCacheKey,
 ): boolean => {
+  // Providers with `excludeUsage` (e.g. Mistral, Cohere) reject `stream_options`,
+  // so streaming cannot request `include_usage` and would drop `onUsage` reporting
+  // compared to non-streaming responses. Keep them non-streaming.
+  if (factory.chatCompletion?.excludeUsage) {
+    return false;
+  }
+
   const { model } = requestPayload;
   const mappedModel = runtime.getMappedModelId(model);
   if (disableStreamModels.has(model) || disableStreamModels.has(mappedModel)) {
@@ -182,19 +193,22 @@ const shouldStreamGenerateObject = (
   // Straico globally, or GitHub/Azure for o1/o3 models) without forwarding
   // chat-only payload mutations into `generateObject`.
   if (factory.chatCompletion?.handlePayload) {
-    try {
-      const probe = factory.chatCompletion.handlePayload(
-        {
-          messages: [...requestPayload.messages] as any,
-          model,
-          stream: true,
-          ...(requestPayload.tools ? { tools: [...requestPayload.tools] as any } : {}),
-        },
-        runtime._options,
-      ) as { stream?: boolean | null } | undefined;
-      if (probe?.stream === false) return false;
-    } catch {
-      // Ignore chat-only handlePayload assumptions and fall back to streaming.
+    const candidateModels = mappedModel !== model ? [model, mappedModel] : [model];
+    for (const candidateModel of candidateModels) {
+      try {
+        const probe = factory.chatCompletion.handlePayload(
+          {
+            messages: [...requestPayload.messages] as any,
+            model: candidateModel,
+            stream: true,
+            ...(requestPayload.tools ? { tools: [...requestPayload.tools] as any } : {}),
+          },
+          runtime._options,
+        ) as { stream?: boolean | null } | undefined;
+        if (probe?.stream === false) return false;
+      } catch {
+        // Ignore chat-only handlePayload assumptions and fall back to streaming.
+      }
     }
   }
 
