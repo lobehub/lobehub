@@ -96,6 +96,8 @@ import {
 } from '@lobechat/heterogeneous-agents/workingDirectory';
 import type {
   CodexCollaborationMode,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
   HeterogeneousAgentModelCatalog,
   HeteroPermissionMode,
   ListHeterogeneousAgentModelsParams,
@@ -190,11 +192,6 @@ import {
   sendPromptWithAcpSession,
 } from './heterogeneousAgentSession';
 import { appendLoopbackNoProxy, buildInheritedSpawnEnv } from './heterogeneousAgentSpawnEnv';
-import {
-  steerAgentSession,
-  type SteerSessionParams,
-  type SteerSessionResult,
-} from './heterogeneousAgentSteer';
 import { redactPromptArgs } from './redactPromptArgs';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
@@ -1281,7 +1278,7 @@ export default class HeterogeneousAgentCtr {
 
   // ─── File cache ───
 
-  private get fileCacheDir(): string {
+  get fileCacheDir(): string {
     return path.join(this.app.appStoragePath, FILE_CACHE_DIR);
   }
 
@@ -1840,7 +1837,6 @@ export default class HeterogeneousAgentCtr {
     return {
       ...this.codexAppServerHost(),
       buildSessionSpawnEnv: (session) => this.buildSessionSpawnEnv(session),
-      uploadImage: this.uploadResultImage,
     };
   }
 
@@ -1868,6 +1864,7 @@ export default class HeterogeneousAgentCtr {
       recordInflightRun: this.recordInflightRun.bind(this),
       resolveSessionCommand: this.resolveSessionCommand.bind(this),
       setupAcpInterventionForOp: this.setupAcpInterventionForOp.bind(this),
+      uploadImage: this.uploadResultImage,
       writeCliTraceFile: this.writeCliTraceFile.bind(this),
       writeCliTraceJson: this.writeCliTraceJson.bind(this),
     };
@@ -2938,11 +2935,6 @@ export default class HeterogeneousAgentCtr {
    * Throws:
    * - When a CLI process remains active after the bounded SIGKILL escalation.
    */
-  /** Deliver a message into the session's running turn (Follow-up behavior: Steer). */
-  steerSession(params: SteerSessionParams): Promise<SteerSessionResult> {
-    return steerAgentSession(this.sessions.get(params.sessionId), params, this.fileCacheDir);
-  }
-
   async cancelSession(params: CancelSessionParams): Promise<void> {
     const session = this.sessions.get(params.sessionId);
     if (!session) return;
@@ -3003,6 +2995,10 @@ export default class HeterogeneousAgentCtr {
    * Resolves once CC accepted the request; its `stopped` report, the proof,
    * reaches the renderer through the run's own stream.
    */
+  getSession(sessionId: string) {
+    return this.sessions.get(sessionId);
+  }
+
   async stopBackgroundTask({ sessionId, taskId }: StopBackgroundTaskParams): Promise<void> {
     await stopSessionBackgroundTask(this.sessions.get(sessionId), taskId);
   }
@@ -3216,6 +3212,8 @@ export default class HeterogeneousAgentCtr {
     assistantMessageId?: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    builtinTools?: HeteroBuiltinTools;
+    callerTools?: HeteroCallerTool[];
     cwd?: string;
     denyToolPermissions?: boolean; // documented on `AgentRunRequestMessage`
     /** Image attachments (signed URLs) appended as image content blocks. */
@@ -3228,6 +3226,7 @@ export default class HeterogeneousAgentCtr {
     prompt: string;
     resumeFallbackSystemContext?: string;
     resumeSessionId?: string;
+    runtimePrompt?: 'none';
     serverUrl: string;
     systemContext?: string;
     /** See `AgentRunRequestMessage.systemPrompt`. */
@@ -3294,6 +3293,8 @@ export default class HeterogeneousAgentCtr {
     ];
 
     const stdinPayload = buildHeteroExecStdinPayload({
+      builtinTools: params.builtinTools,
+      callerTools: params.callerTools,
       collaborationMode: params.collaborationMode,
       denyToolPermissions: params.denyToolPermissions,
       imageList,
@@ -3301,6 +3302,7 @@ export default class HeterogeneousAgentCtr {
       permissionMode: params.permissionMode,
       prompt,
       resumeFallbackSystemContext,
+      runtimePrompt: params.runtimePrompt,
       systemContext,
       systemPrompt: params.systemPrompt,
     });

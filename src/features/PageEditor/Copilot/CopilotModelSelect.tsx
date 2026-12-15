@@ -1,4 +1,6 @@
-import { ActionIcon, Center, createStaticStyles, Flexbox, Tooltip } from '@lobehub/ui';
+import { ActionIcon, Center, Flexbox, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon, Settings2Icon } from 'lucide-react';
 import { memo, useState } from 'react';
 
@@ -12,31 +14,25 @@ import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 
 import { useCopilotModel } from './useCopilotModel';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  chevron: css`
-    color: ${cssVar.colorTextQuaternary};
-  `,
-  name: css`
-    overflow: hidden;
-
-    max-width: 120px;
-
-    font-size: 12px;
-    line-height: 1.3;
-    color: ${cssVar.colorTextSecondary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  trigger: css`
-    cursor: pointer;
-    border-radius: 6px;
-    font-size: 12px;
-
-    :hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-}));
+const styles = stylex.create({
+  chevron: { color: cssVar.colorTextQuaternary },
+  name: {
+    overflow: 'hidden',
+    maxWidth: '120px',
+    fontSize: '12px',
+    lineHeight: 1.3,
+    color: cssVar.colorTextSecondary,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  trigger: {
+    cursor: 'pointer',
+    borderRadius: '6px',
+    fontSize: '12px',
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: 'none',
+  },
+});
 
 const CopilotModelSelect = memo(() => {
   const { allowed: canEdit } = usePermission('edit_own_content');
@@ -67,14 +63,14 @@ const CopilotModelSelect = memo(() => {
   const trigger = (
     <Center
       horizontal
-      className={styles.trigger}
+      className={stylex.props(styles.trigger).className}
       height={28}
       paddingInline={6}
       style={canSelectModel ? undefined : { cursor: 'not-allowed', opacity: 0.5 }}
     >
       <Flexbox horizontal align={'center'} gap={2}>
-        <span className={styles.name}>{displayName}</span>
-        <ChevronDownIcon className={styles.chevron} size="1em" />
+        <span {...stylex.props(styles.name)}>{displayName}</span>
+        <ChevronDownIcon {...stylex.props(styles.chevron)} size="1em" />
       </Flexbox>
     </Center>
   );

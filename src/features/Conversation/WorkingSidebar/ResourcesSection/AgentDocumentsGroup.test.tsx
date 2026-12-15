@@ -39,6 +39,7 @@ const ownedSkills = vi.hoisted(() => ({
     | undefined,
   revalidate: vi.fn(),
 }));
+const deleteOwnedSkillMock = vi.hoisted(() => vi.fn());
 const openOwnedSkillModalMock = vi.hoisted(() => vi.fn());
 const openPromoteModalMock = vi.hoisted(() => vi.fn());
 const userSkillInventory = vi.hoisted(() => ({
@@ -76,6 +77,7 @@ vi.mock('@/store/agentDocument', () => ({
 
 vi.mock('@/store/agentOwnedSkill', () => ({
   agentOwnedSkillActions: {
+    deleteSkill: deleteOwnedSkillMock,
     useFetchSkillList: () => ({ error: ownedSkills.error, revalidate: ownedSkills.revalidate }),
   },
   agentOwnedSkillSelectors: { getSkillList: () => () => ownedSkills.list },
@@ -434,7 +436,7 @@ describe('AgentDocumentsGroup', () => {
     );
   });
 
-  it('offers promotion from the right-click menu only to managers', () => {
+  it('offers promotion and deletion from the right-click menu only to managers', async () => {
     documentListMock.mockReturnValue(singleFileListState());
     ownedSkills.list = [ownedSkill];
     const { unmount } = render(<AgentDocumentsGroup />);
@@ -444,7 +446,10 @@ describe('AgentDocumentsGroup', () => {
       key: string;
       onClick: () => void;
     }[];
-    expect(items.map((item) => item.key)).toEqual(['details', 'promote']);
+    expect(items.map((item) => item.key)).toEqual(['details', 'promote', undefined, 'delete']);
+    items[3].onClick();
+    await modalConfirm.mock.calls.at(-1)![0].onOk();
+    expect(deleteOwnedSkillMock).toHaveBeenCalledWith({ agentId: 'agent-1', skillId: 'owned-1' });
     items[1].onClick();
     expect(openPromoteModalMock).toHaveBeenCalledWith(
       expect.objectContaining({ agentId: 'agent-1', name: 'weekly-report', skillId: 'owned-1' }),
@@ -458,7 +463,7 @@ describe('AgentDocumentsGroup', () => {
     unmount();
 
     // A member who can edit the shared agent but neither created it nor owns
-    // the workspace: the server would refuse the promote, so it is not offered.
+    // the workspace: the server would refuse promote and delete, so neither is offered.
     userSkillInventory.canManageAgent = false;
     render(<AgentDocumentsGroup />);
     fireEvent.contextMenu(screen.getByText('weekly-report'));

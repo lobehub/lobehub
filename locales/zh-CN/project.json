@@ -643,6 +643,8 @@
   "sidebar.librariesEmpty": "还没有关联知识库",
   "sidebar.newConversation": "新话题",
   "sidebar.reorderError": "项目排序保存失败，请重试",
+  "sidebar.showLess": "收起",
+  "sidebar.showMore": "展开其余 {{count}} 个",
   "sidebar.sort.createdAt": "最近创建",
   "sidebar.sort.manual": "自定义排序",
   "sidebar.sort.title": "项目排序",

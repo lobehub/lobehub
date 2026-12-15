@@ -1,0 +1,97 @@
+---
+title: 在 Codex CLI 中使用编程套餐
+description: 通过 OpenAI Responses API 将本地 Codex CLI 接入 LobeHub 编程套餐 API Key。
+tags:
+  - LobeHub
+  - 编程套餐
+  - Codex
+  - Codex CLI
+  - API Key
+---
+
+# 在 Codex CLI 中使用编程套餐
+
+将本地 **OpenAI Codex CLI** 接入 LobeHub 编程套餐后，请求会通过 OpenAI Responses API（`POST /v1/responses`）转发，并消耗套餐中的 **Codex** 5 小时与 7 天额度，与云端 Agent 共用额度池。
+
+## 前置准备
+
+1. 拥有生效中的 LobeHub 编程套餐，并在**设置 → 订阅与账单 → 编程套餐 → 我的套餐 → [套餐] → API 接入**中创建了一把 API Key（`lhcp_...`）。详见[统一 API Key 接入](/zh/docs/usage/agent/coding-plans/api-key)。
+2. 本地已安装 **Codex CLI**：
+
+```bash
+npm install -g @openai/codex
+```
+
+## 第 1 步：配置 `~/.codex/config.toml`
+
+新建或编辑**用户级** Codex 配置文件：
+
+- **macOS / Linux / WSL**：`~/.codex/config.toml`
+- **Windows**：`%USERPROFILE%\.codex\config.toml`
+
+添加 `lobehub` 自定义服务商：
+
+```toml
+model_provider = "lobehub"
+
+[model_providers.lobehub]
+name = "LobeHub Coding Plan"
+base_url = "https://api.lobehub.com/coding/v1"
+env_key = "LOBEHUB_CODING_PLAN_KEY"
+wire_api = "responses"
+```
+
+<Callout type={'warning'}>
+  - **`base_url` 必须包含 `/v1`**：Codex 会直接拼接 `/responses`，最终请求 `https://api.lobehub.com/coding/v1/responses`。
+  - **必须设置 `wire_api = "responses"`**：编程套餐代理仅对 Codex 转发 `/v1/responses`，不支持旧版 Chat Completions 接口。
+  - **必须写在用户级配置文件**：出于安全原因，Codex 仅读取 `~/.codex/config.toml` 中的自定义 `model_providers`，项目目录下的 `.codex/config.toml` 会忽略服务商覆写。
+</Callout>
+
+## 第 2 步：配置 API Key 环境变量
+
+`config.toml` 中的 `env_key` 填写的是环境变量名，请勿将明文密钥直接写入 TOML 文件。
+
+<Tabs items={['macOS / Linux 环境变量', 'Windows PowerShell']}>
+  <Tab>
+    将环境变量添加到 `~/.zshrc`（若使用 Bash 请改为 `~/.bashrc`）：
+
+    ```bash
+    export LOBEHUB_CODING_PLAN_KEY="lhcp_你的_api_key"
+    ```
+
+    使配置立即生效：
+
+    ```bash
+    source ~/.zshrc
+    ```
+  </Tab>
+
+  <Tab>
+    在 PowerShell 中写入持久化用户环境变量：
+
+    ```powershell
+    [System.Environment]::SetEnvironmentVariable("LOBEHUB_CODING_PLAN_KEY", "lhcp_你的_api_key", "User")
+    ```
+
+    请重新打开一个**新的** PowerShell 窗口使变量生效。如需临时测试，可执行 `$env:LOBEHUB_CODING_PLAN_KEY = "lhcp_你的_api_key"`。
+  </Tab>
+</Tabs>
+
+## 第 3 步：启动与验证
+
+在代码仓库目录中运行：
+
+```bash
+codex
+```
+
+发送一条测试指令（例如「列出当前目录的文件」）。正常返回结果后，可在**设置 → 编程套餐 → 我的套餐 → [套餐] → API 接入**中看到该 Key 的**上次使用时间**已更新。
+
+你也可以在 `~/.codex/config.toml` 顶层指定默认模型（例如 `model = "gpt-5.3-codex"`），或在启动时通过 `-m <模型名>` 指定。
+
+## 常见问题排查
+
+- **提示找不到环境变量**：在终端执行 `echo $LOBEHUB_CODING_PLAN_KEY`（PowerShell 为 `$env:LOBEHUB_CODING_PLAN_KEY`），确认输出你的 `lhcp_...` 密钥，且名称与 `config.toml` 中的 `env_key` 完全一致。
+- **`404 CODING_PLAN_ENDPOINT_NOT_FOUND`**：检查 `base_url` 是否为 `https://api.lobehub.com/coding/v1`（带有 `/v1`）且 `wire_api = "responses"`。
+- **`401 CODING_PLAN_INVALID_KEY` 或 `CODING_PLAN_KEY_DISABLED`**：确认密钥在**API 接入**页中存在且处于启用状态。
+- **`429 CODING_PLAN_QUOTA_EXCEEDED`**：套餐的 Codex 5 小时或 7 天额度已用完，可在**用量**页查看重置时间（此时 Claude Code 额度不受影响）。

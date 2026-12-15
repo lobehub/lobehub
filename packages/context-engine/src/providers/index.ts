@@ -39,7 +39,10 @@ export { ModelInfoProvider } from './ModelInfoProvider';
 export { PlanInjector } from './PlanInjector';
 export { ProjectContextInjector } from './ProjectContextInjector';
 export { ProjectInstructionsInjector } from './ProjectInstructionsInjector';
-export { RuntimeAdditionalContextProvider } from './RuntimeAdditionalContextProvider';
+export {
+  renderRuntimeAdditionalContextFragment,
+  RuntimeAdditionalContextProvider,
+} from './RuntimeAdditionalContextProvider';
 export { SandboxChangesInjector } from './SandboxChangesInjector';
 export {
   formatSelectedSkills,

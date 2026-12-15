@@ -249,6 +249,59 @@ describe('sending into a new conversation', () => {
     expect(errorLogged()).toContain('would be ignored');
   });
 
+  describe('deployment-specific parameters', () => {
+    const request = () => client.aiAgent.execAgent.mutate.mock.calls[0][0];
+
+    it('sends each --ext key=value as an extension of the new conversation', async () => {
+      await run(
+        'topic',
+        'send',
+        '--new',
+        '-c',
+        'x',
+        '--ext',
+        'runAccount=plan-1',
+        '--ext',
+        'note=a=b',
+      );
+
+      // The value is everything after the first `=`.
+      expect(request().extensions).toEqual({ note: 'a=b', runAccount: 'plan-1' });
+    });
+
+    it('sends none without --ext', async () => {
+      await run('topic', 'send', '--new', '-c', 'x');
+
+      expect(request()).not.toHaveProperty('extensions');
+    });
+
+    it('rejects a malformed --ext before sending', async () => {
+      await expect(run('topic', 'send', '--new', '-c', 'x', '--ext', 'runAccount')).rejects.toThrow(
+        /key=value/,
+      );
+      await expect(run('topic', 'send', '--new', '-c', 'x', '--ext', '=plan-1')).rejects.toThrow(
+        /key=value/,
+      );
+
+      expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+    });
+
+    it('keeps --ext off an existing conversation', async () => {
+      await run('topic', 'send', 'tpc-target', '-c', 'x', '--ext', 'runAccount=plan-1');
+      await run('message', 'send', '--topic-id', 'tpc-target', '-c', 'x', '--ext', 'k=v');
+
+      expect(errorLogged()).toMatch(/--ext/);
+      expect(client.topic.getTopicDetail.query).not.toHaveBeenCalled();
+      expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+    });
+
+    it('passes --ext through lh message send', async () => {
+      await run('message', 'send', '-c', 'x', '--ext', 'runAccount=device');
+
+      expect(request().extensions).toEqual({ runAccount: 'device' });
+    });
+  });
+
   describe('a new git worktree', () => {
     const submitted = () => client.aiAgent.submitWorktreeTurn.mutate.mock.calls[0][0];
 
@@ -518,6 +571,25 @@ describe('sending into a new conversation', () => {
       expect(logged.join('\n')).toContain(
         "is asleep: this waits until it is woken ('lh device wake dev-cloud')",
       );
+    });
+
+    it('passes --ext to the worktree turn too', async () => {
+      await run(
+        'topic',
+        'send',
+        '--new',
+        '-c',
+        'x',
+        '--device',
+        'local',
+        '--cwd',
+        '/srv/app',
+        '--worktree',
+        '--ext',
+        'runAccount=plan-1',
+      );
+
+      expect(submitted().extensions).toEqual({ runAccount: 'plan-1' });
     });
 
     it('keeps --worktree and --base-branch off an existing conversation', async () => {

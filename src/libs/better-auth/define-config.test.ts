@@ -155,6 +155,8 @@ describe('defineConfig', () => {
     mocks.appEnv.APP_URL = 'https://example.com';
     mocks.authEnv.AUTH_SSO_PROVIDERS = '';
     mocks.authEnv.AUTH_TRUSTED_SSO_PROVIDERS = undefined;
+    mocks.authEnv.AUTH_DISABLE_EMAIL_PASSWORD = false;
+    mocks.authEnv.AUTH_ENABLE_MAGIC_LINK = false;
     process.env = { ...originalEnv, NODE_ENV: 'test' };
     delete process.env.HTTP_PROXY;
     delete process.env.http_proxy;
@@ -226,6 +228,37 @@ describe('defineConfig', () => {
         rpName: 'LobeHub',
       }),
     );
+  });
+
+  describe('email sign-in methods', () => {
+    const pluginIds = async () => {
+      const { defineConfig } = await import('./define-config');
+      defineConfig({ plugins: [] });
+      const [options] = mocks.betterAuth.mock.lastCall!;
+      return options.plugins.map((plugin: { id: string }) => plugin.id);
+    };
+
+    it('offers email OTP, and magic link when enabled, alongside email and password', async () => {
+      mocks.authEnv.AUTH_ENABLE_MAGIC_LINK = true;
+
+      expect(await pluginIds()).toEqual(expect.arrayContaining(['email-otp', 'magic-link']));
+    });
+
+    it('leaves magic link off unless enabled', async () => {
+      expect(await pluginIds()).not.toContain('magic-link');
+    });
+
+    it('turns off email OTP and magic link when only SSO sign-in is allowed', async () => {
+      mocks.authEnv.AUTH_DISABLE_EMAIL_PASSWORD = true;
+      mocks.authEnv.AUTH_ENABLE_MAGIC_LINK = true;
+
+      const ids = await pluginIds();
+
+      expect(ids).not.toContain('email-otp');
+      expect(ids).not.toContain('magic-link');
+      // Account-level rules still apply to SSO sign-ups
+      expect(ids).toContain('email-whitelist');
+    });
   });
 
   it('should revoke existing sessions after password reset by default', async () => {

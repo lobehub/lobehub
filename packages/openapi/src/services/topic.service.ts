@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { and, count, desc, eq, ilike, inArray, isNull, notInArray } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
 import { agentsToSessions, messages, topics, users } from '@/database/schemas';
@@ -12,6 +12,7 @@ import {
   topicViewRef,
 } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { assertCreatorTopicTargets } from '@/server/routers/lambda/_helpers/shareVisitorTargetGuard';
+import { TrashService } from '@/server/services/trash';
 
 import { BaseService } from '../common/base.service';
 import { processPaginationConditions } from '../helpers/pagination';
@@ -102,14 +103,17 @@ export class TopicService extends BaseService {
       // Build base list query
       const baseListQuery = this.db
         .select({
-          messageCount: count(messages.id),
+          // Counted per returned row. Joining and grouping messages counted those of every topic
+          // the account has before the page was cut.
+          messageCount: sql<number>`(${this.db
+            .select({ value: count() })
+            .from(messages)
+            .where(eq(messages.topicId, topics.id))})`.mapWith(Number),
           topic: topics,
           user: users,
         })
         .from(topics)
-        .leftJoin(messages, eq(topics.id, messages.topicId))
         .innerJoin(users, eq(topics.userId, users.id))
-        .groupBy(topics.id, users.id)
         .orderBy(desc(topics.favorite), desc(topics.createdAt))
         .where(whereExpr);
 
@@ -356,11 +360,22 @@ export class TopicService extends BaseService {
       if (permissionWhere) whereConditions.push(permissionWhere);
 
       const [existingTopic] = await this.db
-        .delete(topics)
+        .select({ id: topics.id })
+        .from(topics)
         .where(and(...whereConditions))
-        .returning();
+        .limit(1);
 
       if (!existingTopic) {
+        throw this.createNotFoundError('话题不存在');
+      }
+
+      // Recycle bin, as the app's own delete: the topic and its messages are
+      // stamped, not dropped, so the deletion shows up in `GET /trash` and can
+      // be restored. A topic already in the bin stamps nothing.
+      const trashed = await new TrashService(this.db, this.userId, this.workspaceId).trashTopics([
+        topicId,
+      ]);
+      if (trashed.length === 0) {
         throw this.createNotFoundError('话题不存在');
       }
 

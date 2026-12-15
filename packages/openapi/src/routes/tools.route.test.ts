@@ -393,6 +393,7 @@ describe('GET /mcp-servers/{id}/tools | resources | prompts', () => {
     ]);
     expect(mcp.listRawTools).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'http', url: 'https://docs.example.com/mcp' }),
+      { owner: { userId: OWNER, workspaceId: null } },
     );
 
     const resources = (

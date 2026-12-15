@@ -322,6 +322,8 @@ export type WorkVersionPreview = Pick<
 export interface TaskWorkListItem extends WorkListBaseItem {
   resourceType: 'task';
   task: {
+    /** Live only: null once the task row is gone. Set when the task runs on a schedule or heartbeat. */
+    automationMode: string | null;
     /** Short reference (`TASK-1`), live-coalesced like the other fields; card display + open target. */
     identifier: string | null;
     /**

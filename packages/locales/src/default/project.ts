@@ -349,6 +349,8 @@ export default {
   'sidebar.coordinatorTag': 'Lead',
   'sidebar.librariesEmpty': 'No knowledge bases are connected yet',
   'sidebar.newConversation': 'New topic',
+  'sidebar.showLess': 'Show less',
+  'sidebar.showMore': 'Show {{count}} more',
   'sidebar.title': 'Projects',
   'sidebar.untitledConversation': 'Untitled topic',
   'review.members.workspaceOnly': 'Project members are available only in a workspace.',

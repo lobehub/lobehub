@@ -500,8 +500,16 @@ export class AgentInboxModel {
     limit?: number;
     /** Only items received at or after this instant. */
     receivedAfter?: Date;
+    /** Only items received strictly before this instant (the upper bound of a search window). */
+    receivedBefore?: Date;
     threadKey?: string;
     unreadOnly?: boolean;
+    /** Case-insensitive substring of the sender. */
+    fromContains?: string;
+    /** Case-insensitive substring of the subject line. */
+    subjectContains?: string;
+    /** Case-insensitive substring of the subject, the sender or the stored preview. */
+    queryContains?: string;
   }): Promise<AgentInboxEntry[]> => {
     const conditions = [this.ownership()];
     if (params?.before) {
@@ -518,7 +526,24 @@ export class AgentInboxModel {
     if (params?.threadKey) conditions.push(eq(agentInboxMessages.threadKey, params.threadKey));
     if (params?.receivedAfter)
       conditions.push(gte(agentInboxMessages.receivedAt, params.receivedAfter));
+    if (params?.receivedBefore)
+      conditions.push(lt(agentInboxMessages.receivedAt, params.receivedBefore));
     if (params?.unreadOnly) conditions.push(isNull(agentInboxMessages.readAt));
+    // Search runs over what the inbox itself stores (sender, subject, preview).
+    // The body lives in the source record; pulling it into every candidate row
+    // would make one broad query read the whole mailbox.
+    if (params?.fromContains)
+      conditions.push(ilike(agentInboxMessages.sender, `%${params.fromContains}%`));
+    if (params?.subjectContains)
+      conditions.push(ilike(agentInboxMessages.title, `%${params.subjectContains}%`));
+    if (params?.queryContains)
+      conditions.push(
+        or(
+          ilike(agentInboxMessages.title, `%${params.queryContains}%`),
+          ilike(agentInboxMessages.sender, `%${params.queryContains}%`),
+          ilike(agentInboxMessages.preview, `%${params.queryContains}%`),
+        )!,
+      );
 
     return this.selectEntries()
       .where(and(...conditions))
@@ -564,7 +589,24 @@ export class AgentInboxModel {
     if (params?.threadKey) conditions.push(eq(agentInboxMessages.threadKey, params.threadKey));
     if (params?.receivedAfter)
       conditions.push(gte(agentInboxMessages.receivedAt, params.receivedAfter));
+    if (params?.receivedBefore)
+      conditions.push(lt(agentInboxMessages.receivedAt, params.receivedBefore));
     if (params?.unreadOnly) conditions.push(isNull(agentInboxMessages.readAt));
+    // Search runs over what the inbox itself stores (sender, subject, preview).
+    // The body lives in the source record; pulling it into every candidate row
+    // would make one broad query read the whole mailbox.
+    if (params?.fromContains)
+      conditions.push(ilike(agentInboxMessages.sender, `%${params.fromContains}%`));
+    if (params?.subjectContains)
+      conditions.push(ilike(agentInboxMessages.title, `%${params.subjectContains}%`));
+    if (params?.queryContains)
+      conditions.push(
+        or(
+          ilike(agentInboxMessages.title, `%${params.queryContains}%`),
+          ilike(agentInboxMessages.sender, `%${params.queryContains}%`),
+          ilike(agentInboxMessages.preview, `%${params.queryContains}%`),
+        )!,
+      );
 
     return this.db
       .select(summaryColumns)

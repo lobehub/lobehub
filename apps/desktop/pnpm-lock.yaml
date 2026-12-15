@@ -757,11 +757,11 @@ importers:
         specifier: ^1.7.1
         version: 1.7.1(@lobehub/charts@6.3.1(@lobehub/ui@6.0.4)(@types/react@19.3.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(@lobehub/ui@6.0.4)(lucide-react@1.80.0(@types/react@19.3.0)(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@lobehub/market-sdk':
-        specifier: 0.46.0
-        version: 0.46.0(supports-color@9.4.0)(zod@4.6.5)
+        specifier: 0.49.1
+        version: 0.49.1(supports-color@9.4.0)(zod@4.6.5)
       '@lobehub/market-types':
-        specifier: ^1.19.0
-        version: 1.22.0
+        specifier: ^1.24.0
+        version: 1.25.0
       '@lobehub/ui':
         specifier: ^6.0.4
         version: 6.0.4(@lobehub/fluent-emoji@5.0.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(@lobehub/icons@6.0.0)(@shikijs/themes@4.5.0)(@types/mdast@4.0.4)(@types/react@19.3.0)(date-fns@4.4.0)(micromark-util-types@2.0.3)(micromark@4.0.3(supports-color@9.4.0))(motion@14.2.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(supports-color@9.4.0)
@@ -2418,13 +2418,16 @@ packages:
       react: 19.2.7
       react-dom: 19.2.7
 
-  '@lobehub/market-sdk@0.46.0':
-    resolution: {integrity: sha512-N2TFEUJLQ8GZwFaRimoTU6rPZEgMz3Qk9765e+2YrODv+H5qAGEXavTz1EnQww9FrrdpgzzhUhGmwxksh6wOxQ==}
+  '@lobehub/market-sdk@0.49.1':
+    resolution: {integrity: sha512-EXJB7ZFKJnqX7xGh98rYEjyVoYeZIOLc8StodkSE9J77SnxJiotzBMgnjKP7pYaCqwiuT5cwc+f8Bim3PWz7hg==}
     peerDependencies:
       zod: ^3.24.4
 
-  '@lobehub/market-types@1.22.0':
-    resolution: {integrity: sha512-QAgcPaXgaelqPtiplYuV2aJO0JJ0N6NFICXrM0oUI+IPfFpYlTi4UUARzKCprLGnDg4rQvGHVrdiKEzOTaYYpw==}
+  '@lobehub/market-types@1.24.0':
+    resolution: {integrity: sha512-ze827gu040Ry7UvWeLEJC5vyV99MijvYJNHYgCirrRYwb1dZg3ZUaikTYQkk8Bd/OawCD4oRhjsgGPjPqdQjPw==}
+
+  '@lobehub/market-types@1.25.0':
+    resolution: {integrity: sha512-ir4RSLjr4G6fOYsLBIh/lkkvy2poOurJnZvZ+FMKphvSfUV5JXfjEQypSQodggOJVMPDnCK+dB/3tWZrdBQKUA==}
 
   '@lobehub/streamdown@1.4.0':
     resolution: {integrity: sha512-kkqq2nqwcqz+rV/eUPQ7vY1TQWHWZE3kQt1MsSLtNFLNXMoKYPiF+cdahP97uunWKtf2dB48q/nkSWaZzEKRSw==}
@@ -10242,9 +10245,9 @@ snapshots:
       react: 19.2.7
       react-dom: 19.2.7(react@19.2.7)
 
-  '@lobehub/market-sdk@0.46.0(supports-color@9.4.0)(zod@4.6.5)':
+  '@lobehub/market-sdk@0.49.1(supports-color@9.4.0)(zod@4.6.5)':
     dependencies:
-      '@lobehub/market-types': 1.22.0
+      '@lobehub/market-types': 1.24.0
       '@opentelemetry/api': 1.9.1
       debug: 4.4.3(supports-color@9.4.0)
       jose: 6.2.12
@@ -10253,7 +10256,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@lobehub/market-types@1.22.0':
+  '@lobehub/market-types@1.24.0':
+    dependencies:
+      zod: 3.25.76
+
+  '@lobehub/market-types@1.25.0':
     dependencies:
       zod: 3.25.76
 

@@ -1,11 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm';
 
-import {
-  userMemories,
-  userMemoriesContexts,
-  userMemoriesExperiences,
-  userMemoriesPreferences,
-} from '../../../schemas';
+import { userMemories, userMemoriesContexts, userMemoriesPreferences } from '../../../schemas';
 import type { UserMemoryModelContext } from './context';
 
 export const removeContextEntry = async (
@@ -36,31 +31,6 @@ export const removeContextEntry = async (
         .delete(userMemories)
         .where(and(inArray(userMemories.id, memoryIds), ctx.memoryWhere(userMemories)));
     }
-
-    return true;
-  });
-};
-
-export const removeExperienceEntry = async (
-  ctx: UserMemoryModelContext,
-  experienceId: string,
-): Promise<boolean> => {
-  return ctx.db.transaction(async (tx) => {
-    const experience = await tx.query.userMemoriesExperiences.findFirst({
-      where: and(
-        eq(userMemoriesExperiences.id, experienceId),
-        ctx.memoryWhere(userMemoriesExperiences),
-      ),
-    });
-
-    if (!experience || !experience.userMemoryId) {
-      return false;
-    }
-
-    // Delete the base user memory (cascade will handle the experience)
-    await tx
-      .delete(userMemories)
-      .where(and(eq(userMemories.id, experience.userMemoryId), ctx.memoryWhere(userMemories)));
 
     return true;
   });

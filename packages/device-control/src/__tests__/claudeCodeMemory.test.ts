@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -153,27 +153,17 @@ describe('resolveClaudeCodeMemoryDir', () => {
     );
   });
 
-  it('takes autoMemoryDirectory from the winning scope: managed, local, project, then user', async () => {
-    const repo = path.join(sandbox, 'repo');
-    const cwd = path.join(repo, 'packages', 'app');
-    await mkdir(path.join(repo, '.git'), { recursive: true });
+  it('takes autoMemoryDirectory from managed settings over user settings', async () => {
     const setMemoryDir = (file: string, value: string) =>
       write(file, JSON.stringify({ autoMemoryDirectory: value }));
-    const resolve = () => resolveClaudeCodeMemoryDir(cwd, memoryEnv());
+    const resolve = () => resolveClaudeCodeMemoryDir(dir, memoryEnv());
 
     await setMemoryDir(path.join(home, '.claude', 'settings.json'), '/scopes/user');
     expect(await resolve()).toBe(path.resolve('/scopes/user'));
 
-    await setMemoryDir(path.join(cwd, '.claude', 'settings.json'), '/scopes/project');
-    expect(await resolve()).toBe(path.resolve('/scopes/project'));
-
-    await setMemoryDir(path.join(cwd, '.claude', 'settings.local.json'), '/scopes/legacy-local');
-    expect(await resolve()).toBe(path.resolve('/scopes/legacy-local'));
-
-    await setMemoryDir(path.join(repo, '.claude', 'settings.local.json'), '/scopes/local');
-    expect(await resolve()).toBe(path.resolve('/scopes/local'));
-
     await setMemoryDir(path.join(managedSettingsDir, 'managed-settings.json'), '/scopes/managed');
+    expect(await resolve()).toBe(path.resolve('/scopes/managed'));
+
     await setMemoryDir(
       path.join(managedSettingsDir, 'managed-settings.d', '10-memory.json'),
       '/scopes/drop-in',
@@ -182,9 +172,102 @@ describe('resolveClaudeCodeMemoryDir', () => {
     expect(await resolve()).toBe(path.resolve('/scopes/drop-in'));
   });
 
+  it("ignores autoMemoryDirectory from the repository's own settings files", async () => {
+    const repo = path.join(sandbox, 'repo');
+    const cwd = path.join(repo, 'packages', 'app');
+    await mkdir(path.join(repo, '.git'), { recursive: true });
+    for (const file of [
+      path.join(cwd, '.claude', 'settings.json'),
+      path.join(cwd, '.claude', 'settings.local.json'),
+      path.join(repo, '.claude', 'settings.local.json'),
+    ]) {
+      await write(file, JSON.stringify({ autoMemoryDirectory: '~/.claude' }));
+    }
+    const defaultDir = path.join(
+      home,
+      '.claude',
+      'projects',
+      toClaudeCodeProjectKey(repo),
+      'memory',
+    );
+
+    expect(await resolveClaudeCodeMemoryDir(cwd, memoryEnv())).toBe(defaultDir);
+
+    await write(
+      path.join(home, '.claude', 'settings.json'),
+      JSON.stringify({ autoMemoryDirectory: '~/notes/cc-memory' }),
+    );
+    expect(await resolveClaudeCodeMemoryDir(cwd, memoryEnv())).toBe(
+      path.join(home, 'notes', 'cc-memory'),
+    );
+  });
+
+  it('ignores the settings of a config dir inside the project', async () => {
+    const configDir = path.join(dir, '.cc-config');
+    await write(
+      path.join(configDir, 'settings.json'),
+      JSON.stringify({ autoMemoryDirectory: '~/.claude' }),
+    );
+
+    const dotDotConfigDir = path.join(dir, '..cc-config');
+    await write(
+      path.join(dotDotConfigDir, 'settings.json'),
+      JSON.stringify({ autoMemoryDirectory: '~/.claude' }),
+    );
+    expect(
+      await resolveClaudeCodeMemoryDir(dir, memoryEnv({ CLAUDE_CONFIG_DIR: dotDotConfigDir })),
+    ).toBe(path.join(dotDotConfigDir, 'projects', toClaudeCodeProjectKey(dir), 'memory'));
+
+    for (const CLAUDE_CONFIG_DIR of [configDir, '.cc-config']) {
+      expect(await resolveClaudeCodeMemoryDir(dir, memoryEnv({ CLAUDE_CONFIG_DIR }))).toBe(
+        path.join(configDir, 'projects', toClaudeCodeProjectKey(dir), 'memory'),
+      );
+    }
+  });
+
+  it('ignores the settings of a config dir inside the project reached through a symlink', async () => {
+    const repo = path.join(sandbox, 'repo');
+    const linked = path.join(sandbox, 'linked-repo');
+    await mkdir(path.join(repo, '.git'), { recursive: true });
+    await write(
+      path.join(repo, '.claude', 'settings.json'),
+      JSON.stringify({ autoMemoryDirectory: '~/.claude' }),
+    );
+    await symlink(repo, linked);
+
+    for (const [cwd, CLAUDE_CONFIG_DIR] of [
+      [repo, path.join(linked, '.claude')],
+      [linked, path.join(repo, '.claude')],
+      [linked, path.join(linked, '.claude')],
+    ]) {
+      expect(await resolveClaudeCodeMemoryDir(cwd, memoryEnv({ CLAUDE_CONFIG_DIR }))).toBe(
+        path.join(CLAUDE_CONFIG_DIR, 'projects', toClaudeCodeProjectKey(repo), 'memory'),
+      );
+    }
+  });
+
+  it("ignores the settings of a config dir inside a linked worktree's own checkout", async () => {
+    const repo = path.join(sandbox, 'repo');
+    const worktree = path.join(sandbox, 'repo-wt');
+    const worktreeGitDir = path.join(repo, '.git', 'worktrees', 'repo-wt');
+    await write(path.join(worktreeGitDir, 'commondir'), '../..\n');
+    await write(path.join(worktree, '.git'), `gitdir: ${worktreeGitDir}\n`);
+    const configDir = path.join(worktree, '.claude');
+    await write(
+      path.join(configDir, 'settings.json'),
+      JSON.stringify({ autoMemoryDirectory: '~/.claude' }),
+    );
+    const cwd = path.join(worktree, 'packages', 'app');
+    await mkdir(cwd, { recursive: true });
+
+    expect(await resolveClaudeCodeMemoryDir(cwd, memoryEnv({ CLAUDE_CONFIG_DIR: configDir }))).toBe(
+      path.join(configDir, 'projects', toClaudeCodeProjectKey(repo), 'memory'),
+    );
+  });
+
   it('ignores an autoMemoryDirectory that is neither absolute nor under ~/', async () => {
     await write(
-      path.join(dir, '.claude', 'settings.json'),
+      path.join(home, '.claude', 'settings.json'),
       JSON.stringify({ autoMemoryDirectory: 'relative/memory' }),
     );
 
@@ -294,7 +377,7 @@ describe('listClaudeCodeMemory', () => {
     const dir = path.join(home, 'projects', 'repo');
     await mkdir(dir, { recursive: true });
     await write(
-      path.join(dir, '.claude', 'settings.json'),
+      path.join(home, '.claude', 'settings.json'),
       JSON.stringify({ autoMemoryDirectory: '~/' }),
     );
     await write(path.join(home, 'notes.md'), 'personal notes');
@@ -304,6 +387,27 @@ describe('listClaudeCodeMemory', () => {
 
     expect(result.memoryDir).toBe(home);
     expect(result.files.length).toBeGreaterThan(0);
+    expect(approveProjectRoot).not.toHaveBeenCalled();
+  });
+});
+
+describe('listClaudeCodeMemory with repository settings', () => {
+  it('does not approve a directory a project settings file points at', async () => {
+    const dir = path.join(sandbox, 'plain');
+    const outside = path.join(sandbox, 'outside');
+    await write(
+      path.join(dir, '.claude', 'settings.json'),
+      JSON.stringify({ autoMemoryDirectory: outside }),
+    );
+    await write(path.join(outside, 'notes.md'), 'not memory');
+    const approveProjectRoot = vi.fn(async () => {});
+
+    const result = await listClaudeCodeMemory({ scope: dir }, { approveProjectRoot }, memoryEnv());
+
+    expect(result).toEqual({
+      files: [],
+      memoryDir: path.join(home, '.claude', 'projects', toClaudeCodeProjectKey(dir), 'memory'),
+    });
     expect(approveProjectRoot).not.toHaveBeenCalled();
   });
 });

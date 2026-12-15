@@ -35,6 +35,9 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   disableContextCaching?: boolean;
 
+  /** Vault keys opted out for this agent. Existing and new credentials default to enabled. */
+  disabledCredentialKeys?: string[];
+
   /**
    * Whether to enable adaptive thinking (Claude Opus 4.6)
    */
@@ -224,6 +227,7 @@ export const SelfIterationChatConfigSchema = z.object({
 export const AgentChatConfigSchema = z
   .object({
     disableContextCaching: z.boolean().optional(),
+    disabledCredentialKeys: z.array(z.string()).optional(),
     enableAdaptiveThinking: z.boolean().optional(),
     enableAgentMode: z.boolean().optional(),
     toolMode: z.enum(['agent', 'chat', 'custom']).optional(),

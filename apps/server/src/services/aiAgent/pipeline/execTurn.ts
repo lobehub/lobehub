@@ -3,7 +3,12 @@ import { getLegacyDisabledBuiltinToolIds } from '@lobechat/builtin-tools';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getLegacyDisabledBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import { buildSentAt } from '@lobechat/prompts';
-import type { AgentSenderMetadata, ExecAgentResult, UserInterventionConfig } from '@lobechat/types';
+import type {
+  AgentSenderMetadata,
+  ExecAgentResult,
+  UIChatMessage,
+  UserInterventionConfig,
+} from '@lobechat/types';
 import {
   agentShareFileAccessScope,
   ordinaryFileAccessScope,
@@ -28,6 +33,7 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
+import { scheduleAgentSpaceMigration } from '@/server/services/agentSpace';
 import type { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
 import {
@@ -140,6 +146,7 @@ export const execAgentTurn = async (
     fileIds: attachedFileIds,
     files,
     functionTools,
+    builtinTools,
     hooks,
     instructions,
     chatConfigOverride,
@@ -329,6 +336,18 @@ export const execAgentTurn = async (
   // Applied to the resolved config before anything downstream (knowledge
   // flags, tools engine, context snapshot) reads it.
   if (requestedShareGate) applyShareGateToAgentConfig(agentConfig);
+
+  // Each run brings part of the agent's documents into its dedicated space, in
+  // the background (see `services/agentSpace`). A share visitor runs someone
+  // else's agent, so their runs leave its documents alone.
+  if (!requestedShareGate) {
+    scheduleAgentSpaceMigration({
+      agentId: resolvedAgentId,
+      db: deps.db,
+      userId: deps.userId,
+      workspaceId: deps.workspaceId,
+    });
+  }
 
   // Resolve `autoGrantAgentTools` against this run's Agent config before any
   // stage reads the share's grants.
@@ -628,6 +647,7 @@ export const execAgentTurn = async (
     provider,
     requestTriggerMetadata,
     runAttachments,
+    priorMessages,
     selfMessageIds,
     topicId,
   } = turn;
@@ -722,6 +742,9 @@ export const execAgentTurn = async (
         },
         runContext,
         {
+          builtinTools,
+          callerContexts: additionalContexts,
+          callerTools: functionTools,
           canManageAgent,
           effectiveRequestedDeviceId: turn.effectiveRequestedDeviceId,
           hasOrchestration,
@@ -747,6 +770,7 @@ export const execAgentTurn = async (
           requestTrigger: requestTriggerMetadata.trigger,
           requestedDeviceId: turn.requestedDeviceId,
           runAttachments,
+          runtimePrompt,
           selfMessageIds:
             params.reservedAssistantMessageId && parentMessageId
               ? new Set([...selfMessageIds, parentMessageId])
@@ -799,6 +823,10 @@ export const execAgentTurn = async (
       effectiveResume,
       existingMessageIds,
       parentMessageId,
+      // A run this start stopped may have saved more text since the turn was anchored.
+      priorMessages: params.followsStoppedRun
+        ? undefined
+        : (priorMessages as UIChatMessage[] | undefined),
       resumeParentMessage,
       selfMessageIds,
     },

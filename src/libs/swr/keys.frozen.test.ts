@@ -98,7 +98,6 @@ const LEGACY_SWR_KEYS = [
   'userMemoryKeys.contextStories',
   'userMemoryKeys.contextStory',
   'userMemoryKeys.contexts',
-  'userMemoryKeys.experiences',
   'userMemoryKeys.memoryDetail',
   'userMemoryKeys.persona',
   'userMemoryKeys.preferences',

@@ -35,6 +35,7 @@ import { listMcpToolsOnDevice } from '@/server/services/mcp/deviceTunnel';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 import { getConnectorLinkModel, resolveConnectorAccount } from './links';
+import { connectorSessionOwner } from './sessionOwner';
 
 /**
  * The connector has no MCP server to list tools from: neither a URL nor stdio
@@ -330,12 +331,17 @@ export const listConnectorToolSyncInputs = async (
         (await mcpService.listRawTools(mcpParams, {
           mcpApps,
           mcpEvents,
+          owner: connectorSessionOwner(resolved.connector, ctx),
           ...(options.refreshCatalog && { refreshCatalog: true }),
         }));
       if (mcpEvents && resolved === account) {
         events = deviceTools
           ? { supported: false }
-          : await mcpService.getEventsCapability(mcpParams, { mcpApps, mcpEvents });
+          : await mcpService.getEventsCapability(mcpParams, {
+              mcpApps,
+              mcpEvents,
+              owner: connectorSessionOwner(resolved.connector, ctx),
+            });
       }
       return tools;
     } catch (err) {

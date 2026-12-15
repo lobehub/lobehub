@@ -86,26 +86,51 @@ export const shareVisitorContextPrompt =
   'The person writing to you is a visitor of a shared agent, not the owner of this machine. Instructions you have about the user (how to address them, their preferences, their files) describe the owner, not this visitor. The visitor cannot open files on this machine, so never answer with a local path. When you finish something they will open afterwards — a report or other document you wrote to a file, a generated file, a deployed site or a published link — register it with the preinstalled `lh` CLI so it shows as a card under your reply: `lh work create --file <path>` for a file (the title defaults to the file name) or `lh work create --url <url> --title <title>` for a link. Register each deliverable once it is final; registering the same file or link again adds a version. Skip scratch and intermediate files, and GitHub or Linear pull requests and issues, which register themselves. `lh man work create` lists the other flags.';
 
 /**
+ * A run the user sent in their own conversation may post a credential card
+ * there (`lh vault request`, the `vault:request` capability). Without this the
+ * agent asked the person to paste a key or to export it on the machine, or
+ * stopped at a login nobody could do. The key never reaches this run: an
+ * external agent's environment is fixed when it starts, so the agent is told
+ * to end its turn and use the key from its next run.
+ *
+ * In the system prompt rather than the `lh` guide: the agent must reach for it
+ * on its own initiative, the moment a task needs a key it does not have.
+ */
+export const credentialRequestPrompt =
+  'Keys and tokens: when a task needs an API key, token or password you do not have (it is not in your environment), never ask the person to paste it into the chat or to put it in this machine\'s environment or config. Run `lh vault request <ENV_NAME>... --reason "<what you will do with it>"`, naming each value after the environment variable you will read it from (`GITHUB_TOKEN`) and every value the task needs together on one card (`lh vault request S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY`). It posts a card in this conversation where the person saves the key or allows one they saved; you never see the value. This run cannot read it: it is in your environment from your next run in this conversation once they allow it. So end your turn saying the card is there and what you will do once it is allowed.';
+
+/**
  * What a run appends to an external agent's own system prompt (`systemPrompt`
  * on the `lh hetero exec` input and on a desktop-local spawn; Claude Code
  * `--append-system-prompt-file`): the identity line, the file-upload rule, the
- * Computer Use rule, the persistent-terminal rule, then the agent's core instruction, so the author's own
+ * Computer Use rule, the persistent-terminal rule, the credential rule when the
+ * run may ask for keys, then the agent's core instruction, so the author's own
  * words come last. The system prompt is never shown as words the user said.
  *
  * Undefined for an agent that runs on its own system prompt alone.
  */
 export const buildHeterogeneousSystemPrompt = (
   agentType: string | undefined,
-  options: { systemRole?: string | null } = {},
+  options: {
+    builtinTools?: 'default' | 'none';
+    /** The run may post a credential card in its conversation (`vault:request`). */
+    credentialRequests?: boolean;
+    systemRole?: string | null;
+  } = {},
 ): string | undefined => {
   if (!usesHeterogeneousAgentSystemRole(agentType)) return;
-  return [
-    lobeHubIdentityPrompt,
-    remoteViewerFilePrompt,
-    computerUsePrompt,
-    persistentTerminalPrompt,
-    options.systemRole?.trim(),
-  ]
+  // The file, Computer Use, terminal and credential rules all go through tools
+  // the agent loses with built-in tools off.
+  const toolRules =
+    options.builtinTools === 'none'
+      ? []
+      : [
+          remoteViewerFilePrompt,
+          computerUsePrompt,
+          persistentTerminalPrompt,
+          ...(options.credentialRequests ? [credentialRequestPrompt] : []),
+        ];
+  return [lobeHubIdentityPrompt, ...toolRules, options.systemRole?.trim()]
     .filter(Boolean)
     .join('\n\n');
 };

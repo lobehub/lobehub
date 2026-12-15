@@ -16,13 +16,13 @@ vi.mock('../file');
 vi.mock('../document/history');
 vi.mock('../resourceEvents', () => ({ publishResourceEvent: vi.fn() }));
 
-// A real thread whose behaviour follows the file name of the job.
+// A child process whose behaviour follows the file name of the job.
 const SCENARIOS = `
 import path from 'node:path';
-import { parentPort, workerData as job } from 'node:worker_threads';
+const job = await new Promise(resolve => process.once('message', resolve));
 const name = path.basename(job.filePath ?? '');
 if (name === 'busy.bin') { const end = Date.now() + 300; while (Date.now() < end); }
-parentPort.postMessage(name === 'unsupported.zip'
+process.send(name === 'unsupported.zip'
   ? { type: 'error', error: { name: 'UnsupportedFileTypeError', message: 'unsupported', fileType: 'zip' } }
   : { type: 'result', value: { content: 'ok', metadata: {}, totalCharCount: 2, totalLineCount: 1 } });
 `;

@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { ICON_SIZE } from '@/const/iconSize';
 import BriefCardActions from '@/features/DailyBrief/BriefCardActions';
 import BriefCardArtifacts from '@/features/DailyBrief/BriefCardArtifacts';
+import BriefCardDecision from '@/features/DailyBrief/BriefCardDecision';
 import BriefCardSummary from '@/features/DailyBrief/BriefCardSummary';
 import BriefIcon from '@/features/DailyBrief/BriefIcon';
 import { styles as briefStyles } from '@/features/DailyBrief/style';
@@ -38,6 +39,7 @@ const TaskBriefCard = memo<TaskBriefCardProps>(
     const isResolved = Boolean(brief.resolvedAction);
     const [expanded, setExpanded] = useState(false);
     const showFull = !isResolved || expanded;
+    const decision = brief.type === 'decision' ? brief.metadata?.decision : undefined;
 
     const handleDelete = useCallback(() => {
       confirmModal({
@@ -120,6 +122,7 @@ const TaskBriefCard = memo<TaskBriefCardProps>(
         {showFull && (
           <>
             <BriefCardSummary summary={brief.summary} />
+            {decision && <BriefCardDecision decision={decision} />}
             <BriefCardArtifacts
               agentId={brief.agentId ?? brief.agent?.id}
               artifacts={brief.artifacts}
@@ -129,6 +132,7 @@ const TaskBriefCard = memo<TaskBriefCardProps>(
               agentId={brief.agentId ?? brief.agent?.id}
               briefId={brief.id}
               briefType={brief.type}
+              recommendedActionKey={decision?.recommendedAction}
               resolvedAction={brief.resolvedAction}
               taskId={brief.taskId}
               taskStatus={brief.taskStatus}

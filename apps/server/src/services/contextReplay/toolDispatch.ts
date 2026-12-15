@@ -73,6 +73,7 @@ const withBuiltinRuntimePlugins = (policy: { plugins?: unknown; slug?: string | 
 export const assertCurrentToolDispatch = async (
   input: ToolPolicyContext & {
     apiName: string;
+    credentialKeys?: string[];
     expectedBinding?: ContextReplayExecutionBinding;
     expectedDeviceId?: string;
     grantedToolIds?: string[];

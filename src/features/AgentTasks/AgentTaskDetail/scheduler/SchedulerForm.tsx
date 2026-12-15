@@ -20,8 +20,8 @@ import { densityVars } from '@/styles/densityVars';
 
 import {
   getMinuteChoices,
+  getTimezoneOptions,
   SCHEDULE_TYPE_OPTIONS,
-  TIMEZONE_OPTIONS,
   type TimezoneOption,
   WEEKDAYS,
 } from './CronConfig';
@@ -96,6 +96,15 @@ const SchedulerForm = memo<SchedulerFormProps>((props) => {
     tz,
     weekdays,
   } = useSchedulerForm({ maxExecutions, onChange, onUpgrade, pattern, timezone });
+
+  const timezoneOptions = useMemo(() => {
+    const options = getTimezoneOptions();
+    if (!tz || options.some((option) => option.value === tz)) return options;
+
+    // A schedule saved elsewhere (or by an agent) can name a zone this build does
+    // not enumerate; keep it selectable so editing the task cannot reset it.
+    return [...options, { label: tz, offset: '', value: tz }];
+  }, [tz]);
 
   const showTimeRow = scheduleType !== 'hourly';
 
@@ -209,7 +218,7 @@ const SchedulerForm = memo<SchedulerFormProps>((props) => {
                   </Flexbox>
                   <Select
                     showSearch
-                    options={TIMEZONE_OPTIONS}
+                    options={timezoneOptions}
                     popupMatchSelectWidth={false}
                     value={tz}
                     variant="filled"

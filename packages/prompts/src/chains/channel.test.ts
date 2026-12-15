@@ -544,6 +544,42 @@ describe('Channel request prompt', () => {
       prompt.match(new RegExp(`<channel_request [^>]*boundary="${boundary}"`, 'g')),
     ).toHaveLength(1);
   });
+
+  it('includes pinned main-timeline messages before history, bounded and without count/limit attributes', () => {
+    const prompt = buildChannelPrompt(
+      manifest,
+      [message('current', 'What is the window?', caller)],
+      {
+        boundary: 'b0',
+        pinnedMessages: [
+          {
+            author: { name: 'Mia', type: 'user' },
+            content: 'Release window is Thursday 20:00.',
+            messageId: 'pin-1',
+            pinnedBy: { name: 'Release Bot', type: 'agent' },
+            sequence: 1,
+          },
+          {
+            author: { name: 'Release Bot', type: 'agent' },
+            content: 'x'.repeat(900),
+            messageId: 'pin-2',
+            pinnedBy: { name: 'Mia', type: 'user' },
+            sequence: 5,
+          },
+        ],
+      },
+    );
+
+    expect(prompt).toContain(
+      '<channel_pin from="Mia" id="pin-1" pinned_by="Release Bot" type="user" boundary="b0">\nRelease window is Thursday 20:00.\n</channel_pin boundary="b0">',
+    );
+    expect(prompt).toContain(
+      '<channel_pin from="Release Bot" id="pin-2" pinned_by="Mia" truncated="true" type="agent" boundary="b0">',
+    );
+    expect(prompt).not.toContain('limit=');
+    expect(prompt).not.toContain('count=');
+    expect(prompt.indexOf('pin-1')).toBeLessThan(prompt.indexOf('<channel_request'));
+  });
 });
 
 describe('channel instructions per runtime', () => {

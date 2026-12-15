@@ -40,6 +40,7 @@ describe('probeNativeRuntimes', () => {
       'codex-collaboration-mode-v1',
       'codex-account-routing-v1',
       'deny-tool-permissions-v1',
+      'hetero-caller-tools-v1',
     ]);
     /** @example Resolution PATH is carried into the exact probed executable. */
     expect(codexProbe.options).toHaveBeenCalledWith(
@@ -60,7 +61,11 @@ describe('probeNativeRuntimes', () => {
     codexProbe.connect.mockRejectedValueOnce(new Error('unsupported app-server'));
     /** @example Unavailable native capability preserves the successful system-info response. */
     await expect(collectSystemInfo(uncachedProbe)).resolves.toMatchObject({
-      supportedAgentRuntimes: ['codex-account-routing-v1', 'deny-tool-permissions-v1'],
+      supportedAgentRuntimes: [
+        'codex-account-routing-v1',
+        'deny-tool-permissions-v1',
+        'hetero-caller-tools-v1',
+      ],
     });
     /** @example A failed probe does not leave its subprocess alive. */
     expect(codexProbe.close).toHaveBeenCalledOnce();
@@ -90,6 +95,7 @@ describe('probeNativeRuntimes', () => {
     expect((await systemInfo).supportedAgentRuntimes).toEqual([
       'codex-account-routing-v1',
       'deny-tool-permissions-v1',
+      'hetero-caller-tools-v1',
     ]);
     /** @example Timeout releases the owned native process. */
     expect(codexProbe.close).toHaveBeenCalledOnce();

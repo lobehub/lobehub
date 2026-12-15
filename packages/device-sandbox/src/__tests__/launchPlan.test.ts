@@ -81,6 +81,16 @@ describe('device sandbox launch plan', () => {
     );
   });
 
+  it('lets macOS verify TLS against the system trust settings only while the network is open', () => {
+    // Without the trust-evaluation agent SecureTransport rejects chains that need the system
+    // trust settings (e.g. Cloudflare certificates under the SSL.com 2022 roots) in the sandbox.
+    expect(
+      createSrtConfig({ ...policy, allowedNetworkDomains: ['example.com'], allowNetwork: true })
+        .network.allowMachLookup,
+    ).toEqual(['com.apple.TrustEvaluationAgent']);
+    expect(createSrtConfig(policy).network.allowMachLookup).toBeUndefined();
+  });
+
   it('maps the LobeHub policy to a fail-closed Sandbox Runtime configuration', () => {
     const config = createSrtConfig({
       ...policy,
@@ -110,6 +120,7 @@ describe('device sandbox launch plan', () => {
         allowedDomains: ['api.github.com'],
         allowAllUnixSockets: false,
         allowLocalBinding: false,
+        allowMachLookup: ['com.apple.TrustEvaluationAgent'],
         allowUnixSockets: [],
         deniedDomains: [],
         strictAllowlist: true,
