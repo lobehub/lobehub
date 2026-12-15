@@ -1,3 +1,7 @@
+import {
+  publishPluginInputSchema,
+  publishPluginVersionInputSchema,
+} from '@lobechat/types/discover/mcpPublish';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { z } from 'zod';
@@ -11,26 +15,6 @@ import { mapMarketError } from './marketError';
 
 const log = debug('lambda-router:market:mcp');
 
-const PLUGIN_CATEGORIES = [
-  'business',
-  'developer',
-  'gaming-entertainment',
-  'health-wellness',
-  'lifestyle',
-  'media-generate',
-  'news',
-  'productivity',
-  'science-education',
-  'social',
-  'stocks-finance',
-  'tools',
-  'travel-transport',
-  'weather',
-  'web-search',
-] as const;
-
-const IDENTIFIER_REGEX = /^[\da-z][\d_a-z-]*$/;
-
 const httpUrlSchema = z
   .string()
   .trim()
@@ -38,71 +22,6 @@ const httpUrlSchema = z
   .refine((value) => value.startsWith('http://') || value.startsWith('https://'), {
     message: 'URL must use http or https',
   });
-
-const pluginLocalizationInputSchema = z.object({
-  description: z.string().optional(),
-  locale: z.string().trim().min(2),
-  name: z.string().trim().min(1).optional(),
-  summary: z.string().optional(),
-  tags: z.array(z.string().trim().min(1)).optional(),
-});
-
-const firstPluginLocalizationsSchema = z
-  .array(
-    pluginLocalizationInputSchema.extend({
-      description: z.string(),
-      name: z.string().trim().min(1),
-    }),
-  )
-  .superRefine((localizations, context) => {
-    const seen = new Set<string>();
-    for (const [index, localization] of localizations.entries()) {
-      if (seen.has(localization.locale)) {
-        context.addIssue({
-          code: 'custom',
-          message: `Duplicate localization locale "${localization.locale}"`,
-          path: [index, 'locale'],
-        });
-      }
-      seen.add(localization.locale);
-    }
-  });
-
-const pluginPublishDataSchema = z.object({
-  author: z.string().optional(),
-  authorUrl: httpUrlSchema.optional(),
-  category: z.string().optional(),
-  cloudEndpoint: httpUrlSchema.optional(),
-  description: z.string().optional(),
-  homepage: httpUrlSchema.optional(),
-  icon: z.string().optional(),
-  localizations: z.array(pluginLocalizationInputSchema).optional(),
-  name: z.string().trim().min(1),
-  prompts: z.array(z.record(z.string(), z.unknown())).optional(),
-  resources: z.array(z.record(z.string(), z.unknown())).optional(),
-  tags: z.array(z.string()).optional(),
-  tools: z.array(z.record(z.string(), z.unknown())).optional(),
-  version: z.string().trim().min(1),
-});
-
-const publishPluginInputSchema = pluginPublishDataSchema.extend({
-  category: z.enum(PLUGIN_CATEGORIES).optional(),
-  description: z.string().trim().min(1),
-  gitUrl: httpUrlSchema,
-  identifier: z
-    .string()
-    .trim()
-    .regex(
-      IDENTIFIER_REGEX,
-      'Identifier must start with an alphanumeric character and contain only lowercase letters, numbers, hyphens, or underscores',
-    ),
-  localizations: firstPluginLocalizationsSchema.optional(),
-});
-
-const publishPluginVersionInputSchema = z.object({
-  data: pluginPublishDataSchema,
-  identifier: z.string().trim().min(1),
-});
 
 /**
  * Strip ambient workspace scope from Market user identity for personal-account
@@ -224,7 +143,9 @@ export const mcpRouter = router({
     log('listOwnPlugins');
 
     try {
-      return await ctx.marketService.listOwnPlugins();
+      // Advertise the two mutations on the existing read so a newer CLI can
+      // detect an older or rolled-back server before reporting a valid plan.
+      return { ...(await ctx.marketService.listOwnPlugins()), supportsPublishing: true };
     } catch (error) {
       log('Error listing own plugins: %O', error);
       throw mapMarketError(error, 'Failed to list owned MCP plugins');

@@ -90,7 +90,7 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     mockListOwnPlugins.mockResolvedValue(listed);
     const caller = await createCaller({ userId: 'user-1', workspaceId: 'ws-acme' });
 
-    expect(await caller.listOwnPlugins()).toEqual(listed);
+    expect(await caller.listOwnPlugins()).toEqual({ ...listed, supportsPublishing: true });
     expect(mockMarketServiceCtor).toHaveBeenCalledWith({
       accessToken: undefined,
       userInfo: {
@@ -116,7 +116,7 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     mockListOwnPlugins.mockResolvedValue(listed);
     const caller = await createCaller();
 
-    expect(await caller.listOwnPlugins()).toEqual(listed);
+    expect(await caller.listOwnPlugins()).toEqual({ ...listed, supportsPublishing: true });
     expect(mockListOwnPlugins).toHaveBeenCalledTimes(1);
   });
 
@@ -203,6 +203,35 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     expect(await caller.publishPlugin(input)).toEqual(response);
     expect(mockPublishPlugin).toHaveBeenCalledWith(input);
   });
+
+  it.each([
+    'http://127.0.0.1:8787/mcp',
+    'http://localhost./mcp',
+    'http://[::ffff:127.0.0.1]/mcp',
+    'http://[::ffff:c0a8:101]/mcp',
+    'https://mcp.example.com/mcp?api_key=test-key',
+    'https://user:password@mcp.example.com/mcp',
+  ])(
+    'rejects a non-public cloudEndpoint before either publish call (%s)',
+    async (cloudEndpoint) => {
+      const caller = await createCaller();
+      const data = { cloudEndpoint, name: 'Acme', version: '1.0.0' };
+      const identifier = 'acme-mcp';
+      await expect(
+        caller.publishPlugin({
+          ...data,
+          description: 'An MCP plugin',
+          gitUrl: 'https://github.com/acme/mcp',
+          identifier,
+        }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      await expect(caller.publishPluginVersion({ data, identifier })).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+      expect(mockPublishPlugin).not.toHaveBeenCalled();
+      expect(mockPublishPluginVersion).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects invalid identifier, category, or duplicate locales on publishPlugin', async () => {
     const caller = await createCaller();
@@ -337,7 +366,7 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     mockListOwnPlugins.mockResolvedValue({ data: [] });
     const caller = await createCaller({ marketAccessToken: 'mkt-oidc', userId: 'user-1' });
 
-    expect(await caller.listOwnPlugins()).toEqual({ data: [] });
+    expect(await caller.listOwnPlugins()).toEqual({ data: [], supportsPublishing: true });
   });
 });
 

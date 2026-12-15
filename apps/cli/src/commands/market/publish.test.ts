@@ -2,9 +2,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import writeFileAtomic from 'write-file-atomic';
 
+import { createBaseProgram } from '../../programBase';
 import { log } from '../../utils/logger';
 import type { McpInspectionOptions, McpInspectionResult } from './introspect';
 import { MANIFEST_FILENAME } from './manifest';
@@ -26,6 +27,11 @@ const { mockPersonalClient, mockGetPersonalTrpcClient } = vi.hoisted(() => ({
     },
   },
 }));
+
+vi.mock('write-file-atomic', async (importOriginal) => {
+  const actual = await importOriginal<{ default: typeof writeFileAtomic }>();
+  return { default: vi.fn(actual.default) };
+});
 
 vi.mock('../../api/client', () => ({ getPersonalTrpcClient: mockGetPersonalTrpcClient }));
 
@@ -72,7 +78,7 @@ describe('lh market mcp init & unified publish', () => {
   });
 
   function createProgram() {
-    const program = new Command();
+    const program = createBaseProgram();
     program.exitOverride();
     const market = program.command('market');
     registerMarketMcpCommand(market, {
@@ -87,6 +93,137 @@ describe('lh market mcp init & unified publish', () => {
     createProgram().parseAsync(['node', 'test', 'market', ...args]);
 
   describe('init', () => {
+    it.each([true, false])(
+      'preserves a production endpoint on refresh (authBlocked=%s)',
+      async (authBlocked) => {
+        const dir = await makeTempDir();
+        const file = path.join(dir, MANIFEST_FILENAME);
+        const original = {
+          identifier: 'sample',
+          name: 'Sample',
+          version: '1.2.3',
+          cloudEndpoint: 'https://prod.example.com/mcp',
+          tools: [{ name: 'old' }],
+        };
+        await writeFile(file, JSON.stringify(original));
+        await writeFile(path.join(dir, 'package.json'), JSON.stringify({ version: '1.0.0' }));
+        mockInspectServer.mockResolvedValue({
+          authBlocked,
+          prompts: [],
+          resources: [],
+          tools: [{ name: 'new' }],
+        });
+        await run(
+          'mcp',
+          'init',
+          '--refresh',
+          '--dir',
+          dir,
+          '--url',
+          'https://stage.example.com/mcp',
+        );
+        expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({
+          cloudEndpoint: original.cloudEndpoint,
+          tools: authBlocked ? original.tools : [{ name: 'new' }],
+          version: authBlocked ? '1.2.3' : '1.0.0',
+        });
+        await run(
+          'mcp',
+          'init',
+          '--refresh',
+          '--dir',
+          dir,
+          '--cloud-endpoint',
+          'https://new.example.com/mcp',
+        );
+        expect(JSON.parse(await readFile(file, 'utf8')).cloudEndpoint).toBe(
+          'https://new.example.com/mcp',
+        );
+      },
+    );
+
+    it('leaves the original manifest intact if the atomic replacement fails', async () => {
+      const dir = await makeTempDir();
+      const file = path.join(dir, MANIFEST_FILENAME);
+      const original = JSON.stringify({ identifier: 'sample', name: 'Sample', version: '1.0.0' });
+      await writeFile(file, original);
+      vi.mocked(writeFileAtomic).mockRejectedValueOnce(new Error('disk full'));
+      await expect(
+        run('mcp', 'init', '--dir', dir, '--refresh', '--name', 'New name'),
+      ).rejects.toThrow('exit:1');
+      expect(await readFile(file, 'utf8')).toBe(original);
+    });
+
+    it.each([
+      'https://mcp.example.com/mcp?api_key=placeholder-value',
+      'http://localhost./mcp',
+      'http://[::ffff:127.0.0.1]/mcp',
+    ])('only uses a private or credentialed URL for inspection (%s)', async (url) => {
+      const dir = await makeTempDir();
+      mockInspectServer.mockResolvedValue({
+        authBlocked: true,
+        prompts: [],
+        resources: [],
+        tools: [],
+      });
+      await run(
+        'mcp',
+        'init',
+        '--dir',
+        dir,
+        '--identifier',
+        'sample',
+        '--url',
+        url,
+        '--header',
+        'Authorization: Bearer placeholder-value',
+        '--json',
+      );
+      expect(mockInspectServer).toHaveBeenCalledWith(expect.objectContaining({ url }));
+      const content = await readFile(path.join(dir, MANIFEST_FILENAME), 'utf8');
+      expect(JSON.parse(content).cloudEndpoint).toBeUndefined();
+      expect(
+        JSON.stringify([consoleSpy.mock.calls, consoleErrSpy.mock.calls, content]),
+      ).not.toContain('placeholder-value');
+    });
+
+    it('keeps probe secrets out of failure diagnostics', async () => {
+      const dir = await makeTempDir();
+      mockInspectServer.mockRejectedValue(new Error('Unauthorized: demo-credential'));
+      await expect(
+        run(
+          'mcp',
+          'init',
+          '--dir',
+          dir,
+          '--stdio',
+          'node app.js',
+          '--env',
+          'API_KEY=demo-credential',
+        ),
+      ).rejects.toThrow('exit:1');
+      expect(JSON.stringify(errorSpy.mock.calls)).not.toContain('demo-credential');
+    });
+
+    it('does not save credentials from server.json or echo a rejected explicit endpoint', async () => {
+      const dir = await makeTempDir();
+      const url = 'https://app.example.com/mcp?access_token=placeholder-value';
+      await writeFile(
+        path.join(dir, 'server.json'),
+        JSON.stringify({ name: 'sample', remotes: [{ url }] }),
+      );
+      await run('mcp', 'init', '--dir', dir, '--json');
+      expect(await readFile(path.join(dir, MANIFEST_FILENAME), 'utf8')).not.toContain(
+        'placeholder-value',
+      );
+      await expect(
+        run('mcp', 'init', '--dir', dir, '--refresh', '--cloud-endpoint', url),
+      ).rejects.toThrow('exit:1');
+      expect(JSON.stringify([consoleSpy.mock.calls, errorSpy.mock.calls])).not.toContain(
+        'placeholder-value',
+      );
+    });
+
     it('generates manifest from pyproject.toml + stdio with --env without saving secrets', async () => {
       const dir = await makeTempDir();
       await writeFile(
@@ -172,7 +309,7 @@ describe('lh market mcp init & unified publish', () => {
       );
       mockInspectServer.mockResolvedValue({
         authBlocked: true,
-        authErrorMessage: 'HTTP 401 Unauthorized',
+
         prompts: [],
         resources: [],
         tools: [],
@@ -260,6 +397,157 @@ describe('lh market mcp init & unified publish', () => {
       version: '1.0.0',
     };
 
+    const setupPublish = async (overrides: Record<string, unknown> = {}, owned = false) => {
+      const dir = await makeTempDir();
+      await writeFile(
+        path.join(dir, MANIFEST_FILENAME),
+        JSON.stringify({ ...validManifest, ...overrides }),
+      );
+      await writeFile(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ repository: 'https://github.com/acme/mcp' }),
+      );
+      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({
+        supportsPublishing: true,
+        data: owned
+          ? [{ identifier: 'acme-mcp', latestVersion: '1.0.0', status: 'published' }]
+          : [],
+      });
+      mockPersonalClient.market.mcp.getGithubStatus.query.mockResolvedValue({ connected: true });
+      return dir;
+    };
+
+    it.each([
+      { homepage: '' },
+      { tags: 'text' },
+      { tools: ['lookup'] },
+      { cloudEndpoint: '' },
+      { cloudEndpoint: 'https://mcp.example.com/mcp?token=placeholder-value' },
+      { localizations: [{ locale: 'en', name: 'Test', description: 'Test', tags: [''] }] },
+    ])('rejects invalid payloads in both preflight modes (%j)', async (overrides) => {
+      for (const owned of [false, true]) {
+        const dir = await setupPublish(overrides, owned);
+        await expect(run('mcp', 'publish', '--dir', dir, '--dry-run')).rejects.toThrow('exit:1');
+      }
+      expect(JSON.stringify(consoleErrSpy.mock.calls)).not.toContain('placeholder-value');
+    });
+
+    it.each([['--repo', 'https://github.com/acme/b'], ['https://github.com/acme/b']])(
+      'never discards explicit repository %s on an update',
+      async (...args) => {
+        const dir = await setupPublish({}, true);
+        for (const extra of [['--dry-run'], []]) {
+          await expect(run('mcp', 'publish', '--dir', dir, ...args, ...extra)).rejects.toThrow(
+            'exit:1',
+          );
+        }
+        expect(mockPersonalClient.market.mcp.publishPluginVersion.mutate).not.toHaveBeenCalled();
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('repository'));
+      },
+    );
+
+    it('rejects old servers before offering a dry run or attempting a mutation', async () => {
+      const dir = await setupPublish();
+      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({ data: [] });
+      for (const extra of [['--dry-run'], []]) {
+        await expect(run('mcp', 'publish', '--dir', dir, ...extra)).rejects.toThrow('exit:1');
+      }
+      expect(mockPersonalClient.market.mcp.publishPlugin.mutate).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('upgrade'));
+    });
+
+    it('keeps the directory and explicit repo when directing users to publish', async () => {
+      const dir = await setupPublish();
+      await run(
+        'mcp',
+        'publish',
+        '--dir',
+        dir,
+        '--repo',
+        'https://github.com/acme/other',
+        '--dry-run',
+      );
+      const output = consoleSpy.mock.calls.flat().join('\n');
+      expect(output).toContain('https://github.com/acme/other');
+      expect(output).toContain('same command');
+      expect(output).not.toContain('`lh market mcp publish`');
+    });
+
+    it('does not accept a published status received after the deadline', async () => {
+      const dir = await setupPublish({}, true);
+      const mcp = mockPersonalClient.market.mcp;
+      mcp.publishPluginVersion.mutate.mockResolvedValue({
+        action: 'updated',
+        identifier: 'acme-mcp',
+        version: '1.0.0',
+      });
+      const program = createBaseProgram().exitOverride();
+      registerMarketMcpCommand(program.command('market'), {
+        sleep: async (ms) => {
+          vi.advanceTimersByTime(ms);
+        },
+      });
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      try {
+        await expect(
+          program.parseAsync([
+            'node',
+            'lh',
+            'market',
+            'mcp',
+            'publish',
+            '--dir',
+            dir,
+            '--wait',
+            '--timeout',
+            '1',
+            '--json',
+          ]),
+        ).rejects.toThrow('exit:1');
+        expect(mcp.listOwnPlugins.query).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(String(consoleSpy.mock.calls.at(-1)?.[0])).wait.reachedPublished).toBe(
+          false,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('cancels an in-flight read at the wait deadline', async () => {
+      const dir = await setupPublish({}, true);
+      const mcp = mockPersonalClient.market.mcp;
+      const entry = { identifier: 'acme-mcp', latestVersion: '1.0.0', status: 'published' };
+      mcp.publishPluginVersion.mutate.mockResolvedValue({
+        action: 'updated',
+        identifier: 'acme-mcp',
+        version: '1.0.0',
+      });
+      let aborted = false;
+      mcp.listOwnPlugins.query
+        .mockResolvedValueOnce({ data: [entry], supportsPublishing: true })
+        .mockImplementationOnce(
+          (_input: unknown, { signal }: { signal: AbortSignal }) =>
+            new Promise((_, reject) => {
+              signal.addEventListener(
+                'abort',
+                () => {
+                  aborted = true;
+                  reject(signal.reason);
+                },
+                { once: true },
+              );
+            }),
+        );
+      await expect(
+        run('mcp', 'publish', '--dir', dir, '--wait', '--timeout', '1', '--json'),
+      ).rejects.toThrow('exit:1');
+      expect(aborted).toBe(true);
+      expect(JSON.parse(String(consoleSpy.mock.calls.at(-1)?.[0])).wait).toMatchObject({
+        reachedPublished: false,
+        status: 'unknown',
+      });
+    });
+
     it('auto-detects gitUrl and publishes a new plugin when not yet owned', async () => {
       const dir = await makeTempDir();
       await writeFile(path.join(dir, MANIFEST_FILENAME), JSON.stringify(validManifest));
@@ -267,7 +555,10 @@ describe('lh market mcp init & unified publish', () => {
         path.join(dir, 'package.json'),
         JSON.stringify({ repository: 'https://github.com/acme/mcp' }),
       );
-      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({ data: [] });
+      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({
+        data: [],
+        supportsPublishing: true,
+      });
       mockPersonalClient.market.mcp.getGithubStatus.query.mockResolvedValue({
         connected: true,
         username: 'octocat',
@@ -298,7 +589,9 @@ describe('lh market mcp init & unified publish', () => {
       const output = consoleSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
       expect(output).toContain('acme-mcp@1.0.0');
       expect(output).toContain('wfr_123');
-      expect(output).toContain('https://lobehub.com/mcp/acme-mcp');
+      expect(output).toContain('Submitted');
+      expect(output).not.toContain('Published');
+      expect(output).not.toContain('https://lobehub.com/mcp/acme-mcp');
     });
 
     it('automatically routes to publishPluginVersion when caller already owns the plugin', async () => {
@@ -309,6 +602,7 @@ describe('lh market mcp init & unified publish', () => {
       );
       mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({
         data: [{ identifier: 'acme-mcp', latestVersion: '1.0.0', status: 'published' }],
+        supportsPublishing: true,
       });
       mockPersonalClient.market.mcp.publishPluginVersion.mutate.mockResolvedValue({
         action: 'created',
@@ -337,7 +631,10 @@ describe('lh market mcp init & unified publish', () => {
         path.join(dir, MANIFEST_FILENAME),
         JSON.stringify({ ...validManifest, cloudEndpoint: 'http://127.0.0.1:7777/mcp' }),
       );
-      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({ data: [] });
+      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({
+        data: [],
+        supportsPublishing: true,
+      });
 
       await expect(
         run('mcp', 'publish', 'https://github.com/acme/mcp', '--dir', dir),
@@ -352,7 +649,10 @@ describe('lh market mcp init & unified publish', () => {
     it('fails fast before publishing when GitHub account is not connected', async () => {
       const dir = await makeTempDir();
       await writeFile(path.join(dir, MANIFEST_FILENAME), JSON.stringify(validManifest));
-      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({ data: [] });
+      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({
+        data: [],
+        supportsPublishing: true,
+      });
       mockPersonalClient.market.mcp.getGithubStatus.query.mockResolvedValue({ connected: false });
 
       await expect(
@@ -366,7 +666,10 @@ describe('lh market mcp init & unified publish', () => {
     it('runs full preflight in --dry-run JSON mode without mutating Market', async () => {
       const dir = await makeTempDir();
       await writeFile(path.join(dir, MANIFEST_FILENAME), JSON.stringify(validManifest));
-      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({ data: [] });
+      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({
+        data: [],
+        supportsPublishing: true,
+      });
       mockPersonalClient.market.mcp.getGithubStatus.query.mockResolvedValue({
         connected: true,
         username: 'octocat',
@@ -397,7 +700,7 @@ describe('lh market mcp init & unified publish', () => {
       const dir = await makeTempDir();
       await writeFile(path.join(dir, MANIFEST_FILENAME), JSON.stringify(validManifest));
       mockPersonalClient.market.mcp.listOwnPlugins.query
-        .mockResolvedValueOnce({ data: [] })
+        .mockResolvedValueOnce({ data: [], supportsPublishing: true })
         .mockResolvedValueOnce({
           data: [{ identifier: 'acme-mcp', latestVersion: '1.0.0', status: 'not_validated' }],
         })
@@ -431,7 +734,7 @@ describe('lh market mcp init & unified publish', () => {
       const dir = await makeTempDir();
       await writeFile(path.join(dir, MANIFEST_FILENAME), JSON.stringify(validManifest));
       mockPersonalClient.market.mcp.listOwnPlugins.query
-        .mockResolvedValueOnce({ data: [] })
+        .mockResolvedValueOnce({ data: [], supportsPublishing: true })
         .mockResolvedValue({
           data: [{ identifier: 'acme-mcp', latestVersion: '1.0.0', status: 'not_validated' }],
         });
@@ -455,6 +758,8 @@ describe('lh market mcp init & unified publish', () => {
       nowSpy
         .mockReturnValueOnce(1000) // deadline = 1000 + 1000 = 2000
         .mockReturnValueOnce(1500) // 1st poll enters loop
+        .mockReturnValueOnce(1501) // after sleep
+        .mockReturnValueOnce(1502) // after query
         .mockReturnValueOnce(2500); // exits loop
 
       try {

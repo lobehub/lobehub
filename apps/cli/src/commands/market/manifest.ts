@@ -1,37 +1,25 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { isIP } from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
+
+import {
+  hasUrlCredentials,
+  isLocalOrPrivateHttpUrl,
+  PLUGIN_CATEGORIES,
+  publicMcpEndpointSchema,
+  publishPluginInputSchema,
+  publishPluginVersionInputSchema,
+} from '@lobechat/types/discover/mcpPublish';
+import type { z } from 'zod';
 
 const execFileAsync = promisify(execFile);
 
 export const MANIFEST_FILENAME = 'lhm.plugin.json';
 
-export const IDENTIFIER_REGEX = /^[\da-z][\d_a-z-]*$/;
-
-export const PLUGIN_CATEGORIES = [
-  'business',
-  'developer',
-  'gaming-entertainment',
-  'health-wellness',
-  'lifestyle',
-  'media-generate',
-  'news',
-  'productivity',
-  'science-education',
-  'social',
-  'stocks-finance',
-  'tools',
-  'travel-transport',
-  'weather',
-  'web-search',
-] as const;
-
+export { isLocalOrPrivateHttpUrl, PLUGIN_CATEGORIES };
 export type PluginCategory = (typeof PLUGIN_CATEGORIES)[number];
-
-const PLUGIN_CATEGORY_SET = new Set<string>(PLUGIN_CATEGORIES);
 
 export interface PluginLocalization {
   description?: string;
@@ -84,6 +72,9 @@ export interface DiscoveredProjectMetadata {
 
 export interface ManifestValidationResult {
   errors: string[];
+  payload?:
+    | { mode: 'first'; input: z.output<typeof publishPluginInputSchema> }
+    | { mode: 'update'; input: z.output<typeof publishPluginVersionInputSchema> };
   warnings: string[];
 }
 
@@ -114,64 +105,9 @@ export const getValidHttpUrl = (value: unknown): string | undefined => {
   }
 };
 
-const isPrivateIpv4 = (ip: string): boolean => {
-  const parts = ip.split('.').map((segment) => Number.parseInt(segment, 10));
-  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return false;
-  const [a, b] = parts;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  return false;
-};
-
-const isPrivateIpv6 = (ip: string): boolean => {
-  const lower = ip.toLowerCase();
-  if (lower === '::' || lower === '::1') return true;
-  if (lower.startsWith('fc') || lower.startsWith('fd')) return true;
-  if (
-    lower.startsWith('fe8') ||
-    lower.startsWith('fe9') ||
-    lower.startsWith('fea') ||
-    lower.startsWith('feb')
-  ) {
-    return true;
-  }
-  const v4Mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (v4Mapped) return isPrivateIpv4(v4Mapped[1]);
-  return false;
-};
-
-/**
- * Detect loopback, private-LAN, or local-only hostnames so local dev URLs
- * (such as `http://localhost:7777/mcp`) are never written to or published as a
- * public Market `cloudEndpoint`.
- */
-export const isLocalOrPrivateHttpUrl = (rawUrl: string): boolean => {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return false;
-  }
-
-  const host = parsed.hostname.toLowerCase().replaceAll(/^\[|\]$/g, '');
-  if (!host) return true;
-  if (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal') ||
-    host === 'host.docker.internal'
-  ) {
-    return true;
-  }
-
-  const ipVersion = isIP(host);
-  if (ipVersion === 4) return isPrivateIpv4(host);
-  if (ipVersion === 6) return isPrivateIpv6(host);
-  return false;
+export const getPublicMetadataUrl = (value: unknown) => {
+  const url = getValidHttpUrl(value);
+  return url && !hasUrlCredentials(url) ? url : undefined;
 };
 
 export const normalizePluginIdentifier = (value: string): string =>
@@ -345,7 +281,7 @@ const extractPackageAuthor = (author: unknown): { name?: string; url?: string } 
     const obj = author as Record<string, unknown>;
     return {
       name: nonEmptyString(obj.name),
-      url: getValidHttpUrl(obj.url),
+      url: getPublicMetadataUrl(obj.url),
     };
   }
   return {};
@@ -369,8 +305,8 @@ const extractServerJsonMetadata = (raw: Record<string, unknown>) => {
   if (Array.isArray(raw.remotes)) {
     for (const remote of raw.remotes) {
       if (!remote || typeof remote !== 'object') continue;
-      const url = getValidHttpUrl((remote as Record<string, unknown>).url);
-      if (url && !isLocalOrPrivateHttpUrl(url)) {
+      const url = getPublicMetadataUrl((remote as Record<string, unknown>).url);
+      if (url && publicMcpEndpointSchema.safeParse(url).success) {
         cloudEndpoint = url;
         break;
       }
@@ -381,7 +317,7 @@ const extractServerJsonMetadata = (raw: Record<string, unknown>) => {
   if (Array.isArray(raw.icons)) {
     for (const entry of raw.icons) {
       if (!entry || typeof entry !== 'object') continue;
-      const src = getValidHttpUrl((entry as Record<string, unknown>).src);
+      const src = getPublicMetadataUrl((entry as Record<string, unknown>).src);
       if (src) {
         icon = src;
         break;
@@ -392,7 +328,7 @@ const extractServerJsonMetadata = (raw: Record<string, unknown>) => {
   return {
     cloudEndpoint,
     description: nonEmptyString(raw.description),
-    homepage: getValidHttpUrl(raw.websiteUrl),
+    homepage: getPublicMetadataUrl(raw.websiteUrl),
     icon,
     name: nonEmptyString(raw.title),
     repository,
@@ -460,8 +396,8 @@ export const discoverProjectMetadata = async (
     github,
     homepage:
       serverMeta?.homepage ||
-      getValidHttpUrl(packageJsonRaw?.homepage) ||
-      getValidHttpUrl(pyproject?.homepage) ||
+      getPublicMetadataUrl(packageJsonRaw?.homepage) ||
+      getPublicMetadataUrl(pyproject?.homepage) ||
       github?.url,
     icon: serverMeta?.icon,
     name:
@@ -593,103 +529,37 @@ export const validateManifestForPublish = (
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  const identifier = nonEmptyString(manifest.identifier);
-  if (!identifier) {
-    errors.push('Missing required field "identifier".');
-  } else if (!IDENTIFIER_REGEX.test(identifier)) {
-    errors.push(
-      `Invalid "identifier" "${identifier}": must start with a lowercase letter or digit and contain only lowercase letters, digits, hyphens, or underscores.`,
-    );
-  }
+  const { identifier, ...data } = manifest;
+  const parsed =
+    options.mode === 'first'
+      ? publishPluginInputSchema.safeParse({ ...manifest, gitUrl: options.gitUrl })
+      : publishPluginVersionInputSchema.safeParse({ data, identifier });
 
-  if (!nonEmptyString(manifest.name)) {
-    errors.push('Missing required field "name".');
-  }
-
-  if (!nonEmptyString(manifest.version)) {
-    errors.push('Missing required field "version".');
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues) {
+      const field = issue.path.join('.');
+      if (field === 'gitUrl') {
+        errors.push(
+          'Invalid GitHub repository URL. Pass https://github.com/<owner>/<repo> or configure git remote origin.',
+        );
+      } else if (field === 'description' && !nonEmptyString(manifest.description)) {
+        errors.push('Missing required field "description" (required for first publication).');
+      } else {
+        errors.push(`Invalid "${field}": ${issue.message}`);
+      }
+    }
   }
 
   const description = nonEmptyString(manifest.description);
-  if (options.mode === 'first' && !description) {
-    errors.push('Missing required field "description" (required for first publication).');
-  } else if (description && description.length < 15) {
+  if (description && description.length < 15) {
     warnings.push(
       `"description" is very short (${description.length} chars); a clearer description helps users discover your MCP server.`,
     );
   }
-
-  if (options.mode === 'first') {
-    const gitUrl = nonEmptyString(options.gitUrl);
-    if (!gitUrl) {
-      errors.push(
-        'Could not detect a GitHub repository URL. Pass it as an argument (`lh market mcp publish https://github.com/<owner>/<repo>`) or configure git remote origin.',
-      );
-    } else if (!parseGitHubRepository(gitUrl)) {
-      errors.push(
-        `Invalid GitHub repository URL "${gitUrl}". Expected https://github.com/<owner>/<repo>.`,
-      );
-    }
-  }
-
-  if (manifest.category !== undefined && manifest.category !== '') {
-    if (typeof manifest.category !== 'string' || !PLUGIN_CATEGORY_SET.has(manifest.category)) {
-      errors.push(
-        `Invalid "category" "${String(manifest.category)}". Allowed categories: ${PLUGIN_CATEGORIES.join(', ')}.`,
-      );
-    }
-  } else if (options.mode === 'first') {
+  if (options.mode === 'first' && !manifest.category) {
     warnings.push(
       `No "category" set. Adding one (${PLUGIN_CATEGORIES.slice(0, 5).join(', ')}, ...) improves marketplace navigation.`,
     );
-  }
-
-  for (const field of ['homepage', 'authorUrl', 'cloudEndpoint'] as const) {
-    const value = manifest[field];
-    if (value !== undefined && value !== '') {
-      const valid = getValidHttpUrl(value);
-      if (!valid) {
-        errors.push(`Invalid "${field}" "${String(value)}": expected an http or https URL.`);
-      } else if (field === 'cloudEndpoint' && isLocalOrPrivateHttpUrl(valid)) {
-        errors.push(
-          `Invalid "cloudEndpoint" "${valid}": points to a local or private network address. Remove "cloudEndpoint" for local/self-hosted MCP servers, or set your public HTTPS endpoint.`,
-        );
-      }
-    }
-  }
-
-  if (manifest.localizations !== undefined) {
-    if (!Array.isArray(manifest.localizations)) {
-      errors.push('"localizations" must be an array.');
-    } else {
-      const seenLocales = new Set<string>();
-      for (const [index, loc] of manifest.localizations.entries()) {
-        if (!loc || typeof loc !== 'object') {
-          errors.push(`"localizations[${index}]" must be an object.`);
-          continue;
-        }
-        const locale = nonEmptyString(loc.locale);
-        if (!locale || locale.length < 2) {
-          errors.push(`"localizations[${index}].locale" must be at least 2 characters.`);
-        } else if (seenLocales.has(locale)) {
-          errors.push(`Duplicate localization locale "${locale}".`);
-        } else {
-          seenLocales.add(locale);
-        }
-        if (options.mode === 'first') {
-          if (!nonEmptyString(loc.name)) {
-            errors.push(
-              `"localizations[${index}].name" is required for first publication (locale "${locale ?? '?'}").`,
-            );
-          }
-          if (typeof loc.description !== 'string') {
-            errors.push(
-              `"localizations[${index}].description" must be a string for first publication (locale "${locale ?? '?'}").`,
-            );
-          }
-        }
-      }
-    }
   }
 
   const toolsCount = Array.isArray(manifest.tools) ? manifest.tools.length : 0;
@@ -701,5 +571,10 @@ export const validateManifestForPublish = (
     );
   }
 
-  return { errors, warnings };
+  if (!parsed.success) return { errors, warnings };
+  const payload: ManifestValidationResult['payload'] =
+    'data' in parsed.data
+      ? { mode: 'update', input: parsed.data }
+      : { mode: 'first', input: parsed.data };
+  return { errors, payload, warnings };
 };

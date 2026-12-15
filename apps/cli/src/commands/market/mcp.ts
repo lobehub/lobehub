@@ -48,7 +48,9 @@ export function registerMarketMcpCommand(market: Command, deps?: MarketPublishDe
   ).action(async (options: MarketOutputOptions) => {
     try {
       const client = await getPersonalTrpcClient();
-      const result = await client.market.mcp.listOwnPlugins.query();
+      // Keep the legacy list envelope independent of server capabilities.
+      const { supportsPublishing: _supportsPublishing, ...result } =
+        await client.market.mcp.listOwnPlugins.query();
 
       if (isMarketJsonOutput(options)) {
         emitMarketDataListJson(result, options);

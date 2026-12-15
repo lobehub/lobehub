@@ -17,7 +17,6 @@ export interface McpInspectionOptions {
 export interface McpInspectionResult {
   /** Set when a remote HTTP server rejected unauthenticated introspection (401/403). */
   authBlocked?: boolean;
-  authErrorMessage?: string;
   prompts: Array<Record<string, unknown>>;
   resources: Array<Record<string, unknown>>;
   serverInfo?: Implementation;
@@ -39,14 +38,14 @@ export const parseKeyValueArgs = (
     const idx = entry.indexOf(separator);
     if (idx <= 0) {
       throw new Error(
-        `Invalid ${flagName} "${entry}". Expected ${separator === '=' ? 'KEY=VALUE' : '"Header-Name: value"'}.`,
+        `Invalid ${flagName}. Expected ${separator === '=' ? 'KEY=VALUE' : '"Header-Name: value"'}.`,
       );
     }
     const key = entry.slice(0, idx).trim();
     const value = entry.slice(idx + 1).trim();
     if (!key) {
       throw new Error(
-        `Invalid ${flagName} "${entry}". Expected ${separator === '=' ? 'KEY=VALUE' : '"Header-Name: value"'}.`,
+        `Invalid ${flagName}. Expected ${separator === '=' ? 'KEY=VALUE' : '"Header-Name: value"'}.`,
       );
     }
     result[key] = value;
@@ -261,7 +260,6 @@ export const inspectMcpServer = async (
     if (options.url && isAuthRejectedError(error)) {
       return {
         authBlocked: true,
-        authErrorMessage: message,
         prompts: [],
         resources: [],
         tools: [],
@@ -273,5 +271,31 @@ export const inspectMcpServer = async (
     throw new Error(detail, { cause: error });
   } finally {
     await client.close().catch(() => undefined);
+  }
+};
+
+/** Redact secrets even when a server echoes only the credential part of a header. */
+export const inspectWithSafeDiagnostics = async (
+  inspect: typeof inspectMcpServer,
+  options: McpInspectionOptions,
+) => {
+  try {
+    return await inspect(options);
+  } catch (error) {
+    const values = [...Object.values(options.env ?? {}), ...Object.values(options.headers ?? {})];
+    if (options.url) {
+      const url = new URL(options.url);
+      values.push(url.username, url.password, ...url.searchParams.values());
+    }
+    const secrets = values
+      .flatMap((value) => [value, value.replace(/^(?:Bearer|Basic)\s+/i, '')])
+      .filter(Boolean)
+      .flatMap((value) => [value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1)])
+      .sort((a, b) => b.length - a.length);
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      secrets.reduce((text, secret) => text.replaceAll(secret, '[redacted]'), message),
+      { cause: error },
+    );
   }
 };

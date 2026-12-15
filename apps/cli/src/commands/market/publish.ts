@@ -2,16 +2,25 @@ import { existsSync } from 'node:fs';
 import { stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { hasUrlCredentials, publicMcpEndpointSchema } from '@lobechat/types/discover/mcpPublish';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
+import { quote } from 'shell-quote';
+import writeFileAtomic from 'write-file-atomic';
 
 import { getPersonalTrpcClient } from '../../api/client';
 import { CLI_PRIMARY_BIN } from '../../constants/identity';
 import { log } from '../../utils/logger';
-import { inspectMcpServer, type McpInspectionResult, parseKeyValueArgs } from './introspect';
+import {
+  inspectMcpServer,
+  inspectWithSafeDiagnostics,
+  type McpInspectionResult,
+  parseKeyValueArgs,
+} from './introspect';
 import {
   discoverProjectMetadata,
   getManifestPath,
+  getPublicMetadataUrl,
   getValidHttpUrl,
   isLocalOrPrivateHttpUrl,
   MANIFEST_FILENAME,
@@ -76,8 +85,8 @@ const defaultSleep = (ms: number) =>
 const collectOption = (value: string, previous: string[] = []): string[] => [...previous, value];
 
 const parsePositiveInt = (value: string, flagName: string): number => {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isInteger(parsed) || parsed <= 0) {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed * 1000 > 2_147_483_647) {
     throw new InvalidArgumentError(`${flagName} must be a positive integer.`);
   }
   return parsed;
@@ -107,21 +116,12 @@ const validateCategoryFlag = (category?: string): PluginCategory | undefined => 
   return trimmed as PluginCategory;
 };
 
-const validatePublicEndpointFlag = (
-  value?: string,
-  flagName = '--cloud-endpoint',
-): string | undefined => {
-  if (!value) return undefined;
-  const valid = getValidHttpUrl(value);
-  if (!valid) {
-    throw new Error(`Invalid ${flagName} "${value}". Expected an http or https URL.`);
-  }
-  if (isLocalOrPrivateHttpUrl(valid)) {
-    throw new Error(
-      `Invalid ${flagName} "${valid}": points to a local or private network address. Use a public HTTPS endpoint.`,
-    );
-  }
-  return valid;
+const validatePublicEndpointFlag = (value?: string): string | undefined => {
+  if (value === undefined) return undefined;
+  const result = publicMcpEndpointSchema.safeParse(value);
+  if (!result.success)
+    throw new Error(`Invalid --cloud-endpoint. ${result.error.issues[0].message}`);
+  return result.data;
 };
 
 const stripUndefinedFields = <T extends Record<string, unknown>>(obj: T): T =>
@@ -189,6 +189,24 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
 
       const manifestPath = getManifestPath(directory);
       const existing = await readExistingManifestIfPresent(directory);
+      const publishHint = quote([
+        CLI_PRIMARY_BIN,
+        'market',
+        'mcp',
+        'publish',
+        '--dry-run',
+        ...(options.dir ? ['--dir', directory] : []),
+      ]);
+      if (
+        options.refresh &&
+        existing?.cloudEndpoint &&
+        hasUrlCredentials(existing.cloudEndpoint) &&
+        !options.cloudEndpoint
+      ) {
+        throw new Error(
+          'Remove credentials from the saved cloudEndpoint or specify a public --cloud-endpoint.',
+        );
+      }
 
       if (options.refresh && !existing) {
         throw new Error(
@@ -207,11 +225,9 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
       const explicitCloudEndpoint = validatePublicEndpointFlag(options.cloudEndpoint);
       const explicitHomepage = options.homepage
         ? (() => {
-            const valid = getValidHttpUrl(options.homepage);
+            const valid = getPublicMetadataUrl(options.homepage);
             if (!valid)
-              throw new Error(
-                `Invalid --homepage "${options.homepage}". Expected an http or https URL.`,
-              );
+              throw new Error(`Invalid --homepage. Expected an HTTP(S) URL without credentials.`);
             return valid;
           })()
         : undefined;
@@ -223,12 +239,16 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
       if (options.url) {
         const validUrl = getValidHttpUrl(options.url);
         if (!validUrl) {
-          throw new Error(`Invalid --url "${options.url}". Expected an http or https URL.`);
+          throw new Error(`Invalid --url. Expected an http or https URL.`);
         }
         inspectUrl = validUrl;
-        if (isLocalOrPrivateHttpUrl(validUrl)) {
+        if (hasUrlCredentials(validUrl)) {
           warnings.push(
-            `Skipped writing local/private URL "${validUrl}" to "cloudEndpoint". Pass --cloud-endpoint <publicUrl> if you host a public endpoint.`,
+            'Skipped saving a URL with credentials. Use --cloud-endpoint to provide a public URL.',
+          );
+        } else if (isLocalOrPrivateHttpUrl(validUrl)) {
+          warnings.push(
+            `Skipped writing local/private URL to "cloudEndpoint". Pass --cloud-endpoint <publicUrl> if you host a public endpoint.`,
           );
         } else {
           publicInspectUrl = validUrl;
@@ -241,7 +261,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
       let inspection: McpInspectionResult | undefined;
       if (options.stdio || inspectUrl) {
         writeNotice(`Inspecting MCP server via ${options.stdio ? 'stdio' : 'Streamable HTTP'}...`);
-        inspection = await runIntrospect({
+        inspection = await inspectWithSafeDiagnostics(runIntrospect, {
           directory,
           env: Object.keys(env).length > 0 ? env : undefined,
           headers: Object.keys(headers).length > 0 ? headers : undefined,
@@ -254,8 +274,8 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
           const hadHeaders = Object.keys(headers).length > 0;
           warnings.push(
             hadHeaders
-              ? `Remote MCP server rejected the supplied --header credentials (${inspection.authErrorMessage ?? '401/403'}). Manifest generated without live tools.`
-              : `Remote MCP server requires authentication (401/403). Saved public endpoint without live tool discovery — re-run with \`--refresh --header "Authorization: Bearer <token>"\` to populate tools (headers are never written to ${MANIFEST_FILENAME}).`,
+              ? `Remote MCP server rejected the supplied --header credentials (401/403). Skipped live tool discovery.`
+              : `Remote MCP server requires authentication (401/403). Skipped live tool discovery. Re-run with \`--refresh --url <endpoint> --header "Authorization: Bearer <token>"\` to populate tools (headers are never written to ${MANIFEST_FILENAME}).`,
           );
         }
       } else {
@@ -270,10 +290,12 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
 
       if (options.refresh && existing) {
         const detectedVersion =
-          options.version?.trim() || serverInfo?.version?.trim() || project.version;
+          options.version?.trim() ||
+          (inspection?.authBlocked ? undefined : serverInfo?.version?.trim() || project.version);
         const { diff, manifest } = mergeManifestRefresh(existing, {
           category: explicitCategory,
-          cloudEndpoint: explicitCloudEndpoint ?? publicInspectUrl,
+          cloudEndpoint:
+            explicitCloudEndpoint ?? (existing.cloudEndpoint ? undefined : publicInspectUrl),
           description: options.description?.trim(),
           homepage: explicitHomepage,
           identifier: options.identifier?.trim()
@@ -286,7 +308,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
           version: detectedVersion,
         });
 
-        await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+        await writeFileAtomic(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 
         if (jsonMode) {
           emitMarketJson(
@@ -319,9 +341,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
         for (const warning of warnings) {
           console.log(`${pc.yellow('!')} ${warning}`);
         }
-        console.log(
-          `\nNext step: run \`${CLI_PRIMARY_BIN} market mcp publish --dry-run\` to verify before publishing.`,
-        );
+        console.log(`\nNext step: run \`${publishHint}\` to verify before publishing.`);
         return;
       }
 
@@ -358,8 +378,9 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
         options.version?.trim() || serverInfo?.version?.trim() || project.version || '0.1.0';
       const cloudEndpoint = explicitCloudEndpoint ?? publicInspectUrl ?? project.cloudEndpoint;
       const homepage =
-        explicitHomepage || getValidHttpUrl(serverInfo?.websiteUrl) || project.homepage;
-      const icon = serverInfo?.icons?.find(({ src }) => src)?.src || project.icon;
+        explicitHomepage || getPublicMetadataUrl(serverInfo?.websiteUrl) || project.homepage;
+      const icon =
+        serverInfo?.icons?.find(({ src }) => src && !hasUrlCredentials(src))?.src || project.icon;
 
       const manifest: PluginManifest = stripUndefinedFields({
         author: project.author,
@@ -415,9 +436,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
       for (const warning of warnings) {
         console.log(`${pc.yellow('!')} ${warning}`);
       }
-      console.log(
-        `\nNext step: review ${MANIFEST_FILENAME}, then run \`${CLI_PRIMARY_BIN} market mcp publish --dry-run\`.`,
-      );
+      console.log(`\nNext step: review ${MANIFEST_FILENAME}, then run \`${publishHint}\`.`);
     } catch (error) {
       log.error(`MCP init failed: ${(error as Error)?.message ?? String(error)}`);
       process.exit(1);
@@ -457,9 +476,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
         const a = parseGitHubRepository(gitUrlArg)?.url ?? gitUrlArg.trim();
         const b = parseGitHubRepository(options.repo)?.url ?? options.repo.trim();
         if (a !== b) {
-          throw new Error(
-            `Conflicting repository URLs: positional "${gitUrlArg}" vs --repo "${options.repo}". Pass only one.`,
-          );
+          throw new Error(`Conflicting repository URLs. Pass only one.`);
         }
       }
 
@@ -471,32 +488,52 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
         );
       }
 
-      const [manifest, project] = await Promise.all([
+      const [rawManifest, project] = await Promise.all([
         readPluginManifest(directory),
         discoverProjectMetadata(directory),
       ]);
 
       const client = await getPersonalTrpcClient();
       const ownPlugins = await client.market.mcp.listOwnPlugins.query();
-      const ownedPlugin = ownPlugins.data.find((p) => p.identifier === manifest.identifier);
+      if (!ownPlugins.supportsPublishing) {
+        throw new Error(
+          'This server does not support MCP publishing yet. Please upgrade the server or retry after deployment.',
+        );
+      }
+      const identifier =
+        typeof rawManifest.identifier === 'string' ? rawManifest.identifier.trim() : '';
+      const ownedPlugin = ownPlugins.data.find((p) => p.identifier === identifier);
+      // The ownership response does not expose a repository binding. An update
+      // is keyed solely by identifier, so a repository argument cannot be verified.
+      if (ownedPlugin && (gitUrlArg !== undefined || options.repo !== undefined)) {
+        throw new Error(
+          `Cannot verify the repository for owned plugin "${identifier}". Confirm the existing listing, then omit the repository argument and --repo to update it.`,
+        );
+      }
       const mode: 'first' | 'update' = ownedPlugin ? 'update' : 'first';
 
       const rawGitUrl = gitUrlArg || options.repo || project.github?.url;
       const parsedGitRepo = rawGitUrl ? parseGitHubRepository(rawGitUrl) : undefined;
       const resolvedGitUrl = parsedGitRepo?.url ?? rawGitUrl;
 
-      const validation = validateManifestForPublish(manifest, {
+      const validation = validateManifestForPublish(rawManifest, {
         gitUrl: resolvedGitUrl,
         mode,
       });
 
-      if (validation.errors.length > 0) {
+      if (!validation.payload) {
         log.error(`Preflight validation failed (${validation.errors.length} issue(s)):`);
         for (const err of validation.errors) {
           console.error(`  ${pc.red('✗')} ${err}`);
         }
         process.exit(1);
       }
+
+      const { payload } = validation;
+      const manifest =
+        payload.mode === 'first'
+          ? payload.input
+          : { ...payload.input.data, identifier: payload.input.identifier };
 
       // For first publication, verify GitHub connection before consuming Market's rate limit.
       let githubUsername: string | undefined;
@@ -562,9 +599,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
         for (const warning of validation.warnings) {
           console.log(`${pc.yellow('!')} ${warning}`);
         }
-        console.log(
-          `\nRun \`${CLI_PRIMARY_BIN} market mcp publish${gitUrlArg ? ` ${gitUrlArg}` : ''}\` without --dry-run to submit.`,
-        );
+        console.log(`\nRun the same command without --dry-run to submit.`);
         return;
       }
 
@@ -575,41 +610,21 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
       let publishResult: Record<string, unknown>;
       let workflowRunId: string | undefined;
 
-      if (mode === 'first') {
-        const payload = stripUndefinedFields({
-          ...manifest,
-          category: manifest.category as PluginCategory | undefined,
-          description: manifest.description!,
-          gitUrl: resolvedGitUrl!,
-          localizations: manifest.localizations as
-            | Array<{
-                description: string;
-                locale: string;
-                name: string;
-                summary?: string;
-                tags?: string[];
-              }>
-            | undefined,
-        });
-        const created = await client.market.mcp.publishPlugin.mutate(payload);
+      if (payload.mode === 'first') {
+        const created = await client.market.mcp.publishPlugin.mutate(payload.input);
         publishResult = { ...created, mode: 'first' };
         workflowRunId = created.workflowRunId;
 
         if (!jsonMode) {
           console.log(
-            `${pc.green('✓')} Published ${pc.bold(`${created.identifier}@${created.version}`)} (${created.parsedUrl.fullName})`,
+            `${pc.green('✓')} Submitted ${pc.bold(`${created.identifier}@${created.version}`)} (${created.parsedUrl.fullName}) for processing`,
           );
           if (created.workflowRunId) {
             console.log(`  Enrichment run: ${created.workflowRunId}`);
           }
-          console.log(`  Listing URL: ${PUBLIC_LISTING_BASE_URL}/${created.identifier}`);
         }
       } else {
-        const { identifier: _ignored, ...versionData } = manifest;
-        const updated = await client.market.mcp.publishPluginVersion.mutate({
-          data: stripUndefinedFields(versionData),
-          identifier: manifest.identifier,
-        });
+        const updated = await client.market.mcp.publishPluginVersion.mutate(payload.input);
         publishResult = { ...updated, mode: 'update', previousVersion };
 
         if (!jsonMode) {
@@ -642,12 +657,21 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
       // --wait polling
       writeNotice(`Waiting up to ${timeoutSeconds}s for listing status to become "published"...`);
       const deadline = Date.now() + timeoutSeconds * 1000;
-      let latestStatus: string | undefined = ownedPlugin?.status;
+      let latestStatus: string | undefined;
 
-      while (Date.now() < deadline) {
-        await sleep(pollIntervalMs);
+      while (true) {
+        const beforeSleep = deadline - Date.now();
+        if (beforeSleep <= 0) break;
+        await sleep(Math.min(pollIntervalMs, beforeSleep));
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), remaining);
         try {
-          const refreshed = await client.market.mcp.listOwnPlugins.query();
+          const refreshed = await client.market.mcp.listOwnPlugins.query(undefined, {
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted || Date.now() >= deadline) break;
           const entry = refreshed.data.find((p) => p.identifier === manifest.identifier);
           if (entry) {
             latestStatus = entry.status;
@@ -669,7 +693,11 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
             }
           }
         } catch {
-          // Keep polling across transient read errors until deadline.
+          if (controller.signal.aborted) break;
+          // A failed read cannot establish the listing's current status.
+          latestStatus = undefined;
+        } finally {
+          clearTimeout(timer);
         }
       }
 
@@ -688,7 +716,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
         );
       } else {
         log.error(
-          `Timed out after ${timeoutSeconds}s: "${manifest.identifier}" is currently "${latestStatus ?? 'unknown'}" (not yet published).`,
+          `Timed out after ${timeoutSeconds}s waiting to confirm "${manifest.identifier}". Last observed status: ${latestStatus ?? 'unknown'}.`,
         );
         console.error(
           '\nNext steps:\n' +
@@ -708,7 +736,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
         );
       } else if (/another repository|claimed by another|already published/i.test(message)) {
         console.error(
-          `\nIf this listing already exists under your repository, claim it first with \`${CLI_PRIMARY_BIN} market mcp claim <identifier>\` (or pass \`--repo <newUrl>\` if the repo moved).`,
+          `\nIf this listing already exists under your repository, claim it first with \`${CLI_PRIMARY_BIN} market mcp claim <identifier>\`.`,
         );
       } else if (/too many|rate limit/i.test(message)) {
         console.error(

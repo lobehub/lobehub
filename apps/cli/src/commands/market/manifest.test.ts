@@ -31,6 +31,10 @@ describe('market MCP manifest & introspection helpers', () => {
   describe('isLocalOrPrivateHttpUrl', () => {
     it.each([
       'http://localhost:7777/mcp',
+      'http://localhost./mcp',
+      'http://sub.localhost./mcp',
+      'http://[::ffff:7f00:1]/mcp',
+      'http://[::ffff:10.1.2.3]/mcp',
       'http://sub.localhost:3000/mcp',
       'http://127.0.0.1:8080/mcp',
       'http://0.0.0.0:3000/mcp',
@@ -49,6 +53,7 @@ describe('market MCP manifest & introspection helpers', () => {
       'https://mcp.noderings.com/mcp',
       'https://api.example.com/v1/mcp',
       'https://1.1.1.1/mcp',
+      'https://[::ffff:1.1.1.1]/mcp',
     ])('allows public URL %s', (url) => {
       expect(isLocalOrPrivateHttpUrl(url)).toBe(false);
     });
@@ -229,6 +234,13 @@ Repository = "https://github.com/ClickHouse/loom"
         'X-Org': 'acme',
       });
       expect(() => parseKeyValueArgs(['BROKEN'], '=', '--env')).toThrow('Expected KEY=VALUE');
+    });
+
+    it.each(['--env', '--header'])('does not print malformed %s values', (flag) => {
+      const parse = () =>
+        parseKeyValueArgs(['sensitive-placeholder'], flag === '--env' ? '=' : ':', flag);
+      expect(parse).toThrow('Expected');
+      expect(parse).not.toThrow('sensitive-placeholder');
     });
 
     it('parses stdio commands safely and rejects shell operators', () => {
