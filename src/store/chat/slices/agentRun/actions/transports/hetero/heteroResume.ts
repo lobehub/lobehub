@@ -5,6 +5,7 @@ import type { ChatTopicMetadata } from '@lobechat/types';
 import {
   getHeteroSessionBindingKeyForWorkingDirectory,
   getHeteroSessionIdForWorkingDirectory,
+  getHeteroSessionsInOtherWorkingDirectories,
 } from '@/helpers/heteroSessionByWorkingDirectory';
 
 export type HeteroResumeBlockedReason = 'binding_changed' | 'cwd_changed' | 'missing_bound_cwd';
@@ -121,47 +122,65 @@ export const resolveHeteroResume = (
 };
 
 /**
- * {@link resolveHeteroResume}, falling back to the session a machine move left
- * behind (`heteroSessionCarryover`) when the topic has none of its own here.
+ * {@link resolveHeteroResume}, falling back to a session the topic holds
+ * elsewhere when it has none of its own for the current cwd: first the one a
+ * machine move left behind (`heteroSessionCarryover`), then one it ran under
+ * another directory on this machine.
  *
- * Only Claude Code resumes it: Desktop main rebuilds the transcript from the
- * conversation under the current cwd before `--resume`, so the old session id
- * works on a machine that never ran it. Every other agent gets no session id
- * and starts fresh; the executor hands it the recent turns instead.
+ * Only Claude Code resumes either: Desktop main rebuilds the transcript from
+ * the conversation under the current cwd before `--resume`, so the old session
+ * id works in a directory (or on a machine) that never ran it. Every other
+ * agent gets no session id and starts fresh; the executor hands it the recent
+ * turns instead (`hasHistoryElsewhere`), so neither case reports a cwd reset.
  */
 export const resolveHeteroResumeWithCarryover = (
   metadata: ChatTopicMetadata | undefined,
   currentWorkingDirectory: string | undefined,
   options: Parameters<typeof resolveHeteroResume>[2] & {
-    /** The agent about to run; absent resolves only this machine's own session. */
+    /** The agent about to run; absent resolves only the current cwd's own session. */
     agentType: string | undefined;
   },
 ): HeteroResumeDecision => {
   const decision = resolveHeteroResume(metadata, currentWorkingDirectory, options);
-  const carryover = metadata?.heteroSessionCarryover;
-  if (decision.resumeSessionId || !carryover || options.agentType !== 'claude-code') {
-    return decision;
-  }
+  if (decision.resumeSessionId || !options.agentType) return decision;
 
-  const sessionId =
-    getHeteroSessionIdForWorkingDirectory(carryover, carryover.workingDirectory) ??
-    carryover.heteroSessionId;
-  if (!sessionId) return decision;
+  const carryover = metadata?.heteroSessionCarryover;
+  const carriedSessionId = carryover
+    ? (getHeteroSessionIdForWorkingDirectory(carryover, carryover.workingDirectory) ??
+      carryover.heteroSessionId)
+    : undefined;
+  const candidates = carriedSessionId
+    ? [
+        {
+          bindingKey:
+            getHeteroSessionBindingKeyForWorkingDirectory(carryover, carryover?.workingDirectory) ??
+            carryover?.heteroSessionBindingKey,
+          sessionId: carriedSessionId,
+        },
+      ]
+    : getHeteroSessionsInOtherWorkingDirectories(metadata, currentWorkingDirectory);
+  if (candidates.length === 0) return decision;
+
+  // Another agent cannot resume these, but still sees the recent turns.
+  if (options.agentType !== 'claude-code') {
+    return decision.reason === 'binding_changed' ? decision : { ...decision, cwdChanged: false };
+  }
 
   // Checked as if the session belonged to the current cwd: the transcript is
   // rebuilt there, so only the auth binding can still refuse it.
-  const carried = resolveHeteroResume(
-    {
-      heteroSessionBindingKey:
-        getHeteroSessionBindingKeyForWorkingDirectory(carryover, carryover.workingDirectory) ??
-        carryover.heteroSessionBindingKey,
-      heteroSessionId: sessionId,
-      workingDirectory: currentWorkingDirectory ?? '',
-    },
-    currentWorkingDirectory,
-    options,
-  );
-  return carried.resumeSessionId ? carried : decision;
+  for (const { bindingKey, sessionId } of candidates) {
+    const restored = resolveHeteroResume(
+      {
+        heteroSessionBindingKey: bindingKey,
+        heteroSessionId: sessionId,
+        workingDirectory: currentWorkingDirectory ?? '',
+      },
+      currentWorkingDirectory,
+      options,
+    );
+    if (restored.resumeSessionId) return restored;
+  }
+  return decision;
 };
 
 /** Session errors a fresh (non-resumed) CLI session recovers from. */

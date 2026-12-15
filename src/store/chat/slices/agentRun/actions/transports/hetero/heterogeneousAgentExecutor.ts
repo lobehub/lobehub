@@ -2310,11 +2310,14 @@ export const executeHeterogeneousAgent = async (
       contextSelections,
       pageSelections,
       // Only a topic whose history has no native session here (a Codex edit copy, a machine
-      // move) starts with copied history; any other fresh session (cwd reset) starts without.
+      // move, a directory it never ran in) starts with copied history; a new topic starts without.
       previousConversation:
         !resumeSessionId &&
         !replayTranscript &&
-        hasHistoryElsewhere(getTopicMetadataById(get(), context.topicId ?? undefined))
+        hasHistoryElsewhere(
+          getTopicMetadataById(get(), context.topicId ?? undefined),
+          workingDirectory,
+        )
           ? buildEditedTopicPreviousConversation(replaySource, assistantMessageId)
           : undefined,
       uncommittedChanges: await readUncommitted(get(), params),
