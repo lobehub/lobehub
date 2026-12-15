@@ -7,7 +7,6 @@ import {
 } from '@lobechat/types';
 import debug from 'debug';
 
-import type { AccountPoolAssignment, AccountPoolRunFailure } from '@/business/server/accountPool';
 import { describeDeviceAgentRunAccount } from '@/business/server/deviceAgentRunAccountDescription';
 import { resolveDeviceAgentRunCredential } from '@/business/server/deviceAgentRunCredential';
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -150,13 +149,6 @@ export const dispatchToCliDevice = async (
      * run it has not been told about yet.
      */
     isStopped?: () => Promise<boolean>;
-    /**
-     * The account and device an account pool scheduled this run on. The
-     * device is told to sign in with that account only.
-     */
-    poolAssignment?: AccountPoolAssignment;
-    /** Why the agent's account pool found no account and device for the run. */
-    poolFailure?: AccountPoolRunFailure;
     prepared: PreparedHeteroRun;
   },
 ): Promise<ExecAgentResult | undefined> => {
@@ -168,8 +160,6 @@ export const dispatchToCliDevice = async (
     heteroType,
     heterogeneousProvider,
     isStopped,
-    poolAssignment,
-    poolFailure,
     prepared,
   } = params;
   const {
@@ -189,22 +179,6 @@ export const dispatchToCliDevice = async (
   const { agentId: resolvedAgentId, operationId, topicId } = run;
 
   const dispatchDeviceId = heteroPlan.kind === 'device' ? heteroPlan.deviceId : undefined;
-  if (!dispatchDeviceId && poolFailure) {
-    log('execAgent: account pool found no account and device: %s', poolFailure.errorData.reason);
-    const { detail } = poolFailure;
-    return failHeteroDispatch(
-      deps,
-      run,
-      {
-        detail,
-        // Its own card: names the reason, when quota comes back and the way to the pool.
-        errorData: poolFailure.errorData,
-        errorType: ChatErrorType.AccountPoolUnavailable,
-        message: 'No account available in the account pool',
-      },
-      { error: detail, message: 'No account available in the account pool' },
-    );
-  }
   if (!dispatchDeviceId) {
     log('execAgent: hetero executionTarget=device but no boundDeviceId set');
     return failHeteroDispatch(
@@ -234,19 +208,13 @@ export const dispatchToCliDevice = async (
           db: deps.db,
           heterogeneousProvider,
           heteroType,
-          // A Codex pool run is pinned to the connection the pool found able to
-          // route its account; native support is judged on that connection only.
-          readSystemInfo: async (clientKinds) =>
-            poolAssignment?.clientKinds &&
-            heteroType === 'codex' &&
-            clientKinds.join() !== poolAssignment.clientKinds.join()
-              ? { ok: false as const, reason: 'NO_CAPABLE_CONNECTION' }
-              : deviceGateway.readDeviceSystemInfo(
-                  deps.userId,
-                  dispatchDeviceId,
-                  cliDeviceWorkspaceId,
-                  { clientKinds },
-                ),
+          readSystemInfo: (clientKinds) =>
+            deviceGateway.readDeviceSystemInfo(
+              deps.userId,
+              dispatchDeviceId,
+              cliDeviceWorkspaceId,
+              { clientKinds },
+            ),
           resume: Boolean(resumeSessionId),
           userId: deps.userId,
         }),
@@ -257,15 +225,13 @@ export const dispatchToCliDevice = async (
           (await deviceModelForCwd.findByDeviceId(dispatchDeviceId)) ??
           (await deviceModelForCwd.findWorkspaceDeviceById(dispatchDeviceId)),
       ),
-      traceHeteroStage('device account_routing', async () =>
-        poolAssignment
-          ? undefined
-          : resolveClaudeAccountPlan(deps, {
-              agentId: resolvedAgentId,
-              deviceId: dispatchDeviceId,
-              heteroType,
-              heterogeneousProvider,
-            }),
+      traceHeteroStage('device account_routing', () =>
+        resolveClaudeAccountPlan(deps, {
+          agentId: resolvedAgentId,
+          deviceId: dispatchDeviceId,
+          heteroType,
+          heterogeneousProvider,
+        }),
       ),
       // Only Claude Code raises the permission requests the flag answers.
       traceHeteroStage('device deny_tool_permissions', async () =>
@@ -293,11 +259,7 @@ export const dispatchToCliDevice = async (
           : undefined,
       ),
     ]);
-  // A pool pins the run to its account whatever the agent type; the device
-  // checks it against the login of that type.
-  const accountRouting = poolAssignment
-    ? { candidates: [poolAssignment.routed], mode: 'pinned' as const }
-    : (devicePlan?.routing ?? undefined);
+  const accountRouting = devicePlan?.routing ?? undefined;
   const claudeAccountRouting = heteroType === 'codex' ? undefined : accountRouting;
   const codexAccountRouting = heteroType === 'codex' ? accountRouting : undefined;
   if (codexRuntime.kind === 'error') {
@@ -561,7 +523,6 @@ export const dispatchToCliDevice = async (
               planPurchaseId,
               Boolean(runCredential),
             ),
-            poolAssignment,
             scheduledAt: dispatchedAt,
           }),
         ))();
@@ -575,11 +536,9 @@ export const dispatchToCliDevice = async (
           args: nativeCodex ? [...(heteroExecArgs ?? []), ...nativeCodex.args] : heteroExecArgs,
           ...(claudeAccountRouting && { claudeAccountRouting }),
           ...(codexAccountRouting && { codexAccountRouting }),
-          // A routed Codex run stays on the connection the pool found able to check it.
           // A share run stays on the connection that said it denies permission requests.
           clientKinds:
             nativeCodex?.clientKinds ??
-            (codexAccountRouting ? poolAssignment?.clientKinds : undefined) ??
             (denySupport?.kind === 'supported' ? denySupport.clientKinds : undefined) ??
             (callerToolsSupport?.kind === 'supported' ? callerToolsSupport.clientKinds : undefined),
           collaborationMode,

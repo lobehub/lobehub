@@ -33,33 +33,6 @@ describe('buildRunAccountRecord', () => {
     });
   });
 
-  it('records the pool, its account, device, wake and skipped accounts', () => {
-    expect(
-      buildRunAccountRecord({
-        deviceId: 'gw-other',
-        poolAssignment: {
-          accountId: 'acc-1',
-          deviceId: 'gw-1',
-          headroom: { session: 29, weekly: 52 },
-          poolId: 'pool-1',
-          routed,
-          skipped: [{ accountId: 'acc-2', reason: 'offline' }],
-          wake: {} as never,
-        },
-        scheduledAt,
-      }),
-    ).toEqual({
-      accountId: 'acc-1',
-      deviceId: 'gw-1',
-      headroom: { session: 29, weekly: 52 },
-      poolId: 'pool-1',
-      scheduledAt: '2026-12-14T03:30:00.000Z',
-      skipped: [{ accountId: 'acc-2', reason: 'offline' }],
-      source: 'pool',
-      woke: true,
-    });
-  });
-
   it('records a plan account that applied, over the device routing', () => {
     expect(
       buildRunAccountRecord({

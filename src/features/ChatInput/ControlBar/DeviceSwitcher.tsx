@@ -4,11 +4,8 @@ import { isWakeableManagedDevice } from '@lobechat/types';
 import { confirmModal, toast } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
-import AccountPoolDeviceChip from '@/business/client/accountPool/AccountPoolDeviceChip';
-import { useAccountPoolRouting } from '@/business/client/accountPool/useAccountPoolRouting';
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { deviceService } from '@/services/device';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -214,18 +211,9 @@ const StagedProjectDeviceSwitcher = ({ agentId, placement }: DeviceSwitcherProps
   );
 };
 
-/**
- * An agent an account pool places gets no device pick: each run goes to a device signed in to the
- * pool account it is given, so a picked device would be shown and then not used.
- */
-const AgentDeviceSwitcher = ({ agentId, placement }: DeviceSwitcherProps) => {
-  const topicId = useTopicId();
-  const { agencyConfig } = useEffectiveAgencyConfig(agentId, { topicId });
-  const { routed } = useAccountPoolRouting(agencyConfig);
-
-  if (routed) return <AccountPoolDeviceChip agentId={agentId} placement={placement} />;
-  return <HeteroDeviceSwitcher agentId={agentId} placement={placement} />;
-};
+const AgentDeviceSwitcher = ({ agentId, placement }: DeviceSwitcherProps) => (
+  <HeteroDeviceSwitcher agentId={agentId} placement={placement} />
+);
 
 /**
  * The execution-device control for whichever conversation is open. A project

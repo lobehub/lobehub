@@ -13,6 +13,8 @@ import type * as OperationPrincipal from '@/server/services/heterogeneousAgent/o
 import { deviceRouter } from '../device';
 
 const mocks = vi.hoisted(() => ({
+  /** `${deviceId}:${granteeId}` pairs holding an active exec grant. */
+  activeGrants: new Set<string>(),
   authEnv: { INTERNAL_JWT_EXPIRATION: '30s', JWKS_KEY: '' },
   resolveOperation: vi.fn(),
 }));
@@ -49,6 +51,16 @@ vi.mock('@/database/models/device', () => ({
   },
   ManagedDeviceRegistrationConflictError: class extends Error {},
   WorkspaceDevicePrivateConflictError: class extends Error {},
+}));
+vi.mock('@/database/models/deviceExecGrant', () => ({
+  DeviceExecGrantModel: class {
+    async findActive(deviceId: string, granteeId: string) {
+      return mocks.activeGrants.has(`${deviceId}:${granteeId}`)
+        ? { granteeId, id: `grant-${deviceId}-${granteeId}` }
+        : undefined;
+    }
+    async touch() {}
+  },
 }));
 vi.mock('@/server/services/heterogeneousAgent/operationPrincipal', async (importOriginal) => ({
   ...(await importOriginal<typeof OperationPrincipal>()),
@@ -96,6 +108,7 @@ describe("device.mintDeviceExecToken with an agent run's token", () => {
   });
 
   beforeEach(() => {
+    mocks.activeGrants.clear();
     mocks.resolveOperation.mockReset();
     mocks.resolveOperation.mockImplementation(async ({ claims }) => ({
       operationId: claims.operation_id,
@@ -118,7 +131,14 @@ describe("device.mintDeviceExecToken with an agent run's token", () => {
     );
   });
 
-  it('mints for a public device the user may operate, as the user, not the enroller', async () => {
+  it("needs the user's exec grant for a public device they may operate", async () => {
+    await expect(agentRun().mintDeviceExecToken({ deviceId: 'public-of-b' })).rejects.toMatchObject(
+      { code: 'FORBIDDEN', message: expect.stringContaining('lh device grant') },
+    );
+  });
+
+  it('mints for a public device once the user holds a grant, as the user, not the enroller', async () => {
+    mocks.activeGrants.add('public-of-b:member-a');
     const result = await agentRun().mintDeviceExecToken({ deviceId: 'public-of-b' });
 
     expect(decodeJwt(result.token)).toMatchObject({ device_id: 'public-of-b', sub: 'member-a' });

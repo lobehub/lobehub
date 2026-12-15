@@ -17,6 +17,7 @@ import {
 } from '../../../schemas';
 import { normalizeBm25MatchQuery, SAFE_BM25_QUERY_OPTIONS } from '../../../utils/bm25';
 import { inJsonStringArray } from '../../../utils/inJsonStringArray';
+import { contextMemoryIds } from '../legacyParents';
 import type { UserMemoryQueryContext } from './context';
 import type { Bm25MatchFieldGroup } from './types';
 
@@ -171,6 +172,7 @@ export async function searchContextsLexical(
     ctx.buildExactTagFilterCondition(userMemoriesContexts.tags, userMemories.tags, params),
   ].filter((condition): condition is SQL => Boolean(condition));
 
+  const memoryIds = contextMemoryIds(ctx.db);
   const contextCandidates = ctx.db.$with('lexical_context_candidates').as(
     ctx.db
       .select({
@@ -208,13 +210,12 @@ export async function searchContextsLexical(
         userMemoryIds: userMemoriesContexts.userMemoryIds,
       })
       .from(userMemoriesContexts)
+      .innerJoinLateral(memoryIds, sql`true`)
       .innerJoin(
         userMemories,
         and(
+          eq(userMemories.id, memoryIds.memoryId),
           eq(userMemories.userId, userMemoriesContexts.userId),
-          sql<boolean>`
-            COALESCE(${userMemoriesContexts.userMemoryIds}, '[]'::jsonb) ? (${userMemories.id})::text
-          `,
         ),
       )
       .where(and(...conditions)),

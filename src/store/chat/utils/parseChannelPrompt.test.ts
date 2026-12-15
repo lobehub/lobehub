@@ -70,6 +70,31 @@ describe('parseChannelPrompt', () => {
     ]);
   });
 
+  it('parses channel_pin blocks separately instead of mixing them into notes', () => {
+    const parsed = parseChannelPrompt(
+      [
+        '<channel_pin from="Mia" id="pin-1" pinned_by="Mia" type="user" boundary="b0">',
+        'Release window is Thursday.',
+        '</channel_pin boundary="b0">',
+        '<channel_request from="Mia" type="user" id="cur" to="Codex" boundary="b0">',
+        'Status?',
+        '</channel_request boundary="b0">',
+      ].join('\n'),
+    );
+    expect(parsed?.pinned).toEqual([
+      {
+        attachments: undefined,
+        content: 'Release window is Thursday.',
+        from: 'Mia',
+        self: false,
+        truncated: false,
+        type: 'user',
+      },
+    ]);
+    expect(parsed?.notes).toEqual([]);
+    expect(parsed?.request.content).toBe('Status?');
+  });
+
   it('ignores ordinary messages and tags without a boundary', () => {
     expect(parseChannelPrompt('hello')).toBeUndefined();
     expect(

@@ -16,6 +16,7 @@ import {
   userMemoriesPreferences,
 } from '../../../schemas';
 import { selectNonVectorColumns } from '../../../utils/columns';
+import { contextMemoryIds } from '../legacyParents';
 import type { UserMemoryModelContext } from './context';
 
 export type ListMemoriesItem<L extends LayersEnum> = L extends LayersEnum.Context
@@ -84,11 +85,10 @@ export const listMemories = async <
         userMemoriesContexts.updatedAt,
         userMemoriesContexts.createdAt,
       );
+      const memoryIds = contextMemoryIds(ctx.db);
       const joinCondition = and(
         eq(userMemories.userId, userMemoriesContexts.userId),
-        sql<boolean>`
-          COALESCE(${userMemoriesContexts.userMemoryIds}, '[]'::jsonb) ? (${userMemories.id})::text
-        `,
+        eq(userMemories.id, memoryIds.memoryId),
       );
 
       const rows = await ctx.db
@@ -96,8 +96,9 @@ export const listMemories = async <
           context: contextSelection,
           memory: baseSelection,
         })
-        .from(userMemories)
-        .innerJoin(userMemoriesContexts, joinCondition)
+        .from(userMemoriesContexts)
+        .innerJoinLateral(memoryIds, sql`true`)
+        .innerJoin(userMemories, joinCondition)
         .where(baseWhere)
         .orderBy(...orderByClauses)
         .limit(normalizedPageSize)

@@ -210,6 +210,8 @@ export async function dispatchAgentRun(
     resumeSessionId?: string;
     /** Credential for this run only; see the request message. Never log it. */
     runCredential?: AgentRunCredential;
+    /** See `AgentRunRequestMessage.runtimePrompt`. */
+    runtimePrompt?: 'none';
     systemContext?: string;
     /** Appended to the agent's own system prompt; see the request message. */
     systemPrompt?: string;
