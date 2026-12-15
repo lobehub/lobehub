@@ -85,6 +85,7 @@ function expected(): Array<
     ['listGitWorktrees', 'query', 12],
     ['listHeterogeneousAgentModels', 'query', 12],
     ['listListeningPorts', 'query', 12],
+    ['listManagedDeviceExecGrants', 'query', 11],
     ['listProjectDirectory', 'query', 12],
     ['listProjectSkills', 'query', 12],
     ['listTunnels', 'query', 12],

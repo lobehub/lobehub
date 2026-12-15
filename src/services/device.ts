@@ -275,6 +275,21 @@ class DeviceService {
   }
 
   /** Revoke a link. */
+  /** Members other than the device's managers allowed to run commands on a workspace device. */
+  listExecGrants(deviceId: string) {
+    return lambdaClient.device.listDeviceExecGrants.query({ deviceId });
+  }
+
+  /** Allow a workspace member to run commands on a device; granting again replaces the old grant. */
+  grantExec(input: Parameters<DeviceClient['grantDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.grantDeviceExec.mutate(input);
+  }
+
+  /** Withdraw a member's permission to run commands on a device. */
+  revokeExec(input: Parameters<DeviceClient['revokeDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.revokeDeviceExec.mutate(input);
+  }
+
   revokeTunnel(input: Parameters<DeviceClient['revokeTunnel']['mutate']>[0]) {
     return lambdaClient.device.revokeTunnel.mutate(input);
   }
