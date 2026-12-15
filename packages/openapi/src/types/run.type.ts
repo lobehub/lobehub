@@ -251,9 +251,10 @@ export const CreateRunRequestSchema = z
      * runtime context LobeHub adds (agent identity, model info, date,
      * workspace links, memory, skills, agent management). The prompt prefix
      * then changes only when your own input does. On an external runtime
-     * (Claude Code) the agent keeps its own built-in tools unless
-     * `builtinTools` is `none`; while it has them, LobeHub still describes the
-     * `lh` CLI they reach and which worktree to edit. Default `default`.
+     * (Claude Code, Codex) the agent keeps its own built-in tools unless
+     * `builtinTools` is `none`, but LobeHub no longer describes its `lh` CLI;
+     * while it has file tools, LobeHub still says which worktree to edit.
+     * Default `default`.
      */
     runtimePrompt: z.enum(['default', 'none']).optional(),
     /**
