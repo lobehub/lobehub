@@ -54,7 +54,7 @@ describe('channel capabilities', () => {
 
   it('writes a shared rule once, so both runtimes carry it', () => {
     for (const guide of [cliGuide, nativeGuide]) {
-      expect(guide).toContain('awaitingApproval');
+      expect(guide).toContain('replyNeedsOwnerApproval');
       expect(guide).toContain('<#chn_…>');
       expect(guide).toContain('one Agent per call');
     }
