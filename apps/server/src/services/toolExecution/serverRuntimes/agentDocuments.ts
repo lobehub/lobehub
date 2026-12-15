@@ -6,6 +6,7 @@ import {
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { AgentDocumentsExecutionRuntime } from '@lobechat/builtin-tool-agent-documents/executionRuntime';
 import { agentShareDocumentAccessScope, ordinaryDocumentAccessScope } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 
 import type { AgentDocumentListItem } from '@/database/models/agentDocuments';
 import { TaskModel } from '@/database/models/task';
@@ -366,7 +367,10 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
               // Server-executed tools skip the router's input schema, so the
               // pattern is checked here with the same rule.
               if (rule.regexp && !isLoadRuleRegexpSupported(rule.regexp)) {
-                throw new Error(LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE);
+                throw new TRPCError({
+                  code: 'BAD_REQUEST',
+                  message: LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE,
+                });
               }
 
               return (await getService()).updateLoadRuleById(

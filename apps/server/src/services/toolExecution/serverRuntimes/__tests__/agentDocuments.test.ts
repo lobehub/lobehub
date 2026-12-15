@@ -156,7 +156,10 @@ describe('agentDocumentsRuntime auto-pin to task', () => {
         { id: newDoc.id, rule: { regexp: '^\\s*foo\\s+bar\\s*$', rule: 'by-regexp' } },
         { agentId: 'agent-1' },
       ),
-    ).rejects.toThrow(/not supported for load rules/);
+    ).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: expect.stringMatching(/not supported for load rules/),
+    });
     expect(updateLoadRuleById).not.toHaveBeenCalled();
 
     const result = await runtime.updateLoadRule(
