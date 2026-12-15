@@ -33,6 +33,8 @@ export interface ChannelDecisionItemSnapshot {
   comment?: string;
   /** When the item last changed state; absent while pending. */
   handledAt?: string;
+  /** An `execute` item's Task reference, e.g. `T-12`. */
+  identifier?: string;
   /** One line under the title. */
   short?: string;
   status: ChannelDecisionItemStatus;
