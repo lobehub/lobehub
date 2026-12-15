@@ -169,7 +169,7 @@ export interface HeterogeneousAgentExecutionOutcome {
 
 const getTopicMetadataById = (
   store: ChatStore,
-  topicId: string | undefined,
+  topicId: string | null | undefined,
 ): ChatTopicMetadata | undefined => {
   if (!topicId) return;
 
@@ -2314,10 +2314,7 @@ export const executeHeterogeneousAgent = async (
       previousConversation:
         !resumeSessionId &&
         !replayTranscript &&
-        hasHistoryElsewhere(
-          getTopicMetadataById(get(), context.topicId ?? undefined),
-          workingDirectory,
-        )
+        hasHistoryElsewhere(getTopicMetadataById(get(), context.topicId), workingDirectory)
           ? buildEditedTopicPreviousConversation(replaySource, assistantMessageId)
           : undefined,
       uncommittedChanges: await readUncommitted(get(), params),

@@ -127,11 +127,16 @@ export const resolveHeteroResume = (
  * machine move left behind (`heteroSessionCarryover`), then one it ran under
  * another directory on this machine.
  *
- * Only Claude Code resumes either: Desktop main rebuilds the transcript from
- * the conversation under the current cwd before `--resume`, so the old session
- * id works in a directory (or on a machine) that never ran it. Every other
- * agent gets no session id and starts fresh; the executor hands it the recent
- * turns instead (`hasHistoryElsewhere`), so neither case reports a cwd reset.
+ * Which agents resume them:
+ * - Claude Code resumes either: Desktop main rebuilds the transcript from the
+ *   conversation under the current cwd before `--resume`, so the old session
+ *   id works in a directory (or on a machine) that never ran it.
+ * - Codex resumes one from another directory here: its rollouts live under
+ *   `CODEX_HOME`, not per cwd, and `exec -C <cwd> resume` moves the thread to
+ *   the new directory. A machine move's session is not on this machine.
+ * - Every other agent, and Codex after a machine move, gets no session id and
+ *   starts fresh; the executor hands it the recent turns instead
+ *   (`hasHistoryElsewhere`), so neither case reports a cwd reset.
  */
 export const resolveHeteroResumeWithCarryover = (
   metadata: ChatTopicMetadata | undefined,
@@ -161,13 +166,15 @@ export const resolveHeteroResumeWithCarryover = (
     : getHeteroSessionsInOtherWorkingDirectories(metadata, currentWorkingDirectory);
   if (candidates.length === 0) return decision;
 
-  // Another agent cannot resume these, but still sees the recent turns.
-  if (options.agentType !== 'claude-code') {
+  const canResume =
+    options.agentType === 'claude-code' || (options.agentType === 'codex' && !carriedSessionId);
+  // An agent that cannot resume these still sees the recent turns.
+  if (!canResume) {
     return decision.reason === 'binding_changed' ? decision : { ...decision, cwdChanged: false };
   }
 
-  // Checked as if the session belonged to the current cwd: the transcript is
-  // rebuilt there, so only the auth binding can still refuse it.
+  // Checked as if the session belonged to the current cwd: it is rebuilt or
+  // moved there, so only the auth binding can still refuse it.
   for (const { bindingKey, sessionId } of candidates) {
     const restored = resolveHeteroResume(
       {
