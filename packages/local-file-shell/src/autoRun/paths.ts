@@ -65,6 +65,20 @@ export const AUTO_RUN_NAMES: readonly string[] = [
 ];
 
 /**
+ * Glob patterns that find auto-run entries inside a directory about to be
+ * moved to a place named `destinationName`. A nested folder may straddle the
+ * boundary: moving a folder holding `workflows/` to `.github` creates
+ * `.github/workflows`, so its top-level `workflows` counts too.
+ */
+export const autoRunScanPatterns = (destinationName: string): string[] => {
+  const name = destinationName.toLowerCase();
+  return [
+    ...AUTO_RUN_NAMES.map((entry) => `**/${entry}`),
+    ...AUTO_RUN_NESTED_DIRECTORIES.filter(([parent]) => parent === name).map(([, child]) => child),
+  ];
+};
+
+/**
  * Whether a path lies in an auto-run location. Either separator is accepted
  * and case is ignored: case-insensitive file systems (macOS, Windows) treat
  * `.GIT` as `.git`. Pass the part of the path below the project root when it

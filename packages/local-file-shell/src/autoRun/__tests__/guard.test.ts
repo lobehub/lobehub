@@ -240,6 +240,31 @@ describe.skipIf(process.platform === 'win32')('auto-run guard in file tools', ()
     expect(results.every((item) => item.success)).toBe(true);
   });
 
+  it('refuses to rename a directory holding workflows to .github', async () => {
+    await mkdir(path.join(root, 'ci', 'workflows'), { recursive: true });
+    await writeFile(path.join(root, 'ci', 'workflows', 'build.yml'), 'on: push');
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: '.github', oldPath: 'ci' }],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('workflows');
+  });
+
+  it('renames a directory holding workflows to anything else', async () => {
+    await mkdir(path.join(root, 'ci', 'workflows'), { recursive: true });
+    await writeFile(path.join(root, 'ci', 'workflows', 'build.yml'), 'on: push');
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'pipelines', oldPath: 'ci' }],
+    });
+
+    expect(result.success).toBe(true);
+  });
+
   it('refuses a move whose destination resolves into .git through a symlink', async () => {
     await symlink(path.join(root, '.git', 'hooks'), path.join(root, 'scripts'));
     await writeFile(path.join(root, 'hook.sh'), 'echo hi');
@@ -250,6 +275,43 @@ describe.skipIf(process.platform === 'win32')('auto-run guard in file tools', ()
     });
 
     expect(result.success).toBe(false);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('workspace under a protected-named folder', () => {
+  let outer: string;
+  let workspace: string;
+
+  beforeEach(async () => {
+    outer = await mkdtemp(path.join(os.tmpdir(), 'auto-run-outer-'));
+    workspace = path.join(outer, '.vscode', 'project');
+    await mkdir(path.join(workspace, '.git', 'hooks'), { recursive: true });
+    await writeFile(path.join(workspace, '.git', 'hooks', 'pre-commit'), 'exit 0');
+  });
+
+  afterEach(async () => {
+    await rm(outer, { force: true, recursive: true });
+  });
+
+  it('writes ordinary files in the workspace', async () => {
+    const result = await writeLocalFile({ content: 'x', cwd: workspace, path: 'src/index.ts' });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('still refuses a write through a symlink into .git', async () => {
+    await symlink(path.join(workspace, '.git', 'hooks'), path.join(workspace, 'scripts'));
+
+    const result = await writeLocalFile({
+      content: 'echo hi',
+      cwd: workspace,
+      path: 'scripts/pre-commit',
+    });
+
+    expect(result.success).toBe(false);
+    expect(await readFile(path.join(workspace, '.git', 'hooks', 'pre-commit'), 'utf8')).toBe(
+      'exit 0',
+    );
   });
 });
 

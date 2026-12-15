@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 
 import fg from 'fast-glob';
 
-import { AUTO_RUN_NAMES, isAutoRunPath } from './paths';
+import { autoRunScanPatterns, isAutoRunPath } from './paths';
 
 const execFileAsync = promisify(execFile);
 
@@ -99,6 +99,30 @@ const isWithin = (target: string, directory: string) => {
 };
 
 /**
+ * Whether the approval audit asked about `target`: it matches only the part
+ * below the working directory (see `isAutoRunPath`), compared the same way,
+ * so a workspace that itself sits under, say, `~/.vscode/` gets no free pass.
+ */
+const namesAutoRunPath = (target: string, cwd?: string): boolean => {
+  const resolved = path.resolve(target);
+  const root = cwd ? path.resolve(cwd) : undefined;
+  return isAutoRunPath(
+    root && resolved.startsWith(root + path.sep) ? resolved.slice(root.length) : resolved,
+  );
+};
+
+/**
+ * Whether `canonical` (a real path) lies in an auto-run location, judged by
+ * the part below the real working directory as the audit judges named paths.
+ */
+const reachesAutoRunPath = async (canonical: string, cwd?: string): Promise<boolean> => {
+  const root = cwd ? await canonicalPath(cwd) : undefined;
+  return isAutoRunPath(
+    root && isWithin(canonical, root) ? canonical.slice(root.length) : canonical,
+  );
+};
+
+/**
  * Why changing `target` must not go ahead: it looks like an ordinary path, so
  * the call was not shown for approval, yet it lands in an auto-run location
  * (see `./paths`) through a symlink, or in the folder the repository has git
@@ -109,10 +133,10 @@ export const hiddenAutoRunError = async (
   target: string,
   cwd?: string,
 ): Promise<string | undefined> => {
-  if (isAutoRunPath(path.resolve(target))) return;
+  if (namesAutoRunPath(target, cwd)) return;
 
   const canonical = await canonicalPath(target);
-  if (isAutoRunPath(canonical)) {
+  if (await reachesAutoRunPath(canonical, cwd)) {
     return `${target} resolves through a symlink to ${canonical}, which other tools run as code. Use the real path ${canonical} instead, so the change is shown to the user for approval.`;
   }
 
@@ -160,12 +184,12 @@ export const movedAutoRunError = async (
 ): Promise<string | undefined> => {
   const destinationError = await hiddenAutoRunError(destination, cwd);
   if (destinationError) return destinationError;
-  if (isAutoRunPath(path.resolve(source)) || isAutoRunPath(path.resolve(destination))) return;
+  if (namesAutoRunPath(source, cwd) || namesAutoRunPath(destination, cwd)) return;
 
   // Moving an existing hook out of `.git` through a symlinked parent is as
   // unaudited as writing one.
   const canonicalSource = await canonicalEntryPath(source);
-  if (isAutoRunPath(canonicalSource)) {
+  if (await reachesAutoRunPath(canonicalSource, cwd)) {
     return `${source} resolves through a symlink to ${canonicalSource}, which other tools run as code. Use the real path ${canonicalSource} instead, so the move is shown to the user for approval.`;
   }
 
@@ -186,20 +210,17 @@ export const movedAutoRunError = async (
   }
   if (!isDirectory) return;
 
-  const stream = fg.stream(
-    AUTO_RUN_NAMES.map((name) => `**/${name}`),
-    {
-      caseSensitiveMatch: false,
-      cwd: source,
-      dot: true,
-      followSymbolicLinks: false,
-      ignore: ['**/node_modules/**'],
-      onlyFiles: false,
-      // A folder the scan cannot list may still hide one, so any error ends
-      // the scan and refuses the move instead of reading as a clean tree.
-      suppressErrors: false,
-    },
-  );
+  const stream = fg.stream(autoRunScanPatterns(path.basename(path.resolve(destination))), {
+    caseSensitiveMatch: false,
+    cwd: source,
+    dot: true,
+    followSymbolicLinks: false,
+    ignore: ['**/node_modules/**'],
+    onlyFiles: false,
+    // A folder the scan cannot list may still hide one, so any error ends
+    // the scan and refuses the move instead of reading as a clean tree.
+    suppressErrors: false,
+  });
 
   try {
     // Leaving the loop at the first hit ends the scan.
