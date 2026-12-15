@@ -91,6 +91,24 @@ describe('heteroOperationCapabilities', () => {
   ])('lets %s run its agent’s LobeHub tools', (_, options) => {
     expect(heteroOperationCapabilities('look up the issue', options)).toContain('tools:exec');
   });
+
+  it('lets a turn the user sent in their own conversation ask them for keys on a card', () => {
+    expect(heteroOperationCapabilities('deploy the worker', { userTurn: true })).toContain(
+      'vault:request',
+    );
+  });
+
+  it.each([
+    ['an ordinary server-started run', {}],
+    ['a Task run', { taskId: 'task_1', userTurn: true }],
+    ['a Channel dispatch', { channel: true, userTurn: true }],
+    ['a turn another agent or a bot user sent', { agentSent: true, userTurn: true }],
+    ['a share visitor run', { shareVisitor: true, userTurn: true }],
+  ])('keeps credential cards out of %s', (_, options) => {
+    expect(heteroOperationCapabilities('deploy the worker', options)).not.toContain(
+      'vault:request',
+    );
+  });
 });
 
 describe('heteroOperationCapabilities for a share visitor', () => {

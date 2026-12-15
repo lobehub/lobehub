@@ -19,6 +19,7 @@ import type { OwnedWorktree } from '../ownedWorktree';
 import type { OnboardingUnderstandingSession } from '../understanding';
 import type { OnboardingTaskRecommendationSession } from '../user/onboardingTasks';
 import type { TopicPullRequestsMeta } from '../work';
+import type { TopicCredentialAllowances, TopicCredentialRequest } from './credentialRequest';
 
 export type ShareVisibility = 'private' | 'link';
 
@@ -213,12 +214,20 @@ export interface ChatTopicMetadata {
   };
   bot?: ChatTopicBotContext;
   botCreator?: BotSenderMetadata | null;
-
   boundDeviceId?: string;
   /** The Execute plan / Keep discussing buttons under the latest Codex plan. */
   codexPlanDecision?: CodexPlanDecision | null;
+
   /** Committed with the first user turn; later turns inherit this intent. */
   conversationMode?: ConversationMode;
+  /**
+   * Keys the topic's owner allowed an agent to use in this conversation, by agent id then key,
+   * from a credential card. Written only by `vault.decideCredentialRequest`; the agent's next
+   * external run here gets them in its environment.
+   */
+  credentialAllowances?: TopicCredentialAllowances;
+  /** Credential cards external agent runs posted here (`lh vault request`). */
+  credentialRequests?: TopicCredentialRequest[];
   cronJobId?: string;
   /**
    * The conversation's device was chosen explicitly for it (the composer's

@@ -7,7 +7,6 @@ import { Alert, Button, Flexbox } from '@lobehub/ui';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useAccountPoolRouting } from '@/business/client/accountPool/useAccountPoolRouting';
 import { useHeteroAgentCloudConfig } from '@/business/client/hooks/useHeteroAgentCloudConfig';
 import { isDesktop } from '@/const/version';
 import { type ActionKeys } from '@/features/ChatInput';
@@ -156,13 +155,7 @@ const HeterogeneousChatInput = memo(() => {
     !!providerType &&
     isExecutionTargetUnselected(agencyConfig, executionTarget) &&
     !isProjectDirectoryTargetDecided(agencyConfig, stagedProjectDirectoryDeviceId);
-  // A pool-bound agent's run picks its own device: no device pick to ask for and
-  // no bound device to wait on. A pool with nothing runnable fails the run with
-  // its reason instead.
-  // Until the pool answers, placement is unknown: hold Send (the guards above are lifted).
-  const { gatePending: poolGatePending, routed: poolRouted } = useAccountPoolRouting(agencyConfig);
-  const deviceSelectionRequired =
-    !poolRouted && (deviceOnlyTargetMissing || executionTargetUnselected);
+  const deviceSelectionRequired = deviceOnlyTargetMissing || executionTargetUnselected;
 
   const showHeteroModel =
     !isApiAuth &&
@@ -214,8 +207,7 @@ const HeterogeneousChatInput = memo(() => {
   // bound device (including desktop "local" opened from web). The
   // bound device must be online before we let the user send — guard it here
   // instead of failing at dispatch time.
-  const isDeviceExecution =
-    !poolRouted && executionTarget === 'device' && !!agencyConfig?.boundDeviceId;
+  const isDeviceExecution = executionTarget === 'device' && !!agencyConfig?.boundDeviceId;
 
   const { status, refresh } = useRemoteAgentDeviceGuard({
     agentId,
@@ -414,9 +406,8 @@ const HeterogeneousChatInput = memo(() => {
     apiModeTargetUnsupported ||
     apiModeBindingBlocked ||
     isPreferenceLoading ||
-    poolGatePending ||
     deviceSelectionRequired ||
-    (!isConfigured && !isDeviceExecution && !poolRouted) ||
+    (!isConfigured && !isDeviceExecution) ||
     deviceBlocked ||
     deviceWaking ||
     deviceWakeStalled ||
@@ -427,7 +418,7 @@ const HeterogeneousChatInput = memo(() => {
     deviceSelectionRequired ||
     deviceBlocked ||
     deviceWakeStalled ||
-    (!isConfigured && !isDeviceExecution && !poolRouted);
+    (!isConfigured && !isDeviceExecution);
 
   // The guards go through `notices` rather than as siblings above `ChatInput`:
   // the running-status / queue trays float above this column, so a sibling

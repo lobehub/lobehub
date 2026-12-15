@@ -1,0 +1,97 @@
+---
+title: Use Coding Plan in Codex CLI
+description: Configure OpenAI Codex CLI to use your LobeHub Coding Plan API key via the OpenAI Responses API endpoint.
+tags:
+  - LobeHub
+  - Coding Plans
+  - Codex
+  - Codex CLI
+  - API Key
+---
+
+# Use Coding Plan in Codex CLI
+
+Connect your local **OpenAI Codex CLI** to your LobeHub Coding Plan so requests route through the OpenAI Responses API (`POST /v1/responses`) and draw from your plan's **Codex** 5-hour and 7-day allowances.
+
+## Prerequisites
+
+1. An active LobeHub Coding Plan with an API key (`lhcp_...`) created in **Settings → Plans & billing → Coding Plans → My plans → [Plan] → API access**. See [Unified API Key Access](/docs/usage/agent/coding-plans/api-key).
+2. **Codex CLI** installed locally:
+
+```bash
+npm install -g @openai/codex
+```
+
+## Step 1: Configure `~/.codex/config.toml`
+
+Create or edit your **user-level** Codex configuration file:
+
+- **macOS / Linux / WSL**: `~/.codex/config.toml`
+- **Windows**: `%USERPROFILE%\.codex\config.toml`
+
+Add `lobehub` as your custom model provider:
+
+```toml
+model_provider = "lobehub"
+
+[model_providers.lobehub]
+name = "LobeHub Coding Plan"
+base_url = "https://api.lobehub.com/coding/v1"
+env_key = "LOBEHUB_CODING_PLAN_KEY"
+wire_api = "responses"
+```
+
+<Callout type={'warning'}>
+  - **`base_url` must end with `/v1`**: Codex appends `/responses` directly, calling `https://api.lobehub.com/coding/v1/responses`.
+  - **`wire_api = "responses"` is required**: The coding plan proxy only forwards `/v1/responses` for Codex; legacy chat-completions endpoints are not supported.
+  - **User-level file only**: Custom `model_providers` must be defined in `~/.codex/config.toml` (Codex ignores provider definitions in project-local `.codex/config.toml` files for security).
+</Callout>
+
+## Step 2: Export the API key
+
+`env_key` in `config.toml` names the environment variable holding your key—do not paste the raw secret into `config.toml`.
+
+<Tabs items={['macOS / Linux Shell', 'Windows PowerShell']}>
+  <Tab>
+    Add the environment variable to `~/.zshrc` (or `~/.bashrc` for Bash):
+
+    ```bash
+    export LOBEHUB_CODING_PLAN_KEY="lhcp_your_api_key"
+    ```
+
+    Reload your shell:
+
+    ```bash
+    source ~/.zshrc
+    ```
+  </Tab>
+
+  <Tab>
+    Save the persistent user environment variable in PowerShell:
+
+    ```powershell
+    [System.Environment]::SetEnvironmentVariable("LOBEHUB_CODING_PLAN_KEY", "lhcp_your_api_key", "User")
+    ```
+
+    Open a **new** PowerShell window so the variable is loaded. For a single-session test, run `$env:LOBEHUB_CODING_PLAN_KEY = "lhcp_your_api_key"`.
+  </Tab>
+</Tabs>
+
+## Step 3: Start & verify
+
+Launch Codex CLI in your repository:
+
+```bash
+codex
+```
+
+Send a quick prompt (for example, `Say hello and list the files in this directory`). You should receive a response immediately and see the key's **Last used** timestamp update in **Settings → Coding Plans → My plans → [Plan] → API access**.
+
+You can also specify a model in `~/.codex/config.toml` (for example `model = "gpt-5.3-codex"`) or pass `-m <model>` on the command line.
+
+## Troubleshooting
+
+- **Missing environment variable error**: Confirm `echo $LOBEHUB_CODING_PLAN_KEY` (or `$env:LOBEHUB_CODING_PLAN_KEY` in PowerShell) prints your `lhcp_...` key and matches `env_key` in `~/.codex/config.toml` exactly.
+- **`404 CODING_PLAN_ENDPOINT_NOT_FOUND`**: Verify `base_url` is `https://api.lobehub.com/coding/v1` (with `/v1`) and `wire_api = "responses"`.
+- **`401 CODING_PLAN_INVALID_KEY` or `CODING_PLAN_KEY_DISABLED`**: Verify the key is active and enabled in **API access**.
+- **`429 CODING_PLAN_QUOTA_EXCEEDED`**: Your plan's Codex 5-hour or 7-day allowance is used up. Check reset times under **Usage**. Your Claude Code allowance remains unaffected.
