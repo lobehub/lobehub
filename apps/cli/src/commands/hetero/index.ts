@@ -109,7 +109,7 @@ const spawnRuntimeRegistry: Partial<
     createPiRpcAgentHandle({
       ...(await preparePiRpcInput(spawnOpts.prompt, {
         args: spawnOpts.extraArgs ?? [],
-        lobeHubContext: !!spawnOpts.env?.LOBEHUB_TOPIC_ID,
+        lobeHubContext: !!spawnOpts.env?.LOBEHUB_TOPIC_ID && spawnOpts.lobeHubCli !== false,
       })),
       commandPath: spawnOpts.command!,
       cwd: spawnOpts.cwd ?? process.cwd(),

@@ -368,6 +368,7 @@ export class GatewayHttpClient {
      * it travels only in the request body, which no failure path here echoes.
      */
     runCredential?: AgentRunCredential;
+    runtimePrompt?: AgentRunRequestMessage['runtimePrompt'];
     systemContext?: string;
     /** See `AgentRunRequestMessage.systemPrompt`. */
     systemPrompt?: string;

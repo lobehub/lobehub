@@ -194,4 +194,27 @@ describe('buildHeteroExecStdinPayload', () => {
     expect(JSON.stringify(payload.content)).not.toContain('LobeHub CLI');
     expect(JSON.stringify(payload.resumeFallback)).not.toContain('LobeHub CLI');
   });
+
+  it('leaves out every lh guide for a runtimePrompt none run that keeps its own tools', () => {
+    const payload = JSON.parse(
+      buildHeteroExecStdinPayload({
+        isNewSession: true,
+        prompt: 'see <refer_topic id="t1" />',
+        resumeFallbackSystemContext: 'history',
+        runtimePrompt: 'none',
+      }),
+    );
+
+    expect(payload.runtimePrompt).toBe('none');
+    expect(payload.builtinTools).toBeUndefined();
+    expect(payload.content).toEqual([{ text: 'see <refer_topic id="t1" />', type: 'text' }]);
+    expect(JSON.stringify(payload.resumeFallback)).not.toContain('LobeHub CLI');
+    expect(JSON.stringify(payload.resumeFallback)).not.toContain('lh topic view');
+  });
+
+  it('keeps the lh guide and the historical shape without runtimePrompt none', () => {
+    const payload = JSON.parse(buildHeteroExecStdinPayload({ isNewSession: true, prompt: 'hi' }));
+
+    expect(payload).toEqual([lobeHubCliGuideBlock, { text: 'hi', type: 'text' }]);
+  });
 });

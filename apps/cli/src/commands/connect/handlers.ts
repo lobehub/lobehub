@@ -309,6 +309,7 @@ export function bindGatewayClientHandlers(
             resumeFallbackSystemContext: request.resumeFallbackSystemContext,
             resumeSessionId: request.resumeSessionId,
             runCredential: request.runCredential,
+            runtimePrompt: request.runtimePrompt,
             serverUrl,
             systemContext: request.systemContext,
             systemPrompt: request.systemPrompt,
