@@ -41,6 +41,11 @@ vi.mock('@/database/models/device', () => ({
   },
   WorkspaceDevicePrivateConflictError: class extends Error {},
 }));
+vi.mock('@/database/repositories/deviceDeletion', () => ({
+  DeviceDeletionRepository: class {
+    deleteWorkspaceDevice = mocks.deleteWorkspaceDevice;
+  },
+}));
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: { queryDeviceList: vi.fn(), unenrollWorkspace: vi.fn() },
 }));

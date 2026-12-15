@@ -445,18 +445,42 @@ export class DeviceModel {
    * Remove a PERSONAL device. Workspace devices the user enrolled keep their
    * rows; they go through `deleteWorkspaceDevice`. Returns the removed rows.
    */
-  delete = async (deviceId: string): Promise<DeviceItem[]> => {
-    return this.db
-      .delete(devices)
-      .where(
-        and(
-          eq(devices.userId, this.userId),
-          eq(devices.deviceId, deviceId),
-          isNull(devices.workspaceId),
-        ),
-      )
-      .returning();
+  delete = async (deviceId: string): Promise<DeviceItem[]> =>
+    this.db.delete(devices).where(this.personalRow(deviceId)).returning();
+
+  /**
+   * Lock the rows `delete` would remove and return their internal ids, so a
+   * caller can clear what references them in the same transaction first.
+   */
+  lockPersonalDeviceRows = async (deviceId: string): Promise<string[]> => {
+    const rows = await this.db
+      .select({ id: devices.id })
+      .from(devices)
+      .where(this.personalRow(deviceId))
+      .for('update');
+    return rows.map((row) => row.id);
   };
+
+  /** As {@link lockPersonalDeviceRows}, for the rows `deleteWorkspaceDevice` would remove. */
+  lockWorkspaceDeviceRows = async (deviceId: string): Promise<string[]> => {
+    if (!this.workspaceId) return [];
+    const rows = await this.db
+      .select({ id: devices.id })
+      .from(devices)
+      .where(this.workspaceRow(deviceId, this.workspaceId))
+      .for('update');
+    return rows.map((row) => row.id);
+  };
+
+  private personalRow = (deviceId: string) =>
+    and(
+      eq(devices.userId, this.userId),
+      eq(devices.deviceId, deviceId),
+      isNull(devices.workspaceId),
+    );
+
+  private workspaceRow = (deviceId: string, workspaceId: string) =>
+    and(eq(devices.workspaceId, workspaceId), eq(devices.deviceId, deviceId));
 
   /**
    * Update a WORKSPACE device's user-editable fields, scoped by `workspace_id`
@@ -533,10 +557,7 @@ export class DeviceModel {
    */
   deleteWorkspaceDevice = async (deviceId: string): Promise<DeviceItem[] | undefined> => {
     if (!this.workspaceId) return;
-    return this.db
-      .delete(devices)
-      .where(and(eq(devices.workspaceId, this.workspaceId), eq(devices.deviceId, deviceId)))
-      .returning();
+    return this.db.delete(devices).where(this.workspaceRow(deviceId, this.workspaceId)).returning();
   };
 
   /**
