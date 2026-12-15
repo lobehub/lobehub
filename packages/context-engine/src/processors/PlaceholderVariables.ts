@@ -1,5 +1,6 @@
 import debug from 'debug';
 import { escapeRegExp } from 'es-toolkit';
+import { customAlphabet } from 'nanoid';
 
 import { BaseProcessor } from '../base/BaseProcessor';
 import { CONTEXT_INSTRUCTION, SYSTEM_CONTEXT_END, SYSTEM_CONTEXT_START } from '../base/constants';
@@ -60,10 +61,13 @@ const LITERAL_MARK_OPEN = '\uE000';
 const LITERAL_MARK_CLOSE = '\uE001';
 const ADJACENT_BRACE = /\{(?=\{)/g;
 
-const randomMarkBody = (): string =>
-  Array.from(globalThis.crypto.getRandomValues(new Uint8Array(12)), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('');
+/**
+ * 24 hex chars (96 bits). nanoid resolves to `node:crypto` on the server and to
+ * Web Crypto `getRandomValues` in the browser / Electron renderer, which — unlike
+ * `crypto.randomUUID()` — also works outside secure contexts (self-hosted over
+ * plain http on a LAN address).
+ */
+const randomMarkBody = customAlphabet('0123456789abcdef', 24);
 
 /** A mark that occurs nowhere in `messages`. */
 export const createConversationLiteralMark = (messages: unknown): string => {
