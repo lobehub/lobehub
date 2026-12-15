@@ -4,13 +4,9 @@ All notable changes to `@lobehub/sdk`. The format follows [Keep a Changelog](htt
 
 Each release sorts its entries into `### Breaking`, `### Added`, `### Changed` and `### Fixed`. A `Breaking` entry needs a major bump and an `Added` one at least a minor bump; the release workflow refuses to publish a version whose bump is smaller than its section requires (see "Releasing" in the README).
 
-## \[2.0.0] - 2026-12-16
+## \[1.2.0] - 2026-12-16
 
-Rolls up every SDK change shipped to the `canary` dist-tag since 1.1.0. The REST surface grows from 188 to 476 operations; the only removal is the experience memory layer, which the server stopped serving, and that removal is what makes this a major release.
-
-### Breaking
-
-- The `experiences` memory category is gone: `memories.listCategory` / `memories.deleteEntry` no longer accept `category: 'experiences'`, the `experiences` arrays and counts are no longer in memory responses, and the `MemoryExperience` type is removed. The server already rejects the category, so code still sending it fails today on 1.1.0 too; on 2.0.0 it fails at compile time instead.
+Rolls up every SDK change shipped to the `canary` dist-tag since 1.1.0. The REST surface grows from 188 to 476 operations.
 
 ### Added
 
@@ -26,6 +22,7 @@ Rolls up every SDK change shipped to the `canary` dist-tag since 1.1.0. The REST
 
 ### Changed
 
+- The `experiences` memory category is removed: `memories.listCategory` / `memories.deleteEntry` no longer accept `category: 'experiences'`, the `experiences` arrays and counts are no longer in memory responses, and the `MemoryExperience` type is removed. The server already rejects the category, so code still sending it fails today on 1.1.0 too; on 2.0.0 it fails at compile time instead.
 - Stricter request validation the server already enforced: notification ids and the `cursor` of `notifications.list` must be UUIDs (and `notifications.markRead` takes at most 100 ids); a document `title` is capped at 1000 characters and `fileType` at 255.
 - Error responses may carry the new `approval_required` and `feature_unavailable` codes.
 
