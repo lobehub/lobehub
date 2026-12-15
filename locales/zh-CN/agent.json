@@ -684,7 +684,7 @@
   "channel.userIdMissingTitle": "建议补充你的平台用户 ID",
   "channel.validationError": "请填写应用 ID 和 Token",
   "channel.verificationToken": "Verification Token",
-  "channel.verificationTokenHint": "可选。用于验证事件推送来源。",
+  "channel.verificationTokenHint": "Webhook 模式下必填，WebSocket 模式下可不填。在事件订阅页面的「加密策略」中复制；不带该 Token 的事件会被拒绝。",
   "channel.verificationTokenPlaceholder": "在此粘贴你的 Verification Token",
   "channel.wake.feishuScope.desc": "要收到群里没有 @ 机器人的消息，应用需开通「获取群组中所有消息」（im:message.group_msg）权限。群里还有其他机器人时，再开通「获取群组中用户和机器人发送的消息」（im:message.group_msg.include_bot:read），机器人判断要不要插话时才能看到它们说了什么。在开发者后台「权限管理」中添加后，需创建版本并发布才会生效。一键创建的应用已自带第一项权限。",
   "channel.wake.feishuScope.title": "群消息需要额外权限",
