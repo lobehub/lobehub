@@ -1,3 +1,4 @@
+import { deriveWorktreePath } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -302,5 +303,40 @@ describe('resolveDeviceWorkingDirectoryConfig with a fixed directory', () => {
         workingDirByDevice: {},
       }),
     ).toEqual({ path: '/default' });
+  });
+});
+
+describe('fixed directory: alternate start paths', () => {
+  const base = {
+    deviceId: 'device-1',
+    fixedToAgentDirectory: true,
+    workingDirByDevice: { 'device-1': '/code/repo' },
+  };
+
+  it('drops a topic pin whose session path leaves the fixed repo', () => {
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        ...base,
+        topicWorkingDirectoryConfig: { path: '/code/repo', sessionPath: '/other' },
+      }),
+    ).toEqual({ path: '/code/repo' });
+  });
+
+  it('drops a topic pin whose active worktree belongs to another repo', () => {
+    const other = deriveWorktreePath('/code/other', 'feat/x', { homeDir: '/Users/me' });
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        ...base,
+        topicWorkingDirectoryConfig: { git: { activeWorktree: other }, path: '/code/repo' },
+      }),
+    ).toEqual({ path: '/code/repo' });
+  });
+
+  it('keeps an app-made worktree of the fixed repo', () => {
+    const own = deriveWorktreePath('/code/repo', 'feat/x', { homeDir: '/Users/me' });
+    const pin = { git: { activeWorktree: own }, path: '/code/repo', sessionPath: own };
+    expect(
+      resolveDeviceWorkingDirectoryConfig({ ...base, topicWorkingDirectoryConfig: pin }),
+    ).toEqual(pin);
   });
 });

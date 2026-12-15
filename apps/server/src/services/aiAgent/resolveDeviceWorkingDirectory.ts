@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 import type { WorkingDirConfig, WorkingDirConfigValue } from '@lobechat/types';
-import { getWorkingDirEffectivePath } from '@lobechat/types';
+import { getWorkingDirEffectivePath, isCheckoutOfSource } from '@lobechat/types';
 
 const toWorkingDirConfig = (
   value: WorkingDirConfigValue | null | undefined,
@@ -102,9 +102,20 @@ export const resolveDeviceWorkingDirectoryConfig = (params: {
           ? { path: params.deviceDefaultCwd }
           : undefined;
     // A conversation's own worktree of the fixed repo still counts as that
-    // repo: keep the pin (and its `git` state) when its source is the same path.
-    const sameSource = (config?: WorkingDirConfig) =>
-      !!fixed && config?.path === fixed.path ? config : undefined;
+    // repo: keep the pin (and its `git` state) when its source is the same
+    // path AND every place a run may actually start from it — the session
+    // path a CLI spawns in, the active worktree — is a checkout of that repo.
+    // Comparing `path` alone would let a member-written `sessionPath` move
+    // the run anywhere on the device.
+    const sameSource = (config?: WorkingDirConfig) => {
+      if (!fixed || config?.path !== fixed.path) return undefined;
+      const alternates = [config.sessionPath, config.git?.activeWorktree].filter(
+        (value): value is string => !!value,
+      );
+      return alternates.every((alternate) => isCheckoutOfSource(alternate, fixed.path))
+        ? config
+        : undefined;
+    };
     return (
       (topicPinFitsDevice(topicPin?.path, params) ? sameSource(topicPin) : undefined) ??
       sameSource(params.initialWorkingDirectoryConfig) ??

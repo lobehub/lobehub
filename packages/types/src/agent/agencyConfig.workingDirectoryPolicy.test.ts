@@ -6,6 +6,7 @@ import {
   isWorkingDirectorySelectionFixed,
   resolveAgentAgencyConfig,
 } from './agencyConfig';
+import { deriveWorktreePath, isCheckoutOfSource } from '../worktreePath';
 
 const fixedBoth = {
   boundDeviceId: 'mac',
@@ -52,5 +53,23 @@ describe('working-directory selection policy', () => {
       resolveAgentAgencyConfig(fixedBoth, undefined, { ...context, canManage: true })
         ?.workingDirectorySelectionPolicy,
     ).toBeUndefined();
+  });
+});
+
+describe('isCheckoutOfSource', () => {
+  it('accepts the source, folders inside it and its own central worktrees', () => {
+    expect(isCheckoutOfSource('/code/repo/', '/code/repo')).toBe(true);
+    expect(isCheckoutOfSource('/code/repo/sub', '/code/repo')).toBe(true);
+    expect(
+      isCheckoutOfSource(deriveWorktreePath('/code/repo', 'x', { homeDir: '/h' }), '/code/repo'),
+    ).toBe(true);
+  });
+
+  it('rejects other repos, escapes and look-alike prefixes', () => {
+    expect(isCheckoutOfSource('/code/repo-2', '/code/repo')).toBe(false);
+    expect(isCheckoutOfSource('/code/repo/../other', '/code/repo')).toBe(false);
+    expect(
+      isCheckoutOfSource(deriveWorktreePath('/code/other', 'x', { homeDir: '/h' }), '/code/repo'),
+    ).toBe(false);
   });
 });

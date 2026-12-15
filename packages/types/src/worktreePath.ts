@@ -146,3 +146,39 @@ export const capWorkingDirs = <T extends { path: string }>(
   }
   return list.filter((_, i) => !dropped.has(i)).slice(0, max);
 };
+
+/**
+ * Whether `candidate` is the repository at `sourcePath` or a checkout of it the
+ * app made: the source itself, a folder inside it, or a central worktree whose
+ * repo key ({@link deriveWorktreePath}) is derived from that exact source.
+ * Used to keep a conversation's own worktree under a fixed working directory
+ * without trusting an arbitrary path a member wrote next to the source.
+ */
+export const isCheckoutOfSource = (candidate: string, sourcePath: string): boolean => {
+  const trim = (value: string) => {
+    let end = value.length;
+    while (end > 1 && isSep(value[end - 1])) end -= 1;
+    return value.slice(0, end);
+  };
+  const source = trim(sourcePath);
+  const path = trim(candidate);
+  if (!source || !path) return false;
+  if (path === source) return true;
+  if (path.startsWith(source) && isSep(path[source.length] ?? '')) {
+    // `..` would climb back out of the source.
+    return !path
+      .slice(source.length)
+      .split(/[/\\]+/)
+      .includes('..');
+  }
+
+  const cut = Math.max(source.lastIndexOf('/'), source.lastIndexOf('\\'));
+  const repoKey = `${(cut >= 0 ? source.slice(cut + 1) : source) || 'repo'}-${shortHash(source)}`;
+  const segments = path.split(/[/\\]+/).filter(Boolean);
+  if (segments.includes('..')) return false;
+  const [root, sub] = WORKTREE_ROOT_SEGMENTS;
+  for (let i = 0; i + 3 < segments.length; i += 1) {
+    if (segments[i] === root && segments[i + 1] === sub) return segments[i + 2] === repoKey;
+  }
+  return false;
+};

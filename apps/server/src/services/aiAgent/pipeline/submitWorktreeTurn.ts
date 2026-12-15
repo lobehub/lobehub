@@ -5,7 +5,12 @@ import type {
   WorkingDirConfig,
   WorktreeStartRun,
 } from '@lobechat/types';
-import { allowsAgentWorkingDirectory, RequestTrigger } from '@lobechat/types';
+import {
+  allowsAgentWorkingDirectory,
+  isCheckoutOfSource,
+  isWorkingDirectorySelectionFixed,
+  RequestTrigger,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { sql } from 'drizzle-orm';
 
@@ -137,7 +142,10 @@ export const submitWorktreeTurn = async (
     !allowsAgentWorkingDirectory(config, {
       deviceId: worktree.deviceId,
       path: worktree.sourcePath,
-    })
+    }) ||
+    // `path` is the checkout git runs in, so it must be that repo too.
+    (isWorkingDirectorySelectionFixed(config) &&
+      !isCheckoutOfSource(worktree.path, worktree.sourcePath))
   ) {
     throw new TRPCError({
       code: 'PRECONDITION_FAILED',
