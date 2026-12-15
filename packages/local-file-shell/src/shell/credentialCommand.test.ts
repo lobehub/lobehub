@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runCredentialCommand } from './credentialCommand';
 import { credentialSupervisor } from './credentialSupervisor';
 
-const hostSupportsJobs =
+const hostSupportsLandlock =
   process.platform === 'linux' &&
   ['arm64', 'x64'].includes(process.arch) &&
   (await promisify(execFile)('/usr/bin/python3', [
@@ -21,6 +21,17 @@ const hostSupportsJobs =
     () => true,
     () => false,
   ));
+const hostSupportsPidNamespace =
+  process.platform === 'linux' &&
+  (await promisify(execFile)('/usr/bin/python3', [
+    '-I',
+    '-c',
+    'import ctypes,os,sys; libc=ctypes.CDLL(None); sys.exit(0 if libc.unshare(0x10000000|0x20000000|0x00020000)==0 else 1)',
+  ]).then(
+    () => true,
+    () => false,
+  ));
+const hostSupportsJobs = hostSupportsLandlock || hostSupportsPidNamespace;
 const job = {
   command: 'printf ok',
   env: { EXAMPLE_TOKEN: 'fixture-token' },
@@ -111,30 +122,37 @@ describe.runIf(hostSupportsJobs)('contained managed command', () => {
     expect(result.stderr).toBeUndefined();
   });
 
-  it('reclaims a daemonized descendant even after the foreground shell exits', async () => {
-    const result = await runCredentialCommand({
-      ...job,
-      command: `setsid sleep 60 >/dev/null 2>&1 & printf '%s' "$!"; sleep 0.1`,
-    });
-    expect(result.success).toBe(true);
-    expect(() => process.kill(Number(result.stdout), 0)).toThrow(
-      expect.objectContaining({ code: 'ESRCH' }),
-    );
-  });
+  it.runIf(hostSupportsLandlock)(
+    'reclaims a daemonized descendant even after the foreground shell exits',
+    async () => {
+      const result = await runCredentialCommand({
+        ...job,
+        command: `setsid sleep 60 >/dev/null 2>&1 & printf '%s' "$!"; sleep 0.1`,
+      });
+      expect(result.success).toBe(true);
+      expect(() => process.kill(Number(result.stdout), 0)).toThrow(
+        expect.objectContaining({ code: 'ESRCH' }),
+      );
+    },
+  );
 
-  it('terminates the foreground job and detached descendants at its deadline', async () => {
-    const cwd = await directory();
-    const result = await runCredentialCommand({
-      ...job,
-      cwd,
-      command: `setsid sleep 60 >/dev/null 2>&1 & echo "$!" > child; echo "$$" > shell; sleep 60`,
-    });
-    expect(result.success).toBe(false);
-    for (const file of ['child', 'shell']) {
-      const pid = Number(await readFile(path.join(cwd, file), 'utf8'));
-      expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
-    }
-  }, 26_000);
+  it.runIf(hostSupportsLandlock)(
+    'terminates the foreground job and detached descendants at its deadline',
+    async () => {
+      const cwd = await directory();
+      const result = await runCredentialCommand({
+        ...job,
+        cwd,
+        command: `setsid sleep 60 >/dev/null 2>&1 & echo "$!" > child; echo "$$" > shell; sleep 60`,
+      });
+      expect(result.success).toBe(false);
+      for (const file of ['child', 'shell']) {
+        const pid = Number(await readFile(path.join(cwd, file), 'utf8'));
+        expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+      }
+    },
+    26_000,
+  );
 
   it('refuses a sandboxed command without an authorized fence root', async () => {
     expect(await runCredentialCommand({ ...job, sandbox: true })).toMatchObject({ success: false });
@@ -185,7 +203,73 @@ ${credentialSupervisor}
     const pid = Number(result.stdout?.split(':')[0]);
     expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
   });
+
+  it.runIf(hostSupportsPidNamespace)(
+    'falls back to an isolated PID namespace when Landlock is unavailable',
+    async () => {
+      const wrappedSupervisor = `${credentialSupervisor.replace(
+        'def has_landlock():',
+        'def has_landlock():\n    return False\ndef _unused_has_landlock():',
+      )}`;
+      const result = await new Promise<{ exitCode?: number; stdout?: string; success: boolean }>(
+        (resolve, reject) => {
+          const child = execFile(
+            '/usr/bin/python3',
+            ['-I', '-S', '-c', wrappedSupervisor],
+            { env: { LANG: 'C.UTF-8' }, maxBuffer: 512 * 1024 },
+            (error, stdout) => {
+              if (error) {
+                reject(error);
+                return;
+              }
+              resolve(JSON.parse(stdout));
+            },
+          );
+          child.stdin?.write(
+            `${JSON.stringify({
+              argv: [
+                '/bin/sh',
+                '-c',
+                'set -- "$_LH_MANAGED_COMMAND"; unset _LH_MANAGED_COMMAND; exec /bin/sh -c "$1"',
+              ],
+              baseEnv: { LANG: 'C.UTF-8', PATH: process.env.PATH ?? '/usr/bin:/bin' },
+              command: `if (exec 3</proc/${process.pid}/environ) 2>/dev/null; then exit 1; fi; if kill -0 ${process.pid} 2>/dev/null; then exit 2; fi; printf '%s:%s' "$$" "$EXAMPLE_TOKEN"`,
+              env: { EXAMPLE_TOKEN: 'fixture-token' },
+              timeoutMs: 20_000,
+            })}\n`,
+          );
+        },
+      );
+      expect(result.success).toBe(true);
+      expect(result.stdout).toBe('1:[redacted]');
+    },
+  );
 });
+
+it.runIf(existsSync('/usr/bin/python3'))(
+  'routes spawn_isolated to PID namespace fallback when Landlock is unavailable',
+  async () => {
+    const supervisorDefs = credentialSupervisor.slice(
+      0,
+      credentialSupervisor.indexOf('\ntry: result = run()'),
+    );
+    const { stdout } = await promisify(execFile)('/usr/bin/python3', [
+      '-I',
+      '-S',
+      '-c',
+      `${supervisorDefs}
+calls = []
+has_landlock = lambda: False
+spawn_in_pid_namespace = lambda argv, cwd, env: (calls.append((argv, cwd, env)), 'pidns')[1]
+res = spawn_isolated(['/bin/sh', '-c', 'true'], '/tmp', {'A': '1'})
+print(json.dumps({'res': res, 'calls': calls}))`,
+    ]);
+    expect(JSON.parse(stdout)).toEqual({
+      calls: [[['/bin/sh', '-c', 'true'], '/tmp', { A: '1' }]],
+      res: 'pidns',
+    });
+  },
+);
 
 it.runIf(existsSync('/usr/bin/python3'))(
   'discovers child PIDs from /proc/<pid>/stat when /proc/thread-self/children is absent',
