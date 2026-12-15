@@ -12,6 +12,7 @@ import {
   isMarketJsonOutput,
   type MarketOutputOptions,
 } from './output';
+import { type MarketPublishDeps, registerMarketMcpPublishCommands } from './publish';
 
 interface ClaimOptions extends MarketOutputOptions {
   repo?: string;
@@ -35,8 +36,10 @@ const validateHttpUrl = (value: string, flagName: string): string => {
   return trimmed;
 };
 
-export function registerMarketMcpCommand(market: Command): void {
+export function registerMarketMcpCommand(market: Command, deps?: MarketPublishDeps): void {
   const mcp = market.command('mcp').description('Manage your owned MCP plugins in LobeHub Market');
+
+  registerMarketMcpPublishCommands(mcp, deps);
 
   // ── list ──────────────────────────────────────────────
 
@@ -54,7 +57,7 @@ export function registerMarketMcpCommand(market: Command): void {
 
       if (result.data.length === 0) {
         console.log(
-          `No MCP plugins found. Use \`${CLI_PRIMARY_BIN} market mcp claim <identifier>\` to claim an existing listing.`,
+          `No MCP plugins found. Use \`${CLI_PRIMARY_BIN} market mcp init\` + \`${CLI_PRIMARY_BIN} market mcp publish\` to list a new plugin, or \`${CLI_PRIMARY_BIN} market mcp claim <identifier>\` to claim an existing listing.`,
         );
         return;
       }
