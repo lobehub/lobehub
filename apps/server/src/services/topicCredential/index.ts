@@ -7,7 +7,7 @@ import {
   type TopicCredentialRequest,
   type TopicCredentialRequestResult,
 } from '@lobechat/types';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import pMap from 'p-map';
 
 import { managedDeviceProvider } from '@/business/server/managedDevice';
@@ -15,6 +15,7 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { DeviceModel } from '@/database/models/device';
 import { agentOperations, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase, Transaction } from '@/database/type';
+import { notTrashed } from '@/database/utils/softDelete';
 import { CHANNEL_TOPIC_TRIGGER } from '@/database/utils/topicVisibility';
 import type { HeteroOperationJwtClaims } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
@@ -548,13 +549,20 @@ export const topicAllowedCredentialKeys = (
   if (!run.agentId || !topic) return [];
   if (!isOwnOrdinaryTopic({ ...topic, agentId: null }, run.userId, run.workspaceId)) return [];
   const forAgent = topic.metadata?.credentialAllowances?.[run.agentId] ?? {};
+  const allowedCards = new Set(
+    (topic.metadata?.credentialRequests ?? [])
+      .filter((card) => card.status === 'allowed' && card.agentId === run.agentId && card.messageId)
+      .map((card) => card.id),
+  );
   // An allowance is this conversation's own: one copied along with the metadata of a duplicated
-  // or forked topic names the topic it was given in, and gives nothing here.
+  // or forked topic names the topic it was given in, and gives nothing here. And it counts only
+  // while its card does, which is where the person takes it back.
   return Object.entries(forAgent)
     .filter(
       ([key, allowance]) =>
         allowance.userId === run.userId &&
         allowance.topicId === topic.id &&
+        allowedCards.has(allowance.requestId) &&
         isManagedCredentialEnvName(key),
     )
     .map(([key]) => key);
@@ -588,11 +596,35 @@ export const recordTopicRunCredentials = async (
       .where(and(eq(agentOperations.id, run.operationId), eq(agentOperations.userId, run.userId)))
       .limit(1);
     if (!operation || operation.parentOperationId) return [];
-    const keys = topicAllowedCredentialKeys(run.topic, {
+    const allowed = topicAllowedCredentialKeys(run.topic, {
       agentId: operation.agentId,
       userId: run.userId,
       workspaceId: run.workspaceId,
     }).filter((key) => !run.disabledKeys?.includes(key));
+    if (!allowed.length) return [];
+    // A card is drawn under its reply: once the person deletes that reply, the card and its
+    // "Take back" are gone, so its keys stop reaching runs too (and come back with the reply).
+    const cards = new Map(
+      (run.topic.metadata.credentialRequests ?? []).map((card) => [card.id, card.messageId]),
+    );
+    const replyOf = (key: string) =>
+      cards.get(run.topic!.metadata!.credentialAllowances![operation.agentId!][key].requestId);
+    const replies = [...new Set(allowed.map(replyOf).filter(Boolean))] as string[];
+    const live = new Set(
+      (
+        await db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(
+            and(
+              inArray(messages.id, replies),
+              eq(messages.topicId, run.topic.id),
+              notTrashed(messages.isDeleted),
+            ),
+          )
+      ).map((row) => row.id),
+    );
+    const keys = allowed.filter((key) => live.has(replyOf(key)!));
     if (!keys.length) return [];
     await new AgentOperationModel(db, run.userId, run.workspaceId ?? undefined).mergeMetadata(
       run.operationId,

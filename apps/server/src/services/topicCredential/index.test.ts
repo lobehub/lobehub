@@ -2,7 +2,14 @@
 import { randomUUID } from 'node:crypto';
 
 import type { LobeChatDatabase } from '@lobechat/database';
-import { agentOperations, agents, devices, topics, users } from '@lobechat/database/schemas';
+import {
+  agentOperations,
+  agents,
+  devices,
+  messages,
+  topics,
+  users,
+} from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
@@ -335,8 +342,43 @@ describe('topic credential cards', () => {
       )[0].metadata;
 
     beforeEach(async () => {
+      await db.insert(messages).values({
+        id: assistantMessageId,
+        role: 'assistant',
+        topicId,
+        userId: owner,
+      });
       const { requestId } = await ask();
       await decideTopicCredentialRequest(db, { allow: true, requestId, topicId, userId: owner });
+    });
+
+    it('stops giving the keys once the reply holding the card is deleted, until it is restored', async () => {
+      await db
+        .update(messages)
+        .set({ deletedAt: new Date(), isDeleted: true })
+        .where(eq(messages.id, assistantMessageId));
+      expect(await startRun()).toEqual([]);
+      await db.delete(agentOperations).where(eq(agentOperations.id, nextOperationId));
+
+      await db
+        .update(messages)
+        .set({ deletedAt: null, isDeleted: null })
+        .where(eq(messages.id, assistantMessageId));
+      expect(await startRun()).toHaveLength(2);
+    });
+
+    it('gives nothing for a key whose card is no longer allowed', async () => {
+      const topic = await readTopic();
+      const metadata = {
+        ...topic.metadata,
+        credentialRequests: topic.metadata!.credentialRequests!.map((card) => ({
+          ...card,
+          status: 'dismissed' as const,
+        })),
+      };
+      await db.update(topics).set({ metadata }).where(eq(topics.id, topicId));
+
+      expect(await startRun()).toEqual([]);
     });
 
     it('gives the next run of the agent that asked the keys, in this conversation', async () => {
