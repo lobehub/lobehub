@@ -240,6 +240,6 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('pool metrics on PostgreSQL', ()
       await tx.execute(sql`select 1`);
     });
     expect(pool.idleCount).toBe(1);
-    expect(errors).toHaveBeenCalledWith('[poolMetrics] observer failed:', 'observer broke');
+    expect(errors).toHaveBeenCalledWith('[dbQueryTiming] observer failed:', 'observer broke');
   });
 });

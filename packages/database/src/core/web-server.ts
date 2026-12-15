@@ -11,6 +11,7 @@ import type { LobeChatDatabase } from '../type';
 import { observePoolErrors } from './poolErrors';
 import { MAIN_DB_POOL_NAME, registerPoolForMetrics } from './poolMetrics';
 import { PreparedStatementClient } from './preparedStatements';
+import { logSlowQueries } from './slowQueryLog';
 import { withTransactionRetry } from './transactionRetry';
 
 const DEFAULT_POOL_ACQUIRE_TIMEOUT_MS = 30_000;
@@ -48,6 +49,7 @@ export const buildPoolOptions = (env: {
 type DBInstanceEnv = Parameters<typeof buildPoolOptions>[0] & {
   DATABASE_DRIVER: 'neon' | 'node';
   DATABASE_PREPARED_STATEMENTS?: boolean;
+  DATABASE_SLOW_QUERY_MS?: number;
   DATABASE_URL?: string;
   KEY_VAULTS_SECRET?: string;
 };
@@ -83,6 +85,7 @@ If you don't have it, please run \`openssl rand -base64 32\` to create one.
     // the process; a checked-out connection that drops is also removed from the pool right away.
     observePoolErrors(client, 'NodePool');
     registerPoolForMetrics(MAIN_DB_POOL_NAME, client);
+    if (env.DATABASE_SLOW_QUERY_MS) logSlowQueries(client, env.DATABASE_SLOW_QUERY_MS);
     return withTransactionRetry(nodeDrizzle(client, { schema }), 'NodePool');
   }
 
@@ -95,6 +98,7 @@ If you don't have it, please run \`openssl rand -base64 32\` to create one.
   // NeonPool runs over WebSocket and ships the same pg-pool port, so the same handling applies.
   observePoolErrors(client, 'NeonPool');
   registerPoolForMetrics(MAIN_DB_POOL_NAME, client);
+  if (env.DATABASE_SLOW_QUERY_MS) logSlowQueries(client, env.DATABASE_SLOW_QUERY_MS);
   return withTransactionRetry(neonDrizzle(client, { schema }), 'NeonPool');
 };
 
