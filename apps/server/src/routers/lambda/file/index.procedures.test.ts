@@ -36,7 +36,7 @@ function expected(): Array<
     ['getKnowledgeItems', 'query', 12],
     ['getReadableUrl', 'query', 12],
     ['homeItems', 'query', 12],
-    ['listOrphanedFiles', 'query', 12],
+    ['listOrphanedFiles', 'query', 11],
     ['publishFileToWorkspace', 'mutation', 13],
     ['recentFiles', 'query', 12],
     ['recentPages', 'query', 12],
