@@ -18,9 +18,27 @@ const AUTHORIZE_TOOL_KEY = `${CredsIdentifier}/${CredsApiName.authorizeDeviceCre
 /**
  * Operation metadata field listing the keys of saved credentials the requester attached to the
  * message this run answers, or allowed for its Agent on a credential card. The Channel dispatcher
- * is the only writer, from a reference the person picked: never from the message's text, which can be pasted or written by others.
+ * and, for a run in the requester's own conversation, the hetero dispatcher are the only writers,
+ * from a reference the person picked: never from the message's text, which can be pasted or written by others.
  */
 export const ATTACHED_CREDENTIALS_FIELD = 'attachedCredentials';
+
+/**
+ * Operation metadata flag of a run in the requester's own ordinary conversation that carries the
+ * keys they allowed its agent on a credential card there (`topicCredential`). Only the hetero
+ * dispatcher sets it, for a turn the requester typed themselves; it stands for what
+ * `channelRun.requesterAuthored` says of a Channel run.
+ */
+export const TOPIC_CREDENTIAL_RUN_FIELD = 'topicCredentialRun';
+
+/**
+ * Whether every request the run answers is the requester's own words: a Channel run's dispatcher
+ * records it, and so does the dispatcher of a run in their own conversation that carries keys.
+ */
+export const isRequesterAuthoredRun = (
+  metadata: Record<string, unknown> | null | undefined,
+): boolean =>
+  readChannelRun(metadata)?.requesterAuthored ?? metadata?.[TOPIC_CREDENTIAL_RUN_FIELD] === true;
 
 export const attachedCredentialKeys = (
   metadata: Record<string, unknown> | null | undefined,
@@ -40,9 +58,7 @@ export const credentialScope = (
   metadata: Record<string, unknown> | null | undefined,
   key: string,
 ): { includePrivate?: true } =>
-  isAttached(metadata, key) && readChannelRun(metadata)?.requesterAuthored
-    ? { includePrivate: true }
-    : {};
+  isAttached(metadata, key) && isRequesterAuthoredRun(metadata) ? { includePrivate: true } : {};
 
 /** The owner's own choice: auto approve, or this tool on their allow list. */
 const ownerOptedIn = (config?: UserInterventionConfig) =>

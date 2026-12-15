@@ -228,6 +228,34 @@ describe('managed credential command exchange', () => {
     expect(await issue()).toBeUndefined();
   });
 
+  it("gives a run in the requester's own conversation the keys allowed on its card there", async () => {
+    const run = { deviceId, operationId: input.operationId, runWorkspaceId: workspaceId, userId };
+    const record = (metadata: Record<string, unknown>) =>
+      db.update(agentOperations).set({ metadata }).where(eq(agentOperations.id, input.operationId));
+    mock.lookup.mockResolvedValue({ id: 12, key: 'GITHUB_TOKEN', type: 'kv-env' });
+
+    // The keys alone are not enough: only the dispatcher's mark says the requester typed the turn.
+    await record({ attachedCredentials: ['GITHUB_TOKEN'] });
+    expect(await issueRunCredentialTicket(db, { ...run, workspaceId })).toBeUndefined();
+
+    await record({ attachedCredentials: ['GITHUB_TOKEN'], topicCredentialRun: true });
+    const ticket = await issueRunCredentialTicket(db, { ...run, workspaceId });
+    const response = await post(await deviceToken(), { ticket }, 'run-credentials');
+    expect(await response.json()).toEqual({ env: fixtureEnv });
+    // Their own private credential, as on a Channel card they allowed.
+    expect(mock.lookup).toHaveBeenCalledWith(userId, workspaceId, 'GITHUB_TOKEN', {
+      includePrivate: true,
+    });
+
+    // A Channel run whose requester did not type every request stays refused, mark or not.
+    await record({
+      ...channelRunMetadata({ requesterAuthored: false }),
+      attachedCredentials: ['GITHUB_TOKEN'],
+      topicCredentialRun: true,
+    });
+    expect(await issueRunCredentialTicket(db, { ...run, workspaceId })).toBeUndefined();
+  });
+
   it('keeps lookup read-only and requires an exact human-approved reference before shell dispatch', async () => {
     const ctx: ToolExecutionContext = {
       activeDeviceId: deviceId,

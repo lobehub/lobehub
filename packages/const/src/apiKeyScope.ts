@@ -494,6 +494,10 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   userMemory: rw('user:read', 'user:write'),
   // the user's own skill library — same scope as the agent skills it sits beside
   userSkill: rw('agent:read', 'agent:write'),
+  // credential cards in a conversation: a run posts one with its own operation token
+  // (`requestCredential`, outside this guard), and only the person's own browser or LobeHub app
+  // session answers it, so no API key, and no run's `caller:act` token, ever reaches it
+  vault: 'blocked',
   // an acceptance's verification runs and evidence
   verify: rw('acceptance:read', 'acceptance:write'),
   video: { any: 'model:invoke' },
