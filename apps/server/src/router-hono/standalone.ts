@@ -1,9 +1,8 @@
+import { honoExtensions } from '@/server/router-hono/extensions';
 import { asyncRouter } from '@/server/routers/async';
 import { lambdaRouter } from '@/server/routers/lambda';
 import { mobileRouter } from '@/server/routers/mobile';
 import { toolsRouter } from '@/server/routers/tools';
-
-import { honoExtensions } from '@/server/router-hono/extensions';
 
 import { bootstrapServer } from './bootstrap';
 import honoApp, { routeModuleLoaders, routeTemplates } from './index';
