@@ -75,20 +75,6 @@ vi.mock('react-router', () => ({
   useNavigate: () => navigateMock,
 }));
 
-// A build with account pools: it reads the pool context off the error body.
-vi.mock('@/business/client/accountPool/AccountPoolUnavailableCard', () => ({
-  default: () => null,
-  readAccountPoolUnavailable: (error?: { body?: any; type?: string }) =>
-    error?.type === 'AccountPoolUnavailable' && error.body?.code === 'ACCOUNT_POOL_UNAVAILABLE'
-      ? {
-          code: error.body.code,
-          poolId: error.body.poolId,
-          reason: error.body.reason,
-          resetsAt: error.body.resetsAt,
-        }
-      : undefined,
-}));
-
 vi.mock('@/business/client/heteroQuota/useHeteroAccountSwitchAction', () => ({
   useHeteroAccountSwitchAction: (params: any) => {
     accountSwitch.params = params;
@@ -577,44 +563,6 @@ describe('ErrorMessageExtra', () => {
     );
 
     expect(screen.getByText('dynamic')).toBeInTheDocument();
-  });
-
-  it('renders the account pool slot card, not the generic JSON error, when a pool has no account', () => {
-    serverConfigMock.enableBusinessFeatures = true;
-    const body = {
-      code: 'ACCOUNT_POOL_UNAVAILABLE',
-      detail: 'Every account in the pool is out of quota.',
-      poolId: 'pool-1',
-      reason: 'exhausted',
-      resetsAt: 1_800_000_000_000,
-    };
-
-    render(
-      <ErrorMessageExtra
-        error={{ message: 'response.AccountPoolUnavailable' }}
-        data={{
-          error: {
-            body,
-            message: 'No account available in the account pool',
-            type: ChatErrorType.AccountPoolUnavailable,
-          },
-          id: 'msg-pool',
-        }}
-      />,
-    );
-
-    expect(screen.getByText('dynamic')).toBeInTheDocument();
-    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: {
-          code: 'ACCOUNT_POOL_UNAVAILABLE',
-          poolId: 'pool-1',
-          reason: 'exhausted',
-          resetsAt: 1_800_000_000_000,
-        },
-      }),
-    );
-    expect(screen.queryByText(/out of quota/)).not.toBeInTheDocument();
   });
 
   it('offers context compaction for an oversized request body', () => {

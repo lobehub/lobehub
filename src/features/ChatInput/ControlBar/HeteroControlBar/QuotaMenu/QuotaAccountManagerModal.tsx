@@ -37,12 +37,9 @@ import {
 import { memo, type MouseEvent, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useAccountPoolRouting } from '@/business/client/accountPool/useAccountPoolRouting';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import { cacheScope } from '@/libs/replica';
-import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors } from '@/store/agent/selectors';
 import {
   agentQuotaSelectors,
   type QuotaAccount,
@@ -177,11 +174,6 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
   const scope = cacheScope.use();
   const { error: accountsError } = useFetchQuotaAccounts();
   useFetchQuotaBindings(agentId);
-  // A pool-bound agent's runs pick their own account and device.
-  // An env that picks its own login keeps the normal controls: the pool is skipped then.
-  const { routed: poolBound } = useAccountPoolRouting(
-    useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId)),
-  );
   // Only the desktop runs Claude Code locally, so only it has logins to show —
   // and only when this agent runs here: in-process, or through the gateway on
   // this desktop's own device row, which spawns on the same logins.
@@ -451,14 +443,6 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
     event.preventDefault();
     event.stopPropagation();
   }, []);
-
-  // A pool-bound agent's runs pick their own account and device: nothing here applies.
-  if (poolBound)
-    return (
-      <Text style={{ fontSize: 12 }} type={'secondary'}>
-        {t('heteroAgent.claudeQuota.manage.pool.boundHint')}
-      </Text>
-    );
 
   return (
     <Flexbox gap={2}>

@@ -7,17 +7,12 @@ import {
   isHeterogeneousProviderBindingSupported,
   isServerDefaultHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
-import {
-  type HeterogeneousApiConfig,
-  type HeterogeneousAuthMode,
-  isCodingPlanDevice,
-} from '@lobechat/types';
+import { type HeterogeneousApiConfig, type HeterogeneousAuthMode } from '@lobechat/types';
 import { Alert, Flexbox, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import AgentAccountPoolCard from '@/business/client/accountPool/AgentAccountPoolCard';
 import HeteroDeviceAccountField from '@/business/client/heteroQuota/HeteroDeviceAccountField';
 import AgentEnvironmentPanel from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironmentPanel';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
@@ -31,7 +26,7 @@ import { resolveServerDefaultAgentModels } from '@/features/HeterogeneousAgent/m
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
-import { deviceSelectors, useDeviceList, useDeviceStore } from '@/store/device';
+import { useDeviceList } from '@/store/device';
 
 import CloudHeterogeneousConfig from '../ProfileEditor/CloudHeterogeneousConfig';
 import ExternalAgentConfigCard from '../ProfileEditor/ExternalAgentConfigCard';
@@ -50,14 +45,6 @@ const EnvironmentEditor = memo(() => {
   // Where this caller's new topics run. The environment picker and the panel
   // below both follow it, so the panel never describes this client by default.
   const executionTarget = useProfileExecutionTarget(agentId);
-  // A Coding Plan machine bills against its plan, not subscription accounts, so
-  // the quota section has nothing to show for it. A pool-bound agent keeps the
-  // section, so the binding can still be undone from here.
-  const targetDevice = useDeviceStore(deviceSelectors.getDeviceById(executionTarget.deviceId));
-  const onCodingPlan =
-    !!targetDevice &&
-    isCodingPlanDevice(targetDevice) &&
-    !executionTarget.agencyConfig?.accountPoolId;
   const scopeView = useExecutionScope(agentId);
   const isPrivateWorkspaceAgent = useAgentStore(
     (s) => !!s.agentMap[agentId]?.workspaceId && s.agentMap[agentId]?.visibility === 'private',
@@ -313,11 +300,6 @@ const EnvironmentEditor = memo(() => {
               />
             )}
             {renderHeterogeneousPanel()}
-            {/* The 额度 (quota) section: which account pool the runs draw on, and the
-                accounts behind it. Launch source lives on the engine page now. */}
-            {!onCodingPlan && (
-              <AgentAccountPoolCard agentId={agentId} providerType={heterogeneousProvider.type} />
-            )}
           </>
         ) : (
           // A LobeHub agent: the model runs here, its tools reach the environment picked here.

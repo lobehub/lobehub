@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
   dispatchAgentRun: vi.fn(),
   dispatchToPlatformDevice: vi.fn(),
   queueToExternalInbox: vi.fn(),
-  scheduleAccountPoolRun: vi.fn(async () => undefined),
   finalizeHeteroDispatchError: vi.fn(),
   publishAgentRuntimeInit: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
@@ -89,10 +88,6 @@ vi.mock('@/server/services/heterogeneousAgent/sandboxRunner', () => ({
 }));
 vi.mock('../finalizeHeteroDispatchError', () => ({
   finalizeHeteroDispatchError: mocks.finalizeHeteroDispatchError,
-}));
-vi.mock('@/business/server/accountPool', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  scheduleAccountPoolRun: mocks.scheduleAccountPoolRun,
 }));
 vi.mock('./inbox', () => ({ queueToExternalInbox: mocks.queueToExternalInbox }));
 vi.mock('./expertiseContext', () => ({
@@ -328,15 +323,6 @@ describe('dispatchHeteroAgent — caller tools', () => {
 
     expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
     expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalled();
-  });
-
-  it('asks an account pool for a device that can mount the caller tools', async () => {
-    await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
-
-    expect(mocks.scheduleAccountPoolRun).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ requiredRuntimes: [HETERO_CALLER_TOOLS_RUNTIME] }),
-    );
   });
 
   it('refuses caller tools on Qoder, which cannot turn its own tools off', async () => {
