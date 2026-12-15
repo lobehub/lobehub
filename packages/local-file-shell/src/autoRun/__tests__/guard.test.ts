@@ -253,6 +253,31 @@ describe.skipIf(process.platform === 'win32')('auto-run guard in file tools', ()
     expect(result.error).toContain('workflows');
   });
 
+  it('refuses to rename an existing .github directory that holds workflows', async () => {
+    await mkdir(path.join(root, '.github', 'workflows'), { recursive: true });
+    await writeFile(path.join(root, '.github', 'workflows', 'ci.yml'), 'on: push');
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'ci-old', oldPath: '.github' }],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('workflows');
+  });
+
+  it('renames a .github directory that holds no workflows or actions', async () => {
+    await mkdir(path.join(root, '.github'));
+    await writeFile(path.join(root, '.github', 'CODEOWNERS'), '* @team');
+
+    const [result] = await moveLocalFiles({
+      cwd: root,
+      items: [{ newPath: 'github-meta', oldPath: '.github' }],
+    });
+
+    expect(result.success).toBe(true);
+  });
+
   it('renames a directory holding workflows to anything else', async () => {
     await mkdir(path.join(root, 'ci', 'workflows'), { recursive: true });
     await writeFile(path.join(root, 'ci', 'workflows', 'build.yml'), 'on: push');

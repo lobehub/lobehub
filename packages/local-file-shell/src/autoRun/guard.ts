@@ -92,11 +92,21 @@ const gitEnvironment = (): NodeJS.ProcessEnv => {
 const foldCase = (input: string) =>
   process.platform === 'win32' || process.platform === 'darwin' ? input.toLowerCase() : input;
 
-const isWithin = (target: string, directory: string) => {
-  const foldedTarget = foldCase(target);
-  const foldedDirectory = foldCase(directory);
-  return foldedTarget === foldedDirectory || foldedTarget.startsWith(foldedDirectory + path.sep);
+/**
+ * The part of `target` below `directory` (`''` for the directory itself), or
+ * undefined when `target` lies elsewhere. `path.relative` normalizes both
+ * sides and handles root directories and Windows drives; case is folded where
+ * the file system ignores it.
+ */
+const pathBelow = (target: string, directory: string): string | undefined => {
+  const relative = path.relative(foldCase(directory), foldCase(target));
+  if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    return;
+  }
+  return relative;
 };
+
+const isWithin = (target: string, directory: string) => pathBelow(target, directory) !== undefined;
 
 /**
  * Whether the approval audit asked about `target`: it matches only the part
@@ -105,10 +115,8 @@ const isWithin = (target: string, directory: string) => {
  */
 const namesAutoRunPath = (target: string, cwd?: string): boolean => {
   const resolved = path.resolve(target);
-  const root = cwd ? path.resolve(cwd) : undefined;
-  return isAutoRunPath(
-    root && resolved.startsWith(root + path.sep) ? resolved.slice(root.length) : resolved,
-  );
+  const below = cwd ? pathBelow(resolved, path.resolve(cwd)) : undefined;
+  return isAutoRunPath(below || resolved);
 };
 
 /**
@@ -116,10 +124,8 @@ const namesAutoRunPath = (target: string, cwd?: string): boolean => {
  * the part below the real working directory as the audit judges named paths.
  */
 const reachesAutoRunPath = async (canonical: string, cwd?: string): Promise<boolean> => {
-  const root = cwd ? await canonicalPath(cwd) : undefined;
-  return isAutoRunPath(
-    root && isWithin(canonical, root) ? canonical.slice(root.length) : canonical,
-  );
+  const below = cwd ? pathBelow(canonical, await canonicalPath(cwd)) : undefined;
+  return isAutoRunPath(below ?? canonical);
 };
 
 /**
@@ -210,7 +216,13 @@ export const movedAutoRunError = async (
   }
   if (!isDirectory) return;
 
-  const stream = fg.stream(autoRunScanPatterns(path.basename(path.resolve(destination))), {
+  // Both ends give context: a folder that is `.github` now or becomes one has
+  // live `workflows/` at its top level.
+  const patterns = autoRunScanPatterns(
+    path.basename(path.resolve(source)),
+    path.basename(path.resolve(destination)),
+  );
+  const stream = fg.stream(patterns, {
     caseSensitiveMatch: false,
     cwd: source,
     dot: true,

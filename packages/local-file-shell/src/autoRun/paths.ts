@@ -65,17 +65,19 @@ export const AUTO_RUN_NAMES: readonly string[] = [
 ];
 
 /**
- * Glob patterns that find auto-run entries inside a directory about to be
- * moved to a place named `destinationName`. A nested folder may straddle the
- * boundary: moving a folder holding `workflows/` to `.github` creates
- * `.github/workflows`, so its top-level `workflows` counts too.
+ * Glob patterns that find auto-run entries inside a directory being moved
+ * between places named `contextNames` (its source and destination names). A
+ * nested folder may straddle the boundary on either side: moving a folder
+ * holding `workflows/` to `.github` creates `.github/workflows`, and moving an
+ * existing `.github` away takes its live `workflows/` along, so a top-level
+ * `workflows` counts in both cases.
  */
-export const autoRunScanPatterns = (destinationName: string): string[] => {
-  const name = destinationName.toLowerCase();
-  return [
-    ...AUTO_RUN_NAMES.map((entry) => `**/${entry}`),
-    ...AUTO_RUN_NESTED_DIRECTORIES.filter(([parent]) => parent === name).map(([, child]) => child),
-  ];
+export const autoRunScanPatterns = (...contextNames: string[]): string[] => {
+  const names = new Set(contextNames.map((name) => name.toLowerCase()));
+  const straddling = AUTO_RUN_NESTED_DIRECTORIES.filter(([parent]) => names.has(parent)).map(
+    ([, child]) => child,
+  );
+  return [...AUTO_RUN_NAMES.map((entry) => `**/${entry}`), ...new Set(straddling)];
 };
 
 /**
