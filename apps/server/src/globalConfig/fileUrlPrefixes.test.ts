@@ -41,6 +41,15 @@ describe('getFileUrlPrefixes', () => {
     ]);
   });
 
+  it('keeps the /f/ file links on LOBEHUB_URL', () => {
+    setEnv({ APP_URL: 'https://app.example.com', LOBEHUB_URL: 'https://lobehub.example.com/' }, {});
+
+    expect(getFileUrlPrefixes()).toEqual([
+      'https://app.example.com/',
+      'https://lobehub.example.com/f/',
+    ]);
+  });
+
   it('keeps only the bucket path on a path-style endpoint', () => {
     setEnv(
       {},

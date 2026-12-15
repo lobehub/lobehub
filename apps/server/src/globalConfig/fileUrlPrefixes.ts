@@ -41,8 +41,19 @@ const toBucketPrefix = (endpoint?: string, bucket?: string, pathStyle?: boolean)
 };
 
 /**
+ * `LOBEHUB_URL`, when set, is the host `/f/:id` file links are built on (`getFileProxyUrl`).
+ * Only its `/f/` path is a file address.
+ */
+const toFileLinkPrefix = (value?: string) => {
+  const url = parseHttpUrl(value);
+  if (!url) return;
+
+  return `${url.origin}${withTrailingSlash(url.pathname)}f/`;
+};
+
+/**
  * URL prefixes this deployment serves stored files from: the app itself (the `/f/:id` file
- * proxy), the public file domain, and the storage bucket. Message content shows media from these
+ * proxy), the `LOBEHUB_URL` file links, the public file domain, and the storage bucket. Message content shows media from these
  * right away; media from anywhere else waits for the reader to load it.
  */
 export const getFileUrlPrefixes = (): string[] => {
@@ -50,6 +61,7 @@ export const getFileUrlPrefixes = (): string[] => {
 
   const prefixes = [
     appUrl ? `${appUrl.origin}/` : undefined,
+    toFileLinkPrefix(appEnv.LOBEHUB_URL),
     toPrefix(fileEnv.S3_PUBLIC_DOMAIN),
     toBucketPrefix(fileEnv.S3_ENDPOINT, fileEnv.S3_BUCKET, fileEnv.S3_ENABLE_PATH_STYLE),
   ].filter((prefix): prefix is string => !!prefix);

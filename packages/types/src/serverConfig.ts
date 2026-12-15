@@ -239,6 +239,13 @@ export interface GlobalServerConfig {
    * counts it as this app when it recognizes file links.
    */
   fileLinkOrigin?: string;
+  /**
+   * URL prefixes this deployment serves stored files from (the app's `/f/:id`
+   * proxy, the `LOBEHUB_URL` file links, the public file domain, the storage
+   * bucket). Message content shows images and videos from these right away;
+   * media from any other address waits until the reader chooses to load it.
+   */
+  fileUrlPrefixes?: string[];
   image?: PartialDeep<UserImageConfig>;
   /**
    * Whether the server can relay an LLM call to a browser tab (Agent Gateway
