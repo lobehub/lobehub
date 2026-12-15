@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { getTopicDeviceId, TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
+import { DeviceDeletionRepository } from '@/database/repositories/deviceDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { probeAgentRunRuntimes } from '@/server/services/aiAgent/pipeline/codexDeviceRuntime';
 import { type DeviceAttachment, deviceGateway } from '@/server/services/deviceGateway';
@@ -467,7 +468,11 @@ export const registryRouter = router({
   removeDevice: deviceProcedure
     .input(z.object({ deviceId: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const removed = await ctx.deviceModel.delete(input.deviceId);
+      const removed = await new DeviceDeletionRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).deletePersonalDevice(input.deviceId);
       await reportManagedDevicesRemoved(removed);
       return { success: true };
     }),

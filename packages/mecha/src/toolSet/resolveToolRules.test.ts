@@ -115,6 +115,24 @@ describe('resolveToolRules', () => {
     ).toBe(false);
   });
 
+  it('lets an agent with no bound knowledge base activate the tool to create one', () => {
+    const unbound = resolveToolRules(request());
+    // Not injected by default, but left in the discovery pool for the activator.
+    expect(unbound.rules['lobe-knowledge-base']).toBe(false);
+    expect(unbound.defaultToolIds).toContain('lobe-knowledge-base');
+    expect(unbound.excludedIdentifiers.has('lobe-knowledge-base')).toBe(false);
+    expect(unbound.allowExplicitActivation).toBe(true);
+    // Other runtime-managed tools keep their walls.
+    expect(unbound.excludedIdentifiers.has('lobe-user-memory')).toBe(true);
+
+    expect(
+      resolveToolRules(request({ hasEnabledKnowledgeBases: true })).rules['lobe-knowledge-base'],
+    ).toBe(true);
+    // A user's explicit disable still wins.
+    const disabled = resolveToolRules(request({ disabledPluginIds: ['lobe-knowledge-base'] }));
+    expect(disabled.excludedIdentifiers.has('lobe-knowledge-base')).toBe(true);
+  });
+
   it('gates the sandbox, local and device tools on the execution target', () => {
     const sandbox = resolveToolRules(request({ executionTarget: 'sandbox' }));
     expect(sandbox.rules['lobe-cloud-sandbox']).toBe(true);

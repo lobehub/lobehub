@@ -400,6 +400,40 @@ describe('DrizzleAdapter', () => {
       const result = await adapter.find(testId);
       expect(result).toBeUndefined();
     });
+
+    it('should not extend the RefreshToken retry window when reused inside it', async () => {
+      const adapter = new DrizzleAdapter('RefreshToken', serverDB);
+      const payload = {
+        accountId: testUserId,
+        clientId: testClientId,
+        grantId: testGrantId,
+      };
+      await adapter.upsert(testId, payload, 3600);
+
+      // First consumption happened 170 seconds ago, still inside the 180s window
+      const firstConsumedAt = new Date(Date.now() - 170 * 1000);
+      await serverDB
+        .update(oidcRefreshTokens)
+        .set({ consumedAt: firstConsumedAt })
+        .where(eq(oidcRefreshTokens.id, testId));
+
+      // Retry inside the window: provider finds and consumes the token again
+      expect(await adapter.find(testId)).toEqual(payload);
+      await adapter.consume(testId);
+
+      const record = await serverDB.query.oidcRefreshTokens.findFirst({
+        where: eq(oidcRefreshTokens.id, testId),
+      });
+      expect(record?.consumedAt?.getTime()).toBe(firstConsumedAt.getTime());
+
+      // Once the original window has passed, the token is rejected
+      vi.useFakeTimers({ now: Date.now() + 20 * 1000, toFake: ['Date'] });
+      try {
+        expect(await adapter.find(testId)).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe('findByUserCode', () => {

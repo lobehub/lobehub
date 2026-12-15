@@ -5,6 +5,7 @@ import {
   buildAntigravityAcpPrompt,
   buildClaudeSdkUserMessageFromStreamJson,
   buildCodexAppServerInput,
+  cancelClaudeCodeQueuedMessage,
 } from '@lobechat/heterogeneous-agents/spawn';
 
 import type { HeterogeneousAgentImageAttachment } from '@/modules/heterogeneousAgent/types';
@@ -110,4 +111,27 @@ export const steerAgentSession = async (
 
   logger.debug('No native steer for %s; the message waits for the run to end', session.agentType);
   return unsupported;
+};
+
+export interface CancelSteerParams {
+  messageId: string;
+  sessionId: string;
+}
+
+export const cancelSteeredMessage = async (
+  session: AgentSession | undefined,
+  params: CancelSteerParams,
+): Promise<{ status: 'cancelled' | 'read' | 'unsupported' }> => {
+  if (session?.sdkSession) {
+    return {
+      status: (await session.sdkSession.cancelSteer(params.messageId)) ? 'cancelled' : 'read',
+    };
+  }
+  const live = session?.agentType === 'claude-code' ? session.liveInput : undefined;
+  if (!live) return { status: 'unsupported' };
+  const cancelled = await cancelClaudeCodeQueuedMessage(
+    (request) => live.sendControlRequest(request),
+    params.messageId,
+  );
+  return { status: cancelled ? 'cancelled' : 'read' };
 };

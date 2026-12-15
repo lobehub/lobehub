@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "{{seq}}. çalıştırma · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "Yanıtınız bekleniyor",
   "taskList.scheduled.state.awaitingHuman.hint": "Bu görevdeki soruyu yanıtlayana kadar çalıştırmalar atlanır",
-  "taskList.scheduled.state.awaitingReview": "İnceleme bekliyor",
   "taskList.scheduled.state.awaitingReview.hint": "En son sonucu incelemek için görevi açın",
   "taskList.scheduled.state.nextRunUnknown": "Zamanlama okunamıyor",
   "taskList.scheduled.state.overrun": "{{duration}} boyunca çalışıyor, tamamlanmadı",

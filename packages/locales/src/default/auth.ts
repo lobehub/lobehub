@@ -170,10 +170,14 @@ export default {
     "Didn't get the email? Check your spam folder, or resend it.",
   'betterAuth.signin.emailSent.magicLinkDescription':
     'We sent a sign-in link to {{email}}. Open it to finish signing in.',
+  'betterAuth.signin.emailSent.magicLinkDescriptionForUsername':
+    'We sent a sign-in link to the email address of {{username}}. Open it to finish signing in.',
   'betterAuth.signin.emailSent.resend': 'Resend email',
   'betterAuth.signin.emailSent.resent': 'Email resent — please check your inbox',
   'betterAuth.signin.emailSent.resetPasswordDescription':
     'We sent a password reset link to {{email}}. Open it to set a new password.',
+  'betterAuth.signin.emailSent.resetPasswordDescriptionForUsername':
+    'We sent a password reset link to the email address of {{username}}. Open it to set a new password.',
   'betterAuth.signin.emailSent.title': 'Check your inbox',
   'betterAuth.signin.emailStep.title': 'Sign in',
   'betterAuth.signin.error': 'Sign in failed, please check your email and password',
@@ -227,6 +231,8 @@ export default {
   'betterAuth.verifyEmail.checkSpam':
     "If you don't receive the email, please check your spam folder",
   'betterAuth.verifyEmail.description': 'A verification email has been sent to {{email}}',
+  'betterAuth.verifyEmail.descriptionForUsername':
+    'A verification email has been sent to the email address of {{username}}',
   'betterAuth.verifyEmail.resend.button': 'Resend verification email',
   'betterAuth.verifyEmail.resend.failed':
     'Could not resend the verification email. Try again in a minute, and check your spam folder for the earlier one.',
@@ -418,6 +424,8 @@ export default {
   'profile.emailInUseHint':
     '{{email}} is already used by another account. Enter a different email, or if that account is also yours, sign in to it and change its email first, then come back and try again.',
   'profile.emailInvalid': 'Please enter a valid email address',
+  'profile.emailNotAllowed':
+    "This email isn't allowed on this site. Use an address your administrator permits.",
   'profile.emailPlaceholder': 'new-email@example.com',
   'profile.fullName': 'Fullname',
   'profile.interests': 'Interests',

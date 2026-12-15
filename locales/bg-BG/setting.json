@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "Облачен пясъчник",
   "settingAgent.devicePolicy.noPublicDevice": "Няма публични устройства",
   "settingAgent.devicePolicy.privateDeviceFixed": "Фиксирана среда може да използва само публични устройства на работното пространство",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "Частните устройства са само за частни агенти — другите членове не могат да имат достъп до тях",
   "settingAgent.devicePolicy.selectTarget": "Изберете среда",
   "settingAgent.devicePolicy.title": "Среда за изпълнение",
   "settingAgent.driver.brings.harness": "Вие избирате модела, инструментите и инструкцията.",

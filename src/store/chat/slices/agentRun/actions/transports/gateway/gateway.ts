@@ -831,8 +831,8 @@ export class GatewayActionImpl {
   };
 
   /** Withdraw a queued message (also from the server); `false`: already taken to deliver. */
-  withdrawQueuedMessage = (contextKey: string, messageId: string): Promise<boolean> =>
-    serverSteerQueue.withdrawQueuedMessage(this.#get, contextKey, messageId);
+  withdrawQueuedMessage = (...args: serverSteerQueue.WithdrawQueuedMessageArgs): Promise<boolean> =>
+    serverSteerQueue.withdrawQueuedMessage(this.#get, ...args);
 
   /**
    * Get the connection status for a specific operation.

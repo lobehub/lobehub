@@ -239,6 +239,86 @@ describe('AgentQuotaService.planDeviceRouting per device', () => {
   });
 });
 
+describe('AgentQuotaService.planDeviceRun', () => {
+  const HOUR = 3_600_000;
+  const now = Date.now();
+
+  const withWeekly = (externalAccountId: string, deviceId: string, utilization: number) =>
+    service.ingestSnapshot({
+      deviceId,
+      identity: { email: `${externalAccountId}@example.com`, externalAccountId },
+      provider: 'claude-code',
+      readings: [
+        {
+          capturedAt: now - HOUR,
+          limitType: 'weekly',
+          resetsAt: now + 48 * HOUR,
+          scopeKey: '',
+          utilization,
+        },
+      ],
+    });
+
+  it('names the pinned account by id with its headroom', async () => {
+    const onA = await withWeekly('acc-a', deviceA, 40);
+    await bindings.upsert({ accountId: onA.id, agentId, role: QuotaBindingRole.pool });
+    await service.setDeviceAccount(agentId, deviceA, onA.id);
+
+    expect(
+      await service.planDeviceRun(agentId, { deviceId: deviceA, now, provider: 'claude-code' }),
+    ).toMatchObject({
+      accountIds: [onA.id],
+      headroom: { weekly: 60 },
+      routing: { mode: 'pinned' },
+      skipped: [],
+    });
+  });
+
+  it('ranks Auto candidates by id and lists the spent ones as skipped', async () => {
+    const spent = await withWeekly('acc-spent', deviceA, 100);
+    const busy = await withWeekly('acc-busy', deviceA, 70);
+    const free = await withWeekly('acc-free', deviceA, 10);
+    for (const account of [spent, busy, free])
+      await bindings.upsert({ accountId: account.id, agentId, role: QuotaBindingRole.pool });
+
+    const plan = await service.planDeviceRun(agentId, {
+      deviceId: deviceA,
+      now,
+      provider: 'claude-code',
+    });
+
+    expect(plan?.accountIds).toEqual([free.id, busy.id]);
+    expect(plan?.routing?.mode).toBe('balanced');
+    expect(plan?.skipped).toEqual([{ accountId: spent.id, reason: 'exhausted' }]);
+  });
+
+  it('keeps the skipped accounts when every one is spent', async () => {
+    const spent = await withWeekly('acc-spent', deviceA, 100);
+    await bindings.upsert({ accountId: spent.id, agentId, role: QuotaBindingRole.pool });
+
+    const plan = await service.planDeviceRun(agentId, {
+      deviceId: deviceA,
+      now,
+      provider: 'claude-code',
+    });
+
+    expect(plan).toEqual({
+      accountIds: [],
+      routing: null,
+      skipped: [{ accountId: spent.id, reason: 'exhausted' }],
+    });
+    expect(
+      await service.planDeviceRouting(agentId, { deviceId: deviceA, now, provider: 'claude-code' }),
+    ).toBeNull();
+  });
+
+  it('plans nothing for an agent without bindings', async () => {
+    expect(
+      await service.planDeviceRun(agentId, { deviceId: deviceA, now, provider: 'claude-code' }),
+    ).toBeNull();
+  });
+});
+
 describe('AgentQuotaService.resolveAgentAvailability', () => {
   const HOUR = 3_600_000;
   const now = Date.now();

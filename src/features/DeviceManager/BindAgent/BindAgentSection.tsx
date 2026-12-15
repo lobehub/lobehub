@@ -127,7 +127,11 @@ export const BindAgentSection = ({
 
   const isWorkspaceScope = scope === 'workspace';
   const { canManageAgent, isAccessLoading } = useAgentManagementAccess(effectiveAgentId);
-  const selectExecutionTarget = useSelectExecutionTarget(effectiveAgentId ?? '');
+  const bindsWorkspaceDefault =
+    isWorkspaceScope && canManageAgent && selectedAgent?.visibility !== 'private';
+  const selectExecutionTarget = useSelectExecutionTarget(effectiveAgentId ?? '', {
+    scope: bindsWorkspaceDefault ? 'workspace' : undefined,
+  });
 
   const hydrateFailed =
     !!effectiveAgentId && !isAgentHydrating && (!!hydrateError || !hydratedAgent);

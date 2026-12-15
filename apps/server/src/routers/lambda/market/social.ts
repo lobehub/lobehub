@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { authedProcedure, publicProcedure, router } from '@/libs/trpc/lambda';
 import { marketSDK, marketUserInfo, serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { toPublicFollowList } from '@/server/services/market/followList';
 
 const log = debug('lambda-router:market:social');
 
@@ -210,7 +211,7 @@ export const socialRouter = router({
       try {
         const { userId, ...params } = input;
         const result = await ctx.marketSDK.follows.getFollowers(userId, params);
-        return result;
+        return toPublicFollowList(result);
       } catch (error) {
         log('Error getting followers: %O', error);
         throw new TRPCError({
@@ -233,7 +234,7 @@ export const socialRouter = router({
       try {
         const { userId, ...params } = input;
         const result = await ctx.marketSDK.follows.getFollowing(userId, params);
-        return result;
+        return toPublicFollowList(result);
       } catch (error) {
         log('Error getting following: %O', error);
         throw new TRPCError({

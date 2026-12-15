@@ -29,6 +29,7 @@ import { businessResourceFor } from './businessResources';
 import { stampClientLastUsed } from './clientLastUsed';
 import { defaultClaims, defaultClients, defaultScopes } from './config';
 import { getOIDCCookieKeys } from './cookies';
+import { followRequestIssuer } from './grantIssuer';
 import { createInteractionPolicy } from './interaction-policy';
 import { oidcIssuerUrl } from './issuer';
 import { defaultAccessTokenTTL } from './userClientTTL';
@@ -454,6 +455,8 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
 
   const provider = new Provider(baseUrl, configuration);
   provider.proxy = true;
+  // Grants created before an issuer move keep answering with the old issuer.
+  followRequestIssuer(provider);
 
   provider.on('server_error', (ctx, err) => {
     logProvider('OIDC Provider Server Error: %O', err); // Use logProvider

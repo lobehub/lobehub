@@ -7,8 +7,13 @@ const mocks = vi.hoisted(() => ({
   bridge: vi.fn(),
   execAgent: vi.fn(),
   findToolMessageIdByToolCallId: vi.fn(),
+  heteroClear: vi.fn(),
+  heteroList: vi.fn(),
+  heteroRestore: vi.fn(),
+  heteroTake: vi.fn(),
   interruptTask: vi.fn(),
   loadAgentState: vi.fn(),
+  publishStreamEvent: vi.fn(),
   mergeMetadata: vi.fn(),
   queueFollowUp: vi.fn(),
   resumeParkedClientTools: vi.fn(),
@@ -54,10 +59,22 @@ vi.mock('@/server/services/aiAgent/steerQueue/followUps', () => ({
 }));
 vi.mock('@/server/services/agentRuntime', () => ({ AgentRuntimeService: class {} }));
 vi.mock('@/server/services/redis', () => ({
-  redisService: { agentRunContext: { get: mocks.runContextGet, set: mocks.runContextSet } },
+  redisService: {
+    agentRunContext: { get: mocks.runContextGet, set: mocks.runContextSet },
+    heteroCallerTools: {
+      clear: mocks.heteroClear,
+      list: mocks.heteroList,
+      restore: mocks.heteroRestore,
+      take: mocks.heteroTake,
+    },
+  },
 }));
 vi.mock('@/server/modules/AgentRuntime/factory', () => ({
   createAgentStateManager: () => ({ loadAgentState: mocks.loadAgentState }),
+  createStreamEventManager: () => ({
+    getStreamHistory: async () => [],
+    publishStreamEvent: mocks.publishStreamEvent,
+  }),
 }));
 vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: class {
@@ -149,6 +166,8 @@ beforeEach(() => {
   mocks.loadAgentState.mockResolvedValue(null);
   mocks.runContextGet.mockResolvedValue(undefined);
   mocks.runContextSet.mockResolvedValue(true);
+  mocks.heteroList.mockResolvedValue([]);
+  mocks.heteroTake.mockImplementation(async (_id: string, ids: string[]) => ids);
 });
 
 const canvasContext = {
@@ -563,5 +582,133 @@ describe('RunRestService.createRun', () => {
     expect(mocks.execAgent).toHaveBeenCalledWith(
       expect.objectContaining({ oauthClientId: 'lca_cli' }),
     );
+  });
+});
+
+describe('RunRestService with caller tools on an external agent runtime', () => {
+  const heteroRow = { ...baseRow, metadata: { heteroCallerTools: true }, provider: 'claude-code' };
+  const pendingCall = {
+    arguments: '{"op":"extrude"}',
+    createdAt: 1,
+    id: 'call-1',
+    name: 'cad_step',
+  };
+
+  it('reports the calls the agent waits on', async () => {
+    mocks.heteroList.mockResolvedValue([pendingCall]);
+    const run = await new RunRestService(fakeDb([heteroRow]), 'user-1').getRun('op-1');
+    expect(run).toMatchObject({
+      pendingToolCalls: [{ arguments: '{"op":"extrude"}', id: 'call-1', name: 'cad_step' }],
+      status: 'waiting_for_tool_results',
+    });
+  });
+
+  it('reports a run with nothing pending as running', async () => {
+    const run = await new RunRestService(fakeDb([heteroRow]), 'user-1').getRun('op-1');
+    expect(run).toMatchObject({ pendingToolCalls: [], status: 'running' });
+  });
+
+  it('hands each accepted result to the agent through the run stream', async () => {
+    mocks.heteroList.mockResolvedValue([pendingCall, { ...pendingCall, id: 'call-2' }]);
+    const result = await new RunRestService(fakeDb([heteroRow]), 'user-1').submitToolResults(
+      'op-1',
+      { results: [{ callId: 'call-1', output: 'extruded' }] },
+    );
+
+    expect(result).toEqual({ callIds: ['call-1'], id: 'op-1', state: 'resumed' });
+    expect(mocks.heteroTake).toHaveBeenCalledWith('op-1', ['call-1']);
+    expect(mocks.publishStreamEvent).toHaveBeenCalledWith('op-1', {
+      data: { output: 'extruded', toolCallId: 'call-1' },
+      stepIndex: 0,
+      type: 'caller_tool_response',
+    });
+    expect(mocks.resumeParkedClientTools).not.toHaveBeenCalled();
+  });
+
+  it('puts back the calls whose results did not reach the agent, so they can be sent again', async () => {
+    const secondCall = { ...pendingCall, id: 'call-2' };
+    mocks.heteroList.mockResolvedValue([pendingCall, secondCall]);
+    mocks.heteroTake.mockResolvedValue(['call-1', 'call-2']);
+    mocks.heteroRestore.mockResolvedValue(undefined);
+    mocks.publishStreamEvent
+      .mockResolvedValueOnce('1-0')
+      .mockRejectedValueOnce(new Error('XADD failed'));
+
+    await expect(
+      new RunRestService(fakeDb([heteroRow]), 'user-1').submitToolResults('op-1', {
+        results: [
+          { callId: 'call-1', output: 'a' },
+          { callId: 'call-2', output: 'b' },
+        ],
+      }),
+    ).rejects.toThrow('XADD failed');
+    expect(mocks.heteroRestore).toHaveBeenCalledWith('op-1', [secondCall]);
+  });
+
+  it('refuses two results for the same call', async () => {
+    mocks.heteroList.mockResolvedValue([pendingCall]);
+    await expect(
+      new RunRestService(fakeDb([heteroRow]), 'user-1').submitToolResults('op-1', {
+        results: [
+          { callId: 'call-1', output: 'a' },
+          { callId: 'call-1', output: 'b' },
+        ],
+      }),
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(mocks.publishStreamEvent).not.toHaveBeenCalled();
+  });
+
+  it('refuses results for calls the agent is not waiting on', async () => {
+    mocks.heteroList.mockResolvedValue([pendingCall]);
+    await expect(
+      new RunRestService(fakeDb([heteroRow]), 'user-1').submitToolResults('op-1', {
+        results: [{ callId: 'call-x', output: 'x' }],
+      }),
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(mocks.publishStreamEvent).not.toHaveBeenCalled();
+  });
+
+  it('answers a second delivery of the same results as a conflict', async () => {
+    mocks.heteroList.mockResolvedValue([pendingCall]);
+    mocks.heteroTake.mockResolvedValue([]);
+    await expect(
+      new RunRestService(fakeDb([heteroRow]), 'user-1').submitToolResults('op-1', {
+        results: [{ callId: 'call-1', output: 'x' }],
+      }),
+    ).rejects.toMatchObject({ name: 'ConflictError' });
+    expect(mocks.publishStreamEvent).not.toHaveBeenCalled();
+  });
+
+  it('cannot replace the contexts of a live external run', async () => {
+    mocks.heteroList.mockResolvedValue([pendingCall]);
+    await expect(
+      new RunRestService(fakeDb([heteroRow]), 'user-1').submitToolResults('op-1', {
+        contexts: [canvasContext],
+        results: [{ callId: 'call-1', output: 'x' }],
+      } as any),
+    ).rejects.toMatchObject({ name: 'ConflictError' });
+    await expect(
+      new RunRestService(fakeDb([heteroRow]), 'user-1').replaceContext('op-1', {
+        contexts: [canvasContext],
+      } as any),
+    ).rejects.toMatchObject({ name: 'ConflictError' });
+    expect(mocks.runContextSet).not.toHaveBeenCalled();
+  });
+
+  it('drops the pending calls when the run is cancelled', async () => {
+    mocks.interruptTask.mockResolvedValue({ success: true });
+    await new RunRestService(fakeDb([heteroRow]), 'user-1').cancelRun('op-1');
+    expect(mocks.interruptTask).toHaveBeenCalled();
+    expect(mocks.heteroClear).toHaveBeenCalledWith('op-1');
+  });
+
+  it('passes the built-in tool switch to the run', async () => {
+    mocks.execAgent.mockResolvedValue({ operationId: 'op-9', success: true, topicId: 'tpc-9' });
+    const service = new RunRestService(fakeDb([]), 'user-1');
+    vi.spyOn(service as any, 'resolveOperationPermission').mockResolvedValue({ isPermitted: true });
+
+    await service.createRun({ agentId: 'agt-1', builtinTools: 'none', input: 'hi' } as any);
+
+    expect(mocks.execAgent).toHaveBeenCalledWith(expect.objectContaining({ builtinTools: 'none' }));
   });
 });

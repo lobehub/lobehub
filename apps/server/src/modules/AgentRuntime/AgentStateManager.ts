@@ -714,7 +714,10 @@ export class AgentStateManager {
   /**
    * Get operation metadata
    */
-  async getOperationMetadata(operationId: string): Promise<AgentOperationMetadata | null> {
+  async getOperationMetadata(
+    operationId: string,
+    options?: { throwOnError?: boolean },
+  ): Promise<AgentOperationMetadata | null> {
     const metaKey = `${this.METADATA_PREFIX}:${operationId}`;
 
     try {
@@ -742,6 +745,9 @@ export class AgentStateManager {
         workspaceId: metadata.workspaceId,
       };
     } catch (error) {
+      // Callers deciding who may act on the operation must not read a failed
+      // lookup as "no such operation".
+      if (options?.throwOnError) throw error;
       console.error('Failed to get operation metadata:', error);
       return null;
     }

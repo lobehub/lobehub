@@ -13,8 +13,8 @@ describe('MemoryManifest', () => {
   it('does not publish the retired experience write to the model', () => {
     const apiNames = MemoryManifest.api.map((api) => api.name);
 
-    expect(apiNames).not.toContain(MemoryApiName.addExperienceMemory);
-    expect(systemPrompt).not.toContain(MemoryApiName.addExperienceMemory);
+    expect(apiNames.some((name) => name.toLowerCase().includes('experience'))).toBe(false);
+    expect(systemPrompt.toLowerCase()).not.toContain('addexperiencememory');
   });
 
   /**

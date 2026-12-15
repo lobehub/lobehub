@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "Облачная песочница",
   "settingAgent.devicePolicy.noPublicDevice": "Опубликуйте устройство рабочего пространства перед его закреплением за этим агентом.",
   "settingAgent.devicePolicy.privateDeviceFixed": "Фиксированная среда может использовать только общедоступные устройства рабочего пространства",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "Частные устройства предназначены только для частных агентов — другие участники не могут получить к ним доступ",
   "settingAgent.devicePolicy.selectTarget": "Выберите среду",
   "settingAgent.devicePolicy.title": "Устройство выполнения",
   "settingAgent.driver.brings.harness": "Вы выбираете модель, инструменты и инструкцию.",

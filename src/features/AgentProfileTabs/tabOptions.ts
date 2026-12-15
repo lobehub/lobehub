@@ -3,6 +3,7 @@ import urlJoin from 'url-join';
 export type AgentProfileTab =
   | 'automations'
   | 'channel'
+  | 'credentials'
   | 'deliveries'
   | 'engine'
   | 'environment'
@@ -38,7 +39,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const AGENT_PROFILE_ROUTE =
-  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|tools|skills|opening|graph|inbox|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|automations|webhook|self-evolving(?:\/[^/]+)*|deliveries|statistics|permission|share)\/?$/;
+  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|tools|skills|credentials|opening|graph|inbox|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|automations|webhook|self-evolving(?:\/[^/]+)*|deliveries|statistics|permission|share)\/?$/;
 
 /**
  * The profile-group tab a URL belongs to, if any. Anchored on Agent subroutes,
@@ -117,8 +118,7 @@ export const buildAgentProfileTabOptions = ({
   webhookSupported?: boolean;
 }): AgentProfileTabOption[] => {
   const showProfile = canConfigure || active === 'profile';
-  // Engine, Instruction, Environment, Tools and Skills edit the same agent config as Profile, so
-  // they follow its gate.
+  // Pages that edit the agent configuration share the Profile access gate.
   const showEngine = canConfigure || active === 'engine';
   const showKnowledge = (canConfigure && !heterogeneous) || active === 'knowledge';
   const showInstruction =
@@ -131,6 +131,7 @@ export const buildAgentProfileTabOptions = ({
   const showInbox = (canConfigure && hosted) || active === 'inbox';
   const showTools = (canConfigure && !heterogeneous) || active === 'tools';
   const showSkills = (canConfigure && !heterogeneous) || active === 'skills';
+  const showCredentials = (canConfigure && !heterogeneous) || active === 'credentials';
   const showOpening = (canConfigure && openingSupported) || active === 'opening';
   const showGraph = (canConfigure && graphSupported) || active === 'graph';
   // A hosted agent already lives on its own platform, with its own presence there: LobeHub reaches
@@ -165,6 +166,7 @@ export const buildAgentProfileTabOptions = ({
     showEnvironment ? { label: labels.environment, value: 'environment' as const } : null,
     showTools ? { label: labels.tools, value: 'tools' as const } : null,
     showSkills ? { label: labels.skills, value: 'skills' as const } : null,
+    showCredentials ? { label: labels.credentials, value: 'credentials' as const } : null,
     showInbox ? { label: labels.inbox, value: 'inbox' as const } : null,
     showMail ? { label: labels.mail, value: 'mail' as const } : null,
     showChannel ? { label: labels.channel, value: 'channel' as const } : null,
@@ -182,7 +184,7 @@ export const buildAgentProfileTabOptions = ({
 const AGENT_PROFILE_TAB_GROUPS: { key: AgentProfileTabGroupKey; tabs: AgentProfileTab[] }[] = [
   { key: 'profile', tabs: ['profile'] },
   { key: 'shape', tabs: ['instruction', 'knowledge', 'opening'] },
-  { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills'] },
+  { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills', 'credentials'] },
   { key: 'connections', tabs: ['inbox', 'mail', 'channel'] },
   { key: 'advanced', tabs: ['automations', 'webhook', 'graph'] },
   { key: 'growth', tabs: ['self-evolving', 'deliveries', 'statistics'] },

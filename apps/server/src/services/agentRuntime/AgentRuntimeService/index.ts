@@ -582,6 +582,17 @@ export class AgentRuntimeService {
     return tryResumeParentFromAsyncTool(this.context, ...args);
   }
 
+  /**
+   * The tool message a paused operation recorded for one of its pending calls
+   * (`pendingToolMessageIds`), e.g. the placeholder a parked shell waits on.
+   * `undefined` when the operation has no such record (not paused yet, resumed
+   * or gone).
+   */
+  async findParkedToolMessageId(operationId: string, toolCallId: string) {
+    const state = await this.coordinator.loadAgentState(operationId);
+    return state?.pendingToolMessageIds?.[toolCallId];
+  }
+
   private maybeScheduleAsyncToolVerify(...args: MethodArgs<typeof maybeScheduleAsyncToolVerify>) {
     return maybeScheduleAsyncToolVerify(this.context, ...args);
   }

@@ -1,3 +1,5 @@
+import { credentialFormMessages } from './setting/credentialForm';
+
 export default {
   'connectorMarket.action.connect': 'Connect',
   'connectorMarket.action.details': 'View details',
@@ -263,7 +265,7 @@ export default {
   'agentCronJobs.status.disabled': 'Disabled',
   'agentCronJobs.status.enabled': 'Enabled',
   'agentCronJobs.timeRange': 'Time range',
-  'agentCronJobs.title': 'Scheduled tasks',
+  'agentCronJobs.title': 'Scheduled',
   'agentCronJobs.unlimited': 'Unlimited',
   'agentCronJobs.unnamedTask': 'Unnamed task',
   'agentCronJobs.updateSuccess': 'Scheduled task updated successfully',
@@ -786,6 +788,7 @@ export default {
   'checking': 'Checking...',
 
   // Credentials Management
+  ...credentialFormMessages,
   'creds.actions.delete': 'Delete',
   'creds.actions.deleteConfirm.cancel': 'Cancel',
   'creds.actions.deleteConfirm.content':
@@ -818,15 +821,6 @@ export default {
   'creds.file.authRequired': 'Please sign in to the Market first',
   'creds.file.uploadSuccess': 'File uploaded successfully',
   'creds.file.uploading': 'Uploading...',
-  'creds.form.addEnvVar': 'Add variable',
-  'creds.form.addHeader': 'Add header',
-  'creds.form.envVars': 'Environment variables',
-  'creds.form.headers': 'Headers',
-  'creds.form.removePair': 'Remove',
-  'creds.form.valuesDesc.kv-env':
-    'Set as environment variables when an agent uses this credential.',
-  'creds.form.valuesDesc.kv-header':
-    'Sent as HTTP request headers when an agent uses this credential.',
   'creds.orgSetupRequired':
     'Community profile not set up yet. Please complete the workspace Community profile setup to manage credentials.',
   'creds.owner.fromPersonal': 'From your personal account',
@@ -858,22 +852,6 @@ export default {
   'creds.viewerHint': "Viewers can't create credentials",
   'creds.visibility.publish': 'Publish to workspace',
   'creds.visibility.publishConfirmTitle': 'Publish this credential to the workspace?',
-  'creds.form.cancel': 'Cancel',
-  'creds.form.connectionRequired': 'Please select an OAuth connection',
-  'creds.form.description': 'Description',
-  'creds.form.descriptionPlaceholder': 'Optional description for this credential',
-  'creds.form.file': 'Credential file',
-  'creds.form.fileRequired': 'Please upload a file',
-  'creds.form.name': 'Display name',
-  'creds.form.nameRequired': 'Display name is required',
-  'creds.form.save': 'Save',
-  'creds.form.selectConnection': 'Select OAuth connection',
-  'creds.form.selectConnectionPlaceholder': 'Choose a connected account',
-  'creds.form.selectedFile': 'Selected file',
-  'creds.form.submit': 'Create',
-  'creds.form.uploadDesc': 'Supports JSON, PEM, and other credential file formats',
-  'creds.form.uploadHint': 'Click or drag file to upload',
-  'creds.form.valuePlaceholder': 'Enter value',
   'creds.oauth.noConnections': 'No OAuth connections available. Please connect an account first.',
   'creds.table.actions': 'Actions',
   'creds.table.lastUsed': 'Last used',
@@ -1402,7 +1380,7 @@ export default {
   'notification.category.billing.title': 'Billing',
   'notification.category.generation.title': 'Generation',
   'notification.category.mention.title': 'Mentions',
-  'notification.category.schedule.title': 'Scheduled tasks',
+  'notification.category.schedule.title': 'Scheduled',
   'notification.category.workspace.title': 'Workspace',
   'notification.item.agent_cron_job_completed': 'Scheduled task completed',
   'notification.item.agent_cron_job_failed': 'Scheduled task failed',
@@ -1552,9 +1530,9 @@ export default {
   'settingAgent.profile.activity.total': '{{count}} tokens in the past year',
   'settingAgent.profile.edit': 'Edit profile',
   'settingAgent.profile.noDescription': 'No description yet',
-  'settingAgent.profile.stats.avgDuration': 'Avg. task time',
   'settingAgent.profile.stats.avgTokens': 'Avg. tokens per task',
   'settingAgent.profile.stats.deliveredTasks': 'Tasks delivered',
+  'settingAgent.profile.stats.medianDuration': 'Median task time',
   'settingAgent.profile.stats.totalTokens': 'Total tokens',
   'settingAgent.prompt.desc':
     'Defines who this agent is, what it is responsible for, and how it works and responds. It serves as a core instruction in every conversation.',
@@ -1701,6 +1679,33 @@ export default {
   'settingAgent.envPage.device.manageDevices': 'Manage devices',
   'settingAgent.envPage.fixedNotice':
     'This environment is fixed by workspace policy. Members cannot switch it.',
+  'settingAgent.envScope.banner.managerFixed':
+    'Fixed for everyone: members can’t change it, and nobody can pick their own.',
+  'settingAgent.envScope.banner.memberFixed': 'Admins fixed this agent’s environment for everyone.',
+  'settingAgent.envScope.banner.self':
+    'Only your runs change. Everyone else stays on the workspace default ({{name}}).',
+  'settingAgent.envScope.banner.workspace':
+    'You’re editing the workspace default. It applies to every member who hasn’t picked Only me.',
+  'settingAgent.envScope.banner.workspaceOwnPick':
+    'You run on your own pick ({{name}}), so this change doesn’t affect your runs.',
+  'settingAgent.envScope.banner.workspaceReadOnly':
+    'Admins set this for everyone. Pick your own under Only me.',
+  'settingAgent.envScope.followDefault.desc':
+    'Now {{name}}. Follows the workspace default when it changes.',
+  'settingAgent.envScope.followDefault.title': 'Same as workspace default',
+  'settingAgent.envScope.memberPolicy.off':
+    'Everyone runs on the default and only admins can change it. Only me picks are paused and come back when you turn this on.',
+  'settingAgent.envScope.memberPolicy.on':
+    'Members can change the workspace default, or pick their own under Only me.',
+  'settingAgent.envScope.memberPolicy.title': 'Members can change the environment',
+  'settingAgent.envScope.privateOwner':
+    'Only you use this agent for now. Once it’s published, this becomes the workspace default. If you picked this computer, it stays your Only me choice.',
+  'settingAgent.envScope.runsOn': 'Your new topics run on',
+  'settingAgent.envScope.source.default': 'Workspace default',
+  'settingAgent.envScope.source.fixed': 'Fixed by admins',
+  'settingAgent.envScope.source.self': 'Only me',
+  'settingAgent.envScope.tab.self': 'Only me',
+  'settingAgent.envScope.tab.workspace': 'Workspace default',
   'settingAgent.readiness.localTitle': 'Running on personal device “{{name}}”',
   'settingAgent.readiness.localDesc':
     'If this computer sleeps or goes offline, triggered runs cannot use files or commands. Switch to a cloud machine for 24/7 availability.',
@@ -1751,7 +1756,7 @@ export default {
   'settingAgent.devicePolicy.privateDeviceFixed':
     'A fixed environment can only use public workspace devices',
   'settingAgent.devicePolicy.privateDevicePublicAgent':
-    'Private devices are for private agents only — other members cannot reach them',
+    'Private device: only you can reach it. Pick it under Only me',
   'settingAgent.devicePolicy.selectTarget': 'Select environment',
   'settingAgent.devicePolicy.title': 'Execution environment',
   'settingAgent.device.label': 'Device',
@@ -2510,7 +2515,7 @@ When I am ___, I need ___
   'systemAgent.userMemoryEmbedding.title': 'Memory embedding',
   'systemAgent.memoryAnalysisAgentConfig.label': 'Model',
   'systemAgent.memoryAnalysisAgentConfig.modelDesc':
-    'Model used to decide whether conversations contain memory and extract identities, preferences, contexts, activities, and experiences.',
+    'Model used to decide whether conversations contain memory and extract identities, preferences, contexts, and activities.',
   'systemAgent.memoryAnalysisAgentConfig.title': 'Memory analysis',
   'systemAgent.userMemoryPersonaWriter.label': 'Model',
   'systemAgent.userMemoryPersonaWriter.modelDesc':
@@ -4836,9 +4841,9 @@ When I am ___, I need ___
     'Create and manage persistent documents within conversation topics. Save notes, reports, articles, and markdown content that stays accessible across sessions.',
   'tools.builtins.lobe-notebook.title': 'Notebook',
   'tools.builtins.lobe-user-memory.description':
-    'Remember user preferences, activities, and experiences across conversations',
+    'Remember user preferences and activities across conversations',
   'tools.builtins.lobe-user-memory.readme':
-    'Build a personalized knowledge base about you. Remember preferences, track activities and experiences, store identity information, and recall relevant context in future conversations.',
+    'Build a personalized knowledge base about you. Remember preferences, track activities, store identity information, and recall relevant context in future conversations.',
   'tools.builtins.lobe-user-memory.title': 'Memory',
   // ===== Additional Builtin Tools =====
   'tools.builtins.lobe-activator.description': 'Discover and activate tools and skills',
@@ -5798,6 +5803,8 @@ When I am ___, I need ___
     "Other members' private agents. Only their owners can see them.",
   'subscriptionAccounts.pools.deleteConfirm.descBound':
     "{{count}} agents are bound to this pool and can't run until they are bound to another pool or a device. The accounts themselves are kept.",
+  'settingAgent.quota.title': 'Quota',
+  'settingAgent.quota.desc': 'Usage and scheduling of subscription accounts',
   'settingAgent.subscriptionAccounts.title': 'Subscription accounts',
   'settingAgent.subscriptionAccounts.managePools': 'Manage pools',
   'settingAgent.subscriptionAccounts.unboundHint':

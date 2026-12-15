@@ -7,6 +7,7 @@ export const WebBrowsingManifest: BuiltinToolManifest = {
   api: [
     {
       description: 'Search the web with automatic engine selection.',
+      maxCallsPerOperation: 10,
       name: WebBrowsingApiName.search,
       parameters: {
         properties: {

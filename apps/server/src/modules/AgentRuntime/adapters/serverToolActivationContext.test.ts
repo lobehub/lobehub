@@ -1,8 +1,8 @@
 // @vitest-environment node
 import type { AgentState } from '@lobechat/agent-runtime';
 import { LobeActivatorManifest } from '@lobechat/builtin-tool-activator';
-import { AgentAccountManifest } from '@lobechat/builtin-tool-agent-account';
 import { AgentDocumentsManifest } from '@lobechat/builtin-tool-agent-documents';
+import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
 import { CredsManifest } from '@lobechat/builtin-tool-creds';
 import { LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
@@ -20,7 +20,7 @@ import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering'
 import { buildToolDiscoveryConfig } from '../executorHelpers';
 import { createToolActivationResolver } from './serverToolActivationContext';
 
-it.each([AgentDocumentsManifest, AgentAccountManifest])(
+it.each([AgentDocumentsManifest, AgentEmailManifest])(
   'keeps the correct system context when activating $identifier',
   async (manifest) => {
     const activator = LobeActivatorManifest as LobeToolManifest;
@@ -56,7 +56,7 @@ it.each([AgentDocumentsManifest, AgentAccountManifest])(
       agentAccountContext: {
         accounts: [],
         inbox: { unreadCount: 1 },
-        toolAvailable: resolved.enabledToolIds.includes(AgentAccountManifest.identifier),
+        toolAvailable: resolved.enabledToolIds.includes(AgentEmailManifest.identifier),
       },
       systemRole: 'Keep answers short.',
       toolsConfig: {
@@ -84,7 +84,7 @@ it.each([AgentDocumentsManifest, AgentAccountManifest])(
     const canonical = await serverMessagesEngine(next);
     const state = { activatedStepTools: [activation], operationToolSet } as AgentState;
     const delta = await createToolActivationResolver(state, after, next, canonical.messages)?.();
-    if (manifest.identifier === AgentAccountManifest.identifier) {
+    if (manifest.identifier === AgentEmailManifest.identifier) {
       expect(initial.messages[0].content).toContain('You cannot read or send mail');
       expect(canonical.messages[0].content).toContain('Read them with the account tool');
       expect(delta).toBeUndefined();
