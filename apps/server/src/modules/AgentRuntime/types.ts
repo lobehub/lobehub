@@ -124,6 +124,14 @@ export interface IAgentStateManager {
   isInterrupted: (operationId: string) => Promise<boolean>;
 
   /**
+   * Whether some worker currently holds the operation's step lock, i.e. a step
+   * is executing right now. Every write a step makes (a parked shell's
+   * placeholder among them) happens under this lock, so once it is free
+   * nothing is about to write one.
+   */
+  isStepLockHeld: (operationId: string) => Promise<boolean>;
+
+  /**
    * Load Agent state
    */
   loadAgentState: (operationId: string) => Promise<AgentState | null>;

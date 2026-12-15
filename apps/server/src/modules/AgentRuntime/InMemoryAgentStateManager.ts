@@ -282,6 +282,11 @@ export class InMemoryAgentStateManager implements IAgentStateManager {
     return true;
   }
 
+  async isStepLockHeld(operationId: string): Promise<boolean> {
+    const existing = this.stepLocks.get(this.executionLockKey(operationId));
+    return !!existing && existing.expiresAt > Date.now();
+  }
+
   async refreshStepLock(
     operationId: string,
     _stepIndex: number,
