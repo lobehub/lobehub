@@ -12,7 +12,10 @@ import {
   readDefaultCodexIdentity,
 } from '@lobechat/device-control/codex-account-routing';
 import type { AgentRunRequestMessage } from '@lobechat/device-gateway-client';
-import { buildClaudeCodeEntrypointEnv } from '@lobechat/heterogeneous-agents/protocol';
+import {
+  buildClaudeCodeEntrypointEnv,
+  sanitizeDeviceAgentEnv,
+} from '@lobechat/heterogeneous-agents/protocol';
 import { app as electronApp } from 'electron';
 
 import type HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
@@ -155,6 +158,7 @@ export const executeGatewayAgentRun = async (
     // acknowledging the server request.
     return await heterogeneousAgentCtr.spawnLhHeteroExec({
       accountEnv: {
+        ...sanitizeDeviceAgentEnv(request.agentEnv),
         ...account.env,
         ...(request.agentType === 'claude-code'
           ? buildClaudeCodeEntrypointEnv(request.claudeCodeEntrypoint)

@@ -134,6 +134,12 @@ export type {
   SetErrorIntent,
 } from './mainAgentCoordinator';
 export { createMainAgentRunState, reduceMainAgent } from './mainAgentCoordinator';
+export {
+  DEVICE_AGENT_ENV_INTERNAL_KEYS,
+  isBlockedDeviceAgentEnvKey,
+  isSecretEnvKey,
+  sanitizeDeviceAgentEnv,
+} from './protocol/deviceAgentEnv';
 export type {
   EnabledProviderBindingModelRef,
   HeterogeneousProviderBindingCapability,
