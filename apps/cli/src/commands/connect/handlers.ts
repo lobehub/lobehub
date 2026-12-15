@@ -301,6 +301,7 @@ export function bindGatewayClientHandlers(
           : undefined;
         return spawnHeteroAgentRun(
           {
+            agentEnv: request.agentEnv,
             agentId: request.agentId,
             agentType: request.agentType,
             assistantMessageId: request.assistantMessageId,
