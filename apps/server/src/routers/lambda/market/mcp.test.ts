@@ -28,9 +28,10 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
     return opts.next({
       ctx: {
         ...opts.ctx,
-        marketUserInfo: opts.ctx.userId
-          ? { email: 'actor@example.com', name: 'Actor', userId: opts.ctx.userId }
-          : undefined,
+        marketUserInfo:
+          opts.ctx.userId && opts.ctx.marketUserInfo !== null
+            ? { email: 'actor@example.com', name: 'Actor', userId: opts.ctx.userId }
+            : undefined,
       },
     });
   }),
@@ -135,6 +136,25 @@ describe('mcpRouter.getMcpComments', () => {
 describe('mcpRouter.getMcpList', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockIsTrustedClientEnabled.mockReturnValue(true);
+  });
+
+  it('should guide a signed-in user without Market credentials before calling Market', async () => {
+    mockIsTrustedClientEnabled.mockReturnValue(false);
+    const caller = await createCaller();
+
+    await expect(caller.getMcpList({})).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: expect.stringMatching(/connect a Market account/i),
+    });
+    expect(mockSearchMcp).not.toHaveBeenCalled();
+  });
+
+  it('should require a resolvable identity to use trusted client authentication', async () => {
+    const caller = await createCaller({ marketUserInfo: null, userId: 'user-1' });
+
+    await expect(caller.getMcpList({})).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mockSearchMcp).not.toHaveBeenCalled();
   });
 
   it('should accept full Market SDK sort fields including stars, ratingAverage, and commentCount', async () => {
@@ -198,14 +218,18 @@ describe('mcpRouter.getMcpList', () => {
     expect(mockSearchMcp).not.toHaveBeenCalled();
   });
 
-  it('should allow callers carrying a marketAccessToken even without userId', async () => {
-    const page = { currentPage: 1, items: [], pageSize: 20, totalCount: 0, totalPages: 0 };
-    mockSearchMcp.mockResolvedValue(page);
-    const caller = await createCaller({ marketAccessToken: 'mkt-token', userId: null });
+  it.each([null, 'user-1'])(
+    'should allow a linked Market token without trusted client for user %s',
+    async (userId) => {
+      mockIsTrustedClientEnabled.mockReturnValue(false);
+      const page = { currentPage: 1, items: [], pageSize: 20, totalCount: 0, totalPages: 0 };
+      mockSearchMcp.mockResolvedValue(page);
+      const caller = await createCaller({ marketAccessToken: 'mkt-token', userId });
 
-    expect(await caller.getMcpList({ page: 1 })).toEqual(page);
-    expect(mockSearchMcp).toHaveBeenCalledWith({ page: 1 });
-  });
+      expect(await caller.getMcpList({ page: 1 })).toEqual(page);
+      expect(mockSearchMcp).toHaveBeenCalledWith({ page: 1 });
+    },
+  );
 });
 
 describe('mcpRouter.getMcpCategories & getMcpRatingDistribution', () => {
@@ -225,12 +249,7 @@ describe('mcpRouter.getMcpCategories & getMcpRatingDistribution', () => {
   });
 });
 
-describe('Phase 0 personal-scope & self-hosted write guardrails', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockIsTrustedClientEnabled.mockReturnValue(true);
-  });
-
+describe('stripWorkspaceFromMarketUser', () => {
   it('should strip workspaceId from TrustedClientUserInfo', async () => {
     const { stripWorkspaceFromMarketUser } = await import('./mcp');
 
@@ -247,22 +266,5 @@ describe('Phase 0 personal-scope & self-hosted write guardrails', () => {
       name: 'Dev',
       userId: 'user-1',
     });
-  });
-
-  it('should guide self-hosted users when neither trusted client nor Market token is present', async () => {
-    const { assertMarketWriteCapability } = await import('./mcp');
-
-    expect(() => assertMarketWriteCapability({ userId: null })).toThrowError(
-      expect.objectContaining({ code: 'UNAUTHORIZED' }),
-    );
-
-    mockIsTrustedClientEnabled.mockReturnValue(false);
-    expect(() => assertMarketWriteCapability({ userId: 'user-1' })).toThrowError(
-      expect.objectContaining({ code: 'FORBIDDEN' }),
-    );
-
-    expect(() =>
-      assertMarketWriteCapability({ marketAccessToken: 'mkt-oidc', userId: 'user-1' }),
-    ).not.toThrow();
   });
 });

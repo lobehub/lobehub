@@ -1,3 +1,5 @@
+import { McpConnectionType, McpSorts } from '@lobechat/types';
+import { doesMcpConfigRequireInput } from '@lobechat/utils/mcpEndpoint';
 import { type Command, InvalidArgumentError, Option } from 'commander';
 import pc from 'picocolors';
 
@@ -32,16 +34,6 @@ export const MCP_MARKET_SORTS = [
 
 export type McpMarketSort = (typeof MCP_MARKET_SORTS)[number];
 
-const LEGACY_SERVER_SORTS = new Set([
-  'createdAt',
-  'installCount',
-  'isFeatured',
-  'isValidated',
-  'ratingCount',
-  'recommended',
-  'updatedAt',
-]);
-
 const MCP_COMMENT_SORTS = ['createdAt', 'upvotes'] as const;
 const SORT_ORDERS = ['asc', 'desc'] as const;
 const CONNECTION_TYPES = ['http', 'sse', 'stdio'] as const;
@@ -61,7 +53,7 @@ interface McpSearchOptions extends MarketOutputOptions {
 interface McpViewOptions extends MarketOutputOptions {
   comments?: boolean;
   locale?: string;
-  version?: string;
+  pluginVersion?: string;
 }
 
 interface McpCommentsOptions extends MarketOutputOptions {
@@ -82,7 +74,11 @@ interface CommentAuthor {
 
 interface DeploymentConnection {
   args?: string[];
+  auth?: { type?: string };
   command?: string;
+  configSchema?: unknown;
+  env?: Record<string, string>;
+  headers?: Record<string, string>;
   type?: string;
   url?: string;
 }
@@ -135,13 +131,25 @@ export const buildConnectorInstallHint = (
 
   for (const option of ordered) {
     const conn = option?.connection;
-    if (!conn) continue;
+    if (!conn || doesMcpConfigRequireInput(conn.configSchema)) continue;
+
+    // Never omit deployment credentials or copy their values into a shell command.
+    if (Object.keys(conn.headers ?? {}).length || Object.keys(conn.env ?? {}).length) continue;
+    const auth = conn.auth?.type ?? 'none';
 
     if ((conn.type === 'http' || conn.type === 'sse') && conn.url) {
-      return `${CLI_PRIMARY_BIN} connector add --identifier ${shellQuote(identifier)} --url ${shellQuote(conn.url)}`;
+      if (conn.url.includes('{{') || (auth !== 'none' && auth !== 'oauth2')) continue;
+      const command = `${CLI_PRIMARY_BIN} connector add --identifier ${shellQuote(identifier)} --url ${shellQuote(conn.url)}`;
+      return auth === 'oauth2' ? `${command} --auth oauth2` : command;
     }
 
     if (conn.type === 'stdio' && conn.command) {
+      if (
+        auth !== 'none' ||
+        conn.command.includes('{{') ||
+        conn.args?.some((arg) => arg.includes('{{'))
+      )
+        continue;
       const argFlags = (conn.args ?? []).map((arg) => `--stdio-arg ${shellQuote(arg)}`).join(' ');
       return [
         `${CLI_PRIMARY_BIN} connector add`,
@@ -199,24 +207,22 @@ async function fetchMcpListWithFallback(
   } catch (error) {
     if (!isMissingProcedure(error)) throw error;
 
-    // Fallback for servers running before `market.mcp` landed.
-    const legacyConnectionType =
-      input.connectionType === 'http' || input.connectionType === 'stdio'
-        ? input.connectionType
-        : undefined;
-    const legacySort =
-      input.sort && LEGACY_SERVER_SORTS.has(input.sort) ? (input.sort as any) : undefined;
+    const connectionType = Object.values(McpConnectionType).find(
+      (type) => type === input.connectionType,
+    );
+    const sort = Object.values(McpSorts).find((field) => field === input.sort);
+    const unsupported = [];
+    if (input.connectionType && !connectionType)
+      unsupported.push(`--connection-type ${input.connectionType}`);
+    if (input.sort && !sort) unsupported.push(`--sort ${input.sort}`);
+    if (unsupported.length) {
+      throw new Error(
+        `This server does not support ${unsupported.join(' or ')}. Upgrade the LobeHub server or remove the unsupported options.`,
+        { cause: error },
+      );
+    }
 
-    return await client.market.getMcpList.query({
-      category: input.category,
-      connectionType: legacyConnectionType as any,
-      locale: input.locale,
-      order: input.order,
-      page: input.page,
-      pageSize: input.pageSize,
-      q: input.q,
-      sort: legacySort,
-    });
+    return client.market.getMcpList.query({ ...input, connectionType, sort });
   }
 }
 
@@ -306,7 +312,7 @@ const configureMcpViewSubcommand = (parent: Command, description: string) => {
   const cmd = parent
     .command('view <identifier>')
     .description(description)
-    .option('--version <version>', 'Specific version')
+    .option('--plugin-version <version>', 'View a specific plugin version')
     .option('--locale <locale>', 'Locale for content (e.g. en-US, zh-CN)')
     .option('-c, --comments', 'Also show comments');
 
@@ -317,7 +323,7 @@ const configureMcpViewSubcommand = (parent: Command, description: string) => {
         fetchMcpDetailWithFallback(client, {
           identifier,
           locale: options.locale,
-          version: options.version,
+          version: options.pluginVersion,
         }),
         options.comments
           ? client.market.mcp.getMcpComments.query({ identifier })
@@ -367,6 +373,15 @@ const configureMcpViewSubcommand = (parent: Command, description: string) => {
       if (installHint) {
         console.log('');
         console.log(pc.dim(`Connect in LobeHub: ${installHint}`));
+      } else if (d.deploymentOptions?.length) {
+        console.log('');
+        console.log(
+          pc.dim(
+            communityUrl
+              ? `Configure this plugin at ${communityUrl}`
+              : 'Open the plugin in LobeHub Market to configure it.',
+          ),
+        );
       }
 
       if (comments) {

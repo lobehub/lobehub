@@ -1,9 +1,8 @@
-import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { cliVersion } from '../../pkg';
+import { createProgram } from '../../program';
 import { log } from '../../utils/logger';
-import { registerConnectorCommand } from '../connector';
-import { registerMarketCommand } from './index';
 import { buildConnectorInstallHint, formatCommentAuthor, formatCompactCount } from './mcp';
 
 const { mockTrpcClient } = vi.hoisted(() => ({
@@ -71,15 +70,8 @@ describe('lh market mcp & lh mcp discovery commands', () => {
     errorSpy.mockRestore();
   });
 
-  function createProgram() {
-    const program = new Command();
-    program.exitOverride();
-    registerMarketCommand(program);
-    registerConnectorCommand(program);
-    return program;
-  }
-
-  const run = (...args: string[]) => createProgram().parseAsync(['node', 'test', ...args]);
+  const run = (...args: string[]) =>
+    createProgram().exitOverride().parseAsync(args, { from: 'user' });
 
   describe('pure helpers', () => {
     it('should format compact counts and agent comment authors', () => {
@@ -118,6 +110,49 @@ describe('lh market mcp & lh mcp discovery commands', () => {
         ]),
       ).toBe(
         'lh connector add --identifier ios-sim --stdio-cmd npx --stdio-arg -y --stdio-arg @joshuayoes/ios-simulator-mcp',
+      );
+    });
+  });
+
+  describe('connector setup requirements', () => {
+    it.each([
+      { command: 'npx', configSchema: { required: ['OPENAPI_MCP_HEADERS'] }, type: 'stdio' },
+      { args: ['--key={{config.API_KEY}}'], command: 'npx', type: 'stdio' },
+      { type: 'http', url: 'https://example.com/mcp?key={{API_KEY}}' },
+      { auth: { type: 'bearer' }, type: 'http', url: 'https://example.com/mcp' },
+      { headers: { 'X-Key': '{{config.KEY}}' }, type: 'http', url: 'https://example.com/mcp' },
+      { command: 'node', env: { TOKEN: '{{TOKEN}}' }, type: 'stdio' },
+      {
+        configSchema: { properties: { token: { required: true } } },
+        type: 'sse',
+        url: 'https://example.com/sse',
+      },
+    ])('should not suggest an incomplete command for %o', (connection) => {
+      expect(buildConnectorInstallHint('demo', [{ connection }])).toBeUndefined();
+    });
+
+    it('should prefer a usable OAuth deployment over a recommended one needing configuration', () => {
+      expect(
+        buildConnectorInstallHint('demo', [
+          {
+            connection: { command: 'npx', configSchema: { required: ['TOKEN'] }, type: 'stdio' },
+            isRecommended: true,
+          },
+          {
+            connection: { auth: { type: 'oauth2' }, type: 'http', url: 'https://example.com/mcp' },
+          },
+        ]),
+      ).toBe('lh connector add --identifier demo --url https://example.com/mcp --auth oauth2');
+    });
+
+    it('should keep the command for a deployment with only optional configuration', () => {
+      const connection = {
+        configSchema: { properties: { region: { required: false } }, required: [] },
+        type: 'http',
+        url: 'https://example.com/mcp',
+      };
+      expect(buildConnectorInstallHint('demo', [{ connection }])).toBe(
+        'lh connector add --identifier demo --url https://example.com/mcp',
       );
     });
   });
@@ -194,25 +229,50 @@ describe('lh market mcp & lh mcp discovery commands', () => {
       );
     });
 
-    it('should fall back to legacy market.getMcpList when market.mcp procedure is missing on an older server', async () => {
-      const missingProcError = Object.assign(
-        new Error('No "query"-procedure on path "market.mcp.getMcpList"'),
-        { data: { code: 'NOT_FOUND' } },
-      );
+    const missingProcError = Object.assign(
+      new Error('No "query"-procedure on path "market.mcp.getMcpList"'),
+      { data: { code: 'NOT_FOUND' } },
+    );
+
+    it.each([
+      ['--sort', 'stars'],
+      ['--connection-type', 'sse'],
+    ])('should fail explicitly when the legacy server cannot honor %s %s', async (flag, value) => {
       mockTrpcClient.market.mcp.getMcpList.query.mockRejectedValue(missingProcError);
       mockTrpcClient.market.getMcpList.query.mockResolvedValue(samplePage);
 
-      await run('mcp', 'search', 'ios', '--sort', 'stars', '--json');
+      await expect(run('mcp', 'search', 'ios', flag, value, '--json')).rejects.toThrow('exit:1');
+
+      expect(mockTrpcClient.market.getMcpList.query).not.toHaveBeenCalled();
+      expect(consoleSpy).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`${flag} ${value}`));
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringMatching(/upgrade/i));
+    });
+
+    it('should preserve supported filters and sorts when falling back to market.getMcpList', async () => {
+      mockTrpcClient.market.mcp.getMcpList.query.mockRejectedValue(missingProcError);
+      mockTrpcClient.market.getMcpList.query.mockResolvedValue(samplePage);
+
+      await run(
+        'mcp',
+        'search',
+        'ios',
+        '--sort',
+        'installCount',
+        '--connection-type',
+        'http',
+        '--json',
+      );
 
       expect(mockTrpcClient.market.getMcpList.query).toHaveBeenCalledWith({
         category: undefined,
-        connectionType: undefined,
+        connectionType: 'http',
         locale: undefined,
         order: undefined,
         page: 1,
         pageSize: 20,
         q: 'ios',
-        sort: undefined,
+        sort: 'installCount',
       });
       expect(consoleSpy).toHaveBeenCalledWith(JSON.stringify(samplePage, null, 2));
     });
@@ -242,6 +302,65 @@ describe('lh market mcp & lh mcp discovery commands', () => {
       updatedAt: '2026-08-01T00:00:00.000Z',
       version: '1.4.0',
     };
+
+    it.each(['market mcp', 'mcp', 'connector'])(
+      'should select a specific plugin version via lh %s view',
+      async (path) => {
+        mockTrpcClient.market.mcp.getMcpDetail.query.mockResolvedValue(detailPayload);
+        await run(
+          ...path.split(' '),
+          'view',
+          detailPayload.identifier,
+          '--plugin-version',
+          '1.4.0',
+          '--json',
+          'version',
+        );
+        expect(mockTrpcClient.market.mcp.getMcpDetail.query).toHaveBeenCalledWith(
+          expect.objectContaining({ identifier: detailPayload.identifier, version: '1.4.0' }),
+        );
+        expect(consoleSpy).toHaveBeenCalledWith(JSON.stringify({ version: '1.4.0' }, null, 2));
+      },
+    );
+
+    it('should still report the CLI version at the root', async () => {
+      const writeOut = vi.fn();
+      const program = createProgram().exitOverride().configureOutput({ writeOut });
+      await expect(program.parseAsync(['--version'], { from: 'user' })).rejects.toMatchObject({
+        code: 'commander.version',
+      });
+      expect(writeOut).toHaveBeenCalledWith(`${cliVersion}\n`);
+      expect(mockGetTrpcClient).not.toHaveBeenCalled();
+    });
+
+    it('should preserve the requested plugin version on a legacy server', async () => {
+      mockTrpcClient.market.mcp.getMcpDetail.query.mockRejectedValue(
+        Object.assign(new Error('No procedure found on path "market.mcp.getMcpDetail"'), {
+          data: { code: 'NOT_FOUND' },
+        }),
+      );
+      mockTrpcClient.market.getMcpDetail.query.mockResolvedValue(detailPayload);
+      await run('mcp', 'view', detailPayload.identifier, '--plugin-version', '1.4.0', '--json');
+      expect(mockTrpcClient.market.getMcpDetail.query).toHaveBeenCalledWith(
+        expect.objectContaining({ identifier: detailPayload.identifier, version: '1.4.0' }),
+      );
+      expect(consoleSpy).toHaveBeenCalledWith(JSON.stringify(detailPayload, null, 2));
+    });
+
+    it('should direct users to the plugin page when all deployments require setup', async () => {
+      mockTrpcClient.market.mcp.getMcpDetail.query.mockResolvedValue({
+        ...detailPayload,
+        deploymentOptions: [
+          { connection: { command: 'npx', configSchema: { required: ['TOKEN'] }, type: 'stdio' } },
+        ],
+      });
+      await run('mcp', 'view', detailPayload.identifier);
+      const output = consoleSpy.mock.calls.flat().join('\n');
+      expect(output).not.toContain('connector add');
+      expect(output).toContain(
+        `Configure this plugin at https://lobehub.com/community/mcp/${detailPayload.identifier}`,
+      );
+    });
 
     it('should render detail metadata, connector install hint, and optional comments', async () => {
       mockTrpcClient.market.mcp.getMcpDetail.query.mockResolvedValue(detailPayload);

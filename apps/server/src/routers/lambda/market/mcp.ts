@@ -46,27 +46,27 @@ export const stripWorkspaceFromMarketUser = (
 };
 
 /**
- * Ensure the server can authenticate user-attributed writes against LobeHub
- * Market (either via LobeHub Cloud / Enterprise trusted-client credentials or a
- * bound Market OIDC access token). Self-hosted servers without either surface a
- * clear, actionable guidance message instead of an opaque upstream 401/500.
+ * The Market list and user-attributed writes require a Market identity.
+ * A local session alone cannot authenticate a self-hosted server to Market.
  */
-export const assertMarketWriteCapability = (ctx: {
+export const assertMarketMcpAccess = (ctx: {
   marketAccessToken?: string;
+  marketUserInfo?: TrustedClientUserInfo;
   userId?: string | null;
 }): void => {
-  if (!ctx.userId && !ctx.marketAccessToken) {
+  if (ctx.marketAccessToken) return;
+  if (!ctx.userId) {
     throw new TRPCError({
       code: 'UNAUTHORIZED',
-      message: 'Sign in with `lh login` before running Market MCP write operations.',
+      message: 'Sign in to browse Market MCP plugins',
     });
   }
 
-  if (!isTrustedClientEnabled() && !ctx.marketAccessToken) {
+  if (!ctx.marketUserInfo || !isTrustedClientEnabled()) {
     throw new TRPCError({
       code: 'FORBIDDEN',
       message:
-        'This self-hosted LobeHub server is not configured as a trusted LobeHub Market client and has no linked Market OIDC token. Switch to LobeHub Cloud (`lh login`) or connect a Market account in LobeHub web settings.',
+        'Connect a Market account in LobeHub web settings or ask your administrator to check the Market trusted client configuration.',
     });
   }
 };
@@ -170,15 +170,7 @@ export const mcpRouter = router({
     .query(async ({ input, ctx }) => {
       log('getMcpList input: %O', input);
 
-      // Market's `/v1/plugins` list requires a caller identity (`publicApiAuthMiddleware`).
-      // Reject anonymous callers cleanly with 401 before calling Market so we do not
-      // trigger `mapMarketError`'s 401 -> 500 misconfiguration path.
-      if (!ctx.userId && !ctx.marketAccessToken) {
-        throw new TRPCError({
-          code: 'UNAUTHORIZED',
-          message: 'Sign in to browse Market MCP plugins',
-        });
-      }
+      assertMarketMcpAccess(ctx);
 
       try {
         return await ctx.marketService.searchMcp(input ?? {});
