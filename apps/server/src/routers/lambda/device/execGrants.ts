@@ -1,6 +1,7 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { type WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import { router } from '@/libs/trpc/lambda';
@@ -20,6 +21,7 @@ const execGrantProcedure = deviceProcedure.use(async (opts) => {
   const raw = (await opts.getRawInput()) as { deviceId: string };
   const row = await ctx.deviceModel.findWorkspaceDeviceById(raw.deviceId);
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
+  const workspaceRole = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
   if (!canEditWorkspaceDevice(workspaceRole, ctx.userId, row.userId, row)) {
     throw new TRPCError({
       code: 'FORBIDDEN',
@@ -27,7 +29,7 @@ const execGrantProcedure = deviceProcedure.use(async (opts) => {
     });
   }
   return opts.next({
-    ctx: { execGrants: new DeviceExecGrantModel(serverDB, ctx.workspaceId) },
+    ctx: { execGrants: new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId) },
   });
 });
 
@@ -47,7 +49,7 @@ export const execGrantsRouter = router({
       if (input.expiresAt && input.expiresAt.getTime() <= Date.now()) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'expiresAt must be in the future.' });
       }
-      const member = await new WorkspaceMemberModel(serverDB).getMember(
+      const member = await new WorkspaceMemberModel(ctx.serverDB, ctx.userId).getMember(
         ctx.workspaceId!,
         input.granteeId,
       );
