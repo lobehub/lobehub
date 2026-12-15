@@ -10,6 +10,7 @@ import {
 import type { Command } from 'commander';
 
 import { getTrpcClient, type TrpcClient } from '../api/client';
+import { registerCommandWithAliases, registerGroupWithHiddenAliases } from '../utils/commandAlias';
 import { confirm, outputJson } from '../utils/format';
 import { registerArtboardCommentCommands } from './artboardComments';
 import { registerArtboardOpsCommand } from './artboardOps';
@@ -118,33 +119,38 @@ export const registerArtboardCommand = (program: Command) => {
       },
     );
 
-  artboard
-    .command('update <id>')
-    .description('Apply file changes and ops; everything applies or nothing does')
-    .requiredOption('--revision <n>', 'Revision you last read', positiveInteger)
-    .option('--files <json>', FILES_HELP)
-    .option(
-      '--ops <json>',
-      'Ops (add/update/remove Board, Group, Page; addRound, updateRound; addEdge, removeEdge; setCheck) as a JSON array, or @file.json; shapes: lh artboard ops',
-    )
-    .option('--json', 'Print structured JSON')
-    .action(
-      async (
-        id: string,
-        options: { files?: string; json?: boolean; ops?: string; revision: number },
-      ) => {
-        if (options.files === undefined && options.ops === undefined)
-          throw new Error('Pass --ops, --files or both');
-        const client = await getTrpcClient();
-        const result = await client.artboard.update.mutate({
-          files: parseFiles(options.files),
-          id,
-          ops: parseOps(options.ops),
-          revision: options.revision,
-        });
-        return printBoard(client, result, options.json);
-      },
-    );
+  registerCommandWithAliases(
+    artboard,
+    'edit <id>',
+    (cmd) =>
+      cmd
+        .description('Apply file changes and ops; everything applies or nothing does')
+        .requiredOption('--revision <n>', 'Revision you last read', positiveInteger)
+        .option('--files <json>', FILES_HELP)
+        .option(
+          '--ops <json>',
+          'Ops (add/update/remove Board, Group, Page; addRound, updateRound; addEdge, removeEdge; setCheck) as a JSON array, or @file.json; shapes: lh artboard ops',
+        )
+        .option('--json', 'Print structured JSON')
+        .action(
+          async (
+            id: string,
+            options: { files?: string; json?: boolean; ops?: string; revision: number },
+          ) => {
+            if (options.files === undefined && options.ops === undefined)
+              throw new Error('Pass --ops, --files or both');
+            const client = await getTrpcClient();
+            const result = await client.artboard.update.mutate({
+              files: parseFiles(options.files),
+              id,
+              ops: parseOps(options.ops),
+              revision: options.revision,
+            });
+            return printBoard(client, result, options.json);
+          },
+        ),
+    [{ nameAndArgs: 'update <id>' }],
+  );
 
   artboard
     .command('read <id>')
@@ -208,52 +214,59 @@ export const registerArtboardCommand = (program: Command) => {
         console.log(`skipped ${skipped}: not a file a board can serve`);
     });
 
-  const files = artboard
-    .command('files')
-    .description('List, read, write and remove artboard files');
+  registerGroupWithHiddenAliases(
+    artboard,
+    'file',
+    'List, read, write and delete artboard files',
+    (files) => {
+      files
+        .command('list <id>')
+        .description('List the files of the artboard')
+        .option('--json', 'Print structured JSON')
+        .action(async (id: string, options: { json?: boolean }) => {
+          const client = await getTrpcClient();
+          const list = await client.artboard.listFiles.query({ id });
+          if (options.json) return outputJson(list);
+          for (const file of list) console.log(`${file.path}  ${file.size} B`);
+        });
 
-  files
-    .command('list <id>')
-    .description('List the files of the artboard')
-    .option('--json', 'Print structured JSON')
-    .action(async (id: string, options: { json?: boolean }) => {
-      const client = await getTrpcClient();
-      const list = await client.artboard.listFiles.query({ id });
-      if (options.json) return outputJson(list);
-      for (const file of list) console.log(`${file.path}  ${file.size} B`);
-    });
+      files
+        .command('read <id> <path>')
+        .description('Print one text file of the artboard')
+        .action(async (id: string, path: string) => {
+          const client = await getTrpcClient();
+          const file = await client.artboard.readFile.query({ id, path });
+          if (file.content === undefined) throw new Error(`${file.path} is binary`);
+          process.stdout.write(file.content);
+        });
 
-  files
-    .command('read <id> <path>')
-    .description('Print one text file of the artboard')
-    .action(async (id: string, path: string) => {
-      const client = await getTrpcClient();
-      const file = await client.artboard.readFile.query({ id, path });
-      if (file.content === undefined) throw new Error(`${file.path} is binary`);
-      process.stdout.write(file.content);
-    });
+      files
+        .command('write <id> <path>')
+        .description('Write one file of the artboard from stdin, or from a local file with --from')
+        .option('--from <file>', 'Local file to upload instead of stdin')
+        .action(async (id: string, path: string, options: { from?: string }) => {
+          const normalized = normalizeArtboardFilePath(path);
+          if (!normalized) throw new Error(`${path} is not a file a board can serve`);
+          const bytes = options.from ? fs.readFileSync(options.from) : await buffer(process.stdin);
+          const client = await getTrpcClient();
+          await writeArtboardFiles(client.artboard, id, [toLocalArtboardFile(normalized, bytes)]);
+          console.log(`wrote ${normalized}  ${bytes.byteLength} B`);
+        });
 
-  files
-    .command('write <id> <path>')
-    .description('Write one file of the artboard from stdin, or from a local file with --from')
-    .option('--from <file>', 'Local file to upload instead of stdin')
-    .action(async (id: string, path: string, options: { from?: string }) => {
-      const normalized = normalizeArtboardFilePath(path);
-      if (!normalized) throw new Error(`${path} is not a file a board can serve`);
-      const bytes = options.from ? fs.readFileSync(options.from) : await buffer(process.stdin);
-      const client = await getTrpcClient();
-      await writeArtboardFiles(client.artboard, id, [toLocalArtboardFile(normalized, bytes)]);
-      console.log(`wrote ${normalized}  ${bytes.byteLength} B`);
-    });
-
-  files
-    .command('rm <id> <paths...>')
-    .description('Delete files of the artboard; boards that show one stay and wait for it again')
-    .action(async (id: string, paths: string[]) => {
-      const client = await getTrpcClient();
-      await client.artboard.writeFiles.mutate({ files: { deletes: paths }, id });
-      for (const path of paths) console.log(`deleted ${path}`);
-    });
+      files
+        .command('delete <id> <paths...>')
+        .alias('rm')
+        .description(
+          'Delete files of the artboard; boards that show one stay and wait for it again',
+        )
+        .action(async (id: string, paths: string[]) => {
+          const client = await getTrpcClient();
+          await client.artboard.writeFiles.mutate({ files: { deletes: paths }, id });
+          for (const path of paths) console.log(`deleted ${path}`);
+        });
+    },
+    ['files'],
+  );
 
   artboard
     .command('list')

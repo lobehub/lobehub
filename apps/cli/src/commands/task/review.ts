@@ -248,7 +248,8 @@ export function registerReviewCommands(task: Command) {
       },
     );
 
-  rc.command('rm <id>')
+  rc.command('remove <id>')
+    .alias('rm')
     .description('Remove a review rubric')
     .requiredOption('-n, --name <name>', 'Rubric name to remove')
     .option('--recursive', 'Remove from all subtasks as well')

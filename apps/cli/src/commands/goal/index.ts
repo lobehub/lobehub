@@ -14,6 +14,7 @@ import { type Command, Option } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../../api/client';
+import { registerCommandWithAliases } from '../../utils/commandAlias';
 import { confirm, outputJson, printTable, truncate } from '../../utils/format';
 import { log } from '../../utils/logger';
 import { resolveAppUrlBuilder } from '../task/url';
@@ -885,16 +886,13 @@ export function registerGoalCommand(program: Command) {
     printGraph(result.data, metrics);
     if (url) console.log(`${pc.bold('goal')}: ${url}`);
   };
-  goal
-    .command('show <id>')
-    .description('Show goal and graph')
-    .option('--json [fields]', 'Output JSON')
-    .action(show);
-  goal
-    .command('graph <id>')
-    .description('Show the Goal Graph')
-    .option('--json [fields]', 'Output JSON')
-    .action(show);
+  registerCommandWithAliases(
+    goal,
+    'view <id>',
+    (cmd) =>
+      cmd.description('Show goal and graph').option('--json [fields]', 'Output JSON').action(show),
+    [{ nameAndArgs: 'show <id>' }, { nameAndArgs: 'graph <id>' }],
+  );
 
   goal
     .command('state <id>')
