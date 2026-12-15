@@ -1580,9 +1580,13 @@ export default class HeterogeneousAgentCtr {
         prompt: params.prompt,
         systemContext: params.systemContext,
       });
+      // Fall back to the user's Desktop so the process never inherits
+      // the Electron parent's cwd (which is `/` when launched from Finder).
+      cwd = session.cwd || electronApp.getPath('desktop');
       spawnPlan = await buildHeterogeneousSpawnPlan(session.agentType, {
         args: [...session.args, ...(systemPrompt?.args ?? [])],
         cliVersion: session.cliVersion,
+        cwd,
         helpers: {
           buildAgentInput: async (agentType, input) => {
             try {
@@ -1607,10 +1611,6 @@ export default class HeterogeneousAgentCtr {
         session.resolvedCommandPath ?? session.command,
         spawnPlan.args,
       );
-
-      // Fall back to the user's Desktop so the process never inherits
-      // the Electron parent's cwd (which is `/` when launched from Finder).
-      cwd = session.cwd || electronApp.getPath('desktop');
 
       spawnEnv = this.buildSessionSpawnEnv(session);
 

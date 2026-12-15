@@ -1065,7 +1065,7 @@ export default {
     'Picked up {{count}} local agent runs that the app restart interrupted.',
   'heteroAgent.switchCwd.cancel': 'Cancel',
   'heteroAgent.switchCwd.content':
-    'Agent sessions are pinned to a working directory. The agent will start a new session in the new directory, picking up from the recent turns of this conversation — tool output and other context only that session held will not carry over.',
+    'The agent session is kept in the current working directory. After switching, the previous context is restored when you send the first message in the new directory, but the restore may be lossy. Paths mentioned earlier still point to the previous directory.',
   'heteroAgent.switchCwd.ok': 'Switch directory',
   'heteroAgent.switchCwd.title': 'Switch working directory?',
   'heteroAgent.cloudNotConfigured.action': 'Configure',

@@ -278,10 +278,28 @@ describe('resolveHeteroResumeWithCarryover after a directory switch on the same 
     });
   });
 
+  it('resumes the Codex thread of the directory it left in the new one', () => {
+    const codexKey = 'native:v1:codex';
+    const metadata: ChatTopicMetadata = {
+      heteroSessionBindingKeyByWorkingDirectory: { '/repo': codexKey },
+      heteroSessionIdByWorkingDirectory: { '/repo': 'thread-repo' },
+      workingDirectory: '/worktree-b',
+    };
+
+    expect(resolve(metadata, 'codex', '/worktree-b', codexKey)).toEqual({
+      cwdChanged: false,
+      resumeBindingKey: codexKey,
+      resumeSessionId: 'thread-repo',
+    });
+    expect(
+      resolve(metadata, 'codex', '/worktree-b', 'native:v1:other').resumeSessionId,
+    ).toBeUndefined();
+  });
+
   it('starts other agents fresh without reporting a cwd reset', () => {
     const legacy: ChatTopicMetadata = { heteroSessionId: 'thread-a', workingDirectory: '/repo' };
 
-    expect(resolve(legacy, 'codex')).toEqual({
+    expect(resolve(legacy, 'opencode')).toEqual({
       cwdChanged: false,
       reason: 'cwd_changed',
       resumeSessionId: undefined,
