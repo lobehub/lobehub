@@ -1,4 +1,4 @@
-import { CLAUDE_CODE_ENTRYPOINT_ENV } from '../adapters/claudeCode/entrypoint';
+import { CLAUDE_CODE_ENTRYPOINT_ENV } from './adapters/claudeCode/entrypoint';
 
 /**
  * Sandbox-only and dedicated-field env keys stored on `heterogeneousProvider.env`

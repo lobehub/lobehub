@@ -4,7 +4,7 @@ export {
   isBlockedDeviceAgentEnvKey,
   isSecretEnvKey,
   sanitizeDeviceAgentEnv,
-} from './deviceAgentEnv';
+} from '../deviceAgentEnv';
 /**
  * Wire contract between hetero dispatch sites and the executing
  * `lh hetero exec` CLI. Pure and isomorphic — no fs, no process, no node-only
