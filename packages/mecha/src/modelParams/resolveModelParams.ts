@@ -16,7 +16,9 @@ import {
   resolveReasoningEffortLevel,
   resolveReasoningEffortSettings,
 } from 'model-bank';
+import { getModellixModelTarget } from 'model-bank/modellix';
 import { ModelProvider } from 'model-bank/modelProvider';
+import { canUseModelCardFrom } from 'model-bank/utils';
 
 import type {
   FrozenModelFacts,
@@ -68,13 +70,11 @@ export const resolveModelExtendParamList = async (
   providers: ModelParamsProviders,
 ): Promise<ResolvedModelExtendParamList> => {
   const { model, provider } = request;
-  const cards = providers.listModelCards();
-  const modelCard = cards.find((card) => card.providerId === provider && matchesModel(card, model));
-  // The origin card of the same model under another provider; aggregation
-  // providers may serve it without copying its settings.
-  const canonicalModelCard =
-    cards.find((card) => card.providerId !== provider && matchesModel(card, model)) ??
-    cards.find((card) => matchesModel(card, model));
+  const cards = providers
+    .listModelCards()
+    .filter((card) => canUseModelCardFrom(provider, card.providerId) && matchesModel(card, model));
+  const modelCard = cards.find((card) => card.providerId === provider);
+  const canonicalModelCard = cards.find((card) => card.providerId !== provider) ?? modelCard;
   const userModelRow = await attempt('userModelRow', () =>
     providers.getUserModelRow?.(model, provider),
   );
@@ -101,7 +101,7 @@ export const resolveModelExtendParamList = async (
   const modelReasoningEffort = resolveReasoningEffortSettings(
     userModelRow?.reasoningEffort ?? modelCard?.reasoningEffort ?? undefined,
     // The own card first, so a user row without a default inherits the card's.
-    [modelCard, ...cards.filter((card) => card !== modelCard && matchesModel(card, model))].map(
+    [modelCard, ...cards.filter((card) => card !== modelCard)].map(
       (card) => card?.reasoningEffort ?? undefined,
     ),
   );
@@ -312,9 +312,18 @@ export const resolveModelParams = async (
   const modelSupportsPreserveThinkingFromCard =
     Array.isArray(modelExtendParams) && modelExtendParams.includes('preserveThinking');
   // Kimi K2.7+ Code has preserved thinking always active and cannot opt out.
+  const target = provider === ModelProvider.Modellix ? getModellixModelTarget(model) : model;
+  const kimiModelId =
+    provider === ModelProvider.Modellix
+      ? target === 'moonshot/kimi-k2.7'
+        ? 'kimi-k2.7-code'
+        : target.replace(/^moonshot\//, '')
+      : model;
   const kimiForcesPreserveThinking =
-    (provider === 'moonshot' || provider === BRANDING_PROVIDER) &&
-    isKimiAlwaysPreserveThinkingModel(model);
+    (provider === 'moonshot' ||
+      provider === BRANDING_PROVIDER ||
+      provider === ModelProvider.Modellix) &&
+    isKimiAlwaysPreserveThinkingModel(kimiModelId);
   // DeepSeek V4 / reasoner thinking models MUST replay the real assistant
   // reasoning: their Anthropic-compatible API rejects an assistant tool-call
   // turn whose thinking block is missing, and a placeholder block makes the
@@ -322,12 +331,12 @@ export const resolveModelParams = async (
   // thinking the user explicitly disabled; those flags are V4-specific and
   // must not suppress replay for the thinking-only `deepseek-reasoner`.
   const deepseekV4ThinkingDisabled =
-    isDeepSeekV4FamilyModel(model) &&
+    isDeepSeekV4FamilyModel(target) &&
     !!modelReasoningEffort?.controlsThinking &&
     resolveReasoningEffortLevel(modelReasoningEffort, effectiveChatConfig?.reasoningEffort) ===
       'none';
   const deepseekForcesPreserveThinking =
-    isDeepSeekThinkingEligibleModel(model) && !deepseekV4ThinkingDisabled;
+    isDeepSeekThinkingEligibleModel(target) && !deepseekV4ThinkingDisabled;
   // Meta always uses Responses with stateless encrypted reasoning replay; the
   // opaque continuation state must survive history building and tool loops
   // independently of the user's visible-thinking preference.
@@ -390,7 +399,10 @@ export const resolveModelParams = async (
     return (
       (
         findCard(targetModel, targetProvider) ??
-        cards.find((card) => matchesModel(card, targetModel))
+        cards.find(
+          (card) =>
+            canUseModelCardFrom(targetProvider, card.providerId) && matchesModel(card, targetModel),
+        )
       )?.abilities ?? undefined
     );
   };

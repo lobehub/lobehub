@@ -1,6 +1,6 @@
 import { CURRENT_VERSION } from '@lobechat/const';
 import type { ChatModelCard } from '@lobechat/types';
-import { loadModels, ModelProvider } from 'model-bank';
+import { LOBE_DEFAULT_MODEL_LIST, ModelProvider } from 'model-bank';
 import OpenAI from 'openai';
 
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
@@ -79,10 +79,10 @@ export const magpieModelKey = (id: string): string => {
 };
 
 /** model-bank's entries, by the key a magpie id for one reduces to. */
-const buildModelBankIndex = async () => {
+const buildModelBankIndex = () => {
   const index = new Map<string, any>();
 
-  for (const model of await loadModels()) {
+  for (const model of LOBE_DEFAULT_MODEL_LIST) {
     const key = magpieModelKey(model.id);
     if (key && !index.has(key)) index.set(key, model);
   }
@@ -208,9 +208,8 @@ const fetchMagpieModels = async (client: OpenAI): Promise<ChatModelCard[]> => {
   const response = await client.models.list();
   const rows = (response.data as unknown as MagpieModelCard[]).filter((row) => !!row?.id);
 
-  const models = await loadModels();
-  const index = await buildModelBankIndex();
-  const byId = new Map(models.map((model) => [model.id, model]));
+  const index = buildModelBankIndex();
+  const byId = new Map(LOBE_DEFAULT_MODEL_LIST.map((model) => [model.id, model]));
 
   const prepared = rows.map((row) => {
     const known = findKnownModel(row.id, index, byId);

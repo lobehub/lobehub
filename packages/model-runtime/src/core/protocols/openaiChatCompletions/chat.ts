@@ -67,6 +67,7 @@ export const chatViaChatCompletions = async (
     'chat_completions',
   );
   const messages = await convertOpenAIMessages(postPayload.messages, {
+    protectMediaUrls: factory.chatCompletion?.protectMediaUrls,
     forceImageBase64: factory.chatCompletion?.forceImageBase64,
     forceVideoBase64: factory.chatCompletion?.forceVideoBase64,
     model: postPayload.model,
@@ -136,7 +137,8 @@ export const chatViaChatCompletions = async (
     const { apiMode: _, preserveThinking: _pt, ...cleanedPayload } = postPayload as any;
     const finalPayload = {
       ...cleanedPayload,
-      messages,
+      messages:
+        factory.chatCompletion?.transformMessages?.(messages, postPayload.model) ?? messages,
       ...(factory.chatCompletion?.noUserId ? {} : { user: options?.user }),
       ...runtime.resolvePromptCacheKeyParams(
         cleanedPayload.model,

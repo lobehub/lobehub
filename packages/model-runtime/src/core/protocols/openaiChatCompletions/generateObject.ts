@@ -52,16 +52,19 @@ const convertGenerateObjectMessages = async (
   factory: Factory,
   { messages, model }: GenerateObjectPayload,
 ) => {
-  return convertOpenAIMessages(messages as any, {
+  const converted = await convertOpenAIMessages(messages as any, {
     forceImageBase64: factory.chatCompletion?.forceImageBase64,
+    protectMediaUrls: factory.chatCompletion?.protectMediaUrls,
     forceVideoBase64: factory.chatCompletion?.forceVideoBase64,
     model,
+    supportsAudioInput: factory.generateObject?.supportsAudioInput,
     thoughtSignatureScope: await runtime.getSignatureScope(
       runtime.getMappedModelId(model),
       'thought_signature',
       'chat_completions',
     ),
   });
+  return factory.chatCompletion?.transformMessages?.(converted, model) ?? converted;
 };
 
 const handleGenerateObjectPayload = (

@@ -8,6 +8,7 @@ import type {
   LobeDefaultAiModelListItem,
 } from 'model-bank';
 import { AiModelTypeSchema, ModelProvider } from 'model-bank';
+import { canUseModelCardFrom } from 'model-bank/utils';
 
 import type { ModelProviderKey } from '../types';
 import { EMBEDDING_MODEL_KEYWORDS } from './modelTypeKeywords';
@@ -680,6 +681,17 @@ const processModelCard = (
   };
 };
 
+const findFallbackCard = (
+  models: LobeDefaultAiModelListItem[],
+  id: string,
+  provider?: ModelProviderKey,
+) => {
+  const key = id.toLowerCase();
+  return models.find(
+    (m) => m.id.toLowerCase() === key && canUseModelCardFrom(provider, m.providerId),
+  );
+};
+
 /**
  * Process model list for a single provider
  * @param modelList Model list
@@ -704,17 +716,9 @@ export const processModelList = async (
         return undefined;
       }
 
-      let knownModel: any = null;
-
-      // If provider is provided, prioritize using provider-specific configuration
-      if (provider) {
-        knownModel = await findKnownModelByProvider(model.id, provider);
-      }
-
-      // If not found, fall back to global configuration
-      if (!knownModel) {
-        knownModel = builtinModels.find((m) => model.id.toLowerCase() === m.id.toLowerCase());
-      }
+      const knownModel =
+        (provider && (await findKnownModelByProvider(model.id, provider))) ||
+        findFallbackCard(builtinModels, model.id, provider);
 
       const processedModel = processModelCard(model, config, knownModel);
 
@@ -761,12 +765,13 @@ export const processMultiProviderModelList = async (
       const config = MODEL_LIST_CONFIGS[detectedProvider];
 
       // Prioritize using provider-specific configuration
-      let knownModel = await findKnownModelByProvider(model.id, detectedProvider);
-
-      // If not found, fall back to global configuration
-      if (!knownModel) {
-        knownModel = builtinModels.find((m) => model.id.toLowerCase() === m.id.toLowerCase());
-      }
+      const source =
+        providerid && !canUseModelCardFrom(providerid, detectedProvider)
+          ? providerid
+          : detectedProvider;
+      const knownModel =
+        (await findKnownModelByProvider(model.id, source)) ||
+        findFallbackCard(builtinModels, model.id, providerid);
 
       const includeKnownExtendParams =
         providerid === 'aihubmix' ||

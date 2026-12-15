@@ -4,6 +4,20 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { extractEnabledModels, parseModelString, transformToAiModelList } from './parseModels';
 
+it('adds a custom Modellix model without importing the same ID from OpenRouter', async () => {
+  const id = 'openai/gpt-4o';
+  const cards = await transformToAiModelList({
+    builtinModels: LOBE_DEFAULT_MODEL_LIST,
+    defaultModels: [],
+    modelString: `-all,+${id}`,
+    providerId: 'modellix',
+  });
+  expect(cards).toHaveLength(1);
+  expect(cards?.[0]).toMatchObject({ id, abilities: {} });
+  expect(cards?.[0]?.pricing).toBeUndefined();
+  expect(cards?.[0]?.abilities?.search).toBeFalsy();
+});
+
 vi.mock('@lobechat/business-model-bank/model-config', async () => {
   const { LOBE_DEFAULT_MODEL_LIST } = await import('model-bank');
   return {

@@ -44,6 +44,7 @@ import {
   resolveToolMode,
 } from '@lobechat/types';
 import debug from 'debug';
+import { canUseModelCardFrom } from 'model-bank/utils';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
@@ -567,7 +568,9 @@ export const discoverTools = async (
     // Dynamically inject turn-scoped builtin tools.
     const modelAbilities =
       builtinModels.find((item) => item.id === model && item.providerId === provider)?.abilities ??
-      builtinModels.find((item) => item.id === model)?.abilities;
+      builtinModels.find(
+        (item) => item.id === model && canUseModelCardFrom(provider, item.providerId),
+      )?.abilities;
     agentPlugins = [
       ...new Set([
         ...agentPlugins,

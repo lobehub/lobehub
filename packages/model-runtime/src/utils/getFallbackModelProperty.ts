@@ -1,4 +1,5 @@
 import type { AiFullModelCard, AiModelType, LobeDefaultAiModelListItem } from 'model-bank';
+import { canUseModelCardFrom } from 'model-bank';
 
 import { EMBEDDING_MODEL_KEYWORDS } from './modelTypeKeywords';
 
@@ -46,7 +47,9 @@ export const getModelPropertyWithFallback = async <T>(
   }
 
   // Step 2: Fallback to a match ignoring the provider (match id only)
-  const fallbackMatch = models.find((m) => m.id === modelId);
+  const fallbackMatch = models.find(
+    (m) => m.id === modelId && canUseModelCardFrom(providerId, m.providerId),
+  );
 
   if (fallbackMatch && fallbackMatch[propertyName] !== undefined) {
     return fallbackMatch[propertyName] as T;

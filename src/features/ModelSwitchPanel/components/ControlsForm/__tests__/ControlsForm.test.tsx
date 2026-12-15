@@ -24,13 +24,17 @@ const testState = vi.hoisted(() => ({
   aiState: {
     extendParams: ['enableReasoning'],
   } as TestAiState,
+  renderFields: vi.fn(),
   setValues: vi.fn(),
   updateAgentChatConfig: vi.fn(),
 }));
 
 vi.mock('@lobehub/ui/form', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  Form: () => <div data-testid="controls-form" />,
+  Form: ({ items }: { items: unknown[] }) => {
+    testState.renderFields(items);
+    return <div data-testid="controls-form" />;
+  },
   useForm: () => ({ setValues: testState.setValues }),
   useWatch: vi.fn(() => undefined),
 }));
@@ -86,6 +90,19 @@ describe('ControlsForm', () => {
     };
   });
 
+  it.each([
+    ['qwen/qwen3.7-max', 0, undefined],
+    ['qwen/qwen3.8-flash', 0, 262_144],
+    ['~qwen/qwen-latest', 1, 262_144],
+  ])('accepts the Modellix thinking budget range for %s', (model, min, max) => {
+    testState.aiState.extendParams = ['thinkingBudget'];
+    render(<ControlsForm model={String(model)} provider="modellix" />);
+    const items = testState.renderFields.mock.lastCall?.[0];
+    const field = items.find((item: { name: string }) => item.name === 'thinkingBudget');
+    expect(field.children.props.min).toBe(min);
+    expect(field.children.props.max).toBe(max);
+  });
+
   it('should sync legacy thinking values into mounted form without persisting them', () => {
     testState.agentState.config = {
       thinking: 'disabled',
@@ -125,6 +142,18 @@ describe('ControlsForm', () => {
       }),
     );
     expect(testState.updateAgentChatConfig).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['modellix', 'anthropic/claude-haiku-5.5', true],
+    ['modellix', '~anthropic/claude-haiku-latest', true],
+    ['another-provider', '~anthropic/claude-haiku-latest', undefined],
+  ])('uses the adaptive thinking default of %s / %s', (provider, model, expected) => {
+    testState.aiState.extendParams = ['enableAdaptiveThinking'];
+    render(<ControlsForm model={String(model)} provider={String(provider)} />);
+    expect(testState.setValues).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enableAdaptiveThinking: expected }),
+    );
   });
 
   it('should preserve explicit adaptive thinking override', () => {

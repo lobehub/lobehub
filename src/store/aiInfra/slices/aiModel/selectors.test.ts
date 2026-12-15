@@ -286,6 +286,25 @@ describe('aiModelSelectors', () => {
       builtinAiModelList: AIProviderStoreState['builtinAiModelList'] = [],
     ): AIProviderStoreState => ({ ...mockState, builtinAiModelList, enabledAiModels });
 
+    it('isolates effort defaults across Modellix and other providers', () => {
+      for (const [source, request] of [
+        ['modellix', 'openrouter'],
+        ['openrouter', 'modellix'],
+      ]) {
+        const state = effortState([], [
+          {
+            id: 'shared',
+            providerId: source,
+            settings: { reasoningEffort: { levels: ['high', 'max'] } },
+            type: 'chat',
+          },
+        ] as AIProviderStoreState['builtinAiModelList']);
+        expect(
+          aiModelSelectors.modelReasoningEffortSettings('shared', request)(state),
+        ).toBeUndefined();
+      }
+    });
+
     it('takes an undeclared default from the same model under another provider', () => {
       const state = effortState(
         [
@@ -361,6 +380,24 @@ describe('aiModelSelectors', () => {
   });
 
   describe('getModelCard', () => {
+    it('keeps Modellix cards out of lookups without a provider', () => {
+      const base = { ...mockState.enabledAiModels![0], id: 'openai/gpt-5.6-sol' };
+      const state = {
+        ...mockState,
+        enabledAiModels: [
+          { ...base, providerId: 'modellix' },
+          { ...base, providerId: 'openrouter' },
+        ],
+      };
+      expect(aiModelSelectors.getModelCard(base.id, '')(state)?.providerId).toBe('openrouter');
+      expect(aiModelSelectors.getEnabledModelById(base.id, '')(state)?.providerId).toBe(
+        'openrouter',
+      );
+      expect(aiModelSelectors.getModelCard(base.id, 'modellix')(state)?.providerId).toBe(
+        'modellix',
+      );
+    });
+
     it('should find model in enabledAiModels first', () => {
       const state: AIProviderStoreState = {
         ...mockState,

@@ -63,6 +63,7 @@ export const generateObjectViaResponses = async (
   // never hit this.
   const input = await convertOpenAIResponseInputs(messages as any, {
     forceImageBase64: factory.chatCompletion?.forceImageBase64,
+    protectMediaUrls: factory.chatCompletion?.protectMediaUrls,
     forceVideoBase64: factory.chatCompletion?.forceVideoBase64,
     provider: runtime.id,
     strictToolPairing: true,
@@ -117,6 +118,7 @@ export const generateToolCallsViaResponses = async (
   );
   const input = await convertOpenAIResponseInputs(messages as any, {
     forceImageBase64: factory.chatCompletion?.forceImageBase64,
+    protectMediaUrls: factory.chatCompletion?.protectMediaUrls,
     forceVideoBase64: factory.chatCompletion?.forceVideoBase64,
     provider: runtime.id,
     reasoningSignatureScope,

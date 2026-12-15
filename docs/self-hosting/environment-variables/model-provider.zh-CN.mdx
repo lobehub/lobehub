@@ -997,6 +997,24 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 - 默认值：`-`
 - 示例：`-all,+claude-opus-4-1-20250805,+claude-opus-4-20250514=claude-opus-4`
 
+## Modellix
+
+### `MODELLIX_API_KEY`
+
+- 使用服务端密钥时填写。用户也可在供应商设置中填入自己的密钥。
+- 在 [Modellix 控制台](https://www.modellix.ai/console/api-key) 创建密钥。设置该变量后默认启用 Modellix。
+- 示例为 `your_modellix_api_key`。
+
+### `MODELLIX_PROXY_URL`
+
+- 可选。覆盖自托管部署的 OpenAI 兼容接口基础地址。
+- 默认使用 `https://llm.modellix.ai/v1`。
+
+### `MODELLIX_MODEL_LIST`
+
+- 可选。使用通用模型列表语法调整默认模型。
+- 例如 `-all,+moonshot/kimi-k3.1-pro` 可选中 Kimi K3.1 Pro。
+
 ## Straico
 
 ### `STRAICO_API_KEY`

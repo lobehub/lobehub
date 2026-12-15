@@ -10,13 +10,16 @@ import type {
   ToggleAiModelEnableParams,
   UpdateAiModelParams,
 } from 'model-bank';
+import { ModelProvider } from 'model-bank/modelProvider';
 
+import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import {
   createReplicaSlice,
   recordLens,
   type ReplicaLens,
   type ReplicaSyncResult,
 } from '@/libs/replica';
+import { subscribeCacheScope } from '@/libs/replica/cacheScopeEvents';
 import { aiModelService } from '@/services/aiModel';
 import type { AiInfraStore } from '@/store/aiInfra/store';
 import type { StoreSetter } from '@/store/types';
@@ -160,17 +163,34 @@ export class AiModelActionImpl {
   };
 
   fetchRemoteModelList = async (providerId: string): Promise<void> => {
-    const { modelsService } = await import('@/services/models');
+    const isModellix = providerId === ModelProvider.Modellix;
+    const scope = isModellix ? aiModelListResource.scope.get() : undefined;
+    const workspaceId = isModellix ? getActiveWorkspaceId() : null;
+    const controller = isModellix ? new AbortController() : undefined;
+    const isCurrent = () =>
+      !controller || (!controller.signal.aborted && scope === aiModelListResource.scope.get());
+    const unsubscribe = controller
+      ? subscribeCacheScope((nextScope) => {
+          if (nextScope !== scope) controller.abort();
+        })
+      : undefined;
 
-    const data = await modelsService.getModels(providerId);
-    if (data) {
+    try {
+      const { modelsService } = await import('@/services/models');
+      if (!isCurrent()) return;
+
+      const data = await modelsService.getModels(providerId);
+      if (!data || !isCurrent()) return;
+
       // The provider's confirmed list is the replica view; keeping its enabled
       // flags avoids re-disabling models the user has already turned on.
       const currentEnabledState = new Map(
         (this.#get().aiModelListMap[providerId] ?? []).map(({ enabled, id }) => [id, enabled]),
       );
       const remoteModels = data.map<AiProviderModelListItem>((model) => {
+        const modellixAudio = isModellix ? model.audio : undefined;
         const hasAnyAbility =
+          modellixAudio ||
           model.files ||
           model.functionCall ||
           model.imageOutput ||
@@ -183,6 +203,7 @@ export class AiModelActionImpl {
           ...model,
           ...(hasAnyAbility && {
             abilities: {
+              ...(modellixAudio !== undefined && { audio: modellixAudio }),
               files: model.files,
               functionCall: model.functionCall,
               imageOutput: model.imageOutput,
@@ -199,9 +220,18 @@ export class AiModelActionImpl {
       });
       const { duplicateIds, models, removedCount } = deduplicateRemoteModels(remoteModels);
 
-      await this.#get().batchUpdateAiModels(models);
+      if (controller) {
+        await aiModelService.batchUpdateAiModels(providerId, models, {
+          workspaceId,
+          signal: controller.signal,
+        });
+        if (!isCurrent()) return;
+        await this.#get().refreshAiModelList();
+      } else if (this.#get().activeAiProvider !== ModelProvider.Modellix) {
+        await this.#get().batchUpdateAiModels(models);
+      }
 
-      if (removedCount > 0) {
+      if (removedCount > 0 && isCurrent()) {
         const visibleDuplicateIds = duplicateIds.slice(0, MAX_DUPLICATE_MODEL_IDS_IN_WARNING);
         const remainingCount = duplicateIds.length - visibleDuplicateIds.length;
 
@@ -219,6 +249,10 @@ export class AiModelActionImpl {
           ),
         );
       }
+    } catch (error) {
+      if (isCurrent()) throw error;
+    } finally {
+      unsubscribe?.();
     }
   };
 
