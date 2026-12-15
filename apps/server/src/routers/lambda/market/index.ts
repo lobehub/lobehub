@@ -65,7 +65,7 @@ export const marketRouter = router({
   // ============================== Artifact Deployments (business) ==============================
   deployments: marketDeploymentsRouter,
 
-  // ============================== MCP Management & Discovery ==============================
+  // ============================== MCP Management ==============================
   mcp: mcpRouter,
 
   // ============================== Skill Management ==============================

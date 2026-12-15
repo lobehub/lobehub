@@ -4,24 +4,9 @@ import {
   connectorConnectVia,
   connectorDeviceBinding,
   connectorMcpEndpoint,
-  doesMcpConfigRequireInput,
   isDeviceOnlyMcpEndpoint,
   shouldConnectViaDevice,
 } from './mcpEndpoint';
-
-describe('doesMcpConfigRequireInput', () => {
-  it('recognizes both forms of required inputs in Market deployment schemas', () => {
-    expect(doesMcpConfigRequireInput({ required: ['TOKEN'] })).toBe(true);
-    expect(doesMcpConfigRequireInput({ properties: { token: { required: true } } })).toBe(true);
-  });
-
-  it('allows deployments without required fields', () => {
-    expect(doesMcpConfigRequireInput(undefined)).toBe(false);
-    expect(
-      doesMcpConfigRequireInput({ properties: { region: { type: 'string' } }, required: [] }),
-    ).toBe(false);
-  });
-});
 
 describe('isDeviceOnlyMcpEndpoint', () => {
   it('treats stdio as device-only', () => {

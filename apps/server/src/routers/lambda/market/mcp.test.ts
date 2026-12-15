@@ -4,19 +4,25 @@ import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
-  mockGetMcpCategories,
-  mockGetMcpComments,
-  mockGetMcpDetail,
-  mockGetMcpRatingDistribution,
+  mockAuthorizeGithubConnect,
+  mockClaimPlugin,
+  mockDeletePlugin,
+  mockGetGithubConnectStatus,
   mockIsTrustedClientEnabled,
-  mockSearchMcp,
+  mockListOwnPlugins,
+  mockMarketServiceCtor,
+  mockRevokeGithubConnect,
+  mockUpdatePluginStatus,
 } = vi.hoisted(() => ({
-  mockGetMcpCategories: vi.fn(),
-  mockGetMcpComments: vi.fn(),
-  mockGetMcpDetail: vi.fn(),
-  mockGetMcpRatingDistribution: vi.fn(),
+  mockAuthorizeGithubConnect: vi.fn(),
+  mockClaimPlugin: vi.fn(),
+  mockDeletePlugin: vi.fn(),
+  mockGetGithubConnectStatus: vi.fn(),
   mockIsTrustedClientEnabled: vi.fn(() => true),
-  mockSearchMcp: vi.fn(),
+  mockListOwnPlugins: vi.fn(),
+  mockMarketServiceCtor: vi.fn(),
+  mockRevokeGithubConnect: vi.fn(),
+  mockUpdatePluginStatus: vi.fn(),
 }));
 
 vi.mock('@/libs/trusted-client', () => ({
@@ -25,13 +31,21 @@ vi.mock('@/libs/trusted-client', () => ({
 
 vi.mock('@/libs/trpc/lambda/middleware', () => ({
   marketUserInfo: vi.fn(function (opts: any) {
+    const resolvedUserInfo =
+      'marketUserInfo' in opts.ctx
+        ? opts.ctx.marketUserInfo
+        : opts.ctx.userId
+          ? {
+              email: 'actor@example.com',
+              name: 'Actor',
+              userId: opts.ctx.userId,
+              ...(opts.ctx.workspaceId ? { workspaceId: opts.ctx.workspaceId } : {}),
+            }
+          : undefined;
     return opts.next({
       ctx: {
         ...opts.ctx,
-        marketUserInfo:
-          opts.ctx.userId && opts.ctx.marketUserInfo !== null
-            ? { email: 'actor@example.com', name: 'Actor', userId: opts.ctx.userId }
-            : undefined,
+        marketUserInfo: resolvedUserInfo,
       },
     });
   }),
@@ -41,13 +55,16 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
 }));
 
 vi.mock('@/server/services/market', () => ({
-  MarketService: vi.fn(function () {
+  MarketService: vi.fn(function (options: unknown) {
+    mockMarketServiceCtor(options);
     return {
-      getMcpCategories: mockGetMcpCategories,
-      getMcpComments: mockGetMcpComments,
-      getMcpDetail: mockGetMcpDetail,
-      getMcpRatingDistribution: mockGetMcpRatingDistribution,
-      searchMcp: mockSearchMcp,
+      authorizeGithubConnect: mockAuthorizeGithubConnect,
+      claimPlugin: mockClaimPlugin,
+      deletePlugin: mockDeletePlugin,
+      getGithubConnectStatus: mockGetGithubConnectStatus,
+      listOwnPlugins: mockListOwnPlugins,
+      revokeGithubConnect: mockRevokeGithubConnect,
+      updatePluginStatus: mockUpdatePluginStatus,
     };
   }),
 }));
@@ -57,152 +74,115 @@ const createCaller = async (ctx: Record<string, unknown> = { userId: 'user-1' })
   return mcpRouter.createCaller(ctx as any);
 };
 
-const rawDetail = {
-  category: 'developer',
-  description: 'Control iOS Simulator via MCP',
-  identifier: 'joshuayoes-ios-simulator-mcp',
-  name: 'iOS Simulator MCP',
-  version: '1.4.0',
-};
-
-describe('mcpRouter.getMcpDetail', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockGetMcpDetail.mockResolvedValue(rawDetail);
-  });
-
-  it('should fetch MCP detail in a single upstream request without list fan-out', async () => {
-    const caller = await createCaller();
-
-    const result = await caller.getMcpDetail({
-      identifier: 'joshuayoes-ios-simulator-mcp',
-      locale: 'zh-CN',
-      version: '1.4.0',
-    });
-
-    expect(mockGetMcpDetail).toHaveBeenCalledTimes(1);
-    expect(mockGetMcpDetail).toHaveBeenCalledWith('joshuayoes-ios-simulator-mcp', {
-      locale: 'zh-CN',
-      version: '1.4.0',
-    });
-    expect(mockSearchMcp).not.toHaveBeenCalled();
-    expect(result).toEqual(rawDetail);
-  });
-
-  it('should map 404 detail failure to NOT_FOUND', async () => {
-    mockGetMcpDetail.mockRejectedValue(new MarketAPIError(404, 'Plugin not found', undefined));
-    const caller = await createCaller();
-
-    await expect(caller.getMcpDetail({ identifier: 'missing-mcp' })).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-    });
-  });
-});
-
-describe('mcpRouter.getMcpComments', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('should surface a Market conflict without converting it to a server error', async () => {
-    mockGetMcpComments.mockRejectedValueOnce(new MarketAPIError(409, 'Conflict', undefined));
-    const caller = await createCaller();
-
-    await expect(caller.getMcpComments({ identifier: 'notes' })).rejects.toMatchObject({
-      code: 'CONFLICT',
-      message: 'Conflict',
-    });
-  });
-
-  it('should forward pagination and sort parameters', async () => {
-    const response = {
-      currentPage: 2,
-      items: [{ content: 'Works well', id: 10, upvotes: 3 }],
-      pageSize: 20,
-      totalCount: 25,
-      totalPages: 2,
-    };
-    mockGetMcpComments.mockResolvedValue(response);
-    const caller = await createCaller({ userId: null });
-
-    const result = await caller.getMcpComments({
-      identifier: 'joshuayoes-ios-simulator-mcp',
-      order: 'asc',
-      page: 2,
-      pageSize: 20,
-      sort: 'upvotes',
-    });
-
-    expect(mockGetMcpComments).toHaveBeenCalledWith('joshuayoes-ios-simulator-mcp', {
-      order: 'asc',
-      page: 2,
-      pageSize: 20,
-      sort: 'upvotes',
-    });
-    expect(result).toEqual(response);
-  });
-});
-
-describe('mcpRouter.getMcpList', () => {
+describe('mcpRouter owner management & GitHub procedures', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockIsTrustedClientEnabled.mockReturnValue(true);
   });
 
-  it('should guide a signed-in user without Market credentials before calling Market', async () => {
-    mockIsTrustedClientEnabled.mockReturnValue(false);
-    const caller = await createCaller();
+  it('strips ambient workspaceId before constructing MarketService', async () => {
+    const listed = { data: [] };
+    mockListOwnPlugins.mockResolvedValue(listed);
+    const caller = await createCaller({ userId: 'user-1', workspaceId: 'ws-acme' });
 
-    await expect(caller.getMcpList({})).rejects.toMatchObject({
-      code: 'FORBIDDEN',
-      message: expect.stringMatching(/connect a Market account/i),
+    expect(await caller.listOwnPlugins()).toEqual(listed);
+    expect(mockMarketServiceCtor).toHaveBeenCalledWith({
+      accessToken: undefined,
+      userInfo: {
+        email: 'actor@example.com',
+        name: 'Actor',
+        userId: 'user-1',
+      },
     });
-    expect(mockSearchMcp).not.toHaveBeenCalled();
   });
 
-  it('should require a resolvable identity to use trusted client authentication', async () => {
-    const caller = await createCaller({ marketUserInfo: null, userId: 'user-1' });
-
-    await expect(caller.getMcpList({})).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    expect(mockSearchMcp).not.toHaveBeenCalled();
-  });
-
-  it('should use the default Market query when the caller omits all filters', async () => {
-    const caller = await createCaller();
-    mockSearchMcp.mockResolvedValueOnce({ items: [] });
-
-    await caller.getMcpList();
-
-    expect(mockSearchMcp).toHaveBeenCalledWith({});
-  });
-
-  it('should accept full Market SDK sort fields including stars, ratingAverage, and commentCount', async () => {
-    const page = { currentPage: 1, items: [rawDetail], pageSize: 10, totalCount: 1, totalPages: 1 };
-    mockSearchMcp.mockResolvedValue(page);
+  it('lists owned plugins', async () => {
+    const listed = {
+      data: [
+        {
+          identifier: 'joshuayoes-ios-simulator-mcp',
+          isClaimed: true,
+          latestVersion: '1.4.0',
+          name: 'iOS Simulator MCP',
+          status: 'published',
+        },
+      ],
+    };
+    mockListOwnPlugins.mockResolvedValue(listed);
     const caller = await createCaller();
 
-    const result = await caller.getMcpList({
-      category: 'developer',
-      connectionType: 'stdio',
-      locale: 'en-US',
-      order: 'desc',
-      page: 1,
-      pageSize: 10,
-      q: 'simulator',
-      sort: 'ratingAverage',
-    });
+    expect(await caller.listOwnPlugins()).toEqual(listed);
+    expect(mockListOwnPlugins).toHaveBeenCalledTimes(1);
+  });
 
-    expect(mockSearchMcp).toHaveBeenCalledWith({
-      category: 'developer',
-      connectionType: 'stdio',
-      locale: 'en-US',
-      order: 'desc',
-      page: 1,
-      pageSize: 10,
-      q: 'simulator',
-      sort: 'ratingAverage',
+  it('claims a plugin by identifier with optional repositoryUrl', async () => {
+    mockClaimPlugin.mockResolvedValue({ success: true });
+    const caller = await createCaller();
+
+    expect(
+      await caller.claimPlugin({
+        identifier: 'joshuayoes-ios-simulator-mcp',
+        repositoryUrl: 'https://github.com/joshuayoes/ios-simulator-mcp',
+      }),
+    ).toEqual({ success: true });
+    expect(mockClaimPlugin).toHaveBeenCalledWith('joshuayoes-ios-simulator-mcp', {
+      repositoryUrl: 'https://github.com/joshuayoes/ios-simulator-mcp',
     });
-    expect(result).toEqual(page);
+  });
+
+  it('rejects non-http repositoryUrl values on claimPlugin', async () => {
+    const caller = await createCaller();
+
+    await expect(
+      caller.claimPlugin({
+        identifier: 'ios-sim',
+        repositoryUrl: 'file:///tmp/repo',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(mockClaimPlugin).not.toHaveBeenCalled();
+  });
+
+  it('updates plugin listing status (unpublish / republish)', async () => {
+    mockUpdatePluginStatus.mockResolvedValue({
+      identifier: 'ios-sim',
+      status: 'unpublished',
+      success: true,
+    });
+    const caller = await createCaller();
+
+    expect(
+      await caller.updatePluginStatus({ identifier: 'ios-sim', status: 'unpublished' }),
+    ).toEqual({
+      identifier: 'ios-sim',
+      status: 'unpublished',
+      success: true,
+    });
+    expect(mockUpdatePluginStatus).toHaveBeenCalledWith('ios-sim', 'unpublished');
+  });
+
+  it('deletes an owned plugin permanently', async () => {
+    mockDeletePlugin.mockResolvedValue({ success: true });
+    const caller = await createCaller();
+
+    expect(await caller.deletePlugin({ identifier: 'ios-sim' })).toEqual({ success: true });
+    expect(mockDeletePlugin).toHaveBeenCalledWith('ios-sim');
+  });
+
+  it('manages GitHub OAuth connection lifecycle (authorize, status, revoke)', async () => {
+    mockAuthorizeGithubConnect.mockResolvedValue({
+      authorize_url: 'https://market.lobehub.com/api/connect/github/start?code=123',
+      expires_in: 300,
+    });
+    mockGetGithubConnectStatus.mockResolvedValue({ connected: true, username: 'octocat' });
+    mockRevokeGithubConnect.mockResolvedValue({ success: true });
+    const caller = await createCaller();
+
+    expect(await caller.authorizeGithub()).toEqual({
+      authorize_url: 'https://market.lobehub.com/api/connect/github/start?code=123',
+      expires_in: 300,
+    });
+    expect(await caller.getGithubStatus()).toEqual({ connected: true, username: 'octocat' });
+    expect(await caller.revokeGithub()).toEqual({ success: true });
   });
 
   it.each([
@@ -211,83 +191,54 @@ describe('mcpRouter.getMcpList', () => {
     [404, 'NOT_FOUND'],
     [409, 'CONFLICT'],
     [429, 'TOO_MANY_REQUESTS'],
-  ])('should map upstream %i to %s', async (status, code) => {
-    mockSearchMcp.mockRejectedValue(new MarketAPIError(status, 'upstream error', undefined));
+  ])('maps upstream Market status %i to %s', async (status, code) => {
+    mockClaimPlugin.mockRejectedValue(new MarketAPIError(status, 'upstream error', undefined));
     const caller = await createCaller();
 
-    await expect(caller.getMcpList({ page: 1 })).rejects.toMatchObject({ code });
+    await expect(caller.claimPlugin({ identifier: 'ios-sim' })).rejects.toMatchObject({ code });
   });
 
-  it('should keep upstream 401 as INTERNAL_SERVER_ERROR so app re-auth is never triggered', async () => {
-    mockSearchMcp.mockRejectedValue(new MarketAPIError(401, 'invalid_trust_token', undefined));
+  it('keeps upstream 401 as INTERNAL_SERVER_ERROR instead of triggering app re-auth', async () => {
+    mockListOwnPlugins.mockRejectedValue(new MarketAPIError(401, 'invalid_trust_token', undefined));
     const caller = await createCaller();
 
-    const error = await caller.getMcpList({ page: 1 }).catch((err) => err);
+    const error = await caller.listOwnPlugins().catch((err) => err);
 
     expect(error).toBeInstanceOf(TRPCError);
     expect(error.code).toBe('INTERNAL_SERVER_ERROR');
   });
 
-  it('should reject anonymous callers without Market token as UNAUTHORIZED before hitting Market', async () => {
+  it('rejects unauthenticated callers with UNAUTHORIZED', async () => {
     const caller = await createCaller({ userId: null });
 
-    await expect(caller.getMcpList({ page: 1 })).rejects.toMatchObject({
-      code: 'UNAUTHORIZED',
-    });
-    expect(mockSearchMcp).not.toHaveBeenCalled();
+    await expect(caller.listOwnPlugins()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    expect(mockListOwnPlugins).not.toHaveBeenCalled();
   });
 
-  it.each([null, 'user-1'])(
-    'should allow a linked Market token without trusted client for user %s',
-    async (userId) => {
-      mockIsTrustedClientEnabled.mockReturnValue(false);
-      const page = { currentPage: 1, items: [], pageSize: 20, totalCount: 0, totalPages: 0 };
-      mockSearchMcp.mockResolvedValue(page);
-      const caller = await createCaller({ marketAccessToken: 'mkt-token', userId });
+  it('rejects self-hosted callers without trusted client or Market token as FORBIDDEN', async () => {
+    mockIsTrustedClientEnabled.mockReturnValue(false);
+    const caller = await createCaller({ userId: 'user-1' });
 
-      expect(await caller.getMcpList({ page: 1 })).toEqual(page);
-      expect(mockSearchMcp).toHaveBeenCalledWith({ page: 1 });
-    },
-  );
+    await expect(caller.listOwnPlugins()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mockListOwnPlugins).not.toHaveBeenCalled();
+  });
+
+  it('allows self-hosted callers who linked a Market OIDC token', async () => {
+    mockIsTrustedClientEnabled.mockReturnValue(false);
+    mockListOwnPlugins.mockResolvedValue({ data: [] });
+    const caller = await createCaller({ marketAccessToken: 'mkt-oidc', userId: 'user-1' });
+
+    expect(await caller.listOwnPlugins()).toEqual({ data: [] });
+  });
 });
 
-describe('mcpRouter.getMcpCategories & getMcpRatingDistribution', () => {
+describe('Phase 0 personal-scope & access helpers', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockIsTrustedClientEnabled.mockReturnValue(true);
   });
 
-  it('should preserve rate limiting on categories', async () => {
-    mockGetMcpCategories.mockRejectedValueOnce(new MarketAPIError(429, 'Throttled', undefined));
-    const caller = await createCaller();
-
-    await expect(caller.getMcpCategories()).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
-  });
-
-  it('should report a missing plugin when looking up ratings', async () => {
-    mockGetMcpRatingDistribution.mockRejectedValueOnce(
-      new MarketAPIError(404, 'Plugin not found', undefined),
-    );
-    const caller = await createCaller();
-
-    await expect(caller.getMcpRatingDistribution({ identifier: 'missing' })).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-    });
-  });
-
-  it('should return categories and rating distribution', async () => {
-    const categories = [{ category: 'developer', count: 12 }];
-    const distribution = { 1: 0, 2: 0, 3: 1, 4: 4, 5: 10, totalCount: 15 };
-    mockGetMcpCategories.mockResolvedValue(categories);
-    mockGetMcpRatingDistribution.mockResolvedValue(distribution);
-    const caller = await createCaller({ userId: null });
-
-    expect(await caller.getMcpCategories({ locale: 'en-US' })).toEqual(categories);
-    expect(await caller.getMcpRatingDistribution({ identifier: 'mcp-a' })).toEqual(distribution);
-  });
-});
-
-describe('stripWorkspaceFromMarketUser', () => {
-  it('should strip workspaceId from TrustedClientUserInfo', async () => {
+  it('strips workspaceId from TrustedClientUserInfo', async () => {
     const { stripWorkspaceFromMarketUser } = await import('./mcp');
 
     expect(stripWorkspaceFromMarketUser(undefined)).toBeUndefined();
@@ -303,5 +254,30 @@ describe('stripWorkspaceFromMarketUser', () => {
       name: 'Dev',
       userId: 'user-1',
     });
+  });
+
+  it('enforces Market identity requirements in assertMarketMcpAccess', async () => {
+    const { assertMarketMcpAccess } = await import('./mcp');
+
+    expect(() => assertMarketMcpAccess({ userId: null })).toThrowError(
+      expect.objectContaining({ code: 'UNAUTHORIZED' }),
+    );
+
+    mockIsTrustedClientEnabled.mockReturnValue(false);
+    expect(() =>
+      assertMarketMcpAccess({
+        marketUserInfo: { email: 'dev@example.com', userId: 'user-1' },
+        userId: 'user-1',
+      }),
+    ).toThrowError(expect.objectContaining({ code: 'FORBIDDEN' }));
+
+    mockIsTrustedClientEnabled.mockReturnValue(true);
+    expect(() => assertMarketMcpAccess({ userId: 'user-1' })).toThrowError(
+      expect.objectContaining({ code: 'FORBIDDEN' }),
+    );
+
+    expect(() =>
+      assertMarketMcpAccess({ marketAccessToken: 'mkt-oidc', userId: 'user-1' }),
+    ).not.toThrow();
   });
 });

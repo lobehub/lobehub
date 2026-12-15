@@ -6,7 +6,7 @@ import {
   MARKETPLACE_INSTALL_COMPLETED_KEY,
   MARKETPLACE_TOOL_POLICIES_KEY,
 } from '@lobechat/const';
-import { doesMcpConfigRequireInput, shouldConnectViaDevice } from '@lobechat/utils/mcpEndpoint';
+import { shouldConnectViaDevice } from '@lobechat/utils/mcpEndpoint';
 import debug from 'debug';
 
 import type { DecryptedConnector } from '@/database/models/connector';
@@ -99,6 +99,22 @@ export interface MarketplaceInstallScope {
   workspaceId?: string;
 }
 
+const doesConfigSchemaRequireInput = (configSchema: unknown) => {
+  if (!configSchema || typeof configSchema !== 'object') return false;
+  const { properties, required } = configSchema as {
+    properties?: Record<string, unknown>;
+    required?: unknown;
+  };
+
+  return (
+    (Array.isArray(required) && required.some(Boolean)) ||
+    (!!properties &&
+      Object.values(properties).some(
+        (property) => (property as { required?: unknown } | null)?.required === true,
+      ))
+  );
+};
+
 /**
  * Pick the connection a server-side install uses, by the rules the web
  * `installMCPPlugin` applies outside the desktop app: a market-hosted (`cloud`)
@@ -141,7 +157,7 @@ export const pickMarketplaceDeployment = (
 
   if (stdioOption && manifest.haveCloudEndpoint) {
     const connection = stdioOption.connection ?? {};
-    if (doesMcpConfigRequireInput(connection.configSchema)) return { blocker: 'config' };
+    if (doesConfigSchemaRequireInput(connection.configSchema)) return { blocker: 'config' };
     return {
       deployment: {
         cloudEndPoint: manifest.haveCloudEndpoint,
@@ -153,7 +169,7 @@ export const pickMarketplaceDeployment = (
 
   if (httpOption?.connection?.url) {
     const { auth, configSchema, headers, url } = httpOption.connection;
-    if (doesMcpConfigRequireInput(configSchema)) return { blocker: 'config' };
+    if (doesConfigSchemaRequireInput(configSchema)) return { blocker: 'config' };
     if (auth?.type === 'oauth2') return { blocker: 'oauth' };
     return { deployment: { auth, headers, type: 'http', url } };
   }

@@ -41,19 +41,18 @@ export const emitMarketJson = (data: unknown, options: MarketOutputOptions): voi
 };
 
 /**
- * Emit JSON for a paginated `{ items, currentPage, pageSize, totalCount, ... }`
- * Market response:
- * - Bare `--json` or `--output json` emits the full paginated envelope (100%
- *   compatible with `lhm ... --output json`).
- * - `--json field1,field2` projects fields over `result.items` so `lh`-style
+ * Emit JSON for a `{ data: [...] }` Market response:
+ * - Bare `--json` or `--output json` emits the full `{ data }` envelope (100%
+ *   compatible with `lhm plugin list --output json`).
+ * - `--json field1,field2` projects fields over `result.data` so `lh`-style
  *   field selection works naturally on list subcommands.
  */
-export const emitPaginatedMarketJson = <T extends { items: unknown[] }>(
+export const emitMarketDataListJson = <T extends { data: unknown[] }>(
   result: T,
   options: MarketOutputOptions,
 ): void => {
   if (typeof options.json === 'string' && options.json.trim()) {
-    outputJson(result.items, options.json);
+    outputJson(result.data, options.json);
     return;
   }
   outputJson(result);

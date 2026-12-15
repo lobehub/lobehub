@@ -4,8 +4,6 @@ import {
   type MarketSDK,
   type OrgRef,
   orgRefToPathSegment,
-  type PluginCommentListQuery,
-  type PluginQueryParams,
   type RunBuildInToolsContext,
 } from '@lobehub/market-sdk';
 import debug from 'debug';
@@ -540,58 +538,69 @@ export class MarketService {
     return this.market.plugins.createEvent(params);
   }
 
-  /**
-   * Search MCP plugins in the marketplace
-   */
-  async searchMcp(params: PluginQueryParams = {}) {
-    log('searchMcp: %O', params);
+  // ============================== MCP Owner Management Methods ==============================
 
-    return this.market.plugins.getPluginList(params, {
-      next: {
-        revalidate: CacheRevalidate.List,
-        tags: [CacheTag.Discover, CacheTag.MCP],
-      },
-    });
+  /**
+   * List MCP plugins owned by the authenticated user
+   */
+  async listOwnPlugins() {
+    log('listOwnPlugins');
+
+    return this.market.userPublish.listPlugins();
   }
 
   /**
-   * Get MCP plugin detail from market (single upstream request)
+   * Claim ownership of an existing MCP plugin by identifier
    */
-  async getMcpDetail(identifier: string, options?: { locale?: string; version?: string }) {
-    log('getMcpDetail: %s, options: %O', identifier, options);
+  async claimPlugin(identifier: string, options?: { repositoryUrl?: string }) {
+    log('claimPlugin: %s, options: %O', identifier, options);
 
-    return this.market.plugins.getPluginDetail({
-      identifier,
-      locale: options?.locale,
-      version: options?.version,
-    });
+    return this.market.userPublish.claimAssetByIdentifier(identifier, 'plugin', options);
   }
 
   /**
-   * Get MCP plugin comments from market
+   * Update the listing status of an owned MCP plugin (publish / unpublish)
    */
-  async getMcpComments(identifier: string, params?: PluginCommentListQuery) {
-    log('getMcpComments: %s, params: %O', identifier, params);
+  async updatePluginStatus(identifier: string, status: 'published' | 'unpublished') {
+    log('updatePluginStatus: %s -> %s', identifier, status);
 
-    return this.market.plugins.getComments(identifier, params);
+    return this.market.userPublish.updatePluginStatus(identifier, status);
   }
 
   /**
-   * Get MCP plugin rating distribution from market
+   * Permanently delete an owned MCP plugin
    */
-  async getMcpRatingDistribution(identifier: string) {
-    log('getMcpRatingDistribution: %s', identifier);
+  async deletePlugin(identifier: string) {
+    log('deletePlugin: %s', identifier);
 
-    return this.market.plugins.getRatingDistribution(identifier);
+    return this.market.userPublish.deletePlugin(identifier);
   }
 
   /**
-   * Get MCP plugin categories from market
+   * Start GitHub OAuth connection flow for Market publisher verification
    */
-  async getMcpCategories(params?: { locale?: string; q?: string }) {
-    log('getMcpCategories: %O', params);
+  async authorizeGithubConnect() {
+    log('authorizeGithubConnect');
 
-    return this.market.plugins.getCategories(params);
+    return this.market.connect.authorize('github');
+  }
+
+  /**
+   * Check GitHub OAuth connection status for the authenticated user
+   */
+  async getGithubConnectStatus() {
+    log('getGithubConnectStatus');
+
+    return this.market.connect.getStatus('github');
+  }
+
+  /**
+   * Revoke GitHub OAuth connection for the authenticated user
+   */
+  async revokeGithubConnect() {
+    log('revokeGithubConnect');
+
+    return this.market.connect.revoke('github');
   }
 
   // ============================== Agent Methods ==============================

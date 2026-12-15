@@ -2,7 +2,7 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { z } from 'zod';
 
-import { publicProcedure, router } from '@/libs/trpc/lambda';
+import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { marketUserInfo, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { isTrustedClientEnabled, type TrustedClientUserInfo } from '@/libs/trusted-client';
 import { MarketService } from '@/server/services/market';
@@ -11,22 +11,13 @@ import { mapMarketError } from './marketError';
 
 const log = debug('lambda-router:market:mcp');
 
-export const MCP_LIST_SORTS = [
-  'commentCount',
-  'createdAt',
-  'githubUpdateAt',
-  'installCount',
-  'isFeatured',
-  'isValidated',
-  'ratingAverage',
-  'ratingCount',
-  'recommended',
-  'relevance',
-  'stars',
-  'updatedAt',
-] as const;
-
-export const MCP_CONNECTION_TYPES = ['http', 'sse', 'stdio'] as const;
+const httpUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .refine((value) => value.startsWith('http://') || value.startsWith('https://'), {
+    message: 'URL must use http or https',
+  });
 
 /**
  * Strip ambient workspace scope from Market user identity for personal-account
@@ -46,7 +37,7 @@ export const stripWorkspaceFromMarketUser = (
 };
 
 /**
- * The Market list and user-attributed writes require a Market identity.
+ * Market publisher and GitHub-binding operations require a Market identity.
  * A local session alone cannot authenticate a self-hosted server to Market.
  */
 export const assertMarketMcpAccess = (ctx: {
@@ -58,7 +49,7 @@ export const assertMarketMcpAccess = (ctx: {
   if (!ctx.userId) {
     throw new TRPCError({
       code: 'UNAUTHORIZED',
-      message: 'Sign in to browse Market MCP plugins',
+      message: 'Sign in to manage Market MCP plugins',
     });
   }
 
@@ -71,125 +62,116 @@ export const assertMarketMcpAccess = (ctx: {
   }
 };
 
-// Public procedure with optional user info for trusted client token
-const marketProcedure = publicProcedure
+// Personal-scoped authenticated procedure for Market MCP asset management and GitHub binding.
+const marketPersonalProcedure = authedProcedure
   .use(serverDatabase)
   .use(marketUserInfo)
   .use(async ({ ctx, next }) => {
+    assertMarketMcpAccess(ctx);
+
     return next({
       ctx: {
         marketService: new MarketService({
           accessToken: ctx.marketAccessToken,
-          userInfo: ctx.marketUserInfo,
+          userInfo: stripWorkspaceFromMarketUser(ctx.marketUserInfo),
         }),
       },
     });
   });
 
 export const mcpRouter = router({
-  getMcpCategories: marketProcedure
-    .input(
-      z
-        .object({
-          locale: z.string().optional(),
-          q: z.string().optional(),
-        })
-        .optional(),
-    )
-    .query(async ({ input, ctx }) => {
-      log('getMcpCategories input: %O', input);
+  authorizeGithub: marketPersonalProcedure.mutation(async ({ ctx }) => {
+    log('authorizeGithub');
 
-      try {
-        return await ctx.marketService.getMcpCategories(input);
-      } catch (error) {
-        log('Error fetching mcp categories: %O', error);
-        throw mapMarketError(error, 'Failed to fetch MCP categories');
-      }
-    }),
+    try {
+      return await ctx.marketService.authorizeGithubConnect();
+    } catch (error) {
+      log('Error authorizing GitHub connection: %O', error);
+      throw mapMarketError(error, 'Failed to initiate GitHub authorization');
+    }
+  }),
 
-  getMcpComments: marketProcedure
+  claimPlugin: marketPersonalProcedure
     .input(
       z.object({
-        identifier: z.string().min(1),
-        order: z.enum(['asc', 'desc']).optional(),
-        page: z.number().int().min(1).optional(),
-        pageSize: z.number().int().min(1).max(100).optional(),
-        sort: z.enum(['createdAt', 'upvotes']).optional(),
+        identifier: z.string().trim().min(1),
+        repositoryUrl: httpUrlSchema.optional(),
       }),
     )
-    .query(async ({ input, ctx }) => {
-      log('getMcpComments input: %O', input);
+    .mutation(async ({ input, ctx }) => {
+      log('claimPlugin input: %O', input);
 
       try {
-        const { identifier, ...params } = input;
-        return await ctx.marketService.getMcpComments(identifier, params);
-      } catch (error) {
-        log('Error fetching mcp comments: %O', error);
-        throw mapMarketError(error, 'Failed to fetch MCP comments');
-      }
-    }),
-
-  getMcpDetail: marketProcedure
-    .input(
-      z.object({
-        identifier: z.string().min(1),
-        locale: z.string().optional(),
-        version: z.string().optional(),
-      }),
-    )
-    .query(async ({ input, ctx }) => {
-      log('getMcpDetail input: %O', input);
-
-      try {
-        return await ctx.marketService.getMcpDetail(input.identifier, {
-          locale: input.locale,
-          version: input.version,
+        return await ctx.marketService.claimPlugin(input.identifier, {
+          repositoryUrl: input.repositoryUrl,
         });
       } catch (error) {
-        log('Error fetching mcp detail: %O', error);
-        throw mapMarketError(error, 'Failed to fetch MCP detail');
+        log('Error claiming plugin: %O', error);
+        throw mapMarketError(error, 'Failed to claim MCP plugin');
       }
     }),
 
-  getMcpList: marketProcedure
+  deletePlugin: marketPersonalProcedure
+    .input(z.object({ identifier: z.string().trim().min(1) }))
+    .mutation(async ({ input, ctx }) => {
+      log('deletePlugin input: %O', input);
+
+      try {
+        return await ctx.marketService.deletePlugin(input.identifier);
+      } catch (error) {
+        log('Error deleting plugin: %O', error);
+        throw mapMarketError(error, 'Failed to delete MCP plugin');
+      }
+    }),
+
+  getGithubStatus: marketPersonalProcedure.query(async ({ ctx }) => {
+    log('getGithubStatus');
+
+    try {
+      return await ctx.marketService.getGithubConnectStatus();
+    } catch (error) {
+      log('Error checking GitHub connection status: %O', error);
+      throw mapMarketError(error, 'Failed to check GitHub connection status');
+    }
+  }),
+
+  listOwnPlugins: marketPersonalProcedure.query(async ({ ctx }) => {
+    log('listOwnPlugins');
+
+    try {
+      return await ctx.marketService.listOwnPlugins();
+    } catch (error) {
+      log('Error listing own plugins: %O', error);
+      throw mapMarketError(error, 'Failed to list owned MCP plugins');
+    }
+  }),
+
+  revokeGithub: marketPersonalProcedure.mutation(async ({ ctx }) => {
+    log('revokeGithub');
+
+    try {
+      return await ctx.marketService.revokeGithubConnect();
+    } catch (error) {
+      log('Error revoking GitHub connection: %O', error);
+      throw mapMarketError(error, 'Failed to disconnect GitHub account');
+    }
+  }),
+
+  updatePluginStatus: marketPersonalProcedure
     .input(
-      z
-        .object({
-          category: z.string().optional(),
-          connectionType: z.enum(MCP_CONNECTION_TYPES).optional(),
-          locale: z.string().optional(),
-          order: z.enum(['asc', 'desc']).optional(),
-          page: z.number().int().min(1).optional(),
-          pageSize: z.number().int().min(1).max(100).optional(),
-          q: z.string().optional(),
-          sort: z.enum(MCP_LIST_SORTS).optional(),
-          tags: z.string().optional(),
-        })
-        .optional(),
+      z.object({
+        identifier: z.string().trim().min(1),
+        status: z.enum(['published', 'unpublished']),
+      }),
     )
-    .query(async ({ input, ctx }) => {
-      log('getMcpList input: %O', input);
-
-      assertMarketMcpAccess(ctx);
+    .mutation(async ({ input, ctx }) => {
+      log('updatePluginStatus input: %O', input);
 
       try {
-        return await ctx.marketService.searchMcp(input ?? {});
+        return await ctx.marketService.updatePluginStatus(input.identifier, input.status);
       } catch (error) {
-        log('Error fetching mcp list: %O', error);
-        throw mapMarketError(error, 'Failed to fetch MCP list');
-      }
-    }),
-
-  getMcpRatingDistribution: marketProcedure
-    .input(z.object({ identifier: z.string().min(1) }))
-    .query(async ({ input, ctx }) => {
-      log('getMcpRatingDistribution input: %O', input);
-
-      try {
-        return await ctx.marketService.getMcpRatingDistribution(input.identifier);
-      } catch (error) {
-        log('Error fetching mcp rating distribution: %O', error);
-        throw mapMarketError(error, 'Failed to fetch MCP rating distribution');
+        log('Error updating plugin status: %O', error);
+        throw mapMarketError(error, 'Failed to update MCP plugin status');
       }
     }),
 });
