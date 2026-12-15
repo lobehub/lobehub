@@ -173,7 +173,7 @@ const ShareVisitorSidebarNav = () => {
               title={t('shareVisitorTopics.backToShare')}
               onClick={() => navigate(buildAgentProfileTabPath(agentId, 'share'))}
             />
-            <ToggleLeftPanelButton />
+            <ToggleLeftPanelButton drawerOnly />
           </Flexbox>
           <Flexbox horizontal paddingBlock={'0 8px'} paddingInline={6}>
             <Agent />

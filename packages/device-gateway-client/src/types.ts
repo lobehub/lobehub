@@ -3,6 +3,8 @@ import type {
   AgentRunCredential,
   CodexCollaborationMode,
   DeviceMetricSample,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -374,6 +376,13 @@ export interface AgentRunRequestMessage {
   args?: string[];
   /** Seed assistant message that receives terminal state from the CLI run. */
   assistantMessageId?: string;
+  /** Whether the agent keeps its own tools next to `callerTools`; see `POST /runs`. */
+  builtinTools?: HeteroBuiltinTools;
+  /**
+   * Tools the run's API caller executes itself, mounted on `lobe_cc`. Only sent
+   * to a client advertising `hetero-caller-tools-v1`.
+   */
+  callerTools?: HeteroCallerTool[];
   /**
    * Claude Code subscription account the agent is routed to (its pin, or its
    * auto-balanced pool best-first). The device maps it to a local login and
@@ -455,6 +464,12 @@ export interface AgentRunRequestMessage {
    * Optional — omitted for runs on the device's own login and older servers.
    */
   runCredential?: AgentRunCredential;
+  /**
+   * `POST /runs` `runtimePrompt: 'none'`: the agent gets no `lh` guide, in its
+   * prompt or as a Claude Code skill. An older `lh` ignores it and still loads
+   * the skill; an older server sends none.
+   */
+  runtimePrompt?: 'none';
   /**
    * Static context injected before the user prompt (workspace conventions,
    * selected context). The desktop sends it to `lh hetero exec` as the first

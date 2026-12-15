@@ -6,6 +6,7 @@ import type {
   AvailablePluginInfo,
   AvailableProviderInfo,
   RevokedDocumentReads,
+  ToolDiscoveryConfig,
 } from '@lobechat/context-engine';
 import type {
   AgentAccountContext,
@@ -92,8 +93,6 @@ export interface ContextFactRequest {
   agentId?: string;
   /** Plugin identifiers the agent explicitly disabled (tri-state entries). */
   disabledPluginIds?: string[];
-  /** Tools offered for activation in the current step. */
-  discoverableTools?: ReadonlyArray<{ identifier: string }>;
   /** Agent being edited in the Profile panel, when the agent builder is active. */
   editingAgentId?: string;
   /** Group being edited in the group Profile panel, when the group builder is active. */
@@ -117,6 +116,8 @@ export interface ContextFactRequest {
   messages: UIChatMessage[];
   /** Present only on a shared-agent visitor run. */
   shareVisitor?: Pick<AgentShareVisitorContext, 'agentId' | 'visitorUserId'>;
+  /** Tools offered for activation in the current step. */
+  toolDiscoveryConfig?: ToolDiscoveryConfig;
   topicId?: string;
   workspaceId?: string;
 }
@@ -229,5 +230,6 @@ export interface GatheredContextFacts {
   /** Documents whose earlier reads must no longer reach the model, per reading agent. */
   revokedDocumentReads?: RevokedDocumentReads[];
   step: ContextStepSnapshot & { agentManagementContext?: AgentManagementContext };
+  toolDiscoveryConfig?: ToolDiscoveryConfig;
   variables: ContextVariables;
 }

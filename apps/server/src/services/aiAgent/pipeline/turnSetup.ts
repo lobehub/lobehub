@@ -40,6 +40,7 @@ import type { InternalExecAgentParams } from '../types';
 import { resolveNewTopicExtensions } from './newTopicExtensions';
 import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
 import { withProjectSandboxFallback } from './projectOwnDevice';
+import type { ConversationMessage } from './resolveUserMessageParentId';
 import { createUserTurnAnchor } from './resolveUserMessageParentId';
 import { resolveRunAttachments, type RunAttachments } from './runAttachments';
 import { createStageTracer, openStageMark } from './sendTracing';
@@ -223,6 +224,9 @@ export interface TurnSetupResult {
   pinnedHeterogeneousTopicModel?: HeterogeneousTopicPin;
   /** Which layer supplied each pin, for the dispatched configuration receipt. */
   pinnedHeterogeneousTopicSources?: HeterogeneousRuntimePinSources;
+  /** Metadata persisted on this turn's user message; see `buildUserTurnMetadata`. */
+  /** The conversation before this turn, when anchoring the turn already read it. */
+  priorMessages?: ConversationMessage[];
   /** Project the turn runs in — see `resolveTurnProjectId`. */
   projectId?: string;
   provider: string;
@@ -231,7 +235,6 @@ export interface TurnSetupResult {
    * is bound to. Use this instead of the raw request value downstream.
    */
   requestedDeviceId?: string;
-  /** Metadata persisted on this turn's user message; see `buildUserTurnMetadata`. */
   requestTriggerMetadata: ReturnType<typeof buildUserTurnMetadata>;
   runAttachments: RunAttachments;
   /** Rows THIS turn persisted — the history loader must exclude them. */
@@ -826,9 +829,8 @@ export const setupTurn = async (
   // Persist the user turn. `selfMessageIds` lets the normal-path history loader
   // exclude this freshly-created turn — history must be the PRIOR turns only,
   // otherwise the new prompt is double-counted in the LLM context.
-  const { assistantMessageRecord, selfMessageIds, userMessageRecord } = await traceTurnStage(
-    'messages',
-    async () => {
+  const { assistantMessageRecord, priorMessages, selfMessageIds, userMessageRecord } =
+    await traceTurnStage('messages', async () => {
       const selfMessageIds = new Set<string>();
       // Anchor the new user turn on the selected branch's tail (see
       // `createUserTurnAnchor` for why it is never left undefined).
@@ -972,9 +974,13 @@ export const setupTurn = async (
         ));
       selfMessageIds.add(assistantMessageRecord.id);
       log('execAgent: created assistant message %s', assistantMessageRecord.id);
-      return { assistantMessageRecord, selfMessageIds, userMessageRecord };
-    },
-  );
+      return {
+        assistantMessageRecord,
+        priorMessages: anchor.getPriorMessages(),
+        selfMessageIds,
+        userMessageRecord,
+      };
+    });
 
   // Agent Signal is a governance side-channel (feedback / self-iteration). It
   // only applies to the server-side LLM pipeline, so it is intentionally NOT
@@ -1044,6 +1050,7 @@ export const setupTurn = async (
     provider,
     requestedDeviceId: resolvedRequestedDeviceId,
     requestTriggerMetadata: persistedTurnMetadata,
+    priorMessages,
     runAttachments,
     selfMessageIds,
     topicBoundDeviceId,

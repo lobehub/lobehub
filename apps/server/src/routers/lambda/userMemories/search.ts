@@ -34,7 +34,6 @@ import { rethrowCandidateSearchError } from './utils';
 const EMPTY_SEARCH_RESULT: SearchMemoryResult = {
   activities: [],
   contexts: [],
-  experiences: [],
   identities: [],
   meta: {
     appliedFilters: {},
@@ -42,7 +41,6 @@ const EMPTY_SEARCH_RESULT: SearchMemoryResult = {
     layers: {
       activities: { hasMore: false, returned: 0, total: 0 },
       contexts: { hasMore: false, returned: 0, total: 0 },
-      experiences: { hasMore: false, returned: 0, total: 0 },
       identities: { hasMore: false, returned: 0, total: 0 },
       preferences: { hasMore: false, returned: 0, total: 0 },
     },

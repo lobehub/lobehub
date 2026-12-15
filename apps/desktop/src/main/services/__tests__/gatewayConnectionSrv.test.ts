@@ -111,6 +111,7 @@ describe('GatewayConnectionService system_info_request', () => {
               'codex-collaboration-mode-v1',
               'codex-account-routing-v1',
               'deny-tool-permissions-v1',
+              'hetero-caller-tools-v1',
             ],
           }),
         },
@@ -155,6 +156,7 @@ describe('GatewayConnectionService system_info_request', () => {
               'codex-app-server-v1',
               'codex-account-routing-v1',
               'deny-tool-permissions-v1',
+              'hetero-caller-tools-v1',
             ],
           }),
         },
@@ -228,7 +230,11 @@ describe('GatewayConnectionService system_info_request', () => {
           success: true,
           // Only the desktop's own Codex account routing is left.
           systemInfo: expect.objectContaining({
-            supportedAgentRuntimes: ['codex-account-routing-v1', 'deny-tool-permissions-v1'],
+            supportedAgentRuntimes: [
+              'codex-account-routing-v1',
+              'deny-tool-permissions-v1',
+              'hetero-caller-tools-v1',
+            ],
           }),
         },
       }),
@@ -252,7 +258,11 @@ describe('GatewayConnectionService system_info_request', () => {
           success: true,
           // Only the desktop's own Codex account routing is left.
           systemInfo: expect.objectContaining({
-            supportedAgentRuntimes: ['codex-account-routing-v1', 'deny-tool-permissions-v1'],
+            supportedAgentRuntimes: [
+              'codex-account-routing-v1',
+              'deny-tool-permissions-v1',
+              'hetero-caller-tools-v1',
+            ],
           }),
         },
       }),

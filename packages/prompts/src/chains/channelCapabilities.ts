@@ -47,6 +47,7 @@ export type ChannelCapabilityId =
   | 'readHistory'
   | 'readMessage'
   | 'react'
+  | 'pin'
   | 'listChannels'
   | 'mention'
   | 'sendMessage'
@@ -94,6 +95,13 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
       'React to a message in this conversation with an emoji, as a person would; it posts nothing and notifies nobody, and never replaces your answer. React when a message calls for acknowledgement but not a reply (thanks, a confirmation, someone taking up your suggestion or reporting your work did what they needed), with one fitting emoji, using the request’s `id`; not on every message.',
     native: ['addReaction', 'removeReaction'],
     title: 'React',
+  },
+  pin: {
+    group: 'conversation',
+    guide: () =>
+      'Pin or unpin a message on this Channel’s main timeline (up to 5 pinned messages per Channel). Use only when a member asks you to pin/unpin, or when updating a living status/summary pin you maintain — pass `replaceMessageId` to atomically swap an older pin instead of stacking duplicates. If the 5-pin limit is reached, inspect the returned current pins and pass `replaceMessageId` only when replacing an outdated pin is appropriate.',
+    native: ['pinMessage', 'unpinMessage'],
+    title: 'Pin messages',
   },
   listChannels: {
     cli: '`lh channel list` (`--agent <agentId>` or `--query <text>`)',

@@ -7,6 +7,7 @@ import type {
   ChatTopicWebhookContext,
   ExecAgentParams,
   ExternalOriginMetadata,
+  HeteroBuiltinTools,
   LobeAgentChatConfig,
   LobeAgentConfig,
   MessageMetadata,
@@ -158,6 +159,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    */
   botSender?: BotSenderMetadata;
   /**
+   * External agent runtimes (Claude Code, Codex): whether the agent keeps its own
+   * built-in tools next to `functionTools`. Unset: `none` when `functionTools`
+   * are given, else `default`.
+   */
+  builtinTools?: HeteroBuiltinTools;
+  /**
    * chatConfig overrides (thinking / reasoning-effort extend params) merged over
    * the executing agent's own chatConfig, skipping nulled keys. Internal-only:
    * set by the callSubAgent thread-run path, never client-passable.
@@ -219,6 +226,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
     /** External URL — fetched if no buffer provided */
     url?: string;
   }>;
+  /**
+   * This start stopped the run the topic had, which may still be saving its last text. Set by
+   * `runWithTopicStart`.
+   */
+  followsStoppedRun?: boolean;
   /** Client-side function tools from Response API — injected into LLM with source='client' */
   functionTools?: Array<{ description?: string; name: string; parameters?: Record<string, any> }>;
   /** External lifecycle hooks (auto-adapt to local/production mode) */

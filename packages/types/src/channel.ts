@@ -12,6 +12,7 @@ import type {
   ChannelDeviceGrantCard,
   ChannelMessageSurface,
 } from './channelMessageCard';
+import type { ChannelPinnedMessage } from './channelPin';
 import type { ChannelMessageVoice } from './channelVoice';
 import type { ContactCard, ContactCardType, ContactUserProfile } from './contact';
 import type { UIChatMessage } from './message/ui/chat';
@@ -968,6 +969,11 @@ export interface ChannelDetail {
   joined?: boolean;
   members: ChannelPublicMember[];
   messages: ChannelPublicMessage[];
+  /**
+   * Pinned messages on the Channel's main timeline, ordered by original message sequence ascending.
+   * Present on main-timeline views; omitted in Thread views and older servers.
+   */
+  pinnedMessages?: ChannelPinnedMessage[];
   /**
    * True while a shared Agent's owner reads a visitor's conversation with it: the same view, with
    * no composer and no message actions.

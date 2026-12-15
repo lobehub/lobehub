@@ -159,6 +159,11 @@ describe('POST /runs', () => {
     ],
     ['an unknown runtimePrompt', { agentId: 'agt-1', input: 'hi', runtimePrompt: 'minimal' }],
     ['runtimePrompt on a group run', { groupId: 'grp-1', input: 'hi', runtimePrompt: 'none' }],
+    ['builtinTools on a group run', { builtinTools: 'none', groupId: 'grp-1', input: 'hi' }],
+    [
+      'builtinTools on a scheduled run',
+      { agentId: 'agt-1', builtinTools: 'none', input: 'hi', scheduledAt: '2030-01-01T00:00:00Z' },
+    ],
     [
       'runtimePrompt on a scheduled run',
       { agentId: 'agt-1', input: 'hi', runtimePrompt: 'none', scheduledAt: '2030-01-01T00:00:00Z' },

@@ -12,12 +12,14 @@ import {
   desc,
   eq,
   gt,
+  ilike,
   inArray,
   isNull,
   ne,
   notExists,
   notInArray,
   or,
+  sql,
   sum,
 } from 'drizzle-orm';
 
@@ -47,6 +49,12 @@ import {
 import { documentOriginalCharCount } from '../utils/originalCharCount';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
+/**
+ * Cap for parent-chain walks: deep enough for any real tree, short enough that a
+ * tree which already contains a cycle still returns.
+ */
+export const MAX_DOCUMENT_PARENT_WALK_DEPTH = 512;
+
 export interface QueryDocumentParams {
   /**
    * Narrow by creator: `self` keeps the caller's own documents, `others` keeps
@@ -61,11 +69,19 @@ export interface QueryDocumentParams {
    */
   excludeKnowledgeBaseIds?: string[];
   fileTypes?: string[];
-  /** Rows to skip; overrides `current * pageSize` for cursor-backed callers. */
+  /**
+   * Case-insensitive substring match on the title. `%` and `_` are matched
+   * literally, so a search for `50%` does not turn into a wildcard.
+   */
+  keyword?: string;
+  /**
+   * Row offset. Takes precedence over `current`, so a cursor that resumes
+   * after a partial page does not have to land on a page boundary.
+   */
   offset?: number;
   pageSize?: number;
-  /** Keep only the direct children of this folder. */
-  parentId?: string;
+  /** Keep only direct children of this folder; `null` keeps root-level documents. */
+  parentId?: string | null;
   /**
    * Row order: `updatedAt` (default) and `createdAt` list the newest first,
    * `title` lists A→Z. Ties fall back to the id so offset pages never overlap.
@@ -202,7 +218,8 @@ export class DocumentModel {
     pageSize = 9999,
     excludeKnowledgeBaseIds,
     fileTypes,
-    offset: explicitOffset,
+    keyword,
+    offset: offsetParam,
     parentId,
     sortBy = 'updatedAt',
     sourceTypes,
@@ -211,10 +228,18 @@ export class DocumentModel {
     items: DocumentItem[];
     total: number;
   }> => {
-    const offset = explicitOffset ?? current * pageSize;
+    const offset = offsetParam ?? current * pageSize;
     const conditions = [this.readScope()];
 
-    if (parentId) conditions.push(eq(documents.parentId, parentId));
+    const trimmedKeyword = keyword?.trim();
+    if (trimmedKeyword) {
+      const escaped = trimmedKeyword.replaceAll(/[%\\_]/g, (char) => `\\${char}`);
+      conditions.push(ilike(documents.title, `%${escaped}%`));
+    }
+
+    if (parentId === null) conditions.push(isNull(documents.parentId));
+    else if (parentId) conditions.push(eq(documents.parentId, parentId));
+
     if (fileTypes?.length) {
       conditions.push(inArray(documents.fileType, fileTypes));
     }
@@ -345,6 +370,61 @@ export class DocumentModel {
       .select()
       .from(documents)
       .where(and(this.readScope(), inArray(documents.id, ids)));
+  };
+
+  /**
+   * Whether `ancestorId` sits on `nodeId`'s parent chain (a node counts as its
+   * own ancestor). The write path uses it to reject a move that would make a
+   * document its own ancestor and put the subtree out of reach of the root.
+   *
+   * The walk is depth-capped: a tree that already contains a cycle — written
+   * before the write path validated parents — must make this return instead of
+   * recursing until the connection is killed.
+   */
+  isAncestorOf = async (ancestorId: string, nodeId: string): Promise<boolean> => {
+    const result = await this.db.execute(sql`
+      WITH RECURSIVE ancestors (id, parent_id, depth) AS (
+        SELECT documents.id, documents.parent_id, 1
+        FROM documents
+        WHERE documents.id = ${nodeId}
+        UNION ALL
+        SELECT documents.id, documents.parent_id, ancestors.depth + 1
+        FROM documents
+        JOIN ancestors ON documents.id = ancestors.parent_id
+        WHERE ancestors.depth < ${MAX_DOCUMENT_PARENT_WALK_DEPTH}
+      )
+      SELECT 1 AS found FROM ancestors WHERE ancestors.id = ${ancestorId} LIMIT 1
+    `);
+
+    const rows = Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? []);
+
+    return rows.length > 0;
+  };
+
+  /**
+   * Whether a document backed by `fileId` sits on `nodeId`'s parent chain
+   * (`nodeId` included). Moving that file under `nodeId` would, through
+   * `syncFromFile`, make its own page an ancestor of itself. Depth-capped for
+   * the same reason as `isAncestorOf`.
+   */
+  isFileOnParentChain = async (fileId: string, nodeId: string): Promise<boolean> => {
+    const result = await this.db.execute(sql`
+      WITH RECURSIVE ancestors (id, parent_id, file_id, depth) AS (
+        SELECT documents.id, documents.parent_id, documents.file_id, 1
+        FROM documents
+        WHERE documents.id = ${nodeId}
+        UNION ALL
+        SELECT documents.id, documents.parent_id, documents.file_id, ancestors.depth + 1
+        FROM documents
+        JOIN ancestors ON documents.id = ancestors.parent_id
+        WHERE ancestors.depth < ${MAX_DOCUMENT_PARENT_WALK_DEPTH}
+      )
+      SELECT 1 AS found FROM ancestors WHERE ancestors.file_id = ${fileId} LIMIT 1
+    `);
+
+    const rows = Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? []);
+
+    return rows.length > 0;
   };
 
   /**

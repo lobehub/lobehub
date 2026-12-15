@@ -248,6 +248,16 @@ vi.mock('@/database/models/file', () => ({
 
 const mockKnowledgeBaseFindById = vi.fn();
 
+// Generation bookkeeping on delete has its own tests (remove.test.ts, generation.layers.test.ts)
+vi.mock('@/database/models/generation', () => ({
+  GenerationModel: vi.fn(function () {
+    return {
+      detachLayerFiles: vi.fn().mockResolvedValue([]),
+      findOwnedStorageKeysByFileIds: vi.fn().mockResolvedValue([]),
+    };
+  }),
+}));
+
 vi.mock('@/database/models/knowledgeBase', () => ({
   KnowledgeBaseModel: vi.fn(function () {
     return {
@@ -326,6 +336,7 @@ vi.mock('@/database/models/document', () => ({
       copyToWorkspace: mockDocumentModelCopyToWorkspace,
       findById: mockDocumentModelFindById,
       findBySlug: mockDocumentModelFindBySlug,
+      isFileOnParentChain: vi.fn().mockResolvedValue(false),
       subtreeHasForeignRows: mockDocumentModelSubtreeHasForeignRows,
       syncFromFile: mockDocumentModelSyncFromFile,
       transferTo: mockDocumentModelTransferTo,
@@ -1347,10 +1358,7 @@ describe('fileRouter', () => {
 
     it('should resolve and validate an accessible parent before moving a file', async () => {
       mockFileModelFindById.mockResolvedValue({ id: 'file-1', userId: 'other-member' });
-      mockDocumentModelFindBySlug.mockResolvedValue({
-        id: 'docs_parent',
-        visibility: 'public',
-      });
+      mockDocumentModelFindBySlug.mockResolvedValue({ id: 'docs_parent', visibility: 'public' });
 
       await caller.updateFile({ id: 'file-1', parentId: 'parent-folder' });
 

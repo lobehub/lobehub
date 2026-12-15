@@ -1,4 +1,5 @@
 import { projectChannelHistory } from '@lobechat/prompts/channel';
+import { TRPCClientError } from '@trpc/client';
 import type { Command } from 'commander';
 
 import { getChannelApi } from '../api/channel';
@@ -10,7 +11,7 @@ import {
 } from '../api/channelUser';
 import { outputJson } from '../utils/format';
 import { defaultRequestKey } from '../utils/requestKey';
-import { hasOperationToken } from './goal/reads';
+import { hasOperationToken, inChannelRun } from './goal/reads';
 
 const numberOption = (value: string) => {
   const result = Number(value);
@@ -28,10 +29,16 @@ const NO_RUN_POST =
 const NO_RUN_CHANNEL =
   'No running Agent conversation to read: pass --channel <channelId> (from `lh channel list`) to read a Channel as yourself';
 
+/** The server refused the run a login named: not that person's running Channel run. */
+const isRefusedRun = (error: unknown) =>
+  error instanceof TRPCClientError && ['FORBIDDEN', 'CONFLICT'].includes(error.data?.code);
+
 /**
  * Two credentials, never mixed:
- * - A run's operation token: reads stay in the run's Channel (its own conversation, or another
- *   Thread of it by `--thread`), and an Agent it asks is asked as the run's Agent.
+ * - Inside a Channel run, its operation token, or the requester's own login naming the run by
+ *   `LOBEHUB_OPERATION_ID` (Lobot or LobeHub desktop running the run's commands): reads stay in the
+ *   run's Channel (its own conversation, or another Thread of it by `--thread`), and an Agent it
+ *   asks is asked as the run's Agent.
  * - The caller's own login (device login, a user `LOBEHUB_JWT`): `--channel` names any Channel the
  *   caller is a member of, checked like the app checks it, and Threads can be archived.
  * An operation-token run never falls back to the device owner's account.
@@ -76,7 +83,7 @@ export const registerChannelCommand = (program: Command) => {
           );
           return;
         }
-        if (!hasOperationToken()) throw new Error(NO_RUN_CHANNEL);
+        if (!inChannelRun()) throw new Error(NO_RUN_CHANNEL);
         const channel = await getChannelApi();
         outputJson(
           projectChannelHistory(
@@ -166,7 +173,7 @@ export const registerChannelCommand = (program: Command) => {
           );
           return;
         }
-        if (!hasOperationToken()) throw new Error(NO_RUN_CHANNEL);
+        if (!inChannelRun()) throw new Error(NO_RUN_CHANNEL);
         const channel = await getChannelApi();
         outputJson(
           await channel.listThreads.query({
@@ -187,23 +194,26 @@ export const registerChannelCommand = (program: Command) => {
     .option('--limit <count>', 'Channels to return (1–20, default 10)', numberOption)
     .option('--json', 'Print structured JSON')
     .action(async (options: { agent?: string; limit?: number; query?: string }) => {
-      if (!hasOperationToken()) {
-        outputJson(
-          await listOwnChannels(await getChannelUserApi(), {
-            agentId: options.agent,
-            limit: options.limit,
-            query: options.query,
-          }),
-        );
-        return;
-      }
-      const channel = await getChannelApi();
-      outputJson(
-        await channel.listChannels.query({
+      const own = async () =>
+        listOwnChannels(await getChannelUserApi(), {
           agentId: options.agent,
           limit: options.limit,
           query: options.query,
-        }),
+        });
+      if (!inChannelRun()) {
+        outputJson(await own());
+        return;
+      }
+      const channel = await getChannelApi();
+      const query = { agentId: options.agent, limit: options.limit, query: options.query };
+      outputJson(
+        hasOperationToken()
+          ? await channel.listChannels.query(query)
+          : // A login inside a run that is not a Channel run (an ordinary chat) lists your own.
+            await channel.listChannels.query(query).catch((error: unknown) => {
+              if (isRefusedRun(error)) return own();
+              throw error;
+            }),
       );
     });
   for (const [name, archived] of [
@@ -247,7 +257,7 @@ export const registerChannelCommand = (program: Command) => {
     .option('--json', 'Print structured JSON')
     .action(
       async (options: { agent?: string; content: string; requestKey?: string; title: string }) => {
-        if (!hasOperationToken()) throw new Error(NO_RUN_THREAD);
+        if (!inChannelRun()) throw new Error(NO_RUN_THREAD);
         const channel = await getChannelApi();
         outputJson(
           await channel.startThread.mutate({
@@ -316,7 +326,7 @@ export const registerChannelCommand = (program: Command) => {
           throw new Error(
             'Give either --user, or --channel/--thread: a person is reached in their direct conversation with you',
           );
-        if (!hasOperationToken()) throw new Error(NO_RUN_POST);
+        if (!inChannelRun()) throw new Error(NO_RUN_POST);
         const channel = await getChannelApi();
         const input = {
           channelId: options.channel,

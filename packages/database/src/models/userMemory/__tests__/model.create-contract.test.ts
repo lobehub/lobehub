@@ -8,7 +8,6 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
   users,
@@ -30,7 +29,6 @@ const serverDB: LobeChatDatabase = await getTestDB();
 beforeEach(async () => {
   await serverDB.delete(userMemoriesActivities);
   await serverDB.delete(userMemoriesContexts);
-  await serverDB.delete(userMemoriesExperiences);
   await serverDB.delete(userMemoriesIdentities);
   await serverDB.delete(userMemoriesPreferences);
   await serverDB.delete(userMemories);

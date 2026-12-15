@@ -87,9 +87,13 @@ export interface IAgentStateManager {
   getExecutionHistory: (operationId: string, limit?: number) => Promise<any[]>;
 
   /**
-   * Get operation metadata
+   * Get operation metadata. A failed read resolves `null` like a missing
+   * operation unless `throwOnError` is set, which rethrows the read error.
    */
-  getOperationMetadata: (operationId: string) => Promise<AgentOperationMetadata | null>;
+  getOperationMetadata: (
+    operationId: string,
+    options?: { throwOnError?: boolean },
+  ) => Promise<AgentOperationMetadata | null>;
 
   /**
    * The Follow-up behavior the client flagged its queued messages with, or
@@ -118,6 +122,14 @@ export interface IAgentStateManager {
    * to poll, unlike `loadAgentState` which pulls the whole state blob.
    */
   isInterrupted: (operationId: string) => Promise<boolean>;
+
+  /**
+   * Whether some worker currently holds the operation's step lock, i.e. a step
+   * is executing right now. Every write a step makes (a parked shell's
+   * placeholder among them) happens under this lock, so once it is free
+   * nothing is about to write one.
+   */
+  isStepLockHeld: (operationId: string) => Promise<boolean>;
 
   /**
    * Load Agent state

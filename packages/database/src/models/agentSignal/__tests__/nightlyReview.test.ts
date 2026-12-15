@@ -704,7 +704,7 @@ describe('AgentSignalNightlyReviewModel', () => {
       ]);
     });
 
-    it('excludes agent-share visitor and Channel run messages from the nightly digest', async () => {
+    it('excludes agent-share visitor messages but counts Channel run messages in the nightly digest', async () => {
       // Agent-share visitor topics keep the creator's userId on both the topic
       // and its messages, but a non-null topics.senderId marks the topic as
       // visitor traffic that must not feed the creator's own nightly review.
@@ -729,7 +729,7 @@ describe('AgentSignalNightlyReviewModel', () => {
           title: 'Creator topic',
           userId: enabledUserId,
         },
-        // Channel run topics carry other members' Channel content.
+        // Channel run topics are the Agent's own work and count like any topic.
         {
           agentId: 'nightly-share-agent',
           id: 'nightly-channel-topic',
@@ -775,18 +775,18 @@ describe('AgentSignalNightlyReviewModel', () => {
         windowStart: new Date('2026-05-03T00:00:00.000Z'),
       });
 
-      // Only the creator's own message counts; visitor and Channel messages are excluded
+      // Visitor messages are excluded; the creator's own and Channel run messages count
       expect(result).toEqual([
         {
           agentId: 'nightly-share-agent',
           failedToolCallCount: 0,
           firstActivityAt: new Date('2026-05-03T13:00:00.000Z'),
-          lastActivityAt: new Date('2026-05-03T13:00:00.000Z'),
-          messageCount: 1,
+          lastActivityAt: new Date('2026-05-03T14:00:00.000Z'),
+          messageCount: 2,
           name: null,
           timezone: 'UTC',
           title: 'Share agent',
-          topicCount: 1,
+          topicCount: 2,
         },
       ]);
     });

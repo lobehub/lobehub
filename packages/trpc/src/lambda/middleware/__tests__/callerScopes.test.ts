@@ -55,6 +55,8 @@ const testRouter = trpc.router({
   device: trpc.router({
     browseDirectory: authed.query(() => 'listing'),
     listDevices: authed.query(() => 'devices'),
+    mintDeviceExecToken: authed.mutation(principal),
+    mintWorkspaceConnectToken: authed.mutation(() => 'workspace-token'),
     updateDevice: authed.mutation(() => 'renamed'),
     wakeManagedDevice: authed.mutation(() => 'woken'),
   }),
@@ -133,6 +135,22 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
     await expect(caller().device.updateDevice()).rejects.toMatchObject({
       code: 'FORBIDDEN',
       message: expect.stringContaining('waking cloud devices'),
+    });
+  });
+
+  /**
+   * Regression: after workspace exec moved to per-device tickets, `lh device exec` from a
+   * run was refused on the user's own workspace devices. The ticket is minted as the
+   * run's caller, never as the machine; the workspace-wide connect token stays closed.
+   */
+  it('mints a device exec ticket as the caller, but not a workspace connect token', async () => {
+    await expect(caller().device.mintDeviceExecToken()).resolves.toEqual({
+      scope: null,
+      userId: 'user-initiator',
+    });
+    await expect(caller().device.mintWorkspaceConnectToken()).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: expect.stringContaining('running commands on workspace devices'),
     });
   });
 

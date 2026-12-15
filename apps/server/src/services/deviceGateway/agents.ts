@@ -24,6 +24,8 @@ import type {
   CodexCollaborationMode,
   DeviceClient,
   DeviceUnavailableErrorData,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
   HeterogeneousAgentModelCatalog,
   HeteroPermissionMode,
   ListHeterogeneousAgentModelsParams,
@@ -178,6 +180,10 @@ export async function dispatchAgentRun(
     assistantMessageId: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    /** See `AgentRunRequestMessage.builtinTools`. */
+    builtinTools?: HeteroBuiltinTools;
+    /** See `AgentRunRequestMessage.callerTools`. */
+    callerTools?: HeteroCallerTool[];
     /** Claude Code account the device must spawn on; see the request message. */
     claudeAccountRouting?: ClaudeCodeAccountRouting;
     /** Codex account the device must run on; see the request message. */
@@ -204,6 +210,8 @@ export async function dispatchAgentRun(
     resumeSessionId?: string;
     /** Credential for this run only; see the request message. Never log it. */
     runCredential?: AgentRunCredential;
+    /** See `AgentRunRequestMessage.runtimePrompt`. */
+    runtimePrompt?: 'none';
     systemContext?: string;
     /** Appended to the agent's own system prompt; see the request message. */
     systemPrompt?: string;

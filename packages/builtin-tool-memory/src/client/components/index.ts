@@ -4,7 +4,6 @@ export { getActivityMemoryViewModel } from './activityMemoryViewModel';
 export { ContextMemoryCard, type ContextMemoryCardProps } from './ContextMemoryCard';
 export type { ContextMemoryViewModel } from './contextMemoryViewModel';
 export { getContextMemoryViewModel } from './contextMemoryViewModel';
-export { ExperienceMemoryCard, type ExperienceMemoryCardProps } from './ExperienceMemoryCard';
 export { IdentityMemoryCard, type IdentityMemoryCardProps } from './IdentityMemoryCard';
 export type {
   IdentityMemoryViewModel,

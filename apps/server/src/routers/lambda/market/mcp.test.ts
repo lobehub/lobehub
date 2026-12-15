@@ -1,0 +1,283 @@
+// @vitest-environment node
+import { MarketAPIError } from '@lobehub/market-sdk';
+import { TRPCError } from '@trpc/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const {
+  mockAuthorizeGithubConnect,
+  mockClaimPlugin,
+  mockDeletePlugin,
+  mockGetGithubConnectStatus,
+  mockIsTrustedClientEnabled,
+  mockListOwnPlugins,
+  mockMarketServiceCtor,
+  mockRevokeGithubConnect,
+  mockUpdatePluginStatus,
+} = vi.hoisted(() => ({
+  mockAuthorizeGithubConnect: vi.fn(),
+  mockClaimPlugin: vi.fn(),
+  mockDeletePlugin: vi.fn(),
+  mockGetGithubConnectStatus: vi.fn(),
+  mockIsTrustedClientEnabled: vi.fn(() => true),
+  mockListOwnPlugins: vi.fn(),
+  mockMarketServiceCtor: vi.fn(),
+  mockRevokeGithubConnect: vi.fn(),
+  mockUpdatePluginStatus: vi.fn(),
+}));
+
+vi.mock('@/libs/trusted-client', () => ({
+  isTrustedClientEnabled: mockIsTrustedClientEnabled,
+}));
+
+vi.mock('@/libs/trpc/lambda/middleware', () => ({
+  marketUserInfo: vi.fn(function (opts: any) {
+    const resolvedUserInfo =
+      'marketUserInfo' in opts.ctx
+        ? opts.ctx.marketUserInfo
+        : opts.ctx.userId
+          ? {
+              email: 'actor@example.com',
+              name: 'Actor',
+              userId: opts.ctx.userId,
+              ...(opts.ctx.workspaceId ? { workspaceId: opts.ctx.workspaceId } : {}),
+            }
+          : undefined;
+    return opts.next({
+      ctx: {
+        ...opts.ctx,
+        marketUserInfo: resolvedUserInfo,
+      },
+    });
+  }),
+  serverDatabase: vi.fn(function (opts: any) {
+    return opts.next(opts);
+  }),
+}));
+
+vi.mock('@/server/services/market', () => ({
+  MarketService: vi.fn(function (options: unknown) {
+    mockMarketServiceCtor(options);
+    return {
+      authorizeGithubConnect: mockAuthorizeGithubConnect,
+      claimPlugin: mockClaimPlugin,
+      deletePlugin: mockDeletePlugin,
+      getGithubConnectStatus: mockGetGithubConnectStatus,
+      listOwnPlugins: mockListOwnPlugins,
+      revokeGithubConnect: mockRevokeGithubConnect,
+      updatePluginStatus: mockUpdatePluginStatus,
+    };
+  }),
+}));
+
+const createCaller = async (ctx: Record<string, unknown> = { userId: 'user-1' }) => {
+  const { mcpRouter } = await import('./mcp');
+  return mcpRouter.createCaller(ctx as any);
+};
+
+describe('mcpRouter owner management & GitHub procedures', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockIsTrustedClientEnabled.mockReturnValue(true);
+  });
+
+  it('strips ambient workspaceId before constructing MarketService', async () => {
+    const listed = { data: [] };
+    mockListOwnPlugins.mockResolvedValue(listed);
+    const caller = await createCaller({ userId: 'user-1', workspaceId: 'ws-acme' });
+
+    expect(await caller.listOwnPlugins()).toEqual(listed);
+    expect(mockMarketServiceCtor).toHaveBeenCalledWith({
+      accessToken: undefined,
+      userInfo: {
+        email: 'actor@example.com',
+        name: 'Actor',
+        userId: 'user-1',
+      },
+    });
+  });
+
+  it('lists owned plugins', async () => {
+    const listed = {
+      data: [
+        {
+          identifier: 'joshuayoes-ios-simulator-mcp',
+          isClaimed: true,
+          latestVersion: '1.4.0',
+          name: 'iOS Simulator MCP',
+          status: 'published',
+        },
+      ],
+    };
+    mockListOwnPlugins.mockResolvedValue(listed);
+    const caller = await createCaller();
+
+    expect(await caller.listOwnPlugins()).toEqual(listed);
+    expect(mockListOwnPlugins).toHaveBeenCalledTimes(1);
+  });
+
+  it('claims a plugin by identifier with optional repositoryUrl', async () => {
+    mockClaimPlugin.mockResolvedValue({ success: true });
+    const caller = await createCaller();
+
+    expect(
+      await caller.claimPlugin({
+        identifier: 'joshuayoes-ios-simulator-mcp',
+        repositoryUrl: 'https://github.com/joshuayoes/ios-simulator-mcp',
+      }),
+    ).toEqual({ success: true });
+    expect(mockClaimPlugin).toHaveBeenCalledWith('joshuayoes-ios-simulator-mcp', {
+      repositoryUrl: 'https://github.com/joshuayoes/ios-simulator-mcp',
+    });
+  });
+
+  it('rejects non-http repositoryUrl values on claimPlugin', async () => {
+    const caller = await createCaller();
+
+    await expect(
+      caller.claimPlugin({
+        identifier: 'ios-sim',
+        repositoryUrl: 'file:///tmp/repo',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(mockClaimPlugin).not.toHaveBeenCalled();
+  });
+
+  it('updates plugin listing status (unpublish / republish)', async () => {
+    mockUpdatePluginStatus.mockResolvedValue({
+      identifier: 'ios-sim',
+      status: 'unpublished',
+      success: true,
+    });
+    const caller = await createCaller();
+
+    expect(
+      await caller.updatePluginStatus({ identifier: 'ios-sim', status: 'unpublished' }),
+    ).toEqual({
+      identifier: 'ios-sim',
+      status: 'unpublished',
+      success: true,
+    });
+    expect(mockUpdatePluginStatus).toHaveBeenCalledWith('ios-sim', 'unpublished');
+  });
+
+  it('deletes an owned plugin permanently', async () => {
+    mockDeletePlugin.mockResolvedValue({ success: true });
+    const caller = await createCaller();
+
+    expect(await caller.deletePlugin({ identifier: 'ios-sim' })).toEqual({ success: true });
+    expect(mockDeletePlugin).toHaveBeenCalledWith('ios-sim');
+  });
+
+  it('manages GitHub OAuth connection lifecycle (authorize, status, revoke)', async () => {
+    mockAuthorizeGithubConnect.mockResolvedValue({
+      authorize_url: 'https://market.lobehub.com/api/connect/github/start?code=123',
+      expires_in: 300,
+    });
+    mockGetGithubConnectStatus.mockResolvedValue({ connected: true, username: 'octocat' });
+    mockRevokeGithubConnect.mockResolvedValue({ success: true });
+    const caller = await createCaller();
+
+    expect(await caller.authorizeGithub()).toEqual({
+      authorize_url: 'https://market.lobehub.com/api/connect/github/start?code=123',
+      expires_in: 300,
+    });
+    expect(await caller.getGithubStatus()).toEqual({ connected: true, username: 'octocat' });
+    expect(await caller.revokeGithub()).toEqual({ success: true });
+  });
+
+  it.each([
+    [400, 'BAD_REQUEST'],
+    [403, 'FORBIDDEN'],
+    [404, 'NOT_FOUND'],
+    [409, 'CONFLICT'],
+    [429, 'TOO_MANY_REQUESTS'],
+  ])('maps upstream Market status %i to %s', async (status, code) => {
+    mockClaimPlugin.mockRejectedValue(new MarketAPIError(status, 'upstream error', undefined));
+    const caller = await createCaller();
+
+    await expect(caller.claimPlugin({ identifier: 'ios-sim' })).rejects.toMatchObject({ code });
+  });
+
+  it('keeps upstream 401 as INTERNAL_SERVER_ERROR instead of triggering app re-auth', async () => {
+    mockListOwnPlugins.mockRejectedValue(new MarketAPIError(401, 'invalid_trust_token', undefined));
+    const caller = await createCaller();
+
+    const error = await caller.listOwnPlugins().catch((err) => err);
+
+    expect(error).toBeInstanceOf(TRPCError);
+    expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+  });
+
+  it('rejects unauthenticated callers with UNAUTHORIZED', async () => {
+    const caller = await createCaller({ userId: null });
+
+    await expect(caller.listOwnPlugins()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    expect(mockListOwnPlugins).not.toHaveBeenCalled();
+  });
+
+  it('rejects self-hosted callers without trusted client or Market token as FORBIDDEN', async () => {
+    mockIsTrustedClientEnabled.mockReturnValue(false);
+    const caller = await createCaller({ userId: 'user-1' });
+
+    await expect(caller.listOwnPlugins()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mockListOwnPlugins).not.toHaveBeenCalled();
+  });
+
+  it('allows self-hosted callers who linked a Market OIDC token', async () => {
+    mockIsTrustedClientEnabled.mockReturnValue(false);
+    mockListOwnPlugins.mockResolvedValue({ data: [] });
+    const caller = await createCaller({ marketAccessToken: 'mkt-oidc', userId: 'user-1' });
+
+    expect(await caller.listOwnPlugins()).toEqual({ data: [] });
+  });
+});
+
+describe('Phase 0 personal-scope & access helpers', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockIsTrustedClientEnabled.mockReturnValue(true);
+  });
+
+  it('strips workspaceId from TrustedClientUserInfo', async () => {
+    const { stripWorkspaceFromMarketUser } = await import('./mcp');
+
+    expect(stripWorkspaceFromMarketUser(undefined)).toBeUndefined();
+    expect(
+      stripWorkspaceFromMarketUser({
+        email: 'dev@example.com',
+        name: 'Dev',
+        userId: 'user-1',
+        workspaceId: 'ws-acme',
+      }),
+    ).toEqual({
+      email: 'dev@example.com',
+      name: 'Dev',
+      userId: 'user-1',
+    });
+  });
+
+  it('enforces Market identity requirements in assertMarketMcpAccess', async () => {
+    const { assertMarketMcpAccess } = await import('./mcp');
+
+    expect(() => assertMarketMcpAccess({ userId: null })).toThrowError(
+      expect.objectContaining({ code: 'UNAUTHORIZED' }),
+    );
+
+    mockIsTrustedClientEnabled.mockReturnValue(false);
+    expect(() =>
+      assertMarketMcpAccess({
+        marketUserInfo: { email: 'dev@example.com', userId: 'user-1' },
+        userId: 'user-1',
+      }),
+    ).toThrowError(expect.objectContaining({ code: 'FORBIDDEN' }));
+
+    mockIsTrustedClientEnabled.mockReturnValue(true);
+    expect(() => assertMarketMcpAccess({ userId: 'user-1' })).toThrowError(
+      expect.objectContaining({ code: 'FORBIDDEN' }),
+    );
+
+    expect(() =>
+      assertMarketMcpAccess({ marketAccessToken: 'mkt-oidc', userId: 'user-1' }),
+    ).not.toThrow();
+  });
+});

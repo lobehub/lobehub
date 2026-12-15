@@ -714,7 +714,10 @@ export class AgentStateManager {
   /**
    * Get operation metadata
    */
-  async getOperationMetadata(operationId: string): Promise<AgentOperationMetadata | null> {
+  async getOperationMetadata(
+    operationId: string,
+    options?: { throwOnError?: boolean },
+  ): Promise<AgentOperationMetadata | null> {
     const metaKey = `${this.METADATA_PREFIX}:${operationId}`;
 
     try {
@@ -742,6 +745,9 @@ export class AgentStateManager {
         workspaceId: metadata.workspaceId,
       };
     } catch (error) {
+      // Callers deciding who may act on the operation must not read a failed
+      // lookup as "no such operation".
+      if (options?.throwOnError) throw error;
       console.error('Failed to get operation metadata:', error);
       return null;
     }
@@ -1006,6 +1012,20 @@ export class AgentStateManager {
     } catch (error) {
       // Fail-open: on Redis error, allow execution to proceed
       console.error('Failed to acquire step lock:', error);
+      return true;
+    }
+  }
+
+  /**
+   * Fail-open like `tryClaimStep`: on a Redis error report the lock as held, so
+   * a caller deciding whether a step may still write something keeps waiting
+   * rather than giving up on a step that is in fact running.
+   */
+  async isStepLockHeld(operationId: string): Promise<boolean> {
+    try {
+      return (await this.redis.exists(this.executionLockKey(operationId))) === 1;
+    } catch (error) {
+      console.error('Failed to read step lock:', error);
       return true;
     }
   }
