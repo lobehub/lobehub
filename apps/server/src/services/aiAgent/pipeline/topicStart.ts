@@ -329,7 +329,10 @@ export const runWithTopicStart = async (
             params.topicStartOwnerOperationId,
           ])
         : undefined;
-    const result = await run(params);
+    const result = await run({
+      ...params,
+      followsStoppedRun: Boolean(superseded || replacesOperationId),
+    });
     if (superseded) {
       await recordSupersede(deps, topicId, result.operationId, superseded, params);
     }
