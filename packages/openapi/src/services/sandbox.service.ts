@@ -346,7 +346,7 @@ export class SandboxRestService extends BaseService {
           }),
         );
         return {
-          exitCode: normalized.exitCode,
+          exitCode: normalized.exitCode ?? null,
           output: normalized.output,
           stderr: normalized.stderr ?? null,
           success: normalized.success,

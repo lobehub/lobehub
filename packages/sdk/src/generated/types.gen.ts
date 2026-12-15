@@ -38491,7 +38491,10 @@ export type PostApiV1SandboxesByIdCommandsResponses = {
      */
     200: {
         data: {
-            exitCode: number;
+            /**
+             * `null` while the command is still running past the wait: it has no exit code yet.
+             */
+            exitCode: number | null;
             /**
              * Standard output.
              */

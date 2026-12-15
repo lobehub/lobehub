@@ -100409,9 +100409,13 @@ paths:
                     type: object
                     properties:
                       exitCode:
-                        type: integer
-                        minimum: -9007199254740991
-                        maximum: 9007199254740991
+                        anyOf:
+                          - type: integer
+                            minimum: -9007199254740991
+                            maximum: 9007199254740991
+                          - type: "null"
+                        description: "`null` while the command is still running past the wait: it has no
+                          exit code yet."
                       output:
                         type: string
                         description: Standard output.

@@ -130,7 +130,11 @@ export const RunSandboxCommandRequestSchema = z.object({
 });
 
 export const SandboxCommandResultSchema = z.object({
-  exitCode: z.number().int(),
+  exitCode: z
+    .number()
+    .int()
+    .nullable()
+    .describe('`null` while the command is still running past the wait: it has no exit code yet.'),
   output: z.string().describe('Standard output.'),
   stderr: z.string().nullable(),
   success: z.boolean(),
