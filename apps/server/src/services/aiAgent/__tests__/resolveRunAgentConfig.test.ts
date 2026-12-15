@@ -141,9 +141,7 @@ describe('resolveRunAgentConfig', () => {
     expect(getInfoForAIGeneration).toHaveBeenCalledWith(expect.anything(), 'member-1');
   });
 
-  // A public Workspace Agent has ONE target for everyone: a member's stale
-  // personal pick must not route their run elsewhere.
-  it('ignores a saved member device override on a public workspace agent', async () => {
+  it('ignores a legacy member device override on a public workspace agent', async () => {
     getPreference.mockResolvedValue({
       agentDeviceOverrides: {
         'agent-regular': { boundDeviceId: 'dev-1', executionTarget: 'local' },
@@ -162,6 +160,39 @@ describe('resolveRunAgentConfig', () => {
     expect(memberDeviceOverride).toBeUndefined();
     expect(agentConfig.agencyConfig?.executionTarget).not.toBe('local');
   });
+
+  it.each([
+    ['member', 'device'],
+    ['fixed', 'sandbox'],
+  ] as const)(
+    "routes a member's Only-me pick on a public workspace agent (policy %s)",
+    async (policy, expected) => {
+      getPreference.mockResolvedValue({
+        agentDeviceOverrides: {
+          'agent-regular': { boundDeviceId: 'own-box', executionTarget: 'device', scope: 'self' },
+        },
+      });
+
+      const { agentConfig, memberDeviceOverride } = await resolveRunAgentConfig(
+        {
+          ...deps,
+          resolveAgentConfigOrThrow: async () =>
+            ({
+              ...(builtinRow() as object),
+              agencyConfig: { executionTarget: 'sandbox', executionTargetSelectionPolicy: policy },
+              id: 'agent-regular',
+              slug: null,
+            }) as never,
+        },
+        { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
+      );
+
+      expect(agentConfig.agencyConfig?.executionTarget).toBe(expected);
+      expect(memberDeviceOverride?.boundDeviceId).toBe(
+        expected === 'device' ? 'own-box' : undefined,
+      );
+    },
+  );
 
   it("applies the owner's saved device override to a private workspace agent", async () => {
     getPreference.mockResolvedValue({

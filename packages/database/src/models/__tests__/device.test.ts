@@ -321,6 +321,24 @@ describe('DeviceModel', () => {
       expect(await deviceModel.hasFixedAgentBinding('fixed-device')).toBe(false);
     });
 
+    it('ignores a private agent that still carries a fixed device binding', async () => {
+      await serverDB.insert(agents).values({
+        agencyConfig: {
+          boundDeviceId: 'private-agent-device',
+          executionTarget: 'device',
+          executionTargetSelectionPolicy: 'fixed',
+        },
+        id: 'private-fixed-agent',
+        title: 'Private fixed agent',
+        userId,
+        visibility: 'private',
+        workspaceId: wsId,
+      });
+
+      const wsModel = new DeviceModel(serverDB, userId, wsId);
+      expect(await wsModel.hasFixedAgentBinding('private-agent-device')).toBe(false);
+    });
+
     it('ignores a stale device id on a fixed non-device target', async () => {
       await serverDB.insert(agents).values({
         agencyConfig: {

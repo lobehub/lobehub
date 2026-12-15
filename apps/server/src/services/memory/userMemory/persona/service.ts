@@ -230,7 +230,6 @@ export const buildUserPersonaJobInput = async (db: LobeChatDatabase, userId: str
     retrievedMemories: {
       activities: activities.map((a) => a.activity),
       contexts: contexts.map((c) => c.context),
-      experiences: [],
       preferences: preferences.map((p) => p.preference),
     },
   });

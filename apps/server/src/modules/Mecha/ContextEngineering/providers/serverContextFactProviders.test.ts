@@ -133,6 +133,18 @@ describe('createServerContextFactProviders', () => {
       workspaceId: 'ws-1',
     };
 
+    it('does not resolve live or frozen credentials for a substitute connector', async () => {
+      const providers = createServerContextFactProviders(
+        source({
+          operationCredentials: frozen,
+          toolSourceMap: { 'lobe-creds': 'mcp' },
+        }),
+      );
+      await expect(providers.listCredentials!({ workspaceId: 'ws-1' })).resolves.toBeUndefined();
+      await expect(providers.listCredentials!({})).resolves.toBeUndefined();
+      expect(credsList).not.toHaveBeenCalled();
+    });
+
     it('answers from the run snapshot without asking the Market API', async () => {
       const providers = createServerContextFactProviders(source({ operationCredentials: frozen }));
 

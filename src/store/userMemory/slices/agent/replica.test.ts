@@ -38,7 +38,6 @@ const bundle = (marker: string): RetrieveMemoryResult =>
   ({
     activities: [{ id: `${marker}-activity` }],
     contexts: [{ id: `${marker}-context` }],
-    experiences: [{ id: `${marker}-experience` }],
     preferences: [{ id: `${marker}-preference` }],
   }) as unknown as RetrieveMemoryResult;
 

@@ -6,7 +6,6 @@ import { getTestDB } from '../../../core/getTestDB';
 import {
   userMemories,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesPreferences,
   users,
 } from '../../../schemas';
@@ -24,7 +23,6 @@ const serverDB: LobeChatDatabase = await getTestDB();
 
 beforeEach(async () => {
   await serverDB.delete(userMemoriesContexts);
-  await serverDB.delete(userMemoriesExperiences);
   await serverDB.delete(userMemoriesPreferences);
   await serverDB.delete(userMemories);
   await serverDB.delete(users);
@@ -63,39 +61,6 @@ async function insertContext() {
   return context;
 }
 
-async function insertExperience() {
-  const [memory] = await serverDB
-    .insert(userMemories)
-    .values({
-      capturedAt,
-      details: 'exp details',
-      lastAccessedAt: new Date(),
-      memoryLayer: 'experience',
-      memoryType: 'experience',
-      summary: 'exp summary',
-      title: 'Experience memory',
-      userId,
-    })
-    .returning();
-
-  const [experience] = await serverDB
-    .insert(userMemoriesExperiences)
-    .values({
-      action: 'did something',
-      capturedAt,
-      keyLearning: 'learned stuff',
-      possibleOutcome: 'better outcomes',
-      reasoning: 'careful reasoning',
-      situation: 'a situation',
-      type: 'learning',
-      userId,
-      userMemoryId: memory.id,
-    })
-    .returning();
-
-  return experience;
-}
-
 async function insertPreference() {
   const [memory] = await serverDB
     .insert(userMemories)
@@ -129,23 +94,16 @@ async function insertPreference() {
 describe('UserMemoryModel.queryMemories capturedAt projection', () => {
   // Regression: the list projections used to omit `capturedAt` for these layers, so the memory
   // page fell back to `createdAt` (the batch-extraction day) instead of the capture time.
-  it('projects capturedAt for context, experience and preference rows', async () => {
+  it('projects capturedAt for context and preference rows', async () => {
     const context = await insertContext();
-    const experience = await insertExperience();
     const preference = await insertPreference();
 
     const contextResult = await memoryModel.queryMemories({ layer: LayersEnum.Context });
-    const experienceResult = await memoryModel.queryMemories({ layer: LayersEnum.Experience });
     const preferenceResult = await memoryModel.queryMemories({ layer: LayersEnum.Preference });
 
     expect(contextResult.items).toEqual([
       expect.objectContaining({
         context: expect.objectContaining({ capturedAt, id: context.id }),
-      }),
-    ]);
-    expect(experienceResult.items).toEqual([
-      expect.objectContaining({
-        experience: expect.objectContaining({ capturedAt, id: experience.id }),
       }),
     ]);
     expect(preferenceResult.items).toEqual([

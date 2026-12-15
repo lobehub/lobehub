@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "اجرای #{{seq}} · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "در انتظار پاسخ شما",
   "taskList.scheduled.state.awaitingHuman.hint": "تا زمانی که به پرسش این وظیفه پاسخ ندهید، اجراها رد می‌شوند",
-  "taskList.scheduled.state.awaitingReview": "در انتظار بررسی",
   "taskList.scheduled.state.awaitingReview.hint": "برای بررسی آخرین نتیجه، وظیفه را باز کنید",
   "taskList.scheduled.state.nextRunUnknown": "زمان‌بندی خوانده نمی‌شود",
   "taskList.scheduled.state.overrun": "به مدت {{duration}} در حال اجرا، هنوز تمام نشده",

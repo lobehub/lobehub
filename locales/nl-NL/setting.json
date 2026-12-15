@@ -1881,7 +1881,6 @@
   "settingAgent.device.sandbox.title": "Cloudsandbox",
   "settingAgent.devicePolicy.noPublicDevice": "Geen openbare apparaten",
   "settingAgent.devicePolicy.privateDeviceFixed": "Een vaste omgeving kan alleen openbare werkruimteapparaten gebruiken",
-  "settingAgent.devicePolicy.privateDevicePublicAgent": "Privéapparaten zijn alleen voor privéagenten — andere leden kunnen ze niet bereiken",
   "settingAgent.devicePolicy.selectTarget": "Selecteer omgeving",
   "settingAgent.devicePolicy.title": "Uitvoeringsomgeving",
   "settingAgent.driver.brings.harness": "Jij kiest het model, de tools en de instructie.",

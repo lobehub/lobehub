@@ -132,8 +132,8 @@ describe('getAgentProfileStats', () => {
     expect(stats.totalTokens).toBe(1000 + 3000 + 500 + 6000);
     expect(stats.deliveredTasks).toBe(3);
     expect(stats.avgTokens).toBe(Math.round((1000 + 3000 + 6000) / 3));
-    // 10 min, 50 - 30 = 20 min, 2 min
-    expect(stats.avgDurationMs).toBe(Math.round(((10 + 20 + 2) * 60 * 1000) / 3));
+    // 10 min, 50 - 30 = 20 min, 2 min: the median is 10 min, where the mean would be ~10.7
+    expect(stats.medianDurationMs).toBe(10 * 60 * 1000);
     expect(stats.daily).toEqual([
       { date: dayjs(at(2)).format('YYYY-MM-DD'), tokens: 1000 },
       { date: dayjs(at(1)).format('YYYY-MM-DD'), tokens: 3500 },
@@ -203,14 +203,14 @@ describe('getAgentProfileStats', () => {
     });
   });
 
-  it('returns zeros and null averages for an agent that never ran', async () => {
+  it('returns zeros and null per-task figures for an agent that never ran', async () => {
     const stats = await getAgentProfileStats(serverDB, { userId }, agentId);
 
     expect(stats).toEqual({
-      avgDurationMs: null,
       avgTokens: null,
       daily: [],
       deliveredTasks: 0,
+      medianDurationMs: null,
       totalTokens: 0,
     });
   });

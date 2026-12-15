@@ -92,6 +92,20 @@ export class AgentOwnedSkillActionImpl {
     }
   };
 
+  /**
+   * Deletes an agent's own skill with its version history. The row leaves the
+   * agent's list and the cross-agent list once the server confirms. Errors
+   * reach the caller.
+   */
+  deleteSkill = async (params: AgentOwnedSkillParams): Promise<void> => {
+    const { agentId, skillId } = params;
+    await agentSkillService.deleteAgentOwned({ agentId, id: skillId });
+    await Promise.all([
+      this.#private.list.fetch(agentId, { fresh: true }),
+      mutate(ALL_AGENT_OWNED_SKILLS_SWR_KEY),
+    ]);
+  };
+
   reset = (): void => {
     this.#set(initialState, false, n('reset'));
   };

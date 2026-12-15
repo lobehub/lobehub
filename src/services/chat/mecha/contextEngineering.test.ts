@@ -859,7 +859,6 @@ describe('contextEngineering', () => {
             userMemoryIds: ['mem-1'],
           },
         ],
-        experiences: [],
         preferences: [],
       });
       vi.spyOn(memoryManager, 'resolveUserPersona').mockReturnValue(undefined);

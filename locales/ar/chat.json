@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "التشغيل #{{seq}} · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "بانتظار ردك",
   "taskList.scheduled.state.awaitingHuman.hint": "يتم تخطي التشغيلات حتى تجيب على السؤال في هذه المهمة",
-  "taskList.scheduled.state.awaitingReview": "بانتظار المراجعة",
   "taskList.scheduled.state.awaitingReview.hint": "افتح المهمة لمراجعة أحدث نتيجة لها",
   "taskList.scheduled.state.nextRunUnknown": "تعذر قراءة الجدول",
   "taskList.scheduled.state.overrun": "قيد التشغيل منذ {{duration}}، ولم ينتهِ بعد",

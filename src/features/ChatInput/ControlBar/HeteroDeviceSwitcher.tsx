@@ -24,7 +24,10 @@ import { ICON_SIZE } from '@/const/iconSize';
 import { DOWNLOAD_URL } from '@/const/url';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import { useLocalSandboxCapability } from '@/features/ChatInput/hooks/useLocalSandboxCapability';
-import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
+import {
+  useClearExecutionTargetOverride,
+  useSelectExecutionTarget,
+} from '@/features/ChatInput/hooks/useSelectExecutionTarget';
 import { resolveAgentManagedDeviceVisibility } from '@/features/DeviceManager/BindAgent';
 import DeviceLoadMeter, { useDeviceLoad } from '@/features/DeviceManager/DeviceLoadMeter';
 import {
@@ -34,6 +37,7 @@ import {
   groupExecutionTargetDevices,
 } from '@/features/ExecutionTargetPicker';
 import { getPrivateDeviceBlock } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
+import { useExecutionScope } from '@/features/HeterogeneousAgent/ExecutionEnvironment/useExecutionScope';
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import {
@@ -59,6 +63,7 @@ import DeviceGroupSubmenu from './DeviceGroupSubmenu';
 import DeviceOptionRow from './DeviceOptionRow';
 import { getDevicePoolStatus } from './devicePoolStatus';
 import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
+import ExecutionScopeSwitch from './ExecutionScopeSwitch';
 import { LOCAL_SANDBOX_ENTRY_ENABLED } from './localSandboxEntry';
 import OptionRow from './OptionRow';
 import { reconnectDevice } from './reconnectDevice';
@@ -112,12 +117,6 @@ const styles = stylex.create({
     alignItems: 'center',
     color: { 'default': cssVar.colorTextQuaternary, ':hover': cssVar.colorTextSecondary },
     transition: 'color 0.2s',
-  },
-  sharedNotice: {
-    paddingBlockEnd: '4px',
-    paddingInline: '8px',
-    fontSize: '12px',
-    color: cssVar.colorTextTertiary,
   },
   empty: {
     paddingBlock: densityTokens['--lobe-density-space-sm'],
@@ -222,10 +221,16 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     (s) => s.agentMap[agentId]?.agencyConfig?.executionTargetSelectionPolicy,
   );
   const { canManageAgent } = useAgentManagementAccess(agentId);
+  const scopeView = useExecutionScope(agentId);
+  const pickScope = scopeView.scoped ? scopeView.scope : undefined;
+  // Editing everyone else's default while on an own pick: the caller's open
+  // topic and folders stay where they are.
+  const editsOthersDefault = pickScope === 'workspace' && scopeView.hasOverride;
   const createManagedVisibility = resolveAgentManagedDeviceVisibility({
     agentVisibility,
     canManageAgent,
     isWorkspaceAgent,
+    scope: pickScope,
   });
 
   // Shared config merged with the caller's per-agent override —
@@ -322,7 +327,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     isHetero,
     workspaceScoped,
   });
-  // A read-only member receives the safe target type but not `boundDeviceId`.
+  // A read-only member receives the safe target type, and `boundDeviceId` only
+  // when it is a public device of the workspace.
   // Use the stored type for the summary so a fixed, bound `local` target is
   // described as a workspace device instead of being client-coerced to sandbox.
   const chipExecutionTarget = canShowExecutionTargetSelector
@@ -374,7 +380,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     void revalidateSandboxCapability();
   }, [open, revalidateSandboxCapability, showLocalSandboxRow]);
 
-  const selectExecutionTarget = useSelectExecutionTarget(agentId);
+  const selectExecutionTarget = useSelectExecutionTarget(agentId, { scope: pickScope });
+  const clearExecutionTargetOverride = useClearExecutionTargetOverride(agentId);
   const { selectTarget, topicDeviceId } = useTopicAwareTargetSelect({
     agentId,
     currentDeviceId,
@@ -391,9 +398,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       afterApply?: () => Promise<void>,
     ) => {
       setOpen(false);
+      if (editsOthersDefault) {
+        await selectExecutionTarget(target, deviceId);
+        return;
+      }
       await selectTarget(target, deviceId, localSandbox, afterApply);
     },
-    [selectTarget],
+    [editsOthersDefault, selectExecutionTarget, selectTarget],
   );
 
   // The drive is gone, so the cloud sandbox is always temporary — but a
@@ -409,7 +420,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   const handleSelectSandbox = async () => {
     const clearPlacement = isPersistentSelection(sandboxSelection) ? toTemporary : undefined;
     try {
-      if (executionTarget === 'sandbox') {
+      if (executionTarget === 'sandbox' && !editsOthersDefault) {
         setOpen(false);
         await clearPlacement?.();
         return;
@@ -485,18 +496,18 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   const privateDevices = isWorkspaceAgent
     ? privateWorkspace.filter((d) => !isManagedCloudDevice(d))
     : [];
-  // A published Workspace Agent has one execution target for everyone, and
-  // any pick here writes it — so a private device (and this computer's plain
-  // `local`) cannot be chosen: every member's requests would go to one
-  // person's machine, and the server rejects it. Say so on the rows rather
-  // than after a failed save. A private Agent's owner may pick any of them —
-  // its policy is dormant until publication.
-  const sharesExecutionTarget = isWorkspaceAgent && agentVisibility !== 'private';
-  const privateDeviceBlock = getPrivateDeviceBlock({
-    isWorkspaceAgent,
-    selectionPolicy: sharedSelectionPolicy,
-    visibility: agentVisibility,
-  });
+  // A pick for everyone cannot name a device only the caller can reach: say so
+  // on the rows rather than after a failed save. Under Only me they are fine,
+  // and a private Agent's owner may pick any of them.
+  const editsWorkspaceDefault = pickScope === 'workspace';
+  const privateDeviceBlock =
+    pickScope === 'self'
+      ? undefined
+      : getPrivateDeviceBlock({
+          isWorkspaceAgent,
+          selectionPolicy: sharedSelectionPolicy,
+          visibility: agentVisibility,
+        });
   const privateDeviceBlockedReason = privateDeviceBlock
     ? t(
         privateDeviceBlock === 'fixed'
@@ -504,7 +515,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           : 'setting:settingAgent.devicePolicy.privateDevicePublicAgent',
       )
     : undefined;
-  const sharedLocalUnavailable = sharesExecutionTarget
+  const sharedLocalUnavailable = editsWorkspaceDefault
     ? t('heteroAgent.executionTarget.sharedLocalUnavailable')
     : undefined;
   const workspaceDevices = isWorkspaceAgent ? workspace : [];
@@ -640,7 +651,17 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   const tagsFor = (active: boolean, tags: ReactNode[] = []) =>
     active && topicTag ? [...tags, topicTag] : tags;
 
+  // The checkmark follows the scope being edited: the default under Everyone,
+  // and nothing under Only me until the caller has a pick of their own.
+  const showsWorkspaceDefault = editsOthersDefault;
+  const awaitsOwnPick = pickScope === 'self' && !scopeView.hasOverride;
   const isActive = (target: DeviceExecutionTarget, deviceId?: string) => {
+    if (awaitsOwnPick) return false;
+    if (showsWorkspaceDefault)
+      return (
+        scopeView.workspaceDefault.target === target &&
+        (target !== 'device' || scopeView.workspaceDefault.deviceId === deviceId)
+      );
     if (target === 'device') return executionTarget === 'device' && boundDeviceId === deviceId;
     // The two local rows share one target and are told apart by the sandbox
     // flag, so neither may claim the checkmark on the other's behalf.
@@ -649,7 +670,8 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     return executionTarget === target;
   };
 
-  const isLocalSandboxActive = executionTarget === 'local' && localSandboxEnabled;
+  const isLocalSandboxActive =
+    !showsWorkspaceDefault && !awaitsOwnPick && executionTarget === 'local' && localSandboxEnabled;
 
   const showLocalRow = isDesktop && (!ownWorkspaceDevice || isActive('local'));
   const activeDeviceId = executionTarget === 'device' ? boundDeviceId : undefined;
@@ -713,17 +735,17 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           </a>
         )}
       </div>
-      {sharesExecutionTarget ? (
-        <div {...stylex.props(styles.sharedNotice)}>
-          {t('heteroAgent.executionTarget.sharedNotice')}
-        </div>
+      {scopeView.scoped && scopeView.scope ? (
+        <ExecutionScopeSwitch
+          view={scopeView}
+          onUseDefault={() => void clearExecutionTargetOverride()}
+        />
       ) : null}
       {/* This computer, alone at the top: on desktop the default is to run
           right here, so it is not one more machine in a remote list. `local`
-          pins this desktop's personal `deviceId`, so it is only a choice for
-          personal and private agents: a published Workspace Agent's target is
-          shared by every member, and this computer cannot be shared (publish it
-          to the workspace instead). Once this machine has its own
+          pins this desktop's personal `deviceId`, so on a published Workspace
+          Agent it is only an Only-me choice, never the workspace default.
+          Once this machine has its own
           workspace row, that row stands in for it (through the gateway) and the
           plain row stays only while it is still the active pick. */}
       {showLocalRow ? (
@@ -981,6 +1003,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     <div {...stylex.props(styles.button, !canShowExecutionTargetSelector && styles.buttonReadonly)}>
       {chipIcon}
       <span {...stylex.props(styles.buttonLabel)}>{chipLabel}</span>
+      {canShowExecutionTargetSelector && scopeView.runSource === 'self' ? (
+        <Tag size={'small'}>{t('heteroAgent.executionTarget.scope.self')}</Tag>
+      ) : null}
       {load && <DeviceLoadMeter load={load} />}
       {canShowExecutionTargetSelector ? <Icon icon={ChevronDownIcon} /> : null}
     </div>

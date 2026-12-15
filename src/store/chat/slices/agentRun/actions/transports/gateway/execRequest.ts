@@ -106,27 +106,22 @@ export const resolveDesktopDeviceHints = async (
   });
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-  // Only a private workspace agent's owner has a personal device pick; a
-  // public workspace agent's target is the one shared row.
+  const sharedAgencyConfig = agentByIdSelectors.getAgencyConfigById(agentId)(agentState);
   const deviceOverride = agent?.workspaceId
     ? applicableAgentDeviceOverride(
         userState.workspaceUserPreference.agentDeviceOverrides?.[agentId],
-        agent,
+        { ...agent, selectionPolicy: sharedAgencyConfig?.executionTargetSelectionPolicy },
       )
     : undefined;
   // A conversation pinned to another machine must not be preset to this one —
   // the server then routes it by the topic's own binding.
   const { agencyConfig, workspaceScoped } = applyTopicDeviceBinding(
     {
-      agencyConfig: resolveAgentAgencyConfig(
-        agentByIdSelectors.getAgencyConfigById(agentId)(agentState),
-        deviceOverride,
-        {
-          canManage,
-          visibility: agent?.visibility,
-          workspaceId: agent?.workspaceId,
-        },
-      ),
+      agencyConfig: resolveAgentAgencyConfig(sharedAgencyConfig, deviceOverride, {
+        canManage,
+        visibility: agent?.visibility,
+        workspaceId: agent?.workspaceId,
+      }),
       workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
     },
     getTopicBoundDeviceId(topic, agentId),

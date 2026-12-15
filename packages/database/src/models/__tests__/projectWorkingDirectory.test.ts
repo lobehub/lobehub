@@ -13,6 +13,7 @@ import {
   projectWorkingDirectories,
   topics,
   users,
+  workspaces,
 } from '../../schemas';
 import {
   normalizeProjectDirectory,
@@ -203,6 +204,83 @@ describe('project directory queries', () => {
         agentTitle: 'Design Agent',
         agentAvatar: '🎨',
       }),
+    ]);
+  });
+
+  // The router's view guard refuses the whole list over one hidden row; relocate still needs
+  // every bound conversation so a hidden one refuses the move instead of being left behind.
+  it("lists another member's private-agent conversations only for moves, not for reading", async () => {
+    const workspaceId = 'directory-private-agent-workspace';
+    await db.insert(workspaces).values({
+      id: workspaceId,
+      name: 'Directory workspace',
+      primaryOwnerId: userId,
+      slug: workspaceId,
+    });
+    await db.insert(agents).values([
+      { id: 'ws-coordinator', userId, workspaceId },
+      { id: 'ws-shared-agent', userId, visibility: 'public', workspaceId },
+      { id: 'ws-private-agent', userId, visibility: 'private', workspaceId },
+    ]);
+    await db.insert(projects).values({
+      coordinatorAgentId: 'ws-coordinator',
+      id: 'ws-project',
+      identifier: 'WSP',
+      name: 'Shared project',
+      userId,
+      visibility: 'public',
+      workspaceId,
+    });
+    const [device] = await db
+      .insert(devices)
+      .values({
+        deviceId: 'ws-directory-device',
+        identitySource: 'fallback',
+        platform: 'linux',
+        userId,
+        visibility: 'public',
+        workspaceId,
+      })
+      .returning();
+    const [directory] = await db
+      .insert(projectWorkingDirectories)
+      .values({
+        addedByUserId: userId,
+        deviceId: device.id,
+        name: base.name,
+        path: base.path,
+        projectId: 'ws-project',
+        workspaceId,
+      })
+      .returning();
+    const topic = (id: string, agentId: string) => ({
+      agentId,
+      id,
+      projectId: 'ws-project',
+      projectWorkingDirectoryId: directory.id,
+      title: id,
+      userId,
+      workspaceId,
+    });
+    await db
+      .insert(topics)
+      .values([
+        topic('ws-shared-topic', 'ws-shared-agent'),
+        topic('ws-private-topic', 'ws-private-agent'),
+      ]);
+    const member = new ProjectWorkingDirectoryModel(db, otherUserId, workspaceId);
+    const creator = new ProjectWorkingDirectoryModel(db, userId, workspaceId);
+
+    expect((await member.listTopics(directory.id)).map((row) => row.id)).toEqual([
+      'ws-shared-topic',
+    ]);
+    expect((await creator.listTopics(directory.id)).map((row) => row.id).toSorted()).toEqual([
+      'ws-private-topic',
+      'ws-shared-topic',
+    ]);
+    expect((await member.listBoundTopicIds(directory.id)).toSorted()).toEqual([
+      'ws-private-topic',
+      'ws-shared-topic',
     ]);
   });
 });

@@ -1,7 +1,10 @@
 import type { ChatTopicMetadata } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { resolveHeteroResume } from '../transports/hetero/heteroResume';
+import {
+  resolveHeteroResume,
+  resolveHeteroResumeWithCarryover,
+} from '../transports/hetero/heteroResume';
 
 describe('resolveHeteroResume', () => {
   const nativeKey = 'native:v1:claude-code';
@@ -183,5 +186,58 @@ describe('resolveHeteroResume', () => {
       resumeBindingKey: undefined,
       resumeSessionId: 'legacy-session',
     });
+  });
+});
+
+describe('resolveHeteroResumeWithCarryover', () => {
+  const nativeKey = 'native:v1:claude-code';
+  // A topic just moved from device A: its session waits in the carryover.
+  const moved: ChatTopicMetadata = {
+    boundDeviceId: 'device-b',
+    heteroSessionCarryover: {
+      fromDeviceId: 'device-a',
+      heteroSessionBindingKeyByWorkingDirectory: { '/Users/me/repo': nativeKey },
+      heteroSessionId: 'session-latest',
+      heteroSessionIdByWorkingDirectory: { '/Users/me/repo': 'session-on-a' },
+      workingDirectory: '/Users/me/repo',
+    },
+  };
+  const resolve = (
+    metadata: ChatTopicMetadata,
+    agentType: string | undefined,
+    currentBindingKey = nativeKey,
+  ) =>
+    resolveHeteroResumeWithCarryover(metadata, '/home/b/checkout', {
+      agentType,
+      currentBindingKey,
+    });
+
+  it("resumes Claude Code from the moved session under the new machine's cwd", () => {
+    expect(resolve(moved, 'claude-code')).toEqual({
+      cwdChanged: false,
+      resumeBindingKey: nativeKey,
+      resumeSessionId: 'session-on-a',
+    });
+  });
+
+  it('prefers a session the topic already has on this machine', () => {
+    const metadata: ChatTopicMetadata = {
+      ...moved,
+      heteroSessionIdByWorkingDirectory: { '/home/b/checkout': 'session-on-b' },
+    };
+
+    expect(resolve(metadata, 'claude-code').resumeSessionId).toBe('session-on-b');
+  });
+
+  it('starts other agents fresh, leaving history to the executor', () => {
+    expect(resolve(moved, 'codex').resumeSessionId).toBeUndefined();
+  });
+
+  it('ignores the carryover when no agent is about to run', () => {
+    expect(resolve(moved, undefined).resumeSessionId).toBeUndefined();
+  });
+
+  it('starts fresh when the auth binding changed since the session was made', () => {
+    expect(resolve(moved, 'claude-code', 'native:v1:other').resumeSessionId).toBeUndefined();
   });
 });

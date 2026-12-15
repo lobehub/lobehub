@@ -318,6 +318,16 @@ class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
         };
       }
 
+      // Agent calls must always carry the policy owner, even when resumed.
+      const agentId = ctx?.agentId;
+      if (!agentId) {
+        return {
+          content: 'Cannot inject credentials without an agent.',
+          error: { message: 'Missing agent ID', type: 'MissingAgentId' },
+          success: false,
+        };
+      }
+
       // Injection runs for the signed-in user; bail out early without one
       const userId = userProfileSelectors.userId(useUserStore.getState());
       if (!userId) {
@@ -335,6 +345,7 @@ class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
 
       // The server injects for the signed-in session's user
       const result = await lambdaClient.market.creds.inject.mutate({
+        agentId,
         keys: params.keys,
         sandbox: true,
         topicId,

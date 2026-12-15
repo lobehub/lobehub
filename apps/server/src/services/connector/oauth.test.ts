@@ -26,7 +26,8 @@ vi.mock('@modelcontextprotocol/client', async (importOriginal) => ({
 }));
 // These tests stub the global fetch; the SSRF boundary itself is covered by
 // oauth.network.test.ts over real sockets.
-vi.mock('@lobechat/ssrf-safe-fetch', () => ({
+vi.mock('@lobechat/ssrf-safe-fetch', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   ssrfSafeFetch: (url: string, init?: RequestInit) => fetch(url, init),
 }));
 

@@ -756,7 +756,6 @@
   "builtins.lobe-user-memory.apiName.updateIdentityMemory": "Aggiorna memoria identità",
   "builtins.lobe-user-memory.inspector.noResults": "Nessun risultato",
   "builtins.lobe-user-memory.render.contexts": "Contesti",
-  "builtins.lobe-user-memory.render.experiences": "Esperienze",
   "builtins.lobe-user-memory.render.preferences": "Preferenze",
   "builtins.lobe-user-memory.title": "Memoria",
   "builtins.lobe-video-generation.apiName.generateVideo": "Genera video",

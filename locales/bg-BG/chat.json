@@ -3238,7 +3238,6 @@
   "taskList.scheduled.runs.tooltip": "Изпълнение №{{seq}} · {{outcome}} · {{time}}",
   "taskList.scheduled.state.awaitingHuman": "Чака вашия отговор",
   "taskList.scheduled.state.awaitingHuman.hint": "Изпълненията се пропускат, докато не отговорите на въпроса в тази задача",
-  "taskList.scheduled.state.awaitingReview": "Очаква преглед",
   "taskList.scheduled.state.awaitingReview.hint": "Отворете задачата, за да прегледате последния ѝ резултат",
   "taskList.scheduled.state.nextRunUnknown": "Графикът не може да бъде прочетен",
   "taskList.scheduled.state.overrun": "Изпълнява се от {{duration}} и не е завършено",

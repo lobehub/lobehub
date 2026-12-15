@@ -2,7 +2,6 @@ import type {
   SearchMemoryParams,
   UserMemoryActivityWithoutVectors,
   UserMemoryContextWithoutVectors,
-  UserMemoryExperienceWithoutVectors,
   UserMemoryIdentityWithoutVectors,
   UserMemoryPreferenceWithoutVectors,
 } from '@lobechat/types';
@@ -13,7 +12,6 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
@@ -256,86 +254,6 @@ export async function searchContextsLexical(
     .limit(limit);
 
   return rowsQuery as Promise<UserMemoryContextWithoutVectors[]>;
-}
-
-export async function searchExperiencesLexical(
-  ctx: UserMemoryQueryContext,
-  query: string | undefined,
-  limit: number,
-  params: SearchMemoryParams,
-) {
-  const normalizedQuery = typeof query === 'string' ? query.trim() : '';
-  const candidateIds = normalizedQuery
-    ? await ctx.fetchFtsSearchCandidates({
-        entity: 'memoryExperiences',
-        fields: [
-          'parent_title',
-          'parent_summary',
-          'parent_details',
-          'situation',
-          'reasoning',
-          'possible_outcome',
-          'action',
-          'key_learning',
-        ],
-        limit,
-        query: normalizedQuery,
-        searchParams: params,
-      })
-    : undefined;
-  const conditions = [
-    ctx.memoryWhere(userMemoriesExperiences),
-    ctx.memoryWhere(userMemories),
-    params.categories?.length ? inArray(userMemories.memoryCategory, params.categories) : undefined,
-    params.types?.length ? inArray(userMemoriesExperiences.type, params.types) : undefined,
-    ctx.buildTimeRangeCondition(
-      {
-        capturedAt: userMemoriesExperiences.capturedAt,
-        createdAt: userMemoriesExperiences.createdAt,
-        updatedAt: userMemoriesExperiences.updatedAt,
-      },
-      params.timeRange,
-    ),
-    normalizedQuery
-      ? candidateIds
-        ? inJsonStringArray(userMemoriesExperiences.id, candidateIds)
-        : buildBm25MatchCondition(normalizedQuery, [
-            { fields: ['title', 'summary', 'details'], keyColumn: userMemories.id },
-            {
-              fields: ['situation', 'key_learning', 'action', 'reasoning', 'possible_outcome'],
-              keyColumn: userMemoriesExperiences.id,
-            },
-          ])
-      : undefined,
-    ctx.buildExactTagFilterCondition(userMemoriesExperiences.tags, userMemories.tags, params),
-  ].filter((condition): condition is SQL => Boolean(condition));
-
-  const rowsQuery = ctx.db
-    .select({
-      accessedAt: userMemoriesExperiences.accessedAt,
-      action: userMemoriesExperiences.action,
-      capturedAt: userMemoriesExperiences.capturedAt,
-      createdAt: userMemoriesExperiences.createdAt,
-      id: userMemoriesExperiences.id,
-      keyLearning: userMemoriesExperiences.keyLearning,
-      metadata: userMemoriesExperiences.metadata,
-      possibleOutcome: userMemoriesExperiences.possibleOutcome,
-      reasoning: userMemoriesExperiences.reasoning,
-      scoreConfidence: userMemoriesExperiences.scoreConfidence,
-      situation: userMemoriesExperiences.situation,
-      tags: userMemoriesExperiences.tags,
-      type: userMemoriesExperiences.type,
-      updatedAt: userMemoriesExperiences.updatedAt,
-      userId: userMemoriesExperiences.userId,
-      userMemoryId: userMemoriesExperiences.userMemoryId,
-    })
-    .from(userMemoriesExperiences)
-    .innerJoin(userMemories, eq(userMemories.id, userMemoriesExperiences.userMemoryId))
-    .where(and(...conditions))
-    .orderBy(desc(userMemoriesExperiences.capturedAt), desc(userMemoriesExperiences.createdAt))
-    .limit(limit);
-
-  return rowsQuery as Promise<UserMemoryExperienceWithoutVectors[]>;
 }
 
 export async function searchPreferencesLexical(

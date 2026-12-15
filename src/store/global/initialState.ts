@@ -177,7 +177,11 @@ export type AgentSkillSidebarGroupBy = 'agent' | 'none' | 'user';
 /** How topics inside one byProject sidebar group are sectioned. */
 export type ProjectTopicSubGroupMode = 'none' | 'byDevice' | 'byTime' | 'byStatus';
 
-export const DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS = ['favorites', 'recents', 'agent'];
+/** Page sizes the sidebar's Projects section offers; the first is the default. */
+export const SIDEBAR_PROJECT_PAGE_SIZES = [5, 10, 20] as const;
+export const DEFAULT_SIDEBAR_PROJECT_PAGE_SIZE = SIDEBAR_PROJECT_PAGE_SIZES[0];
+
+export const DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS = ['favorites', 'recents', 'project', 'agent'];
 
 /** How the agent document tree orders sibling rows. */
 export interface AgentDocumentSort {
@@ -548,6 +552,11 @@ export interface SystemStatus {
   sidebarExpandedKeys?: string[];
   sidebarItems?: string[];
   /**
+   * How many projects the home sidebar's Projects section shows before folding
+   * the rest behind "Show all".
+   */
+  sidebarProjectPageSize?: number;
+  /**
    * Legacy accordion-only ordering (recents/agent) from the pre-rework sidebar.
    * @deprecated Kept for one-time migration into `sidebarItems`.
    */
@@ -811,6 +820,7 @@ export const INITIAL_STATUS = {
   showVideoPanel: true,
   showVideoTopicPanel: true,
   sidebarExpandedKeys: [...DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS],
+  sidebarProjectPageSize: DEFAULT_SIDEBAR_PROJECT_PAGE_SIZE,
   systemRoleExpandedMap: {},
   terminalPanelHeight: 320,
   tokenDisplayFormatShort: true,

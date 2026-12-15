@@ -232,6 +232,7 @@ export const resolveRunAgentConfig = async (
   // shared rules run, so a builtin runtime that pins its own execution target
   // (the onboarding agents set `executionTarget: 'none'`) still wins over a
   // saved member override when its `agencyConfig` is merged on top.
+  const sharedSelectionPolicy = row.agencyConfig?.executionTargetSelectionPolicy;
   row.agencyConfig = resolveAgentAgencyConfig(row.agencyConfig, overrides.device, {
     canManage: canManageAgent,
     visibility: row.visibility,
@@ -392,9 +393,8 @@ export const resolveRunAgentConfig = async (
     conversationAgentId,
     disabledPluginIds,
     isPublicWorkspaceAgent,
-    // Only a private workspace agent's owner still routes by a personal pick;
-    // a public Workspace Agent has one shared target for everyone.
     memberDeviceOverride: applicableAgentDeviceOverride(overrides.device, {
+      selectionPolicy: sharedSelectionPolicy,
       visibility: row.visibility,
       workspaceId: agentWorkspaceId,
     }),

@@ -55,7 +55,7 @@ export async function fetchFtsSearchCandidates(
  * High-level design:
  * - This engine does NOT try to force every memory layer into a single universal SQL ranking query.
  * - Each layer keeps its own retrieval logic because the underlying schemas, searchable fields,
- *   time semantics, and filters are materially different across activities, contexts, experiences,
+ *   time semantics, and filters are materially different across activities, contexts,
  *   identities, and preferences.
  * - Instead, the engine follows a "bounded multi-channel retrieval + JS reranking" design:
  *   1. Normalize user input (`queries`, filters, `topK`, layer selection).
