@@ -7,14 +7,16 @@
 
 namespace lobestream {
 
-double NowUs() {
+double MachTicksToUs(uint64_t ticks) {
   static mach_timebase_info_data_t timebase = [] {
     mach_timebase_info_data_t info;
     mach_timebase_info(&info);
     return info;
   }();
-  return (double)mach_absolute_time() * timebase.numer / timebase.denom / 1000.0;
+  return (double)ticks * timebase.numer / timebase.denom / 1000.0;
 }
+
+double NowUs() { return MachTicksToUs(mach_absolute_time()); }
 
 namespace {
 

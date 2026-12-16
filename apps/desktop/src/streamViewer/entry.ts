@@ -25,7 +25,11 @@ const probeEnabled = params.has('probe');
 /** The Simulator to stream when the publisher lists it; otherwise its first booted one. */
 const preferredUdid = params.get('udid') ?? undefined;
 const viewerName = params.get('viewer') ?? 'LobeHub Desktop';
-let selectedUdid: string | undefined;
+/** The picker value of the main display; every other value is a Simulator's udid. */
+const DISPLAY_OPTION = 'display';
+/** The selected picker value. */
+let selected: string | undefined;
+const streamingDisplay = () => selected === DISPLAY_OPTION;
 
 let port: MessagePort | undefined;
 let decoder: VideoDecoder | undefined;
@@ -109,7 +113,7 @@ function onFrame(frame: VideoFrame) {
 
 // ── Input ─────────────────────────────────────────────────────────────────────────────────────
 
-const toPoint = (event: PointerEvent, clamp: boolean) =>
+const toPoint = (event: MouseEvent, clamp: boolean) =>
   canvas.width === 0
     ? undefined
     : normalizeViewPoint(
@@ -119,41 +123,94 @@ const toPoint = (event: PointerEvent, clamp: boolean) =>
         { clamp },
       );
 
+// A Simulator gets touches (one finger); the main display gets a mouse with every button and hover.
+const MOUSE_BUTTONS: Record<number, 'left' | 'middle' | 'right'> = {
+  0: 'left',
+  1: 'middle',
+  2: 'right',
+};
+const WHEEL_LINE_PX = 16;
+
 let activePointer: number | undefined;
-let pendingMove: { x: number; y: number } | undefined;
+let pendingMove: ViewerInput | undefined;
+
+/** Coalesces moves to one per animation frame; the pointer channel drops stale ones anyway. */
+const queueMove = (input: ViewerInput) => {
+  if (!pendingMove) {
+    requestAnimationFrame(() => {
+      if (pendingMove) sendInput(pendingMove);
+      pendingMove = undefined;
+    });
+  }
+  pendingMove = input;
+};
 
 canvas.addEventListener('pointerdown', (event) => {
   const point = toPoint(event, false);
-  if (activePointer !== undefined || !point) return;
+  if (!point) return;
+  if (streamingDisplay()) {
+    const button = MOUSE_BUTTONS[event.button];
+    if (!button) return;
+    canvas.setPointerCapture(event.pointerId);
+    pendingMove = undefined;
+    sendInput({ button, phase: 'down', t: 'mouse', ...point });
+    return;
+  }
+  if (activePointer !== undefined) return;
   activePointer = event.pointerId;
   canvas.setPointerCapture(event.pointerId);
   sendInput({ phase: 'down', points: [point], t: 'touch' });
 });
 canvas.addEventListener('pointermove', (event) => {
-  if (event.pointerId !== activePointer) return;
-  // Coalesce to one move per animation frame; the pointer channel drops stale ones anyway.
-  if (!pendingMove) {
-    requestAnimationFrame(() => {
-      if (pendingMove && activePointer !== undefined)
-        sendInput({ phase: 'move', points: [pendingMove], t: 'touch' });
-      pendingMove = undefined;
-    });
+  if (streamingDisplay()) {
+    // While a button is held the drag may leave the picture and must end at its edge.
+    const point = toPoint(event, event.buttons !== 0);
+    if (point) queueMove({ t: 'mouse-move', ...point });
+    return;
   }
-  pendingMove = toPoint(event, true);
+  if (event.pointerId !== activePointer) return;
+  const point = toPoint(event, true);
+  if (point) queueMove({ phase: 'move', points: [point], t: 'touch' });
 });
 const endPointer = (event: PointerEvent) => {
+  const point = toPoint(event, true);
+  if (streamingDisplay()) {
+    const button = MOUSE_BUTTONS[event.button];
+    pendingMove = undefined;
+    if (button && point) sendInput({ button, phase: 'up', t: 'mouse', ...point });
+    return;
+  }
   if (event.pointerId !== activePointer) return;
   activePointer = undefined;
   pendingMove = undefined;
-  const point = toPoint(event, true);
   if (point) sendInput({ phase: 'up', points: [point], t: 'touch' });
 };
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+canvas.addEventListener(
+  'wheel',
+  (event) => {
+    if (!streamingDisplay()) return;
+    event.preventDefault();
+    const point = toPoint(event, true);
+    if (!point) return;
+    const scale =
+      event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? WHEEL_LINE_PX
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? canvas.clientHeight
+          : 1;
+    sendInput({ dx: event.deltaX * scale, dy: event.deltaY * scale, t: 'wheel', ...point });
+  },
+  { passive: false },
+);
 
 for (const type of ['keydown', 'keyup'] as const) {
   window.addEventListener(type, (event) => {
-    if (event.repeat) return;
+    // The Simulator repeats a held key itself; macOS does not repeat injected keys, so the
+    // viewer's own repeats are forwarded for the display.
+    if (event.repeat && !streamingDisplay()) return;
     event.preventDefault();
     sendInput({ code: event.code, phase: type === 'keydown' ? 'down' : 'up', t: 'key' });
   });
@@ -213,38 +270,53 @@ const probe = (() => {
 
 // ── Wiring ────────────────────────────────────────────────────────────────────────────────────
 
-const selectSimulator = (udid: string) => {
-  selectedUdid = udid;
-  sourcePicker.value = udid;
+const selectSource = (value: string) => {
+  selected = value;
+  sourcePicker.value = value;
   lastError = '';
-  send({ source: { kind: 'simulator', udid }, type: 'select' });
+  activePointer = undefined;
+  pendingMove = undefined;
+  send({
+    source: value === DISPLAY_OPTION ? { kind: 'display' } : { kind: 'simulator', udid: value },
+    type: 'select',
+  });
 };
 
 sourcePicker.addEventListener('change', () => {
-  if (sourcePicker.value && sourcePicker.value !== selectedUdid)
-    selectSimulator(sourcePicker.value);
+  if (sourcePicker.value && sourcePicker.value !== selected) selectSource(sourcePicker.value);
 });
 
 const onControl = (message: Extract<HostToViewerMessage, { type: 'control' }>['message']) => {
   switch (message.type) {
     case 'sources': {
+      const display = new Option(
+        message.display.available
+          ? 'Desktop'
+          : `Desktop (${message.display.reason ?? 'unavailable'})`,
+        DISPLAY_OPTION,
+      );
+      display.disabled = !message.display.available;
       sourcePicker.replaceChildren(
+        display,
         ...message.simulators.map((simulator) => {
           const label = `${simulator.name} · ${simulator.runtime}${simulator.state === 'booted' ? '' : ` (${simulator.state})`}`;
           return new Option(label, simulator.udid);
         }),
       );
-      if (selectedUdid) {
-        sourcePicker.value = selectedUdid;
+      if (selected) {
+        sourcePicker.value = selected;
         return;
       }
+      // The desktop is never picked on the viewer's behalf: showing it is the user's choice.
       const target =
         message.simulators.find((simulator) => simulator.udid === preferredUdid) ??
         message.simulators.find((simulator) => simulator.state === 'booted');
-      if (target) selectSimulator(target.udid);
-      else
+      if (target) selectSource(target.udid);
+      else {
+        sourcePicker.value = '';
         lastError =
-          message.simulatorsUnavailableReason ?? 'No booted Simulator; pick one to boot it.';
+          message.simulatorsUnavailableReason ?? 'Pick the desktop or a Simulator to boot.';
+      }
       break;
     }
     case 'boot-progress': {
@@ -278,12 +350,22 @@ window.addEventListener('message', (event) => {
   })
     .then((support) => support.supported === true)
     .catch(() => false)
-    .then((hevc) => send({ decoders: { h264: true, hevc }, type: 'hello', viewerName }));
+    .then((hevc) =>
+      send({
+        decoders: { h264: true, hevc },
+        type: 'hello',
+        viewerName,
+        viewport: {
+          height: Math.round(screen.height * devicePixelRatio),
+          width: Math.round(screen.width * devicePixelRatio),
+        },
+      }),
+    );
 });
 
 setInterval(() => {
   // Until the first keyframe decodes, keep asking: the first request can race the connection.
-  if (port && selectedUdid && decoder?.state !== 'configured') requestKeyframe();
+  if (port && selected && decoder?.state !== 'configured') requestKeyframe();
   metrics.fps = metrics.framesThisSecond;
   metrics.framesThisSecond = 0;
   const publisher = hostStats?.publisher;

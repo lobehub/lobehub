@@ -1,15 +1,27 @@
 export type VideoCodec = 'h264' | 'hevc';
 
-export interface SimulatorStreamOptions {
+interface EncodeOptions {
   /** Target bitrate in bits per second. Defaults to 8 Mbps. */
   bitrate?: number;
   codec?: VideoCodec;
+  frameRate?: number;
+  /**
+   * Low-latency rate control (VideoToolbox rtvc encoders). Defaults to true for a Simulator and
+   * false for the display, which then gets normal rate control with a DataRateLimits cap.
+   */
+  lowLatency?: boolean;
+}
+
+export interface SimulatorStreamOptions extends EncodeOptions {
   /** Defaults to /Applications/Xcode.app/Contents/Developer; pass `xcode-select -p`. */
   developerDir?: string;
-  frameRate?: number;
-  /** Low-latency rate control (VideoToolbox rtvc encoders). Defaults to true. */
-  lowLatency?: boolean;
   udid: string;
+}
+
+export interface DisplayStreamOptions extends EncodeOptions {
+  /** Output size in pixels; the display is scaled to it. */
+  height: number;
+  width: number;
 }
 
 export interface EncodedVideoFrame {
@@ -25,14 +37,13 @@ export interface EncodedVideoFrame {
   width: number;
 }
 
-export type SimulatorStreamEvent = {
-  height: number;
-  surfaceId: number;
-  type: 'surface';
-  width: number;
-};
+export type VideoStreamEvent =
+  /** A Simulator's framebuffer surface was (re)created. */
+  | { height: number; surfaceId: number; type: 'surface'; width: number }
+  /** Display capture ended on its own: permission revoked, display gone. */
+  | { message: string; type: 'stopped' };
 
-export interface SimulatorStream {
+export interface VideoStream {
   close: () => void;
   requestKeyframe: () => void;
   setBitrate: (bitsPerSecond: number) => void;
@@ -60,7 +71,51 @@ export interface SimulatorInput {
   touch: (phase: TouchPhase, points: TouchPoint[]) => void;
 }
 
+export type MouseButton = 'left' | 'middle' | 'right';
+
+/** Mouse and keyboard on the main display; points are 0..1 of it. Needs Accessibility. */
+export interface DisplayInput {
+  button: (name: MouseButton, phase: PressPhase, x: number, y: number) => void;
+  /** Releases every key and button still held. */
+  close: () => void;
+  /** A macOS virtual key code (kVK_*); a second down without an up is an autorepeat. */
+  key: (keyCode: number, phase: PressPhase) => void;
+  move: (x: number, y: number) => void;
+  /** Pixel deltas with WheelEvent's sign. */
+  wheel: (dx: number, dy: number, x: number, y: number) => void;
+}
+
+export interface MainDisplay {
+  height: number;
+  /** Native pixels of the current mode. */
+  pixelHeight: number;
+  pixelWidth: number;
+  /** Global position and size in points. */
+  width: number;
+  x: number;
+  y: number;
+}
+
+export interface DisplayPermissions {
+  accessibility: boolean;
+  screenRecording: boolean;
+}
+
 export function isSupported(): boolean;
+
+export function displayPermissions(): DisplayPermissions;
+
+export function mainDisplay(): MainDisplay;
+
+export function openDisplayInput(): DisplayInput;
+
+export function openDisplayStream(
+  options: DisplayStreamOptions,
+  handlers: {
+    onEvent?: (event: VideoStreamEvent) => void;
+    onFrame: (frame: EncodedVideoFrame) => void;
+  },
+): VideoStream;
 
 export function openSimulatorInput(
   options: { developerDir?: string; udid: string },
@@ -70,7 +125,7 @@ export function openSimulatorInput(
 export function openSimulatorStream(
   options: SimulatorStreamOptions,
   handlers: {
-    onEvent?: (event: SimulatorStreamEvent) => void;
+    onEvent?: (event: VideoStreamEvent) => void;
     onFrame: (frame: EncodedVideoFrame) => void;
   },
-): SimulatorStream;
+): VideoStream;

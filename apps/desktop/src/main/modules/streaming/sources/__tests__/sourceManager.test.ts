@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { ControlMessage, StreamSource } from '~common/streaming/protocol';
 
 import type { SimulatorEntry } from '../simulators';
-import { SourceManager } from '../sourceManager';
+import { SourceError, SourceManager } from '../sourceManager';
 
 const sim = (udid: string, state: SimulatorEntry['state']): SimulatorEntry => ({
   name: `iPhone ${udid}`,
@@ -135,5 +135,24 @@ describe('SourceManager', () => {
       message: 'CoreSimulator is not available',
       type: 'error',
     });
+  });
+
+  it('opens the display without listing Simulators, passing a coded failure through', async () => {
+    const sent: ControlMessage[] = [];
+    const listSimulators = vi.fn(async () => []);
+    const manager = new SourceManager({
+      boot: async () => {},
+      display: () => ({ available: true }),
+      listSimulators,
+      open: () => {
+        throw new SourceError('screen_recording_denied', 'Screen Recording is off');
+      },
+      sendControl: (message) => sent.push(message),
+    });
+    await manager.select({ kind: 'display' });
+    expect(listSimulators).not.toHaveBeenCalled();
+    expect(sent).toEqual([
+      { code: 'screen_recording_denied', message: 'Screen Recording is off', type: 'error' },
+    ]);
   });
 });

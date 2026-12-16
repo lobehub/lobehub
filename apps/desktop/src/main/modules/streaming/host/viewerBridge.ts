@@ -95,6 +95,7 @@ export class ViewerBridge {
       protocol: STREAM_PROTOCOL_VERSION,
       type: 'hello',
       viewerName: this.hello.viewerName,
+      viewport: this.hello.viewport,
     });
   }
 }

@@ -21,12 +21,25 @@ const parseEvents = (listener) => (json) => {
 };
 
 const requireBinding = () => {
-  if (!binding) throw new Error('Simulator streaming is only available on macOS');
+  if (!binding) throw new Error('Device streaming is only available on macOS');
   return binding;
 };
 
+const openStream = (options, handlers) =>
+  new (requireBinding().VideoStream)(options, handlers.onFrame, parseEvents(handlers.onEvent));
+
 const openSimulatorStream = (options, handlers) =>
-  new (requireBinding().SimulatorStream)(options, handlers.onFrame, parseEvents(handlers.onEvent));
+  openStream({ ...options, kind: 'simulator' }, handlers);
+
+// Normal rate control by default: the rtvc encoders cannot hold 4K60 (M0 measurement).
+const openDisplayStream = (options, handlers) =>
+  openStream({ lowLatency: false, ...options, kind: 'display' }, handlers);
+
+const openDisplayInput = () => new (requireBinding().DisplayInput)();
+
+const mainDisplay = () => requireBinding().mainDisplay();
+
+const displayPermissions = () => requireBinding().displayPermissions();
 
 // HID consumer-page usages dtuhidd accepts for hardware buttons (meta/idb SimulatorHIDButtonIdentity).
 const SIMULATOR_BUTTONS = {
@@ -52,4 +65,12 @@ const openSimulatorInput = (options, handlers = {}) => {
   };
 };
 
-module.exports = { isSupported, openSimulatorInput, openSimulatorStream };
+module.exports = {
+  displayPermissions,
+  isSupported,
+  mainDisplay,
+  openDisplayInput,
+  openDisplayStream,
+  openSimulatorInput,
+  openSimulatorStream,
+};

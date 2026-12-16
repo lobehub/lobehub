@@ -5,6 +5,8 @@
 #include <memory>
 #include <string>
 
+#import "DisplayInput.h"
+#import "DisplaySource.h"
 #import "SimulatorHID.h"
 #import "SimulatorSource.h"
 #import "VideoEncoder.h"
@@ -49,33 +51,29 @@ void EmitJson(Napi::ThreadSafeFunction &tsfn, NSDictionary *event) {
   if (status != napi_ok) delete text;
 }
 
-class SimulatorStream : public Napi::ObjectWrap<SimulatorStream> {
+// Captures one source (a Simulator or the main display) and encodes it.
+class VideoStream : public Napi::ObjectWrap<VideoStream> {
  public:
-  static Napi::FunctionReference constructor;
-
   static void Init(Napi::Env env, Napi::Object exports) {
-    Napi::Function fn = DefineClass(env, "SimulatorStream",
+    Napi::Function fn = DefineClass(env, "VideoStream",
                                     {
-                                        InstanceMethod("requestKeyframe", &SimulatorStream::RequestKeyframe),
-                                        InstanceMethod("setBitrate", &SimulatorStream::SetBitrate),
-                                        InstanceMethod("stats", &SimulatorStream::Stats),
-                                        InstanceMethod("close", &SimulatorStream::Close),
+                                        InstanceMethod("requestKeyframe", &VideoStream::RequestKeyframe),
+                                        InstanceMethod("setBitrate", &VideoStream::SetBitrate),
+                                        InstanceMethod("stats", &VideoStream::Stats),
+                                        InstanceMethod("close", &VideoStream::Close),
                                     });
-    constructor = Napi::Persistent(fn);
-    constructor.SuppressDestruct();
-    exports.Set("SimulatorStream", fn);
+    exports.Set("VideoStream", fn);
   }
 
-  // new SimulatorStream(options, onFrame, onEvent)
-  SimulatorStream(const Napi::CallbackInfo &info) : Napi::ObjectWrap<SimulatorStream>(info) {
+  // new VideoStream(options, onFrame, onEvent); options.kind is 'simulator' (udid, developerDir) or
+  // 'display' (width, height).
+  VideoStream(const Napi::CallbackInfo &info) : Napi::ObjectWrap<VideoStream>(info) {
     Napi::Env env = info.Env();
     if (info.Length() < 3 || !info[0].IsObject() || !info[1].IsFunction() || !info[2].IsFunction()) {
-      Napi::TypeError::New(env, "SimulatorStream(options, onFrame, onEvent)").ThrowAsJavaScriptException();
+      Napi::TypeError::New(env, "VideoStream(options, onFrame, onEvent)").ThrowAsJavaScriptException();
       return;
     }
     Napi::Object options = info[0].As<Napi::Object>();
-    std::string udid = GetString(options, "udid");
-    std::string developerDir = GetString(options, "developerDir", "/Applications/Xcode.app/Contents/Developer");
     EncoderConfig config;
     config.codec = GetString(options, "codec", "h264") == "hevc" ? Codec::HEVC : Codec::H264;
     config.lowLatency = GetBool(options, "lowLatency", true);
@@ -83,10 +81,22 @@ class SimulatorStream : public Napi::ObjectWrap<SimulatorStream> {
     config.expectedFrameRate = (int)GetNumber(options, "frameRate", 60);
 
     std::string error;
-    source_.reset(SimulatorSource::Open(udid, developerDir, &error));
-    if (!source_) {
-      Napi::Error::New(env, error).ThrowAsJavaScriptException();
-      return;
+    if (GetString(options, "kind") == "display") {
+      int width = (int)GetNumber(options, "width", 0);
+      int height = (int)GetNumber(options, "height", 0);
+      if (width < 2 || height < 2) {
+        Napi::TypeError::New(env, "display streams need a width and height").ThrowAsJavaScriptException();
+        return;
+      }
+      source_ = std::make_unique<DisplaySource>(width, height);
+    } else {
+      source_.reset(SimulatorSource::Open(GetString(options, "udid"),
+                                          GetString(options, "developerDir", "/Applications/Xcode.app/Contents/Developer"),
+                                          &error));
+      if (!source_) {
+        Napi::Error::New(env, error).ThrowAsJavaScriptException();
+        return;
+      }
     }
 
     frameTsfn_ = Napi::ThreadSafeFunction::New(env, info[1].As<Napi::Function>(), "lobestream-frames",
@@ -105,7 +115,7 @@ class SimulatorStream : public Napi::ObjectWrap<SimulatorStream> {
     }
   }
 
-  ~SimulatorStream() override { Shutdown(); }
+  ~VideoStream() override { Shutdown(); }
 
  private:
   void DeliverFrame(EncodedFrame &&frame) {
@@ -175,15 +185,13 @@ class SimulatorStream : public Napi::ObjectWrap<SimulatorStream> {
     return info.Env().Undefined();
   }
 
-  std::unique_ptr<SimulatorSource> source_;
+  std::unique_ptr<FrameSource> source_;
   std::unique_ptr<VideoEncoder> encoder_;
   Napi::ThreadSafeFunction frameTsfn_;
   Napi::ThreadSafeFunction eventTsfn_;
   std::atomic<uint64_t> droppedQueue_{0};
   bool closed_ = false;
 };
-
-Napi::FunctionReference SimulatorStream::constructor;
 
 KeyState ParseKeyState(const Napi::Value &value) {
   return value.IsString() && value.As<Napi::String>().Utf8Value() == "up" ? KeyState::Up : KeyState::Down;
@@ -274,11 +282,93 @@ class SimulatorInput : public Napi::ObjectWrap<SimulatorInput> {
   bool closed_ = false;
 };
 
+// new DisplayInput(); every method runs on the JS thread.
+class DisplayInputWrap : public Napi::ObjectWrap<DisplayInputWrap> {
+ public:
+  static void Init(Napi::Env env, Napi::Object exports) {
+    Napi::Function fn = DefineClass(env, "DisplayInput",
+                                    {
+                                        InstanceMethod("move", &DisplayInputWrap::Move),
+                                        InstanceMethod("button", &DisplayInputWrap::Button),
+                                        InstanceMethod("wheel", &DisplayInputWrap::Wheel),
+                                        InstanceMethod("key", &DisplayInputWrap::Key),
+                                        InstanceMethod("close", &DisplayInputWrap::Close),
+                                    });
+    exports.Set("DisplayInput", fn);
+  }
+
+  DisplayInputWrap(const Napi::CallbackInfo &info) : Napi::ObjectWrap<DisplayInputWrap>(info) {}
+
+ private:
+  static double Arg(const Napi::CallbackInfo &info, size_t index) {
+    return info.Length() > index && info[index].IsNumber() ? info[index].As<Napi::Number>().DoubleValue() : 0;
+  }
+
+  // move(x, y)
+  Napi::Value Move(const Napi::CallbackInfo &info) {
+    input_.MouseMove(Arg(info, 0), Arg(info, 1));
+    return info.Env().Undefined();
+  }
+
+  // button('left'|'right'|'middle', 'down'|'up', x, y)
+  Napi::Value Button(const Napi::CallbackInfo &info) {
+    if (info.Length() < 4 || !info[0].IsString()) return info.Env().Undefined();
+    std::string name = info[0].As<Napi::String>().Utf8Value();
+    MouseButton button = name == "right" ? MouseButton::Right : name == "middle" ? MouseButton::Middle : MouseButton::Left;
+    input_.MouseButtonEvent(button, ParseKeyState(info[1]) == KeyState::Down, Arg(info, 2), Arg(info, 3));
+    return info.Env().Undefined();
+  }
+
+  // wheel(dx, dy, x, y)
+  Napi::Value Wheel(const Napi::CallbackInfo &info) {
+    input_.Wheel(Arg(info, 0), Arg(info, 1), Arg(info, 2), Arg(info, 3));
+    return info.Env().Undefined();
+  }
+
+  // key(macKeyCode, 'down'|'up')
+  Napi::Value Key(const Napi::CallbackInfo &info) {
+    if (info.Length() < 2 || !info[0].IsNumber()) return info.Env().Undefined();
+    input_.Key((uint16_t)info[0].As<Napi::Number>().Uint32Value(), ParseKeyState(info[1]) == KeyState::Down);
+    return info.Env().Undefined();
+  }
+
+  Napi::Value Close(const Napi::CallbackInfo &info) {
+    input_.Close();
+    return info.Env().Undefined();
+  }
+
+  DisplayInput input_;
+};
+
+// mainDisplay(): { x, y, width, height } in points and { pixelWidth, pixelHeight }.
+Napi::Value MainDisplay(const Napi::CallbackInfo &info) {
+  DisplayInfo display = MainDisplayInfo();
+  Napi::Object out = Napi::Object::New(info.Env());
+  out.Set("x", display.x);
+  out.Set("y", display.y);
+  out.Set("width", display.width);
+  out.Set("height", display.height);
+  out.Set("pixelWidth", display.pixelWidth);
+  out.Set("pixelHeight", display.pixelHeight);
+  return out;
+}
+
+// displayPermissions(): what this process holds, checked without prompting.
+Napi::Value DisplayPermissions(const Napi::CallbackInfo &info) {
+  Napi::Object out = Napi::Object::New(info.Env());
+  out.Set("accessibility", DisplayInput::HasAccessibilityAccess());
+  out.Set("screenRecording", HasScreenRecordingAccess());
+  return out;
+}
+
 }  // namespace
 
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
-  SimulatorStream::Init(env, exports);
+  VideoStream::Init(env, exports);
   SimulatorInput::Init(env, exports);
+  DisplayInputWrap::Init(env, exports);
+  exports.Set("mainDisplay", Napi::Function::New(env, MainDisplay));
+  exports.Set("displayPermissions", Napi::Function::New(env, DisplayPermissions));
   return exports;
 }
 

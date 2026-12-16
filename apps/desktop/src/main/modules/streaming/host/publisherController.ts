@@ -1,24 +1,33 @@
 import { performance } from 'node:perf_hooks';
 
 import {
+  displayPermissions,
+  type EncodedVideoFrame,
+  mainDisplay,
+  openDisplayInput,
+  openDisplayStream,
   openSimulatorInput,
   openSimulatorStream,
-  type SimulatorInput,
-  type SimulatorStream,
+  type VideoStream,
+  type VideoStreamEvent,
 } from '@lobechat/electron-mac-stream';
 
-import type { ControlMessage, StreamSource } from '~common/streaming/protocol';
+import type { ControlMessage, InputMessage, StreamSource } from '~common/streaming/protocol';
 
 import { AimdController } from '../congestion/aimd';
+import { fitDisplaySize, openPrivacySettings } from '../sources/display';
 import { bootSimulator, listSimulators } from '../sources/simulators';
-import { type ActiveSource, SourceManager } from '../sources/sourceManager';
+import { type ActiveSource, SourceError, SourceManager } from '../sources/sourceManager';
 import type { IceServerInput } from '../transport/iceServers';
 import { PublisherSession } from '../transport/publisherSession';
 import type { SignalingChannel } from '../transport/signaling';
+import { applyDisplayInput } from './displayInputBridge';
 import { applySimulatorInput } from './simulatorInputBridge';
 
-const SIMULATOR_BITRATE = { initial: 8_000_000, max: 12_000_000, min: 1_000_000 };
-const DISPLAY_UNAVAILABLE = 'Streaming the main display is not available yet.';
+const BITRATE = {
+  display: { initial: 12_000_000, max: 25_000_000, min: 1_000_000 },
+  simulator: { initial: 8_000_000, max: 12_000_000, min: 1_000_000 },
+};
 
 export interface PublisherCounters {
   captured: number;
@@ -28,8 +37,8 @@ export interface PublisherCounters {
 
 /**
  * The publishing end's application logic on top of the transport: answers the viewer's hello with
- * the sources it can stream, opens the selected Simulator (capture, encoding, input) through the
- * source manager, feeds receiver reports into rate control and keyframe requests into the encoder.
+ * the sources it can stream, opens the selected one (capture, encoding, input) through the source
+ * manager, feeds receiver reports into rate control and keyframe requests into the encoder.
  */
 export class PublisherController {
   readonly counters: PublisherCounters = { captured: 0, keyframeRequests: 0, sent: 0 };
@@ -37,10 +46,10 @@ export class PublisherController {
 
   private readonly session: PublisherSession;
   private readonly sources: SourceManager;
-  private readonly aimd = new AimdController(SIMULATOR_BITRATE);
-  private decoders = { h264: true, hevc: false };
-  private stream?: SimulatorStream;
-  private input?: SimulatorInput;
+  private aimd = new AimdController(BITRATE.simulator);
+  private hello?: Extract<ControlMessage, { type: 'hello' }>;
+  private stream?: VideoStream;
+  private applyInput?: (message: InputMessage) => void;
 
   constructor(
     private readonly options: {
@@ -53,7 +62,7 @@ export class PublisherController {
     this.session = new PublisherSession({
       iceServers: options.iceServers,
       onControl: (message) => this.onControl(message),
-      onInput: (message) => this.input && applySimulatorInput(this.input, message),
+      onInput: (message) => this.applyInput?.(message),
       onKeyframeRequest: () => {
         this.counters.keyframeRequests++;
         this.stream?.requestKeyframe();
@@ -64,7 +73,7 @@ export class PublisherController {
     });
     this.sources = new SourceManager({
       boot: bootSimulator,
-      display: () => ({ available: false, reason: DISPLAY_UNAVAILABLE }),
+      display: () => ({ available: true }),
       listSimulators,
       open: (source) => this.open(source),
       sendControl: (message) => this.session.sendControl(message),
@@ -87,11 +96,15 @@ export class PublisherController {
 
   private onControl(message: ControlMessage) {
     if (message.type === 'hello') {
-      this.decoders = message.decoders;
+      this.hello = message;
       void this.sources.sendSources();
     } else if (message.type === 'select') {
       void this.sources.select(message.source);
     }
+  }
+
+  private sendError(code: string, message: string) {
+    this.session.sendControl({ code, message, type: 'error' });
   }
 
   /**
@@ -99,61 +112,113 @@ export class PublisherController {
    * sets and an IDR, and the first frame's `selected` tells the viewer to reconfigure its decoder.
    */
   private open(source: StreamSource): ActiveSource {
-    if (source.kind === 'display') throw new Error(DISPLAY_UNAVAILABLE);
-    const codec = this.decoders.hevc ? 'hevc' : 'h264';
+    const codec = this.hello?.decoders.hevc ? 'hevc' : 'h264';
     this.session.useCodec(codec === 'hevc' ? 'h265' : 'h264');
+    this.aimd = new AimdController(BITRATE[source.kind]);
     let size: { height: number; width: number } | undefined;
+    const handlers = {
+      onEvent: (event: VideoStreamEvent) => {
+        if (event.type === 'stopped') this.sendError('source_stopped', event.message);
+      },
+      onFrame: (frame: EncodedVideoFrame) => {
+        this.counters.captured++;
+        this.encodeLatencies.push((frame.encodedUs - frame.captureUs) / 1000);
+        if (size?.width !== frame.width || size.height !== frame.height) {
+          size = { height: frame.height, width: frame.width };
+          this.session.sendControl({ codec, ...size, source, type: 'selected' });
+        }
+        if (this.session.sendVideo(frame)) this.counters.sent++;
+      },
+    };
 
+    const opened =
+      source.kind === 'display'
+        ? this.openDisplay(codec, handlers)
+        : this.openSimulator(source.udid, codec, handlers);
+    this.stream = opened.stream;
+    this.applyInput = opened.applyInput;
+    return {
+      close: () => {
+        opened.stream.close();
+        opened.closeInput();
+        if (this.stream === opened.stream) {
+          this.stream = undefined;
+          this.applyInput = undefined;
+        }
+      },
+    };
+  }
+
+  private openSimulator(
+    udid: string,
+    codec: 'h264' | 'hevc',
+    handlers: Parameters<typeof openSimulatorStream>[1],
+  ) {
     const input = openSimulatorInput(
-      { developerDir: this.options.developerDir, udid: source.udid },
+      { developerDir: this.options.developerDir, udid },
       {
         onEvent: (event) => {
-          if (event.type === 'hid-error') {
-            this.session.sendControl({
-              code: 'input_unavailable',
-              message: event.message,
-              type: 'error',
-            });
-          }
+          if (event.type === 'hid-error') this.sendError('input_unavailable', event.message);
         },
       },
     );
-    let stream: SimulatorStream;
     try {
-      stream = openSimulatorStream(
+      const stream = openSimulatorStream(
         {
           bitrate: this.aimd.current,
           codec,
           developerDir: this.options.developerDir,
           lowLatency: true,
-          udid: source.udid,
+          udid,
         },
-        {
-          onFrame: (frame) => {
-            this.counters.captured++;
-            this.encodeLatencies.push((frame.encodedUs - frame.captureUs) / 1000);
-            if (size?.width !== frame.width || size.height !== frame.height) {
-              size = { height: frame.height, width: frame.width };
-              this.session.sendControl({ codec, ...size, source, type: 'selected' });
-            }
-            if (this.session.sendVideo(frame)) this.counters.sent++;
-          },
-        },
+        handlers,
       );
+      return {
+        applyInput: (message: InputMessage) => applySimulatorInput(input, message),
+        closeInput: () => input.close(),
+        stream,
+      };
     } catch (error) {
       input.close();
       throw error;
     }
+  }
 
-    this.input = input;
-    this.stream = stream;
-    return {
-      close: () => {
-        stream.close();
-        input.close();
-        if (this.stream === stream) this.stream = undefined;
-        if (this.input === input) this.input = undefined;
+  /**
+   * Missing Screen Recording fails the selection; missing Accessibility leaves it view-only. Either
+   * way the matching System Settings pane opens on this Mac for whoever sits at it.
+   */
+  private openDisplay(codec: 'h264' | 'hevc', handlers: Parameters<typeof openDisplayStream>[1]) {
+    const permissions = displayPermissions();
+    if (!permissions.screenRecording) {
+      openPrivacySettings('ScreenCapture');
+      throw new SourceError(
+        'screen_recording_denied',
+        'LobeHub is not allowed to record the screen of the streamed Mac. Allow it under Privacy & Security → Screen Recording there.',
+      );
+    }
+    const stream = openDisplayStream(
+      {
+        bitrate: this.aimd.current,
+        codec,
+        frameRate: 60,
+        ...fitDisplaySize(mainDisplay(), this.hello?.viewport),
       },
+      handlers,
+    );
+    if (!permissions.accessibility) {
+      openPrivacySettings('Accessibility');
+      this.sendError(
+        'input_unavailable',
+        'View only: LobeHub is not allowed to control the streamed Mac. Allow it under Privacy & Security → Accessibility there.',
+      );
+      return { applyInput: undefined, closeInput: () => {}, stream };
+    }
+    const input = openDisplayInput();
+    return {
+      applyInput: (message: InputMessage) => applyDisplayInput(input, message),
+      closeInput: () => input.close(),
+      stream,
     };
   }
 }

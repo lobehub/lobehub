@@ -30,6 +30,13 @@ const controlSchema = z.discriminatedUnion('type', [
     type: z.literal('hello'),
     unattendedCredential: z.string().max(128).optional(),
     viewerName: z.string().max(200),
+    /** The viewer's screen in pixels: the main display is never captured larger than this. */
+    viewport: z
+      .object({
+        height: z.number().int().positive().max(16_384),
+        width: z.number().int().positive().max(16_384),
+      })
+      .optional(),
   }),
   z.object({ source: streamSourceSchema, type: z.literal('select') }),
   z.object({ enabled: z.boolean(), type: z.literal('audio') }),

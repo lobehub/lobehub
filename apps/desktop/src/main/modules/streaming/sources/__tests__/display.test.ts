@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+
+import { fitDisplaySize } from '../display';
+
+const SIX_K = { pixelHeight: 3240, pixelWidth: 5760 };
+
+describe('fitDisplaySize', () => {
+  it('caps a large display at 3840×2160', () => {
+    expect(fitDisplaySize(SIX_K)).toEqual({ height: 2160, width: 3840 });
+  });
+
+  it('fits into a smaller viewer screen, keeping the aspect ratio', () => {
+    expect(fitDisplaySize(SIX_K, { height: 1600, width: 2560 })).toEqual({
+      height: 1440,
+      width: 2560,
+    });
+    // A portrait viewer is bound by its width.
+    expect(fitDisplaySize(SIX_K, { height: 2556, width: 1179 })).toEqual({
+      height: 662,
+      width: 1178,
+    });
+  });
+
+  it('never scales a display above its native pixels', () => {
+    expect(
+      fitDisplaySize({ pixelHeight: 1080, pixelWidth: 1920 }, { height: 2160, width: 3840 }),
+    ).toEqual({
+      height: 1080,
+      width: 1920,
+    });
+  });
+
+  it('keeps both sides even', () => {
+    const size = fitDisplaySize({ pixelHeight: 1117, pixelWidth: 1727 });
+    expect(size.width % 2).toBe(0);
+    expect(size.height % 2).toBe(0);
+  });
+});

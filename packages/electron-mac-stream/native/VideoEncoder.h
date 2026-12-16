@@ -35,6 +35,8 @@ struct EncodedFrame {
 using FrameSink = std::function<void(EncodedFrame &&)>;
 
 double NowUs();
+// mach_absolute_time ticks (as ScreenCaptureKit's display time) on the NowUs() clock.
+double MachTicksToUs(uint64_t ticks);
 
 // Wraps one VTCompressionSession. Encode() is called from a single producer queue; output arrives
 // on a VideoToolbox thread and is handed to the sink. At most kMaxInFlight frames are submitted at

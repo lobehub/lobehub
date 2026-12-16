@@ -9,9 +9,17 @@ window or a permission prompt.
 CoreSimulator is a private framework; the selectors used here match Xcode 27. When they are missing,
 `openSimulatorStream` throws and the Simulator source is reported as unavailable.
 
-Smoke test (boots and deletes a throwaway Simulator):
+The Mac's main display is captured with ScreenCaptureKit (`openDisplayStream`, cursor included,
+idle frames skipped, encoded with normal rate control capped by DataRateLimits) and driven with
+CGEvent mouse and keyboard input (`openDisplayInput`, macOS virtual key codes). These need the
+Screen Recording and Accessibility permissions, which `displayPermissions()` reports without
+prompting.
+
+Smoke tests (the Simulator ones boot and delete a throwaway Simulator):
 
 ```bash
 node scripts/smoke-sim.mjs --boot-temp --seconds 20
 node scripts/smoke-hid.mjs --boot-temp
+# --input circles the cursor 30 points for 3 s and puts it back; no clicks or keys
+node scripts/smoke-display.mjs [--input]
 ```

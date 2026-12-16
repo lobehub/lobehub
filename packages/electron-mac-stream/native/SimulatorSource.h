@@ -1,10 +1,8 @@
 #pragma once
 
-#import <CoreVideo/CoreVideo.h>
-#import <Foundation/Foundation.h>
-
-#include <functional>
 #include <string>
+
+#import "FrameSource.h"
 
 namespace lobestream {
 
@@ -12,22 +10,17 @@ namespace lobestream {
 // CoreSimulator API, Xcode 27 layout): no Simulator.app window, no ScreenCaptureKit, no TCC
 // permission. Frames are IOSurface-backed CVPixelBuffers (zero copy) handed to the frame handler on
 // a dedicated user-interactive queue, once per rendered frame that changed pixels.
-class SimulatorSource {
+class SimulatorSource : public FrameSource {
  public:
-  using FrameHandler = std::function<void(CVPixelBufferRef pixelBuffer, double captureUs)>;
-  using EventHandler = std::function<void(NSDictionary *event)>;
-
   // Returns nullptr and fills `error` when the device or its display cannot be found.
   static SimulatorSource *Open(const std::string &udid, const std::string &developerDir, std::string *error);
-  ~SimulatorSource();
+  ~SimulatorSource() override;
 
   // Registers the CoreSimulator callbacks. Returns false and fills `error` when registration raises.
-  bool Start(FrameHandler onFrame, EventHandler onEvent, std::string *error);
-  // Hands the current framebuffer to the frame handler again even though no new frame was rendered:
-  // a keyframe request on a still screen has no other frame to become the keyframe.
-  void Refresh();
+  bool Start(FrameHandler onFrame, EventHandler onEvent, std::string *error) override;
+  void Refresh() override;
   // Unregisters callbacks and waits until no handler is running; safe to call twice.
-  void Stop();
+  void Stop() override;
 
   id device() const { return device_; }
 

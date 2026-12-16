@@ -2,6 +2,16 @@ import type { ControlMessage, StreamSource } from '~common/streaming/protocol';
 
 import type { SimulatorEntry } from './simulators';
 
+/** A failure to open a source that the viewer should tell apart, e.g. a missing permission. */
+export class SourceError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 /** A source being captured; closing it stops capture, encoding and input for it. */
 export interface ActiveSource {
   close: () => void;
@@ -61,7 +71,8 @@ export class SourceManager {
     try {
       this.active = this.deps.open(source);
     } catch (error) {
-      this.sendError('source_unavailable', (error as Error).message);
+      const code = error instanceof SourceError ? error.code : 'source_unavailable';
+      this.sendError(code, (error as Error).message);
     }
   }
 

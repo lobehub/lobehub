@@ -1,17 +1,14 @@
 // Messages on the MessagePort between the stream host (utility process) and the viewer window.
-import type { ControlMessage, StreamSource } from './protocol';
+import type { ControlMessage, InputMessage, StreamSource } from './protocol';
 
 export const STREAM_VIEWER_PORT_CHANNEL = 'streamViewerPort';
 
 /** Viewer-side input, before the transport stamps a sequence number on it. */
-export type ViewerInput =
-  | { phase: 'down' | 'move' | 'up'; points: Array<{ x: number; y: number }>; t: 'touch' }
-  | { code: string; phase: 'down' | 'up'; t: 'key' }
-  | {
-      name: 'home' | 'lock' | 'siri' | 'volumeDown' | 'volumeUp';
-      phase: 'down' | 'up';
-      t: 'button';
-    };
+export type ViewerInput = InputMessage extends infer T
+  ? T extends unknown
+    ? Omit<T, 's'>
+    : never
+  : never;
 
 export type HostToViewerMessage =
   | {
@@ -53,7 +50,13 @@ export type HostToViewerMessage =
 
 export type ViewerToHostMessage =
   /** What this window can decode, forwarded to the publisher once the connection is up. */
-  | { decoders: { h264: boolean; hevc: boolean }; type: 'hello'; viewerName: string }
+  | {
+      decoders: { h264: boolean; hevc: boolean };
+      type: 'hello';
+      viewerName: string;
+      /** This window's screen in pixels, the largest picture worth sending. */
+      viewport: { height: number; width: number };
+    }
   | { source: StreamSource; type: 'select' }
   | { input: ViewerInput; type: 'input' }
   | { type: 'keyframe' }

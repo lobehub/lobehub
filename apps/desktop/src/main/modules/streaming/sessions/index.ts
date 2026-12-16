@@ -18,13 +18,13 @@ export const streamingSessions = new StreamingSessionManager({
 
 /**
  * What this machine can publish. Every Desktop can view; publishing needs macOS, and Simulators
- * need CoreSimulator (installed with Xcode). The main display joins once its source ships.
+ * need CoreSimulator (installed with Xcode).
  */
 export const streamingCapabilities = (): DeviceCapabilities => {
   const mac = process.platform === 'darwin';
   return {
     streaming: {
-      desktop: false,
+      desktop: mac,
       simulator: mac && existsSync('/Library/Developer/PrivateFrameworks/CoreSimulator.framework'),
     },
   };
