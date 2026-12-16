@@ -7,7 +7,6 @@ import WebSocket from 'ws';
 
 import { toDeviceGatewayWebSocketUrl } from './endpoint';
 import { DeviceTunnelHost } from './tunnel';
-import { createWebSocketProxyAgent } from './wsProxyAgent';
 import type {
   AgentRunAckMessage,
   AgentRunRequestMessage,
@@ -27,6 +26,7 @@ import type {
   ToolCallRequestMessage,
   ToolCallResponseMessage,
 } from './types';
+import { createWebSocketProxyAgent } from './wsProxyAgent';
 
 // ─── Constants ───
 
@@ -80,6 +80,8 @@ export interface GatewayClientOptions {
    * NOT participate in stale-connection dedupe (that's `connectionId`).
    */
   channel?: string;
+  /** Sent as `x-lobe-client-version` on the WebSocket upgrade, for version gating. */
+  clientVersion?: string;
   /**
    * Stable per-install random UUID identifying this connection. The gateway uses
    * it as the stale-connection dedupe key, so multiple channels on the same
@@ -113,6 +115,10 @@ export interface GatewayClientOptions {
    * `TUNNEL_DISABLED` ack instead of silence.
    */
   tunnel?: boolean;
+  /**
+   * Identify the product build on the WebSocket upgrade (`User-Agent`).
+   * Gateway-side version gating reads this or {@link clientVersion}.
+   */
   userAgent?: string;
   userId?: string;
   /**
@@ -165,6 +171,7 @@ export class GatewayClient extends EventEmitter {
   private platform: string;
   private token: string;
   private tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
+  private clientVersion?: string;
   private userAgent?: string;
   private userId?: string;
   private workspaceId?: string;
@@ -177,6 +184,7 @@ export class GatewayClient extends EventEmitter {
     super();
     this.token = options.token;
     this.tokenType = options.tokenType;
+    this.clientVersion = options.clientVersion;
     this.userAgent = options.userAgent;
     this.gatewayUrl = options.gatewayUrl || DEFAULT_GATEWAY_URL;
     this.deviceId = options.deviceId || randomUUID();
@@ -383,9 +391,13 @@ export class GatewayClient extends EventEmitter {
       // below is the belt to that suspenders: it also covers the phase `ws`
       // knows nothing about — an opened socket whose `auth_success` never lands.
       const proxyAgent = createWebSocketProxyAgent(wsUrl);
+      const headers: Record<string, string> = {
+        ...(this.userAgent ? { 'User-Agent': this.userAgent } : {}),
+        ...(this.clientVersion ? { 'x-lobe-client-version': this.clientVersion } : {}),
+      };
       const wsOptions = {
         handshakeTimeout: this.connectTimeoutMs,
-        ...(this.userAgent ? { headers: { 'User-Agent': this.userAgent } } : {}),
+        ...(Object.keys(headers).length > 0 ? { headers } : {}),
         ...(proxyAgent ? { agent: proxyAgent } : {}),
       };
       const ws = new WebSocket(wsUrl, wsOptions);
@@ -422,6 +434,10 @@ export class GatewayClient extends EventEmitter {
 
     if (this.channel) {
       params.set('channel', this.channel);
+    }
+
+    if (this.clientVersion) {
+      params.set('clientVersion', this.clientVersion);
     }
 
     // Workspace device: route to the `workspace:<id>` principal. Otherwise the
@@ -463,6 +479,7 @@ export class GatewayClient extends EventEmitter {
 
     // Send token as first message instead of in URL
     this.sendMessage({
+      ...(this.clientVersion ? { clientVersion: this.clientVersion } : {}),
       serverUrl: this.serverUrl,
       token: this.token,
       tokenType: this.tokenType,

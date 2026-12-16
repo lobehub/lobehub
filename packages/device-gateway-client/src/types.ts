@@ -77,6 +77,7 @@ export interface DeviceSystemInfo {
 
 // Client → Server
 export interface AuthMessage {
+  clientVersion?: string;
   serverUrl?: string;
   token: string;
   tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
