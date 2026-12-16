@@ -1,21 +1,45 @@
 import type { Context } from 'hono';
 import { z } from 'zod';
 
-import { exchangeManagedDeviceToken, managedDeviceProvider } from '@/business/server/managedDevice';
+import {
+  exchangeManagedDeviceToken,
+  managedDeviceProvider,
+  type ManagedDeviceReportedInfo,
+} from '@/business/server/managedDevice';
 
 const requestSchema = z.object({
+  architecture: z.string().trim().min(1).max(20).optional(),
   // Same bound as `devices.device_id`.
   deviceId: z.string().trim().min(1).max(64),
+  hostname: z.string().trim().min(1).max(255).optional(),
+  metadata: z
+    .record(z.string().max(64), z.string().max(200))
+    .refine((m) => Object.keys(m).length <= 20, 'metadata supports at most 20 keys')
+    .optional(),
+  platform: z.string().trim().min(1).max(20).optional(),
   secret: z.string().min(1).max(1024),
 });
 
 export const NO_STORE = { 'Cache-Control': 'no-store' };
 
+const extractDeviceInfo = (
+  data: z.infer<typeof requestSchema>,
+): ManagedDeviceReportedInfo | undefined => {
+  const info: ManagedDeviceReportedInfo = {
+    ...(data.architecture && { architecture: data.architecture }),
+    ...(data.hostname && { hostname: data.hostname }),
+    ...(data.metadata && Object.keys(data.metadata).length > 0 && { metadata: data.metadata }),
+    ...(data.platform && { platform: data.platform }),
+  };
+  return Object.keys(info).length > 0 ? info : undefined;
+};
+
 /**
  * POST /api/device/managed/token — a managed cloud device trades its device id
- * and secret for a short-lived device-gateway token.
+ * and secret for a short-lived device-gateway token, optionally reporting its
+ * machine identity fields (`architecture`, `hostname`, `platform`, `metadata`).
  *
- * Body `{ deviceId, secret }` → 200 `{ token, expiresAt }`; 400 on a malformed
+ * Body `{ deviceId, secret, ... }` → 200 `{ token, expiresAt }`; 400 on a malformed
  * body; 401 when the credentials do not match; 404 when this deployment does
  * not offer managed devices.
  */
@@ -31,7 +55,12 @@ export async function managedDeviceToken(c: Context): Promise<Response> {
   }
 
   try {
-    const result = await exchangeManagedDeviceToken(parsed.data);
+    const deviceInfo = extractDeviceInfo(parsed.data);
+    const result = await exchangeManagedDeviceToken({
+      deviceId: parsed.data.deviceId,
+      ...(deviceInfo && { deviceInfo }),
+      secret: parsed.data.secret,
+    });
 
     switch (result.status) {
       case 'issued': {

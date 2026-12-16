@@ -96,6 +96,16 @@ describe('GatewayClient handshake', () => {
     c.disconnect();
   });
 
+  it('reports process.arch in the handshake by default and honors an override', () => {
+    client.connect();
+    expect(new URL((client as any).ws.url).searchParams.get('architecture')).toBe(process.arch);
+
+    const c = new GatewayClient({ architecture: 'arm64', autoReconnect: false, token: 'tok' });
+    c.connect();
+    expect(new URL((c as any).ws.url).searchParams.get('architecture')).toBe('arm64');
+    c.disconnect();
+  });
+
   it('should default connectionId to a generated UUID when omitted', () => {
     const c = new GatewayClient({ autoReconnect: false, token: 'tok' });
     c.connect();

@@ -7,7 +7,6 @@ import WebSocket from 'ws';
 
 import { toDeviceGatewayWebSocketUrl } from './endpoint';
 import { DeviceTunnelHost } from './tunnel';
-import { createWebSocketProxyAgent } from './wsProxyAgent';
 import type {
   AgentRunAckMessage,
   AgentRunRequestMessage,
@@ -27,6 +26,7 @@ import type {
   ToolCallRequestMessage,
   ToolCallResponseMessage,
 } from './types';
+import { createWebSocketProxyAgent } from './wsProxyAgent';
 
 // ─── Constants ───
 
@@ -72,6 +72,8 @@ const noopLogger: GatewayClientLogger = {
 };
 
 export interface GatewayClientOptions {
+  /** CPU architecture reported in the handshake. Defaults to `process.arch`. */
+  architecture?: string;
   /** Auto-reconnect on disconnection (default: true) */
   autoReconnect?: boolean;
   /**
@@ -162,6 +164,7 @@ export class GatewayClient extends EventEmitter {
   }
 
   private gatewayUrl: string;
+  private architecture: string;
   private platform: string;
   private token: string;
   private tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -182,6 +185,7 @@ export class GatewayClient extends EventEmitter {
     this.deviceId = options.deviceId || randomUUID();
     this.connectionId = options.connectionId || randomUUID();
     this.channel = options.channel;
+    this.architecture = options.architecture || process.arch;
     this.platform = options.platform || process.platform;
     this.serverUrl = options.serverUrl;
     this.userId = options.userId;
@@ -414,6 +418,7 @@ export class GatewayClient extends EventEmitter {
     // a trailing slash in a hand-entered address.
     const url = toDeviceGatewayWebSocketUrl(this.gatewayUrl);
     const params = new URLSearchParams({
+      architecture: this.architecture,
       connectionId: this.connectionId,
       deviceId: this.deviceId,
       hostname: os.hostname(),

@@ -25,6 +25,8 @@ export interface HealthUsage {
  */
 export interface LatestUsage extends HealthUsage {
   diskPercent: number | null;
+  /** Raw 1-minute load average for display alongside the core-relative meter. */
+  load1: number | null;
 }
 
 export interface HealthSlot extends HealthUsage {
@@ -85,6 +87,7 @@ export const buildHealthTimeline = (series: DeviceMetricSeries): HealthTimeline 
           cpuPercent: newest.cpuPercent,
           // A series cached before devices reported the disk has no such field.
           diskPercent: newest.diskPercent ?? null,
+          load1: newest.load1,
           loadPercent: loadPercentOf(newest.load1, cpuCount),
           memoryPercent: newest.memoryPercent,
         }

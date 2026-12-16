@@ -321,8 +321,10 @@ export const registryRouter = router({
     ): DeviceListItem[] => {
       const registeredDeviceIds = new Set(rows.map((device) => device.deviceId));
       const channelsByDevice = new Map<string, DeviceChannel[]>();
+      const onlineByDevice = new Map<string, DeviceAttachment>();
       for (const conn of filterAuthorizedDevicePresence(registeredDeviceIds, onlineList, scope)) {
         channelsByDevice.set(conn.deviceId, toChannels(conn));
+        onlineByDevice.set(conn.deviceId, conn);
       }
 
       const seen = new Set<string>();
@@ -330,8 +332,9 @@ export const registryRouter = router({
         seen.add(d.deviceId);
         const channels = channelsByDevice.get(d.deviceId) ?? [];
         const live = channels[0];
+        const liveConn = onlineByDevice.get(d.deviceId);
         return {
-          architecture: d.architecture,
+          architecture: d.architecture ?? liveConn?.architecture ?? null,
           channels,
           defaultCwd: d.defaultCwd,
           deviceId: d.deviceId,
@@ -387,6 +390,7 @@ export const registryRouter = router({
       const ghosts = [...channelsByDevice.entries()]
         .filter(([deviceId]) => !seen.has(deviceId))
         .map(([deviceId, channels]): DeviceListItem => ({
+          architecture: onlineByDevice.get(deviceId)?.architecture ?? null,
           channels,
           defaultCwd: null,
           deviceId,

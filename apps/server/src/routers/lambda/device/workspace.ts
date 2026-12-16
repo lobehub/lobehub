@@ -261,9 +261,11 @@ export const workspaceRouter = router({
       let row;
       try {
         row = await model.registerWorkspaceDevice({
+          architecture: personal.architecture,
           deviceId: result.identity.deviceId,
           hostname: personal.hostname,
           identitySource: parseReportedIdentitySource(result.identity.identitySource),
+          metadata: personal.metadata,
           platform: personal.platform,
           sharedFromDeviceId: personal.deviceId,
           visibility: input.visibility,

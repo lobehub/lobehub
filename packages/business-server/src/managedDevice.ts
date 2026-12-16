@@ -82,9 +82,19 @@ export const managedDeviceProvider: ManagedDeviceProvider = {
   wake: async () => {},
 };
 
+/** Machine-reported identity fields optionally attached to a managed token exchange. */
+export interface ManagedDeviceReportedInfo {
+  architecture?: string;
+  hostname?: string;
+  metadata?: Record<string, string>;
+  platform?: string;
+}
+
 /** Credentials a managed device presents to get its device-gateway token. */
 export interface ManagedDeviceTokenRequest {
   deviceId: string;
+  /** Optional identity fields reported by `lh connect --managed`, merged once credentials verify. */
+  deviceInfo?: ManagedDeviceReportedInfo;
   secret: string;
 }
 

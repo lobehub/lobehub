@@ -1,5 +1,4 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 
 import type { DeviceMetricSample } from '@lobechat/types';
@@ -13,7 +12,8 @@ import {
 import type { CpuTimes, DiskUsage, MemoryUsage } from './systemSnapshot';
 import {
   cpuPercentBetween,
-  readCpuTimes,
+  readCpuCount,
+  readCpuSnapshot,
   readDiskUsage,
   readLoadAverage,
   readMemoryUsage,
@@ -35,7 +35,8 @@ export interface DeviceMetricsSamplerOptions {
   now?: () => number;
   /** Test seams for the machine readings. */
   readers?: {
-    cpuTimes?: () => CpuTimes;
+    cpuCount?: () => number | Promise<number>;
+    cpuTimes?: () => CpuTimes | Promise<CpuTimes>;
     disk?: () => Promise<DiskUsage | undefined>;
     loadAverage?: () => [number, number, number] | null;
     memory?: () => Promise<MemoryUsage>;
@@ -78,7 +79,7 @@ export class DeviceMetricsSampler {
     if (this.started) return;
     this.started = true;
     this.pending = [...(await this.loadBacklog()), ...this.pending];
-    this.lastCpu = (this.options.readers?.cpuTimes ?? readCpuTimes)();
+    this.lastCpu = await (this.options.readers?.cpuTimes ?? readCpuSnapshot)();
 
     const sampleEvery = this.options.sampleIntervalMs ?? DEVICE_METRIC_SAMPLE_INTERVAL_MS;
     const flushEvery = this.options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS;
@@ -118,17 +119,20 @@ export class DeviceMetricsSampler {
   /** Take one sample now. Exposed for the interval and for tests. */
   async sample(): Promise<void> {
     const readers = this.options.readers ?? {};
-    const cpu = (readers.cpuTimes ?? readCpuTimes)();
+    const cpu = await (readers.cpuTimes ?? readCpuSnapshot)();
     const cpuPercent = this.lastCpu ? cpuPercentBetween(this.lastCpu, cpu) : null;
     this.lastCpu = cpu;
 
     try {
-      const memory = await (readers.memory ?? readMemoryUsage)();
-      const disk = await (readers.disk ?? readDiskUsage)();
+      const [cpuCount, memory, disk] = await Promise.all([
+        (readers.cpuCount ?? readCpuCount)(),
+        (readers.memory ?? readMemoryUsage)(),
+        (readers.disk ?? readDiskUsage)(),
+      ]);
       const load = (readers.loadAverage ?? readLoadAverage)();
       this.pending.push({
         connected: this.options.isConnected(),
-        cpuCount: Math.max(1, os.cpus().length),
+        cpuCount: Math.max(1, cpuCount),
         cpuPercent,
         diskTotalBytes: disk?.totalBytes ?? null,
         diskUsedBytes: disk?.usedBytes ?? null,

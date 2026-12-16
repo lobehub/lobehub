@@ -90,6 +90,7 @@ describe('DeviceGateway', () => {
       const iso = new Date(connectedAt).toISOString();
       mockClient.queryDeviceList.mockResolvedValue([
         {
+          architecture: 'arm64',
           channels: [
             { channel: 'desktop', connectedAt, connectionId: 'conn-a' },
             { channel: 'cli', connectedAt, connectionId: 'conn-b' },
@@ -113,6 +114,7 @@ describe('DeviceGateway', () => {
 
       expect(result).toEqual([
         {
+          architecture: 'arm64',
           channels: [
             { channel: 'desktop', connectedAt: iso, connectionId: 'conn-a' },
             { channel: 'cli', connectedAt: iso, connectionId: 'conn-b' },

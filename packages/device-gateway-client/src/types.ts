@@ -26,6 +26,8 @@ export interface DeviceConnection {
  * (e.g. desktop app + `lh connect` both connected).
  */
 export interface GatewayDevice {
+  /** CPU architecture reported in the WS handshake (`process.arch`), when provided. */
+  architecture?: string;
   channels: DeviceConnection[];
   /** Most recent channel's connect time. */
   connectedAt: number;

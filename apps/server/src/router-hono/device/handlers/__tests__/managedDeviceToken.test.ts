@@ -97,6 +97,34 @@ describe('POST /api/device/managed/token', () => {
     });
   });
 
+  it('forwards optional machine identity fields to the exchange', async () => {
+    makeAvailable();
+    mocks.exchange.mockResolvedValue({
+      expiresAt: '2030-01-01T00:00:00.000Z',
+      status: 'issued',
+      token: 'signed-token',
+    });
+
+    const response = await post({
+      ...credentials,
+      architecture: 'x64',
+      hostname: 'dev-1',
+      metadata: { cliVersion: '0.0.61', node: '22.0.0' },
+      platform: 'linux',
+    });
+
+    expect(response.status).toBe(200);
+    expect(mocks.exchange).toHaveBeenCalledWith({
+      ...credentials,
+      deviceInfo: {
+        architecture: 'x64',
+        hostname: 'dev-1',
+        metadata: { cliVersion: '0.0.61', node: '22.0.0' },
+        platform: 'linux',
+      },
+    });
+  });
+
   it('answers 401 when the credentials do not match', async () => {
     makeAvailable();
     mocks.exchange.mockResolvedValue({

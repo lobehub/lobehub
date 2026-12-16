@@ -188,6 +188,11 @@ const DeviceHoverPanel = ({ device }: DeviceHoverPanelProps) => {
                     label={t('devices.detail.loadUsage')}
                     thresholds={LOAD_THRESHOLDS}
                     value={usage.latest?.loadPercent}
+                    formattedValue={
+                      usage.latest?.load1 !== null && usage.latest?.load1 !== undefined
+                        ? usage.latest.load1.toFixed(2)
+                        : undefined
+                    }
                   />
                 )}
                 {usage.reportsDisk && (

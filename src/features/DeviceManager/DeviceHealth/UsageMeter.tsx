@@ -38,7 +38,7 @@ const styles = createStaticStyles(({ css }) => ({
   // of different lengths (and locales) never wrap and the bars stay aligned.
   group: css`
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr) 36px;
+    grid-template-columns: max-content minmax(0, 1fr) minmax(36px, max-content);
     gap: ${densityVars.spaceSm} ${densityVars.spaceBase};
     align-items: center;
   `,
@@ -89,6 +89,8 @@ export const UsageBar = ({ height = 12, thresholds, value }: UsageBarProps) => {
 };
 
 interface UsageMeterProps {
+  /** Override the formatted reading on the right (defaults to `formatPercent(value)`). */
+  formattedValue?: string;
   label: string;
   thresholds?: UsageThresholds;
   value: number | null | undefined;
@@ -132,7 +134,7 @@ export const UsageMeterSkeleton = () => (
  * the bar unlit and the value as an em dash, so a card keeps its height
  * whether or not the device has reported. Render inside {@link UsageMeterGroup}.
  */
-const UsageMeter = ({ label, thresholds, value }: UsageMeterProps) => {
+const UsageMeter = ({ formattedValue, label, thresholds, value }: UsageMeterProps) => {
   const level = usageLevel(value, thresholds);
 
   return (
@@ -143,10 +145,10 @@ const UsageMeter = ({ label, thresholds, value }: UsageMeterProps) => {
       <UsageBar thresholds={thresholds} value={value} />
       <Text
         fontSize={13}
-        style={{ color: usageTextColor(level), textAlign: 'end' }}
+        style={{ color: usageTextColor(level), textAlign: 'end', whiteSpace: 'nowrap' }}
         type={level ? undefined : 'secondary'}
       >
-        {formatPercent(value)}
+        {formattedValue ?? formatPercent(value)}
       </Text>
     </>
   );

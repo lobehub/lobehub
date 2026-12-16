@@ -182,7 +182,7 @@ describe('exchangeManagedDeviceToken', () => {
     return exchangeManagedDeviceToken(CONFIG);
   };
 
-  it('posts the device id and secret to the token route', async () => {
+  it('posts the device id, secret, and machine info to the token route', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(1000);
     const result = await call(
       Response.json({ expiresAt: '2030-01-01T00:00:00.000Z', token: 'tok' }),
@@ -191,10 +191,21 @@ describe('exchangeManagedDeviceToken', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       'https://app.example.com/api/device/managed/token',
       expect.objectContaining({
-        body: JSON.stringify({ deviceId: 'device-1', secret: 'top-secret' }),
         method: 'POST',
       }),
     );
+    const sent = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(sent).toMatchObject({
+      architecture: expect.any(String),
+      deviceId: 'device-1',
+      hostname: expect.any(String),
+      metadata: expect.objectContaining({
+        cliVersion: expect.any(String),
+        node: process.versions.node,
+      }),
+      platform: expect.any(String),
+      secret: 'top-secret',
+    });
     expect(result).toEqual({
       expiresAt: Date.parse('2030-01-01T00:00:00.000Z'),
       issuedAt: 1000,

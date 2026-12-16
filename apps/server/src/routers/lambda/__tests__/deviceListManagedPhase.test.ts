@@ -156,4 +156,24 @@ describe('device.listDevices managed device phases', () => {
       vi.useRealTimers();
     }
   });
+
+  it('falls back to live gateway architecture when the DB row has none', async () => {
+    mocks.queryPersonal.mockResolvedValue([row('managed', MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE)]);
+    mocks.listStates.mockResolvedValue({ managed: 'running' });
+    mocks.queryDeviceList.mockResolvedValue([
+      {
+        architecture: 'x64',
+        channels: [{ channel: 'cli', connectedAt: '2026-01-01T00:00:00.000Z', connectionId: 'c1' }],
+        deviceId: 'managed',
+        hostname: 'dev-managed',
+        lastSeen: '2026-01-01T00:00:00.000Z',
+        online: true,
+        platform: 'linux',
+      },
+    ]);
+
+    const devices = await personalCaller().listDevices();
+
+    expect(devices[0]?.architecture).toBe('x64');
+  });
 });

@@ -68,6 +68,7 @@ describe('buildHealthTimeline', () => {
     expect(timeline.latest).toEqual({
       cpuPercent: 90,
       diskPercent: 40,
+      load1: 12,
       loadPercent: 150,
       memoryPercent: 50,
     });

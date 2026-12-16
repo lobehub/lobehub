@@ -9,6 +9,8 @@ export interface DeviceChannel {
 export type DeviceScope = 'personal' | 'workspace';
 
 export interface DeviceAttachment {
+  /** CPU architecture reported in the live gateway handshake, when present. */
+  architecture?: string;
   /** Live connections backing this device; absent for offline devices. */
   channels?: DeviceChannel[];
   deviceId: string;

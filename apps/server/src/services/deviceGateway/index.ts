@@ -131,6 +131,7 @@ export class DeviceGateway {
         // live connections nested as `channels`. Map to the runtime shape; every
         // returned device has at least one channel, so it's online.
         return devices.map((d) => ({
+          ...(d.architecture && { architecture: d.architecture }),
           // `channels` may be absent if the gateway worker deploy lags behind the
           // server (separate Cloudflare deploy); tolerate the legacy flat shape.
           //

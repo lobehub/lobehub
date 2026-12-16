@@ -29,6 +29,7 @@ const setup = async (
       logger: { warn },
       now: () => now,
       readers: {
+        cpuCount: () => 6,
         // Each reading adds 100 units of CPU time, 25 of them busy.
         cpuTimes: () => ({ idle: (idle += 75), total: (total += 100) }),
         disk: overrides.disk ?? (async () => ({ totalBytes: 1000, usedBytes: 600 })),
@@ -53,6 +54,7 @@ describe('DeviceMetricsSampler', () => {
     expect(upload).toHaveBeenCalledWith([
       expect.objectContaining({
         connected: false,
+        cpuCount: 6,
         cpuPercent: 25,
         diskTotalBytes: 1000,
         diskUsedBytes: 600,
