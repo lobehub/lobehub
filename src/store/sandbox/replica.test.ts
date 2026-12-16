@@ -14,7 +14,7 @@ import { createElement, type PropsWithChildren, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { cacheScope, readReplicaStoredKeys } from '@/libs/replica';
+import { cacheScope, readReplicaStoredKeys, type ReplicaResource } from '@/libs/replica';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { environmentService } from '@/services/environment';
 import { sandboxStorageService } from '@/services/sandboxStorage';
@@ -124,8 +124,8 @@ describe('sandbox replicas', () => {
     sandboxInstanceDirectoryResource,
   ] as const;
 
-  const stored = async (
-    resource: (typeof resources)[number],
+  const stored = async <TData>(
+    resource: ReplicaResource<any, TData, any>,
     queryKey = SANDBOX_SCOPE_ENTRY as string,
   ) => (await resource.storage!.get({ queryKey, scope }))?.data;
 
@@ -466,7 +466,7 @@ describe('sandbox replicas', () => {
   it('drops the previous workspace’s entitlement on a scope switch', async () => {
     const getEntitlement = vi
       .spyOn(sandboxStorageService, 'getEntitlement')
-      .mockResolvedValue({ entitled: true, quotaBytes: 1024 });
+      .mockResolvedValue({ drives: [], entitled: true, quotaBytes: 1024 });
     const { rerender } = renderHook(() => sandboxActions.useFetchEntitlement(true), { wrapper });
     await waitFor(() => expect(sandboxSelectors.entitlement(state())?.entitled).toBe(true));
 

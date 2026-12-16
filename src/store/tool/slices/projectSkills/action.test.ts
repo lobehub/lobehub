@@ -54,7 +54,7 @@ const skill = (name: string): ProjectSkillItem => ({
 const scan = (...names: string[]): ListProjectSkillsResult => ({
   root: '/repo',
   skills: names.map(skill),
-  source: 'agents',
+  source: '.agents/skills',
 });
 
 /** Never-resolving scan: the first frame can only come from storage. */
