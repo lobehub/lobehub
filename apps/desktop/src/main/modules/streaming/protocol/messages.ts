@@ -1,0 +1,129 @@
+import { z } from 'zod';
+
+// Messages exchanged on the stream's DataChannels. Every message from the peer is untrusted input:
+// it is parsed here before anything acts on it, and a message that does not parse is ignored.
+
+export const STREAM_PROTOCOL_VERSION = 1;
+
+const unit = z.number().min(0).max(1);
+const point = z.object({ x: unit, y: unit });
+const pressPhase = z.enum(['down', 'up']);
+
+export const streamSourceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('display') }),
+  z.object({ kind: z.literal('simulator'), udid: z.string().min(1) }),
+]);
+export type StreamSource = z.infer<typeof streamSourceSchema>;
+
+const simulatorEntry = z.object({
+  name: z.string(),
+  runtime: z.string(),
+  state: z.enum(['booted', 'booting', 'shutdown']),
+  udid: z.string(),
+});
+
+const controlSchema = z.discriminatedUnion('type', [
+  // viewer → publisher
+  z.object({
+    decoders: z.object({ h264: z.boolean(), hevc: z.boolean() }),
+    protocol: z.number().int(),
+    type: z.literal('hello'),
+    unattendedCredential: z.string().max(128).optional(),
+    viewerName: z.string().max(200),
+  }),
+  z.object({ source: streamSourceSchema, type: z.literal('select') }),
+  z.object({ enabled: z.boolean(), type: z.literal('audio') }),
+  z.object({ type: z.literal('bye') }),
+  // publisher → viewer
+  z.object({
+    display: z.object({ available: z.boolean(), reason: z.string().optional() }),
+    simulators: z.array(simulatorEntry),
+    simulatorsUnavailableReason: z.string().optional(),
+    type: z.literal('sources'),
+  }),
+  z.object({
+    codec: z.enum(['h264', 'hevc']),
+    height: z.number().int().positive(),
+    source: streamSourceSchema,
+    type: z.literal('selected'),
+    width: z.number().int().positive(),
+  }),
+  z.object({ state: z.enum(['pending', 'granted', 'denied']), type: z.literal('consent') }),
+  z.object({
+    type: z.literal('boot-progress'),
+    udid: z.string(),
+    state: z.enum(['booting', 'booted', 'failed']),
+  }),
+  z.object({ credential: z.string().max(128), type: z.literal('unattended-credential') }),
+  z.object({ code: z.string(), message: z.string(), type: z.literal('error') }),
+]);
+export type ControlMessage = z.infer<typeof controlSchema>;
+
+const inputSchema = z.discriminatedUnion('t', [
+  // Touch phases go on the reliable channel except `move`, which may also come on the pointer channel.
+  z.object({
+    phase: z.enum(['down', 'move', 'up']),
+    points: z.array(point).min(1).max(2),
+    s: z.number().int(),
+    t: z.literal('touch'),
+  }),
+  z.object({
+    button: z.enum(['left', 'right', 'middle']),
+    phase: pressPhase,
+    s: z.number().int(),
+    t: z.literal('mouse'),
+    x: unit,
+    y: unit,
+  }),
+  z.object({ s: z.number().int(), t: z.literal('mouse-move'), x: unit, y: unit }),
+  z.object({
+    dx: z.number().finite(),
+    dy: z.number().finite(),
+    s: z.number().int(),
+    t: z.literal('wheel'),
+    x: unit,
+    y: unit,
+  }),
+  // KeyboardEvent.code: the physical key, mapped to the target's key codes by the publisher.
+  z.object({
+    code: z.string().max(32),
+    phase: pressPhase,
+    s: z.number().int(),
+    t: z.literal('key'),
+  }),
+  z.object({
+    name: z.enum(['home', 'lock', 'siri', 'volumeDown', 'volumeUp']),
+    phase: pressPhase,
+    s: z.number().int(),
+    t: z.literal('button'),
+  }),
+]);
+export type InputMessage = z.infer<typeof inputSchema>;
+
+const statsSchema = z.object({
+  /** Change in one-way delay over the interval; positive means queues are growing. */
+  delayGradientMs: z.number().finite(),
+  intervalMs: z.number().positive(),
+  lost: z.number().int().min(0),
+  receivedBytes: z.number().int().min(0),
+  receivedPackets: z.number().int().min(0),
+  t: z.literal('rx'),
+});
+export type StatsReport = z.infer<typeof statsSchema>;
+
+const parseWith =
+  <T>(schema: z.ZodType<T>) =>
+  (text: string): T | undefined => {
+    let value: unknown;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      return undefined;
+    }
+    const result = schema.safeParse(value);
+    return result.success ? result.data : undefined;
+  };
+
+export const parseControlMessage = parseWith(controlSchema);
+export const parseInputMessage = parseWith(inputSchema);
+export const parseStatsReport = parseWith(statsSchema);
