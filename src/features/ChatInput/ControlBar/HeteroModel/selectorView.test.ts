@@ -251,9 +251,12 @@ describe('current value surfaced on each dimension', () => {
     );
   });
 
-  it('collapses the trigger to one label when nothing is overridden', () => {
+  it('collapses the trigger to Default model when nothing is overridden', () => {
     expect(viewOf({ type: 'claude-code' }).triggerLabel).toEqual({
-      text: 'heteroAgent.modelSelector.defaultConfig',
+      text: 'heteroAgent.modelSelector.defaultModel',
+    });
+    expect(viewOf({ type: 'codex' }).triggerLabel).toEqual({
+      text: 'heteroAgent.modelSelector.defaultModel',
     });
   });
 
