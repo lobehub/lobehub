@@ -8,6 +8,7 @@ import {
   expertiseHits,
   expertiseLessons,
   expertiseRuns,
+  messagePlugins,
   messages,
   projects,
   topics,
@@ -24,7 +25,7 @@ import {
 import type { VerifyCheckDecisionDetail } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
-import { and, asc, desc, eq, isNull, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
 import pMap from 'p-map';
 import { z } from 'zod';
 
@@ -45,6 +46,7 @@ import { resolveModelReadableFrameUrl } from '@/server/services/verify/modelFram
 import { renderAnnotationRegion } from './annotationRegion';
 import type { ConsolidationResult } from './consolidation';
 import { ExpertiseConsolidationService } from './consolidation';
+import { analyzeCorrections, applyCorrectionGate, type CorrectionMessage } from './correction';
 import {
   countHistoricalTopics,
   type HistoricalTopicCursor,
@@ -87,6 +89,9 @@ const AnalysisSchema = z.object({
       observations: z
         .array(
           z.object({
+            // What the listed lesson already constrains that this observation exercises. Empty
+            // means "same topic, nothing more", which no longer counts as grounds to attach.
+            attachBasis: z.string().default(''),
             example: z.string(),
             existingLessonCode: z.string().nullable(),
             layer: z.string().nullable(),
@@ -203,6 +208,11 @@ interface ExpertiseRunDescriptor {
 
 /** An observation ready to persist, after whichever analysis produced it. */
 interface PersistableObservation {
+  /**
+   * The user correction this observation was read from. One correction yields at most one new
+   * standard: every further new observation from it joins that standard as an example instead.
+   */
+  correctionKey?: string;
   example: string;
   existingLessonCode: string | null;
   layer: string | null;
@@ -463,23 +473,51 @@ export class ExpertiseIngestionService {
     );
     const analysis = AnalysisSchema.parse(raw);
     // Read once for every observation; the self-review path hands over its own serialized
-    // context, so the topic's messages are looked up here rather than taken from it.
-    const quoted = analysis.domains.some((result) =>
-      result.observations.some((observation) => observation.quote.trim()),
-    )
-      ? await this.readTopicMessages(input.topicId, MAX_QUOTE_LOOKUP_MESSAGES)
-      : [];
+    // context, so the topic's messages are looked up here rather than taken from it. Read even
+    // when no observation quotes, because corrections and failed turns are found in them too.
+    const turns = await this.readTopicTurns(input.topicId);
+    const corrections = analyzeCorrections(turns);
+    const newestFirst = [...turns].reverse();
     let ingested = 0;
+    let incidentsLogged = false;
 
     for (const result of analysis.domains) {
       const domain = domains.find((item) => item.id === result.domainId);
       if (!domain || !result.matches) continue;
+      const gate = applyCorrectionGate(
+        result.observations.map(({ attachBasis, quote, ...observation }) => ({
+          ...observation,
+          // Attaching needs a stated basis; without one the observation is judged on its own
+          // title, which still lands on an identical rule but no longer on a merely nearby one.
+          existingLessonCode: attachBasis.trim() ? observation.existingLessonCode : null,
+          sourceMessageId: findQuotedMessage(newestFirst, quote),
+        })),
+        corrections,
+      );
+      if (gate.incidents.length > 0 && !incidentsLogged) {
+        incidentsLogged = true;
+        log(
+          'topic %s: %d correction(s) follow a failed provider/tool turn, not learned: %o',
+          input.topicId,
+          gate.incidents.length,
+          gate.incidents,
+        );
+      }
+      if (gate.overridden > 0 || gate.dropped > 0) {
+        log(
+          'topic %s domain %s: %d pass relabelled violation, %d dropped on failed turns',
+          input.topicId,
+          domain.id,
+          gate.overridden,
+          gate.dropped,
+        );
+      }
+      // Everything this domain saw rested on a failed turn: leave no run, so the platform's
+      // failure is neither a lesson nor a data point on the curve.
+      if (result.observations.length > 0 && gate.observations.length === 0) continue;
       await this.persistDomainRun({
         domain,
-        observations: result.observations.map((observation) => ({
-          ...observation,
-          sourceMessageId: findQuotedMessage(quoted, observation.quote),
-        })),
+        observations: gate.observations,
         run: {
           actorId: input.agentId,
           actorType: 'agent',
@@ -812,7 +850,14 @@ export class ExpertiseIngestionService {
     if (!topic) return [];
 
     return this.db.query.messages.findMany({
-      columns: { content: true, createdAt: true, id: true, role: true },
+      columns: {
+        content: true,
+        createdAt: true,
+        error: true,
+        id: true,
+        metadata: true,
+        role: true,
+      },
       limit,
       orderBy: [desc(messages.createdAt)],
       where: and(
@@ -826,6 +871,34 @@ export class ExpertiseIngestionService {
         notShareVisitorMessage(),
       ),
     });
+  };
+
+  /**
+   * The topic's main-thread messages oldest first, each marked when its turn failed at the
+   * provider or tool layer: an error on the message itself, a tool result reported unsuccessful,
+   * or an error on the tool call.
+   */
+  private readTopicTurns = async (topicId: string): Promise<CorrectionMessage[]> => {
+    const rows = [...(await this.readTopicMessages(topicId, MAX_QUOTE_LOOKUP_MESSAGES))].reverse();
+    const toolIds = rows.filter((row) => row.role === 'tool').map((row) => row.id);
+    const failedTools =
+      toolIds.length > 0
+        ? await this.db
+            .select({ id: messagePlugins.id })
+            .from(messagePlugins)
+            .where(and(inArray(messagePlugins.id, toolIds), isNotNull(messagePlugins.error)))
+        : [];
+    const failedToolIds = new Set(failedTools.map((row) => row.id));
+
+    return rows.map((row) => ({
+      content: row.content,
+      failed:
+        Boolean(row.error) ||
+        (row.metadata as { toolResultSuccess?: boolean } | null)?.toolResultSuccess === false ||
+        failedToolIds.has(row.id),
+      id: row.id,
+      role: row.role,
+    }));
   };
 
   private persistDomainRun = async (input: {
@@ -901,6 +974,8 @@ export class ExpertiseIngestionService {
       }
       const countedLessonIds = new Set<string>();
       const touchedLessonIds = new Set<string>();
+      // The one standard each correction was allowed to open in this run.
+      const lessonByCorrection = new Map<string, string>();
 
       // One observation yields one hit per rejection it cites, so hitCount stays a count of real
       // violations; an observation with no cited source (the topic path) still yields one.
@@ -928,7 +1003,11 @@ export class ExpertiseIngestionService {
       };
 
       for (const observation of input.observations) {
-        const matchedId = matchLesson(observation, { byCode, byTitle });
+        const matchedId =
+          matchLesson(observation, { byCode, byTitle }) ??
+          (observation.correctionKey
+            ? lessonByCorrection.get(observation.correctionKey)
+            : undefined);
         if (!matchedId) {
           newCount += 1;
           const lessonId = randomUUID();
@@ -969,6 +1048,8 @@ export class ExpertiseIngestionService {
           });
           byCode.set(code, lessonId);
           byTitle.set(normalizeLessonTitle(observation.title), lessonId);
+          if (observation.correctionKey)
+            lessonByCorrection.set(observation.correctionKey, lessonId);
           countedLessonIds.add(lessonId);
           touchedLessonIds.add(lessonId);
           await writeHits(lessonId, observation);
