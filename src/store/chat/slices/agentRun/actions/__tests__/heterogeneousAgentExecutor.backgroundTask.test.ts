@@ -100,7 +100,7 @@ const backgroundTaskWrites = () =>
     .filter((op: any) => op.type === 'updateToolMessage' && op.value.pluginState?.backgroundTask)
     .map((op: any) => ({ id: op.id, task: op.value.pluginState.backgroundTask }));
 
-const withSdkLab = async (enabled: boolean, run: () => Promise<void>) => {
+const withSdkLab = async (enabled: boolean, run: () => Promise<unknown>) => {
   const previous = useUserStore.getState().preference.lab;
   useUserStore.setState((state) => ({
     preference: {

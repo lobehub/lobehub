@@ -2,7 +2,7 @@ import { type UIChatMessage } from '@lobechat/types';
 import { act, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { REPLICA_INDEX_KEY } from '@/libs/replica';
+import { REPLICA_INDEX_KEY, type ReplicaRow } from '@/libs/replica';
 import { useClientDataSWR } from '@/libs/swr';
 import { messageService } from '@/services/message';
 import {
@@ -12,6 +12,7 @@ import {
   runMessageListQuery,
 } from '@/services/message/cache';
 import {
+  type ConversationMessagePage,
   conversationMessagesKey,
   conversationMessagesResource,
   transcriptOf,
@@ -21,6 +22,7 @@ import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
 import { getMessageTranscript } from '@/store/chat/slices/message/transcript';
 import { LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
+import type { ChatTopic } from '@/types/topic';
 
 import { resetTranscripts, rowsOf, seedRows, syncMessages } from './testUtils';
 
@@ -739,7 +741,7 @@ describe('useFetchMessages', () => {
       let resolveTopic!: () => void;
       vi.mocked(topicService.getTopicDetail).mockReturnValue(
         new Promise((resolve) => {
-          resolveTopic = () => resolve({ id: context.topicId, status: 'running' });
+          resolveTopic = () => resolve({ id: context.topicId, status: 'running' } as ChatTopic);
         }) as ReturnType<typeof topicService.getTopicDetail>,
       );
 
@@ -953,7 +955,7 @@ describe('useFetchMessages', () => {
       // IndexedDB hydration is slower than issuing the read, then lands first.
       // Its page still holds `remote-deleted`, which the server has since removed.
       let resolveHydrate!: () => void;
-      const hydrated = new Promise((resolve) => {
+      const hydrated = new Promise<ReplicaRow<ConversationMessagePage>>((resolve) => {
         resolveHydrate = () => resolve({ data: transcriptOf(persisted), updatedAt: 1 });
       });
       vi.spyOn(conversationMessagesResource.storage!, 'get').mockImplementation(async (key) =>

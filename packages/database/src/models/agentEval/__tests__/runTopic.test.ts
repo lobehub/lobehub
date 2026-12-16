@@ -863,7 +863,7 @@ describe('AgentEvalRunTopicModel', () => {
       await runTopicModel.batchCreate([
         { runId, topicId: topicId1, testCaseId: testCaseId1, status: 'running' },
       ]);
-      const [thread] = await serverDB
+      const [thread] = (await serverDB
         .insert(threads)
         .values({
           metadata: { cost: 0.02, judgeError: 'rate limited', status: 'judge_error' } as any,
@@ -871,7 +871,7 @@ describe('AgentEvalRunTopicModel', () => {
           type: 'eval',
           userId,
         })
-        .returning();
+        .returning()) as { id: string }[];
 
       expect(
         await new AgentEvalExecutionRepo(serverDB, userId).updateThreadMetadata(

@@ -44,8 +44,8 @@ beforeEach(async () => {
     .returning();
   [deviceA, deviceB] = rows.map((row) => row.id);
   const accounts = new AgentProviderAccountModel(serverDB, userId);
-  accountId = (await accounts.upsertByIdentity('claude-code', { externalAccountId: 'ext-1' })).id;
-  otherAccountId = (await accounts.upsertByIdentity('claude-code', { externalAccountId: 'ext-2' }))
+  accountId = (await accounts.upsertByIdentity('claude-code', { externalAccountId: 'ext-1' }))!.id;
+  otherAccountId = (await accounts.upsertByIdentity('claude-code', { externalAccountId: 'ext-2' }))!
     .id;
 });
 
@@ -114,7 +114,7 @@ describe('AgentProviderAccountLoginModel', () => {
 
   it('keeps listing logins of providers that never report periodically, and lists stale ones on request', async () => {
     const accounts = new AgentProviderAccountModel(serverDB, userId);
-    const kimiId = (await accounts.upsertByIdentity('kimi-code', { externalAccountId: 'k-1' })).id;
+    const kimiId = (await accounts.upsertByIdentity('kimi-code', { externalAccountId: 'k-1' }))!.id;
     const logins = new AgentProviderAccountLoginModel(serverDB, userId);
     await logins.record(kimiId, deviceA);
     await logins.record(accountId, deviceA);
