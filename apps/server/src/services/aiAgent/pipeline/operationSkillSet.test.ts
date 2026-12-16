@@ -318,6 +318,75 @@ describe('buildOperationSkillSet — skills the agent owns', () => {
     business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [], withheld: [] });
   });
 
+  it('starts the independent reads together instead of awaiting them in sequence', async () => {
+    let resolveAgentSkills: ((skills: never[]) => void) | undefined;
+    const getAgentSkills = vi.fn(
+      () =>
+        new Promise<never[]>((resolve) => {
+          resolveAgentSkills = resolve;
+        }),
+    );
+
+    const pending = buildOperationSkillSet(
+      {
+        agentDocumentsService: { getAgentSkills } as any,
+        agentModel: { getAgentVisibility: vi.fn().mockResolvedValue('private') } as any,
+        db: {} as any,
+        userId: 'user-1',
+        workspaceId: 'ws-1',
+      },
+      {
+        activeDeviceId: undefined,
+        agentConfig: { chatConfig: {}, plugins: [] } as any,
+        agentPlugins: [],
+        autoSkillIds: [],
+        cloudSandboxAvailable: false,
+        disabledPluginIds: [],
+        executionPlan: { kind: 'sandbox', target: 'sandbox' },
+        prompt: 'hello',
+        resolvedAgentId: 'agt-1',
+        selectedSkillIds: [],
+        shareGate: undefined,
+        workspaceInit: { workspace: { instructions: [], skills: [] } } as any,
+      },
+    );
+
+    // Started before the first awaited read settles, not after it.
+    expect(getAgentSkills).toHaveBeenCalledWith('agt-1');
+    resolveAgentSkills!([]);
+    await expect(pending).resolves.toBeDefined();
+  });
+
+  it('returns no skill set when a parallel read rejects, as before', async () => {
+    const result = await buildOperationSkillSet(
+      {
+        agentDocumentsService: {
+          getAgentSkills: vi.fn().mockRejectedValue(new Error('database unavailable')),
+        } as any,
+        agentModel: { getAgentVisibility: vi.fn().mockResolvedValue('private') } as any,
+        db: {} as any,
+        userId: 'user-1',
+        workspaceId: 'ws-1',
+      },
+      {
+        activeDeviceId: undefined,
+        agentConfig: { chatConfig: {}, plugins: [] } as any,
+        agentPlugins: [],
+        autoSkillIds: [],
+        cloudSandboxAvailable: false,
+        disabledPluginIds: [],
+        executionPlan: { kind: 'sandbox', target: 'sandbox' },
+        prompt: 'hello',
+        resolvedAgentId: 'agt-1',
+        selectedSkillIds: [],
+        shareGate: undefined,
+        workspaceInit: { workspace: { instructions: [], skills: [] } } as any,
+      },
+    );
+
+    expect(result).toBeUndefined();
+  });
+
   it("reads the registry with the run's agent", async () => {
     await build();
     expect(AgentSkillModel).toHaveBeenCalledWith({}, 'user-1', 'ws-1', 'agt-1');

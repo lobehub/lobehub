@@ -27,6 +27,7 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 import { isResourceAuthorOrAdmin } from '@/server/services/resourcePermission';
 import { isSandboxAvailableForUser } from '@/server/services/sandbox/availability';
 
+import type { RunFacts } from '../runFacts';
 import type { InternalExecAgentParams } from '../types';
 import { preferredConversationMode } from './userTurnConversationMode';
 
@@ -39,7 +40,12 @@ export interface ResolveRunAgentConfigDeps {
    * `TopicModel.includesShareVisitors`), so its topic may be one.
    */
   includeShareVisitor?: boolean;
-  resolveAgentConfigOrThrow: (identifier: string) => Promise<AgentConfigWithId>;
+  resolveAgentConfigOrThrow: (
+    identifier: string,
+    runFacts?: Pick<RunFacts, 'userSettings'>,
+  ) => Promise<AgentConfigWithId>;
+  /** The turn's shared facts; the reply language comes from its settings read. */
+  runFacts?: Pick<RunFacts, 'userSettings'>;
   userId: string;
   workspaceId?: string;
 }
@@ -169,6 +175,13 @@ const loadUserLocale = async (
   userId: string,
 ): Promise<string | undefined> => {
   try {
+    // The turn's fact reader holds this user's settings row, whose general
+    // config carries the same reply language the join below returns.
+    if (deps.runFacts) {
+      const settings = await deps.runFacts.userSettings(userId);
+      const general = settings?.general as { responseLanguage?: string } | undefined;
+      return general?.responseLanguage || undefined;
+    }
     const userInfo = await UserModel.getInfoForAIGeneration(deps.db, userId);
     return userInfo.preferredReplyLanguage;
   } catch (error) {
