@@ -11,6 +11,7 @@ import writeFileAtomic from 'write-file-atomic';
 import { getPersonalTrpcClient } from '../../api/client';
 import { CLI_PRIMARY_BIN } from '../../constants/identity';
 import { log } from '../../utils/logger';
+import { extractGithubAccountName } from './github';
 import {
   inspectMcpServer,
   inspectWithSafeDiagnostics,
@@ -555,9 +556,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
           );
           process.exit(1);
         }
-        const statusRecord = ghStatus as Record<string, unknown>;
-        const candidate = statusRecord.username ?? statusRecord.accountName;
-        githubUsername = typeof candidate === 'string' ? candidate : undefined;
+        githubUsername = extractGithubAccountName(ghStatus);
       }
 
       const previousVersion = ownedPlugin?.latestVersion ?? null;

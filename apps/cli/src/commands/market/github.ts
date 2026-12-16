@@ -1,3 +1,4 @@
+import { pickTrimmedString, toRecord } from '@lobechat/utils/object';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
@@ -38,9 +39,17 @@ const parseTimeoutSeconds = (value: string): number => {
   return parsed;
 };
 
-const extractGithubAccountName = (status: Record<string, unknown>): string => {
-  const candidate = status.username ?? status.accountName;
-  return typeof candidate === 'string' ? candidate : '';
+export const extractGithubAccountName = (status: unknown): string | undefined => {
+  const record = toRecord(status);
+  if (!record) return undefined;
+
+  const connection = toRecord(record.connection);
+  return (
+    pickTrimmedString(connection?.providerUsername) ??
+    pickTrimmedString(connection?.providerName) ??
+    pickTrimmedString(record.username) ??
+    pickTrimmedString(record.accountName)
+  );
 };
 
 export function registerMarketGithubCommand(market: Command, deps: GithubPollingDeps = {}): void {
@@ -96,7 +105,7 @@ export function registerMarketGithubCommand(market: Command, deps: GithubPolling
               emitMarketJson(status, options);
               return;
             }
-            const username = extractGithubAccountName(status as Record<string, unknown>);
+            const username = extractGithubAccountName(status);
             console.log(
               `\n${pc.green('✓')} GitHub connected${username ? ` as ${pc.bold(username)}` : ''}`,
             );
@@ -131,7 +140,7 @@ export function registerMarketGithubCommand(market: Command, deps: GithubPolling
       }
 
       if (status.connected) {
-        const username = extractGithubAccountName(status as Record<string, unknown>);
+        const username = extractGithubAccountName(status);
         console.log(
           `${pc.green('✓')} GitHub connected${username ? ` as ${pc.bold(username)}` : ''}`,
         );

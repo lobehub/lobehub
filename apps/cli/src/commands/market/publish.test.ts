@@ -736,7 +736,14 @@ ${key} = "${gitUrl}"
       });
       mockPersonalClient.market.mcp.getGithubStatus.query.mockResolvedValue({
         connected: true,
-        username: 'octocat',
+        connection: {
+          createdAt: '2026-12-15T00:00:00Z',
+          providerId: 'github',
+          providerName: 'Octo Cat',
+          providerUsername: 'octocat',
+          scopes: ['read:user'],
+        },
+        success: true,
       });
 
       await run(
