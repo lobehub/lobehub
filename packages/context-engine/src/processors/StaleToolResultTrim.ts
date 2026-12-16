@@ -1,3 +1,5 @@
+import { sliceHead } from '@lobechat/prompts/textWindow';
+import { estimateTextTokens } from '@lobechat/token-estimator';
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
@@ -78,14 +80,14 @@ export interface StaleToolResultTrimConfig {
    */
   imageCharEquivalent?: number;
   /**
-   * Trailing message count that is never trimmed. The model is actively
+   * Trailing message count protected from ordinary trims. The model is actively
    * working with the tail of the conversation; trimming there saves little and
    * risks evicting context it is about to use.
    * @default 20
    */
   keepRecentMessages?: number;
   /**
-   * Total chars of tool results below which the trim is skipped entirely —
+   * Total chars of tool results below which ordinary trims are skipped —
    * small conversations gain nothing and the gate keeps the no-op path cheap.
    * Monotone within a growing history, so it cannot flip the prefix back and
    * forth between requests.
@@ -185,6 +187,8 @@ interface ReplayIndex {
   trimmedSavedByIndex: Map<number, number>;
   /** Untrimmed readFile windows in [0, scanned) per path, re-derived when a later write or covering re-read arrives. */
   untrimmedReadsByPath: Map<string, ReadWindow[]>;
+  /** Closed web results, oldest first. The total includes evicted results' notices. */
+  web: { pending: Map<number, number>; scanned: number; tokens: number };
 }
 
 const LOCAL_SYSTEM = 'lobe-local-system';
@@ -305,6 +309,8 @@ const COMMAND_APIS = new Set(['runCommand', 'getCommandOutput']);
 /** Sandbox-only: code runs in the same shell, so its stdout goes stale the same way. */
 const SANDBOX_CODE_APIS = new Set(['executeCode']);
 const CRAWL_APIS = new Set(['search', 'crawlSinglePage', 'crawlMultiPages']);
+const WEB_HISTORY_TOKENS = 12_000;
+const WEB_TRIM_NOTICE = '[web result trimmed]';
 const MESSAGE_READ_APIS = new Set(['readMessages', 'searchMessages']);
 
 interface PluginInfo {
@@ -400,9 +406,7 @@ const readCoverageOf = (
   }
 
   return {
-    end: parseArguments(plugin?.arguments)?.fullContent
-      ? Number.POSITIVE_INFINITY
-      : 200,
+    end: parseArguments(plugin?.arguments)?.fullContent ? Number.POSITIVE_INFINITY : 200,
     start: 0,
     truncated,
   };
@@ -428,7 +432,8 @@ const readCoverageOf = (
  * cache for every remaining step; and when the turn boundary itself has a
  * warm cache (user followed up within the provider's cache TTL), the trim is
  * a paid rewrite, so it only fires when the savings clear the warm
- * thresholds. Trimming is truly free at cold boundaries — the first turn,
+ * thresholds. The web history ceiling takes precedence over this cost gate,
+ * but also only changes at real turn boundaries. Trimming is free at cold boundaries — the first turn,
  * or any gap longer than the cache TTL. A trim an earlier turn accepted is
  * kept by every later turn, warm or cold: the warm gate only decides whether
  * to add new trims, never whether to undo old ones.
@@ -525,12 +530,16 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       trimmedSavedByIndex: new Map(),
       pending: new Map(),
       untrimmedReadsByPath: new Map(),
+      web: { pending: new Map(), scanned: 0, tokens: 0 },
     };
 
     const trimmed = new Map<number, TrimCandidate>();
+    let carriedMessages = 0;
     let current: TurnPlan | undefined;
     for (const lastUserIndex of turnTriggers) {
+      carriedMessages = trimmed.size;
       current = this.planTurn(messages, lastUserIndex, replay);
+      this.budgetWebHistory(messages, lastUserIndex, replay.web, current.accepted);
       if (current.accepted.length === 0) continue;
       for (const candidate of current.accepted) {
         trimmed.set(candidate.index, candidate);
@@ -558,7 +567,6 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       }
     }
 
-    const carriedMessages = trimmed.size - (current?.accepted.length ?? 0);
     if (trimmed.size === 0) {
       if (!current?.skipped) return this.markAsExecuted(context);
       const skipped = this.cloneContext(context);
@@ -612,6 +620,59 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     return this.markAsExecuted(clonedContext);
   }
 
+  /**
+   * Per-result excerpts still accumulate without bound in research threads. Charge only
+   * closed turns, after ordinary trims, and evict oldest first. Calls keep their queries
+   * and URLs. Replaying the queue keeps an evicted body from coming back when a newer
+   * result shrinks to an excerpt on a later turn.
+   */
+  private budgetWebHistory(
+    messages: Message[],
+    boundary: number,
+    web: ReplayIndex['web'],
+    accepted: TrimCandidate[],
+  ): void {
+    if (boundary < 0 || this.protectedTools.has(WEB_BROWSING)) return;
+
+    for (; web.scanned < boundary; web.scanned++) {
+      const message = messages[web.scanned];
+      if (message.role !== 'tool' || message.pluginError || typeof message.content !== 'string')
+        continue;
+      const plugin = getPlugin(message);
+      if (plugin?.identifier !== WEB_BROWSING || !CRAWL_APIS.has(plugin.apiName ?? '')) continue;
+
+      const tokens = estimateTextTokens(message.content);
+      web.tokens += tokens;
+      web.pending.set(web.scanned, tokens);
+    }
+    for (const candidate of accepted) {
+      if (candidate.kind !== 'toolResult' || candidate.rule !== 'staleCrawlResult') continue;
+      const tokens = estimateTextTokens(candidate.content);
+      web.tokens += tokens - web.pending.get(candidate.index)!;
+      web.pending.set(candidate.index, tokens);
+    }
+
+    if (web.tokens <= WEB_HISTORY_TOKENS) return;
+    const noticeTokens = estimateTextTokens(WEB_TRIM_NOTICE);
+    for (const [index, tokens] of web.pending) {
+      if (web.tokens <= WEB_HISTORY_TOKENS) break;
+      const original = messages[index].content as string;
+      if (tokens <= noticeTokens || original.length <= WEB_TRIM_NOTICE.length) continue;
+
+      // Keep the source and lead of the last over-budget result when they fit.
+      const excerpt = `${sliceHead(original, this.config.crawlKeepChars)}\n${WEB_TRIM_NOTICE}`;
+      const excerptTokens = estimateTextTokens(excerpt);
+      const keepLead =
+        excerpt.length < original.length &&
+        web.tokens - tokens + excerptTokens <= WEB_HISTORY_TOKENS;
+      const content = keepLead ? excerpt : WEB_TRIM_NOTICE;
+      accepted.push({ content, index, kind: 'toolResult', rule: 'webHistoryBudget' });
+      web.tokens -= tokens - (keepLead ? excerptTokens : noticeTokens);
+      if (keepLead) web.pending.set(index, excerptTokens);
+      else web.pending.delete(index);
+    }
+  }
+
   private savedCharsOf(message: Message, candidate: TrimCandidate): number {
     if (candidate.kind === 'toolCallArgs') return candidate.savedChars;
     return (
@@ -623,6 +684,8 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
 
   /** Re-derive whether the closed-history row at `index` is a trim candidate now. */
   private refreshCandidate(messages: Message[], index: number, replay: ReplayIndex): void {
+    // The web ceiling can evict a result before it reaches the ordinary recency cutoff.
+    if (replay.trimmedSavedByIndex.has(index)) return;
     replay.pending.delete(index);
     const message = messages[index];
 
@@ -1035,10 +1098,7 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       const coverage = readCoverageOf(message, plugin, identifier);
       const covered = (readWindowsByPath.get(key) ?? []).some(
         (w) =>
-          !w.truncated &&
-          w.index > index &&
-          w.start <= coverage.start &&
-          w.end >= coverage.end,
+          !w.truncated && w.index > index && w.start <= coverage.start && w.end >= coverage.end,
       );
       if (covered) {
         return {
@@ -1073,8 +1133,9 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
 
     if (identifier === WEB_BROWSING && CRAWL_APIS.has(apiName)) {
       if (content.length <= this.config.crawlKeepChars) return undefined;
+      const head = sliceHead(content, this.config.crawlKeepChars);
       return {
-        content: `${content.slice(0, this.config.crawlKeepChars)}\n[... trimmed ${content.length - this.config.crawlKeepChars} chars of stale web-browsing result. Search or crawl again if you need the full content.]`,
+        content: `${head}\n[... trimmed ${content.length - head.length} chars of stale web-browsing result. Search or crawl again if you need the full content.]`,
         rule: 'staleCrawlResult',
       };
     }

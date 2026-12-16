@@ -21,11 +21,7 @@ export interface UpsertCrawledDocumentParams {
   contentType?: 'json';
   description?: string;
   title: string;
-  /**
-   * When provided, the resulting document is also (idempotently) linked to
-   * the topic (`topic_documents`) so the notebook UI can list it without
-   * polluting the agent's global `agent_documents` progressive index.
-   */
+  /** Link this topic to the page even when the URL and content are unchanged. */
   topicId?: string;
   url: string;
 }

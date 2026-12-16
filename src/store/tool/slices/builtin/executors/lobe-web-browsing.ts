@@ -18,21 +18,23 @@ import {
 } from '@lobechat/types';
 import { BaseExecutor, SEARCH_SEARXNG_NOT_CONFIG } from '@lobechat/types';
 
+import { agentDocumentService } from '@/services/agentDocument';
 import { searchService } from '@/services/search';
 import { webBrowsingService } from '@/services/webBrowsing';
 
 const searchRuntime = new WebBrowsingExecutionRuntime({ searchService });
 
 const createDocumentService = (ctx: BuiltinToolContext): WebBrowsingDocumentService => ({
-  createDocument: async ({ content, contentType, description, title, url }) =>
-    webBrowsingService.upsertCrawledDocument({
-      content,
-      ...(contentType === 'json' && { contentType: 'json' }),
-      description: description || `Crawled from ${url}`,
-      title,
+  createDocument: async (params) => {
+    const doc = await webBrowsingService.upsertCrawledDocument({
+      ...params,
       topicId: ctx.topicId ?? undefined,
-      url,
-    }),
+    });
+    if (ctx.agentId) {
+      await agentDocumentService.associateDocument({ agentId: ctx.agentId, documentId: doc.id });
+    }
+    return doc;
+  },
 });
 
 const toCrawlToolResult = (result: BuiltinServerRuntimeOutput): BuiltinToolResult => {

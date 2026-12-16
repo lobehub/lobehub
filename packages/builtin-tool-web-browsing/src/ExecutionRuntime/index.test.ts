@@ -42,7 +42,7 @@ describe('WebBrowsingExecutionRuntime', () => {
       const runtime = new WebBrowsingExecutionRuntime({ searchService: mockSearchService });
 
       const result = await runtime.search({
-        query: 'Mustapha Kanit WSOP Paradise',
+        query: 'river depth records',
         timeSearchRange: 'week',
       } as any);
 
@@ -61,7 +61,7 @@ describe('WebBrowsingExecutionRuntime', () => {
       expect(empty.success).toBe(false);
       expect(empty.error).toMatchObject({ kind: 'stop', type: 'InvalidArguments' });
 
-      const badRange = await runtime.search({ query: 'wsop', searchTimeRange: 'hour' });
+      const badRange = await runtime.search({ query: 'river', searchTimeRange: 'hour' });
       expect(badRange.success).toBe(false);
       expect(badRange.error).toMatchObject({ kind: 'stop', type: 'InvalidArguments' });
       expect(mockSearchService.webSearch).not.toHaveBeenCalled();
@@ -177,6 +177,49 @@ describe('WebBrowsingExecutionRuntime', () => {
       expect(result.content).toContain(
         '<error errorType="PageNotFoundError" errorMessage="Not Found" url="https://raw.githubusercontent.com/foo/bar/main/env.release">Dead link: the server confirmed this page does not exist (HTTP 404). Do not retry this URL.</error>',
       );
+    });
+
+    it('compacts decorative images and repeated links only in the model window', async () => {
+      const url = 'https://example.com/guide';
+      const link = 'https://example.com/author';
+      const content = [
+        `[![UK](https://cdn.example/flag.svg) Alex](${link})`,
+        `![UK](https://cdn.example/flag.svg) [Alex again](${link})`,
+        '![Chart](https://example.com/chart.png)',
+        '![Same chart](https://example.com/chart.png)',
+        '```md\n![UK](https://cdn.example/flag.svg)\n![UK](https://cdn.example/flag.svg)\n```',
+      ].join('\n');
+      const response = { results: [{ data: { content, title: 'Guide', url }, originalUrl: url }] };
+      const createDocument = vi.fn().mockResolvedValue({ id: 'doc' });
+      const service = createSearchService();
+      service.crawlPages.mockResolvedValue(response);
+      const runtime = new WebBrowsingExecutionRuntime({
+        documentService: { createDocument },
+        searchService: service,
+      });
+      const result = await runtime.crawlSinglePage({ url });
+
+      expect(result.content).toContain(`[UK Alex](${link})\nUK Alex again`);
+      expect(result.content).toContain('![Chart](https://example.com/chart.png)\nSame chart');
+      expect(result.content).toContain(content.split('\n').slice(4).join('\n'));
+      expect(result.state).toEqual(response);
+      expect(createDocument).toHaveBeenCalledWith(expect.objectContaining({ content }));
+      const next = await runtime.crawlSinglePage({ offset: 2, url });
+      expect(next.content).toContain(`[Alex again](${link})`);
+      const inCode = await runtime.crawlSinglePage({ offset: 6, url });
+      expect(inCode.content).toContain(content.split('\n').slice(5).join('\n'));
+    });
+
+    it('leaves markdown-like strings inside JSON unchanged', async () => {
+      const url = 'https://example.com/data';
+      const content = JSON.stringify(['[A](https://example.com)', '[B](https://example.com)']);
+      const service = createSearchService();
+      service.crawlPages.mockResolvedValue({
+        results: [{ data: { content, contentType: 'json', url }, originalUrl: url }],
+      });
+      const runtime = new WebBrowsingExecutionRuntime({ searchService: service });
+
+      expect((await runtime.crawlSinglePage({ url })).content).toContain(content);
     });
 
     it('pages a long crawled page through crawlSinglePage with offset without needing agent_documents', async () => {

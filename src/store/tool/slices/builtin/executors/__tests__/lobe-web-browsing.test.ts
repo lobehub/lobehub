@@ -5,8 +5,18 @@ import { WebBrowsingApiName } from '@lobechat/builtin-tool-web-browsing';
 import { SEARCH_SEARXNG_NOT_CONFIG } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { agentDocumentService } from '@/services/agentDocument';
+import { webBrowsingService } from '@/services/webBrowsing';
+
 import { type BuiltinToolContext } from '../../types';
 import { webBrowsing } from '../lobe-web-browsing';
+
+vi.mock('@/services/agentDocument', () => ({
+  agentDocumentService: { associateDocument: vi.fn() },
+}));
+vi.mock('@/services/webBrowsing', () => ({
+  webBrowsingService: { upsertCrawledDocument: vi.fn() },
+}));
 
 // Mock searchService
 const mockSearch = vi.fn();
@@ -174,6 +184,29 @@ describe('WebBrowsingExecutor', () => {
   });
 
   describe('crawlSinglePage', () => {
+    it('links an unchanged page to the active agent and topic only on the first window', async () => {
+      const url = 'https://example.com/guide';
+      const ctx = createContext({ agentId: 'agent', topicId: 'topic' });
+      mockCrawlPages.mockResolvedValue({
+        results: [{ data: { content: 'one\ntwo', title: 'Guide', url } }],
+      });
+      vi.mocked(webBrowsingService.upsertCrawledDocument).mockResolvedValue({
+        id: 'doc',
+        status: 'unchanged',
+      });
+
+      await webBrowsing.invoke(WebBrowsingApiName.crawlSinglePage, { url }, ctx);
+      await webBrowsing.invoke(WebBrowsingApiName.crawlSinglePage, { offset: 2, url }, ctx);
+
+      expect(webBrowsingService.upsertCrawledDocument).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ topicId: 'topic', url }),
+      );
+      expect(agentDocumentService.associateDocument).toHaveBeenCalledExactlyOnceWith({
+        agentId: 'agent',
+        documentId: 'doc',
+      });
+    });
+
     it('should call crawlMultiPages with single URL', async () => {
       const mockResponse = {
         results: [

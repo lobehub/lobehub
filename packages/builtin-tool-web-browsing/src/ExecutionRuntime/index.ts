@@ -16,6 +16,7 @@ import {
   CRAWL_SAVE_MAX_CHARS,
   SEARCH_ITEM_LIMITED_COUNT,
 } from '../const';
+import { compactWebMarkdown } from './compactWebMarkdown';
 
 export { CRAWL_SAVE_MAX_CHARS } from '../const';
 
@@ -74,11 +75,7 @@ const describeSaveError = (error: unknown): string => {
 };
 
 export interface WebBrowsingDocumentService {
-  /**
-   * Persist a crawled page (and link it to the current topic when the caller
-   * runs inside one). Crawled pages are never auto-bound to `agent_documents`
-   * so they do not pollute the agent's cross-topic progressive document index.
-   */
+  /** Save the original page and link it to the topic and eligible agent. */
   createDocument: (params: {
     content: string;
     /**
@@ -323,18 +320,21 @@ export class WebBrowsingExecutionRuntime {
         return { ...item.data, url: item.data.url ?? item.originalUrl };
 
       const pageData = item.data as CrawlSuccessResult;
-      if (
-        !pageData.content ||
-        (!isPagingContinuation && pageData.content.length <= perPageMaxChars)
-      ) {
-        return pageData;
-      }
+      if (!pageData.content) return pageData;
 
       const pageUrl = pageData.url || item.originalUrl;
       const window = sliceTextWindow(pageData.content, {
         maxChars: perPageMaxChars,
         offset,
       });
+      // Page the original lines so the next offset and any cut-line warning remain accurate.
+      // A continuation of a fenced example may not include its opening delimiter.
+      if (
+        pageData.contentType !== 'json' &&
+        !(isPagingContinuation && /^ {0,3}(?:```|~~~)/m.test(pageData.content))
+      ) {
+        window.content = compactWebMarkdown(window.content);
+      }
 
       return {
         ...pageData,
