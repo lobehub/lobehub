@@ -327,6 +327,12 @@ export class WorkModel {
   registerLiveReport = (params: RegisterLiveReportWorkParams) =>
     registerLiveReportWork(this.ctx, params);
 
+  existsByRootOperation = (params: {
+    includeArtboardWorks?: boolean;
+    includeFileWorks?: boolean;
+    rootOperationId?: string | null;
+  }) => queries.existsByRootOperation(this.ctx, params);
+
   listByRootOperation = (params: {
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;

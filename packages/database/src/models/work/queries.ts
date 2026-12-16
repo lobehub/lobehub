@@ -76,6 +76,34 @@ export const listByRootOperation = async (
   return map[params.rootOperationId] ?? [];
 };
 
+export const existsByRootOperation = async (
+  ctx: WorkContext,
+  params: {
+    /** Opt-in gates for newer work types; see {@link resolveAllowedWorkTypes}. */
+    includeArtboardWorks?: boolean;
+    includeFileWorks?: boolean;
+    rootOperationId?: string | null;
+  },
+): Promise<boolean> => {
+  if (!params.rootOperationId) return false;
+  const allowedTypes = resolveAllowedWorkTypes(params);
+  if (allowedTypes.length === 0) return false;
+
+  const [row] = await ctx.db
+    .select({ id: workVersions.id })
+    .from(workVersions)
+    .innerJoin(works, and(eq(workVersions.workId, works.id), workOwnership(ctx)))
+    .where(
+      and(
+        eq(workVersions.rootOperationId, params.rootOperationId),
+        inArray(works.type, allowedTypes),
+      ),
+    )
+    .limit(1);
+
+  return Boolean(row);
+};
+
 export const listByRootOperations = async (
   ctx: WorkContext,
   params: {
