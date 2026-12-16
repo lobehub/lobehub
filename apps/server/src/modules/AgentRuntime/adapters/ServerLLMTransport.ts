@@ -45,8 +45,10 @@ import { RequestTrigger, toAgentShareVisitorIds } from '@lobechat/types';
 import { type AiModelConfig, ModelProvider } from 'model-bank';
 
 import { AiModelModel } from '@/database/models/aiModel';
+import { AiProviderModel } from '@/database/models/aiProvider';
 import {
   initModelRuntimeFromDB,
+  type ProviderConfigSnapshot,
   resolveProviderResponseApiMode,
   resolveServerModel,
 } from '@/server/modules/ModelRuntime';
@@ -314,6 +316,16 @@ export class ServerLLMTransport implements LLMTransport {
   private readonly modelRuntimePromises = new Map<
     string,
     ReturnType<ServerLLMTransport['createModelRuntime']>
+  >();
+
+  /**
+   * One raw `ai_providers` row read per provider for this request, shared by
+   * runtime initialization and the Responses API preference lookup. The
+   * keyVaults stay encrypted until `initModelRuntimeFromDB` decrypts them.
+   */
+  private readonly providerConfigPromises = new Map<
+    string,
+    Promise<ProviderConfigSnapshot | undefined>
   >();
 
   /**
@@ -724,12 +736,35 @@ export class ServerLLMTransport implements LLMTransport {
     }
   }
 
+  private loadProviderConfig(provider: string): Promise<ProviderConfigSnapshot | undefined> {
+    let promise = this.providerConfigPromises.get(provider);
+    if (!promise) {
+      promise = new AiProviderModel(this.ctx.serverDB, this.ctx.userId!, this.ctx.workspaceId)
+        .getAiProviderById(provider, async (encryptedKeyVaults) => encryptedKeyVaults)
+        .then((providerConfig) =>
+          providerConfig
+            ? {
+                config: providerConfig.config,
+                keyVaults:
+                  typeof providerConfig.keyVaults === 'string' ? providerConfig.keyVaults : null,
+                settings: providerConfig.settings,
+              }
+            : undefined,
+        );
+      this.providerConfigPromises.set(provider, promise);
+      // A retry reads the row again instead of repeating a failed read.
+      promise.catch(() => this.providerConfigPromises.delete(provider));
+    }
+    return promise;
+  }
+
   private createModelRuntime(provider: string) {
     return initModelRuntimeFromDB(
       this.ctx.serverDB,
       this.ctx.userId!,
       provider,
       this.ctx.workspaceId,
+      () => this.loadProviderConfig(provider),
     );
   }
 
@@ -739,6 +774,7 @@ export class ServerLLMTransport implements LLMTransport {
       this.ctx.userId!,
       provider,
       this.ctx.workspaceId,
+      () => this.loadProviderConfig(provider),
     );
   }
 

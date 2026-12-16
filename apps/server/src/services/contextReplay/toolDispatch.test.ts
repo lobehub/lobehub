@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { agents, messages, topics, users } from '@/database/schemas';
@@ -124,6 +124,30 @@ const seedPinned = async (metadata: Record<string, unknown>, agencyConfig?: obje
   const expectedBinding = await getCurrentExecutionBinding(base);
   return { ...base, expectedBinding };
 };
+
+it('uses a caller-provided shared topic read instead of querying topics again', async () => {
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({ id: 'policy-agent', userId });
+  const readTopic = vi.fn(async () => ({
+    id: 'policy-topic',
+    metadata: { boundDeviceId: 'shared-pc' },
+  }));
+
+  const binding = await getCurrentExecutionBinding({
+    agentId: 'policy-agent',
+    db,
+    topic: readTopic as any,
+    topicId: 'policy-topic',
+    userId,
+  });
+
+  expect(readTopic).toHaveBeenCalledTimes(1);
+  expect(binding).toEqual({
+    agentDeviceId: null,
+    executionTarget: null,
+    topicDeviceId: 'shared-pc',
+  });
+});
 
 it('records the execution target in the run binding snapshot', async () => {
   const run = await seedPinned(
