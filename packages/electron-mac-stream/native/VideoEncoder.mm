@@ -122,6 +122,7 @@ bool VideoEncoder::Encode(CVPixelBufferRef pixelBuffer, double captureUs) {
   OSStatus status = VTCompressionSessionEncodeFrame(session_, pixelBuffer, pts, kCMTimeInvalid,
                                                     (__bridge CFDictionaryRef)options, PackDouble(captureUs), nullptr);
   if (status != noErr) {
+    lastErrorStatus_.store((int)status);
     inFlight_.fetch_sub(1);
     dropped_.fetch_add(1);
     if (options) forceKeyframe_.store(true);
@@ -138,6 +139,8 @@ void VideoEncoder::OutputCallback(void *refcon, void *frameRefcon, OSStatus stat
 void VideoEncoder::HandleOutput(double captureUs, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sample) {
   inFlight_.fetch_sub(1);
   if (status != noErr || !sample || (flags & kVTEncodeInfo_FrameDropped)) {
+    outputErrors_.fetch_add(1);
+    lastErrorStatus_.store(status != noErr ? (int)status : (flags & kVTEncodeInfo_FrameDropped) ? 1 : 2);
     // A gap in the stream: the receiver can only resume from a keyframe.
     forceKeyframe_.store(true);
     return;

@@ -29,6 +29,7 @@ const logger = createLogger('core:RendererUrlManager');
 const SPA_ENTRY_HTML = 'apps/desktop/index.html';
 const OVERLAY_ENTRY_HTML = 'apps/desktop/overlay.html';
 const POPUP_ENTRY_HTML = 'apps/desktop/popup.html';
+const STREAM_VIEWER_ENTRY_HTML = 'apps/desktop/stream-viewer.html';
 
 // An external core ships no renderer files; its tree resolves against the builtin archive and
 // the OTA object store.
@@ -131,6 +132,11 @@ export class RendererUrlManager {
     // Overlay entry (separate MPA page)
     if (pathname === '/overlay' || pathname === '/overlay.html') {
       return this.resolveEntry(OVERLAY_ENTRY_HTML);
+    }
+
+    // Device streaming viewer (separate MPA page)
+    if (pathname === '/stream-viewer' || pathname === '/stream-viewer.html') {
+      return this.resolveEntry(STREAM_VIEWER_ENTRY_HTML);
     }
 
     // Topic popup window has its own SPA bundle.

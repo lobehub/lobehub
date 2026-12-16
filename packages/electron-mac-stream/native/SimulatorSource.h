@@ -23,6 +23,9 @@ class SimulatorSource {
 
   // Registers the CoreSimulator callbacks. Returns false and fills `error` when registration raises.
   bool Start(FrameHandler onFrame, EventHandler onEvent, std::string *error);
+  // Hands the current framebuffer to the frame handler again even though no new frame was rendered:
+  // a keyframe request on a still screen has no other frame to become the keyframe.
+  void Refresh();
   // Unregisters callbacks and waits until no handler is running; safe to call twice.
   void Stop();
 

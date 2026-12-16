@@ -2,6 +2,7 @@ import type { RendererMemoryInfo, ScreenCaptureSession } from '@lobechat/electro
 import { contextBridge, ipcRenderer } from 'electron';
 
 import { readExposeStoresArg } from '~common/remoteDebugging';
+import { STREAM_VIEWER_PORT_CHANNEL } from '~common/streaming/viewerPort';
 import { readSystemLanguageArg } from '~common/systemLanguage';
 
 import { electronBridge } from './electronBridge';
@@ -18,6 +19,12 @@ ipcRenderer.on('screenCaptureSession', (_event, session: ScreenCaptureSession) =
   for (const listener of screenCaptureSessionListeners) {
     listener(session);
   }
+});
+
+// The stream viewer's MessagePort to its host process arrives here in the isolated world; hand it
+// to the page, which owns decoding and input.
+ipcRenderer.on(STREAM_VIEWER_PORT_CHANNEL, (event) => {
+  window.postMessage(STREAM_VIEWER_PORT_CHANNEL, '*', event.ports);
 });
 
 export const setupElectronApi = () => {

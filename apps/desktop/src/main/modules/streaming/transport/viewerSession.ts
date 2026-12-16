@@ -128,6 +128,8 @@ export class ViewerSession {
     this.track = track;
     track.setMediaHandler(new nodeDataChannel.RtcpReceivingSession());
     track.onMessage((message) => this.onRtp(message));
+    // A still screen produces no frames, so nothing would ever reveal that a keyframe is missing.
+    track.onOpen(() => this.requestKeyframe());
   }
 
   private onRtp(message: Buffer) {

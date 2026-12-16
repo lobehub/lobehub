@@ -138,15 +138,15 @@ void SimulatorSource::OnSurface(id surfaceObject) {
   pixelBuffer_ = nullptr;
   surface_ = (IOSurfaceRef)CFRetain(surface);
   hasSeed_ = false;
-  if (CVPixelBufferCreateWithIOSurface(kCFAllocatorDefault, surface_, nullptr, &pixelBuffer_) != kCVReturnSuccess) {
-    pixelBuffer_ = nullptr;
-  }
+  CVReturn wrapped = CVPixelBufferCreateWithIOSurface(kCFAllocatorDefault, surface_, nullptr, &pixelBuffer_);
+  if (wrapped != kCVReturnSuccess) pixelBuffer_ = nullptr;
   if (onEvent_) {
     onEvent_(@{
       @"type" : @"surface",
       @"surfaceId" : @(IOSurfaceGetID(surface_)),
       @"width" : @(IOSurfaceGetWidth(surface_)),
       @"height" : @(IOSurfaceGetHeight(surface_)),
+      @"pixelBufferStatus" : @(wrapped),
     });
   }
   // A new surface means new pixels even before the next frame callback.
@@ -162,6 +162,12 @@ void SimulatorSource::OnFrame() {
   lastSeed_ = seed;
   hasSeed_ = true;
   if (onFrame_) onFrame_(pixelBuffer_, NowUs());
+}
+
+void SimulatorSource::Refresh() {
+  dispatch_async(queue_, ^{
+    if (running_ && pixelBuffer_ && onFrame_) onFrame_(pixelBuffer_, NowUs());
+  });
 }
 
 void SimulatorSource::Stop() {

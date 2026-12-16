@@ -54,6 +54,8 @@ class VideoEncoder {
   void Close();
 
   int droppedFrames() const { return dropped_.load(); }
+  int outputErrors() const { return outputErrors_.load(); }
+  int lastErrorStatus() const { return lastErrorStatus_.load(); }
 
  private:
   bool EnsureSession(int width, int height);
@@ -72,6 +74,8 @@ class VideoEncoder {
   bool closed_ = false;
   std::atomic<int> inFlight_{0};
   std::atomic<int> dropped_{0};
+  std::atomic<int> outputErrors_{0};
+  std::atomic<int> lastErrorStatus_{0};
   std::atomic<bool> forceKeyframe_{true};
   std::atomic<int> bitrate_;
 };

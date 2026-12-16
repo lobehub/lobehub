@@ -37,6 +37,7 @@ const RENDERER_INPUTS = {
   main: path.resolve(__dirname, 'index.html'),
   overlay: path.resolve(__dirname, 'overlay.html'),
   popup: path.resolve(__dirname, 'popup.html'),
+  streamViewer: path.resolve(__dirname, 'stream-viewer.html'),
 };
 
 /**
@@ -86,6 +87,11 @@ function electronDesktopHtmlPlugin(): PluginOption {
         }
         if (pathname === '/popup.html') {
           req.url = '/apps/desktop/popup.html';
+          next();
+          return;
+        }
+        if (pathname === '/stream-viewer' || pathname === '/stream-viewer.html') {
+          req.url = '/apps/desktop/stream-viewer.html';
           next();
           return;
         }

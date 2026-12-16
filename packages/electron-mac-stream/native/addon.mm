@@ -32,10 +32,10 @@ bool GetBool(const Napi::Object &object, const char *key, bool fallback) {
   return value.IsBoolean() ? value.As<Napi::Boolean>().Value() : fallback;
 }
 
-Napi::Buffer<uint8_t> MoveToBuffer(Napi::Env env, std::vector<uint8_t> &&bytes) {
-  auto *owned = new std::vector<uint8_t>(std::move(bytes));
-  return Napi::Buffer<uint8_t>::New(env, owned->data(), owned->size(),
-                                    [](Napi::Env, uint8_t *, std::vector<uint8_t> *data) { delete data; }, owned);
+// Electron's V8 memory cage forbids external buffers (napi_no_external_buffers_allowed), so the
+// bytes are copied into a JS-owned buffer; an encoded frame is tens of kilobytes.
+Napi::Buffer<uint8_t> ToBuffer(Napi::Env env, const std::vector<uint8_t> &bytes) {
+  return Napi::Buffer<uint8_t>::Copy(env, bytes.data(), bytes.size());
 }
 
 void EmitJson(Napi::ThreadSafeFunction &tsfn, NSDictionary *event) {
@@ -115,7 +115,7 @@ class SimulatorStream : public Napi::ObjectWrap<SimulatorStream> {
       std::unique_ptr<EncodedFrame> owned(data);
       if (!env || !callback) return;
       Napi::Object out = Napi::Object::New(env);
-      out.Set("data", MoveToBuffer(env, std::move(owned->data)));
+      out.Set("data", ToBuffer(env, owned->data));
       out.Set("key", owned->key);
       out.Set("captureUs", owned->captureUs);
       out.Set("encodedUs", owned->encodedUs);
@@ -123,7 +123,7 @@ class SimulatorStream : public Napi::ObjectWrap<SimulatorStream> {
       out.Set("height", owned->height);
       if (!owned->paramSets.empty()) {
         Napi::Array sets = Napi::Array::New(env, owned->paramSets.size());
-        for (size_t i = 0; i < owned->paramSets.size(); i++) sets.Set(i, MoveToBuffer(env, std::move(owned->paramSets[i])));
+        for (size_t i = 0; i < owned->paramSets.size(); i++) sets.Set(i, ToBuffer(env, owned->paramSets[i]));
         out.Set("paramSets", sets);
       }
       callback.Call({out});
@@ -148,7 +148,10 @@ class SimulatorStream : public Napi::ObjectWrap<SimulatorStream> {
   }
 
   Napi::Value RequestKeyframe(const Napi::CallbackInfo &info) {
-    if (encoder_ && !closed_) encoder_->RequestKeyframe();
+    if (encoder_ && !closed_) {
+      encoder_->RequestKeyframe();
+      source_->Refresh();
+    }
     return info.Env().Undefined();
   }
 
@@ -161,6 +164,8 @@ class SimulatorStream : public Napi::ObjectWrap<SimulatorStream> {
   Napi::Value Stats(const Napi::CallbackInfo &info) {
     Napi::Object out = Napi::Object::New(info.Env());
     out.Set("encoderDropped", encoder_ ? encoder_->droppedFrames() : 0);
+    out.Set("encoderErrors", encoder_ ? encoder_->outputErrors() : 0);
+    out.Set("lastEncoderStatus", encoder_ ? encoder_->lastErrorStatus() : 0);
     out.Set("queueDropped", (double)droppedQueue_.load());
     return out;
   }
