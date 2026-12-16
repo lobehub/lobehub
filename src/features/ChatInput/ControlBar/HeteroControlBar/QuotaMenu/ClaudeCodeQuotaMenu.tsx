@@ -242,9 +242,12 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
           ? { ...merged, refreshUnavailableReason: live.reason }
           : merged;
       }
-      // A failed live fetch with nothing to show still reads as "unavailable",
-      // but flagged, so the panel keeps the last snapshot it already shows.
-      if (!live && liveFailed) return { ...unavailableSnapshot(), sampleFailed: true };
+      // A failed or offline-skipped live fetch with nothing to show still reads
+      // as "unavailable", but flagged, so the panel keeps the last snapshot it
+      // already shows (including a persisted snapshot hydrating from storage).
+      if (!live && (liveFailed || !allowLiveFetch)) {
+        return { ...unavailableSnapshot(), sampleFailed: true };
+      }
       return live ?? merged ?? unavailableSnapshot();
     },
     [agentId, deviceId, env, rpcEnabled, trustedDeviceAccounts],

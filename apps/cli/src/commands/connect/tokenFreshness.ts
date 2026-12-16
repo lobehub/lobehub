@@ -1,4 +1,4 @@
-import { isJwtExpired } from '@lobechat/device-gateway-client';
+import { type GatewayClient, isJwtExpired } from '@lobechat/device-gateway-client';
 
 import { getValidToken } from '../../auth/refresh';
 import type { ResolvedAuth } from '../../auth/resolveToken';
@@ -109,11 +109,7 @@ export function bindWorkspaceShareAuthLifecycle(params: {
   ) => (() => void) | null;
   tokens: ReturnType<typeof createWorkspaceShareTokenController>;
   workspaceId: string;
-  wsClient: {
-    on: (event: string, listener: (...args: any[]) => void) => unknown;
-    reconnect: () => Promise<void>;
-    updateToken: (token: string) => void;
-  };
+  wsClient: Pick<GatewayClient, 'on' | 'reconnect' | 'updateToken'>;
 }): void {
   const {
     closeConnection,

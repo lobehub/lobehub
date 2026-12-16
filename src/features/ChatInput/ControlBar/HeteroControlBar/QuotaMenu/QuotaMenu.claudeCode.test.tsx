@@ -1102,4 +1102,52 @@ describe('ClaudeCodeQuotaMenu', () => {
       useDeviceStore.setState({ deviceListMap: {} });
     });
   });
+
+  it('preserves a persisted quota snapshot on cold mount when the device is confirmed offline', async () => {
+    vi.spyOn(cacheScope, 'canPersist').mockReturnValue(true);
+    const storage = quotaPanelResource.storage!;
+    const sourceKey = createQuotaSourceKey(
+      'claude-code',
+      'agent-1',
+      'dev-offline-cached',
+      undefined,
+    );
+    const row = { queryKey: hashQuotaSourceKey(sourceKey), scope: cacheScope.get() };
+    await storage.set(row, {
+      data: claudeSnapshot({ session: { resetsAt: null, usedPercent: 42, windowMinutes: 300 } }),
+      updatedAt: 1,
+    });
+
+    act(() => {
+      useDeviceStore.setState({
+        deviceListMap: {
+          [DEVICE_LIST_KEY]: [
+            {
+              channels: [],
+              deviceId: 'dev-offline-cached',
+              lastSeen: '',
+              online: false,
+              onlineUnknown: false,
+            } as unknown as DeviceListItem,
+          ],
+        },
+      });
+    });
+
+    const { unmount } = render(<ClaudeCodeQuotaMenu deviceId="dev-offline-cached" />);
+    await waitForQuotaIdle();
+
+    // No remote RPC fired and the persisted 42% snapshot survived both on screen and in storage
+    expect(mockLambdaClaudeQuota).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getAllByText('heteroAgent.quota.used:42').length).toBeGreaterThan(0),
+    );
+    expect(screen.queryByText('heteroAgent.quota.unavailable')).toBeNull();
+    expect(await storage.get(row)).toMatchObject({ data: { status: 'ok' } });
+
+    unmount();
+    act(() => {
+      useDeviceStore.setState({ deviceListMap: {} });
+    });
+  });
 });
