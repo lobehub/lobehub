@@ -199,6 +199,7 @@ describe('ClientContextBuilder', () => {
       .mockImplementation(async ({ messages }) => ({
         options: {},
         params: { messages: messages as any, model: 'test-model', provider: 'test-provider' },
+        replayAssistantReasoning: false,
       }));
     const builder = new ClientContextBuilder({
       agentConfig,

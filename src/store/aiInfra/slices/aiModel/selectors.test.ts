@@ -1,13 +1,12 @@
-import { AiModelSourceEnum } from 'model-bank';
+import { AiModelSourceEnum, type AiProviderModelListItem } from 'model-bank';
 import { describe, expect, it } from 'vitest';
 
-import { createReplicaState } from '@/libs/replica';
-import { type AIProviderStoreState } from '@/store/aiInfra/initialState';
+import { type AIProviderStoreState, initialState } from '@/store/aiInfra/initialState';
 
 import { aiModelSelectors } from './selectors';
 
 describe('aiModelSelectors', () => {
-  const models = [
+  const models: AiProviderModelListItem[] = [
     {
       id: 'model1',
       type: 'chat',
@@ -36,11 +35,11 @@ describe('aiModelSelectors', () => {
   ];
 
   const mockState: AIProviderStoreState = {
+    ...initialState,
     // The model list is a replica keyed by provider; the selectors read the
     // active provider's entry.
     activeAiProvider: 'provider1',
     aiModelListMap: { provider1: models },
-    aiModelListReplica: createReplicaState(),
     builtinAiModelList: [],
     modelSearchKeyword: '',
     aiModelLoadingIds: ['model2'],
