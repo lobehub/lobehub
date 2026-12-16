@@ -1,3 +1,4 @@
+import { UnsecuredJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GatewayClient, isJwtExpired, parseJwtExpMs } from './client';
@@ -35,10 +36,7 @@ vi.mock('node:os', () => ({
   },
 }));
 
-const makeJwt = (payload: Record<string, unknown>) =>
-  ['eyJhbGciOiJIUzI1NiJ9', Buffer.from(JSON.stringify(payload)).toString('base64url'), 'sig'].join(
-    '.',
-  );
+const makeJwt = (payload: Record<string, unknown>) => new UnsecuredJWT(payload).encode();
 
 describe('GatewayClient JWT expiry helpers and async getToken', () => {
   beforeEach(() => {

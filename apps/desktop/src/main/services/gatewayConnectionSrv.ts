@@ -58,9 +58,9 @@ import { serveExecSessionsOf } from './gatewayExecSession';
 import { runGatewayMcpCall } from './gatewayMcpCall';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
 import {
-  createWorkspaceTokenGetter,
   extractUserIdFromJwt,
   resolveFreshPersonalToken,
+  WorkspaceTokenTracker,
 } from './gatewayTokenFreshness';
 import { prepareToolCallReply, serializeWireError, toWireResult } from './gatewayToolCallReply';
 import { ServiceModule } from './index';
@@ -167,8 +167,7 @@ export default class GatewayConnectionService extends ServiceModule {
 
   /** Live workspace-share connections, keyed by workspaceId. */
   private workspaceClients = new Map<string, GatewayClient>();
-  /** Latest connect token per workspace client so reconnects only re-mint when expiring. */
-  private workspaceTokens = new WeakMap<GatewayClient, string>();
+  private workspaceTokens = new WorkspaceTokenTracker();
   /** Serializes enrollment restores per session so reconnect churn can't double-open sockets. */
   private workspaceRestoreFor: GatewaySession | null = null;
   /**
@@ -228,7 +227,7 @@ export default class GatewayConnectionService extends ServiceModule {
   updatePersonalToken(token: string) {
     const session = this.session;
     if (!this.client || !session) return;
-    if (this.extractUserIdFromToken(token) !== session.userId) return;
+    if (extractUserIdFromJwt(token, logger) !== session.userId) return;
     this.client.updateToken(token);
   }
 
@@ -337,7 +336,7 @@ export default class GatewayConnectionService extends ServiceModule {
   /** Signed-in user's stable device id, derived locally; none while signed out. */
   async resolveCurrentDeviceId(): Promise<string | undefined> {
     const token = await this.tokenProvider?.();
-    const userId = token ? this.extractUserIdFromToken(token) : undefined;
+    const userId = token ? extractUserIdFromJwt(token, logger) : undefined;
     return userId ? (await this.resolveDeviceIdentity(userId)).deviceId : undefined;
   }
 
@@ -398,7 +397,7 @@ export default class GatewayConnectionService extends ServiceModule {
       this.serverUrlProvider?.(),
       this.tokenProvider?.(),
     ]);
-    const userId = token ? this.extractUserIdFromToken(token) : undefined;
+    const userId = token ? extractUserIdFromJwt(token, logger) : undefined;
     if (userId) {
       const identity = await this.resolveDeviceIdentity(userId);
       if (identity.deviceId === deviceId) return true;
@@ -530,7 +529,11 @@ export default class GatewayConnectionService extends ServiceModule {
 
     const [serverUrl, token] = await Promise.all([
       this.serverUrlProvider(),
-      this.getFreshPersonalToken(),
+      resolveFreshPersonalToken({
+        logger,
+        tokenProvider: this.tokenProvider,
+        tokenRefresher: this.tokenRefresher,
+      }),
     ]);
     if (this.isStale(generation)) return CANCELLED;
 
@@ -545,7 +548,7 @@ export default class GatewayConnectionService extends ServiceModule {
       return this.failConnect(generation, { code: 'not_signed_in' }, 'No remote server configured');
     }
 
-    const userId = this.extractUserIdFromToken(token);
+    const userId = extractUserIdFromJwt(token, logger);
     const endpoint: DeviceGatewayResolutionWithDefault =
       reuse && reuse.serverKey === serverKey && reuse.userId === userId
         ? { endpoint: reuse.endpoint, ok: true }
@@ -616,7 +619,12 @@ export default class GatewayConnectionService extends ServiceModule {
       gatewayUrl,
       getToken: () =>
         this.isCurrentSession(session)
-          ? this.getFreshPersonalToken(session.userId)
+          ? resolveFreshPersonalToken({
+              expectedUserId: session.userId,
+              logger,
+              tokenProvider: this.tokenProvider,
+              tokenRefresher: this.tokenRefresher,
+            })
           : Promise.resolve(null),
       logger,
       serverUrl: session.serverUrl,
@@ -835,12 +843,12 @@ export default class GatewayConnectionService extends ServiceModule {
       connectionId: this.getConnectionId(),
       deviceId: identity.deviceId,
       gatewayUrl: session.endpoint.url,
-      getToken: createWorkspaceTokenGetter({
-        getCurrentToken: () => this.workspaceTokens.get(client) ?? token,
+      getToken: this.workspaceTokens.createGetter({
+        getClient: () => client,
+        initialToken: token,
         isCurrentSession: () => this.isCurrentSession(session),
         mintToken: () =>
           this.workspaceTokenProvider?.(workspaceId, session.serverUrl) ?? Promise.resolve(null),
-        setCurrentToken: (minted) => this.workspaceTokens.set(client, minted),
       }),
       logger,
       serverUrl: session.serverUrl,
@@ -1543,20 +1551,5 @@ export default class GatewayConnectionService extends ServiceModule {
       manualUrl: this.getSavedGatewayUrl(),
       serverUrl,
     };
-  }
-
-  // ─── Token Helpers ───
-
-  private getFreshPersonalToken(expectedUserId?: string | null): Promise<string | null> {
-    return resolveFreshPersonalToken({
-      expectedUserId,
-      logger,
-      tokenProvider: this.tokenProvider,
-      tokenRefresher: this.tokenRefresher,
-    });
-  }
-
-  private extractUserIdFromToken(token: string): string | null {
-    return extractUserIdFromJwt(token, logger);
   }
 }

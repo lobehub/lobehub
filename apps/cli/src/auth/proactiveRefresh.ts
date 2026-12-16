@@ -1,18 +1,16 @@
+import { parseJwtExpMs } from '@lobechat/device-gateway-client';
+
 // How far before expiry to proactively refresh (1 hour)
 const PROACTIVE_REFRESH_BUFFER = 60 * 60;
 const INITIAL_RETRY_DELAY_MS = 30_000;
 const MAX_RETRY_DELAY_MS = 5 * 60_000;
 
 /**
- * Parse the `exp` claim from a JWT without verifying the signature.
+ * Parse the `exp` claim (in seconds) from a JWT without verifying the signature.
  */
 function parseJwtExp(token: string): number | undefined {
-  try {
-    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
-    return typeof payload.exp === 'number' ? payload.exp : undefined;
-  } catch {
-    return undefined;
-  }
+  const expMs = parseJwtExpMs(token);
+  return expMs === undefined ? undefined : expMs / 1000;
 }
 
 /**

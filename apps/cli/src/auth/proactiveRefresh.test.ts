@@ -1,13 +1,9 @@
+import { UnsecuredJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { scheduleProactiveRefresh } from './proactiveRefresh';
 
-const makeJwt = (expSec: number) =>
-  [
-    'eyJhbGciOiJIUzI1NiJ9',
-    Buffer.from(JSON.stringify({ exp: expSec })).toString('base64url'),
-    'sig',
-  ].join('.');
+const makeJwt = (expSec: number) => new UnsecuredJWT({ exp: expSec }).encode();
 
 describe('scheduleProactiveRefresh', () => {
   beforeEach(() => {

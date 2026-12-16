@@ -1,3 +1,6 @@
+import type { GatewayClient } from '@lobechat/device-gateway-client';
+import { decodeJwt } from 'jose';
+
 export const TOKEN_EXPIRY_SKEW_MS = 60_000;
 
 export interface TokenFreshnessLogger {
@@ -14,11 +17,8 @@ export function extractUserIdFromJwt(
   logger?: Pick<TokenFreshnessLogger, 'warn'>,
 ): string | null {
   try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return null;
-
-    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-    return payload.sub || null;
+    const { sub } = decodeJwt(token);
+    return typeof sub === 'string' && sub.length > 0 ? sub : null;
   } catch {
     logger?.warn('Failed to extract userId from JWT token');
     return null;
@@ -62,25 +62,34 @@ export async function resolveFreshPersonalToken(params: {
 }
 
 /**
- * Create a `getToken` callback for a workspace-share `GatewayClient` that
- * re-mints the connect token only when it is expiring and the session is still live.
+ * Tracks the latest connect token per workspace-share `GatewayClient` and builds
+ * its `getToken` callback so reconnects only re-mint when the token is expiring.
  */
-export function createWorkspaceTokenGetter(params: {
-  getCurrentToken: () => string;
-  isCurrentSession: () => boolean;
-  mintToken: () => Promise<string | null | undefined>;
-  setCurrentToken: (token: string) => void;
-}): () => Promise<string | null> {
-  const { getCurrentToken, isCurrentSession, mintToken, setCurrentToken } = params;
+export class WorkspaceTokenTracker {
+  private tokens = new WeakMap<GatewayClient, string>();
 
-  return async () => {
-    if (!isCurrentSession()) return null;
-    const current = getCurrentToken();
-    const { isJwtExpired } = await import('@lobechat/device-gateway-client');
-    if (!isJwtExpired(current, TOKEN_EXPIRY_SKEW_MS)) return current;
-    const minted = await mintToken();
-    if (!isCurrentSession() || !minted) return null;
-    setCurrentToken(minted);
-    return minted;
-  };
+  set(client: GatewayClient, token: string): void {
+    this.tokens.set(client, token);
+  }
+
+  createGetter(params: {
+    getClient: () => GatewayClient;
+    initialToken: string;
+    isCurrentSession: () => boolean;
+    mintToken: () => Promise<string | null | undefined>;
+  }): () => Promise<string | null> {
+    const { getClient, initialToken, isCurrentSession, mintToken } = params;
+
+    return async () => {
+      if (!isCurrentSession()) return null;
+      const client = getClient();
+      const current = this.tokens.get(client) ?? initialToken;
+      const { isJwtExpired } = await import('@lobechat/device-gateway-client');
+      if (!isJwtExpired(current, TOKEN_EXPIRY_SKEW_MS)) return current;
+      const minted = await mintToken();
+      if (!isCurrentSession() || !minted) return null;
+      this.tokens.set(client, minted);
+      return minted;
+    };
+  }
 }

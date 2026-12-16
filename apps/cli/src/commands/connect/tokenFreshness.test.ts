@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 
+import { UnsecuredJWT } from 'jose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ResolvedAuth } from '../../auth/resolveToken';
@@ -22,14 +23,8 @@ vi.mock('../../device/register', () => ({
   mintWorkspaceConnectToken: mintWorkspaceConnectTokenMock,
 }));
 
-const makeJwt = (expOffsetSec: number) => {
-  const exp = Math.floor(Date.now() / 1000) + expOffsetSec;
-  return [
-    'eyJhbGciOiJIUzI1NiJ9',
-    Buffer.from(JSON.stringify({ exp, sub: 'u1' })).toString('base64url'),
-    'sig',
-  ].join('.');
-};
+const makeJwt = (expOffsetSec: number) =>
+  new UnsecuredJWT({ exp: Math.floor(Date.now() / 1000) + expOffsetSec, sub: 'u1' }).encode();
 
 describe('createMainGatewayTokenGetter', () => {
   beforeEach(() => {

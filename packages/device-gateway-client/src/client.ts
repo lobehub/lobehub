@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import os from 'node:os';
 
 import type { DeviceMetricSample } from '@lobechat/types';
+import { decodeJwt } from 'jose';
 import WebSocket from 'ws';
 
 import { toDeviceGatewayWebSocketUrl } from './endpoint';
@@ -79,10 +80,8 @@ const DEFAULT_JWT_EXPIRY_SKEW_MS = 30_000;
  */
 export function parseJwtExpMs(token: string): number | undefined {
   try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return undefined;
-    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString());
-    return typeof payload.exp === 'number' ? payload.exp * 1000 : undefined;
+    const { exp } = decodeJwt(token);
+    return typeof exp === 'number' ? exp * 1000 : undefined;
   } catch {
     return undefined;
   }
