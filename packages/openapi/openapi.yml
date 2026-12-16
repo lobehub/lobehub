@@ -4599,6 +4599,7 @@ components:
                 - file
                 - collection
                 - goal_report
+                - live_report
                 - task
             status:
               type:
@@ -4618,6 +4619,7 @@ components:
                 - file
                 - collection
                 - goal_report
+                - live_report
                 - task
             url:
               type:

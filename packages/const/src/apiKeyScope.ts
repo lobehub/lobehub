@@ -556,6 +556,9 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   linear: 'blocked',
   // Public posts only; nothing of the user's.
   linkPreview: 'open',
+  // live surface runs execute scripts in a sandbox, so restricted keys may read
+  // surfaces and run snapshots but not mutate or trigger refreshes
+  liveSurface: rw('agent:read', null),
   llmGenerationTracing: 'blocked',
   market: rw('agent:read', 'agent:write'),
   // tool execution inside a chat run
