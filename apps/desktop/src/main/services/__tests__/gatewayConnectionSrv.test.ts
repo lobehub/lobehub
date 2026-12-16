@@ -858,3 +858,64 @@ describe('GatewayConnectionService resolveCurrentDeviceId', () => {
     expect(deriveDeviceIdMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('GatewayConnectionService pre-connect token refresh', () => {
+  const makeJwt = (sub: string, expOffsetSec: number) => {
+    const exp = Math.floor(Date.now() / 1000) + expOffsetSec;
+    return [
+      'eyJhbGciOiJIUzI1NiJ9',
+      Buffer.from(JSON.stringify({ exp, sub })).toString('base64url'),
+      'sig',
+    ].join('.');
+  };
+
+  const createService = () => {
+    const app = {
+      browserManager: { broadcastToAllWindows: vi.fn() },
+      storeManager: { get: vi.fn(() => 'fallback-uuid'), set: vi.fn() },
+    } as unknown as App;
+    return new GatewayConnectionService(app);
+  };
+
+  it('refreshes an expired personal token before opening the gateway connection', async () => {
+    const service = createService();
+    const expiredToken = makeJwt('user-1', -60);
+    const freshToken = makeJwt('user-1', 3600);
+    let currentToken = expiredToken;
+
+    service.setTokenProvider(async () => currentToken);
+    const refresher = vi.fn(async () => {
+      currentToken = freshToken;
+      return { success: true };
+    });
+    service.setTokenRefresher(refresher);
+
+    const token = await (service as any).getFreshPersonalToken();
+
+    expect(refresher).toHaveBeenCalledTimes(1);
+    expect(token).toBe(freshToken);
+  });
+
+  it('returns null when an expired token cannot be refreshed', async () => {
+    const service = createService();
+    service.setTokenProvider(async () => makeJwt('user-1', -60));
+    service.setTokenRefresher(async () => ({ error: 'refresh failed', success: false }));
+
+    const token = await (service as any).getFreshPersonalToken();
+
+    expect(token).toBeNull();
+  });
+
+  it('returns a still-valid personal token without calling tokenRefresher', async () => {
+    const service = createService();
+    const validToken = makeJwt('user-1', 3600);
+    service.setTokenProvider(async () => validToken);
+    const refresher = vi.fn(async () => ({ success: true }));
+    service.setTokenRefresher(refresher);
+
+    const token = await (service as any).getFreshPersonalToken();
+
+    expect(refresher).not.toHaveBeenCalled();
+    expect(token).toBe(validToken);
+  });
+});

@@ -57,6 +57,11 @@ import { discoverDeviceGateway } from './gatewayDiscovery';
 import { serveExecSessionsOf } from './gatewayExecSession';
 import { runGatewayMcpCall } from './gatewayMcpCall';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
+import {
+  createWorkspaceTokenGetter,
+  extractUserIdFromJwt,
+  resolveFreshPersonalToken,
+} from './gatewayTokenFreshness';
 import { prepareToolCallReply, serializeWireError, toWireResult } from './gatewayToolCallReply';
 import { ServiceModule } from './index';
 
@@ -162,6 +167,8 @@ export default class GatewayConnectionService extends ServiceModule {
 
   /** Live workspace-share connections, keyed by workspaceId. */
   private workspaceClients = new Map<string, GatewayClient>();
+  /** Latest connect token per workspace client so reconnects only re-mint when expiring. */
+  private workspaceTokens = new WeakMap<GatewayClient, string>();
   /** Serializes enrollment restores per session so reconnect churn can't double-open sockets. */
   private workspaceRestoreFor: GatewaySession | null = null;
   /**
@@ -521,7 +528,10 @@ export default class GatewayConnectionService extends ServiceModule {
       );
     }
 
-    const [serverUrl, token] = await Promise.all([this.serverUrlProvider(), this.tokenProvider()]);
+    const [serverUrl, token] = await Promise.all([
+      this.serverUrlProvider(),
+      this.getFreshPersonalToken(),
+    ]);
     if (this.isStale(generation)) return CANCELLED;
 
     if (!token) {
@@ -604,6 +614,10 @@ export default class GatewayConnectionService extends ServiceModule {
       connectionId: this.getConnectionId(),
       deviceId: this.getDeviceId(),
       gatewayUrl,
+      getToken: () =>
+        this.isCurrentSession(session)
+          ? this.getFreshPersonalToken(session.userId)
+          : Promise.resolve(null),
       logger,
       serverUrl: session.serverUrl,
       token,
@@ -818,12 +832,16 @@ export default class GatewayConnectionService extends ServiceModule {
 
     const client = new GatewayClient({
       channel: isDev ? 'desktop-dev' : 'desktop',
-      // Reuse the install's connectionId: the gateway dedupes stale sockets per
-      // principal, so the workspace connection only ever replaces its own
-      // predecessor, never the personal socket.
       connectionId: this.getConnectionId(),
       deviceId: identity.deviceId,
       gatewayUrl: session.endpoint.url,
+      getToken: createWorkspaceTokenGetter({
+        getCurrentToken: () => this.workspaceTokens.get(client) ?? token,
+        isCurrentSession: () => this.isCurrentSession(session),
+        mintToken: () =>
+          this.workspaceTokenProvider?.(workspaceId, session.serverUrl) ?? Promise.resolve(null),
+        setCurrentToken: (minted) => this.workspaceTokens.set(client, minted),
+      }),
       logger,
       serverUrl: session.serverUrl,
       token,
@@ -831,6 +849,7 @@ export default class GatewayConnectionService extends ServiceModule {
       userId: undefined,
       workspaceId,
     });
+    this.workspaceTokens.set(client, token);
 
     this.setupClientEvents(client, { workspaceId });
     this.workspaceClients.set(workspaceId, client);
@@ -869,6 +888,7 @@ export default class GatewayConnectionService extends ServiceModule {
       if (!this.isCurrentSession(session) || this.workspaceClients.get(workspaceId) !== client)
         return;
       if (!token) throw new Error('no workspace connect token available');
+      this.workspaceTokens.set(client, token);
       client.updateToken(token);
       await client.reconnect();
     } catch (error) {
@@ -1527,20 +1547,16 @@ export default class GatewayConnectionService extends ServiceModule {
 
   // ─── Token Helpers ───
 
-  /**
-   * Extract userId (sub claim) from JWT without verification.
-   * The token will be verified server-side; we just need the userId for routing.
-   */
-  private extractUserIdFromToken(token: string): string | null {
-    try {
-      const parts = token.split('.');
-      if (parts.length !== 3) return null;
+  private getFreshPersonalToken(expectedUserId?: string | null): Promise<string | null> {
+    return resolveFreshPersonalToken({
+      expectedUserId,
+      logger,
+      tokenProvider: this.tokenProvider,
+      tokenRefresher: this.tokenRefresher,
+    });
+  }
 
-      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-      return payload.sub || null;
-    } catch {
-      logger.warn('Failed to extract userId from JWT token');
-      return null;
-    }
+  private extractUserIdFromToken(token: string): string | null {
+    return extractUserIdFromJwt(token, logger);
   }
 }

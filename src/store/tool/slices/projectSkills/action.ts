@@ -2,6 +2,7 @@ import type { ListProjectSkillsResult } from '@lobechat/electron-client-ipc';
 
 import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/replica';
 import { projectSkillService } from '@/services/projectSkill';
+import { useIsDeviceRpcEnabled } from '@/store/device';
 import { type StoreSetter } from '@/store/types';
 import { setNamespace } from '@/utils/storeDebug';
 
@@ -44,14 +45,18 @@ export class ProjectSkillsActionImpl {
   useFetchProjectSkills = (
     workingDirectory: string | undefined,
     deviceId?: string,
-  ): ReplicaSyncResult =>
-    this.#skills.useSync(workingDirectory ? { deviceId, workingDirectory } : null, {
+  ): ReplicaSyncResult => {
+    const rpcEnabled = useIsDeviceRpcEnabled(deviceId);
+
+    return this.#skills.useSync(workingDirectory ? { deviceId, workingDirectory } : null, {
+      enabled: rpcEnabled,
       // Remote skills live on a device this client can't watch for filesystem
       // changes, so refetch on focus to pick up edits made on the device. The
       // local IPC path stays off-focus — the desktop already sees its own
       // filesystem.
-      revalidateOnFocus: !!deviceId,
+      revalidateOnFocus: !!deviceId && rpcEnabled,
     });
+  };
 }
 
 export type ProjectSkillsAction = Pick<ProjectSkillsActionImpl, keyof ProjectSkillsActionImpl>;

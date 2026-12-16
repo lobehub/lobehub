@@ -71,6 +71,33 @@ const noopLogger: GatewayClientLogger = {
   warn: () => {},
 };
 
+const DEFAULT_JWT_EXPIRY_SKEW_MS = 30_000;
+
+/**
+ * Parse the JWT `exp` claim in milliseconds without verifying the signature.
+ * Returns `undefined` for non-JWT tokens or tokens without a numeric `exp`.
+ */
+export function parseJwtExpMs(token: string): number | undefined {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return undefined;
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString());
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Check whether a JWT token is expired (or within `skewMs` of expiring).
+ * Non-JWT tokens (e.g. API keys) return `false`.
+ */
+export function isJwtExpired(token: string, skewMs = DEFAULT_JWT_EXPIRY_SKEW_MS): boolean {
+  const expMs = parseJwtExpMs(token);
+  if (expMs === undefined) return false;
+  return Date.now() >= expMs - skewMs;
+}
+
 export interface GatewayClientOptions {
   /** Auto-reconnect on disconnection (default: true) */
   autoReconnect?: boolean;
@@ -97,6 +124,12 @@ export interface GatewayClientOptions {
   connectTimeoutMs?: number;
   deviceId?: string;
   gatewayUrl?: string;
+  /**
+   * Optional token provider invoked before every (re)connection attempt so
+   * automatic reconnects never replay a stale JWT that expired while the
+   * socket was connected or offline.
+   */
+  getToken?: () => Promise<string | null | undefined> | string | null | undefined;
   logger?: GatewayClientLogger;
   /**
    * Platform reported in the handshake. Defaults to `process.platform`; pass an
@@ -151,6 +184,7 @@ export class GatewayClient extends EventEmitter {
     }
   >();
   private intentionalDisconnect = false;
+  private connectAttemptId = 0;
   /**
    * When each socket abandoned mid-handshake was abandoned. Only such a socket
    * can reach the gateway after its successor and knock it off with the
@@ -168,6 +202,7 @@ export class GatewayClient extends EventEmitter {
   }
 
   private gatewayUrl: string;
+  private getToken?: GatewayClientOptions['getToken'];
   private platform: string;
   private token: string;
   private tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -187,6 +222,7 @@ export class GatewayClient extends EventEmitter {
     this.clientVersion = options.clientVersion;
     this.userAgent = options.userAgent;
     this.gatewayUrl = options.gatewayUrl || DEFAULT_GATEWAY_URL;
+    this.getToken = options.getToken;
     this.deviceId = options.deviceId || randomUUID();
     this.connectionId = options.connectionId || randomUUID();
     this.channel = options.channel;
@@ -255,7 +291,7 @@ export class GatewayClient extends EventEmitter {
     this.cleanup();
     this.intentionalDisconnect = false;
     this.reconnectDelay = INITIAL_RECONNECT_DELAY;
-    this.doConnect();
+    await this.doConnect();
   }
 
   async connect(): Promise<void> {
@@ -263,7 +299,7 @@ export class GatewayClient extends EventEmitter {
       return;
     }
     this.intentionalDisconnect = false;
-    this.doConnect();
+    await this.doConnect();
   }
 
   async disconnect(): Promise<void> {
@@ -272,6 +308,7 @@ export class GatewayClient extends EventEmitter {
     // absence of later reconnect lines.
     this.logger.info('Intentional disconnect; auto-reconnect disabled');
     this.intentionalDisconnect = true;
+    this.connectAttemptId += 1;
     this.cleanup();
     this.setStatus('disconnected');
   }
@@ -377,10 +414,40 @@ export class GatewayClient extends EventEmitter {
 
   // ─── Connection Logic ───
 
-  private doConnect() {
+  private async doConnect(): Promise<void> {
     this.clearReconnectTimer();
+    const attemptId = ++this.connectAttemptId;
 
     this.setStatus('connecting');
+
+    if (this.getToken) {
+      let freshToken: string | null | undefined;
+      try {
+        freshToken = await this.getToken();
+      } catch (error) {
+        if (attemptId !== this.connectAttemptId || this.intentionalDisconnect) return;
+        const msg = error instanceof Error ? error.message : String(error);
+        this.logger.warn(`Failed to fetch auth token before connecting: ${msg}`);
+      }
+
+      if (attemptId !== this.connectAttemptId || this.intentionalDisconnect) return;
+
+      if (freshToken) {
+        this.token = freshToken;
+      } else if (!this.token || isJwtExpired(this.token)) {
+        this.logger.warn(
+          'Skipping WebSocket connect: auth token is missing or expired and getToken did not return a fresh token',
+        );
+        if (this.autoReconnect) {
+          this.setStatus('reconnecting');
+          this.scheduleReconnect();
+        } else {
+          this.setStatus('disconnected');
+          this.emit('disconnected');
+        }
+        return;
+      }
+    }
 
     try {
       const wsUrl = this.buildWsUrl();
@@ -460,14 +527,10 @@ export class GatewayClient extends EventEmitter {
    * logs. Never logs the token itself.
    */
   private describeTokenExpiry(): string {
-    try {
-      const payload = JSON.parse(Buffer.from(this.token.split('.')[1], 'base64url').toString());
-      if (typeof payload.exp !== 'number') return 'token exp: none';
-      const expired = Date.now() >= payload.exp * 1000;
-      return `token exp: ${new Date(payload.exp * 1000).toISOString()}${expired ? ' (EXPIRED)' : ''}`;
-    } catch {
-      return 'token exp: unparsable';
-    }
+    const expMs = parseJwtExpMs(this.token);
+    if (expMs === undefined) return 'token exp: none';
+    const expired = Date.now() >= expMs;
+    return `token exp: ${new Date(expMs).toISOString()}${expired ? ' (EXPIRED)' : ''}`;
   }
 
   // ─── WebSocket Event Handlers ───
@@ -720,7 +783,7 @@ export class GatewayClient extends EventEmitter {
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.logger.info('Attempting reconnect');
-      this.doConnect();
+      void this.doConnect();
     }, delay);
 
     // Exponential backoff: 1s → 2s → 4s → 8s → ... → 30s
@@ -805,6 +868,7 @@ export class GatewayClient extends EventEmitter {
   }
 
   private cleanup() {
+    this.connectAttemptId += 1;
     this.stopHeartbeat();
     this.clearReconnectTimer();
     this.clearConnectWatchdog();
