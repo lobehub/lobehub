@@ -1,14 +1,3 @@
-interface NextFetchOptions {
-  revalidate?: false | number;
-  tags?: string[];
-}
-
-declare global {
-  interface RequestInit {
-    next?: NextFetchOptions;
-  }
-}
-
 interface CachedResponse {
   body: ArrayBuffer;
   headers: [string, string][];
