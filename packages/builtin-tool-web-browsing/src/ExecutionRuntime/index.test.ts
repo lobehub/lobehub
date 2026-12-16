@@ -254,6 +254,25 @@ describe('WebBrowsingExecutionRuntime', () => {
       );
     });
 
+    it('retries a cut line only when it fits the larger single-page window', async () => {
+      const urls = ['https://example.com/a', 'https://example.com/b'];
+      const results = urls.map((url, index) => ({
+        data: { content: `header\n${'x'.repeat(index === 0 ? 15_000 : 25_001)}\ntail`, url },
+        originalUrl: url,
+      }));
+      const runtime = new WebBrowsingExecutionRuntime({
+        searchService: {
+          crawlPages: vi.fn().mockResolvedValue({ results }),
+          webSearch: vi.fn(),
+        },
+      });
+
+      const result = await runtime.crawlMultiPages({ urls });
+
+      expect(result.content).toContain(`call crawlSinglePage with url="${urls[0]}" and offset=2.`);
+      expect(result.content).toContain(`call crawlSinglePage with url="${urls[1]}" and offset=3.`);
+    });
+
     it('rejects invalid offset or unknown crawl arguments', async () => {
       const searchService = createSearchService();
       const runtime = new WebBrowsingExecutionRuntime({ searchService: searchService as any });

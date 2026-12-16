@@ -68,6 +68,7 @@ describe('webBrowsingRuntime', () => {
     // Outer tool-result archiver must not chop off the XML tail + offset continuation notice.
     const archived = await archiveToolResultIfNeeded({
       agentId: 'agt_1',
+      apiName: 'crawlSinglePage',
       canReadArchive: false,
       content: result.content,
       identifier: webBrowsingRuntime.identifier,

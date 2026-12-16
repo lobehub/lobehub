@@ -341,6 +341,7 @@ export class WebBrowsingExecutionRuntime {
         content: appendTextWindowNotice(window, {
           continueFrom: (line) =>
             `call crawlSinglePage with url=${JSON.stringify(pageUrl)} and offset=${line}`,
+          continueMaxChars: CRAWL_CONTENT_LIMITED_COUNT,
         }),
       };
     });

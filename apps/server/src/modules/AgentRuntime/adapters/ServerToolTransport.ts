@@ -524,6 +524,7 @@ export class ServerToolTransport implements ToolTransport {
         ? controlled.result
         : await archiveRuntimeToolResult(resultWithExecutionTime, {
             agentId: context.state.origin?.agentId,
+            apiName: chatToolPayload.apiName,
             canReadArchive: enabledToolIds.includes(AgentDocumentsIdentifier),
             identifier: chatToolPayload.identifier,
             limit: context.toolResultMaxLength,
