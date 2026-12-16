@@ -21,7 +21,7 @@ describe('directoriesOnDevice', () => {
     directory('tts', 'studio'),
     directory('other', 'laptop'),
     directory('unlinked', 'studio', { instanceId: null }),
-    directory('readonly', 'studio', { permission: 'read' } as Partial<ProjectDirectory>),
+    directory('readonly', 'studio', { permission: 'readOnly' }),
   ];
 
   it("offers the project's runnable folders on that machine only", () => {

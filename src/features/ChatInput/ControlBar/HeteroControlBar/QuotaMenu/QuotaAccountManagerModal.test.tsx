@@ -229,7 +229,7 @@ describe('QuotaAccountManager on the desktop', () => {
     // The desktop IPC behind this machine's stable device id answers with the
     // id each case sets on `gatewayDeviceInfo`.
     vi.spyOn(gatewayConnectionService, 'getStableDeviceId').mockImplementation(
-      async () => useElectronStore.getState().gatewayDeviceInfo?.deviceId ?? null,
+      async () => useElectronStore.getState().gatewayDeviceInfo?.deviceId,
     );
   });
 

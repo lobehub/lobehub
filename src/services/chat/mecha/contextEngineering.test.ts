@@ -852,7 +852,7 @@ describe('contextEngineering', () => {
             type: 'project',
             updatedAt: new Date('2024-01-02T00:00:00.000Z'),
             userMemoryIds: ['mem-1'],
-          },
+          } as never,
         ],
         preferences: [],
       });

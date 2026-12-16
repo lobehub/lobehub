@@ -19,6 +19,12 @@ const mocks = vi.hoisted(() => ({
     authorizedByAvatar?: string | null;
     authorizedByName?: string | null;
     identifier: string;
+    name?: string;
+    tools?: Array<{
+      description: string | null;
+      displayName: string | null;
+      toolName: string;
+    }>;
   }>,
   connectorList: [] as Array<{
     authorizedByAvatar?: string | null;
