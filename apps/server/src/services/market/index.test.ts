@@ -78,7 +78,7 @@ vi.mock('@lobehub/market-sdk', () => {
       },
     };
   });
-  return { MarketSDK };
+  return { MarketAPIError: class extends Error {}, MarketSDK };
 });
 
 vi.mock('@/libs/trusted-client', () => ({

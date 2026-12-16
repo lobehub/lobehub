@@ -74,9 +74,28 @@ export function registerMarketMcpCommand(market: Command, deps?: MarketPublishDe
             ? pc.yellow(item.status)
             : item.status || '-',
         item.isClaimed ? 'yes' : 'no',
+        truncate((item.repositoryUrl || '-').replace(/^https?:\/\/github\.com\//i, ''), 36),
       ]);
 
-      printTable(rows, ['IDENTIFIER', 'NAME', 'LATEST VERSION', 'STATUS', 'CLAIMED']);
+      printTable(rows, ['IDENTIFIER', 'NAME', 'LATEST VERSION', 'STATUS', 'CLAIMED', 'REPOSITORY']);
+
+      const enrichmentIssues = result.data.filter(
+        (item) =>
+          item.enrichment &&
+          (item.enrichment.status === 'failed' || item.enrichment.status === 'degraded'),
+      );
+      if (enrichmentIssues.length > 0) {
+        console.log('');
+        for (const item of enrichmentIssues) {
+          const enrichment = item.enrichment!;
+          const reason = enrichment.reason ? ` (${enrichment.reason})` : '';
+          const detail = enrichment.error ? ` — ${enrichment.error}` : '';
+          console.log(
+            `${pc.yellow('!')} ${item.identifier}: enrichment ${enrichment.status}${reason}${detail}`,
+          );
+        }
+      }
+
       console.log(pc.dim(`\n${result.data.length} plugin(s)`));
     } catch (error) {
       log.error(`Failed to list MCP plugins: ${(error as Error)?.message ?? String(error)}`);
@@ -185,6 +204,40 @@ export function registerMarketMcpCommand(market: Command, deps?: MarketPublishDe
       console.log(`${pc.green('✓')} MCP plugin ${pc.bold(identifier)} is now listed (published)`);
     } catch (error) {
       log.error(`Republish failed: ${(error as Error)?.message ?? String(error)}`);
+      process.exit(1);
+    }
+  });
+
+  // ── refresh ───────────────────────────────────────────
+
+  addMarketOutputOptions(
+    mcp
+      .command('refresh <identifier>')
+      .description(
+        'Refresh README and GitHub metadata (license, stars) for an owned MCP plugin without altering author-configured fields',
+      ),
+  ).action(async (identifier: string, options: MarketOutputOptions) => {
+    try {
+      const client = await getPersonalTrpcClient();
+      const result = await client.market.mcp.refreshPlugin.mutate({ identifier });
+
+      if (isMarketJsonOutput(options)) {
+        emitMarketJson(result, options);
+        return;
+      }
+
+      const summaryParts = [
+        result.updated ? 'updated' : 'already up to date',
+        result.hasReadme ? 'README present' : 'no README found',
+        ...(result.license ? [`license: ${result.license}`] : []),
+        ...(result.stars !== null ? [`stars: ${result.stars}`] : []),
+      ];
+      console.log(
+        `${pc.green('✓')} Refreshed ${pc.bold(`${result.identifier}@${result.version}`)} (${summaryParts.join(', ')})`,
+      );
+      console.log(`  Repository: ${result.repositoryUrl}`);
+    } catch (error) {
+      log.error(`Refresh failed: ${(error as Error)?.message ?? String(error)}`);
       process.exit(1);
     }
   });
