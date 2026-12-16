@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -599,7 +600,8 @@ describe('RecentModel', () => {
         await serverDB.insert(topics).values([
           { ...topic, id: 'signal', trigger: 'agent_signal' },
           { ...topic, id: 'scheduled', trigger: 'cron' },
-          { ...topic, id: 'verification', metadata: { taskId: 'task' } },
+          // Verification topics store a taskId outside the chat metadata contract.
+          { ...topic, id: 'verification', metadata: sql`jsonb_build_object('taskId', 'task')` },
           { ...topic, id: 'temporary', mode: 'temp', trigger: 'chat' },
           { ...topic, id: 'archived', status: 'completed', trigger: 'chat' },
           { ...topic, id: 'legacy', updatedAt: minutesAgo(4) },
