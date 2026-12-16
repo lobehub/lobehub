@@ -166,6 +166,32 @@ describe('createStandaloneServer', () => {
     }
   });
 
+  it('close() waits for a held promise whose client left before the handler answered', async () => {
+    const work = Promise.withResolvers<void>();
+    const app = new Hono().use('*', requestScope()).get('/held', async (c) => {
+      after(work.promise);
+      await work.promise;
+      return c.text('done');
+    });
+    const { close, url } = await start(app, { shutdownTimeoutMs: undefined });
+
+    await new Promise<void>((resolve) => {
+      const request = get(`${url}/held`);
+      request.on('error', () => resolve());
+      setTimeout(() => request.destroy(), 20);
+    });
+
+    let result: string | undefined;
+    const closing = close().then((r) => (result = r));
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(result).toBeUndefined();
+    } finally {
+      work.resolve();
+    }
+    await expect(closing).resolves.toBe('closed');
+  });
+
   it('close() gives up after the shutdown timeout', async () => {
     const stuck = Promise.withResolvers<void>();
     const app = new Hono().use('*', requestScope()).get('/stuck', (c) => {

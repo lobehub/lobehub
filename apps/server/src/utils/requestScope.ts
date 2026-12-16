@@ -102,7 +102,9 @@ export const afterResponse = (
   origin: Error = captureAfterTaskOrigin(afterResponse),
 ): void => {
   const scope = storage.getStore();
-  if (scope && !scope.flushed) {
+  // A promise is already running: queuing it behind the response would hide it from the shutdown
+  // drain while its handler still awaits it after the client left.
+  if (scope && !scope.flushed && typeof task === 'function') {
     scope.afterTasks.push({ origin, task });
     queuedAfterTasks += 1;
     return;

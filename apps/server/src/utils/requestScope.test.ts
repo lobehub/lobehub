@@ -152,6 +152,23 @@ describe('afterResponse', () => {
 });
 
 describe('after() task accounting', () => {
+  it('registers a held promise at once instead of queuing it behind the response', async () => {
+    const work = Promise.withResolvers<void>();
+    let during!: ReturnType<typeof afterTaskStats>;
+    const before = afterTaskStats();
+    const app = createApp().get('/held', (c) => {
+      afterResponse(work.promise);
+      during = afterTaskStats();
+      return c.text('ok');
+    });
+
+    await app.request('/held');
+    work.resolve();
+    await nextTick();
+
+    expect(during).toMatchObject({ queued: before.queued, running: before.running + 1 });
+  });
+
   it('logs a failing task with the place that scheduled it and counts the failure', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const failedBefore = afterTaskStats().failed;
@@ -175,7 +192,7 @@ describe('after() task accounting', () => {
     const work = Promise.withResolvers<void>();
     let finish!: () => void;
     const app = createApp().get('/stream', () => {
-      afterResponse(work.promise);
+      afterResponse(() => work.promise);
       return new Response(
         new ReadableStream<Uint8Array>({
           start: (controller) => {
