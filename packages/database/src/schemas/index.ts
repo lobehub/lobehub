@@ -50,6 +50,7 @@ export * from './goalSubscription';
 export * from './goalTrace';
 export * from './inboundWebhook';
 export * from './linear';
+export * from './liveSurface';
 export * from './llmGenerationTracing';
 export * from './meeting';
 export * from './message';

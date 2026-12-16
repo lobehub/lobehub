@@ -57,6 +57,7 @@ export const listByRootOperation = async (
     /** Opt-in gates for newer work types; see {@link resolveAllowedWorkTypes}. */
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;
+    includeLiveReportWorks?: boolean;
     limit?: number;
     rootOperationId?: string | null;
   },
@@ -66,6 +67,7 @@ export const listByRootOperation = async (
   const map = await listByRootOperations(ctx, {
     includeArtboardWorks: params.includeArtboardWorks,
     includeFileWorks: params.includeFileWorks,
+    includeLiveReportWorks: params.includeLiveReportWorks,
     limit: params.limit,
     rootOperationIds: [params.rootOperationId],
   });
@@ -80,6 +82,7 @@ export const listByRootOperations = async (
     /** Opt-in gates for newer work types; see {@link resolveAllowedWorkTypes}. */
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;
+    includeLiveReportWorks?: boolean;
     limit?: number;
     rootOperationIds?: string[] | null;
   },
@@ -173,6 +176,7 @@ export const listSummariesByRootOperations = async (
     /** Opt-in gates for newer work types; see {@link resolveAllowedWorkTypes}. */
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;
+    includeLiveReportWorks?: boolean;
     limit?: number;
     rootOperationIds?: string[] | null;
     /**
@@ -254,6 +258,7 @@ export const listByConversation = async (
     /** Opt-in gates for newer work types; see {@link resolveAllowedWorkTypes}. */
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;
+    includeLiveReportWorks?: boolean;
     limit?: number;
     threadId?: string | null;
     topicId?: string | null;
@@ -314,6 +319,7 @@ export interface ListByWorkspaceParams {
   /** Opt-in gates for newer work types; see {@link resolveAllowedWorkTypes}. */
   includeArtboardWorks?: boolean;
   includeFileWorks?: boolean;
+  includeLiveReportWorks?: boolean;
   limit?: number;
   /** Narrow results to Works first produced by one agent. */
   originAgentId?: string | null;

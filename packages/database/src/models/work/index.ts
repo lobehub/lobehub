@@ -68,6 +68,7 @@ import {
   type RegisterGoalReportWorkParams,
 } from './goalReport';
 import { normalizeLinearToolResult } from './linearToolResult';
+import { registerLiveReportWork, type RegisterLiveReportWorkParams } from './liveReport';
 import {
   listTopicPullRequests,
   listTopicsByPullRequest,
@@ -323,9 +324,13 @@ export class WorkModel {
   setTaskWorksVisibility = (taskIds: string[], visibility: WorkVisibility): Promise<void> =>
     writes.setTaskWorksVisibility(this.ctx, taskIds, visibility);
 
+  registerLiveReport = (params: RegisterLiveReportWorkParams) =>
+    registerLiveReportWork(this.ctx, params);
+
   listByRootOperation = (params: {
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;
+    includeLiveReportWorks?: boolean;
     limit?: number;
     rootOperationId?: string | null;
   }) => queries.listByRootOperation(this.ctx, params);
@@ -333,6 +338,7 @@ export class WorkModel {
   listByRootOperations = (params: {
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;
+    includeLiveReportWorks?: boolean;
     limit?: number;
     rootOperationIds?: string[] | null;
   }) => queries.listByRootOperations(this.ctx, params);
@@ -343,6 +349,7 @@ export class WorkModel {
   listSummariesByRootOperations = (params: {
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;
+    includeLiveReportWorks?: boolean;
     limit?: number;
     rootOperationIds?: string[] | null;
     /** See {@link queries.listSummariesByRootOperations}: narrows the types the caller draws. */
@@ -352,6 +359,7 @@ export class WorkModel {
   listByConversation = (params: {
     includeArtboardWorks?: boolean;
     includeFileWorks?: boolean;
+    includeLiveReportWorks?: boolean;
     limit?: number;
     threadId?: string | null;
     topicId?: string | null;

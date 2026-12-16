@@ -1077,6 +1077,7 @@
   "share.visitor.profile.works.type.document": "Document",
   "share.visitor.profile.works.type.external": "Linked work",
   "share.visitor.profile.works.type.file": "File",
+  "share.visitor.profile.works.type.live_report": "Live report",
   "share.visitor.profile.works.type.task": "Task",
   "share.visitor.profile.works.untitled": "Untitled work",
   "share.visitor.profile.works.viewImages": "View images",

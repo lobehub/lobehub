@@ -1496,6 +1496,7 @@ export default {
   'share.visitor.profile.works.type.collection': 'Gallery',
   'share.visitor.profile.works.viewImages': 'View images',
   'share.visitor.profile.works.type.external': 'Linked work',
+  'share.visitor.profile.works.type.live_report': 'Live report',
   'share.settings.profile.title': 'Public profile',
   'share.settings.profile.desc':
     'Choose what visitors see before starting a topic. Changes are published when you save.',

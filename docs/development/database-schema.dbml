@@ -3471,6 +3471,55 @@ table linear_sync_rules {
   }
 }
 
+table live_surface_runs {
+  id text [pk, not null]
+  surface_id text [not null]
+  user_id text [not null]
+  trigger text [not null]
+  status text [not null]
+  script_hash text [not null]
+  data_hash text
+  data_model jsonb
+  data_source_run_id text
+  unchanged boolean [not null, default: false]
+  prev_run_id text
+  fallback text
+  duration_ms integer
+  logs jsonb
+  error jsonb
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  finished_at "timestamp with time zone"
+
+  indexes {
+    (surface_id, created_at) [name: 'live_surface_runs_surface_created_idx']
+    user_id [name: 'live_surface_runs_user_id_idx']
+  }
+}
+
+table live_surfaces {
+  id text [pk, not null]
+  user_id text [not null]
+  workspace_id text
+  title text [not null]
+  fallback text [not null, default: '']
+  presentation text
+  operations jsonb [not null]
+  output_schema jsonb [not null]
+  sandbox jsonb [not null]
+  latest_ok_run_id text
+  latest_run_id text
+  work_id text
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    user_id [name: 'live_surfaces_user_id_idx']
+    workspace_id [name: 'live_surfaces_workspace_id_idx']
+    updated_at [name: 'live_surfaces_updated_at_idx']
+  }
+}
+
 table llm_generation_tracing {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   scenario text [not null]
