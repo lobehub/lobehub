@@ -50,6 +50,7 @@ import {
   resolveProviderResponseApiMode,
   resolveServerModel,
 } from '@/server/modules/ModelRuntime';
+import { startLlmCallObservation } from '@/server/utils/agentLoopObservation';
 
 import type { RuntimeExecutorContext } from '../context';
 import { log, sleep } from '../executorHelpers';
@@ -201,6 +202,8 @@ class ServerLLMTrace implements LLMTrace {
   private readonly chatSpan: ReturnType<typeof agentRuntimeTracer.startSpan>;
   private firstChunkAt?: number;
   private readonly llmStartTime = Date.now();
+  /** TTFT, stream and finalize time, model and tokens for the step's log line. */
+  private readonly observation: ReturnType<typeof startLlmCallObservation>;
   private readonly operationLogId: string;
 
   constructor(
@@ -208,6 +211,7 @@ class ServerLLMTrace implements LLMTrace {
     input: LLMTraceInput,
   ) {
     this.operationLogId = `${ctx.operationId}:${ctx.stepIndex}`;
+    this.observation = startLlmCallObservation({ model: input.model, provider: input.provider });
     log(
       '[%s][call_llm] Starting operation with prepared assistant message: %s',
       this.operationLogId,
@@ -237,15 +241,18 @@ class ServerLLMTrace implements LLMTrace {
       });
     }
     this.chatSpan.end();
+    this.observation?.close();
   }
 
   onFirstChunk() {
+    this.observation?.firstChunk();
     if (this.firstChunkAt === undefined) {
       this.firstChunkAt = Date.now() - this.llmStartTime;
     }
   }
 
   recordResult(output: LLMAttemptOutput) {
+    this.observation?.result(output);
     return this.run(async () => {
       log('[%s] call_llm completed', this.operationLogId);
       this.chatSpan.setAttributes(

@@ -1,0 +1,103 @@
+---
+title: Unified API Key Access
+description: Connect your LobeHub Coding Plan API key to Claude Code, Codex CLI, OpenCode, Cline, Roo Code, Factory Droid, Amp, or official SDKs using one unified base URL.
+tags:
+  - LobeHub
+  - Coding Plans
+  - API Key
+  - Anthropic Messages API
+  - OpenAI Responses API
+---
+
+# Unified API Key Access
+
+Every LobeHub Coding Plan includes a unified API endpoint so you can use your plan's Claude Code and Codex allowances directly from your own terminal CLIs, IDE extensions, and SDK scripts.
+
+One API key (`lhcp_...`) works across both supported protocols and shares the same 5-hour and 7-day rolling allowances as your cloud agents.
+
+## Endpoints & protocols
+
+| Protocol | Base URL | Supported paths | Auth header | Allowance pool |
+| --- | --- | --- | --- | --- |
+| **Anthropic Messages API** | `https://api.lobehub.com/coding` | `POST /v1/messages`, `POST /v1/messages/count_tokens` (unmetered) | `x-api-key` or `Authorization: Bearer` | Claude Code |
+| **OpenAI Responses API** | `https://api.lobehub.com/coding/v1` | `POST /v1/responses` | `Authorization: Bearer` | Codex |
+| **Model Discovery (Read-only)** | `https://api.lobehub.com/coding` or `/v1` | `GET /v1/models`, `GET /v1/models/:model` (also accepted without `/v1`) | `x-api-key` / `anthropic-version` (Anthropic format) or `Authorization: Bearer` (OpenAI format) | Unmetered |
+
+<Callout type={'warning'}>
+  **`/v1/chat/completions` is not supported.** The coding plan proxy only forwards Anthropic Messages (`POST /v1/messages`, `POST /v1/messages/count_tokens`), OpenAI Responses (`POST /v1/responses`), and read-only model discovery (`GET /v1/models`, `GET /v1/models/:model`). Any other path returns `404` with `CODING_PLAN_ENDPOINT_NOT_FOUND`. Make sure your client uses a native Anthropic provider or an OpenAI Responses provider rather than an "OpenAI Compatible" chat-completions adapter.
+</Callout>
+
+### Base URL `/v1` rule at a glance
+
+Different clients append paths differently. Use this table to avoid `404` double-`/v1` or missing-`/v1` errors:
+
+| Client / SDK | Base URL to configure | Path appended by client |
+| --- | --- | --- |
+| Claude Code, Cline, Roo Code, Factory Droid (`anthropic`), Amp (`anthropic-messages`), official Anthropic SDK | `https://api.lobehub.com/coding` | `/v1/messages` |
+| OpenCode (`@ai-sdk/anthropic`) | `https://api.lobehub.com/coding/v1` | `/messages` |
+| Codex CLI, OpenCode (`@ai-sdk/openai`), Factory Droid (`openai`), Amp (`responses`), official OpenAI SDK (`responses.create`) | `https://api.lobehub.com/coding/v1` | `/responses` |
+
+## Create & manage API keys
+
+1. Open **Settings → Plans & billing → Coding Plans → My plans**.
+2. Click your active coding plan and switch to the **API access** tab.
+3. Click **Create key**, give it a recognizable name (such as `MacBook Claude Code` or `Workstation Codex`), and confirm.
+4. Copy the generated `lhcp_...` key immediately from the confirmation dialog.
+
+<Callout type={'info'}>
+  For security, the full API key is displayed **only once** right after creation or rotation. Afterwards, only the masked prefix and last four characters (`lhcp_••••••••1234`) are shown.
+</Callout>
+
+Key management rules:
+
+- **Key limit**: Each plan supports up to **10 API keys** in total. Keep one key per device or tool so you can disable or rotate them independently.
+- **Enable / Disable**: Temporarily pause a key without deleting it; disabled keys reject requests immediately with `401 CODING_PLAN_KEY_DISABLED`.
+- **Rotate**: Generates a new secret for the same key slot while preserving its name and enabled state. The previous secret stops working immediately.
+- **Delete**: Permanently revokes and removes the key to free up a slot.
+- **Per-key usage**: The key list displays each key's 7-day usage, request count, status, and last used time.
+
+### Workspace plans
+
+On a workspace Coding Plan:
+
+- **Workspace members** (active, non-viewer roles) can open the plan's **API access** tab to create, rename, enable/disable, rotate, and delete their own keys within the plan's shared **10-key total limit**.
+- **Workspace admins and billing owners** can view and manage all keys across the plan and inspect **Member × Account** usage breakdowns under **Usage**.
+- If a member leaves the workspace or is downgraded to a viewer role, requests using their keys are immediately rejected (`403`) and those keys cannot be re-enabled.
+
+## Channel setup guides
+
+Pick your tool for step-by-step configuration, verification, and troubleshooting:
+
+| Channel | Supported protocols | Configuration method |
+| --- | --- | --- |
+| [Claude Code](/docs/usage/agent/coding-plans/claude-code) | Anthropic Messages | `~/.claude/settings.json`, shell env vars, VS Code extension |
+| [Codex CLI](/docs/usage/agent/coding-plans/codex) | OpenAI Responses | `~/.codex/config.toml` + `LOBEHUB_CODING_PLAN_KEY` |
+| [OpenCode](/docs/usage/agent/coding-plans/opencode) | Anthropic Messages + OpenAI Responses | `~/.config/opencode/opencode.json` |
+| [Cline](/docs/usage/agent/coding-plans/cline) | Anthropic Messages | Native Anthropic provider + custom base URL |
+| [Roo Code](/docs/usage/agent/coding-plans/roo-code) | Anthropic Messages | Native Anthropic provider + custom base URL |
+| [Factory Droid](/docs/usage/agent/coding-plans/factory-droid) | Anthropic Messages + OpenAI Responses | `~/.factory/settings.json` (`customModels`) |
+| [SDKs, Amp & Custom Clients](/docs/usage/agent/coding-plans/sdk-and-api) | Anthropic Messages + OpenAI Responses | Anthropic SDK, OpenAI SDK, Amp Model Routing, cURL |
+
+## Error codes & troubleshooting
+
+Error responses match the protocol shape of the endpoint you called (Anthropic `{ type: "error", error: { type, code, message } }` or OpenAI `{ error: { type, code, message } }`).
+
+| HTTP | Error code | Cause & resolution |
+| --- | --- | --- |
+| `401` | `CODING_PLAN_INVALID_KEY` | Missing, malformed, deleted, or rotated key. Verify the key starts with `lhcp_` and matches your active key. |
+| `401` | `CODING_PLAN_KEY_DISABLED` | The key is turned off. Re-enable it in **Settings → Coding Plans → API access**. |
+| `403` | `CODING_PLAN_INACTIVE` | The coding plan subscription is not active (expired, frozen, or pending). Check plan status in **My plans**. |
+| `403` | `CODING_PLAN_PROVIDER_NOT_INCLUDED` | Your plan does not include the requested provider (Claude Code or Codex). |
+| `403` | `permission_error` | For workspace member keys, the key creator is no longer an active non-viewer member of the workspace. |
+| `404` | `CODING_PLAN_ENDPOINT_NOT_FOUND` | Unsupported path or method. Check whether `/v1` was duplicated or omitted, and confirm the client is not calling `/v1/chat/completions`. |
+| `413` | `UPSTREAM_CONTEXT_TOO_LONG` | Request payload exceeds the 32 MB limit or the model's context window. Start a new session or trim attachments. |
+| `429` | `CODING_PLAN_QUOTA_EXCEEDED` | The provider's 5-hour or 7-day allowance is used up. Wait until the reset time in the message / `Retry-After` header, or upgrade your tier. |
+| `429` | `UPSTREAM_RATE_LIMITED` | Temporary upstream rate limit. Retry with backoff. |
+| `502` / `503` | `CODING_PLAN_KEY_NOT_READY` | Upstream provider credentials are still provisioning. Wait a minute and retry. |
+| `502` / `503` | `UPSTREAM_OVERLOADED` / `UPSTREAM_SERVICE_ERROR` | Temporary upstream capacity or service issue. Retry shortly. |
+
+## Security best practices
+
+- Store your key in environment variables or user-level config files—never commit `lhcp_...` keys to Git repositories.
+- Create separate keys per machine or client so you can revoke one without affecting others.
+- If a key is ever exposed, **Rotate** or **Delete** it immediately in **API access**.

@@ -443,8 +443,20 @@ describe('agent account / email commands', () => {
 
     it('reads a thread oldest first and only marks it read when asked', async () => {
       mockTrpcClient.agentAccount.email.thread.query.mockResolvedValue([
-        { from: 'bot@lobe.id', id: 'm_1', readAt: '2026-12-02T08:01:00.000Z', subject: 'Question', text: 'first' },
-        { from: 'alerts@bank.example', id: 'm_2', readAt: null, subject: 'Re: Question', text: 'second' },
+        {
+          from: 'bot@lobe.id',
+          id: 'm_1',
+          readAt: '2026-12-02T08:01:00.000Z',
+          subject: 'Question',
+          text: 'first',
+        },
+        {
+          from: 'alerts@bank.example',
+          id: 'm_2',
+          readAt: null,
+          subject: 'Re: Question',
+          text: 'second',
+        },
       ]);
 
       await run('email', 'thread', 'thread_1', 'agt_1', '--mark-read', '--limit', '10');
@@ -468,7 +480,17 @@ describe('agent account / email commands', () => {
         providerMessageId: 'pm_1',
       });
 
-      await run('email', 'send', 'agt_1', '--to', 'someone@example.com', '--subject', 'Hi', '--text', 'Hello');
+      await run(
+        'email',
+        'send',
+        'agt_1',
+        '--to',
+        'someone@example.com',
+        '--subject',
+        'Hi',
+        '--text',
+        'Hello',
+      );
 
       expect(mockTrpcClient.agentAccount.email.send.mutate).toHaveBeenCalledWith({
         accountId: undefined,

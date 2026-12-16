@@ -705,6 +705,35 @@ export const channelMessageReactions = pgTable(
 );
 
 /**
+ * Messages pinned to a Channel's main timeline (capped at 5 per Channel by the application).
+ * People and Agents pin through their member row; deleting the message cascades the pin away.
+ */
+export const channelMessagePins = pgTable(
+  'channel_message_pins',
+  {
+    id: uuid('id').defaultRandom().primaryKey().notNull(),
+    channelId: text('channel_id')
+      .references(() => channels.id, { onDelete: 'cascade' })
+      .notNull(),
+    messageId: uuid('message_id').notNull(),
+    /** Member (person or Agent) who pinned the message; NULL if that member row is purged. */
+    pinnedByMemberId: uuid('pinned_by_member_id').references(() => channelMembers.id, {
+      onDelete: 'set null',
+    }),
+    pinnedAt: timestamptz('pinned_at').defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('channel_message_pins_channel_message_unique').on(t.channelId, t.messageId),
+    index('channel_message_pins_channel_id_idx').on(t.channelId),
+    foreignKey({
+      columns: [t.channelId, t.messageId],
+      foreignColumns: [channelMessages.channelId, channelMessages.id],
+      name: 'channel_message_pins_message_fk',
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
  * A message one person saved to their own favorites. The snapshot is taken when they save it, so
  * the favorite stays readable after they leave the Channel or the message or Channel is deleted
  * (the references then turn NULL). Opening the original goes through the normal access checks.
@@ -878,5 +907,6 @@ export type NewChannelCredentialGrant = typeof channelCredentialGrants.$inferIns
 export type ChannelThreadItem = typeof channelThreads.$inferSelect;
 export type ChannelMessageItem = typeof channelMessages.$inferSelect;
 export type NewChannelMessage = typeof channelMessages.$inferInsert;
+export type ChannelMessagePinItem = typeof channelMessagePins.$inferSelect;
 export type ChannelMessageFavoriteItem = typeof channelMessageFavorites.$inferSelect;
 export type ChannelJobItem = typeof channelJobs.$inferSelect;

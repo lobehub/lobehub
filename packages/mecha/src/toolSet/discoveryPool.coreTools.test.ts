@@ -85,13 +85,12 @@ describe('first-call core tools', () => {
     expect(functions.some((name) => name.startsWith('lobe-web-browsing____'))).toBe(false);
   });
 
-  it('keeps Chat on its existing whitelist and does not add execution tools', () => {
+  it('normalizes legacy enableAgentMode=false configs to Agent mode core tools', () => {
     const functions = firstRequestFunctions({
       agent: { chatConfig: { enableAgentMode: false }, plugins: [] },
     });
     expect(functions).toContain('lobe-attachments____readAttachment');
-    expect(functions.some((name) => name.startsWith('lobe-knowledge-base____'))).toBe(true);
-    expect(functions).not.toContain('lobe-local-system____readFile');
+    expect(functions).toContain('lobe-local-system____readFile');
   });
 
   it('does not widen an explicitly custom toolset', () => {

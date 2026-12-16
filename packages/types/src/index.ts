@@ -27,6 +27,7 @@ export * from './channelDigest';
 export * from './channelMember';
 export * from './channelMessage';
 export * from './channelMessageCard';
+export * from './channelPin';
 export * from './channelReaction';
 export * from './channelReport';
 export * from './channelRun';

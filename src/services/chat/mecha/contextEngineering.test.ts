@@ -168,34 +168,29 @@ describe('contextEngineering', () => {
     expect(documentsMessage).toBeUndefined();
   });
 
-  it('should fall back to stored chat mode when runtime agent mode is omitted', async () => {
-    useAgentStore.setState({
-      activeAgentId: 'agent-1',
-      agentDocumentsMap: { 'agent-1': [setupDocument] },
-      agentMap: {
-        'agent-1': {
-          chatConfig: { enableAgentMode: false },
-        },
-      },
-    } as any);
+  it('normalizes legacy enableAgentMode=false to agent mode while preserving custom system agents', async () => {
+    const run = async (chatConfig: Record<string, unknown>) => {
+      useAgentStore.setState({
+        activeAgentId: 'agent-1',
+        agentDocumentsMap: { 'agent-1': [setupDocument] },
+        agentMap: { 'agent-1': { chatConfig } },
+      } as any);
+      const out = await contextEngineering({
+        agentId: 'agent-1',
+        messages: [{ content: 'Summarize the setup', role: 'user' }] as UIChatMessage[],
+        model: 'gpt-4',
+        provider: 'openai',
+      });
+      return out.some(
+        (m) =>
+          m.role === 'user' &&
+          typeof m.content === 'string' &&
+          m.content.includes('Project setup steps'),
+      );
+    };
 
-    const output = await contextEngineering({
-      agentId: 'agent-1',
-      messages: [{ content: 'Summarize the setup', role: 'user' }] as UIChatMessage[],
-      model: 'gpt-4',
-      provider: 'openai',
-    });
-
-    // Example: preset-task calls do not pass runtime mode, but explicit stored
-    // Chat mode should still suppress agent-document context.
-    const documentsMessage = output.find(
-      (message) =>
-        message.role === 'user' &&
-        typeof message.content === 'string' &&
-        message.content.includes('Project setup steps'),
-    );
-
-    expect(documentsMessage).toBeUndefined();
+    expect(await run({ enableAgentMode: false })).toBe(true);
+    expect(await run({ enableAgentMode: false, toolMode: 'custom' })).toBe(false);
   });
 
   it('should read the documents of the edited agent while the agent builder is active', async () => {

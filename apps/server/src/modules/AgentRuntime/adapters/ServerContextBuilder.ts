@@ -6,6 +6,7 @@ import type {
 import { tryCountRequestPayloadTokens } from '@lobechat/context-engine';
 
 import { revokedContextSources } from '@/server/services/contextReplay';
+import { recordStepSubPhases } from '@/server/utils/agentLoopObservation';
 import { createPhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimeExecutorContext } from '../context';
@@ -51,6 +52,7 @@ export class ServerContextBuilder implements ContextBuilder {
     );
 
     const totalMs = buildMs + (timer.phases.countTokens ?? 0);
+    recordStepSubPhases('context', { build: buildMs, ...timer.phases });
     if (totalMs >= SLOW_CONTEXT_BUILD_LOG_MS) {
       console.warn(
         '[%s][%d] slow context build: total=%dms build=%dms %s messages=%d tokens=%s',

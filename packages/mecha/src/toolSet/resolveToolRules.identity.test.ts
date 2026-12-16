@@ -32,16 +32,14 @@ describe('resolveToolRules — agent-account gating', () => {
     expect(resolved.defaultToolIds).toContain(AgentEmailIdentifier);
   });
 
-  it('defaults the fact to absent, so a host that cannot answer pays nothing', () => {
-    // Chat mode drops always-on + identity rules entirely; the tool must not
-    // sneak in through the candidate pool there either.
-    const chatMode = resolveToolRules(
+  it('keeps the account tool out of custom mode unless explicitly pinned', () => {
+    const customMode = resolveToolRules(
       request({
-        agent: { chatConfig: { enableAgentMode: false }, plugins: [] },
+        agent: { chatConfig: { toolMode: 'custom' }, plugins: [] },
         hasMailAccount: true,
       }),
     );
 
-    expect(chatMode.defaultToolIds).not.toContain(AgentEmailIdentifier);
+    expect(customMode.defaultToolIds).not.toContain(AgentEmailIdentifier);
   });
 });

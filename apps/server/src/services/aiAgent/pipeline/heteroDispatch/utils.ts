@@ -1,9 +1,4 @@
-import type {
-  AccountPoolUnavailableErrorData,
-  DeviceUnavailableErrorData,
-  ErrorType,
-  ExecAgentResult,
-} from '@lobechat/types';
+import type { DeviceUnavailableErrorData, ErrorType, ExecAgentResult } from '@lobechat/types';
 
 import type { DeviceDispatchRoute } from '../../helpers/heteroErrors';
 import { finalizeHeteroDispatchError } from '../finalizeHeteroDispatchError';
@@ -42,7 +37,7 @@ export const failHeteroDispatch = async (
   finalize: {
     detail: string;
     deviceRoute?: DeviceDispatchRoute;
-    errorData?: AccountPoolUnavailableErrorData | DeviceUnavailableErrorData;
+    errorData?: DeviceUnavailableErrorData;
     errorType?: ErrorType;
     message: string;
   },

@@ -218,8 +218,8 @@ describe('AiAgentService.execAgent - disableTools', () => {
     trigger: RequestTrigger.Webhook,
   };
 
-  it('refuses a routed Chat run before creating an operation', async () => {
-    await expect(service.execAgent({ ...routed, toolModeOverride: 'chat' })).rejects.toThrow(
+  it('refuses a routed run with disableTools before creating an operation', async () => {
+    await expect(service.execAgent({ ...routed, disableTools: true })).rejects.toThrow(
       WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
     );
     expect(mockCreateOperation).not.toHaveBeenCalled();

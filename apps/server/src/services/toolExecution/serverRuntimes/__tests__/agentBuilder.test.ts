@@ -5,6 +5,7 @@ import { DiscoverService } from '@/server/services/discover';
 import { agentBuilderRuntime } from '../agentBuilder';
 
 const {
+  mockGetResourceConfigAccess,
   mockCreatePlugin,
   mockFindById,
   mockGetMcpManifest,
@@ -21,6 +22,7 @@ const {
   mockServiceUpdateConfig,
   mockUpdateConfig,
 } = vi.hoisted(() => ({
+  mockGetResourceConfigAccess: vi.fn(),
   mockCreatePlugin: vi.fn(),
   mockFindById: vi.fn(),
   mockGetMcpManifest: vi.fn(),
@@ -58,6 +60,10 @@ vi.mock('@/database/models/agent', () => ({
       updateConfig: mockUpdateConfig,
     };
   }),
+}));
+
+vi.mock('@/server/routers/lambda/_helpers/resourceConfigGuard', () => ({
+  getResourceConfigAccess: mockGetResourceConfigAccess,
 }));
 
 vi.mock('@/database/models/plugin', () => ({
@@ -118,6 +124,7 @@ describe('agentBuilderRuntime', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockExistsById.mockResolvedValue(true);
+    mockGetResourceConfigAccess.mockResolvedValue('full');
     mockServiceUpdateConfig.mockImplementation((...args) => mockUpdateConfig(...args));
     mockGetHiddenBuiltinModelsForUser.mockResolvedValue(undefined);
     mockResolveConnectors.mockResolvedValue([]);
@@ -361,6 +368,45 @@ describe('agentBuilderRuntime', () => {
         title: 'GitHub PR/Issue Manager',
       });
       expect(mockUpdateConfig).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('editing target access', () => {
+    const ctx = { editingAgentId: 'agent-shared', toolManifestMap: {} };
+
+    it('does not change an agent the member may only use', async () => {
+      mockGetResourceConfigAccess.mockResolvedValue('profile');
+      mockGetAgentConfigById.mockResolvedValue({ id: 'agent-shared', plugins: [] });
+      const runtime = createWorkspaceRuntime();
+
+      const results = await Promise.all([
+        runtime.updateConfig({ config: { model: 'gpt-4o' } }, ctx),
+        runtime.updatePrompt({ prompt: 'new prompt' }, ctx),
+        runtime.installPlugin({ identifier: 'lobe-web-browsing', source: 'official' }, ctx),
+      ]);
+
+      for (const result of results) {
+        expect(result.success).toBe(false);
+        expect(result.content).toContain('No permission to edit');
+      }
+      expect(mockGetResourceConfigAccess).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'user-1', workspaceId: 'workspace-1' }),
+        'agent',
+        'agent-shared',
+      );
+      expect(mockServiceUpdateConfig).not.toHaveBeenCalled();
+      expect(mockUpdateConfig).not.toHaveBeenCalled();
+      expect(mockUpdateAgent).not.toHaveBeenCalled();
+    });
+
+    it('reports an agent the member cannot see as not found', async () => {
+      mockGetResourceConfigAccess.mockResolvedValue('none');
+
+      const result = await createWorkspaceRuntime().updatePrompt({ prompt: 'new prompt' }, ctx);
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('not found');
+      expect(mockUpdateAgent).not.toHaveBeenCalled();
     });
   });
 

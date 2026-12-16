@@ -17,6 +17,12 @@ import {
 } from '@/server/services/agentRuntime';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { scheduleInboundWebhookSweep } from '@/server/services/inboundWebhook/sweep';
+import {
+  noteAgentDelivery,
+  noteDeliveryBoundaryWait,
+  noteDeliveryRequeue,
+  runInAgentDelivery,
+} from '@/server/utils/agentLoopObservation';
 import { runWithInvocationDeadline } from '@/server/utils/invocationDeadline';
 import {
   flushScheduledWork,
@@ -192,7 +198,8 @@ async function settleOrphanedRunningOperation(
  * this run is alive, and resumes the operation if it did not survive.
  */
 export function runStep(c: Context): Promise<Response> {
-  const execution = executeRunStep(c);
+  // Logs the delivery (`agent.delivery`): queue lag, retries, outcome, its steps.
+  const execution = runInAgentDelivery(() => executeRunStep(c));
   holdUntilSettled(execution);
   return execution;
 }
@@ -240,6 +247,15 @@ async function executeRunStep(c: Context): Promise<Response> {
     }
 
     log(`[${operationId}] Starting step ${stepIndex}`);
+    noteAgentDelivery({
+      delayMs: typeof body.delayMs === 'number' ? body.delayMs : undefined,
+      enqueuedAt: typeof body.timestamp === 'number' ? body.timestamp : undefined,
+      lockRetryAttempt: typeof lockRetryAttempt === 'number' ? lockRetryAttempt : undefined,
+      messageId: getQStashMessageId(c),
+      operationId,
+      retried: externalRetryCount,
+      stepIndex,
+    });
 
     // Ride the always-exercised step path to run the stale-operation sweep, at
     // most once a minute cluster-wide. The sweep's only other entry point is a
@@ -351,6 +367,7 @@ async function executeRunStep(c: Context): Promise<Response> {
       );
       currentStepIndex = resumeFrom.stepIndex;
       touchedEnvelope = true;
+      noteAgentDelivery({ operationId, resumedAt: resumeFrom.stepIndex, stepIndex });
     }
 
     try {
@@ -413,7 +430,9 @@ async function executeRunStep(c: Context): Promise<Response> {
           while (pendingContinuation) {
             // Let the previous step's deferred work finish first. Its budget
             // hold is released there, and the next step reserves again.
+            const flushStartedAt = performance.now();
             const settled = await flushScheduledWork({ timeoutMs: STEP_BOUNDARY_FLUSH_TIMEOUT_MS });
+            noteDeliveryBoundaryWait(performance.now() - flushStartedAt);
             if (!settled) {
               // The deferred work cannot be told apart, so a slow telemetry call
               // and a slow budget settlement look the same. Reserving again on
@@ -423,6 +442,7 @@ async function executeRunStep(c: Context): Promise<Response> {
               log(
                 `[${operationId}] Deferred work still running after ${STEP_BOUNDARY_FLUSH_TIMEOUT_MS}ms, handing step ${pendingContinuation.stepIndex} back to the queue`,
               );
+              noteDeliveryRequeue('boundary-flush-timeout', pendingContinuation.stepIndex);
               break;
             }
 
@@ -431,6 +451,7 @@ async function executeRunStep(c: Context): Promise<Response> {
               log(
                 `[${operationId}] Inline budget spent after ${inlinedSteps} extra step(s) (${elapsed}ms), handing step ${pendingContinuation.stepIndex} back to the queue`,
               );
+              noteDeliveryRequeue('deadline', pendingContinuation.stepIndex);
               break;
             }
 

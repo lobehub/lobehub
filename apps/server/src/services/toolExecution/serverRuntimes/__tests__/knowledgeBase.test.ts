@@ -1,10 +1,21 @@
 import type { LobeChatDatabase } from '@lobechat/database';
+import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ToolExecutionContext } from '../../types';
 import { knowledgeBaseRuntime } from '../knowledgeBase';
 
 const mocks = vi.hoisted(() => ({
+  addFilesToKnowledgeBase: vi.fn(),
+  assertContentsNotInRestrictedKnowledgeBase: vi.fn(),
+  assertKnowledgeBaseBrowsable: vi.fn(),
+  deleteWithFiles: vi.fn(),
+  findFile: vi.fn(),
+  getFileAccessUrl: vi.fn(),
+  getKnowledgeBaseIdsMountedByBrowsers: vi.fn(),
+  getRestrictedKnowledgeBaseIds: vi.fn(),
+  queryKnowledgeItems: vi.fn(),
+  removeFilesFromKnowledgeBase: vi.fn(),
   createDocument: vi.fn(),
   findKnowledgeBase: vi.fn(),
   getAgentAssignedKnowledge: vi.fn(),
@@ -30,20 +41,43 @@ vi.mock('@/database/models/project', () => ({
   }),
 }));
 
-vi.mock('@/database/models/file', () => ({ FileModel: vi.fn() }));
+vi.mock('@/database/models/file', () => ({
+  FileModel: vi.fn().mockImplementation(function () {
+    return { findById: mocks.findFile };
+  }),
+}));
 vi.mock('@/database/models/knowledgeBase', () => ({
   KnowledgeBaseModel: vi.fn().mockImplementation(function () {
-    return { findById: mocks.findKnowledgeBase };
+    return {
+      addFilesToKnowledgeBase: mocks.addFilesToKnowledgeBase,
+      deleteWithFiles: mocks.deleteWithFiles,
+      findById: mocks.findKnowledgeBase,
+      removeFilesFromKnowledgeBase: mocks.removeFilesFromKnowledgeBase,
+    };
   }),
 }));
 vi.mock('@/database/models/document', () => ({ DocumentModel: vi.fn() }));
-vi.mock('@/database/repositories/knowledge', () => ({ KnowledgeRepo: vi.fn() }));
+vi.mock('@/database/repositories/knowledge', () => ({
+  KnowledgeRepo: vi.fn().mockImplementation(function () {
+    return { query: mocks.queryKnowledgeItems };
+  }),
+}));
+vi.mock('@/server/services/knowledgeBaseAccess', () => ({
+  assertContentsNotInRestrictedKnowledgeBase: mocks.assertContentsNotInRestrictedKnowledgeBase,
+  assertKnowledgeBaseBrowsable: mocks.assertKnowledgeBaseBrowsable,
+  getKnowledgeBaseIdsMountedByBrowsers: mocks.getKnowledgeBaseIdsMountedByBrowsers,
+  getRestrictedKnowledgeBaseIds: mocks.getRestrictedKnowledgeBaseIds,
+}));
 vi.mock('@/server/services/document', () => ({
   DocumentService: vi.fn().mockImplementation(function () {
     return { createDocument: mocks.createDocument, getDocumentById: mocks.getDocumentById };
   }),
 }));
-vi.mock('@/server/services/file', () => ({ FileService: vi.fn() }));
+vi.mock('@/server/services/file', () => ({
+  FileService: vi.fn().mockImplementation(function () {
+    return { getFileAccessUrl: mocks.getFileAccessUrl };
+  }),
+}));
 vi.mock('@/server/services/document/writeFlow', () => ({
   updateDocumentFromInput: mocks.updateDocumentFromInput,
 }));
@@ -202,5 +236,136 @@ describe('knowledgeBaseRuntime updateDocument', () => {
 
     expect(result.success).toBe(false);
     expect(mocks.updateDocumentFromInput).not.toHaveBeenCalled();
+  });
+});
+
+describe('knowledgeBaseRuntime restricted knowledge bases', () => {
+  const forbidden = () =>
+    new TRPCError({
+      code: 'FORBIDDEN',
+      message: 'You do not have permission to view this resource',
+    });
+  const createWorkspaceRuntime = () => createRuntime({ workspaceId: 'ws_team' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getAgentAssignedKnowledge.mockResolvedValue({ files: [], knowledgeBases: [] });
+    mocks.getEnabledKnowledgeBaseIds.mockResolvedValue([]);
+    mocks.getEnabledKnowledgeBaseIdsForTask.mockResolvedValue([]);
+    mocks.getKnowledgeBaseIdsMountedByBrowsers.mockResolvedValue([]);
+    mocks.getRestrictedKnowledgeBaseIds.mockResolvedValue([]);
+    mocks.assertKnowledgeBaseBrowsable.mockResolvedValue(undefined);
+    mocks.assertContentsNotInRestrictedKnowledgeBase.mockResolvedValue(undefined);
+    mocks.findKnowledgeBase.mockResolvedValue({
+      id: 'kb_hr',
+      name: 'HR',
+      type: null,
+      updatedAt: new Date(),
+    });
+    mocks.queryKnowledgeItems.mockResolvedValue([]);
+  });
+
+  it('does not list a restricted knowledge base the member cannot browse', async () => {
+    mocks.assertKnowledgeBaseBrowsable.mockRejectedValue(forbidden());
+    mocks.getRestrictedKnowledgeBaseIds.mockResolvedValue(['kb_hr']);
+
+    const result = await createWorkspaceRuntime().viewKnowledgeBase({ id: 'kb_hr' });
+
+    expect(result.success).toBe(false);
+    expect(mocks.assertKnowledgeBaseBrowsable).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'user_alice', workspaceId: 'ws_team' }),
+      'kb_hr',
+    );
+    expect(mocks.queryKnowledgeItems).not.toHaveBeenCalled();
+  });
+
+  it('keeps a restricted knowledge base readable when it is mounted on the agent', async () => {
+    mocks.assertKnowledgeBaseBrowsable.mockRejectedValue(forbidden());
+    mocks.getRestrictedKnowledgeBaseIds.mockResolvedValue(['kb_hr']);
+    mocks.getAgentAssignedKnowledge.mockResolvedValue({
+      files: [],
+      knowledgeBases: [{ enabled: true, id: 'kb_hr' }],
+    });
+    mocks.getKnowledgeBaseIdsMountedByBrowsers.mockResolvedValue(['kb_hr']);
+
+    const result = await createWorkspaceRuntime().viewKnowledgeBase({ id: 'kb_hr' });
+
+    expect(result.success).toBe(true);
+    expect(mocks.getKnowledgeBaseIdsMountedByBrowsers).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ agentId: 'agt_research' }),
+      ['kb_hr'],
+    );
+    expect(mocks.queryKnowledgeItems).toHaveBeenCalledWith(
+      expect.objectContaining({ knowledgeBaseId: 'kb_hr' }),
+    );
+  });
+
+  it('does not delete a knowledge base the member cannot browse', async () => {
+    mocks.assertKnowledgeBaseBrowsable.mockRejectedValue(forbidden());
+
+    const result = await createWorkspaceRuntime().deleteKnowledgeBase({ id: 'kb_hr' });
+
+    expect(result.success).toBe(false);
+    expect(mocks.deleteWithFiles).not.toHaveBeenCalled();
+  });
+
+  it('does not delete a knowledge base that belongs to an agent or project', async () => {
+    mocks.findKnowledgeBase.mockResolvedValue({ id: 'kb_agent', name: 'Agent', type: 'agent' });
+
+    const result = await createWorkspaceRuntime().deleteKnowledgeBase({ id: 'kb_agent' });
+
+    expect(result.success).toBe(false);
+    expect(mocks.deleteWithFiles).not.toHaveBeenCalled();
+  });
+
+  it('deletes a knowledge base the member may browse', async () => {
+    const result = await createWorkspaceRuntime().deleteKnowledgeBase({ id: 'kb_hr' });
+
+    expect(result.success).toBe(true);
+    expect(mocks.deleteWithFiles).toHaveBeenCalledWith('kb_hr');
+  });
+
+  it('does not add or remove files in a knowledge base the member cannot browse', async () => {
+    mocks.assertKnowledgeBaseBrowsable.mockRejectedValue(forbidden());
+    const runtime = createWorkspaceRuntime();
+
+    const added = await runtime.addFiles({ fileIds: ['file_1'], knowledgeBaseId: 'kb_hr' });
+    const removed = await runtime.removeFiles({ fileIds: ['file_1'], knowledgeBaseId: 'kb_hr' });
+
+    expect(added.success).toBe(false);
+    expect(removed.success).toBe(false);
+    expect(mocks.addFilesToKnowledgeBase).not.toHaveBeenCalled();
+    expect(mocks.removeFilesFromKnowledgeBase).not.toHaveBeenCalled();
+  });
+
+  it('does not return the link of a file in a restricted knowledge base', async () => {
+    mocks.findFile.mockResolvedValue({ id: 'file_1', name: 'salaries.xlsx' });
+    mocks.assertContentsNotInRestrictedKnowledgeBase.mockRejectedValue(forbidden());
+
+    const result = await createWorkspaceRuntime().getFileDetail({ id: 'file_1' });
+
+    expect(result.success).toBe(false);
+    expect(mocks.assertContentsNotInRestrictedKnowledgeBase).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'ws_team' }),
+      ['file_1'],
+      expect.objectContaining({ resolveUsableKnowledgeBaseIds: expect.any(Function) }),
+    );
+    expect(mocks.getFileAccessUrl).not.toHaveBeenCalled();
+  });
+
+  it('leaves files of unmounted restricted knowledge bases out of the file list', async () => {
+    mocks.getRestrictedKnowledgeBaseIds.mockResolvedValue(['kb_hr', 'kb_finance']);
+    mocks.getAgentAssignedKnowledge.mockResolvedValue({
+      files: [],
+      knowledgeBases: [{ enabled: true, id: 'kb_finance' }],
+    });
+    mocks.getKnowledgeBaseIdsMountedByBrowsers.mockResolvedValue(['kb_finance']);
+
+    await createWorkspaceRuntime().listFiles({});
+
+    expect(mocks.queryKnowledgeItems).toHaveBeenCalledWith(
+      expect.objectContaining({ excludeKnowledgeBaseIds: ['kb_hr'] }),
+    );
   });
 });

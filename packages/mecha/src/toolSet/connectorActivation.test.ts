@@ -21,9 +21,9 @@ describe('hasConnectorActivator', () => {
     expect(hasConnectorActivator({ toolMode: 'custom' })).toBe(false);
   });
 
-  it('has none in chat mode', () => {
-    expect(hasConnectorActivator({ enableAgentMode: false })).toBe(false);
-    expect(hasConnectorActivator({ toolMode: 'chat' })).toBe(false);
+  it('normalizes legacy chat mode configs to agent mode with the activator', () => {
+    expect(hasConnectorActivator({ enableAgentMode: false })).toBe(true);
+    expect(hasConnectorActivator({ toolMode: 'chat' })).toBe(true);
   });
 });
 

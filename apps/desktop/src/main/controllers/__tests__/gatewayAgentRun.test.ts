@@ -45,6 +45,16 @@ describe('executeGatewayAgentRun', () => {
     );
   });
 
+  it('passes runtimePrompt none to the embedded CLI', async () => {
+    const deps = createDeps();
+
+    await executeGatewayAgentRun(request({ runtimePrompt: 'none' }), deps);
+
+    expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimePrompt: 'none' }),
+    );
+  });
+
   it('passes the Claude Code launch source opt-out to the embedded CLI', async () => {
     const deps = createDeps();
 

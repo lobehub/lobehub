@@ -344,12 +344,9 @@ describe('AiAgentService.execAgent - required device', () => {
       });
       service = new AiAgentService(mockDb, userId);
 
-      await expect(requireDevice('device-001')).rejects.toMatchObject({
-        name: 'RequestedDeviceIgnoredError',
-        reason: 'chat-mode',
-      });
-      expect(mockCreateOperation).not.toHaveBeenCalled();
-      expect(topicMock.create).not.toHaveBeenCalled();
+      const result = await requireDevice('device-001');
+      expect(result.success).toBe(true);
+      expect(mockCreateOperation).toHaveBeenCalledTimes(1);
     });
 
     // ROOT CAUSE:
