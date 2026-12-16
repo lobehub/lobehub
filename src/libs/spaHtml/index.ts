@@ -96,12 +96,13 @@ export function renderSpaHtml(
   template: string,
   options: { seoMeta: string; serverConfig: unknown },
 ): Response {
+  // Function replacers: a string replacement would expand `$&`, `$'` and `` $` `` in titles and config.
   let html = template.replace(
     SERVER_CONFIG_PLACEHOLDER,
-    `window.__SERVER_CONFIG__ = ${serializeForHtml(options.serverConfig)};`,
+    () => `window.__SERVER_CONFIG__ = ${serializeForHtml(options.serverConfig)};`,
   );
 
-  html = html.replace('<!--SEO_META-->', options.seoMeta);
+  html = html.replace('<!--SEO_META-->', () => options.seoMeta);
   html = html.replace('<!--ANALYTICS_SCRIPTS-->', '');
 
   return new Response(html, {
