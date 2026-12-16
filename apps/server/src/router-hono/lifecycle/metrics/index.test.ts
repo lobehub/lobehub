@@ -1,5 +1,5 @@
 import { createServer as createHttpServer, request, type ServerResponse } from 'node:http';
-import { type AddressInfo, createServer as createTcpServer, type Socket } from 'node:net';
+import { type AddressInfo } from 'node:net';
 
 import { Gauge } from '@prometheus-io/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
