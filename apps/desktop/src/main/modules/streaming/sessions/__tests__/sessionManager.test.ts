@@ -1,0 +1,238 @@
+import type {
+  StreamSignalDeliveryMessage,
+  StreamSignalMessage,
+} from '@lobechat/device-gateway-client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { HostCommand, HostEvent } from '../../host/hostCommands';
+import { type GatewayLink, type HostHandle, StreamingSessionManager } from '../sessionManager';
+
+const ICE = [{ urls: ['stun:stun.cloudflare.com:3478'] }];
+
+class FakeGateway implements GatewayLink {
+  readonly sent: Array<Omit<StreamSignalMessage, 'type'>> = [];
+  private listener?: (message: StreamSignalDeliveryMessage) => void;
+  onStreamSignal(listener: (message: StreamSignalDeliveryMessage) => void) {
+    this.listener = listener;
+  }
+  sendStreamSignal(signal: Omit<StreamSignalMessage, 'type'>) {
+    this.sent.push(signal);
+  }
+  deliver(message: Omit<StreamSignalDeliveryMessage, 'type'>) {
+    this.listener?.({ ...message, type: 'stream_signal' });
+  }
+}
+
+class FakeHost implements HostHandle {
+  readonly commands: HostCommand[] = [];
+  killed = false;
+  private listener?: (event: HostEvent) => void;
+  send(command: HostCommand) {
+    this.commands.push(command);
+  }
+  onEvent(listener: (event: HostEvent) => void) {
+    this.listener = listener;
+  }
+  kill() {
+    this.killed = true;
+  }
+  emit(event: HostEvent) {
+    this.listener?.(event);
+  }
+}
+
+const offer = { kind: 'offer', payload: { sdp: 'v=0 offer', type: 'offer' } } as const;
+
+describe('StreamingSessionManager', () => {
+  let gateway: FakeGateway;
+  let hosts: FakeHost[];
+  let manager: StreamingSessionManager;
+  let ended: Array<{ reason: string; sessionId: string }>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    gateway = new FakeGateway();
+    hosts = [];
+    ended = [];
+    manager = new StreamingSessionManager({
+      createHost: () => {
+        const host = new FakeHost();
+        hosts.push(host);
+        return host;
+      },
+      onEnded: (sessionId, reason) => ended.push({ reason, sessionId }),
+    });
+    manager.attachGateway(gateway);
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  describe('as the viewer', () => {
+    it('opens through the gateway, starts once ICE servers arrive, and holds signals until then', () => {
+      const { sessionId } = manager.openViewer('mac');
+      expect(gateway.sent).toEqual([{ kind: 'open', sessionId, targetDeviceId: 'mac' }]);
+
+      gateway.deliver({ fromDeviceId: 'mac', sessionId, ...offer });
+      expect(hosts[0].commands).toEqual([]);
+
+      gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
+      expect(hosts[0].commands).toEqual([
+        { iceServers: ICE, role: 'viewer', type: 'start' },
+        { message: { kind: 'description', sdp: 'v=0 offer', type: 'offer' }, type: 'signal' },
+      ]);
+    });
+
+    it('forwards its own answer and candidates to the publisher', () => {
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
+      hosts[0].emit({
+        message: { kind: 'description', sdp: 'v=0 answer', type: 'answer' },
+        type: 'signal',
+      });
+      hosts[0].emit({
+        message: { candidate: 'candidate:1', kind: 'candidate', mid: 'video' },
+        type: 'signal',
+      });
+      expect(gateway.sent.slice(1)).toEqual([
+        {
+          kind: 'answer',
+          payload: { sdp: 'v=0 answer', type: 'answer' },
+          sessionId,
+          targetDeviceId: 'mac',
+        },
+        {
+          kind: 'candidate',
+          payload: { candidate: 'candidate:1', mid: 'video' },
+          sessionId,
+          targetDeviceId: 'mac',
+        },
+      ]);
+    });
+
+    it('ends when the gateway or the publisher rejects', () => {
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        kind: 'reject',
+        payload: { reason: 'busy' },
+        sessionId,
+      });
+      expect(ended).toEqual([{ reason: 'busy', sessionId }]);
+      expect(hosts[0].commands.at(-1)).toEqual({ reason: 'busy', type: 'stop' });
+    });
+  });
+
+  describe('as the publisher', () => {
+    it('starts a publisher host for an incoming open and answers through the gateway', () => {
+      gateway.deliver({
+        fromDeviceId: 'laptop',
+        iceServers: ICE,
+        kind: 'open',
+        sessionId: 'session-1',
+      });
+      expect(hosts[0].commands).toEqual([{ iceServers: ICE, role: 'publisher', type: 'start' }]);
+      hosts[0].emit({
+        message: { kind: 'description', sdp: 'v=0 offer', type: 'offer' },
+        type: 'signal',
+      });
+      expect(gateway.sent).toEqual([
+        {
+          kind: 'offer',
+          payload: { sdp: 'v=0 offer', type: 'offer' },
+          sessionId: 'session-1',
+          targetDeviceId: 'laptop',
+        },
+      ]);
+    });
+
+    it('replaces its previous session when the same viewer opens again', () => {
+      gateway.deliver({
+        fromDeviceId: 'laptop',
+        iceServers: ICE,
+        kind: 'open',
+        sessionId: 'session-1',
+      });
+      gateway.deliver({
+        fromDeviceId: 'laptop',
+        iceServers: ICE,
+        kind: 'open',
+        sessionId: 'session-2',
+      });
+      expect(hosts[0].commands.at(-1)).toMatchObject({ type: 'stop' });
+      expect(hosts[1].commands).toEqual([{ iceServers: ICE, role: 'publisher', type: 'start' }]);
+    });
+  });
+
+  it('ignores signals from a device that is not the session peer', () => {
+    gateway.deliver({
+      fromDeviceId: 'laptop',
+      iceServers: ICE,
+      kind: 'open',
+      sessionId: 'session-1',
+    });
+    gateway.deliver({ fromDeviceId: 'intruder', sessionId: 'session-1', ...offer });
+    gateway.deliver({
+      fromDeviceId: 'laptop',
+      kind: 'answer',
+      payload: { sdp: 1 },
+      sessionId: 'session-1',
+    });
+    expect(hosts[0].commands).toHaveLength(1);
+  });
+
+  it('ends a session whose connection stays down for 10 seconds and tells the peer', () => {
+    gateway.deliver({
+      fromDeviceId: 'laptop',
+      iceServers: ICE,
+      kind: 'open',
+      sessionId: 'session-1',
+    });
+    hosts[0].emit({ state: 'disconnected', type: 'peer-state' });
+    vi.advanceTimersByTime(9000);
+    hosts[0].emit({ state: 'connected', type: 'peer-state' });
+    vi.advanceTimersByTime(5000);
+    expect(ended).toEqual([]);
+
+    hosts[0].emit({ state: 'disconnected', type: 'peer-state' });
+    vi.advanceTimersByTime(10_001);
+    expect(ended).toEqual([{ reason: 'connection_lost', sessionId: 'session-1' }]);
+    expect(gateway.sent.at(-1)).toEqual({
+      kind: 'close',
+      sessionId: 'session-1',
+      targetDeviceId: 'laptop',
+    });
+    expect(hosts[0].killed || hosts[0].commands.at(-1)?.type === 'stop').toBe(true);
+  });
+
+  it('ends the session and tells the peer when its stream host exits', () => {
+    gateway.deliver({
+      fromDeviceId: 'laptop',
+      iceServers: ICE,
+      kind: 'open',
+      sessionId: 'session-1',
+    });
+    hosts[0].emit({ code: 1, type: 'exited' });
+    expect(ended).toEqual([{ reason: 'host_exited', sessionId: 'session-1' }]);
+    expect(gateway.sent.at(-1)).toEqual({
+      kind: 'close',
+      sessionId: 'session-1',
+      targetDeviceId: 'laptop',
+    });
+  });
+
+  it('ends at once when the peer closes, and closes every session on stopAll', () => {
+    gateway.deliver({
+      fromDeviceId: 'laptop',
+      iceServers: ICE,
+      kind: 'open',
+      sessionId: 'session-1',
+    });
+    gateway.deliver({ fromDeviceId: 'laptop', kind: 'close', sessionId: 'session-1' });
+    expect(ended).toEqual([{ reason: 'peer_closed', sessionId: 'session-1' }]);
+
+    const { sessionId } = manager.openViewer('mac');
+    manager.stopAll('signed_out');
+    expect(ended.at(-1)).toEqual({ reason: 'signed_out', sessionId });
+    expect(gateway.sent.at(-1)).toEqual({ kind: 'close', sessionId, targetDeviceId: 'mac' });
+  });
+});

@@ -1,7 +1,8 @@
 import type { SimulatorInput } from '@lobechat/electron-mac-stream';
 
+import type { InputMessage } from '~common/streaming/protocol';
+
 import { hidUsageForCode } from '../input/hidUsages';
-import type { InputMessage } from '../protocol/messages';
 
 /** Applies a validated viewer input message to a Simulator; mouse input has no Simulator meaning. */
 export const applySimulatorInput = (input: SimulatorInput, message: InputMessage) => {

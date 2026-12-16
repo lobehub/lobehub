@@ -2,8 +2,13 @@ import { performance } from 'node:perf_hooks';
 
 import nodeDataChannel, { type DataChannel, type Track } from 'node-datachannel';
 
+import {
+  type ControlMessage,
+  type InputMessage,
+  parseControlMessage,
+} from '~common/streaming/protocol';
+
 import { ReceiveStats } from '../congestion/receiveStats';
-import { type ControlMessage, type InputMessage, parseControlMessage } from '../protocol/messages';
 import { type AccessUnit, FrameAssembler, type RtpVideoCodec } from '../rtp/frameAssembler';
 import { NackTracker } from '../rtp/nackTracker';
 import { buildGenericNack, isRtcp } from '../rtp/rtcp';
@@ -21,6 +26,8 @@ export interface ViewerSessionOptions {
   iceServers: IceServerInput[];
   onAccessUnit: (unit: ReceivedAccessUnit) => void;
   onControl: (message: ControlMessage) => void;
+  /** The control channel opened: the first moment a hello can reach the publisher. */
+  onControlOpen?: () => void;
   onStateChange?: (state: string) => void;
   signaling: SignalingChannel;
 }
@@ -72,6 +79,8 @@ export class ViewerSession {
       if (!name) return;
       this.channels.set(name, channel);
       if (name === 'control') {
+        if (channel.isOpen()) queueMicrotask(() => options.onControlOpen?.());
+        else channel.onOpen(() => options.onControlOpen?.());
         channel.onMessage((raw) => {
           const message = typeof raw === 'string' ? parseControlMessage(raw) : undefined;
           if (!message) return;

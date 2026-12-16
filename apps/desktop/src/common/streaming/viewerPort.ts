@@ -1,4 +1,5 @@
 // Messages on the MessagePort between the stream host (utility process) and the viewer window.
+import type { ControlMessage, StreamSource } from './protocol';
 
 export const STREAM_VIEWER_PORT_CHANNEL = 'streamViewerPort';
 
@@ -25,23 +26,30 @@ export type HostToViewerMessage =
       type: 'access-unit';
     }
   | {
-      bitrate: number;
-      /** Cumulative counters along the pipeline, so a stall shows which stage stopped. */
-      counters: {
+      /** Publisher-side numbers, present only when the publisher runs in this process (loopback). */
+      publisher?: {
+        bitrate: number;
+        /** Cumulative counters along the pipeline, so a stall shows which stage stopped. */
         captured: number;
+        encodeP50Ms: number;
         encoderDropped: number;
         keyframeRequests: number;
         queueDropped: number;
-        received: number;
         sent: number;
       };
-      encodeP50Ms: number;
+      /** Access units reassembled by this viewer so far. */
+      received: number;
       rttMs: number;
       type: 'stats';
     }
+  /** A control message from the publisher: sources, selected, error, boot progress, consent. */
+  | { message: ControlMessage; type: 'control' }
   | { message: string; type: 'error' };
 
 export type ViewerToHostMessage =
+  /** What this window can decode, forwarded to the publisher once the connection is up. */
+  | { decoders: { h264: boolean; hevc: boolean }; type: 'hello'; viewerName: string }
+  | { source: StreamSource; type: 'select' }
   | { input: ViewerInput; type: 'input' }
   | { type: 'keyframe' }
   | { samples: number[]; type: 'probe-result' };

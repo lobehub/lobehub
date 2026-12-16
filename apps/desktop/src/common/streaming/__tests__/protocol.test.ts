@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseControlMessage, parseInputMessage, parseStatsReport } from '../messages';
+import { parseControlMessage, parseInputMessage, parseStatsReport } from '../protocol';
 
 describe('parseControlMessage', () => {
   it('accepts a viewer hello and a source selection', () => {

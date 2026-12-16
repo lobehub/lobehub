@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { ControlMessage, InputMessage, StatsReport } from '../../protocol/messages';
+import type { ControlMessage, InputMessage, StatsReport } from '~common/streaming/protocol';
+
 import { PublisherSession } from '../publisherSession';
 import { createLoopbackSignaling } from '../signaling';
 import { type ReceivedAccessUnit, ViewerSession } from '../viewerSession';

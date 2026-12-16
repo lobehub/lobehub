@@ -4,7 +4,6 @@ import nodeDataChannel, {
   type Track,
 } from 'node-datachannel';
 
-import { PointerOrder } from '../input/pointerOrder';
 import {
   type ControlMessage,
   type InputMessage,
@@ -12,7 +11,9 @@ import {
   parseInputMessage,
   parseStatsReport,
   type StatsReport,
-} from '../protocol/messages';
+} from '~common/streaming/protocol';
+
+import { PointerOrder } from '../input/pointerOrder';
 import { parseFeedback } from '../rtp/rtcp';
 import type { IceServerInput } from './iceServers';
 import {

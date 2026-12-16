@@ -17,7 +17,12 @@ const PROBE_POINT = { x: 0.5, y: 0.75 };
 const canvas = document.querySelector<HTMLCanvasElement>('#screen')!;
 const context = canvas.getContext('2d')!;
 const statsView = document.querySelector<HTMLDivElement>('#stats')!;
-const probeEnabled = new URLSearchParams(location.search).has('probe');
+const params = new URLSearchParams(location.search);
+const probeEnabled = params.has('probe');
+/** The Simulator to stream when the publisher lists it; otherwise its first booted one. */
+const preferredUdid = params.get('udid') ?? undefined;
+const viewerName = params.get('viewer') ?? 'LobeHub Desktop';
+let selectedUdid: string | undefined;
 
 let port: MessagePort | undefined;
 let decoder: VideoDecoder | undefined;
@@ -201,29 +206,59 @@ const probe = (() => {
 
 // ── Wiring ────────────────────────────────────────────────────────────────────────────────────
 
+const onControl = (message: Extract<HostToViewerMessage, { type: 'control' }>['message']) => {
+  switch (message.type) {
+    case 'sources': {
+      if (selectedUdid) return;
+      const target =
+        message.simulators.find((simulator) => simulator.udid === preferredUdid) ??
+        message.simulators.find((simulator) => simulator.state === 'booted');
+      if (!target) {
+        lastError =
+          message.simulatorsUnavailableReason ?? 'No booted Simulator on the streamed device.';
+        return;
+      }
+      selectedUdid = target.udid;
+      send({ source: { kind: 'simulator', udid: target.udid }, type: 'select' });
+      break;
+    }
+    case 'selected': {
+      lastError = '';
+      break;
+    }
+    case 'error': {
+      lastError = `${message.code}: ${message.message}`;
+      break;
+    }
+  }
+};
+
 window.addEventListener('message', (event) => {
   if (event.data !== STREAM_VIEWER_PORT_CHANNEL || !event.ports[0]) return;
   port = event.ports[0];
   port.onmessage = ({ data }: MessageEvent<HostToViewerMessage>) => {
     if (data.type === 'access-unit') onAccessUnit(data);
     else if (data.type === 'stats') hostStats = data;
+    else if (data.type === 'control') onControl(data.message);
     else lastError = data.message;
   };
-  requestKeyframe();
+  // HEVC decoding joins with source switching; until then the publisher is told H.264 only.
+  send({ decoders: { h264: true, hevc: false }, type: 'hello', viewerName });
 });
 
 setInterval(() => {
   // Until the first keyframe decodes, keep asking: the first request can race the connection.
-  if (port && decoder?.state !== 'configured') requestKeyframe();
+  if (port && selectedUdid && decoder?.state !== 'configured') requestKeyframe();
   metrics.fps = metrics.framesThisSecond;
   metrics.framesThisSecond = 0;
+  const publisher = hostStats?.publisher;
   const lines = [
     `${metrics.fps} fps · decode ${metrics.decodeMs.toFixed(1)}ms · host→view ${metrics.hostToViewerMs}ms`,
     hostStats
-      ? `encode ${hostStats.encodeP50Ms.toFixed(1)}ms · net ${hostStats.rttMs.toFixed(1)}ms · ${(hostStats.bitrate / 1e6).toFixed(1)} Mbps`
+      ? `net ${hostStats.rttMs.toFixed(1)}ms · received ${hostStats.received}`
       : 'waiting for host…',
-    hostStats
-      ? `captured ${hostStats.counters.captured} (dropped enc ${hostStats.counters.encoderDropped} / queue ${hostStats.counters.queueDropped}) · sent ${hostStats.counters.sent} · received ${hostStats.counters.received} · PLI ${hostStats.counters.keyframeRequests}`
+    publisher
+      ? `encode ${publisher.encodeP50Ms.toFixed(1)}ms · ${(publisher.bitrate / 1e6).toFixed(1)} Mbps · captured ${publisher.captured} (dropped enc ${publisher.encoderDropped} / queue ${publisher.queueDropped}) · sent ${publisher.sent} · PLI ${publisher.keyframeRequests}`
       : '',
     probe.summary,
     lastError,

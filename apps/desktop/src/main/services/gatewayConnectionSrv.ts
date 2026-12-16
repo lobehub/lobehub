@@ -156,6 +156,7 @@ export default class GatewayConnectionService extends ServiceModule {
   private messageApiHandler: MessageApiHandler | null = null;
   private agentRunHandler: AgentRunHandler | null = null;
   private rpcHandler: RpcHandler | null = null;
+  private streamingServer: ((client: GatewayClient) => void) | null = null;
   private deviceRegistrar: DeviceRegistrar | null = null;
   private connectedHandler: ConnectedHandler | null = null;
   /** The device id the current personal connection registered as. */
@@ -261,6 +262,14 @@ export default class GatewayConnectionService extends ServiceModule {
 
   setAgentRunHandler(handler: AgentRunHandler) {
     this.agentRunHandler = handler;
+  }
+
+  /**
+   * Binds device streaming to each new personal connection. Workspace connections never get it:
+   * Device Gateway relays streaming only between devices of one personal account.
+   */
+  setStreamingServer(server: (client: GatewayClient) => void) {
+    this.streamingServer = server;
   }
 
   /**
@@ -699,6 +708,7 @@ export default class GatewayConnectionService extends ServiceModule {
     });
 
     serveExecSessionsOf(client);
+    if (!scope) this.streamingServer?.(client);
 
     client.on('auth_expired', () => {
       if (scope) {

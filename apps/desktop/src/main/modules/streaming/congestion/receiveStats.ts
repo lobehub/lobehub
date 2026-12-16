@@ -1,4 +1,5 @@
-import type { StatsReport } from '../protocol/messages';
+import type { StatsReport } from '~common/streaming/protocol';
+
 import { Unwrapper } from '../rtp/sequence';
 
 const RTP_TICKS_PER_MS = 90;
