@@ -718,6 +718,11 @@ describe('runStep inline step loop', () => {
     for (const [params] of mockExecuteStep.mock.calls) {
       expect(params).toMatchObject({ retainStepLock: true, stepLockOwner: 'op-1:owner' });
     }
+    // Only a step this invocation already ran under the lock may skip the row check.
+    expect(mockExecuteStep.mock.calls.map(([params]) => params.ownsStepLock)).toEqual([
+      undefined,
+      true,
+    ]);
     expect(mockReleaseOperationLock).toHaveBeenCalledTimes(1);
     expect(mockReleaseOperationLock).toHaveBeenCalledWith('op-1', 'op-1:owner');
   });

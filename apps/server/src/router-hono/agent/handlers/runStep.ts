@@ -471,6 +471,7 @@ async function executeRunStep(c: Context): Promise<Response> {
               inlineContinuation: true,
               messageRowCache,
               operationId,
+              ownsStepLock: true,
               retainStepLock: true,
               stepIndex: next.stepIndex,
               stepLockOwner,

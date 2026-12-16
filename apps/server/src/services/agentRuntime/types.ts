@@ -230,6 +230,12 @@ export interface AgentExecutionParams {
   messageRowCache?: MessageRowCache;
   operationId: string;
   /**
+   * This invocation ran the previous step and still holds the operation lock
+   * (`retainStepLock`), so the entry may refresh the operation lease before
+   * claiming: a refreshed lease also proves the durable row is still running.
+   */
+  ownsStepLock?: boolean;
+  /**
    * Whether a rejection should resume execution by treating the rejected tool
    * content as user input (maps to client `rejectAndContinueToolCalling`).
    * When false or unset, a rejection halts the operation.

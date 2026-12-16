@@ -88,14 +88,8 @@ export async function runAndReconcileStep(
   }));
 
   // Check if the operation was interrupted while the step was executing
-  // (e.g., user clicked abort during a long LLM call). Prefer the tiny
-  // sentinel, then check the persisted status: some stops (share-run gate,
-  // client LLM wait, intervention) persist `status: 'interrupted'` without
-  // the sentinel. Only the status is read, not the whole state blob.
-  const sentinelInterrupted = await deps.coordinator.isInterrupted(operationId);
-  const wasInterrupted = sentinelInterrupted
-    ? true
-    : (await deps.coordinator.loadAgentStatus(operationId)) === 'interrupted';
+  // (e.g., user clicked abort during a long LLM call).
+  const wasInterrupted = await deps.coordinator.isStopped(operationId);
   logToolCallPc(operationId, stepIndex, 'post.latest_state_loaded', () => ({
     interrupted: wasInterrupted,
   }));
