@@ -1,5 +1,5 @@
 import { USD_TO_CNY } from '@lobechat/const';
-import { LOBE_DEFAULT_MODEL_LIST, type Pricing } from 'model-bank';
+import { LOBE_DEFAULT_MODEL_LIST, modellix, ModelProvider, type Pricing } from 'model-bank';
 
 import { type ModelUsage } from '@/types/message';
 import {
@@ -17,6 +17,8 @@ for (const { id, pricing, providerId } of LOBE_DEFAULT_MODEL_LIST) {
   pricingByKey.set(`${providerId}/${id}`, pricing);
   if (pricing && !pricingByKey.has(id)) pricingByKey.set(id, pricing);
 }
+// Modellix prices apply only to its own provider, never to bare IDs on other providers.
+const modellixPricing = new Map(modellix.map(({ id, pricing }) => [id, pricing]));
 
 const pricingProviders = new Map([
   ['antigravity', 'google'],
@@ -35,6 +37,8 @@ const lookupPricing = (provider?: string | null, model?: string | null): Pricing
   if (exactKey && pricingByKey.has(exactKey)) return pricingByKey.get(exactKey);
 
   const lookup = (modelId: string) => {
+    if (provider === ModelProvider.Modellix && modellixPricing.has(modelId))
+      return modellixPricing.get(modelId);
     const segments = modelId.toLowerCase().split('/');
     const vendor = segments.length > 1 ? segments[0] : undefined;
     const short = segments.at(-1)!.replace(/\[1m\]$/, '');

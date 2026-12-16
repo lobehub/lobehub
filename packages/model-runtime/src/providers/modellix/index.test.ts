@@ -121,8 +121,33 @@ describe('Modellix provider', () => {
     ]) {
       const body = await sendConfigured(model, {}, { tools: [tool], tool_choice: 'required' });
       expect(body.tool_choice).toBe('auto');
-      expect(body.messages).toHaveLength(1);
+      expect(body.messages).toEqual([
+        { role: 'system', content: expect.stringContaining('provided tools') },
+        { role: 'user', content: 'Hi' },
+      ]);
       expect(body.tools).toEqual([tool]);
+    }
+    const named = await sendConfigured(
+      '~anthropic/claude-sonnet-latest',
+      {},
+      {
+        tools: [tool],
+        tool_choice: { type: 'function', function: { name: 'answer' } },
+      },
+    );
+    expect(named.tool_choice).toBe('auto');
+    expect(named.messages[0]).toMatchObject({
+      role: 'system',
+      content: expect.stringContaining('`answer`'),
+    });
+    for (const choice of ['auto', 'none'] as const) {
+      const body = await sendConfigured(
+        'anthropic/claude-opus-5.5',
+        {},
+        { tools: [tool], tool_choice: choice },
+      );
+      expect(body.tool_choice).toBe(choice);
+      expect(body.messages).toEqual([{ role: 'user', content: 'Hi' }]);
     }
     expect(
       (
@@ -348,6 +373,7 @@ describe('Modellix provider', () => {
     );
     const runtime = new LobeModellixAI({ apiKey: 'test-key', fetch });
     await runtime.generateObject({
+      // @ts-expect-error Exercise untyped media input beyond the text-only structured API.
       messages: [{ role: 'user', content: [part] }],
       model,
       tools: [{ type: 'function', function: { name: 'answer', parameters: { type: 'object' } } }],
@@ -397,6 +423,7 @@ describe('Modellix provider', () => {
               stream: false,
             })
           : runtime.generateObject({
+              // @ts-expect-error Signed media URLs must stay private even for out-of-contract input.
               messages,
               model,
               responseApi: mode !== 'structured',

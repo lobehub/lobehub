@@ -16,6 +16,7 @@ type ModellixParams = {
   frequency_penalty?: number | null;
   max_completion_tokens?: number | null;
   max_tokens?: number | null;
+  messages: (ChatStreamPayload['messages'][number] | OpenAI.ChatCompletionMessageParam)[];
   model: string;
   n?: number | null;
   presence_penalty?: number | null;
@@ -44,7 +45,15 @@ function prepareModelParams<T extends ModellixParams>(payload: T): T {
 
   for (const param of card.settings?.disabledParams ?? []) delete body[param];
   const target = getModellixModelTarget(body.model);
-  if (autoToolChoiceModels.has(target) && body.tool_choice && body.tool_choice !== 'none') {
+  const choice = body.tool_choice;
+  if (autoToolChoiceModels.has(target) && choice && choice !== 'none' && choice !== 'auto') {
+    const name =
+      typeof choice === 'object' && 'function' in choice ? choice.function.name : undefined;
+    const content =
+      name && /^[\w-]+$/.test(name)
+        ? `You must respond by calling the \`${name}\` tool. Do not reply with plain text.`
+        : 'You must respond by calling one of the provided tools. Do not reply with plain text.';
+    body.messages = [{ role: 'system', content }, ...body.messages];
     body.tool_choice = 'auto';
   }
   const extendParams = card.settings?.extendParams ?? [];
@@ -157,18 +166,7 @@ export const LobeModellixAI = createOpenAICompatibleRuntime({
     supportsAudioInput: true,
     handlePayload: (payload, request) => {
       if (!cards.has(payload.model)) return request;
-      const body = prepareModelParams({ ...request, thinking: payload.thinking });
-      if (body.tool_choice === 'auto' && request.tool_choice && request.tool_choice !== 'auto') {
-        const name =
-          typeof request.tool_choice === 'object' && 'function' in request.tool_choice
-            ? request.tool_choice.function.name
-            : undefined;
-        const content = name
-          ? `You must respond by calling the \`${name}\` tool. Do not reply with plain text.`
-          : 'You must respond by calling one of the provided tools. Do not reply with plain text.';
-        body.messages = [{ role: 'system', content }, ...body.messages];
-      }
-      return body;
+      return prepareModelParams({ ...request, thinking: payload.thinking });
     },
   },
   models: {
