@@ -20,6 +20,7 @@ import {
   renderApproveSuccess,
   renderCommandReply,
   renderFeedbackSubmitted,
+  renderUnknownCommand,
   renderWhoami,
 } from '../replyTemplate';
 import type { BotCommand } from './types';
@@ -399,18 +400,51 @@ export function registerCommands(
     });
   }
 
+  const knownPaths = new Set(commands.map((cmd) => `/${cmd.name}`));
+  // Catch-all for retired or cached native slash commands (e.g. `/mode` on
+  // Discord/Slack) so Discord's deferred Type 5 interaction never hangs.
+  bot.onSlashCommand(async (event) => {
+    const cmdPath = event.command.toLowerCase();
+    if (knownPaths.has(cmdPath)) return;
+    const cmdName = cmdPath.replace(/^\//, '');
+    const threadLike = {
+      id: event.channel.id,
+      isDM: event.channel.isDM,
+      post: (t: string) => event.channel.post(t),
+    };
+    const authorLike = {
+      userId: event.user?.userId,
+      userName: event.user?.userName,
+    };
+    const replyLocale = locale.fallback;
+    if (!(await gate(threadLike, authorLike, replyLocale, `onSlashCommand ${cmdPath}`))) {
+      return;
+    }
+    await event.channel.post(renderUnknownCommand(cmdName, replyLocale));
+  });
+
   // --- Text-based slash commands (Telegram, Feishu, etc.) ---
   // Platforms that don't support native onSlashCommand send /commands as
   // regular text messages. This handler intercepts them in unsubscribed
   // threads (e.g. first command in a group chat or DM).
   // The regex also matches mention-prefixed messages (e.g. "<@U123> /new")
   // so that platforms like Slack can dispatch commands from @-mentions.
-  const namePattern = commands.map((c) => c.name).join('|');
+  const retiredTextCommands: BotCommand[] = [
+    {
+      description: 'Retired /mode command',
+      handler: async (ctx) => {
+        await ctx.post(renderUnknownCommand('mode', ctx.replyLocale));
+      },
+      name: 'mode',
+    },
+  ];
+  const textCommands = [...commands, ...retiredTextCommands];
+  const namePattern = textCommands.map((c) => c.name).join('|');
   const regex = new RegExp(`(?:^|\\s)\\/(?:${namePattern})(?:\\s|$|@)`);
   bot.onNewMessage(regex, async (thread, message) => {
     if (message.author.isBot === true) return;
     const sanitized = client.sanitizeUserInput?.(message.text ?? '', message) ?? message.text;
-    const result = dispatchTextCommand(sanitized, commands);
+    const result = dispatchTextCommand(sanitized, textCommands);
     if (!result) return;
     const replyLocale = locale.detectFromMessage(message);
     if (

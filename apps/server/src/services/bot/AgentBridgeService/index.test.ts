@@ -151,7 +151,7 @@ describe('AgentBridgeService', () => {
 
   it('ignores legacy /mode thread-state overrides on mention and follow-up turns', async () => {
     const service = new AgentBridgeService(FAKE_DB, USER_ID);
-    const thread = createThread({ toolMode: 'chat', topicId: 'topic-1' });
+    const thread = createThread({ toolMode: 'chat', topicId: 'topic-1' } as any);
     const message = createMessage();
     const client = createClient();
 

@@ -133,8 +133,6 @@ export interface AgentConfigSnapshot {
   isDev?: boolean;
   /** Workspace member's own model pick, when one applies. */
   memberModelOverride?: AgentModelOverride | null;
-  /** Workspace member's own mode pick, when one applies. */
-  memberModeOverride?: LobeAgentChatConfig['enableAgentMode'];
   /**
    * The agent's slug, which identifies a builtin agent — and, together with
    * `agent.virtual` and `agent.workspaceId`, a COLLABORATIVE one whose members

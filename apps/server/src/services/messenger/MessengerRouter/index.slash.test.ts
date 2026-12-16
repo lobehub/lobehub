@@ -116,11 +116,7 @@ describe('MessengerRouter slash command dispatch', () => {
     await loadTelegramBot();
     mockFindLink.mockResolvedValue(null);
 
-    const [paths, handler] = mockChatBot.onSlashCommand.mock.calls[0] as [
-      string[],
-      (event: any) => Promise<void>,
-    ];
-    expect(paths).toContain('/start');
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
 
     await handler(fakeTelegramSlashEvent());
 
@@ -139,7 +135,7 @@ describe('MessengerRouter slash command dispatch', () => {
     mockFindLink.mockResolvedValue(null);
     const post = vi.fn();
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(
       fakeTelegramSlashEvent({ channel: { id: 'telegram:-100123:42', isDM: false, post } }),
     );
@@ -160,7 +156,7 @@ describe('MessengerRouter slash command dispatch', () => {
       userId: 'user_alice',
     });
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(
       fakeTelegramSlashEvent({
         channel: { id: 'telegram:-100123', isDM: false, post: vi.fn() },
@@ -183,7 +179,7 @@ describe('MessengerRouter slash command dispatch', () => {
     mockFindLink.mockResolvedValue(createPersonalSlackLink('agt_a'));
 
     // `onSlashCommand(paths, handler)` — second arg is the handler.
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(fakeSlashEvent());
 
     expect(mockSlackBinder.sendAgentPicker).toHaveBeenCalledWith('C_GENERAL', {
@@ -202,7 +198,7 @@ describe('MessengerRouter slash command dispatch', () => {
     const dmThread = { id: 'slack:D_DM:', isDM: true, setState: vi.fn() };
     mockOpenDM.mockResolvedValue(dmThread);
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(
       fakeSlashEvent({
         // `isDM: false` mirrors what chat-sdk actually delivers — we
@@ -231,7 +227,7 @@ describe('MessengerRouter slash command dispatch', () => {
     const dmThread = { id: 'slack:D_DM:', isDM: true, setState: vi.fn() };
     mockOpenDM.mockResolvedValue(dmThread);
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(fakeSlashEvent({ command: '/new' })); // default: channel = C_GENERAL
 
     expect(mockOpenDM).toHaveBeenCalledWith('U_ALICE');
@@ -244,7 +240,7 @@ describe('MessengerRouter slash command dispatch', () => {
     const dmThread = createStatefulSlackDmThread({ toolMode: 'chat', topicId: 'topic-1' });
     mockOpenDM.mockResolvedValue(dmThread);
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(fakeSlashEvent({ channel: { id: 'slack:D_DM', isDM: false }, command: '/new' }));
 
     expect(dmThread.setState).toHaveBeenCalledWith({ topicId: undefined }, { replace: true });
@@ -254,7 +250,7 @@ describe('MessengerRouter slash command dispatch', () => {
     await loadSlackBot();
     mockFindLink.mockResolvedValue(createPersonalSlackLink('agt_a'));
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(fakeSlashEvent({ channel: { id: 'slack:D_DM', isDM: true } }));
 
     expect(mockSlackBinder.sendAgentPicker).toHaveBeenCalledWith('D_DM', {
@@ -271,7 +267,7 @@ describe('MessengerRouter slash command dispatch', () => {
     await loadSlackBot();
     mockFindLink.mockResolvedValue(null);
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(fakeSlashEvent({ command: '/start' }));
 
     expect(mockSlackBinder.handleUnlinkedMessage).toHaveBeenCalledTimes(1);
@@ -293,7 +289,7 @@ describe('MessengerRouter slash command dispatch', () => {
     await loadSlackBot();
     mockFindLink.mockResolvedValue(null);
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(
       fakeSlashEvent({ channel: { id: 'slack:D_DM', isDM: false }, command: '/start' }),
     );

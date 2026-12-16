@@ -18,7 +18,7 @@ const snapshot = (overrides: Partial<AgentConfigSnapshot> = {}): AgentConfigSnap
 });
 
 describe('resolveAgentConfig without a host', () => {
-  it('normalizes a historical chat topic mode and member override to Agent mode', () => {
+  it('normalizes a historical chat topic mode and stored config to Agent mode', () => {
     const resolved = resolveAgentConfig(
       { agentId: 'agt_1' },
       snapshot({
@@ -26,7 +26,6 @@ describe('resolveAgentConfig without a host', () => {
         canManage: false,
         chatConfig: { enableAgentMode: false },
         conversationMode: 'chat',
-        memberModeOverride: false,
       }),
     );
     expect(resolved.chatConfig.enableAgentMode).toBe(true);
@@ -132,13 +131,12 @@ describe('resolveAgentConfig without a host', () => {
     expect(resolved.plugins).toEqual(['lobe-local-system']);
   });
 
-  it('ignores a historical workspace member mode override', () => {
+  it('leaves enableAgentMode unset when no chatConfig mode is stored', () => {
     const resolved = resolveAgentConfig(
       { agentId: 'agt_1' },
       snapshot({
         agent: { visibility: 'public', workspaceId: 'ws_1' },
         canManage: false,
-        memberModeOverride: false,
       }),
     );
 
@@ -218,20 +216,6 @@ describe('resolveAgentConfig without a host', () => {
     );
 
     expect(resolved.agentConfig.model).toBe('gpt-5');
-  });
-
-  it('ignores a member mode override when the caller can manage the agent', () => {
-    const resolved = resolveAgentConfig(
-      { agentId: 'agt_1' },
-      snapshot({
-        agent: { visibility: 'public', workspaceId: 'ws_1' },
-        canManage: true,
-        memberModeOverride: false,
-      }),
-    );
-
-    // A manager reads the shared row, so their own member pick stays dormant.
-    expect(resolved.chatConfig.enableAgentMode).toBeUndefined();
   });
 
   it('lets a per-call model override outrank the member pick and the shared default', () => {

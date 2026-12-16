@@ -64,7 +64,7 @@ describe('resolveRunAgentConfig', () => {
     resolveConversationMode.mockImplementation(async (_topicId, fallback) => fallback);
   });
 
-  it('uses a committed topic mode before filtering plugins despite a stale IM override', async () => {
+  it('normalizes a historical chat topic mode to agent mode', async () => {
     resolveConversationMode.mockResolvedValue('chat');
     const { agentConfig } = await resolveRunAgentConfig(
       {
@@ -74,18 +74,18 @@ describe('resolveRunAgentConfig', () => {
             ...(builtinRow() as object),
             id: 'agent-regular',
             slug: null,
-            chatConfig: { enableAgentMode: true },
+            chatConfig: { enableAgentMode: false },
           }) as never,
       },
       {
         appContext: { topicId: 'topic-locked' },
         identifier: 'agent-regular',
-        toolModeOverride: 'agent',
+        toolModeOverride: 'chat',
         throwIfExecutionAborted: async () => {},
       },
     );
-    expect(agentConfig.chatConfig?.enableAgentMode).toBe(false);
-    expect(agentConfig.chatConfig?.toolMode).toBe('chat');
+    expect(agentConfig.chatConfig?.enableAgentMode).toBe(true);
+    expect(agentConfig.chatConfig?.toolMode).toBe('agent');
   });
 
   it('keeps a builtin runtime execution target over a saved member device override', async () => {

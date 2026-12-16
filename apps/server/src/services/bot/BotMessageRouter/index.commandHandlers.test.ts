@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiAgentService } from '@/server/services/aiAgent';
 
 import { AgentBridgeService } from '../AgentBridgeService';
-import { renderCommandReply, renderFeedbackSubmitted } from '../replyTemplate';
+import {
+  renderCommandReply,
+  renderFeedbackSubmitted,
+  renderUnknownCommand,
+} from '../replyTemplate';
 import { BotMessageRouter } from './index';
 import {
   FAKE_DB,
@@ -251,6 +255,25 @@ describe('BotMessageRouter command handlers', () => {
 
       expect(channel.setState).toHaveBeenCalledWith({ topicId: undefined }, { replace: true });
       expect(channel.post).toHaveBeenCalledWith(renderCommandReply('cmdNewReset', EN));
+    });
+
+    it('settles retired or unknown native slash commands instead of hanging deferred interactions', async () => {
+      const { text } = await loadCommandHandlers();
+      const catchAllCall = mockOnSlashCommand.mock.calls.find((c) => typeof c[0] === 'function');
+      expect(catchAllCall).toBeDefined();
+      const catchAll = catchAllCall![0] as (event: any) => Promise<void>;
+
+      const { channel, event } = makeSlashEvent('chat');
+      await catchAll({ ...event, command: '/mode' });
+      expect(channel.post).toHaveBeenCalledWith(renderUnknownCommand('mode', EN));
+
+      channel.post.mockClear();
+      await catchAll({ ...event, command: '/new' });
+      expect(channel.post).not.toHaveBeenCalled();
+
+      const thread = makeThread();
+      await text(thread, makeMessage('/mode chat'));
+      expect(thread.post).toHaveBeenCalledWith(renderUnknownCommand('mode', EN));
     });
   });
 

@@ -56,7 +56,7 @@ it('dispatches an opted-in auto tool in a custom tool set', () => {
   ).not.toThrow();
 });
 
-it('rejects a disabled tool after an earlier declaration and keeps chat mode authoritative', () => {
+it('rejects a disabled tool after an earlier declaration and normalizes legacy chat conversationMode to agent', () => {
   expect(() =>
     assertToolDispatchPolicy({
       identifier: 'search',
@@ -72,7 +72,7 @@ it('rejects a disabled tool after an earlier declaration and keeps chat mode aut
       chatConfig: { enableAgentMode: true },
       conversationMode: 'chat',
     }),
-  ).toThrow();
+  ).not.toThrow();
 });
 it('rejects a removed API and permits an eligible current API', () => {
   const manifest = {
@@ -334,10 +334,10 @@ describe('device and execution-environment revalidation', () => {
       refusal(() =>
         assertToolDispatchPolicy({
           ...local,
-          chatConfig: { enableAgentMode: true },
-          conversationMode: 'chat',
+          chatConfig: { toolMode: 'custom' },
+          plugins: [],
         }),
       ).reason,
-    ).toBe('conversation_mode');
+    ).toBe('custom_tool_set');
   });
 });
