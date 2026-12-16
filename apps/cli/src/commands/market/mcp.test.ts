@@ -153,6 +153,12 @@ describe('lh market mcp owner management commands', () => {
             isClaimed: true,
             latestVersion: '1.0.0',
             license: null,
+            metadataRefresh: {
+              error: 'GitHub README API rate limit exceeded (429)',
+              reason: 'rate_limited',
+              status: 'failed',
+              updatedAt: '2026-12-16T01:00:00Z',
+            },
             name: 'Acme',
             repositoryUrl: 'https://github.com/acme/mcp',
             status: 'published',
@@ -167,6 +173,7 @@ describe('lh market mcp owner management commands', () => {
       expect(rendered).toContain('acme/mcp');
       expect(rendered).toContain('enrichment failed (not_found)');
       expect(rendered).toContain('GitHub repository not found (404)');
+      expect(rendered).toContain('refresh failed (rate_limited)');
 
       consoleSpy.mockClear();
       await run('market', 'mcp', 'list', '--output', 'json');

@@ -79,21 +79,29 @@ export function registerMarketMcpCommand(market: Command, deps?: MarketPublishDe
 
       printTable(rows, ['IDENTIFIER', 'NAME', 'LATEST VERSION', 'STATUS', 'CLAIMED', 'REPOSITORY']);
 
-      const enrichmentIssues = result.data.filter(
-        (item) =>
+      const diagnostics: string[] = [];
+      for (const item of result.data) {
+        if (
           item.enrichment &&
-          (item.enrichment.status === 'failed' || item.enrichment.status === 'degraded'),
-      );
-      if (enrichmentIssues.length > 0) {
-        console.log('');
-        for (const item of enrichmentIssues) {
-          const enrichment = item.enrichment!;
-          const reason = enrichment.reason ? ` (${enrichment.reason})` : '';
-          const detail = enrichment.error ? ` — ${enrichment.error}` : '';
-          console.log(
-            `${pc.yellow('!')} ${item.identifier}: enrichment ${enrichment.status}${reason}${detail}`,
+          (item.enrichment.status === 'failed' || item.enrichment.status === 'degraded')
+        ) {
+          const reason = item.enrichment.reason ? ` (${item.enrichment.reason})` : '';
+          const detail = item.enrichment.error ? ` — ${item.enrichment.error}` : '';
+          diagnostics.push(
+            `${pc.yellow('!')} ${item.identifier}: enrichment ${item.enrichment.status}${reason}${detail}`,
           );
         }
+        if (item.metadataRefresh?.status === 'failed') {
+          const reason = item.metadataRefresh.reason ? ` (${item.metadataRefresh.reason})` : '';
+          const detail = item.metadataRefresh.error ? ` — ${item.metadataRefresh.error}` : '';
+          diagnostics.push(
+            `${pc.yellow('!')} ${item.identifier}: refresh failed${reason}${detail}`,
+          );
+        }
+      }
+      if (diagnostics.length > 0) {
+        console.log('');
+        for (const line of diagnostics) console.log(line);
       }
 
       console.log(pc.dim(`\n${result.data.length} plugin(s)`));

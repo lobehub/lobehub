@@ -554,12 +554,18 @@ export class MarketService {
           enrichment?: {
             error?: string | null;
             reason?: string | null;
-            status: 'degraded' | 'failed' | 'processing' | 'succeeded';
+            status: 'degraded' | 'failed' | 'processing' | 'skipped' | 'succeeded';
             updatedAt: string;
             workflowRunId?: string;
           } | null;
           hasReadme?: boolean;
           license?: string | null;
+          metadataRefresh?: {
+            error?: string | null;
+            reason?: string | null;
+            status: 'failed' | 'succeeded';
+            updatedAt: string;
+          } | null;
           repositoryUrl?: string | null;
         }
       >;
@@ -621,6 +627,8 @@ export class MarketService {
     hasReadme: boolean;
     identifier: string;
     license: string | null;
+    licenseStatus?: 'found' | 'not_found';
+    readmeStatus?: 'found' | 'not_found';
     repositoryUrl: string;
     stars: number | null;
     status: 'succeeded';
