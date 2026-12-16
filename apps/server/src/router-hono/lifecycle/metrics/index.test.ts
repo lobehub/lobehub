@@ -4,6 +4,7 @@ import { type AddressInfo, createServer as createTcpServer, type Socket } from '
 import { Gauge } from '@prometheus-io/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { afterResponse } from '../../../utils/requestScope';
 import { createServerMetrics, HTTP_DURATION_BUCKETS, type ServerMetrics } from './index';
 
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
@@ -127,6 +128,29 @@ describe('createServerMetrics', () => {
     expect(value(body, 'lobehub_http_requests_in_flight')).toBe(0);
     expect(value(body, 'lobehub_eventloop_stall_threshold_seconds')).toBe(0.5);
     expect(metrics.contentType).toMatch(/^text\/plain/);
+  });
+
+  it('exposes after() tasks in flight and failed', async () => {
+    const { metrics } = start();
+    const work = Promise.withResolvers<void>();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    cleanups.push(() => errorSpy.mockRestore());
+
+    afterResponse(work.promise);
+    afterResponse(() => {
+      throw new Error('boom');
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    const body = await metrics.render();
+
+    expect(body).toContain('# TYPE lobehub_after_tasks_failed_total counter');
+    expect(value(body, 'lobehub_after_tasks_in_flight')).toBe(1);
+    expect(value(body, 'lobehub_after_tasks_queued')).toBe(0);
+    expect(value(body, 'lobehub_after_tasks_failed_total')).toBe(1);
+
+    work.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(value(await metrics.render(), 'lobehub_after_tasks_in_flight')).toBe(0);
   });
 
   it('records each request once, by method, route template and status class', async () => {

@@ -5,8 +5,13 @@ import type { MiddlewareHandler } from 'hono';
 
 export type AfterTask = Promise<unknown> | (() => unknown | Promise<unknown>);
 
+interface QueuedAfterTask {
+  origin?: Error;
+  task: AfterTask;
+}
+
 interface RequestScope {
-  afterTasks: AfterTask[];
+  afterTasks: QueuedAfterTask[];
   flushed: boolean;
   request: Request;
 }
@@ -34,30 +39,76 @@ export const runWithRequestScope = <T>(request: Request, fn: () => T): T =>
   storage.run({ afterTasks: [], flushed: false, request }, fn);
 
 const pendingAfterTasks = new Set<Promise<void>>();
+let queuedAfterTasks = 0;
+let completedAfterTasks = 0;
+let failedAfterTasks = 0;
 
-const runAfterTask = (task: AfterTask) => {
+export interface AfterTaskStats {
+  completed: number;
+  failed: number;
+  queued: number;
+  running: number;
+}
+
+export const afterTaskStats = (): AfterTaskStats => ({
+  completed: completedAfterTasks,
+  failed: failedAfterTasks,
+  queued: queuedAfterTasks,
+  running: pendingAfterTasks.size,
+});
+
+// A failing database or Redis call often carries no application frame in its own stack, so the
+// call site is captured when the task is scheduled. V8 only formats it if the task fails.
+export const captureAfterTaskOrigin = (scheduler: (...args: any[]) => unknown): Error => {
+  const origin = {} as Error;
+  Error.captureStackTrace(origin, scheduler);
+  return origin;
+};
+
+const describeOrigin = (origin: Error | undefined) =>
+  origin?.stack
+    ?.split('\n')
+    .slice(1, 4)
+    .map((frame) => frame.trim())
+    .join(' <- ');
+
+export const reportAfterTaskFailure = (error: unknown, origin?: Error) => {
+  failedAfterTasks += 1;
+  const scheduledAt = describeOrigin(origin);
+  console.error(
+    `[after] after() task failed${scheduledAt ? ` (scheduled ${scheduledAt})` : ''}:`,
+    error,
+  );
+};
+
+const runAfterTask = (task: AfterTask, origin?: Error) => {
   const pending: Promise<void> = Promise.resolve()
     .then(() => (typeof task === 'function' ? task() : task))
     .then(
       () => {},
-      (error) => {
-        console.error('[request-scope] after-response task failed:', error);
-      },
+      (error) => reportAfterTaskFailure(error, origin),
     )
-    .finally(() => pendingAfterTasks.delete(pending));
+    .finally(() => {
+      completedAfterTasks += 1;
+      pendingAfterTasks.delete(pending);
+    });
   pendingAfterTasks.add(pending);
 
   return pending;
 };
 
-export const afterResponse = (task: AfterTask): void => {
+export const afterResponse = (
+  task: AfterTask,
+  origin: Error = captureAfterTaskOrigin(afterResponse),
+): void => {
   const scope = storage.getStore();
   if (scope && !scope.flushed) {
-    scope.afterTasks.push(task);
+    scope.afterTasks.push({ origin, task });
+    queuedAfterTasks += 1;
     return;
   }
 
-  void runAfterTask(task);
+  void runAfterTask(task, origin);
 };
 
 export const drainAfterTasks = async () => {
@@ -67,7 +118,10 @@ export const drainAfterTasks = async () => {
 const flush = (scope: RequestScope) => {
   if (scope.flushed) return;
   scope.flushed = true;
-  for (const task of scope.afterTasks.splice(0)) void runAfterTask(task);
+  for (const { origin, task } of scope.afterTasks.splice(0)) {
+    queuedAfterTasks -= 1;
+    void runAfterTask(task, origin);
+  }
 };
 
 const flushWhenBodyEnds = (body: ReadableStream<Uint8Array>, scope: RequestScope) => {

@@ -2,17 +2,17 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import debug from 'debug';
 
-import { afterResponse } from './requestScope';
+import { afterResponse, captureAfterTaskOrigin, reportAfterTaskFailure } from './requestScope';
 
 const log = debug('lobe-server:schedule-after-response');
 
 export type ScheduleAfterResponseWork = () => Promise<unknown> | unknown;
 
-const runWork = async (work: ScheduleAfterResponseWork) => {
+const runWork = async (work: ScheduleAfterResponseWork, origin: Error) => {
   try {
     await work();
   } catch (error) {
-    log('Scheduled work threw: %O', error);
+    reportAfterTaskFailure(error, origin);
   }
 };
 
@@ -20,8 +20,8 @@ const runWork = async (work: ScheduleAfterResponseWork) => {
  * Hand work to the host so it runs after the HTTP response is sent. Falls back
  * to running it immediately when there is no host that supports this.
  */
-const scheduleOnHost = (work: () => Promise<void>): void => {
-  afterResponse(work);
+const scheduleOnHost = (work: () => Promise<void>, origin: Error): void => {
+  afterResponse(work, origin);
 };
 
 /**
@@ -42,7 +42,7 @@ export const holdUntilSettled = (promise: Promise<unknown>): void => {
     () => undefined,
   );
 
-  afterResponse(settled);
+  afterResponse(settled, captureAfterTaskOrigin(holdUntilSettled));
 };
 
 interface ScheduledWorkScope {
@@ -70,20 +70,22 @@ const drain = async (scope: ScheduledWorkScope) => {
  * runs after the response, just not on the step's clock.
  */
 export const afterUnscoped = (work: ScheduleAfterResponseWork): void => {
-  scheduleOnHost(() => runWork(work));
+  const origin = captureAfterTaskOrigin(afterUnscoped);
+  scheduleOnHost(() => runWork(work, origin), origin);
 };
 
 export const after = (work: ScheduleAfterResponseWork): void => {
+  const origin = captureAfterTaskOrigin(after);
   const scope = scopeStorage.getStore();
 
   if (scope) {
-    const task = runWork(work);
+    const task = runWork(work, origin);
     scope.pending.add(task);
     void task.finally(() => scope.pending.delete(task));
     return;
   }
 
-  scheduleOnHost(() => runWork(work));
+  scheduleOnHost(() => runWork(work, origin), origin);
 };
 
 /**
@@ -110,7 +112,9 @@ export const runWithScheduledWorkScope = async <T>(fn: () => Promise<T>): Promis
   try {
     return await scopeStorage.run(scope, fn);
   } finally {
-    if (scope.pending.size > 0) scheduleOnHost(() => drain(scope));
+    if (scope.pending.size > 0) {
+      scheduleOnHost(() => drain(scope), captureAfterTaskOrigin(runWithScheduledWorkScope));
+    }
   }
 };
 

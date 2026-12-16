@@ -5,13 +5,20 @@ import { pipeline } from 'node:stream/promises';
 
 import type { Hono } from 'hono';
 
-import { drainAfterTasks } from '../utils/requestScope';
+import { afterTaskStats, drainAfterTasks } from '../utils/requestScope';
 
 const DEFAULT_PORT = 3011;
 
+export interface StandaloneLogger {
+  error: (message: string) => void;
+  info: (message: string) => void;
+}
+
 export interface StandaloneOptions {
+  drainProgressIntervalMs?: number;
   host: string;
   keepAliveTimeoutMs: number;
+  logger?: StandaloneLogger;
   port: number;
   /** Unset: no bound of its own, as under the Kubernetes lifecycle, whose watchdog bounds it. */
   shutdownTimeoutMs?: number;
@@ -134,17 +141,45 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
   server.keepAliveTimeout = options.keepAliveTimeoutMs;
   server.headersTimeout = options.keepAliveTimeoutMs + 1000;
 
+  const logger = options.logger ?? console;
+  const unfinishedAfterTasks = () => {
+    const { queued, running } = afterTaskStats();
+    return queued + running;
+  };
   let closing: Promise<ShutdownResult> | undefined;
 
   const close = () => {
     closing ??= new Promise<ShutdownResult>((resolve) => {
+      let progress: ReturnType<typeof setInterval> | undefined;
       const timer =
         options.shutdownTimeoutMs === undefined
           ? undefined
-          : setTimeout(() => resolve('timeout'), options.shutdownTimeoutMs);
+          : setTimeout(() => {
+              clearInterval(progress);
+              logger.error(
+                `[after] shutdown timed out after ${options.shutdownTimeoutMs} ms; abandoning ` +
+                  `${unfinishedAfterTasks()} unfinished after() task(s)`,
+              );
+              resolve('timeout');
+            }, options.shutdownTimeoutMs);
       server.close(() => {
+        const drainStartedAt = Date.now();
+        const completedBefore = afterTaskStats().completed;
+        logger.info(`[after] 0 requests open; draining ${unfinishedAfterTasks()} after() task(s)`);
+        progress = setInterval(() => {
+          logger.info(
+            `[after] still draining ${unfinishedAfterTasks()} after() task(s) after ` +
+              `${Date.now() - drainStartedAt} ms`,
+          );
+        }, options.drainProgressIntervalMs ?? 30_000);
+        progress.unref();
         void drainAfterTasks().then(() => {
+          clearInterval(progress);
           clearTimeout(timer);
+          logger.info(
+            `[after] drained ${afterTaskStats().completed - completedBefore} after() task(s) in ` +
+              `${Date.now() - drainStartedAt} ms`,
+          );
           resolve('closed');
         });
       });

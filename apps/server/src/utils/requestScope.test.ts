@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   afterResponse,
+  afterTaskStats,
   requestCookies,
   requestHeaders,
   requestScope,
@@ -147,5 +148,60 @@ describe('afterResponse', () => {
     await nextTick();
     expect(errorSpy).toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+});
+
+describe('after() task accounting', () => {
+  it('logs a failing task with the place that scheduled it and counts the failure', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failedBefore = afterTaskStats().failed;
+
+    afterResponse(() => {
+      throw new Error('boom');
+    });
+    await nextTick();
+    await nextTick();
+
+    expect(afterTaskStats().failed).toBe(failedBefore + 1);
+    const [message, error] = errorSpy.mock.calls[0];
+    expect(message).toMatch(
+      /^\[after\] after\(\) task failed \(scheduled at .*requestScope\.test\.ts/,
+    );
+    expect(error).toEqual(new Error('boom'));
+    errorSpy.mockRestore();
+  });
+
+  it('counts tasks queued behind a streaming response, then running once it ends', async () => {
+    const work = Promise.withResolvers<void>();
+    let finish!: () => void;
+    const app = createApp().get('/stream', () => {
+      afterResponse(work.promise);
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            controller.enqueue(new TextEncoder().encode('a'));
+            finish = () => controller.close();
+          },
+        }),
+      );
+    });
+    const before = afterTaskStats();
+
+    const reader = (await app.request('/stream')).body!.getReader();
+    await reader.read();
+    expect(afterTaskStats()).toMatchObject({ queued: before.queued + 1, running: before.running });
+
+    finish();
+    await reader.read();
+    await nextTick();
+    expect(afterTaskStats()).toMatchObject({ queued: before.queued, running: before.running + 1 });
+
+    work.resolve();
+    await nextTick();
+    expect(afterTaskStats()).toMatchObject({
+      completed: before.completed + 1,
+      queued: before.queued,
+      running: before.running,
+    });
   });
 });

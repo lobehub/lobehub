@@ -21,6 +21,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { createServer } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 
+import { afterTaskStats } from '../../utils/requestScope';
 import { DEFAULT_STALL_THRESHOLD_MS } from './metrics/eventLoopStalls';
 import type { ServerMetricsOptions } from './metrics/index';
 import { createServerMetrics } from './metrics/index';
@@ -112,6 +113,11 @@ const readDuration = (
     return fallback;
   }
   return value;
+};
+
+const unfinishedAfterTasks = () => {
+  const { queued, running } = afterTaskStats();
+  return queued + running;
 };
 
 /**
@@ -267,7 +273,7 @@ export async function createKubernetesLifecycle(
     stoppedAccepting = true;
     logger.info(
       `${LOG_PREFIX} stopped accepting new connections; ${open.size} request(s) open, ` +
-        `exit after they finish`,
+        `${unfinishedAfterTasks()} after() task(s) pending, exit after they finish`,
     );
     const handlers = frameworkHandlers.get(signal)!.length
       ? frameworkHandlers.get(signal)!
@@ -305,7 +311,8 @@ export async function createKubernetesLifecycle(
         watchdogFired = true;
         logger.error(
           `${LOG_PREFIX} shutdown timed out after ${timeoutMs} ms with ${open.size} request(s) ` +
-            'still open; exiting 1',
+            `still open and ${unfinishedAfterTasks()} after() task(s) unfinished; exiting 1 and ` +
+            'abandoning them',
         );
         host.exit(1);
       }, timeoutMs),

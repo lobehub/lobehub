@@ -6,6 +6,7 @@
  *   handles and `nodejs_eventloop_lag_*`.
  * - `lobehub_eventloop_*`: event loop stalls, see `eventLoopStalls.ts`.
  * - `lobehub_http_*`: requests and streams in flight and request duration, see `httpRequests.ts`.
+ * - `lobehub_after_tasks_*`: after-response work waiting for its response, running, and failed.
  * - whatever `extend` registers, such as the hosted build's database pool metrics.
  *
  * Nothing here does I/O on the request path; labels carry no user, workspace or model.
@@ -14,6 +15,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from '@prometheus-io/client';
 
+import { afterTaskStats } from '../../../utils/requestScope';
 import { createEventLoopStalls, DEFAULT_STALL_THRESHOLD_MS } from './eventLoopStalls';
 import { createHttpRequestMetrics } from './httpRequests';
 import { createRouteClassifier } from './routeLabel';
@@ -110,6 +112,32 @@ export const createServerMetrics = ({
     },
     help: 'Lag at which a sample counts as a stall and is logged at warn.',
     name: 'lobehub_eventloop_stall_threshold_seconds',
+    registers,
+  });
+
+  new Gauge({
+    collect() {
+      this.set(afterTaskStats().queued);
+    },
+    help: 'after() tasks waiting for the response that scheduled them to finish.',
+    name: 'lobehub_after_tasks_queued',
+    registers,
+  });
+  new Gauge({
+    collect() {
+      this.set(afterTaskStats().running);
+    },
+    help: 'after() tasks running; shutdown waits for them before the process exits.',
+    name: 'lobehub_after_tasks_in_flight',
+    registers,
+  });
+  new Counter({
+    collect() {
+      this.reset();
+      this.inc(afterTaskStats().failed);
+    },
+    help: 'after() tasks that threw or rejected; each is logged at error with where it was scheduled.',
+    name: 'lobehub_after_tasks_failed_total',
     registers,
   });
 

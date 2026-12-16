@@ -113,6 +113,59 @@ describe('createStandaloneServer', () => {
     expect(result).toBe('closed');
   });
 
+  it('close() logs how many after() tasks it drains, while and once they finish', async () => {
+    const work = Promise.withResolvers<void>();
+    const lines: string[] = [];
+    const push = (line: string) => lines.push(line);
+    const app = new Hono().use('*', requestScope()).get('/work', (c) => {
+      after(work.promise);
+      return c.text('queued');
+    });
+    const { close, url } = await start(app, {
+      drainProgressIntervalMs: 20,
+      logger: { error: push, info: push },
+      shutdownTimeoutMs: undefined,
+    });
+    await fetch(`${url}/work`);
+
+    const closing = close();
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 70));
+      expect(lines).toContain('[after] 0 requests open; draining 1 after() task(s)');
+      expect(lines).toContainEqual(
+        expect.stringMatching(/^\[after\] still draining 1 after\(\) task\(s\) after \d+ ms$/),
+      );
+    } finally {
+      work.resolve();
+    }
+    await closing;
+    expect(lines.at(-1)).toMatch(/^\[after\] drained 1 after\(\) task\(s\) in \d+ ms$/);
+  });
+
+  it('close() logs the after() tasks it abandons at the shutdown timeout', async () => {
+    const stuck = Promise.withResolvers<void>();
+    const lines: string[] = [];
+    const push = (line: string) => lines.push(line);
+    const app = new Hono().use('*', requestScope()).get('/stuck', (c) => {
+      after(stuck.promise);
+      return c.text('queued');
+    });
+    const { close, url } = await start(app, {
+      logger: { error: push, info: push },
+      shutdownTimeoutMs: 100,
+    });
+    await fetch(`${url}/stuck`);
+
+    try {
+      await expect(close()).resolves.toBe('timeout');
+      expect(lines.at(-1)).toBe(
+        '[after] shutdown timed out after 100 ms; abandoning 1 unfinished after() task(s)',
+      );
+    } finally {
+      stuck.resolve();
+    }
+  });
+
   it('close() gives up after the shutdown timeout', async () => {
     const stuck = Promise.withResolvers<void>();
     const app = new Hono().use('*', requestScope()).get('/stuck', (c) => {

@@ -124,7 +124,7 @@ describe('Kubernetes lifecycle in a real process', { timeout: 20_000 }, () => {
 
     expect(await exited).toEqual([1, null]);
     expect(output()).toContain(
-      'shutdown timed out after 1000 ms with 1 request(s) still open; exiting 1',
+      'shutdown timed out after 1000 ms with 1 request(s) still open and 1 after() task(s) unfinished; exiting 1 and abandoning them',
     );
     await expect(stream.body).rejects.toThrow();
   });

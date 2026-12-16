@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { afterResponse } from '../../utils/requestScope';
 import {
   createKubernetesLifecycle,
   DEFAULT_SHUTDOWN_DRAIN_DELAY_MS,
@@ -265,6 +266,24 @@ describe('Kubernetes lifecycle shutdown', () => {
     expect(lines.at(-1)).toMatch(/exited 0 after \d+ ms of shutdown/);
   });
 
+  it('counts unfinished after() tasks when it stops accepting and when the watchdog fires', async () => {
+    const work = Promise.withResolvers<void>();
+    cleanups.push(() => work.resolve());
+    const { host, lines } = await start({ drainDelayMs: 0, timeoutMs: 150 });
+    afterResponse(work.promise);
+
+    host.emit('SIGTERM', 'SIGTERM');
+
+    await vi.waitFor(() => expect(host.exit).toHaveBeenCalledWith(1), { timeout: 1000 });
+    const log = lines.join('\n');
+    expect(log).toMatch(
+      /stopped accepting new connections; 0 request\(s\) open, 1 after\(\) task\(s\) pending/,
+    );
+    expect(log).toMatch(
+      /shutdown timed out after 150 ms with 0 request\(s\) still open and 1 after\(\) task\(s\) unfinished; exiting 1 and abandoning them/,
+    );
+  });
+
   it('fires the watchdog with the open count and exits 1', async () => {
     const app = await application();
     const { host, lines } = await start({ drainDelayMs: 0, timeoutMs: 150 });
@@ -275,7 +294,7 @@ describe('Kubernetes lifecycle shutdown', () => {
     await vi.waitFor(() => expect(host.exit).toHaveBeenCalledWith(1), { timeout: 1000 });
     expect(host.exitCode).toBe(1);
     expect(lines.join('\n')).toMatch(
-      /shutdown timed out after 150 ms with 1 request\(s\) still open; exiting 1/,
+      /shutdown timed out after 150 ms with 1 request\(s\) still open and 0 after\(\) task\(s\) unfinished; exiting 1/,
     );
   });
 });
