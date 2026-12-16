@@ -7,6 +7,7 @@ import type { McpListResponse } from '@/types/discover';
 
 import { mcpSelectors } from '../../selectors';
 import { useDiscoverStore as useStore } from '../../store';
+import type { MCPSliceState } from './initialState';
 import { mcpCategoriesQueryKey, mcpDetailQueryKey, mcpListQueryKey } from './projection';
 
 vi.mock('@/services/discover', () => ({
@@ -33,7 +34,7 @@ const makeList = (identifier = 'mcp-1'): McpListResponse =>
     totalPages: 1,
   }) as McpListResponse;
 
-const emptyMcpState = () => ({
+const emptyMcpState = (): MCPSliceState => ({
   mcpCategoriesMap: {},
   mcpCategoriesReplica: createReplicaState(),
   mcpDetailMap: {},

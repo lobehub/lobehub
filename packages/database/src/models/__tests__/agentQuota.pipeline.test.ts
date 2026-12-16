@@ -67,6 +67,8 @@ describe('quota fossilization pipeline', () => {
     const account = await accounts.upsertByIdentity('claude-code', identity, {
       credentialRef: { origin: 'keychain' },
     });
+    expect(account).toBeDefined();
+    if (!account) throw new Error('expected account');
     expect(account.planTier).toBe('max');
 
     // 2) build four clean 5h windows at ~$5.5 per utilization point, plus their

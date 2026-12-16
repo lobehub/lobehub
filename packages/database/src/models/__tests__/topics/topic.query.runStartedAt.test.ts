@@ -125,7 +125,7 @@ describe('TopicModel.query runStartedAt', () => {
     await serverDB.insert(agentOperations).values([
       { id: 'op-live', startedAt, status: 'running', topicId: 't-live', userId },
       { id: 'op-null', startedAt, status: 'running', topicId: 't-null', userId },
-      { id: 'op-ended', startedAt, status: 'completed', topicId: 't-ended', userId },
+      { id: 'op-ended', startedAt, status: 'done', topicId: 't-ended', userId },
       {
         createdAt: new Date(Date.now() - 7 * 60 * 60 * 1000),
         id: 'op-stale',
@@ -255,7 +255,7 @@ describe('TopicModel.query runStartedAt', () => {
     const startedAt = new Date('2026-01-08T00:00:00Z');
     await serverDB.insert(agentOperations).values([
       { id: 'op-rank', startedAt, status: 'running', topicId: 'r-marker', userId },
-      { id: 'op-rank-done', startedAt, status: 'completed', topicId: 'r-stale', userId },
+      { id: 'op-rank-done', startedAt, status: 'done', topicId: 'r-stale', userId },
     ]);
 
     const { items } = await topicModel.query({ agentId, sortBy: 'status' });
@@ -312,7 +312,7 @@ describe('TopicModel.query runStartedAt', () => {
     await serverDB
       .insert(agentOperations)
       .values([
-        { id: 'op-x-ended', startedAt: fresh, status: 'completed', topicId: 't-x-ended', userId },
+        { id: 'op-x-ended', startedAt: fresh, status: 'done', topicId: 't-x-ended', userId },
       ]);
 
     const { items } = await topicModel.query({ agentId });

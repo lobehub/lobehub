@@ -259,7 +259,8 @@ describe('pool metrics async context', () => {
     let onConnect: ((client: { query: (...args: unknown[]) => unknown }) => void) | undefined;
     const pending: (() => void)[] = [];
     const client = {
-      query: (_text: unknown, callback: (error: unknown, result: unknown) => void) => {
+      query: (...args: unknown[]) => {
+        const callback = args[1] as (error: unknown, result: unknown) => void;
         pending.push(() => als.run('socket', () => callback(null, { rows: [] })));
       },
     };

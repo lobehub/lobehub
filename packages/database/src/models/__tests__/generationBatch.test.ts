@@ -597,11 +597,11 @@ describe('GenerationBatchModel', () => {
       );
       const spy = vi
         .spyOn(serverDB.query.generationBatches, 'findFirst')
-        .mockImplementationOnce(async (...args) => {
+        .mockImplementationOnce((async (...args: Parameters<typeof query>) => {
           const snapshot = await query(...args);
           await serverDB.delete(generationBatches).where(eq(generationBatches.id, batch.id));
           return snapshot;
-        });
+        }) as unknown as typeof query);
       try {
         await expect(generationBatchModel.delete(batch.id)).resolves.toBeUndefined();
       } finally {
