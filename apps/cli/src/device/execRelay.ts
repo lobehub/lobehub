@@ -366,6 +366,28 @@ export async function openExecRelayConnection(
 
   if (!openRes.ok) {
     const detail = await openRes.text().catch(() => '');
+    if (openRes.status === 426 && detail) {
+      try {
+        const parsed = JSON.parse(detail) as {
+          error?: unknown;
+          minimumVersion?: unknown;
+          upgradeCommand?: unknown;
+        };
+        if (typeof parsed.error === 'string' && parsed.error) {
+          const cmd =
+            typeof parsed.upgradeCommand === 'string' &&
+            parsed.upgradeCommand &&
+            !parsed.error.includes(parsed.upgradeCommand)
+              ? ` Run: ${parsed.upgradeCommand}`
+              : '';
+          throw new Error(`Upgrade required (426): ${parsed.error}${cmd}`);
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('Upgrade required (426):')) {
+          throw error;
+        }
+      }
+    }
     throw new Error(
       `Failed to open remote exec session (${openRes.status}): ${detail || openRes.statusText}`,
     );

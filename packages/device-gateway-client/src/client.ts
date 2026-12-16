@@ -7,7 +7,6 @@ import WebSocket from 'ws';
 
 import { toDeviceGatewayWebSocketUrl } from './endpoint';
 import { DeviceTunnelHost } from './tunnel';
-import { createWebSocketProxyAgent } from './wsProxyAgent';
 import type {
   AgentRunAckMessage,
   AgentRunRequestMessage,
@@ -27,6 +26,7 @@ import type {
   ToolCallRequestMessage,
   ToolCallResponseMessage,
 } from './types';
+import { createWebSocketProxyAgent } from './wsProxyAgent';
 
 // ─── Constants ───
 
@@ -80,6 +80,8 @@ export interface GatewayClientOptions {
    * NOT participate in stale-connection dedupe (that's `connectionId`).
    */
   channel?: string;
+  /** Sent as `x-lobe-client-version` on the WebSocket upgrade, for version gating. */
+  clientVersion?: string;
   /**
    * Stable per-install random UUID identifying this connection. The gateway uses
    * it as the stale-connection dedupe key, so multiple channels on the same
@@ -113,8 +115,6 @@ export interface GatewayClientOptions {
    * `TUNNEL_DISABLED` ack instead of silence.
    */
   tunnel?: boolean;
-  /** Sent as `x-lobe-client-version` on the WebSocket upgrade, for version gating. */
-  clientVersion?: string;
   /**
    * Identify the product build on the WebSocket upgrade (`User-Agent`).
    * Gateway-side version gating reads this or {@link clientVersion}.
@@ -436,6 +436,10 @@ export class GatewayClient extends EventEmitter {
       params.set('channel', this.channel);
     }
 
+    if (this.clientVersion) {
+      params.set('clientVersion', this.clientVersion);
+    }
+
     // Workspace device: route to the `workspace:<id>` principal. Otherwise the
     // personal path passes userId. (The DO re-validates the token's claim, so
     // the routing param alone grants nothing.)
@@ -475,6 +479,7 @@ export class GatewayClient extends EventEmitter {
 
     // Send token as first message instead of in URL
     this.sendMessage({
+      ...(this.clientVersion ? { clientVersion: this.clientVersion } : {}),
       serverUrl: this.serverUrl,
       token: this.token,
       tokenType: this.tokenType,
