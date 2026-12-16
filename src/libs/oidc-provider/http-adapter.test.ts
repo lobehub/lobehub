@@ -141,7 +141,7 @@ describe('OIDC HTTP adapter', () => {
           createNodeRequest(
             new Request(`https://${host}/oidc/.well-known/openid-configuration`, {
               headers: { host },
-            }) as unknown as NextRequest,
+            }) as unknown as RouteRequest,
           );
 
         const legacy = await discovery('example.com');
@@ -170,7 +170,7 @@ describe('OIDC HTTP adapter', () => {
         const nodeRequest = await createNodeRequest(
           new Request('https://example.com/oidc/.well-known/openid-configuration', {
             headers: { 'host': 'example.com', 'x-forwarded-host': 'id.example.com' },
-          }) as unknown as NextRequest,
+          }) as unknown as RouteRequest,
         );
 
         expect(nodeRequest.headers).toMatchObject({ host: 'id.example.com' });
