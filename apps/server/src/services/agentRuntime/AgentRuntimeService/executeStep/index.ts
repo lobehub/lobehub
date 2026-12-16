@@ -301,7 +301,7 @@ export async function executeStep(
       const gatewayMessagePatchEnabled = deps.usesGatewayMessagePatch(agentState);
       const { uiMessages: stepStartUiMessages, messages: stepEntryMessages } = await timer.time(
         'queryMessages',
-        () => deps.queryStepEntryMessages(agentState),
+        () => deps.queryStepEntryMessages(agentState, params.messageRowCache),
       );
       // The previous step's patch ends at this read. It goes out first: the
       // client checks `step_start`'s `messageRevision` against the last patch
@@ -456,6 +456,7 @@ export async function executeStep(
           saveAndPublishStep(deps, {
             assertOwnership,
             deferMessagePatch: inlineContinuation && !!deps.queueService,
+            messageRowCache: params.messageRowCache,
             gatewayMessagePatchEnabled,
             operationId,
             startAt,

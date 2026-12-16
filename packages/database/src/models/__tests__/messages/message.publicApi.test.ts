@@ -118,6 +118,7 @@ describe('MessageModel public API', () => {
       'HumanApprovalTargetNotFoundError',
       'MESSAGE_KEYWORD_SEARCH_MAX_LIMIT',
       'MessageModel',
+      'MessageRowCache',
       'redactCreatorPrivateBlob',
       'sanitizeVisitorError',
       'toVisitorMessage',

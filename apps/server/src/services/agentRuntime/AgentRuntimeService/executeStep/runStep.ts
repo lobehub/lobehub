@@ -2,6 +2,7 @@ import type { AgentRuntime, AgentRuntimeContext } from '@lobechat/agent-runtime'
 import { getLlmCallCount } from '@lobechat/agent-runtime';
 import debug from 'debug';
 
+import type { MessageRowCache } from '@/database/models/message';
 import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
 
 import { isSuccessLikeCompletionReason } from '../../CompletionLifecycle';
@@ -172,6 +173,7 @@ export async function saveAndPublishStep(
     assertOwnership,
     deferMessagePatch,
     gatewayMessagePatchEnabled,
+    messageRowCache,
     operationId,
     startAt,
     stepIndex,
@@ -186,6 +188,8 @@ export async function saveAndPublishStep(
      */
     deferMessagePatch: boolean;
     gatewayMessagePatchEnabled: boolean;
+    /** See `AgentExecutionParams.messageRowCache`. */
+    messageRowCache?: MessageRowCache;
     operationId: string;
     startAt: number;
     stepIndex: number;
@@ -260,6 +264,7 @@ export async function saveAndPublishStep(
       // Read like the entry read it is diffed against: without group members
       // and without the tool payload keys the projection drops.
       const settledUiMessages = await deps.queryUiMessages(stepResult.newState, {
+        rowCache: messageRowCache,
         skipCompressedMembers: true,
         skipWorks: shouldContinue,
         viewModelPluginState: true,
