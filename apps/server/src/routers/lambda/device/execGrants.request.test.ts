@@ -9,7 +9,10 @@ const { grants, notify } = vi.hoisted(() => ({
 }));
 
 vi.mock('@/business/server/deviceOperationAudit', () => ({ recordDeviceOperation: vi.fn() }));
-vi.mock('@/business/server/deviceExecRequest', () => ({ notifyDeviceExecRequest: notify }));
+vi.mock('@/business/server/deviceExecRequest', () => ({
+  notifyDeviceExecDecision: vi.fn(async () => {}),
+  notifyDeviceExecRequest: notify,
+}));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({
   afterUnscoped: (fn: () => unknown) => fn(),
 }));

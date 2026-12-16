@@ -33,3 +33,19 @@ export interface DeviceExecRequestNotice {
 export const notifyDeviceExecRequest = async (
   _notice: DeviceExecRequestNotice,
 ): Promise<void> => {};
+
+/** A request that was decided, withdrawn, or whose resulting grant was revoked. */
+export interface DeviceExecDecisionNotice {
+  /** `device_exec_grants.id` of the row that changed. */
+  requestId: string;
+  workspaceId: string;
+}
+
+/**
+ * Called after a request is approved or rejected, or an open grant revoked, so
+ * whatever showed the request can follow. Runs after the response; must not be
+ * relied on to block anything.
+ */
+export const notifyDeviceExecDecision = async (
+  _notice: DeviceExecDecisionNotice,
+): Promise<void> => {};

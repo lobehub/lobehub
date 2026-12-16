@@ -252,6 +252,18 @@ export class DeviceExecGrantModel {
     granteeId: string;
     revokedBy: string;
   }): Promise<boolean> {
+    return (await this.revokeOpen(params)).length > 0;
+  }
+
+  /**
+   * Revoke a member's active grant on a device and withdraw their pending
+   * request there. Resolves the ids of the rows it closed.
+   */
+  async revokeOpen(params: {
+    deviceId: string;
+    granteeId: string;
+    revokedBy: string;
+  }): Promise<string[]> {
     const rows = await this.db
       .update(deviceExecGrants)
       .set({ revokedAt: new Date(), revokedBy: params.revokedBy })
@@ -264,7 +276,7 @@ export class DeviceExecGrantModel {
         ),
       )
       .returning({ id: deviceExecGrants.id });
-    return rows.length > 0;
+    return rows.map((row) => row.id);
   }
 
   /** The member's active, unexpired grant on a device, if any. */

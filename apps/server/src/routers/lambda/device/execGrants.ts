@@ -2,7 +2,10 @@ import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { notifyDeviceExecRequest } from '@/business/server/deviceExecRequest';
+import {
+  notifyDeviceExecDecision,
+  notifyDeviceExecRequest,
+} from '@/business/server/deviceExecRequest';
 import { type WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
@@ -199,6 +202,8 @@ export const execGrantsRouter = router({
           message: 'This request was already decided or withdrawn.',
         });
       }
+      const workspaceId = ctx.workspaceId!;
+      afterUnscoped(() => notifyDeviceExecDecision({ requestId: row.id, workspaceId }));
       return { expiresAt: row.expiresAt, id: row.id, status: row.status };
     }),
 
@@ -256,11 +261,16 @@ export const execGrantsRouter = router({
 
   revokeDeviceExec: execGrantProcedure
     .input(z.object({ deviceId: deviceIdInput, granteeId: z.string().min(1) }))
-    .mutation(async ({ ctx, input }) => ({
-      revoked: await ctx.execGrants.revoke({
+    .mutation(async ({ ctx, input }) => {
+      const closed = await ctx.execGrants.revokeOpen({
         deviceId: input.deviceId,
         granteeId: input.granteeId,
         revokedBy: ctx.userId,
-      }),
-    })),
+      });
+      const workspaceId = ctx.workspaceId!;
+      for (const requestId of closed) {
+        afterUnscoped(() => notifyDeviceExecDecision({ requestId, workspaceId }));
+      }
+      return { revoked: closed.length > 0 };
+    }),
 });
