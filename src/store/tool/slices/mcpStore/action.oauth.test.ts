@@ -141,6 +141,56 @@ describe('marketplace OAuth MCP installation', () => {
     expect(state.updateConnector).not.toHaveBeenCalled();
   });
 
+  it('uses DCR with declared scopes even when anonymous tools/list would succeed', async () => {
+    const data = structuredClone(manifestData);
+    Object.assign(data.deploymentOptions[0].connection.auth, { scope: 'read write' });
+    vi.mocked(discoverService.getMCPPluginManifest).mockResolvedValue(data as never);
+    vi.mocked(mcpService.getStreamableMcpServerManifest).mockResolvedValue({
+      api: [{ name: 'search' }],
+      identifier: 'market-mcp',
+    } as unknown as ToolManifest);
+
+    await prepare();
+    expect(state.mcpInstallProgress['market-mcp']?.step).toBe(
+      MCPInstallStep.AUTHORIZATION_REQUIRED,
+    );
+    expect(mcpService.getStreamableMcpServerManifest).not.toHaveBeenCalled();
+
+    expect(await actions.authorizeMCPPlugin('market-mcp')).toBe(true);
+    expect(state.createConnector).toHaveBeenCalledWith(
+      expect.objectContaining({
+        oidcConfig: {
+          clientId: undefined,
+          clientSecret: undefined,
+          scheme: 'dcr',
+          scopes: ['read', 'write'],
+        },
+      }),
+    );
+  });
+
+  it('uses pre_registration with declared public clientId and scopes', async () => {
+    const data = structuredClone(manifestData);
+    Object.assign(data.deploymentOptions[0].connection.auth, {
+      clientId: 'pub-123',
+      scope: 'read',
+    });
+    vi.mocked(discoverService.getMCPPluginManifest).mockResolvedValue(data as never);
+
+    await prepare();
+    expect(await actions.authorizeMCPPlugin('market-mcp')).toBe(true);
+    expect(state.createConnector).toHaveBeenCalledWith(
+      expect.objectContaining({
+        oidcConfig: {
+          clientId: 'pub-123',
+          clientSecret: undefined,
+          scheme: 'pre_registration',
+          scopes: ['read'],
+        },
+      }),
+    );
+  });
+
   it('offers OAuth discovery when an unmarked endpoint returns an authorization challenge', async () => {
     const data = structuredClone(manifestData);
     data.deploymentOptions[0].connection.auth.type = 'none';

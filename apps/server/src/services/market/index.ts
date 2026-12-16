@@ -1,6 +1,10 @@
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import { CacheRevalidate, CacheTag } from '@lobechat/types';
 import {
+  type publishPluginInputSchema,
+  type publishPluginVersionInputSchema,
+} from '@lobechat/types/discover/mcpPublish';
+import {
   type MarketSDK,
   type OrgRef,
   orgRefToPathSegment,
@@ -10,6 +14,7 @@ import {
 import debug from 'debug';
 import { type NextRequest } from 'next/server';
 import pMap from 'p-map';
+import { type z } from 'zod';
 
 import { type TrustedClientUserInfo } from '@/libs/trusted-client';
 import { generateTrustedClientToken, getTrustedClientTokenForSession } from '@/libs/trusted-client';
@@ -562,10 +567,12 @@ export class MarketService {
   /**
    * Publish an owner-declared MCP plugin and start repository enrichment
    */
-  async publishPlugin(params: PublishPluginParams) {
+  async publishPlugin(params: PublishPluginParams | z.output<typeof publishPluginInputSchema>) {
     log('publishPlugin: %s@%s (%s)', params.identifier, params.version, params.gitUrl);
 
-    return this.market.userPublish.publishPlugin(params);
+    return (await this.market.userPublish.publishPlugin(params as PublishPluginParams)) as Awaited<
+      ReturnType<MarketSDK['userPublish']['publishPlugin']>
+    > & { appliedOverrides?: string[] };
   }
 
   /**
@@ -573,11 +580,18 @@ export class MarketService {
    */
   async publishPluginVersion(
     identifier: string,
-    data: Parameters<MarketSDK['userPublish']['publishPluginVersion']>[1],
+    data:
+      | Parameters<MarketSDK['userPublish']['publishPluginVersion']>[1]
+      | z.output<typeof publishPluginVersionInputSchema>['data'],
   ) {
     log('publishPluginVersion: %s@%s', identifier, data.version);
 
-    return this.market.userPublish.publishPluginVersion(identifier, data);
+    return (await this.market.userPublish.publishPluginVersion(
+      identifier,
+      data as Parameters<MarketSDK['userPublish']['publishPluginVersion']>[1],
+    )) as Awaited<ReturnType<MarketSDK['userPublish']['publishPluginVersion']>> & {
+      appliedOverrides?: string[];
+    };
   }
 
   /**

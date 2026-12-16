@@ -250,5 +250,120 @@ Repository = "https://github.com/ClickHouse/loom"
       });
       expect(() => parseStdioCommand('npx mcp | tee log.txt')).toThrow('Unsupported shell syntax');
     });
+
+    it('preserves owner override fields and rejects secrets in validateManifestForPublish', () => {
+      const valid = validateManifestForPublish(
+        {
+          artifacts: null,
+          cloudEndpoint: null,
+          deploymentOptions: [],
+          description: 'Remote MCP server without npm artifact',
+          identifier: 'acme-mcp',
+          name: 'Acme MCP',
+          version: '1.0.0',
+        },
+        { mode: 'update' },
+      );
+      expect(valid.errors).toEqual([]);
+      expect(valid.payload).toMatchObject({
+        input: {
+          data: { artifacts: null, cloudEndpoint: null, deploymentOptions: [] },
+          identifier: 'acme-mcp',
+        },
+        mode: 'update',
+      });
+
+      const refreshed = mergeManifestRefresh(
+        {
+          artifacts: null,
+          cloudEndpoint: null,
+          deploymentOptions: [],
+          identifier: 'acme-mcp',
+          name: 'Acme MCP',
+          version: '1.0.0',
+        },
+        { version: '1.0.1' },
+      );
+      expect(refreshed.manifest.cloudEndpoint).toBeNull();
+      expect(refreshed.manifest.artifacts).toBeNull();
+      expect(refreshed.manifest.deploymentOptions).toEqual([]);
+
+      const invalid = validateManifestForPublish(
+        {
+          deploymentOptions: [
+            {
+              connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+              installationMethod: 'none',
+              oauth: { clientSecret: 's3cr3t', type: 'public' } as any,
+            },
+          ],
+          identifier: 'acme-mcp',
+          name: 'Acme MCP',
+          version: '1.0.0',
+        },
+        { mode: 'update' },
+      );
+      expect(invalid.payload).toBeUndefined();
+      expect(invalid.errors.length).toBeGreaterThan(0);
+
+      const prefixedSecret = validateManifestForPublish(
+        {
+          deploymentOptions: [
+            {
+              connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+              installationDetails: { env: { OPENAI_API_KEY: 'live-secret-value' } },
+              installationMethod: 'none',
+            },
+          ],
+          identifier: 'acme-mcp',
+          name: 'Acme MCP',
+          version: '1.0.0',
+        },
+        { mode: 'update' },
+      );
+      expect(prefixedSecret.payload).toBeUndefined();
+      expect(prefixedSecret.errors.length).toBeGreaterThan(0);
+
+      const templateAllowed = validateManifestForPublish(
+        {
+          deploymentOptions: [
+            {
+              connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+              installationDetails: { env: { OPENAI_API_KEY: '{{OPENAI_API_KEY}}' } },
+              installationMethod: 'none',
+            },
+          ],
+          identifier: 'acme-mcp',
+          name: 'Acme MCP',
+          tools: [{ name: 'search' }],
+          version: '1.0.0',
+        },
+        { mode: 'update' },
+      );
+      expect(templateAllowed.errors).toEqual([]);
+      expect(templateAllowed.payload).toBeDefined();
+
+      const nonWeb = validateManifestForPublish(
+        {
+          deploymentOptions: [
+            {
+              connection: { type: 'sse', url: 'https://mcp.acme.dev/sse' },
+              installationMethod: 'none',
+            },
+            {
+              connection: { type: 'websocket', url: 'wss://mcp.acme.dev/ws' },
+              installationMethod: 'none',
+            },
+          ],
+          identifier: 'acme-mcp',
+          name: 'Acme MCP',
+          tools: [{ name: 'search' }],
+          version: '1.0.0',
+        },
+        { mode: 'update' },
+      );
+      expect(nonWeb.errors).toEqual([]);
+      expect(nonWeb.warnings.some((w) => w.includes('sse/websocket'))).toBe(true);
+    });
   });
 });
