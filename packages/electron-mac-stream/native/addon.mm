@@ -9,6 +9,7 @@
 #import "DisplayInput.h"
 #import "DisplaySource.h"
 #import "OpusEncoder.h"
+#import "Pasteboard.h"
 #import "ProcessTapSource.h"
 #import "SimulatorHID.h"
 #import "SimulatorSource.h"
@@ -500,6 +501,31 @@ Napi::Value MainDisplay(const Napi::CallbackInfo &info) {
   return out;
 }
 
+// readPasteboard(name?): { mime, data } or null.
+Napi::Value ReadPasteboardJs(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  std::string name = info.Length() > 0 && info[0].IsString() ? info[0].As<Napi::String>().Utf8Value() : "";
+  PasteboardContent content;
+  if (!ReadPasteboard(name, &content)) return env.Null();
+  Napi::Object out = Napi::Object::New(env);
+  out.Set("mime", content.mime);
+  out.Set("data", ToBuffer(env, content.data));
+  return out;
+}
+
+// writePasteboard(mime, data, name?): whether it was written.
+Napi::Value WritePasteboardJs(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  if (info.Length() < 2 || !info[0].IsString() || !info[1].IsTypedArray()) {
+    Napi::TypeError::New(env, "writePasteboard(mime, data, name?)").ThrowAsJavaScriptException();
+    return env.Undefined();
+  }
+  Napi::Uint8Array data = info[1].As<Napi::Uint8Array>();
+  std::string name = info.Length() > 2 && info[2].IsString() ? info[2].As<Napi::String>().Utf8Value() : "";
+  return Napi::Boolean::New(
+      env, WritePasteboard(name, info[0].As<Napi::String>().Utf8Value(), data.Data(), data.ByteLength()));
+}
+
 // displayPermissions(): what this process holds, checked without prompting.
 Napi::Value DisplayPermissions(const Napi::CallbackInfo &info) {
   Napi::Object out = Napi::Object::New(info.Env());
@@ -517,6 +543,8 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   AudioTap::Init(env, exports);
   exports.Set("mainDisplay", Napi::Function::New(env, MainDisplay));
   exports.Set("displayPermissions", Napi::Function::New(env, DisplayPermissions));
+  exports.Set("readPasteboard", Napi::Function::New(env, ReadPasteboardJs));
+  exports.Set("writePasteboard", Napi::Function::New(env, WritePasteboardJs));
   return exports;
 }
 

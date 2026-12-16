@@ -17,6 +17,8 @@ import {
 
 import type { ControlMessage, InputMessage, StreamSource } from '~common/streaming/protocol';
 
+import { macClipboard, simulatorClipboard } from '../clipboard/backends';
+import { ClipboardServer } from '../clipboard/endpoints';
 import { AimdController } from '../congestion/aimd';
 import { fitDisplaySize, openPrivacySettings } from '../sources/display';
 import {
@@ -83,6 +85,16 @@ export class PublisherController {
   private simulatorAudio?: ProcessAudio;
   /** Identifies the tap being opened, so a stale one is dropped when the source moved on. */
   private audioToken?: object;
+  /** Only ever the clipboard of what is streamed: the desktop's is reachable once it was allowed. */
+  private readonly clipboard = new ClipboardServer({
+    backend: () =>
+      this.current?.kind === 'display'
+        ? macClipboard
+        : this.current?.kind === 'simulator'
+          ? simulatorClipboard(this.current.udid)
+          : undefined,
+    send: (wire) => this.session.sendClipboard(wire),
+  });
 
   constructor(
     private readonly options: {
@@ -101,6 +113,7 @@ export class PublisherController {
   ) {
     this.session = new PublisherSession({
       iceServers: options.iceServers,
+      onClipboard: (raw) => void this.clipboard.onMessage(raw),
       onControl: (message) => this.onControl(message),
       onInput: (message) => this.applyInput?.(message),
       onKeyframeRequest: () => {

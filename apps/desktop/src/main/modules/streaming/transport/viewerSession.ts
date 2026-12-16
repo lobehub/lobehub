@@ -43,6 +43,8 @@ export interface ViewerSessionOptions {
   onAccessUnit: (unit: ReceivedAccessUnit) => void;
   /** Opus packets in sending order; late and duplicate ones are already dropped. */
   onAudio?: (packet: ReceivedAudioPacket) => void;
+  /** A message on the clipboard channel (see clipboard/transfer). */
+  onClipboard?: (raw: ArrayBuffer | Buffer | string) => void;
   onControl: (message: ControlMessage) => void;
   /** The control channel opened: the first moment a hello can reach the publisher. */
   onControlOpen?: () => void;
@@ -105,6 +107,7 @@ export class ViewerSession {
       );
       if (!name) return;
       this.channels.set(name, channel);
+      if (name === 'clipboard') channel.onMessage((raw) => options.onClipboard?.(raw));
       if (name === 'control') {
         if (channel.isOpen()) queueMicrotask(() => options.onControlOpen?.());
         else channel.onOpen(() => options.onControlOpen?.());
@@ -132,6 +135,13 @@ export class ViewerSession {
   sendControl(message: ControlMessage) {
     const channel = this.channels.get('control');
     if (!this.closed && channel?.isOpen()) channel.sendMessage(JSON.stringify(message));
+  }
+
+  sendClipboard(wire: Buffer | string) {
+    const channel = this.channels.get('clipboard');
+    if (this.closed || !channel?.isOpen()) return;
+    if (typeof wire === 'string') channel.sendMessage(wire);
+    else channel.sendMessageBinary(wire);
   }
 
   /** Stamps the input with the next sequence number and routes moves to the lossy pointer channel. */

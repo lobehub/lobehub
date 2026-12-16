@@ -118,7 +118,21 @@ export interface DisplayPermissions {
   screenRecording: boolean;
 }
 
+export interface PasteboardContent {
+  data: Uint8Array;
+  mime: 'image/png' | 'text/plain';
+}
+
 export function isSupported(): boolean;
+
+/**
+ * Reads the Mac's clipboard (or the named pasteboard): an image as PNG, or else UTF-8 text; null
+ * when it holds neither. A copied file reads as its name.
+ */
+export function readPasteboard(name?: string): (PasteboardContent & { data: Buffer }) | null;
+
+/** Replaces the clipboard's (or the named pasteboard's) contents; throws when they do not decode. */
+export function writePasteboard(content: PasteboardContent, name?: string): void;
 
 export function displayPermissions(): DisplayPermissions;
 

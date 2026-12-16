@@ -51,6 +51,16 @@ const mainDisplay = () => requireBinding().mainDisplay();
 
 const displayPermissions = () => requireBinding().displayPermissions();
 
+const readPasteboard = (name) => requireBinding().readPasteboard(name);
+
+const writePasteboard = (content, name) => {
+  if (!requireBinding().writePasteboard(content.mime, content.data, name)) {
+    throw new Error(
+      content.mime === 'image/png' ? 'The image could not be read.' : 'The text is not UTF-8.',
+    );
+  }
+};
+
 // HID consumer-page usages dtuhidd accepts for hardware buttons (meta/idb SimulatorHIDButtonIdentity).
 const SIMULATOR_BUTTONS = {
   home: 0x40,
@@ -84,4 +94,6 @@ module.exports = {
   openProcessAudio,
   openSimulatorInput,
   openSimulatorStream,
+  readPasteboard,
+  writePasteboard,
 };

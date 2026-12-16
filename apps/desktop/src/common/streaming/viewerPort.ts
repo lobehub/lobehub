@@ -1,6 +1,8 @@
 // Messages on the MessagePort between the stream host (utility process) and the viewer window.
 import type { ControlMessage, InputMessage, StreamSource } from './protocol';
 
+export type ClipboardMime = 'image/png' | 'text/plain';
+
 export const STREAM_VIEWER_PORT_CHANNEL = 'streamViewerPort';
 
 /** Viewer-side input, before the transport stamps a sequence number on it. */
@@ -29,6 +31,10 @@ export type HostToViewerMessage =
     }
   /** One 20 ms Opus packet (48 kHz stereo), in sending order. */
   | { data: ArrayBuffer; type: 'audio' }
+  /** How a clipboard button's request ended; `fetched` without content: the other side was empty. */
+  | { action: 'sent'; type: 'clipboard' }
+  | { action: 'fetched'; content?: { data: ArrayBuffer; mime: ClipboardMime }; type: 'clipboard' }
+  | { action: 'failed'; message: string; type: 'clipboard' }
   | {
       /** Publisher-side numbers, present only when the publisher runs in this process (loopback). */
       publisher?: {
@@ -63,6 +69,10 @@ export type ViewerToHostMessage =
   | { source: StreamSource; type: 'select' }
   /** The sound switch. */
   | { enabled: boolean; type: 'audio' }
+  /** This device's clipboard, to put on the clipboard of what is streamed. */
+  | { data: ArrayBuffer; mime: ClipboardMime; type: 'clipboard-send' }
+  /** Bring back the clipboard of what is streamed. */
+  | { type: 'clipboard-fetch' }
   | { input: ViewerInput; type: 'input' }
   | { type: 'keyframe' }
   | { samples: number[]; type: 'probe-result' };

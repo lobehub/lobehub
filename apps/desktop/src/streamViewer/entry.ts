@@ -9,6 +9,7 @@ import {
 } from '../common/streaming/viewerPort';
 import { normalizeViewPoint } from '../main/modules/streaming/input/coords';
 import { AudioPlayer } from './audioPlayer';
+import { setUpClipboardButtons } from './clipboard';
 
 const MAX_DECODE_QUEUE = 2;
 const PROBE_SAMPLES = 20;
@@ -62,6 +63,16 @@ const showSound = () => {
 };
 soundButton.addEventListener('click', () => send({ enabled: !soundOn, type: 'audio' }));
 showSound();
+
+// ── Clipboard ─────────────────────────────────────────────────────────────────────────────────
+
+let clipboardStatus = '';
+const onClipboardResult = setUpClipboardButtons({
+  fetchButton: document.querySelector<HTMLButtonElement>('#clipboard-fetch')!,
+  send,
+  sendButton: document.querySelector<HTMLButtonElement>('#clipboard-send')!,
+  setStatus: (text) => (clipboardStatus = text),
+});
 
 // ── Decoding ──────────────────────────────────────────────────────────────────────────────────
 
@@ -380,6 +391,7 @@ window.addEventListener('message', (event) => {
     else if (data.type === 'audio') audioPlayer.push(data.data);
     else if (data.type === 'stats') hostStats = data;
     else if (data.type === 'control') onControl(data.message);
+    else if (data.type === 'clipboard') void onClipboardResult(data);
     else lastError = data.message;
   };
   void VideoDecoder.isConfigSupported({
@@ -420,6 +432,7 @@ setInterval(() => {
       ? `encode ${publisher.encodeP50Ms.toFixed(1)}ms · ${(publisher.bitrate / 1e6).toFixed(1)} Mbps · captured ${publisher.captured} (dropped enc ${publisher.encoderDropped} / queue ${publisher.queueDropped}) · sent ${publisher.sent} · PLI ${publisher.keyframeRequests} · audio ${publisher.audioSent}`
       : '',
     probe.summary,
+    clipboardStatus,
     lastError,
   ];
   statsView.textContent = lines.filter(Boolean).join('\n');

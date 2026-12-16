@@ -3,6 +3,7 @@ import type { MessagePortMain } from 'electron';
 import { STREAM_PROTOCOL_VERSION } from '~common/streaming/protocol';
 import type { HostToViewerMessage, ViewerToHostMessage } from '~common/streaming/viewerPort';
 
+import { ClipboardClient } from '../clipboard/endpoints';
 import type { IceServerInput } from '../transport/iceServers';
 import type { SignalingChannel } from '../transport/signaling';
 import { ViewerSession } from '../transport/viewerSession';
@@ -19,6 +20,9 @@ export class ViewerBridge {
   private received = 0;
   /** The last keyframe's parameter sets, to tell the window when a new stream starts. */
   private lastParamSets?: string;
+  private readonly clipboard = new ClipboardClient({
+    send: (wire) => this.session.sendClipboard(wire),
+  });
 
   constructor(
     private readonly port: MessagePortMain,
@@ -50,6 +54,7 @@ export class ViewerBridge {
         });
       },
       onAudio: (packet) => this.post({ data: ownBuffer(packet.data), type: 'audio' }),
+      onClipboard: (raw) => this.clipboard.onMessage(raw),
       onControl: (message) => {
         // Kept by the main process, never shown to the page.
         if (message.type === 'unattended-credential')
@@ -72,6 +77,7 @@ export class ViewerBridge {
   }
 
   close() {
+    this.clipboard.close();
     this.session.close();
   }
 
@@ -88,6 +94,27 @@ export class ViewerBridge {
       }
       case 'audio': {
         this.session.sendControl({ enabled: message.enabled, type: 'audio' });
+        break;
+      }
+      case 'clipboard-send': {
+        this.clipboard.put({ bytes: new Uint8Array(message.data), mime: message.mime }).then(
+          () => this.post({ action: 'sent', type: 'clipboard' }),
+          (error: Error) =>
+            this.post({ action: 'failed', message: error.message, type: 'clipboard' }),
+        );
+        break;
+      }
+      case 'clipboard-fetch': {
+        this.clipboard.get().then(
+          (content) =>
+            this.post({
+              action: 'fetched',
+              content: content && { data: ownBuffer(content.bytes), mime: content.mime },
+              type: 'clipboard',
+            }),
+          (error: Error) =>
+            this.post({ action: 'failed', message: error.message, type: 'clipboard' }),
+        );
         break;
       }
       case 'input': {

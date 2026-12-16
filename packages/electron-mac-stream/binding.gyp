@@ -7,6 +7,7 @@
         "native/DisplayInput.mm",
         "native/DisplaySource.mm",
         "native/OpusEncoder.mm",
+        "native/Pasteboard.mm",
         "native/ProcessTapSource.mm",
         "native/SimulatorHID.mm",
         "native/SimulatorSource.mm",

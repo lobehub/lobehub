@@ -49,6 +49,8 @@ export interface EncodedAudioInput {
 
 export interface PublisherSessionOptions {
   iceServers: IceServerInput[];
+  /** A message on the clipboard channel (see clipboard/transfer). */
+  onClipboard?: (raw: ArrayBuffer | Buffer | string) => void;
   onControl: (message: ControlMessage) => void;
   onInput: (message: InputMessage) => void;
   onKeyframeRequest: () => void;
@@ -140,6 +142,7 @@ export class PublisherSession {
         message?.t === 'mouse-move' || (message?.t === 'touch' && message.phase === 'move');
       if (message && isMove && this.pointerOrder.acceptMove(message.s)) options.onInput(message);
     });
+    this.channels.clipboard.onMessage((raw) => options.onClipboard?.(raw));
     this.channels.stats.onMessage((raw) => {
       const report = typeof raw === 'string' ? parseStatsReport(raw) : undefined;
       if (report) options.onStats(report);
@@ -219,6 +222,13 @@ export class PublisherSession {
   sendControl(message: ControlMessage) {
     const channel = this.channels.control;
     if (!this.closed && channel.isOpen()) channel.sendMessage(JSON.stringify(message));
+  }
+
+  sendClipboard(wire: Buffer | string) {
+    const channel = this.channels.clipboard;
+    if (this.closed || !channel.isOpen()) return;
+    if (typeof wire === 'string') channel.sendMessage(wire);
+    else channel.sendMessageBinary(wire);
   }
 
   close() {
