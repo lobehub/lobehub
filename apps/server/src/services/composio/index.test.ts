@@ -134,19 +134,23 @@ describe('ComposioService.getComposioManifests', () => {
     ]);
     mockPlugins([pluginRow('slack')]);
 
-    const manifests = await service().getComposioManifests('agent-1', {
-      identifiers: ['gmail', 'not-composio'],
-    });
+    const manifests = await service().getComposioManifests(
+      { agentId: 'agent-1' },
+      { identifiers: ['gmail', 'not-composio'] },
+    );
 
     expect(mocks.connectorQuery).not.toHaveBeenCalled();
-    expect(mocks.connectorQueryByIdentifiers).toHaveBeenCalledWith(['gmail'], 'agent-1');
+    expect(mocks.connectorQueryByIdentifiers).toHaveBeenCalledWith(['gmail'], {
+      agentId: 'agent-1',
+    });
     expect(manifests.map((m) => m.identifier)).toEqual(['gmail']);
   });
 
   it('reads nothing when no requested identifier is a Composio app', async () => {
-    const manifests = await service().getComposioManifests('agent-1', {
-      identifiers: ['deepwiki'],
-    });
+    const manifests = await service().getComposioManifests(
+      { agentId: 'agent-1' },
+      { identifiers: ['deepwiki'] },
+    );
 
     expect(manifests).toEqual([]);
     expect(mocks.connectorQuery).not.toHaveBeenCalled();

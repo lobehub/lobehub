@@ -266,6 +266,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       prompt: 'Hello',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         // Only the first plugin is granted; the connector-backed one is not.
         shareConfig: { toolGrants: [{ identifier: 'granted-plugin' }] },
         shareId: 'share-1',
@@ -296,6 +297,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       prompt: 'Hello',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: {
           toolGrants: [{ identifier: 'granted-plugin' }, { identifier: 'ungranted-connector' }],
         },
@@ -317,6 +319,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       prompt: 'Create a document',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: { toolGrants: [{ identifier: AgentDocumentsIdentifier }] },
         shareId: 'share-1',
         visitorUserId: 'visitor-1',
@@ -343,6 +346,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       prompt: 'Create a document',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: { toolGrants: [] },
         shareId: 'share-1',
         visitorUserId: 'visitor-1',
@@ -365,6 +369,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       prompt: 'Describe the image',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: { toolGrants: [] },
         shareId: 'share-1',
         visitorUserId: 'visitor-1',
@@ -400,6 +405,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
         prompt: 'Hello',
         shareGate: {
           agentId: 'agent-1',
+          canUseDevice: false,
           shareConfig: { toolGrants },
           shareId: 'share-1',
           visitorUserId: 'visitor-1',
@@ -435,6 +441,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
         prompt: 'Hello',
         shareGate: {
           agentId: 'agent-1',
+          canUseDevice: false,
           shareConfig: { toolGrants },
           shareId: 'share-1',
           visitorUserId: 'visitor-1',
