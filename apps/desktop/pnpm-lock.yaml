@@ -392,6 +392,9 @@ importers:
       https-proxy-agent:
         specifier: ^9.1.0
         version: 9.1.0(supports-color@9.4.0)
+      jose:
+        specifier: ^6.2.8
+        version: 6.2.12
       proxy-from-env:
         specifier: ^2.1.0
         version: 2.1.0
