@@ -1,13 +1,14 @@
 import { cliClientHeaders } from '../constants/clientIdentity';
 
 type FetchInput = Parameters<typeof globalThis.fetch>[0];
-type FetchInit = Parameters<typeof globalThis.fetch>[1];
+type FetchInit = NonNullable<Parameters<typeof globalThis.fetch>[1]>;
+type FetchHeaders = NonNullable<FetchInit['headers']>;
 
 /**
  * Merge headers case-insensitively so `User-Agent` from the caller replaces the
  * default instead of sitting next to it as a second `user-agent` entry.
  */
-const mergeHeaders = (headers: HeadersInit | undefined): Record<string, string> => {
+const mergeHeaders = (headers: FetchHeaders | undefined): Record<string, string> => {
   const merged: Record<string, string> = {};
 
   const set = (key: string, value: string) => {
@@ -26,11 +27,11 @@ const mergeHeaders = (headers: HeadersInit | undefined): Record<string, string> 
   }
 
   if (Array.isArray(headers)) {
-    for (const [key, value] of headers) set(key, value);
+    for (const [key, value] of headers as [string, string][]) set(key, value);
     return merged;
   }
 
-  for (const [key, value] of Object.entries(headers)) set(key, value);
+  for (const [key, value] of Object.entries(headers as Record<string, string>)) set(key, value);
   return merged;
 };
 
