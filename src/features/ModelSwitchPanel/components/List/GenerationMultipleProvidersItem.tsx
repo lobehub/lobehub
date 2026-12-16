@@ -176,6 +176,7 @@ const GenerationMultipleProvidersItem = memo<GenerationMultipleProvidersItemProp
                         justify={'space-between'}
                         key={pKey}
                         style={providerRestricted ? RESTRICTED_STYLE : undefined}
+                        title={providerDisabledReason}
                         className={cx(
                           modelSwitchPanelStyles.menuItem,
                           providerDisabledReason && modelSwitchPanelStyles.rowDisabled,
