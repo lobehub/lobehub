@@ -90,7 +90,8 @@ const resolvePinnedSampleEnv = async (
 const isRateLimitError = (quota: ClaudeCodeQuotaSnapshot) => quota.error?.includes('429') ?? false;
 
 const shouldStopPolling = (quota: ClaudeCodePanelSnapshot | null) =>
-  quota?.status === 'unavailable' && quota.reason === 'unsupported-client';
+  (quota?.status === 'unavailable' && quota.reason === 'unsupported-client') ||
+  quota?.refreshUnavailableReason === 'unsupported-client';
 
 interface ClaudeCodeQuotaMenuProps {
   /** Bound execution device to sample instead of the local desktop login. */

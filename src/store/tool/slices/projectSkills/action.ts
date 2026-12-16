@@ -1,4 +1,5 @@
 import type { ListProjectSkillsResult } from '@lobechat/electron-client-ipc';
+import { useEffect } from 'react';
 
 import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/replica';
 import { projectSkillService } from '@/services/projectSkill';
@@ -47,6 +48,14 @@ export class ProjectSkillsActionImpl {
     deviceId?: string,
   ): ReplicaSyncResult => {
     const rpcEnabled = useIsDeviceRpcEnabled(deviceId);
+
+    // `useSync(..., { enabled: false })` skips both storage hydration and network
+    // sync. Hydrate persisted scans explicitly while offline so cached skills
+    // still paint without firing remote RPCs.
+    useEffect(() => {
+      if (!workingDirectory || rpcEnabled) return;
+      void this.#skills.hydrate({ deviceId, workingDirectory });
+    }, [deviceId, rpcEnabled, workingDirectory]);
 
     return this.#skills.useSync(workingDirectory ? { deviceId, workingDirectory } : null, {
       enabled: rpcEnabled,

@@ -180,5 +180,29 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
       expect(mockWsInstances).toHaveLength(0);
       expect(asyncClient.connectionStatus).toBe('disconnected');
     });
+
+    it('bounds stalled getToken() with connectTimeoutMs and schedules reconnect instead of hanging', async () => {
+      const asyncClient = new GatewayClient({
+        autoReconnect: true,
+        connectTimeoutMs: 500,
+        deviceId: 'test-device-id',
+        gatewayUrl: 'https://gateway.test.com',
+        getToken: () => new Promise<string>(() => {}),
+        initialReconnectDelay: 1000,
+        token: jwtWithOffset(-60),
+        tokenType: 'jwt',
+      });
+
+      const connectPromise = asyncClient.connect();
+      expect(asyncClient.connectionStatus).toBe('connecting');
+
+      await vi.advanceTimersByTimeAsync(500);
+      await connectPromise;
+
+      expect(mockWsInstances).toHaveLength(0);
+      expect(asyncClient.connectionStatus).toBe('reconnecting');
+
+      await asyncClient.disconnect();
+    });
   });
 });

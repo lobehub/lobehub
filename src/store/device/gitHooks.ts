@@ -12,7 +12,7 @@ import type {
 } from '@lobechat/types';
 import type { ReplicaOptimisticToken } from 'local-replica';
 import type { ReplicaSlice, ReplicaSyncSchedule } from 'local-replica/zustand';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { mutate } from '@/libs/swr';
 import { deviceKeys, localFileKeys } from '@/libs/swr/keys';
@@ -115,6 +115,7 @@ type GitReplicaSyncOptions<TStored> = ReplicaSyncSchedule & {
 };
 
 interface ReplicaReadSlice<TParams, TStored> {
+  hydrate?: (params: TParams) => Promise<boolean>;
   useSync: (
     params: TParams | null | undefined,
     options?: GitReplicaSyncOptions<TStored> & { enabled?: boolean; shouldRetryOnError?: boolean },
@@ -150,11 +151,22 @@ const useGitReviewReplica = <TParams extends { deviceId?: string }, TStored>(
   const stored = useGitReviewStore((s) => (key ? selectMap(s)[key] : undefined));
   // Only a head response makes the row authoritative (`source: 'server'`).
   const isConfirmed = useGitReviewStore((s) => !!key && selectEntries(s)[key]?.source === 'server');
+  const slice = pick(useGitReviewStore.getState().slices);
+  // `useSync(..., { enabled: false })` skips both storage hydration and network
+  // sync. Hydrate persisted storage explicitly when offline so cached git state
+  // still paints without firing remote RPCs.
+  useEffect(() => {
+    if (!params || rpcEnabled) return;
+    void slice.hydrate?.(params);
+  }, [key, rpcEnabled]);
+
   // The driver forwards SWR options as given: a failed git read (dead path,
   // unreachable device, missing `gh`) is not retried, like the SWR hooks these replaced.
-  const { error, isHydrated, isValidating, revalidate } = pick(
-    useGitReviewStore.getState().slices,
-  ).useSync(syncParams, { ...schedule, enabled: rpcEnabled, shouldRetryOnError: false });
+  const { error, isHydrated, isValidating, revalidate } = slice.useSync(syncParams, {
+    ...schedule,
+    enabled: rpcEnabled,
+    shouldRetryOnError: false,
+  });
 
   return {
     error,
@@ -280,6 +292,13 @@ const useGitStatusRead = <T>(
   // hydrated or optimistic row is a paint-only stand-in. Consumers use this to
   // gate checkout / pull / push and the dead-directory hand-off.
   const isConfirmed = useGitStatusStore((s) => !!key && selectEntries(s)[key]?.source === 'server');
+  // Hydrate persisted storage explicitly while offline so cached git status
+  // still paints even though network synchronization is paused.
+  useEffect(() => {
+    if (!params || rpcEnabled) return;
+    void slice.hydrate(params);
+  }, [key, rpcEnabled]);
+
   // The driver forwards SWR options as given: a failed git read (dead path,
   // unreachable device) is not retried, like the SWR hooks these replaced.
   const syncOptions = { ...schedule, enabled: rpcEnabled, shouldRetryOnError: false };

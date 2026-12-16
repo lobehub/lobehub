@@ -421,12 +421,23 @@ export class GatewayClient extends EventEmitter {
 
     if (this.getToken) {
       let freshToken: string | null | undefined;
+      let tokenTimer: ReturnType<typeof setTimeout> | undefined;
       try {
-        freshToken = await this.getToken();
+        freshToken = await Promise.race([
+          Promise.resolve(this.getToken()),
+          new Promise<never>((_, reject) => {
+            tokenTimer = setTimeout(
+              () => reject(new Error(`Token acquisition timeout after ${this.connectTimeoutMs}ms`)),
+              this.connectTimeoutMs,
+            );
+          }),
+        ]);
       } catch (error) {
         if (attemptId !== this.connectAttemptId || this.intentionalDisconnect) return;
         const msg = error instanceof Error ? error.message : String(error);
         this.logger.warn(`Failed to fetch auth token before connecting: ${msg}`);
+      } finally {
+        if (tokenTimer) clearTimeout(tokenTimer);
       }
 
       if (attemptId !== this.connectAttemptId || this.intentionalDisconnect) return;
