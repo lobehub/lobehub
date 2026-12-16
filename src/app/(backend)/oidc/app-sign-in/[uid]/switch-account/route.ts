@@ -5,8 +5,10 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { withNoStore } from '@/app/(backend)/middleware/cacheControl';
 import { auth } from '@/auth';
 import { authEnv } from '@/envs/auth';
-import { hasAppSignIn } from '@/libs/oidc-provider/appSignIn';
-import { restartAuthorizationUrl } from '@/libs/oidc-provider/restartAuthorization';
+import {
+  canRestartAuthorization,
+  restartAuthorizationUrl,
+} from '@/libs/oidc-provider/restartAuthorization';
 import {
   clearCurrentOIDCSession,
   type OIDCSessionCookieContext,
@@ -29,9 +31,10 @@ const isCrossSite = (request: NextRequest) => {
 };
 
 /**
- * Restart an app authorization with another account. The app may have no account switcher, so
- * the confirmation page offers one: sign out of LobeHub, then send the browser back to the same
- * authorization, which now lands on the app's sign-in page and returns to the app after sign-in.
+ * Restart an authorization with another account. Clients may have no account switcher of their
+ * own (an app, LobeHub Desktop), so the confirmation page offers one: sign out of LobeHub, then
+ * send the browser back to the same authorization, which now lands on the sign-in page (the
+ * app's own one when it has one) and returns to the client after sign-in.
  */
 async function switchAccount(request: NextRequest, props: { params: Promise<{ uid: string }> }) {
   if (!authEnv.ENABLE_OIDC) return new NextResponse(null, { status: 404 });
@@ -44,7 +47,7 @@ async function switchAccount(request: NextRequest, props: { params: Promise<{ ui
   try {
     const oidcService = await OIDCService.initialize();
     const details = await oidcService.getInteractionDetails(uid);
-    if (details.uid !== uid || !hasAppSignIn(details.params.client_id as string | undefined)) {
+    if (details.uid !== uid || !canRestartAuthorization(details)) {
       return seeOther(consentPage);
     }
 
