@@ -184,7 +184,7 @@ export function registerInboxCommand(program: Command) {
   const inbox = program
     .command('inbox')
     .description(
-      "For a hosted agent: read and answer its LobeHub inbox with its inbox key, and nothing else. Not email: an agent's mail address is under `agent account` / `agent inbox`",
+      "For a hosted agent: read and answer its LobeHub inbox with its inbox key, and nothing else. Not email: an agent's mail address is under `agent account` / `agent email`",
     )
     .addHelpText(
       'after',

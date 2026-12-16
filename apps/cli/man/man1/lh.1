@@ -26,9 +26,6 @@ For command-specific manuals, use the built-in manual command:
 .RE
 .SH COMMANDS
 .TP
-.B tool\-worker
-Internal command for isolated tool execution
-.TP
 .B login
 Log in to LobeHub via browser (Device Code Flow) or configure API key server
 .TP
@@ -81,7 +78,7 @@ Read recorded meetings
 Manage user memories
 .TP
 .B agent
-Manage agents
+Manage agents, including each agent's own mail address (open one with `agent account provision`, read it with `agent email`)
 .TP
 .B agent\-group
 Manage agent groups
@@ -102,7 +99,7 @@ Lay out a requirement on a project artboard (same ops as the builtin\-artboard t
 Read the current Agent run’s Channel conversation and ask Agents in other Channels; with your own login, read and archive Threads of your Channels
 .TP
 .B inbox
-For a hosted agent: read and answer its LobeHub inbox with its inbox key, and nothing else
+For a hosted agent: read and answer its LobeHub inbox with its inbox key, and nothing else. Not email: an agent's mail address is under `agent account` / `agent email`
 .TP
 .B card
 Draw A2UI cards that are posted with the current Agent run’s Channel reply
