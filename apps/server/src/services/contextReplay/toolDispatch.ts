@@ -7,6 +7,7 @@ import { getOptedInPluginIds, resolveAgentAgencyConfig } from '@lobechat/types';
 
 import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
+import type { TopicItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { assertCanUseConversationTargets } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import {
@@ -18,6 +19,11 @@ interface ToolPolicyContext {
   agentId: string;
   db: LobeChatDatabase;
   includeShareVisitor?: boolean;
+  /**
+   * Shared topic read already made in this request with the same user,
+   * workspace and share-visitor scope as this policy check.
+   */
+  topic?: () => Promise<TopicItem | undefined>;
   topicId?: string;
   userId: string;
   workspaceId?: string;
@@ -28,9 +34,11 @@ const loadPolicy = async (input: ToolPolicyContext) => {
   const [policy, topic] = await Promise.all([
     new AgentModel(input.db, input.userId, input.workspaceId).getAgentToolPolicy(input.agentId),
     input.topicId
-      ? new TopicModel(input.db, input.userId, input.workspaceId, undefined, {
-          includeShareVisitor: input.includeShareVisitor,
-        }).findById(input.topicId)
+      ? input.topic
+        ? input.topic()
+        : new TopicModel(input.db, input.userId, input.workspaceId, undefined, {
+            includeShareVisitor: input.includeShareVisitor,
+          }).findById(input.topicId)
       : undefined,
   ]);
   if (!policy || (input.topicId && !topic)) throw new Error('Conversation is no longer available');
