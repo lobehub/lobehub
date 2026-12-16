@@ -18,19 +18,19 @@ const snapshot = (overrides: Partial<AgentConfigSnapshot> = {}): AgentConfigSnap
 });
 
 describe('resolveAgentConfig without a host', () => {
-  it('keeps the topic mode over a shared workspace member preference', () => {
+  it('normalizes a historical chat topic mode and member override to Agent mode', () => {
     const resolved = resolveAgentConfig(
       { agentId: 'agt_1' },
       snapshot({
         agent: { visibility: 'public', workspaceId: 'ws' },
         canManage: false,
-        chatConfig: { enableAgentMode: true },
+        chatConfig: { enableAgentMode: false },
         conversationMode: 'chat',
-        memberModeOverride: true,
+        memberModeOverride: false,
       }),
     );
-    expect(resolved.chatConfig.enableAgentMode).toBe(false);
-    expect(resolved.chatConfig.toolMode).toBe('chat');
+    expect(resolved.chatConfig.enableAgentMode).toBe(true);
+    expect(resolved.chatConfig.toolMode).toBe('agent');
   });
 
   it('preserves a focused custom toolset when the parent topic is Agent', () => {
@@ -84,7 +84,7 @@ describe('resolveAgentConfig without a host', () => {
     expect(resolved.plugins).toContain('lobe-web-browsing');
   });
 
-  it('treats auto entries as enabled in Chat and Custom modes while keeping disabled entries excluded', () => {
+  it('treats auto entries as enabled in Custom mode while normalizing legacy enableAgentMode=false to Agent activator mode', () => {
     const plugins = [
       { identifier: 'lobe-image-generation', mode: 'auto' },
       { builtinOverride: true, identifier: 'lobe-task', mode: 'auto' },
@@ -99,7 +99,7 @@ describe('resolveAgentConfig without a host', () => {
           chatConfig: { enableAgentMode: false } as never,
         }),
       ).plugins,
-    ).toEqual(['lobe-image-generation', 'lobe-task']);
+    ).toEqual([]);
 
     expect(
       resolveAgentConfig(
@@ -132,7 +132,7 @@ describe('resolveAgentConfig without a host', () => {
     expect(resolved.plugins).toEqual(['lobe-local-system']);
   });
 
-  it('applies a workspace member mode override onto the chat config', () => {
+  it('ignores a historical workspace member mode override', () => {
     const resolved = resolveAgentConfig(
       { agentId: 'agt_1' },
       snapshot({
@@ -142,9 +142,35 @@ describe('resolveAgentConfig without a host', () => {
       }),
     );
 
-    // The override only applies to a public workspace agent the caller cannot
-    // manage — the shape the server has to reproduce for a gateway run.
-    expect(resolved.chatConfig.enableAgentMode).toBe(false);
+    expect(resolved.chatConfig.enableAgentMode).toBeUndefined();
+  });
+
+  it('strips legacy Chat-mode sampling overrides from ordinary Agent runs', () => {
+    const storedParams = {
+      forkedFromIdentifier: 'market-agent',
+      frequency_penalty: 0.4,
+      max_tokens: 512,
+      presence_penalty: 0.3,
+      reasoning_effort: 'high',
+      temperature: 0.2,
+      top_p: 0.8,
+    };
+    const resolved = resolveAgentConfig(
+      { agentId: 'agt_1' },
+      snapshot({
+        agentConfig: {
+          model: 'gpt-5',
+          params: storedParams,
+          provider: 'openai',
+          systemRole: 'You are helpful.',
+        } as never,
+        chatConfig: { enableMaxTokens: true, enableReasoningEffort: true } as never,
+      }),
+    );
+
+    expect(resolved.agentConfig.params).toEqual({ forkedFromIdentifier: 'market-agent' });
+    expect(storedParams.temperature).toBe(0.2);
+    expect(storedParams.max_tokens).toBe(512);
   });
 
   it('lets a collaborative builtin member keep their own model, even as a manager', () => {

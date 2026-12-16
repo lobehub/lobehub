@@ -35,15 +35,18 @@ describe('getShareAgentEnabledToolIds', () => {
     );
   });
 
-  it('counts an opted-in extension only in agent mode with automatic activation', () => {
+  it('counts an opted-in extension only in agent mode with automatic activation (normalizing legacy chat mode)', () => {
     const plugins = [{ identifier: 'mcp-auto', mode: 'auto' as const }];
 
     expect(getShareAgentEnabledToolIds({ plugins })).toContain('mcp-auto');
     expect(
       getShareAgentEnabledToolIds({ chatConfig: { skillActivateMode: 'manual' }, plugins }),
     ).not.toContain('mcp-auto');
+    expect(getShareAgentEnabledToolIds({ chatConfig: { toolMode: 'chat' }, plugins })).toContain(
+      'lobe-calculator',
+    );
     expect(
-      getShareAgentEnabledToolIds({ chatConfig: { toolMode: 'chat' }, plugins }),
+      getShareAgentEnabledToolIds({ chatConfig: { toolMode: 'custom' }, plugins }),
     ).not.toContain('lobe-calculator');
   });
 

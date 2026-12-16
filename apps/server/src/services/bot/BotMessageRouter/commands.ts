@@ -1,11 +1,8 @@
 import type { Chat } from 'chat';
 import debug from 'debug';
 
-import { AgentModel } from '@/database/models/agent';
 import { AgentBotProviderModel } from '@/database/models/agentBotProvider';
-import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
-import { resolveToolMode } from '@/helpers/executionTarget';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
 
@@ -23,7 +20,6 @@ import {
   renderApproveSuccess,
   renderCommandReply,
   renderFeedbackSubmitted,
-  renderModeStatus,
   renderWhoami,
 } from '../replyTemplate';
 import type { BotCommand } from './types';
@@ -82,104 +78,11 @@ export function buildCommands(
         log('command /new: agent=%s, platform=%s', agentId, platform);
         // `replace: true` wipes the whole state (that's how topicId gets
         // reliably cleared — a merged `undefined` is dropped by the JSON
-        // round-trip). Carry the `/mode` choice over: it's a conversation
-        // preference, and starting a new topic shouldn't silently revert it.
-        let toolMode: unknown;
-        try {
-          toolMode = (await ctx.getState())?.toolMode;
-        } catch (error) {
-          log('command /new: getState failed (mode not preserved): %O', error);
-        }
-        await ctx.setState(toolMode ? { toolMode, topicId: undefined } : { topicId: undefined }, {
-          replace: true,
-        });
+        // round-trip).
+        await ctx.setState({ topicId: undefined }, { replace: true });
         await ctx.post(renderCommandReply('cmdNewReset', ctx.replyLocale));
       },
       name: 'new',
-    },
-    {
-      description: 'Show or switch the conversation mode (agent | chat)',
-      // Declared so Discord/Slack surface a `/mode <mode>` argument in the
-      // slash picker; the no-arg form shows the current mode.
-      options: [
-        {
-          description: "Target mode: 'agent' or 'chat'; omit to show the current mode",
-          name: 'mode',
-          required: false,
-        },
-      ],
-      handler: async (ctx) => {
-        log('command /mode: agent=%s, platform=%s, args=%s', agentId, platform, ctx.args);
-        const arg = ctx.args.trim().toLowerCase();
-        const conversationState = await ctx.getState();
-        if (typeof conversationState?.topicId === 'string') {
-          const topics = new TopicModel(serverDB, userId, info.workspaceId);
-          const configured =
-            conversationState.toolMode === 'agent' || conversationState.toolMode === 'chat'
-              ? conversationState.toolMode
-              : resolveToolMode(
-                  (
-                    await new AgentModel(serverDB, userId, info.workspaceId).getAgentConfigById(
-                      agentId,
-                    )
-                  )?.chatConfig,
-                );
-          const fallback = configured === 'chat' ? 'chat' : 'agent';
-          await topics.resolveConversationMode(conversationState.topicId, fallback);
-          const topic = await topics.findById(conversationState.topicId);
-          if (topic?.metadata?.conversationMode) {
-            await ctx.post(
-              renderModeStatus(topic.metadata.conversationMode, ctx.replyLocale, true),
-            );
-            return;
-          }
-        }
-        if (!arg) {
-          let override: 'agent' | 'chat' | undefined;
-          try {
-            const state = await ctx.getState();
-            override =
-              state?.toolMode === 'agent' || state?.toolMode === 'chat'
-                ? state.toolMode
-                : undefined;
-          } catch (error) {
-            log('command /mode: getState failed: %O', error);
-          }
-          // No explicit override → report the EFFECTIVE mode (the agent's
-          // configured default) instead of an ambiguous "default" answer.
-          // Best-effort: a config lookup failure falls back to `agent` (the
-          // product default) rather than blocking the status reply.
-          let current = override;
-          if (!current) {
-            try {
-              const agent = await new AgentModel(
-                serverDB,
-                userId,
-                info.workspaceId ?? undefined,
-              ).getAgentConfigById(agentId);
-              const chatConfig = (agent as any)?.chatConfig ?? undefined;
-              current = resolveToolMode(chatConfig) === 'chat' ? 'chat' : 'agent';
-            } catch (error) {
-              log('command /mode: agent config lookup failed: %O', error);
-              current = 'agent';
-            }
-          }
-          await ctx.post(renderModeStatus(current, ctx.replyLocale));
-          return;
-        }
-        if (arg !== 'agent' && arg !== 'chat') {
-          await ctx.post(renderCommandReply('cmdModeUsage', ctx.replyLocale));
-          return;
-        }
-        await ctx.setState({ toolMode: arg });
-        await ctx.post(
-          renderCommandReply(
-            arg === 'agent' ? 'cmdModeSetAgent' : 'cmdModeSetChat',
-            ctx.replyLocale,
-          ),
-        );
-      },
-      name: 'mode',
     },
     {
       description: 'Stop the current execution',

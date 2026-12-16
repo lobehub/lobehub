@@ -243,14 +243,14 @@ describe('BotMessageRouter command handlers', () => {
   });
 
   describe('native slash-command context', () => {
-    it('passes the slash text as args and wires channel state to the handler', async () => {
+    it('wires channel state and post to the handler', async () => {
       const { slash } = await loadCommandHandlers();
-      const { channel, event } = makeSlashEvent('chat');
+      const { channel, event } = makeSlashEvent('');
 
-      await slash('mode')(event);
+      await slash('new')(event);
 
-      expect(channel.setState).toHaveBeenCalledWith({ toolMode: 'chat' }, undefined);
-      expect(channel.post).toHaveBeenCalledWith(renderCommandReply('cmdModeSetChat', EN));
+      expect(channel.setState).toHaveBeenCalledWith({ topicId: undefined }, { replace: true });
+      expect(channel.post).toHaveBeenCalledWith(renderCommandReply('cmdNewReset', EN));
     });
   });
 
@@ -285,14 +285,7 @@ describe('BotMessageRouter command handlers', () => {
 
       expect(registerBotCommands).toHaveBeenCalledTimes(1);
       const list = registerBotCommands.mock.calls[0][0] as Array<Record<string, unknown>>;
-      expect(list.map((c) => c.command)).toEqual([
-        'new',
-        'mode',
-        'stop',
-        'approve',
-        'feedback',
-        'whoami',
-      ]);
+      expect(list.map((c) => c.command)).toEqual(['new', 'stop', 'approve', 'feedback', 'whoami']);
       expect(list.find((c) => c.command === 'approve')).toEqual({
         command: 'approve',
         description: 'Approve a pairing request: /approve <code>',

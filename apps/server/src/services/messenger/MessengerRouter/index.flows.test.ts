@@ -525,7 +525,6 @@ describe('MessengerRouter bot lifecycle', () => {
       'agents',
       'switch',
       'new',
-      'mode',
       'stop',
       'feedback',
       'help',

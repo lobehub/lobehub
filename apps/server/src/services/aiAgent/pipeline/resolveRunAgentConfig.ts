@@ -239,19 +239,20 @@ export const resolveRunAgentConfig = async (
     workspaceId: agentWorkspaceId,
   });
 
+  const normalizedToolModeOverride =
+    toolModeOverride === 'chat' ? ('agent' as const) : toolModeOverride;
   const preferredMode =
-    toolModeOverride ??
+    normalizedToolModeOverride ??
     preferredConversationMode({
       canManage: canManageAgent,
       chatConfig: row.chatConfig,
-      memberMode: overrides.mode,
     });
   const conversationMode =
     appContext?.topicId && !appContext.isSubAgent
       ? await new TopicModel(deps.db, deps.userId, deps.workspaceId, undefined, {
           includeShareVisitor: deps.includeShareVisitor || !!shareVisitorUserId,
         }).resolveConversationMode(appContext.topicId, preferredMode)
-      : toolModeOverride;
+      : normalizedToolModeOverride;
 
   const snapshot: AgentConfigSnapshot = {
     agent: {
@@ -269,7 +270,6 @@ export const resolveRunAgentConfig = async (
     // The shared resolver filters saved pins before composing runtime tools.
     // Give it the conversation's mode now; filtered pins cannot be recovered later.
     chatConfig: resolveSubAgentChatConfig(row.chatConfig, chatConfigOverride) ?? row.chatConfig,
-    memberModeOverride: overrides.mode,
     memberModelOverride: overrides.model,
     slug: row.slug ?? undefined,
     userLocale,
