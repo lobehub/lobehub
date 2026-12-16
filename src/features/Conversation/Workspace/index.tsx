@@ -6,6 +6,7 @@ import { useSize } from 'ahooks';
 import { type ReactNode, useRef } from 'react';
 
 import ChatTerminalPanel from '@/features/ChatTerminal';
+import { TerminalAvailableContext } from '@/features/ChatTerminal/TerminalAvailableContext';
 import AgentWorkingSidebar from '@/features/Conversation/WorkingSidebar';
 import OverviewSlot from '@/features/Conversation/WorkingSidebar/OverviewSlot';
 import HeaderSlot from '@/routes/(main)/agent/(chat)/_layout/HeaderSlot';
@@ -55,7 +56,7 @@ const ConversationWorkspace = ({
               {header}
               <Flexbox horizontal flex={1} style={{ minHeight: 0, minWidth: 0 }}>
                 <Flexbox flex={1} style={{ minHeight: 0, minWidth: 0 }}>
-                  {children}
+                  <TerminalAvailableContext value>{children}</TerminalAvailableContext>
                 </Flexbox>
                 <OverviewSlot.Outlet />
               </Flexbox>

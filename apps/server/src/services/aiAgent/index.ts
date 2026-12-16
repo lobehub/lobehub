@@ -91,7 +91,7 @@ import { releaseUnstartedRunSlot, type RunSlotClaim } from './pipeline/runSlot';
 import { scheduleAgentRun } from './pipeline/scheduleAgentRun';
 import { runWithTopicStart, type TopicStartDeps } from './pipeline/topicStart';
 import { bindTopicWorkingDirectory } from './pipeline/topicWorkingDirectory';
-import type { RunFacts } from './runFacts';
+import { createRunFacts, type RunFacts } from './runFacts';
 import { resolveAgentSenderFromOperation } from './sourceAttribution';
 import { startQueuedFollowUp } from './steerQueue';
 import { injectQueuedFollowUp } from './steerQueue/inject';
@@ -139,6 +139,9 @@ export class AiAgentService {
   private readonly composioService: ComposioService;
 
   private readonly workspaceId?: string;
+  private readonly userSettingsSeed?: {
+    settings: Awaited<ReturnType<UserModel['getUserSettings']>>;
+  };
   /**
    * When the caller authenticated with a restricted API key, the unrestricted
    * user JWT minted for gateway WebSocket auth must not be handed back — it
@@ -161,12 +164,19 @@ export class AiAgentService {
       includeShareVisitor?: boolean;
       marketAccessToken?: string;
       runtimeOptions?: AgentRuntimeServiceOptions;
+      /**
+       * This user's settings row as the request read it for the market token.
+       * Successful reads only; a turn's fact reader seeds its settings from
+       * it instead of reading the row again.
+       */
+      userSettingsSeed?: { settings: Awaited<ReturnType<UserModel['getUserSettings']>> };
       withholdGatewayToken?: boolean;
       workspaceId?: string;
     },
   ) {
     this.userId = userId;
     this.db = db;
+    this.userSettingsSeed = options?.userSettingsSeed;
     this.workspaceId = options?.workspaceId;
     this.withholdGatewayToken = options?.withholdGatewayToken ?? false;
     const wsId = this.workspaceId;
@@ -259,7 +269,7 @@ export class AiAgentService {
       getMarketService: (runFacts, options) => this.getMarketService(runFacts, options),
       messageModel: this.messageModel,
       pluginModel: this.pluginModel,
-      resolveAgentConfigOrThrow: (id) => this.resolveAgentConfigOrThrow(id),
+      resolveAgentConfigOrThrow: (id, runFacts) => this.resolveAgentConfigOrThrow(id, runFacts),
       resolveDeviceWorkspaceId: (deviceId) => this.resolveDeviceWorkspaceId(deviceId),
       resolveOperationTaskId: (id) => this.resolveOperationTaskId(id),
       resolveSourceAgentSnapshot: (agentId, sourceOperationId) =>
@@ -477,11 +487,14 @@ export class AiAgentService {
    * the builtin registry (mirrors the inbox/task `getBuiltinAgent` path) and
    * re-resolve. No-op for ordinary agent ids (getBuiltinAgent returns null).
    */
-  private async resolveAgentConfigOrThrow(identifier: string) {
-    let agentConfig = await this.agentService.getAgentConfig(identifier);
+  private async resolveAgentConfigOrThrow(
+    identifier: string,
+    runFacts?: Pick<RunFacts, 'userSettings'>,
+  ) {
+    let agentConfig = await this.agentService.getAgentConfig(identifier, runFacts);
     if (!agentConfig && (Object.values(BUILTIN_AGENT_SLUGS) as string[]).includes(identifier)) {
       await this.agentModel.getBuiltinAgent(identifier);
-      agentConfig = await this.agentService.getAgentConfig(identifier);
+      agentConfig = await this.agentService.getAgentConfig(identifier, runFacts);
     }
     if (!agentConfig) {
       // `agentService.getAgentConfig` already routes through `AgentModel`'s
@@ -573,9 +586,18 @@ export class AiAgentService {
     const withCreatedThread = (result: ExecAgentResult): ExecAgentResult =>
       createdThreadId ? { ...result, createdThreadId } : result;
 
+    // The turn's fact reader lives for this one call: the topic-start stage
+    // and the turn stages share its topic and settings reads.
+    const runFacts = createRunFacts({
+      db: this.db,
+      seededUserSettings: this.userSettingsSeed,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+
     return withCreatedThread(
-      await runWithTopicStart(this.topicStartDeps, params, (p) =>
-        this.execAgentWithApprovalRollback(p),
+      await runWithTopicStart({ ...this.topicStartDeps, runFacts }, params, (p) =>
+        this.execAgentWithApprovalRollback(p, runFacts),
       ),
     );
   }
@@ -588,6 +610,7 @@ export class AiAgentService {
    */
   private async execAgentWithApprovalRollback(
     params: InternalExecAgentParams,
+    runFacts?: RunFacts,
   ): Promise<ExecAgentResult> {
     const approvalClaim: ApprovalClaimState = {
       continuationPrepared: false,
@@ -599,7 +622,14 @@ export class AiAgentService {
     const runFee: RunFeeClaim = {};
 
     try {
-      return await execAgentTurn(this.execAgentTurnDeps, params, approvalClaim, runSlot, runFee);
+      return await execAgentTurn(
+        this.execAgentTurnDeps,
+        params,
+        approvalClaim,
+        runSlot,
+        runFee,
+        runFacts,
+      );
     } finally {
       await releaseUnstartedRunSlot(runSlot, this.userId);
       await releaseUnstartedRunFee(runFee, this.userId);

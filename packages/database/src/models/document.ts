@@ -11,7 +11,9 @@ import {
   count,
   desc,
   eq,
+  getTableColumns,
   gt,
+  ilike,
   inArray,
   isNull,
   ne,
@@ -48,6 +50,14 @@ import {
 import { documentOriginalCharCount } from '../utils/originalCharCount';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
+/** Every column except the three that hold a document's body. */
+const {
+  content: _content,
+  editorData: _editorData,
+  pages: _pages,
+  ...documentSummaryColumns
+} = getTableColumns(documents);
+
 /**
  * Cap for parent-chain walks: deep enough for any real tree, short enough that a
  * tree which already contains a cycle still returns.
@@ -68,11 +78,19 @@ export interface QueryDocumentParams {
    */
   excludeKnowledgeBaseIds?: string[];
   fileTypes?: string[];
-  /** Rows to skip; overrides `current * pageSize` for cursor-backed callers. */
+  /**
+   * Case-insensitive substring match on the title. `%` and `_` are matched
+   * literally, so a search for `50%` does not turn into a wildcard.
+   */
+  keyword?: string;
+  /**
+   * Row offset. Takes precedence over `current`, so a cursor that resumes
+   * after a partial page does not have to land on a page boundary.
+   */
   offset?: number;
   pageSize?: number;
-  /** Keep only the direct children of this folder. */
-  parentId?: string;
+  /** Keep only direct children of this folder; `null` keeps root-level documents. */
+  parentId?: string | null;
   /**
    * Row order: `updatedAt` (default) and `createdAt` list the newest first,
    * `title` lists A→Z. Ties fall back to the id so offset pages never overlap.
@@ -179,7 +197,7 @@ export class DocumentModel {
     // collaborative space, so whatever a member (or an agent acting for them)
     // writes there is shared unless the caller explicitly asks for `'private'`.
     // Personal mode ignores the column.
-    const result = (await this.db
+    const [row] = await this.db
       .insert(documents)
       .values(
         buildWorkspacePayload(
@@ -190,9 +208,15 @@ export class DocumentModel {
           },
         ),
       )
-      .returning()) as DocumentItem[];
+      .returning(documentSummaryColumns);
 
-    return result[0]!;
+    // The caller just sent these bodies; returning them would download them again.
+    return {
+      ...row!,
+      content: params.content ?? null,
+      editorData: params.editorData ?? null,
+      pages: params.pages ?? null,
+    } as DocumentItem;
   };
 
   delete = async (id: string) => {
@@ -209,7 +233,8 @@ export class DocumentModel {
     pageSize = 9999,
     excludeKnowledgeBaseIds,
     fileTypes,
-    offset: explicitOffset,
+    keyword,
+    offset: offsetParam,
     parentId,
     sortBy = 'updatedAt',
     sourceTypes,
@@ -218,10 +243,18 @@ export class DocumentModel {
     items: DocumentItem[];
     total: number;
   }> => {
-    const offset = explicitOffset ?? current * pageSize;
+    const offset = offsetParam ?? current * pageSize;
     const conditions = [this.readScope()];
 
-    if (parentId) conditions.push(eq(documents.parentId, parentId));
+    const trimmedKeyword = keyword?.trim();
+    if (trimmedKeyword) {
+      const escaped = trimmedKeyword.replaceAll(/[%\\_]/g, (char) => `\\${char}`);
+      conditions.push(ilike(documents.title, `%${escaped}%`));
+    }
+
+    if (parentId === null) conditions.push(isNull(documents.parentId));
+    else if (parentId) conditions.push(eq(documents.parentId, parentId));
+
     if (fileTypes?.length) {
       conditions.push(inArray(documents.fileType, fileTypes));
     }
@@ -497,13 +530,16 @@ export class DocumentModel {
    * Crawl-style ingestion flows (`sourceType: 'web'`) use this to dedupe by URL
    * so repeated crawls of the same page update the existing row instead of
    * appending a fresh one — see .
+   *
+   * Returns only what that comparison needs: `editorData` and `pages` are
+   * several times the size of the content.
    */
   findBySource = async (
     source: string,
     sourceType: NonNullable<NewDocument['sourceType']>,
-  ): Promise<DocumentItem | undefined> => {
+  ): Promise<Pick<DocumentItem, 'content' | 'id'> | undefined> => {
     const [document] = await this.db
-      .select()
+      .select({ content: documents.content, id: documents.id })
       .from(documents)
       .where(
         and(this.readScope(), eq(documents.source, source), eq(documents.sourceType, sourceType)),

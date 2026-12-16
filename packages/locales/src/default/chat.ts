@@ -286,6 +286,25 @@ export default {
   'agentDeliveries.column.requester': 'Requested by',
   'agentDeliveries.column.result': 'Result',
   'agentDeliveries.column.settledAt': 'Delivered at',
+  'agentDeliveries.detail.attribution.agent': 'On the Agent',
+  'agentDeliveries.detail.attribution.external': 'External',
+  'agentDeliveries.detail.attribution.requester': 'Scope changed',
+  'agentDeliveries.detail.confidence': '{{percent}}% confidence',
+  'agentDeliveries.detail.frictions': 'Why it took more rounds',
+  'agentDeliveries.detail.messages': 'Messages',
+  'agentDeliveries.detail.messagesValue': '{{user}} from people · {{agent}} from the Agent',
+  'agentDeliveries.detail.openConversation': 'Open the conversation',
+  'agentDeliveries.detail.outcomeSource.behavioral': 'Read from what happened next',
+  'agentDeliveries.detail.outcomeSource.explicit': 'The requester said so',
+  'agentDeliveries.detail.outcomeSource.inferred': 'Judged from the conversation',
+  'agentDeliveries.detail.startedAt': 'Started at',
+  'agentDeliveries.detail.tokens': 'Tokens',
+  'agentDeliveries.detail.toolCalls': 'Tool calls',
+  'agentDeliveries.detail.verdict': 'Verdict',
+  'agentDeliveries.detail.workRole.created': 'Created',
+  'agentDeliveries.detail.workRole.referenced': 'Referenced',
+  'agentDeliveries.detail.workRole.updated': 'Updated',
+  'agentDeliveries.detail.works': 'What it shipped',
   'agentDeliveries.empty':
     'No deliveries yet. Each conversation, thread or task this agent finishes shows up here once it is archived.',
   'agentDeliveries.loadError': 'Could not load the deliveries.',
@@ -505,6 +524,21 @@ export default {
   'confirmRemoveSessionItemAlertWithOthersCount_other':
     'This agent has {{count}} topics started by other members. Deleting the agent moves those topics and their comments to the trash too, not just your own. They can be restored within 30 days.',
   'confirmRemoveSessionSuccess': 'Agent removed successfully',
+  'credentialRequest.allow': 'Allow',
+  'credentialRequest.allowedHint':
+    'Allowed: the agent has these in its environment from its next run in this conversation.',
+  'credentialRequest.continueMessage': 'I allowed {{keys}}. Please continue.',
+  'credentialRequest.dismiss': 'Not now',
+  'credentialRequest.dismissedHint': 'Closed without allowing.',
+  'credentialRequest.failed': "Couldn't update this request. Try again",
+  'credentialRequest.hint':
+    'Save each key to your vault, then allow it. The agent never sees the values; they are in its environment from its next run here.',
+  'credentialRequest.reopen': 'Reopen',
+  'credentialRequest.revoke': 'Take back',
+  'credentialRequest.revokedHint': 'Taken back: the agent no longer gets these here.',
+  'credentialRequest.save': 'Save',
+  'credentialRequest.saved': 'Saved',
+  'credentialRequest.title': 'The agent needs keys',
   'defaultAgent': 'Default agent',
   'defaultGroupChat': 'Group',
   'defaultList': 'Default list',
@@ -861,41 +895,6 @@ export default {
   'heteroAgent.claudeQuota.manage.more': 'More',
   'heteroAgent.claudeQuota.manage.exhausted': 'Exhausted',
   'heteroAgent.claudeQuota.manage.modeAuto': 'Auto balance',
-  'heteroAgent.claudeQuota.manage.pool.label': 'Account pool',
-  'heteroAgent.claudeQuota.manage.pool.none': 'Not bound',
-  'heteroAgent.claudeQuota.manage.pool.missing': 'Deleted pool',
-  'heteroAgent.claudeQuota.manage.pool.envOverride':
-    "This agent's environment picks its own login (a config directory or API key), so its runs don't use the pool.",
-  'heteroAgent.claudeQuota.manage.pool.hint':
-    'Bind a pool to let each run pick an account with quota and a device signed in to it.',
-  'heteroAgent.claudeQuota.manage.pool.boundHint':
-    "A new conversation runs on the pool account with the most quota left, on a device signed in to it; later turns stay on that device until its accounts run out. The agent's own device and account choices are not used.",
-  'heteroAgent.claudeQuota.manage.pool.otherType': '{{name}} (another agent type)',
-  'heteroAgent.accountPool.error.title.empty': 'The account pool has no active account',
-  'heteroAgent.accountPool.error.title.error': "Couldn't read the account pool",
-  'heteroAgent.accountPool.error.title.exhausted': 'Every account in the pool is out of quota',
-  'heteroAgent.accountPool.error.title.not-found': 'The bound account pool no longer exists',
-  'heteroAgent.accountPool.error.title.offline': 'No device for the pool is online',
-  'heteroAgent.accountPool.error.title.outdated': 'The pool devices need an update',
-  'heteroAgent.accountPool.error.title.provider-mismatch':
-    'The account pool is for another agent type',
-  'heteroAgent.accountPool.error.desc.empty':
-    'Add an account to the pool or resume a paused one, then retry.',
-  'heteroAgent.accountPool.error.desc.error': 'Try again in a moment.',
-  'heteroAgent.accountPool.error.desc.exhausted':
-    'Retry once an account resets, or add accounts to the pool.',
-  'heteroAgent.accountPool.error.desc.exhaustedUntil':
-    'The first account comes back at {{time}}. Retry then, or add accounts to the pool.',
-  'heteroAgent.accountPool.error.desc.not-found':
-    'Bind the agent to another pool or a device in its environment settings.',
-  'heteroAgent.accountPool.error.desc.offline':
-    'Accounts with quota are signed in on devices that are offline. Bring one online, then retry.',
-  'heteroAgent.accountPool.error.desc.outdated':
-    'The online devices signed in to accounts with quota run a LobeHub CLI or desktop app too old to route Codex accounts. Update it on one of them, then retry.',
-  'heteroAgent.accountPool.error.desc.provider-mismatch':
-    'Bind the agent to a pool of its own type in its environment settings.',
-  'heteroAgent.accountPool.error.viewPool': 'View pool',
-  'heteroAgent.accountPool.error.retry': 'Retry',
   'heteroAgent.deviceRejected.fallback':
     'The device did not give a reason. Check its connection, then retry.',
   'heteroAgent.deviceRejected.title': 'The device declined this run',
@@ -3948,6 +3947,19 @@ export default {
     'You can continue chatting in this topic once its history finishes copying',
   'thread.subagentReadOnlyHint':
     'SubAgent conversations are read-only — execution is driven by the parent agent.',
+  'terminalPanel.script.choose': 'Choose a connected device',
+  'terminalPanel.script.directory': 'Working directory',
+  'terminalPanel.script.failed':
+    'Could not confirm execution. Check the terminal before running again.',
+  'terminalPanel.script.home': 'Home directory',
+  'terminalPanel.script.local': 'Run on this computer',
+  'terminalPanel.script.offline': 'Connect your own device with terminal support to continue.',
+  'terminalPanel.script.remote': 'Run on device',
+  'terminalPanel.script.run': 'Run',
+  'terminalPanel.script.unsupported':
+    'This shell or working directory is unavailable. The script was not sent.',
+  'terminalPanel.script.warning':
+    'Review the entire script. It can change files and settings on this computer.',
   'terminalPanel.close': 'Close terminal panel',
   'terminalPanel.closeOtherTabs': 'Close other terminals',
   'terminalPanel.closePane': 'Close pane',
@@ -4395,6 +4407,7 @@ export default {
   'workingPanel.overview.empty':
     'Workspace activity and outputs will appear here as the agent works.',
   'workingPanel.overview.emptyTitle': 'Ready to work',
+  'workingPanel.overview.deviceDetail': 'Device details',
   'workingPanel.overview.deviceError': 'Could not load the device status',
   'workingPanel.overview.environmentError': 'Could not load the repository status',
   'workingPanel.overview.execution.device': 'Connected device',

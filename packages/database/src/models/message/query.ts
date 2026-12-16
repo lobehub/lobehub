@@ -20,6 +20,7 @@ import { nonNull } from '../utils/rows';
 import { resolveCursorPageWindow } from './cursorWindow';
 import type { MessageLookupQueries } from './lookup';
 import type { MessagePageQueries } from './queryWithWhere';
+import type { MessageRowCache } from './rowCache';
 import type { MessageScopeArgs } from './scope';
 import { MessageScope } from './scope';
 import type {
@@ -130,6 +131,8 @@ export class MessageConversationQueries extends MessageScope {
         path: string | null,
         file: { fileType: string; id?: string | null },
       ) => Promise<string>;
+      /** See {@link QueryMessagesOptions.rowCache}. */
+      rowCache?: MessageRowCache;
       timing?: ModelTimingContext;
       /** See {@link QueryMessagesOptions.workAccessScope}. */
       workAccessScope?: WorkAccessScope;
@@ -181,9 +184,12 @@ export class MessageConversationQueries extends MessageScope {
       pageSize,
     });
 
-    // Build agent condition (handles legacy sessionId lookup)
+    // Build agent condition (handles legacy sessionId lookup). A concrete topic
+    // replaces it in every branch below, so only topic-less reads need the lookup.
     let agentCondition: SQL | undefined;
-    if (agentId) {
+    if (topicId) {
+      agentCondition = undefined;
+    } else if (agentId) {
       agentCondition = await runTimedStage(
         timing,
         'db.message.query.buildAgentCondition',
@@ -216,6 +222,7 @@ export class MessageConversationQueries extends MessageScope {
         omitReasoningContent,
         pageSize,
         postProcessUrl: options.postProcessUrl,
+        rowCache: options.rowCache,
         skipCompressedMembers,
         stableHeadChunkSize,
         skipWorks,
@@ -254,6 +261,7 @@ export class MessageConversationQueries extends MessageScope {
         omitReasoningContent,
         pageSize,
         postProcessUrl: options.postProcessUrl,
+        rowCache: options.rowCache,
         skipCompressedMembers,
         stableHeadChunkSize,
         skipWorks,
@@ -296,6 +304,7 @@ export class MessageConversationQueries extends MessageScope {
       omitReasoningContent,
       pageSize,
       postProcessUrl: options.postProcessUrl,
+      rowCache: options.rowCache,
       skipCompressedMembers,
       stableHeadChunkSize,
       skipWorks,

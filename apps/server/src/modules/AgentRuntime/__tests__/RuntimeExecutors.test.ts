@@ -435,6 +435,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         'user-123',
         'openai',
         'ws-1',
+        expect.any(Function),
       );
     });
 

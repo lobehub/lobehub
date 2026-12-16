@@ -9,6 +9,8 @@
  * logs, and no hint that the server itself never saw the request.
  */
 
+import { cliFetch } from './fetch';
+
 export const OPERATION_ID_HEADER = 'x-lobe-operation-id';
 
 /** Response headers worth quoting: enough to find the request in the edge's logs. */
@@ -61,7 +63,7 @@ export const jsonOnlyFetch = async (
   input: Parameters<typeof fetch>[0],
   init?: Parameters<typeof fetch>[1],
 ): Promise<Response> => {
-  const response = await fetch(input, init);
+  const response = await cliFetch(input, init);
   const contentType = response.headers.get('content-type');
   if (contentType && !contentType.toLowerCase().includes('json')) {
     // Release the socket; the page itself is of no use.

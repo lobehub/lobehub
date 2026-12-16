@@ -22,12 +22,14 @@ import type {
   EvalToolForwardingConfig,
   ExpertiseContextSnapshot,
   FrozenCredentialFacts,
+  LobeAgentChatConfig,
   RuntimeAdditionalContextFragment,
   UIChatMessage,
   UserInterventionConfig,
 } from '@lobechat/types';
 import type { SearchDecision } from 'model-bank';
 
+import type { MessageRowCache } from '@/database/models/message';
 import type { ExecutionPlan } from '@/helpers/executionTarget';
 import type {
   EvalContext,
@@ -220,7 +222,19 @@ export interface AgentExecutionParams {
    * (treated as attempt 0) on the original delivery.
    */
   lockRetryAttempt?: number;
+  /**
+   * Message bodies kept between the steps of one invocation, so a step downloads
+   * only what the previous one changed. Passed by the inline step loop, which
+   * owns it.
+   */
+  messageRowCache?: MessageRowCache;
   operationId: string;
+  /**
+   * This invocation ran the previous step and still holds the operation lock
+   * (`retainStepLock`), so the entry may refresh the operation lease before
+   * claiming: a refreshed lease also proves the durable row is still running.
+   */
+  ownsStepLock?: boolean;
   /**
    * Whether a rejection should resume execution by treating the rejected tool
    * content as user input (maps to client `rejectAndContinueToolCalling`).
@@ -710,6 +724,8 @@ export interface OperationCreationParams {
   runtimePrompt?: 'none';
   /** Search route resolved once before the operation starts. */
   searchDecision?: SearchDecision;
+  /** Unnormalized stored `chatConfig` for shared-agent auto-grant resolution. */
+  shareGrantChatConfig?: LobeAgentChatConfig;
   /** Abort startup before the first step is scheduled */
   signal?: AbortSignal;
   /**

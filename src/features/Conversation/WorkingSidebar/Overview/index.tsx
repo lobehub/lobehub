@@ -69,8 +69,10 @@ import { TerminalRow } from './TerminalRow';
 const styles = stylex.create({
   body: {
     overflowY: 'auto',
-    paddingBlockStart: sidebarRow.paneBlockStart,
-    paddingBlockEnd: sidebarRow.paneBlockEnd,
+    // The Overview floats as a bordered card, not a pane under the tab bar: the
+    // pane's 4px top / 12px bottom left the first row hugging the top border while
+    // the last 36px row added its own inset below. Equal block padding balances them.
+    paddingBlock: sidebarRow.paneBlockEnd,
     paddingInline: sidebarRow.paneInline,
   },
 });

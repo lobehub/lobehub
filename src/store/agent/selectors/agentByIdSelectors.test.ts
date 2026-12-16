@@ -148,6 +148,24 @@ describe('agentByIdSelectors', () => {
       expect(agentByIdSelectors.getAgentModeById('agent-1')(state)).toBe('auto');
       expect(agentByIdSelectors.getAgentEnableModeById('agent-1')(state)).toBe(true);
     });
+
+    it('normalizes legacy enableAgentMode=false to agent mode while preserving custom system agents', () => {
+      const state = createState({
+        agentMap: {
+          'legacy-chat': {
+            chatConfig: { enableAgentMode: false },
+          },
+          'verify-custom': {
+            chatConfig: { enableAgentMode: false, toolMode: 'custom' },
+          },
+        },
+      });
+
+      expect(agentByIdSelectors.getAgentModeById('legacy-chat')(state)).toBe('auto');
+      expect(agentByIdSelectors.getAgentEnableModeById('legacy-chat')(state)).toBe(true);
+      expect(agentByIdSelectors.getAgentModeById('verify-custom')(state)).toBeUndefined();
+      expect(agentByIdSelectors.getAgentEnableModeById('verify-custom')(state)).toBe(false);
+    });
   });
 
   describe('getAgentWorkingDirectoryById', () => {

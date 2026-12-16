@@ -42,6 +42,7 @@ export type StepGuardsDeps = Pick<
 export async function runLockFreeDelivery(
   deps: StepGuardsDeps,
   params: AgentExecutionParams,
+  { knownRunning }: { /** The durable row was just seen `running`. */ knownRunning?: boolean } = {},
 ): Promise<AgentExecutionResult | undefined> {
   const {
     asyncToolVerifyAttempt,
@@ -87,11 +88,9 @@ export async function runLockFreeDelivery(
   // marked that operation interrupted. ACK it without touching the old
   // topic; otherwise the abandoned attempt can finish concurrently with its
   // replacement and submit a second Acceptance run.
-  const durableTerminalStatus = await loadTerminalDurableStatus(
-    deps.agentOperationModel,
-    operationId,
-    stepIndex,
-  );
+  const durableTerminalStatus = knownRunning
+    ? undefined
+    : await loadTerminalDurableStatus(deps.agentOperationModel, operationId, stepIndex);
   if (durableTerminalStatus) {
     log(
       '[%s][%d] Skipping delivery for terminal durable operation (%s)',

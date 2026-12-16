@@ -1,3 +1,7 @@
+import {
+  publishPluginInputSchema,
+  publishPluginVersionInputSchema,
+} from '@lobechat/types/discover/mcpPublish';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { z } from 'zod';
@@ -139,12 +143,40 @@ export const mcpRouter = router({
     log('listOwnPlugins');
 
     try {
-      return await ctx.marketService.listOwnPlugins();
+      // Advertise the two mutations on the existing read so a newer CLI can
+      // detect an older or rolled-back server before reporting a valid plan.
+      return { ...(await ctx.marketService.listOwnPlugins()), supportsPublishing: true };
     } catch (error) {
       log('Error listing own plugins: %O', error);
       throw mapMarketError(error, 'Failed to list owned MCP plugins');
     }
   }),
+
+  publishPlugin: marketPersonalProcedure
+    .input(publishPluginInputSchema)
+    .mutation(async ({ input, ctx }) => {
+      log('publishPlugin input: %s@%s (%s)', input.identifier, input.version, input.gitUrl);
+
+      try {
+        return await ctx.marketService.publishPlugin(input);
+      } catch (error) {
+        log('Error publishing plugin: %O', error);
+        throw mapMarketError(error, 'Failed to publish MCP plugin');
+      }
+    }),
+
+  publishPluginVersion: marketPersonalProcedure
+    .input(publishPluginVersionInputSchema)
+    .mutation(async ({ input, ctx }) => {
+      log('publishPluginVersion input: %s@%s', input.identifier, input.data.version);
+
+      try {
+        return await ctx.marketService.publishPluginVersion(input.identifier, input.data);
+      } catch (error) {
+        log('Error publishing plugin version: %O', error);
+        throw mapMarketError(error, 'Failed to publish MCP plugin version');
+      }
+    }),
 
   revokeGithub: marketPersonalProcedure.mutation(async ({ ctx }) => {
     log('revokeGithub');

@@ -110,6 +110,21 @@ describe('lh market github commands', () => {
     expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('lh market github connect'));
 
     consoleSpy.mockClear();
+    mockPersonalClient.market.mcp.getGithubStatus.query.mockResolvedValueOnce({
+      connected: true,
+      connection: {
+        createdAt: '2026-12-15T00:00:00Z',
+        providerId: 'github',
+        providerName: 'Octo Cat',
+        providerUsername: 'octocat',
+        scopes: ['read:user'],
+      },
+      success: true,
+    });
+    await run('github', 'status');
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('octocat'));
+
+    consoleSpy.mockClear();
     const status = { connected: true, username: 'octocat' };
     mockPersonalClient.market.mcp.getGithubStatus.query.mockResolvedValueOnce(status);
     await run('github', 'status', '--json');

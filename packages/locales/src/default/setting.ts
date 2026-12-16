@@ -2470,6 +2470,26 @@ When I am ___, I need ___
   'storageOverage.monthlyCapDesc':
     'Leave empty for unlimited. Uploads will be blocked when the cap is reached.',
   'storageOverage.noPaymentMethod': 'Please add a payment method to enable storage pay-as-you-go.',
+  'storageOverage.payOnce.addCardFailed': 'Could not open the payment page. Please try again.',
+  'storageOverage.payOnce.cardDesc': 'Pay-as-you-go storage is billed monthly to this card.',
+  'storageOverage.payOnce.cardTitle': 'Add a payment method',
+  'storageOverage.payOnce.desc':
+    'A one-time plan cannot bill storage monthly, so pay-as-you-go is not available yet. Two steps unlock it:',
+  'storageOverage.payOnce.subscribeDesc':
+    'When your one-time plan ends, choose monthly or yearly billing, then turn on pay-as-you-go here.',
+  'storageOverage.payOnce.subscribeDescWithDate':
+    'Your one-time plan ends on {{date}}. Then choose monthly or yearly billing and turn on pay-as-you-go here.',
+  'storageOverage.payOnce.subscribeTitle': 'Switch to a monthly or yearly plan',
+  'storageOverage.quota.action': 'Get more storage',
+  'storageOverage.quota.askOwner': 'Ask a workspace owner to get more storage.',
+  'storageOverage.quota.fileFull':
+    'File storage is full. New uploads will fail until you free up space or get more storage.',
+  'storageOverage.quota.fileNearlyFull':
+    'File storage is almost full. Get more storage to keep uploading past the included size.',
+  'storageOverage.quota.vectorFull':
+    'Vector storage is full. New files will not be indexed for search until you delete files you no longer need.',
+  'storageOverage.quota.vectorNearlyFull':
+    'Vector storage is almost full. Once it is full, new files will not be indexed for search.',
   'storageOverage.rate':
     'About {{limitedMonthlyRate}}/GB/month for a limited time (regular {{regularMonthlyRate}}).',
   // The sandbox workspace is the same bargain on different storage, so only
@@ -2724,6 +2744,12 @@ When I am ___, I need ___
   'trash.workspaceDesc':
     'Public shows the shared content members deleted. Private shows only the private content you deleted, and no one else can see it. Deleted items stay here for {{days}} days and can be restored. After that they are removed permanently.',
   'workspace.apiKey.viewUsageInConsole': 'View usage in console',
+  'workspace.auditLog.actions.device.command_executed': 'Device command run',
+  'workspace.auditLog.actions.device.file_written': 'Device file written',
+  'workspace.auditLog.actions.device.git_operated': 'Device git operation',
+  'workspace.auditLog.actions.sandbox.command_executed': 'Sandbox command run',
+  'workspace.auditLog.actions.sandbox.created': 'Sandbox created',
+  'workspace.auditLog.actions.sandbox.file_written': 'Sandbox file written',
   'workspace.create.descPlaceholder': 'Describe what this workspace is for (optional)',
   'workspace.create.namePlaceholder': 'e.g. Acme Team',
   'workspace.create.submit': 'Create workspace',
@@ -5795,74 +5821,6 @@ When I am ___, I need ___
   'subscriptionAccounts.summary': '{{inRotation}} of {{count}} in rotation',
   'subscriptionAccounts.tabs.accounts': 'Accounts',
   'subscriptionAccounts.tabs.capacity': 'Capacity',
-  'subscriptionAccounts.tabs.pools': 'Pools',
-  'subscriptionAccounts.filter.allPools': 'All pools',
-  'subscriptionAccounts.pools.dragHint':
-    'Drag to set the priority. Among accounts with similar quota left, the higher one runs first.',
-  'subscriptionAccounts.pools.desc':
-    'Agents bound to a pool run on the account with the most quota left, on a device signed in to it.',
-  'subscriptionAccounts.pools.create': 'New pool',
-  'subscriptionAccounts.pools.edit': 'Edit',
-  'subscriptionAccounts.pools.form.createTitle': 'New account pool',
-  'subscriptionAccounts.pools.form.editTitle': 'Edit account pool',
-  'subscriptionAccounts.pools.form.namePlaceholder': 'Pool name, e.g. Team subscriptions',
-  'subscriptionAccounts.pools.form.descriptionPlaceholder': 'Description (optional)',
-  'subscriptionAccounts.pools.saveFailed': "Couldn't save the pool. Try again.",
-  'subscriptionAccounts.pools.loadFailed': "Couldn't load account pools",
-  'subscriptionAccounts.pools.empty.title': 'No account pools yet',
-  'subscriptionAccounts.pools.empty.descAdmin':
-    'Group shared subscription accounts into a pool, then bind agents to it: each run picks an account with quota and a device signed in to it.',
-  'subscriptionAccounts.pools.empty.descMember':
-    'A workspace admin can group shared subscription accounts into pools for agents to run on.',
-  'subscriptionAccounts.pools.emptyMembers.admin': 'Add shared accounts to this pool.',
-  'subscriptionAccounts.pools.emptyMembers.member': 'No accounts in this pool yet.',
-  'subscriptionAccounts.pools.addAccount': 'Add account',
-  'subscriptionAccounts.pools.removeAccount': 'Remove from pool',
-  'subscriptionAccounts.pools.deleteConfirm.title': 'Delete “{{name}}”?',
-  'subscriptionAccounts.pools.deleteConfirm.desc':
-    "Agents bound to this pool can't run until they are bound to another pool or a device. The accounts themselves are kept.",
-  'subscriptionAccounts.pools.next': 'Next run: {{account}} on {{device}}',
-  'subscriptionAccounts.pools.noneAvailable': 'No account can take a run right now',
-  'subscriptionAccounts.pools.noneAvailableUntil':
-    'No account can take a run · next one back {{time}}',
-  'subscriptionAccounts.pools.columns.state': 'Next run',
-  'subscriptionAccounts.pools.columns.device': 'Signed in on',
-  'subscriptionAccounts.pools.columns.priority': 'Priority',
-  'subscriptionAccounts.pools.columns.active': 'Active',
-  'subscriptionAccounts.pools.state.next': 'Next',
-  'subscriptionAccounts.pools.state.queued': '#{{position}}',
-  'subscriptionAccounts.pools.skip.paused': 'Paused',
-  'subscriptionAccounts.pools.skip.disabled': 'Out of rotation',
-  'subscriptionAccounts.pools.skip.exhausted': 'Used up',
-  'subscriptionAccounts.pools.skip.offline': 'Device offline',
-  'subscriptionAccounts.pools.skip.outdated': 'Device needs update',
-  'subscriptionAccounts.pools.skip.no-device': 'No device',
-  'subscriptionAccounts.pools.noDevice': 'Not signed in on a shared device',
-  'subscriptionAccounts.pools.resets': 'Resets {{time}}',
-  'subscriptionAccounts.pools.form.providerHint':
-    "This pool holds {{provider}} accounts only, and only {{provider}} agents can bind to it. The type can't be changed later.",
-  'subscriptionAccounts.pools.addAccountOf': 'Add {{provider}} account',
-  'subscriptionAccounts.pools.noAddable': 'No {{provider}} account left to add',
-  'subscriptionAccounts.pools.providerTip':
-    'Holds {{provider}} accounts only; only {{provider}} agents can bind to it',
-  'subscriptionAccounts.pools.agents.title': 'Bound agents ({{count}})',
-  'subscriptionAccounts.pools.agents.none': 'None yet',
-  'subscriptionAccounts.pools.agents.untitled': 'Untitled agent',
-  'subscriptionAccounts.pools.agents.hidden': '+{{count}} private',
-  'subscriptionAccounts.pools.agents.hiddenTip':
-    "Other members' private agents. Only their owners can see them.",
-  'subscriptionAccounts.pools.deleteConfirm.descBound':
-    "{{count}} agents are bound to this pool and can't run until they are bound to another pool or a device. The accounts themselves are kept.",
-  'settingAgent.quota.title': 'Quota',
-  'settingAgent.quota.desc': 'Usage and scheduling of subscription accounts',
-  'settingAgent.subscriptionAccounts.title': 'Subscription accounts',
-  'settingAgent.subscriptionAccounts.managePools': 'Manage pools',
-  'settingAgent.subscriptionAccounts.unboundHint':
-    'Runs use the account signed in on the execution device. Bind a pool to let each run pick an account with quota and a device signed in to it.',
-  'settingAgent.subscriptionAccounts.poolAccounts': 'Accounts in {{name}}',
-  'settingAgent.subscriptionAccounts.scopeAccounts': 'Subscription accounts of this type',
-  'settingAgent.subscriptionAccounts.noAccounts':
-    'No subscription account of this type yet. An account shows up once a device signed in to it reports its usage.',
   'subscriptionAccounts.updateFailed': "Couldn't update the account. Try again.",
   'subscriptionAccounts.visibility.privateAction': 'Make private',
   'subscriptionAccounts.visibility.privateConfirm.desc':

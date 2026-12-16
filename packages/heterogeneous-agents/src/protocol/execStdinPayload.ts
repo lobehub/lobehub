@@ -46,7 +46,9 @@ export interface HeteroExecImageRef {
  * Codex Plan switch (`collaborationMode`) rides it for the same reason, and
  * so does `systemPrompt`, which an older `lh` drops: the agent then runs on
  * its own system prompt alone, as before. `denyToolPermissions` rides it too;
- * an older `lh` drops it and keeps raising permission cards.
+ * an older `lh` drops it and keeps raising permission cards. `runtimePrompt`
+ * leaves the `lh` guide out of the prompt here and tells `lh` to load no guide
+ * skill either; an older `lh` drops it and still loads the Claude Code skill.
  */
 export const buildHeteroExecStdinPayload = (params: {
   builtinTools?: HeteroBuiltinTools;
@@ -59,6 +61,7 @@ export const buildHeteroExecStdinPayload = (params: {
   permissionMode?: HeteroPermissionMode;
   prompt: string;
   resumeFallbackSystemContext?: string;
+  runtimePrompt?: 'none';
   systemContext?: string;
   /**
    * Appended to the agent's own system prompt (`SpawnAgentOptions.systemPrompt`),
@@ -76,10 +79,11 @@ export const buildHeteroExecStdinPayload = (params: {
     permissionMode,
     prompt,
     resumeFallbackSystemContext,
+    runtimePrompt,
     systemContext,
     systemPrompt,
   } = params;
-  const lobeHubCli = builtinTools !== 'none';
+  const lobeHubCli = builtinTools !== 'none' && runtimePrompt !== 'none';
   const blocks = buildHeterogeneousPrompt({
     imageList,
     isNewSession,
@@ -95,6 +99,7 @@ export const buildHeteroExecStdinPayload = (params: {
     systemPrompt ||
     denyToolPermissions ||
     builtinTools ||
+    runtimePrompt ||
     callerTools?.length
   ) {
     return JSON.stringify({
@@ -114,6 +119,7 @@ export const buildHeteroExecStdinPayload = (params: {
               prompt,
               systemContext: resumeFallbackSystemContext,
             }),
+      ...(runtimePrompt && { runtimePrompt }),
       ...(systemPrompt && { systemPrompt }),
     });
   }

@@ -4,6 +4,7 @@ import {
   type MarketSDK,
   type OrgRef,
   orgRefToPathSegment,
+  type PublishPluginParams,
   type RunBuildInToolsContext,
 } from '@lobehub/market-sdk';
 import debug from 'debug';
@@ -556,6 +557,27 @@ export class MarketService {
     log('claimPlugin: %s, options: %O', identifier, options);
 
     return this.market.userPublish.claimAssetByIdentifier(identifier, 'plugin', options);
+  }
+
+  /**
+   * Publish an owner-declared MCP plugin and start repository enrichment
+   */
+  async publishPlugin(params: PublishPluginParams) {
+    log('publishPlugin: %s@%s (%s)', params.identifier, params.version, params.gitUrl);
+
+    return this.market.userPublish.publishPlugin(params);
+  }
+
+  /**
+   * Publish a new version or merge metadata updates into an owned MCP plugin
+   */
+  async publishPluginVersion(
+    identifier: string,
+    data: Parameters<MarketSDK['userPublish']['publishPluginVersion']>[1],
+  ) {
+    log('publishPluginVersion: %s@%s', identifier, data.version);
+
+    return this.market.userPublish.publishPluginVersion(identifier, data);
   }
 
   /**

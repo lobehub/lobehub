@@ -244,6 +244,7 @@ const WorkTypeSchema = unionEnum<WorkType>()([
   'file',
   'collection',
   'goal_report',
+  'live_report',
   'task',
 ]);
 const WorkResourceTypeSchema = unionEnum<WorkResourceType>()([
@@ -258,6 +259,7 @@ const WorkResourceTypeSchema = unionEnum<WorkResourceType>()([
   'file',
   'collection',
   'goal_report',
+  'live_report',
   'task',
 ]);
 const AcceptanceStatusSchema = unionEnum<AcceptanceStatus>()([

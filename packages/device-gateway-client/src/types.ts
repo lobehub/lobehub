@@ -77,6 +77,7 @@ export interface DeviceSystemInfo {
 
 // Client → Server
 export interface AuthMessage {
+  clientVersion?: string;
   serverUrl?: string;
   token: string;
   tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -464,6 +465,12 @@ export interface AgentRunRequestMessage {
    * Optional — omitted for runs on the device's own login and older servers.
    */
   runCredential?: AgentRunCredential;
+  /**
+   * `POST /runs` `runtimePrompt: 'none'`: the agent gets no `lh` guide, in its
+   * prompt or as a Claude Code skill. An older `lh` ignores it and still loads
+   * the skill; an older server sends none.
+   */
+  runtimePrompt?: 'none';
   /**
    * Static context injected before the user prompt (workspace conventions,
    * selected context). The desktop sends it to `lh hetero exec` as the first

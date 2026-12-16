@@ -33,7 +33,7 @@ const {
   mockCreateOperation,
   mockGetAgentConfig,
   mockGetBuiltinAgent,
-  mockGetInfoForAIGeneration,
+  mockGetUserSettings,
   mockGetModelMetadata,
   mockGetUserPreference,
   mockIsAgentSignalEnabledForUser,
@@ -47,7 +47,7 @@ const {
   mockCreateOperation: vi.fn(),
   mockGetAgentConfig: vi.fn(),
   mockGetBuiltinAgent: vi.fn(),
-  mockGetInfoForAIGeneration: vi.fn(),
+  mockGetUserSettings: vi.fn(),
   mockGetModelMetadata: vi.fn(),
   mockGetUserPreference: vi.fn(),
   mockIsAgentSignalEnabledForUser: vi.fn(),
@@ -177,9 +177,8 @@ vi.mock('@/database/models/thread', () => ({
 
 vi.mock('@/database/models/user', () => ({
   UserModel: class {
-    static getInfoForAIGeneration = mockGetInfoForAIGeneration;
     getUserPreference = mockGetUserPreference;
-    getUserSettings = vi.fn().mockResolvedValue(undefined);
+    getUserSettings = mockGetUserSettings;
   },
 }));
 
@@ -312,10 +311,7 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     mockIsSandboxAvailableForUser.mockResolvedValue(true);
     mockResolveTask.mockResolvedValue(null);
     mockToolState.enabledToolIds = [];
-    mockGetInfoForAIGeneration.mockResolvedValue({
-      preferredReplyLanguage: 'en-US',
-      userName: 'Test User',
-    });
+    mockGetUserSettings.mockResolvedValue({ general: { responseLanguage: 'en-US' } });
     mockGetModelMetadata.mockResolvedValue(undefined);
     mockToolsEnv.MULTIMODAL_UNDERSTANDING_MODEL = 'vision-model';
     mockToolsEnv.MULTIMODAL_UNDERSTANDING_PROVIDER = 'test-provider';
