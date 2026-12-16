@@ -83,6 +83,16 @@ export const DESIGN_SERVERS: OfficialMcpServerType[] = [
   },
   {
     auth: 'oauth',
+    author: 'Kling AI',
+    category: 'design',
+    description: 'Generate images, videos and audio with Kling AI',
+    icon: favicon('kling.ai'),
+    identifier: 'kling-ai',
+    label: 'Kling AI',
+    url: 'https://kling.ai/mcp/plugin',
+  },
+  {
+    auth: 'oauth',
     author: 'Magic Patterns',
     category: 'design',
     description: 'Generate UI prototypes with Magic Patterns',
