@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { MarketAPIError } from '@lobehub/market-sdk';
-import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -11,6 +10,8 @@ const {
   mockIsTrustedClientEnabled,
   mockListOwnPlugins,
   mockMarketServiceCtor,
+  mockPublishPlugin,
+  mockPublishPluginVersion,
   mockRevokeGithubConnect,
   mockUpdatePluginStatus,
 } = vi.hoisted(() => ({
@@ -21,6 +22,8 @@ const {
   mockIsTrustedClientEnabled: vi.fn(() => true),
   mockListOwnPlugins: vi.fn(),
   mockMarketServiceCtor: vi.fn(),
+  mockPublishPlugin: vi.fn(),
+  mockPublishPluginVersion: vi.fn(),
   mockRevokeGithubConnect: vi.fn(),
   mockUpdatePluginStatus: vi.fn(),
 }));
@@ -63,6 +66,8 @@ vi.mock('@/server/services/market', () => ({
       deletePlugin: mockDeletePlugin,
       getGithubConnectStatus: mockGetGithubConnectStatus,
       listOwnPlugins: mockListOwnPlugins,
+      publishPlugin: mockPublishPlugin,
+      publishPluginVersion: mockPublishPluginVersion,
       revokeGithubConnect: mockRevokeGithubConnect,
       updatePluginStatus: mockUpdatePluginStatus,
     };
@@ -85,7 +90,7 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     mockListOwnPlugins.mockResolvedValue(listed);
     const caller = await createCaller({ userId: 'user-1', workspaceId: 'ws-acme' });
 
-    expect(await caller.listOwnPlugins()).toEqual(listed);
+    expect(await caller.listOwnPlugins()).toEqual({ ...listed, supportsPublishing: true });
     expect(mockMarketServiceCtor).toHaveBeenCalledWith({
       accessToken: undefined,
       userInfo: {
@@ -111,7 +116,7 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     mockListOwnPlugins.mockResolvedValue(listed);
     const caller = await createCaller();
 
-    expect(await caller.listOwnPlugins()).toEqual(listed);
+    expect(await caller.listOwnPlugins()).toEqual({ ...listed, supportsPublishing: true });
     expect(mockListOwnPlugins).toHaveBeenCalledTimes(1);
   });
 
@@ -168,6 +173,137 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     expect(mockDeletePlugin).toHaveBeenCalledWith('ios-sim');
   });
 
+  it('publishes a new plugin with validated manifest and gitUrl', async () => {
+    const response = {
+      action: 'created',
+      identifier: 'acme-mcp',
+      message: 'Publication created',
+      parsedUrl: { fullName: 'acme/mcp', owner: 'acme', repo: 'mcp' },
+      status: 'processing',
+      success: true,
+      version: '1.0.0',
+      versionId: 42,
+      workflowRunId: 'wfr_abc',
+    };
+    mockPublishPlugin.mockResolvedValue(response);
+    const caller = await createCaller();
+
+    const input = {
+      category: 'developer' as const,
+      cloudEndpoint: 'https://mcp.acme.dev/mcp',
+      description: 'Acme MCP server',
+      gitUrl: 'https://github.com/acme/mcp',
+      identifier: 'acme-mcp',
+      localizations: [{ description: 'Acme MCP 服务器', locale: 'zh-CN', name: 'Acme MCP' }],
+      name: 'Acme MCP',
+      tools: [{ name: 'search' }],
+      version: '1.0.0',
+    };
+
+    expect(await caller.publishPlugin(input)).toEqual(response);
+    expect(mockPublishPlugin).toHaveBeenCalledWith(input);
+  });
+
+  it.each([
+    'http://127.0.0.1:8787/mcp',
+    'http://localhost./mcp',
+    'http://[::ffff:127.0.0.1]/mcp',
+    'http://[::ffff:c0a8:101]/mcp',
+    'https://mcp.example.com/mcp?api_key=test-key',
+    'https://user:password@mcp.example.com/mcp',
+  ])(
+    'rejects a non-public cloudEndpoint before either publish call (%s)',
+    async (cloudEndpoint) => {
+      const caller = await createCaller();
+      const data = { cloudEndpoint, name: 'Acme', version: '1.0.0' };
+      const identifier = 'acme-mcp';
+      await expect(
+        caller.publishPlugin({
+          ...data,
+          description: 'An MCP plugin',
+          gitUrl: 'https://github.com/acme/mcp',
+          identifier,
+        }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      await expect(caller.publishPluginVersion({ data, identifier })).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+      expect(mockPublishPlugin).not.toHaveBeenCalled();
+      expect(mockPublishPluginVersion).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects invalid identifier, category, or duplicate locales on publishPlugin', async () => {
+    const caller = await createCaller();
+
+    await expect(
+      caller.publishPlugin({
+        description: 'Bad ID',
+        gitUrl: 'https://github.com/acme/mcp',
+        identifier: 'Invalid_ID!',
+        name: 'Acme',
+        version: '1.0.0',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    await expect(
+      caller.publishPlugin({
+        category: 'not-a-category' as any,
+        description: 'Bad category',
+        gitUrl: 'https://github.com/acme/mcp',
+        identifier: 'acme-mcp',
+        name: 'Acme',
+        version: '1.0.0',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    await expect(
+      caller.publishPlugin({
+        description: 'Duplicate locales',
+        gitUrl: 'https://github.com/acme/mcp',
+        identifier: 'acme-mcp',
+        localizations: [
+          { description: 'a', locale: 'zh-CN', name: 'A' },
+          { description: 'b', locale: 'zh-CN', name: 'B' },
+        ],
+        name: 'Acme',
+        version: '1.0.0',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    expect(mockPublishPlugin).not.toHaveBeenCalled();
+  });
+
+  it('publishes a plugin version update via publishPluginVersion', async () => {
+    const response = {
+      action: 'created',
+      identifier: 'acme-mcp',
+      message: 'Successfully created acme-mcp@1.1.0',
+      version: '1.1.0',
+      versionId: 43,
+    };
+    mockPublishPluginVersion.mockResolvedValue(response);
+    const caller = await createCaller();
+
+    expect(
+      await caller.publishPluginVersion({
+        data: {
+          description: 'Updated description',
+          name: 'Acme MCP',
+          tools: [{ name: 'search' }, { name: 'fetch' }],
+          version: '1.1.0',
+        },
+        identifier: 'acme-mcp',
+      }),
+    ).toEqual(response);
+    expect(mockPublishPluginVersion).toHaveBeenCalledWith('acme-mcp', {
+      description: 'Updated description',
+      name: 'Acme MCP',
+      tools: [{ name: 'search' }, { name: 'fetch' }],
+      version: '1.1.0',
+    });
+  });
+
   it('manages GitHub OAuth connection lifecycle (authorize, status, revoke)', async () => {
     mockAuthorizeGithubConnect.mockResolvedValue({
       authorize_url: 'https://market.lobehub.com/api/connect/github/start?code=123',
@@ -204,8 +340,10 @@ describe('mcpRouter owner management & GitHub procedures', () => {
 
     const error = await caller.listOwnPlugins().catch((err) => err);
 
-    expect(error).toBeInstanceOf(TRPCError);
-    expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(error).toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      name: 'TRPCError',
+    });
   });
 
   it('rejects unauthenticated callers with UNAUTHORIZED', async () => {
@@ -228,7 +366,7 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     mockListOwnPlugins.mockResolvedValue({ data: [] });
     const caller = await createCaller({ marketAccessToken: 'mkt-oidc', userId: 'user-1' });
 
-    expect(await caller.listOwnPlugins()).toEqual({ data: [] });
+    expect(await caller.listOwnPlugins()).toEqual({ data: [], supportsPublishing: true });
   });
 });
 

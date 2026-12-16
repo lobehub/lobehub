@@ -833,6 +833,11 @@ export const TRPC_BLOCKED_PATH_PREFIXES: string[] = [
   // third-party accounts, and authorize / refresh / revoke those links —
   // connector management, same class as `market.creds.` and composio
   'market.connect',
+  // Market MCP publisher & GitHub-binding management: authorizes/revokes the
+  // user's personal GitHub OAuth connection and publishes/unpublishes/deletes
+  // public Marketplace listings — account-level publisher authority, never
+  // granted to restricted API keys or device agent runs (`caller:act`).
+  'market.mcp.',
   // the GitHub picker reads the user's connected GitHub account (private
   // repositories and branches) through their OAuth grant — connector data
   // outside the agent domain the rest of `environment` belongs to

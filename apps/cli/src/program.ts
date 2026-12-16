@@ -149,7 +149,9 @@ export function createProgram() {
   registerMigrateCommand(program);
   registerUpdateCommand(program);
 
-  return program;
+  // Only the root owns the CLI version. Enable this after registration so
+  // existing subcommands retain their own option parsing conventions.
+  return program.enablePositionalOptions();
 }
 
 export { cliPackageName, cliVersion } from './pkg';

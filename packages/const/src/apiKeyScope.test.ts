@@ -436,6 +436,28 @@ describe('requiredApiKeyScopeForTrpc', () => {
     expect(requiredApiKeyScopeForTrpc('market.connectListConnections', 'query')).toEqual({
       blocked: true,
     });
+    // Market MCP publisher & GitHub-binding management: account-level publisher authority
+    expect(requiredApiKeyScopeForTrpc('market.mcp.listOwnPlugins', 'query')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.mcp.publishPlugin', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.mcp.publishPluginVersion', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.mcp.updatePluginStatus', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.mcp.deletePlugin', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.mcp.authorizeGithub', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.mcp.revokeGithub', 'mutation')).toEqual({
+      blocked: true,
+    });
     // gateway token minting: a restricted key must never obtain a user JWT
     // that `oidcAuth` would accept as unscoped auth
     expect(requiredApiKeyScopeForTrpc('aiAgent.refreshGatewayToken', 'query')).toEqual({

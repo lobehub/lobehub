@@ -72,6 +72,8 @@ vi.mock('@lobehub/market-sdk', () => {
         claimAssetByIdentifier: vi.fn(),
         deletePlugin: vi.fn(),
         listPlugins: vi.fn(),
+        publishPlugin: vi.fn(),
+        publishPluginVersion: vi.fn(),
         updatePluginStatus: vi.fn(),
       },
     };
@@ -988,6 +990,48 @@ describe('MarketService', () => {
       );
       expect(await service.deletePlugin('ios-sim')).toEqual(deleted);
       expect(service.market.userPublish.deletePlugin).toHaveBeenCalledWith('ios-sim');
+    });
+
+    it('delegates plugin first publication and version updates to userPublish', async () => {
+      const service = new MarketService();
+      const firstResult = {
+        action: 'created' as const,
+        identifier: 'acme-mcp',
+        message: 'Publication created',
+        parsedUrl: { fullName: 'acme/mcp', owner: 'acme', repo: 'mcp' },
+        status: 'processing' as const,
+        success: true as const,
+        version: '1.0.0',
+        versionId: 10,
+        workflowRunId: 'wfr_123',
+      };
+      const versionResult = {
+        action: 'created' as const,
+        identifier: 'acme-mcp',
+        message: 'Successfully created acme-mcp@1.1.0',
+        version: '1.1.0',
+        versionId: 11,
+      };
+
+      vi.mocked(service.market.userPublish.publishPlugin).mockResolvedValue(firstResult);
+      vi.mocked(service.market.userPublish.publishPluginVersion).mockResolvedValue(versionResult);
+
+      const firstParams = {
+        description: 'Acme MCP server',
+        gitUrl: 'https://github.com/acme/mcp',
+        identifier: 'acme-mcp',
+        name: 'Acme MCP',
+        version: '1.0.0',
+      };
+      expect(await service.publishPlugin(firstParams)).toEqual(firstResult);
+      expect(service.market.userPublish.publishPlugin).toHaveBeenCalledWith(firstParams);
+
+      const versionData = { name: 'Acme MCP', version: '1.1.0' };
+      expect(await service.publishPluginVersion('acme-mcp', versionData)).toEqual(versionResult);
+      expect(service.market.userPublish.publishPluginVersion).toHaveBeenCalledWith(
+        'acme-mcp',
+        versionData,
+      );
     });
 
     it('delegates GitHub OAuth authorize, status, and revoke to connect', async () => {
