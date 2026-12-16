@@ -16,6 +16,7 @@ import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useHeteroAccountSwitchAction } from '@/business/client/heteroQuota/useHeteroAccountSwitchAction';
+import { useHeteroRateLimitUpgradeAction } from '@/business/client/heteroQuota/useHeteroRateLimitUpgradeAction';
 import useBusinessErrorAlertConfig from '@/business/client/hooks/useBusinessErrorAlertConfig';
 import useBusinessErrorContent from '@/business/client/hooks/useBusinessErrorContent';
 import useRenderBusinessChatErrorMessageExtra from '@/business/client/hooks/useRenderBusinessChatErrorMessageExtra';
@@ -482,6 +483,16 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       topicId: conversationTopicId ?? undefined,
     });
 
+    const upgradeAction = useHeteroRateLimitUpgradeAction({
+      agentType: isHeterogeneousAgentStatusGuideError(sessionErrorBody)
+        ? sessionErrorBody.agentType
+        : undefined,
+      enabled: isRateLimitError,
+      message: isHeterogeneousAgentStatusGuideError(sessionErrorBody)
+        ? sessionErrorBody.message
+        : undefined,
+    });
+
     const schedule: HeterogeneousAgentScheduleState | undefined = isRateLimitError
       ? {
           isScheduled: conversationTopicScheduled,
@@ -540,6 +551,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
         onRetry: () => void handleHeterogeneousRetry(),
         schedule,
         switchAccountAction: canContinueRateLimited ? switchAccountAction : undefined,
+        upgradeAction: isRateLimitError ? upgradeAction : undefined,
       };
 
       // A deleted worktree is recoverable from the card itself (back to the
