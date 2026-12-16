@@ -855,5 +855,29 @@ ${key} = "${gitUrl}"
       expect(errOut).toContain('wfr_stuck');
       expect(errOut).toContain('lh market mcp republish acme-mcp');
     });
+
+    it('suggests --private-repos when first publish fails with push access error', async () => {
+      const dir = await makeTempDir();
+      await writeFile(path.join(dir, MANIFEST_FILENAME), JSON.stringify(validManifest));
+      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValueOnce({
+        data: [],
+        supportsPublishing: true,
+      });
+      mockPersonalClient.market.mcp.getGithubStatus.query.mockResolvedValueOnce({
+        connected: true,
+        username: 'octocat',
+      });
+      mockPersonalClient.market.mcp.publishPlugin.mutate.mockRejectedValueOnce(
+        new Error('GitHub user "octocat" does not have push access to repository "acme/mcp".'),
+      );
+
+      await expect(
+        run('mcp', 'publish', 'https://github.com/acme/mcp', '--dir', dir),
+      ).rejects.toThrow('exit:1');
+
+      const errOut = consoleErrSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+      expect(errOut).toContain('lh market github connect --force');
+      expect(errOut).toContain('lh market github connect --private-repos');
+    });
   });
 });
