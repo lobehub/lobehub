@@ -175,6 +175,7 @@ services:
     environment:
       - 'AUTH_SSO_PROVIDERS=casdoor'
       - 'KEY_VAULTS_SECRET=${KEY_VAULTS_SECRET:-Kix2wcUONd4CX51E/ZPAd36BqM4wzJgKjPtz2sGztqQ=}'
+      - 'KEY_VAULTS_FALLBACK_SECRET=${KEY_VAULTS_FALLBACK_SECRET-Kix2wcUONd4CX51E/ZPAd36BqM4wzJgKjPtz2sGztqQ=}'
       - 'AUTH_SECRET=${AUTH_SECRET:-NX2kaPE923dt6BL2U8e9oSre5RfoT7hg}'
       - 'DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgresql:5432/${LOBE_DB_NAME}'
       - 'S3_BUCKET=${MINIO_LOBE_BUCKET}'
