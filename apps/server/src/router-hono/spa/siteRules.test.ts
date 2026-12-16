@@ -54,6 +54,43 @@ describe('siteRules headers', () => {
     expect((await appWith().request('/settings')).headers.get('x-frame-options')).toBeNull();
   });
 
+  it('keeps a handler sandbox policy and adds the framing directive to it', async () => {
+    const app = new Hono()
+      .use('*', siteRules({ ENABLED_CSP: '1' }))
+      .get('/webapi/user/avatar/u1/attack.svg', (c) =>
+        c.body('<svg/>', 200, {
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+          'Content-Type': 'image/svg+xml',
+        }),
+      );
+
+    const policy = (await app.request('/webapi/user/avatar/u1/attack.svg')).headers.get(
+      'content-security-policy',
+    );
+
+    expect(policy).toBe("default-src 'none'; sandbox; frame-ancestors 'none';");
+  });
+
+  it('leaves a handler policy that already decides its framing alone', async () => {
+    const app = new Hono()
+      .use('*', siteRules({ ENABLED_CSP: '1' }))
+      .get('/embed', (c) =>
+        c.text('ok', 200, { 'Content-Security-Policy': "frame-ancestors 'self'" }),
+      );
+
+    expect((await app.request('/embed')).headers.get('content-security-policy')).toBe(
+      "frame-ancestors 'self'",
+    );
+  });
+
+  it('sets the framing policy on a response without one', async () => {
+    expect(
+      (await appWith({ ENABLED_CSP: '1' }).request('/settings')).headers.get(
+        'content-security-policy',
+      ),
+    ).toBe("frame-ancestors 'none';");
+  });
+
   it('serves the passkey association files as JSON', async () => {
     const response = await appWith().request('/.well-known/apple-app-site-association');
 

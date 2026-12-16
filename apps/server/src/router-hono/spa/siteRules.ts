@@ -76,6 +76,13 @@ const headerRules = (env: Record<string, string | undefined>): HeaderRule[] => [
   },
 ];
 
+const CSP = 'Content-Security-Policy';
+
+const withFrameAncestors = (policy: string, framing: string) =>
+  /(^|;)\s*frame-ancestors\b/i.test(policy)
+    ? policy
+    : `${policy.trim().replace(/;$/, '')}; ${framing}`;
+
 const matchRedirect = (pathname: string) => {
   for (const rule of REDIRECTS) {
     if (rule.source.endsWith('/:path*')) {
@@ -112,11 +119,18 @@ export const siteRules =
 
     const headers = new Headers(c.res.headers);
     for (const rule of matched) {
-      for (const [key, value] of Object.entries(rule.headers)) headers.set(key, value);
+      for (const [key, value] of Object.entries(rule.headers)) {
+        const handlerPolicy = key === CSP ? headers.get(CSP) : null;
+        headers.set(key, handlerPolicy ? withFrameAncestors(handlerPolicy, value) : value);
+      }
     }
+    const policy = headers.get(CSP);
     c.res = new Response(c.res.body, {
       headers,
       status: c.res.status,
       statusText: c.res.statusText,
     });
+    // Hono's `c.res` setter copies the handler's own headers back over these, so the merged
+    // policy has to be written after the assignment.
+    if (policy) c.res.headers.set(CSP, policy);
   };
