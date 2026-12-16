@@ -47,7 +47,10 @@ const firstRequestFunctions = (overrides: Partial<ToolRuleRequest> = {}) => {
       .generateToolsDetailed({
         model: 'gpt-4',
         provider: 'openai',
-        ...initialToolSelection(request.agent.plugins, request.agent.chatConfig),
+        ...initialToolSelection(
+          request.agent.plugins ? [...request.agent.plugins] : undefined,
+          request.agent.chatConfig,
+        ),
       })
       .tools?.map((tool) => tool.function.name) ?? []
   );

@@ -1,3 +1,4 @@
+import type { LobeToolManifest } from '@lobechat/context-engine';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -75,10 +76,11 @@ it('rejects a disabled tool after an earlier declaration and normalizes legacy c
   ).not.toThrow();
 });
 it('rejects a removed API and permits an eligible current API', () => {
-  const manifest = {
+  const manifest: LobeToolManifest = {
     identifier: 'test',
     api: [{ name: 'current', description: '', parameters: {} }],
-    type: 'builtin' as const,
+    meta: {},
+    type: 'builtin',
   };
   expect(() => assertToolDispatchPolicy({ identifier: 'test', apiName: 'old', manifest })).toThrow(
     /API/i,

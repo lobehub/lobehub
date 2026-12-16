@@ -1,5 +1,5 @@
 import type { LobeAgentChatConfig } from '@lobechat/types';
-import type { AiModelReasoningEffortSettings } from 'model-bank/aiModel';
+import type { ResolvedReasoningEffortSettings } from 'model-bank/aiModel';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -11,16 +11,16 @@ import {
 const chatConfig = (config: Partial<LobeAgentChatConfig> = {}): LobeAgentChatConfig =>
   ({ ...config }) as LobeAgentChatConfig;
 
-const GPT_EFFORT: AiModelReasoningEffortSettings = {
+const GPT_EFFORT: ResolvedReasoningEffortSettings = {
   default: 'medium',
   levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
 };
-const DEEPSEEK_EFFORT: AiModelReasoningEffortSettings = {
+const DEEPSEEK_EFFORT: ResolvedReasoningEffortSettings = {
   controlsThinking: true,
   default: 'high',
   levels: ['none', 'low', 'high', 'max'],
 };
-const GLM53_EFFORT: AiModelReasoningEffortSettings = {
+const GLM53_EFFORT: ResolvedReasoningEffortSettings = {
   controlsThinking: true,
   default: 'max',
   levels: ['low', 'high', 'max'],

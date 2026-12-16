@@ -917,6 +917,7 @@ describe('executeDeviceRpc', () => {
     const terminalDeps = () => ({
       closeTerminal: vi.fn(async () => ({ closed: true })),
       createTerminalSession: vi.fn(async () => ({
+        client: 'cli' as const,
         cwd: '/home/dev',
         id: 'term_1',
         pid: 4242,

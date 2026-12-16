@@ -25,7 +25,13 @@ it('serializes a state update after all parallel tool results and preserves earl
     toolsConfig: {
       tools: ['test'],
       manifests: [
-        { identifier: 'test', api: [], systemRole: 'directory: {{dir}}', type: 'builtin' as const },
+        {
+          identifier: 'test',
+          api: [],
+          meta: {},
+          systemRole: 'directory: {{dir}}',
+          type: 'builtin' as const,
+        },
       ],
     },
     variableGenerators: { dir: () => dir },

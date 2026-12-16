@@ -174,7 +174,7 @@ ${credentialSupervisor}
         const child = execFile(
           '/usr/bin/python3',
           ['-I', '-S', '-c', wrappedSupervisor],
-          { env: { LANG: 'C.UTF-8' }, maxBuffer: 512 * 1024 },
+          { env: { LANG: 'C.UTF-8' } as unknown as NodeJS.ProcessEnv, maxBuffer: 512 * 1024 },
           (error, stdout) => {
             if (error) {
               reject(error);
@@ -216,7 +216,7 @@ ${credentialSupervisor}
           const child = execFile(
             '/usr/bin/python3',
             ['-I', '-S', '-c', wrappedSupervisor],
-            { env: { LANG: 'C.UTF-8' }, maxBuffer: 512 * 1024 },
+            { env: { LANG: 'C.UTF-8' } as unknown as NodeJS.ProcessEnv, maxBuffer: 512 * 1024 },
             (error, stdout) => {
               if (error) {
                 reject(error);

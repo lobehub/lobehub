@@ -748,7 +748,7 @@ describe('gatherContextFacts — revoked document reads', () => {
       },
       role: 'tool',
       updatedAt: 0,
-    }) as never;
+    }) as unknown as ContextFactRequest['messages'][number];
 
   it('asks the host only about documents the history read', async () => {
     const findRevokedDocumentReads = vi.fn(async () => ({

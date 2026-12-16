@@ -183,7 +183,7 @@ describe('Channel request prompt', () => {
         cutoffSequence: 1,
         messages: [{ ...report, contentLength: 27, truncated: false }],
         nextBeforeSequence: null,
-      }).messages[0],
+      }).messages?.[0],
     ).toMatchObject({ exchange: 'chn_pair' });
   });
 
@@ -375,7 +375,7 @@ describe('Channel request prompt', () => {
         cutoffSequence: 1,
         messages: [{ ...relayed, contentLength: 18, truncated: false }],
         nextBeforeSequence: null,
-      }).messages[0],
+      }).messages?.[0],
     ).toMatchObject({ via: 'Project Agent' });
   });
 
@@ -399,7 +399,7 @@ describe('Channel request prompt', () => {
         cutoffSequence: 1,
         messages: [{ ...spoken, contentLength: 21, truncated: false }],
         nextBeforeSequence: null,
-      }).messages[0],
+      }).messages?.[0],
     ).toMatchObject({ voice: '12s' });
   });
 

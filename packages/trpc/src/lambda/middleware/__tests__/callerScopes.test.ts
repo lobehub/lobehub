@@ -61,7 +61,14 @@ const testRouter = trpc.router({
     wakeManagedDevice: authed.mutation(() => 'woken'),
   }),
   document: trpc.router({ updateDocument: authed.mutation(() => 'updated') }),
-  file: trpc.router({ createFile: authed.mutation(principal) }),
+  file: trpc.router({
+    createFile: authed
+      .input(
+        (input: unknown) =>
+          input as { knowledgeBaseId?: string; parentId?: string; source?: string } | undefined,
+      )
+      .mutation(principal),
+  }),
   user: trpc.router({ getUserState: authed.query(principal) }),
   task: trpc.router({ run: authed.mutation(() => 'started') }),
   verify: trpc.router({
