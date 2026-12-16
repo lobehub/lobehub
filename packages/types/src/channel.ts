@@ -94,12 +94,6 @@ export interface ChannelMemberConfig {
    */
   muted?: boolean;
   /**
-   * The member is timed out here until this ISO time, or for good when `'permanent'`: it cannot
-   * post or react, and an Agent is not woken, not even by an @mention. An admin sets and clears
-   * it; a past time has simply lapsed and needs no cleanup.
-   */
-  timeoutUntil?: string;
-  /**
    * This member's own reply strategy, over the channel's `ChannelConfig.wake`. Parsed by the
    * shared wake schema; never part of the execution environment.
    */
@@ -140,6 +134,13 @@ export type ChannelMemberMetadata = Record<string, unknown> & {
    * that is the Agent member's `config.muted`.
    */
   notificationsMuted?: boolean;
+  /**
+   * The member is timed out here until this ISO time, or for good when `'permanent'`: it cannot
+   * post or react, and an Agent is not woken, not even by an @mention. An admin sets and clears
+   * it; a past time has simply lapsed and needs no cleanup. Kept here, not in `config`, because a
+   * person's member row carries no config.
+   */
+  timeoutUntil?: string;
   /**
    * Worktrees per conversation branch that were dropped because their folder disappeared from
    * the device. The next worktree for that branch gets a new git branch name, since the old

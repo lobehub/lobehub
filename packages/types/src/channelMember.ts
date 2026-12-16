@@ -53,7 +53,7 @@ export interface ChannelPublicMember {
   nickname?: string | null;
   role: ChannelMemberRole | null;
   status: ChannelMemberStatus;
-  /** Timed out until this ISO time, or `'permanent'`; see `ChannelMemberConfig.timeoutUntil`. */
+  /** Timed out until this ISO time, or `'permanent'`; see `ChannelMemberMetadata.timeoutUntil`. */
   timeoutUntil?: string | null;
   userAvatar: string | null;
   userId: string | null;
