@@ -450,6 +450,71 @@ describe('mcpRouter owner management & GitHub procedures', () => {
         ],
       },
     ],
+    [
+      'SUPABASE_SERVICE_ROLE_KEY env literal',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: { env: { SUPABASE_SERVICE_ROLE_KEY: 'live-supabase-role-key' } },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'X-Auth header literal',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: { headers: { 'X-Auth': 'live-x-auth' } },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'env array name/value secret literal',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: {
+              env: [{ name: 'SUPABASE_SERVICE_ROLE_KEY', value: 'live-role-key' }],
+            },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'separated --api-key stdio arg literal',
+      {
+        deploymentOptions: [
+          {
+            connection: {
+              args: ['-y', 'acme-mcp', '--api-key', 'live-secret-arg'],
+              command: 'npx',
+              type: 'stdio',
+            },
+            installationMethod: 'npm',
+          },
+        ],
+      },
+    ],
+    [
+      'arbitrary nested installationDetails key',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: { custom: { nested: 'not-allowed' } },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
   ])('rejects invalid owner override (%s) with BAD_REQUEST', async (_label, extra) => {
     const caller = await createCaller();
 
@@ -478,18 +543,20 @@ describe('mcpRouter owner management & GitHub procedures', () => {
       deploymentOptions: [
         {
           connection: {
-            args: ['-y', 'acme-mcp', 'API_KEY={{config.API_KEY}}'],
+            args: ['-y', 'acme-mcp', 'API_KEY={{config.API_KEY}}', '--api-key', '{{API_KEY}}'],
             command: 'npx',
             type: 'stdio' as const,
           },
           installationDetails: {
-            env: {
-              GITHUB_TOKEN: '${GITHUB_TOKEN}',
-              OPENAI_API_KEY: '{{OPENAI_API_KEY}}',
-            },
+            env: [
+              { name: 'GITHUB_TOKEN', value: '${GITHUB_TOKEN}' },
+              { name: 'OPENAI_API_KEY', value: '{{OPENAI_API_KEY}}' },
+              { name: 'SUPABASE_SERVICE_ROLE_KEY', value: '{{SUPABASE_SERVICE_ROLE_KEY}}' },
+            ],
             headers: {
               'Authorization': 'Bearer {{config.API_KEY}}',
               'X-API-Key': '<your-api-key>',
+              'X-Auth': '<your-auth-token>',
             },
           },
           installationMethod: 'npm',

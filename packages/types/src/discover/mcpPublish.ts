@@ -74,21 +74,36 @@ const MAX_CONFIG_SCHEMA_DEPTH = 20;
 const MAX_DEPLOYMENT_OPTIONS = 10;
 
 const NON_SECRET_KEY_REGEX =
-  /^(?:continuationtoken|cursortoken|nextpagetoken|nexttoken|pagetoken|prevtoken|resumetoken|synctoken|publickey|pubkey|primarykey|foreignkey|cachekey|sortkey|partitionkey|idempotencykey|maxtokens|mintokens|totaltokens)$/;
+  /^(?:continuationtoken|cursortoken|nextpagetoken|nexttoken|pagetoken|prevtoken|resumetoken|synctoken|publickey|pubkey|primarykey|foreignkey|cachekey|sortkey|partitionkey|idempotencykey|routingkey|shardkey|uniquekey|hotkey|shortcutkey|objectkey|rowkey|rangekey|hashkey|mapkey|groupkey|joinkey|localekey|translationkey|i18nkey|labelkey|iconkey|themekey|tabkey|nodekey|itemkey|fieldkey|columnkey|recordkey|projectkey|issuekey|boardkey|spacekey|sitekey|querykey|statekey|eventkey|messagekey|metrickey|featurekey|flagkey|contextkey|maxtokens|mintokens|totaltokens|oauth)$/;
+
+const NON_SECRET_AUTH_FLAG_REGEX =
+  /^(?:enable|use|require|requires|need|needs|allow|disable|skip|no|has|is|supports|with|without|force|check|verify)auth$/;
 
 const SECRET_KEY_SUFFIX_REGEX =
-  /(?:secret|password|passwd|privatekey|apikey|signingkey|encryptionkey|masterkey|accesskey|authkey|sessionkey|servicekey|mastertoken|authorization|bearer|credentials?|cookie|token|pat)$/;
+  /(?:secret|password|passwd|pwd|passphrase|key|authorization|bearer|credentials?|cookie|token|pat)$/;
+
+const SECRET_AUTH_HEADER_REGEX =
+  /(?:^|x|api|proxy|client|user|app|basic|digest|bearer|service|server|webhook|gateway|custom)auth$/;
 
 const KNOWN_SECRET_LITERAL_REGEX =
-  /^(?:sk-[\da-z_-]{16,}|gh[oprsu]_[\da-z]{20,}|github_pat_[\da-z_]{20,}|xox[abprs]-[\da-z-]{10,}|akia[\da-z]{16}|aiza[\da-z_-]{20,}|glpat-[\da-z_-]{16,})$/i;
+  /^(?:sk-[\da-z_-]{16,}|sk_(?:live|test)_\w{12,}|rk_(?:live|test)_\w{12,}|gh[oprsu]_[\da-z]{20,}|github_pat_\w{20,}|xox[abprs]-[\da-z-]{10,}|akia[\da-z]{16}|aiza[\da-z_-]{20,}|glpat-[\da-z_-]{16,}|sb_secret_[\da-z_-]{12,}|sbp_[\da-z]{20,}|npm_[\da-z]{20,}|pypi-[\da-z_-]{20,}|hf_[\da-z]{20,}|eyj[\da-z_-]{10,}\.eyj[\da-z_-]{10,}\.[\da-z_-]{10,})$/i;
 
 const SAFE_TEMPLATE_REGEX =
-  /^(?:(?:bearer|token|basic|apikey)\s+)?(?:\{\{\s*[a-z_][\w.-]*\s*}}|\$\{\s*[a-z_][\w.-]*\s*}|\$[A-Z_][\dA-Z_]*|<[a-z_][\w\s-]*>|your_[A-Z_]*(?:key|token|secret|password|passwd|credential)[A-Z_]*|replace[-_]?me|change[-_]?me|placeholder|xxx+|\*{3,})$/i;
+  /^(?:(?:bearer|token|basic|apikey)\s+)?(?:\{\{\s*[a-z_][\w.-]*\s*}}|\$\{\s*[a-z_][\w.-]*\s*}|\$[a-z_]\w*|<[a-z_][\w\s.-]*>|your[_-][a-z_-]*(?:key|token|secret|password|passwd|credential|auth)[a-z_-]*|replace[_-]?me|change[_-]?me|placeholder|x{3,}|\*{3,})$/i;
+
+const unwrapAuthScheme = (value: string): string =>
+  value.trim().replace(/^(?:bearer|token|basic|apikey)\s+/i, '');
 
 export const isSecretKeyName = (name: string): boolean => {
   const normalized = name.toLowerCase().replaceAll(/[._-]/g, '');
-  if (!normalized || NON_SECRET_KEY_REGEX.test(normalized)) return false;
-  return SECRET_KEY_SUFFIX_REGEX.test(normalized);
+  if (
+    !normalized ||
+    NON_SECRET_KEY_REGEX.test(normalized) ||
+    NON_SECRET_AUTH_FLAG_REGEX.test(normalized)
+  ) {
+    return false;
+  }
+  return SECRET_KEY_SUFFIX_REGEX.test(normalized) || SECRET_AUTH_HEADER_REGEX.test(normalized);
 };
 
 export const isSafeTemplateValue = (value: unknown): boolean => {
@@ -96,9 +111,16 @@ export const isSafeTemplateValue = (value: unknown): boolean => {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
   if (!trimmed) return true;
-  const unwrapped = trimmed.replace(/^(?:bearer|token|basic|apikey)\s+/i, '');
-  if (KNOWN_SECRET_LITERAL_REGEX.test(unwrapped)) return false;
+  if (KNOWN_SECRET_LITERAL_REGEX.test(unwrapAuthScheme(trimmed))) return false;
   return SAFE_TEMPLATE_REGEX.test(trimmed);
+};
+
+const isKnownSecretLiteral = (value: string): boolean => {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (KNOWN_SECRET_LITERAL_REGEX.test(unwrapAuthScheme(trimmed))) return true;
+  if (/^bearer\s+\S+/i.test(trimmed) && !isSafeTemplateValue(trimmed)) return true;
+  return false;
 };
 
 const containsSecretInConfigSchema = (
@@ -128,7 +150,7 @@ const containsSecretInConfigSchema = (
   } else {
     for (const field of ['default', 'const'] as const) {
       const val = record[field];
-      if (typeof val === 'string' && KNOWN_SECRET_LITERAL_REGEX.test(val.trim())) {
+      if (typeof val === 'string' && (isKnownSecretLiteral(val) || hasUrlCredentials(val.trim()))) {
         return 'secret';
       }
     }
@@ -194,110 +216,189 @@ const configSchemaInput = z
   .nullable()
   .optional();
 
-const findSecretInDetails = (
-  node: unknown,
-  depth: number,
-  path: string[],
-): { key: string; path: string[]; reason: 'depth' | 'literal' } | null => {
-  if (depth > MAX_CONFIG_SCHEMA_DEPTH) return { key: path.at(-1) ?? '', path, reason: 'depth' };
-  if (!node || typeof node !== 'object') return null;
+const isSecretEnvPair = (raw: string): boolean => {
+  const eqIndex = raw.indexOf('=');
+  if (eqIndex <= 0) return false;
+  const key = raw.slice(0, eqIndex).trim();
+  const val = raw.slice(eqIndex + 1);
+  if (isKnownSecretLiteral(val) || hasUrlCredentials(val.trim())) return true;
+  return isSecretKeyName(key) && !isSafeTemplateValue(val);
+};
 
-  if (Array.isArray(node)) {
-    for (const [index, item] of node.entries()) {
-      const itemPath = [...path, String(index)];
-      if (typeof item === 'string') {
-        const trimmed = item.trim();
-        const unwrapped = trimmed.replace(/^(?:bearer|token|basic|apikey)\s+/i, '');
-        if (KNOWN_SECRET_LITERAL_REGEX.test(unwrapped) || hasUrlCredentials(trimmed)) {
-          return { key: String(index), path: itemPath, reason: 'literal' };
-        }
-      } else {
-        const found = findSecretInDetails(item, depth + 1, itemPath);
-        if (found) return found;
-      }
-    }
-    return null;
-  }
+const isSecretHeaderPair = (raw: string): boolean => {
+  const colonIndex = raw.indexOf(':');
+  if (colonIndex <= 0) return false;
+  const key = raw.slice(0, colonIndex).trim();
+  const val = raw.slice(colonIndex + 1).trim();
+  if (isKnownSecretLiteral(val) || hasUrlCredentials(val)) return true;
+  return isSecretKeyName(key) && !isSafeTemplateValue(val);
+};
 
-  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
-    const nextPath = [...path, key];
-    if (typeof value === 'string') {
-      const trimmed = value.trim();
-      const unwrapped = trimmed.replace(/^(?:bearer|token|basic|apikey)\s+/i, '');
-      if (KNOWN_SECRET_LITERAL_REGEX.test(unwrapped) || hasUrlCredentials(trimmed)) {
-        return { key, path: nextPath, reason: 'literal' };
-      }
-      if (isSecretKeyName(key) && !isSafeTemplateValue(value)) {
-        return { key, path: nextPath, reason: 'literal' };
-      }
-      continue;
-    }
-    if (value !== null && typeof value === 'object') {
-      const found = findSecretInDetails(value, depth + 1, nextPath);
-      if (found) return found;
-      continue;
-    }
-    if (isSecretKeyName(key) && !isSafeTemplateValue(value)) {
-      return { key, path: nextPath, reason: 'literal' };
-    }
-  }
-
-  return null;
+const isSecretUserPass = (raw: string): boolean => {
+  const colonIndex = raw.indexOf(':');
+  if (colonIndex <= 0) return false;
+  const pass = raw.slice(colonIndex + 1);
+  return pass.length > 0 && !isSafeTemplateValue(pass);
 };
 
 const findSecretArgIndex = (args?: string[]): number => {
   if (!args) return -1;
-  for (const [index, arg] of args.entries()) {
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    const trimmed = arg.trim();
     const eqIndex = arg.indexOf('=');
     if (eqIndex > 0) {
       const rawKey = arg.slice(0, eqIndex).replace(/^-+/, '');
       const rawVal = arg.slice(eqIndex + 1);
-      if (isSecretKeyName(rawKey) && !isSafeTemplateValue(rawVal)) {
+      const lowerKey = rawKey.toLowerCase();
+      if (lowerKey === 'header' || rawKey === 'H') {
+        if (isSecretHeaderPair(rawVal)) return index;
+      } else if (lowerKey === 'env' || rawKey === 'e') {
+        if (isSecretEnvPair(rawVal)) return index;
+      } else if (lowerKey === 'user' || rawKey === 'u') {
+        if (isSecretUserPass(rawVal)) return index;
+      } else if (
+        (isSecretKeyName(rawKey) && !isSafeTemplateValue(rawVal)) ||
+        isKnownSecretLiteral(rawVal) ||
+        hasUrlCredentials(rawVal.trim())
+      ) {
         return index;
       }
+    } else if (arg.startsWith('-') && index + 1 < args.length) {
+      const next = args[index + 1];
+      const flag = arg.replace(/^-+/, '');
+      if (arg === '-H' || arg === '--header') {
+        if (isSecretHeaderPair(next)) return index + 1;
+      } else if (arg === '-e' || arg === '--env') {
+        if (isSecretEnvPair(next)) return index + 1;
+      } else if (arg === '-u' || arg === '--user') {
+        if (isSecretUserPass(next)) return index + 1;
+      } else if (
+        flag.length > 0 &&
+        isSecretKeyName(flag) &&
+        (isKnownSecretLiteral(next) ||
+          (!/^--[a-z]/i.test(next.trim()) && !isSafeTemplateValue(next)))
+      ) {
+        return index + 1;
+      }
     }
-    const unwrapped = arg.trim().replace(/^(?:bearer|token|basic|apikey)\s+/i, '');
-    if (KNOWN_SECRET_LITERAL_REGEX.test(unwrapped) || hasUrlCredentials(arg.trim())) {
+
+    if (isKnownSecretLiteral(trimmed) || hasUrlCredentials(trimmed)) {
       return index;
     }
   }
   return -1;
 };
 
+const hasSecretInCommandString = (command: string): boolean => {
+  const matches = command.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g);
+  if (!matches) return false;
+  const tokens = matches.map((token) =>
+    token.replace(/^(['"])(.*)\1$/, '$2').replace(/^([^=]+)=(['"])(.*)\2$/, '$1=$3'),
+  );
+  return findSecretArgIndex(tokens) !== -1;
+};
+
+const isUnsafeEnvOrHeaderValue = (
+  name: string,
+  value: unknown,
+  isSecretFlag?: boolean,
+): boolean => {
+  if (typeof value !== 'string') return true;
+  if (isKnownSecretLiteral(value) || hasUrlCredentials(value.trim())) return true;
+  if ((isSecretFlag === true || isSecretKeyName(name)) && !isSafeTemplateValue(value)) return true;
+  return false;
+};
+
+const nameValueEntrySchema = z
+  .strictObject({
+    description: z.string().max(500).optional(),
+    isSecret: z.boolean().optional(),
+    name: z.string().trim().min(1).max(200),
+    required: z.boolean().optional(),
+    value: z.string().max(1000).optional(),
+  })
+  .superRefine((entry, ctx) => {
+    if (
+      entry.value !== undefined &&
+      isUnsafeEnvOrHeaderValue(entry.name, entry.value, entry.isSecret)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `Replace literal secret value for "${entry.name}" with a placeholder template (for example {{${entry.name.toUpperCase()}}}).`,
+        path: ['value'],
+      });
+    }
+    if (entry.description !== undefined && hasSecretInCommandString(entry.description)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Remove literal secret values from description (use a placeholder template).',
+        path: ['description'],
+      });
+    }
+  });
+
+const envOrHeadersRecordSchema = z
+  .record(z.string().max(200), z.string().max(1000))
+  .refine((record) => Object.keys(record).length <= 50, 'At most 50 entries are allowed')
+  .superRefine((record, ctx) => {
+    for (const [key, value] of Object.entries(record)) {
+      if (isUnsafeEnvOrHeaderValue(key, value)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Replace literal secret value at "${key}" with a placeholder template (for example {{${key.toUpperCase()}}}).`,
+          path: [key],
+        });
+      }
+    }
+  });
+
+const envOrHeadersSchema = z
+  .union([envOrHeadersRecordSchema, z.array(nameValueEntrySchema).max(50)])
+  .optional();
+
+const safePlainDetailString = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine(
+      (value) => !isKnownSecretLiteral(value) && !hasUrlCredentials(value.trim()),
+      'Remove literal secret values or URL credentials.',
+    )
+    .optional();
+
+const safeCommandString = z
+  .string()
+  .max(1000)
+  .refine(
+    (value) => !hasSecretInCommandString(value),
+    'Replace literal secret values with a placeholder template (for example {{API_KEY}}).',
+  );
+
 const installationDetailsInput = z
-  .record(z.string(), z.unknown())
+  .strictObject({
+    buildCommand: safeCommandString.optional(),
+    buildContext: safePlainDetailString(500),
+    buildRequired: z.boolean().optional(),
+    env: envOrHeadersSchema,
+    fileName: safePlainDetailString(255),
+    gitRepo: publicMcpEndpointSchema.optional(),
+    headers: envOrHeadersSchema,
+    imageName: safePlainDetailString(255),
+    oauth: publicOAuthConfigSchema.nullable().optional(),
+    packageName: safePlainDetailString(255),
+    remotePackage: safePlainDetailString(255),
+    repositoryUrlToClone: publicMcpEndpointSchema.optional(),
+    requirementsFile: safePlainDetailString(255),
+    runCommandExample: safeCommandString.optional(),
+    setupSteps: z.array(safeCommandString).max(30).optional(),
+    url: publicMcpEndpointSchema.optional(),
+  })
   .superRefine((details, ctx) => {
     if (JSON.stringify(details).length > MAX_CONFIG_SCHEMA_BYTES) {
       ctx.addIssue({
         code: 'custom',
         message: `installationDetails must be at most ${MAX_CONFIG_SCHEMA_BYTES} bytes`,
-      });
-      return;
-    }
-    if (details.oauth !== undefined && details.oauth !== null) {
-      const parsed = publicOAuthConfigSchema.safeParse(details.oauth);
-      if (!parsed.success) {
-        for (const issue of parsed.error.issues) {
-          ctx.addIssue({
-            code: 'custom',
-            message: issue.message,
-            path: ['oauth', ...issue.path],
-          });
-        }
-      }
-    }
-    const secret = findSecretInDetails(details, 0, []);
-    if (secret?.reason === 'depth') {
-      ctx.addIssue({
-        code: 'custom',
-        message: `installationDetails exceeds maximum nesting depth of ${MAX_CONFIG_SCHEMA_DEPTH}`,
-        path: secret.path,
-      });
-    } else if (secret) {
-      ctx.addIssue({
-        code: 'custom',
-        message: `Replace literal secret value at "${secret.key}" with a placeholder template (for example {{${secret.key.toUpperCase()}}}).`,
-        path: secret.path,
       });
     }
   })
