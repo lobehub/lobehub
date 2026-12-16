@@ -76,6 +76,42 @@ describe('agentLoopObservation', () => {
     expect(line.untimedMs).toBeGreaterThanOrEqual(0);
   });
 
+  it('carries I/O that completes after its step was logged into the next step', async () => {
+    const first = createStepObservation('op_late', 0);
+    let finishUpload!: () => void;
+    const upload = new Promise<void>((resolve) => {
+      finishUpload = resolve;
+    });
+    let background!: Promise<unknown>;
+    await first.timer.time('appendTrace', () => {
+      // Started by the phase, finished after the step: an inline step's trace upload.
+      background = timeIo(
+        's3',
+        async () => {
+          await upload;
+          timeCpu('trace.encode', () => undefined);
+          return new Uint8Array(64);
+        },
+        (bytes) => bytes.byteLength,
+      );
+    });
+    first.finish();
+    finishUpload();
+    await background;
+
+    const second = createStepObservation('op_late', 1);
+    second.finish();
+    const [firstLine, secondLine] = loggedLines(info);
+
+    expect(firstLine.io).toBeUndefined();
+    expect(secondLine.ioByPhase).toEqual({ 'late.appendTrace': { s3: [1, expect.any(Number)] } });
+    expect(secondLine.io.s3.bytes).toBe(64);
+    expect(secondLine.cpuMs).toHaveProperty('late.trace.encode');
+    // Handed over once.
+    createStepObservation('op_late', 2).finish();
+    expect(loggedLines(info)[2].io).toBeUndefined();
+  });
+
   it('lists running phases, and ended ones that overlap a stall', async () => {
     const registry = getAgentLoopObservation();
     const step = createStepObservation('op_active', 7);

@@ -57,6 +57,33 @@ const emptyTotals = (): IoTotals => ({ bytes: 0, ms: 0, n: 0 });
 
 const round = (ms: number) => Math.round(ms);
 
+/**
+ * Measurements that complete after their step was logged, such as a trace upload an inline step
+ * left running in the background. They wait here, per operation, for the operation's next step in
+ * this process, which reports them as `late.<phase>` / `late.<name>`. Bounded: the oldest
+ * operations are dropped first (a run that ends or leaves the process flushes before its last step
+ * finishes, so little ever waits here for long).
+ */
+type LateMeasurement =
+  | { bytes: number; kind: 'io'; ms: number; phase: string; resource: IoResource }
+  | { kind: 'cpu'; ms: number; name: string };
+const LATE_KEY = Symbol.for('lobehub.agentLoopObservation.late');
+const LATE_OPERATION_LIMIT = 500;
+const LATE_PER_OPERATION_LIMIT = 100;
+const lateMeasurements = (): Map<string, LateMeasurement[]> =>
+  ((globalThis as Record<symbol, any>)[LATE_KEY] ??= new Map<string, LateMeasurement[]>());
+
+const holdLate = (operationId: string, measurement: LateMeasurement) => {
+  const late = lateMeasurements();
+  let pending = late.get(operationId);
+  if (!pending) {
+    if (late.size >= LATE_OPERATION_LIMIT) late.delete(late.keys().next().value!);
+    pending = [];
+    late.set(operationId, pending);
+  }
+  if (pending.length < LATE_PER_OPERATION_LIMIT) pending.push(measurement);
+};
+
 export class StepObservation implements StepSink {
   readonly cpu: Record<string, { ms: number; n: number }> = Object.create(null);
   exit: StepExit = 'executed';
@@ -81,6 +108,24 @@ export class StepObservation implements StepSink {
       ...base,
       time: (name, fn) => base.time(name, () => runInPhase(this, name, fn)),
     };
+
+    const late = lateMeasurements();
+    const pending = late.get(operationId);
+    if (pending) {
+      late.delete(operationId);
+      for (const measurement of pending) {
+        if (measurement.kind === 'io') {
+          this.addIo(
+            `late.${measurement.phase}`,
+            measurement.resource,
+            measurement.ms,
+            measurement.bytes,
+          );
+        } else {
+          this.addCpu(`late.${measurement.name}`, measurement.ms);
+        }
+      }
+    }
   }
 
   /** Whether {@link finish} already ran. */
@@ -89,12 +134,20 @@ export class StepObservation implements StepSink {
   }
 
   addCpu(name: string, ms: number) {
+    if (this.finished) {
+      holdLate(this.operationId, { kind: 'cpu', ms, name });
+      return;
+    }
     const entry = (this.cpu[name] ??= { ms: 0, n: 0 });
     entry.ms += ms;
     entry.n += 1;
   }
 
   addIo(phase: string, resource: IoResource, ms: number, bytes: number) {
+    if (this.finished) {
+      holdLate(this.operationId, { bytes, kind: 'io', ms, phase, resource });
+      return;
+    }
     const byResource = (this.io[phase] ??= {});
     const totals = (byResource[resource] ??= emptyTotals());
     totals.n += 1;
