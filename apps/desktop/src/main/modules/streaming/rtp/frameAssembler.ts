@@ -1,6 +1,7 @@
 import { depacketizeH264 } from './h264';
 import { depacketizeH265 } from './h265';
 import type { RtpPacket } from './rtp';
+import { Unwrapper } from './sequence';
 
 export type RtpVideoCodec = 'h264' | 'h265';
 
@@ -55,7 +56,7 @@ export class FrameAssembler {
   private readonly codec: (typeof CODECS)[RtpVideoCodec];
   private readonly maxPendingFrames: number;
   private readonly pending = new Map<number, PendingFrame>();
-  private highestSeq?: number;
+  private readonly sequences = new Unwrapper(16);
   private lastMarkerSeq?: number;
 
   constructor(codec: RtpVideoCodec, options: { maxPendingFrames?: number } = {}) {
@@ -68,7 +69,7 @@ export class FrameAssembler {
   }
 
   push(packet: RtpPacket, nowMs: number): AccessUnit[] {
-    const seq = this.unwrap(packet.sequence);
+    const seq = this.sequences.unwrap(packet.sequence);
     if (this.lastMarkerSeq !== undefined && seq <= this.lastMarkerSeq) return [];
 
     let frame = this.pending.get(packet.timestamp);
@@ -159,17 +160,5 @@ export class FrameAssembler {
     for (const frame of this.pending.values())
       if (!oldest || frame.minSeq < oldest.minSeq) oldest = frame;
     return oldest;
-  }
-
-  /** Extends a 16-bit sequence number across wraps, relative to the highest seen so far. */
-  private unwrap(sequence: number) {
-    if (this.highestSeq === undefined) {
-      this.highestSeq = sequence;
-      return sequence;
-    }
-    const delta = ((sequence - (this.highestSeq & 0xffff) + 0x8000) & 0xffff) - 0x8000;
-    const extended = this.highestSeq + delta;
-    this.highestSeq = Math.max(this.highestSeq, extended);
-    return extended;
   }
 }

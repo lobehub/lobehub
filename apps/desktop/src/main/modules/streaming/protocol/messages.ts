@@ -34,6 +34,9 @@ const controlSchema = z.discriminatedUnion('type', [
   z.object({ source: streamSourceSchema, type: z.literal('select') }),
   z.object({ enabled: z.boolean(), type: z.literal('audio') }),
   z.object({ type: z.literal('bye') }),
+  // either direction: round-trip probe for the latency panel's `net` segment, echoed verbatim
+  z.object({ t: z.number(), type: z.literal('ping') }),
+  z.object({ t: z.number(), type: z.literal('pong') }),
   // publisher → viewer
   z.object({
     display: z.object({ available: z.boolean(), reason: z.string().optional() }),

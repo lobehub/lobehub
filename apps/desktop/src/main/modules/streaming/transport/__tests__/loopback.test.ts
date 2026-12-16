@@ -1,0 +1,155 @@
+import { randomBytes } from 'node:crypto';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { ControlMessage, InputMessage, StatsReport } from '../../protocol/messages';
+import { PublisherSession } from '../publisherSession';
+import { createLoopbackSignaling } from '../signaling';
+import { type ReceivedAccessUnit, ViewerSession } from '../viewerSession';
+
+const nal = (type: number, length: number) =>
+  Buffer.concat([Buffer.of(0x60 | type), randomBytes(length)]);
+const avcc = (...nals: Buffer[]) =>
+  Buffer.concat(
+    nals.flatMap((unit) => {
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(unit.length);
+      return [length, unit];
+    }),
+  );
+
+// These tests run two real libdatachannel peers over localhost UDP: ICE, DTLS and SCTP progress on
+// their own threads, so the only way to observe them is to poll the condition against the real clock.
+const waitUntil = async (condition: () => boolean, ms = 5000) => {
+  const started = Date.now();
+  while (!condition()) {
+    if (Date.now() - started > ms) throw new Error('timed out');
+    const { promise, resolve } = Promise.withResolvers<void>();
+    setTimeout(resolve, 10);
+    await promise;
+  }
+};
+
+describe('PublisherSession ↔ ViewerSession over loopback', () => {
+  const sessions: Array<{ close: () => void }> = [];
+  afterEach(() => {
+    for (const session of sessions.splice(0)) session.close();
+  });
+
+  const connect = async () => {
+    const [publisherSignaling, viewerSignaling] = createLoopbackSignaling();
+    const received: ReceivedAccessUnit[] = [];
+    const publisherControl: ControlMessage[] = [];
+    const inputs: InputMessage[] = [];
+    const reports: StatsReport[] = [];
+    let keyframeRequests = 0;
+    const publisher = new PublisherSession({
+      iceServers: [],
+      onControl: (message) => publisherControl.push(message),
+      onInput: (message) => inputs.push(message),
+      onKeyframeRequest: () => keyframeRequests++,
+      onStats: (report) => reports.push(report),
+      signaling: publisherSignaling,
+    });
+    const viewer = new ViewerSession({
+      iceServers: [],
+      onAccessUnit: (unit) => received.push(unit),
+      onControl: () => {},
+      signaling: viewerSignaling,
+    });
+    sessions.push(publisher, viewer);
+    await waitUntil(() => publisher.videoOpen && publisher.controlOpen && viewer.controlOpen);
+    return {
+      inputs,
+      keyframeRequests: () => keyframeRequests,
+      publisher,
+      publisherControl,
+      received,
+      reports,
+      viewer,
+    };
+  };
+
+  it('carries access units byte for byte, parameter sets first on the keyframe', async () => {
+    const { publisher, received } = await connect();
+    const sps = nal(7, 12);
+    const pps = nal(8, 4);
+    const sent: Buffer[][] = [];
+    for (let index = 0; index < 30; index++) {
+      const nals = index === 0 ? [nal(5, 40_000)] : [nal(1, 1500 + index * 100)];
+      sent.push(index === 0 ? [sps, pps, ...nals] : nals);
+      expect(
+        publisher.sendVideo({
+          captureUs: 1_000_000 + index * 16_667,
+          data: avcc(...nals),
+          paramSets: index === 0 ? [sps, pps] : undefined,
+        }),
+      ).toBe(true);
+    }
+    await waitUntil(() => received.length === 30);
+    expect(received.map((unit) => unit.key)).toEqual([
+      true,
+      ...Array.from({ length: 29 }, () => false),
+    ]);
+    expect(received[0].paramSets?.map((set) => Buffer.from(set))).toEqual([sps, pps]);
+    received.forEach((unit, index) => {
+      expect(unit.codec).toBe('h264');
+      expect(unit.nalUnits.map((value) => Buffer.from(value))).toEqual(sent[index]);
+    });
+    // RTP timestamps follow capture time on the 90 kHz clock.
+    expect(received[1].timestamp - received[0].timestamp).toBe(1500);
+  });
+
+  it('switches to H.265 without renegotiating', async () => {
+    const { publisher, received } = await connect();
+    publisher.useCodec('h265');
+    const hevcNal = (type: number, length: number) =>
+      Buffer.concat([Buffer.of(type << 1, 1), randomBytes(length)]);
+    const idr = hevcNal(19, 5000);
+    publisher.sendVideo({
+      captureUs: 1,
+      data: avcc(idr),
+      paramSets: [hevcNal(32, 8), hevcNal(33, 8), hevcNal(34, 4)],
+    });
+    await waitUntil(() => received.length === 1);
+    expect(received[0]).toMatchObject({ codec: 'h265', key: true });
+    expect(Buffer.from(received[0].nalUnits.at(-1)!)).toEqual(idr);
+  });
+
+  it('turns a viewer keyframe request into a publisher callback', async () => {
+    const { keyframeRequests, viewer } = await connect();
+    viewer.requestKeyframe();
+    await waitUntil(() => keyframeRequests() > 0);
+  });
+
+  it('stamps input with rising sequence numbers and keeps the reliable channel in order', async () => {
+    const { inputs, viewer } = await connect();
+    viewer.sendInput({ phase: 'down', points: [{ x: 0.1, y: 0.1 }], t: 'touch' });
+    viewer.sendInput({ phase: 'move', points: [{ x: 0.2, y: 0.2 }], t: 'touch' });
+    viewer.sendInput({ phase: 'up', points: [{ x: 0.2, y: 0.2 }], t: 'touch' });
+    viewer.sendInput({ code: 'KeyA', phase: 'down', t: 'key' });
+    await waitUntil(() => inputs.some((input) => input.t === 'key'));
+    // The move rides the lossy channel and may land anywhere (or nowhere); the reliable events keep
+    // their order. Dropping stale moves is PointerOrder's job, covered by its own tests.
+    const reliable = inputs.filter(
+      (input) => input.t === 'key' || (input.t === 'touch' && input.phase !== 'move'),
+    );
+    expect(reliable.map((input) => input.s)).toEqual([1, 3, 4]);
+    expect(reliable.map((input) => input.t)).toEqual(['touch', 'touch', 'key']);
+  });
+
+  it('sends receiver reports, answers pings and forwards control messages', async () => {
+    const { publisherControl, reports, viewer } = await connect();
+    viewer.sendControl({
+      decoders: { h264: true, hevc: true },
+      protocol: 1,
+      type: 'hello',
+      viewerName: 'test',
+    });
+    await waitUntil(() => reports.length > 0 && publisherControl.length > 0);
+    expect(publisherControl[0]).toMatchObject({ type: 'hello' });
+    expect(reports[0].t).toBe('rx');
+    await waitUntil(() => viewer.rttMs !== 50, 3000);
+    expect(viewer.rttMs).toBeLessThan(50);
+  });
+});

@@ -1,0 +1,173 @@
+import nodeDataChannel, {
+  type DataChannel,
+  type RtpPacketizationConfig,
+  type Track,
+} from 'node-datachannel';
+
+import { PointerOrder } from '../input/pointerOrder';
+import {
+  type ControlMessage,
+  type InputMessage,
+  parseControlMessage,
+  parseInputMessage,
+  parseStatsReport,
+  type StatsReport,
+} from '../protocol/messages';
+import { parseFeedback } from '../rtp/rtcp';
+import type { IceServerInput } from './iceServers';
+import {
+  type ChannelName,
+  CHANNELS,
+  createPeer,
+  PAYLOAD_TYPES,
+  RTP_MAX_FRAGMENT,
+  VIDEO_MID,
+  VIDEO_SSRCS,
+} from './peer';
+import type { SignalingChannel } from './signaling';
+
+export type StreamCodec = 'h264' | 'h265';
+
+export interface EncodedFrameInput {
+  captureUs: number;
+  /** AVCC access unit (4-byte big-endian length before each NAL unit). */
+  data: Buffer;
+  /** Raw parameter sets to send in-band before a keyframe. */
+  paramSets?: Buffer[];
+}
+
+export interface PublisherSessionOptions {
+  iceServers: IceServerInput[];
+  onControl: (message: ControlMessage) => void;
+  onInput: (message: InputMessage) => void;
+  onKeyframeRequest: () => void;
+  onStateChange?: (state: string) => void;
+  onStats: (report: StatsReport) => void;
+  signaling: SignalingChannel;
+}
+
+const CNAME = 'lobe-stream';
+// Spreads a large IDR over a few milliseconds instead of one burst a congested hop would drop.
+const PACING_BITS_PER_SECOND = 60_000_000;
+const PACING_INTERVAL_MS = 2;
+const NACK_HISTORY_PACKETS = 1024;
+
+/**
+ * The sending end of a stream: offers one video m-line carrying H.264 and H.265 (switched without
+ * renegotiation) and the DataChannels, packetizes encoded frames, answers NACKs from its history and
+ * surfaces keyframe requests, receiver reports, control and ordered input.
+ */
+export class PublisherSession {
+  private readonly peer;
+  private readonly track: Track;
+  private readonly channels = {} as Record<ChannelName, DataChannel>;
+  private readonly pointerOrder = new PointerOrder();
+  private rtpConfig!: RtpPacketizationConfig;
+  private closed = false;
+
+  constructor(private readonly options: PublisherSessionOptions) {
+    this.peer = createPeer('lobe-stream-publisher', options.iceServers, options.signaling);
+    const { pc } = this.peer;
+    pc.onStateChange((state) => options.onStateChange?.(state));
+
+    // SendRecv so the viewer's track may send RTCP NACKs (a recvonly track refuses to send).
+    const video = new nodeDataChannel.Video(VIDEO_MID, 'SendRecv');
+    video.addH264Codec(PAYLOAD_TYPES.h264);
+    video.addH265Codec(PAYLOAD_TYPES.h265);
+    video.addSSRC(VIDEO_SSRCS.h264, CNAME);
+    video.addSSRC(VIDEO_SSRCS.h265, CNAME);
+    this.track = pc.addTrack(video);
+    this.track.onMessage((message) => {
+      if (parseFeedback(message).keyframe) options.onKeyframeRequest();
+    });
+    this.useCodec('h264');
+
+    for (const name of Object.keys(CHANNELS) as ChannelName[]) {
+      this.channels[name] = pc.createDataChannel(CHANNELS[name].label, CHANNELS[name].init);
+    }
+    this.channels.control.onMessage((raw) => {
+      const message = typeof raw === 'string' ? parseControlMessage(raw) : undefined;
+      if (!message) return;
+      if (message.type === 'ping') this.sendControl({ t: message.t, type: 'pong' });
+      else options.onControl(message);
+    });
+    this.channels.input.onMessage((raw) => {
+      const message = typeof raw === 'string' ? parseInputMessage(raw) : undefined;
+      if (!message) return;
+      this.pointerOrder.applied(message.s);
+      options.onInput(message);
+    });
+    this.channels.pointer.onMessage((raw) => {
+      const message = typeof raw === 'string' ? parseInputMessage(raw) : undefined;
+      const isMove =
+        message?.t === 'mouse-move' || (message?.t === 'touch' && message.phase === 'move');
+      if (message && isMove && this.pointerOrder.acceptMove(message.s)) options.onInput(message);
+    });
+    this.channels.stats.onMessage((raw) => {
+      const report = typeof raw === 'string' ? parseStatsReport(raw) : undefined;
+      if (report) options.onStats(report);
+    });
+
+    pc.setLocalDescription();
+  }
+
+  get videoOpen() {
+    return this.track.isOpen();
+  }
+
+  get controlOpen() {
+    return this.channels.control.isOpen();
+  }
+
+  /** Switches the packetizer; the caller follows with a keyframe in the new codec. */
+  useCodec(codec: StreamCodec) {
+    const config = new nodeDataChannel.RtpPacketizationConfig(
+      VIDEO_SSRCS[codec],
+      CNAME,
+      PAYLOAD_TYPES[codec],
+      90_000,
+    );
+    const packetizer =
+      codec === 'h264'
+        ? new nodeDataChannel.H264RtpPacketizer('Length', config, RTP_MAX_FRAGMENT)
+        : new nodeDataChannel.H265RtpPacketizer('Length', config, RTP_MAX_FRAGMENT);
+    packetizer.addToChain(new nodeDataChannel.RtcpSrReporter(config));
+    packetizer.addToChain(new nodeDataChannel.RtcpNackResponder(NACK_HISTORY_PACKETS));
+    packetizer.addToChain(
+      new nodeDataChannel.PacingHandler(PACING_BITS_PER_SECOND, PACING_INTERVAL_MS),
+    );
+    this.track.setMediaHandler(packetizer);
+    this.rtpConfig = config;
+  }
+
+  /**
+   * Returns false when the frame was not handed over (track not open yet or session closed). The
+   * track's own result is not used: with pacing it reports false for every frame it queues.
+   */
+  sendVideo(frame: EncodedFrameInput): boolean {
+    if (this.closed || !this.track.isOpen()) return false;
+    this.rtpConfig.timestamp = Math.floor(frame.captureUs * 0.09) % 2 ** 32;
+    let payload = frame.data;
+    if (frame.paramSets?.length) {
+      const prefixed = frame.paramSets.flatMap((set) => {
+        const length = Buffer.alloc(4);
+        length.writeUInt32BE(set.length);
+        return [length, set];
+      });
+      payload = Buffer.concat([...prefixed, frame.data]);
+    }
+    this.track.sendMessageBinary(payload);
+    return true;
+  }
+
+  sendControl(message: ControlMessage) {
+    const channel = this.channels.control;
+    if (!this.closed && channel.isOpen()) channel.sendMessage(JSON.stringify(message));
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.peer.close();
+  }
+}
