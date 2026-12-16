@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#import "SimulatorHID.h"
 #import "SimulatorSource.h"
 #import "VideoEncoder.h"
 
@@ -35,6 +36,17 @@ Napi::Buffer<uint8_t> MoveToBuffer(Napi::Env env, std::vector<uint8_t> &&bytes) 
   auto *owned = new std::vector<uint8_t>(std::move(bytes));
   return Napi::Buffer<uint8_t>::New(env, owned->data(), owned->size(),
                                     [](Napi::Env, uint8_t *, std::vector<uint8_t> *data) { delete data; }, owned);
+}
+
+void EmitJson(Napi::ThreadSafeFunction &tsfn, NSDictionary *event) {
+  NSData *json = [NSJSONSerialization dataWithJSONObject:event options:0 error:nil];
+  if (!json) return;
+  auto *text = new std::string((const char *)json.bytes, json.length);
+  napi_status status = tsfn.NonBlockingCall(text, [](Napi::Env env, Napi::Function callback, std::string *data) {
+    std::unique_ptr<std::string> owned(data);
+    if (env && callback) callback.Call({Napi::String::New(env, *owned)});
+  });
+  if (status != napi_ok) delete text;
 }
 
 class SimulatorStream : public Napi::ObjectWrap<SimulatorStream> {
@@ -124,16 +136,7 @@ class SimulatorStream : public Napi::ObjectWrap<SimulatorStream> {
     }
   }
 
-  void DeliverEvent(NSDictionary *event) {
-    NSData *json = [NSJSONSerialization dataWithJSONObject:event options:0 error:nil];
-    if (!json) return;
-    auto *text = new std::string((const char *)json.bytes, json.length);
-    napi_status status = eventTsfn_.NonBlockingCall(text, [](Napi::Env env, Napi::Function callback, std::string *data) {
-      std::unique_ptr<std::string> owned(data);
-      if (env && callback) callback.Call({Napi::String::New(env, *owned)});
-    });
-    if (status != napi_ok) delete text;
-  }
+  void DeliverEvent(NSDictionary *event) { EmitJson(eventTsfn_, event); }
 
   void Shutdown() {
     if (closed_) return;
@@ -177,10 +180,100 @@ class SimulatorStream : public Napi::ObjectWrap<SimulatorStream> {
 
 Napi::FunctionReference SimulatorStream::constructor;
 
+KeyState ParseKeyState(const Napi::Value &value) {
+  return value.IsString() && value.As<Napi::String>().Utf8Value() == "up" ? KeyState::Up : KeyState::Down;
+}
+
+// new SimulatorInput(options, onEvent)
+class SimulatorInput : public Napi::ObjectWrap<SimulatorInput> {
+ public:
+  static void Init(Napi::Env env, Napi::Object exports) {
+    Napi::Function fn = DefineClass(env, "SimulatorInput",
+                                    {
+                                        InstanceMethod("touch", &SimulatorInput::Touch),
+                                        InstanceMethod("button", &SimulatorInput::Button),
+                                        InstanceMethod("key", &SimulatorInput::Key),
+                                        InstanceMethod("close", &SimulatorInput::Close),
+                                    });
+    exports.Set("SimulatorInput", fn);
+  }
+
+  SimulatorInput(const Napi::CallbackInfo &info) : Napi::ObjectWrap<SimulatorInput>(info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 2 || !info[0].IsObject() || !info[1].IsFunction()) {
+      Napi::TypeError::New(env, "SimulatorInput(options, onEvent)").ThrowAsJavaScriptException();
+      return;
+    }
+    Napi::Object options = info[0].As<Napi::Object>();
+    eventTsfn_ = Napi::ThreadSafeFunction::New(env, info[1].As<Napi::Function>(), "lobestream-hid-events", 0, 1);
+    std::string error;
+    hid_.reset(SimulatorHID::Open(GetString(options, "udid"),
+                                  GetString(options, "developerDir", "/Applications/Xcode.app/Contents/Developer"),
+                                  [this](NSDictionary *event) { EmitJson(eventTsfn_, event); }, &error));
+    if (!hid_) {
+      eventTsfn_.Release();
+      closed_ = true;
+      Napi::Error::New(env, error).ThrowAsJavaScriptException();
+    }
+  }
+
+  ~SimulatorInput() override { Shutdown(); }
+
+ private:
+  void Shutdown() {
+    if (closed_) return;
+    closed_ = true;
+    if (hid_) hid_->Close();
+    eventTsfn_.Release();
+  }
+
+  // touch(phase: 'down'|'move'|'up', points: {x, y}[])
+  Napi::Value Touch(const Napi::CallbackInfo &info) {
+    if (closed_ || info.Length() < 2 || !info[0].IsString() || !info[1].IsArray()) return info.Env().Undefined();
+    std::string phaseName = info[0].As<Napi::String>().Utf8Value();
+    TouchPhase phase = phaseName == "down" ? TouchPhase::Down : phaseName == "up" ? TouchPhase::Up : TouchPhase::Move;
+    Napi::Array array = info[1].As<Napi::Array>();
+    std::vector<TouchPoint> points;
+    for (uint32_t i = 0; i < array.Length() && i < 2; i++) {
+      Napi::Value item = array.Get(i);
+      if (!item.IsObject()) continue;
+      Napi::Object point = item.As<Napi::Object>();
+      points.push_back({GetNumber(point, "x", 0), GetNumber(point, "y", 0)});
+    }
+    hid_->Touch(phase, std::move(points));
+    return info.Env().Undefined();
+  }
+
+  // button(usagePage, usageCode, 'down'|'up')
+  Napi::Value Button(const Napi::CallbackInfo &info) {
+    if (closed_ || info.Length() < 3 || !info[0].IsNumber() || !info[1].IsNumber()) return info.Env().Undefined();
+    hid_->Button((uint16_t)info[0].As<Napi::Number>().Uint32Value(), (uint16_t)info[1].As<Napi::Number>().Uint32Value(),
+                 ParseKeyState(info[2]));
+    return info.Env().Undefined();
+  }
+
+  // key(usage, 'down'|'up')
+  Napi::Value Key(const Napi::CallbackInfo &info) {
+    if (closed_ || info.Length() < 2 || !info[0].IsNumber()) return info.Env().Undefined();
+    hid_->Key((uint16_t)info[0].As<Napi::Number>().Uint32Value(), ParseKeyState(info[1]));
+    return info.Env().Undefined();
+  }
+
+  Napi::Value Close(const Napi::CallbackInfo &info) {
+    Shutdown();
+    return info.Env().Undefined();
+  }
+
+  std::unique_ptr<SimulatorHID> hid_;
+  Napi::ThreadSafeFunction eventTsfn_;
+  bool closed_ = false;
+};
+
 }  // namespace
 
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
   SimulatorStream::Init(env, exports);
+  SimulatorInput::Init(env, exports);
   return exports;
 }
 

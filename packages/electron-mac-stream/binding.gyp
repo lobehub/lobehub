@@ -2,7 +2,7 @@
   "targets": [
     {
       "target_name": "lobehub_mac_stream",
-      "sources": ["native/addon.mm", "native/SimulatorSource.mm", "native/VideoEncoder.mm"],
+      "sources": ["native/addon.mm", "native/SimulatorHID.mm", "native/SimulatorSource.mm", "native/VideoEncoder.mm"],
       "include_dirs": ["<!@(node -p \"require('node-addon-api').include\")"],
       "dependencies": ["<!(node -p \"require('node-addon-api').gyp\")"],
       "defines": ["NAPI_DISABLE_CPP_EXCEPTIONS"],

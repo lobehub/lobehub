@@ -52,10 +52,9 @@ const base = `http://127.0.0.1:${server.address().port}`;
 let udid = args.udid;
 let tempUdid;
 if (args['boot-temp']) {
-  const runtimes = JSON.parse(simctl('list', 'runtimes', '-j')).runtimes.filter(
-    (runtime) => runtime.isAvailable && runtime.platform === 'iOS',
+  const runtime = JSON.parse(simctl('list', 'runtimes', '-j')).runtimes.findLast(
+    (item) => item.isAvailable && item.platform === 'iOS',
   );
-  const runtime = runtimes.at(-1);
   const deviceType = runtime.supportedDeviceTypes.findLast(
     (type) => type.productFamily === 'iPhone',
   );
