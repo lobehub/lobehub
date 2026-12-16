@@ -288,6 +288,7 @@ export function bindGatewayClientHandlers(
       const ack = await maintenance.run(() =>
         spawnHeteroAgentRun(
           {
+            agentEnv: request.agentEnv,
             agentId: request.agentId,
             agentType: request.agentType,
             assistantMessageId: request.assistantMessageId,
