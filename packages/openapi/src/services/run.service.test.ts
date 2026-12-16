@@ -232,7 +232,7 @@ describe('toRunStatus', () => {
     ['error', null, 'failed'],
     ['interrupted', null, 'cancelled'],
     ['abandoned', null, 'abandoned'],
-  ])('row %s + state %j → %s', (row, state, expected) => {
+  ] as const)('row %s + state %j → %s', (row, state, expected) => {
     expect(toRunStatus(row, state as any)).toBe(expected);
   });
 

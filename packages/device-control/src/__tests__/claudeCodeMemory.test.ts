@@ -15,7 +15,11 @@ let sandbox: string;
 let home: string;
 let managedSettingsDir: string;
 
-const memoryEnv = (env: NodeJS.ProcessEnv = {}) => ({ env, homedir: home, managedSettingsDir });
+const memoryEnv = (env: Record<string, string | undefined> = {}) => ({
+  env: env as unknown as NodeJS.ProcessEnv,
+  homedir: home,
+  managedSettingsDir,
+});
 
 const write = async (filePath: string, content: string) => {
   await mkdir(path.dirname(filePath), { recursive: true });

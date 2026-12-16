@@ -12,7 +12,10 @@ const kbDoc = {
 const setup = (
   documents: Record<
     string,
-    Partial<typeof kbDoc> & { knowledgeBaseId?: string | null; parentId?: string | null }
+    Omit<Partial<typeof kbDoc>, 'knowledgeBaseId'> & {
+      knowledgeBaseId?: string | null;
+      parentId?: string | null;
+    }
   > = {
     docs_a: kbDoc,
   },
@@ -21,7 +24,11 @@ const setup = (
   const documentService = {
     createDocument: vi.fn(),
     getDocumentById: vi.fn(async (id: string) => documents[id] as any),
-    updateDocument: vi.fn(async ({ id }: { id: string }) => ({ id })),
+    updateDocument: vi.fn(
+      async ({ id }: { content?: string; id: string; parentId?: string; title?: string }) => ({
+        id,
+      }),
+    ),
   };
   const knowledgeBaseService = {
     addFilesToKnowledgeBase: vi.fn(),

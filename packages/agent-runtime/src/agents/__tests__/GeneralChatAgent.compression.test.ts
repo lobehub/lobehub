@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AgentRuntime } from '../../core/runtime';
 import { callLlm } from '../../executors/callLlm';
 import type { AgentRuntimeHost, CompressionTransport } from '../../transport';
-import type { AgentInstructionCallLLM, AgentRuntimeContext, AgentState } from '../../types';
+import type { AgentInstructionCallLlm, AgentRuntimeContext, AgentState } from '../../types';
 import { GeneralChatAgent } from '../GeneralChatAgent';
 
 const createMockState = (overrides: Partial<AgentState> = {}): AgentState => ({
@@ -30,7 +30,7 @@ const createMockState = (overrides: Partial<AgentState> = {}): AgentState => ({
       totalWaitingTimeMs: 0,
     },
     llm: { apiCalls: 0, processingTimeMs: 0, tokens: { input: 0, output: 0, total: 0 } },
-    tools: { byName: {}, totalCalls: 0, totalTimeMs: 0 },
+    tools: { byTool: [], totalCalls: 0, totalTimeMs: 0 },
   },
   ...overrides,
 });
@@ -165,7 +165,7 @@ describe('Post-Context-Engine compression flow', () => {
     const callInstruction = (await agent.runner(
       createMockContext('tool_result', { parentMessageId: 'a1' }),
       state,
-    )) as AgentInstructionCallLLM;
+    )) as AgentInstructionCallLlm;
     expect(callInstruction.type).toBe('call_llm');
     expect(callInstruction.payload.compressionBudget).toEqual({
       keepRecentTokens: 8_000,
@@ -209,7 +209,7 @@ describe('Post-Context-Engine compression flow', () => {
         parentMessageId: 'a1',
       }),
       execResult.newState,
-    )) as AgentInstructionCallLLM;
+    )) as AgentInstructionCallLlm;
     expect(postCompressCall.type).toBe('call_llm');
     expect((postCompressCall.payload as any).assistantMessageId).toBe('asst-created-1');
     expect(postCompressCall.payload.compressionBudget).toBeUndefined();
@@ -229,7 +229,7 @@ describe('Post-Context-Engine compression flow', () => {
     const callInstruction = (await agent.runner(
       createMockContext('tool_result', { parentMessageId: 'u1' }),
       state,
-    )) as AgentInstructionCallLLM;
+    )) as AgentInstructionCallLlm;
     const compressInstruction = (await agent.runner(
       createMockContext('compression_required', {
         currentTokenCount: 20_000,
@@ -291,7 +291,7 @@ describe('Post-Context-Engine compression flow', () => {
     const callInstruction = (await agent.runner(
       createMockContext('tool_result', { parentMessageId: 'a1' }),
       state,
-    )) as AgentInstructionCallLLM;
+    )) as AgentInstructionCallLlm;
     const { host } = createMockHost(createAccounting(105_000, 20_000, 15_000));
     const execResult = await callLlm(host)(callInstruction, state);
     const compressInstruction = (await agent.runner(
@@ -338,7 +338,7 @@ describe('Post-Context-Engine compression flow', () => {
     const callInstruction = (await agent.runner(
       createMockContext('tool_result', { parentMessageId: 'u2' }),
       state,
-    )) as AgentInstructionCallLLM;
+    )) as AgentInstructionCallLlm;
     const { host } = createMockHost(createAccounting(105_000, 20_000, 15_000));
     const execResult = await callLlm(host)(callInstruction, state);
     const compressInstruction = (await agent.runner(
@@ -381,7 +381,7 @@ describe('Post-Context-Engine compression flow', () => {
     const callInstruction = (await agent.runner(
       createMockContext('tool_result', { parentMessageId: 'a1' }),
       state,
-    )) as AgentInstructionCallLLM;
+    )) as AgentInstructionCallLlm;
 
     // ContextBuilder trimmed old tool results down to 60k (< 100k threshold)
     const { host, publishEvent, runAttempt } = createMockHost(
@@ -425,7 +425,7 @@ describe('Post-Context-Engine compression flow', () => {
     const callInstruction = (await agent.runner(
       createMockContext('tool_result', { parentMessageId: 'tool-1' }),
       state,
-    )) as AgentInstructionCallLLM;
+    )) as AgentInstructionCallLlm;
 
     const { host, runAttempt } = createMockHost(createAccounting(145_000, 3_000, 2_000));
     const execResult = await callLlm(host)(callInstruction, state);
@@ -518,7 +518,7 @@ describe('Post-Context-Engine compression flow', () => {
       const callInstruction = (await agent.runner(
         createMockContext('user_input', { model: 'claude-sonnet', provider: 'lobehub' }),
         state,
-      )) as AgentInstructionCallLLM;
+      )) as AgentInstructionCallLlm;
       const { host, runAttempt } = createMockHost(createAccounting(150_000), transport);
       const execResult = await callLlm(host)(callInstruction, state);
       return { execResult, runAttempt };
