@@ -205,6 +205,20 @@ describe('dispatchHeteroAgent — caller tools', () => {
     );
   });
 
+  it('records the API key and OAuth client that started the run on its operation row', async () => {
+    await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), {
+      ...input,
+      apiKeyId: 'key-1',
+      oauthClientId: 'client-1',
+    });
+
+    expect(mocks.recordStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ apiKeyId: 'key-1', clientId: 'client-1' }),
+      }),
+    );
+  });
+
   it('gives the agent only its role, the caller contexts and the request with runtimePrompt none', async () => {
     await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
 

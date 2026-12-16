@@ -18,6 +18,7 @@ import type { ThreadModel } from '@/database/models/thread';
 import type { TopicModel } from '@/database/models/topic';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
+import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
 
 import { STOPPED_TOOL_CONTENT } from '../helpers/agentFactory';
 import { readHeteroDeviceRoute } from '../pipeline/heteroDispatch/deviceRoute';
@@ -308,7 +309,18 @@ export class InterventionController {
       // cancelled run), so the stop that ends it also settles its run fee.
       // Only the stop that actually retired the row settles, so a retry or a
       // racing terminal callback cannot settle the fee twice.
-      if (settled) await this.settleInterruptedRunFee(resolvedOperationId);
+      if (settled) {
+        await this.settleInterruptedRunFee(resolvedOperationId);
+        const row = await readOperationRow();
+        await settleHeteroTrace({
+          db: this.deps.db,
+          keepSources: true,
+          operationId: resolvedOperationId,
+          params: { completionReason: 'interrupted', topicId: resolvedTopicId },
+          userId: row?.userId ?? this.deps.userId,
+          workspaceId: row?.workspaceId ?? undefined,
+        });
+      }
       if (resolvedTopicId) {
         await this.deps.topicModel.settleRunningOperation(
           resolvedTopicId,
