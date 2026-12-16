@@ -10,6 +10,7 @@ import { z } from 'zod';
 
 import { chargeAfterGenerate } from '@/business/server/image-generation/chargeAfterGenerate';
 import { chargeBeforeGenerate } from '@/business/server/image-generation/chargeBeforeGenerate';
+import { resolveBusinessImageModel } from '@/business/server/image-generation/resolveImageModel';
 import { checkFileStorageUsage } from '@/business/server/trpc-middlewares/lambda';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
@@ -133,29 +134,56 @@ export const imageRouter = router({
         wsId,
       );
 
-      // Callers such as `lh gen image` may omit the model/provider; fill them in from the user's
-      // enabled image models with the image page's default rule instead of a client-side guess.
+      // Callers such as `lh gen image` or the chat image tool may omit the model/provider or pass
+      // `'auto'`; resolve through the business slot first, then fall back to the image page's
+      // default rule instead of a client-side guess.
       let model = input.model;
       let provider = input.provider;
-      if (!model || !provider) {
+      let routedRequestedModelId: string | undefined;
+      let isDynamicallyRouted = false;
+      if (!model || !provider || model === 'auto') {
         const runtimeState = await getUserScopedAiProviderRuntimeState(userId, () =>
           aiInfraRepos.getAiProviderRuntimeState(),
         );
-        const selection = resolveImageModelSelection(
-          buildEnabledImageProviderModels(runtimeState),
-          { model, provider },
-        );
-        if (!selection) {
-          const requested = [provider, model].filter(Boolean).join('/');
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: requested
-              ? `No enabled image model matched ${requested}.`
-              : 'No enabled image model is available.',
+        const enabledProviderModels = buildEnabledImageProviderModels(runtimeState);
+        const hasReferenceImage =
+          (typeof params.imageUrl === 'string' && params.imageUrl.trim().length > 0) ||
+          (Array.isArray(params.imageUrls) &&
+            params.imageUrls.some((url) => typeof url === 'string' && url.trim().length > 0));
+
+        const businessSelection = await resolveBusinessImageModel({
+          enabledProviderModels,
+          hasReferenceImage,
+          model,
+          prompt: params.prompt,
+          provider,
+          userId,
+          workspaceId: wsId,
+        });
+
+        if (businessSelection) {
+          model = businessSelection.model;
+          provider = businessSelection.provider;
+          routedRequestedModelId = businessSelection.requestedModelId;
+          isDynamicallyRouted = true;
+          log('Resolved business image model selection: %s/%s', provider, model);
+        } else {
+          const selection = resolveImageModelSelection(enabledProviderModels, {
+            model: model === 'auto' ? undefined : model,
+            provider,
           });
+          if (!selection) {
+            const requested = [provider, model].filter(Boolean).join('/');
+            throw new TRPCError({
+              code: 'BAD_REQUEST',
+              message: requested
+                ? `No enabled image model matched ${requested}.`
+                : 'No enabled image model is available.',
+            });
+          }
+          ({ model, provider } = selection);
+          log('Resolved image model selection: %s/%s', provider, model);
         }
-        ({ model, provider } = selection);
-        log('Resolved image model selection: %s/%s', provider, model);
       }
 
       const { resolvedModelId } = await resolveBusinessModelMapping(provider, model);
@@ -188,10 +216,20 @@ export const imageRouter = router({
       if (parametersSchema) {
         const unsupportedParams = findUnsupportedImageParams(params, parametersSchema);
         if (unsupportedParams.length > 0) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: `Unsupported parameters for ${model}: ${unsupportedParams.join(', ')}. Supported: ${Object.keys(parametersSchema).join(', ')}`,
-          });
+          if (isDynamicallyRouted) {
+            // Dynamically routed callers (e.g. omitted or `'auto'` model) cannot predict the
+            // routed model's parameter schema ahead of time; drop unsupported optional keys
+            // instead of failing the request with BAD_REQUEST.
+            const unsupportedSet = new Set(unsupportedParams);
+            params = Object.fromEntries(
+              Object.entries(params).filter(([key]) => !unsupportedSet.has(key)),
+            ) as typeof params;
+          } else {
+            throw new TRPCError({
+              code: 'BAD_REQUEST',
+              message: `Unsupported parameters for ${model}: ${unsupportedParams.join(', ')}. Supported: ${Object.keys(parametersSchema).join(', ')}`,
+            });
+          }
         }
 
         const imageTaskViolation = findImageTaskViolation(params, imageNum, parametersSchema);
@@ -317,6 +355,7 @@ export const imageRouter = router({
         imageNum,
         model,
         provider,
+        ...(routedRequestedModelId ? { requestedModelId: routedRequestedModelId } : {}),
         spendOrigin: ctx.spendOrigin,
         userId,
         workspaceId: wsId,

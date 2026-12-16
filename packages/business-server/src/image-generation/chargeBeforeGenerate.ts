@@ -11,6 +11,8 @@ interface ChargeParams {
   imageNum: number;
   model: string;
   provider: string;
+  /** Original virtual or requested model id before routing (e.g. `'auto'`), when routed upstream. */
+  requestedModelId?: string;
   /**
    * Origin of the request, so an implementation that defers the charge to a
    * later async step can persist it and still attribute the final spend.

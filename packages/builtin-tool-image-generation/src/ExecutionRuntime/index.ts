@@ -394,24 +394,45 @@ export class ImageGenerationExecutionRuntime {
   private async resolveImageModel(
     provider?: string,
     model?: string,
-  ): Promise<{ model: string; provider: string }> {
+  ): Promise<{
+    fallbackModel: string;
+    fallbackProvider: string;
+    model?: string;
+    provider?: string;
+  }> {
     const state = await this.service.listImageModels({
       limit: MAX_PARAMETER_LOOKUP_LIMIT,
       provider,
     });
 
-    if (model) {
+    if (model && model !== 'auto') {
       const matchedProvider = state.providers.find(
         (item) =>
           (!provider || item.id === provider) &&
           item.models.some((candidate) => candidate.id === model),
       );
 
-      if (matchedProvider) return { model, provider: matchedProvider.id };
+      if (matchedProvider) {
+        return {
+          fallbackModel: model,
+          fallbackProvider: matchedProvider.id,
+          model,
+          provider: matchedProvider.id,
+        };
+      }
     } else {
       for (const providerItem of state.providers) {
         const firstModel = providerItem.models[0];
-        if (firstModel) return { model: firstModel.id, provider: providerItem.id };
+        if (firstModel) {
+          // Defer default / `auto` model selection to the server (`imageRouter.createImage`)
+          // while preserving the first enabled model as fallback display metadata.
+          return {
+            fallbackModel: firstModel.id,
+            fallbackProvider: providerItem.id,
+            model,
+            provider,
+          };
+        }
       }
     }
 
@@ -482,15 +503,28 @@ export class ImageGenerationExecutionRuntime {
       );
     }
 
-    let selection: { model: string; provider: string };
+    let selection: {
+      fallbackModel: string;
+      fallbackProvider: string;
+      model?: string;
+      provider?: string;
+    };
     try {
-      selection = await this.resolveImageModel(args.provider?.trim(), args.model?.trim());
+      selection = await this.resolveImageModel(
+        args.provider?.trim() || undefined,
+        args.model?.trim() || undefined,
+      );
     } catch (error) {
       const message = formatErrorMessage(error, 'Failed to resolve an image generation model');
       return errorOutput('ImageModelNotFound', message);
     }
 
-    const { model, provider } = selection;
+    const {
+      fallbackModel,
+      fallbackProvider,
+      model: requestedModel,
+      provider: requestedProvider,
+    } = selection;
     const waitUntilComplete = args.waitUntilComplete !== false;
     const referenceUrls = normalizeReferenceUrls(args);
     const params = {
@@ -507,16 +541,20 @@ export class ImageGenerationExecutionRuntime {
       const result = await this.service.createImage({
         generationTopicId,
         imageNum,
-        model,
+        model: requestedModel,
         params,
-        provider,
+        provider: requestedProvider,
       });
+
+      const resolvedModel = result.data?.batch?.model ?? requestedModel ?? fallbackModel;
+      const resolvedProvider =
+        result.data?.batch?.provider ?? requestedProvider ?? fallbackProvider;
 
       if (!result.success || !result.data?.generations?.length) {
         return errorOutput('GenerateImageFailed', 'Image generation did not return task ids.', {
           generationTopicId,
-          model,
-          provider,
+          model: resolvedModel,
+          provider: resolvedProvider,
         });
       }
 
@@ -526,8 +564,8 @@ export class ImageGenerationExecutionRuntime {
           'Image generation did not return generation or async task ids.',
           {
             generationTopicId,
-            model,
-            provider,
+            model: resolvedModel,
+            provider: resolvedProvider,
           },
         );
       }
@@ -542,9 +580,9 @@ export class ImageGenerationExecutionRuntime {
         generationTopicId,
         generations,
         imageNum,
-        model,
+        model: resolvedModel,
         prompt,
-        provider,
+        provider: resolvedProvider,
         waitUntilComplete,
       };
 
@@ -609,7 +647,10 @@ export class ImageGenerationExecutionRuntime {
       if (context.signal?.aborted) throw error;
 
       const message = formatErrorMessage(error, 'Failed to start image generation');
-      return errorOutput('GenerateImageFailed', message, { model, provider });
+      return errorOutput('GenerateImageFailed', message, {
+        model: requestedModel ?? fallbackModel,
+        provider: requestedProvider ?? fallbackProvider,
+      });
     }
   }
 

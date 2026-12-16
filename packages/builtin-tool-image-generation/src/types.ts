@@ -120,14 +120,14 @@ export interface GetImageGenerationStatusState {
 export interface ImageGenerationCreateImagePayload {
   generationTopicId: string;
   imageNum: number;
-  model: string;
+  model?: string;
   params: RuntimeImageGenParams & Record<string, unknown>;
-  provider: string;
+  provider?: string;
 }
 
 export interface ImageGenerationCreateImageResult {
   data?: {
-    batch?: { id?: string };
+    batch?: { id?: string; model?: string; provider?: string };
     generations?: Array<{
       asyncTaskId?: null | string;
       id?: string;

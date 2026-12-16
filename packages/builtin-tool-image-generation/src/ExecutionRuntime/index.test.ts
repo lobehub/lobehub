@@ -142,8 +142,25 @@ describe('ImageGenerationExecutionRuntime', () => {
     expect(result.state).toMatchObject({ defaultValues: { size: '1024x1024' }, parameters });
   });
 
-  it('selects the first enabled image model when provider and model are omitted', async () => {
-    const service = createService();
+  it('delegates omitted model and provider to createImage and uses batch resolution', async () => {
+    const service = createService({
+      createImage: vi.fn().mockResolvedValue({
+        data: {
+          batch: {
+            id: 'batch-1',
+            model: 'routed-image-model',
+            provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
+          },
+          generations: [
+            {
+              asyncTaskId: 'task-1',
+              id: 'generation-1',
+            },
+          ],
+        },
+        success: true,
+      }),
+    });
     const runtime = new ImageGenerationExecutionRuntime(service);
 
     const result = await runtime.generateImage({ prompt: 'A compact workbench UI' });
@@ -157,11 +174,11 @@ describe('ImageGenerationExecutionRuntime', () => {
     expect(service.createImage).toHaveBeenCalledWith({
       generationTopicId: 'topic-1',
       imageNum: 1,
-      model: DEFAULT_IMAGE_GENERATION_MODEL,
+      model: undefined,
       params: {
         prompt: 'A compact workbench UI',
       },
-      provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
+      provider: undefined,
     });
     expect(service.getGenerationStatus).toHaveBeenCalledWith({
       asyncTaskId: 'task-1',
@@ -179,6 +196,8 @@ describe('ImageGenerationExecutionRuntime', () => {
           status: AsyncTaskStatus.Success,
         },
       ],
+      model: 'routed-image-model',
+      provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
     });
     expect(result.content).toContain('https://cdn.example.com/image.png');
     expect(result.content).not.toContain('imageUrl=https://cdn.example.com/image.png');
@@ -186,7 +205,7 @@ describe('ImageGenerationExecutionRuntime', () => {
     expect(result.content).toContain('![Generated image 1](https://cdn.example.com/image.png)');
   });
 
-  it('selects the first enabled model from an explicitly requested provider', async () => {
+  it('delegates an explicitly requested provider without model to createImage', async () => {
     const service = createService();
     const runtime = new ImageGenerationExecutionRuntime(service);
 
@@ -202,10 +221,44 @@ describe('ImageGenerationExecutionRuntime', () => {
     });
     expect(service.createImage).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: DEFAULT_IMAGE_GENERATION_MODEL,
+        model: undefined,
         provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
       }),
     );
+  });
+
+  it('passes auto model through to createImage without rejecting it as unknown', async () => {
+    const service = createService({
+      createImage: vi.fn().mockResolvedValue({
+        data: {
+          batch: {
+            id: 'batch-1',
+            model: 'auto-selected-model',
+            provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
+          },
+          generations: [{ asyncTaskId: 'task-1', id: 'generation-1' }],
+        },
+        success: true,
+      }),
+    });
+    const runtime = new ImageGenerationExecutionRuntime(service);
+
+    const result = await runtime.generateImage({
+      model: 'auto',
+      prompt: 'A compact workbench UI',
+    });
+
+    expect(result.success).toBe(true);
+    expect(service.createImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'auto',
+        provider: undefined,
+      }),
+    );
+    expect(result.state).toMatchObject({
+      model: 'auto-selected-model',
+      provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
+    });
   });
 
   it('resolves the provider for an explicitly requested model', async () => {
