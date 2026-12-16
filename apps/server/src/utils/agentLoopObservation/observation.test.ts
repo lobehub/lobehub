@@ -4,7 +4,11 @@ import { classifyDelivery, noteAgentDelivery, runInAgentDelivery } from './deliv
 import { createHeartbeatWatch } from './heartbeat';
 import { recordStepToolUsage, startLlmCallObservation } from './llm';
 import { instrumentRedisClient } from './redis';
-import { AGENT_LOOP_OBSERVATION_KEY, getAgentLoopObservation } from './registry';
+import {
+  AGENT_LOOP_OBSERVATION_KEY,
+  AGENT_LOOP_OBSERVERS_KEY,
+  getAgentLoopObservation,
+} from './registry';
 import { logAgentRunSummary } from './runSummary';
 import { createStepObservation, noteStepHandoff, recordIo, timeCpu, timeIo } from './step';
 import { isOperationSampled } from './stepLog';
@@ -17,7 +21,7 @@ describe('agentLoopObservation', () => {
 
   beforeEach(() => {
     info = vi.spyOn(console, 'info').mockImplementation(() => {});
-    getAgentLoopObservation().observers = {};
+    (globalThis as any)[AGENT_LOOP_OBSERVERS_KEY] = {};
   });
 
   afterEach(() => {
@@ -26,7 +30,9 @@ describe('agentLoopObservation', () => {
   });
 
   it('shares one registry per process through the global symbol', () => {
-    expect((globalThis as any)[AGENT_LOOP_OBSERVATION_KEY]).toBe(getAgentLoopObservation());
+    const registry = getAgentLoopObservation();
+    expect((globalThis as any)[AGENT_LOOP_OBSERVATION_KEY]).toBe(registry);
+    expect(getAgentLoopObservation()).toBe(registry);
   });
 
   it('attributes I/O and CPU to the phase the async work started in', async () => {
@@ -89,7 +95,7 @@ describe('agentLoopObservation', () => {
 
   it('records an early exit and hands the step to the observers', () => {
     const observed: any[] = [];
-    getAgentLoopObservation().observers.step = (summary) => observed.push(summary);
+    (globalThis as any)[AGENT_LOOP_OBSERVERS_KEY].step = (summary) => observed.push(summary);
     const step = createStepObservation('op_2', 0);
 
     expect(step.finishWith('stale', 'result')).toBe('result');
@@ -100,7 +106,7 @@ describe('agentLoopObservation', () => {
   });
 
   it('survives a throwing observer', () => {
-    getAgentLoopObservation().observers.step = () => {
+    (globalThis as any)[AGENT_LOOP_OBSERVERS_KEY].step = () => {
       throw new Error('boom');
     };
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -211,7 +217,7 @@ describe('agentLoopObservation', () => {
 
     it('logs queue lag, retries and the steps it ran', async () => {
       const observed: any[] = [];
-      getAgentLoopObservation().observers.delivery = (summary) => observed.push(summary);
+      (globalThis as any)[AGENT_LOOP_OBSERVERS_KEY].delivery = (summary) => observed.push(summary);
 
       const response = await runInAgentDelivery(async () => {
         noteAgentDelivery({

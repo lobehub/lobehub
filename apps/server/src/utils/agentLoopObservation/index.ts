@@ -9,6 +9,7 @@ export { recordStepToolUsage, startLlmCallObservation } from './llm';
 export { instrumentRedisClient } from './redis';
 export {
   AGENT_LOOP_OBSERVATION_KEY,
+  AGENT_LOOP_OBSERVERS_KEY,
   type AgentLoopObservers,
   getAgentLoopObservation,
   type IoResource,

@@ -14,8 +14,10 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  *   step.
  * - `describeActive(sinceMs)`: the phases running now or ended at or after `sinceMs`
  *   (`performance.now()` milliseconds), for an event loop stall log.
- * - `observers`: set by a host to receive every step, delivery and heartbeat summary, for
- *   metrics. Called synchronously; a throwing observer is caught.
+ * Observers live under their own key, {@link AGENT_LOOP_OBSERVERS_KEY}, because the host sets them
+ * up before any agent code has loaded: an object of {@link AgentLoopObservers} there receives every
+ * step, delivery, run and heartbeat summary, for metrics. Called synchronously; a throwing
+ * observer is caught.
  *
  * Nothing here does I/O, and nothing records message content.
  */
@@ -76,7 +78,6 @@ export interface AgentLoopObservationRegistry {
   readonly active: Set<ActivePhase>;
   readonly als: AsyncLocalStorage<ObservationScope>;
   describeActive: (sinceMs: number, limit?: number) => string[];
-  observers: AgentLoopObservers;
   /** Ended phases, newest last, kept for {@link RECENT_PHASE_WINDOW_MS}. */
   readonly recent: ActivePhase[];
   recordIo: (resource: IoResource, ms: number, bytes?: number) => void;
@@ -84,6 +85,8 @@ export interface AgentLoopObservationRegistry {
 }
 
 export const AGENT_LOOP_OBSERVATION_KEY = Symbol.for('lobehub.agentLoopObservation');
+/** Where a host puts its {@link AgentLoopObservers}. */
+export const AGENT_LOOP_OBSERVERS_KEY = Symbol.for('lobehub.agentLoopObservers');
 
 /** How long an ended phase stays listed for a stall that overlapped it. */
 export const RECENT_PHASE_WINDOW_MS = 60_000;
@@ -92,6 +95,7 @@ const DESCRIBE_LIMIT = 10;
 
 type RegistryGlobal = typeof globalThis & {
   [AGENT_LOOP_OBSERVATION_KEY]?: AgentLoopObservationRegistry;
+  [AGENT_LOOP_OBSERVERS_KEY]?: AgentLoopObservers;
 };
 
 const pruneRecent = (recent: ActivePhase[], now: number) => {
@@ -127,7 +131,6 @@ const createRegistry = (): AgentLoopObservationRegistry => {
         return `${entry.operationId}#${entry.stepIndex} ${entry.phase} ${ms}ms ${state}`;
       });
     },
-    observers: {},
     recent,
     recordIo: (resource, ms, bytes = 0) => {
       const scope = als.getStore();
@@ -140,6 +143,10 @@ const createRegistry = (): AgentLoopObservationRegistry => {
 
 export const getAgentLoopObservation = (): AgentLoopObservationRegistry =>
   ((globalThis as RegistryGlobal)[AGENT_LOOP_OBSERVATION_KEY] ??= createRegistry());
+
+/** The host's observers, or none. */
+export const getAgentLoopObservers = (): AgentLoopObservers =>
+  (globalThis as RegistryGlobal)[AGENT_LOOP_OBSERVERS_KEY] ?? {};
 
 export const currentObservationScope = (): ObservationScope | undefined =>
   getAgentLoopObservation().als.getStore();

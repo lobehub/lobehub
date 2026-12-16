@@ -1,4 +1,4 @@
-import { getAgentLoopObservation, notifyObserver } from './registry';
+import { getAgentLoopObservers, notifyObserver } from './registry';
 import { currentStep } from './step';
 
 /**
@@ -36,7 +36,7 @@ export const createHeartbeatWatch = ({
         step.heartbeat.beats += 1;
         step.heartbeat.maxIntervalMs = Math.max(step.heartbeat.maxIntervalMs, Math.round(actualMs));
       }
-      notifyObserver(getAgentLoopObservation().observers.heartbeat, actualMs);
+      notifyObserver(getAgentLoopObservers().heartbeat, actualMs);
 
       if (actualMs >= intervalMs * HEARTBEAT_DRIFT_WARN_FACTOR) {
         console.warn(

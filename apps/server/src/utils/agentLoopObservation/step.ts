@@ -5,6 +5,7 @@ import { createPhaseTimer, type PhaseTimer } from '@/server/utils/phaseTimer';
 import {
   currentObservationScope,
   getAgentLoopObservation,
+  getAgentLoopObservers,
   type IoResource,
   type IoTotals,
   notifyObserver,
@@ -137,7 +138,7 @@ export class StepObservation implements StepSink {
       totalMs,
     });
     emitStepLog(summary, { ownMs });
-    notifyObserver(getAgentLoopObservation().observers.step, summary);
+    notifyObserver(getAgentLoopObservers().step, summary);
   }
 
   summarize({ elu, ownMs, totalMs }: { elu: number; ownMs: number; totalMs: number }) {

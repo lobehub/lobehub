@@ -1,5 +1,5 @@
 import { DeliveryObservation } from './delivery';
-import { currentObservationScope, getAgentLoopObservation, notifyObserver } from './registry';
+import { currentObservationScope, getAgentLoopObservers, notifyObserver } from './registry';
 import { emitOperationLog } from './stepLog';
 
 /** The parts of an agent state the run summary reads; all optional, a partial state still logs. */
@@ -79,7 +79,7 @@ export const logAgentRunSummary = ({
 
   try {
     emitOperationLog(summary);
-    notifyObserver(getAgentLoopObservation().observers.run, summary);
+    notifyObserver(getAgentLoopObservers().run, summary);
   } catch {
     // Observation never fails the run.
   }

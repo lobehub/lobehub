@@ -2,6 +2,7 @@ import {
   currentObservationScope,
   type DeliverySink,
   getAgentLoopObservation,
+  getAgentLoopObservers,
   notifyObserver,
   type StepExitNote,
 } from './registry';
@@ -113,7 +114,7 @@ export const runInAgentDelivery = async (fn: () => Promise<Response>): Promise<R
     if (delivery.note?.operationId) {
       const summary = delivery.summarize(status);
       emitOperationLog(summary as typeof summary & { operationId: string });
-      notifyObserver(registry.observers.delivery, summary);
+      notifyObserver(getAgentLoopObservers().delivery, summary);
     }
   }
 };
