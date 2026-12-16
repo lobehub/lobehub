@@ -1,3 +1,4 @@
+import type { ChatTopicMetadata } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -37,7 +38,12 @@ beforeEach(async () => {
     { id: 'kw-eval', title: 'BrowseComp', trigger: 'eval', userId },
     { id: 'kw-doc', title: 'Doc chat', trigger: 'document', userId },
     // Verifier topics: no trigger, but always started under a task.
-    { id: 'kw-verify', metadata: { taskId: 'task_kw' }, title: 'Check to verify', userId },
+    {
+      id: 'kw-verify',
+      metadata: { taskId: 'task_kw' } as unknown as ChatTopicMetadata,
+      title: 'Check to verify',
+      userId,
+    },
     // A plain chat that happens to have no trigger stays searchable.
     { id: 'kw-legacy', title: 'Legacy chat', userId },
   ]);

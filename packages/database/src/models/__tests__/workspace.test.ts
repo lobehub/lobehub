@@ -612,7 +612,8 @@ describe('WorkspaceMemberModel', () => {
       workspaceId,
     });
     expect(invitation.token).toHaveLength(32);
-    expect(invitation.expiresAt.getTime()).toBeGreaterThan(
+    expect(invitation.expiresAt).not.toBeNull();
+    expect(invitation.expiresAt!.getTime()).toBeGreaterThan(
       before.getTime() + 6 * 24 * 60 * 60 * 1000,
     );
   });
