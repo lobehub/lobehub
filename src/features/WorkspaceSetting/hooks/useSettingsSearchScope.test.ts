@@ -17,6 +17,7 @@ const memberGroups: WorkspaceSettingCategoryGroup[] = [
       { icon: null, key: WorkspaceSettingsTabs.Conversation, label: 'Conversation' },
     ],
     key: WorkspaceSettingsGroupKey.Account,
+    scope: 'account',
     title: 'Account',
   },
   {
@@ -26,6 +27,7 @@ const memberGroups: WorkspaceSettingCategoryGroup[] = [
       { icon: null, key: WorkspaceSettingsTabs.Notification, label: 'Notifications' },
     ],
     key: WorkspaceSettingsGroupKey.General,
+    scope: 'space',
     title: 'Workspace',
   },
 ];
@@ -38,6 +40,7 @@ const adminGroups: WorkspaceSettingCategoryGroup[] = [
       { icon: null, key: WorkspaceSettingsTabs.ServiceModel, label: 'Service Model' },
     ],
     key: WorkspaceSettingsGroupKey.Agent,
+    scope: 'space',
     title: 'Agent',
   },
 ];
@@ -103,6 +106,7 @@ describe('workspace settings search scope', () => {
           { icon: null, key: WorkspaceSettingsTabs.Credits, label: 'Credits' },
         ],
         key: WorkspaceSettingsGroupKey.Subscription,
+        scope: 'space',
         title: 'Subscription',
       },
     ];

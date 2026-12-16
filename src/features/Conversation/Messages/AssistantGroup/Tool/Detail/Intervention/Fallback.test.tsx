@@ -118,6 +118,8 @@ vi.mock('../../../../../store', () => ({
   useConversationStore: (
     selector: (state: {
       cancelToolInteraction: ReturnType<typeof vi.fn>;
+      context: { agentId: string };
+      dbMessages: unknown[];
       skipToolInteraction: ReturnType<typeof vi.fn>;
       submitHeteroIntervention: typeof submitHeteroIntervention;
       submitToolInteraction: ReturnType<typeof vi.fn>;
@@ -125,9 +127,9 @@ vi.mock('../../../../../store', () => ({
     }) => unknown,
   ) =>
     selector({
+      cancelToolInteraction: vi.fn(),
       context: { agentId: 'agt_mail' },
       dbMessages: [],
-      cancelToolInteraction: vi.fn(),
       skipToolInteraction: vi.fn(),
       submitHeteroIntervention,
       submitToolInteraction: vi.fn(),

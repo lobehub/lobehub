@@ -143,7 +143,12 @@ describe('signedInDuringAppAuthorization', () => {
       }),
     ).toBe(false);
     expect(
-      signedInDuringAppAuthorization({ cookie: '{bad', sessionCreatedAt: later, state: 's-1' }),
+      signedInDuringAppAuthorization({
+        ...desktop,
+        cookie: '{bad',
+        sessionCreatedAt: later,
+        state: 's-1',
+      }),
     ).toBe(false);
   });
 
