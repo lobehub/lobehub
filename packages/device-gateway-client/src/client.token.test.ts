@@ -102,7 +102,7 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
 
     it('skips opening the WebSocket and schedules reconnect when getToken fails with an expired token', async () => {
       const expiredToken = jwtWithOffset(-60);
-      const getToken = vi.fn(async () => null);
+      const getToken = vi.fn<() => Promise<string | null>>(async () => null);
       const reconnectingCb = vi.fn();
       const asyncClient = new GatewayClient({
         autoReconnect: true,
@@ -188,7 +188,6 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
         deviceId: 'test-device-id',
         gatewayUrl: 'https://gateway.test.com',
         getToken: () => new Promise<string>(() => {}),
-        initialReconnectDelay: 1000,
         token: jwtWithOffset(-60),
         tokenType: 'jwt',
       });

@@ -6,14 +6,15 @@ import { DEVICE_LIST_KEY } from './projection';
 import { useDeviceStore } from './store';
 import { OFFLINE_DEVICE_PRESENCE_POLL_MS, useIsDeviceRpcEnabled } from './useIsDeviceRpcEnabled';
 
-const makeDevice = (overrides: Partial<DeviceListItem> = {}): DeviceListItem => ({
-  channels: [],
-  deviceId: 'dev-1',
-  lastSeen: '',
-  online: true,
-  onlineUnknown: false,
-  ...overrides,
-});
+const makeDevice = (overrides: Partial<DeviceListItem> = {}): DeviceListItem =>
+  ({
+    channels: [],
+    deviceId: 'dev-1',
+    lastSeen: '',
+    online: true,
+    onlineUnknown: false,
+    ...overrides,
+  }) as unknown as DeviceListItem;
 
 describe('useIsDeviceRpcEnabled', () => {
   const originalUseFetchDevices = useDeviceStore.getState().useFetchDevices;
