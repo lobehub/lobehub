@@ -88,7 +88,10 @@ export interface ExecAgentTurnDeps {
   ) => Promise<MarketService>;
   messageModel: MessageModel;
   pluginModel: PluginModel;
-  resolveAgentConfigOrThrow: (identifier: string) => Promise<AgentConfigWithId>;
+  resolveAgentConfigOrThrow: (
+    identifier: string,
+    runFacts?: Pick<RunFacts, 'userSettings'>,
+  ) => Promise<AgentConfigWithId>;
   resolveDeviceWorkspaceId: (deviceId: string | undefined) => Promise<string | undefined>;
   resolveOperationTaskId: (idOrIdentifier?: string | null) => Promise<string | undefined>;
   resolveSourceAgentSnapshot: (
@@ -114,6 +117,7 @@ export const execAgentTurn = async (
   approvalClaim: ApprovalClaimState,
   runSlot: RunSlotClaim = {},
   runFee: RunFeeClaim = {},
+  sharedRunFacts?: RunFacts,
 ): Promise<ExecAgentResult> => {
   const {
     [webhookRouteGrantKey]: webhookRouteGrant,
@@ -284,6 +288,14 @@ export const execAgentTurn = async (
 
   throwIfAborted(signal, 'Agent execution aborted before startup');
 
+  // One reader for the facts that cannot change within this turn, created
+  // before the first stage that reads one so every stage shares the read.
+  // The caller may pass the reader it created before the topic-start
+  // reservation, whose topic read this turn then reuses.
+  const runFacts =
+    sharedRunFacts ??
+    createRunFacts({ db: deps.db, userId: deps.userId, workspaceId: deps.workspaceId });
+
   // Stages 1–2.5 — resolve the effective agent config for this run
   // (see `pipeline/resolveRunAgentConfig`).
   const {
@@ -305,7 +317,9 @@ export const execAgentTurn = async (
       {
         db: deps.db,
         includeShareVisitor: !!deps.topicModel.includesShareVisitors,
-        resolveAgentConfigOrThrow: deps.resolveAgentConfigOrThrow,
+        resolveAgentConfigOrThrow: (identifier) =>
+          deps.resolveAgentConfigOrThrow(identifier, runFacts),
+        runFacts,
         userId: deps.userId,
         workspaceId: deps.workspaceId,
       },
@@ -377,6 +391,7 @@ export const execAgentTurn = async (
     modelOverride,
     providerOverride,
     resolvedAgentId,
+    runFacts,
     topicId: appContext?.topicId,
   });
   await claimRunFee(runFee, {
@@ -557,13 +572,6 @@ export const execAgentTurn = async (
   // injected separately via `initialContext.mentionedAgents` below.
   const hasMentionedAgents = !appContext?.groupId && !!mentionedAgents?.length;
 
-  // One reader for the facts that cannot change within this turn, so the
-  // send window asks the routed device and the user's row once each.
-  const runFacts = createRunFacts({
-    db: deps.db,
-    userId: deps.userId,
-    workspaceId: deps.workspaceId,
-  });
   // When the user sent this turn, in the timezone of whoever is conversing (a
   // share visitor's own, not the creator's). An eval attempt is sent at its
   // case clock, in the case timezone.
@@ -579,6 +587,7 @@ export const execAgentTurn = async (
       {
         db: deps.db,
         messageModel: deps.messageModel,
+        runFacts,
         topicModel: deps.topicModel,
         userId: deps.userId,
         workspaceId: deps.workspaceId,

@@ -468,7 +468,9 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       await visitorTurn([{ identifier: 'gmail' }, { identifier: 'lobe-calculator' }]);
 
       expect(mockGetComposioManifests).toHaveBeenCalledWith(expect.anything(), {
+        connectors: undefined,
         identifiers: ['gmail'],
+        installedPlugins: expect.anything(),
       });
       const { manifestMap, sourceMap } = mockCreateOperation.mock.calls[0][0].toolSet;
       expect(manifestMap.gmail).toBeDefined();
@@ -488,7 +490,9 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
       await visitorTurn([{ identifier: 'gmail' }, { identifier: 'linear' }]);
 
       expect(mockGetComposioManifests).toHaveBeenCalledWith(expect.anything(), {
+        connectors: undefined,
         identifiers: ['linear'],
+        installedPlugins: expect.anything(),
       });
       expect(mockGetLobehubSkillManifests).toHaveBeenCalledWith(
         expect.objectContaining({ providerIds: ['linear'] }),

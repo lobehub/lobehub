@@ -32,6 +32,21 @@ const userGateCache = new Map<string, { expiresAt: number; value: Promise<boolea
 /** Clears the per-process switch cache. Tests only. */
 export const resetAgentSignalUserGateCache = () => userGateCache.clear();
 
+/**
+ * Seeds the cache with a preference the caller already read this turn, so a
+ * later gate check in the same process reuses it like the read it replaces.
+ */
+export const primeAgentSignalUserGateCache = (
+  userId: string,
+  preference: Pick<UserPreference, 'lab'> | null | undefined,
+) => {
+  if (userGateCache.size >= USER_GATE_CACHE_MAX_ENTRIES) userGateCache.clear();
+  userGateCache.set(userId, {
+    expiresAt: Date.now() + USER_GATE_CACHE_TTL_MS,
+    value: Promise.resolve(isSelfLearningEnabledInPreference(preference)),
+  });
+};
+
 const readSelfLearningSwitch = async (db: LobeChatDatabase, userId: string) => {
   try {
     const preference = await new UserModel(db, userId).getUserPreference();
