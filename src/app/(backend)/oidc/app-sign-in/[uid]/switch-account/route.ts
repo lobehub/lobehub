@@ -5,7 +5,10 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { withNoStore } from '@/app/(backend)/middleware/cacheControl';
 import { auth } from '@/auth';
 import { authEnv } from '@/envs/auth';
-import { restartAuthorizationUrl } from '@/libs/oidc-provider/restartAuthorization';
+import {
+  canRestartAuthorization,
+  restartAuthorizationUrl,
+} from '@/libs/oidc-provider/restartAuthorization';
 import {
   clearCurrentOIDCSession,
   type OIDCSessionCookieContext,
@@ -44,7 +47,7 @@ async function switchAccount(request: NextRequest, props: { params: Promise<{ ui
   try {
     const oidcService = await OIDCService.initialize();
     const details = await oidcService.getInteractionDetails(uid);
-    if (details.uid !== uid) {
+    if (details.uid !== uid || !canRestartAuthorization(details)) {
       return seeOther(consentPage);
     }
 

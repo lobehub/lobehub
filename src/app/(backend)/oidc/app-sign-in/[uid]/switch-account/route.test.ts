@@ -130,6 +130,20 @@ describe('POST /oidc/app-sign-in/[uid]/switch-account', () => {
     expect(location.searchParams.get('state')).toBe('s-1');
   });
 
+  it('keeps a device-flow sign-in on the confirmation page, signed in', async () => {
+    mocks.getInteractionDetails.mockResolvedValue({
+      deviceCode: 'device-code-jti',
+      params: { client_id: 'lobehub-cli', scope: 'openid' },
+      uid: 'uid-1',
+    });
+
+    const response = await switchAccount();
+
+    expect(response.headers.get('location')).toBe('/oauth/consent/uid-1');
+    expect(mocks.handler).not.toHaveBeenCalled();
+    expect(mocks.clearCurrentOIDCSession).not.toHaveBeenCalled();
+  });
+
   it('keeps the user signed in when the form names another interaction', async () => {
     mocks.getInteractionDetails.mockResolvedValue({ ...appInteraction, uid: 'uid-2' });
 

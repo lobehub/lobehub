@@ -4,6 +4,8 @@ import { Button } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useInteractionDetails } from './useInteractionDetails';
+
 interface SwitchAccountFormProps {
   disabled?: boolean;
   loading?: boolean;
@@ -13,11 +15,17 @@ interface SwitchAccountFormProps {
 }
 
 /**
- * Signs out and restarts the client's sign-in with the same authorization request, so every
- * authorization page can be finished as another account.
+ * Signs out and restarts the client's sign-in with the same authorization request, so an
+ * authorization page can be finished as another account. Hidden where the server says the
+ * authorization cannot be restarted (device-flow sign-ins such as `lh login`).
  */
 const SwitchAccountForm = memo<SwitchAccountFormProps>(({ disabled, loading, onSubmit, uid }) => {
   const { t } = useTranslation('oauth');
+  // The details the page was rendered from (same SWR key), so every page with this button,
+  // business ones included, follows the server's answer.
+  const { data } = useInteractionDetails(uid);
+
+  if (!data?.canSwitchAccount) return null;
 
   return (
     <form

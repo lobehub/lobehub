@@ -21,6 +21,11 @@ export interface OidcInteractionDetailsResponse {
     siteName?: string;
     title?: string;
   };
+  /**
+   * Whether the page may offer "Use another account". False for device-flow sign-ins, whose
+   * authorization cannot be restarted after signing out.
+   */
+  canSwitchAccount: boolean;
   /** Whether the signed-in user may authorize this client; set on the consent prompt only. */
   clientAccess?: OIDCClientAccess;
   clientId: string;
