@@ -52,8 +52,21 @@ const STRONG_PATTERNS: [string, RegExp][] = [
   ['not right', /\b(?:that's|that is|this is|it's) not (?:right|correct|it)\b/i],
 ];
 
-/** Negations that only count when they point at something quoted from the delivery. */
-const QUOTED_NEGATION = /不要|别|不是|不该|不应该|没有|不能|don't|do not|should not|shouldn't/i;
+/**
+ * Error words the user says are gone ("现在不会算错了", "no longer wrong"): an acceptance, not a
+ * correction, so they are removed before the strong patterns are read.
+ */
+const NEGATED_ERRORS = [
+  /(?:不会|不再|没有|没|别再?|不要|避免|防止|已经不)再?(?:搞错|弄错|理解错|写错|算错|看错|错了|出错|跑偏|偏题)/g,
+  /(?:不再|没有|没)(?:不对|不行|不准确|不正确|不符合)/g,
+  /\b(?:no longer|not|never|isn't|aren't|wasn't|nothing(?: is)?)\s+(?:\w+\s+)?(?:wrong|incorrect)\b/gi,
+];
+
+/**
+ * Directive negations that only count when they point at something quoted from the delivery
+ * ("「X」不要这样"). Descriptive ones like 没有 are left out: "现在没有「报错」了" is an acceptance.
+ */
+const QUOTED_NEGATION = /不要|别|不是|不该|不应该|不能|don't|do not|should not|shouldn't/i;
 /** Text quoted back from the delivery: a bracketed quote, or a Markdown `>` line. */
 const QUOTED_SPANS = /「[^」]+」|“[^”]+”|"[^"]+"|『[^』]+』|^\s*>.*$/gm;
 
@@ -81,18 +94,18 @@ export const detectCorrection = (
   precedingTurnFailed = false,
 ): { isCorrection: boolean; signals: string[] } => {
   const normalized = (text ?? '').replaceAll(QUESTION_FORMS, ' ');
-  const strong = STRONG_PATTERNS.filter(([, pattern]) => pattern.test(normalized)).map(
-    ([name]) => name,
-  );
+  // Only the user's own words count. Quoted text is what the delivery (or an error message)
+  // said, so "incorrect password" inside quotes is not the user calling the work incorrect.
   const unquoted = normalized.replaceAll(QUOTED_SPANS, ' ');
-  if (unquoted !== normalized && QUOTED_NEGATION.test(unquoted)) {
+  const own = NEGATED_ERRORS.reduce((rest, pattern) => rest.replaceAll(pattern, ' '), unquoted);
+
+  const strong = STRONG_PATTERNS.filter(([, pattern]) => pattern.test(own)).map(([name]) => name);
+  if (unquoted !== normalized && QUOTED_NEGATION.test(own)) {
     strong.push('quoted-negation');
   }
   if (precedingTurnFailed) strong.push('turn-failed');
 
-  const medium = MEDIUM_PATTERNS.filter(([, pattern]) => pattern.test(normalized)).map(
-    ([name]) => name,
-  );
+  const medium = MEDIUM_PATTERNS.filter(([, pattern]) => pattern.test(own)).map(([name]) => name);
 
   return {
     isCorrection: strong.length >= 1 || medium.length >= 2,

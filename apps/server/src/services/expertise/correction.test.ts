@@ -29,6 +29,8 @@ describe('detectCorrection', () => {
     ['不行，主图还是太花'],
     ['「先确认口径再交付」这条不是我要的'],
     ['重新做一版，应该是按 3 张主图来'],
+    ['还是算错了，运费没算'],
+    ['「先确认口径」别加这句'],
     ["That's not what I asked for"],
   ])('marks %s as a correction', (text) => {
     expect(detectCorrection(text).isCorrection).toBe(true);
@@ -41,6 +43,12 @@ describe('detectCorrection', () => {
     ['如果不行的话就换个模型'],
     ['帮我写 3 条小红书文案'],
     ['我还没用过这个功能'],
+    // Acceptance that names the error as gone, or quotes an error message, is not a correction.
+    ['很好，现在不会算错了'],
+    ['这次没有理解错，可以'],
+    ['可以了，现在不再提示 "incorrect password" 了'],
+    ['现在没有「报错」了'],
+    ['Looks good, nothing is wrong now'],
   ])('leaves %s alone', (text) => {
     expect(detectCorrection(text).isCorrection).toBe(false);
   });
