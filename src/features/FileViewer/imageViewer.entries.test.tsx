@@ -104,7 +104,8 @@ describe('FileViewer image entry', () => {
   });
 });
 
-vi.mock('./Renderer/PDF/useChunkHighlights', () => ({ useChunkHighlights: () => [] }));
+const { useChunkHighlights } = vi.hoisted(() => ({ useChunkHighlights: vi.fn(() => []) }));
+vi.mock('./Renderer/PDF/useChunkHighlights', () => ({ useChunkHighlights }));
 vi.mock('./Renderer/PDF/HighlightLayer', () => ({ default: () => null }));
 vi.mock('@/libs/pdfjs', () => ({
   Document: ({
@@ -124,7 +125,11 @@ vi.mock('@/libs/pdfjs', () => ({
 }));
 
 describe('FileViewer PDF entry', () => {
-  it('mounts the first page without starting a render for every offscreen page', async () => {
+  it.each([
+    { host: 'library', showChunkHighlights: undefined },
+    { host: 'share', showChunkHighlights: false },
+  ])('renders visible PDF pages in the $host viewer', async ({ showChunkHighlights }) => {
+    useChunkHighlights.mockClear();
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -149,11 +154,15 @@ describe('FileViewer PDF entry', () => {
           {...baseFile}
           fileType="application/pdf"
           name="example.pdf"
+          showChunkHighlights={showChunkHighlights}
           url="/example.pdf"
         />,
       );
       await waitFor(() => expect(container.querySelector('[data-page-number="1"]')).toBeTruthy());
       expect(container.querySelectorAll('[data-page-number]').length).toBeLessThan(6);
+      // Even a disabled query hook requires a tRPC provider, which a share does not mount.
+      if (showChunkHighlights === false) expect(useChunkHighlights).not.toHaveBeenCalled();
+      else expect(useChunkHighlights).toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }
