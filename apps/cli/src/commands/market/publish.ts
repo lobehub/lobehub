@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -188,7 +188,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
       }
 
       const manifestPath = getManifestPath(directory);
-      const existing = await readExistingManifestIfPresent(directory);
+      const existing = options.force ? undefined : await readExistingManifestIfPresent(directory);
       const publishHint = quote([
         CLI_PRIMARY_BIN,
         'market',
@@ -213,7 +213,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
           `${manifestPath} does not exist yet. Run \`${CLI_PRIMARY_BIN} market mcp init\` without --refresh first.`,
         );
       }
-      if (existing && !options.refresh && !options.force) {
+      if (existing && !options.refresh) {
         throw new Error(
           `${manifestPath} already exists. Use --refresh to update tools/version while preserving your edits, or --force to regenerate from scratch.`,
         );
@@ -399,9 +399,19 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
         version,
       });
 
-      await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, {
-        flag: options.force ? 'w' : 'wx',
-      });
+      const content = `${JSON.stringify(manifest, null, 2)}\n`;
+      const previous = options.force
+        ? lstatSync(manifestPath, { throwIfNoEntry: false })
+        : undefined;
+      if (previous) {
+        // write-file-atomic resolves symlinks, so only replace a regular manifest.
+        if (!previous.isFile()) {
+          throw new Error(`Cannot overwrite ${manifestPath}. Expected a regular file.`);
+        }
+        await writeFileAtomic(manifestPath, content, 'utf8');
+      } else {
+        await writeFile(manifestPath, content, { flag: 'wx' });
+      }
 
       if (jsonMode) {
         emitMarketJson(

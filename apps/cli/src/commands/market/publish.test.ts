@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -93,6 +93,36 @@ describe('lh market mcp init & unified publish', () => {
     createProgram().parseAsync(['node', 'test', 'market', ...args]);
 
   describe('init', () => {
+    it('refuses to overwrite a symbolic link or its target with --force', async () => {
+      const dir = await makeTempDir();
+      const target = path.join(await makeTempDir(), 'notes.txt');
+      const manifest = path.join(dir, MANIFEST_FILENAME);
+      await writeFile(target, 'Keep these notes');
+      await symlink(target, manifest);
+
+      await expect(
+        run('mcp', 'init', '--dir', dir, '--identifier', 'fresh-mcp', '--force'),
+      ).rejects.toThrow('exit:1');
+      expect(await readFile(target, 'utf8')).toBe('Keep these notes');
+      expect(await readlink(manifest)).toBe(target);
+    });
+
+    it('replaces a damaged manifest only when --force is used on its own', async () => {
+      const dir = await makeTempDir();
+      const file = path.join(dir, MANIFEST_FILENAME);
+      const damaged = '{"identifier":';
+      await writeFile(file, damaged);
+      const args = ['mcp', 'init', '--dir', dir, '--identifier', 'fresh-mcp'];
+
+      for (const flags of [[], ['--refresh'], ['--refresh', '--force']]) {
+        await expect(run(...args, ...flags)).rejects.toThrow('exit:1');
+        expect(await readFile(file, 'utf8')).toBe(damaged);
+      }
+
+      await run(...args, '--force');
+      expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ identifier: 'fresh-mcp' });
+    });
+
     it.each([true, false])(
       'preserves a production endpoint on refresh (authBlocked=%s)',
       async (authBlocked) => {
@@ -385,6 +415,40 @@ describe('lh market mcp init & unified publish', () => {
   });
 
   describe('publish (unified first publish + version update)', () => {
+    it.each(['Repository', '"Repository"', "'Repository'"])(
+      'infers the same plugin and repository from a pyproject.toml %s key',
+      async (key) => {
+        const dir = await makeTempDir();
+        const gitUrl = 'https://github.com/acme/mcp';
+        await writeFile(
+          path.join(dir, 'pyproject.toml'),
+          `[project]
+name = "sample-mcp"
+version = "1.0.0"
+description = "Python server for Acme tools"
+
+[project.urls]
+${key} = "${gitUrl}"
+`,
+        );
+        mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({
+          data: [],
+          supportsPublishing: true,
+        });
+        mockPersonalClient.market.mcp.getGithubStatus.query.mockResolvedValue({ connected: true });
+
+        await run('mcp', 'init', '--dir', dir, '--category', 'tools');
+        await run('mcp', 'publish', '--dir', dir, '--dry-run', '--json');
+
+        expect(JSON.parse(String(consoleSpy.mock.calls.at(-1)?.[0]))).toMatchObject({
+          gitUrl,
+          identifier: 'acme-mcp',
+          mode: 'first',
+        });
+        expect(mockPersonalClient.market.mcp.publishPlugin.mutate).not.toHaveBeenCalled();
+      },
+    );
+
     const validManifest = {
       category: 'developer',
       cloudEndpoint: 'https://mcp.acme.dev/mcp',

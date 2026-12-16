@@ -226,10 +226,10 @@ export const parsePyprojectToml = (content: string): PyprojectMetadata => {
       continue;
     }
 
-    const kvMatch = line.match(/^([A-Za-z0-9_-]+)\s*=\s*(.+)$/);
+    const kvMatch = line.match(/^(["']?)([\w-]+)\1\s*=\s*(.+)$/);
     if (!kvMatch) continue;
-    const key = kvMatch[1].toLowerCase();
-    let valueText = kvMatch[2].trim();
+    const key = kvMatch[2].toLowerCase();
+    let valueText = kvMatch[3].trim();
 
     // Collect multi-line bracketed arrays (keywords = [...], authors = [...])
     if (valueText.startsWith('[') && !valueText.includes(']')) {
