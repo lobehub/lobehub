@@ -22,7 +22,11 @@ vi.mock('@/database/models/workspace', () => ({
 }));
 
 const db = {} as LobeChatDatabase;
-const shared = { id: 'c1', userId: 'creator', visibility: 'workspace' } as DecryptedConnector;
+const shared = {
+  id: 'c1',
+  userId: 'creator',
+  visibility: 'workspace',
+} as unknown as DecryptedConnector;
 const check = (connector: DecryptedConnector, workspaceId: string | null = 'ws1') =>
   canFinishConnectorOAuth(db, { connector, userId: 'u1', workspaceId });
 

@@ -28,7 +28,7 @@ describe('applyShareAutoAgentGrants', () => {
   });
 
   it('grants every tool and skill the Agent turns on', () => {
-    const { skillGrants, toolGrants } = applyShareAutoAgentGrants(
+    const { skillGrants, toolGrants } = applyShareAutoAgentGrants<AgentShareConfig>(
       { autoGrantAgentTools: true },
       agent,
     );
@@ -41,7 +41,7 @@ describe('applyShareAutoAgentGrants', () => {
   });
 
   it('keeps declined identifiers closed', () => {
-    const { skillGrants, toolGrants } = applyShareAutoAgentGrants(
+    const { skillGrants, toolGrants } = applyShareAutoAgentGrants<AgentShareConfig>(
       { autoGrantAgentTools: true, declinedGrantIds: ['mcp-pinned', 'skill-b'] },
       agent,
     );
@@ -65,7 +65,7 @@ describe('applyShareAutoAgentGrants', () => {
   });
 
   it('drops a tool once the Agent turns it off', () => {
-    const { toolGrants } = applyShareAutoAgentGrants(
+    const { toolGrants } = applyShareAutoAgentGrants<AgentShareConfig>(
       { autoGrantAgentTools: true },
       { ...agent, plugins: [{ identifier: 'mcp-pinned', mode: 'disabled' }] },
     );

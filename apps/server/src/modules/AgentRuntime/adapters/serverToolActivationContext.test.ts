@@ -178,7 +178,12 @@ it('keeps the clock out of both initial and canonical system prompts when activa
   expect(canonical.messages[1]).toEqual(initial.messages[1]);
 });
 
-it.each([
+it.each<{
+  additionalVariables: Record<string, string>;
+  expectedHydrated: string[];
+  forbiddenRaw: string[];
+  manifest: LobeToolManifest;
+}>([
   {
     additionalVariables: {
       arch: 'arm64',

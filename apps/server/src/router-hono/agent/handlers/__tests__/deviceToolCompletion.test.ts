@@ -165,7 +165,7 @@ describe('deviceToolCompletion', () => {
     await deviceToolCompletion(buildContext(completion));
     await deviceToolCompletion(buildContext(completion));
 
-    const lines = infoSpy.mock.calls.map(([line]) => String(line));
+    const lines = infoSpy.mock.calls.map(([line]: unknown[]) => String(line));
     expect(lines).toEqual([
       expect.stringContaining(
         'status=503, operationId=op_1, toolCallId=call_1, reason=placeholder_missing',

@@ -8,8 +8,8 @@ import { TRPCError } from '@trpc/server';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ProjectModel } from '@/database/models/project';
 import { ProjectMemberModel } from '@/database/models/projectReview';
+import { ProjectRepository } from '@/database/repositories/project';
 import {
   cleanupTestUser,
   createTestUser,
@@ -56,7 +56,7 @@ describe('site review access', () => {
       { role: 'viewer', userId: viewerId, workspaceId },
     ]);
 
-    const project = await new ProjectModel(db, ownerId, workspaceId).create({
+    const project = await new ProjectRepository(db, ownerId, workspaceId).create({
       identifier: 'SITE',
       name: 'Fieldnotes site',
     });

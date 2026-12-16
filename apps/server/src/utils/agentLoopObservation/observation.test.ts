@@ -18,8 +18,8 @@ import { logAgentRunSummary } from './runSummary';
 import { createStepObservation, noteStepHandoff, recordIo, timeCpu, timeIo } from './step';
 import { isOperationSampled } from './stepLog';
 
-const loggedLines = (spy: ReturnType<typeof vi.spyOn>) =>
-  spy.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, any>);
+const loggedLines = (spy: ReturnType<typeof vi.spyOn>): Record<string, any>[] =>
+  (spy.mock.calls as unknown[][]).map(([line]) => JSON.parse(String(line)) as Record<string, any>);
 
 describe('agentLoopObservation', () => {
   let info: ReturnType<typeof vi.spyOn>;
@@ -136,7 +136,8 @@ describe('agentLoopObservation', () => {
 
   it('records an early exit and hands the step to the observers', () => {
     const observed: any[] = [];
-    (globalThis as any)[AGENT_LOOP_OBSERVERS_KEY].step = (summary) => observed.push(summary);
+    (globalThis as any)[AGENT_LOOP_OBSERVERS_KEY].step = (summary: unknown) =>
+      observed.push(summary);
     const step = createStepObservation('op_2', 0);
 
     expect(step.finishWith('stale', 'result')).toBe('result');
@@ -258,7 +259,8 @@ describe('agentLoopObservation', () => {
 
     it('logs queue lag, retries and the steps it ran', async () => {
       const observed: any[] = [];
-      (globalThis as any)[AGENT_LOOP_OBSERVERS_KEY].delivery = (summary) => observed.push(summary);
+      (globalThis as any)[AGENT_LOOP_OBSERVERS_KEY].delivery = (summary: unknown) =>
+        observed.push(summary);
 
       const response = await runInAgentDelivery(async () => {
         noteAgentDelivery({
@@ -403,9 +405,11 @@ describe('agentLoopObservation', () => {
             [null, 'abcd'],
           ],
         }),
-        sendCommand: vi.fn((command: { promise: Promise<unknown> }, _stream?: unknown) => {
-          return command.promise;
-        }),
+        sendCommand: vi.fn(
+          (command: { args?: unknown[]; promise: Promise<unknown> }, _stream?: unknown) => {
+            return command.promise;
+          },
+        ),
       };
       return client;
     };
