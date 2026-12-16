@@ -78,6 +78,7 @@ export const buildPreInitState = (
     queueRetries,
     queueRetryDelay,
     runtimePrompt,
+    shareGrantChatConfig,
     stream,
     timeLimitMs,
     toolChoice,
@@ -197,6 +198,7 @@ export const buildPreInitState = (
       enableExpertise,
       eval: evalContext,
       ...(runtimePrompt && { runtimePrompt }),
+      ...(agentShareVisitor && shareGrantChatConfig && { shareGrantChatConfig }),
       userTimezone,
     },
   } as Partial<AgentState>;

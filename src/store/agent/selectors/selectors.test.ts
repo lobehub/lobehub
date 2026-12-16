@@ -155,6 +155,30 @@ describe('agentSelectors', () => {
       expect(agentSelectors.currentAgentMode(state)).toBe('auto');
       expect(agentSelectors.isAgentModeEnabled(state)).toBe(true);
     });
+
+    it('normalizes legacy enableAgentMode=false to agent mode while preserving custom system agents', () => {
+      const legacyState = createState({
+        activeAgentId: 'agent-1',
+        agentMap: {
+          'agent-1': {
+            chatConfig: { enableAgentMode: false },
+          },
+        },
+      });
+      expect(agentSelectors.currentAgentMode(legacyState)).toBe('auto');
+      expect(agentSelectors.isAgentModeEnabled(legacyState)).toBe(true);
+
+      const customState = createState({
+        activeAgentId: 'verify',
+        agentMap: {
+          verify: {
+            chatConfig: { enableAgentMode: false, toolMode: 'custom' },
+          },
+        },
+      });
+      expect(agentSelectors.currentAgentMode(customState)).toBeUndefined();
+      expect(agentSelectors.isAgentModeEnabled(customState)).toBe(false);
+    });
   });
 
   describe('currentAgentMeta', () => {

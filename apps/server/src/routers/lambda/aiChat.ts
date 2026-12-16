@@ -402,24 +402,17 @@ export const aiChatRouter = router({
         }
       }
 
-      const requestedMode = input.conversationMode;
       const conversationMode = await new TopicModel(
         ctx.serverDB,
         ctx.userId,
         ctx.workspaceId ?? undefined,
       ).resolveConversationMode(
         topicId,
-        requestedMode ??
-          (await agentDefaultConversationMode(
-            { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
-            input.agentId,
-          )),
+        await agentDefaultConversationMode(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+          input.agentId,
+        ),
       );
-      if (requestedMode && conversationMode !== requestedMode)
-        throw new TRPCError({
-          code: 'CONFLICT',
-          message: 'Conversation mode is locked. Reload the conversation before sending.',
-        });
 
       // create thread if there should be a new thread
       if (input.newThread) {

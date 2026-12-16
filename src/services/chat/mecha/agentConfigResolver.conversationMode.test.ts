@@ -25,8 +25,8 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
-it('uses the server-confirmed conversation mode over local preferences', () => {
+it('normalizes a legacy chat conversation mode to Agent mode', () => {
   const result = resolveAgentConfig({ agentId: 'test-agent' }, 'chat');
-  expect(result.chatConfig.enableAgentMode).toBe(false);
-  expect(result.chatConfig.toolMode).toBe('chat');
+  expect(result.chatConfig.enableAgentMode).toBe(true);
+  expect(result.chatConfig.toolMode).toBe('agent');
 });

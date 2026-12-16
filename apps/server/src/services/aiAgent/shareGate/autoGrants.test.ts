@@ -1,7 +1,9 @@
+import { resolveToolMode } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentShareConfig } from '@/database/schemas';
 
+import { resolveRunAgentConfig } from '../pipeline/resolveRunAgentConfig';
 import { applyShareAutoAgentGrants, resolveShareAutoAgentGrants } from './autoGrants';
 import type { AgentShareGate } from './types';
 
@@ -180,5 +182,64 @@ describe('resolveShareAutoAgentGrants', () => {
         { identifier: 'skill-off', mode: 'disabled' },
       ]),
     );
+  });
+
+  it('does not silently widen autoGrantAgentTools on legacy Chat-mode shares after resolveRunAgentConfig upgrades execution to Agent mode', async () => {
+    listShareActivatableExtensionIds.mockResolvedValue(['mcp-connected']);
+
+    for (const storedChatConfig of [
+      { enableAgentMode: false, searchMode: 'auto' as const },
+      { searchMode: 'auto' as const, toolMode: 'chat' as const },
+    ]) {
+      const { agentConfig, autoSkillIds, disabledPluginIds, shareGrantChatConfig } =
+        await resolveRunAgentConfig(
+          {
+            db: {} as any,
+            resolveAgentConfigOrThrow: async () =>
+              ({
+                chatConfig: storedChatConfig,
+                id: 'agent-1',
+                model: 'gpt-5',
+                plugins: ['mcp-pinned'],
+                provider: 'openai',
+                slug: null,
+                systemRole: '',
+                userId: 'owner',
+                visibility: 'private',
+              }) as any,
+            userId: 'owner',
+          },
+          {
+            identifier: 'agent-1',
+            shareVisitorUserId: 'visitor-1',
+            throwIfExecutionAborted: async () => {},
+          },
+        );
+
+      // Execution itself runs in Agent mode.
+      expect(agentConfig.chatConfig?.enableAgentMode).not.toBe(false);
+      expect(resolveToolMode(agentConfig.chatConfig)).toBe('agent');
+
+      // Share auto-grant resolution uses `shareGrantChatConfig`, keeping on-demand
+      // builtins and creator extensions closed while preserving pinned/runtime tools.
+      const resolved = await resolveShareAutoAgentGrants(gate({ autoGrantAgentTools: true }), {
+        agent: {
+          autoSkillIds,
+          chatConfig: shareGrantChatConfig ?? agentConfig.chatConfig,
+          createdAt: agentConfig.createdAt,
+          disabledPluginIds,
+          plugins: agentConfig.plugins,
+        },
+        db: {} as any,
+        userId: 'owner',
+      });
+
+      const toolIds = resolved.shareConfig.toolGrants?.map((grant) => grant.identifier) ?? [];
+      expect(toolIds).toContain('mcp-pinned');
+      expect(toolIds).toContain('lobe-web-browsing');
+      expect(toolIds).not.toContain('mcp-connected');
+      expect(toolIds).not.toContain('lobe-calculator');
+      expect(toolIds).not.toContain('lobe-image-generation');
+    }
   });
 });

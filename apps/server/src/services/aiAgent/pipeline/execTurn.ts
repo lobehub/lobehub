@@ -9,11 +9,7 @@ import type {
   UIChatMessage,
   UserInterventionConfig,
 } from '@lobechat/types';
-import {
-  agentShareFileAccessScope,
-  ordinaryFileAccessScope,
-  resolveToolMode,
-} from '@lobechat/types';
+import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
@@ -303,6 +299,7 @@ export const execAgentTurn = async (
     memberDeviceOverride,
     persistAgentId,
     resolvedAgentId,
+    shareGrantChatConfig,
   } = await traceSendStage('agent_config', () =>
     resolveRunAgentConfig(
       {
@@ -328,9 +325,8 @@ export const execAgentTurn = async (
     ),
   );
 
-  // Never widen the conversation's Chat tool whitelist to accommodate a route.
-  if (webhookRouteGrant && resolveToolMode(agentConfig.chatConfig) === 'chat')
-    throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
+  // Routed webhook delivery requires tool execution; fail fast if tools are disabled.
+  if (webhookRouteGrant && params.disableTools) throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
 
   // Share-visitor runs must never see the creator's files/knowledge bases.
   // Applied to the resolved config before anything downstream (knowledge
@@ -350,12 +346,13 @@ export const execAgentTurn = async (
   }
 
   // Resolve `autoGrantAgentTools` against this run's Agent config before any
-  // stage reads the share's grants.
+  // stage reads the share's grants. Use `shareGrantChatConfig` so the forced
+  // Agent-mode execution upgrade does not silently widen legacy Chat shares.
   const shareGate = requestedShareGate
     ? await resolveShareAutoAgentGrants(requestedShareGate, {
         agent: {
           autoSkillIds,
-          chatConfig: agentConfig.chatConfig,
+          chatConfig: shareGrantChatConfig ?? agentConfig.chatConfig,
           createdAt: agentConfig.createdAt,
           disabledPluginIds,
           plugins: agentConfig.plugins,
@@ -1029,6 +1026,7 @@ export const execAgentTurn = async (
         queueRetries,
         queueRetryDelay,
         reservedOperation: !!params.reservedOperationId,
+        shareGrantChatConfig: requestedShareGate ? shareGrantChatConfig : undefined,
         signal,
         stream,
         clientProtocol: params.clientProtocol,
