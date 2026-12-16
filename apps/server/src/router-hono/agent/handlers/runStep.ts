@@ -466,6 +466,7 @@ async function executeRunStep(c: Context): Promise<Response> {
               deferredMessagePatch: result.deferredMessagePatch,
               inlineContinuation: true,
               operationId,
+              ownsStepLock: true,
               retainStepLock: true,
               stepIndex: next.stepIndex,
               stepLockOwner,

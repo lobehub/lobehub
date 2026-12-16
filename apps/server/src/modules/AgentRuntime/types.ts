@@ -6,7 +6,11 @@ import type {
 import { type AgentState } from '@lobechat/agent-runtime';
 import { type FollowUpBehavior, type UIChatMessage } from '@lobechat/types';
 
-import { type AgentOperationMetadata, type StepResult } from './AgentStateManager';
+import {
+  type AgentOperationMetadata,
+  type SaveStateResult,
+  type StepResult,
+} from './AgentStateManager';
 import {
   type StreamChunkData,
   type StreamEvent,
@@ -132,6 +136,12 @@ export interface IAgentStateManager {
   isStepLockHeld: (operationId: string) => Promise<boolean>;
 
   /**
+   * Whether the run was stopped: the interrupt sentinel, or a persisted
+   * `interrupted` status (some stops write only that). One round trip.
+   */
+  isStopped: (operationId: string) => Promise<boolean>;
+
+  /**
    * Load Agent state
    */
   loadAgentState: (operationId: string) => Promise<AgentState | null>;
@@ -168,9 +178,9 @@ export interface IAgentStateManager {
   releaseStepLock: (operationId: string, stepIndex: number, ownerId?: string) => Promise<void>;
 
   /**
-   * Save Agent state
+   * Save Agent state; resolves with the status it replaced
    */
-  saveAgentState: (operationId: string, state: AgentState) => Promise<void>;
+  saveAgentState: (operationId: string, state: AgentState) => Promise<SaveStateResult>;
 
   /**
    * Park the envelope for the step an inline loop is about to run, so a
@@ -179,9 +189,9 @@ export interface IAgentStateManager {
   saveInlineResume: (operationId: string, serialized: string) => Promise<boolean>;
 
   /**
-   * Save step execution result
+   * Save step execution result; resolves with the status it replaced
    */
-  saveStepResult: (operationId: string, stepResult: StepResult) => Promise<void>;
+  saveStepResult: (operationId: string, stepResult: StepResult) => Promise<SaveStateResult>;
 
   /**
    * Record whether the client still holds user messages queued behind this

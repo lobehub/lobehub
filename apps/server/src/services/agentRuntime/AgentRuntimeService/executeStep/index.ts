@@ -172,7 +172,20 @@ export async function executeStep(
   const stepObservation = createStepObservation(operationId, stepIndex);
   const timer = stepObservation.timer;
 
-  const lockFree = await timer.time('lockFreeDelivery', () => runLockFreeDelivery(deps, params));
+  const refreshLease = () =>
+    timer.time('touchRunning', () =>
+      deps.agentOperationModel.touchRunning(operationId).catch((error) => {
+        log('[%s][%d] Operation lease refresh failed: %O', operationId, stepIndex, error);
+        return false;
+      }),
+    );
+  // Only a `running` row is refreshed, so success also answers the terminal-row
+  // guard. A failure answers nothing and leaves that guard to read the row.
+  const leaseRefreshed = params.ownsStepLock ? await refreshLease() : false;
+
+  const lockFree = await timer.time('lockFreeDelivery', () =>
+    runLockFreeDelivery(deps, params, { knownRunning: leaseRefreshed }),
+  );
   if (lockFree) {
     await timer.time('messagePatch', settlePendingMessagePatch);
     return stepObservation.finishWith('lock-free', lockFree);
@@ -189,11 +202,7 @@ export async function executeStep(
     return stepObservation.finishWith(conflict.locked ? 'locked' : 'stale', conflict);
   }
 
-  await timer.time('touchRunning', () =>
-    deps.agentOperationModel.touchRunning(operationId).catch((error) => {
-      log('[%s][%d] Operation lease refresh failed: %O', operationId, stepIndex, error);
-    }),
-  );
+  if (!leaseRefreshed) await refreshLease();
   // Bound to the step so each tick reports its real interval into this step's line.
   const stopStepLockHeartbeat = stepObservation.bind('heartbeat', () =>
     deps.startStepLockHeartbeat(operationId, stepIndex, stepLockOwner),
