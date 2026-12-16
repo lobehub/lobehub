@@ -23,7 +23,7 @@ import { refreshExecGrants } from './useExecGrants';
 
 const NOTE_MAX_LENGTH = 500;
 
-const DURATION_LABEL_KEY: Record<string, string> = {
+export const DURATION_LABEL_KEY: Record<string, string> = {
   '1': 'devices.execGrants.modal.durations.hour1',
   '24': 'devices.execGrants.modal.durations.day1',
   '168': 'devices.execGrants.modal.durations.day7',

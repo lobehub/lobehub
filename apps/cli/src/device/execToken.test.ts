@@ -1,0 +1,87 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const register = vi.hoisted(() => ({
+  getDeviceExecRequest: vi.fn(),
+  mintDeviceExecToken: vi.fn(),
+  mintWorkspaceConnectToken: vi.fn(),
+  requestDeviceExec: vi.fn(),
+}));
+
+vi.mock('./register', () => register);
+vi.mock('es-toolkit', () => ({ delay: async () => {} }));
+
+const { resolveExecToken } = await import('./execToken');
+
+const auth = { serverUrl: 'https://x', token: 'login', tokenType: 'jwt' as const };
+const target = { deviceId: 'dev-1', workspaceId: 'ws-1' };
+
+/** A refusal the way tRPC surfaces it; built lazily so no rejection is left unhandled. */
+const refuse = (message: string) => async () => {
+  throw Object.assign(new Error(message), { data: { code: 'FORBIDDEN' } });
+};
+const NEEDS_APPROVAL =
+  'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.';
+
+describe('resolveExecToken', () => {
+  const lines: string[] = [];
+  const onStatus = (line: string) => lines.push(line);
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    lines.length = 0;
+  });
+
+  it('uses the login token for a personal device', async () => {
+    expect(await resolveExecToken(auth, { deviceId: 'dev-1' })).toBe('login');
+  });
+
+  it('asks for approval, waits, and mints once approved', async () => {
+    register.mintDeviceExecToken
+      .mockImplementationOnce(refuse(NEEDS_APPROVAL))
+      .mockResolvedValueOnce({ token: 'exec' });
+    register.requestDeviceExec.mockResolvedValue({
+      approver: { id: 'u-b', name: 'Bee' },
+      requestId: 'req-1',
+      status: 'pending',
+    });
+    register.getDeviceExecRequest
+      .mockResolvedValueOnce({ status: 'pending' })
+      .mockResolvedValueOnce({ status: 'approved' });
+
+    expect(await resolveExecToken(auth, target, { command: 'ls -la', onStatus })).toBe('exec');
+    expect(register.requestDeviceExec).toHaveBeenCalledWith(auth, 'ws-1', 'dev-1', 'ls -la');
+    expect(lines[0]).toContain('Asked Bee');
+    expect(lines.at(-1)).toContain('approved');
+  });
+
+  it('fails when the request is turned down', async () => {
+    register.mintDeviceExecToken.mockImplementation(refuse(NEEDS_APPROVAL));
+    register.requestDeviceExec.mockResolvedValue({
+      approver: null,
+      requestId: 'r',
+      status: 'pending',
+    });
+    register.getDeviceExecRequest.mockResolvedValue({ status: 'rejected' });
+
+    await expect(resolveExecToken(auth, target, { onStatus })).rejects.toThrow('turned down');
+  });
+
+  it('mints right away when the server says no request is needed any more', async () => {
+    register.mintDeviceExecToken
+      .mockImplementationOnce(refuse(NEEDS_APPROVAL))
+      .mockResolvedValueOnce({ token: 'exec' });
+    register.requestDeviceExec.mockResolvedValue({ status: 'approved' });
+
+    expect(await resolveExecToken(auth, target, { onStatus })).toBe('exec');
+    expect(register.getDeviceExecRequest).not.toHaveBeenCalled();
+  });
+
+  it('does not ask when waiting is off, and keeps other refusals final', async () => {
+    register.mintDeviceExecToken.mockImplementation(refuse(NEEDS_APPROVAL));
+    await expect(resolveExecToken(auth, target, { wait: false })).rejects.toThrow('needs approval');
+
+    register.mintDeviceExecToken.mockImplementation(refuse('Only the enrolling member…'));
+    await expect(resolveExecToken(auth, target, { onStatus })).rejects.toThrow('enrolling member');
+    expect(register.requestDeviceExec).not.toHaveBeenCalled();
+  });
+});
