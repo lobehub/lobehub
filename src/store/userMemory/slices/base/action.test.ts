@@ -22,11 +22,17 @@ vi.mock('@/libs/swr', async (importOriginal) => {
 
 const preferenceMemory = {
   accessedAt: new Date('2026-05-27T00:00:00.000Z'),
+  appliesToEntityId: null,
   capturedAt: new Date('2026-05-27T00:00:00.000Z'),
   conclusionDirectives: 'Prefer concise answers.',
   createdAt: new Date('2026-05-27T00:00:00.000Z'),
+  evidenceCount: 1,
+  evidenceSource: null,
+  holderEntityId: null,
   id: 'preference-1',
+  lastEvidenceAt: null,
   metadata: null,
+  scope: null,
   scorePriority: 0,
   suggestions: null,
   tags: [],
