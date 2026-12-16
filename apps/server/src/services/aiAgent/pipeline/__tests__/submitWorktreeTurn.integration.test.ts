@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { idGenerator } from '@lobechat/database';
 import { getTestDB } from '@lobechat/database/test-utils';
 import type { AgentSenderMetadata } from '@lobechat/types';
 import { generateEntityId } from '@lobechat/utils';
@@ -30,7 +31,7 @@ vi.mock('../precreatedTopic', () => ({
 
 const db = await getTestDB();
 const userId = 'worktree-turn-test-user';
-const agentId = generateEntityId('agents');
+const agentId = idGenerator('agents');
 const deps = { db, resolveAgentConfigOrThrow: vi.fn(), userId };
 const topicModel = new TopicModel(db, userId);
 const topicRepo = new TopicRepository(db, userId);

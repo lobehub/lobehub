@@ -14,7 +14,7 @@ vi.mock('@lobechat/const', async (importOriginal) => ({
 }));
 
 const owner = { userId: 'user-1' };
-const tools = [{ inputSchema: { type: 'object' as const }, name: 'hello' }];
+const tools = [{ description: '', inputSchema: { type: 'object' as const }, name: 'hello' }];
 const scenarios = [
   {
     expected: 'test-mcp MCP server has 1 tool',
@@ -64,7 +64,7 @@ describe('MCP automatic descriptions and installed tool prompts', () => {
         version: undefined,
       });
       const result = await service.getStdioMcpServerManifest(
-        { command: 'mcp', name: 'test-mcp' },
+        { args: [], command: 'mcp', name: 'test-mcp' },
         undefined,
         { owner },
       );
@@ -99,7 +99,7 @@ describe('MCP automatic descriptions and installed tool prompts', () => {
       const manifest =
         transport === 'stdio'
           ? await service.getStdioMcpServerManifest(
-              { command: 'mcp', name: 'test-mcp' },
+              { args: [], command: 'mcp', name: 'test-mcp' },
               undefined,
               { owner },
             )
@@ -135,9 +135,10 @@ describe('MCP automatic descriptions and installed tool prompts', () => {
 
 describe('MCP manifests leave out tools only views may call', () => {
   const mixed = [
-    { inputSchema: { type: 'object' as const }, name: 'hello' },
+    { description: '', inputSchema: { type: 'object' as const }, name: 'hello' },
     {
       _meta: { ui: { visibility: ['app'] } },
+      description: '',
       inputSchema: { type: 'object' as const },
       name: 'load_page',
     },
@@ -159,9 +160,13 @@ describe('MCP manifests leave out tools only views may call', () => {
     const service = new MCPService();
     const manifest =
       t === 'stdio'
-        ? await service.getStdioMcpServerManifest({ command: 'mcp', name: 'test-mcp' }, undefined, {
-            owner,
-          })
+        ? await service.getStdioMcpServerManifest(
+            { args: [], command: 'mcp', name: 'test-mcp' },
+            undefined,
+            {
+              owner,
+            },
+          )
         : await service.getStreamableMcpServerManifest(
             'test-mcp',
             'https://mcp.example.com',

@@ -3,9 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { MCPService } from '../mcp';
 import { toMcpModelContent } from './mcpModelContent';
 
+type RawMcpToolCallResult = Parameters<typeof MCPService.processToolCallResult>[0] & {
+  _meta?: Record<string, unknown>;
+  structuredContent?: Record<string, unknown>;
+};
+
 /** A server MCP call's result, as `MCPService.callTool` returns it. */
-const processed = (raw: Parameters<typeof MCPService.processToolCallResult>[0]) =>
-  MCPService.processToolCallResult(raw);
+const processed = (raw: RawMcpToolCallResult) => MCPService.processToolCallResult(raw);
 
 describe('toMcpModelContent', () => {
   it('gives the model the text of a result once, not again from its raw MCP state', async () => {

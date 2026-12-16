@@ -2,14 +2,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DecryptedConnector } from '@/database/models/connector';
-import type { CreateInboundWebhook, InboundWebhookView } from '@/database/models/inboundWebhook';
+import type {
+  CreateInboundWebhook,
+  InboundWebhookView,
+  InboundWebhookViewOf,
+} from '@/database/models/inboundWebhook';
 import { InboundWebhookLimitError } from '@/database/models/inboundWebhook';
-import { appEnv } from '@/envs/app';
 
 import { McpEventsService } from './service';
 
 const mocks = vi.hoisted(() => ({
   agentExists: vi.fn(),
+  appEnv: { APP_URL: 'https://lobehub.example.com' },
   audit: vi.fn(),
   channelOrigin: vi.fn(),
   resolveDefaultChannelDelivery: vi.fn(),
@@ -98,7 +102,7 @@ vi.mock('@/database/models/inboundWebhook', () => ({
     }
   },
 }));
-vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://lobehub.example.com' } }));
+vi.mock('@/envs/app', () => ({ appEnv: mocks.appEnv }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: async () => ({}) },
 }));
@@ -144,7 +148,9 @@ const connector = (patch: Partial<DecryptedConnector> = {}) =>
     metadata: { capabilities: { events: { supported: true } } },
     ...patch,
   }) as DecryptedConnector;
-const row = (patch: Partial<InboundWebhookView> = {}): InboundWebhookView => ({
+const row = (
+  patch: Partial<InboundWebhookViewOf<'mcp_events'>> = {},
+): InboundWebhookViewOf<'mcp_events'> => ({
   accessedAt: NOW,
   agentId: 'agent',
   config: { arguments: { team: 'web' }, eventName: 'issue.created' },
@@ -201,7 +207,11 @@ beforeEach(() => {
   ]);
   mocks.subscribe.mockResolvedValue({ id: 'remote', refreshBefore: null });
   mocks.create.mockImplementation(async (input: CreateInboundWebhook) => {
-    const created = row({ ...input, id: 'webhook', state: input.state ?? {} });
+    const created = row({
+      ...(input as unknown as Partial<InboundWebhookViewOf<'mcp_events'>>),
+      id: 'webhook',
+      state: (input.state ?? {}) as InboundWebhookViewOf<'mcp_events'>['state'],
+    });
     mocks.rows.set(created.id, structuredClone(created));
     return created;
   });
@@ -209,7 +219,7 @@ beforeEach(() => {
     mocks.rows.delete(target.id);
   });
   mocks.audit.mockResolvedValue(undefined);
-  appEnv.APP_URL = 'https://lobehub.example.com';
+  mocks.appEnv.APP_URL = 'https://lobehub.example.com';
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -378,7 +388,11 @@ describe('MCP event subscription service scope', () => {
     mocks.channelOrigin.mockResolvedValue({ channelId: 'chn_1', threadId: 'cht_1' });
     await service().subscribeEvent({ ...args, operationId: 'op' });
     mocks.create.mockImplementationOnce(async (input: CreateInboundWebhook) => {
-      const created = row({ ...input, id: 'webhook-2', state: input.state ?? {} });
+      const created = row({
+        ...(input as unknown as Partial<InboundWebhookViewOf<'mcp_events'>>),
+        id: 'webhook-2',
+        state: (input.state ?? {}) as InboundWebhookViewOf<'mcp_events'>['state'],
+      });
       mocks.rows.set(created.id, structuredClone(created));
       return created;
     });
@@ -466,7 +480,7 @@ describe('creating an event subscription', () => {
     'https://192.168.1.10',
     'https://lobe.internal',
   ])('rejects a nonpublic callback origin: %s', async (url) => {
-    appEnv.APP_URL = url;
+    mocks.appEnv.APP_URL = url;
     await expect(service().subscribeEvent(args)).rejects.toMatchObject({
       code: 'public_url_required',
     });

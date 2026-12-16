@@ -5,8 +5,8 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ProjectModel } from '@/database/models/project';
 import { ProjectMemberModel } from '@/database/models/projectReview';
+import { ProjectRepository } from '@/database/repositories/project';
 import {
   cleanupTestUser,
   createTestUser,
@@ -68,7 +68,7 @@ describe('site review tokens', () => {
     workspaceId = workspace.id;
     await serverDB.insert(workspaceMembers).values({ workspaceId, userId: ownerId, role: 'owner' });
     projectId = (
-      await new ProjectModel(serverDB, ownerId, workspaceId).create({
+      await new ProjectRepository(serverDB, ownerId, workspaceId).create({
         identifier: 'SITE',
         name: 'Fieldnotes 官网',
       })

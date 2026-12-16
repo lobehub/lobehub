@@ -370,13 +370,14 @@ describe('managed credential command exchange', () => {
     mock.lookup.mockResolvedValue({ id: 12, key: 'fixture', type: 'kv-env' });
 
     // A mode that asks stays closed until a person approves the card.
-    for (const config of [
+    const blockedConfigs: ToolExecutionContext['userInterventionConfig'][] = [
       undefined,
       { approvalMode: 'manual' },
       { allowList: ['lobe-local-system/runCommand'], approvalMode: 'allow-list' },
       // Nobody watching is not the owner agreeing: see policy.test.ts.
       { approvalMode: 'headless' },
-    ] as const) {
+    ];
+    for (const config of blockedConfigs) {
       expect((await authorize(config)).success).toBe(false);
     }
     expect(mock.lookup).not.toHaveBeenCalled();
@@ -404,10 +405,11 @@ describe('managed credential command exchange', () => {
       await shell.runCommand({ command: 'fixture-cli status', credentialKey: 'fixture' }),
     ).toMatchObject({ success: true });
 
-    for (const config of [
+    const allowedConfigs: ToolExecutionContext['userInterventionConfig'][] = [
       { allowList: ['lobe-creds/authorizeDeviceCredential'], approvalMode: 'allow-list' },
       { allowList: ['lobe-creds/authorizeDeviceCredential'], approvalMode: 'manual' },
-    ] as const) {
+    ];
+    for (const config of allowedConfigs) {
       await reset();
       expect((await authorize(config)).success).toBe(true);
       expect(await grants()).toEqual([approved]);

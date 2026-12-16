@@ -27,7 +27,7 @@ const mockMarketServiceOptions = vi.hoisted(() => [] as unknown[]);
 const mockResolveSandboxSessionConfig = vi.hoisted(() =>
   vi.fn(async () => ({ claim: null, mode: 'ephemeral' as const })),
 );
-const mockEnsureWorkspaceConnectScope = vi.hoisted(() => vi.fn(async () => {}));
+const mockEnsureWorkspaceConnectScope = vi.hoisted(() => vi.fn(async () => false));
 const mockGetConnectorToolPermission = vi.hoisted(() => vi.fn(async (): Promise<any> => null));
 const mockAgentExistsById = vi.hoisted(() => vi.fn(async () => false));
 const mockMarketSDK = vi.hoisted(() => ({

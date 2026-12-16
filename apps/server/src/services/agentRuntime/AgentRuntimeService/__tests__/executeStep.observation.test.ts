@@ -131,14 +131,17 @@ describe('executeStep observation', () => {
 
   const stepLines = () =>
     info.mock.calls
-      .map(([line]) => {
+      .map(([line]: unknown[]) => {
         try {
-          return JSON.parse(String(line));
+          return JSON.parse(String(line)) as Record<string, any>;
         } catch {
           return undefined;
         }
       })
-      .filter((line) => line?.event === 'agent.step');
+      .filter(
+        (line: Record<string, any> | undefined): line is Record<string, any> =>
+          line?.event === 'agent.step',
+      );
 
   beforeEach(() => {
     ({ service, mockCoordinator } = setUpService(AgentRuntimeService, 'test-user-id'));
