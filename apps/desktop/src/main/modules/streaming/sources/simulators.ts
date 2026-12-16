@@ -50,6 +50,21 @@ export const parseSimctlDevices = (output: string): SimulatorEntry[] => {
   );
 };
 
+/** A cold boot measured about 19 s; a first boot after a runtime update takes much longer. */
+const BOOT_TIMEOUT_MS = 180_000;
+
+/**
+ * Boots the Simulator headless (no Simulator.app window) and resolves once it finished booting:
+ * `bootstatus -b` starts the boot when needed and waits for it. Aborting stops the wait only; the
+ * boot itself carries on, so the device is ready for a later selection.
+ */
+export const bootSimulator = async (udid: string, signal: AbortSignal) => {
+  await execFileAsync('xcrun', ['simctl', 'bootstatus', udid, '-b'], {
+    signal,
+    timeout: BOOT_TIMEOUT_MS,
+  });
+};
+
 export const listSimulators = async (): Promise<SimulatorEntry[]> => {
   const { stdout } = await execFileAsync('xcrun', ['simctl', 'list', 'devices', '-j'], {
     maxBuffer: 16 * 1024 * 1024,

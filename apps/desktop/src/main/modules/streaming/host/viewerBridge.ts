@@ -6,7 +6,7 @@ import type { HostToViewerMessage, ViewerToHostMessage } from '~common/streaming
 import type { IceServerInput } from '../transport/iceServers';
 import type { SignalingChannel } from '../transport/signaling';
 import { ViewerSession } from '../transport/viewerSession';
-import { h264CodecString, toAnnexB } from './annexB';
+import { codecStringOf, toAnnexB } from './annexB';
 
 /**
  * The viewing end inside the stream host: runs the ViewerSession and relays between it and the
@@ -17,6 +17,8 @@ export class ViewerBridge {
   readonly session: ViewerSession;
   private hello?: Extract<ViewerToHostMessage, { type: 'hello' }>;
   private received = 0;
+  /** The last keyframe's parameter sets, to tell the window when a new stream starts. */
+  private lastParamSets?: string;
 
   constructor(
     private readonly port: MessagePortMain,
@@ -30,13 +32,15 @@ export class ViewerBridge {
       iceServers: options.iceServers,
       onAccessUnit: (unit) => {
         this.received++;
-        const sps =
-          unit.codec === 'h264' ? unit.paramSets?.find((set) => (set[0] & 0x1f) === 7) : undefined;
+        const paramSets = unit.paramSets && Buffer.concat(unit.paramSets).toString('base64');
+        const paramSetsChanged = paramSets !== undefined && paramSets !== this.lastParamSets;
+        if (paramSetsChanged) this.lastParamSets = paramSets;
         this.post({
           codec: unit.codec,
-          codecString: sps ? h264CodecString(sps) : undefined,
+          codecString: unit.paramSets && codecStringOf(unit.codec, unit.paramSets),
           data: toAnnexB(unit.nalUnits),
           key: unit.key,
+          paramSetsChanged,
           receivedWallMs: Date.now(),
           type: 'access-unit',
         });

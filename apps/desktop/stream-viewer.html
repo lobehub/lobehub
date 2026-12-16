@@ -10,13 +10,15 @@
       #screen { position: fixed; inset: 0 0 44px 0; width: 100%; height: calc(100% - 44px); object-fit: contain; touch-action: none; cursor: default; }
       #stats { position: fixed; top: 6px; left: 6px; padding: 4px 6px; border-radius: 6px; background: rgb(0 0 0 / 60%); white-space: pre; font-variant-numeric: tabular-nums; pointer-events: none; }
       #toolbar { position: fixed; left: 0; right: 0; bottom: 0; height: 44px; display: flex; gap: 8px; align-items: center; justify-content: center; }
-      #toolbar button { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: #333; color: #fff; }
+      #toolbar button, #toolbar select { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: #333; color: #fff; }
+      #toolbar select { max-width: 160px; }
     </style>
   </head>
   <body>
     <canvas id="screen"></canvas>
     <div id="stats">connecting…</div>
     <div id="toolbar">
+      <select id="source" title="Simulator"></select>
       <button data-button="home">Home</button>
       <button data-button="lock">Lock</button>
       <button data-button="volumeDown">Vol −</button>

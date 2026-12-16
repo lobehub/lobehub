@@ -13,10 +13,13 @@ const MAX_DECODE_QUEUE = 2;
 const PROBE_SAMPLES = 20;
 const PROBE_INTERVAL_MS = 1500;
 const PROBE_POINT = { x: 0.5, y: 0.75 };
+/** Main profile, level 5.1: covers a Simulator screen at 60 fps. */
+const HEVC_PROBE_CODEC = 'hvc1.1.6.L153.B0';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#screen')!;
 const context = canvas.getContext('2d')!;
 const statsView = document.querySelector<HTMLDivElement>('#stats')!;
+const sourcePicker = document.querySelector<HTMLSelectElement>('#source')!;
 const params = new URLSearchParams(location.search);
 const probeEnabled = params.has('probe');
 /** The Simulator to stream when the publisher lists it; otherwise its first booted one. */
@@ -62,7 +65,11 @@ const configure = (codec: string) => {
 
 const onAccessUnit = (unit: Extract<HostToViewerMessage, { type: 'access-unit' }>) => {
   metrics.hostToViewerMs = Date.now() - unit.receivedWallMs;
-  if (unit.key && unit.codecString && unit.codecString !== configuredCodec)
+  if (
+    unit.key &&
+    unit.codecString &&
+    (unit.paramSetsChanged || unit.codecString !== configuredCodec)
+  )
     configure(unit.codecString);
   if (decoder?.state !== 'configured') {
     if (!unit.key) requestKeyframe();
@@ -206,20 +213,43 @@ const probe = (() => {
 
 // ── Wiring ────────────────────────────────────────────────────────────────────────────────────
 
+const selectSimulator = (udid: string) => {
+  selectedUdid = udid;
+  sourcePicker.value = udid;
+  lastError = '';
+  send({ source: { kind: 'simulator', udid }, type: 'select' });
+};
+
+sourcePicker.addEventListener('change', () => {
+  if (sourcePicker.value && sourcePicker.value !== selectedUdid)
+    selectSimulator(sourcePicker.value);
+});
+
 const onControl = (message: Extract<HostToViewerMessage, { type: 'control' }>['message']) => {
   switch (message.type) {
     case 'sources': {
-      if (selectedUdid) return;
+      sourcePicker.replaceChildren(
+        ...message.simulators.map((simulator) => {
+          const label = `${simulator.name} · ${simulator.runtime}${simulator.state === 'booted' ? '' : ` (${simulator.state})`}`;
+          return new Option(label, simulator.udid);
+        }),
+      );
+      if (selectedUdid) {
+        sourcePicker.value = selectedUdid;
+        return;
+      }
       const target =
         message.simulators.find((simulator) => simulator.udid === preferredUdid) ??
         message.simulators.find((simulator) => simulator.state === 'booted');
-      if (!target) {
+      if (target) selectSimulator(target.udid);
+      else
         lastError =
-          message.simulatorsUnavailableReason ?? 'No booted Simulator on the streamed device.';
-        return;
-      }
-      selectedUdid = target.udid;
-      send({ source: { kind: 'simulator', udid: target.udid }, type: 'select' });
+          message.simulatorsUnavailableReason ?? 'No booted Simulator; pick one to boot it.';
+      break;
+    }
+    case 'boot-progress': {
+      const name = [...sourcePicker.options].find((option) => option.value === message.udid)?.text;
+      lastError = message.state === 'booting' ? `Booting ${name ?? message.udid}…` : '';
       break;
     }
     case 'selected': {
@@ -242,8 +272,13 @@ window.addEventListener('message', (event) => {
     else if (data.type === 'control') onControl(data.message);
     else lastError = data.message;
   };
-  // HEVC decoding joins with source switching; until then the publisher is told H.264 only.
-  send({ decoders: { h264: true, hevc: false }, type: 'hello', viewerName });
+  void VideoDecoder.isConfigSupported({
+    codec: HEVC_PROBE_CODEC,
+    hardwareAcceleration: 'prefer-hardware',
+  })
+    .then((support) => support.supported === true)
+    .catch(() => false)
+    .then((hevc) => send({ decoders: { h264: true, hevc }, type: 'hello', viewerName }));
 });
 
 setInterval(() => {
@@ -253,7 +288,7 @@ setInterval(() => {
   metrics.framesThisSecond = 0;
   const publisher = hostStats?.publisher;
   const lines = [
-    `${metrics.fps} fps · decode ${metrics.decodeMs.toFixed(1)}ms · host→view ${metrics.hostToViewerMs}ms`,
+    `${configuredCodec ?? 'no codec'} · ${metrics.fps} fps · decode ${metrics.decodeMs.toFixed(1)}ms · host→view ${metrics.hostToViewerMs}ms`,
     hostStats
       ? `net ${hostStats.rttMs.toFixed(1)}ms · received ${hostStats.received}`
       : 'waiting for host…',

@@ -21,6 +21,11 @@ export type HostToViewerMessage =
       key: boolean;
       /** WebCodecs codec string derived from the SPS; present on keyframes. */
       codecString?: string;
+      /**
+       * The parameter sets differ from the previous keyframe's: a new encoder session (source
+       * switch, resolution change), so the decoder is configured afresh.
+       */
+      paramSetsChanged: boolean;
       /** Wall clock (Date.now) when the host finished reassembling the access unit. */
       receivedWallMs: number;
       type: 'access-unit';

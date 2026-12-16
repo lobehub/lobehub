@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+
+import type { ControlMessage, StreamSource } from '~common/streaming/protocol';
+
+import type { SimulatorEntry } from '../simulators';
+import { SourceManager } from '../sourceManager';
+
+const sim = (udid: string, state: SimulatorEntry['state']): SimulatorEntry => ({
+  name: `iPhone ${udid}`,
+  runtime: 'iOS 27.2',
+  state,
+  udid,
+});
+
+const deferred = () => {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, reject, resolve };
+};
+
+const setup = (simulators: SimulatorEntry[]) => {
+  const sent: ControlMessage[] = [];
+  const opened: string[] = [];
+  const closed: string[] = [];
+  const boots = new Map<string, { done: ReturnType<typeof deferred>; signal: AbortSignal }>();
+  const manager = new SourceManager({
+    boot: (udid, signal) => {
+      const done = deferred();
+      boots.set(udid, { done, signal });
+      return done.promise;
+    },
+    display: () => ({ available: false }),
+    listSimulators: async () => simulators,
+    open: (source: StreamSource) => {
+      const id = source.kind === 'simulator' ? source.udid : 'display';
+      opened.push(id);
+      return { close: () => closed.push(id) };
+    },
+    sendControl: (message) => sent.push(message),
+  });
+  return { boots, closed, manager, opened, sent };
+};
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('SourceManager', () => {
+  it('opens a booted Simulator at once, without boot progress', async () => {
+    const { manager, opened, sent } = setup([sim('A', 'booted')]);
+    await manager.select({ kind: 'simulator', udid: 'A' });
+    expect(opened).toEqual(['A']);
+    expect(sent).toEqual([]);
+  });
+
+  it('boots a shut-down Simulator first, reporting progress, then refreshes the list', async () => {
+    const simulators = [sim('A', 'shutdown')];
+    const { boots, manager, opened, sent } = setup(simulators);
+    const selecting = manager.select({ kind: 'simulator', udid: 'A' });
+    await flush();
+    expect(sent).toEqual([{ state: 'booting', type: 'boot-progress', udid: 'A' }]);
+    expect(opened).toEqual([]);
+
+    simulators[0] = sim('A', 'booted');
+    boots.get('A')!.done.resolve();
+    await selecting;
+    expect(sent.slice(1)).toEqual([
+      { state: 'booted', type: 'boot-progress', udid: 'A' },
+      expect.objectContaining({ simulators: [simulators[0]], type: 'sources' }),
+    ]);
+    expect(opened).toEqual(['A']);
+  });
+
+  it('reports a failed boot and opens nothing', async () => {
+    const { boots, manager, opened, sent } = setup([sim('A', 'shutdown')]);
+    const selecting = manager.select({ kind: 'simulator', udid: 'A' });
+    await flush();
+    boots.get('A')!.done.reject(new Error('Unable to boot: runtime missing'));
+    await selecting;
+    expect(sent.slice(1)).toEqual([
+      { state: 'failed', type: 'boot-progress', udid: 'A' },
+      { code: 'boot_failed', message: 'Unable to boot: runtime missing', type: 'error' },
+    ]);
+    expect(opened).toEqual([]);
+  });
+
+  it('abandons a boot that a newer selection replaced', async () => {
+    const { boots, manager, opened } = setup([sim('A', 'shutdown'), sim('B', 'booted')]);
+    const first = manager.select({ kind: 'simulator', udid: 'A' });
+    await flush();
+    await manager.select({ kind: 'simulator', udid: 'B' });
+    expect(boots.get('A')!.signal.aborted).toBe(true);
+
+    boots.get('A')!.done.resolve();
+    await first;
+    expect(opened).toEqual(['B']);
+  });
+
+  it('closes the current source before opening the next', async () => {
+    const { closed, manager, opened } = setup([sim('A', 'booted'), sim('B', 'booted')]);
+    await manager.select({ kind: 'simulator', udid: 'A' });
+    await manager.select({ kind: 'simulator', udid: 'B' });
+    expect(opened).toEqual(['A', 'B']);
+    expect(closed).toEqual(['A']);
+
+    manager.close();
+    expect(closed).toEqual(['A', 'B']);
+  });
+
+  it('reports a Simulator that is not on this Mac, and one that fails to open', async () => {
+    const { manager, sent } = setup([sim('A', 'booted')]);
+    await manager.select({ kind: 'simulator', udid: 'missing' });
+    expect(sent).toEqual([
+      {
+        code: 'source_unavailable',
+        message: 'Simulator missing is not on this Mac.',
+        type: 'error',
+      },
+    ]);
+
+    const failing = new SourceManager({
+      boot: async () => {},
+      display: () => ({ available: false }),
+      listSimulators: async () => [sim('A', 'booted')],
+      open: () => {
+        throw new Error('CoreSimulator is not available');
+      },
+      sendControl: (message) => sent.push(message),
+    });
+    await failing.select({ kind: 'simulator', udid: 'A' });
+    expect(sent.at(-1)).toEqual({
+      code: 'source_unavailable',
+      message: 'CoreSimulator is not available',
+      type: 'error',
+    });
+  });
+});

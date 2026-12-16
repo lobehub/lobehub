@@ -1,5 +1,7 @@
 import nodeDataChannel, {
   type DataChannel,
+  type H264RtpPacketizer,
+  type H265RtpPacketizer,
   type RtpPacketizationConfig,
   type Track,
 } from 'node-datachannel';
@@ -64,6 +66,15 @@ export class PublisherSession {
   private readonly channels = {} as Record<ChannelName, DataChannel>;
   private readonly pointerOrder = new PointerOrder();
   private rtpConfig!: RtpPacketizationConfig;
+  private codec?: StreamCodec;
+  /**
+   * One packetizer chain per codec, built once: a fresh config would restart its SSRC's sequence
+   * numbers, which the viewer's SRTP replay check takes for old packets and drops.
+   */
+  private readonly packetizers = new Map<
+    StreamCodec,
+    { config: RtpPacketizationConfig; packetizer: H264RtpPacketizer | H265RtpPacketizer }
+  >();
   private closed = false;
 
   constructor(private readonly options: PublisherSessionOptions) {
@@ -122,23 +133,30 @@ export class PublisherSession {
 
   /** Switches the packetizer; the caller follows with a keyframe in the new codec. */
   useCodec(codec: StreamCodec) {
-    const config = new nodeDataChannel.RtpPacketizationConfig(
-      VIDEO_SSRCS[codec],
-      CNAME,
-      PAYLOAD_TYPES[codec],
-      90_000,
-    );
-    const packetizer =
-      codec === 'h264'
-        ? new nodeDataChannel.H264RtpPacketizer('Length', config, RTP_MAX_FRAGMENT)
-        : new nodeDataChannel.H265RtpPacketizer('Length', config, RTP_MAX_FRAGMENT);
-    packetizer.addToChain(new nodeDataChannel.RtcpSrReporter(config));
-    packetizer.addToChain(new nodeDataChannel.RtcpNackResponder(NACK_HISTORY_PACKETS));
-    packetizer.addToChain(
-      new nodeDataChannel.PacingHandler(PACING_BITS_PER_SECOND, PACING_INTERVAL_MS),
-    );
-    this.track.setMediaHandler(packetizer);
-    this.rtpConfig = config;
+    if (codec === this.codec) return;
+    let chain = this.packetizers.get(codec);
+    if (!chain) {
+      const config = new nodeDataChannel.RtpPacketizationConfig(
+        VIDEO_SSRCS[codec],
+        CNAME,
+        PAYLOAD_TYPES[codec],
+        90_000,
+      );
+      const packetizer =
+        codec === 'h264'
+          ? new nodeDataChannel.H264RtpPacketizer('Length', config, RTP_MAX_FRAGMENT)
+          : new nodeDataChannel.H265RtpPacketizer('Length', config, RTP_MAX_FRAGMENT);
+      packetizer.addToChain(new nodeDataChannel.RtcpSrReporter(config));
+      packetizer.addToChain(new nodeDataChannel.RtcpNackResponder(NACK_HISTORY_PACKETS));
+      packetizer.addToChain(
+        new nodeDataChannel.PacingHandler(PACING_BITS_PER_SECOND, PACING_INTERVAL_MS),
+      );
+      chain = { config, packetizer };
+      this.packetizers.set(codec, chain);
+    }
+    this.track.setMediaHandler(chain.packetizer);
+    this.rtpConfig = chain.config;
+    this.codec = codec;
   }
 
   /**

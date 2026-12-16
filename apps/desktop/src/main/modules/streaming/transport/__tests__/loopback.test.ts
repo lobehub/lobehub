@@ -117,6 +117,26 @@ describe('PublisherSession ↔ ViewerSession over loopback', () => {
     expect(Buffer.from(received[0].nalUnits.at(-1)!)).toEqual(idr);
   });
 
+  // ROOT CAUSE:
+  // Every useCodec built a fresh packetizer config for the same SSRC, so a source switch restarted
+  // that SSRC's sequence numbers at a random value and the viewer dropped everything after it.
+  it('keeps delivering after a source switch selects the same codec again', async () => {
+    const { publisher, received } = await connect();
+    const send = (index: number) =>
+      publisher.sendVideo({
+        captureUs: 1_000_000 + index * 16_667,
+        data: avcc(index % 10 === 0 ? nal(5, 2000) : nal(1, 500)),
+        paramSets: index % 10 === 0 ? [nal(7, 12), nal(8, 4)] : undefined,
+      });
+    for (let index = 0; index < 10; index++) send(index);
+    await waitUntil(() => received.length === 10);
+
+    publisher.useCodec('h264');
+    for (let index = 10; index < 20; index++) send(index);
+    await waitUntil(() => received.length === 20);
+    expect(received[10].key).toBe(true);
+  });
+
   it('turns a viewer keyframe request into a publisher callback', async () => {
     const { keyframeRequests, viewer } = await connect();
     viewer.requestKeyframe();
