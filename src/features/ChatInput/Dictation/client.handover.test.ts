@@ -10,7 +10,7 @@ import {
   REALTIME_ASR_LIMITS,
   type RealtimeAsrSessionResponse,
 } from './contract';
-import type { DictationEditorAdapter } from './editor';
+import type { DictationEditorAdapter, DictationGestureHandlers } from './editor';
 import {
   DICTATION_EXTENDED_SESSION_MAX_MS,
   DICTATION_MAX_DURATION_MS,
@@ -92,6 +92,8 @@ class FakeSocket {
 
 const createFixture = ({ deferred = true, extended = false } = {}) => {
   const sockets: FakeSocket[] = [];
+  let gestures: DictationGestureHandlers = {};
+  const onCompleted = vi.fn();
   let sessionCount = 0;
   let onFrame: ((frame: ArrayBuffer) => void) | undefined;
   const capture: RealtimeAudioCapture = {
@@ -102,7 +104,10 @@ const createFixture = ({ deferred = true, extended = false } = {}) => {
     stop: vi.fn().mockResolvedValue(undefined),
   };
   const editor: DictationEditorAdapter = {
-    begin: vi.fn(() => ({ anchor: 0, prefix: '', suffix: '' })),
+    begin: vi.fn((_onUserEdit, handlers) => {
+      gestures = handlers ?? {};
+      return { anchor: 0, prefix: '', suffix: '' };
+    }),
     dispose: vi.fn(),
     finalize: vi.fn(),
     render: vi.fn(),
@@ -152,6 +157,7 @@ const createFixture = ({ deferred = true, extended = false } = {}) => {
     createSession,
     createWebSocket,
     editor,
+    onCompleted,
     requestMicrophone: vi.fn().mockResolvedValue(stream),
     wallClockNow: () => 1_000_000,
   });
@@ -160,7 +166,16 @@ const createFixture = ({ deferred = true, extended = false } = {}) => {
     for (let index = 0; index < count; index += 1) onFrame?.(new ArrayBuffer(6400));
   };
 
-  return { capture, client, createSession, editor, emitFrames, sockets };
+  return {
+    capture,
+    client,
+    createSession,
+    editor,
+    emitFrames,
+    gestures: () => gestures,
+    onCompleted,
+    sockets,
+  };
 };
 
 const lastRender = (editor: DictationEditorAdapter) =>
@@ -314,5 +329,46 @@ describe('RealtimeDictationClient with the 5 minute session profile', () => {
 
     sockets[0].serverEvent({ forwardedAudioMs: 299_600, type: 'session.completed' });
     expect(editor.finalize).toHaveBeenCalledWith('一口气说很久。');
+  });
+});
+
+describe('RealtimeDictationClient editing gestures', () => {
+  it('finishes on a click into the text, keeps the text and hands it to the polisher', async () => {
+    const { client, editor, gestures, onCompleted, sockets } = createFixture();
+    await client.start();
+    sockets[0].final('a', '我想。然后。');
+
+    gestures().onPlaceCaret?.();
+    await vi.waitFor(() => expect(sockets[0].controls).toContain('session.end'));
+    sockets[0].serverEvent({ forwardedAudioMs: 2000, type: 'session.completed' });
+
+    expect(editor.finalize).toHaveBeenCalledWith('我想。然后。');
+    expect(onCompleted).toHaveBeenCalledWith('我想。然后。');
+  });
+
+  it('takes back everything on Escape and does not polish', async () => {
+    const { client, editor, gestures, onCompleted, sockets } = createFixture();
+    await client.start();
+    sockets[0].final('a', '不要了。');
+
+    gestures().onEscape?.();
+    await vi.waitFor(() => expect(sockets[0].controls).toContain('session.cancel'));
+    sockets[0].serverEvent({ forwardedAudioMs: 1000, type: 'session.cancelled' });
+
+    expect(editor.finalize).toHaveBeenCalledWith('');
+    expect(editor.finalize).toHaveBeenCalledOnce();
+    expect(onCompleted).not.toHaveBeenCalled();
+  });
+
+  it('does not polish a dictation the user cancelled with the button', async () => {
+    const { client, editor, onCompleted, sockets } = createFixture();
+    await client.start();
+    sockets[0].final('a', '保留。');
+
+    await client.cancel();
+    sockets[0].serverEvent({ forwardedAudioMs: 1000, type: 'session.cancelled' });
+
+    expect(editor.finalize).toHaveBeenCalledWith('保留。');
+    expect(onCompleted).not.toHaveBeenCalled();
   });
 });
