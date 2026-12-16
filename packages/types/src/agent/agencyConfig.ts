@@ -785,19 +785,17 @@ export const AGENT_PERMISSION_POLICY_KEYS = [
  *
  * Members may choose their own model and execution environment, and may share
  * the agent's topics, by default. Legacy public Workspace rows without these
- * policies resolve to the same `member` defaults at runtime.
+ * policies resolve to the same `member` defaults at runtime. The
+ * working-directory policy is left out on purpose: a missing value is `member`,
+ * and it only means something once an author fixes the device.
  */
 export const DEFAULT_WORKSPACE_AGENT_SELECTION_POLICIES = {
   executionTargetSelectionPolicy: 'member',
   modelSelectionPolicy: 'member',
   topicSharePolicy: 'member',
-  workingDirectorySelectionPolicy: 'member',
 } as const satisfies Pick<
   LobeAgentAgencyConfig,
-  | 'executionTargetSelectionPolicy'
-  | 'modelSelectionPolicy'
-  | 'topicSharePolicy'
-  | 'workingDirectorySelectionPolicy'
+  'executionTargetSelectionPolicy' | 'modelSelectionPolicy' | 'topicSharePolicy'
 >;
 
 /**
