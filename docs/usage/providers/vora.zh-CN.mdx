@@ -12,7 +12,7 @@ tags:
 
 # 在 LobeHub 中使用 Vora Compute
 
-[Vora Compute](https://voracompute.com/inference) 提供兼容 OpenAI 接口的推理 API，在欧盟境内的 GPU 上运行开源权重模型，并保证 API 提示词零留存。付费套餐采用固定订阅制，包含不限量 Token 与请求（受账户并发上限约束），当前费率与限制请见 [模型与限制](https://inference.voracompute.com/docs/models) 和 [定价页面](https://voracompute.com/inference#pricing)。
+[Vora Compute](https://voracompute.com/inference) 提供兼容 OpenAI 接口的推理 API，在欧盟境内的 GPU 上运行开源权重模型，并保证 API 提示词零留存。付费套餐采用固定订阅制，包含不限量 Token 与请求（受个人账户或团队并发上限约束），当前费率与限制请见 [模型与限制](https://inference.voracompute.com/docs/models) 和 [定价页面](https://voracompute.com/inference#pricing)。
 
 默认内置模型为 `qwen4-35b-a3b`（**Qwen4 35B-A3B**，FP8 精度，1,000,000 上下文窗口，最大输出 32,768 Token），支持函数调用、结构化 JSON 输出、Base64 图像理解以及可调节的 `reasoning_effort`（`none` / `low` / `medium` / `high`）。
 
@@ -43,6 +43,6 @@ tags:
 ## 注意事项与常见问题
 
 - **401 Unauthorized**：请确认 `vora_sk_...` 密钥在 [API Keys 页面](https://inference.voracompute.com/console/keys) 处于有效状态，且账户已开通付费套餐或试点权限。
-- **429 Too Many Requests**：Vora Compute 单账户最多同时执行 4 个并发请求（超过 262,144 Token 的长上下文请求最多同时 2 个），请等待在途请求完成后重试。
+- **429 Too Many Requests**：个人账户的 API 和聊天功能合计最多可同时处理 4 个请求。每个付费 [Teams](https://inference.voracompute.com/docs/teams) 席位可为团队增加最多 4 个共享并发请求。公平使用限制仍然适用。每个账户最多可同时处理 2 个长请求（输入和预留输出合计超过 262,144 个 Token）。如果达到并发上限，请至少等待 `Retry-After` 标头指定的秒数后再重试。
 - **视觉输入限制**：单次请求最多 8 张 Base64 编码的 JPEG / PNG / WebP 图片，解码后总计不超过 10 MiB（整包 JSON 不超过 15 MiB）。
 - **服务状态**：实时可用性请查看 [Vora Compute 状态页](https://inference.voracompute.com/status)。
