@@ -211,6 +211,15 @@ beforeEach(() => {
 });
 
 describe('registerWorksForOperation', () => {
+  it('hands the loaded operation tree to the caller before the scan', async () => {
+    mockListPlugins.mockResolvedValue([]);
+    const onOperationTreeLoaded = vi.fn();
+
+    await registerWorksForOperation(baseParams, { onOperationTreeLoaded });
+
+    expect(onOperationTreeLoaded).toHaveBeenCalledWith([rootOp]);
+  });
+
   it('fills the cost of agent-written Works even when the run left no plugin records', async () => {
     mockListPlugins.mockResolvedValue([]);
 

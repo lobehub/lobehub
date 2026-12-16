@@ -50,7 +50,6 @@ import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRun
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimeExecutorContext } from '../context';
-import { resolveLlmImageUrls } from './resolveLlmImageUrls';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -204,6 +203,11 @@ export const buildServerCallLlmContext = async ({
   // The cloud-sandbox prompt blocks render from a snapshot; a change since
   // (e.g. the topic's folder cleared mid-stream) is noted after the prefix.
   const sandboxContext = createSandboxContextResolver({ agentId, ctx, state, turn: indexTurn });
+  const factProviders = createServerContextFactProviders({
+    ctx,
+    documentIndexTurn: indexTurn,
+    state,
+  });
   const [facts, skillIndexSnapshot] = await Promise.all([
     gatherContextFacts(
       {
@@ -217,7 +221,7 @@ export const buildServerCallLlmContext = async ({
         },
         agentId,
         disabledPluginIds: state.world?.disabledPluginIds,
-        discoverableTools: toolDiscoveryConfig?.availableTools,
+        toolDiscoveryConfig,
         editingAgentId: state.origin?.editingAgentId,
         editingGroupId,
         enabledToolIds: resolved.enabledToolIds,
@@ -231,13 +235,7 @@ export const buildServerCallLlmContext = async ({
         topicId,
         workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
       },
-      sandboxContext.wrap(
-        createServerContextFactProviders({
-          ctx,
-          documentIndexTurn: indexTurn,
-          state,
-        }),
-      ),
+      sandboxContext.wrap(factProviders),
     ),
     enableAgentMode !== false
       ? resolveServerSkillIndex({
@@ -279,6 +277,10 @@ export const buildServerCallLlmContext = async ({
         ),
       )
     : { invalidatedBy: [], snapshots: {}, storeFailed: false };
+  const runTopicLoader =
+    !ctx.agentShareVisitor && !!topicId && topicId === (state.origin?.topicId ?? ctx.topicId)
+      ? factProviders.readRunTopic
+      : undefined;
   const executionBinding =
     contextReplay &&
     (snapshots[contextReplay.invocationId]?.executionBinding ??
@@ -291,6 +293,7 @@ export const buildServerCallLlmContext = async ({
         agentId: agentId!,
         topicId,
         includeShareVisitor: !!ctx.agentShareVisitor,
+        ...(runTopicLoader && { topic: runTopicLoader }),
       })));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };
   const contextEngineInput = {
@@ -441,7 +444,7 @@ export const buildServerCallLlmContext = async ({
     connectorOwnershipNote: state.world?.connectorOwnershipNote,
     projectInstructions: state.world?.projectInstructions,
     systemRole: agentConfig.systemRole ?? undefined,
-    toolDiscoveryConfig,
+    toolDiscoveryConfig: facts.toolDiscoveryConfig,
     toolsConfig: {
       manifests: Object.values(resolved.promptManifestMap),
       tools: resolved.enabledToolIds,
@@ -459,7 +462,7 @@ export const buildServerCallLlmContext = async ({
     }),
   };
 
-  const { messages: engineMessages, metadata: ceMetadata } =
+  const { messages: processedMessages, metadata: ceMetadata } =
     await agentRuntimeTracer.startActiveSpan(
       CONTEXT_ENGINEERING_SPAN_NAME,
       {
@@ -509,11 +512,6 @@ export const buildServerCallLlmContext = async ({
         }
       },
     );
-
-  const processedMessages = await resolveLlmImageUrls(engineMessages, {
-    serverDB: ctx.serverDB,
-    userId: ctx.userId,
-  });
 
   const {
     messages: _inputMsgs,

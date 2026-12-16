@@ -46,6 +46,7 @@ import {
   useSetMessageItemActionElementPortialContext,
   useSetMessageItemActionTypeContext,
 } from '../Contexts/message-action-context';
+import CredentialRequests from '../CredentialRequests';
 import EditedFilesCard from '../EditedFilesCard';
 import { useOperationEditedFiles } from '../EditedFilesCard/useOperationEditedFiles';
 import GoalTaskCard from '../GoalTaskCard';
@@ -184,6 +185,11 @@ const GroupMessage = memo<GroupMessageProps>(
     const allChildren = useMemo(
       () => [...(children ?? []), ...chains.flatMap((chain) => chain.blocks)],
       [chains, children],
+    );
+    // A run's credential card names the reply it posted under: the group or any message in it.
+    const credentialMessageIds = useMemo(
+      () => [id, ...allChildren.map((child: AssistantContentBlock) => child.id)],
+      [allChildren, id],
     );
     // Supervisor messages render the GROUP's identity (avatar + name + 主管 badge)
     // rather than the supervisor agent's own bare meta (whose title is literally
@@ -398,15 +404,18 @@ const GroupMessage = memo<GroupMessageProps>(
           // result, while the action row is chrome about the message. Only
           // mount the wrapper when one exists: a work anchor can be present
           // while `MessageWorks` itself resolves to null.
-          editedFiles.length > 0 || operationGoals.length > 0 ? (
-            <Flexbox gap={8}>
-              {editedFiles.length > 0 && <EditedFilesCard entries={editedFiles} />}
-              {operationGoals.length > 0 && <GoalTaskCard goals={operationGoals} />}
-              {workRootOperationId && <MessageWorks rootOperationId={workRootOperationId} />}
-            </Flexbox>
-          ) : workRootOperationId ? (
-            <MessageWorks rootOperationId={workRootOperationId} />
-          ) : undefined
+          <>
+            {editedFiles.length > 0 || operationGoals.length > 0 ? (
+              <Flexbox gap={8}>
+                {editedFiles.length > 0 && <EditedFilesCard entries={editedFiles} />}
+                {operationGoals.length > 0 && <GoalTaskCard goals={operationGoals} />}
+                {workRootOperationId && <MessageWorks rootOperationId={workRootOperationId} />}
+              </Flexbox>
+            ) : workRootOperationId ? (
+              <MessageWorks rootOperationId={workRootOperationId} />
+            ) : undefined}
+            <CredentialRequests agentId={agentId} messageIds={credentialMessageIds} />
+          </>
         }
         customAvatarRender={
           isSupervisor

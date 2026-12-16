@@ -756,7 +756,6 @@
   "builtins.lobe-user-memory.apiName.updateIdentityMemory": "アイデンティティ記憶を更新",
   "builtins.lobe-user-memory.inspector.noResults": "結果が見つかりません",
   "builtins.lobe-user-memory.render.contexts": "コンテキスト",
-  "builtins.lobe-user-memory.render.experiences": "体験",
   "builtins.lobe-user-memory.render.preferences": "設定",
   "builtins.lobe-user-memory.title": "記憶",
   "builtins.lobe-video-generation.apiName.generateVideo": "動画を生成",

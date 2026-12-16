@@ -23,6 +23,7 @@ const HeterogeneousAgentStatusGuide = memo<HeterogeneousAgentStatusGuideProps>(
     onHandoff,
     schedule,
     switchAccountAction,
+    upgradeAction,
     variant = 'inline',
     workingDirectoryReset,
   }) => {
@@ -40,6 +41,7 @@ const HeterogeneousAgentStatusGuide = memo<HeterogeneousAgentStatusGuideProps>(
       onHandoff,
       schedule,
       switchAccountAction,
+      upgradeAction,
       variant,
       workingDirectoryReset,
     };

@@ -84,13 +84,13 @@ describe('agent document edit helpers', () => {
           },
           PolicyLoad.PROGRESSIVE,
         ),
-        { policyLoad: PolicyLoad.FULL },
+        { policyLoad: PolicyLoad.ALWAYS },
       );
 
       expect(result.policyLoadFormat).toBe(DocumentLoadFormat.FILE);
       expect(result.policyLoadPosition).toBe(DocumentLoadPosition.BEFORE_SYSTEM);
       expect(result.policyLoadRule).toBe(DocumentLoadRule.BY_KEYWORDS);
-      expect(result.policyLoad).toBe(PolicyLoad.FULL);
+      expect(result.policyLoad).toBe(PolicyLoad.ALWAYS);
     });
 
     it('applies the requested load rules when the stored policy has no context', () => {

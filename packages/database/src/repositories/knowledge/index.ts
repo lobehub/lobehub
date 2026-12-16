@@ -49,6 +49,11 @@ import { buildDocumentCategoryFilter, buildFileCategoryFilter } from '../../util
 import { notAgentShareFile, ownChatAttachment } from '../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { naturalNameKey } from './naturalSort';
+import {
+  inspectDocumentTree as inspectTree,
+  type KnowledgeTreeHealth,
+  reRootUnreachableDocuments as reRootTree,
+} from './treeHealth';
 
 /**
  * Both UNION arms reach the same two tables, and the file arm joins `documents`
@@ -904,6 +909,20 @@ export class KnowledgeRepo {
     if (filter === 'all') return undefined;
     return filter === 'none' ? sql`false` : filter;
   };
+
+  /** Rows the library root cannot reach (orphans and cycles); see `treeHealth`. */
+  inspectDocumentTree = (knowledgeBaseId: string): Promise<KnowledgeTreeHealth> =>
+    inspectTree(this.db, {
+      knowledgeBaseId,
+      scope: buildWorkspaceWhere(this.scope(), documents),
+    });
+
+  /** Re-root the rows `inspectDocumentTree` reports; see `treeHealth`. */
+  reRootUnreachableDocuments = (knowledgeBaseId: string): Promise<{ repaired: number }> =>
+    reRootTree(this.db, {
+      knowledgeBaseId,
+      scope: buildWorkspaceWhere(this.scope(), documents),
+    });
 
   /** Persist a sibling order without turning a move into a content edit. */
   reorderItems = async (params: ReorderKnowledgeItemsParams): Promise<{ success: boolean }> => {

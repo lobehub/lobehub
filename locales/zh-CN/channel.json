@@ -238,6 +238,7 @@
   "rename": "重命名频道",
   "renameFailed": "频道没有改名成功，请重试。",
   "renameForbidden": "只有频道所有者或管理员可以重命名频道。",
+  "renameThread": "重命名线程",
   "reply.action": "回复",
   "reply.attachment": "附件消息",
   "reply.cancel": "取消回复",

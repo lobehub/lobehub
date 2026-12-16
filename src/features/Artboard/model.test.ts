@@ -137,7 +137,11 @@ const edge = (id: string, from: string, to: string): ArtboardEdgeView => ({
 const content: ArtboardContent = {
   boards: [
     board('b1', { expected: '能看到入口' }),
-    board('b2', { rect: rect(840, 0), source: { fileId: 'file_1', kind: 'image' } }),
+    board('b2', {
+      rect: rect(840, 0),
+      source: { hash: 'h2', kind: 'file', path: 'shots/b2.png' },
+      type: 'image',
+    }),
     board('b3', { groupId: 'g1', rect: rect(0, 1000), roundId: 'r1' }),
     board('b4', { groupId: null, pageId: 'p2', rect: rect(9000, 9000) }),
   ],
@@ -252,7 +256,7 @@ describe('buildBoardModel', () => {
           groups: [...content.groups, { ...content.groups[1], id: 'g4', title: '另一条' }],
         },
       },
-      {},
+      null,
     );
     expect(twice.journeyGroupId).toBeUndefined();
     expect(twice.journeyBoards).toEqual([]);
@@ -320,7 +324,7 @@ describe('buildBoardModel', () => {
           boards: [board('x', { groupId: null, rect: rect(3000, 0, 100, 50) })],
         },
       },
-      {},
+      null,
     );
     expect(loose.bounds.maxX).toBe(3100);
   });

@@ -15,7 +15,9 @@ import { assertCanUseTopicTargets } from '../_helpers/conversationResourceGuard'
 import {
   agentDocumentProcedure,
   agentDocumentProcedureWrite,
+  assertCanBindAgentDocument,
   handleAgentDocumentVfsError,
+  rethrowMissingAgentForBinding,
 } from './procedures';
 
 const MAX_RULE_REGEXP_LENGTH = 512;
@@ -131,7 +133,16 @@ export const toolDocumentsRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      return ctx.agentDocumentService.associateDocument(input.agentId, input.documentId);
+      await assertCanBindAgentDocument({
+        agentId: input.agentId,
+        db: ctx.serverDB,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+
+      return ctx.agentDocumentService
+        .associateDocument(input.agentId, input.documentId)
+        .catch(rethrowMissingAgentForBinding);
     }),
   importFile: agentDocumentProcedureWrite
     .input(

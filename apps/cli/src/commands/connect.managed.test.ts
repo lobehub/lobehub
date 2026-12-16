@@ -8,6 +8,7 @@ import { resolveToken } from '../auth/resolveToken';
 import { appendLog } from '../daemon/manager';
 import type * as TaskRegistryModule from '../daemon/taskRegistry';
 import type { TaskEntry } from '../daemon/taskRegistry';
+import { cliClientHeaders } from '../constants/clientIdentity';
 import type * as DeviceRegister from '../device/register';
 import type * as SystemInfoModule from '../device/systemInfo';
 import { loadWorkspaceEnrollments, saveDeviceGatewayUrl } from '../settings';
@@ -420,7 +421,11 @@ describe('connect --managed', () => {
       'https://app.example.com/lobehub/api/device/managed/credential-command',
       expect.objectContaining({
         body: JSON.stringify({ ticket: 'fixture-ticket' }),
-        headers: { 'Authorization': `Bearer ${refreshed}`, 'Content-Type': 'application/json' },
+        headers: {
+          ...cliClientHeaders,
+          'Authorization': `Bearer ${refreshed}`,
+          'Content-Type': 'application/json',
+        },
         method: 'POST',
         redirect: 'error',
       }),
@@ -526,7 +531,7 @@ describe('connect --managed', () => {
     expect(drains()[0]).toEqual([
       'https://app.example.com/api/device/managed/drain-worktree-cleanups',
       expect.objectContaining({
-        headers: { Authorization: `Bearer ${PERSONAL_TOKEN}` },
+        headers: { ...cliClientHeaders, Authorization: `Bearer ${PERSONAL_TOKEN}` },
         method: 'POST',
       }),
     ]);
@@ -567,6 +572,7 @@ describe('connect --managed', () => {
         expect.objectContaining({
           body: JSON.stringify({ operationId: 'op-orphan' }),
           headers: {
+            ...cliClientHeaders,
             'Authorization': `Bearer ${PERSONAL_TOKEN}`,
             'Content-Type': 'application/json',
           },

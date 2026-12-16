@@ -663,6 +663,7 @@ export default {
   'work.type.linearDocument': 'Linear document',
   'work.type.linearIssue': 'Linear issue',
   'work.type.link': 'Link',
+  'work.type.liveReport': 'Live report',
   'work.type.task': 'Task',
   'work.updatedAt': 'Updated {{date}}',
   'work.topicGroup.other': 'Other',

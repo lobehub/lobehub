@@ -31,6 +31,7 @@ vi.mock('@/server/modules/AgentRuntime', () => ({
       isInterrupted: vi.fn().mockResolvedValue(false),
       hasQueuedMessages: vi.fn().mockResolvedValue(false),
       loadAgentState: vi.fn(),
+      isStopped: vi.fn().mockResolvedValue(false),
       loadAgentStatus: vi.fn().mockResolvedValue(null),
       releaseStepLock: vi.fn().mockResolvedValue(undefined),
       saveAgentState: vi.fn(),

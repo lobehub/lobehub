@@ -8,7 +8,9 @@ export interface RuntimeAdditionalContextProviderConfig {
   additionalContexts?: readonly RuntimeAdditionalContextFragment[];
 }
 
-const renderFragment = (fragment: RuntimeAdditionalContextFragment) => {
+export const renderRuntimeAdditionalContextFragment = (
+  fragment: RuntimeAdditionalContextFragment,
+) => {
   const attributes = Object.entries(fragment.wrapper.attributes ?? {})
     .map(([key, value]) => ` ${key}="${escapeXmlAttr(value)}"`)
     .join('');
@@ -62,7 +64,7 @@ export class RuntimeAdditionalContextProvider extends BaseProcessor {
     const render = (placement: RuntimeAdditionalContextFragment['placement']) =>
       fragments
         .filter((fragment) => fragment.placement === placement && !asToolResult(fragment))
-        .map(renderFragment)
+        .map(renderRuntimeAdditionalContextFragment)
         .join('\n\n');
     const toolResultFragments = fragments.filter(asToolResult);
 
@@ -144,7 +146,7 @@ export class RuntimeAdditionalContextProvider extends BaseProcessor {
     if (toolResultFragments.length > 0) {
       const now = Date.now();
       const calls = toolResultFragments.map((fragment, index) => ({
-        content: renderFragment(fragment),
+        content: renderRuntimeAdditionalContextFragment(fragment),
         id: `call_ctx_${index}_${toolNameOf(fragment)}`,
         name: toolNameOf(fragment),
       }));

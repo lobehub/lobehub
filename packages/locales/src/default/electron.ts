@@ -40,6 +40,7 @@ export default {
   'navigation.instruction': 'Agent instruction',
   'navigation.knowledge': 'Agent knowledge base',
   'navigation.tools': 'Agent tools',
+  'navigation.credentials': 'Agent Credentials',
   'navigation.skills': 'Agent Skills',
   'navigation.automations': 'Automations',
   'navigation.mail': 'Mail',

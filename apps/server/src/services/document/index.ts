@@ -38,6 +38,7 @@ import { dropPageRooms } from '../pageCollab/notify';
 import { publishResourceEvent } from '../resourceEvents';
 import { countEditorDataText } from './editorData';
 import { DocumentHistoryService } from './history';
+import { assertValidDocumentParent } from './parentGuard';
 import type {
   CompareDocumentHistoryItemsParams,
   CompareDocumentHistoryItemsResult,
@@ -243,6 +244,14 @@ export class DocumentService {
         });
       }
       if (this.workspaceId) resolvedVisibility = knowledgeBase.visibility;
+    }
+
+    // Still before any row — including the KB mirror file — is written: a parent
+    // the tree cannot reach strands the new document the same way, so refuse it
+    // instead of persisting a row no listing will show. Runs after the library
+    // lookup so a bad library id keeps reporting as NOT_FOUND.
+    if (parentId) {
+      await assertValidDocumentParent(this.documentModel, { knowledgeBaseId, parentId });
     }
 
     let fileId: string | null = null;

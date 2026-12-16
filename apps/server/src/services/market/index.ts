@@ -4,6 +4,7 @@ import {
   type MarketSDK,
   type OrgRef,
   orgRefToPathSegment,
+  type PublishPluginParams,
   type RunBuildInToolsContext,
 } from '@lobehub/market-sdk';
 import debug from 'debug';
@@ -536,6 +537,92 @@ export class MarketService {
    */
   async createPluginEvent(params: any) {
     return this.market.plugins.createEvent(params);
+  }
+
+  // ============================== MCP Owner Management Methods ==============================
+
+  /**
+   * List MCP plugins owned by the authenticated user
+   */
+  async listOwnPlugins() {
+    log('listOwnPlugins');
+
+    return this.market.userPublish.listPlugins();
+  }
+
+  /**
+   * Claim ownership of an existing MCP plugin by identifier
+   */
+  async claimPlugin(identifier: string, options?: { repositoryUrl?: string }) {
+    log('claimPlugin: %s, options: %O', identifier, options);
+
+    return this.market.userPublish.claimAssetByIdentifier(identifier, 'plugin', options);
+  }
+
+  /**
+   * Publish an owner-declared MCP plugin and start repository enrichment
+   */
+  async publishPlugin(params: PublishPluginParams) {
+    log('publishPlugin: %s@%s (%s)', params.identifier, params.version, params.gitUrl);
+
+    return this.market.userPublish.publishPlugin(params);
+  }
+
+  /**
+   * Publish a new version or merge metadata updates into an owned MCP plugin
+   */
+  async publishPluginVersion(
+    identifier: string,
+    data: Parameters<MarketSDK['userPublish']['publishPluginVersion']>[1],
+  ) {
+    log('publishPluginVersion: %s@%s', identifier, data.version);
+
+    return this.market.userPublish.publishPluginVersion(identifier, data);
+  }
+
+  /**
+   * Update the listing status of an owned MCP plugin (publish / unpublish)
+   */
+  async updatePluginStatus(identifier: string, status: 'published' | 'unpublished') {
+    log('updatePluginStatus: %s -> %s', identifier, status);
+
+    return this.market.userPublish.updatePluginStatus(identifier, status);
+  }
+
+  /**
+   * Permanently delete an owned MCP plugin
+   */
+  async deletePlugin(identifier: string) {
+    log('deletePlugin: %s', identifier);
+
+    return this.market.userPublish.deletePlugin(identifier);
+  }
+
+  /**
+   * Start GitHub OAuth connection flow for Market publisher verification
+   */
+  async authorizeGithubConnect() {
+    log('authorizeGithubConnect');
+
+    return this.market.connect.authorize('github');
+  }
+
+  /**
+   * Check GitHub OAuth connection status for the authenticated user
+   */
+  async getGithubConnectStatus() {
+    log('getGithubConnectStatus');
+
+    return this.market.connect.getStatus('github');
+  }
+
+  /**
+   * Revoke GitHub OAuth connection for the authenticated user
+   */
+  async revokeGithubConnect() {
+    log('revokeGithubConnect');
+
+    return this.market.connect.revoke('github');
   }
 
   // ============================== Agent Methods ==============================

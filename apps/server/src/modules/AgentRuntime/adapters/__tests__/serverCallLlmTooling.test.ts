@@ -46,7 +46,7 @@ describe('resolveServerCallLlmTooling', () => {
       },
     });
     const before = resolveServerCallLlmTooling(ctx, state);
-    const discovery = before.toolDiscoveryConfig?.availableTools.find(
+    const discovery = before.toolDiscoveryConfig?.availableTools?.find(
       (tool) => tool.identifier === CredsIdentifier,
     );
     expect(discovery?.description).toContain('API keys');
@@ -115,7 +115,7 @@ describe('resolveServerCallLlmTooling', () => {
       }),
     );
     expect(result.resolved.enabledToolIds).not.toContain('lobe-local-system');
-    expect(result.toolDiscoveryConfig?.availableTools.map((t) => t.identifier)).toEqual([
+    expect(result.toolDiscoveryConfig?.availableTools?.map((t) => t.identifier)).toEqual([
       'lobe-local-system',
     ]);
   });
@@ -286,7 +286,7 @@ describe('resolveServerCallLlmTooling', () => {
     ]);
     expect(before.resolved.promptManifestMap['builtin-skills']).toEqual(shellManifest);
     // A deferred tool is promoted by the runtime, never offered for activation.
-    expect(before.toolDiscoveryConfig?.availableTools.map((tool) => tool.identifier)).toEqual([
+    expect(before.toolDiscoveryConfig?.availableTools?.map((tool) => tool.identifier)).toEqual([
       CredsIdentifier,
     ]);
 
@@ -339,7 +339,7 @@ describe('resolveServerCallLlmTooling', () => {
           },
           sourceMap: {},
           tools: inChannel
-            ? channel.api.map((api) => ({
+            ? channel.api.map((api: { name: string }) => ({
                 function: { name: `lobe-channel____${api.name}` },
                 type: 'function',
               }))

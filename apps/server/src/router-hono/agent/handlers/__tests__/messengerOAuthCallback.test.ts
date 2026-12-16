@@ -247,8 +247,9 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
     it('passes the APP_URL origin, not the request origin, to the post-install deep link', async () => {
       const oauth = messengerPlatformRegistry.getPlatform('slack')!.oauth!;
       const spy = vi.spyOn(oauth, 'buildPostInstallRedirect');
-      const appUrl = appEnv.APP_URL;
-      appEnv.APP_URL = 'https://app.example.com/base/';
+      const mutableAppEnv = appEnv as { -readonly [K in keyof typeof appEnv]: (typeof appEnv)[K] };
+      const appUrl = mutableAppEnv.APP_URL;
+      mutableAppEnv.APP_URL = 'https://app.example.com/base/';
 
       try {
         const raw = new Request(
@@ -261,7 +262,7 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
 
         expect(spy).toHaveBeenCalledWith(expect.anything(), 'https://app.example.com');
       } finally {
-        appEnv.APP_URL = appUrl;
+        mutableAppEnv.APP_URL = appUrl;
         spy.mockRestore();
       }
     });

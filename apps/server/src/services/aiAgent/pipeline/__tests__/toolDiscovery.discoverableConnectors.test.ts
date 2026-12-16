@@ -378,26 +378,23 @@ describe('discoverTools — custom MCP connector discovery', () => {
     expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
   });
 
-  it.each([
+  it.each<{ label: string; options: RunOptions }>([
     { label: 'inherits from the catalog', options: { installed: true, sourceType: 'marketplace' } },
     { label: 'turned on', options: ON },
     { label: 'pinned', options: { plugins: [YINGMI] } },
-  ] as const)(
-    'keeps a connector the agent $label discoverable without enabling it',
-    async ({ options }) => {
-      // The follow-up turn after an @-mention: no mention this turn. The
-      // activator used to answer "Not found: yingmi" here.
-      const result = await run(options);
+  ])('keeps a connector the agent $label discoverable without enabling it', async ({ options }) => {
+    // The follow-up turn after an @-mention: no mention this turn. The
+    // activator used to answer "Not found: yingmi" here.
+    const result = await run(options);
 
-      expect(result.toolManifestMap[YINGMI]).toBeDefined();
-      expect(result.toolSourceMap[YINGMI]).toBe('mcp');
-      expect(availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds)).toContain(
-        YINGMI,
-      );
-      expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
-      expect(offeredToolNames(result).some((name) => name.startsWith(`${YINGMI}____`))).toBe(false);
-    },
-  );
+    expect(result.toolManifestMap[YINGMI]).toBeDefined();
+    expect(result.toolSourceMap[YINGMI]).toBe('mcp');
+    expect(availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds)).toContain(
+      YINGMI,
+    );
+    expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
+    expect(offeredToolNames(result).some((name) => name.startsWith(`${YINGMI}____`))).toBe(false);
+  });
 
   it.each([
     { label: 'turned on', options: ON },
@@ -495,7 +492,7 @@ describe('discoverTools — custom MCP connector discovery', () => {
     // offering the old list until someone re-syncs it by hand.
     expect(scheduleStaleConnectorToolsRefresh).toHaveBeenCalledTimes(1);
     const [connectors, , ctx] = vi.mocked(scheduleStaleConnectorToolsRefresh).mock.calls[0];
-    expect(connectors.map((c) => c.identifier)).toContain(YINGMI);
+    expect(connectors.map((c) => (c as { identifier?: string }).identifier)).toContain(YINGMI);
     // The refresh lists under the run's user, whose mcp_apps flag finds view-only tools
     expect(ctx).toMatchObject({ userId: 'user-1' });
   });
@@ -521,7 +518,9 @@ describe('discoverTools — custom MCP connector discovery', () => {
         expect(ids).not.toContain(YINGMI);
       }
       const [connectors] = vi.mocked(scheduleStaleConnectorToolsRefresh).mock.calls[0];
-      expect(connectors.map((c) => c.identifier)).not.toContain(YINGMI);
+      expect(connectors.map((c) => (c as { identifier?: string }).identifier)).not.toContain(
+        YINGMI,
+      );
     });
 
     // The share's grants cut the run, not the agent's own switches: the

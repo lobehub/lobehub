@@ -103,6 +103,8 @@ describe.skipIf(!RUN)('quota real-account E2E (local DB)', () => {
     const account = await accounts.upsertByIdentity('claude-code', identity, {
       credentialRef: { origin: 'keychain' },
     });
+    expect(account).toBeDefined();
+    if (!account) throw new Error('expected account');
     expect(account.externalAccountId).toBe(identity.externalAccountId);
     expect(account.email).toBe(identity.email);
     expect(account.credentialMode).toBe('referenced');

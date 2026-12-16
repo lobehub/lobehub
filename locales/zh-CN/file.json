@@ -605,6 +605,7 @@
   "work.type.linearDocument": "Linear 文档",
   "work.type.linearIssue": "Linear Issue",
   "work.type.link": "链接",
+  "work.type.liveReport": "动态报告",
   "work.type.task": "任务",
   "work.updatedAt": "更新于 {{date}}"
 }

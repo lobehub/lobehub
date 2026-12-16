@@ -22,8 +22,6 @@
   "features.evalCapture.title": "Save a turn as an eval case",
   "features.groupChat.desc": "Enable multi-agent group chat coordination.",
   "features.groupChat.title": "Group chat (multi-agent)",
-  "features.heteroSessionImport.desc": "Add an \"Import local agent sessions\" entry to the topic list menu: scan local Claude Code / Codex CLI transcripts and import them as topics, with incremental sync on re-import.",
-  "features.heteroSessionImport.title": "Local agent session import",
   "features.imessage.desc": "Connect agents to iMessage through the local LobeHub Desktop BlueBubbles bridge.",
   "features.imessage.title": "iMessage channel",
   "features.inAppBrowser.desc": "Show the Browser tab in the conversation side panel: an embedded browser that opens search results in place and lets agents browse visibly.",

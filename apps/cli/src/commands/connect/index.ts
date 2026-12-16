@@ -19,6 +19,7 @@ import { createLambdaClient } from '../../api/client';
 import { scheduleProactiveRefresh } from '../../auth/proactiveRefresh';
 import { resolveToken } from '../../auth/resolveToken';
 import { CLI_API_KEY_ENV } from '../../constants/auth';
+import { CLI_USER_AGENT } from '../../constants/clientIdentity';
 import {
   CLI_CONNECT_SERVICE_NAME,
   CLI_DISPLAY_NAME,
@@ -95,6 +96,11 @@ import { registerConnectExternalCommand } from './external';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
 import { registerConnectHostedCommand } from './hosted';
 import { getManagedFlagConflicts, startManagedDevice } from './managed';
+import {
+  bindWorkspaceShareAuthLifecycle,
+  createMainGatewayTokenGetter,
+  createWorkspaceShareTokenController,
+} from './tokenFreshness';
 
 /** Longest a clean stop waits to push pending device health samples. */
 const SHUTDOWN_METRICS_FLUSH_MS = 3000;
@@ -493,16 +499,31 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // platform so presence (and ghost rows) don't show the device as a Linux desktop.
   const { platform: devicePlatform } = resolveDevicePlatform();
 
+  const getFreshMainToken = createMainGatewayTokenGetter({
+    getAuth: () => auth,
+    getConnectToken: () => connectToken,
+    setAuth: (next) => {
+      auth = next;
+    },
+    setConnectToken: (next) => {
+      connectToken = next;
+    },
+    workspaceId,
+  });
+
   const client = new GatewayClient({
     channel,
+    clientVersion: cliVersion,
     connectionId: loadOrCreateConnectionId(),
     deviceId,
     gatewayUrl: resolvedGatewayUrl,
+    getToken: !managed && connectTokenType === 'jwt' ? getFreshMainToken : undefined,
     logger: isDaemonChild ? createDaemonLogger() : log,
     platform: devicePlatform,
     serverUrl: auth.serverUrl,
     token: connectToken,
     tokenType: connectTokenType,
+    userAgent: CLI_USER_AGENT,
     userId: managed ? managed.principal.userId : workspaceId ? undefined : auth.userId,
     workspaceId: managed ? managedWorkspaceId : workspaceId,
   });
@@ -793,16 +814,28 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     // workspace enrollment on this machine resolve to one workspace device.
     const wsIdentity = resolveWorkspaceDeviceIdentity(wsId, undefined, loadOrCreateConnectionId());
 
+    const wsTokens = createWorkspaceShareTokenController({
+      getAuth: () => auth,
+      initialToken,
+      setAuth: (next) => {
+        auth = next;
+      },
+      workspaceId: wsId,
+    });
+
     const wsClient = new GatewayClient({
       channel,
+      clientVersion: cliVersion,
       connectionId: loadOrCreateConnectionId(),
       deviceId: wsIdentity.deviceId,
       gatewayUrl: resolvedGatewayUrl,
+      getToken: wsTokens.getToken,
       logger: isDaemonChild ? createDaemonLogger() : log,
       platform: devicePlatform,
       serverUrl: auth.serverUrl,
       token: initialToken,
       tokenType: 'jwt',
+      userAgent: CLI_USER_AGENT,
       userId: undefined,
       workspaceId: wsId,
     });
@@ -823,57 +856,23 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     });
 
     const entry: WorkspaceShareConnection = { cancelRefresh: null, client: wsClient };
-
-    // The connect token is short-lived; the current user is the enroller, so
-    // they hold the permission to re-mint it for as long as the share exists.
-    let liveToken = initialToken;
-    const remintToken = async (): Promise<string> => {
-      const minted = await mintWorkspaceConnectToken(auth, wsId);
-      liveToken = minted.token;
-      return minted.token;
-    };
-
-    const startRefresh = (): (() => void) | null =>
-      scheduleProactiveRefresh(
-        liveToken,
-        'jwt',
-        async () => {
-          const newToken = await remintToken();
-          wsClient.updateToken(newToken);
-          entry.cancelRefresh = startRefresh();
-          return newToken;
-        },
-        info,
-        error,
-      );
-    entry.cancelRefresh = startRefresh();
-
-    wsClient.on('auth_expired', async () => {
-      info(`Workspace ${wsId} connect token expired. Re-minting...`);
-      try {
-        const newToken = await remintToken();
-        wsClient.updateToken(newToken);
-        entry.cancelRefresh?.();
-        entry.cancelRefresh = startRefresh();
-        await wsClient.reconnect();
-        return;
-      } catch {
-        // fall through — likely the share (or membership) was revoked
-      }
-      error(`Could not refresh workspace ${wsId} connect token. Closing share connection.`);
-      closeWorkspaceConnection(wsId);
+    bindWorkspaceShareAuthLifecycle({
+      closeConnection: () => closeWorkspaceConnection(wsId),
+      entry,
+      error,
+      info,
+      isCurrentClient: () => workspaceConnections.get(wsId)?.client === wsClient,
+      scheduleRefresh: (token, refresh) =>
+        scheduleProactiveRefresh(token, 'jwt', refresh, info, error),
+      tokens: wsTokens,
+      workspaceId: wsId,
+      wsClient,
     });
 
     wsClient.on('replaced', () => {
       error(
         `Workspace ${wsId} share connection was taken over by another '${CLI_PRIMARY_BIN} connect' on this machine. Closing it here.`,
       );
-      closeWorkspaceConnection(wsId);
-    });
-
-    wsClient.on('auth_failed', (reason) => {
-      // Only this share connection is affected — never exit the personal process.
-      error(`Workspace ${wsId} authentication failed: ${reason}. Closing share connection.`);
       closeWorkspaceConnection(wsId);
     });
 

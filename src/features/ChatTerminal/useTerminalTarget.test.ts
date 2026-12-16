@@ -51,7 +51,7 @@ vi.mock('@/store/device', async (importOriginal) => ({
   ),
 }));
 
-const createTab = vi.fn(async () => {});
+const createTab = vi.fn(async () => undefined);
 
 beforeEach(() => {
   env.currentDeviceId = undefined;

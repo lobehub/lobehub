@@ -8,16 +8,19 @@ import type { LayersEnum, MemorySourceType } from '@lobechat/types';
 import type {
   ActivityExtractor,
   ContextExtractor,
-  ExperienceExtractor,
   IdentityExtractor,
   PreferenceExtractor,
 } from './extractors';
+
+/**
+ * Layers the extraction pipeline runs. `LayersEnum.Experience` only names legacy stored rows.
+ */
+export type MemoryExtractionLayer = Exclude<LayersEnum, 'experience'>;
 
 export type MemoryExtractionAgent =
   | 'gatekeeper'
   | 'layer-activity'
   | 'layer-context'
-  | 'layer-experience'
   | 'layer-identity'
   | 'layer-preference'
   | 'user-persona';
@@ -92,7 +95,7 @@ export interface BaseExtractorDependencies {
 export interface MemoryExtractionLLMConfig {
   embeddingsModel?: string;
   gateModel: string;
-  layerModels: Partial<Record<LayersEnum, string>>;
+  layerModels: Partial<Record<MemoryExtractionLayer, string>>;
   provider?: string;
 }
 
@@ -149,10 +152,6 @@ export type MemoryExtractionLayerOutputs = Partial<{
     data?: Awaited<ReturnType<ContextExtractor['structuredCall']>>;
     error?: unknown;
   };
-  experience: {
-    data?: Awaited<ReturnType<ExperienceExtractor['structuredCall']>>;
-    error?: unknown;
-  };
   identity: {
     data?: Awaited<ReturnType<IdentityExtractor['structuredCall']>>;
     error?: unknown;
@@ -166,7 +165,6 @@ export type MemoryExtractionLayerOutputs = Partial<{
 export interface GatekeeperDecision {
   activity: MemoryLayerDecision;
   context: MemoryLayerDecision;
-  experience: MemoryLayerDecision;
   identity: MemoryLayerDecision;
   preference: MemoryLayerDecision;
 }
@@ -182,11 +180,11 @@ export interface MemoryExtractionResult {
     retrievedContexts?: string[];
     retrievedIdentitiesContext?: string;
   };
-  layers: LayersEnum[];
+  layers: MemoryExtractionLayer[];
   outputs: MemoryExtractionLayerOutputs;
   processedCounts: number;
-  processedErrorsCount: Record<LayersEnum, number>;
-  processedLayersCount: Record<LayersEnum, number>;
+  processedErrorsCount: Record<MemoryExtractionLayer, number>;
+  processedLayersCount: Record<MemoryExtractionLayer, number>;
 }
 
 export interface TemplateProps {

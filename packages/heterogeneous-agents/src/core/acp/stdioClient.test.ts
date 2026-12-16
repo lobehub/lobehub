@@ -49,7 +49,7 @@ describe('AcpStdioClient', () => {
       args: [],
       commandPath: 'agent',
       cwd: '/workspace',
-      env: {},
+      env: {} as unknown as NodeJS.ProcessEnv,
       onMessage: vi.fn(),
       onRawMessage: vi.fn(),
       onStderr: vi.fn(),

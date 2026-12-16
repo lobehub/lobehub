@@ -362,6 +362,13 @@ export interface AgentWorldSnapshot {
   runtimePrompt?: 'none';
   /** Search route resolved before the run started. */
   searchDecision?: SearchDecisionSnapshot;
+  /**
+   * Unnormalized stored `chatConfig` of a shared Agent, kept separate from
+   * `agent.chatConfig` (which is normalized to Agent mode for execution) so
+   * deferred share auto-grant resolution respects legacy explicit Chat-mode
+   * share boundaries.
+   */
+  shareGrantChatConfig?: LobeAgentChatConfig;
   /** User memory the model may recall from. */
   userMemory?: UserMemoryConfig;
   /** IANA timezone used to render "now" for the model. */
