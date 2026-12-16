@@ -284,6 +284,26 @@ describe('lh market mcp owner management commands', () => {
       await run('market', 'mcp', 'refresh', 'ios-sim', '--json');
       expect(consoleSpy).toHaveBeenLastCalledWith(JSON.stringify(response, null, 2));
     });
+
+    it('reports retained README honestly when repository has no README', async () => {
+      mockPersonalClient.market.mcp.refreshPlugin.mutate.mockResolvedValue({
+        hasReadme: true,
+        identifier: 'ios-sim',
+        license: null,
+        licenseStatus: 'not_found',
+        readmeStatus: 'not_found',
+        repositoryUrl: 'https://github.com/acme/ios-sim',
+        stars: 43,
+        status: 'succeeded',
+        updated: true,
+        version: '1.4.0',
+      });
+
+      await run('market', 'mcp', 'refresh', 'ios-sim');
+      const out = consoleSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+      expect(out).toContain('no README found in repository (kept existing)');
+      expect(out).not.toContain('README present');
+    });
   });
 
   describe('delete', () => {

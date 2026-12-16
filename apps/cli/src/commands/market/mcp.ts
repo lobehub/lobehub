@@ -234,9 +234,15 @@ export function registerMarketMcpCommand(market: Command, deps?: MarketPublishDe
         return;
       }
 
+      const readmeSummary =
+        result.readmeStatus === 'not_found' && result.hasReadme
+          ? 'no README found in repository (kept existing)'
+          : result.hasReadme
+            ? 'README present'
+            : 'no README found';
       const summaryParts = [
         result.updated ? 'updated' : 'already up to date',
-        result.hasReadme ? 'README present' : 'no README found',
+        readmeSummary,
         ...(result.license ? [`license: ${result.license}`] : []),
         ...(result.stars !== null ? [`stars: ${result.stars}`] : []),
       ];
