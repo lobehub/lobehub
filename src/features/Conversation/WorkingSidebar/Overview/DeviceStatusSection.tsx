@@ -5,10 +5,10 @@ import {
   type DeviceMetricSeries,
   isManagedCloudDevice,
 } from '@lobechat/types';
-import { Flexbox, Icon, Text } from '@lobehub/ui';
+import { ActionIcon, Flexbox, Icon, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { CloudIcon } from 'lucide-react';
+import { CloudIcon, SettingsIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -27,6 +27,7 @@ import {
   presenceDotColor,
 } from '@/features/DeviceManager/managedDeviceStatus';
 import { useDeviceActivityText } from '@/features/DeviceManager/useDeviceActivityText';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
@@ -134,6 +135,8 @@ interface DeviceStatusContentProps {
 
 const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) => {
   const { t } = useTranslation('setting');
+  const { t: tChat } = useTranslation('chat');
+  const navigate = useWorkspaceAwareNavigate();
   const activityText = useDeviceActivityText(device);
   const tokens = useDensityTokens();
   const online = (device.channels ?? []).length > 0;
@@ -172,6 +175,13 @@ const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) 
               </span>
             </Flexbox>
           </Flexbox>
+          <ActionIcon
+            data-testid={'overview-device-detail'}
+            icon={SettingsIcon}
+            size={'small'}
+            title={tChat('workingPanel.overview.deviceDetail')}
+            onClick={() => navigate(`/settings/devices/${encodeURIComponent(device.deviceId)}`)}
+          />
         </Flexbox>
 
         <div {...stylex.props(styles.infoGrid)}>
