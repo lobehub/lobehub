@@ -798,6 +798,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
 
     const wsClient = new GatewayClient({
       channel,
+      clientVersion: cliVersion,
       connectionId: loadOrCreateConnectionId(),
       deviceId: wsIdentity.deviceId,
       gatewayUrl: resolvedGatewayUrl,
@@ -806,6 +807,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       serverUrl: auth.serverUrl,
       token: initialToken,
       tokenType: 'jwt',
+      userAgent: CLI_USER_AGENT,
       userId: undefined,
       workspaceId: wsId,
     });

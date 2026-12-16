@@ -4,11 +4,11 @@ import path from 'node:path';
 
 import type { Command } from 'commander';
 
+import { cliFetch } from '../api/fetch';
 import { getUserIdFromApiKey } from '../auth/apiKey';
 import { saveCredentials } from '../auth/credentials';
 import { parseJwtSub } from '../auth/resolveToken';
 import { readCliApiKeyEnv } from '../constants/auth';
-import { cliClientHeaders } from '../constants/clientIdentity';
 import { CLI_PRODUCT_NAME } from '../constants/identity';
 import { OFFICIAL_SERVER_URL } from '../constants/urls';
 import { registerDevice, resolveDeviceIdentity } from '../device/register';
@@ -106,13 +106,13 @@ export function registerLoginCommand(program: Command) {
       } else {
         // Step 1: Request device code
         try {
-          const res = await fetch(`${serverUrl}/oidc/device/auth`, {
+          const res = await cliFetch(`${serverUrl}/oidc/device/auth`, {
             body: new URLSearchParams({
               client_id: CLIENT_ID,
               resource: 'urn:lobehub:chat',
               scope: SCOPES,
             }),
-            headers: { ...cliClientHeaders, 'Content-Type': 'application/x-www-form-urlencoded' },
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             method: 'POST',
           });
 
@@ -161,13 +161,13 @@ export function registerLoginCommand(program: Command) {
         await sleep(pollInterval);
 
         try {
-          const res = await fetch(`${serverUrl}/oidc/token`, {
+          const res = await cliFetch(`${serverUrl}/oidc/token`, {
             body: new URLSearchParams({
               client_id: CLIENT_ID,
               device_code: deviceAuth.device_code,
               grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
             }),
-            headers: { ...cliClientHeaders, 'Content-Type': 'application/x-www-form-urlencoded' },
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             method: 'POST',
           });
 

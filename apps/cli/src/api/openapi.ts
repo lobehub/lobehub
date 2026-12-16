@@ -1,6 +1,6 @@
-import { cliClientHeaders } from '../constants/clientIdentity';
 import { resolveServerUrl } from '../settings';
 import { log } from '../utils/logger';
+import { cliFetch } from './fetch';
 import { getAgentStreamAuthInfo } from './http';
 import { isOperationToken } from './operationToken';
 import { withWorkspaceHeader } from './workspace';
@@ -28,9 +28,9 @@ const resolveBearerToken = async (): Promise<string> => {
 export async function getOpenApi<T>(path: string, workspaceId?: string): Promise<T> {
   const token = await resolveBearerToken();
 
-  const res = await fetch(`${resolveServerUrl()}/api/v1${path}`, {
+  const res = await cliFetch(`${resolveServerUrl()}/api/v1${path}`, {
     headers: withWorkspaceHeader(
-      { ...cliClientHeaders, Authorization: `Bearer ${token}` },
+      { Authorization: `Bearer ${token}` },
       workspaceId,
     ),
   });

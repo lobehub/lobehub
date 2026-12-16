@@ -18,7 +18,7 @@ import path from 'node:path';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
-import { cliClientHeaders } from '../constants/clientIdentity';
+import { cliFetch } from '../api/fetch';
 import { CLI_PRIMARY_BIN, resolveCliDirName } from '../constants/identity';
 import { normalizeUrl, resolveServerUrl } from '../settings';
 import { outputJson } from '../utils/format';
@@ -81,11 +81,10 @@ const callInbox = async <T>(
   const url = route.startsWith('/api/')
     ? `${auth.serverUrl}${route}`
     : `${auth.serverUrl}/api/v1/agent/inbox${route}`;
-  const authorization: Record<string, string> = {
-    ...cliClientHeaders,
-    ...(auth.key ? { Authorization: `Bearer ${auth.key}` } : {}),
-  };
-  const res = await fetch(
+  const authorization: Record<string, string> = auth.key
+    ? { Authorization: `Bearer ${auth.key}` }
+    : {};
+  const res = await cliFetch(
     url,
     body === undefined
       ? { headers: authorization, method }

@@ -1,6 +1,5 @@
 import { describeTokenLookup, getValidToken } from '../auth/refresh';
 import { CLI_API_KEY_ENV, readCliApiKeyEnv } from '../constants/auth';
-import { cliClientHeaders } from '../constants/clientIdentity';
 import { CLI_PRIMARY_BIN } from '../constants/identity';
 import { resolveServerUrl } from '../settings';
 import { log } from '../utils/logger';
@@ -21,7 +20,6 @@ export async function getAuthInfo(workspaceId?: string): Promise<AuthInfo> {
       accessToken: envJwt,
       headers: withWorkspaceHeader(
         {
-          ...cliClientHeaders,
           'Content-Type': 'application/json',
           'Oidc-Auth': envJwt,
         },
@@ -55,7 +53,6 @@ export async function getAuthInfo(workspaceId?: string): Promise<AuthInfo> {
     accessToken,
     headers: withWorkspaceHeader(
       {
-        ...cliClientHeaders,
         'Content-Type': 'application/json',
         'Oidc-Auth': accessToken,
       },
@@ -107,7 +104,7 @@ export async function getAgentStreamAuthInfo(
   const envJwt = process.env.LOBEHUB_JWT;
   if (envJwt) {
     return {
-      headers: withWorkspaceHeader({ ...cliClientHeaders, 'Oidc-Auth': envJwt }, workspaceId),
+      headers: withWorkspaceHeader({ 'Oidc-Auth': envJwt }, workspaceId),
       serverUrl,
       token: envJwt,
       tokenType: 'jwt',
@@ -117,7 +114,7 @@ export async function getAgentStreamAuthInfo(
   const envApiKey = readCliApiKeyEnv();
   if (envApiKey) {
     return {
-      headers: withWorkspaceHeader({ ...cliClientHeaders, 'X-API-Key': envApiKey }, workspaceId),
+      headers: withWorkspaceHeader({ 'X-API-Key': envApiKey }, workspaceId),
       serverUrl,
       token: envApiKey,
       tokenType: 'apiKey',
@@ -145,7 +142,7 @@ export async function getAgentStreamAuthInfo(
 
   return {
     headers: withWorkspaceHeader(
-      { ...cliClientHeaders, 'Oidc-Auth': result.credentials.accessToken },
+      { 'Oidc-Auth': result.credentials.accessToken },
       workspaceId,
     ),
     serverUrl,

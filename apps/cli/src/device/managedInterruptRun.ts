@@ -1,4 +1,4 @@
-import { cliClientHeaders } from '../constants/clientIdentity';
+import { cliFetch } from '../api/fetch';
 
 const INTERRUPT_PATH = 'api/device/managed/interrupt-run';
 // The server waits up to 10s for this device to confirm the process gone.
@@ -25,11 +25,10 @@ export const interruptManagedRun = async (
   operationId: string,
 ): Promise<ManagedInterruptRunResult> => {
   // Relative to the server URL with a trailing slash, so a path prefix is kept.
-  const response = await fetch(new URL(INTERRUPT_PATH, `${serverUrl}/`).href, {
+  const response = await cliFetch(new URL(INTERRUPT_PATH, `${serverUrl}/`).href, {
     body: JSON.stringify({ operationId }),
     cache: 'no-store',
     headers: {
-      ...cliClientHeaders,
       'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json',
     },

@@ -1,10 +1,10 @@
 import { createLambdaClient, type TrpcClient } from '../api/client';
+import { cliFetch } from '../api/fetch';
 import { resolveWorkspaceScope } from '../api/workspace';
 import { getUserIdFromApiKey } from '../auth/apiKey';
 import { describeTokenLookup, getValidToken } from '../auth/refresh';
 import type { AuthSourceKind } from '../auth/source';
 import { parseJwtPayload, pickAuthSource } from '../auth/source';
-import { cliClientHeaders } from '../constants/clientIdentity';
 import { resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import { resolveServerUrl } from '../settings';
 import type { DoctorContext } from './types';
@@ -28,8 +28,8 @@ export async function probeServerVersion(ctx: DoctorContext): Promise<ServerVers
   return ctx.probe('server:version', async () => {
     const serverUrl = resolveServerUrl();
     const startedAt = Date.now();
-    const response = await fetch(`${serverUrl}/api/version`, {
-      headers: { ...cliClientHeaders, accept: 'application/json' },
+    const response = await cliFetch(`${serverUrl}/api/version`, {
+      headers: { accept: 'application/json' },
       signal: AbortSignal.timeout(ctx.options.timeoutMs),
     });
     const latencyMs = Date.now() - startedAt;

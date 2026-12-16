@@ -4,7 +4,7 @@ import { runCredentialCommand } from '@lobechat/local-file-shell/shell';
 import { readBlobWithLimit } from '@lobechat/utils/readBlobWithLimit';
 import { z } from 'zod';
 
-import { cliClientHeaders } from '../constants/clientIdentity';
+import { cliFetch } from '../api/fetch';
 
 const grant = z.strictObject({
   command: z.string().min(1).max(32_768),
@@ -34,11 +34,10 @@ export function createManagedCommandDeps(
       busy = true;
       const controller = new AbortController();
       try {
-        const response = await fetch(url, {
+        const response = await cliFetch(url, {
           body: JSON.stringify({ ticket }),
           cache: 'no-store',
           headers: {
-            ...cliClientHeaders,
             'Authorization': `Bearer ${getToken()}`,
             'Content-Type': 'application/json',
           },

@@ -1,7 +1,7 @@
 import { isManagedCredentialEnv } from '@lobechat/local-file-shell/managed-credential-env';
 import { readBlobWithLimit } from '@lobechat/utils/readBlobWithLimit';
 
-import { cliClientHeaders } from '../constants/clientIdentity';
+import { cliFetch } from '../api/fetch';
 import { MASKED_ENV } from '../utils/secretMasker';
 
 /** What each agent signs in with: a credential meant for its work must not replace its login. */
@@ -25,11 +25,10 @@ export const redeemRunCredentials = async (
   const origin = URL.parse(serverUrl);
   if (origin?.protocol !== 'https:' || origin.username || origin.password) return;
   try {
-    const response = await fetch(new URL('api/device/managed/run-credentials', `${serverUrl}/`), {
+    const response = await cliFetch(new URL('api/device/managed/run-credentials', `${serverUrl}/`), {
       body: JSON.stringify({ ticket }),
       cache: 'no-store',
       headers: {
-        ...cliClientHeaders,
         'Authorization': `Bearer ${token}`,
         'Content-Type': 'application/json',
       },

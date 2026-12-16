@@ -17,6 +17,7 @@ import {
 import WebSocket from 'ws';
 import { z } from 'zod';
 
+import { cliFetch } from '../api/fetch';
 import { cliClientHeaders } from '../constants/clientIdentity';
 import { cliVersion } from '../pkg';
 import { loadPty } from '../utils/pty';
@@ -350,13 +351,12 @@ export async function openExecRelayConnection(
 ): Promise<{ sessionToken: string; ws: WebSocket }> {
   const openUrl = new URL('/api/exec/open', options.gatewayUrl).toString();
   const token = typeof options.token === 'string' ? options.token : await options.token();
-  const openRes = await fetch(openUrl, {
+  const openRes = await cliFetch(openUrl, {
     body: JSON.stringify({
       deviceId: options.deviceId,
       workspaceId: options.workspaceId,
     }),
     headers: {
-      ...cliClientHeaders,
       'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
