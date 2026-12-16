@@ -20,6 +20,7 @@ import { scheduleInboundWebhookSweep } from '@/server/services/inboundWebhook/sw
 import {
   noteAgentDelivery,
   noteDeliveryBoundaryWait,
+  noteDeliveryRequeue,
   runInAgentDelivery,
 } from '@/server/utils/agentLoopObservation';
 import { runWithInvocationDeadline } from '@/server/utils/invocationDeadline';
@@ -441,6 +442,7 @@ async function executeRunStep(c: Context): Promise<Response> {
               log(
                 `[${operationId}] Deferred work still running after ${STEP_BOUNDARY_FLUSH_TIMEOUT_MS}ms, handing step ${pendingContinuation.stepIndex} back to the queue`,
               );
+              noteDeliveryRequeue('boundary-flush-timeout', pendingContinuation.stepIndex);
               break;
             }
 
@@ -449,6 +451,7 @@ async function executeRunStep(c: Context): Promise<Response> {
               log(
                 `[${operationId}] Inline budget spent after ${inlinedSteps} extra step(s) (${elapsed}ms), handing step ${pendingContinuation.stepIndex} back to the queue`,
               );
+              noteDeliveryRequeue('deadline', pendingContinuation.stepIndex);
               break;
             }
 

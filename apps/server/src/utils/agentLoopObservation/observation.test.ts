@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { classifyDelivery, noteAgentDelivery, runInAgentDelivery } from './delivery';
+import {
+  classifyDelivery,
+  noteAgentDelivery,
+  noteDeliveryRequeue,
+  runInAgentDelivery,
+} from './delivery';
 import { createHeartbeatWatch } from './heartbeat';
 import { recordStepToolUsage, startLlmCallObservation } from './llm';
 import { instrumentRedisClient } from './redis';
@@ -233,6 +238,7 @@ describe('agentLoopObservation', () => {
         first.finish();
         const second = createStepObservation('op_d', 4);
         second.finishWith('locked', undefined);
+        noteDeliveryRequeue('deadline', 5);
         return new Response('{}', { status: 200 });
       });
 
@@ -246,6 +252,7 @@ describe('agentLoopObservation', () => {
         status: 200,
         stepIndex: 3,
       });
+      expect(delivery.requeued).toEqual({ reason: 'deadline', stepIndex: 5 });
       expect(delivery.queueLagMs).toBeGreaterThanOrEqual(3900);
       expect(delivery.queueLagMs).toBeLessThan(4500);
       expect(delivery.steps.map((s: any) => [s.stepIndex, s.exit])).toEqual([
@@ -271,34 +278,40 @@ describe('agentLoopObservation', () => {
     });
   });
 
-  it('summarises a run from its state, without content', async () => {
+  it('summarises a run from its state, counting the step that ends it', async () => {
     await runInAgentDelivery(async () => {
       noteAgentDelivery({ operationId: 'op_run', stepIndex: 0 });
-      const step = createStepObservation('op_run', 0);
-      await step.timer.time('runStep', () => undefined);
-      step.finish();
-      logAgentRunSummary({
-        operationId: 'op_run',
-        reason: 'done',
-        state: {
-          cost: { total: 0.5 },
-          createdAt: new Date(Date.now() - 60_000).toISOString(),
-          status: 'done',
-          stepCount: 12,
-          usage: {
-            humanInteraction: { totalWaitingTimeMs: 3000 },
-            llm: { apiCalls: 6, processingTimeMs: 40_000, tokens: { input: 1000, output: 200 } },
-            tools: {
-              byTool: [
-                { calls: 1, name: 'a', totalTimeMs: 10 },
-                { calls: 2, name: 'b', totalTimeMs: 900 },
-              ],
-              totalCalls: 3,
-              totalTimeMs: 910,
+      const first = createStepObservation('op_run', 0);
+      await first.timer.time('runStep', () => undefined);
+      first.finish();
+      // The ending step logs the summary from its own `finishOperation`, before it finishes.
+      const ending = createStepObservation('op_run', 1);
+      await ending.timer.time('runStep', () => undefined);
+      await ending.timer.time('finishOperation', () =>
+        logAgentRunSummary({
+          operationId: 'op_run',
+          reason: 'done',
+          state: {
+            cost: { total: 0.5 },
+            createdAt: new Date(Date.now() - 60_000).toISOString(),
+            status: 'done',
+            stepCount: 12,
+            usage: {
+              humanInteraction: { totalWaitingTimeMs: 3000 },
+              llm: { apiCalls: 6, processingTimeMs: 40_000, tokens: { input: 1000, output: 200 } },
+              tools: {
+                byTool: [
+                  { calls: 1, name: 'a', totalTimeMs: 10 },
+                  { calls: 2, name: 'b', totalTimeMs: 900 },
+                ],
+                totalCalls: 3,
+                totalTimeMs: 910,
+              },
             },
           },
-        },
-      });
+        }),
+      );
+      ending.finish();
       return new Response('{}');
     });
 
@@ -309,9 +322,10 @@ describe('agentLoopObservation', () => {
       llm: { calls: 6, inputTokens: 1000, ms: 40_000, outputTokens: 200 },
       reason: 'done',
       steps: 12,
-      thisDelivery: { steps: 1 },
+      thisDelivery: { steps: 2 },
       tools: { calls: 3, ms: 910, top: [{ name: 'b' }, { name: 'a' }] },
     });
+    expect(Object.keys(run.thisDelivery.phasesMs).sort()).toEqual(['runStep']);
     expect(run.wallMs).toBeGreaterThanOrEqual(60_000);
   });
 

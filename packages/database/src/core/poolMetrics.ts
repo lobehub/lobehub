@@ -1,3 +1,5 @@
+import { AsyncResource } from 'node:async_hooks';
+
 import type { MeasurableClient, QueryOutcome } from './queryTiming';
 import { measureQueries, safely, secondsSince } from './queryTiming';
 
@@ -108,9 +110,12 @@ export const registerPoolForMetrics = (name: string, pool: MeasurablePool) => {
   pool.connect = function (this: MeasurablePool, callback?: Callback) {
     const start = performance.now();
     if (typeof callback === 'function') {
+      // pg-pool hands a freed connection to a waiting checkout from the releasing caller's async
+      // context. Run the callback (and `pool.query()`'s statement inside it) in this caller's.
+      const resume = AsyncResource.bind(callback);
       return connect.call(this, (error, ...rest) => {
         settle(start, error);
-        callback(error, ...rest);
+        resume(error, ...rest);
       });
     }
     return (connect.call(this) as Promise<unknown>).then(

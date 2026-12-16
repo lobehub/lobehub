@@ -3,7 +3,12 @@
  * each phase, per-delivery and per-run summaries, and a process-wide list of running phases for
  * event loop stall logs. See `registry.ts` for the contract shared with a host's metrics.
  */
-export { noteAgentDelivery, noteDeliveryBoundaryWait, runInAgentDelivery } from './delivery';
+export {
+  noteAgentDelivery,
+  noteDeliveryBoundaryWait,
+  noteDeliveryRequeue,
+  runInAgentDelivery,
+} from './delivery';
 export { createHeartbeatWatch } from './heartbeat';
 export { recordStepToolUsage, startLlmCallObservation } from './llm';
 export { instrumentRedisClient } from './redis';

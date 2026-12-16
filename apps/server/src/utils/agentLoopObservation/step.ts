@@ -45,6 +45,11 @@ export interface LlmCallNote {
 export interface StepHandoffNote {
   /** Queue delay the next step was scheduled with, in ms. */
   delayMs?: number;
+  /**
+   * `queue`: this step published the next one. `inline`: it handed the next step back to the
+   * delivery's inline loop, which runs it in the same invocation or, past its budget, queues it
+   * after all (the delivery line's `requeued`).
+   */
   mode: 'inline' | 'queue';
 }
 
@@ -76,6 +81,11 @@ export class StepObservation implements StepSink {
       ...base,
       time: (name, fn) => base.time(name, () => runInPhase(this, name, fn)),
     };
+  }
+
+  /** Whether {@link finish} already ran. */
+  get isFinished() {
+    return this.finished;
   }
 
   addCpu(name: string, ms: number) {

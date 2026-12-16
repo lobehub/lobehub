@@ -43,9 +43,13 @@ export const classifyDelivery = (status: number, steps: StepExitNote[]): string 
   return first ?? 'none';
 };
 
+/** Why the inline loop queued a step it was handed instead of running it. */
+export type DeliveryRequeueReason = 'boundary-flush-timeout' | 'deadline';
+
 export class DeliveryObservation implements DeliverySink {
   boundaryWaitMs = 0;
   note?: DeliveryNote;
+  requeued?: { reason: DeliveryRequeueReason; stepIndex: number };
   readonly steps: StepExitNote[] = [];
 
   private readonly receivedAt = Date.now();
@@ -82,6 +86,7 @@ export class DeliveryObservation implements DeliverySink {
       ...(note?.delayMs !== undefined && { delayMs: note.delayMs }),
       ...(queueLagMs !== undefined && { queueLagMs }),
       boundaryWaitMs: Math.round(this.boundaryWaitMs),
+      ...(this.requeued && { requeued: this.requeued }),
       phasesMs,
       steps: this.steps.map(({ exit, ownMs, stepIndex, totalMs }) => ({
         exit,
@@ -123,6 +128,12 @@ export const runInAgentDelivery = async (fn: () => Promise<Response>): Promise<R
 export const noteAgentDelivery = (note: DeliveryNote) => {
   const delivery = currentDelivery();
   if (delivery) delivery.note = { ...delivery.note, ...note };
+};
+
+/** Records that the inline loop handed step `stepIndex` back to the queue, and why. */
+export const noteDeliveryRequeue = (reason: DeliveryRequeueReason, stepIndex: number) => {
+  const delivery = currentDelivery();
+  if (delivery) delivery.requeued = { reason, stepIndex };
 };
 
 /** Adds time the inline loop waited at a step boundary for the previous step's deferred work. */

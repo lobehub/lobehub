@@ -1,5 +1,6 @@
 import { DeliveryObservation } from './delivery';
 import { currentObservationScope, getAgentLoopObservers, notifyObserver } from './registry';
+import { currentStep } from './step';
 import { emitOperationLog } from './stepLog';
 
 /** The parts of an agent state the run summary reads; all optional, a partial state still logs. */
@@ -54,7 +55,14 @@ export const logAgentRunSummary = ({
     delivery instanceof DeliveryObservation
       ? (() => {
           const { phasesMs, steps } = delivery.summarize(200);
-          return { phasesMs, steps: steps.length };
+          // The step that ends the run is still running (this is its `finishOperation` or
+          // `failStep`) and joins the delivery only when it finishes: add its phases so far.
+          const ending = currentStep();
+          if (!ending || ending.isFinished) return { phasesMs, steps: steps.length };
+          for (const [phase, ms] of Object.entries(ending.timer.phases)) {
+            phasesMs[phase] = (phasesMs[phase] ?? 0) + ms;
+          }
+          return { phasesMs, steps: steps.length + 1 };
         })()
       : undefined;
 
