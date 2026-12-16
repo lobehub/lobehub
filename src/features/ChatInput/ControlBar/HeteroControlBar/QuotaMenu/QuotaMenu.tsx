@@ -221,12 +221,23 @@ interface QuotaMenuProps<S extends QuotaSnapshotBase> {
    * time instead, so this corner is free for it.
    */
   headerAction?: ReactNode;
+  /**
+   * Pause automatic background polling, focus/visibility revalidation, and
+   * popover-open auto-revalidation (e.g. when the target device is confirmed
+   * offline). Hydrated cached snapshots still render and manual refresh still works.
+   */
+  paused?: boolean;
   renderBody?: (quota: S, helpers: QuotaBodyHelpers<S>) => ReactNode;
   renderFooter?: (quota: S, helpers: QuotaMenuHelpers<S>) => ReactNode;
   /** Agent-specific content rendered above the quota windows (e.g. account switcher). */
   renderHeader?: (quota: S, helpers: QuotaMenuHelpers<S>) => ReactNode;
   /** Disable the generic fallback when the reader supplies account-scoped failure data. */
   retainLastSnapshotOnError?: boolean;
+  /**
+   * Stop automatic background polling and auto-revalidation when the current
+   * snapshot indicates a permanent capability mismatch (e.g. unsupported client).
+   */
+  shouldStopPolling?: (quota: S | null) => boolean;
   sourceKey?: string;
   title: string;
   tooltip: string;
@@ -262,11 +273,13 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   getWindows,
   getCompactItems,
   headerAction,
+  paused = false,
   renderBody,
   hasExtraData,
   renderFooter,
   renderHeader,
   retainLastSnapshotOnError = true,
+  shouldStopPolling,
   alwaysRenderHeader,
   alwaysRenderFooter,
   sourceKey = 'default',
@@ -282,6 +295,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   const useHydrateQuotaPanel = useAgentQuotaStore((s) => s.useHydrateQuotaPanel);
   const { isHydrated } = useHydrateQuotaPanel(sourceKey);
   const quota = (useAgentQuotaStore(agentQuotaSelectors.panel(sourceKey)) as S | undefined) ?? null;
+  const pollingStopped = paused || !!shouldStopPolling?.(quota);
   const [refreshError, setRefreshError] = useState<S | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const lastTransientErrorAtRef = useRef(0);
@@ -461,7 +475,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   // Each tick re-checks staleness and the transient-error cooldown, and the
   // sampler-side snapshot cache still coalesces concurrent pollers.
   useEffect(() => {
-    if (!autoRefreshMs) return;
+    if (!autoRefreshMs || pollingStopped) return;
 
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'hidden' || loading) return;
@@ -480,13 +494,15 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
     return () => {
       window.clearInterval(interval);
     };
-  }, [autoRefreshMs, loadQuota, loading, quota]);
+  }, [autoRefreshMs, loadQuota, loading, pollingStopped, quota]);
 
   // Revalidate when the window regains focus: the user may have burned quota
   // elsewhere (another device, a terminal CLI session) meanwhile. Upstream
   // snapshot caches (90 s fresh window + error cooldown in the sampler host)
   // keep this from hammering the rate-limited live endpoints.
   useEffect(() => {
+    if (pollingStopped) return;
+
     const revalidateOnFocus = () => {
       if (document.visibilityState === 'hidden' || loading) return;
 
@@ -508,7 +524,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
       window.removeEventListener('focus', revalidateOnFocus);
       document.removeEventListener('visibilitychange', revalidateOnFocus);
     };
-  }, [loadQuota, loading, quota]);
+  }, [loadQuota, loading, pollingStopped, quota]);
 
   const formatDuration = useCallback(
     (ms: number) => {
@@ -579,7 +595,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
     (nextOpen: boolean) => {
       setOpen(nextOpen);
 
-      if (!nextOpen || loading) return;
+      if (!nextOpen || loading || pollingStopped) return;
       const currentTime = Date.now();
       const recentlyFailed =
         lastTransientErrorAtRef.current > 0 &&
@@ -589,7 +605,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
         void loadQuota({ revalidate: true });
       }
     },
-    [loadQuota, loading, quota],
+    [loadQuota, loading, pollingStopped, quota],
   );
 
   const renderQuotaWindow = ({ key, label, window }: QuotaWindowItem) => {

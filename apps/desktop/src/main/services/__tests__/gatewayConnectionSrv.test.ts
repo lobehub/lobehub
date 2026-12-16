@@ -1,11 +1,13 @@
 import { EventEmitter } from 'node:events';
 
 import type { GatewayClient } from '@lobechat/device-gateway-client';
+import { UnsecuredJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { App } from '@/core/App';
 
 import GatewayConnectionService from '../gatewayConnectionSrv';
+import { resolveFreshPersonalToken } from '../gatewayTokenFreshness';
 
 const { getShellInfoMock, execFileMock } = vi.hoisted(() => ({
   getShellInfoMock: vi.fn(),
@@ -856,5 +858,56 @@ describe('GatewayConnectionService resolveCurrentDeviceId', () => {
     user = 'user-2';
     await expect(service.resolveCurrentDeviceId()).resolves.toBe('stable-user-2');
     expect(deriveDeviceIdMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('resolveFreshPersonalToken', () => {
+  const makeJwt = (sub: string, expOffsetSec: number) =>
+    new UnsecuredJWT({ exp: Math.floor(Date.now() / 1000) + expOffsetSec, sub }).encode();
+
+  const noopLogger = { info: vi.fn(), warn: vi.fn() };
+
+  it('refreshes an expired personal token before opening the gateway connection', async () => {
+    const expiredToken = makeJwt('user-1', -60);
+    const freshToken = makeJwt('user-1', 3600);
+    let currentToken = expiredToken;
+
+    const refresher = vi.fn(async () => {
+      currentToken = freshToken;
+      return { success: true };
+    });
+
+    const token = await resolveFreshPersonalToken({
+      logger: noopLogger,
+      tokenProvider: async () => currentToken,
+      tokenRefresher: refresher,
+    });
+
+    expect(refresher).toHaveBeenCalledTimes(1);
+    expect(token).toBe(freshToken);
+  });
+
+  it('returns null when an expired token cannot be refreshed', async () => {
+    const token = await resolveFreshPersonalToken({
+      logger: noopLogger,
+      tokenProvider: async () => makeJwt('user-1', -60),
+      tokenRefresher: async () => ({ error: 'refresh failed', success: false }),
+    });
+
+    expect(token).toBeNull();
+  });
+
+  it('returns a still-valid personal token without calling tokenRefresher', async () => {
+    const validToken = makeJwt('user-1', 3600);
+    const refresher = vi.fn(async () => ({ success: true }));
+
+    const token = await resolveFreshPersonalToken({
+      logger: noopLogger,
+      tokenProvider: async () => validToken,
+      tokenRefresher: refresher,
+    });
+
+    expect(refresher).not.toHaveBeenCalled();
+    expect(token).toBe(validToken);
   });
 });
