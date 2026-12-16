@@ -273,6 +273,7 @@ export class MessageModel {
 }
 
 export { HumanApprovalAlreadyResolvedError, HumanApprovalTargetNotFoundError } from './plugin';
+export { MessageRowCache } from './rowCache';
 export type {
   MessageKeywordSearchItem,
   MessageKeywordSearchParams,

@@ -5,6 +5,7 @@ import type { Context } from 'hono';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import { AgentOperationModel } from '@/database/models/agentOperation';
+import { MessageRowCache } from '@/database/models/message';
 import { agentOperations } from '@/database/schemas/agentOperations';
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime';
 import {
@@ -391,11 +392,13 @@ async function executeRunStep(c: Context): Promise<Response> {
           // delivery rather than the step's payload. A parked approval whose Review
           // failed to persist is only replayed when the count is nonzero, so
           // dropping it here would leave that approval permanently unavailable.
+          const messageRowCache = new MessageRowCache();
           result = resumeFrom
             ? await aiAgentService.executeStep({
                 context: resumeFrom.context,
                 externalRetryCount,
                 inlineContinuation: true,
+                messageRowCache,
                 operationId,
                 retainStepLock: true,
                 stepIndex: resumeFrom.stepIndex,
@@ -412,6 +415,7 @@ async function executeRunStep(c: Context): Promise<Response> {
                 humanInput,
                 inlineContinuation: true,
                 lockRetryAttempt,
+                messageRowCache,
                 operationId,
                 rejectAndContinue,
                 rejectionReason,
@@ -465,6 +469,7 @@ async function executeRunStep(c: Context): Promise<Response> {
               // completes. It never leaves this invocation.
               deferredMessagePatch: result.deferredMessagePatch,
               inlineContinuation: true,
+              messageRowCache,
               operationId,
               retainStepLock: true,
               stepIndex: next.stepIndex,
