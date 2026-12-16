@@ -22,10 +22,14 @@ export class ViewerBridge {
 
   constructor(
     private readonly port: MessagePortMain,
-    options: {
+    private readonly options: {
       iceServers: IceServerInput[];
       onPeerState?: (state: string) => void;
+      /** The publisher allowed this device unattended desktop access; keep this credential. */
+      onUnattendedCredential?: (credential: string) => void;
       signaling: SignalingChannel;
+      /** Presented in the hello, so an allowed viewer skips the consent dialog. */
+      unattendedCredential?: string;
     },
   ) {
     this.session = new ViewerSession({
@@ -45,7 +49,12 @@ export class ViewerBridge {
           type: 'access-unit',
         });
       },
-      onControl: (message) => this.post({ message, type: 'control' }),
+      onControl: (message) => {
+        // Kept by the main process, never shown to the page.
+        if (message.type === 'unattended-credential')
+          options.onUnattendedCredential?.(message.credential);
+        else this.post({ message, type: 'control' });
+      },
       onControlOpen: () => this.sendHello(),
       onStateChange: options.onPeerState,
       signaling: options.signaling,
@@ -96,6 +105,7 @@ export class ViewerBridge {
       type: 'hello',
       viewerName: this.hello.viewerName,
       viewport: this.hello.viewport,
+      unattendedCredential: this.options.unattendedCredential,
     });
   }
 }

@@ -29,7 +29,9 @@ const viewerName = params.get('viewer') ?? 'LobeHub Desktop';
 const DISPLAY_OPTION = 'display';
 /** The selected picker value. */
 let selected: string | undefined;
-const streamingDisplay = () => selected === DISPLAY_OPTION;
+/** The picker value of what the publisher actually streams; input follows this, not the picker. */
+let streaming: string | undefined;
+const streamingDisplay = () => streaming === DISPLAY_OPTION;
 
 let port: MessagePort | undefined;
 let decoder: VideoDecoder | undefined;
@@ -325,11 +327,24 @@ const onControl = (message: Extract<HostToViewerMessage, { type: 'control' }>['m
       break;
     }
     case 'selected': {
+      streaming = message.source.kind === 'display' ? DISPLAY_OPTION : message.source.udid;
       lastError = '';
+      break;
+    }
+    case 'consent': {
+      lastError =
+        message.state === 'pending'
+          ? 'Waiting for the person at the Mac to allow the desktop…'
+          : '';
       break;
     }
     case 'error': {
       lastError = `${message.code}: ${message.message}`;
+      // Refused: the previous source is still streaming, so the picker goes back to it.
+      if (message.code === 'consent_denied') {
+        selected = streaming;
+        sourcePicker.value = streaming ?? '';
+      }
       break;
     }
   }

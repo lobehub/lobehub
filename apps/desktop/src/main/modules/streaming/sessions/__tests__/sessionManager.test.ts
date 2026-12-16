@@ -204,6 +204,115 @@ describe('StreamingSessionManager', () => {
     expect(hosts[0].killed || hosts[0].commands.at(-1)?.type === 'stop').toBe(true);
   });
 
+  describe('consent, credentials and presence', () => {
+    const open = (deps: Partial<ConstructorParameters<typeof StreamingSessionManager>[0]>) => {
+      const local = new StreamingSessionManager({
+        createHost: () => {
+          const host = new FakeHost();
+          hosts.push(host);
+          return host;
+        },
+        now: () => 5000,
+        ...deps,
+      });
+      local.attachGateway(gateway);
+      return local;
+    };
+    const flush = () => vi.advanceTimersByTimeAsync(0);
+
+    it("asks the main process about the desktop with the gateway's sender id and answers the host", async () => {
+      const authorizeDesktop = vi.fn(async () => ({ credential: 'cred', granted: true }));
+      open({ authorizeDesktop });
+      gateway.deliver({
+        fromDeviceId: 'laptop',
+        iceServers: ICE,
+        kind: 'open',
+        sessionId: 'session-1',
+      });
+      hosts[0].emit({
+        credential: 'old',
+        requestId: 3,
+        type: 'consent-request',
+        viewerName: 'Air',
+      });
+      await flush();
+      expect(authorizeDesktop).toHaveBeenCalledWith('laptop', 'Air', 'old');
+      expect(hosts[0].commands.at(-1)).toEqual({
+        credential: 'cred',
+        granted: true,
+        requestId: 3,
+        type: 'consent-result',
+      });
+    });
+
+    it('refuses the desktop when no one can be asked or asking fails', async () => {
+      open({
+        authorizeDesktop: async () => {
+          throw new Error('no dialog');
+        },
+      });
+      gateway.deliver({
+        fromDeviceId: 'laptop',
+        iceServers: ICE,
+        kind: 'open',
+        sessionId: 'session-1',
+      });
+      hosts[0].emit({ requestId: 1, type: 'consent-request', viewerName: 'Air' });
+      await flush();
+      expect(hosts[0].commands.at(-1)).toEqual({
+        granted: false,
+        requestId: 1,
+        type: 'consent-result',
+      });
+    });
+
+    it('presents and keeps the credential of each publisher as the viewer', () => {
+      const saved: Array<[string, string]> = [];
+      const local = open({
+        viewerCredentials: {
+          get: (id) => (id === 'mac' ? 'stored' : undefined),
+          save: (...args) => saved.push(args),
+        },
+      });
+      const { sessionId } = local.openViewer('mac');
+      gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
+      const host = hosts.at(-1)!;
+      expect(host.commands[0]).toEqual({
+        iceServers: ICE,
+        role: 'viewer',
+        type: 'start',
+        unattendedCredential: 'stored',
+      });
+      host.emit({ credential: 'fresh', type: 'unattended-credential' });
+      expect(saved).toEqual([['mac', 'fresh']]);
+    });
+
+    it('lists connected viewers for the indicator until their sessions end', () => {
+      const changes: unknown[] = [];
+      const local = open({ onPublishingChanged: (sessions) => changes.push(sessions) });
+      gateway.deliver({
+        fromDeviceId: 'laptop',
+        iceServers: ICE,
+        kind: 'open',
+        sessionId: 'session-1',
+      });
+      expect(changes).toEqual([]);
+      hosts[0].emit({ type: 'publishing', viewerName: 'Air' });
+      hosts[0].emit({ source: { kind: 'display' }, type: 'publishing', viewerName: 'Air' });
+      local.close('session-1', 'disconnected_on_host');
+      expect(changes).toEqual([
+        [{ id: 'session-1', source: undefined, startedAt: 5000, viewerName: 'Air' }],
+        [{ id: 'session-1', source: { kind: 'display' }, startedAt: 5000, viewerName: 'Air' }],
+        [],
+      ]);
+      expect(gateway.sent.at(-1)).toEqual({
+        kind: 'close',
+        sessionId: 'session-1',
+        targetDeviceId: 'laptop',
+      });
+    });
+  });
+
   it('ends the session and tells the peer when its stream host exits', () => {
     gateway.deliver({
       fromDeviceId: 'laptop',

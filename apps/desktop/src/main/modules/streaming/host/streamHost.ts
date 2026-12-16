@@ -15,7 +15,7 @@ import {
   type SignalMessage,
 } from '../transport/signaling';
 import type { HostCommand, HostEvent } from './hostCommands';
-import { PublisherController } from './publisherController';
+import { type ConsentAnswer, PublisherController } from './publisherController';
 import { ViewerBridge } from './viewerBridge';
 
 const STATS_INTERVAL_MS = 500;
@@ -53,11 +53,29 @@ const stop = () => {
 
 const developerDir = () => execFileSync('xcode-select', ['-p'], { encoding: 'utf8' }).trim();
 
-const startPublisher = (signaling: SignalingChannel, iceServers: IceServerInput[]) => {
+const pendingConsent = new Map<number, (answer: ConsentAnswer) => void>();
+let consentRequests = 0;
+
+/** Desktop consent is the main process's to give: it shows the dialog and keeps the viewers. */
+const requestConsentFromMain = (viewerName: string, credential: string | undefined) => {
+  const requestId = ++consentRequests;
+  const { promise, resolve } = Promise.withResolvers<ConsentAnswer>();
+  pendingConsent.set(requestId, resolve);
+  emit({ credential, requestId, type: 'consent-request', viewerName });
+  return promise;
+};
+
+const startPublisher = (
+  signaling: SignalingChannel,
+  iceServers: IceServerInput[],
+  requestConsent: (viewerName: string, credential: string | undefined) => Promise<ConsentAnswer>,
+) => {
   const controller = new PublisherController({
     developerDir: developerDir(),
     iceServers,
     onPeerState: (state) => emit({ state, type: 'peer-state' }),
+    onPublishing: (viewerName, source) => emit({ source, type: 'publishing', viewerName }),
+    requestConsent,
     signaling,
   });
   resources.push(controller);
@@ -68,12 +86,15 @@ const startViewer = (
   signaling: SignalingChannel,
   iceServers: IceServerInput[],
   publisher?: PublisherController,
+  unattendedCredential?: string,
 ) => {
   if (!viewerPort) throw new Error('viewer role needs the viewer window port first');
   const bridge = new ViewerBridge(viewerPort, {
     iceServers,
     onPeerState: (state) => emit({ state, type: 'peer-state' }),
+    onUnattendedCredential: (credential) => emit({ credential, type: 'unattended-credential' }),
     signaling,
+    unattendedCredential,
   });
   resources.push(bridge);
 
@@ -120,14 +141,30 @@ process.parentPort.on('message', (event) => {
       case 'start-loopback': {
         stop();
         const [publisherSignaling, viewerSignaling] = createLoopbackSignaling();
-        // The viewer window picks the Simulator, exactly as in a real session.
-        startViewer(viewerSignaling, [], startPublisher(publisherSignaling, []));
+        // The viewer window picks the source, exactly as in a real session. The viewer is the
+        // developer at this very Mac, so the desktop needs no consent here.
+        startViewer(
+          viewerSignaling,
+          [],
+          startPublisher(publisherSignaling, [], async () => ({ granted: true })),
+        );
         break;
       }
       case 'start': {
         stop();
-        if (command.role === 'publisher') startPublisher(parentSignaling, command.iceServers);
-        else startViewer(parentSignaling, command.iceServers);
+        if (command.role === 'publisher') {
+          startPublisher(parentSignaling, command.iceServers, requestConsentFromMain);
+        } else {
+          startViewer(parentSignaling, command.iceServers, undefined, command.unattendedCredential);
+        }
+        break;
+      }
+      case 'consent-result': {
+        pendingConsent.get(command.requestId)?.({
+          credential: command.credential,
+          granted: command.granted,
+        });
+        pendingConsent.delete(command.requestId);
         break;
       }
       case 'signal': {

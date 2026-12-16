@@ -16,18 +16,25 @@ import type { ControlMessage, InputMessage, StreamSource } from '~common/streami
 
 import { AimdController } from '../congestion/aimd';
 import { fitDisplaySize, openPrivacySettings } from '../sources/display';
-import { bootSimulator, listSimulators } from '../sources/simulators';
+import { bootSimulator, listSimulators, type SimulatorEntry } from '../sources/simulators';
 import { type ActiveSource, SourceError, SourceManager } from '../sources/sourceManager';
 import type { IceServerInput } from '../transport/iceServers';
 import { PublisherSession } from '../transport/publisherSession';
 import type { SignalingChannel } from '../transport/signaling';
 import { applyDisplayInput } from './displayInputBridge';
+import type { PublishingSource } from './hostCommands';
 import { applySimulatorInput } from './simulatorInputBridge';
 
 const BITRATE = {
   display: { initial: 12_000_000, max: 25_000_000, min: 1_000_000 },
   simulator: { initial: 8_000_000, max: 12_000_000, min: 1_000_000 },
 };
+
+export interface ConsentAnswer {
+  /** A credential to hand the viewer: its user allowed it from now on. */
+  credential?: string;
+  granted: boolean;
+}
 
 export interface PublisherCounters {
   captured: number;
@@ -50,12 +57,21 @@ export class PublisherController {
   private hello?: Extract<ControlMessage, { type: 'hello' }>;
   private stream?: VideoStream;
   private applyInput?: (message: InputMessage) => void;
+  /** The person at the Mac allowed the desktop in this session; switching back does not ask again. */
+  private desktopAllowed = false;
 
   constructor(
     private readonly options: {
       developerDir: string;
       iceServers: IceServerInput[];
       onPeerState?: (state: string) => void;
+      /** Who is watching what, for the streaming indicator on this Mac. */
+      onPublishing?: (viewerName: string, source: PublishingSource | undefined) => void;
+      /** Asks whether this viewer may see the desktop, presenting its unattended credential. */
+      requestConsent: (
+        viewerName: string,
+        credential: string | undefined,
+      ) => Promise<ConsentAnswer>;
       signaling: SignalingChannel;
     },
   ) {
@@ -72,10 +88,11 @@ export class PublisherController {
       signaling: options.signaling,
     });
     this.sources = new SourceManager({
+      authorize: (source) => this.authorize(source),
       boot: bootSimulator,
       display: () => ({ available: true }),
       listSimulators,
-      open: (source) => this.open(source),
+      open: (source, simulator) => this.open(source, simulator),
       sendControl: (message) => this.session.sendControl(message),
     });
   }
@@ -97,6 +114,7 @@ export class PublisherController {
   private onControl(message: ControlMessage) {
     if (message.type === 'hello') {
       this.hello = message;
+      this.options.onPublishing?.(message.viewerName, undefined);
       void this.sources.sendSources();
     } else if (message.type === 'select') {
       void this.sources.select(message.source);
@@ -108,10 +126,28 @@ export class PublisherController {
   }
 
   /**
+   * Simulators are the developer's own test devices and need no consent. The desktop does, once
+   * per session; the viewer sees it pending and the answer, and keeps any credential issued.
+   */
+  private async authorize(source: StreamSource) {
+    if (source.kind !== 'display' || this.desktopAllowed) return true;
+    this.session.sendControl({ state: 'pending', type: 'consent' });
+    const answer = await this.options
+      .requestConsent(this.hello?.viewerName ?? '', this.hello?.unattendedCredential)
+      .catch(() => ({ granted: false }) as ConsentAnswer);
+    this.session.sendControl({ state: answer.granted ? 'granted' : 'denied', type: 'consent' });
+    if (answer.credential) {
+      this.session.sendControl({ credential: answer.credential, type: 'unattended-credential' });
+    }
+    this.desktopAllowed = answer.granted;
+    return answer.granted;
+  }
+
+  /**
    * Starts capture, encoding and input for `source`. A new encoder session opens with parameter
    * sets and an IDR, and the first frame's `selected` tells the viewer to reconfigure its decoder.
    */
-  private open(source: StreamSource): ActiveSource {
+  private open(source: StreamSource, simulator?: SimulatorEntry): ActiveSource {
     const codec = this.hello?.decoders.hevc ? 'hevc' : 'h264';
     this.session.useCodec(codec === 'hevc' ? 'h265' : 'h264');
     this.aimd = new AimdController(BITRATE[source.kind]);
@@ -137,6 +173,13 @@ export class PublisherController {
         : this.openSimulator(source.udid, codec, handlers);
     this.stream = opened.stream;
     this.applyInput = opened.applyInput;
+    const viewerName = this.hello?.viewerName ?? '';
+    this.options.onPublishing?.(
+      viewerName,
+      source.kind === 'display'
+        ? source
+        : { kind: 'simulator', name: simulator?.name ?? source.udid },
+    );
     return {
       close: () => {
         opened.stream.close();
@@ -144,6 +187,7 @@ export class PublisherController {
         if (this.stream === opened.stream) {
           this.stream = undefined;
           this.applyInput = undefined;
+          this.options.onPublishing?.(viewerName, undefined);
         }
       },
     };

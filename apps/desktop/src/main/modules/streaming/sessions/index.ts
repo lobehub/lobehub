@@ -1,20 +1,35 @@
 import { existsSync } from 'node:fs';
 
 import type { DeviceCapabilities, GatewayClient } from '@lobechat/device-gateway-client';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  nativeImage,
+  powerSaveBlocker,
+  safeStorage,
+  Tray as ElectronTray,
+} from 'electron';
 
+import type { App } from '@/core/App';
 import { createLogger } from '@/utils/logger';
 
+import {
+  askDesktopConsent,
+  CONSENT_BUTTONS,
+  createDesktopAuthorizer,
+} from '../consent/desktopConsent';
+import { type PresenceTray, PublishingPresence } from '../consent/publishingPresence';
+import { UnattendedViewers } from '../consent/unattendedViewers';
+import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
 import { StreamingSessionManager } from './sessionManager';
 import { openViewerWindow } from './viewerWindow';
 
 const logger = createLogger('streaming:sessions');
 
-/** Process-wide: one personal gateway connection, so one set of streaming sessions. */
-export const streamingSessions = new StreamingSessionManager({
-  createHost: forkStreamHost,
-  onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
-});
+type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /**
  * What this machine can publish. Every Desktop can view; publishing needs macOS, and Simulators
@@ -30,35 +45,162 @@ export const streamingCapabilities = (): DeviceCapabilities => {
   };
 };
 
-/** Binds streaming to the personal gateway connection `client`. */
-export const serveStreamingOf = (client: GatewayClient) => {
-  client.setCapabilities(streamingCapabilities());
-  streamingSessions.attachGateway({
-    onStreamSignal: (listener) => client.on('stream_signal', listener),
-    sendStreamSignal: (signal) => client.sendStreamSignal(signal),
+/**
+ * The consent dialog, as a sheet on a small always-on-top window of its own so it shows over
+ * whatever is in front. Not app-modal: an app-modal message box ignores its abort signal on macOS
+ * (measured), so the 30-second timeout could never close it.
+ */
+const showConsentDialog = async (t: Translate, viewerName: string, signal: AbortSignal) => {
+  const host = new BrowserWindow({
+    alwaysOnTop: true,
+    fullscreenable: false,
+    height: 200,
+    maximizable: false,
+    minimizable: false,
+    resizable: false,
+    title: t('streamingConsent.title'),
+    width: 480,
   });
-  // `disconnected` is final (sign-out, manual disconnect); a network drop reports `reconnecting`
-  // and leaves the peer-to-peer sessions running.
-  client.on('status_changed', (status) => {
-    if (status === 'disconnected') streamingSessions.stopAll('signed_out');
-  });
+  host.setVisibleOnAllWorkspaces(true);
+  if (process.platform === 'darwin') app.focus({ steal: true });
+  const deny = CONSENT_BUTTONS.indexOf('deny');
+  try {
+    const { response } = await dialog.showMessageBox(host, {
+      buttons: CONSENT_BUTTONS.map((choice) => t(`streamingConsent.${choice}`)),
+      cancelId: deny,
+      defaultId: deny,
+      detail: t('streamingConsent.detail'),
+      message: t('streamingConsent.message', { viewer: viewerName }),
+      noLink: true,
+      signal,
+      title: t('streamingConsent.title'),
+      type: 'warning',
+    });
+    return response;
+  } finally {
+    host.destroy();
+  }
 };
 
-/** Opens a viewer window streaming `deviceId`; `udid` picks its Simulator when listed. */
-export const openStreamViewer = async (options: {
-  buildRendererUrl: (path: string) => Promise<string>;
-  deviceId: string;
-  deviceName?: string;
-  udid?: string;
-}) => {
-  // The host is started once the gateway returns ICE servers, after it holds the window's port.
-  const { host, sessionId } = streamingSessions.openViewer(options.deviceId);
-  await openViewerWindow({
-    buildRendererUrl: options.buildRendererUrl,
-    host,
-    onClosed: () => streamingSessions.close(sessionId, 'viewer_closed'),
-    title: options.deviceName ?? options.deviceId,
-    udid: options.udid,
-  });
-  return { sessionId };
+/** A menubar item of its own: it must show while streaming even when the app tray is hidden. */
+const createPresenceTray = (): PresenceTray => {
+  const tray = new ElectronTray(nativeImage.createEmpty());
+  return {
+    destroy: () => tray.destroy(),
+    setMenu: (items) =>
+      tray.setContextMenu(
+        Menu.buildFromTemplate(
+          items.map((item) =>
+            item.type === 'separator'
+              ? { type: 'separator' }
+              : item.type === 'info'
+                ? { enabled: false, label: item.label }
+                : { click: item.onClick, label: item.label },
+          ),
+        ),
+      ),
+    setTitle: (title) => tray.setTitle(title),
+  };
 };
+
+/**
+ * Device streaming in the main process: the sessions over the personal gateway connection, and
+ * what they need from Electron — the desktop consent dialog, unattended credentials kept in the
+ * settings store (hashes) and the keychain (the viewer's own), the menubar indicator and keeping
+ * the Mac awake while it is streamed.
+ */
+export class StreamingRuntime {
+  readonly sessions: StreamingSessionManager;
+  readonly unattendedViewers: UnattendedViewers;
+
+  constructor(private readonly app: App) {
+    const store = app.storeManager;
+    const dialogT: Translate = app.i18n.ns('dialog');
+    const menuT: Translate = app.i18n.ns('menu');
+
+    this.unattendedViewers = new UnattendedViewers({
+      read: () => store.get('streamingUnattendedViewers', {}),
+      write: (value) => store.set('streamingUnattendedViewers', value),
+    });
+    const viewerCredentials = new ViewerCredentials(
+      {
+        read: () => store.get('streamingViewerCredentials', {}),
+        write: (value) => store.set('streamingViewerCredentials', value),
+      },
+      {
+        decrypt: (encrypted) => safeStorage.decryptString(encrypted),
+        encrypt: (plain) => safeStorage.encryptString(plain),
+        isAvailable: () => safeStorage.isEncryptionAvailable(),
+      },
+    );
+    const presence = new PublishingPresence({
+      createTray: createPresenceTray,
+      labels: {
+        disconnect: (viewer) => menuT('streaming.disconnect', { viewer }),
+        get display() {
+          return menuT('streaming.desktop');
+        },
+        get title() {
+          return menuT('streaming.title');
+        },
+        viewing: (viewer, source, minutes) =>
+          source === undefined
+            ? menuT('streaming.connected', { minutes, viewer })
+            : menuT('streaming.viewing', { minutes, source, viewer }),
+      },
+      onDisconnect: (sessionId) => this.sessions.close(sessionId, 'disconnected_on_host'),
+      // The display must stay on to be captured; this also keeps the system awake.
+      power: {
+        start: () => powerSaveBlocker.start('prevent-display-sleep'),
+        stop: (id) => powerSaveBlocker.stop(id),
+      },
+    });
+
+    this.sessions = new StreamingSessionManager({
+      authorizeDesktop: createDesktopAuthorizer({
+        ask: (viewerName) =>
+          askDesktopConsent((signal) => showConsentDialog(dialogT, viewerName, signal)),
+        viewers: this.unattendedViewers,
+      }),
+      createHost: forkStreamHost,
+      onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
+      onPublishingChanged: (sessions) => presence.update(sessions),
+      viewerCredentials: {
+        get: (publisherDeviceId) => viewerCredentials.get(publisherDeviceId),
+        save: (publisherDeviceId, credential) => {
+          if (!viewerCredentials.save(publisherDeviceId, credential)) {
+            logger.warn('No secure storage: the streamed Mac will ask again next time');
+          }
+        },
+      },
+    });
+  }
+
+  /** Binds streaming to the personal gateway connection `client`. */
+  serve(client: GatewayClient) {
+    client.setCapabilities(streamingCapabilities());
+    this.sessions.attachGateway({
+      onStreamSignal: (listener) => client.on('stream_signal', listener),
+      sendStreamSignal: (signal) => client.sendStreamSignal(signal),
+    });
+    // `disconnected` is final (sign-out, manual disconnect); a network drop reports `reconnecting`
+    // and leaves the peer-to-peer sessions running.
+    client.on('status_changed', (status) => {
+      if (status === 'disconnected') this.sessions.stopAll('signed_out');
+    });
+  }
+
+  /** Opens a viewer window streaming `deviceId`; `udid` picks its Simulator when listed. */
+  async openViewer(options: { deviceId: string; deviceName?: string; udid?: string }) {
+    // The host is started once the gateway returns ICE servers, after it holds the window's port.
+    const { host, sessionId } = this.sessions.openViewer(options.deviceId);
+    await openViewerWindow({
+      buildRendererUrl: (path) => this.app.buildRendererUrl(path),
+      host,
+      onClosed: () => this.sessions.close(sessionId, 'viewer_closed'),
+      title: options.deviceName ?? options.deviceId,
+      udid: options.udid,
+    });
+    return { sessionId };
+  }
+}

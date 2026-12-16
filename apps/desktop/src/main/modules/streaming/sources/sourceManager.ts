@@ -18,20 +18,24 @@ export interface ActiveSource {
 }
 
 export interface SourceManagerDeps {
+  /** Whether the viewer may see `source`; the desktop asks the person at the Mac. */
+  authorize: (source: StreamSource) => Promise<boolean>;
   /** Boots the Simulator and resolves once it is ready; rejects on failure or when `signal` aborts. */
   boot: (udid: string, signal: AbortSignal) => Promise<void>;
   /** Whether the main display can be streamed, and why not. */
   display: () => { available: boolean; reason?: string };
   listSimulators: () => Promise<SimulatorEntry[]>;
-  /** Starts capturing `source`; throws when it cannot. */
-  open: (source: StreamSource) => ActiveSource;
+  /** Starts capturing `source` (`simulator` is its list entry); throws when it cannot. */
+  open: (source: StreamSource, simulator?: SimulatorEntry) => ActiveSource;
   sendControl: (message: ControlMessage) => void;
 }
 
 /**
  * The publisher's sources: lists them for the viewer and switches between them mid-session. A
  * Simulator that is not running is booted first, with progress on the control channel. A newer
- * selection supersedes an older one still booting, which is then abandoned unopened.
+ * selection supersedes an older one still booting or awaiting consent, which is then abandoned
+ * unopened. The current source keeps streaming until the new one is allowed, so a refusal leaves
+ * the viewer where it was.
  */
 export class SourceManager {
   private active?: ActiveSource;
@@ -55,9 +59,19 @@ export class SourceManager {
   }
 
   async select(source: StreamSource) {
-    const generation = this.supersede();
+    const generation = ++this.generation;
+    this.abortBoot();
+    const allowed = await this.deps.authorize(source).catch(() => false);
+    if (generation !== this.generation) return;
+    if (!allowed) {
+      this.sendError('consent_denied', 'The person at the streamed Mac did not allow this.');
+      return;
+    }
+    this.closeActive();
+
+    let entry: SimulatorEntry | undefined;
     if (source.kind === 'simulator') {
-      const entry = (await this.deps.listSimulators().catch(() => [])).find(
+      entry = (await this.deps.listSimulators().catch(() => [])).find(
         (simulator) => simulator.udid === source.udid,
       );
       if (generation !== this.generation) return;
@@ -69,25 +83,28 @@ export class SourceManager {
     }
 
     try {
-      this.active = this.deps.open(source);
+      this.active = this.deps.open(source, entry);
     } catch (error) {
       const code = error instanceof SourceError ? error.code : 'source_unavailable';
       this.sendError(code, (error as Error).message);
     }
   }
 
+  /** Ends whatever is current: the open source and any selection in flight. */
   close() {
-    this.supersede();
+    this.generation++;
+    this.abortBoot();
+    this.closeActive();
   }
 
-  /** Ends whatever is current: the open source and any boot in flight. */
-  private supersede() {
-    this.generation++;
+  private abortBoot() {
     this.booting?.abort();
     this.booting = undefined;
+  }
+
+  private closeActive() {
     this.active?.close();
     this.active = undefined;
-    return this.generation;
   }
 
   /** Boots for the selection `generation`; true when it is booted and still the current one. */

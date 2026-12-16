@@ -28,6 +28,7 @@ const setup = (simulators: SimulatorEntry[]) => {
   const closed: string[] = [];
   const boots = new Map<string, { done: ReturnType<typeof deferred>; signal: AbortSignal }>();
   const manager = new SourceManager({
+    authorize: async () => true,
     boot: (udid, signal) => {
       const done = deferred();
       boots.set(udid, { done, signal });
@@ -121,6 +122,7 @@ describe('SourceManager', () => {
     ]);
 
     const failing = new SourceManager({
+      authorize: async () => true,
       boot: async () => {},
       display: () => ({ available: false }),
       listSimulators: async () => [sim('A', 'booted')],
@@ -137,10 +139,74 @@ describe('SourceManager', () => {
     });
   });
 
+  it('keeps streaming the current source while the desktop awaits consent, and after a refusal', async () => {
+    const sent: ControlMessage[] = [];
+    const opened: string[] = [];
+    const closed: string[] = [];
+    const consent = { answer: (_allowed: boolean) => {} };
+    const manager = new SourceManager({
+      authorize: (source) =>
+        source.kind === 'display'
+          ? new Promise<boolean>((resolve) => (consent.answer = resolve))
+          : Promise.resolve(true),
+      boot: async () => {},
+      display: () => ({ available: true }),
+      listSimulators: async () => [sim('A', 'booted')],
+      open: (source, entry) => {
+        const id = source.kind === 'simulator' ? `${source.udid}:${entry?.name}` : 'display';
+        opened.push(id);
+        return { close: () => closed.push(id) };
+      },
+      sendControl: (message) => sent.push(message),
+    });
+    await manager.select({ kind: 'simulator', udid: 'A' });
+
+    const refused = manager.select({ kind: 'display' });
+    await flush();
+    expect(closed).toEqual([]);
+    consent.answer(false);
+    await refused;
+    expect(closed).toEqual([]);
+    expect(sent.at(-1)).toMatchObject({ code: 'consent_denied', type: 'error' });
+
+    const allowed = manager.select({ kind: 'display' });
+    await flush();
+    consent.answer(true);
+    await allowed;
+    expect(opened).toEqual(['A:iPhone A', 'display']);
+    expect(closed).toEqual(['A:iPhone A']);
+  });
+
+  it('drops a consent answer that arrives after another selection', async () => {
+    const consent = { answer: (_allowed: boolean) => {} };
+    const opened: string[] = [];
+    const manager = new SourceManager({
+      authorize: (source) =>
+        source.kind === 'display'
+          ? new Promise<boolean>((resolve) => (consent.answer = resolve))
+          : Promise.resolve(true),
+      boot: async () => {},
+      display: () => ({ available: true }),
+      listSimulators: async () => [sim('A', 'booted')],
+      open: (source) => {
+        opened.push(source.kind);
+        return { close: () => {} };
+      },
+      sendControl: () => {},
+    });
+    const waiting = manager.select({ kind: 'display' });
+    await flush();
+    await manager.select({ kind: 'simulator', udid: 'A' });
+    consent.answer(true);
+    await waiting;
+    expect(opened).toEqual(['simulator']);
+  });
+
   it('opens the display without listing Simulators, passing a coded failure through', async () => {
     const sent: ControlMessage[] = [];
     const listSimulators = vi.fn(async () => []);
     const manager = new SourceManager({
+      authorize: async () => true,
       boot: async () => {},
       display: () => ({ available: true }),
       listSimulators,
