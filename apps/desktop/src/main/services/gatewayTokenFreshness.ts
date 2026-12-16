@@ -1,4 +1,4 @@
-import type { GatewayClient } from '@lobechat/device-gateway-client';
+import { type GatewayClient, isJwtExpired } from '@lobechat/device-gateway-client';
 import { decodeJwt } from 'jose';
 
 export const TOKEN_EXPIRY_SKEW_MS = 60_000;
@@ -39,7 +39,6 @@ export async function resolveFreshPersonalToken(params: {
   const current = (await tokenProvider?.()) ?? null;
   if (!current) return null;
 
-  const { isJwtExpired } = await import('@lobechat/device-gateway-client');
   if (!isJwtExpired(current, TOKEN_EXPIRY_SKEW_MS)) {
     if (expectedUserId && extractUserIdFromJwt(current, logger) !== expectedUserId) return null;
     return current;
