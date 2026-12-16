@@ -755,6 +755,33 @@ describe('RunRestService with caller tools on an external agent runtime', () => 
     expect(mocks.heteroRestore).toHaveBeenCalledWith('op-1', [secondCall]);
   });
 
+  it('keeps the timings of results delivered before a later one failed', async () => {
+    const secondCall = { ...pendingCall, id: 'call-2' };
+    mocks.heteroList.mockResolvedValue([pendingCall, secondCall]);
+    mocks.heteroTake.mockResolvedValue(['call-1', 'call-2']);
+    mocks.heteroRestore.mockResolvedValue(undefined);
+    mocks.recordCallerToolTimings.mockRejectedValueOnce(new Error('store down'));
+    mocks.publishStreamEvent
+      .mockResolvedValueOnce('1-0')
+      .mockRejectedValueOnce(new Error('XADD failed'));
+    const timings = { computeStartedAt: new Date(Date.now() - 1000).toISOString() };
+
+    await expect(
+      new RunRestService(
+        fakeDb([{ ...heteroRow, createdAt: new Date(Date.now() - 60_000), startedAt: null }]),
+        'user-1',
+      ).submitToolResults('op-1', {
+        results: [
+          { callId: 'call-1', output: 'a', timings },
+          { callId: 'call-2', output: 'b', timings },
+        ],
+      }),
+    ).rejects.toThrow('XADD failed');
+    expect(mocks.recordCallerToolTimings).toHaveBeenCalledWith('op-1', [
+      { callId: 'call-1', ...timings, submittedAt: expect.any(String) },
+    ]);
+  });
+
   it('refuses two results for the same call', async () => {
     mocks.heteroList.mockResolvedValue([pendingCall]);
     await expect(

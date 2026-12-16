@@ -1000,13 +1000,28 @@ export class RunRestService extends BaseService {
         });
       });
       throw error;
+    } finally {
+      await this.recordDeliveredToolTimings(row, body.results, delivered);
     }
+    this.log('info', 'Tool results handed to external runtime', {
+      callIds: [...taken],
+      operationId: row.id,
+    });
+    return { callIds: [...taken], id: row.id, state: 'resumed' };
+  }
+
+  private async recordDeliveredToolTimings(
+    row: AgentOperationItem,
+    results: SubmitRunToolResultsRequest['results'],
+    delivered: Set<string>,
+  ) {
+    if (delivered.size === 0) return;
     const now = Date.now();
     const submittedAt = new Date(now).toISOString();
     try {
       await createHeteroTraceRecorder().recordCallerToolTimings(
         row.id,
-        body.results
+        results
           .filter((result) => delivered.has(result.callId))
           .map(({ callId, timings }) => ({
             callId,
@@ -1020,11 +1035,6 @@ export class RunRestService extends BaseService {
         operationId: row.id,
       });
     }
-    this.log('info', 'Tool results handed to external runtime', {
-      callIds: [...taken],
-      operationId: row.id,
-    });
-    return { callIds: [...taken], id: row.id, state: 'resumed' };
   }
 
   /**
