@@ -298,6 +298,7 @@ export const execAgentTurn = async (
     memberDeviceOverride,
     persistAgentId,
     resolvedAgentId,
+    shareGrantChatConfig,
   } = await traceSendStage('agent_config', () =>
     resolveRunAgentConfig(
       {
@@ -332,12 +333,13 @@ export const execAgentTurn = async (
   if (requestedShareGate) applyShareGateToAgentConfig(agentConfig);
 
   // Resolve `autoGrantAgentTools` against this run's Agent config before any
-  // stage reads the share's grants.
+  // stage reads the share's grants. Use `shareGrantChatConfig` so the forced
+  // Agent-mode execution upgrade does not silently widen legacy Chat shares.
   const shareGate = requestedShareGate
     ? await resolveShareAutoAgentGrants(requestedShareGate, {
         agent: {
           autoSkillIds,
-          chatConfig: agentConfig.chatConfig,
+          chatConfig: shareGrantChatConfig ?? agentConfig.chatConfig,
           createdAt: agentConfig.createdAt,
           disabledPluginIds,
           plugins: agentConfig.plugins,
@@ -1011,6 +1013,7 @@ export const execAgentTurn = async (
         queueRetries,
         queueRetryDelay,
         reservedOperation: !!params.reservedOperationId,
+        shareGrantChatConfig: requestedShareGate ? shareGrantChatConfig : undefined,
         signal,
         stream,
         clientProtocol: params.clientProtocol,

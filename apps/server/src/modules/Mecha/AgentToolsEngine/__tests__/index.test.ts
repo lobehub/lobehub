@@ -454,7 +454,7 @@ describe('createServerAgentToolsEngine', () => {
     expect(result.enabledToolIds).toContain(ImageGenerationManifest.identifier);
   });
 
-  it('normalizes legacy enableAgentMode=false so ImageGeneration remains enabled when model has native image output', () => {
+  it('suppresses pinned ImageGeneration when model has native image output (even with legacy enableAgentMode=false)', () => {
     const context = createMockContext();
     const engine = createServerAgentToolsEngine(context, {
       agentConfig: {
@@ -472,7 +472,7 @@ describe('createServerAgentToolsEngine', () => {
       toolIds: [ImageGenerationManifest.identifier],
     });
 
-    expect(result.enabledToolIds).toContain(ImageGenerationManifest.identifier);
+    expect(result.enabledToolIds).not.toContain(ImageGenerationManifest.identifier);
   });
 
   it('should not enable ImageGeneration in chat mode when model cannot call tools', () => {

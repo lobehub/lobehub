@@ -321,6 +321,14 @@ export function buildCommands(
       },
       name: 'whoami',
     },
+    {
+      description: 'Retired /mode command',
+      handler: async (ctx) => {
+        await ctx.post(renderUnknownCommand('mode', ctx.replyLocale));
+      },
+      hidden: true,
+      name: 'mode',
+    },
   ];
 }
 
@@ -429,22 +437,12 @@ export function registerCommands(
   // threads (e.g. first command in a group chat or DM).
   // The regex also matches mention-prefixed messages (e.g. "<@U123> /new")
   // so that platforms like Slack can dispatch commands from @-mentions.
-  const retiredTextCommands: BotCommand[] = [
-    {
-      description: 'Retired /mode command',
-      handler: async (ctx) => {
-        await ctx.post(renderUnknownCommand('mode', ctx.replyLocale));
-      },
-      name: 'mode',
-    },
-  ];
-  const textCommands = [...commands, ...retiredTextCommands];
-  const namePattern = textCommands.map((c) => c.name).join('|');
+  const namePattern = commands.map((c) => c.name).join('|');
   const regex = new RegExp(`(?:^|\\s)\\/(?:${namePattern})(?:\\s|$|@)`);
   bot.onNewMessage(regex, async (thread, message) => {
     if (message.author.isBot === true) return;
     const sanitized = client.sanitizeUserInput?.(message.text ?? '', message) ?? message.text;
-    const result = dispatchTextCommand(sanitized, textCommands);
+    const result = dispatchTextCommand(sanitized, commands);
     if (!result) return;
     const replyLocale = locale.detectFromMessage(message);
     if (

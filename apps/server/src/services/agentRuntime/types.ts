@@ -22,6 +22,7 @@ import type {
   EvalToolForwardingConfig,
   ExpertiseContextSnapshot,
   FrozenCredentialFacts,
+  LobeAgentChatConfig,
   RuntimeAdditionalContextFragment,
   UIChatMessage,
   UserInterventionConfig,
@@ -710,6 +711,8 @@ export interface OperationCreationParams {
   runtimePrompt?: 'none';
   /** Search route resolved once before the operation starts. */
   searchDecision?: SearchDecision;
+  /** Unnormalized stored `chatConfig` for shared-agent auto-grant resolution. */
+  shareGrantChatConfig?: LobeAgentChatConfig;
   /** Abort startup before the first step is scheduled */
   signal?: AbortSignal;
   /**

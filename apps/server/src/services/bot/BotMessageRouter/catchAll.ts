@@ -85,7 +85,8 @@ export const registerCatchAllHandler = (bot: Chat<any>, ctx: BotHandlerContext):
 
       // Skip text-based slash commands — already handled by registerCommands
       // (which applies the same gates).
-      if (dispatchTextCommand(message.text, commands)) return;
+      const sanitized = client.sanitizeUserInput?.(message.text ?? '', message) ?? message.text;
+      if (dispatchTextCommand(sanitized, commands)) return;
 
       const isDM = thread.isDM === true;
 
