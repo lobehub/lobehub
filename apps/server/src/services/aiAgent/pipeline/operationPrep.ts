@@ -128,6 +128,7 @@ export const createHistoryMessagesLoader = (
           sessionId: appContext?.sessionId,
           threadId: appContext?.threadId,
           topicId: appContext?.topicId ?? undefined,
+          viewModelPluginState: true,
         },
         historyQueryOptions,
       );
@@ -146,6 +147,7 @@ export const createHistoryMessagesLoader = (
               sessionId: appContext?.sessionId,
               threadId: appContext?.threadId,
               topicId: appContext?.topicId,
+              viewModelPluginState: true,
             },
             historyQueryOptions,
           );

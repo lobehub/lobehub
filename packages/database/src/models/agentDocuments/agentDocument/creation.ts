@@ -58,7 +58,7 @@ export async function associate(
   // Single-table write: the document row is only read, and the binding insert
   // resolves conflicts itself, so no transaction is needed here.
   const [doc] = await ctx.db
-    .select()
+    .select({ id: documents.id })
     .from(documents)
     .where(and(eq(documents.id, documentId), documentOwnership(ctx)))
     .limit(1);

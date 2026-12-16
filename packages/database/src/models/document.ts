@@ -11,6 +11,7 @@ import {
   count,
   desc,
   eq,
+  getTableColumns,
   gt,
   ilike,
   inArray,
@@ -48,6 +49,14 @@ import {
 } from '../utils/fileVisibility';
 import { documentOriginalCharCount } from '../utils/originalCharCount';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
+
+/** Every column except the three that hold a document's body. */
+const {
+  content: _content,
+  editorData: _editorData,
+  pages: _pages,
+  ...documentSummaryColumns
+} = getTableColumns(documents);
 
 /**
  * Cap for parent-chain walks: deep enough for any real tree, short enough that a
@@ -188,7 +197,7 @@ export class DocumentModel {
     // collaborative space, so whatever a member (or an agent acting for them)
     // writes there is shared unless the caller explicitly asks for `'private'`.
     // Personal mode ignores the column.
-    const result = (await this.db
+    const [row] = await this.db
       .insert(documents)
       .values(
         buildWorkspacePayload(
@@ -199,9 +208,15 @@ export class DocumentModel {
           },
         ),
       )
-      .returning()) as DocumentItem[];
+      .returning(documentSummaryColumns);
 
-    return result[0]!;
+    // The caller just sent these bodies; returning them would download them again.
+    return {
+      ...row!,
+      content: params.content ?? null,
+      editorData: params.editorData ?? null,
+      pages: params.pages ?? null,
+    } as DocumentItem;
   };
 
   delete = async (id: string) => {
@@ -515,13 +530,16 @@ export class DocumentModel {
    * Crawl-style ingestion flows (`sourceType: 'web'`) use this to dedupe by URL
    * so repeated crawls of the same page update the existing row instead of
    * appending a fresh one — see .
+   *
+   * Returns only what that comparison needs: `editorData` and `pages` are
+   * several times the size of the content.
    */
   findBySource = async (
     source: string,
     sourceType: NonNullable<NewDocument['sourceType']>,
-  ): Promise<DocumentItem | undefined> => {
+  ): Promise<Pick<DocumentItem, 'content' | 'id'> | undefined> => {
     const [document] = await this.db
-      .select()
+      .select({ content: documents.content, id: documents.id })
       .from(documents)
       .where(
         and(this.readScope(), eq(documents.source, source), eq(documents.sourceType, sourceType)),
