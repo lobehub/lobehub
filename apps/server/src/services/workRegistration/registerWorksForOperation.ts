@@ -5,6 +5,7 @@ import {
   classifyEditedFile,
   CLOUD_SANDBOX_IDENTIFIER,
   type EditedFileEntry,
+  FILE_EDIT_SOURCE_IDENTIFIERS,
   type FileEditToolCallRecord,
   getBasename,
   normalizeScanPath,
@@ -26,7 +27,7 @@ import { createSandboxService, resolveSandboxSessionConfig } from '@/server/serv
 import { UNEXECUTED_INTERVENTION_STATUSES } from './constants';
 import { createShellPullRequestLinking } from './pullRequestLinking';
 import { resolveRunWorkAccessScope, type ShareVisitorWorkIdentity } from './shareWorkScope';
-import { registerShellWorks } from './shellWorkRegistration';
+import { registerShellWorks, SHELL_COMMAND_IDENTIFIERS } from './shellWorkRegistration';
 
 const log = debug('lobe-server:file-work-registration');
 
@@ -212,6 +213,14 @@ const resolveExportedSandboxPath = (
 };
 
 /**
+ * The tools whose output the scans below read. Everything else (crawled pages,
+ * documents, search results) is recorded by call only and stays in the database.
+ */
+const SCANNED_IDENTIFIERS = [
+  ...new Set([...FILE_EDIT_SOURCE_IDENTIFIERS, ...SHELL_COMMAND_IDENTIFIERS]),
+];
+
+/**
  * Collect every tool call of the operation tree, de-duplicated by message id and
  * ordered by the owning message's `createdAt` so the scanner's order-sensitive
  * folding resolves correctly across sub-operations.
@@ -229,6 +238,7 @@ const collectOperationRecords = async (
       // be located (completedAt falls back to "now" inside the model method).
       op.topicId && op.startedAt
         ? messageModel.listMessagePluginsForOperation({
+            bodyIdentifiers: SCANNED_IDENTIFIERS,
             completedAt: op.completedAt,
             operationId: op.id,
             startedAt: op.startedAt,

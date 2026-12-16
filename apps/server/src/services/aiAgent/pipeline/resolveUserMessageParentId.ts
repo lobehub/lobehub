@@ -309,6 +309,9 @@ export const createUserTurnAnchor = (
           skipWorks: true,
           threadId: threadId ?? undefined,
           topicId,
+          // The rest of the run reads this history too; the keys this drops
+          // are ones only the UI renders.
+          viewModelPluginState: true,
         },
         { allowShareVisitor },
       );
