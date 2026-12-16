@@ -33,6 +33,17 @@ export const buildGenericNack = (
   return packet;
 };
 
+/** Builds an RTCP Picture Loss Indication (RFC 4585 §6.3.1): a keyframe request for `mediaSsrc`. */
+export const buildPli = (senderSsrc: number, mediaSsrc: number): Buffer => {
+  const packet = Buffer.alloc(12);
+  packet[0] = 0x80 | FMT_PLI;
+  packet[1] = PSFB;
+  packet.writeUInt16BE(2, 2);
+  packet.writeUInt32BE(senderSsrc >>> 0, 4);
+  packet.writeUInt32BE(mediaSsrc >>> 0, 8);
+  return packet;
+};
+
 /** Scans a (compound) RTCP packet for a keyframe request: PLI or FIR. */
 export const parseFeedback = (packet: Uint8Array): { keyframe: boolean } => {
   for (let offset = 0; offset + 4 <= packet.length;) {

@@ -19,6 +19,8 @@ export interface SimulatorStreamOptions extends EncodeOptions {
 }
 
 export interface DisplayStreamOptions extends EncodeOptions {
+  /** Opus bitrate when `onAudio` is given. Defaults to 64 kbps. */
+  audioBitrate?: number;
   /** Output size in pixels; the display is scaled to it. */
   height: number;
   width: number;
@@ -37,6 +39,20 @@ export interface EncodedVideoFrame {
   width: number;
 }
 
+/** One 20 ms Opus packet (48 kHz stereo), as an RTP payload carries it. */
+export interface EncodedAudioPacket {
+  /** NowUs clock (same as video captureUs) of its first sample. */
+  captureUs: number;
+  data: Buffer;
+}
+
+export interface AudioStats {
+  audioDropped: number;
+  /** RMS of the captured sound over about the last second; null before any. */
+  audioLevelDb: number | null;
+  audioPackets: number;
+}
+
 export type VideoStreamEvent =
   /** A Simulator's framebuffer surface was (re)created. */
   | { height: number; surfaceId: number; type: 'surface'; width: number }
@@ -47,7 +63,8 @@ export interface VideoStream {
   close: () => void;
   requestKeyframe: () => void;
   setBitrate: (bitsPerSecond: number) => void;
-  stats: () => { encoderDropped: number; queueDropped: number };
+  /** Audio numbers are present on a display stream opened with `onAudio`. */
+  stats: () => { encoderDropped: number; queueDropped: number } & Partial<AudioStats>;
 }
 
 export type SimulatorButton = 'home' | 'lock' | 'siri' | 'volumeDown' | 'volumeUp';
@@ -109,13 +126,41 @@ export function mainDisplay(): MainDisplay;
 
 export function openDisplayInput(): DisplayInput;
 
+/**
+ * Streams the main display. With `onAudio` it also captures what the Mac plays (except this
+ * process), covered by the same Screen Recording permission.
+ */
 export function openDisplayStream(
   options: DisplayStreamOptions,
   handlers: {
+    onAudio?: (packet: EncodedAudioPacket) => void;
     onEvent?: (event: VideoStreamEvent) => void;
     onFrame: (frame: EncodedVideoFrame) => void;
   },
 ): VideoStream;
+
+export type ProcessAudioEvent =
+  | { message: string; type: 'audio-error' }
+  /** The tap was (re)built over this many audio processes of the tree. */
+  | { processes: number; type: 'tap' };
+
+export interface ProcessAudio {
+  close: () => void;
+  stats: () => AudioStats;
+}
+
+/**
+ * Captures the sound of `rootPid` and every process under it (a Simulator's launchd_sim) with a Core
+ * Audio process tap; the Mac keeps playing it. Needs macOS 14.2 and asks once for "System Audio
+ * Recording Only". Processes that start playing later join on their own.
+ */
+export function openProcessAudio(
+  options: { audioBitrate?: number; rootPid: number },
+  handlers: {
+    onEvent?: (event: ProcessAudioEvent) => void;
+    onPacket: (packet: EncodedAudioPacket) => void;
+  },
+): ProcessAudio;
 
 export function openSimulatorInput(
   options: { developerDir?: string; udid: string },

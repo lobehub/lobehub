@@ -26,7 +26,14 @@ const requireBinding = () => {
 };
 
 const openStream = (options, handlers) =>
-  new (requireBinding().VideoStream)(options, handlers.onFrame, parseEvents(handlers.onEvent));
+  handlers.onAudio
+    ? new (requireBinding().VideoStream)(
+        options,
+        handlers.onFrame,
+        parseEvents(handlers.onEvent),
+        handlers.onAudio,
+      )
+    : new (requireBinding().VideoStream)(options, handlers.onFrame, parseEvents(handlers.onEvent));
 
 const openSimulatorStream = (options, handlers) =>
   openStream({ ...options, kind: 'simulator' }, handlers);
@@ -36,6 +43,9 @@ const openDisplayStream = (options, handlers) =>
   openStream({ lowLatency: false, ...options, kind: 'display' }, handlers);
 
 const openDisplayInput = () => new (requireBinding().DisplayInput)();
+
+const openProcessAudio = (options, handlers) =>
+  new (requireBinding().AudioTap)(options, handlers.onPacket, parseEvents(handlers.onEvent));
 
 const mainDisplay = () => requireBinding().mainDisplay();
 
@@ -71,6 +81,7 @@ module.exports = {
   mainDisplay,
   openDisplayInput,
   openDisplayStream,
+  openProcessAudio,
   openSimulatorInput,
   openSimulatorStream,
 };

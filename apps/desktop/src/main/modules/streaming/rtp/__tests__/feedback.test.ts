@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { NackTracker } from '../nackTracker';
-import { buildGenericNack, parseFeedback } from '../rtcp';
+import { buildGenericNack, buildPli, parseFeedback } from '../rtcp';
 
 const nackedSequences = (packet: Buffer) => {
   const out: number[] = [];
@@ -27,6 +27,14 @@ describe('buildGenericNack', () => {
 
   it('handles a run across the sequence wrap', () => {
     expect(nackedSequences(buildGenericNack(1, 42, [65_535, 0, 1]))).toEqual([65_535, 0, 1]);
+  });
+});
+
+describe('buildPli', () => {
+  it('names the sender and the video source, and reads back as a keyframe request', () => {
+    const pli = buildPli(0x10, 0x4c_4f_42_01);
+    expect([...pli]).toEqual([0x81, 206, 0, 2, 0, 0, 0, 0x10, 0x4c, 0x4f, 0x42, 0x01]);
+    expect(parseFeedback(pli)).toEqual({ keyframe: true });
   });
 });
 

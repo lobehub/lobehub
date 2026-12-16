@@ -2,11 +2,14 @@
 
 #import <Foundation/Foundation.h>
 
+#include <cmath>
 #include <memory>
 #include <string>
 
 #import "DisplayInput.h"
 #import "DisplaySource.h"
+#import "OpusEncoder.h"
+#import "ProcessTapSource.h"
 #import "SimulatorHID.h"
 #import "SimulatorSource.h"
 #import "VideoEncoder.h"
@@ -18,6 +21,55 @@ namespace {
 // Frames waiting for the JS thread. A slow consumer drops frames (and forces a keyframe) instead of
 // letting them pile up.
 constexpr size_t kMaxQueuedFrames = 4;
+// One second of 20 ms Opus packets; beyond that a stalled JS thread loses audio, not memory.
+constexpr size_t kMaxQueuedAudioPackets = 50;
+constexpr int kDefaultAudioBitrate = 64'000;
+
+// Hands Opus packets to a JS callback as { data, captureUs }; drops them while the queue is full.
+class AudioDelivery {
+ public:
+  void Open(Napi::Env env, Napi::Function callback) {
+    tsfn_ = Napi::ThreadSafeFunction::New(env, callback, "lobestream-audio", kMaxQueuedAudioPackets, 1);
+    open_ = true;
+  }
+
+  void Deliver(EncodedAudio &&packet) {
+    auto *payload = new EncodedAudio(std::move(packet));
+    napi_status status = tsfn_.NonBlockingCall(payload, [](Napi::Env env, Napi::Function callback, EncodedAudio *data) {
+      std::unique_ptr<EncodedAudio> owned(data);
+      if (!env || !callback) return;
+      Napi::Object out = Napi::Object::New(env);
+      out.Set("data", Napi::Buffer<uint8_t>::Copy(env, owned->data.data(), owned->data.size()));
+      out.Set("captureUs", owned->captureUs);
+      callback.Call({out});
+    });
+    if (status != napi_ok) {
+      delete payload;
+      dropped_++;
+    }
+  }
+
+  void Release() {
+    if (open_) tsfn_.Release();
+    open_ = false;
+  }
+
+  uint64_t dropped() const { return dropped_.load(); }
+
+ private:
+  Napi::ThreadSafeFunction tsfn_;
+  std::atomic<uint64_t> dropped_{0};
+  bool open_ = false;
+};
+
+void SetAudioStats(Napi::Object out, const OpusEncoder *encoder, const AudioDelivery &delivery) {
+  out.Set("audioPackets", encoder ? encoder->packets() : 0);
+  out.Set("audioDropped", (double)delivery.dropped());
+  // -Infinity does not survive JSON; no level yet reads as null.
+  double level = encoder ? encoder->levelDb() : -INFINITY;
+  out.Set("audioLevelDb", std::isfinite(level) ? Napi::Value(Napi::Number::New(out.Env(), level))
+                                               : Napi::Value(out.Env().Null()));
+}
 
 std::string GetString(const Napi::Object &object, const char *key, const std::string &fallback = "") {
   Napi::Value value = object.Get(key);
@@ -65,8 +117,9 @@ class VideoStream : public Napi::ObjectWrap<VideoStream> {
     exports.Set("VideoStream", fn);
   }
 
-  // new VideoStream(options, onFrame, onEvent); options.kind is 'simulator' (udid, developerDir) or
-  // 'display' (width, height).
+  // new VideoStream(options, onFrame, onEvent, onAudio?); options.kind is 'simulator' (udid,
+  // developerDir) or 'display' (width, height). A display stream given onAudio also captures what
+  // the Mac plays, as Opus packets.
   VideoStream(const Napi::CallbackInfo &info) : Napi::ObjectWrap<VideoStream>(info) {
     Napi::Env env = info.Env();
     if (info.Length() < 3 || !info[0].IsObject() || !info[1].IsFunction() || !info[2].IsFunction()) {
@@ -88,7 +141,22 @@ class VideoStream : public Napi::ObjectWrap<VideoStream> {
         Napi::TypeError::New(env, "display streams need a width and height").ThrowAsJavaScriptException();
         return;
       }
-      source_ = std::make_unique<DisplaySource>(width, height);
+      auto display = std::make_unique<DisplaySource>(width, height);
+      if (info.Length() > 3 && info[3].IsFunction()) {
+        audioEncoder_ = std::make_unique<OpusEncoder>(
+            (int)GetNumber(options, "audioBitrate", kDefaultAudioBitrate),
+            [this](EncodedAudio &&packet) { audio_.Deliver(std::move(packet)); });
+        if (!audioEncoder_->Init(&error)) {
+          Napi::Error::New(env, error).ThrowAsJavaScriptException();
+          return;
+        }
+        audio_.Open(env, info[3].As<Napi::Function>());
+        OpusEncoder *encoder = audioEncoder_.get();
+        display->SetAudioHandler([encoder](const float *pcm, size_t frames, double captureUs) {
+          encoder->Push(pcm, frames, captureUs);
+        });
+      }
+      source_ = std::move(display);
     } else {
       source_.reset(SimulatorSource::Open(GetString(options, "udid"),
                                           GetString(options, "developerDir", "/Applications/Xcode.app/Contents/Developer"),
@@ -155,6 +223,7 @@ class VideoStream : public Napi::ObjectWrap<VideoStream> {
     if (encoder_) encoder_->Close();   // flushes; no more DeliverFrame() after this
     if (frameTsfn_) frameTsfn_.Release();
     if (eventTsfn_) eventTsfn_.Release();
+    audio_.Release();
   }
 
   Napi::Value RequestKeyframe(const Napi::CallbackInfo &info) {
@@ -177,6 +246,7 @@ class VideoStream : public Napi::ObjectWrap<VideoStream> {
     out.Set("encoderErrors", encoder_ ? encoder_->outputErrors() : 0);
     out.Set("lastEncoderStatus", encoder_ ? encoder_->lastErrorStatus() : 0);
     out.Set("queueDropped", (double)droppedQueue_.load());
+    SetAudioStats(out, audioEncoder_.get(), audio_);
     return out;
   }
 
@@ -187,6 +257,9 @@ class VideoStream : public Napi::ObjectWrap<VideoStream> {
 
   std::unique_ptr<FrameSource> source_;
   std::unique_ptr<VideoEncoder> encoder_;
+  // Declared after source_: the source is stopped (no more PCM) before the encoder goes.
+  std::unique_ptr<OpusEncoder> audioEncoder_;
+  AudioDelivery audio_;
   Napi::ThreadSafeFunction frameTsfn_;
   Napi::ThreadSafeFunction eventTsfn_;
   std::atomic<uint64_t> droppedQueue_{0};
@@ -282,6 +355,80 @@ class SimulatorInput : public Napi::ObjectWrap<SimulatorInput> {
   bool closed_ = false;
 };
 
+// new AudioTap({ rootPid, audioBitrate? }, onPacket, onEvent): the sound of one process tree (a
+// Simulator) as Opus packets.
+class AudioTap : public Napi::ObjectWrap<AudioTap> {
+ public:
+  static void Init(Napi::Env env, Napi::Object exports) {
+    Napi::Function fn = DefineClass(env, "AudioTap",
+                                    {
+                                        InstanceMethod("stats", &AudioTap::Stats),
+                                        InstanceMethod("close", &AudioTap::Close),
+                                    });
+    exports.Set("AudioTap", fn);
+  }
+
+  AudioTap(const Napi::CallbackInfo &info) : Napi::ObjectWrap<AudioTap>(info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 3 || !info[0].IsObject() || !info[1].IsFunction() || !info[2].IsFunction()) {
+      Napi::TypeError::New(env, "AudioTap(options, onPacket, onEvent)").ThrowAsJavaScriptException();
+      return;
+    }
+    Napi::Object options = info[0].As<Napi::Object>();
+    pid_t rootPid = (pid_t)GetNumber(options, "rootPid", 0);
+    if (rootPid <= 1) {
+      Napi::TypeError::New(env, "AudioTap needs the rootPid of a process tree").ThrowAsJavaScriptException();
+      return;
+    }
+    std::string error;
+    encoder_ = std::make_unique<OpusEncoder>((int)GetNumber(options, "audioBitrate", kDefaultAudioBitrate),
+                                             [this](EncodedAudio &&packet) { audio_.Deliver(std::move(packet)); });
+    if (!encoder_->Init(&error)) {
+      Napi::Error::New(env, error).ThrowAsJavaScriptException();
+      return;
+    }
+    audio_.Open(env, info[1].As<Napi::Function>());
+    eventTsfn_ = Napi::ThreadSafeFunction::New(env, info[2].As<Napi::Function>(), "lobestream-tap-events", 0, 1);
+    source_ = std::make_unique<ProcessTapSource>(rootPid);
+    OpusEncoder *encoder = encoder_.get();
+    bool started = source_->Start([encoder](const float *pcm, size_t frames,
+                                            double captureUs) { encoder->Push(pcm, frames, captureUs); },
+                                  [this](NSDictionary *event) { EmitJson(eventTsfn_, event); }, &error);
+    if (!started) {
+      Shutdown();
+      Napi::Error::New(env, error).ThrowAsJavaScriptException();
+    }
+  }
+
+  ~AudioTap() override { Shutdown(); }
+
+ private:
+  void Shutdown() {
+    if (closed_) return;
+    closed_ = true;
+    if (source_) source_->Stop();  // no more PCM, so no more packets, after this
+    audio_.Release();
+    if (eventTsfn_) eventTsfn_.Release();
+  }
+
+  Napi::Value Stats(const Napi::CallbackInfo &info) {
+    Napi::Object out = Napi::Object::New(info.Env());
+    SetAudioStats(out, encoder_.get(), audio_);
+    return out;
+  }
+
+  Napi::Value Close(const Napi::CallbackInfo &info) {
+    Shutdown();
+    return info.Env().Undefined();
+  }
+
+  std::unique_ptr<OpusEncoder> encoder_;
+  std::unique_ptr<ProcessTapSource> source_;
+  AudioDelivery audio_;
+  Napi::ThreadSafeFunction eventTsfn_;
+  bool closed_ = false;
+};
+
 // new DisplayInput(); every method runs on the JS thread.
 class DisplayInputWrap : public Napi::ObjectWrap<DisplayInputWrap> {
  public:
@@ -367,6 +514,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   VideoStream::Init(env, exports);
   SimulatorInput::Init(env, exports);
   DisplayInputWrap::Init(env, exports);
+  AudioTap::Init(env, exports);
   exports.Set("mainDisplay", Napi::Function::New(env, MainDisplay));
   exports.Set("displayPermissions", Napi::Function::New(env, DisplayPermissions));
   return exports;

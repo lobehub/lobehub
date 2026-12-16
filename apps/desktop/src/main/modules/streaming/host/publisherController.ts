@@ -2,12 +2,15 @@ import { performance } from 'node:perf_hooks';
 
 import {
   displayPermissions,
+  type EncodedAudioPacket,
   type EncodedVideoFrame,
   mainDisplay,
   openDisplayInput,
   openDisplayStream,
+  openProcessAudio,
   openSimulatorInput,
   openSimulatorStream,
+  type ProcessAudio,
   type VideoStream,
   type VideoStreamEvent,
 } from '@lobechat/electron-mac-stream';
@@ -16,7 +19,12 @@ import type { ControlMessage, InputMessage, StreamSource } from '~common/streami
 
 import { AimdController } from '../congestion/aimd';
 import { fitDisplaySize, openPrivacySettings } from '../sources/display';
-import { bootSimulator, listSimulators, type SimulatorEntry } from '../sources/simulators';
+import {
+  bootSimulator,
+  findSimulatorRootPid,
+  listSimulators,
+  type SimulatorEntry,
+} from '../sources/simulators';
 import { type ActiveSource, SourceError, SourceManager } from '../sources/sourceManager';
 import type { IceServerInput } from '../transport/iceServers';
 import { PublisherSession } from '../transport/publisherSession';
@@ -37,6 +45,8 @@ export interface ConsentAnswer {
 }
 
 export interface PublisherCounters {
+  /** Opus packets handed to the transport. */
+  audioSent: number;
   captured: number;
   keyframeRequests: number;
   sent: number;
@@ -45,10 +55,17 @@ export interface PublisherCounters {
 /**
  * The publishing end's application logic on top of the transport: answers the viewer's hello with
  * the sources it can stream, opens the selected one (capture, encoding, input) through the source
- * manager, feeds receiver reports into rate control and keyframe requests into the encoder.
+ * manager, feeds receiver reports into rate control and keyframe requests into the encoder. Sound
+ * follows the viewer's switch; until it uses it, the desktop has sound and a Simulator has none
+ * (its process tap asks the Mac's user for a permission the first time).
  */
 export class PublisherController {
-  readonly counters: PublisherCounters = { captured: 0, keyframeRequests: 0, sent: 0 };
+  readonly counters: PublisherCounters = {
+    audioSent: 0,
+    captured: 0,
+    keyframeRequests: 0,
+    sent: 0,
+  };
   readonly encodeLatencies: number[] = [];
 
   private readonly session: PublisherSession;
@@ -59,6 +76,13 @@ export class PublisherController {
   private applyInput?: (message: InputMessage) => void;
   /** The person at the Mac allowed the desktop in this session; switching back does not ask again. */
   private desktopAllowed = false;
+  /** The source being streamed. */
+  private current?: StreamSource;
+  /** The viewer's sound switch, once it has used it. */
+  private audioChoice?: boolean;
+  private simulatorAudio?: ProcessAudio;
+  /** Identifies the tap being opened, so a stale one is dropped when the source moved on. */
+  private audioToken?: object;
 
   constructor(
     private readonly options: {
@@ -118,7 +142,57 @@ export class PublisherController {
       void this.sources.sendSources();
     } else if (message.type === 'select') {
       void this.sources.select(message.source);
+    } else if (message.type === 'audio') {
+      this.audioChoice = message.enabled;
+      this.applyAudio();
     }
+  }
+
+  private audioEnabled() {
+    return this.current !== undefined && (this.audioChoice ?? this.current.kind === 'display');
+  }
+
+  private sendAudio(packet: EncodedAudioPacket) {
+    if (this.session.sendAudio(packet)) this.counters.audioSent++;
+  }
+
+  /**
+   * Brings capture in line with the switch for the current source and tells the viewer. The
+   * desktop's sound is captured with its picture and only gated here; a Simulator's needs a tap.
+   */
+  private applyAudio() {
+    const source = this.current;
+    if (!source) return;
+    const enabled = this.audioEnabled();
+    this.stopSimulatorAudio();
+    if (enabled && source.kind === 'simulator') void this.startSimulatorAudio(source.udid);
+    this.session.sendControl({ enabled, type: 'audio' });
+  }
+
+  private async startSimulatorAudio(udid: string) {
+    const token = {};
+    this.audioToken = token;
+    try {
+      const rootPid = await findSimulatorRootPid(udid);
+      if (this.audioToken !== token) return;
+      this.simulatorAudio = openProcessAudio(
+        { rootPid },
+        {
+          onEvent: (event) => {
+            if (event.type === 'audio-error') this.sendError('audio_unavailable', event.message);
+          },
+          onPacket: (packet) => this.sendAudio(packet),
+        },
+      );
+    } catch (error) {
+      if (this.audioToken === token) this.sendError('audio_unavailable', (error as Error).message);
+    }
+  }
+
+  private stopSimulatorAudio() {
+    this.audioToken = undefined;
+    this.simulatorAudio?.close();
+    this.simulatorAudio = undefined;
   }
 
   private sendError(code: string, message: string) {
@@ -173,6 +247,8 @@ export class PublisherController {
         : this.openSimulator(source.udid, codec, handlers);
     this.stream = opened.stream;
     this.applyInput = opened.applyInput;
+    this.current = source;
+    this.applyAudio();
     const viewerName = this.hello?.viewerName ?? '';
     this.options.onPublishing?.(
       viewerName,
@@ -185,6 +261,8 @@ export class PublisherController {
         opened.stream.close();
         opened.closeInput();
         if (this.stream === opened.stream) {
+          this.stopSimulatorAudio();
+          this.current = undefined;
           this.stream = undefined;
           this.applyInput = undefined;
           this.options.onPublishing?.(viewerName, undefined);
@@ -248,7 +326,12 @@ export class PublisherController {
         frameRate: 60,
         ...fitDisplaySize(mainDisplay(), this.hello?.viewport),
       },
-      handlers,
+      {
+        ...handlers,
+        onAudio: (packet) => {
+          if (this.audioEnabled()) this.sendAudio(packet);
+        },
+      },
     );
     if (!permissions.accessibility) {
       openPrivacySettings('Accessibility');

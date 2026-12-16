@@ -8,6 +8,7 @@ import {
   type ViewerToHostMessage,
 } from '../common/streaming/viewerPort';
 import { normalizeViewPoint } from '../main/modules/streaming/input/coords';
+import { AudioPlayer } from './audioPlayer';
 
 const MAX_DECODE_QUEUE = 2;
 const PROBE_SAMPLES = 20;
@@ -20,6 +21,7 @@ const canvas = document.querySelector<HTMLCanvasElement>('#screen')!;
 const context = canvas.getContext('2d')!;
 const statsView = document.querySelector<HTMLDivElement>('#stats')!;
 const sourcePicker = document.querySelector<HTMLSelectElement>('#source')!;
+const soundButton = document.querySelector<HTMLButtonElement>('#sound')!;
 const params = new URLSearchParams(location.search);
 const probeEnabled = params.has('probe');
 /** The Simulator to stream when the publisher lists it; otherwise its first booted one. */
@@ -46,6 +48,20 @@ let lastError = '';
 
 const send = (message: ViewerToHostMessage) => port?.postMessage(message);
 const sendInput = (input: ViewerInput) => send({ input, type: 'input' });
+
+// ── Sound ─────────────────────────────────────────────────────────────────────────────────────
+
+const audioPlayer = new AudioPlayer((message) => (lastError = message));
+/** Whether the publisher sends sound, as it last said. */
+let soundOn = false;
+let audioSummary = audioPlayer.tick();
+
+const showSound = () => {
+  soundButton.textContent = soundOn ? 'Sound on' : 'Sound off';
+  soundButton.setAttribute('aria-pressed', String(soundOn));
+};
+soundButton.addEventListener('click', () => send({ enabled: !soundOn, type: 'audio' }));
+showSound();
 
 // ── Decoding ──────────────────────────────────────────────────────────────────────────────────
 
@@ -331,6 +347,12 @@ const onControl = (message: Extract<HostToViewerMessage, { type: 'control' }>['m
       lastError = '';
       break;
     }
+    case 'audio': {
+      soundOn = message.enabled;
+      if (!soundOn) audioPlayer.stop();
+      showSound();
+      break;
+    }
     case 'consent': {
       lastError =
         message.state === 'pending'
@@ -355,6 +377,7 @@ window.addEventListener('message', (event) => {
   port = event.ports[0];
   port.onmessage = ({ data }: MessageEvent<HostToViewerMessage>) => {
     if (data.type === 'access-unit') onAccessUnit(data);
+    else if (data.type === 'audio') audioPlayer.push(data.data);
     else if (data.type === 'stats') hostStats = data;
     else if (data.type === 'control') onControl(data.message);
     else lastError = data.message;
@@ -384,13 +407,17 @@ setInterval(() => {
   metrics.fps = metrics.framesThisSecond;
   metrics.framesThisSecond = 0;
   const publisher = hostStats?.publisher;
+  audioSummary = audioPlayer.tick();
   const lines = [
     `${configuredCodec ?? 'no codec'} · ${metrics.fps} fps · decode ${metrics.decodeMs.toFixed(1)}ms · host→view ${metrics.hostToViewerMs}ms`,
+    soundOn
+      ? `sound · played ${audioSummary.played}/s · dropped ${audioSummary.dropped} · ${Number.isFinite(audioSummary.levelDb) ? `${audioSummary.levelDb.toFixed(1)} dBFS` : 'silent'}`
+      : '',
     hostStats
       ? `net ${hostStats.rttMs.toFixed(1)}ms · received ${hostStats.received}`
       : 'waiting for host…',
     publisher
-      ? `encode ${publisher.encodeP50Ms.toFixed(1)}ms · ${(publisher.bitrate / 1e6).toFixed(1)} Mbps · captured ${publisher.captured} (dropped enc ${publisher.encoderDropped} / queue ${publisher.queueDropped}) · sent ${publisher.sent} · PLI ${publisher.keyframeRequests}`
+      ? `encode ${publisher.encodeP50Ms.toFixed(1)}ms · ${(publisher.bitrate / 1e6).toFixed(1)} Mbps · captured ${publisher.captured} (dropped enc ${publisher.encoderDropped} / queue ${publisher.queueDropped}) · sent ${publisher.sent} · PLI ${publisher.keyframeRequests} · audio ${publisher.audioSent}`
       : '',
     probe.summary,
     lastError,

@@ -15,6 +15,12 @@ export const toAnnexB = (nalUnits: Uint8Array[]): ArrayBuffer => {
   return out.buffer;
 };
 
+/**
+ * The bytes of `view` in an ArrayBuffer of their own, to post to the window. `.buffer` of a view is
+ * its whole backing store, and Buffer's `slice()` returns another view of it, not a copy.
+ */
+export const ownBuffer = (view: Uint8Array): ArrayBuffer => new Uint8Array(view).buffer;
+
 /** `avc1.PPCCLL` from an SPS NAL unit: profile_idc, constraint flags, level_idc (RFC 6381). */
 export const h264CodecString = (sps: Uint8Array) =>
   `avc1.${[sps[1], sps[2], sps[3]].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;

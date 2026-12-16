@@ -5,6 +5,8 @@
 
 #import "VideoEncoder.h"
 
+#include <cstring>
+
 // Receives ScreenCaptureKit samples on the source's queue and hands them on until detached.
 @interface LobeDisplayOutput : NSObject <SCStreamOutput, SCStreamDelegate>
 - (instancetype)initWithSource:(lobestream::DisplaySource *)source queue:(dispatch_queue_t)queue;
@@ -30,7 +32,9 @@
 }
 
 - (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type {
-  if (type == SCStreamOutputTypeScreen && _source) _source->OnSample(sample);
+  if (!_source) return;
+  if (type == SCStreamOutputTypeScreen) _source->OnSample(sample);
+  else if (type == SCStreamOutputTypeAudio) _source->OnAudioSample(sample);
 }
 
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
@@ -78,7 +82,10 @@ DisplaySource::DisplaySource(int width, int height)
       height_(height),
       queue_(dispatch_queue_create("lobestream.display",
                                    dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,
-                                                                           QOS_CLASS_USER_INTERACTIVE, 0))) {}
+                                                                           QOS_CLASS_USER_INTERACTIVE, 0))),
+      audioQueue_(dispatch_queue_create("lobestream.display-audio",
+                                        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,
+                                                                                QOS_CLASS_USER_INTERACTIVE, 0))) {}
 
 DisplaySource::~DisplaySource() { Stop(); }
 
@@ -124,12 +131,24 @@ bool DisplaySource::Start(FrameHandler onFrame, EventHandler onEvent, std::strin
   config.showsCursor = YES;
   // Two frames in the encoder plus the one kept for Refresh() must not starve the surface pool.
   config.queueDepth = 5;
+  if (onAudio_) {
+    config.capturesAudio = YES;
+    // The stream host's own sound (none today) never echoes back to the viewer.
+    config.excludesCurrentProcessAudio = YES;
+    config.sampleRate = 48000;
+    config.channelCount = 2;
+  }
 
   LobeDisplayOutput *output = [[LobeDisplayOutput alloc] initWithSource:this queue:queue_];
   SCStream *stream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:output];
   NSError *addError = nil;
   if (![stream addStreamOutput:output type:SCStreamOutputTypeScreen sampleHandlerQueue:queue_ error:&addError]) {
     *error = "Adding the stream output failed: " + Describe(addError);
+    return false;
+  }
+  if (onAudio_ &&
+      ![stream addStreamOutput:output type:SCStreamOutputTypeAudio sampleHandlerQueue:audioQueue_ error:&addError]) {
+    *error = "Adding the audio output failed: " + Describe(addError);
     return false;
   }
   dispatch_sync(queue_, ^{
@@ -170,6 +189,45 @@ void DisplaySource::OnSample(CMSampleBufferRef sample) {
   if (onFrame_) onFrame_(pixelBuffer, captureUs);
 }
 
+void DisplaySource::OnAudioSample(CMSampleBufferRef sample) {
+  if (!running_ || !onAudio_ || !CMSampleBufferIsValid(sample)) return;
+  const AudioStreamBasicDescription *format =
+      CMAudioFormatDescriptionGetStreamBasicDescription(CMSampleBufferGetFormatDescription(sample));
+  if (!format || format->mFormatID != kAudioFormatLinearPCM || !(format->mFormatFlags & kAudioFormatFlagIsFloat) ||
+      format->mSampleRate != 48000)
+    return;
+  size_t listSize = 0;
+  CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(sample, &listSize, nullptr, 0, nullptr, nullptr, 0, nullptr);
+  std::vector<uint8_t> storage(listSize);
+  auto *list = reinterpret_cast<AudioBufferList *>(storage.data());
+  CMBlockBufferRef block = nullptr;
+  if (CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(sample, nullptr, list, listSize, nullptr, nullptr,
+                                                              kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,
+                                                              &block) != noErr)
+    return;
+  size_t frames = (size_t)CMSampleBufferGetNumSamples(sample);
+  interleaved_.resize(frames * 2);
+  bool nonInterleaved = format->mFormatFlags & kAudioFormatFlagIsNonInterleaved;
+  if (nonInterleaved) {
+    const float *left = (const float *)list->mBuffers[0].mData;
+    const float *right = list->mNumberBuffers > 1 ? (const float *)list->mBuffers[1].mData : left;
+    for (size_t i = 0; i < frames; i++) {
+      interleaved_[i * 2] = left[i];
+      interleaved_[i * 2 + 1] = right[i];
+    }
+  } else if (format->mChannelsPerFrame == 2) {
+    std::memcpy(interleaved_.data(), list->mBuffers[0].mData, frames * 2 * sizeof(float));
+  } else {
+    const float *mono = (const float *)list->mBuffers[0].mData;
+    for (size_t i = 0; i < frames; i++) interleaved_[i * 2] = interleaved_[i * 2 + 1] = mono[i * format->mChannelsPerFrame];
+  }
+  if (block) CFRelease(block);
+  // ScreenCaptureKit stamps samples on the host clock, the same clock as NowUs().
+  CMTime pts = CMSampleBufferGetPresentationTimeStamp(sample);
+  double captureUs = CMTIME_IS_VALID(pts) ? CMTimeGetSeconds(pts) * 1e6 : NowUs();
+  onAudio_(interleaved_.data(), frames, captureUs);
+}
+
 void DisplaySource::OnStopped(NSError *error) {
   if (!running_) return;
   running_ = false;
@@ -196,6 +254,10 @@ void DisplaySource::Stop() {
   }];
   dispatch_semaphore_wait(stopped, dispatch_time(DISPATCH_TIME_NOW, kStopTimeoutNs));
   [stream removeStreamOutput:output type:SCStreamOutputTypeScreen error:nil];
+  if (onAudio_) [stream removeStreamOutput:output type:SCStreamOutputTypeAudio error:nil];
+  // Wait for an audio sample already running on its queue.
+  dispatch_sync(audioQueue_, ^{
+                });
   // Wait for a sample already running on the queue, then drop state there.
   dispatch_sync(queue_, ^{
     running_ = false;
@@ -205,6 +267,7 @@ void DisplaySource::Stop() {
   });
   onFrame_ = nullptr;
   onEvent_ = nullptr;
+  onAudio_ = nullptr;
 }
 
 }  // namespace lobestream

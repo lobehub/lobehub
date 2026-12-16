@@ -19,6 +19,8 @@ import { PointerOrder } from '../input/pointerOrder';
 import { parseFeedback } from '../rtp/rtcp';
 import type { IceServerInput } from './iceServers';
 import {
+  AUDIO_MID,
+  AUDIO_SSRC,
   type ChannelName,
   CHANNELS,
   createPeer,
@@ -37,6 +39,12 @@ export interface EncodedFrameInput {
   data: Buffer;
   /** Raw parameter sets to send in-band before a keyframe. */
   paramSets?: Buffer[];
+}
+
+/** One 20 ms Opus packet. */
+export interface EncodedAudioInput {
+  captureUs: number;
+  data: Buffer;
 }
 
 export interface PublisherSessionOptions {
@@ -63,6 +71,8 @@ const NACK_HISTORY_PACKETS = 1024;
 export class PublisherSession {
   private readonly peer;
   private readonly track: Track;
+  private readonly audioTrack: Track;
+  private readonly audioConfig: RtpPacketizationConfig;
   private readonly channels = {} as Record<ChannelName, DataChannel>;
   private readonly pointerOrder = new PointerOrder();
   private rtpConfig!: RtpPacketizationConfig;
@@ -93,6 +103,21 @@ export class PublisherSession {
       if (parseFeedback(message).keyframe) options.onKeyframeRequest();
     });
     this.useCodec('h264');
+
+    // Audio needs no feedback: a lost 20 ms packet is concealed, never retransmitted.
+    const audio = new nodeDataChannel.Audio(AUDIO_MID, 'SendOnly');
+    audio.addOpusCodec(PAYLOAD_TYPES.opus);
+    audio.addSSRC(AUDIO_SSRC, CNAME);
+    this.audioTrack = pc.addTrack(audio);
+    this.audioConfig = new nodeDataChannel.RtpPacketizationConfig(
+      AUDIO_SSRC,
+      CNAME,
+      PAYLOAD_TYPES.opus,
+      48_000,
+    );
+    const audioPacketizer = new nodeDataChannel.RtpPacketizer(this.audioConfig);
+    audioPacketizer.addToChain(new nodeDataChannel.RtcpSrReporter(this.audioConfig));
+    this.audioTrack.setMediaHandler(audioPacketizer);
 
     for (const name of Object.keys(CHANNELS) as ChannelName[]) {
       this.channels[name] = pc.createDataChannel(CHANNELS[name].label, CHANNELS[name].init);
@@ -129,6 +154,18 @@ export class PublisherSession {
 
   get controlOpen() {
     return this.channels.control.isOpen();
+  }
+
+  get audioOpen() {
+    return this.audioTrack.isOpen();
+  }
+
+  /** Sends one Opus packet; its RTP timestamp follows capture time on the 48 kHz clock. */
+  sendAudio(packet: EncodedAudioInput): boolean {
+    if (this.closed || !this.audioTrack.isOpen()) return false;
+    this.audioConfig.timestamp = Math.floor(packet.captureUs * 0.048) % 2 ** 32;
+    this.audioTrack.sendMessageBinary(packet.data);
+    return true;
   }
 
   /** Switches the packetizer; the caller follows with a keyframe in the new codec. */

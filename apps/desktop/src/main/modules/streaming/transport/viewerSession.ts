@@ -11,10 +11,19 @@ import {
 import { ReceiveStats } from '../congestion/receiveStats';
 import { type AccessUnit, FrameAssembler, type RtpVideoCodec } from '../rtp/frameAssembler';
 import { NackTracker } from '../rtp/nackTracker';
-import { buildGenericNack, isRtcp } from '../rtp/rtcp';
+import { buildGenericNack, buildPli, isRtcp } from '../rtp/rtcp';
 import { parseRtp } from '../rtp/rtp';
+import { Unwrapper } from '../rtp/sequence';
 import type { IceServerInput } from './iceServers';
-import { type ChannelName, CHANNELS, createPeer, PAYLOAD_TYPES, VIEWER_SSRC } from './peer';
+import {
+  AUDIO_MID,
+  type ChannelName,
+  CHANNELS,
+  createPeer,
+  PAYLOAD_TYPES,
+  VIDEO_SSRCS,
+  VIEWER_SSRC,
+} from './peer';
 import type { SignalingChannel } from './signaling';
 
 export interface ReceivedAccessUnit extends AccessUnit {
@@ -22,9 +31,18 @@ export interface ReceivedAccessUnit extends AccessUnit {
   receivedMs: number;
 }
 
+export interface ReceivedAudioPacket {
+  /** One Opus packet. */
+  data: Uint8Array;
+  /** RTP timestamp (48 kHz). */
+  timestamp: number;
+}
+
 export interface ViewerSessionOptions {
   iceServers: IceServerInput[];
   onAccessUnit: (unit: ReceivedAccessUnit) => void;
+  /** Opus packets in sending order; late and duplicate ones are already dropped. */
+  onAudio?: (packet: ReceivedAudioPacket) => void;
   onControl: (message: ControlMessage) => void;
   /** The control channel opened: the first moment a hello can reach the publisher. */
   onControlOpen?: () => void;
@@ -63,6 +81,15 @@ export class ViewerSession {
   private readonly stats = new ReceiveStats();
   private readonly timers: NodeJS.Timeout[] = [];
   private track?: Track;
+  /**
+   * Held only to keep it alive: a Track nothing references is garbage collected, and its message
+   * callback with it, so audio silently stopped arriving once the host had run for a while.
+   */
+  private audioTrack?: Track;
+  /** The SSRC video last arrived on; a keyframe request names it. */
+  private lastVideoSsrc?: number;
+  private readonly audioSequence = new Unwrapper(16);
+  private lastAudioSequence = -Infinity;
   private lastKeyframeRequestMs = -Infinity;
   private inputSequence = 0;
   private closed = false;
@@ -123,7 +150,10 @@ export class ViewerSession {
     )
       return;
     this.lastKeyframeRequestMs = nowMs;
-    this.track.requestKeyframe();
+    // Built here rather than track.requestKeyframe(): that one names the SSRC video arrived on, 0
+    // before any did, and with an audio track beside it the publisher cannot route a PLI for SSRC 0
+    // to the video track. Either declared video SSRC routes there.
+    this.track.sendMessageBinary(buildPli(VIEWER_SSRC, this.lastVideoSsrc ?? VIDEO_SSRCS.h264));
   }
 
   close() {
@@ -134,6 +164,12 @@ export class ViewerSession {
   }
 
   private attachTrack(track: Track) {
+    if (track.mid() === AUDIO_MID) {
+      this.audioTrack = track;
+      track.setMediaHandler(new nodeDataChannel.RtcpReceivingSession());
+      track.onMessage((message) => this.onAudioRtp(message));
+      return;
+    }
     this.track = track;
     track.setMediaHandler(new nodeDataChannel.RtcpReceivingSession());
     track.onMessage((message) => this.onRtp(message));
@@ -157,9 +193,21 @@ export class ViewerSession {
       };
       this.streams.set(packet.payloadType, stream);
     }
+    this.lastVideoSsrc = packet.ssrc;
     this.stats.onPacket(message.length);
     stream.nack.onPacket(packet.sequence, now);
     this.deliver(stream, stream.assembler.push(packet, now), now);
+  }
+
+  private onAudioRtp(message: Buffer) {
+    if (isRtcp(message)) return;
+    const packet = parseRtp(message);
+    if (!packet || packet.payloadType !== PAYLOAD_TYPES.opus) return;
+    const sequence = this.audioSequence.unwrap(packet.sequence);
+    // A late packet would play after the audio that followed it; dropping it costs 20 ms.
+    if (sequence <= this.lastAudioSequence) return;
+    this.lastAudioSequence = sequence;
+    this.options.onAudio?.({ data: packet.payload, timestamp: packet.timestamp });
   }
 
   private deliver(stream: VideoStream, units: AccessUnit[], now: number) {

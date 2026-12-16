@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -6,7 +8,7 @@ import type { ControlMessage, InputMessage, StatsReport } from '~common/streamin
 
 import { PublisherSession } from '../publisherSession';
 import { createLoopbackSignaling } from '../signaling';
-import { type ReceivedAccessUnit, ViewerSession } from '../viewerSession';
+import { type ReceivedAccessUnit, type ReceivedAudioPacket, ViewerSession } from '../viewerSession';
 
 const nal = (type: number, length: number) =>
   Buffer.concat([Buffer.of(0x60 | type), randomBytes(length)]);
@@ -40,6 +42,7 @@ describe('PublisherSession ↔ ViewerSession over loopback', () => {
   const connect = async () => {
     const [publisherSignaling, viewerSignaling] = createLoopbackSignaling();
     const received: ReceivedAccessUnit[] = [];
+    const audio: ReceivedAudioPacket[] = [];
     const publisherControl: ControlMessage[] = [];
     const inputs: InputMessage[] = [];
     const reports: StatsReport[] = [];
@@ -55,12 +58,14 @@ describe('PublisherSession ↔ ViewerSession over loopback', () => {
     const viewer = new ViewerSession({
       iceServers: [],
       onAccessUnit: (unit) => received.push(unit),
+      onAudio: (packet) => audio.push(packet),
       onControl: () => {},
       signaling: viewerSignaling,
     });
     sessions.push(publisher, viewer);
     await waitUntil(() => publisher.videoOpen && publisher.controlOpen && viewer.controlOpen);
     return {
+      audio,
       inputs,
       keyframeRequests: () => keyframeRequests,
       publisher,
@@ -135,6 +140,51 @@ describe('PublisherSession ↔ ViewerSession over loopback', () => {
     for (let index = 10; index < 20; index++) send(index);
     await waitUntil(() => received.length === 20);
     expect(received[10].key).toBe(true);
+  });
+
+  it('carries Opus packets byte for byte on their own track, timed on the 48 kHz clock', async () => {
+    const { audio, publisher } = await connect();
+    await waitUntil(() => publisher.audioOpen);
+    const sent = Array.from({ length: 25 }, (_, index) => randomBytes(100 + index));
+    sent.forEach((data, index) =>
+      expect(publisher.sendAudio({ captureUs: 2_000_000 + index * 20_000, data })).toBe(true),
+    );
+    await waitUntil(() => audio.length === sent.length);
+    expect(audio.map((packet) => Buffer.from(packet.data))).toEqual(sent);
+    expect(audio[1].timestamp - audio[0].timestamp).toBe(960);
+  });
+
+  it('delivers audio alongside video', async () => {
+    const { audio, publisher, received } = await connect();
+    await waitUntil(() => publisher.audioOpen);
+    for (let index = 0; index < 20; index++) {
+      publisher.sendVideo({
+        captureUs: 1_000_000 + index * 16_667,
+        data: avcc(index === 0 ? nal(5, 3000) : nal(1, 800)),
+        paramSets: index === 0 ? [nal(7, 12), nal(8, 4)] : undefined,
+      });
+      publisher.sendAudio({ captureUs: 1_000_000 + index * 20_000, data: randomBytes(140) });
+    }
+    await waitUntil(() => received.length === 20 && audio.length === 20);
+  });
+
+  // ROOT CAUSE:
+  // The viewer registered the audio track's callback but kept no reference to the Track, so once
+  // the garbage collector ran (seconds into a real session) the callback was gone and no audio
+  // arrived, while video, whose Track is held, kept flowing.
+  it('keeps receiving audio after a garbage collection', async () => {
+    const { audio, publisher } = await connect();
+    await waitUntil(() => publisher.audioOpen);
+    v8.setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc') as () => void;
+    for (let round = 0; round < 3; round++) {
+      gc();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    for (let index = 0; index < 10; index++) {
+      publisher.sendAudio({ captureUs: 1_000_000 + index * 20_000, data: randomBytes(120) });
+    }
+    await waitUntil(() => audio.length === 10);
   });
 
   it('turns a viewer keyframe request into a publisher callback', async () => {

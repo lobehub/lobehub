@@ -27,9 +27,12 @@ export type HostToViewerMessage =
       receivedWallMs: number;
       type: 'access-unit';
     }
+  /** One 20 ms Opus packet (48 kHz stereo), in sending order. */
+  | { data: ArrayBuffer; type: 'audio' }
   | {
       /** Publisher-side numbers, present only when the publisher runs in this process (loopback). */
       publisher?: {
+        audioSent: number;
         bitrate: number;
         /** Cumulative counters along the pipeline, so a stall shows which stage stopped. */
         captured: number;
@@ -58,6 +61,8 @@ export type ViewerToHostMessage =
       viewport: { height: number; width: number };
     }
   | { source: StreamSource; type: 'select' }
+  /** The sound switch. */
+  | { enabled: boolean; type: 'audio' }
   | { input: ViewerInput; type: 'input' }
   | { type: 'keyframe' }
   | { samples: number[]; type: 'probe-result' };

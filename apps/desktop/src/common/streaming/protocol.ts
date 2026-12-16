@@ -39,6 +39,7 @@ const controlSchema = z.discriminatedUnion('type', [
       .optional(),
   }),
   z.object({ source: streamSourceSchema, type: z.literal('select') }),
+  // viewer → publisher: the sound switch; publisher → viewer: whether sound is now on.
   z.object({ enabled: z.boolean(), type: z.literal('audio') }),
   z.object({ type: z.literal('bye') }),
   // either direction: round-trip probe for the latency panel's `net` segment, echoed verbatim

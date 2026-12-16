@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseSimctlDevices } from '../simulators';
+import { parseLaunchdSimPid, parseSimctlDevices } from '../simulators';
+
+describe('parseLaunchdSimPid', () => {
+  const ps = [
+    '    1 /sbin/launchd',
+    '34360 launchd_sim /Users/me/Library/Developer/CoreSimulator/Devices/AAAA-1/data/var/run/launchd_bootstrap.plist',
+    '86197 launchd_sim /Users/me/Library/Developer/CoreSimulator/Devices/BBBB-2/data/var/run/launchd_bootstrap.plist',
+    '90001 /usr/bin/grep launchd_sim /Devices/CCCC-3/',
+  ].join('\n');
+
+  it('finds the launchd_sim of that device only', () => {
+    expect(parseLaunchdSimPid(ps, 'BBBB-2')).toBe(86197);
+    expect(parseLaunchdSimPid(ps, 'AAAA-1')).toBe(34360);
+    // A udid that is a prefix of another must not match it.
+    expect(parseLaunchdSimPid(ps, 'BBBB')).toBeUndefined();
+    // Another process naming the device is not its launchd_sim.
+    expect(parseLaunchdSimPid(ps, 'CCCC-3')).toBeUndefined();
+  });
+});
 
 const listing = {
   devices: {

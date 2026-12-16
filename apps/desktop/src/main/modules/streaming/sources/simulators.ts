@@ -65,6 +65,28 @@ export const bootSimulator = async (udid: string, signal: AbortSignal) => {
   });
 };
 
+/**
+ * The pid of a booted Simulator's launchd_sim, the root of every process inside it, from
+ * `ps -axo pid=,command=`: its command line names the device's data directory.
+ */
+export const parseLaunchdSimPid = (psOutput: string, udid: string): number | undefined => {
+  const marker = `/Devices/${udid}/`;
+  for (const line of psOutput.split('\n')) {
+    const [pid, command] = line.trim().split(/\s+(.*)/);
+    if (command?.startsWith('launchd_sim ') && command.includes(marker)) return Number(pid);
+  }
+  return undefined;
+};
+
+export const findSimulatorRootPid = async (udid: string): Promise<number> => {
+  const { stdout } = await execFileAsync('ps', ['-axo', 'pid=,command='], {
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const pid = parseLaunchdSimPid(stdout, udid);
+  if (!pid) throw new Error(`Simulator ${udid} is not running.`);
+  return pid;
+};
+
 export const listSimulators = async (): Promise<SimulatorEntry[]> => {
   const { stdout } = await execFileAsync('xcrun', ['simctl', 'list', 'devices', '-j'], {
     maxBuffer: 16 * 1024 * 1024,

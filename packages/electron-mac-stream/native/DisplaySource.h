@@ -2,6 +2,9 @@
 
 #import <CoreMedia/CoreMedia.h>
 
+#include <atomic>
+#include <vector>
+
 #import "FrameSource.h"
 
 namespace lobestream {
@@ -22,11 +25,18 @@ DisplayInfo MainDisplayInfo();
 bool HasScreenRecordingAccess();
 
 // Captures the main display with ScreenCaptureKit, scaled to width×height, at most 60 fps, with the
-// cursor. Idle frames (nothing changed) are not delivered. Needs the Screen Recording permission.
+// cursor. Idle frames (nothing changed) are not delivered. Needs the Screen Recording permission,
+// which also covers the system audio it captures when given an audio handler.
 class DisplaySource : public FrameSource {
  public:
+  // Interleaved stereo float at 48 kHz, on a queue of its own.
+  using PcmHandler = std::function<void(const float *interleaved, size_t frames, double captureUs)>;
+
   DisplaySource(int width, int height);
   ~DisplaySource() override;
+
+  // Set before Start(): also captures what the Mac plays, except this process's own sound.
+  void SetAudioHandler(PcmHandler onAudio) { onAudio_ = std::move(onAudio); }
 
   bool Start(FrameHandler onFrame, EventHandler onEvent, std::string *error) override;
   void Refresh() override;
@@ -34,19 +44,26 @@ class DisplaySource : public FrameSource {
 
   // Called on queue_ by the stream output.
   void OnSample(CMSampleBufferRef sample);
+  // Called on audioQueue_ by the stream output.
+  void OnAudioSample(CMSampleBufferRef sample);
   void OnStopped(NSError *error);
 
  private:
   int width_;
   int height_;
   dispatch_queue_t queue_;
+  dispatch_queue_t audioQueue_;
   id stream_ = nil;  // SCStream
   id output_ = nil;  // the SCStreamOutput / SCStreamDelegate
   FrameHandler onFrame_;
   EventHandler onEvent_;
+  PcmHandler onAudio_;
+  // Only touched on audioQueue_.
+  std::vector<float> interleaved_;
   // Only touched on queue_.
   CVPixelBufferRef last_ = nullptr;
-  bool running_ = false;
+  // Written on queue_, also read on audioQueue_.
+  std::atomic<bool> running_{false};
 };
 
 }  // namespace lobestream

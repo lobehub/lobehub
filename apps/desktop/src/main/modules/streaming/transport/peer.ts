@@ -5,8 +5,10 @@ import { toRtcIceServers } from './iceServers';
 import type { SignalingChannel } from './signaling';
 
 export const VIDEO_MID = 'video';
-export const PAYLOAD_TYPES = { h264: 96, h265: 98 } as const;
+export const AUDIO_MID = 'audio';
+export const PAYLOAD_TYPES = { h264: 96, h265: 98, opus: 111 } as const;
 export const VIDEO_SSRCS = { h264: 0x4c_4f_42_01, h265: 0x4c_4f_42_02 } as const;
+export const AUDIO_SSRC = 0x4c_4f_42_03;
 export const VIEWER_SSRC = 0x4c_4f_42_10;
 export const RTP_MAX_FRAGMENT = 1200;
 

@@ -6,7 +6,7 @@ import type { HostToViewerMessage, ViewerToHostMessage } from '~common/streaming
 import type { IceServerInput } from '../transport/iceServers';
 import type { SignalingChannel } from '../transport/signaling';
 import { ViewerSession } from '../transport/viewerSession';
-import { codecStringOf, toAnnexB } from './annexB';
+import { codecStringOf, ownBuffer, toAnnexB } from './annexB';
 
 /**
  * The viewing end inside the stream host: runs the ViewerSession and relays between it and the
@@ -49,6 +49,7 @@ export class ViewerBridge {
           type: 'access-unit',
         });
       },
+      onAudio: (packet) => this.post({ data: ownBuffer(packet.data), type: 'audio' }),
       onControl: (message) => {
         // Kept by the main process, never shown to the page.
         if (message.type === 'unattended-credential')
@@ -83,6 +84,10 @@ export class ViewerBridge {
       }
       case 'select': {
         this.session.sendControl({ source: message.source, type: 'select' });
+        break;
+      }
+      case 'audio': {
+        this.session.sendControl({ enabled: message.enabled, type: 'audio' });
         break;
       }
       case 'input': {

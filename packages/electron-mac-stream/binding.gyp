@@ -6,6 +6,8 @@
         "native/addon.mm",
         "native/DisplayInput.mm",
         "native/DisplaySource.mm",
+        "native/OpusEncoder.mm",
+        "native/ProcessTapSource.mm",
         "native/SimulatorHID.mm",
         "native/SimulatorSource.mm",
         "native/VideoEncoder.mm"
@@ -23,6 +25,8 @@
                 "-framework Foundation",
                 "-framework AppKit",
                 "-framework ApplicationServices",
+                "-framework AudioToolbox",
+                "-framework CoreAudio",
                 "-framework CoreGraphics",
                 "-framework CoreMedia",
                 "-framework CoreVideo",

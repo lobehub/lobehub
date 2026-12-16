@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { codecStringOf, h264CodecString, hevcCodecString, toAnnexB } from '../annexB';
+import { codecStringOf, h264CodecString, hevcCodecString, ownBuffer, toAnnexB } from '../annexB';
+
+// ROOT CAUSE:
+// Audio payloads were posted as `payload.slice().buffer`; on a Buffer that is the whole RTP packet's
+// memory, so the window decoded the header and neighbouring bytes as Opus and played loud noise.
+describe('ownBuffer', () => {
+  it('holds exactly the bytes of a view into a larger buffer', () => {
+    const packet = Buffer.from([0x80, 111, 0, 1, 9, 9, 9, 9, 0xaa, 0xbb, 0xcc, 0xdd, 1, 2, 3]);
+    const payload = packet.subarray(12);
+    expect([...new Uint8Array(ownBuffer(payload))]).toEqual([1, 2, 3]);
+  });
+});
 
 /** Inserts emulation prevention bytes, as an encoder writes them into a NAL unit. */
 const escape = (header: number[], rbsp: number[]) => {
