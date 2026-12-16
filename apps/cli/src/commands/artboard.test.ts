@@ -7,6 +7,7 @@ import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerArtboardCommand } from './artboard';
+import type * as SnapshotModule from './artboardSnapshot';
 import type * as ResourceUrlModule from './resourceUrl';
 
 const {
@@ -20,9 +21,11 @@ const {
   publish,
   read,
   readFile,
+  snapshot,
   update,
   writeFiles,
 } = vi.hoisted(() => ({
+  snapshot: vi.fn(),
   confirm: vi.fn(),
   create: vi.fn(),
   deleteBoard: vi.fn(),
@@ -53,6 +56,11 @@ vi.mock('../api/client', () => ({
   }),
 }));
 vi.mock('../utils/format', () => ({ confirm, outputJson: output }));
+vi.mock('../settings', () => ({ resolveServerUrl: () => 'https://app.test' }));
+vi.mock('./artboardSnapshot', async (importOriginal) => ({
+  ...(await importOriginal<typeof SnapshotModule>()),
+  snapshotArtboard: snapshot,
+}));
 vi.mock('./resourceUrl', async (importOriginal) => ({
   ...(await importOriginal<typeof ResourceUrlModule>()),
   resolveUrlBuilder: async () => (pathname?: string) =>
@@ -102,6 +110,7 @@ describe('lh artboard', () => {
   const originalTopic = process.env.LOBEHUB_TOPIC_ID;
 
   beforeEach(() => {
+    snapshot.mockResolvedValue({ captured: [], failed: [], skipped: 'no-browser' });
     vi.clearAllMocks();
     log = vi.spyOn(console, 'log').mockImplementation(() => {});
     process.env.LOBEHUB_TOPIC_ID = 'tpc_run';
@@ -376,6 +385,53 @@ describe('lh artboard', () => {
       id: 'art_8f2k',
     });
     expect(log.mock.calls).toEqual([['pushed 1 · unchanged 0 · deleted 1']]);
+  });
+
+  it('screenshots the pushed pages and the stale boards after a push, unless told not to', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'artboard-push-cmd-'));
+    fs.writeFileSync(path.join(dir, 'index.html'), '<p>hi</p>');
+    listFiles.mockResolvedValue([]);
+    writeFiles.mockResolvedValue({ files: [] });
+    snapshot.mockResolvedValue({
+      captured: [
+        {
+          dynamic: true,
+          path: '.snapshots/index.html.390.webp',
+          reasons: ['media'],
+          source: 'index.html',
+          w: 390,
+        },
+      ],
+      failed: [],
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await run(['artboard', 'push', 'art_8f2k', dir]);
+    await run(['artboard', 'push', 'art_8f2k', dir, '--no-snapshot']);
+    fs.rmSync(dir, { force: true, recursive: true });
+
+    expect(snapshot).toHaveBeenCalledTimes(1);
+    expect(snapshot).toHaveBeenCalledWith(expect.anything(), 'art_8f2k', {
+      paths: ['index.html'],
+      serverUrl: 'https://app.test',
+      stale: true,
+    });
+    expect(error.mock.calls).toEqual([['snapshots 1 (dynamic: index.html)']]);
+  });
+
+  it('still refreshes stale screenshots when a push uploads nothing', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'artboard-push-cmd-'));
+    listFiles.mockResolvedValue([{ contentType: 'text/css', hash: 'x', path: 'app.css', size: 1 }]);
+    writeFiles.mockResolvedValue({ files: [] });
+
+    await run(['artboard', 'push', 'art_8f2k', dir, '--prune']);
+    fs.rmSync(dir, { force: true, recursive: true });
+
+    expect(snapshot).toHaveBeenCalledWith(expect.anything(), 'art_8f2k', {
+      paths: [],
+      serverUrl: 'https://app.test',
+      stale: true,
+    });
   });
 
   it('removes files', async () => {
