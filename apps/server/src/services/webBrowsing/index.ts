@@ -23,8 +23,8 @@ export interface UpsertCrawledDocumentParams {
   title: string;
   /**
    * When provided, the resulting document is also (idempotently) linked to
-   * the topic so the notebook UI can list it. Server agent runtimes leave
-   * this unset — they bind to the agent instead via `associateDocument`.
+   * the topic (`topic_documents`) so the notebook UI can list it without
+   * polluting the agent's global `agent_documents` progressive index.
    */
   topicId?: string;
   url: string;

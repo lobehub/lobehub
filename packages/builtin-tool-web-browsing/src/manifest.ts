@@ -10,6 +10,7 @@ export const WebBrowsingManifest: BuiltinToolManifest = {
       maxCallsPerOperation: 10,
       name: WebBrowsingApiName.search,
       parameters: {
+        additionalProperties: false,
         properties: {
           query: {
             description: 'Search query',
@@ -37,7 +38,14 @@ export const WebBrowsingManifest: BuiltinToolManifest = {
       description: 'Crawl one absolute http(s) HTML/text webpage URL.',
       name: WebBrowsingApiName.crawlSinglePage,
       parameters: {
+        additionalProperties: false,
         properties: {
+          offset: {
+            description:
+              '1-based starting line number to read from when paging through a truncated webpage (default: 1).',
+            minimum: 1,
+            type: 'integer',
+          },
           url: {
             description: 'Absolute http(s) URL to crawl',
             type: 'string',
@@ -51,6 +59,7 @@ export const WebBrowsingManifest: BuiltinToolManifest = {
       description: 'Crawl multiple absolute http(s) HTML/text webpage URLs.',
       name: WebBrowsingApiName.crawlMultiPages,
       parameters: {
+        additionalProperties: false,
         properties: {
           urls: {
             items: {

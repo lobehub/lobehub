@@ -2,6 +2,7 @@ import { crawlResultsPrompt, searchResultsPrompt } from '@lobechat/prompts';
 import { appendTextWindowNotice, sliceTextWindow } from '@lobechat/prompts/textWindow';
 import type {
   BuiltinServerRuntimeOutput,
+  CrawlErrorResult,
   CrawlMultiPagesQuery,
   CrawlSinglePageQuery,
   SearchContent,
@@ -19,6 +20,40 @@ import {
 export { CRAWL_SAVE_MAX_CHARS } from '../const';
 
 const MAX_LOGGED_ERROR_LENGTH = 500;
+const MIN_MULTI_PAGE_WINDOW_CHARS = 2000;
+
+const ALLOWED_SEARCH_KEYS = new Set([
+  'query',
+  'searchCategories',
+  'searchEngines',
+  'searchTimeRange',
+]);
+const VALID_SEARCH_TIME_RANGES = new Set(['anytime', 'day', 'week', 'month', 'year']);
+const ALLOWED_CRAWL_SINGLE_KEYS = new Set(['offset', 'url']);
+const ALLOWED_CRAWL_MULTI_KEYS = new Set(['urls']);
+
+const invalidArgumentsOutput = (message: string): BuiltinServerRuntimeOutput => ({
+  content: message,
+  error: { kind: 'stop', message, type: 'InvalidArguments' },
+  success: false,
+});
+
+const findUnknownKeys = (args: unknown, allowed: Set<string>): string[] => {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return [];
+  return Object.keys(args).filter((key) => !allowed.has(key));
+};
+
+const parseCrawlOffset = (offset: unknown): number | undefined | 'invalid' => {
+  if (offset === undefined) return undefined;
+  const numeric =
+    typeof offset === 'number'
+      ? offset
+      : typeof offset === 'string' && offset.trim().length > 0
+        ? Number(offset)
+        : Number.NaN;
+  if (!Number.isInteger(numeric) || numeric < 1) return 'invalid';
+  return numeric;
+};
 
 /**
  * One-line summary of a document save failure. A Drizzle "Failed query" error
@@ -39,8 +74,11 @@ const describeSaveError = (error: unknown): string => {
 };
 
 export interface WebBrowsingDocumentService {
-  /** Returns the agent document binding when one was created, so its id can be handed to the model. */
-  associateDocument: (documentId: string) => Promise<{ id?: string } | void>;
+  /**
+   * Persist a crawled page (and link it to the current topic when the caller
+   * runs inside one). Crawled pages are never auto-bound to `agent_documents`
+   * so they do not pollute the agent's cross-topic progressive document index.
+   */
   createDocument: (params: {
     content: string;
     /**
@@ -90,13 +128,6 @@ const formatCrawlFailureGuidance = (canUseBrowserSkill: boolean | undefined): st
 };
 
 export interface WebBrowsingRuntimeOptions {
-  agentId?: string;
-  /**
-   * Whether `lobe-agent-documents` is in this run's final tool set. A truncated page only names
-   * `readDocument` on its saved copy when the model can actually call it; chat mode or a custom
-   * tool set with browsing alone still saves the page but reports what was left out instead.
-   */
-  canReadSavedDocuments?: boolean;
   /**
    * Whether a device-capable browser fallback (`agent-browser` skill) is available in this run.
    * When `false`, crawl-failure guidance omits `agent-browser` so the model does not hunt for
@@ -105,32 +136,50 @@ export interface WebBrowsingRuntimeOptions {
   canUseBrowserSkill?: boolean;
   documentService?: WebBrowsingDocumentService;
   searchService: SearchServiceImpl;
-  topicId?: string;
 }
 
 export class WebBrowsingExecutionRuntime {
-  private agentId?: string;
-  private canReadSavedDocuments: boolean;
   private canUseBrowserSkill?: boolean;
   private documentService?: WebBrowsingDocumentService;
   private searchService: SearchServiceImpl;
-  private topicId?: string;
 
   constructor(options: WebBrowsingRuntimeOptions) {
     this.searchService = options.searchService;
     this.documentService = options.documentService;
-    this.canReadSavedDocuments = options.canReadSavedDocuments ?? false;
     this.canUseBrowserSkill = options.canUseBrowserSkill;
-    this.agentId = options.agentId;
-    this.topicId = options.topicId;
   }
 
   async search(
     args: SearchQuery,
     options?: { signal?: AbortSignal },
   ): Promise<BuiltinServerRuntimeOutput> {
+    if (!args || typeof args !== 'object' || Array.isArray(args)) {
+      return invalidArgumentsOutput('search requires an object with a non-empty "query" string.');
+    }
+
+    const unknownKeys = findUnknownKeys(args, ALLOWED_SEARCH_KEYS);
+    if (unknownKeys.length > 0) {
+      return invalidArgumentsOutput(
+        `Invalid parameter(s) for search: ${unknownKeys.join(', ')}. Allowed parameters are: query, searchCategories, searchTimeRange.`,
+      );
+    }
+
+    if (typeof args.query !== 'string' || args.query.trim().length === 0) {
+      return invalidArgumentsOutput('search requires a non-empty "query" string.');
+    }
+
+    if (
+      args.searchTimeRange !== undefined &&
+      (typeof args.searchTimeRange !== 'string' ||
+        !VALID_SEARCH_TIME_RANGES.has(args.searchTimeRange))
+    ) {
+      return invalidArgumentsOutput(
+        `Invalid "searchTimeRange": ${JSON.stringify(args.searchTimeRange)}. Allowed values are: anytime, day, week, month, year.`,
+      );
+    }
+
     try {
-      const data = await this.searchService.webSearch(args as SearchQuery, options);
+      const data = await this.searchService.webSearch(args, options);
 
       // If search failed with error detail, return as failure
       if (data.errorDetail) {
@@ -164,20 +213,73 @@ export class WebBrowsingExecutionRuntime {
   }
 
   async crawlSinglePage(args: CrawlSinglePageQuery): Promise<BuiltinServerRuntimeOutput> {
-    return this.crawlMultiPages({ urls: [args.url] });
+    if (!args || typeof args !== 'object' || Array.isArray(args)) {
+      return invalidArgumentsOutput(
+        'crawlSinglePage requires an object with a non-empty "url" string.',
+      );
+    }
+
+    const unknownKeys = findUnknownKeys(args, ALLOWED_CRAWL_SINGLE_KEYS);
+    if (unknownKeys.length > 0) {
+      return invalidArgumentsOutput(
+        `Invalid parameter(s) for crawlSinglePage: ${unknownKeys.join(', ')}. Allowed parameters are: url, offset.`,
+      );
+    }
+
+    if (typeof args.url !== 'string' || args.url.trim().length === 0) {
+      return invalidArgumentsOutput('crawlSinglePage requires a non-empty "url" string.');
+    }
+
+    const offset = parseCrawlOffset(args.offset);
+    if (offset === 'invalid') {
+      return invalidArgumentsOutput(
+        `Invalid "offset": ${JSON.stringify(args.offset)}. "offset" must be a 1-based positive integer.`,
+      );
+    }
+
+    return this.executeCrawl({ offset, urls: [args.url] });
   }
 
   async crawlMultiPages(args: CrawlMultiPagesQuery): Promise<BuiltinServerRuntimeOutput> {
-    const response = await this.searchService.crawlPages({
-      urls: args.urls,
-    });
+    if (!args || typeof args !== 'object' || Array.isArray(args)) {
+      return invalidArgumentsOutput(
+        'crawlMultiPages requires an object with a non-empty "urls" array.',
+      );
+    }
+
+    const unknownKeys = findUnknownKeys(args, ALLOWED_CRAWL_MULTI_KEYS);
+    if (unknownKeys.length > 0) {
+      return invalidArgumentsOutput(
+        `Invalid parameter(s) for crawlMultiPages: ${unknownKeys.join(', ')}. Allowed parameters are: urls.`,
+      );
+    }
+
+    if (
+      !Array.isArray(args.urls) ||
+      args.urls.length === 0 ||
+      args.urls.some((u) => typeof u !== 'string' || u.trim().length === 0)
+    ) {
+      return invalidArgumentsOutput(
+        'crawlMultiPages requires a non-empty "urls" array of URL strings.',
+      );
+    }
+
+    return this.executeCrawl({ urls: args.urls });
+  }
+
+  private async executeCrawl(params: {
+    offset?: number;
+    urls: string[];
+  }): Promise<BuiltinServerRuntimeOutput> {
+    const { offset, urls } = params;
+    const response = await this.searchService.crawlPages({ urls });
 
     const { results } = response;
+    const isPagingContinuation = offset !== undefined && offset > 1;
 
-    // Save crawled pages as documents and associate with agent. The agent document id lets a
-    // truncated page point the model at the full saved copy.
-    const savedDocumentIds = new Map<string, string>();
-    if (this.documentService) {
+    // Save crawled pages on initial fetch (never on follow-up `offset > 1` slices,
+    // which read the continuation of an already-fetched page).
+    if (this.documentService && !isPagingContinuation) {
       await Promise.all(
         results.map(async (item) => {
           if ('errorMessage' in item.data) return;
@@ -193,24 +295,27 @@ export class WebBrowsingExecutionRuntime {
           }
 
           try {
-            const doc = await this.documentService!.createDocument({
+            await this.documentService!.createDocument({
               content: pageData.content,
               ...(pageData.contentType === 'json' && { contentType: 'json' }),
               description: pageData.description || `Crawled from ${pageData.url}`,
               title: pageData.title || pageData.url,
               url: pageData.url,
             });
-
-            const binding = await this.documentService!.associateDocument(doc.id);
-            if (binding?.id) savedDocumentIds.set(pageData.url, binding.id);
           } catch (error) {
             console.error(
-              `[WebBrowsing] Failed to save crawl result to agent document (${pageData.url}): ${describeSaveError(error)}`,
+              `[WebBrowsing] Failed to save crawl result to document (${pageData.url}): ${describeSaveError(error)}`,
             );
           }
         }),
       );
     }
+
+    const successPageCount = results.filter((item) => !('errorMessage' in item.data)).length;
+    const perPageMaxChars = Math.max(
+      MIN_MULTI_PAGE_WINDOW_CHARS,
+      Math.floor(CRAWL_CONTENT_LIMITED_COUNT / Math.max(1, successPageCount)),
+    );
 
     const content = results.map((item) => {
       // keep the failing url attached so the model knows which page to give up on
@@ -218,20 +323,24 @@ export class WebBrowsingExecutionRuntime {
         return { ...item.data, url: item.data.url ?? item.originalUrl };
 
       const pageData = item.data as CrawlSuccessResult;
-      if (!pageData.content || pageData.content.length <= CRAWL_CONTENT_LIMITED_COUNT) {
+      if (
+        !pageData.content ||
+        (!isPagingContinuation && pageData.content.length <= perPageMaxChars)
+      ) {
         return pageData;
       }
 
-      const savedId = this.canReadSavedDocuments ? savedDocumentIds.get(pageData.url) : undefined;
-      const window = sliceTextWindow(pageData.content, { maxChars: CRAWL_CONTENT_LIMITED_COUNT });
+      const pageUrl = pageData.url || item.originalUrl;
+      const window = sliceTextWindow(pageData.content, {
+        maxChars: perPageMaxChars,
+        offset,
+      });
 
       return {
         ...pageData,
         content: appendTextWindowNotice(window, {
-          continueFrom: savedId
-            ? (line) =>
-                `call lobe-agent-documents readDocument with id="${savedId}", format="markdown" and offset=${line}`
-            : undefined,
+          continueFrom: (line) =>
+            `call crawlSinglePage with url=${JSON.stringify(pageUrl)} and offset=${line}`,
         }),
       };
     });
@@ -240,6 +349,23 @@ export class WebBrowsingExecutionRuntime {
     const finalContent = hasEscalatableError
       ? `${xmlContent}\n${formatCrawlFailureGuidance(this.canUseBrowserSkill)}`
       : xmlContent;
+
+    const allFailed = results.length > 0 && results.every((item) => 'errorMessage' in item.data);
+    if (allFailed) {
+      const firstError = results[0].data as CrawlErrorResult;
+      return {
+        content: finalContent,
+        error: {
+          // `kind: 'stop'` prevents the outer transport retry classifier from
+          // matching words like "timeout" and re-running a slow crawl 3 times.
+          kind: 'stop',
+          message: firstError.errorMessage || firstError.content || 'Failed to crawl page',
+          type: firstError.errorType || 'CrawlError',
+        },
+        state: response,
+        success: false,
+      };
+    }
 
     return {
       content: finalContent,

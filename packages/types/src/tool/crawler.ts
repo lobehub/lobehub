@@ -23,6 +23,8 @@ export interface CrawlUniformResult {
 }
 
 export interface CrawlSinglePageQuery {
+  /** 1-based starting line number for paging through a truncated page. Defaults to 1. */
+  offset?: number;
   url: string;
 }
 

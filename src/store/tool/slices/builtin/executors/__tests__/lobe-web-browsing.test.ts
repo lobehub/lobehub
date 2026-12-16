@@ -191,6 +191,54 @@ describe('WebBrowsingExecutor', () => {
       expect(result.success).toBe(true);
       expect(mockCrawlPages).toHaveBeenCalledWith({ urls: ['https://example.com'] });
     });
+
+    it('supports offset paging and marks all-failed crawls as errors while preserving state', async () => {
+      mockCrawlPages.mockResolvedValue({
+        results: [
+          {
+            data: {
+              content: 'line 1\nline 2\nline 3',
+              title: 'Paged',
+              url: 'https://example.com/paged',
+            },
+          },
+        ],
+      });
+
+      const paged = await webBrowsing.invoke(
+        WebBrowsingApiName.crawlSinglePage,
+        { offset: 2, url: 'https://example.com/paged' },
+        createContext(),
+      );
+      expect(paged.success).toBe(true);
+      expect(paged.content).toContain('line 2');
+      expect(paged.content).not.toContain('line 1');
+
+      const blockedState = {
+        results: [
+          {
+            crawler: 'jina',
+            data: {
+              content: 'Blocked by CAPTCHA',
+              errorMessage: 'CAPTCHA required',
+              errorType: 'BlockedPageError',
+            },
+            originalUrl: 'https://blocked.example.com',
+          },
+        ],
+      };
+      mockCrawlPages.mockResolvedValue(blockedState);
+
+      const failed = await webBrowsing.invoke(
+        WebBrowsingApiName.crawlSinglePage,
+        { url: 'https://blocked.example.com' },
+        createContext(),
+      );
+      expect(failed.success).toBe(false);
+      expect(failed.error?.type).toBe('BlockedPageError');
+      expect(failed.state).toEqual(blockedState);
+      expect(failed.content).toContain('Blocked by CAPTCHA');
+    });
   });
 
   describe('crawlMultiPages', () => {
