@@ -9,6 +9,7 @@ import {
   resolveEffectiveReasoningChatConfig,
 } from '@lobechat/model-runtime/utils/modelExtendParams';
 import type { LobeAgentChatConfig } from '@lobechat/types';
+import { normalizeAgentChatConfigMode } from '@lobechat/types';
 import debug from 'debug';
 import {
   type AiModelReasoningConfig,
@@ -405,7 +406,9 @@ export const resolveModelParams = async (
       isCanUseVideo: (m, p) => findMediaCapabilities(m, p)?.video ?? false,
       isCanUseVision: (m, p) => findMediaCapabilities(m, p)?.vision ?? false,
     },
-    enableAgentMode: chatConfig?.enableAgentMode ?? undefined,
+    enableAgentMode: chatConfig
+      ? normalizeAgentChatConfigMode(chatConfig).enableAgentMode
+      : undefined,
     historyCount: resolveHistoryCount(chatConfig?.historyCount),
     modelDisplayName,
     modelKnowledgeCutoff,

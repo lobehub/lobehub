@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { isManagedCloudDevice, type ManagedDevicePhase } from '@lobechat/types';
 import { generateEntityId } from '@lobechat/utils/entityId';
-import type { Command } from 'commander';
+import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
 import type { TrpcClient } from '../../api/client';
@@ -286,6 +286,8 @@ export const sendToNewConversation = async (
     device?: string;
     /** With `worktree`: the branch the new worktree starts from (default: the checkout's HEAD). */
     baseBranch?: string;
+    /** Deployment-specific parameters (`--ext key=value`); see `parseExtension`. */
+    ext?: Record<string, string>;
     /** The parent topic; overrides `LOBEHUB_TOPIC_ID`. */
     parentTopicId?: string;
     title?: string;
@@ -341,6 +343,7 @@ export const sendToNewConversation = async (
     request.requireDevice = true;
   }
   if (params.title) request.title = params.title;
+  if (params.ext && Object.keys(params.ext).length > 0) request.extensions = params.ext;
   // The topic is born with the directory, the same metadata the composer sends
   // for a folder picked before the first message; the server starts the run
   // there and keeps it for the topic's later turns.
@@ -415,12 +418,28 @@ export const sendToNewConversation = async (
   };
 };
 
+/**
+ * Collect one `--ext key=value` into the map of a new conversation's
+ * deployment-specific parameters. The value is everything after the first
+ * `=`, so it may contain `=` itself; a repeated key keeps the last value.
+ */
+export const parseExtension = (
+  value: string,
+  previous: Record<string, string> = {},
+): Record<string, string> => {
+  const separator = value.indexOf('=');
+  const key = separator === -1 ? '' : value.slice(0, separator).trim();
+  if (!key) throw new InvalidArgumentError('Expected key=value, e.g. runAccount=<id>.');
+  return { ...previous, [key]: value.slice(separator + 1) };
+};
+
 /** Options shared by the commands that send into a new conversation. */
 export interface NewConversationOptions {
   agentId?: string;
   baseBranch?: string;
   cwd?: string;
   device?: string;
+  ext?: Record<string, string>;
   title?: string;
   worktree?: boolean;
 }
@@ -435,6 +454,7 @@ export const NEW_CONVERSATION_OPTIONS_HELP = {
     'Run the new conversation in a new git worktree of --cwd (on its own branch), created on --device before the agent starts',
   device:
     'Device the new conversation runs on — an id from `lh device list`, or "local" for this machine; later turns stay on it. A sleeping cloud device is woken',
+  ext: 'Deployment-specific parameter for the new conversation, e.g. --ext runAccount=<id> on LobeHub Cloud; ignored by deployments that do not define it. Repeatable',
   title: 'Title of the new conversation (default: taken from the message)',
 };
 
@@ -514,6 +534,7 @@ export function registerTopicSendCommand(topic: Command) {
     .option('--worktree', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.worktree}`)
     .option('--base-branch <branch>', NEW_CONVERSATION_OPTIONS_HELP.baseBranch)
     .option('--title <title>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.title}`)
+    .option('--ext <key=value>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.ext}`, parseExtension)
     .option(
       '--parent-topic-id <tpc_id>',
       'With --new: the parent topic the new one lists under (default: the conversation running this command, LOBEHUB_TOPIC_ID)',
@@ -536,6 +557,7 @@ Examples:
   lh topic send --new -c "Fix the failing test" --device local --cwd /Users/me/code/app
   lh topic send --new -c "Try the new parser" --device local --cwd /Users/me/code/app --worktree --base-branch main
   lh topic send --new -c "Check the flaky test" --parent-topic-id tpc_xxx
+  lh topic send --new -c "Fix the build" --device "<cloud-device-id>" --ext "runAccount=<plan-id>"
 
 Run from inside a conversation, --new opens a topic linked to it as its parent
 ('lh topic list --parent-topic-id <id>' lists them); --detach opens one that
@@ -573,12 +595,13 @@ after a few rounds, so a person can step in.`,
             options.cwd !== undefined ||
             options.device ||
             options.title ||
+            options.ext ||
             options.parentTopicId ||
             options.detach ||
             options.worktree
           ) {
             throw new Error(
-              '--agent-id, --device, --cwd, --worktree, --base-branch, --title, --parent-topic-id and --detach only apply with --new; an existing conversation keeps its own.',
+              '--agent-id, --device, --cwd, --worktree, --base-branch, --title, --ext, --parent-topic-id and --detach only apply with --new; an existing conversation keeps its own.',
             );
           }
           return sendToConversation(client, { content: options.content, topicId });

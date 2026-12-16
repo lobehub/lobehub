@@ -45,6 +45,7 @@ import {
 import { applyStepMetrics } from '../stepMetrics';
 import { resolveStepSideEvent } from '../stepSideEvent';
 import { applyStreamStartMetadata, insertStreamStartSeeds } from '../streamStartSeed';
+import { refreshAfterNotify } from './notifyUpdate';
 import type { RuntimeEndData } from './runtimeEndMessages';
 import { reconcileRuntimeEndMessages } from './runtimeEndMessages';
 import { createSnapshotApplier } from './streamedSnapshot';
@@ -1307,11 +1308,7 @@ export const createGatewayEventHandler = (
       }
 
       case 'notify_update': {
-        // Remote hetero agent (openclaw / hermes) wrote a message to DB via
-        // `lh notify`. DB is the source of truth — just refresh the message list.
-        enqueue(async () => {
-          await refreshMessagesFromDb().catch(console.error);
-        });
+        enqueue(() => refreshAfterNotify(event.data, context.topicId, refreshMessagesFromDb));
         break;
       }
 

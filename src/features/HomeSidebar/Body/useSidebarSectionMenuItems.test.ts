@@ -96,9 +96,11 @@ describe('useSidebarSectionMenuItems', () => {
       sidebarItems: string[];
     };
     const spacerIndex = sidebarItems.indexOf('__spacer__');
-    expect(sidebarItems.slice(spacerIndex - 4, spacerIndex)).toEqual([
+    // Projects (here off, so rendering nothing) sit in the block above Agents.
+    expect(sidebarItems.slice(spacerIndex - 5, spacerIndex)).toEqual([
       'favorites',
       'recents',
+      'project',
       'channels',
       'agent',
     ]);
@@ -159,10 +161,11 @@ describe('useSidebarSectionMenuItems', () => {
       sidebarItems: string[];
     };
     const imageIndex = sidebarItems.indexOf('image');
-    expect(sidebarItems.slice(imageIndex, imageIndex + 5)).toEqual([
+    expect(sidebarItems.slice(imageIndex, imageIndex + 6)).toEqual([
       'image',
       'favorites',
       'recents',
+      'project',
       'agent',
       'channels',
     ]);
@@ -206,10 +209,10 @@ describe('useSidebarSectionMenuItems', () => {
     };
     // Channels pass Tasks, the nearest section that renders, and the sections
     // stay one block led by Channels.
-    const block = ['channels', 'recents', 'favorites', 'agent'];
+    const block = ['channels', 'recents', 'favorites', 'project', 'agent'];
     const start = sidebarItems.indexOf('channels');
     expect(start).toBeLessThan(sidebarItems.indexOf('tasks'));
-    expect(sidebarItems.slice(start, start + 4)).toEqual(block);
+    expect(sidebarItems.slice(start, start + block.length)).toEqual(block);
   });
 
   it('keeps Recents a move target while they are still loading', () => {

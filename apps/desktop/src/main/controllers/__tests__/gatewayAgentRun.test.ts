@@ -45,6 +45,16 @@ describe('executeGatewayAgentRun', () => {
     );
   });
 
+  it('passes runtimePrompt none to the embedded CLI', async () => {
+    const deps = createDeps();
+
+    await executeGatewayAgentRun(request({ runtimePrompt: 'none' }), deps);
+
+    expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimePrompt: 'none' }),
+    );
+  });
+
   it('passes the Claude Code launch source opt-out to the embedded CLI', async () => {
     const deps = createDeps();
 
@@ -92,6 +102,7 @@ describe('executeGatewayAgentRun', () => {
           CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1',
           CLAUDE_CODE_ENTRYPOINT: 'lobehub',
           CLAUDE_CONFIG_DIR: '/profiles/acc-pinned',
+          LOBEHUB_ROUTED_ACCOUNT_ID: 'acc-pinned',
         },
       }),
     );

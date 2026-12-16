@@ -460,6 +460,17 @@ export class SkillRegistryService {
     return result;
   };
 
+  /**
+   * Deletes one of an agent's own skills with its version history. Takes the
+   * right to manage the agent, as every other write here.
+   */
+  deleteAgentSkill = async (agentId: string, skillId: string): Promise<RegistrySkill> => {
+    await this.resolveAgent(agentId, 'write');
+    const row = await this.model.deleteOwned(agentId, skillId);
+    if (!row) throw new SkillRegistryError('NOT_FOUND', `This agent has no skill ${skillId}.`);
+    return row;
+  };
+
   /** Moves an agent's own skill into the library; the agent keeps it through a binding. */
   promoteAgentSkill = async (
     agentId: string,

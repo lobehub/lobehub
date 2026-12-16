@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -126,6 +126,10 @@ vi.mock('@/hooks/useChannelsEnabled', () => ({
 }));
 
 vi.mock('./Agent', () => ({
+  default: ({ itemKey }: { itemKey: string }) => <div data-testid={`sidebar-item-${itemKey}`} />,
+}));
+
+vi.mock('./Projects', () => ({
   default: ({ itemKey }: { itemKey: string }) => <div data-testid={`sidebar-item-${itemKey}`} />,
 }));
 
@@ -334,16 +338,30 @@ describe('Home sidebar body', () => {
     expect(screen.getByTestId('sidebar-item-agent')).toBeInTheDocument();
   });
 
-  // The Projects entry is keyed `project` like its sidebar layout id, but its page is `/projects`.
-  it('highlights the Projects link on the project list page', () => {
-    mocks.activeTab = 'projects';
+  it('renders Projects as a collapsible section in the accordion, not a link', () => {
     mocks.navLayout.topNavItems = [
       { activeTab: 'projects', key: 'project', title: 'Projects', url: '/projects' },
     ];
-    mocks.globalState.status.sidebarItems = ['project', 'recents', 'agent'];
+    mocks.globalState.status.sidebarItems = ['recents', 'project', 'agent'];
 
     render(<Body />);
 
-    expect(screen.getByText('Projects')).toHaveAttribute('data-active', 'true');
+    const accordion = screen.getByTestId('sidebar-accordion');
+    expect(within(accordion).getByTestId('sidebar-item-project')).toBeInTheDocument();
+    expect(screen.queryByText('Projects')).toBeNull();
+  });
+
+  // The section is keyed `project` like the nav link, so hiding it still leaves the page in More.
+  it('keeps the project list reachable from More once the section is hidden', () => {
+    mocks.navLayout.topNavItems = [
+      { activeTab: 'projects', key: 'project', title: 'Projects', url: '/projects' },
+    ];
+    mocks.globalState.status.sidebarItems = ['recents', 'project', 'agent'];
+    mocks.globalState.status.hiddenSidebarSections = ['project'];
+
+    render(<Body />);
+
+    expect(screen.queryByTestId('sidebar-item-project')).toBeNull();
+    expect(screen.getByTestId('sidebar-more')).toHaveTextContent('Projects');
   });
 });

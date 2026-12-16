@@ -257,7 +257,10 @@ const useConversationPlusMenuItems = ({
   } = useKnowledgeControls({ openAttachKnowledgeModal: handleOpenKnowledge });
   const closeDropdown = useCallback(() => close(), [close]);
   const skillsMenuItem = useSkillsMenuItem(closeDropdown);
-  const vaultMenuItem = useVaultMenuItem(closeDropdown);
+  const disabledCredentialKeys = useAgentStore(
+    (s) => s.agentMap[agentId]?.chatConfig?.disabledCredentialKeys,
+  );
+  const vaultMenuItem = useVaultMenuItem(closeDropdown, disabledCredentialKeys);
 
   const handleToggleParams = useCallback(() => {
     close();

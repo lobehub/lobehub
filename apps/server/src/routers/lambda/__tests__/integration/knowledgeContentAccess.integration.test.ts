@@ -12,6 +12,7 @@ import { resolveEnterpriseContentScopes } from '@/server/services/enterpriseKnow
 import { KnowledgeBaseSearchService } from '@/server/services/knowledgeBase';
 import { attachmentsRuntime } from '@/server/services/toolExecution/serverRuntimes/attachments';
 import { knowledgeBaseRuntime } from '@/server/services/toolExecution/serverRuntimes/knowledgeBase';
+import type * as workspacePermission from '@/server/services/workspacePermission';
 
 import { chunkRouter } from '../../chunk';
 
@@ -39,11 +40,14 @@ vi.mock('@lobechat/business-knowledge', async (original) => ({
   resolveEnterpriseKbAccess: vi.fn(),
   resolveEnterpriseKbUserTree: vi.fn(async () => null),
 }));
-vi.mock('@/server/services/workspacePermission', () => ({
+vi.mock('@/server/services/workspacePermission', async (original) => ({
+  ...(await original<typeof workspacePermission>()),
   getWorkspaceScopedPermissionMatches: vi.fn(async () => ({
     hasAllScope: false,
     hasOwnerScope: true,
   })),
+  // The scope matches above are fixed, so the grants they are matched against don't matter.
+  resolveWorkspaceGrantedPermissions: vi.fn(async () => []),
 }));
 
 let client: ReturnType<typeof createPGlite>;

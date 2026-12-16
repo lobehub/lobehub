@@ -14,6 +14,7 @@ import { nanoid } from '../../utils/uuid';
 import type { ComputeChatCostOptions } from '../usageConverters/utils/computeChatCost';
 import type { ModelStreamEvent } from './events';
 import { createStreamCallbackDispatcher } from './events';
+import type { StreamStage } from './fuse';
 
 export type ChatPayloadForTransformStream = {
   apiMode?: UsageMissingDiagnostics['apiMode'];
@@ -435,11 +436,11 @@ const isUpstreamDisconnect = (errorData: { causeMessage?: unknown; message?: unk
   (typeof errorData.causeMessage === 'string' &&
     SOCKET_DISCONNECT_PATTERN.test(errorData.causeMessage));
 
-export const createFirstErrorHandleTransformer = (
+export const firstErrorStage = (
   errorHandler?: (errorJson: any) => any,
   provider?: string,
-) => {
-  return new TransformStream({
+): StreamStage => {
+  return {
     transform(chunk, controller) {
       if (chunk === ABORT_CHUNK) {
         controller.enqueue(chunk);
@@ -464,8 +465,11 @@ export const createFirstErrorHandleTransformer = (
         controller.enqueue(chunk);
       }
     },
-  });
+  };
 };
+
+export const createFirstErrorHandleTransformer = (...args: Parameters<typeof firstErrorStage>) =>
+  new TransformStream(firstErrorStage(...args));
 
 /**
  * create a transformer to remove SSE format data
@@ -531,14 +535,14 @@ const hasEffectiveOutput = (chunk: StreamProtocolChunk): boolean => {
  * Create a middleware to calculate the token generate speed
  * @requires createSSEEncoder
  */
-export const createTokenSpeedCalculator = (
+export const tokenSpeedStage = (
   transformer: (chunk: any, stack: StreamContext) => StreamProtocolChunk | StreamProtocolChunk[],
   {
     inputStartAt,
     streamStack,
     enableStreaming = true, // Select TPS calculation method (pass false for non-streaming)
   }: { enableStreaming?: boolean; inputStartAt?: number; streamStack?: StreamContext } = {},
-) => {
+): StreamStage => {
   let outputStartAt: number | undefined;
   let outputEndAt: number | undefined;
 
@@ -576,7 +580,7 @@ export const createTokenSpeedCalculator = (
     return result;
   };
 
-  return new TransformStream({
+  return {
     transform(chunk, controller) {
       if (chunk === ABORT_CHUNK) {
         controller.enqueue({
@@ -594,5 +598,8 @@ export const createTokenSpeedCalculator = (
         if (processed) processed.forEach((p) => controller.enqueue(p));
       });
     },
-  });
+  };
 };
+
+export const createTokenSpeedCalculator = (...args: Parameters<typeof tokenSpeedStage>) =>
+  new TransformStream(tokenSpeedStage(...args));

@@ -1,7 +1,11 @@
 import { EMPTY_SEARCH_RESULTS_PROMPT } from '@lobechat/prompts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CRAWL_SAVE_MAX_CHARS, WebBrowsingExecutionRuntime } from './index';
+import {
+  CRAWL_SAVE_MAX_CHARS,
+  type WebBrowsingDocumentService,
+  WebBrowsingExecutionRuntime,
+} from './index';
 
 describe('WebBrowsingExecutionRuntime', () => {
   describe('search', () => {
@@ -239,7 +243,10 @@ describe('WebBrowsingExecutionRuntime', () => {
         for (let i = 0; page.length < chars; i++) page += section(i);
         return page.slice(0, chars);
       };
-      const crawlRuntime = (content: string, createDocument?: ReturnType<typeof vi.fn>) =>
+      const crawlRuntime = (
+        content: string,
+        createDocument?: WebBrowsingDocumentService['createDocument'],
+      ) =>
         new WebBrowsingExecutionRuntime({
           canReadSavedDocuments: true,
           ...(createDocument && {

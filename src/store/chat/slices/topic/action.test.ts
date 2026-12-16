@@ -639,15 +639,15 @@ describe('topic action', () => {
           finishModel = resolve;
         });
         let persistedEffort = 'high';
-        const modelSpy = vi.spyOn(topicService, 'updateTopicModel').mockImplementation(async () => {
-          await modelPending;
-          persistedEffort = 'default';
-          return [];
-        });
-        vi.spyOn(topicService, 'updateTopicMetadata').mockImplementation(async () => {
+        const modelSpy = vi.spyOn(topicService, 'updateTopicModel').mockImplementation((() =>
+          modelPending.then(() => {
+            persistedEffort = 'default';
+            return [];
+          })) as any);
+        vi.spyOn(topicService, 'updateTopicMetadata').mockImplementation((async () => {
           persistedEffort = 'low';
           return [];
-        });
+        }) as any);
         vi.spyOn(
           useChatStore.getState(),
           'internal_resolveTopicReasoningSnapshot',
@@ -820,10 +820,10 @@ describe('topic action', () => {
       });
       const spy = vi
         .spyOn(topicService, 'updateTopicMetadata')
-        .mockImplementationOnce(async () => {
+        .mockImplementationOnce((async () => {
           await firstWrite;
           return [];
-        })
+        }) as any)
         .mockResolvedValue([]);
       let first!: Promise<void>;
       let second!: Promise<void>;

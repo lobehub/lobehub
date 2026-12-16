@@ -756,7 +756,6 @@
   "builtins.lobe-user-memory.apiName.updateIdentityMemory": "Kimlik hafızasını güncelle",
   "builtins.lobe-user-memory.inspector.noResults": "Sonuç bulunamadı",
   "builtins.lobe-user-memory.render.contexts": "Bağlamlar",
-  "builtins.lobe-user-memory.render.experiences": "Deneyimler",
   "builtins.lobe-user-memory.render.preferences": "Tercihler",
   "builtins.lobe-user-memory.title": "Hafıza",
   "builtins.lobe-video-generation.apiName.generateVideo": "Video oluştur",

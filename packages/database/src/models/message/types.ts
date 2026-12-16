@@ -11,6 +11,8 @@ import type {
 import type { TimingSink } from '@lobechat/utils';
 import type { SQL } from 'drizzle-orm';
 
+import type { MessageRowCache } from './rowCache';
+
 export interface HumanApprovalResolution {
   /** Conditional owner checked by rollback; never accepted as client authority. */
   claimedResolutionRequestId?: string;
@@ -87,6 +89,11 @@ export interface QueryMessagesOptions {
     path: string | null,
     file: { fileType: string; id?: string | null },
   ) => Promise<string>;
+  /**
+   * Bodies kept from the caller's previous read of this conversation. Rows that
+   * did not change since are not downloaded again; the result is the same.
+   */
+  rowCache?: MessageRowCache;
   /** See `QueryMessageParams.skipCompressedMembers`. */
   skipCompressedMembers?: boolean;
   /**

@@ -21,11 +21,29 @@ export interface BaseGenerationAsset {
   type: string;
 }
 
+/** One layer of a layer decomposition, stored like the main asset (storage keys in the DB). */
+export interface ImageGenerationLayer {
+  /**
+   * The layer's own `files` row, so it shows in the file library next to the composite. That row
+   * owns `url`; the generation owns only `thumbnailUrl`.
+   */
+  fileId: string;
+  height?: number;
+  thumbnailUrl: string;
+  url: string;
+  width?: number;
+}
+
 export interface ImageGenerationAsset extends BaseGenerationAsset {
   /**
    * Height of the image/video
    */
   height?: number;
+  /**
+   * Layers of a layer decomposition, ordered bottom (background plate) to top. When set,
+   * `url` is the layers composited back into one image.
+   */
+  layers?: ImageGenerationLayer[];
   /**
    * CDN URL from the API provider, typically expires quickly
    */
@@ -91,6 +109,8 @@ export interface GenerationConfig {
   cfg?: number;
   endImageUrl?: string | null;
   height?: number;
+  /** Image task, e.g. 'layers' for a layer decomposition; absent for a normal generation */
+  imageTask?: string;
   imageUrl?: string | null;
   imageUrls?: string[];
   previousGenerationId?: string;

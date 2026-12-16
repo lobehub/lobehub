@@ -1,4 +1,4 @@
-import type { ExecAgentResult } from '@lobechat/types';
+import type { ExecAgentResult, LobeAgentChatConfig } from '@lobechat/types';
 import debug from 'debug';
 
 import type { MessageModel } from '@/database/models/message';
@@ -90,6 +90,7 @@ export interface StartOperationInput {
   /** See {@link InternalExecAgentParams.reservedOperationId}. */
   reservedOperation?: boolean;
   runtimePrompt?: InternalExecAgentParams['runtimePrompt'];
+  shareGrantChatConfig?: LobeAgentChatConfig;
   signal?: AbortSignal;
   stream?: boolean;
   timeLimitMs?: InternalExecAgentParams['timeLimitMs'];
@@ -167,6 +168,7 @@ export const startOperation = async (
     queueRetries,
     queueRetryDelay,
     reservedOperation,
+    shareGrantChatConfig,
     signal,
     stream,
     topicStartOwnerOperationId,
@@ -308,6 +310,7 @@ export const startOperation = async (
         : undefined,
       autoSkillIds,
       disabledPluginIds,
+      shareGrantChatConfig,
       userTimezone,
       appContext: {
         // Background self-iteration runs execute under a builtin slug (so they

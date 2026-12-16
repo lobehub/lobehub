@@ -19,6 +19,7 @@ import {
 
 // Loaded after the mock harness so module mocks are registered first.
 let Files: ComponentType<{
+  deviceId?: string;
   sandboxEphemeral?: boolean;
   sandboxTopicId?: string;
   workingDirectory: string;

@@ -190,7 +190,7 @@ export class MessageByIdsQueries extends MessageScope {
       .leftJoin(messageTranslates, eq(messageTranslates.id, messages.id))
       .leftJoin(messageTTS, eq(messageTTS.id, messages.id))
       .leftJoin(users, eq(users.id, messages.userId))
-      .orderBy(asc(messages.createdAt));
+      .orderBy(asc(messages.createdAt), asc(messages.id));
 
     if (result.length === 0) return [];
 

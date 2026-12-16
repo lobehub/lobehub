@@ -19,6 +19,7 @@ vi.mock('@lobechat/agent-templates', () => ({
 }));
 const activator: LobeToolManifest = {
   identifier: 'lobe-activator',
+  meta: {},
   type: 'builtin',
   api: [
     {
@@ -31,6 +32,7 @@ const activator: LobeToolManifest = {
 };
 const extra: LobeToolManifest = {
   identifier: 'extra',
+  meta: {},
   type: 'builtin',
   systemRole: 'Extra usage.',
   api: [{ name: 'run', description: 'Run', parameters: { type: 'object', properties: {} } }],

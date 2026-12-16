@@ -463,7 +463,11 @@ describe('AgentSignalNightlyReviewModel', () => {
       );
       await serverDB
         .update(agents)
-        .set({ chatConfig: { selfIteration: { enabled: false, optedOut: true } } })
+        .set({
+          chatConfig: {
+            selfIteration: { enabled: false, optedOut: true } as { enabled?: boolean },
+          },
+        })
         .where(eq(agents.id, lobeAiAgent.id));
 
       const model = new AgentSignalNightlyReviewModel(serverDB);

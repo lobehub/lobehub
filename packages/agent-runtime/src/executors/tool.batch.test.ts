@@ -2,7 +2,7 @@ import type { Mock } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRuntimeHost } from '../transport';
-import type { AgentInstruction, AgentRuntimeContext } from '../types';
+import type { AgentInstruction, AgentRuntimeContext, AgentState } from '../types';
 import { callTool, callToolsBatch } from './tool';
 import { createState, createToolCall, createToolExecutorFixture } from './tool.testUtils';
 

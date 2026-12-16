@@ -6,7 +6,6 @@
 export interface EvalMemoryFixture {
   activities?: Record<string, unknown>[];
   contexts?: Record<string, unknown>[];
-  experiences?: Record<string, unknown>[];
   identities?: Record<string, unknown>[];
   persona?: { narrative: string; tagline?: string };
   preferences?: Record<string, unknown>[];
@@ -31,8 +30,7 @@ export interface EvalMemoryReference {
   topicId: string;
 }
 
-export type EvalMemoryLayer =
-  'activity' | 'context' | 'experience' | 'identity' | 'persona' | 'preference';
+export type EvalMemoryLayer = 'activity' | 'context' | 'identity' | 'persona' | 'preference';
 
 /** Whether an entry came from the initial fixture or the running Agent. */
 export type EvalMemorySource = 'agent' | 'fixture';

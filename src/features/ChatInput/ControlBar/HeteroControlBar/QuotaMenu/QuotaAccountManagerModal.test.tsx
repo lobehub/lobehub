@@ -23,6 +23,15 @@ import { isolateQuotaReplica } from './testUtils';
 
 const desktop = vi.hoisted(() => ({ value: false }));
 
+const translate = vi.hoisted(() => (key: string, opts?: Record<string, unknown>) => {
+  const values = opts ? Object.values(opts) : [];
+  return values.length > 0 ? `${key}:${values.join(',')}` : key;
+});
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: translate }),
+}));
+
 vi.mock('@lobechat/const', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
@@ -184,7 +193,11 @@ const localLogin = (externalAccountId: string, configDir: string | null) => ({
 const radioFor = (email: string) =>
   screen
     .getAllByRole('radio')
-    .find((radio) => radio.closest('label')?.textContent?.includes(email))!;
+    .find(
+      (radio) =>
+        radio.closest('label')?.querySelector('input')?.value !== 'auto' &&
+        radio.closest('label')?.textContent?.includes(email),
+    )!;
 
 /** The local-login list is device data in the SWR cache: give each case its own. */
 const renderWithFreshCache = (ui: ReactElement) =>
@@ -216,7 +229,7 @@ describe('QuotaAccountManager on the desktop', () => {
     // The desktop IPC behind this machine's stable device id answers with the
     // id each case sets on `gatewayDeviceInfo`.
     vi.spyOn(gatewayConnectionService, 'getStableDeviceId').mockImplementation(
-      async () => useElectronStore.getState().gatewayDeviceInfo?.deviceId ?? null,
+      async () => useElectronStore.getState().gatewayDeviceInfo?.deviceId,
     );
   });
 
@@ -322,7 +335,9 @@ describe('QuotaAccountManager on the desktop', () => {
     );
     fireEvent.click(radioFor('here@example.com'));
     fireEvent.click(
-      await screen.findByRole('button', { name: 'heteroAgent.claudeQuota.manage.confirmSwitch' }),
+      await screen.findByRole('button', {
+        name: /heteroAgent\.claudeQuota\.manage\.confirmSwitch/,
+      }),
     );
 
     await waitFor(() =>
@@ -482,5 +497,48 @@ describe('QuotaAccountManager on the desktop', () => {
 
     await waitFor(() => expect(bindAccount).toHaveBeenCalledWith('agent-1', 'new', 'pool'));
     expect(screen.queryByText('heteroAgent.claudeQuota.manage.loginWaiting')).toBeNull();
+  });
+
+  it('shows weekly usage percentages and routes Auto to the account with the lowest usage', async () => {
+    vi.mocked(agentQuotaService.listAccounts).mockResolvedValue([
+      account('heavy'),
+      account('light'),
+      account('spent'),
+    ]);
+    vi.mocked(agentQuotaService.listBindings).mockResolvedValue([
+      binding('b1', 'heavy', 'pool'),
+      binding('b2', 'light', 'pool'),
+      binding('b3', 'spent', 'pool'),
+    ]);
+    vi.mocked(heterogeneousAgentService.listClaudeCodeAccounts).mockResolvedValue([
+      localLogin('ext-heavy', '/profiles/heavy'),
+      localLogin('ext-light', '/profiles/light'),
+      localLogin('ext-spent', '/profiles/spent'),
+    ] as never);
+    const futureReset = Date.now() + 24 * 60 * 60_000;
+    const weeklyReading = (utilization: number) => [
+      {
+        capturedAt: Date.now(),
+        limitType: 'weekly_all',
+        resetsAt: futureReset,
+        scopeKey: '',
+        utilization,
+      },
+    ];
+    vi.mocked(agentQuotaService.getLatestReadings).mockImplementation(async (accountId) => {
+      if (accountId === 'heavy') return weeklyReading(72) as never;
+      if (accountId === 'light') return weeklyReading(18) as never;
+      if (accountId === 'spent') return weeklyReading(100) as never;
+      return [];
+    });
+
+    renderWithFreshCache(<QuotaAccountManager agentId={'agent-1'} />);
+
+    expect(await screen.findByText('heteroAgent.claudeQuota.manage.weeklyUsed:72')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.claudeQuota.manage.weeklyUsed:18')).toBeTruthy();
+    expect(screen.getByText('heteroAgent.claudeQuota.manage.exhausted')).toBeTruthy();
+    // Auto routes to the account with the lowest weekly usage (light@example.com, 18% used).
+    const routingHint = screen.getByText(/heteroAgent\.claudeQuota\.manage\.autoRoutingTo/);
+    expect(routingHint.textContent).toContain('light@example.com');
   });
 });

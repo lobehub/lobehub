@@ -154,7 +154,7 @@ describe('HeterogeneousAgentService.heteroFinish — trace snapshot', () => {
     await vi.waitFor(() => expect(store.save).toHaveBeenCalledTimes(2));
     releaseUpload();
     await retry;
-    const [, state] = dispatchHooks.mock.calls[1] as [string, any];
+    const [, state] = dispatchHooks.mock.calls[1];
     expect(state).toMatchObject({ cost: { total: 0.02 }, model: 'claude-opus-4-8' });
     await vi.waitFor(() => expect(store.removePartial).toHaveBeenCalledTimes(1));
   });
@@ -180,7 +180,7 @@ describe('HeterogeneousAgentService.heteroFinish — trace snapshot', () => {
     releaseUpload();
     await done;
 
-    const [, state] = dispatchHooks.mock.calls[0] as [string, any];
+    const [, state] = dispatchHooks.mock.calls[0];
     expect(state).toMatchObject({
       cost: { total: null },
       model: 'claude-opus-4-8',
@@ -198,7 +198,7 @@ describe('HeterogeneousAgentService.heteroFinish — trace snapshot', () => {
 
     await finish('success');
 
-    const [, state] = dispatchHooks.mock.calls[0] as [string, any];
+    const [, state] = dispatchHooks.mock.calls[0];
     expect(state).toMatchObject({ cost: { total: 0.02 }, model: 'claude-opus-4-8' });
     expect(state.usage.llm.tokens.total).toBe(300);
   });

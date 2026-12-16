@@ -30,7 +30,6 @@ const run: AgentWorkRunContext = {
   threadId,
   topicId,
   userId,
-  userId2,
 };
 
 const reportFile = {

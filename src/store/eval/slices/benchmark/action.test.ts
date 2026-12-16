@@ -189,7 +189,7 @@ describe('BenchmarkAction replica wiring', () => {
         benchmarkDetailMap: { b1: { id: 'b1', name: 'Old' } as any },
       });
 
-      await useEvalStore.getState().updateBenchmark({ id: 'b1', identifier: 'mmlu', name: 'New' });
+      await useEvalStore.getState().updateBenchmark({ id: 'b1', name: 'New' });
 
       expect(agentEvalService.updateBenchmark).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'b1', name: 'New' }),

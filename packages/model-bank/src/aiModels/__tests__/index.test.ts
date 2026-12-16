@@ -703,6 +703,43 @@ describe('Google context-caching pricing', () => {
   it('lists the audio cache read for Gemini 3 Flash Preview', () => {
     expect(units('gemini-3-flash-preview')).toContainEqual(fixed('audioInput_cacheRead', 0.1));
   });
+
+  // https://cloud.google.com/model-garden/pricing?hl=en (Global region: 10% of input rate)
+  it.each([
+    [ModelProvider.Google, 'gemini-nano-banana-3', 0.15],
+    [ModelProvider.Google, 'gemini-nano-banana-3:image', 0.15],
+    [ModelProvider.Google, 'gemini-nano-banana-2.1', 0.15],
+    [ModelProvider.Google, 'gemini-nano-banana-2.1:image', 0.15],
+    [ModelProvider.Google, 'gemini-3.1-flash-image', 0.05],
+    [ModelProvider.Google, 'gemini-3.1-flash-image:image', 0.05],
+    [ModelProvider.Google, 'gemini-3.1-flash-image-preview', 0.05],
+    [ModelProvider.Google, 'gemini-3.1-flash-image-preview:image', 0.05],
+    [ModelProvider.Google, 'gemini-3.1-flash-lite-image', 0.025],
+    [ModelProvider.Google, 'gemini-3.1-flash-lite-image:image', 0.025],
+    [ModelProvider.Google, 'gemini-3-pro-image-preview', 0.2],
+    [ModelProvider.Google, 'gemini-3-pro-image-preview:image', 0.2],
+    [ModelProvider.VertexAI, 'gemini-nano-banana-3', 0.15],
+    [ModelProvider.VertexAI, 'gemini-3.1-flash-image-preview', 0.05],
+    [ModelProvider.VertexAI, 'gemini-3-pro-image-preview', 0.2],
+    [ModelProvider.LobeBase, 'gemini-nano-banana-3', 0.15],
+    [ModelProvider.LobeBase, 'gemini-nano-banana-2.1', 0.15],
+    [ModelProvider.LobeBase, 'gemini-3.1-flash-image', 0.05],
+    [ModelProvider.LobeBase, 'gemini-3.1-flash-lite-image', 0.025],
+    [ModelProvider.LobeBase, 'gemini-3-pro-image-preview', 0.2],
+  ])(
+    'lists text and image cache reads for Nano Banana model %s/%s',
+    (providerId, id, expectedRate) => {
+      const model = LOBE_DEFAULT_MODEL_LIST.find(
+        (entry) => entry.providerId === providerId && entry.id === id,
+      );
+      expect(model?.pricing?.units).toEqual(
+        expect.arrayContaining([
+          fixed('textInput_cacheRead', expectedRate),
+          fixed('imageInput_cacheRead', expectedRate),
+        ]),
+      );
+    },
+  );
 });
 
 describe('Gemini 4 Neon pricing', () => {

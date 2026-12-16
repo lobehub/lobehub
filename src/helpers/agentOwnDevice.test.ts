@@ -52,7 +52,9 @@ describe('pickOwnDeviceDirectory', () => {
     { deviceId: 'dev-2', id: 'other', ok: true },
     { deviceId: 'dev-1', id: 'mine', ok: true },
   ];
-  const pick = (options: Partial<Parameters<typeof pickOwnDeviceDirectory>[2]>) =>
+  const pick = (
+    options: Partial<Parameters<typeof pickOwnDeviceDirectory<(typeof dirs)[number]>>[2]>,
+  ) =>
     pickOwnDeviceDirectory(dirs, own, {
       deviceOnline: true,
       isAvailable: (d) => d.ok,

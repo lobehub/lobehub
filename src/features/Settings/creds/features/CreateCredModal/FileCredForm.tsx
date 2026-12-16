@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Input, TextArea, toast, Upload } from '@lobehub/ui';
+import { Button, Input, toast, Upload } from '@lobehub/ui';
 import { Form, useForm } from '@lobehub/ui/form';
 import { useMutation } from '@tanstack/react-query';
 import { type FC, useState } from 'react';
@@ -11,6 +11,7 @@ import { type InlineErrorState, toInlineError } from '@/components/InlineErrorTe
 
 import { credErrorKey } from '../credError';
 import CredFormFooter from '../CredFormFooter';
+import { CredUsageField } from '../CredUsageField';
 import { createExtras, type CredsApi } from '../useCredsApi';
 
 interface FileCredFormProps {
@@ -149,13 +150,7 @@ const FileCredForm: FC<FileCredFormProps> = ({ credsApi, disabled, onCancel, onS
         <Input disabled={disabled} placeholder="e.g., GCP Service Account" />
       </Form.Field>
 
-      <Form.Field label={t('creds.form.description')} name="description">
-        <TextArea
-          disabled={disabled}
-          placeholder={t('creds.form.descriptionPlaceholder')}
-          rows={2}
-        />
-      </Form.Field>
+      <CredUsageField disabled={disabled} />
 
       {submitError && (
         <InlineErrorText detail={submitError.detail}>{submitError.summary}</InlineErrorText>

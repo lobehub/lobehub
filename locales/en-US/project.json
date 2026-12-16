@@ -643,6 +643,8 @@
   "sidebar.librariesEmpty": "No knowledge bases are connected yet",
   "sidebar.newConversation": "New topic",
   "sidebar.reorderError": "Couldn't save the project order. Please try again.",
+  "sidebar.showLess": "Show less",
+  "sidebar.showMore": "Show {{count}} more",
   "sidebar.sort.createdAt": "Recently created",
   "sidebar.sort.manual": "Custom order",
   "sidebar.sort.title": "Sort projects",
