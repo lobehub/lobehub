@@ -81,6 +81,7 @@
     "dev:docker": "docker compose -f docker-compose/dev/docker-compose.yml up -d --wait postgresql redis rustfs searxng",
     "dev:docker:down": "docker compose -f docker-compose/dev/docker-compose.yml down",
     "dev:docker:reset": "docker compose -f docker-compose/dev/docker-compose.yml down -v && rm -rf docker-compose/dev/data && npm run dev:docker && pnpm db:migrate",
+    "dev:server": "pnpm --filter @lobechat/server dev",
     "dev:spa": "vite",
     "dev:spa:auth": "cross-env AUTH=true vite",
     "dev:spa:mobile": "cross-env MOBILE=true vite",

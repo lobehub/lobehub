@@ -119,6 +119,9 @@ const createPackageScriptProcessConfig = ({
   },
 });
 
+const createServerProcessConfig = ({ isWindows }: { isWindows: boolean }) =>
+  createPackageScriptProcessConfig({ isWindows, scriptName: 'dev:server' });
+
 const runPackageScript = (scriptName: string) => {
   const { args, command, options } = createPackageScriptProcessConfig({ isWindows, scriptName });
 
@@ -310,12 +313,7 @@ const main = async () => {
     forceKillChildren();
   });
 
-  serverProcess = spawn('pnpm', ['--filter', '@lobechat/server', 'dev'], {
-    detached: !isWindows,
-    env: process.env,
-    stdio: 'inherit',
-    shell: isWindows,
-  });
+  serverProcess = runPackageScript('dev:server');
   serverHandle = createDevProcessHandle({ isWindows, pid: serverProcess.pid });
   watchChildExit(serverProcess, 'server');
 
@@ -337,6 +335,7 @@ const isMainModule = () => {
 
 export const __testing = {
   createPackageScriptProcessConfig,
+  createServerProcessConfig,
   createDevProcessHandle,
   findFreePort,
   resolveServerPort,
