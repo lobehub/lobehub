@@ -260,7 +260,7 @@ interface GitStatusReadResult<T> {
 
 type GitStatusSlice<T> = Pick<
   ReplicaSlice<GitStatusStore, GitStatusParams, GitStatusRead<T>, any>,
-  'beginOptimistic' | 'fetch' | 'revalidate' | 'update' | 'useSync'
+  'beginOptimistic' | 'fetch' | 'hydrate' | 'revalidate' | 'update' | 'useSync'
 >;
 
 /**
