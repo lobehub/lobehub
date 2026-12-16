@@ -266,7 +266,7 @@ describe('sandbox replicas', () => {
   it('keeps one persisted instance list however many conversations ask', async () => {
     const listInstances = vi
       .spyOn(sandboxStorageService, 'listInstances')
-      .mockImplementation(async ({ topicId } = {}) =>
+      .mockImplementation(async ({ topicId }: { topicId?: string } = {}) =>
         listed(rawInstance({ inUse: true, inUseByThisTopic: topicId === 'topic-1' })),
       );
 
@@ -293,13 +293,15 @@ describe('sandbox replicas', () => {
   // held by another conversation until the next revalidation.
   it('drops a superseded conversation’s answer that lands after the current one', async () => {
     let answerTopic1!: () => void;
-    vi.spyOn(sandboxStorageService, 'listInstances').mockImplementation(({ topicId } = {}) => {
-      const answer = listed(rawInstance({ inUse: true, inUseByThisTopic: true }));
-      if (topicId !== 'topic-1') return Promise.resolve(answer);
-      return new Promise((resolve) => {
-        answerTopic1 = () => resolve(answer);
-      });
-    });
+    vi.spyOn(sandboxStorageService, 'listInstances').mockImplementation(
+      ({ topicId }: { topicId?: string } = {}) => {
+        const answer = listed(rawInstance({ inUse: true, inUseByThisTopic: true }));
+        if (topicId !== 'topic-1') return Promise.resolve(answer);
+        return new Promise((resolve) => {
+          answerTopic1 = () => resolve(answer);
+        });
+      },
+    );
 
     const { rerender } = renderHook(
       ({ topicId }) => sandboxActions.useFetchPickerInstances(true, topicId),

@@ -310,8 +310,8 @@ describe('identity list replica', () => {
   });
 
   it('bounds how many identity search variants are kept', async () => {
-    vi.spyOn(userMemoryService, 'queryIdentities').mockImplementation(async ({ q } = {}) =>
-      responseOf([identity(`${q}-hit`)]),
+    vi.spyOn(userMemoryService, 'queryIdentities').mockImplementation(
+      async ({ q }: { q?: string } = {}) => responseOf([identity(`${q}-hit`)]),
     );
     const queries = Array.from({ length: MAX_RECENT_MEMORY_QUERIES + 2 }, (_, i) => `q-${i}`);
     const keyOf = (q: string) => identityListResource.storageKey({ ...PARAMS, q });
