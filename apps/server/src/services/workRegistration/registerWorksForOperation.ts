@@ -92,6 +92,13 @@ export interface WorksRegistrationOutcome {
   failed: number;
 }
 
+export interface RegisterWorksForOperationOptions {
+  /** Called with the loaded operation tree before the scan runs. */
+  onOperationTreeLoaded?: (
+    tree: Awaited<ReturnType<AgentOperationModel['listOperationTree']>>,
+  ) => void;
+}
+
 /**
  * Cap the per-entity export fanout. Each entity task fires a sandbox export + a
  * storage upload + DB writes, and the WHOLE batch is awaited before the terminal
@@ -311,11 +318,13 @@ const collectOperationRecords = async (
  */
 export const registerWorksForOperation = async (
   params: RegisterWorksForOperationParams,
+  options?: RegisterWorksForOperationOptions,
 ): Promise<WorksRegistrationOutcome> => {
   const { operationId, serverDB, userId, workspaceId } = params;
 
   const operationModel = new AgentOperationModel(serverDB, userId, workspaceId);
   const tree = await operationModel.listOperationTree(operationId);
+  options?.onOperationTreeLoaded?.(tree);
 
   const completingOp = tree.find((op) => op.id === operationId);
   // The completing op supplies the sandbox session (userId + topicId) and the
