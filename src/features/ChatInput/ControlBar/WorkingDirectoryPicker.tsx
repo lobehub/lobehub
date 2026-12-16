@@ -24,6 +24,8 @@ import { WorkingDirectoryMenu } from './WorkingDirectoryMenu';
 
 interface WorkingDirectoryPickerProps {
   agentId: string;
+  /** Label shown on the chip when no directory is selected. */
+  emptyLabel?: string;
 }
 
 /**
@@ -38,7 +40,7 @@ interface WorkingDirectoryPickerProps {
  * promoted to the default from its hover actions — so the fallback the agent
  * runs in when nothing is picked is never invisible.
  */
-const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) => {
+const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId, emptyLabel }) => {
   const topicId = useTopicId();
   // Populate the device store (SWR dedupes across callers). Devices sit behind an
   // authed lambda procedure, so only fetch once signed in (desktop always fetches).
@@ -102,6 +104,7 @@ const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) =
   return (
     <WorkingDirectoryMenu
       deviceDefaultCwd={deviceDefaultCwd}
+      emptyLabel={emptyLabel}
       isLocalDevice={isLocalDevice}
       selectedDir={selectedDir}
       targetDeviceId={targetDeviceId}
