@@ -12,6 +12,7 @@ import {
 import debug from 'debug';
 
 import { FileS3 } from '@/server/modules/S3';
+import { timeCpu, timeIo } from '@/server/utils/agentLoopObservation';
 
 const compressZstd = promisify(zstdCompress);
 const decompressZstd = promisify(zstdDecompress);
@@ -79,12 +80,21 @@ export class S3SnapshotStore implements ISnapshotStore {
   }
 
   private async encodeSnapshot(value: unknown): Promise<Buffer> {
-    return compressZstd(Buffer.from(JSON.stringify(value)));
+    return compressZstd(Buffer.from(timeCpu('trace.stringify', () => JSON.stringify(value))));
+  }
+
+  /** The partial's compressed bytes, timed as the step's S3 read. */
+  private getPartialBytes(operationId: string): Promise<Uint8Array> {
+    return timeIo(
+      's3',
+      () => this.s3.getFileByteArray(this.partialKey(operationId)),
+      (bytes) => bytes.byteLength,
+    );
   }
 
   private async decodeSnapshot<T>(bytes: Uint8Array): Promise<T> {
     const buf = await decompressZstd(Buffer.from(bytes));
-    return JSON.parse(buf.toString('utf8')) as T;
+    return timeCpu('trace.parse', () => JSON.parse(buf.toString('utf8')) as T);
   }
 
   async save(snapshot: ExecutionSnapshot): Promise<void> {
@@ -98,7 +108,11 @@ export class S3SnapshotStore implements ISnapshotStore {
 
     log('Saving snapshot to S3: %s', key);
     const compressed = await this.encodeSnapshot(snapshot);
-    await this.s3.uploadBuffer(key, compressed, ZSTD_CONTENT_TYPE);
+    await timeIo(
+      's3',
+      () => this.s3.uploadBuffer(key, compressed, ZSTD_CONTENT_TYPE),
+      () => compressed.byteLength,
+    );
   }
 
   // === Query methods — not supported, use OTEL backend ===
@@ -128,7 +142,7 @@ export class S3SnapshotStore implements ISnapshotStore {
    */
   async loadPartial(operationId: string): Promise<Partial<ExecutionSnapshot> | null> {
     try {
-      const bytes = await this.s3.getFileByteArray(this.partialKey(operationId));
+      const bytes = await this.getPartialBytes(operationId);
       return await this.decodeSnapshot<Partial<ExecutionSnapshot>>(bytes);
     } catch {
       return null;
@@ -145,7 +159,7 @@ export class S3SnapshotStore implements ISnapshotStore {
   async loadPartialStrict(operationId: string): Promise<Partial<ExecutionSnapshot> | null> {
     let bytes: Uint8Array;
     try {
-      bytes = await this.s3.getFileByteArray(this.partialKey(operationId));
+      bytes = await this.getPartialBytes(operationId);
     } catch (error) {
       if (isNotFound(error)) return null;
       throw error;
@@ -164,12 +178,20 @@ export class S3SnapshotStore implements ISnapshotStore {
       ? await compressZstd(options.encoded)
       : await this.encodeSnapshot(partial);
     try {
-      const result = await this.s3.uploadBuffer(
-        this.partialKey(operationId),
-        compressed,
-        ZSTD_CONTENT_TYPE,
-        undefined,
-        { abortSignal: options?.signal, ifMatch: options?.expected },
+      const result = await timeIo(
+        's3',
+        () =>
+          this.s3.uploadBuffer(
+            this.partialKey(operationId),
+            compressed,
+            ZSTD_CONTENT_TYPE,
+            undefined,
+            {
+              abortSignal: options?.signal,
+              ifMatch: options?.expected,
+            },
+          ),
+        () => compressed.byteLength,
       );
       return { token: result?.ETag };
     } catch (error) {

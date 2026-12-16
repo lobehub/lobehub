@@ -4,6 +4,8 @@ import type { ExecutionSnapshot, ISnapshotStore, StepSnapshot } from '@lobechat/
 import type { ChatMessageErrorAttribution, ChatMessageErrorSeverity } from '@lobechat/types';
 import debug from 'debug';
 
+import { timeCpu } from '@/server/utils/agentLoopObservation';
+
 import type { StepCompletionReason, StepPresentationData } from './types';
 
 const log = debug('lobe-server:operation-trace-recorder');
@@ -163,8 +165,13 @@ export class OperationTraceRecorder {
       this.initPartialHeader(partial, params.agentState);
 
       if (!partial.steps) partial.steps = [];
-      const { ce, step: newStep } = this.buildStepSnapshot(params);
-      this.poolCeSnapshot(newStep, ce, partial.steps, this.cePoolState(partial));
+      const { ce, step: newStep } = timeCpu('trace.buildStep', () =>
+        this.buildStepSnapshot(params),
+      );
+      // Stringifies and hashes the context snapshot's entries.
+      timeCpu('trace.poolContext', () =>
+        this.poolCeSnapshot(newStep, ce, partial.steps!, this.cePoolState(partial)),
+      );
       partial.steps.push(newStep);
 
       // Upload in the background: the next step only needs the in-memory copy,
@@ -241,7 +248,7 @@ export class OperationTraceRecorder {
       this.saveAbort = abort;
       try {
         await this.store!.savePartial(operationId, partial, {
-          encoded: this.encodePartial(cached),
+          encoded: timeCpu('trace.encode', () => this.encodePartial(cached)),
           signal: abort.signal,
         });
       } catch (e) {
