@@ -1,21 +1,8 @@
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles } from '@lobehub/ui';
+
+import { densityVars } from '@/styles/densityVars';
 
 export const styles = createStaticStyles(({ css, cssVar }) => ({
-  titleInput: css`
-    &.ant-input {
-      resize: none;
-
-      flex: 1;
-
-      min-height: auto;
-      padding: 0;
-
-      font-size: 24px;
-      font-weight: 600;
-      line-height: 1.3;
-    }
-  `,
-
   breadcrumb: css`
     overflow: hidden;
     min-width: 0;
@@ -35,15 +22,14 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       min-width: 0;
     }
 
-    li.ant-breadcrumb-separator {
+    li > [aria-hidden='true'] {
       overflow: visible;
       flex-shrink: 0;
       min-width: auto;
       margin-inline: 2px;
     }
 
-    .ant-breadcrumb-link,
-    .ant-breadcrumb-link > a {
+    li > :not([aria-hidden='true']) {
       overflow: hidden;
       display: flex;
       align-items: center;
@@ -55,32 +41,72 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     }
   `,
 
-  subtaskTree: css`
-    .ant-tree-node-content-wrapper {
-      cursor: default;
+  subtaskTreeTitle: css`
+    font-size: ${densityVars.fontSize};
+    color: ${cssVar.colorTextSecondary};
+  `,
 
-      overflow: hidden;
-      display: flex;
-      flex: 1;
-      gap: 4px;
-      align-items: center;
+  /**
+   * One line of the activity timeline. The rail is drawn per line so a run of
+   * lines joins up; the first and last line of a run only draw their inner
+   * half, so the rail starts and ends at a mark.
+   */
+  activityLine: css`
+    position: relative;
 
-      min-width: 0;
-      min-height: 36px;
+    /*
+     * Fixed 16px start padding puts the 16px mark's centre at 24px (matching
+     * the 24px avatar inside 12px-padded cards across both density modes) and
+     * keeps the hairline rail at 23.5px dead-centre on every mark.
+     */
+    padding-block: 4px;
+    padding-inline-start: 16px;
 
-      color: ${cssVar.colorTextSecondary};
+    &::before {
+      content: '';
+
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 23.5px;
+
+      width: 1px;
+
+      background: ${cssVar.colorBorderSecondary};
     }
 
-    .ant-tree-title {
-      overflow: hidden;
-      flex: 1;
-      min-width: 0;
+    &:first-child::before {
+      inset-block-start: 50%;
     }
 
-    .ant-tree-switcher {
-      margin-inline-end: 0;
-      color: ${cssVar.colorTextDescription};
+    &:last-child::before {
+      inset-block-end: 50%;
     }
+
+    &:only-child::before {
+      display: none;
+    }
+  `,
+
+  /** The 16px mark on the rail: a type icon or a face. Opaque so it covers the rail. */
+  activityMark: css`
+    position: relative;
+    z-index: 1;
+
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+
+    background: ${cssVar.colorBgContainer};
+  `,
+
+  /** A run of adjacent lines; cancels the feed's card gap so they sit tight. */
+  activityTimeline: css`
+    margin-block: -4px;
   `,
 
   activityAvatar: css`
@@ -118,10 +144,8 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     inset-inline-end: 8px;
   `,
 
-  agentAuthorName: css`
+  profileAuthorName: css`
     cursor: pointer;
-    font-weight: 500;
-    color: ${cssVar.colorTextSecondary};
     transition: color 0.15s ease;
 
     &:hover {
@@ -130,24 +154,25 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
 
   commentInputCard: css`
-    padding-block: 4px;
-    padding-inline: 8px;
-    border: 1px solid transparent;
+    padding-block: 6px;
+    padding-inline: 12px;
+    border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
 
-    background: ${cssVar.colorFillTertiary};
+    background: ${cssVar.colorBgContainerSecondary};
 
     transition:
-      background 0.15s ease,
+      background-color 0.15s ease,
       border-color 0.15s ease;
 
     &:hover {
-      background: ${cssVar.colorFillSecondary};
+      border-color: ${cssVar.colorBorder};
+      background: ${cssVar.colorBgContainer};
     }
 
     &:focus-within {
       border-color: ${cssVar.colorBorder};
-      background: ${cssVar.colorFillTertiary};
+      background: ${cssVar.colorBgContainer};
     }
   `,
 }));

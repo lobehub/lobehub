@@ -1,4 +1,4 @@
-import { HETEROGENEOUS_AGENT_CLIENT_CONFIGS } from '@lobechat/heterogeneous-agents/client';
+import { HETEROGENEOUS_AGENT_CLIENT_CONFIGS } from '@/features/HeterogeneousAgent/clientConfig';
 
 import { buildHeteroAgentAction } from './heteroAgent';
 import type { RecommendedAction } from './types';
@@ -10,6 +10,5 @@ import type { RecommendedAction } from './types';
  * Recommendations container filters this list against the current
  * {@link ActionContext} and renders the surviving entries.
  */
-export const recommendedActionsRegistry: RecommendedAction[] = [
-  ...HETEROGENEOUS_AGENT_CLIENT_CONFIGS.map(buildHeteroAgentAction),
-];
+export const recommendedActionsRegistry: RecommendedAction[] =
+  HETEROGENEOUS_AGENT_CLIENT_CONFIGS.map(buildHeteroAgentAction);

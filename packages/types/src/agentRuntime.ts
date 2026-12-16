@@ -1,3 +1,5 @@
+import type { AgentShareToolGrant } from './agent/share';
+
 /** Request-scoped pricing inputs resolved before model execution. */
 export interface ModelPricingContext {
   plan: string;
@@ -6,32 +8,228 @@ export interface ModelPricingContext {
 
 /** Request-scoped data available to dynamic model router resolution. */
 export interface RouterRuntimeRequestContext {
+  /**
+   * Caller metadata of the request being routed (for example its topic id), so a router can
+   * derive per-request channel options such as a sticky-session header.
+   */
+  metadata?: Record<string, unknown>;
   model?: string;
   pricingContext?: ModelPricingContext;
 }
 
 export enum RequestTrigger {
+  /** Agent profile autocomplete: title, description, tags and avatar emoji. */
+  AgentMeta = 'agent_meta',
+  AgentShare = 'agent_share',
   AgentSignal = 'agent_signal',
   Api = 'api',
+  /** Speech-to-text transcription, e.g. voice messages and `lh generate asr`. */
+  Asr = 'asr',
   Bot = 'bot',
+  /** Agent builder suggestion chips. */
+  BuilderSuggestion = 'builder_suggestion',
   Chat = 'chat',
   Cli = 'cli',
+  /** Context compression summary that replaces older messages in a conversation. */
+  ContextCompression = 'context_compression',
   Cron = 'cron',
   Eval = 'eval',
+  /** Agent self-evolution: expertise ingestion, domain drafts and consolidation. */
+  Expertise = 'expertise',
   FileEmbedding = 'file_embedding',
+  /** Follow-up suggestions generated after an assistant reply. */
+  FollowUp = 'follow_up',
+  /** Image / video generation topic title summaries. */
+  GenerationTopicTitle = 'generation_topic_title',
+  /** Goal planning: exploration, acceptance criteria drafts and decomposition. */
+  Goal = 'goal',
+  /** Rolling history summary stored on a topic. */
+  HistorySummary = 'history_summary',
   Image = 'image',
+  /**
+   * A message arrived on one of the agent's own accounts (e.g. mail) and
+   * woke it. Mirrors {@link RequestTrigger.Scm}: an external event delivered to
+   * an identity the agent owns, rather than a user turn.
+   */
+  Inbox = 'inbox',
+  /** Chat input inline completion suggestions while the user is typing. */
+  InputCompletion = 'input_completion',
+  McpEvent = 'mcp_event',
   Memory = 'memory',
   MultimodalAnalysis = 'multimodal_analysis',
+  /** Text-to-music generation from a music generation topic. */
+  Music = 'music',
   Notify = 'notify',
   Onboarding = 'onboarding',
   Openapi = 'openapi',
+  /** Rewrite of an image / video generation prompt. */
+  PromptRewrite = 'prompt_rewrite',
+  /** Connectivity check from the provider settings page. */
+  ProviderCheck = 'provider_check',
   /** A run the user deferred to a future time (`topic.metadata.scheduledRun`). */
   Scheduled = 'scheduled',
+  /** A provider event on a pull request (CI failure, review) woke the agent that opened it. */
+  Scm = 'scm',
   SemanticSearch = 'semantic_search',
   SignupEmailLLMReview = 'signup_email_llm_review',
+  /** Task runs and their auxiliary calls (briefs, handoff, intent, instructions). */
+  Task = 'task',
+  /**
+   * The creator agent woken in its own conversation to pick up finished task
+   * results (`taskResultBridge`). Server-started, but it continues the user's
+   * conversation on the main spine, unlike {@link RequestTrigger.Task} runs.
+   */
+  TaskCallback = 'task_callback',
+  /** Thread (sub-topic) title summaries. */
+  ThreadTitle = 'thread_title',
+  /**
+   * @deprecated Legacy bucket for every title summary. New requests use
+   * {@link RequestTrigger.TopicTitle}, {@link RequestTrigger.ThreadTitle} or
+   * {@link RequestTrigger.GenerationTopicTitle}; kept so historical logs still resolve a label.
+   */
   Topic = 'topic',
+  /** Server-side topic classification that runs after the auto summary. */
+  TopicAnalysis = 'topic_analysis',
+  /** Server-side topic auto summary (description + rolling summary). */
+  TopicSummary = 'topic_summary',
+  /** Chat topic title summaries, both client and server generated. */
+  TopicTitle = 'topic_title',
+  /** Translation of a chat message or a generation prompt, including language detection. */
+  Translate = 'translate',
+  /** Text-to-speech synthesis, e.g. `lh generate tts`. */
+  Tts = 'tts',
+  /** Acceptance verification: plan generation, judging, review prediction and reports. */
+  Verify = 'verify',
   Video = 'video',
+  /** An Agent run a generic inbound webhook call started. */
+  Webhook = 'webhook',
 }
+
+/**
+ * Everything one shared-agent visitor run carries: WHO the run belongs to
+ * (`agentId` / `shareId` / `visitorUserId`), WHAT the visitor is allowed to
+ * reach (`allowReadMemory` / `toolGrants` / `knowledgeBaseIds`).
+ *
+ * Single source of truth for the runtime-side share marker: it is stamped once
+ * at operation creation onto `state.metadata.agentShareVisitor` and read back
+ * by every later step, so no step has to re-read the share row.
+ *
+ * SECURITY: never derived from request headers or any other client input — its
+ * fields decide both permission and billing, so a client could otherwise forge
+ * another user's run. It is always built server-side from the already-resolved
+ * share gate.
+ *
+ * Never hand this object to a billing point as a whole — the permission fields
+ * have no place in spend metadata. Project it with
+ * {@link toAgentShareVisitorIds} instead.
+ */
+export interface AgentShareVisitorContext {
+  /** The shared agent (`agents.id`) this run executes. */
+  agentId: string;
+  /**
+   * Mirrors `shareConfig.allowReadMemory` so the memory tool's dispatch-time
+   * gate (`isShareBlockedDataToolCall`) can be re-applied at
+   * `BuiltinToolsExecutor.execute`, the actual unbypassable chokepoint.
+   */
+  allowReadMemory?: boolean;
+  /**
+   * Whether this visitor may run on the agent's execution environment, as
+   * resolved from `shareConfig.deviceAccess` when the run started. Lets the
+   * dispatch-time gates (device builtins, device-only MCP) re-apply the same
+   * decision the assembled tool set was built with.
+   */
+  canUseDevice?: boolean;
+  /**
+   * The agent's OWN persisted knowledge-base assignment, never derived from
+   * visitor input, so `isShareBlockedDataToolCall` can id-scope
+   * `viewKnowledgeBase`'s `id` argument. Always empty today (a share grants no
+   * knowledge-base access).
+   */
+  knowledgeBaseIds?: string[];
+  /**
+   * The `agentShares.id` this run was authorized against — the revocation
+   * token re-checked at every step boundary (see
+   * `AgentShareModel.isRunStillAuthorized`).
+   */
+  shareId: string;
+  /**
+   * Mirrors `shareConfig.skillGrants` so the skill runtime can enforce the same
+   * per-skill allowlist the operation's skill pool was built from. Absent or
+   * empty grants no skill. Carried separately from {@link toolGrants} because a
+   * skill grant also governs the no-tool pinned-content path.
+   */
+  skillGrants?: string[];
+  /**
+   * Mirrors `shareConfig.toolGrants` so tool runtimes that resolve their
+   * target outside `toolManifestMap` (e.g. `activateSkill`) can apply the same allowlist the assembled tool set
+   * already enforces.
+   */
+  toolGrants?: AgentShareToolGrant[];
+  /** The visitor's user id, under which the run's spend is attributed. */
+  visitorUserId: string;
+}
+
+/**
+ * The billing-safe projection of {@link AgentShareVisitorContext}: only the ids
+ * needed to attribute a charge, with every permission / redaction field
+ * dropped. This is the ONLY shape allowed to reach spend metadata.
+ */
+export type AgentShareVisitorIds = Pick<
+  AgentShareVisitorContext,
+  'agentId' | 'shareId' | 'visitorUserId'
+>;
+
+/**
+ * Project a runtime share marker down to its billing-safe ids. The single
+ * allowed way to move an {@link AgentShareVisitorContext} into a
+ * {@link SpendOrigin} — never spread the context itself, which also carries
+ * permissions that have no place in billing metadata.
+ */
+export const toAgentShareVisitorIds = (ctx: AgentShareVisitorContext): AgentShareVisitorIds => ({
+  agentId: ctx.agentId,
+  shareId: ctx.shareId,
+  visitorUserId: ctx.visitorUserId,
+});
+
+/**
+ * Origin attribution carried alongside a request so a billing point that runs
+ * outside the originating request (async task, webhook, settle-time charge) can
+ * stamp the same origin the synchronous LLM path stamps.
+ *
+ * Always a plain projection: only the ids needed for attribution travel here,
+ * never the originating runtime object, which also carries permissions that
+ * have no place in billing metadata.
+ */
+export interface SpendOrigin {
+  /**
+   * Present only for a shared-agent visitor run. The JSON key `agentShare` is
+   * persisted into spend-log / budget-reservation metadata and queried by
+   * `SpendLogModel` — do NOT rename it.
+   */
+  agentShare?: AgentShareVisitorIds;
+  /**
+   * Root agent of the agent run that triggered this spend (server-derived,
+   * never request input), so async generation counts toward the same agent
+   * as the run's LLM calls.
+   */
+  billingAgentId?: string;
+  /** Request source, see {@link RequestTrigger}. */
+  trigger?: string;
+}
+
+/**
+ * Drop the server-only {@link SpendOrigin} attribution keys from metadata a
+ * client sent. They decide who pays for a call (a share's cap, an agent's
+ * budget), so a request must never set them; only the server runtime stamps
+ * them. Apply wherever client metadata is forwarded into a model call.
+ */
+export const omitServerSpendOrigin = <T extends Record<string, unknown>>(
+  metadata: T | undefined,
+): Omit<T, 'agentShare' | 'billingAgentId'> | undefined => {
+  if (!metadata) return undefined;
+  const { agentShare: _agentShare, billingAgentId: _billingAgentId, ...rest } = metadata;
+  return rest;
+};
 
 // ******* Runtime Biz Error ******* //
 export const AgentRuntimeErrorType = {
@@ -91,6 +289,8 @@ export const AgentRuntimeErrorType = {
   ProviderServiceUnavailable: 'ProviderServiceUnavailable',
   /** Network timeout / connection drop talking to the provider. */
   ProviderNetworkError: 'ProviderNetworkError',
+  /** Provider timed out while downloading a remote image or file URL. */
+  RemoteMediaDownloadTimeout: 'RemoteMediaDownloadTimeout',
   /** Proxy/router has no channel for the requested model (key pool exhausted, no upstream). */
   NoAvailableChannel: 'NoAvailableChannel',
   /** Upstream content-moderation / safety filter rejected the input or output. */
@@ -99,6 +299,19 @@ export const AgentRuntimeErrorType = {
   CapabilityNotSupported: 'CapabilityNotSupported',
   /** Provider rejected the request as malformed (bad JSON, schema validation, etc.). */
   InvalidRequestFormat: 'InvalidRequestFormat',
+  /** Upstream rejected the serialized request body as too large (HTTP 413). */
+  RequestBodyTooLarge: 'RequestBodyTooLarge',
+  /**
+   * Upstream rejected the request for carrying more images than the channel allows
+   * (e.g. Azure OpenAI caps each request at 50). The limit is per channel, so another
+   * route for the same model may still accept the request.
+   */
+  ExceededImageLimit: 'ExceededImageLimit',
+  /**
+   * A user-attached file (e.g. audio) is larger than the size this model path can inline.
+   * The file is the same on every channel, so retrying or falling back cannot help.
+   */
+  InputFileTooLarge: 'InputFileTooLarge',
   /**
    * Upstream proxy / gateway layer failed (openresty, litellm, HTML 5xx,
    * Cloudflare 525) — distinct from the provider's own service. Split out of
@@ -118,16 +331,56 @@ export const AgentRuntimeErrorType = {
   UpstreamHttpError: 'UpstreamHttpError',
   /** User-side misconfiguration (wrong base URL, missing env var, virtual-key allowlist, etc.). */
   UserConfigError: 'UserConfigError',
-  /** Gateway watchdog killed an idle agent operation — harness-side. */
+  /**
+   * The platform abandoned an operation that stopped making progress (gateway inactivity
+   * watchdog, stale lease, lost running state) — harness-side. Message: `Operation abandoned: <reason>`.
+   */
   OperationInactivityTimeout: 'OperationInactivityTimeout',
+  /**
+   * A server-side LLM call was still streaming when its step invocation was
+   * about to be killed by the host, so the harness stopped it. Deterministic
+   * enough (long thinking at high effort) that re-running the step would burn
+   * the same tokens again, so it is not retried.
+   */
+  LlmStepTimeout: 'LlmStepTimeout',
 
   InvalidOllamaArgs: 'InvalidOllamaArgs',
+  /**
+   * The provider base URL resolves to a private / reserved network address that
+   * the server is not allowed to reach (SSRF protection). The endpoint is only
+   * reachable from the user's own device.
+   */
+  ProviderBaseURLBlocked: 'ProviderBaseURLBlocked',
+  /**
+   * The model can only be reached from the user's own device, and no open
+   * LobeHub client picked up the request (no client declared it can run this
+   * provider, or none claimed the call in time). Retrying once a client is
+   * open recovers the run.
+   */
+  ClientLlmExecutorUnavailable: 'ClientLlmExecutorUnavailable',
+  /**
+   * The device running a relayed model request stopped sending output
+   * (closed, refreshed or lost its connection) before the request finished.
+   */
+  ClientLlmExecutorLost: 'ClientLlmExecutorLost',
+  /**
+   * A relayed model request on the user's device did not produce its first
+   * output, or did not finish, within the allowed time.
+   */
+  ClientLlmTimeout: 'ClientLlmTimeout',
   OllamaBizError: 'OllamaBizError',
   OllamaServiceUnavailable: 'OllamaServiceUnavailable',
 
   InvalidBedrockCredentials: 'InvalidBedrockCredentials',
   InvalidVertexCredentials: 'InvalidVertexCredentials',
   StreamChunkError: 'StreamChunkError',
+  /**
+   * The provider closed the stream without a terminal event (no stop / usage /
+   * error), e.g. its connection dropped or its server gave up mid-response.
+   * Upstream-owned and transient, unlike `StreamChunkError`, which is a chunk
+   * the harness could not parse or process.
+   */
+  ProviderStreamInterrupted: 'ProviderStreamInterrupted',
   /**
    * The model returned an empty completion — no text content, no tool calls,
    * and ~0 output tokens — typically after a stalled tool loop where it
@@ -210,3 +463,58 @@ export const AgentRuntimeErrorType = {
 } as const;
 export type ILobeAgentRuntimeErrorType =
   (typeof AgentRuntimeErrorType)[keyof typeof AgentRuntimeErrorType];
+
+/**
+ * True when this error is the platform ending a run that stopped making progress
+ * (`Operation abandoned: <reason>`). Such a run is over: nothing it asked for is
+ * still being waited on, so a card it left `pending` can no longer be answered.
+ */
+export const isAbandonedRunError = (error: unknown): boolean =>
+  (error as { type?: unknown } | null | undefined)?.type ===
+  AgentRuntimeErrorType.OperationInactivityTimeout;
+
+/**
+ * Device capability (in `supportedAgentRuntimes`) of a client that honors an
+ * agent run's `denyToolPermissions`: its `lh` answers Claude Code's tool
+ * permission requests with a deny instead of raising cards. An older client
+ * ignores the flag and lets whoever sees the card approve, so a share
+ * visitor's Claude Code run only goes to a connection that advertises it.
+ */
+export const DENY_TOOL_PERMISSIONS_RUNTIME = 'deny-tool-permissions-v1';
+
+/**
+ * Device capability of a client whose `lh hetero exec` mounts a run's caller
+ * tools (`POST /runs` `tools`) on its `lobe_cc` MCP server. A run that carries
+ * caller tools only goes to a connection that advertises it: an older client
+ * would run the agent without them.
+ */
+export const HETERO_CALLER_TOOLS_RUNTIME = 'hetero-caller-tools-v1';
+
+export type HeteroBuiltinTools = 'default' | 'none';
+
+export interface HeteroCallerTool {
+  description?: string;
+  name: string;
+  parameters?: Record<string, unknown>;
+}
+
+export const isHeteroBuiltinTools = (value: unknown): value is HeteroBuiltinTools =>
+  value === 'default' || value === 'none';
+
+export const toHeteroCallerTools = (value: unknown): HeteroCallerTool[] => {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): HeteroCallerTool[] => {
+    if (!item || typeof item !== 'object') return [];
+    const { description, name, parameters } = item as Record<string, unknown>;
+    if (typeof name !== 'string' || !name) return [];
+    return [
+      {
+        ...(typeof description === 'string' && { description }),
+        name,
+        ...(parameters && typeof parameters === 'object' && !Array.isArray(parameters)
+          ? { parameters: parameters as Record<string, unknown> }
+          : {}),
+      },
+    ];
+  });
+};

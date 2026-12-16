@@ -1,26 +1,20 @@
-import type { AgentState, CallLLMPayload } from '@lobechat/agent-runtime';
-import { extractTodosFromMessages, normalizeTodosState } from '@lobechat/agent-runtime';
 import {
-  type ComposioServiceSummary,
-  type CredSummary,
-  excludeDisabledComposioServices,
-  generateComposioServicesList,
-  generateCredsList,
-  resolveAvailableComposioServices,
-} from '@lobechat/builtin-tool-creds';
-import { builtinTools } from '@lobechat/builtin-tools';
-import { AGENT_PLAN_FILE_TYPE, COMPOSIO_APP_TYPES } from '@lobechat/const';
-import type {
-  AgentBuilderContext,
-  AgentContextDocument,
-  AgentGroupConfig,
-  GroupAgentBuilderContext,
-  GroupOfficialToolItem,
-  OfficialToolItem,
-  OnboardingContext,
-  PlanTodoConfig,
+  type AgentState,
+  type CallLLMPayload,
+  type ContextBuildInput,
+  selectEnableExpertise,
+  selectExpertise,
+} from '@lobechat/agent-runtime';
+import { GroupAgentBuilderIdentifier } from '@lobechat/builtin-tool-group-agent-builder';
+import {
+  cacheEconomicsForProvider,
+  contextReplayMessageIds,
+  getSlicedMessages,
+  skillChangesByMessage,
+  skillsFromSnapshot,
+  withContextReplays,
 } from '@lobechat/context-engine';
-import { resolveTopicReferences } from '@lobechat/context-engine';
+import { gatherContextFacts } from '@lobechat/mecha';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
 import { SpanStatusCode } from '@lobechat/observability-otel/api';
 import {
@@ -28,57 +22,126 @@ import {
   CONTEXT_ENGINEERING_SPAN_NAME,
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
-import { getActivePluginIds, getDisabledPluginIds } from '@lobechat/types';
+import {
+  type ContextReplayHistoryReset,
+  type ContextReplaySnapshot,
+  RequestTrigger,
+  type ResolveToolActivationContext,
+  type RuntimeAdditionalContextFragment,
+  type UIChatMessage,
+} from '@lobechat/types';
 
-import { composioEnv } from '@/config/composio';
-import { AgentModel } from '@/database/models/agent';
-import { ChatGroupModel } from '@/database/models/chatGroup';
-import { FileModel } from '@/database/models/file';
-import { MessageModel as MessageModelClass } from '@/database/models/message';
-import { TopicModel } from '@/database/models/topic';
-import { TopicDocumentModel } from '@/database/models/topicDocument';
-import { UserModel } from '@/database/models/user';
-import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering';
-import { AgentDocumentsService } from '@/server/services/agentDocuments';
-import { MarketService } from '@/server/services/market';
-import { OnboardingService } from '@/server/services/onboarding';
-import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
+import {
+  createServerContextFactProviders,
+  resolveServerConnectorFeatures,
+} from '@/server/modules/Mecha/ContextEngineering/providers';
+import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
+import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
+import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
+import {
+  loadContextReplays,
+  logContextLoss,
+  revokedContextSources,
+} from '@/server/services/contextReplay';
+import { getCurrentExecutionBinding } from '@/server/services/contextReplay/toolDispatch';
+import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
+import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
+import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimeExecutorContext } from '../context';
-import { buildPostProcessUrl, log, resolveRuntimeHistoryCount } from '../executorHelpers';
-import { loadConnectedComposioIds } from './composioConnectedIds';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
 } from './serverCallLlmContextHints';
 import type { ServerCallLlmTooling } from './serverCallLlmTooling';
+import { createToolActivationResolver } from './serverToolActivationContext';
 
 interface BuildServerCallLlmContextInput {
+  contextReplay?: ContextBuildInput['contextReplay'];
   ctx: RuntimeExecutorContext;
   llmPayload: CallLLMPayload;
   model: string;
   provider: string;
   state: AgentState;
+  /** Receives the durations of the phases whose cost grows with the conversation. */
+  timer?: PhaseTimer;
   tooling: ServerCallLlmTooling;
 }
 
+const TODO_REMINDER_INTERVAL = 10;
+const TODO_MUTATION_APIS = new Set(['clearTodos', 'createTodos', 'updateTodos']);
+
+const hasTrailingTodoMutation = (messages: UIChatMessage[]) => {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message.role !== 'tool') return false;
+
+    if (
+      message.plugin?.identifier === 'lobe-agent' &&
+      TODO_MUTATION_APIS.has(message.plugin.apiName)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
 export interface ServerCallLlmContextBuildResult {
+  contextReplaySnapshot?: ContextReplaySnapshot;
+  getToolActivationContext?: ResolveToolActivationContext;
   preserveThinkingForPayload?: boolean;
   processedMessages: ChatStreamPayload['messages'];
   resolvedExtendParams?: ServerCallLlmContextHints['resolvedExtendParams'];
   shouldReplayAssistantReasoning: boolean;
+  /** An explicit operation-level `stream` wins; otherwise the agent's chat config. */
+  stream?: boolean;
 }
 
+const channelReplyTriggers = new Set<string | undefined>(['channel', RequestTrigger.AgentShare]);
+
+/**
+ * What this LLM call carries besides the conversation: the caller's run context
+ * (its latest mid-run replacement, else what the run started with), then what
+ * the agent itself materialized for this step (graph nodes).
+ */
+const resolveAdditionalContexts = async (
+  operationId: string,
+  state: AgentState,
+  llmPayload: BuildServerCallLlmContextInput['llmPayload'],
+) => {
+  // Only API runs can be handed a context: a run started with one, or the
+  // continuation of one (resolving an intervention starts a new run, which may
+  // inherit it from the run it continues). Other runs never pay the read.
+  const mayHaveRunContext =
+    state.additionalContexts !== undefined ||
+    state.origin?.trigger === RequestTrigger.Api ||
+    state.origin?.continuation !== undefined;
+  const runContexts = mayHaveRunContext
+    ? ((await readRunAdditionalContexts(operationId, state)) ?? [])
+    : [];
+  const stepContexts = llmPayload.additionalContexts ?? [];
+  if (runContexts.length === 0 && stepContexts.length === 0) return;
+  return [...runContexts, ...stepContexts];
+};
+
+const withTail = (
+  contexts: Awaited<ReturnType<typeof resolveAdditionalContexts>>,
+  tail: RuntimeAdditionalContextFragment | undefined,
+) => (tail ? [...(contexts ?? []), tail] : contexts);
+
 export const buildServerCallLlmContext = async ({
+  contextReplay,
   ctx,
   llmPayload,
   model,
   provider,
   state,
+  timer,
   tooling,
 }: BuildServerCallLlmContextInput): Promise<ServerCallLlmContextBuildResult> => {
-  const agentConfig = ctx.agentConfig;
+  const agentConfig = state.world?.agent;
   if (!agentConfig) {
     return {
       processedMessages: llmPayload.messages as ChatStreamPayload['messages'],
@@ -87,15 +150,19 @@ export const buildServerCallLlmContext = async ({
   }
 
   const { operationId, stepIndex } = ctx;
-  const { resolved, resolvedSkills, toolDiscoveryConfig } = tooling;
+  const { resolved, resolvedSkills, toolDiscoveryConfig, activeDeviceId, executionTarget } =
+    tooling;
   const contextHints = await resolveServerCallLlmContextHints({
     ctx,
     llmPayload,
     model,
     provider,
+    world: state.world,
   });
   const {
     capabilities,
+    enableAgentMode,
+    historyCount,
     messagesForContext,
     modelDisplayName,
     modelKnowledgeCutoff,
@@ -104,604 +171,343 @@ export const buildServerCallLlmContext = async ({
     shouldReplayAssistantReasoning,
   } = contextHints;
 
-  // Extract <refer_topic> tags from messages and fetch summaries.
-  // Skip if messages already contain injected topic_reference_context
-  // (e.g., from client-side contextEngineering preprocessing) to avoid double injection.
-  let topicReferences;
-  const alreadyHasTopicRefs = (messagesForContext as Array<{ content: string | unknown }>).some(
-    (message) =>
-      typeof message.content === 'string' && message.content.includes('topic_reference_context'),
-  );
-
-  if (!alreadyHasTopicRefs && ctx.serverDB && ctx.userId) {
-    const topicModel = new TopicModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
-    const messageModel = new MessageModelClass(ctx.serverDB, ctx.userId, ctx.workspaceId);
-    topicReferences = await resolveTopicReferences(
-      messagesForContext as Array<{ content: string | unknown }>,
-      async (topicId) => topicModel.findById(topicId),
-      async (topicId) => {
-        const topic = await topicModel.findById(topicId);
-        return messageModel.query(
-          {
-            agentId: topic?.agentId ?? undefined,
-            groupId: topic?.groupId ?? undefined,
-            topicId,
-          },
-          { postProcessUrl: buildPostProcessUrl(ctx) },
-        );
-      },
-    );
-  }
-
-  // Fetch agent documents for context injection.
-  let agentDocuments: AgentContextDocument[] | undefined;
-  const agentId = state.metadata?.agentId;
-  if (agentId && ctx.serverDB && ctx.userId) {
-    try {
-      const agentDocService = new AgentDocumentsService(
-        ctx.serverDB,
-        ctx.userId,
-        state.metadata?.workspaceId ?? ctx.workspaceId,
-      );
-      const docs = await agentDocService.getAgentContextDocuments(agentId);
-      if (docs.length > 0) {
-        agentDocuments = toAgentContextDocuments(docs);
-        log('Resolved %d agent documents for agent %s', agentDocuments.length, agentId);
-      }
-    } catch (error) {
-      log('Failed to resolve agent documents for agent %s: %O', agentId, error);
-    }
-  }
-
-  // Detect onboarding agent and build context injection.
-  let onboardingContext: OnboardingContext | undefined;
-  const isOnboardingAgent =
-    agentConfig?.slug === 'web-onboarding' ||
-    resolved.enabledToolIds.includes('lobe-web-onboarding');
-  const alreadyHasOnboardingContext = (
-    messagesForContext as Array<{ content: string | unknown }>
-  ).some((message) => {
-    if (typeof message.content !== 'string') return false;
-
-    return (
-      message.content.includes('<onboarding_context>') ||
-      message.content.includes('<current_soul_document>') ||
-      message.content.includes('<current_user_persona>')
-    );
-  });
-
-  if (isOnboardingAgent && !alreadyHasOnboardingContext && ctx.serverDB && ctx.userId) {
-    try {
-      const { formatWebOnboardingStateMessage } =
-        await import('@lobechat/builtin-tool-web-onboarding/utils');
-      const onboardingService = new OnboardingService(ctx.serverDB, ctx.userId);
-      const docService = new AgentDocumentsService(
-        ctx.serverDB,
-        ctx.userId,
-        state.metadata?.workspaceId ?? ctx.workspaceId,
-      );
-      const personaModel = new UserPersonaModel(ctx.serverDB, ctx.userId);
-
-      const [onboardingState, soulDoc, persona, userInfo] = await Promise.all([
-        onboardingService.getState(),
-        onboardingService
-          .getInboxAgentId()
-          .then((inboxAgentId) =>
-            inboxAgentId ? docService.getDocumentByFilename(inboxAgentId, 'SOUL.md') : null,
-          )
-          .catch((error) => {
-            log('Failed to fetch SOUL.md for onboarding context: %O', error);
-            return null;
-          }),
-        personaModel.getLatestPersonaDocument().catch((error) => {
-          log('Failed to fetch user persona for onboarding context: %O', error);
-          return null;
-        }),
-        onboardingService.getInitialUserInfo().catch((error) => {
-          log('Failed to fetch initial user info for onboarding context: %O', error);
-          return undefined;
-        }),
-      ]);
-
-      onboardingContext = {
-        discoveryUserMessageCount: onboardingState.discoveryUserMessageCount,
-        personaContent: persona?.persona ?? null,
-        phaseGuidance: formatWebOnboardingStateMessage(onboardingState),
-        remainingDiscoveryExchanges: onboardingState.remainingDiscoveryExchanges,
-        soulContent: soulDoc?.content ?? null,
-        userInfo,
-      };
-      log('Built onboarding context for agent %s, phase: %s', agentId, onboardingState.phase);
-    } catch (error) {
-      log('Failed to build onboarding context: %O', error);
-    }
-  }
-
-  // Build additional placeholder variables for the lobehub builtin skill
-  // (`packages/builtin-skills/src/lobehub/content.ts`) so it can render
-  // `{{agent_id}}` / `{{agent_title}}` / `{{topic_id}}` etc. into the
-  // model's prompt without needing a separate context injector.
-  const lobehubSkillAgentId = state.metadata?.agentId;
-  const lobehubSkillTopicId = ctx.topicId ?? state.metadata?.topicId;
-  const lobehubSkillAgentMeta = state.metadata?.agentConfig as
-    { description?: string | null; title?: string | null } | undefined;
-
-  let lobehubSkillTopicTitle = '';
-  if (lobehubSkillTopicId && ctx.serverDB && ctx.userId) {
-    try {
-      const topicModelForLobehub = new TopicModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
-      const topicRecord = await topicModelForLobehub.findById(lobehubSkillTopicId);
-      lobehubSkillTopicTitle = topicRecord?.title ?? '';
-    } catch (error) {
-      log('Failed to load topic title for lobehub skill placeholders: %O', error);
-    }
-  }
-
-  const lobehubSkillVariables: Record<string, string> = {
-    agent_description: lobehubSkillAgentMeta?.description ?? '',
-    agent_id: lobehubSkillAgentId ?? '',
-    agent_title: lobehubSkillAgentMeta?.title ?? '',
-    topic_id: lobehubSkillTopicId ?? '',
-    topic_title: lobehubSkillTopicTitle,
+  const agentId = state.origin?.agentId;
+  const topicId = ctx.topicId ?? state.origin?.topicId;
+  // `<current_group_context>` must describe the group the builder tools will
+  // write to — after a `createGroup` that is the new group, not the pinned one.
+  const editingGroupId =
+    ctx.serverDB && ctx.userId && resolved.enabledToolIds.includes(GroupAgentBuilderIdentifier)
+      ? await resolveBuilderGroupId({
+          db: ctx.serverDB,
+          editingGroupId: state.origin?.editingGroupId,
+          threadId: state.origin?.threadId,
+          topicId,
+          userId: ctx.userId!,
+          workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
+        })
+      : state.origin?.editingGroupId;
+  const indexTurn = {
+    cacheTtlMs: cacheEconomicsForProvider(provider).ttlMs,
+    messages: messagesForContext,
+    // The engine drops older messages when history is limited; a change note
+    // on a dropped message no longer reaches the model.
+    visibleMessages: getSlicedMessages(messagesForContext, {
+      enableHistoryCount: agentConfig.chatConfig?.enableHistoryCount ?? undefined,
+      historyCount,
+    }),
   };
 
-  // Tool-specific template variable resolution. The client-side
-  // contextEngineering.ts resolves these via Zustand stores and lambdaClient.
-  // In execAgent (server/bot) mode we must fetch from DB directly.
-  let serverUsername = '';
-  let serverLanguage = '';
-  if (ctx.serverDB && ctx.userId) {
-    try {
-      const userInfo = await UserModel.getInfoForAIGeneration(ctx.serverDB, ctx.userId);
-      serverUsername = userInfo.userName;
-      serverLanguage = userInfo.responseLanguage;
-    } catch (error) {
-      log('Failed to fetch user info for {{username}}/{{language}} substitution: %O', error);
-    }
-  }
-
-  const sandboxEnabled = String(resolved.enabledToolIds.includes('lobe-cloud-sandbox'));
-  let sandboxUploadedFiles = '';
-  if (sandboxEnabled === 'true' && ctx.serverDB && ctx.userId && lobehubSkillTopicId) {
-    try {
-      const { formatUploadedFilesPrompt } = await import('@lobechat/builtin-tool-cloud-sandbox');
-      const fileModel = new FileModel(ctx.serverDB, ctx.userId);
-      const uploadedFiles = await fileModel.findFilesToInitInSandbox(lobehubSkillTopicId);
-      sandboxUploadedFiles = formatUploadedFilesPrompt(uploadedFiles);
-    } catch (error) {
-      log('Failed to resolve files for {{sandbox_uploaded_files}} substitution: %O', error);
-    }
-  }
-
-  const sessionDate = new Intl.DateTimeFormat('en-US', {
-    day: 'numeric',
-    month: 'long',
-    timeZone: ctx.userTimezone || 'UTC',
-    weekday: 'long',
-    year: 'numeric',
-  }).format(new Date());
-
-  const memoryEffort = String(
-    (state.metadata?.agentConfig as any)?.chatConfig?.memory?.effort ?? '',
-  );
-
-  const messageTodos = extractTodosFromMessages(messagesForContext);
-  let planTodo: PlanTodoConfig | undefined =
-    messageTodos !== undefined ? { enabled: true, todos: messageTodos } : undefined;
-
-  if (
-    messageTodos === undefined &&
-    resolved.enabledToolIds.includes('lobe-agent') &&
-    lobehubSkillTopicId &&
-    ctx.serverDB &&
-    ctx.userId
-  ) {
-    try {
-      const topicDocumentModel = new TopicDocumentModel(
-        ctx.serverDB,
-        ctx.userId,
-        state.metadata?.workspaceId ?? ctx.workspaceId,
-      );
-      const [planDocument] = await topicDocumentModel.findByTopicId(lobehubSkillTopicId, {
-        type: AGENT_PLAN_FILE_TYPE,
-      });
-      if (planDocument) {
-        const todos = normalizeTodosState(
-          planDocument.metadata?.todos,
-          planDocument.updatedAt.toISOString(),
-        );
-        if (todos !== undefined) planTodo = { enabled: true, todos };
-      }
-    } catch (error) {
-      log('Failed to resolve plan TODO context for topic %s: %O', lobehubSkillTopicId, error);
-    }
-  }
-
-  let credsListStr = '';
-  if (ctx.userId) {
-    try {
-      // Read market accessToken from DB so the server-side runtime can
-      // authenticate with the Market API instead of falling back to an
-      // anonymous trustedClientToken (which 401s on creds endpoints).
-      let marketAccessToken: string | undefined;
-      if (ctx.serverDB) {
-        try {
-          const userModel = new UserModel(ctx.serverDB, ctx.userId);
-          const settings = await userModel.getUserSettings();
-          marketAccessToken = (settings?.market as any)?.accessToken;
-        } catch {
-          // non-fatal — MarketService will fall back to trustedClientToken
-        }
-      }
-
-      const marketService = new MarketService({
-        accessToken: marketAccessToken,
-        userInfo: { userId: ctx.userId },
-      });
-      // Inside a workspace, the agent must only see the workspace's shared
-      // organization credentials — personal creds are not visible here.
-      const credsResult = ctx.workspaceId
-        ? await marketService.market.organizations.creds({ workspaceId: ctx.workspaceId }).list()
-        : await marketService.market.creds.list();
-      const userCreds = (credsResult as any)?.data ?? [];
-      credsListStr = generateCredsList(
-        userCreds.map((cred: any): CredSummary => ({
-          description: cred.description,
-          key: cred.key,
-          name: cred.name,
-          ownerDisplayName: cred.ownerDisplayName,
-          ownerType: cred.ownerType,
-          type: cred.type,
-        })),
-      );
-      log('Fetched %d creds for {{CREDS_LIST}} substitution', userCreds.length);
-    } catch (error) {
-      log('Failed to fetch creds for {{CREDS_LIST}} substitution: %O', error);
-    }
-  }
-
-  let composioServicesListStr = '';
-  if (ctx.serverDB && ctx.userId && !!composioEnv.COMPOSIO_API_KEY) {
-    try {
-      // Connected = ACTIVE Composio connections across BOTH the legacy plugin
-      // projection AND the connector table (agent-scoped connections live only
-      // in the latter — see loadConnectedComposioIds).
-      const connectedIds = await loadConnectedComposioIds(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId,
+  // Which facts this turn needs is decided by the shared rules; the server
+  // only answers the lookups they ask for.
+  const liveSkills = resolvedSkills?.enabledSkills ?? [];
+  // The cloud-sandbox prompt blocks render from a snapshot; a change since
+  // (e.g. the topic's folder cleared mid-stream) is noted after the prefix.
+  const sandboxContext = createSandboxContextResolver({ agentId, ctx, state, turn: indexTurn });
+  const [facts, skillIndexSnapshot] = await Promise.all([
+    gatherContextFacts(
+      {
+        activeDeviceId,
+        agent: {
+          chatConfig: agentConfig.chatConfig,
+          description: agentConfig.description,
+          name: agentConfig.name,
+          slug: agentConfig.slug,
+          title: agentConfig.title,
+        },
         agentId,
-      );
-      // Disabled services are dropped from both lists — not surfaced as
-      // "connected, use directly" nor as "available to connect".
-      let disabledIdSet = new Set<string>();
-      if (agentId) {
-        const agentModel = new AgentModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
-        const agentConfig = await agentModel.getAgentConfigById(agentId);
-        disabledIdSet = new Set(getDisabledPluginIds(agentConfig?.plugins ?? undefined));
-      }
-      const connected: ComposioServiceSummary[] = excludeDisabledComposioServices(
-        COMPOSIO_APP_TYPES.filter((tool) => connectedIds.has(tool.identifier)),
-        disabledIdSet,
-      ).map((tool) => ({ identifier: tool.identifier, name: tool.label }));
-      const available = resolveAvailableComposioServices(
-        COMPOSIO_APP_TYPES,
-        connectedIds,
-        disabledIdSet,
-      );
-      composioServicesListStr = generateComposioServicesList(connected, available);
-      log(
-        'Fetched Composio services for {{COMPOSIO_SERVICES_LIST}}: connected=%d, available=%d',
-        connected.length,
-        available.length,
-      );
-    } catch (error) {
-      log(
-        'Failed to fetch Composio services for {{COMPOSIO_SERVICES_LIST}} substitution: %O',
-        error,
-      );
-    }
-  }
+        disabledPluginIds: state.world?.disabledPluginIds,
+        toolDiscoveryConfig,
+        editingAgentId: state.origin?.editingAgentId,
+        editingGroupId,
+        enabledToolIds: resolved.enabledToolIds,
+        executionTarget,
+        features: resolveServerConnectorFeatures(),
+        includeRecentAgents: state.origin?.trigger !== 'channel',
+        isSubAgent: state.origin?.lineage?.isSubAgent === true,
+        mentionedAgents: (state as any).initialContext?.initialContext?.mentionedAgents,
+        messages: messagesForContext,
+        shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
+        topicId,
+        workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
+      },
+      sandboxContext.wrap(
+        createServerContextFactProviders({
+          ctx,
+          documentIndexTurn: indexTurn,
+          state,
+        }),
+      ),
+    ),
+    enableAgentMode !== false
+      ? resolveServerSkillIndex({
+          agentId,
+          ctx,
+          skills: liveSkills,
+          state,
+          turn: indexTurn,
+        }).catch(() => undefined)
+      : Promise.resolve(undefined),
+  ]);
 
-  let agentBuilderContext: AgentBuilderContext | undefined;
-  const editingAgentId = state.metadata?.editingAgentId;
-  if (editingAgentId && ctx.serverDB && ctx.userId) {
-    try {
-      const editingAgentModel = new AgentModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
-      const editingConfig = (await editingAgentModel.getAgentConfigById(editingAgentId)) as Record<
-        string,
-        any
-      > | null;
-      if (editingConfig) {
-        const enabledPlugins: string[] = getActivePluginIds(
-          Array.isArray(editingConfig.plugins) ? editingConfig.plugins : undefined,
-        );
-        const composioIdentifiers = new Set(COMPOSIO_APP_TYPES.map((tool) => tool.identifier));
-        const officialTools: OfficialToolItem[] = [];
+  const sandboxOutcome = await sandboxContext.finish();
 
-        for (const tool of builtinTools) {
-          if (tool.hidden) continue;
-          if (composioIdentifiers.has(tool.identifier)) continue;
-          officialTools.push({
-            description: tool.manifest?.meta?.description,
-            enabled: enabledPlugins.includes(tool.identifier),
-            identifier: tool.identifier,
-            installed: true,
-            name: tool.manifest?.meta?.title || tool.identifier,
-            type: 'builtin',
-          });
-        }
+  const effectiveSkills = skillIndexSnapshot
+    ? skillsFromSnapshot(liveSkills, skillIndexSnapshot)
+    : liveSkills;
+  const skillChanges = skillIndexSnapshot ? skillChangesByMessage(skillIndexSnapshot) : undefined;
 
-        if (composioEnv.COMPOSIO_API_KEY) {
-          try {
-            // Agent-scoped connections aren't in the plugin table — union the
-            // connector table so the builder marks them installed too.
-            const connectedComposioIds = await loadConnectedComposioIds(
-              ctx.serverDB,
-              ctx.userId,
-              ctx.workspaceId,
-              editingAgentId,
-            );
-            for (const tool of COMPOSIO_APP_TYPES) {
-              officialTools.push({
-                description: `LobeHub Mcp Server: ${tool.label}`,
-                enabled: enabledPlugins.includes(tool.identifier),
-                identifier: tool.identifier,
-                installed: connectedComposioIds.has(tool.identifier),
-                name: tool.label,
-                type: 'composio',
-              });
-            }
-          } catch (composioError) {
-            log('Failed to load Composio status for agentBuilderContext: %O', composioError);
-          }
-        }
+  const documentAgentId = state.origin?.editingAgentId ?? agentId;
+  const time = <T>(name: string, fn: () => Promise<T>) => (timer ? timer.time(name, fn) : fn());
 
-        agentBuilderContext = {
-          config: {
-            chatConfig: editingConfig.chatConfig ?? undefined,
-            model: editingConfig.model ?? undefined,
-            openingMessage: editingConfig.openingMessage ?? undefined,
-            openingQuestions: editingConfig.openingQuestions ?? undefined,
-            params: editingConfig.params ?? undefined,
-            plugins: enabledPlugins,
-            provider: editingConfig.provider ?? undefined,
-            systemRole: editingConfig.systemRole ?? undefined,
+  const {
+    invalidatedBy,
+    snapshots,
+    storeFailed: contextReplayStoreFailed,
+  } = contextReplay
+    ? await time('loadContextReplays', () =>
+        loadContextReplays(
+          {
+            db: ctx.serverDB,
+            userId: ctx.userId!,
+            workspaceId: ctx.workspaceId,
+            agentId: documentAgentId,
+            shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
+            topicId,
           },
-          meta: {
-            avatar: editingConfig.avatar ?? undefined,
-            backgroundColor: editingConfig.backgroundColor ?? undefined,
-            description: editingConfig.description ?? undefined,
-            name: editingConfig.name ?? undefined,
-            tags: editingConfig.tags ?? undefined,
-            title: editingConfig.title ?? undefined,
-          },
-          ...(officialTools.length > 0 && { officialTools }),
-        };
-      }
-    } catch (error) {
-      log('Failed to build agentBuilderContext for editing agent %s: %O', editingAgentId, error);
-    }
-  }
-
-  // Group Agent Builder — mirrors the block above for the group Profile panel.
-  // Without this the model has no idea which group it is editing, so it cannot
-  // address members by id (updateAgentPrompt) and falls back to telling the user
-  // to wire the group up by hand — built-in group agents were missing from the member list.
-  let groupAgentBuilderContext: GroupAgentBuilderContext | undefined;
-  const editingGroupId = state.metadata?.editingGroupId;
-  if (editingGroupId && ctx.serverDB && ctx.userId) {
-    try {
-      const chatGroupModel = new ChatGroupModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
-      const [group, roster] = await Promise.all([
-        chatGroupModel.findById(editingGroupId),
-        chatGroupModel.getGroupAgentsWithMeta(editingGroupId),
-      ]);
-
-      if (group) {
-        const supervisorAgentId = roster.find((member) => member.role === 'supervisor')?.agentId;
-
-        let supervisorConfig: GroupAgentBuilderContext['supervisorConfig'];
-        let enabledPlugins: string[] = [];
-        if (supervisorAgentId) {
-          const supervisorModel = new AgentModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
-          const supervisor = await supervisorModel.getAgentConfigById(supervisorAgentId);
-          if (supervisor) {
-            // Pinned identifiers only — `supervisorConfig.plugins` is a prompt
-            // formatting DTO and a disabled plugin isn't "enabled".
-            enabledPlugins = getActivePluginIds(
-              Array.isArray(supervisor.plugins) ? supervisor.plugins : undefined,
-            );
-            supervisorConfig = {
-              model: supervisor.model ?? undefined,
-              plugins: enabledPlugins,
-              provider: supervisor.provider ?? undefined,
-            };
-          }
-        }
-
-        const composioIdentifiers = new Set(COMPOSIO_APP_TYPES.map((tool) => tool.identifier));
-        const groupOfficialTools: GroupOfficialToolItem[] = [];
-
-        for (const tool of builtinTools) {
-          if (tool.hidden) continue;
-          if (composioIdentifiers.has(tool.identifier)) continue;
-          groupOfficialTools.push({
-            description: tool.manifest?.meta?.description,
-            enabled: enabledPlugins.includes(tool.identifier),
-            identifier: tool.identifier,
-            installed: true,
-            name: tool.manifest?.meta?.title || tool.identifier,
-            type: 'builtin',
-          });
-        }
-
-        if (composioEnv.COMPOSIO_API_KEY) {
-          try {
-            const connectedComposioIds = await loadConnectedComposioIds(
-              ctx.serverDB,
-              ctx.userId,
-              ctx.workspaceId,
-              supervisorAgentId,
-            );
-            for (const tool of COMPOSIO_APP_TYPES) {
-              groupOfficialTools.push({
-                description: `LobeHub Mcp Server: ${tool.label}`,
-                enabled: enabledPlugins.includes(tool.identifier),
-                identifier: tool.identifier,
-                installed: connectedComposioIds.has(tool.identifier),
-                name: tool.label,
-                type: 'composio',
-              });
-            }
-          } catch (composioError) {
-            log('Failed to load Composio status for groupAgentBuilderContext: %O', composioError);
-          }
-        }
-
-        groupAgentBuilderContext = {
-          config: {
-            openingMessage: group.config?.openingMessage || undefined,
-            openingQuestions: group.config?.openingQuestions ?? undefined,
-            systemPrompt: group.content || undefined,
-          },
-          groupId: editingGroupId,
-          groupTitle: group.title || undefined,
-          members: roster.map((member) => ({
-            description: member.description ?? undefined,
-            id: member.agentId,
-            isSupervisor: member.role === 'supervisor',
-            title: member.title || 'Untitled Agent',
-          })),
-          officialTools: groupOfficialTools,
-          supervisorConfig,
-        };
-      }
-    } catch (error) {
-      log('Failed to build groupAgentBuilderContext for group %s: %O', editingGroupId, error);
-    }
-  }
-
+          [...contextReplayMessageIds(messagesForContext), contextReplay.invocationId],
+        ),
+      )
+    : { invalidatedBy: [], snapshots: {}, storeFailed: false };
+  const executionBinding =
+    contextReplay &&
+    (snapshots[contextReplay.invocationId]?.executionBinding ??
+      contextReplay.committedSnapshot?.executionBinding ??
+      state.binding?.executionBinding ??
+      (await getCurrentExecutionBinding({
+        db: ctx.serverDB,
+        userId: ctx.userId!,
+        workspaceId: ctx.workspaceId,
+        agentId: agentId!,
+        topicId,
+        includeShareVisitor: !!ctx.agentShareVisitor,
+      })));
+  if (executionBinding) state.binding = { ...state.binding, executionBinding };
   const contextEngineInput = {
-    additionalContexts: llmPayload.additionalContexts,
-    agentDocuments,
-    ...(agentBuilderContext && { agentBuilderContext }),
-    agentGroup: state.metadata?.agentGroup as AgentGroupConfig | undefined,
-    agentManagementContext: (state as any).initialContext?.initialContext?.mentionedAgents?.length
-      ? {
-          mentionedAgents: (state as any).initialContext.initialContext.mentionedAgents,
-        }
-      : undefined,
+    ...(contextReplay && {
+      contextReplay: {
+        ...contextReplay,
+        actorId: agentId,
+        executionBinding: executionBinding || undefined,
+
+        sourceIdsByProvider: {
+          ProjectContextInjector: state.origin?.projectId
+            ? [`project:${state.origin.projectId}`]
+            : [],
+          TaskManagerContextInjector: state.origin?.taskId ? [`task:${state.origin.taskId}`] : [],
+        },
+        validateSources: (ids: string[]) =>
+          revokedContextSources(
+            {
+              db: ctx.serverDB,
+              userId: ctx.userId!,
+              workspaceId: ctx.workspaceId,
+              agentId: documentAgentId,
+              shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
+              topicId,
+            },
+            ids,
+          ),
+        committedSnapshot: snapshots[contextReplay.invocationId],
+        onHistoryReset: (reset: ContextReplayHistoryReset) =>
+          logContextLoss({
+            agentId,
+            event: 'history_reset',
+            invalidatedSnapshots: reset.invalidatedSnapshots,
+            keptMessages: reset.keptMessages,
+            operationId,
+            requested: reset.requested,
+            // A snapshot invalidated on load no longer lists its sources; `invalidatedBy` does.
+            sources: [...reset.revokedSourceIds, ...invalidatedBy],
+            stepIndex,
+            topicId,
+            totalMessages: reset.totalMessages,
+            userId: ctx.userId!,
+            workspaceId: ctx.workspaceId,
+          }),
+        runtimeContext: {
+          environment: executionTarget,
+          deviceId: activeDeviceId,
+          replyLanguage:
+            typeof facts.variables.language === 'string' ? facts.variables.language : undefined,
+        },
+      },
+    }),
+    enableMcpAppContext: await isMcpAppsEnabled(ctx.userId),
+    additionalContexts: withTail(
+      await resolveAdditionalContexts(operationId, state, llmPayload),
+      sandboxOutcome.tail,
+    ),
+    attachmentPreviewFileIds: llmPayload.attachmentPreviewFileIds,
+    agentDocumentChanges: facts.agentDocumentChanges,
+    agentDocuments: facts.agentDocuments,
+    revokedDocumentReads: facts.revokedDocumentReads,
+    // Identity lives on the agent row, not in the prompt text — inject it so
+    // the model introduces itself by the user-given name.
+    agentIdentity: { name: agentConfig.name ?? undefined, title: agentConfig.title ?? undefined },
+    // The agent's own accounts + inbox, as first-class state. This is what
+    // replaces a resident mailbox tool: the model is told who it is and what
+    // arrived instead of having to ask.
+    agentAccountContext: facts.step.agentAccountContext,
+    ...(facts.step.agentBuilderContext && { agentBuilderContext: facts.step.agentBuilderContext }),
+    agentGroup: state.world?.group,
+    agentManagementContext: facts.step.agentManagementContext,
     additionalVariables: {
-      ...state.metadata?.deviceSystemInfo,
-      ...lobehubSkillVariables,
-      COMPOSIO_SERVICES_LIST: composioServicesListStr,
-      CREDS_LIST: credsListStr,
-      language: serverLanguage,
+      ...state.binding?.device?.systemInfo,
+      ...facts.variables,
       // Only override the generator's 'en-US' locale fallback when the user info
       // fetch actually resolved a language — an empty string would render blank.
-      ...(serverLanguage && { locale: serverLanguage }),
-      memory_effort: memoryEffort,
-      sandbox_enabled: sandboxEnabled,
-      sandbox_uploaded_files: sandboxUploadedFiles,
-      session_date: sessionDate,
-      username: serverUsername,
+      ...(facts.variables.language && { locale: facts.variables.language as string }),
     },
-    userTimezone: ctx.userTimezone,
+    userTimezone: state.world?.userTimezone,
     capabilities,
-    botPlatformContext: ctx.botPlatformContext,
-    discordContext: ctx.discordContext,
-    enableExpertise: state.enableExpertise,
+    botPlatformContext: state.world?.channel?.botPlatform,
+    // A Channel reply is published to members whose clients (Lobot included) draw only the cards
+    // the run drew with lobe-a2ui; an inline fence would reach them, and every preview, as raw JSON.
+    inlineVisuals: !channelReplyTriggers.has(state.origin?.trigger),
+    ...(facts.step.workspaceContext && { workspaceContext: facts.step.workspaceContext }),
+    discordContext: state.world?.channel?.discord,
+    enableExpertise: selectEnableExpertise(state),
     enableHistoryCount: agentConfig.chatConfig?.enableHistoryCount ?? undefined,
-    evalContext: ctx.evalContext,
-    expertise: state.expertise,
+    enableStaleToolResultTrim: agentConfig.chatConfig?.enableStaleToolResultTrim ?? undefined,
+    evalContext: state.world?.eval,
+    runtimePrompt: state.world?.runtimePrompt,
+    expertise: selectExpertise(state),
     forceFinish: state.forceFinish,
-    ...(groupAgentBuilderContext && { groupAgentBuilderContext }),
-    historyCount: resolveRuntimeHistoryCount(agentConfig.chatConfig?.historyCount),
+    ...(facts.step.groupAgentBuilderContext && {
+      groupAgentBuilderContext: facts.step.groupAgentBuilderContext,
+    }),
+    historyCount,
     initialContext: (state as any).initialContext?.initialContext,
+    // The client path has always fed `chatConfig.inputTemplate` into the engine;
+    // the server builder dropped it, so a Gateway run silently skipped the user's
+    // input preprocessing (#18109). Same source, both runtimes.
+    inputTemplate: agentConfig.chatConfig?.inputTemplate,
     knowledge: {
+      // A mount the caller cannot see comes back with a null id. Its empty source id would be
+      // judged revoked by context replay and reset the history on every turn.
       fileContents: agentConfig.files
-        ?.filter((file: { enabled?: boolean | null }) => file.enabled === true)
-        .map((file: { content?: string | null; id?: string; name?: string }) => ({
-          content: file.content ?? '',
-          fileId: file.id ?? '',
-          filename: file.name ?? '',
-        })),
+        ?.filter(
+          (file: { enabled?: boolean | null; id?: string | null }) =>
+            file.enabled === true && !!file.id,
+        )
+        .map(
+          (file: {
+            content?: string | null;
+            id?: string;
+            name?: string;
+            originalCharCount?: number;
+          }) => ({
+            content: file.content ?? '',
+            fileId: file.id ?? '',
+            filename: file.name ?? '',
+            originalChars: file.originalCharCount,
+          }),
+        ),
       knowledgeBases: agentConfig.knowledgeBases
-        ?.filter((knowledgeBase: { enabled?: boolean | null }) => knowledgeBase.enabled === true)
+        ?.filter(
+          (knowledgeBase: { enabled?: boolean | null; id?: string | null }) =>
+            knowledgeBase.enabled === true && !!knowledgeBase.id,
+        )
         .map((knowledgeBase: { id?: string; name?: string }) => ({
           id: knowledgeBase.id ?? '',
           name: knowledgeBase.name ?? '',
         })),
     },
-    messages: messagesForContext,
+    messages: contextReplay
+      ? withContextReplays(messagesForContext, snapshots)
+      : messagesForContext,
     model,
     modelDisplayName,
     modelKnowledgeCutoff,
     provider,
-    ...(planTodo && { planTodo }),
+    ...(facts.step.planTodo && {
+      planTodo: {
+        ...facts.step.planTodo,
+        injectTodos:
+          hasTrailingTodoMutation(messagesForContext) || stepIndex % TODO_REMINDER_INTERVAL === 0,
+      },
+    }),
+    connectorOwnershipNote: state.world?.connectorOwnershipNote,
+    projectInstructions: state.world?.projectInstructions,
     systemRole: agentConfig.systemRole ?? undefined,
-    toolDiscoveryConfig,
+    toolDiscoveryConfig: facts.toolDiscoveryConfig,
     toolsConfig: {
       manifests: Object.values(resolved.promptManifestMap),
       tools: resolved.enabledToolIds,
     },
-    userMemory: state.metadata?.userMemory,
-    ...(resolvedSkills?.enabledSkills?.length && {
-      skillsConfig: { enabledSkills: resolvedSkills.enabledSkills },
+    userMemory: state.world?.userMemory,
+    ...(effectiveSkills.length > 0 && {
+      skillsConfig: { enabledSkills: effectiveSkills },
     }),
-    enableAgentMode: agentConfig.chatConfig?.enableAgentMode,
-    ...(topicReferences && { topicReferences }),
-    ...(onboardingContext && { onboardingContext }),
+    ...(skillChanges && { skillChanges }),
+    ...(sandboxOutcome.changesByMessage && { sandboxChanges: sandboxOutcome.changesByMessage }),
+    enableAgentMode,
+    ...(facts.step.topicReferences && { topicReferences: facts.step.topicReferences }),
+    ...(facts.step.documentReferences && {
+      documentReferences: facts.step.documentReferences,
+    }),
   };
 
-  const processedMessages = await agentRuntimeTracer.startActiveSpan(
-    CONTEXT_ENGINEERING_SPAN_NAME,
-    {
-      attributes: buildContextEngineeringAttributes({
-        hasImages: (messagesForContext as Array<{ content?: unknown }>).some(
-          (message) =>
-            Array.isArray(message.content) &&
-            (message.content as Array<{ type?: string }>).some(
-              (part) => part?.type === 'image_url',
-            ),
-        ),
-        historyCompressed:
-          Array.isArray(messagesForContext) &&
-          messagesForContext.some(
-            (message: { role?: string }) => message?.role === 'compressedGroup',
+  const { messages: processedMessages, metadata: ceMetadata } =
+    await agentRuntimeTracer.startActiveSpan(
+      CONTEXT_ENGINEERING_SPAN_NAME,
+      {
+        attributes: buildContextEngineeringAttributes({
+          hasImages: (messagesForContext as Array<{ content?: unknown }>).some(
+            (message) =>
+              Array.isArray(message.content) &&
+              (message.content as Array<{ type?: string }>).some(
+                (part) => part?.type === 'image_url',
+              ),
           ),
-        knowledgeCount:
-          (contextEngineInput.knowledge?.knowledgeBases?.length ?? 0) +
-          (contextEngineInput.knowledge?.fileContents?.length ?? 0),
-        knowledgeInjected:
-          (contextEngineInput.knowledge?.knowledgeBases?.length ?? 0) > 0 ||
-          (contextEngineInput.knowledge?.fileContents?.length ?? 0) > 0,
-        memoryInjected: Boolean(contextEngineInput.userMemory?.memories),
-        messageCount: messagesForContext.length,
-        operationId,
-        stepIndex,
-        systemRoleLength: contextEngineInput.systemRole?.length,
-        toolCount: contextEngineInput.toolsConfig?.tools?.length ?? 0,
-      }),
-    },
-    async (ceSpan) => {
-      try {
-        const result = await serverMessagesEngine(contextEngineInput);
-        ceSpan.setAttribute('lobehub.context.message_count', result.length);
-        return result;
-      } catch (error) {
-        ceSpan.recordException(error as Error);
-        ceSpan.setStatus({
-          code: SpanStatusCode.ERROR,
-          message: error instanceof Error ? error.message : String(error),
-        });
-        throw error;
-      } finally {
-        ceSpan.end();
-      }
-    },
-  );
+          historyCompressed:
+            Array.isArray(messagesForContext) &&
+            messagesForContext.some(
+              (message: { role?: string }) => message?.role === 'compressedGroup',
+            ),
+          knowledgeCount:
+            (contextEngineInput.knowledge?.knowledgeBases?.length ?? 0) +
+            (contextEngineInput.knowledge?.fileContents?.length ?? 0),
+          knowledgeInjected:
+            (contextEngineInput.knowledge?.knowledgeBases?.length ?? 0) > 0 ||
+            (contextEngineInput.knowledge?.fileContents?.length ?? 0) > 0,
+          memoryInjected: Boolean(contextEngineInput.userMemory?.memories),
+          messageCount: messagesForContext.length,
+          operationId,
+          stepIndex,
+          systemRoleLength: contextEngineInput.systemRole?.length,
+          toolCount: contextEngineInput.toolsConfig?.tools?.length ?? 0,
+        }),
+      },
+      async (ceSpan) => {
+        try {
+          const result = await time('messagesEngine', () =>
+            serverMessagesEngine(contextEngineInput),
+          );
+          ceSpan.setAttribute('lobehub.context.message_count', result.messages.length);
+          return result;
+        } catch (error) {
+          ceSpan.recordException(error as Error);
+          ceSpan.setStatus({
+            code: SpanStatusCode.ERROR,
+            message: error instanceof Error ? error.message : String(error),
+          });
+          throw error;
+        } finally {
+          ceSpan.end();
+        }
+      },
+    );
 
   const {
     messages: _inputMsgs,
@@ -711,12 +517,21 @@ export const buildServerCallLlmContext = async ({
   ctx.tracingContextEngine?.(
     { ...contextEngineInputLite, toolCount: _toolsConfig?.tools?.length ?? 0 },
     processedMessages,
+    contextReplayStoreFailed ? { ...ceMetadata, contextReplayStoreFailed: true } : ceMetadata,
   );
 
   return {
+    contextReplaySnapshot: ceMetadata.contextReplaySnapshot,
+    getToolActivationContext: createToolActivationResolver(
+      state,
+      resolved,
+      contextEngineInput,
+      processedMessages,
+    ),
     preserveThinkingForPayload,
     processedMessages,
     resolvedExtendParams,
     shouldReplayAssistantReasoning,
+    stream: ctx.stream ?? contextHints.stream,
   };
 };

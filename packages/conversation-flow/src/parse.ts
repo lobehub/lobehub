@@ -1,7 +1,43 @@
+import { getGroupMemberAnchorIndex } from '@lobechat/types';
+
 import { buildHelperMaps } from './indexing';
 import { buildIdTree } from './structuring';
 import { Transformer } from './transformation';
-import type { Message, MessageGroupMetadata, ParseResult } from './types';
+import type { Message, MessageGroupMetadata, ParseOptions, ParseResult } from './types';
+
+/**
+ * Group-member anchors are server bookkeeping under a multi-member group tool
+ * call. No assistant lists them in `tools[]`, so left in they surface as orphan
+ * tool calls. The group tool's own render shows member progress from the raw rows.
+ */
+const withoutGroupMemberAnchors = (messages: Message[]): Message[] => {
+  const roleById = new Map(messages.map((message) => [message.id, message.role]));
+  const isAnchor = (message: Message) =>
+    getGroupMemberAnchorIndex(
+      message,
+      message.parentId ? roleById.get(message.parentId) : undefined,
+    ) !== undefined;
+
+  return messages.some(isAnchor) ? messages.filter((message) => !isAnchor(message)) : messages;
+};
+
+// Normalize sub-agent identity before grouping, just as the conversation display does.
+const prepareMessages = (messages: Message[]): Message[] =>
+  withoutGroupMemberAnchors(messages).map((message) => {
+    if (message.metadata?.scope === 'sub_agent' && message.metadata?.subAgentId) {
+      return { ...message, agentId: message.metadata.subAgentId };
+    }
+    return message;
+  });
+
+/** Resolve the visible user turns without building a context tree or serializing the message map. */
+export const getActiveUserMessageIds = (messages: Message[]): Set<string> => {
+  const prepared = prepareMessages(messages);
+  const flatList = new Transformer(buildHelperMaps(prepared)).flatten(prepared);
+  return new Set(
+    flatList.filter((message) => message.role === 'user').map((message) => message.id),
+  );
+};
 
 /**
  * Main parse function - the brain of the conversation flow engine
@@ -18,23 +54,23 @@ import type { Message, MessageGroupMetadata, ParseResult } from './types';
  *
  * @param messages - Flat array of messages from backend
  * @param messageGroups - Optional array of message group metadata for compare/manual grouping
+ * @param options - `threadId` scopes the flat list to the main flow (`null`) or to one thread
  * @returns ParseResult containing messageMap, displayTree, and flatList
  */
-export function parse(messages: Message[], messageGroups?: MessageGroupMetadata[]): ParseResult {
+export function parse(
+  messages: Message[],
+  messageGroups?: MessageGroupMetadata[],
+  options?: ParseOptions,
+): ParseResult {
   // Pre-processing: Transform sub_agent messages before building helper maps
   // This ensures FlatListBuilder and MessageCollector see the correct agentId
   // and won't merge messages from different agents into the same group
   // Only applies to scope: 'sub_agent' (agent-to-agent calls, not group orchestration)
-  const processedMessages = messages.map((msg) => {
-    if (msg.metadata?.scope === 'sub_agent' && msg.metadata?.subAgentId) {
-      return { ...msg, agentId: msg.metadata.subAgentId };
-    }
-    return msg;
-  });
+  const processedMessages = prepareMessages(messages);
 
   // Phase 1: Indexing
   // Build helper maps for O(1) access patterns
-  const helperMaps = buildHelperMaps(processedMessages, messageGroups);
+  const helperMaps = buildHelperMaps(processedMessages, messageGroups, options?.threadId);
 
   // Phase 2: Structuring
   // Convert flat parent-child relationships to tree structure

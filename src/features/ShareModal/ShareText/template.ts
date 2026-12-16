@@ -1,7 +1,8 @@
+import { isCallSubAgentCall, stripSubAgentReference } from '@lobechat/builtin-tool-lobe-agent';
 import { type UIChatMessage } from '@lobechat/types';
 
-import { LOADING_FLAT } from '@/const/message';
 import { normalizeThinkTags, processWithArtifact } from '@/features/Conversation/utils/markdown';
+import { excludeLoadingPlaceholders } from '@/features/ShareModal/excludeLoadingPlaceholders';
 import { type FieldType } from '@/features/ShareModal/ShareText/type';
 
 interface MarkdownParams extends FieldType {
@@ -25,8 +26,7 @@ export const generateMarkdown = ({
     parts.push('````md', systemRole, '````', '');
   }
 
-  const filteredMessages = messages
-    .filter((m) => m.content !== LOADING_FLAT)
+  const filteredMessages = excludeLoadingPlaceholders(messages)
     .filter((m) => (!includeUser ? m.role !== 'user' : true))
     .filter((m) => (!includeTool ? m.role !== 'tool' : true))
     .map((message) => ({
@@ -48,7 +48,13 @@ export const generateMarkdown = ({
     }
 
     if (chat.role === 'tool') {
-      parts.push('```json', String(chat.content), '```');
+      // The sub-agent reference is a hidden address for the parent agent, not
+      // part of the readable result. JSON export keeps it so an imported
+      // conversation can still continue that sub-agent.
+      const content = isCallSubAgentCall(chat.plugin)
+        ? stripSubAgentReference(String(chat.content))
+        : String(chat.content);
+      parts.push('```json', content, '```');
     } else {
       parts.push(String(chat.content));
 

@@ -1,8 +1,8 @@
 import { isDesktop } from '@lobechat/const';
 import type { MarkdownProps } from '@lobehub/ui';
-import { Center, Empty, Flexbox, Image, Markdown } from '@lobehub/ui';
-import { Text, ToggleGroup } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Center, Empty, Flexbox, Image, Markdown, Text, ToggleGroup } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { CodeIcon, ExternalLinkIcon, EyeIcon, RefreshCwIcon } from 'lucide-react';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,26 +15,26 @@ import {
   PublishHtmlArtifactProvider,
   PublishHtmlArtifactTrigger,
 } from '@/features/Portal/LocalFile/PublishHtmlArtifactButton';
-import { useClientDataSWR } from '@/libs/swr';
-import { localFileKeys } from '@/libs/swr/keys';
-import { cloudSandboxService } from '@/services/cloudSandbox';
 import { localFileService } from '@/services/electron/localFileService';
-import { type LocalFilePreview, projectFileService } from '@/services/projectFile';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { createLocalFileTabId } from '@/store/chat/slices/portal/helpers';
+import { useLocalFilePreview, useLocalFilePreviewStore } from '@/store/localFilePreview';
+import { densityTokens } from '@/styles/density.stylex';
 import {
   parseSkillMarkdownFrontmatter,
   parseSkillMarkdownMetadata,
   type SkillMarkdownMetadataItem,
 } from '@/utils/skillMarkdown';
 
-import { extensionToLanguage, getFileExtension } from './Body.helpers';
+import { getFileExtension } from './Body.helpers';
 import MarkdownImage from './MarkdownImage';
-import PreviewToolbar, { ToolbarActionButton } from './PreviewToolbar';
+import PreviewToolbar, { ToolbarActionButton, toolbarToggleClassNames } from './PreviewToolbar';
+import UnsupportedPreview from './UnsupportedPreview';
+import VideoPreview from './VideoPreview';
 
 // Deferred: pulls in react-pdf, only needed once a binary document is opened.
-const DocumentPreview = lazy(() => import('./DocumentPreview'));
+const DocumentPreview = lazy(() => import('@/features/FileViewer/Renderer/Document'));
 
 interface ImagePreviewProps {
   blob: Blob;
@@ -74,38 +74,34 @@ ImagePreview.displayName = 'ImagePreview';
 
 const MARKDOWN_EXTS = new Set(['md', 'mdx', 'markdown']);
 
-const frontmatterStyles = createStaticStyles(({ css }) => ({
-  card: css`
-    margin-block: 8px 12px;
-    margin-inline: 12px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 8px;
-
-    background: ${cssVar.colorBgContainer};
-  `,
-  key: css`
-    flex-shrink: 0;
-
-    width: 96px;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  row: css`
-    padding-block: 8px;
-    padding-inline: 12px;
-
-    &:not(:last-child) {
-      border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-    }
-  `,
-  value: css`
-    min-width: 0;
-    font-size: 12px;
-    white-space: pre-wrap;
-  `,
-}));
+const frontmatterStyles = stylex.create({
+  card: {
+    marginBlockStart: '8px',
+    marginBlockEnd: '12px',
+    marginInline: '12px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: '8px',
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  key: {
+    flexShrink: 0,
+    width: '96px',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+  },
+  row: {
+    paddingBlock: '8px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderBlockEndWidth: { 'default': '1px', ':last-child': 0 },
+    borderBlockEndStyle: { 'default': 'solid', ':last-child': 'none' },
+    borderBlockEndColor: { 'default': cssVar.colorBorderSecondary, ':last-child': 'currentColor' },
+  },
+  value: { minWidth: 0, fontSize: '12px', whiteSpace: 'pre-wrap' },
+});
 
 interface SkillFrontmatterPreviewCardProps {
   metadata: SkillMarkdownMetadataItem[];
@@ -115,11 +111,16 @@ const SkillFrontmatterPreviewCard = memo<SkillFrontmatterPreviewCardProps>(({ me
   if (metadata.length === 0) return null;
 
   return (
-    <Flexbox className={frontmatterStyles.card} style={{ flexShrink: 0 }}>
+    <Flexbox className={stylex.props(frontmatterStyles.card).className} style={{ flexShrink: 0 }}>
       {metadata.map((item) => (
-        <Flexbox horizontal align={'flex-start'} className={frontmatterStyles.row} key={item.key}>
-          <Text className={frontmatterStyles.key}>{item.key}</Text>
-          <Text className={frontmatterStyles.value}>{item.value}</Text>
+        <Flexbox
+          horizontal
+          align={'flex-start'}
+          className={stylex.props(frontmatterStyles.row).className}
+          key={item.key}
+        >
+          <Text className={stylex.props(frontmatterStyles.key).className}>{item.key}</Text>
+          <Text className={stylex.props(frontmatterStyles.value).className}>{item.value}</Text>
         </Flexbox>
       ))}
     </Flexbox>
@@ -140,11 +141,13 @@ interface TextPreviewPaneProps {
   ext: string;
   filePath: string;
   onReload?: () => Promise<unknown> | void;
-  onSaved?: (savedContent: string) => void;
+  /** Called when a save starts; returns the commit for the saved body. */
+  onSaveStart?: () => (savedContent: string) => void;
   readOnly?: boolean;
   reloading?: boolean;
   resourceBaseUrl?: string;
   sandboxTopicId?: string;
+  topicId?: string;
   workingDirectory: string;
 }
 
@@ -157,11 +160,12 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
     ext,
     filePath,
     onReload,
-    onSaved,
+    onSaveStart,
     readOnly = false,
     reloading = false,
     resourceBaseUrl,
     sandboxTopicId,
+    topicId,
     workingDirectory,
   }) => {
     const { t } = useTranslation('chat');
@@ -200,12 +204,13 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
       if (readOnly) return;
 
       try {
+        const commitSaved = onSaveStart?.();
         const saved = await saveLocalFile({ deviceId, filePath, workingDirectory });
         if (saved === undefined) return;
         // Update SWR cache BEFORE clearing the buffer, otherwise React will
         // briefly render with buffer cleared but content still stale, causing
         // CodeMirror to setValue and reset the cursor.
-        onSaved?.(saved);
+        commitSaved?.(saved);
         setLocalFileBuffer(tabId, undefined);
       } catch {
         /* swallow — surfacing handled elsewhere if needed */
@@ -213,7 +218,7 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
     }, [
       deviceId,
       filePath,
-      onSaved,
+      onSaveStart,
       readOnly,
       saveLocalFile,
       setLocalFileBuffer,
@@ -237,11 +242,12 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
               {...props}
               deviceId={deviceId}
               markdownFilePath={filePath}
+              topicId={topicId}
               workingDirectory={workingDirectory}
             />
           ),
         }) satisfies MarkdownProps['components'],
-      [deviceId, filePath, workingDirectory],
+      [deviceId, filePath, topicId, workingDirectory],
     );
 
     const [modeByScope, setModeByScope] = useState<Record<string, TextPreviewMode>>({});
@@ -254,6 +260,7 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
       [modeScopeKey],
     );
     const showHtmlPreview = isHtml && mode === 'render';
+    const showSourceView = showHtmlPreview || !(isMarkdown && mode === 'render');
     const [htmlPreviewRevision, setHtmlPreviewRevision] = useState(0);
     const handleReloadPreview = useCallback(async () => {
       await onReload?.();
@@ -292,7 +299,9 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
         <Flexbox flex={1} height={'100%'} style={{ minHeight: 0, overflow: 'hidden' }}>
           <PublishHtmlArtifactLiveBar />
           <PreviewToolbar
+            deviceId={deviceId}
             path={filePath}
+            rootPath={workingDirectory}
             actions={
               <>
                 {isHtml && (
@@ -305,16 +314,17 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
                 )}
                 {canRender && (
                   <ToggleGroup
+                    classNames={toolbarToggleClassNames}
                     value={mode}
                     variant={'outlined'}
                     options={[
                       {
-                        icon: <EyeIcon size={14} />,
+                        icon: <EyeIcon size="1em" />,
                         label: t('workingPanel.localFile.preview.render'),
                         value: 'render',
                       },
                       {
-                        icon: <CodeIcon size={14} />,
+                        icon: <CodeIcon size="1em" />,
                         label: t(
                           isHtml
                             ? 'workingPanel.localFile.preview.source'
@@ -338,7 +348,10 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
             }
           />
           <Flexbox flex={1} height={'100%'} style={{ minHeight: 0, overflow: 'hidden' }}>
-            <div style={{ flex: 1, minHeight: 0, overflow: showHtmlPreview ? 'hidden' : 'auto' }}>
+            {/* The rendered-markdown branch scrolls here; the HTML preview and
+                the code editor each own their scrolling, and the editor needs
+                that so its gutter and status bar stay pinned. */}
+            <div style={{ flex: 1, minHeight: 0, overflow: showSourceView ? 'hidden' : 'auto' }}>
               {isMarkdown && mode === 'render' ? (
                 <>
                   <SkillFrontmatterPreviewCard metadata={frontmatterMetadata} />
@@ -357,9 +370,9 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
                 />
               ) : (
                 <CodeEditorPane
-                  language={extensionToLanguage(ext)}
+                  showStatusBar
+                  filePath={filePath}
                   readOnly={readOnly}
-                  style={{ fontSize: 12, minHeight: '100%' }}
                   value={editingValue}
                   onChange={readOnly ? undefined : handleCodeChange}
                   onSave={readOnly ? undefined : handleSave}
@@ -384,34 +397,9 @@ interface ActiveFileViewProps {
   filePath: string;
   /** Read the file live from the topic's cloud sandbox instead of a filesystem. */
   sandboxTopicId?: string;
+  topicId?: string;
   workingDirectory: string;
 }
-
-/**
- * Live-read a text file from the topic's cloud sandbox via the `readLocalFile`
- * sandbox tool. There is no durable copy anywhere — a recycled sandbox (or any
- * tool failure) rejects, surfacing the sandbox-unavailable empty state.
- */
-const fetchSandboxFilePreview = async (
-  path: string,
-  topicId: string,
-): Promise<LocalFilePreview> => {
-  // `readLocalFile` defaults an omitted range to the first 200 lines — always
-  // request the whole file for previews so long files don't render truncated.
-  const result = await cloudSandboxService.callTool(
-    'readLocalFile',
-    { fullContent: true, path },
-    { topicId },
-  );
-  if (!result.success || typeof result.result?.content !== 'string')
-    throw new Error(result.error?.message || 'Failed to read sandbox file');
-
-  return {
-    content: result.result.content,
-    contentType: result.result.mimeType || 'text/plain',
-    type: 'text',
-  };
-};
 
 const ActiveFileView = memo<ActiveFileViewProps>(
   ({
@@ -420,58 +408,46 @@ const ActiveFileView = memo<ActiveFileViewProps>(
     deviceId,
     filePath,
     sandboxTopicId,
+    topicId,
     workingDirectory,
   }) => {
     const { t } = useTranslation('chat');
 
     const filename = filePath.split('/').at(-1) ?? '';
     const enabled = sandboxTopicId ? true : Boolean(workingDirectory) && (!!deviceId || isDesktop);
-    const resourceScope =
-      !sandboxTopicId && !deviceId && isHtmlFile({ path: filePath }) ? 'workspace' : undefined;
-    const {
-      data: preview,
-      error,
-      isLoading,
-      isValidating,
-      mutate,
-    } = useClientDataSWR<LocalFilePreview>(
-      enabled
-        ? localFileKeys.preview({
-            allowExternalFile: allowExternalFilePreview,
-            deviceId,
-            filePath,
-            ...(resourceScope && { resourceScope }),
-            ...(sandboxTopicId && { sandboxTopicId }),
-            workingDirectory,
-          })
-        : null,
-      () =>
-        sandboxTopicId
-          ? fetchSandboxFilePreview(filePath, sandboxTopicId)
-          : projectFileService.getLocalFilePreview({
-              allowExternalFile: allowExternalFilePreview,
-              deviceId,
-              path: filePath,
-              ...(resourceScope && { resourceScope }),
-              workingDirectory,
-            }),
-      { revalidateOnFocus: false },
+    const target = useMemo(
+      () => ({
+        allowExternalFile: allowExternalFilePreview,
+        deviceId,
+        filePath,
+        sandboxTopicId,
+        topicId,
+        workingDirectory,
+      }),
+      [allowExternalFilePreview, deviceId, filePath, sandboxTopicId, topicId, workingDirectory],
     );
+    const [useFetchPreview, beginSave, refreshPreview] = useLocalFilePreviewStore((s) => [
+      s.useFetchPreview,
+      s.beginSave,
+      s.refreshPreview,
+    ]);
+    const { error, isHydrated, isLoading, isValidating } = useFetchPreview(target, enabled);
+    const preview = useLocalFilePreview(enabled ? target : undefined);
 
-    const handleSavedContent = useCallback(
-      (saved: string) => {
-        mutate((prev) => (prev && prev.type === 'text' ? { ...prev, content: saved } : prev), {
-          revalidate: false,
-        });
-      },
-      [mutate],
-    );
+    const handleSaveStart = useCallback(() => beginSave(target), [beginSave, target]);
 
-    const handleReload = useCallback(() => mutate(), [mutate]);
+    const handleReload = useCallback(() => refreshPreview(target), [refreshPreview, target]);
 
-    if (isLoading) return <Loading />;
+    // The persisted preview is still being read: paint nothing rather than a
+    // spinner that the cached text replaces a few frames later.
+    if (isLoading) return isHydrated ? <Loading /> : null;
 
-    if (error || !preview) {
+    // Text previews are persisted (stale-while-revalidate): a transiently failed
+    // background refresh keeps the cached text, while a deleted / denied file
+    // evicts it in the store (so `preview` is gone). Any other preview type surfaces the error
+    // (a deleted file / disconnected device), and so does a sandbox — a recycled
+    // sandbox has no file left to show.
+    if (!preview || (error && (sandboxTopicId || preview.type !== 'text'))) {
       return (
         <Center height={'100%'} width={'100%'}>
           <Empty
@@ -487,6 +463,18 @@ const ActiveFileView = memo<ActiveFileViewProps>(
 
     if (preview.type === 'image') {
       return <ImagePreview blob={preview.blob} filename={filename} />;
+    }
+
+    if (preview.type === 'video') {
+      return (
+        <VideoPreview
+          allowExternalFile={allowExternalFilePreview}
+          filePath={filePath}
+          key={filePath}
+          revision={preview.revision}
+          workingDirectory={workingDirectory}
+        />
+      );
     }
 
     if (preview.type === 'document') {
@@ -509,9 +497,11 @@ const ActiveFileView = memo<ActiveFileViewProps>(
 
     if (preview.type !== 'text') {
       return (
-        <Center height={'100%'} width={'100%'}>
-          <Empty description={t('workingPanel.localFile.binary')} />
-        </Center>
+        <UnsupportedPreview
+          filePath={filePath}
+          isLocalFile={!sandboxTopicId && !deviceId && isDesktop}
+          oversized={preview.type === 'binary' && preview.oversized}
+        />
       );
     }
 
@@ -532,9 +522,10 @@ const ActiveFileView = memo<ActiveFileViewProps>(
         reloading={isValidating}
         resourceBaseUrl={preview.resourceBaseUrl}
         sandboxTopicId={sandboxTopicId}
+        topicId={topicId}
         workingDirectory={workingDirectory}
         onReload={handleReload}
-        onSaved={handleSavedContent}
+        onSaveStart={handleSaveStart}
       />
     );
   },
@@ -567,6 +558,7 @@ const Body = memo(() => {
         deviceId={activeFile.deviceId}
         filePath={activeFile.filePath}
         sandboxTopicId={activeFile.sandboxTopicId}
+        topicId={activeFile.topicId}
         workingDirectory={activeFile.workingDirectory}
       />
     </Flexbox>

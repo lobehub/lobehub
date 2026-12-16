@@ -1,5 +1,7 @@
 import {
   Block,
+  cssVar,
+  cx,
   DropdownMenuPopup,
   DropdownMenuPortal,
   DropdownMenuPositioner,
@@ -9,43 +11,48 @@ import {
   Icon,
   menuSharedStyles,
 } from '@lobehub/ui';
-import { ActionIcon } from '@lobehub/ui/base-ui';
-import { cssVar, cx } from 'antd-style';
-import { LucideArrowRight, LucideBolt } from 'lucide-react';
+import { LucideArrowRight } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import urlJoin from 'url-join';
 
-import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
-import { ModelItemRender, ProviderItemRender } from '@/components/ModelSelect';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
-import { useUserStore } from '@/store/user';
-import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import { styles } from '../../styles';
 import { type ListItem } from '../../types';
-import { menuKey } from '../../utils';
+import { menuKey, resolveModelDisabledReason } from '../../utils';
 import ModelDetailPanel from '../ModelDetailPanel';
+import { DisabledModelReason } from './DisabledModelReason';
+import { FAVORITE_ROW_MARKER } from './FavoriteToggle';
+import { ModelRowRender, type RowFavorite } from './ModelRowRender';
 import { MultipleProvidersModelItem } from './MultipleProvidersModelItem';
-import { SingleProviderModelItem } from './SingleProviderModelItem';
 
 interface ListItemRendererProps {
   activeKey: string;
+  /** Muted text shown after the active model's name, e.g. its reasoning effort */
+  activeSecondaryText?: string;
+  /** Why a listed model cannot be picked; a model with a reason renders dimmed and inert. */
+  getDisabledReason?: (modelId: string, providerId: string) => string | undefined;
+  /** Badge text of a restricted model */
+  getRestrictedLabel?: (modelId: string, providerId: string) => string;
+  /** Star of a model's row; absent where the panel offers no Favorites tab. */
+  getRowFavorite?: (modelId: string, providerId: string) => RowFavorite | undefined;
   isModelRestricted?: (modelId: string, providerId: string) => boolean;
   item: ListItem;
   newLabel: string;
   onBeforeModelSelect?: (modelId: string, providerId: string) => boolean | Promise<boolean>;
   onClose: () => void;
   onModelChange: (modelId: string, providerId: string) => void;
-  onRestrictedModelClick?: () => void;
-  proLabel?: string;
+  onRestrictedModelClick?: (modelId: string, providerId: string) => void;
   subscribeScroll?: (cb: () => void) => () => void;
 }
 
 export const ListItemRenderer = memo<ListItemRendererProps>(
   ({
     activeKey,
+    activeSecondaryText,
+    getDisabledReason,
+    getRestrictedLabel,
+    getRowFavorite,
     isModelRestricted,
     item,
     newLabel,
@@ -53,13 +60,10 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
     onModelChange,
     onClose,
     onRestrictedModelClick,
-    proLabel,
     subscribeScroll,
   }) => {
     const { t } = useTranslation('components');
     const navigate = useWorkspaceAwareNavigate();
-    const activeSlug = useActiveWorkspaceSlug();
-    const isDevMode = useUserStore((s) => userGeneralSettingsSelectors.config(s).isDevMode);
     const [detailOpen, setDetailOpen] = useState(false);
 
     const selectModel = async (modelId: string, providerId: string) => {
@@ -95,95 +99,62 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
         );
       }
 
-      case 'group-header': {
-        return (
-          <Flexbox
-            horizontal
-            className={styles.groupHeader}
-            justify="space-between"
-            key={`header-${item.provider.id}`}
-            paddingBlock={'12px 4px'}
-            paddingInline={'12px 8px'}
-          >
-            <ProviderItemRender
-              logo={item.provider.logo}
-              name={item.provider.name}
-              provider={item.provider.id}
-              source={item.provider.source}
-            />
-            <ActionIcon
-              className="settings-icon"
-              icon={LucideBolt}
-              size="small"
-              title={t('ModelSwitchPanel.goToSettings')}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const url = urlJoin('/settings/provider', item.provider.id || 'all');
-                if (e.ctrlKey || e.metaKey) {
-                  window.open(buildWorkspaceAwarePath(url, activeSlug), '_blank');
-                } else {
-                  navigate(url);
-                }
-                onClose();
-              }}
-            />
-          </Flexbox>
-        );
-      }
-
-      case 'empty-model': {
-        return (
-          <Flexbox
-            horizontal
-            className={styles.menuItem}
-            gap={8}
-            key={`empty-${item.provider.id}`}
-            style={{ color: cssVar.colorTextTertiary }}
-            onClick={() => {
-              onClose();
-              navigate(`/settings/provider/${item.provider.id}`);
-            }}
-          >
-            {t('ModelSwitchPanel.emptyModel')}
-            <Icon icon={LucideArrowRight} />
-          </Flexbox>
-        );
-      }
-
-      case 'provider-model-item': {
+      case 'featured-model-item': {
         const key = menuKey(item.provider.id, item.model.id);
         const isActive = key === activeKey;
         const restricted = isModelRestricted?.(item.model.id, item.provider.id);
+        const disabledReason = resolveModelDisabledReason(
+          { getDisabledReason, isModelRestricted },
+          item.model.id,
+          item.provider.id,
+        );
 
         return (
           <Flexbox style={{ marginBlock: 1, marginInline: 4 }}>
             <DropdownMenuSubmenuRoot open={detailOpen} onOpenChange={setDetailOpen}>
               <DropdownMenuSubmenuTrigger
-                className={cx(menuSharedStyles.item, isActive && styles.menuItemActive)}
-                style={{ paddingBlock: 8, paddingInline: 8 }}
+                aria-description={disabledReason}
+                aria-disabled={disabledReason ? true : undefined}
+                className={cx(
+                  menuSharedStyles.item,
+                  styles.rowTrigger,
+                  FAVORITE_ROW_MARKER,
+                  isActive && styles.menuItemActive,
+                  disabledReason && styles.rowDisabled,
+                )}
                 onClick={(e) => {
                   e.preventDefault();
+                  // Inert: the hover panel already says why it cannot be picked.
+                  if (disabledReason) return;
                   setDetailOpen(false);
                   if (restricted) {
-                    onRestrictedModelClick?.();
+                    onRestrictedModelClick?.(item.model.id, item.provider.id);
                     onClose();
                     return;
                   }
                   void selectModel(item.model.id, item.provider.id);
                 }}
               >
-                <ModelItemRender
-                  {...item.model}
-                  {...item.model.abilities}
-                  newBadgeLabel={newLabel}
-                  proBadgeLabel={restricted ? proLabel : undefined}
-                  showInfoTag={isDevMode}
+                <ModelRowRender
+                  activeEffortLabel={activeSecondaryText}
+                  badge={item.type === 'featured-model-item' ? item.badge : undefined}
+                  disabled={!!disabledReason}
+                  favorite={getRowFavorite?.(item.model.id, item.provider.id)}
+                  isActive={isActive}
+                  model={item.model}
+                  newLabel={newLabel}
+                  pricePlaceholder={item.type === 'featured-model-item' ? '—' : undefined}
+                  provider={item.provider.id}
+                  restricted={restricted}
+                  proBadgeLabel={
+                    restricted ? getRestrictedLabel?.(item.model.id, item.provider.id) : undefined
+                  }
                 />
               </DropdownMenuSubmenuTrigger>
               <DropdownMenuPortal>
-                <DropdownMenuPositioner anchor={null} placement="right" sideOffset={12}>
+                <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={12}>
                   <DropdownMenuPopup className={styles.detailPopup}>
+                    {disabledReason && <DisabledModelReason reason={disabledReason} />}
                     <ModelDetailPanel model={item.model.id} provider={item.provider.id} />
                   </DropdownMenuPopup>
                 </DropdownMenuPositioner>
@@ -198,34 +169,58 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
         const key = menuKey(singleProvider.id, item.data.model.id);
         const isActive = key === activeKey;
         const restricted = isModelRestricted?.(item.data.model.id, singleProvider.id);
+        const disabledReason = resolveModelDisabledReason(
+          { getDisabledReason, isModelRestricted },
+          item.data.model.id,
+          singleProvider.id,
+        );
 
         return (
           <Flexbox style={{ marginBlock: 1, marginInline: 4 }}>
             <DropdownMenuSubmenuRoot open={detailOpen} onOpenChange={setDetailOpen}>
               <DropdownMenuSubmenuTrigger
-                className={cx(menuSharedStyles.item, isActive && styles.menuItemActive)}
-                style={{ paddingBlock: 8, paddingInline: 8 }}
+                aria-description={disabledReason}
+                aria-disabled={disabledReason ? true : undefined}
+                className={cx(
+                  menuSharedStyles.item,
+                  styles.rowTrigger,
+                  FAVORITE_ROW_MARKER,
+                  isActive && styles.menuItemActive,
+                  disabledReason && styles.rowDisabled,
+                )}
                 onClick={(e) => {
                   e.preventDefault();
+                  // Inert: the hover panel already says why it cannot be picked.
+                  if (disabledReason) return;
                   setDetailOpen(false);
                   if (restricted) {
-                    onRestrictedModelClick?.();
+                    onRestrictedModelClick?.(item.data.model.id, singleProvider.id);
                     onClose();
                     return;
                   }
                   void selectModel(item.data.model.id, singleProvider.id);
                 }}
               >
-                <SingleProviderModelItem
-                  data={item.data}
+                <ModelRowRender
+                  activeEffortLabel={activeSecondaryText}
+                  disabled={!!disabledReason}
+                  favorite={getRowFavorite?.(item.data.model.id, singleProvider.id)}
+                  isActive={isActive}
+                  model={item.data.model}
                   newLabel={newLabel}
-                  proBadgeLabel={restricted ? proLabel : undefined}
-                  showInfoTag={isDevMode}
+                  provider={singleProvider.id}
+                  restricted={restricted}
+                  proBadgeLabel={
+                    restricted
+                      ? getRestrictedLabel?.(item.data.model.id, singleProvider.id)
+                      : undefined
+                  }
                 />
               </DropdownMenuSubmenuTrigger>
               <DropdownMenuPortal>
-                <DropdownMenuPositioner anchor={null} placement="right" sideOffset={16}>
+                <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={16}>
                   <DropdownMenuPopup className={styles.detailPopup}>
+                    {disabledReason && <DisabledModelReason reason={disabledReason} />}
                     <ModelDetailPanel model={item.data.model.id} provider={singleProvider.id} />
                   </DropdownMenuPopup>
                 </DropdownMenuPositioner>
@@ -240,11 +235,13 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
           <Flexbox key={item.data.displayName} style={{ marginBlock: 1, marginInline: 4 }}>
             <MultipleProvidersModelItem
               activeKey={activeKey}
+              activeSecondaryText={activeSecondaryText}
               data={item.data}
+              getDisabledReason={getDisabledReason}
+              getRestrictedLabel={getRestrictedLabel}
+              getRowFavorite={getRowFavorite}
               isModelRestricted={isModelRestricted}
               newLabel={newLabel}
-              proLabel={proLabel}
-              showInfoTag={isDevMode}
               onBeforeModelSelect={onBeforeModelSelect}
               onClose={onClose}
               onModelChange={onModelChange}

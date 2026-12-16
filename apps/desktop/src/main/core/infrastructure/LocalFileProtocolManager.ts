@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
+import {
+  EXTERNAL_PUBLISH_ASSET_MAX_BYTES,
+  externalAssetByteLimit,
+} from '@lobechat/device-control/file-preview';
 import { getMimeType, resolveMimeType } from '@lobechat/utils/mimeType';
 import { app, protocol } from 'electron';
 
@@ -42,6 +46,11 @@ const DOCUMENT_PREVIEW_MIME_TYPES = new Set([
 ]);
 const MAX_DOCUMENT_PREVIEW_BYTES = 20 * 1024 * 1024;
 export const PREVIEW_CONTENT_SIZE_HEADER = 'X-Preview-Content-Size';
+/**
+ * The file's mtime in ms. Lets the renderer tell a replaced file from the
+ * previous one at the same path when a preview is refreshed.
+ */
+export const PREVIEW_MODIFIED_AT_HEADER = 'X-Preview-Modified-At';
 
 // Edited-file records can carry `~`-prefixed paths (the file tools expand the
 // home directory at write time) — expand them here so previews resolve the
@@ -218,6 +227,9 @@ export class LocalFileProtocolManager {
           const contentType = await resolveMimeType(realResolvedPath, buffer);
           headers.set('Content-Type', contentType);
           headers.set('Content-Length', String(buffer.byteLength));
+          if (Number.isFinite(fileStat.mtimeMs)) {
+            headers.set(PREVIEW_MODIFIED_AT_HEADER, String(fileStat.mtimeMs));
+          }
           // Module scripts, styles, media, and fonts require CORS when loaded
           // by the opaque sandbox origin. Do not grant arbitrary text files
           // (for example .env) readable cross-origin access.
@@ -265,6 +277,14 @@ export class LocalFileProtocolManager {
 
     this.approvedWorkspaceRoots.add(realRoot);
     return realRoot;
+  }
+
+  hasApprovedWorkspaceRoot(realRoot: string): boolean {
+    const normalized = normalizeAbsolutePath(realRoot);
+    return (
+      !!normalized &&
+      (this.approvedWorkspaceRoots.has(normalized) || this.indexedProjectRoots.has(normalized))
+    );
   }
 
   async approveWorkspaceRoots(rootPaths: string[] = []): Promise<string[]> {
@@ -318,12 +338,14 @@ export class LocalFileProtocolManager {
     accept,
     allowExternalFile,
     filePath,
+    persistExternalApproval = true,
     resourceScope,
     workspaceRoot,
   }: {
     accept?: PreviewFileAccept;
     allowExternalFile?: boolean;
     filePath: string;
+    persistExternalApproval?: boolean;
     resourceScope?: 'workspace';
     workspaceRoot: string;
   }): Promise<string | null> {
@@ -339,7 +361,12 @@ export class LocalFileProtocolManager {
             workspaceRoot,
           })
         )?.realPath
-      : await this.resolveApprovedPreviewPath({ allowExternalFile, filePath, workspaceRoot });
+      : await this.resolveApprovedPreviewPath({
+          allowExternalFile,
+          filePath,
+          persistExternalApproval,
+          workspaceRoot,
+        });
     if (!realFilePath) return null;
 
     this.cleanupExpiredTokens();
@@ -428,6 +455,77 @@ export class LocalFileProtocolManager {
       contentType,
       realPath: realFilePath,
     };
+  }
+
+  async readExternalFileForPublish({
+    filePath,
+    maxBytes,
+    workspaceRoot,
+  }: {
+    filePath: string;
+    /** A lower limit than the publish ceiling (a 20 MiB export); see `externalAssetByteLimit`. */
+    maxBytes?: number;
+    workspaceRoot: string;
+  }): Promise<PreviewFileReadResult | null> {
+    const realFilePath = await this.resolveApprovedPreviewPath({
+      allowExternalFile: true,
+      filePath,
+      persistExternalApproval: false,
+      workspaceRoot,
+    });
+    if (!realFilePath) return null;
+
+    const fileStat = await stat(realFilePath);
+    if (!fileStat.isFile()) return null;
+    // Reject by size before reading: the renderer's limit check only runs after
+    // the whole file has been read and base64-encoded into a gateway response.
+    const limit = externalAssetByteLimit(maxBytes);
+    if (fileStat.size > limit) {
+      throw new Error('File is too large to publish');
+    }
+    const buffer = await readFile(realFilePath);
+    // The file can grow between the stat and the read: judge what was read.
+    if (buffer.length > limit) throw new Error('File is too large to publish');
+
+    return {
+      buffer,
+      contentType: await resolveMimeType(realFilePath, buffer),
+      realPath: realFilePath,
+    };
+  }
+
+  async copyExternalFileForPublish({
+    filePath,
+    targetPath,
+    workspaceRoot,
+  }: {
+    filePath: string;
+    targetPath: string;
+    workspaceRoot: string;
+  }): Promise<boolean> {
+    const normalizedTarget = normalizeAbsolutePath(targetPath);
+    const normalizedRoot = normalizeAbsolutePath(workspaceRoot);
+    if (!normalizedTarget || !normalizedRoot) return false;
+    const realRoot = normalizeAbsolutePath(await realpath(normalizedRoot));
+    if (!realRoot || !isPathWithinRoot(normalizedTarget, realRoot)) return false;
+
+    const realFilePath = await this.resolveApprovedPreviewPath({
+      allowExternalFile: true,
+      filePath,
+      persistExternalApproval: false,
+      workspaceRoot,
+    });
+    if (!realFilePath) return false;
+
+    const fileStat = await stat(realFilePath);
+    if (!fileStat.isFile()) return false;
+    if (fileStat.size > EXTERNAL_PUBLISH_ASSET_MAX_BYTES) {
+      throw new Error('File is too large to publish');
+    }
+
+    await mkdir(path.dirname(normalizedTarget), { recursive: true });
+    await copyFile(realFilePath, normalizedTarget);
+    return true;
   }
 
   /**
@@ -543,9 +641,7 @@ export class LocalFileProtocolManager {
     const realWorkspaceRoot = normalizeAbsolutePath(await realpath(normalizedWorkspaceRoot));
     if (!realWorkspaceRoot) return null;
 
-    const workspaceRootApproved =
-      this.approvedWorkspaceRoots.has(realWorkspaceRoot) ||
-      this.indexedProjectRoots.has(realWorkspaceRoot);
+    const workspaceRootApproved = this.hasApprovedWorkspaceRoot(realWorkspaceRoot);
     if (workspaceRootApproved && isPathWithinRoot(realFilePath, realWorkspaceRoot)) {
       return realWorkspaceRoot;
     }
@@ -580,14 +676,17 @@ export class LocalFileProtocolManager {
     const normalizedRealWorkspaceRoot = normalizeAbsolutePath(realWorkspaceRoot);
 
     if (!normalizedRealFilePath || !normalizedRealWorkspaceRoot) return null;
-    const workspaceRootApproved =
-      this.approvedWorkspaceRoots.has(normalizedRealWorkspaceRoot) ||
-      this.indexedProjectRoots.has(normalizedRealWorkspaceRoot);
-    if (
-      workspaceRootApproved &&
-      isPathWithinRoot(normalizedRealFilePath, normalizedRealWorkspaceRoot)
-    ) {
-      return normalizedRealFilePath;
+    const workspaceRootApproved = this.hasApprovedWorkspaceRoot(normalizedRealWorkspaceRoot);
+    if (workspaceRootApproved) {
+      // Realpath containment: file resolved inside the real workspace root.
+      if (isPathWithinRoot(normalizedRealFilePath, normalizedRealWorkspaceRoot)) {
+        return normalizedRealFilePath;
+      }
+      // Non-resolved containment: file appears inside the workspace root even
+      // when the resolved path points elsewhere (symlinked directories).
+      if (isPathWithinRoot(normalizedFilePath, normalizedWorkspaceRoot)) {
+        return normalizedRealFilePath;
+      }
     }
 
     if (this.hasExternalPreviewApproval(normalizedRealFilePath)) return normalizedRealFilePath;

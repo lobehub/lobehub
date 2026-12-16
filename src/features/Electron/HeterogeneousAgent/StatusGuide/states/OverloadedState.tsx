@@ -1,11 +1,20 @@
-import { Flexbox, Highlighter, Icon } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
-import { Ban, Loader2, RotateCcw } from 'lucide-react';
+import { Button, createStaticStyles, Flexbox, Highlighter, Spin, Text } from '@lobehub/ui';
+import { Ban, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+
+import { densityVars } from '@/styles/densityVars';
 
 import GuideActions from '../GuideActions';
 import GuideShell from '../GuideShell';
 import type { HeterogeneousAgentGuideStateProps } from '../types';
+
+const styles = createStaticStyles(({ css }) => ({
+  errorDetails: css`
+    && pre {
+      padding: ${densityVars.contentGap};
+    }
+  `,
+}));
 
 const OverloadedState = ({
   autoRetry,
@@ -25,15 +34,20 @@ const OverloadedState = ({
     return (
       <GuideShell
         compact
-        icon={<Icon spin icon={Loader2} size={18} />}
+        icon={<Spin size="small" />}
         title={t('cliOverloadedGuide.autoRetry.title', { name: config.title })}
         variant={variant}
         actions={
           <Flexbox horizontal gap={8} justify="flex-end" style={{ flexWrap: 'wrap' }}>
-            <Button icon={<Ban size={14} />} size="small" type="text" onClick={autoRetry.onCancel}>
+            <Button
+              icon={<Ban size="1em" />}
+              size="small"
+              variant="ghost"
+              onClick={autoRetry.onCancel}
+            >
               {t('cliOverloadedGuide.autoRetry.actions.cancel')}
             </Button>
-            <Button icon={<RotateCcw size={14} />} size="small" onClick={autoRetry.onRetryNow}>
+            <Button icon={<RotateCcw size="1em" />} size="small" onClick={autoRetry.onRetryNow}>
               {t('cliOverloadedGuide.autoRetry.actions.retryNow')}
             </Button>
           </Flexbox>
@@ -75,8 +89,8 @@ const OverloadedState = ({
           <Highlighter
             wrap
             actionIconSize={'small'}
+            classNames={{ content: styles.errorDetails }}
             language={'log'}
-            padding={12}
             style={{ maxHeight: 200, overflow: 'auto' }}
             variant={'outlined'}
           >

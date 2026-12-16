@@ -1,6 +1,10 @@
-import { Flexbox, Icon, stopPropagation } from '@lobehub/ui';
-import { Checkbox } from '@lobehub/ui/base-ui';
-import { Loader2, SquareArrowOutUpRight } from 'lucide-react';
+import {
+  getConnectorMode,
+  shouldEnableConnectorOnConnect,
+  upsertConnectorEnabled,
+} from '@lobechat/types';
+import { Checkbox, Flexbox, Icon, Spin, stopPropagation } from '@lobehub/ui';
+import { SquareArrowOutUpRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -192,23 +196,22 @@ const ComposioServerItem = memo<ComposioServerItemProps>(
 
     // Get plugin ID for this server (use identifier as pluginId)
     const pluginId = server ? server.identifier : '';
-    const plugins =
-      useAgentStore(agentSelectors.getAgentConfigById(effectiveAgentId))?.plugins || [];
-    const checked = plugins.includes(pluginId);
+    const config = useAgentStore(agentSelectors.getAgentConfigById(effectiveAgentId));
+    const plugins = config?.plugins;
+    const checked = getConnectorMode(plugins, pluginId, config?.chatConfig) === 'auto';
     const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
 
     // Toggle plugin for the effective agent
     const togglePlugin = useCallback(
-      async (pluginIdToToggle: string) => {
+      async (pluginIdToToggle: string, enabled: boolean) => {
         if (!effectiveAgentId) return;
-        const currentPlugins = plugins;
-        const hasPlugin = currentPlugins.includes(pluginIdToToggle);
-        const newPlugins = hasPlugin
-          ? currentPlugins.filter((id) => id !== pluginIdToToggle)
-          : [...currentPlugins, pluginIdToToggle];
+        const current = agentSelectors.getAgentConfigById(effectiveAgentId)(
+          useAgentStore.getState(),
+        );
+        const newPlugins = upsertConnectorEnabled(current?.plugins, pluginIdToToggle, enabled);
         await updateAgentConfigById(effectiveAgentId, { plugins: newPlugins });
       },
-      [effectiveAgentId, plugins, updateAgentConfigById],
+      [effectiveAgentId, updateAgentConfigById],
     );
 
     const handleConnect = async () => {
@@ -234,7 +237,11 @@ const ComposioServerItem = memo<ComposioServerItemProps>(
         if (newServer) {
           // Auto-enable plugin after installation (using identifier)
           const newPluginId = newServer.identifier;
-          await togglePlugin(newPluginId);
+          const current = agentSelectors.getAgentConfigById(effectiveAgentId)(
+            useAgentStore.getState(),
+          );
+          if (shouldEnableConnectorOnConnect(current?.plugins, newPluginId, current?.chatConfig))
+            await togglePlugin(newPluginId, true);
 
           // If already authenticated, refresh tool list directly, skip OAuth
           if (newServer.status === ComposioServerStatus.ACTIVE) {
@@ -254,7 +261,7 @@ const ComposioServerItem = memo<ComposioServerItemProps>(
     const handleToggle = async () => {
       if (!canEdit || !server) return;
       setIsToggling(true);
-      await togglePlugin(pluginId);
+      await togglePlugin(pluginId, !checked);
       setIsToggling(false);
     };
 
@@ -279,7 +286,7 @@ const ComposioServerItem = memo<ComposioServerItemProps>(
       if (isConnecting) {
         return (
           <Flexbox horizontal align="center" gap={4} onClick={stopPropagation}>
-            <Icon spin icon={Loader2} />
+            <Spin size="small" />
           </Flexbox>
         );
       }
@@ -309,7 +316,7 @@ const ComposioServerItem = memo<ComposioServerItemProps>(
         case ComposioServerStatus.ACTIVE: {
           // Toggling state
           if (isToggling) {
-            return <Icon spin icon={Loader2} />;
+            return <Spin size="small" />;
           }
           return (
             <Checkbox
@@ -329,7 +336,7 @@ const ComposioServerItem = memo<ComposioServerItemProps>(
           if (isWaitingAuth) {
             return (
               <Flexbox horizontal align="center" gap={4} onClick={stopPropagation}>
-                <Icon spin icon={Loader2} />
+                <Spin size="small" />
               </Flexbox>
             );
           }

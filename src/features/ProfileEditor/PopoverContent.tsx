@@ -1,17 +1,17 @@
 import { type ItemType } from '@lobehub/ui';
-import { Flexbox, Icon, SearchBar, stopPropagation } from '@lobehub/ui';
-import { createStaticStyles, cssVar } from 'antd-style';
-import { ChevronRight, ExternalLink, Settings, Store } from 'lucide-react';
+import { createStaticStyles, cssVar, Flexbox, Icon, SearchBar, stopPropagation } from '@lobehub/ui';
+import { ChevronRight, ExternalLink, Settings, UserRoundPlus } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { ScrollSignalProvider } from '@/features/ChatInput/ActionBar/Tools/ScrollSignalContext';
 import ToolsList, { toolsListStyles } from '@/features/ChatInput/ActionBar/Tools/ToolsList';
+import { MARKETPLACE_INSTALLED_CONNECTORS_PATH } from '@/features/Marketplace/paths';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { densityVars } from '@/styles/densityVars';
 
 import Empty from './Empty';
-
-const SKILL_ICON_SIZE = 20;
 
 const filterItems = (items: ItemType[], keyword: string): ItemType[] => {
   const lower = keyword.toLowerCase();
@@ -24,7 +24,10 @@ const filterItems = (items: ItemType[], keyword: string): ItemType[] => {
         const filtered = item.children.filter((child) => {
           if (!child) return false;
           const key = String(child.key || '').toLowerCase();
-          return key.includes(lower);
+          return (
+            key.includes(lower) ||
+            ('searchText' in child && String(child.searchText).toLowerCase().includes(lower))
+          );
         });
         if (filtered.length === 0) return null;
         return { ...item, children: filtered };
@@ -44,7 +47,7 @@ const styles = createStaticStyles(({ css }) => ({
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
   `,
   header: css`
-    padding-block: 8px;
+    padding-block: ${densityVars.spaceSm};
     padding-inline: 8px;
     border-block-end: 1px solid ${cssVar.colorFill};
     background: transparent;
@@ -60,10 +63,13 @@ const styles = createStaticStyles(({ css }) => ({
 interface PopoverContentProps {
   items: ItemType[];
   onClose?: () => void;
-  onOpenStore: () => void;
+  /** Connects an app for this agent alone, with an account the library does not hold. */
+  onConnectForAgent?: () => void;
+  toolsOnly?: boolean;
 }
 
-const PopoverContent = memo<PopoverContentProps>(({ items, onOpenStore, onClose }) => {
+const PopoverContent = memo<PopoverContentProps>((props) => {
+  const { items, onClose, onConnectForAgent, toolsOnly } = props;
   const { t } = useTranslation('setting');
   const navigate = useWorkspaceAwareNavigate();
   const [searchKeyword, setSearchKeyword] = useState('');
@@ -80,7 +86,7 @@ const PopoverContent = memo<PopoverContentProps>(({ items, onOpenStore, onClose 
       <div className={styles.header} onClick={stopPropagation}>
         <SearchBar
           allowClear
-          placeholder={t('tools.search')}
+          placeholder={t(toolsOnly ? 'tools.picker.search' : 'tools.search')}
           size="small"
           style={{ flex: 1 }}
           value={searchKeyword}
@@ -93,27 +99,38 @@ const PopoverContent = memo<PopoverContentProps>(({ items, onOpenStore, onClose 
         {isEmpty ? <Empty /> : <ToolsList items={filteredItems} />}
       </ScrollSignalProvider>
       <div className={styles.footer}>
-        <div className={toolsListStyles.item} role="button" tabIndex={0} onClick={onOpenStore}>
-          <div className={toolsListStyles.itemIcon}>
-            <Icon icon={Store} size={SKILL_ICON_SIZE} />
+        {onConnectForAgent ? (
+          <div
+            className={toolsListStyles.item}
+            role="button"
+            tabIndex={0}
+            onClick={onConnectForAgent}
+          >
+            <div className={toolsListStyles.itemIcon}>
+              <Icon icon={UserRoundPlus} size={ICON_SIZE.xl} />
+            </div>
+            <div className={toolsListStyles.itemContent}>
+              {t('settingAgent.tools.connection.connectForAgent')}
+            </div>
+            <Icon className={styles.trailingIcon} icon={ChevronRight} size={ICON_SIZE.md} />
           </div>
-          <div className={toolsListStyles.itemContent}>{t('skillStore.title')}</div>
-          <Icon className={styles.trailingIcon} icon={ChevronRight} size={16} />
-        </div>
+        ) : null}
         <div
           className={toolsListStyles.item}
           role="button"
           tabIndex={0}
           onClick={() => {
             onClose?.();
-            navigate('/settings/connector');
+            navigate(MARKETPLACE_INSTALLED_CONNECTORS_PATH);
           }}
         >
           <div className={toolsListStyles.itemIcon}>
-            <Icon icon={Settings} size={SKILL_ICON_SIZE} />
+            <Icon icon={Settings} size={ICON_SIZE.xl} />
           </div>
-          <div className={toolsListStyles.itemContent}>{t('tools.plugins.management')}</div>
-          <Icon className={styles.trailingIcon} icon={ExternalLink} size={16} />
+          <div className={toolsListStyles.itemContent}>
+            {t(toolsOnly ? 'tools.picker.management' : 'tools.plugins.management')}
+          </div>
+          <Icon className={styles.trailingIcon} icon={ExternalLink} size={ICON_SIZE.md} />
         </div>
       </div>
     </Flexbox>

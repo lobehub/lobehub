@@ -5,6 +5,8 @@ import {
   type ExecutionSnapshot,
   type ISnapshotStore,
   parseOperationId,
+  type PartialSaveOptions,
+  type PartialSaveResult,
   type SnapshotSummary,
 } from '@lobechat/agent-tracing';
 import debug from 'debug';
@@ -16,9 +18,21 @@ const decompressZstd = promisify(zstdDecompress);
 
 const log = debug('lobe-server:agent-tracing:s3');
 
+/** A conditional write the store refused because the object changed underneath. */
+const isPreconditionFailed = (error: unknown): boolean => {
+  const status = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+  return status === 412 || (error as { name?: string })?.name === 'PreconditionFailed';
+};
+
+/** The object does not exist, as opposed to a read that failed. */
+const isNotFound = (error: unknown): boolean => {
+  const status = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+  const name = (error as { name?: string })?.name;
+  return status === 404 || name === 'NoSuchKey' || name === 'NotFound';
+};
+
 const TRACE_PREFIX = 'agent-traces';
 const SNAPSHOT_SUFFIX = '.json.zst';
-const LEGACY_SUFFIX = '.json';
 const ZSTD_CONTENT_TYPE = 'application/zstd';
 
 /**
@@ -50,7 +64,8 @@ export const buildFinalSnapshotKey = (
  * Partial snapshots are needed because QStash executes each step in a
  * separate HTTP request (no shared memory). Step data is accumulated
  * via S3 read-modify-write per step, then finalized on completion.
- * The overhead (~100ms per step) is negligible vs LLM call time.
+ * Serializing the whole partial grows with the step count, so the agent-runtime
+ * recorder passes it pre-encoded (`PartialSaveOptions.encoded`).
  */
 export class S3SnapshotStore implements ISnapshotStore {
   private readonly s3: FileS3;
@@ -61,10 +76,6 @@ export class S3SnapshotStore implements ISnapshotStore {
 
   private partialKey(operationId: string): string {
     return `${TRACE_PREFIX}/_partial/${operationId}${SNAPSHOT_SUFFIX}`;
-  }
-
-  private legacyPartialKey(operationId: string): string {
-    return `${TRACE_PREFIX}/_partial/${operationId}${LEGACY_SUFFIX}`;
   }
 
   private async encodeSnapshot(value: unknown): Promise<Buffer> {
@@ -110,36 +121,67 @@ export class S3SnapshotStore implements ISnapshotStore {
     return [];
   }
 
+  /**
+   * Only the zstd key is read. The uncompressed `.json` fallback bridged
+   * partials across the May 2026 zstd rollout (#14807); every run's first
+   * step, which finds no partial yet, paid a second miss for it.
+   */
   async loadPartial(operationId: string): Promise<Partial<ExecutionSnapshot> | null> {
-    // Current format: .json.zst (zstd-compressed)
     try {
       const bytes = await this.s3.getFileByteArray(this.partialKey(operationId));
       return await this.decodeSnapshot<Partial<ExecutionSnapshot>>(bytes);
-    } catch {
-      // fall through to legacy
-    }
-    // Legacy format: uncompressed .json. Kept to bridge in-flight partials across the
-    // deploy window — partials are deleted on finalization so this branch dies off
-    // naturally once the longest-running operation completes.
-    try {
-      const content = await this.s3.getFileContent(this.legacyPartialKey(operationId));
-      return JSON.parse(content) as Partial<ExecutionSnapshot>;
     } catch {
       return null;
     }
   }
 
-  async savePartial(operationId: string, partial: Partial<ExecutionSnapshot>): Promise<void> {
-    const compressed = await this.encodeSnapshot(partial);
-    await this.s3.uploadBuffer(this.partialKey(operationId), compressed, ZSTD_CONTENT_TYPE);
+  /**
+   * {@link loadPartial} for callers that must tell "no partial yet" from "could
+   * not read it" (the heterogeneous trace recorder keeps events only the partial
+   * holds). Only a missing object is `null`; a transient read error or an
+   * undecodable body rejects. `loadPartial` keeps its lenient behaviour for the
+   * agent-runtime tracing, which treats both as an empty partial.
+   */
+  async loadPartialStrict(operationId: string): Promise<Partial<ExecutionSnapshot> | null> {
+    let bytes: Uint8Array;
+    try {
+      bytes = await this.s3.getFileByteArray(this.partialKey(operationId));
+    } catch (error) {
+      if (isNotFound(error)) return null;
+      throw error;
+    }
+    return this.decodeSnapshot<Partial<ExecutionSnapshot>>(bytes);
+  }
+
+  async savePartial(
+    operationId: string,
+    partial: Partial<ExecutionSnapshot>,
+    options?: PartialSaveOptions,
+  ): Promise<PartialSaveResult> {
+    // Compression runs on the libuv pool; only serialization blocks the loop,
+    // and a caller that already holds the JSON skips it.
+    const compressed = options?.encoded
+      ? await compressZstd(options.encoded)
+      : await this.encodeSnapshot(partial);
+    try {
+      const result = await this.s3.uploadBuffer(
+        this.partialKey(operationId),
+        compressed,
+        ZSTD_CONTENT_TYPE,
+        undefined,
+        { abortSignal: options?.signal, ifMatch: options?.expected },
+      );
+      return { token: result?.ETag };
+    } catch (error) {
+      // A refused conditional write is an answer, not a failure: the caller's
+      // cached copy is behind and it has to re-read before writing again.
+      if (options?.expected && isPreconditionFailed(error)) return { conflict: true };
+      throw error;
+    }
   }
 
   async removePartial(operationId: string): Promise<void> {
-    // Clean up both the current key and any legacy uncompressed sibling that may
-    // exist if the operation was started before the zstd rollout.
-    await Promise.allSettled([
-      this.s3.deleteFile(this.partialKey(operationId)),
-      this.s3.deleteFile(this.legacyPartialKey(operationId)),
-    ]);
+    // Cleanup only: a partial left behind never blocks the finalized trace.
+    await this.s3.deleteFile(this.partialKey(operationId)).catch(() => {});
   }
 }

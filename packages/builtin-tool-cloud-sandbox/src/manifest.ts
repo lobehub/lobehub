@@ -1,9 +1,22 @@
 import type { BuiltinToolManifest } from '@lobechat/types';
 
+import { CLOUD_SANDBOX_DELETE_AUDIT } from './interventionAudit';
 import { systemPrompt } from './systemRole';
 import { CloudSandboxApiName } from './types';
 
 export const CloudSandboxIdentifier = 'lobe-cloud-sandbox';
+
+/**
+ * Same wording as `lobe-local-system`'s `READ_FILE_DESCRIPTION`. The sandbox
+ * service (`readSandboxImageFile`) handles an image path before the provider's
+ * UTF-8 reader sees it: it uploads the bytes and returns the visual result the
+ * desktop returns. A description that only promised a string made models
+ * convert images to ASCII or base64 in the shell, and then misread them.
+ * The sandbox reader does not parse PDF or DOCX, so the text part of the
+ * description is narrower than the desktop one.
+ */
+export const CLOUD_SANDBOX_READ_FILE_DESCRIPTION =
+  'Read text files in the sandbox (source code, txt/md/json/csv/yaml/xml/logs, SVG source, etc.) or image files (PNG/JPEG/GIF/WebP: .png/.jpg/.jpeg/.gif/.webp). For an image path, call readFile directly: the image is uploaded and returned as a visual tool result you can see. Never use shell commands or code to convert images to ASCII art, base64/data URI text or pixel dumps, and never copy encoded image data between tools. Images over 10 MB are refused with "Image file is too large to preview"; save a downscaled copy (e.g. with Pillow) and read that instead. If the result says the image upload is unavailable, tell the user you cannot view it instead of converting it to text. Other binary files (PDF/DOCX/XLSX/archives) are not parsed: extract their text with runCommand or executeCode using the pre-installed tools (pdftotext, pandoc, python-docx, openpyxl).';
 
 export const CloudSandboxManifest: BuiltinToolManifest = {
   api: [
@@ -49,8 +62,7 @@ export const CloudSandboxManifest: BuiltinToolManifest = {
       },
     },
     {
-      description:
-        'Read the content of a specific file. Input should be the file path. Output is the file content as a string.',
+      description: CLOUD_SANDBOX_READ_FILE_DESCRIPTION,
       name: CloudSandboxApiName.readFile,
       parameters: {
         properties: {
@@ -154,6 +166,9 @@ export const CloudSandboxManifest: BuiltinToolManifest = {
         required: ['path', 'content'],
         type: 'object',
       },
+      // Queues with editFile on the same path: parallel read-modify-writes of
+      // one file would otherwise drop all but the last edit.
+      serializeBy: 'path',
     },
     {
       description:
@@ -182,6 +197,7 @@ export const CloudSandboxManifest: BuiltinToolManifest = {
         required: ['path', 'search', 'replace'],
         type: 'object',
       },
+      serializeBy: 'path',
     },
     {
       defaultTimeoutMs: 120_000,
@@ -304,11 +320,51 @@ export const CloudSandboxManifest: BuiltinToolManifest = {
         type: 'object',
       },
     },
+    {
+      description:
+        'Analyze what takes up space on the persistent drive: totals by category (dependencies, caches and build output, archives, media, git, environment snapshots, other), the largest items of each with their absolute paths and whether they are regenerable, and the largest files and folders. Works when the drive is over its quota. A large drive may need several calls: when the result says it is not done, call again to continue.',
+      name: CloudSandboxApiName.analyzeStorage,
+      parameters: {
+        properties: {
+          top: {
+            description: 'How many of the largest items to list per category (default 20, max 50).',
+            type: 'number',
+          },
+        },
+        type: 'object',
+      },
+    },
+    {
+      description:
+        'Permanently delete files or folders on the persistent drive, to free space. Works when the drive is over its quota, when shell commands are refused. Deleted files cannot be recovered. Set regenerableOnly to true when every path is a dependency directory, a cache or build output (the "regenerable" items from analyzeStorage): such a call runs without asking the user, and is refused as a whole if any path is not regenerable. Any other deletion always asks the user to confirm first, even in auto-run mode, so tell the user what you are deleting and why.',
+      humanIntervention: {
+        dynamic: { default: 'never', policy: 'always', type: CLOUD_SANDBOX_DELETE_AUDIT },
+      },
+      name: CloudSandboxApiName.deleteFiles,
+      parameters: {
+        properties: {
+          paths: {
+            description:
+              'Absolute paths, or paths relative to the working directory, of the files or folders to delete (at most 100).',
+            items: { type: 'string' },
+            type: 'array',
+          },
+          regenerableOnly: {
+            description:
+              'True only when every path is a dependency directory, cache or build output. Lets the deletion run without the user confirming.',
+            type: 'boolean',
+          },
+        },
+        required: ['paths'],
+        type: 'object',
+      },
+    },
   ],
   identifier: CloudSandboxIdentifier,
   meta: {
     avatar: '💻',
-    description: 'Execute code, run commands, and manage files in a secure cloud environment',
+    description:
+      'Run code for computation or validation, process files, and create downloadable files (HTML/SVG file export requires an explicit download request). For self-contained web pages, games, or SVG previews, use the artifacts skill when available; do not activate this tool to generate their code or add unrequested file preparation or validation. Answer code snippets and explanations directly without activation.',
     readme:
       'Execute Python, JavaScript, and TypeScript code in an isolated cloud environment. Run shell commands, manage files, search content with regex, and export results securely.',
     title: 'Cloud Sandbox',

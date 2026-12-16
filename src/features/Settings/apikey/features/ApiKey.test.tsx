@@ -10,6 +10,7 @@ import ApiKey from './ApiKey';
 import ScopeSelector from './ApiKeyModal/ScopeSelector';
 
 const hoisted = vi.hoisted(() => ({
+  confirmModal: vi.fn((opts: { onOk?: () => void }) => opts.onOk?.()),
   createApiKeyModal: vi.fn(),
   state: {
     activeWorkspaceId: null as string | null,
@@ -18,6 +19,7 @@ const hoisted = vi.hoisted(() => ({
     isWorkspaceAdmin: true,
     manageSettingsAllowed: true,
     reason: '',
+    usageHref: undefined as string | undefined,
   },
   trpc: {
     createApiKey: vi.fn(),
@@ -28,8 +30,26 @@ const hoisted = vi.hoisted(() => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
 
-vi.mock('@lobehub/ui/base-ui', async (importOriginal) => ({
+vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
+  // Menu items surface as plain buttons so row actions are reachable in jsdom.
+  DropdownMenu: ({
+    children,
+    items,
+  }: {
+    children?: React.ReactNode;
+    items: { disabled?: boolean; key: string; label: string; onClick?: () => void }[];
+  }) => (
+    <span>
+      {children}
+      {items.map((item) => (
+        <button disabled={item.disabled} key={item.key} type="button" onClick={item.onClick}>
+          {item.label}
+        </button>
+      ))}
+    </span>
+  ),
+  confirmModal: hoisted.confirmModal,
   toast: hoisted.toast,
 }));
 
@@ -109,6 +129,7 @@ const renderPage = () => {
             canCreate: hoisted.state.canCreateWorkspaceKey,
             isAdmin: hoisted.state.isWorkspaceAdmin,
             memberCreation: hoisted.state.canCreateWorkspaceKey ? 'all_members' : 'admins_only',
+            usageHref: hoisted.state.usageHref,
           }}
         >
           <ApiKey />
@@ -126,6 +147,7 @@ beforeEach(() => {
   hoisted.state.isWorkspaceAdmin = true;
   hoisted.state.manageSettingsAllowed = true;
   hoisted.state.reason = '';
+  hoisted.state.usageHref = undefined;
   hoisted.trpc.getApiKeys.mockResolvedValue([makeItem()]);
   hoisted.trpc.createApiKey.mockResolvedValue({});
   hoisted.trpc.updateApiKey.mockResolvedValue({});
@@ -138,7 +160,7 @@ const openDetail = async (name: string) => {
 };
 
 describe('ApiKey', () => {
-  it('offers MCP read/write and read-only usage scopes when access is restricted', () => {
+  it('offers MCP read/write, direct tool invocation and read-only usage scopes when access is restricted', () => {
     const onSelectedChange = vi.fn();
     render(
       <ScopeSelector
@@ -151,11 +173,60 @@ describe('ApiKey', () => {
 
     const mcpGroup = screen.getByText('apikey.scopes.groups.mcp').parentElement!;
     const usageGroup = screen.getByText('apikey.scopes.groups.usage').parentElement!;
-    expect(within(mcpGroup).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(mcpGroup).getAllByRole('checkbox')).toHaveLength(3);
     expect(within(usageGroup).getAllByRole('checkbox')).toHaveLength(1);
 
     fireEvent.click(within(mcpGroup).getByRole('checkbox', { name: 'apikey.scopes.write' }));
     expect(onSelectedChange).toHaveBeenCalledWith(['mcp:write', 'mcp:read']);
+
+    fireEvent.click(within(mcpGroup).getByRole('checkbox', { name: 'apikey.scopes.toolInvoke' }));
+    expect(onSelectedChange).toHaveBeenLastCalledWith(['tool:invoke']);
+  });
+
+  it('offers the account-credential scope with the agent scopes it relies on, without inventing a read twin', () => {
+    const onSelectedChange = vi.fn();
+    render(
+      <ScopeSelector
+        fullAccess={false}
+        selected={[]}
+        onFullAccessChange={vi.fn()}
+        onSelectedChange={onSelectedChange}
+      />,
+    );
+
+    const agentGroup = screen.getByText('apikey.scopes.groups.agent').parentElement!;
+    // read + write + the separate high-risk credential and transfer tiers
+    expect(within(agentGroup).getAllByRole('checkbox')).toHaveLength(4);
+
+    fireEvent.click(
+      within(agentGroup).getByRole('checkbox', { name: 'apikey.scopes.agentCredential' }),
+    );
+
+    // A credential write is still an agent write, so ticking it brings
+    // `agent:write` (and its read) along — but it must NOT derive the
+    // non-existent `agent:credential:read`, which the API would reject.
+    const [selected] = onSelectedChange.mock.calls.at(-1)!;
+    expect([...selected].sort()).toEqual(['agent:credential:write', 'agent:read', 'agent:write']);
+  });
+
+  it('offers the agent-transfer scope as its own tier that brings agent write along', () => {
+    const onSelectedChange = vi.fn();
+    render(
+      <ScopeSelector
+        fullAccess={false}
+        selected={[]}
+        onFullAccessChange={vi.fn()}
+        onSelectedChange={onSelectedChange}
+      />,
+    );
+
+    const agentGroup = screen.getByText('apikey.scopes.groups.agent').parentElement!;
+    fireEvent.click(
+      within(agentGroup).getByRole('checkbox', { name: 'apikey.scopes.agentTransfer' }),
+    );
+
+    const [selected] = onSelectedChange.mock.calls.at(-1)!;
+    expect([...selected].sort()).toEqual(['agent:read', 'agent:transfer', 'agent:write']);
   });
 
   it('shows loading, then empty state when the first fetch returns no keys', async () => {
@@ -249,22 +320,6 @@ describe('ApiKey', () => {
     await waitFor(() => expect(hoisted.trpc.getApiKeys).toHaveBeenCalledTimes(2));
   });
 
-  it('deletes a key from the detail drawer after Popconfirm confirmation', async () => {
-    renderPage();
-    await screen.findByText('My Key');
-
-    const dialog = await openDetail('My Key');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'apikey.list.actions.delete' }));
-
-    await screen.findByText('apikey.list.actions.deleteConfirm.title');
-    fireEvent.click(
-      screen.getByRole('button', { name: 'apikey.list.actions.deleteConfirm.actions.ok' }),
-    );
-
-    await waitFor(() => expect(hoisted.trpc.deleteApiKey).toHaveBeenCalledWith({ id: 'key-1' }));
-    await waitFor(() => expect(hoisted.trpc.getApiKeys).toHaveBeenCalledTimes(2));
-  });
-
   it('shows the permission toast on forbidden errors without refreshing', async () => {
     hoisted.trpc.updateApiKey.mockRejectedValue({ data: { code: 'FORBIDDEN' } });
     renderPage();
@@ -303,6 +358,10 @@ describe('ApiKey', () => {
 
     expect(screen.getByRole('button', { name: 'apikey.list.actions.create' })).toBeDisabled();
 
+    // the row menu's destructive action is gated too
+    const row = screen.getByText('My Key').closest('tr')!;
+    expect(within(row).getByRole('button', { name: 'apikey.list.actions.delete' })).toBeDisabled();
+
     // the drawer carries the whole management surface, so it must be gated
     const dialog = await openDetail('My Key');
     expect(within(dialog).getByRole('button', { name: 'edit-text' })).toBeDisabled();
@@ -324,6 +383,10 @@ describe('ApiKey', () => {
 
     const otherRow = screen.getByText('Other Key').closest('tr')!;
     expect(within(otherRow).getByText(`sk-lh-${'*'.repeat(12)}`)).toBeInTheDocument();
+    // central revocation is one row-menu click away for an admin
+    expect(
+      within(otherRow).getByRole('button', { name: 'apikey.list.actions.delete' }),
+    ).toBeEnabled();
 
     // an admin can centrally revoke another member's key, but only its creator
     // can rename, disable, or edit the grants.
@@ -372,6 +435,21 @@ describe('ApiKey', () => {
     expect(createButton).toHaveAttribute('title', 'apikey.list.actions.creationRestricted');
   });
 
+  it('links to usage from the list header only when the deployment provides one', async () => {
+    const { unmount } = renderPage();
+    await screen.findByText('My Key');
+    expect(screen.queryByText('workspace.apiKey.viewUsageInConsole')).not.toBeInTheDocument();
+    unmount();
+
+    hoisted.state.usageHref = 'https://console.example.com/api-keys';
+    renderPage();
+    await screen.findByText('My Key');
+    expect(screen.getByText('workspace.apiKey.viewUsageInConsole').closest('a')).toHaveAttribute(
+      'href',
+      'https://console.example.com/api-keys',
+    );
+  });
+
   it('shows the unavailable copy with tooltip when key decryption failed', async () => {
     hoisted.trpc.getApiKeys.mockResolvedValue([makeItem({ keyDecryptionFailed: true })]);
     renderPage();
@@ -409,15 +487,43 @@ describe('ApiKey', () => {
     expect(screen.queryByRole('columnheader', { name: 'apikey.list.columns.creator' })).toBeNull();
   });
 
-  it('keeps scopes out of the list — they live in the detail drawer', async () => {
-    hoisted.trpc.getApiKeys.mockResolvedValue([makeItem({ scopes: ['agent:read'] })]);
+  it('summarises scopes as a compact tag — the full grant list stays in the drawer', async () => {
+    hoisted.trpc.getApiKeys.mockResolvedValue([
+      makeItem({ scopes: ['agent:read', 'mcp:read'] }),
+      makeItem({ id: 'key-2', name: 'Full Key' }),
+    ]);
     renderPage();
     await screen.findByText('My Key');
 
-    expect(screen.queryByRole('columnheader', { name: 'apikey.list.columns.scopes' })).toBeNull();
-    expect(screen.getByText('My Key').closest('tr')!.textContent).not.toContain(
-      'apikey.scopes.groups.agent',
-    );
+    const scopedRow = screen.getByText('My Key').closest('tr')!;
+    expect(within(scopedRow).getByText('apikey.scopes.count')).toBeInTheDocument();
+    expect(scopedRow.textContent).not.toContain('apikey.scopes.groups.agent');
+
+    // scopes absent = legacy full access, same badge as an explicit `['*']`
+    const fullRow = screen.getByText('Full Key').closest('tr')!;
+    expect(within(fullRow).getByText('apikey.scopes.fullAccess')).toBeInTheDocument();
+  });
+
+  it('deletes a key from the row menu after confirmation', async () => {
+    renderPage();
+    await screen.findByText('My Key');
+
+    const row = screen.getByText('My Key').closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'apikey.list.actions.delete' }));
+
+    expect(hoisted.confirmModal).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(hoisted.trpc.deleteApiKey).toHaveBeenCalledWith({ id: 'key-1' }));
+    await waitFor(() => expect(hoisted.trpc.getApiKeys).toHaveBeenCalledTimes(2));
+  });
+
+  it('opens the detail drawer from the row menu', async () => {
+    renderPage();
+    await screen.findByText('My Key');
+
+    const row = screen.getByText('My Key').closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'apikey.list.actions.viewDetails' }));
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   it('opens the detail drawer on row click listing only the granted scopes', async () => {
@@ -465,14 +571,16 @@ describe('ApiKey', () => {
 
     const dialog = await openDetail('My Key');
     fireEvent.click(within(dialog).getByRole('button', { name: 'apikey.detail.permissions.edit' }));
-    const toggleScope = (groupKey: string) => {
+    const toggleScope = async (groupKey: string) => {
       const group = within(dialog).getByText(`apikey.scopes.groups.${groupKey}`).parentElement!;
       const checkbox = within(group).getByRole('checkbox', { name: 'apikey.scopes.read' });
-      fireEvent.keyDown(checkbox, { key: ' ' });
-      fireEvent.keyUp(checkbox, { key: ' ' });
+      // base-ui >= 1.8 ignores synthetic Space keyDown/keyUp and a bare click
+      // on the `role=checkbox` span inside a dialog; clicking the wrapping
+      // <label> is what toggles it, and is what a real pointer hits anyway.
+      fireEvent.click(checkbox.closest('label')!);
     };
-    toggleScope('agent');
-    toggleScope('chat');
+    await toggleScope('agent');
+    await toggleScope('chat');
     fireEvent.click(within(dialog).getByRole('button', { name: 'apikey.detail.permissions.save' }));
 
     await waitFor(() =>
@@ -505,19 +613,19 @@ describe('ApiKey', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('deletes from the drawer and closes it', async () => {
+  it('deletes from the drawer, refreshes the list and closes it', async () => {
     renderPage();
     await screen.findByText('My Key');
 
     const dialog = await openDetail('My Key');
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'apikey.list.actions.delete' }));
-    await screen.findByText('apikey.list.actions.deleteConfirm.title');
-    fireEvent.click(
-      screen.getByRole('button', { name: 'apikey.list.actions.deleteConfirm.actions.ok' }),
+    expect(hoisted.confirmModal).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'apikey.list.actions.deleteConfirm.title' }),
     );
 
     await waitFor(() => expect(hoisted.trpc.deleteApiKey).toHaveBeenCalledWith({ id: 'key-1' }));
+    await waitFor(() => expect(hoisted.trpc.getApiKeys).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

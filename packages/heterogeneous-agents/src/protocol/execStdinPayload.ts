@@ -1,3 +1,10 @@
+import type {
+  CodexCollaborationMode,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
+  HeteroPermissionMode,
+} from '@lobechat/types';
+
 import { buildHeterogeneousPrompt } from './promptEngine';
 
 /**
@@ -27,24 +34,93 @@ export interface HeteroExecImageRef {
  * compatible `{ content, resumeFallback }` envelope: old CLIs unwrap `content`
  * and run the primary prompt, while new CLIs reserve `resumeFallback` for a
  * retry after native resume fails.
+ *
+ * `isNewSession` is the caller's own `!resumeSessionId`. The fallback prompt is
+ * always a new session by definition — it exists precisely because native
+ * resume failed and the CLI is starting the agent from scratch — so it carries
+ * session-scoped context regardless of what the primary attempt got.
+ *
+ * `permissionMode` (Claude Code) rides the same
+ * envelope for the same reason: an `lh` that predates it unwraps `content` and
+ * keeps allowing everything, rather than failing on an unknown flag. The
+ * Codex Plan switch (`collaborationMode`) rides it for the same reason, and
+ * so does `systemPrompt`, which an older `lh` drops: the agent then runs on
+ * its own system prompt alone, as before. `denyToolPermissions` rides it too;
+ * an older `lh` drops it and keeps raising permission cards. `runtimePrompt`
+ * leaves the `lh` guide out of the prompt here and tells `lh` to load no guide
+ * skill either; an older `lh` drops it and still loads the Claude Code skill.
  */
 export const buildHeteroExecStdinPayload = (params: {
+  builtinTools?: HeteroBuiltinTools;
+  callerTools?: HeteroCallerTool[];
+  collaborationMode?: CodexCollaborationMode;
+  /** Claude Code: deny tool permission requests instead of raising cards. */
+  denyToolPermissions?: boolean;
   imageList?: HeteroExecImageRef[];
+  isNewSession?: boolean;
+  permissionMode?: HeteroPermissionMode;
   prompt: string;
   resumeFallbackSystemContext?: string;
+  runtimePrompt?: 'none';
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (`SpawnAgentOptions.systemPrompt`),
+   * unlike `systemContext`, which opens the user's turn.
+   */
+  systemPrompt?: string;
 }): string => {
-  const { imageList = [], prompt, resumeFallbackSystemContext, systemContext } = params;
-  const blocks = buildHeterogeneousPrompt({ imageList, prompt, systemContext });
+  const {
+    builtinTools,
+    callerTools,
+    collaborationMode,
+    denyToolPermissions,
+    imageList = [],
+    isNewSession,
+    permissionMode,
+    prompt,
+    resumeFallbackSystemContext,
+    runtimePrompt,
+    systemContext,
+    systemPrompt,
+  } = params;
+  const lobeHubCli = builtinTools !== 'none' && runtimePrompt !== 'none';
+  const blocks = buildHeterogeneousPrompt({
+    imageList,
+    isNewSession,
+    lobeHubCli,
+    prompt,
+    systemContext,
+  });
 
-  if (resumeFallbackSystemContext !== undefined) {
+  if (
+    resumeFallbackSystemContext !== undefined ||
+    permissionMode ||
+    collaborationMode ||
+    systemPrompt ||
+    denyToolPermissions ||
+    builtinTools ||
+    runtimePrompt ||
+    callerTools?.length
+  ) {
     return JSON.stringify({
+      ...(builtinTools && { builtinTools }),
+      ...(callerTools?.length && { callerTools }),
+      ...(collaborationMode && { collaborationMode }),
       content: blocks,
-      resumeFallback: buildHeterogeneousPrompt({
-        imageList,
-        prompt,
-        systemContext: resumeFallbackSystemContext,
-      }),
+      ...(denyToolPermissions && { denyToolPermissions: true }),
+      ...(permissionMode && { permissionMode }),
+      resumeFallback:
+        resumeFallbackSystemContext === undefined
+          ? undefined
+          : buildHeterogeneousPrompt({
+              imageList,
+              isNewSession: true,
+              lobeHubCli,
+              prompt,
+              systemContext: resumeFallbackSystemContext,
+            }),
+      ...(runtimePrompt && { runtimePrompt }),
+      ...(systemPrompt && { systemPrompt }),
     });
   }
 

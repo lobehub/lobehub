@@ -1,13 +1,16 @@
+import { getLastMessageIdFromCompressedDisplay } from '../indexing';
+import { isMessageGroupNode, toMessageRowId } from '../messageRowId';
 import { parse } from '../parse';
 import type { Message, MessageGroupMetadata } from '../types';
+import { toTime } from '../utils/timestamp';
 import type { RepairOp, TopicDiagnosis, TopicIssue } from './types';
 
 /**
  * Every message id referenced anywhere in the rendered payload.
  *
  * The renderer does not emit one flat entry per message: tool results live in
- * `children[].tools[].result_msg_id`, signal turns in `signalCallbacks[]`, post-task
- * summaries in `taskCompletions[]`, and so on. Rather than mirror each nesting site
+ * `children[].tools[].result_msg_id`, signal turns in `signalCallbacks[]`, and so on.
+ * Rather than mirror each nesting site
  * (and silently start over-reporting whenever a new one is added), walk the payload
  * generically and collect anything that could be a message id. Ids that are not
  * messages (tool_call ids) fall out when the set is intersected with the topic.
@@ -68,13 +71,27 @@ const isEmptyShell = (message: Message): boolean =>
   !message.usage &&
   !(message.metadata as { usage?: unknown } | null | undefined)?.usage;
 
-/** Mirrors the write-side anchor rule: tool messages and toolless signal turns are never a spine tail. */
+/**
+ * Mirrors the write-side anchor rule: tool messages and toolless signal turns are never a spine
+ * tail. A group node anchors only through the real row it stands for — its own id is a
+ * `message_groups` id that `messages.parent_id` cannot hold.
+ */
 const canAnchor = (message: Message): boolean =>
-  message.role !== 'tool' && !getSignal(message) && !isEmptyShell(message);
+  message.role !== 'tool' &&
+  !getSignal(message) &&
+  !isEmptyShell(message) &&
+  !!toMessageRowId(message);
+
+/** The op that hangs `messageId` under `anchor`, written against the row the anchor stands for. */
+const reparentOnto = (messageId: string, anchor: Message): RepairOp => ({
+  messageId,
+  parentId: toMessageRowId(anchor)!,
+  type: 'reparent',
+});
 
 const timeSpan = (messages: Message[]): [number, number] => [
-  Math.min(...messages.map((m) => m.createdAt)),
-  Math.max(...messages.map((m) => m.createdAt)),
+  Math.min(...messages.map((m) => toTime(m.createdAt))),
+  Math.max(...messages.map((m) => toTime(m.createdAt))),
 ];
 
 const overlaps = (a: [number, number], b: [number, number]): boolean =>
@@ -96,15 +113,32 @@ export const diagnoseTopic = (
   const mainFlow = messages.filter((m) => !m.threadId);
   if (mainFlow.length === 0) return { hiddenCount: 0, issues: [], patch: [] };
 
-  const sorted = [...mainFlow].sort((a, b) => a.createdAt - b.createdAt);
+  const sorted = [...mainFlow].sort((a, b) => toTime(a.createdAt) - toTime(b.createdAt));
   const byId = new Map(sorted.map((m) => [m.id, m]));
+
+  // A compressed group hides its members, so the turn written after compression points at a
+  // row that is not in the list. The reader redirects it onto the group node; the tree here
+  // must do the same, or every post-compression section looks like a detached root and the
+  // repair rewrites a conversation that renders fine.
+  const groupOfLastMember = new Map<string, string>();
+  for (const message of sorted) {
+    if (message.role !== 'compressedGroup') continue;
+    const lastMemberId = getLastMessageIdFromCompressedDisplay(message);
+    if (lastMemberId && lastMemberId !== message.id)
+      groupOfLastMember.set(lastMemberId, message.id);
+  }
+  const parentOf = (message: Message): string | undefined => {
+    if (!message.parentId) return undefined;
+    return groupOfLastMember.get(message.parentId) ?? message.parentId;
+  };
 
   const childrenOf = new Map<string, Message[]>();
   for (const message of sorted) {
-    if (!message.parentId || !byId.has(message.parentId)) continue;
-    const siblings = childrenOf.get(message.parentId) ?? [];
+    const parentId = parentOf(message);
+    if (!parentId || !byId.has(parentId)) continue;
+    const siblings = childrenOf.get(parentId) ?? [];
     siblings.push(message);
-    childrenOf.set(message.parentId, siblings);
+    childrenOf.set(parentId, siblings);
   }
 
   const subtreeOf = (rootId: string): Message[] => {
@@ -157,7 +191,10 @@ export const diagnoseTopic = (
   //    message is stranded". It is disjoint from the fork/branch rules by construction: those
   //    walk `childrenOf`, which only links messages to a parent that exists, so a root is
   //    never one of their branches.
-  const roots = sorted.filter((m) => !m.parentId || !byId.has(m.parentId));
+  const roots = sorted.filter((m) => {
+    const parentId = parentOf(m);
+    return !parentId || !byId.has(parentId);
+  });
   if (roots.length > 1) {
     // The earliest root is the conversation's real start and stays put; the rest are splits.
     const [, ...strandedRoots] = roots;
@@ -174,8 +211,11 @@ export const diagnoseTopic = (
       // a message inside this very section can't anchor it.
       const sectionIds = new Set(section.map((m) => m.id));
       const anchor = sorted
-        .filter((m) => canAnchor(m) && m.createdAt < root.createdAt && !sectionIds.has(m.id))
-        .sort((a, b) => b.createdAt - a.createdAt)[0];
+        .filter(
+          (m) =>
+            canAnchor(m) && toTime(m.createdAt) < toTime(root.createdAt) && !sectionIds.has(m.id),
+        )
+        .sort((a, b) => toTime(b.createdAt) - toTime(a.createdAt))[0];
       if (!anchor) continue;
 
       report(
@@ -186,7 +226,7 @@ export const diagnoseTopic = (
           reattachedMessageIds: section.map((m) => m.id),
           repairable: true,
         },
-        { messageId: root.id, parentId: anchor.id, type: 'reparent' },
+        reparentOnto(root.id, anchor),
       );
     }
   }
@@ -216,7 +256,7 @@ export const diagnoseTopic = (
         const runIds = new Set(runSubtree.map((m) => m.id));
         const anchor = [...runSubtree]
           .filter((m) => canAnchor(m))
-          .sort((a, b) => b.createdAt - a.createdAt)[0];
+          .sort((a, b) => toTime(b.createdAt) - toTime(a.createdAt))[0];
 
         // The shape is wrong, but if the reader still gets everything on screen there is
         // nothing to fix and no reason to rewrite the user's history.
@@ -230,9 +270,7 @@ export const diagnoseTopic = (
             messageId: parentId,
             repairable: !!anchor && !runIds.has(userTurn.id),
           },
-          anchor && !runIds.has(userTurn.id)
-            ? { messageId: userTurn.id, parentId: anchor.id, type: 'reparent' }
-            : undefined,
+          anchor && !runIds.has(userTurn.id) ? reparentOnto(userTurn.id, anchor) : undefined,
         );
       }
     }
@@ -256,7 +294,8 @@ export const diagnoseTopic = (
 
     const ownIds = new Set(ownSubtree.map((m) => m.id));
     const candidates = sorted.filter(
-      (m) => m.role === 'tool' && m.createdAt < message.createdAt && !ownIds.has(m.id),
+      (m) =>
+        m.role === 'tool' && toTime(m.createdAt) < toTime(message.createdAt) && !ownIds.has(m.id),
     );
     // The signal names the tool call it is reacting to; fall back to the most recent tool
     // result only when that call cannot be found.
@@ -271,7 +310,7 @@ export const diagnoseTopic = (
         messageId: message.id,
         repairable: !!anchor,
       },
-      anchor ? { messageId: message.id, parentId: anchor.id, type: 'reparent' } : undefined,
+      anchor ? reparentOnto(message.id, anchor) : undefined,
     );
   }
 
@@ -287,7 +326,8 @@ export const diagnoseTopic = (
   for (const [parentId, allChildren] of childrenOf) {
     const parent = byId.get(parentId);
     const branches = allChildren.filter((m) => m.role !== 'tool');
-    if (!parent || branches.length < 2) continue;
+    // A group node has no `messages` row to carry a branch index.
+    if (!parent || isMessageGroupNode(parent) || branches.length < 2) continue;
 
     const index = (parent.metadata as { activeBranchIndex?: number } | null | undefined)
       ?.activeBranchIndex;

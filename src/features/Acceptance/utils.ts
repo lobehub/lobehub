@@ -1,4 +1,9 @@
-import { normalizeVerifySurface, type VerifySurface } from '@lobechat/const/verify';
+import {
+  HOLISTIC_CHECK_TITLE,
+  isCheckWaivedByDispute,
+  normalizeVerifySurface,
+  type VerifySurface,
+} from '@lobechat/const/verify';
 import type { VerifyCheckItem, VerifyCodingScope } from '@lobechat/types';
 
 import type { VerifyStatus } from '@/database/models/agentOperation';
@@ -15,6 +20,14 @@ export type DockPhase =
   | 'errored'
   | 'repairing'
   | 'passed';
+
+/**
+ * The holistic fallback check is persisted with a fixed English title
+ * ({@link HOLISTIC_CHECK_TITLE}) — swap in the localized copy at display time.
+ * Author-provided titles are shown verbatim.
+ */
+export const checkDisplayTitle = (title: string, holisticLabel: string): string =>
+  title === HOLISTIC_CHECK_TITLE ? holisticLabel : title;
 
 /** Map the persisted rollup status to the dock's phase state machine. */
 export const phaseFromStatus = (status: VerifyStatus | null | undefined): DockPhase => {
@@ -180,11 +193,15 @@ export interface CheckCounts {
   total: number;
 }
 
-export const countResults = (results: VerifyCheckResultItem[] = []): CheckCounts => ({
-  failed: results.filter((r) => r.status === 'failed' || r.verdict === 'failed').length,
-  passed: results.filter((r) => r.status === 'passed' || r.verdict === 'passed').length,
-  total: results.length,
-});
+export const countResults = (results: VerifyCheckResultItem[] = []): CheckCounts => {
+  // A waived check no longer counts, matching the server's status and report rollups.
+  const counted = results.filter((r) => !isCheckWaivedByDispute(r.metadata));
+  return {
+    failed: counted.filter((r) => r.status === 'failed' || r.verdict === 'failed').length,
+    passed: counted.filter((r) => r.status === 'passed' || r.verdict === 'passed').length,
+    total: counted.length,
+  };
+};
 
 /** The subset of theme color tokens the verify card tint reads. */
 export interface VerifyTintTheme {

@@ -7,6 +7,14 @@ vi.mock('@/features/Conversation/Markdown', () => ({
   default: ({ children }: any) => <div data-testid="markdown-message">{children}</div>,
 }));
 
+vi.mock('../../../hooks/useStartTopicConversation', () => ({
+  useStartTopicConversation: () => undefined,
+}));
+
+vi.mock('../../../store', () => ({
+  useConversationStore: (selector: any) => selector({ dbMessages: [] }),
+}));
+
 vi.mock('../useMarkdown', () => ({
   useMarkdown: () => ({}),
 }));
@@ -35,19 +43,83 @@ vi.mock('./AudioFileListViewer', () => ({
 }));
 
 describe('User MessageContent', () => {
+  it("renders a card button's message as its readable line, without the action block", () => {
+    render(
+      <MessageContent
+        createdAt={Date.now()}
+        id={'msg-card'}
+        role={'user'}
+        updatedAt={Date.now()}
+        content={
+          '「Innei」 · 写一段自我介绍\n<a2ui_action>{"action":{"context":{"tone":"formal"},"name":"followUp","surfaceId":"innei-profile","timestamp":"2026-12-03T07:46:31.269Z","userMessage":"写一段自我介绍"},"version":"1.0"}</a2ui_action>'
+        }
+      />,
+    );
+
+    expect(screen.getByTestId('markdown-message')).toHaveTextContent('写一段自我介绍');
+    expect(document.body.textContent).toContain('formal');
+    expect(document.body.textContent).not.toContain('a2ui_action');
+    expect(document.body.textContent).not.toContain('surfaceId');
+  });
+
+  it('keeps the referenced-message markup out of a bot-channel message body', () => {
+    render(
+      <MessageContent
+        createdAt={Date.now()}
+        id={'msg-ref'}
+        role={'user'}
+        updatedAt={Date.now()}
+        content={
+          '<speaker id="1" username="jianxu" nickname="JianXu" />\n<referenced_message sender="Bob">@Lobo 帮 @Shadow Arvin 查一下明天的天气</referenced_message>\n你怎么看'
+        }
+      />,
+    );
+
+    expect(screen.getByTestId('markdown-message')).toHaveTextContent('你怎么看');
+    expect(screen.queryByTestId('referenced-message')).toBeNull();
+    expect(document.body.textContent).not.toContain('<referenced_message');
+    expect(document.body.textContent).not.toContain('<speaker');
+  });
+
   it('should prefer rich text rendering when editorData exists', () => {
     render(
       <MessageContent
         content={'markdown-content'}
         createdAt={Date.now()}
-        editorData={{ root: { children: [], type: 'root', version: 1 } }}
         id={'msg-1'}
+        role={'user'}
+        updatedAt={Date.now()}
+        editorData={{
+          root: {
+            children: [{ children: [{ text: 'rich', type: 'text' }], type: 'paragraph' }],
+            type: 'root',
+            version: 1,
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId('rich-message')).toBeInTheDocument();
+    expect(screen.queryByTestId('markdown-message')).not.toBeInTheDocument();
+  });
+
+  /**
+   * Regression: an image-only message persists the composer's empty paragraph,
+   * which rendered a blank line above the images.
+   */
+  it('should not render a text body for an empty editor paragraph', () => {
+    render(
+      <MessageContent
+        content={''}
+        createdAt={Date.now()}
+        editorData={{ root: { children: [{ children: [], type: 'paragraph' }], type: 'root' } }}
+        id={'msg-image-only'}
         role={'user'}
         updatedAt={Date.now()}
       />,
     );
 
-    expect(screen.getByTestId('rich-message')).toBeInTheDocument();
+    expect(screen.queryByTestId('rich-message')).not.toBeInTheDocument();
     expect(screen.queryByTestId('markdown-message')).not.toBeInTheDocument();
   });
 

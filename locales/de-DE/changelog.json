@@ -10,5 +10,15 @@
   "readDetails": "Details lesen",
   "title": "Änderungsprotokoll",
   "versionDetails": "Versionsdetails",
-  "welcomeBack": "Willkommen zurück!"
+  "welcomeBack": "Willkommen zurück!",
+  "whatsNew.compactDensity.desc": "Listen, Menüs und Bereiche verwenden jetzt engere Abstände, sodass mehr auf den Bildschirm passt. Sie können jederzeit unter Einstellungen › Darstellung zurückwechseln.",
+  "whatsNew.compactDensity.setting": "Kompakte Oberfläche",
+  "whatsNew.compactDensity.settingHint": "Deaktivieren, um zu den großzügigeren Abständen zurückzukehren",
+  "whatsNew.compactDensity.title": "Standardmäßig eine kompaktere Oberfläche",
+  "whatsNew.done": "Verstanden",
+  "whatsNew.eyebrow": "Neuigkeiten",
+  "whatsNew.eyebrowStep": "Neuigkeiten · {{current}} / {{total}}",
+  "whatsNew.next": "Weiter",
+  "whatsNew.prev": "Zurück",
+  "whatsNew.skip": "Überspringen"
 }

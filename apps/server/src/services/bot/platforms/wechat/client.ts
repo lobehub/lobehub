@@ -6,6 +6,7 @@ import {
   MessageItemType,
   MessageState,
   MessageType,
+  resolveWechatWebhookToken,
   WechatApiClient,
 } from '@lobechat/chat-adapter-wechat';
 import type { Message } from 'chat';
@@ -18,6 +19,7 @@ import {
   updateBotRuntimeStatus,
 } from '@/server/services/gateway/runtimeStatus';
 
+import { warnAttachmentFailures } from '../attachmentDelivery';
 import {
   type BotPlatformRuntimeContext,
   type BotProviderConfig,
@@ -282,11 +284,14 @@ class WechatGatewayClient implements PlatformClient {
   private async forwardToWebhook(webhookUrl: string, msg: WechatRawMessage): Promise<void> {
     try {
       log('WechatBot appId=%s forwarding msg from %s', this.applicationId, msg.from_user_id);
-      const webhookToken = this.config.credentials.webhookToken?.trim();
+      const webhookToken = resolveWechatWebhookToken({
+        botToken: this.config.credentials.botToken,
+        webhookToken: this.config.credentials.webhookToken,
+      });
       const response = await fetch(webhookUrl, {
         body: JSON.stringify(msg),
         headers: {
-          ...(webhookToken ? { Authorization: `Bearer ${webhookToken}` } : {}),
+          'Authorization': `Bearer ${webhookToken}`,
           'Content-Type': 'application/json',
         },
         method: 'POST',
@@ -359,6 +364,7 @@ class WechatGatewayClient implements PlatformClient {
         baseUrl: this.config.credentials.baseUrl,
         botId: this.config.credentials.botId,
         botToken: this.config.credentials.botToken,
+        webhookToken: this.config.credentials.webhookToken,
         onBeforeSendMessage: async ({ count, toUserId }) => {
           await this.trackOutboundSends(toUserId, count);
         },
@@ -478,7 +484,10 @@ class WechatGatewayClient implements PlatformClient {
         await this.api.sendMessage(targetId, text, token);
       }
       if (attachments?.length) {
-        await sendWechatAttachments(this.api, targetId, attachments, token);
+        const sent = await sendWechatAttachments(this.api, targetId, attachments, token, {
+          applicationId: this.applicationId,
+        });
+        warnAttachmentFailures('bot-platform:wechat:reply', sent.failures);
       }
     };
 

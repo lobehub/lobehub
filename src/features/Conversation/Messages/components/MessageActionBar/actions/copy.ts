@@ -1,10 +1,10 @@
-import { copyToClipboard } from '@lobehub/ui';
-import { toast } from '@lobehub/ui/base-ui';
+import { copyToClipboard, toast } from '@lobehub/ui';
 import { Copy } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { cleanSpeakerTag } from '@/store/chat/utils/cleanSpeakerTag';
+import { cardActionCopyText } from '@/features/Conversation/Messages/User/cardAction';
+import { cleanBotPromptTags } from '@/store/chat/utils/parseReferencedMessage';
 import { unescapeMarkdown } from '@/store/chat/utils/unescapeMarkdown';
 
 import { defineAction } from '../defineAction';
@@ -17,7 +17,8 @@ export const copyAction = defineAction({
     return useMemo(() => {
       const raw =
         ctx.role === 'group' ? (ctx.contentBlock?.content ?? ctx.data.content) : ctx.data.content;
-      const content = ctx.role === 'user' ? unescapeMarkdown(cleanSpeakerTag(raw)) : raw;
+      const content =
+        ctx.role === 'user' ? unescapeMarkdown(cleanBotPromptTags(cardActionCopyText(raw))) : raw;
 
       return {
         handleClick: async () => {

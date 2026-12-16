@@ -1,57 +1,65 @@
-import { Flexbox, Icon, Markdown } from '@lobehub/ui';
-import { Button, Tag, Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Button, Flexbox, Icon, Markdown, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import { SquareArrowOutUpRight } from 'lucide-react';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ExperimentDetail } from '@/features/AgentGoals/Experiments/Detail';
+import { isExperiment } from '@/features/AgentGoals/Experiments/model';
+import GateDetail from '@/features/AgentGoals/ProcessControl/BatchGate/GateDetail';
+import PlanDetail from '@/features/AgentGoals/ProcessControl/BatchPlan/PlanDetail';
+import {
+  coordinatorGateReason,
+  coordinatorReasonCopies,
+  viewGateKind,
+} from '@/features/AgentGoals/ProcessControl/coordinatorCopy';
 import {
   buildGoalGraphView,
   type GoalNodeView,
 } from '@/features/AgentGoals/ProcessControl/goalGraphViewModel';
+import {
+  findBatchGate,
+  findBatchPlan,
+} from '@/features/AgentGoals/ProcessControl/Graph/batchModel';
 import { KindDot } from '@/features/AgentGoals/ProcessControl/shared';
+import {
+  useFrontierActions,
+  useGoalNodeSelect,
+} from '@/features/AgentGoals/ProcessControl/useGoalProcessActions';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { goalSelectors, useGoalStore } from '@/store/goal';
 
 /**
  * Drill-down for one Goal Graph node. Everything rendered here is derived from
- * the same `goal.graph` snapshot the page already holds — no extra fetch. A
+ * the `goal.graph` snapshot — shared by SWR key with whichever host opened it. A
  * Work node links onward to its Task detail (the deep half of the chain:
  * node → task → topic conversation).
  */
 
-const styles = createStaticStyles(({ css }) => ({
-  attempt: css`
-    padding-block: 6px;
-
-    & + & {
-      border-block-start: 1px dashed ${cssVar.colorBorderSecondary};
-    }
-  `,
-  label: css`
-    font-size: 12px;
-    font-weight: 600;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  linkRow: css`
-    cursor: pointer;
-    border-radius: ${cssVar.borderRadiusSM};
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-  mono: css`
-    font-family: ${cssVar.fontFamilyCode};
-    font-variant-numeric: tabular-nums;
-  `,
-}));
+const styles = stylex.create({
+  attempt: { paddingBlock: '6px' },
+  // Attempts after the first are divided from the one above.
+  attemptDivided: {
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'dashed',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  label: { fontSize: '12px', fontWeight: 600, color: cssVar.colorTextSecondary },
+  linkRow: {
+    cursor: 'pointer',
+    borderRadius: cssVar.borderRadiusSM,
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
+    backgroundImage: 'none',
+  },
+  mono: { fontFamily: cssVar.fontFamilyCode, fontVariantNumeric: 'tabular-nums' },
+});
 
 const Section = memo<{ children: ReactNode; title: string }>(({ children, title }) => (
   <Flexbox gap={6}>
-    <span className={styles.label}>{title}</span>
+    <span {...stylex.props(styles.label)}>{title}</span>
     {children}
   </Flexbox>
 ));
@@ -66,15 +74,20 @@ const AttemptLedger = memo<{ view: GoalNodeView }>(({ view }) => {
   return (
     <Section title={t('goalProcess.attempts.title')}>
       <Flexbox gap={0}>
-        {view.attempts.map((attempt) => (
+        {view.attempts.map((attempt, index) => (
           <Flexbox
             horizontal
             align={'baseline'}
-            className={styles.attempt}
+            className={stylex.props(styles.attempt, index > 0 && styles.attemptDivided).className}
             gap={10}
             key={attempt.index}
           >
-            <Text className={styles.mono} fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
+            <Text
+              className={stylex.props(styles.mono).className}
+              fontSize={12}
+              style={{ flex: 'none' }}
+              type={'secondary'}
+            >
               {dayjs(attempt.startedAt).format('MM-DD HH:mm')}
             </Text>
             <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
@@ -110,7 +123,7 @@ const NodeLinkRow = memo<{ onClick: () => void; text: string; view: GoalNodeView
     <Flexbox
       horizontal
       align={'center'}
-      className={styles.linkRow}
+      className={stylex.props(styles.linkRow).className}
       gap={6}
       paddingBlock={4}
       paddingInline={4}
@@ -130,32 +143,66 @@ const Body = memo(() => {
   const { t } = useTranslation('chat');
   const view = useChatStore(chatPortalSelectors.goalNodeView);
   const openTaskDetail = useChatStore((s) => s.openTaskDetail);
-  const openGoalNode = useChatStore((s) => s.openGoalNode);
+  const { decide } = useFrontierActions(view?.goalId ?? '');
+  // Fetched here, not assumed from the goal page: the drill-down also opens
+  // from the conversation portal, where nothing else holds the snapshot.
+  const useFetchGoalGraph = useGoalStore((s) => s.useFetchGoalGraph);
+  useFetchGoalGraph(view?.goalId);
   const snapshot = useGoalStore(goalSelectors.goalGraph(view?.goalId ?? ''));
 
   const graph = useMemo(() => (snapshot ? buildGoalGraphView(snapshot) : undefined), [snapshot]);
-  if (!view || !graph) return null;
+  // Linked nodes land where a click on the map would: a Task shows the Task
+  // itself, anything else its drill-down.
+  const openNode = useGoalNodeSelect(view?.goalId ?? '', graph);
+  if (!view || !graph || !snapshot) return null;
 
   const nodeView = graph.byId[view.nodeId];
   if (!nodeView) return null;
   const { node } = nodeView;
+  if (isExperiment(graph, nodeView))
+    return (
+      <ExperimentDetail graph={graph} snapshot={snapshot} view={nodeView}>
+        <AttemptLedger view={nodeView} />
+      </ExperimentDetail>
+    );
   const isFinding = node.kind === 'finding';
+  // A batch's release gate is judged by the coordinator, not asked of a person:
+  // its panel shows the verdicts and their checks instead of a bare decision.
+  const batchGate = node.kind === 'decision' ? findBatchGate(graph, node.id) : undefined;
+  // A batch's plan is a skill: it opens as one, full height, with its versions.
+  const batchPlan = node.kind === 'finding' ? findBatchPlan(graph, node.id) : undefined;
+  if (batchPlan)
+    return <PlanDetail graph={graph} model={batchPlan.model} round={batchPlan.round} />;
+
+  // Coordinator gates localize; arbitrary gates keep their stored copy.
+  const gateKind = node.kind === 'decision' ? viewGateKind(nodeView) : undefined;
+  const rawGateReason = gateKind ? coordinatorGateReason(nodeView.decision?.question) : undefined;
+  const gateReasonCopies = coordinatorReasonCopies(rawGateReason);
+  const gateReasonText = gateReasonCopies
+    ? gateReasonCopies.map((copy) => t(copy.key as any, copy.params)).join('; ')
+    : rawGateReason;
 
   return (
     <Flexbox flex={1} gap={16} padding={16} style={{ minHeight: 0, overflowY: 'auto' }}>
-      <Flexbox horizontal align={'center'} gap={8}>
-        <Tag size={'small'}>{t(`goalProcess.kind.${node.kind}` as const)}</Tag>
-        <Tag size={'small'}>{t(`goalProcess.nodeStatus.${node.status}` as const)}</Tag>
-        {nodeView.humanTouches.length > 0 && (
-          <Tag size={'small'}>{t('goalProcess.node.humanTouched')}</Tag>
-        )}
-      </Flexbox>
+      {batchGate && (
+        <GateDetail
+          decide={decide}
+          graph={graph}
+          model={batchGate.model}
+          round={batchGate.round}
+          onOpenNode={(nodeId) => openNode(nodeId)}
+        />
+      )}
 
       {node.description &&
+        !batchGate &&
         (isFinding ? (
           // A finding's description is the run's handoff — real Markdown, so
-          // render it as such instead of pre-wrapped source text.
-          <Markdown fontSize={13} variant={'chat'}>
+          // render it as such instead of pre-wrapped source text. `flex-shrink: 0`
+          // is load-bearing: Markdown's root is `overflow: hidden`, so as a flex
+          // item its automatic minimum size collapses to 0 and a long handoff
+          // would be squeezed (and clipped) to fit instead of scrolling the panel.
+          <Markdown headerMultiple={0.25} style={{ flexShrink: 0 }}>
             {node.description}
           </Markdown>
         ) : (
@@ -172,9 +219,10 @@ const Body = memo(() => {
           </Section>
         ))}
 
-      {node.kind === 'decision' && nodeView.decision && (
-        <Section title={t('goalProcess.gate.why')}>
-          <Text fontSize={13}>{nodeView.decision.question}</Text>
+      {node.kind === 'decision' && nodeView.decision && !batchGate && (
+        <Section title={t('goalProcess.gate.decisionPointLabel')}>
+          {/* State the problem itself; the resolution options carry the choices. */}
+          <Text fontSize={13}>{gateReasonText ?? nodeView.decision.question}</Text>
         </Section>
       )}
 
@@ -191,7 +239,7 @@ const Body = memo(() => {
                   key={finding.id}
                   text={finding.title}
                   view={findingView}
-                  onClick={() => openGoalNode(view.goalId, finding.id)}
+                  onClick={() => openNode(finding.id)}
                 />
               );
             })}
@@ -204,7 +252,7 @@ const Body = memo(() => {
           <NodeLinkRow
             text={nodeView.producedBy.title}
             view={graph.byId[nodeView.producedBy.id]}
-            onClick={() => openGoalNode(view.goalId, nodeView.producedBy!.id)}
+            onClick={() => openNode(nodeView.producedBy!.id)}
           />
         </Section>
       )}
@@ -220,7 +268,7 @@ const Body = memo(() => {
                   key={blocker.id}
                   text={blocker.title}
                   view={blockerView}
-                  onClick={() => openGoalNode(view.goalId, blocker.id)}
+                  onClick={() => openNode(blocker.id)}
                 />
               );
             })}

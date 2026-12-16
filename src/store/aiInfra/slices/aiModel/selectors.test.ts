@@ -1,39 +1,46 @@
 import { AiModelSourceEnum } from 'model-bank';
 import { describe, expect, it } from 'vitest';
 
+import { createReplicaState } from '@/libs/replica';
 import { type AIProviderStoreState } from '@/store/aiInfra/initialState';
 
 import { aiModelSelectors } from './selectors';
 
 describe('aiModelSelectors', () => {
+  const models = [
+    {
+      id: 'model1',
+      type: 'chat',
+      enabled: true,
+      displayName: 'Model One',
+    },
+    {
+      id: 'model2',
+      type: 'chat',
+      enabled: false,
+      displayName: 'Model Two',
+    },
+    {
+      id: 'model3',
+      type: 'embedding',
+      enabled: true,
+      displayName: 'Model Three',
+    },
+    {
+      id: 'model4',
+      type: 'chat',
+      enabled: true,
+      source: AiModelSourceEnum.Remote,
+      displayName: 'Remote Model',
+    },
+  ];
+
   const mockState: AIProviderStoreState = {
-    aiProviderModelList: [
-      {
-        id: 'model1',
-        type: 'chat',
-        enabled: true,
-        displayName: 'Model One',
-      },
-      {
-        id: 'model2',
-        type: 'chat',
-        enabled: false,
-        displayName: 'Model Two',
-      },
-      {
-        id: 'model3',
-        type: 'embedding',
-        enabled: true,
-        displayName: 'Model Three',
-      },
-      {
-        id: 'model4',
-        type: 'chat',
-        enabled: true,
-        source: AiModelSourceEnum.Remote,
-        displayName: 'Remote Model',
-      },
-    ],
+    // The model list is a replica keyed by provider; the selectors read the
+    // active provider's entry.
+    activeAiProvider: 'provider1',
+    aiModelListMap: { provider1: models },
+    aiModelListReplica: createReplicaState(),
     builtinAiModelList: [],
     modelSearchKeyword: '',
     aiModelLoadingIds: ['model2'],
@@ -118,7 +125,7 @@ describe('aiModelSelectors', () => {
 
     it('should handle empty keyword', () => {
       const result = aiModelSelectors.filteredAiProviderModelList(mockState);
-      expect(result).toHaveLength(mockState.aiProviderModelList.length);
+      expect(result).toHaveLength(models.length);
     });
   });
 
@@ -131,7 +138,7 @@ describe('aiModelSelectors', () => {
 
   describe('isEmptyAiProviderModelList', () => {
     it('should return true when list is empty', () => {
-      const state = { ...mockState, aiProviderModelList: [] };
+      const state = { ...mockState, aiModelListMap: {} };
       const result = aiModelSelectors.isEmptyAiProviderModelList(state);
       expect(result).toBe(true);
     });
@@ -151,9 +158,11 @@ describe('aiModelSelectors', () => {
     it('should return false when no remote models exist', () => {
       const state = {
         ...mockState,
-        aiProviderModelList: mockState.aiProviderModelList.filter(
-          (m) => !('source' in m) || m.source !== AiModelSourceEnum.Remote,
-        ),
+        aiModelListMap: {
+          provider1: models.filter(
+            (m) => !('source' in m) || m.source !== AiModelSourceEnum.Remote,
+          ),
+        },
       };
       const result = aiModelSelectors.hasRemoteModels(state);
       expect(result).toBe(false);
@@ -271,6 +280,86 @@ describe('aiModelSelectors', () => {
     });
   });
 
+  describe('modelReasoningEffortSettings', () => {
+    const effortState = (
+      enabledAiModels: AIProviderStoreState['enabledAiModels'],
+      builtinAiModelList: AIProviderStoreState['builtinAiModelList'] = [],
+    ): AIProviderStoreState => ({ ...mockState, builtinAiModelList, enabledAiModels });
+
+    it('takes an undeclared default from the same model under another provider', () => {
+      const state = effortState(
+        [
+          {
+            id: 'gpt-x',
+            providerId: 'aihubmix',
+            settings: { reasoningEffort: { levels: ['low', 'medium', 'high'] } },
+            type: 'chat',
+          },
+        ] as AIProviderStoreState['enabledAiModels'],
+        [
+          {
+            id: 'gpt-x',
+            providerId: 'openai',
+            settings: { reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high'] } },
+            type: 'chat',
+          },
+        ] as AIProviderStoreState['builtinAiModelList'],
+      );
+
+      expect(aiModelSelectors.modelReasoningEffortSettings('gpt-x', 'aihubmix')(state)).toEqual({
+        default: 'high',
+        levels: ['low', 'medium', 'high'],
+      });
+    });
+
+    // The server reads only bundled cards and the current provider's row.
+    it('ignores a default the user set on the same model under another provider', () => {
+      const state = effortState([
+        {
+          id: 'gpt-x',
+          providerId: 'aihubmix',
+          settings: { reasoningEffort: { levels: ['low', 'medium', 'high'] } },
+          type: 'chat',
+        },
+        {
+          id: 'gpt-x',
+          providerId: 'custom',
+          settings: { reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high'] } },
+          type: 'chat',
+        },
+      ] as AIProviderStoreState['enabledAiModels']);
+
+      expect(aiModelSelectors.modelReasoningEffortSettings('gpt-x', 'aihubmix')(state)).toEqual({
+        default: 'medium',
+        levels: ['low', 'medium', 'high'],
+      });
+    });
+
+    // The runtime borrows the same model's control when the own card has none;
+    // the UI must show that control, or it would hide a level that is sent.
+    it('shows the same model’s control when the own card has none', () => {
+      const state = effortState(
+        [
+          { id: 'gpt-x', providerId: 'lobehub', type: 'chat' },
+        ] as AIProviderStoreState['enabledAiModels'],
+        [
+          {
+            id: 'gpt-x',
+            providerId: 'openai',
+            settings: { reasoningEffort: { levels: ['low', 'medium', 'high'] } },
+            type: 'chat',
+          },
+        ] as AIProviderStoreState['builtinAiModelList'],
+      );
+
+      expect(aiModelSelectors.modelReasoningEffortSettings('gpt-x', 'lobehub')(state)).toEqual({
+        default: 'medium',
+        levels: ['low', 'medium', 'high'],
+      });
+      expect(aiModelSelectors.isModelHasReasoningControls('gpt-x', 'lobehub')(state)).toBe(true);
+    });
+  });
+
   describe('getModelCard', () => {
     it('should find model in enabledAiModels first', () => {
       const state: AIProviderStoreState = {
@@ -325,6 +414,37 @@ describe('aiModelSelectors', () => {
     it('should return undefined if model is not found in either list', () => {
       const result = aiModelSelectors.getModelCard('non-existent', 'provider-a')(mockState);
       expect(result).toBeUndefined();
+    });
+  });
+
+  describe('modelChatImageResolutions', () => {
+    const resolutionState = (
+      enabledAiModels: AIProviderStoreState['enabledAiModels'],
+    ): AIProviderStoreState => ({ ...mockState, enabledAiModels });
+
+    it("offers the chat card's parameters.resolution levels", () => {
+      const state = resolutionState([
+        {
+          id: 'gemini-nano-banana-3',
+          parameters: { resolution: { default: '1K', enum: ['1K', '2K', '4K', '8K'] } },
+          providerId: 'google',
+          type: 'chat',
+        },
+      ] as AIProviderStoreState['enabledAiModels']);
+
+      expect(
+        aiModelSelectors.modelChatImageResolutions('gemini-nano-banana-3', 'google')(state),
+      ).toEqual(['1K', '2K', '4K', '8K']);
+    });
+
+    it('falls back to 1K / 2K / 4K for a card without a list', () => {
+      const state = resolutionState([
+        { id: 'gemini-nano-banana-2.1', providerId: 'google', type: 'chat' },
+      ] as AIProviderStoreState['enabledAiModels']);
+
+      expect(
+        aiModelSelectors.modelChatImageResolutions('gemini-nano-banana-2.1', 'google')(state),
+      ).toEqual(['1K', '2K', '4K']);
     });
   });
 });

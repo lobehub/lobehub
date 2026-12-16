@@ -12,7 +12,12 @@ export interface LarkAdapterConfig {
   platform?: 'lark' | 'feishu';
   /** Bot display name override */
   userName?: string;
-  /** Verification token for webhook event validation (optional — skip verification when unset) */
+  /**
+   * Verification Token from the Lark console. Every inbound event must carry
+   * it; when unset, events must instead carry the token derived from the App
+   * Secret (see `deriveLarkForwardToken`), which only long-connection relays
+   * inject — so HTTP push (webhook) mode needs this configured.
+   */
   verificationToken?: string;
 }
 
@@ -58,6 +63,16 @@ export interface LarkMessageBody {
   mentions?: LarkMention[];
   message_id: string;
   message_type: string;
+  /**
+   * ID of the message this one replies to (the quoted message). Feishu only
+   * sends the ID — the quoted content and attachments have to be fetched via
+   * `GET /im/v1/messages/:message_id`.
+   */
+  parent_id?: string;
+  /** Root message ID of the reply chain / topic thread, when applicable. */
+  root_id?: string;
+  /** Topic thread ID, when the message lives in a thread. */
+  thread_id?: string;
 }
 
 export interface LarkMention {

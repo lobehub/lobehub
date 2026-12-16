@@ -13,7 +13,10 @@ import { defineCommandBinary } from '@/core/infrastructure/BinaryManager';
 // agents` package so the desktop manager path and the `lh hetero exec` CLI /
 // sandbox path resolve binaries identically. This module only adapts it into
 // the desktop `BinarySpec` shape.
-export { detectHeterogeneousCliCommand } from '@lobechat/heterogeneous-agents/resolveCliCommand';
+export {
+  detectHeterogeneousCliCommand,
+  invalidateLoginShellPathCache,
+} from '@lobechat/heterogeneous-agents/resolveCliCommand';
 
 interface ValidatedBinaryOptions {
   candidates: string[];
@@ -85,6 +88,14 @@ export const codexBinary: BinarySpec = {
   priority: 2,
 };
 
+/** GitHub Copilot CLI @see https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli */
+export const copilotBinary: BinarySpec = {
+  description: 'GitHub Copilot - GitHub official agentic coding CLI',
+  detect: () => detectHeterogeneousCliCommand('copilot', 'copilot'),
+  name: 'copilot',
+  priority: 3,
+};
+
 /** Cursor Agent CLI @see https://cursor.com/docs/cli/installation */
 export const cursorBinary: BinarySpec = {
   description: 'Cursor - Cursor agentic coding CLI',
@@ -98,6 +109,13 @@ export const droidBinary: BinarySpec = {
   description: 'Factory Droid - Factory agentic coding CLI',
   detect: () => detectHeterogeneousCliCommand('droid', 'droid'),
   name: 'droid',
+  priority: 3,
+};
+
+export const devinBinary: BinarySpec = {
+  description: 'Devin - Cognition agentic coding CLI',
+  detect: () => detectHeterogeneousCliCommand('devin', 'devin'),
+  name: 'devin',
   priority: 3,
 };
 
@@ -207,12 +225,20 @@ export const aiderBinary: BinarySpec = defineCommandBinary('aider', {
  * All CLI agent binaries
  */
 export const heterogeneousCliAgentBinaries = {
+  'antigravity': {
+    description: 'Antigravity CLI - Google agentic coding CLI',
+    detect: () => detectHeterogeneousCliCommand('antigravity', 'agy'),
+    name: 'agy',
+    priority: 8,
+  },
   'amp': ampBinary,
   'claude-code': claudeCodeBinary,
   'codebuddy': codeBuddyBinary,
   'codex': codexBinary,
+  'copilot': copilotBinary,
   'cursor': cursorBinary,
   'droid': droidBinary,
+  'devin': devinBinary,
   'grok-build': grokBuildBinary,
   'kimi-code': kimiCliBinary,
   'opencode': opencodeBinary,
@@ -227,6 +253,3 @@ export const cliAgentBinaries: BinarySpec[] = [
   qwenCodeBinary,
   aiderBinary,
 ];
-
-export const listHeterogeneousCliBinaryTypes = (): LocalHeterogeneousAgentType[] =>
-  Object.keys(heterogeneousCliAgentBinaries) as LocalHeterogeneousAgentType[];

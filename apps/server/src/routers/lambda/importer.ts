@@ -7,6 +7,7 @@ import { DataImporterRepos } from '@/database/repositories/dataImporter';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
+import { FileUploadService } from '@/server/services/fileUpload';
 import { type ImportPgDataStructure } from '@/types/export';
 import { type ImporterEntryData, type ImportResultData } from '@/types/importer';
 
@@ -18,9 +19,26 @@ const importProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) =
     ctx: {
       dataImporterService: new DataImporterRepos(ctx.serverDB, ctx.userId, wsId),
       fileService: new FileService(ctx.serverDB, ctx.userId, wsId),
+      fileUploadService: new FileUploadService(ctx.serverDB, ctx.userId, wsId),
     },
   });
 });
+
+// Stopgap limits: the whole backup is read into memory, parsed and matched on the request's
+// event loop, so a very large file or table can stall the server or exhaust its memory.
+export const MAX_IMPORT_FILE_BYTES = 100 * 1024 * 1024;
+export const MAX_IMPORT_TABLE_ROWS = 50_000;
+
+const assertImportRowLimit = (tables: object) => {
+  for (const [table, rows] of Object.entries(tables)) {
+    if (Array.isArray(rows) && rows.length > MAX_IMPORT_TABLE_ROWS) {
+      throw new TRPCError({
+        code: 'PAYLOAD_TOO_LARGE',
+        message: `Table "${table}" has ${rows.length} rows, more than the ${MAX_IMPORT_TABLE_ROWS} that can be imported at once`,
+      });
+    }
+  }
+};
 
 // Whole-workspace migration is reserved for the unique Owner.
 const workspaceImportProcedure = importProcedure.use(withRbacPermission('workspace:delete:all'));
@@ -29,16 +47,29 @@ export const importerRouter = router({
   importByFile: workspaceImportProcedure
     .input(z.object({ pathname: z.string() }))
     .mutation(async ({ input, ctx }): Promise<ImportResultData> => {
+      await ctx.fileUploadService.assertActive(input.pathname);
       let data: ImporterEntryData | undefined;
+      let fileSize: number | undefined;
 
       try {
-        const dataStr = await ctx.fileService.getFileContent(input.pathname);
-        data = JSON.parse(dataStr);
+        // Check the stored size before reading the whole file into memory
+        fileSize = (await ctx.fileService.getFileMetadata(input.pathname)).contentLength;
+        if (fileSize <= MAX_IMPORT_FILE_BYTES) {
+          const dataStr = await ctx.fileService.getFileContent(input.pathname);
+          data = JSON.parse(dataStr);
+        }
       } catch {
         data = undefined;
       }
 
       if (!data) {
+        await ctx.fileUploadService.releaseBestEffort(input.pathname);
+        if (fileSize !== undefined && fileSize > MAX_IMPORT_FILE_BYTES) {
+          throw new TRPCError({
+            code: 'PAYLOAD_TOO_LARGE',
+            message: `Import file is ${fileSize} bytes, more than the ${MAX_IMPORT_FILE_BYTES} bytes limit`,
+          });
+        }
         throw new TRPCError({
           code: 'BAD_REQUEST',
           message: `Failed to read file at ${input.pathname}`,
@@ -46,16 +77,22 @@ export const importerRouter = router({
       }
 
       let result: ImportResultData;
-      if ('schemaHash' in data) {
-        result = await ctx.dataImporterService.importPgData(
-          data as unknown as ImportPgDataStructure,
-        );
-      } else {
-        result = await ctx.dataImporterService.importData(data);
+      try {
+        if ('schemaHash' in data) {
+          assertImportRowLimit((data as unknown as ImportPgDataStructure).data ?? {});
+          result = await ctx.dataImporterService.importPgData(
+            data as unknown as ImportPgDataStructure,
+          );
+        } else {
+          assertImportRowLimit(data);
+          result = await ctx.dataImporterService.importData(data);
+        }
+      } catch (error) {
+        await ctx.fileUploadService.releaseBestEffort(input.pathname);
+        throw error;
       }
 
-      // clean file after upload
-      await ctx.fileService.deleteFile(input.pathname);
+      await ctx.fileUploadService.releaseBestEffort(input.pathname);
 
       return result;
     }),
@@ -73,6 +110,7 @@ export const importerRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }): Promise<ImportResultData> => {
+      assertImportRowLimit(input.data);
       return ctx.dataImporterService.importData(input.data);
     }),
   importPgByPost: workspaceImportProcedure
@@ -84,6 +122,7 @@ export const importerRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }): Promise<ImportResultData> => {
+      assertImportRowLimit(input.data);
       return ctx.dataImporterService.importPgData(input);
     }),
 });

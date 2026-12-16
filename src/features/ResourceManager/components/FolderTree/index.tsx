@@ -1,10 +1,7 @@
 'use client';
 
-import { CaretDownFilled } from '@ant-design/icons';
-import { Flexbox, Icon } from '@lobehub/ui';
-import { ActionIcon } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cx } from 'antd-style';
-import { FolderIcon, FolderOpenIcon } from 'lucide-react';
+import { ActionIcon, createStaticStyles, cx, Flexbox, Icon } from '@lobehub/ui';
+import { ChevronDownIcon, FolderIcon, FolderOpenIcon } from 'lucide-react';
 import * as m from 'motion/react-m';
 import { memo, useCallback } from 'react';
 
@@ -95,7 +92,7 @@ export const FolderTreeItemComponent = memo<FolderTreeItemProps>(
             transition={{ duration: 0.2, ease: 'easeInOut' }}
           >
             <ActionIcon
-              icon={CaretDownFilled as any}
+              icon={ChevronDownIcon}
               size={'small'}
               onClick={(e) => {
                 e.stopPropagation();
@@ -108,9 +105,9 @@ export const FolderTreeItemComponent = memo<FolderTreeItemProps>(
             align={'center'}
             flex={1}
             gap={8}
-            style={{ minHeight: 28, minWidth: 0 }}
+            style={{ fontSize: 14, minHeight: 28, minWidth: 0 }}
           >
-            <Icon icon={isExpanded ? FolderOpenIcon : FolderIcon} size={16} />
+            <Icon icon={isExpanded ? FolderOpenIcon : FolderIcon} />
             <span
               style={{
                 flex: 1,

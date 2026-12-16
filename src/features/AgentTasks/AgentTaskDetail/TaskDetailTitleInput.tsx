@@ -1,19 +1,19 @@
+import { TextArea } from '@lobehub/ui';
 import { useDebounceFn } from 'ahooks';
-import { Input } from 'antd';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { usePermission } from '@/hooks/usePermission';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
-
-import { styles } from '../shared/style';
+import { useDensity } from '@/styles/density';
 
 const DEBOUNCE_MS = 300;
 
 const TaskDetailTitleInput = memo(() => {
   const { t } = useTranslation('chat');
-  const { allowed: canEditTask } = usePermission('create_content');
+  const { allowed: canEditTask, reason } = usePermission('create_content');
+  const { compact } = useDensity();
   const name = useTaskStore(taskDetailSelectors.activeTaskName);
   const taskId = useTaskStore(taskDetailSelectors.activeTaskId);
   const updateTask = useTaskStore((s) => s.updateTask);
@@ -41,13 +41,24 @@ const TaskDetailTitleInput = memo(() => {
   );
 
   return (
-    <Input.TextArea
+    <TextArea
+      aria-label={t('taskDetail.titlePlaceholder')}
       autoSize={{ minRows: 1 }}
-      className={styles.titleInput}
       disabled={!canEditTask}
       placeholder={t('taskDetail.titlePlaceholder')}
+      style={{ padding: 0 }}
+      title={canEditTask ? undefined : reason}
       value={localName}
       variant={'borderless'}
+      styles={{
+        input: {
+          fontSize: compact ? 22 : 26,
+          fontWeight: 600,
+          letterSpacing: '-0.02em',
+          lineHeight: 1.35,
+          minHeight: 'auto',
+        },
+      }}
       onChange={handleNameChange}
     />
   );

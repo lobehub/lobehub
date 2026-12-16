@@ -1,4 +1,4 @@
-import { createStaticStyles, cx, keyframes } from 'antd-style';
+import { createStaticStyles, cx, keyframes } from '@lobehub/ui';
 
 const shimmer = keyframes`
   0% {
@@ -27,6 +27,15 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       transition: opacity 0.1s ${cssVar.motionEaseInOut};
     `,
   ),
+
+  layerBadge: css`
+    cursor: pointer;
+
+    position: absolute;
+    z-index: 10;
+    inset-block-end: 8px;
+    inset-inline-start: 8px;
+  `,
 
   imageContainer: css`
     position: relative;

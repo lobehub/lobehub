@@ -12,7 +12,7 @@ import { sql } from 'drizzle-orm';
 
 import { GoalTraceModel } from '@/database/models/goalTrace';
 import type { LobeChatDatabase } from '@/database/type';
-import { buildGoalTraceKey } from '@/server/modules/GoalTracing';
+import { buildGoalTraceKey, buildGoalTracePartialKey } from '@/server/modules/GoalTracing';
 
 import type { GoalTickObservation } from './traceObservation';
 import { createDefaultGoalTraceStore } from './traceStore';
@@ -24,6 +24,7 @@ const log = debug('lobe-server:goal-trace');
  * feature's. `0x676f_616c` is ASCII `goal`, and fits int4.
  */
 const GOAL_TRACE_LOCK_NAMESPACE = 0x67_6f_61_6c;
+const GOAL_TRACE_LOCK_TIMEOUT = '10s';
 
 /**
  * Collects one advance's ticks and writes them into the goal's trajectory.
@@ -49,7 +50,7 @@ export class GoalAdvanceRecorder {
     return this.store !== null;
   }
 
-  /** Pass to `GoalService.tick`; undefined when tracing is off, so tick skips the work. */
+  /** Pass to `GoalService.tick`; undefined when tracing is off, so tick skips recording. */
   get onDecision(): ((observation: GoalTickObservation) => void) | undefined {
     if (!this.store) return undefined;
     return (observation) => {
@@ -100,6 +101,11 @@ export class GoalAdvanceRecorder {
    */
   private async serializedPerGoal<T>(run: (tx: LobeChatDatabase) => Promise<T>): Promise<T> {
     return this.db.transaction(async (tx) => {
+      // Bounded: a trajectory write is best-effort, and an advance queued behind
+      // a stuck holder must give up rather than wait out the function timeout.
+      // Unbounded waits piled hundreds of advances onto one goal's lock, each
+      // killed at 300s with its transaction still open, holding the queue shut.
+      await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${GOAL_TRACE_LOCK_TIMEOUT}'`));
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(${GOAL_TRACE_LOCK_NAMESPACE}, hashtext(${this.goalId}))`,
       );
@@ -136,7 +142,13 @@ export class GoalAdvanceRecorder {
       startedAt: new Date(rollup.startedAt),
       ticksByBranch: rollup.ticksByBranch,
       ticksTotal: rollup.ticksTotal,
-      traceS3Key: buildGoalTraceKey(this.goalId),
+      // Whichever object exists *now*. Writing the finalized key from the
+      // first advance made `hasTrace` a lie for every running goal and had the
+      // server sign a URL that 404s — so a goal could not be inspected until it
+      // was over, which is the opposite of the intent.
+      traceS3Key: trajectory.completionReason
+        ? buildGoalTraceKey(this.goalId)
+        : buildGoalTracePartialKey(this.goalId),
       workOperations: rollup.operationsTotal,
       // Columns kept as shipped. The node kind is now `task`, but renaming
       // three columns on a live table buys nothing the reporting names above

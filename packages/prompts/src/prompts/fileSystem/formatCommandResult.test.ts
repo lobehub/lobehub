@@ -5,7 +5,29 @@ import { formatCommandResult } from './formatCommandResult';
 describe('formatCommandResult', () => {
   it('should format successful command without output', () => {
     const result = formatCommandResult({ exitCode: 0, success: true });
-    expect(result).toMatchInlineSnapshot(`"Command completed successfully."`);
+    expect(result).toMatchInlineSnapshot(`
+      "Command completed successfully.
+
+      (no output)"
+    `);
+  });
+
+  it('should mark empty output when the command crashed with stderr discarded', () => {
+    const result = formatCommandResult({ exitCode: 0, stderr: '', stdout: '', success: true });
+    expect(result).toMatchInlineSnapshot(`
+      "Command completed successfully.
+
+      (no output)"
+    `);
+  });
+
+  it('should mark empty output on a failed command too', () => {
+    const result = formatCommandResult({ exitCode: 1, success: true });
+    expect(result).toMatchInlineSnapshot(`
+      "Command failed with exit code 1
+
+      (no output)"
+    `);
   });
 
   it('should format still-running command', () => {
@@ -107,21 +129,17 @@ describe('formatCommandResult', () => {
     `);
   });
 
-  it('should suppress the Exit code line when exitCode is 0', () => {
-    const result = formatCommandResult({
-      exitCode: 0,
-      success: true,
-    });
-    expect(result).toMatchInlineSnapshot(`"Command completed successfully."`);
-  });
-
   it('should treat shell id with exitCode 0 as completed', () => {
     const result = formatCommandResult({
       exitCode: 0,
       shellId: 'shell-123',
       success: true,
     });
-    expect(result).toMatchInlineSnapshot(`"Command completed successfully."`);
+    expect(result).toMatchInlineSnapshot(`
+      "Command completed successfully.
+
+      (no output)"
+    `);
   });
 
   it('should treat a non-zero exit code as failure even when envelope success is true', () => {
@@ -159,5 +177,90 @@ describe('formatCommandResult', () => {
       Stdout:
       Some output"
     `);
+  });
+  // `exitCode === undefined` used to be read as "still running"; a signal-killed
+  // command exits without one, so `runCommand` described a killed command as
+  // still going.
+  it('should name the signal rather than claim the command is still running', () => {
+    const result = formatCommandResult({
+      exitCode: undefined,
+      running: false,
+      shellId: 'sh-12',
+      signal: 'SIGKILL',
+      stdout: 'partial work\n',
+      success: true,
+    });
+
+    expect(result).toMatchInlineSnapshot(`
+      "Command was terminated by SIGKILL
+
+      Stdout:
+      partial work
+      "
+    `);
+    expect(result).not.toContain('still running');
+  });
+
+  it('should trust a reported liveness over the exit code', () => {
+    const result = formatCommandResult({
+      exitCode: undefined,
+      running: true,
+      shellId: 'sh-13',
+      success: true,
+    });
+
+    expect(result).toContain('Command is still running after the wait window.');
+    expect(result).not.toContain('(no output)');
+  });
+
+  // A 0-byte log is nothing to read; pointing at it only buries the result.
+  it('should hide empty saved logs and keep the non-empty one', () => {
+    const result = formatCommandResult({
+      exitCode: 1,
+      outputFiles: {
+        stderr: { path: '/tmp/lobehub-shell/sh-1/stderr.log', size: 83, truncated: false },
+        stdout: { path: '/tmp/lobehub-shell/sh-1/stdout.log', size: 0, truncated: false },
+      },
+      stderr: 'x The term host did not start.',
+      success: true,
+    });
+
+    expect(result).toMatchInlineSnapshot(`
+      "Command failed with exit code 1
+
+      Full stderr saved to: /tmp/lobehub-shell/sh-1/stderr.log (83 bytes)
+
+      Stderr:
+      x The term host did not start."
+    `);
+    expect(result).not.toContain('0 bytes');
+  });
+
+  it('should say no output when both saved logs are empty', () => {
+    const result = formatCommandResult({
+      exitCode: 0,
+      outputFiles: {
+        stderr: { path: '/tmp/lobehub-shell/sh-2/stderr.log', size: 0, truncated: false },
+        stdout: { path: '/tmp/lobehub-shell/sh-2/stdout.log', size: 0, truncated: false },
+      },
+      success: true,
+    });
+
+    expect(result).toMatchInlineSnapshot(`
+      "Command completed successfully.
+
+      (no output)"
+    `);
+  });
+
+  it('should keep a log whose size is unknown', () => {
+    const result = formatCommandResult({
+      exitCode: 0,
+      outputFiles: { stdout: { path: '/tmp/lobehub-shell/sh-3/stdout.log' } },
+      success: true,
+    });
+
+    expect(result).toContain('Full stdout saved to: /tmp/lobehub-shell/sh-3/stdout.log');
+    expect(result).not.toContain('(no output)');
   });
 });

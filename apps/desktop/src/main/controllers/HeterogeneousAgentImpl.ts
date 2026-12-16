@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, unlinkSync } from 'node:fs';
-import { access, appendFile, mkdir, unlink, writeFile } from 'node:fs/promises';
+import { access, appendFile, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
@@ -13,27 +13,37 @@ import type {
   CodexQuotaSnapshot,
   CodexRateLimitResetResult,
   HeterogeneousAgentSessionError,
-  HeterogeneousCliAgentType,
+  KimiCodeQuotaSnapshot,
 } from '@lobechat/electron-client-ipc';
 import { HeterogeneousAgentSessionErrorCode } from '@lobechat/electron-client-ipc/types/heterogeneous-agent';
-import type { HeterogeneousProviderBindingReference } from '@lobechat/heterogeneous-agents';
+import type {
+  HeterogeneousAgentType,
+  HeterogeneousProviderBindingReference,
+} from '@lobechat/heterogeneous-agents';
 import {
   buildHeterogeneousAgentAuthRequiredError,
   buildHeterogeneousAgentCliNotFoundError,
   formatHeterogeneousProviderBindingError,
   getHeterogeneousAgentConfigOrThrow,
   isHeterogeneousAgentAuthRequired,
+  isLocalHeterogeneousType,
+  isLocalRuntimeHeterogeneousType,
   isServerDefaultHeterogeneousAgentType,
   resolveHeterogeneousAgentCommand,
   resolveHeterogeneousProviderBinding,
 } from '@lobechat/heterogeneous-agents';
+import type { AskUserBridgeOptions } from '@lobechat/heterogeneous-agents/askUser';
 import { AskUserBridge } from '@lobechat/heterogeneous-agents/askUser';
 import type {
   LobeBuiltinMcpServer,
   McpToolResult,
 } from '@lobechat/heterogeneous-agents/builtinMcp';
 import { listHeterogeneousAgentModels } from '@lobechat/heterogeneous-agents/models';
-import type { HeteroExecImageRef } from '@lobechat/heterogeneous-agents/protocol';
+import type {
+  HeteroExecImageRef,
+  HeterogeneousAgentCancellationResult,
+  HeterogeneousAgentCancellationSignal,
+} from '@lobechat/heterogeneous-agents/protocol';
 import {
   buildHeteroExecStdinPayload,
   buildHeterogeneousPrompt,
@@ -42,63 +52,70 @@ import {
   CLAUDE_CODE_QUOTA_FRESH_MS,
   createQuotaCacheKey,
   fetchClaudeCodeQuota,
+  KIMI_CODE_QUOTA_FRESH_MS,
   QuotaSnapshotCache,
   readClaudeCodeIdentity,
 } from '@lobechat/heterogeneous-agents/quota-sampler';
-import type { AgentStreamEvent, UsageData } from '@lobechat/heterogeneous-agents/spawn';
+import { isLoginShellTimeoutStatus } from '@lobechat/heterogeneous-agents/resolveCliCommand';
 import {
-  AcpRpcResponseError,
+  PiRpcSession,
+  type PiRpcSessionCallbacks,
+  preparePiRpcInput,
+} from '@lobechat/heterogeneous-agents/rpc';
+import type {
+  AgentStreamEvent,
+  ClaudeCodeSystemPrompt,
+  CodexAppServerClient,
+  UsageData,
+} from '@lobechat/heterogeneous-agents/spawn';
+import {
   AgentStreamPipeline,
   buildAgentInput,
-  buildCodexAppServerArgs,
-  buildCodexAppServerInput,
-  buildCodexAppServerThreadParams,
-  buildCursorAcpArgs,
-  buildCursorAcpPrompt,
-  buildDroidAcpArgs,
-  buildDroidAcpPrompt,
-  buildGrokAcpArgs,
-  buildGrokAcpPrompt,
-  buildTraeAcpArgs,
-  buildTraeAcpPrompt,
-  ClaudeAgentSdkSession,
-  CodexAppServerClient,
-  CodexThreadSession,
   createFileStoreImageUploader,
-  CursorAcpSession,
-  DroidAcpSession,
+  detectDshCommand,
+  DSH_COMMAND,
   ensureClaudeCodeResumeTranscript,
-  getCodexAppServerUnsupportedArgs,
-  GrokAcpSession,
-  isCodexAppServerCompatibilityError,
-  isCursorAcpSessionNotFoundError,
-  isDroidAcpSessionNotFoundError,
+  findClaudeCodeTranscriptPath,
+  getHarnessRuntime,
+  getHeterogeneousAgentSpawnEnv,
+  prepareClaudeCodeSystemPrompt,
+  readClaudeCodeSessionCost,
   readCodexSessionModel,
   resolveCliSpawnPlan,
   resolveCodexInitialModel,
-  TraeAcpSession,
+  spawnDshAcpSession,
 } from '@lobechat/heterogeneous-agents/spawn';
-import { truncateTitle } from '@lobechat/heterogeneous-agents/transcript';
+import {
+  buildClaudeCodeReplayTurn,
+  claudeCodeReplayTurnMatchesPrompt,
+} from '@lobechat/heterogeneous-agents/transcript';
 import {
   describeUnusableWorkingDirectory,
   isSpawnableDirectory,
   resolveHeteroSpawnCwd,
 } from '@lobechat/heterogeneous-agents/workingDirectory';
 import type {
+  CodexCollaborationMode,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
   HeterogeneousAgentModelCatalog,
-  HeterogeneousServerDefaultApiConfig,
-  HeteroSessionImportMessage,
+  HeteroPermissionMode,
   ListHeterogeneousAgentModelsParams,
 } from '@lobechat/types';
+import {
+  managedProcessEnvironment,
+  shutdownManagedProcesses,
+  spawnManaged,
+} from '@lobechat/utils/managedProcess';
+import { sleep } from '@lobechat/utils/sleep';
 import { app as electronApp, BrowserWindow } from 'electron';
-import { isPlainObject } from 'es-toolkit';
 import semver from 'semver';
 
 import { HETERO_AGENT_FILES_DIR, HETERO_AGENT_TRACING_DIR } from '@/const/heteroAgent';
 import type { App } from '@/core/App';
 import { detectHeterogeneousCliCommand } from '@/modules/binaries';
-import { resolveCliScript } from '@/modules/cliEmbedding';
-import { getHeterogeneousAgentDriver } from '@/modules/heterogeneousAgent';
+import { prepareAppSignInEnv, resolveCliScript, withEmbeddedCliEnv } from '@/modules/cliEmbedding';
+import { withCodexContextArgs } from '@/modules/heterogeneousAgent/codexContextArgs';
 import {
   consumeCodexRateLimitResetCredit as consumeCodexRateLimitResetCreditRequest,
   fetchCodexQuota,
@@ -107,71 +124,81 @@ import {
   createLambdaFileStorePort,
   type RemoteServerAuth,
 } from '@/modules/heterogeneousAgent/fileStorePort';
+import {
+  type HeteroInflightRun,
+  HeteroInflightRunRegistry,
+} from '@/modules/heterogeneousAgent/inflightRunRegistry';
+import { fetchKimiCodeQuota } from '@/modules/heterogeneousAgent/kimiCodeQuota';
+import { buildLhHeteroExecEnv } from '@/modules/heterogeneousAgent/lhHeteroExecEnv';
+import { PiRpcPool } from '@/modules/heterogeneousAgent/piRpcPool';
 import type { HostedProviderBinding } from '@/modules/heterogeneousAgent/providerBindingHost';
 import {
   gcHostedProviderBindingProfiles,
   prepareHostedProviderBinding,
   prepareHostedServerDefaultBinding,
+  resolveHostedBindingSession,
 } from '@/modules/heterogeneousAgent/providerBindingHost';
 import {
   beginServerDefaultOperation,
+  describeServerDefaultModel,
   getProviderBindingRuntime,
   getServerDefaultEndpoint,
+  type ServerDefaultOperationSettlement,
   settleServerDefaultOperation,
 } from '@/modules/heterogeneousAgent/providerBindingPort';
+import { buildHeterogeneousSpawnPlan } from '@/modules/heterogeneousAgent/spawnPlan';
 import type {
   HeterogeneousAgentBuildPlan,
   HeterogeneousAgentImageAttachment,
 } from '@/modules/heterogeneousAgent/types';
 import { buildProxyEnv } from '@/modules/networkProxy/envBuilder';
+import {
+  commandLineLooksLikeHeteroCli,
+  describeHeteroCliProcess,
+  isPidAlive,
+  isProcessAlive,
+  killProcessTreeByPid,
+  readProcessIdentity,
+  waitForProcessExit,
+} from '@/utils/heteroCliProcess';
 import { createLogger } from '@/utils/logger';
 
 import BrowserControlCtr from './BrowserControlCtr';
+import { type ClaudeCodeSdkHost, sendPromptWithClaudeCodeSdk } from './claudeCodeSdk';
+import { type CodexAppServerHost, dispatchCodexPrompt } from './codexAppServer';
+import { createLiveCliAdapter, endLiveCliRun, writeCliPrompt } from './heterogeneousAgentLiveInput';
+import {
+  attachCliPermissionPrompts,
+  setSessionPermissionMode,
+  stopSessionBackgroundTask,
+} from './heterogeneousAgentPermission';
+import type {
+  AgentSession,
+  CancelSessionParams,
+  CliTraceSession,
+  GetSessionInfoParams,
+  SendPromptParams,
+  SetCollaborationModeParams,
+  SetPermissionModeParams,
+  StopBackgroundTaskParams,
+  StopSessionParams,
+  SubmitInterventionParams,
+} from './heterogeneousAgentSession';
+import {
+  claudeProfileDirOf,
+  closeActiveAcpSessions,
+  getAcpResumeError,
+  interruptActiveAcpSession,
+  sendPromptWithAcpSession,
+} from './heterogeneousAgentSession';
+import { appendLoopbackNoProxy, buildInheritedSpawnEnv } from './heterogeneousAgentSpawnEnv';
+import { redactPromptArgs } from './redactPromptArgs';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
 const logger = createLogger('controllers:HeterogeneousAgentCtr');
 
-// Anthropic auth env vars that must NOT be inherited from the desktop process
-// when spawning a local CLI agent. A developer with `ANTHROPIC_API_KEY` (or an
-// auth token / base url) exported in their shell would otherwise have it
-// forwarded to `claude`, which then switches from its own subscription login to
-// that key — an expired / wrong key surfaces as a baffling "Invalid API key"
-// and the run exits non-zero. Agents that genuinely want an API key still set
-// it through `session.env`, which is spread AFTER the inherited env below and
-// therefore wins.
-const STRIPPED_INHERITED_ENV_KEYS = [
-  'ANTHROPIC_API_KEY',
-  'ANTHROPIC_AUTH_TOKEN',
-  'ANTHROPIC_BASE_URL',
-] as const;
+export { buildInheritedSpawnEnv } from './heterogeneousAgentSpawnEnv';
 
-/**
- * Inherited `process.env` with the Anthropic auth vars removed. Keep this pure
- * and exported so the "never leak host Anthropic creds into the CLI" invariant
- * can be unit-tested directly.
- */
-export const buildInheritedSpawnEnv = (
-  sourceEnv: NodeJS.ProcessEnv = process.env,
-): NodeJS.ProcessEnv => {
-  const env = { ...sourceEnv };
-  for (const key of STRIPPED_INHERITED_ENV_KEYS) delete env[key];
-  return env;
-};
-
-const appendLoopbackNoProxy = (env: NodeJS.ProcessEnv): void => {
-  const entries = new Set(
-    [env.NO_PROXY, env.no_proxy]
-      .filter((value): value is string => !!value)
-      .flatMap((value) => value.split(','))
-      .map((value) => value.trim())
-      .filter(Boolean),
-  );
-  entries.add('127.0.0.1');
-  entries.add('localhost');
-  const noProxy = [...entries].join(',');
-  env.NO_PROXY = noProxy;
-  env.no_proxy = noProxy;
-};
 const CODEX_RESUME_THREAD_NOT_FOUND_PATTERNS = [
   /no conversation found/i,
   /thread .*not found/i,
@@ -195,39 +222,26 @@ const CLI_ERROR_LINE_PATTERN = /^(?:error:|Error:|Usage:)/;
 const HETERO_SESSION_COMPLETE_GRACE_MS = 1_000;
 const HETERO_RUNTIME_LAB_ENABLED_VALUES = new Set(['1', 'true', 'yes', 'on']);
 
+const readPositiveEnvMs = (name: string, fallback: number): number => {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+
+/** Default idle grace before a pooled pi RPC process is closed (5 min). */
+const PI_RPC_POOL_DEFAULT_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+
 const waitForHeteroSessionCompleteGrace = () =>
   new Promise<void>((resolve) => setTimeout(resolve, HETERO_SESSION_COMPLETE_GRACE_MS));
 
-export const redactPromptArgs = (
-  args: string[],
-  agentType: HeterogeneousCliAgentType,
-): string[] => {
-  let redactNext = false;
-  const supportsShortPromptFlag = agentType === 'kimi-code';
-
-  return args.map((arg) => {
-    if (redactNext) {
-      redactNext = false;
-      return '[REDACTED]';
-    }
-
-    if (arg === '--prompt' || (supportsShortPromptFlag && arg === '-p')) {
-      redactNext = true;
-      return arg;
-    }
-
-    if (arg.startsWith('--prompt=')) return '--prompt=[REDACTED]';
-    if (supportsShortPromptFlag && arg.startsWith('-p=')) return '-p=[REDACTED]';
-
-    return arg;
-  });
-};
+export { redactPromptArgs };
 
 // ─── IPC types ───
 
 interface StartSessionParams {
   /** Agent type key (e.g., 'claude-code'). Defaults to 'claude-code'. */
-  agentType?: HeterogeneousCliAgentType;
+  agentType?: HeterogeneousAgentType;
   /** Additional CLI arguments */
   args?: string[];
   /** Command to execute */
@@ -253,72 +267,40 @@ export interface StartSessionResult {
   sessionId: string;
 }
 
+/** Whether a transcript exists for a run and what its last turn looks like — see `probeTranscriptReplay`. */
+export interface HeteroTranscriptReplayProbe {
+  available: boolean;
+  /** Present when available: false means the turn was cut off. */
+  complete?: boolean;
+  reason?: string;
+}
+
+/** Result of a `replayTranscript` prompt — see `SendPromptParams.replayTranscript`. */
+export interface HeteroTranscriptReplayOutcome {
+  replay: {
+    /** False when the replayed turn was cut off and still needs a continuation. */
+    complete: boolean;
+    recordCount: number;
+  };
+}
+
 /** Run identity the browser MCP tools need to reach the right in-app page. */
 interface BrowserRunBinding {
   agentId?: string;
   topicId?: string;
 }
 
-interface SendPromptParams {
-  /**
-   * Agent this run belongs to. Rides along to the renderer so it can tell
-   * whether revealing the browser panel would yank the user's view to a run
-   * they aren't watching.
-   */
-  agentId?: string;
-  /** Image attachments to include in the prompt (downloaded from url, cached by id) */
-  imageList?: HeterogeneousAgentImageAttachment[];
-  /**
-   * Renderer-side operation id stamped onto every emitted `AgentStreamEvent`.
-   * Required: producer-side conversion is the V3 contract — by the time events
-   * reach the renderer they must already carry the operation they belong to.
-   */
-  operationId: string;
-  prompt: string;
-  /**
-   * Prior conversation turns used to rebuild a Claude Code transcript that the
-   * CLI garbage-collected (`cleanupPeriodDays`, default 30 days). Only consumed
-   * when resuming and the on-disk transcript is missing — see
-   * `ensureClaudeCodeResumeTranscript`. Without it, `--resume <staleId>` fails
-   * with "No conversation found with session ID".
-   */
-  resumeReplayMessages?: HeteroSessionImportMessage[];
-  sessionId: string;
-  /** Extra context injected before the user prompt without mutating the prompt text. */
-  systemContext?: string;
-  /**
-   * Topic this run belongs to. Binds the op to its in-app browser session
-   * (`topic:<topicId>`) so the browser MCP tools act on the right page.
-   *
-   * Not to be confused with `sessionId`, which is the CC/Codex agent session —
-   * a different namespace entirely.
-   */
-  topicId?: string;
-}
-
-interface CancelSessionParams {
-  sessionId: string;
-}
-
-interface SubmitInterventionParams {
-  cancelled?: boolean;
-  /** When set, signals user-cancelled or timeout — the bridge resolves with isError. */
-  cancelReason?: 'timeout' | 'user_cancelled';
-  /** Operation id stamped on the request the renderer is responding to. */
-  operationId: string;
-  /** Structured user answer; ignored when `cancelled` is true. */
-  result?: unknown;
-  /** Correlation key carried on the original `agent_intervention_request`. */
-  toolCallId: string;
-}
-
-interface StopSessionParams {
-  sessionId: string;
-}
-
-interface GetSessionInfoParams {
-  sessionId: string;
-}
+/**
+ * A runtime dispatcher decides whether it handles a prompt for its agent
+ * type. Returns `true` when handled (the caller returns early); `false` when
+ * the caller should fall through to the generic CLI spawn. Entries live in
+ * the `runtimeDispatchers` registry so long-lived runtimes (pi RPC, codex
+ * app-server, ACP sessions, Claude SDK) select themselves by agent type.
+ */
+type HeterogeneousRuntimeDispatcher = (
+  params: SendPromptParams,
+  session: AgentSession,
+) => Promise<boolean>;
 
 interface GetCodexQuotaParams {
   command?: string;
@@ -338,85 +320,21 @@ interface GetClaudeCodeQuotaParams {
   force?: boolean;
 }
 
+interface GetKimiCodeQuotaParams {
+  env?: Record<string, string>;
+  force?: boolean;
+  kimiCodeHomePath?: string | null;
+}
+
 export interface SessionInfo {
   agentSessionId?: string;
 }
 
 // ─── Internal session tracking ───
 
-interface AgentSession {
-  agentSessionId?: string;
-  agentType: HeterogeneousCliAgentType;
-  appServerSession?: CodexThreadSession;
-  args: string[];
-  /**
-   * True when *we* initiated the kill (cancelSession / stopSession / before-quit).
-   * The `exit` handler uses this to route signal-induced non-zero exits through
-   * the `complete` broadcast instead of surfacing them as runtime errors —
-   * SIGINT(130) / SIGTERM(143) / SIGKILL(137) from our own kill paths are
-   * intentional, not agent failures.
-   */
-  cancelledByUs?: boolean;
-  codexAppServerFallback?: boolean;
-  command: string;
-  cursorAcpSession?: CursorAcpSession;
-  cwd?: string;
-  droidAcpSession?: DroidAcpSession;
-  env?: Record<string, string>;
-  grokAcpSession?: GrokAcpSession;
-  hostedProviderBinding?: HostedProviderBinding;
-  model?: string;
-  modelSource?: string;
-  modelVerificationLastAttemptAt?: number;
-  modelVerificationLastAttemptSessionId?: string;
-  process?: ChildProcess;
-  /**
-   * Absolute CLI path resolved by spawn preflight detection. Used for spawn()
-   * when the configured command is bare: detection can find the CLI through
-   * the login-shell PATH or a well-known install location (e.g. an app-bundled
-   * Codex CLI) that plain spawn() with the inherited env can't resolve.
-   */
-  resolvedCommandPath?: string;
-  /**
-   * PATH the preflight detector used to resolve `resolvedCommandPath`, set only
-   * when it fell back to the login-shell PATH. Merged into the child PATH at
-   * spawn so a `#!/usr/bin/env node` shim still finds its interpreter — the
-   * shim resolving in preflight doesn't guarantee `node` is on the leaner
-   * inherited PATH (Finder-launched Electron).
-   */
-  resolvedCommandSearchPath?: string;
-  resumeSessionId?: string;
-  sdkSession?: ClaudeAgentSdkSession;
-  /** Present iff the session runs on the server-default (LobeHub) binding. */
-  serverDefaultApiConfig?: HeterogeneousServerDefaultApiConfig;
-  serverOperationToken?: string;
-  sessionId: string;
-  traeAcpSession?: TraeAcpSession;
-  useClaudeCodeSdk?: boolean;
-  useCodexAppServer?: boolean;
-  verifiedModel?: string;
-  verifiedModelContextWindow?: number;
-  verifiedModelProvider?: string;
-  verifiedModelSessionId?: string;
-  verifiedModelSourceFile?: string;
-}
-
 type SessionErrorPayload = HeterogeneousAgentSessionError | string;
 
-interface CliTraceSession {
-  dir: string;
-  writeQueue: Promise<void>;
-}
-
-/** Result of cancelling a device-gateway CLI wrapper. */
-export interface LhHeteroExecCancellationResult {
-  /** Whether the wrapper emitted its exit/error terminal signal before the bounded wait elapsed. */
-  exited: boolean;
-  /** Operating-system process id when Node assigned one before cancellation. */
-  pid?: number;
-  /** Initial signal requested by the server cancellation call. */
-  signal: NodeJS.Signals;
-}
+export type LhHeteroExecCancellationResult = HeterogeneousAgentCancellationResult;
 
 interface LhHeteroExecTask {
   cancellation?: Promise<LhHeteroExecCancellationResult>;
@@ -427,8 +345,8 @@ interface LhHeteroExecTask {
 /**
  * External Agent Controller — manages external agent CLI processes via Electron IPC.
  *
- * Agent-agnostic: delegates spawn-plan construction and stdout framing to a
- * per-agent driver so Claude Code, Codex, and future CLIs can differ in
+ * Agent-agnostic: reads each CLI's launch from its harness runtime in
+ * `@lobechat/heterogeneous-agents` so Claude Code, Codex, and future CLIs can differ in
  * prompt transport, resume semantics, and raw stream shape without turning
  * this controller into a giant `switch`.
  *
@@ -463,9 +381,150 @@ export default class HeterogeneousAgentCtr {
       getAccessToken: async () => (await this.remoteServerConfigCtr?.getAccessToken()) ?? null,
       getServerUrl: async () => (await this.remoteServerConfigCtr?.getRemoteServerUrl()) ?? null,
     };
+    this.piRpcPool = new PiRpcPool({
+      // Read per-construction so tests can inject a tiny idle window.
+      idleTimeoutMs: readPositiveEnvMs(
+        'LOBE_PI_RPC_IDLE_TIMEOUT_MS',
+        PI_RPC_POOL_DEFAULT_IDLE_TIMEOUT_MS,
+      ),
+      onReap: (key, reason) => logger.info('Reaped pooled Pi RPC process:', { key, reason }),
+    });
   }
 
   private sessions = new Map<string, AgentSession>();
+
+  private inflightRunRegistry?: HeteroInflightRunRegistry;
+
+  /**
+   * Enter a started run in the recovery ledger. Every transport that can carry
+   * a Claude Code turn has to go through here, or a restart during that run
+   * leaves its topic stranded with no entry for `listInterruptedRuns`.
+   */
+  private recordInflightRun(args: {
+    command?: string;
+    configDir?: string;
+    cwd: string;
+    params: SendPromptParams;
+    pid?: number;
+    scriptPath?: string;
+    session: AgentSession;
+    /**
+     * ISO time the run began, taken BEFORE the CLI could exist. A replay is
+     * only accepted for a transcript turn recorded at or after this, so a
+     * timestamp taken once the child is already running (and, in stdin mode,
+     * already holding the prompt) could fall on the wrong side of the turn it
+     * is meant to admit.
+     */
+    startedAt?: string;
+  }): void {
+    const { command, configDir, cwd, params, pid, scriptPath, session, startedAt } = args;
+    this.getInflightRuns()?.upsert({
+      agentId: params.agentId,
+      agentSessionId: session.agentSessionId,
+      agentType: session.agentType,
+      assistantMessageId: params.assistantMessageId,
+      bindingKey: session.hostedProviderBinding?.bindingKey,
+      command,
+      configDir,
+      cwd,
+      ipcSessionId: session.sessionId,
+      operationId: params.operationId,
+      pid,
+      scriptPath,
+      startedAt: startedAt ?? new Date().toISOString(),
+      topicId: params.topicId,
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+    });
+  }
+
+  /**
+   * Crash-safe ledger of the CLI runs this process has spawned and not seen
+   * exit. Read back by `listInterruptedRuns` after a restart. Lazy: the
+   * storage path is not available until the app store is ready, and a
+   * missing path must never break a run — the ledger is best-effort.
+   */
+  private getInflightRuns(): HeteroInflightRunRegistry | undefined {
+    if (this.inflightRunRegistry) return this.inflightRunRegistry;
+    try {
+      this.inflightRunRegistry = new HeteroInflightRunRegistry(
+        path.join(this.app.appStoragePath, 'heteroAgent', 'inflight-runs.json'),
+      );
+    } catch (error) {
+      logger.warn('Inflight-run registry unavailable:', error);
+    }
+    return this.inflightRunRegistry;
+  }
+
+  /**
+   * Runtime selection registry — the heterogeneous-agent counterpart of the
+   * adapter registry. Each entry decides whether it handles a prompt for its
+   * agent type and returns `true` when it did (the caller then returns early
+   * instead of falling through to the generic CLI spawn). Long-lived runtimes
+   * (pi RPC, codex app-server, ACP sessions, Claude SDK) register here so a
+   * future agent adopting an RPC mode only adds one entry — no dispatch edit.
+   */
+  private readonly runtimeDispatchers: Partial<
+    Record<HeterogeneousAgentType, HeterogeneousRuntimeDispatcher>
+  > = {
+    'claude-code': async (params, session) => {
+      if (!(session.useClaudeCodeSdk || this.isClaudeCodeSdkLabEnabled)) return false;
+      try {
+        await sendPromptWithClaudeCodeSdk(this.claudeCodeSdkHost(), params, session);
+        return true;
+      } finally {
+        // Also clean up failures before the SDK run starts.
+        await session.hostedProviderBinding?.cleanup();
+      }
+    },
+    // `true` = app-server handled the prompt; `false` = the generic `codex exec` spawn.
+    'codex': (params, session) =>
+      dispatchCodexPrompt(this.codexAppServerHost(), params, session, {
+        appServerEnabled: !!(session.useCodexAppServer || this.isCodexAppServerLabEnabled),
+      }),
+    'antigravity': async (params, session) => {
+      await this.sendPromptWithAcp(params, session);
+      return true;
+    },
+    'copilot': async (params, session) => {
+      await this.sendPromptWithAcp(params, session);
+      return true;
+    },
+    'cursor': async (params, session) => {
+      await this.sendPromptWithAcp(params, session);
+      return true;
+    },
+    'devin': async (params, session) => {
+      await this.sendPromptWithAcp(params, session);
+      return true;
+    },
+    'droid': async (params, session) => {
+      await this.sendPromptWithAcp(params, session);
+      return true;
+    },
+    'deepseek-harness': async (params, session) => {
+      await this.sendPromptWithDsh(params, session);
+      return true;
+    },
+    'grok-build': async (params, session) => {
+      await this.sendPromptWithAcp(params, session);
+      return true;
+    },
+    'trae': async (params, session) => {
+      await this.sendPromptWithAcp(params, session);
+      return true;
+    },
+    // Pi runs exclusively over the RPC transport — there is no json fallback.
+    'pi': async (params, session) => {
+      try {
+        await this.sendPromptWithPiRpc(params, session);
+        return true;
+      } finally {
+        await session.hostedProviderBinding?.cleanup();
+      }
+    },
+  };
+
   /** Device-gateway CLI wrappers keyed by their server operation id. */
   private lhHeteroExecTasks = new Map<string, LhHeteroExecTask>();
   /**
@@ -485,13 +544,19 @@ export default class HeterogeneousAgentCtr {
   private builtinMcpServer?: LobeBuiltinMcpServer;
   private builtinMcpStartPromise?: Promise<LobeBuiltinMcpServer>;
   /** One lazy, long-lived native Codex app-server connection shared by thread sessions. */
-  private codexAppServerClient?: CodexAppServerClient;
+  private readonly codexAppServerState: { client?: CodexAppServerClient } = {};
+  /** Cross-turn pi RPC process pool (reuse + idle reaping). */
+  private readonly piRpcPool: PiRpcPool;
+  private shuttingDown = false;
   // Fresh window sits under the renderer's 2-minute auto-refresh so each
   // scheduled poll reaches the usage API instead of a cache echo.
   private readonly claudeCodeQuotaCache = new QuotaSnapshotCache<ClaudeCodeQuotaSnapshot>({
     freshMs: CLAUDE_CODE_QUOTA_FRESH_MS,
   });
   private readonly codexQuotaCache = new QuotaSnapshotCache<CodexQuotaSnapshot>();
+  private readonly kimiCodeQuotaCache = new QuotaSnapshotCache<KimiCodeQuotaSnapshot>({
+    freshMs: KIMI_CODE_QUOTA_FRESH_MS,
+  });
 
   /**
    * Typed as optional on purpose: a deferred chunk cannot assume the registry
@@ -511,6 +576,7 @@ export default class HeterogeneousAgentCtr {
   );
 
   private resolveSessionCommand(session: AgentSession): string {
+    if (isLocalRuntimeHeterogeneousType(session.agentType)) return 'DeepSeek Harness';
     return resolveHeterogeneousAgentCommand(session.agentType, session.command);
   }
 
@@ -612,92 +678,6 @@ export default class HeterogeneousAgentCtr {
     }
   }
 
-  private getDroidResumeError(
-    error: unknown,
-    session: AgentSession,
-  ): HeterogeneousAgentSessionError | undefined {
-    if (
-      session.agentType !== 'droid' ||
-      !session.resumeSessionId ||
-      !isDroidAcpSessionNotFoundError(error)
-    ) {
-      return;
-    }
-
-    return {
-      agentType: 'droid',
-      code: HeterogeneousAgentSessionErrorCode.ResumeThreadNotFound,
-      command: session.command,
-      details: {
-        code: error.rpcError.code,
-        data: error.rpcError.data,
-      },
-      message:
-        'The saved Factory Droid session could not be found, so a new conversation will start.',
-      resumeSessionId: session.resumeSessionId,
-      stderr: error.message,
-      workingDirectory: session.cwd,
-    };
-  }
-
-  private getGrokResumeError(
-    error: unknown,
-    session: AgentSession,
-  ): HeterogeneousAgentSessionError | undefined {
-    if (
-      session.agentType !== 'grok-build' ||
-      !session.resumeSessionId ||
-      !(error instanceof AcpRpcResponseError) ||
-      error.method !== 'session/load' ||
-      !isPlainObject(error.rpcError.data) ||
-      error.rpcError.data.code !== 'FS_NOT_FOUND'
-    ) {
-      return;
-    }
-
-    return {
-      agentType: 'grok-build',
-      code: HeterogeneousAgentSessionErrorCode.ResumeThreadNotFound,
-      command: session.command,
-      details: {
-        code: error.rpcError.code,
-        data: error.rpcError.data,
-      },
-      message: 'The saved Grok Build session could not be found, so it can no longer be resumed.',
-      resumeSessionId: session.resumeSessionId,
-      stderr: error.message,
-      workingDirectory: session.cwd,
-    };
-  }
-
-  private getCursorResumeError(
-    error: unknown,
-    session: AgentSession,
-  ): HeterogeneousAgentSessionError | undefined {
-    if (
-      session.agentType !== 'cursor' ||
-      !session.resumeSessionId ||
-      !isCursorAcpSessionNotFoundError(error)
-    ) {
-      return;
-    }
-
-    return {
-      agentType: 'cursor',
-      code: HeterogeneousAgentSessionErrorCode.ResumeThreadNotFound,
-      command: session.command,
-      details: {
-        code: error.rpcError.code,
-        message: error.rpcError.message,
-      },
-      message:
-        'The saved Cursor session cannot be loaded through ACP, so a new conversation will start.',
-      resumeSessionId: session.resumeSessionId,
-      stderr: error.message,
-      workingDirectory: session.cwd,
-    };
-  }
-
   private getCliAuthRequiredError(
     error: unknown,
     session: AgentSession,
@@ -722,10 +702,7 @@ export default class HeterogeneousAgentCtr {
     }
 
     const resumeError =
-      this.getCodexResumeError(error, session) ??
-      this.getDroidResumeError(error, session) ??
-      this.getGrokResumeError(error, session) ??
-      this.getCursorResumeError(error, session);
+      this.getCodexResumeError(error, session) ?? getAcpResumeError(error, session);
     if (resumeError) return resumeError;
 
     const authRequiredError = this.getCliAuthRequiredError(error, session);
@@ -785,12 +762,18 @@ export default class HeterogeneousAgentCtr {
       return this.buildWorkingDirectoryMissingError(session, workingDirectory);
     }
 
+    if (!isLocalHeterogeneousType(session.agentType)) return;
+
     const defaultCommand = getHeterogeneousAgentConfigOrThrow(session.agentType).defaultCommand;
 
     const command = this.resolveSessionCommand(session);
     const status =
       command === defaultCommand
-        ? await this.app.binaryManager?.detect?.(defaultCommand, true)
+        ? // Normal launches must reuse the successful binary/PATH detection.
+          // Forcing here invalidates the login-shell PATH cache on every message,
+          // putting a slow interactive shell back on the critical path. Explicit
+          // Rescan actions remain responsible for force-refreshing the cache.
+          await this.app.binaryManager?.detect?.(defaultCommand)
         : await detectHeterogeneousCliCommand(session.agentType, command);
 
     if (!status || status.available) {
@@ -828,10 +811,28 @@ export default class HeterogeneousAgentCtr {
       // spawn() can't (login-shell PATH, app-bundled Codex CLI, …).
       const useResolvedPath = Boolean(status?.path) && !command.includes(path.sep);
       session.resolvedCommandPath = useResolvedPath ? status!.path : undefined;
+      session.cliVersion = status?.version;
       // Carry the login-shell PATH the detector resolved through, so a
       // `#!/usr/bin/env node` shim spawned by absolute path still finds `node`.
       session.resolvedCommandSearchPath = useResolvedPath ? status!.resolvedPathEnv : undefined;
       return;
+    }
+
+    // A shell probe that ran out of time says nothing about whether the CLI is
+    // installed — on a busy machine it is the likeliest outcome, and the run
+    // before it may well have succeeded. Telling the user to install it would
+    // send them after software that is already there.
+    if (isLoginShellTimeoutStatus(status)) {
+      return {
+        agentType: session.agentType,
+        code: 'cli_detection_timeout',
+        command,
+        message:
+          `Timed out looking for \`${command}\` while reading PATH from your login shell. ` +
+          'This usually means the machine was busy rather than that the CLI is missing — ' +
+          'retry, or set an absolute path for the command in the agent settings.',
+        workingDirectory,
+      };
     }
 
     return this.buildCliMissingError(session);
@@ -854,7 +855,10 @@ export default class HeterogeneousAgentCtr {
     );
   }
 
-  private buildSessionSpawnEnv(session: AgentSession): NodeJS.ProcessEnv {
+  private buildSessionSpawnEnv(
+    session: AgentSession,
+    includeProcessOwnership = true,
+  ): NodeJS.ProcessEnv {
     // Forward the user's proxy settings to the CLI/SDK subprocess. The
     // main-process undici dispatcher doesn't reach child processes — they need
     // env vars.
@@ -865,12 +869,16 @@ export default class HeterogeneousAgentCtr {
     // shim finds its interpreter. `session.env` still wins if it sets PATH.
     if (session.resolvedCommandSearchPath) inheritedEnv.PATH = session.resolvedCommandSearchPath;
     const env: NodeJS.ProcessEnv = {
-      ...inheritedEnv,
-      ...proxyEnv,
-      ...(session.agentType === 'codebuddy'
-        ? { CODEBUDDY_CODE_DISABLE_BACKGROUND_TASKS: '1' }
+      ...getHeterogeneousAgentSpawnEnv(session.agentType, session.env, {
+        ...withEmbeddedCliEnv(inheritedEnv),
+        ...proxyEnv,
+      }),
+      ...(includeProcessOwnership
+        ? managedProcessEnvironment(
+            { ...session.processOwner, label: session.agentType },
+            session.env?.AGENT_BROWSER_SESSION,
+          )
         : {}),
-      ...session.env,
     };
     const operationTokenEnvKey = session.hostedProviderBinding?.operationTokenEnvKey;
     if (session.serverOperationToken && operationTokenEnvKey) {
@@ -1099,17 +1107,16 @@ export default class HeterogeneousAgentCtr {
 
   // ─── AskUserQuestion MCP server () ───
 
-  /** Register and broadcast a native ACP intervention without starting an MCP server. */
+  /** Register a native intervention (ACP or Codex) without starting an MCP server. */
   private setupAcpInterventionForOp(
     operationId: string,
     sessionId: string,
-    provider: 'cursor' | 'droid',
+    provider: NonNullable<AskUserBridgeOptions['provider']>,
   ): {
     bridge: AskUserBridge;
     cleanup: () => Promise<void>;
   } {
-    // Cursor keeps its legacy Claude Code renderer identifier. Droid has a
-    // first-class identifier, while provider remains explicit for both.
+    // Cursor keeps its legacy renderer identifier; every provider stays explicit.
     const bridge = new AskUserBridge(operationId, {
       identifier: provider === 'cursor' ? 'claude-code' : provider,
       provider,
@@ -1144,15 +1151,15 @@ export default class HeterogeneousAgentCtr {
     if (this.builtinMcpServer) return this.builtinMcpServer;
     if (!this.builtinMcpStartPromise) {
       this.builtinMcpStartPromise = (async () => {
-        const [{ LobeBuiltinMcpServer }, { buildBrowserMcpTools }] = await Promise.all([
+        const [{ LobeBuiltinMcpServer }, { buildDesktopBuiltinMcpTools }] = await Promise.all([
           import('@lobechat/heterogeneous-agents/builtinMcp'),
-          import('@/modules/heterogeneousAgent/browserMcpTools'),
+          import('@/modules/heterogeneousAgent/builtinMcpTools'),
         ]);
         const server = new LobeBuiltinMcpServer({
-          // In-app browser control tools ride the same per-op MCP server so
-          // CC can drive the browser sidebar ( M3, hetero path).
-          extraTools: buildBrowserMcpTools((operationId, apiName, args) =>
-            this.runBrowserMcpTool(operationId, apiName, args),
+          extraTools: buildDesktopBuiltinMcpTools(
+            this.remoteServerAuth,
+            this.opIdToBrowserBinding,
+            (operationId, apiName, args) => this.runBrowserMcpTool(operationId, apiName, args),
           ),
         });
         await server.start();
@@ -1271,25 +1278,24 @@ export default class HeterogeneousAgentCtr {
 
   // ─── File cache ───
 
-  private get fileCacheDir(): string {
+  get fileCacheDir(): string {
     return path.join(this.app.appStoragePath, FILE_CACHE_DIR);
   }
 
   /**
-   * Build a Claude Code stream-json user message with text + base64 images.
-   * Semantic context is assembled by the shared prompt engine before the
-   * provider-specific serializer runs.
+   * Whether this prompt reaches a CLI transcript that has never seen the
+   * session-scoped context (the `lh` guide), and therefore has to carry it.
+   *
+   * Two ways that happens. A client-mode session is created per turn with the
+   * previous turn's id in `resumeSessionId`, so its absence is exactly
+   * "nothing to continue": the first turn of a topic, or the resume-recovery
+   * retry the renderer re-dispatches with `resumeSessionId` cleared after a
+   * stale session id. And a transcript this turn rebuilt from persisted chat
+   * rows resumes under the original session id while containing none of the
+   * context that session was given — the rows never carried it.
    */
-  private async buildStreamJsonInput(
-    prompt: string,
-    imageList: HeterogeneousAgentImageAttachment[] = [],
-    systemContext?: string,
-  ): Promise<string> {
-    const promptInput = buildHeterogeneousPrompt({ imageList, prompt, systemContext });
-    const plan = await buildAgentInput('claude-code', promptInput, {
-      cacheDir: this.fileCacheDir,
-    });
-    return plan.stdin;
+  private needsSessionIntroduction(session: AgentSession): boolean {
+    return !session.resumeSessionId || session.transcriptRebuiltForResume === true;
   }
 
   // ─── IPC methods ───
@@ -1300,10 +1306,14 @@ export default class HeterogeneousAgentCtr {
   async startSession(params: StartSessionParams): Promise<StartSessionResult> {
     const sessionId = randomUUID();
     const agentType = params.agentType || 'claude-code';
-    const driver = getHeterogeneousAgentDriver(agentType);
+    // Protocol-driven runtimes (DeepSeek Harness) have no harness runtime and no
+    // provider-binding support; they authenticate through their own env.
+    const runtime = isLocalRuntimeHeterogeneousType(agentType)
+      ? undefined
+      : getHarnessRuntime(agentType);
     let hostedProviderBinding: HostedProviderBinding | undefined;
 
-    if (params.providerBinding && params.providerBinding.kind !== 'server-default') {
+    if (runtime && params.providerBinding && params.providerBinding.kind !== 'server-default') {
       const bindingRuntime = await getProviderBindingRuntime(
         this.remoteServerAuth,
         params.providerBinding,
@@ -1326,55 +1336,79 @@ export default class HeterogeneousAgentCtr {
         agentType,
         appStoragePath: this.app.appStoragePath,
         args: params.args || [],
-        driver,
+        runtime,
         env: params.env,
         reference: params.providerBinding,
         resolution: bindingResult.resolution,
         sessionId,
       });
 
-      // Opportunistic sweep of long-unused binding profiles (provider deleted,
-      // endpoint changed, identity version bumped). The profile in use was just
-      // touched by prepare, so it is never a candidate. Never blocks the run.
+      // Sweep idle profiles without blocking; prepare just marked the current profile as active.
       gcHostedProviderBindingProfiles(this.app.appStoragePath)
         .then((removedProfiles) => {
           if (removedProfiles.length > 0)
             logger.info('Removed stale provider-binding profiles:', removedProfiles);
         })
         .catch((error) => logger.warn('Provider-binding profile GC failed:', error));
-    } else if (params.providerBinding?.kind === 'server-default') {
+    } else if (runtime && params.providerBinding?.kind === 'server-default') {
+      const model = params.providerBinding.apiConfig.model;
+      // Model-card lookup is best-effort; operation begin validates the selection.
+      const modelDescriptor =
+        agentType === 'codex' ||
+        agentType === 'pi' ||
+        agentType === 'opencode' ||
+        agentType === 'droid'
+          ? await describeServerDefaultModel(this.remoteServerAuth, { agentType, model }).catch(
+              (error) => {
+                logger.warn('Server-default model description unavailable:', error);
+                return undefined;
+              },
+            )
+          : undefined;
       hostedProviderBinding = await prepareHostedServerDefaultBinding({
         agentType,
         appStoragePath: this.app.appStoragePath,
         args: params.args || [],
-        driver,
+        runtime,
         endpoint: await getServerDefaultEndpoint(this.remoteServerAuth),
         env: params.env,
-        model: params.providerBinding.apiConfig.model,
+        model,
+        modelDescriptor,
         sessionId,
       });
     }
 
-    const resumeSessionId =
-      !hostedProviderBinding ||
-      params.providerBinding?.resumeBindingKey === hostedProviderBinding.bindingKey
-        ? params.resumeSessionId
-        : undefined;
+    // `lh` in the run acts as the user signed in to this app, like built-in agents' `lh`.
+    const appSignInEnv = await prepareAppSignInEnv({
+      appStoragePath: this.app.appStoragePath,
+      auth: this.remoteServerAuth,
+    });
+    const sessionEnv = hostedProviderBinding?.env ?? params.env;
+
+    const { model, resumeSessionId } = resolveHostedBindingSession({
+      ...params,
+      agentType,
+      binding: hostedProviderBinding,
+      resumeBindingKey: params.providerBinding?.resumeBindingKey,
+    });
 
     this.sessions.set(sessionId, {
-      // If resuming, pre-set the agent session ID so sendPrompt adds --resume
       agentSessionId: resumeSessionId,
       agentType,
-      args: hostedProviderBinding?.args ?? params.args ?? [],
+      args: withCodexContextArgs(
+        agentType,
+        params.env || appSignInEnv ? { ...appSignInEnv, ...params.env } : undefined,
+        hostedProviderBinding?.args ?? params.args,
+      ),
       command: params.command,
       cwd: params.cwd,
-      env: hostedProviderBinding?.env ?? params.env,
+      env: sessionEnv || appSignInEnv ? { ...appSignInEnv, ...sessionEnv } : undefined,
       hostedProviderBinding,
       serverDefaultApiConfig:
         params.providerBinding?.kind === 'server-default'
           ? params.providerBinding.apiConfig
           : undefined,
-      model: agentType === 'trae' && hostedProviderBinding ? undefined : params.initialModel,
+      model,
       sessionId,
       resumeSessionId,
       useClaudeCodeSdk: params.useClaudeCodeSdk,
@@ -1396,9 +1430,17 @@ export default class HeterogeneousAgentCtr {
    * the shared `AgentStreamPipeline` (JSONL → adapter → toStreamEvent) and
    * broadcasts the resulting `AgentStreamEvent`s on `heteroAgentEvent`.
    */
-  async sendPrompt(params: SendPromptParams): Promise<void> {
+  async sendPrompt(
+    params: SendPromptParams,
+  ): Promise<ServerDefaultOperationSettlement | HeteroTranscriptReplayOutcome | void> {
     const session = this.sessions.get(params.sessionId);
-    if (session) session.cancelledByUs = false;
+    if (session) {
+      session.cancelledByUs = false;
+      session.processOwner = { topicId: params.topicId, agentId: params.agentId };
+    }
+    // A replay reads a file and calls no model, so it bypasses server-default
+    // operation accounting entirely.
+    if (params.replayTranscript) return this.replayTranscript(params);
     const serverDefaultApiConfig = session?.serverDefaultApiConfig;
     if (!session || !serverDefaultApiConfig) return this.sendPromptImpl(params);
     if (!params.topicId) throw new Error('Server-default execution requires a topic');
@@ -1414,6 +1456,7 @@ export default class HeterogeneousAgentCtr {
       topicId: params.topicId,
     });
     let result: 'done' | 'error' = 'error';
+    let settlement: ServerDefaultOperationSettlement | void;
     try {
       if (session.cancelledByUs) {
         await this.completeCancelledSessionBeforeLaunch(session);
@@ -1425,12 +1468,13 @@ export default class HeterogeneousAgentCtr {
       if (!session.cancelledByUs) result = 'done';
     } finally {
       session.serverOperationToken = undefined;
-      await settleServerDefaultOperation(this.remoteServerAuth, {
+      settlement = await settleServerDefaultOperation(this.remoteServerAuth, {
         cancelled: session.cancelledByUs,
         operationId: params.operationId,
         result,
       }).catch((error) => logger.warn('Failed to settle server-default operation:', error));
     }
+    return settlement;
   }
 
   private async sendPromptImpl(params: SendPromptParams): Promise<void> {
@@ -1472,77 +1516,36 @@ export default class HeterogeneousAgentCtr {
     ) {
       try {
         const ensured = await ensureClaudeCodeResumeTranscript({
-          configDir: session.hostedProviderBinding?.profileDir,
+          configDir: claudeProfileDirOf(session),
           cwd: session.cwd,
           messages: params.resumeReplayMessages,
           sessionId: session.agentSessionId,
         });
-        if (ensured.written)
+        if (ensured.written) {
+          // The rebuilt transcript is made of persisted chat rows only, so
+          // whatever session-scoped context the original session was given is
+          // not in it — this turn has to introduce itself again.
+          session.transcriptRebuiltForResume = true;
           logger.info('Rebuilt GC-ed Claude Code transcript for resume:', {
             path: ensured.path,
             turns: params.resumeReplayMessages.length,
           });
+        }
       } catch (error) {
         // Never block the run on this — worst case CC starts a fresh session.
         logger.warn('Failed to rebuild Claude Code resume transcript:', error);
       }
     }
 
-    if (
-      session.agentType === 'claude-code' &&
-      (session.useClaudeCodeSdk || this.isClaudeCodeSdkLabEnabled)
-    ) {
-      try {
-        return await this.sendPromptWithClaudeSdk(params, session);
-      } finally {
-        // The SDK helper owns cleanup once `run()` starts; this outer guard
-        // also covers input/trace/session construction failures before that try/finally.
-        await session.hostedProviderBinding?.cleanup();
-      }
-    }
-
-    if (
-      session.agentType === 'codex' &&
-      !session.hostedProviderBinding &&
-      !session.codexAppServerFallback &&
-      (session.useCodexAppServer || this.isCodexAppServerLabEnabled)
-    ) {
-      const unsupportedArgs = getCodexAppServerUnsupportedArgs(session.args, {
-        resume: !!session.agentSessionId,
-      });
-      if (unsupportedArgs.length === 0) {
-        if (await this.sendPromptWithCodexAppServer(params, session)) return;
-      } else if (session.agentSessionId) {
-        const message = `Codex app-server cannot safely resume this session without dropping CLI arguments: ${unsupportedArgs.join(', ')}`;
-        this.broadcast('heteroAgentSessionError', { error: message, sessionId: session.sessionId });
-        throw new Error(message);
-      } else {
-        session.codexAppServerFallback = true;
-        logger.warn('Falling back to codex exec because app-server cannot preserve CLI args:', {
-          sessionId: session.sessionId,
-          unsupportedArgs,
-        });
-      }
-    }
-
-    if (session.agentType === 'grok-build') {
-      return this.sendPromptWithGrokAcp(params, session);
-    }
-
-    if (session.agentType === 'cursor') {
-      return this.sendPromptWithCursorAcp(params, session);
-    }
-
-    if (session.agentType === 'droid') {
-      return this.sendPromptWithDroidAcp(params, session);
-    }
-
-    if (session.agentType === 'trae') {
-      return this.sendPromptWithTraeAcp(params, session);
-    }
+    // Long-lived runtimes (pi RPC, codex app-server, ACP sessions, Claude
+    // SDK) select themselves via the runtime registry. A dispatcher that
+    // returns `true` handled the prompt; `false` falls through to the generic
+    // CLI spawn below.
+    const runtimeDispatcher = this.runtimeDispatchers[session.agentType];
+    if (runtimeDispatcher && (await runtimeDispatcher(params, session))) return;
 
     // Stand up the AskUserQuestion MCP bridge for supported prompts BEFORE
-    // building the spawn plan so the driver can wire the temp config path
+    // building the spawn plan so the launch can wire the temp config path
     // into `--mcp-config`. Other agents skip this entirely.
     const intervention =
       session.agentType === 'claude-code' || session.agentType === 'qoder'
@@ -1559,17 +1562,27 @@ export default class HeterogeneousAgentCtr {
     let traceSession;
     let cwd: string;
     let initialCumulativeUsage: UsageData | undefined;
+    let initialSessionCostUsd: number | undefined;
     let resolvedCliSpawnPlan;
     let spawnEnv: NodeJS.ProcessEnv;
+    let systemPrompt: ClaudeCodeSystemPrompt | undefined;
     try {
-      const driver = getHeterogeneousAgentDriver(session.agentType);
+      // Its file has to outlive the plan: removed once the process is gone.
+      systemPrompt =
+        session.agentType === 'claude-code'
+          ? await prepareClaudeCodeSystemPrompt(params.systemPrompt, session.args, {
+              version: session.cliVersion,
+            })
+          : undefined;
       const promptInput = buildHeterogeneousPrompt({
         imageList: params.imageList,
+        isNewSession: this.needsSessionIntroduction(session),
         prompt: params.prompt,
         systemContext: params.systemContext,
       });
-      spawnPlan = await driver.buildSpawnPlan({
-        args: session.args,
+      spawnPlan = await buildHeterogeneousSpawnPlan(session.agentType, {
+        args: [...session.args, ...(systemPrompt?.args ?? [])],
+        cliVersion: session.cliVersion,
         helpers: {
           buildAgentInput: async (agentType, input) => {
             try {
@@ -1584,17 +1597,15 @@ export default class HeterogeneousAgentCtr {
           },
         },
         mcpConfigPath: intervention?.tmpConfigPath,
+        permissionMode: params.permissionMode,
+        permissionPrompts: !!intervention,
         promptInput,
         resumeSessionId: session.agentSessionId,
       });
 
-      const spawnArgs =
-        spawnPlan.argvPayload === undefined
-          ? spawnPlan.args
-          : [...spawnPlan.args, spawnPlan.argvPayload];
       resolvedCliSpawnPlan = await resolveCliSpawnPlan(
         session.resolvedCommandPath ?? session.command,
-        spawnArgs,
+        spawnPlan.args,
       );
 
       // Fall back to the user's Desktop so the process never inherits
@@ -1620,6 +1631,15 @@ export default class HeterogeneousAgentCtr {
         }
       }
 
+      if (session.agentType === 'claude-code' && session.agentSessionId) {
+        initialSessionCostUsd = await readClaudeCodeSessionCost({
+          configDir: spawnEnv.CLAUDE_CONFIG_DIR ?? session.hostedProviderBinding?.profileDir,
+          cwd,
+          home: spawnEnv.HOME,
+          sessionId: session.agentSessionId,
+        });
+      }
+
       traceSession = await this.createCliTraceSession({
         cliArgs: spawnPlan.args,
         cwd,
@@ -1635,6 +1655,7 @@ export default class HeterogeneousAgentCtr {
           logger.warn('AskUserQuestion cleanup error during pre-spawn failure:', cleanupErr);
         });
       }
+      await systemPrompt?.cleanup();
       await session.hostedProviderBinding?.cleanup();
       throw err;
     }
@@ -1643,6 +1664,7 @@ export default class HeterogeneousAgentCtr {
       await intervention?.cleanup().catch((cleanupError) => {
         logger.warn('AskUserQuestion cleanup error after pre-launch cancellation:', cleanupError);
       });
+      await systemPrompt?.cleanup();
       await this.completeCancelledSessionBeforeLaunch(session);
       return;
     }
@@ -1652,10 +1674,7 @@ export default class HeterogeneousAgentCtr {
     logger.info(
       'Spawning agent:',
       resolvedCliSpawnPlan.command,
-      [
-        ...redactPromptArgs(spawnPlan.args, session.agentType),
-        ...(spawnPlan.argvPayload === undefined ? [] : ['<argv payload redacted>']),
-      ].join(' '),
+      redactPromptArgs(spawnPlan.args, session.agentType).join(' '),
       `(cwd: ${cwd})`,
     );
 
@@ -1677,7 +1696,15 @@ export default class HeterogeneousAgentCtr {
 
     try {
       await new Promise<void>((resolve, reject) => {
-        const proc = spawn(resolvedCliSpawnPlan.command, resolvedCliSpawnPlan.args, spawnOptions);
+        // Stamped before the child exists: it is the floor a transcript replay
+        // is matched against, and the CLI may append this turn's prompt record
+        // the moment it starts.
+        const startedAt = new Date().toISOString();
+        const proc = spawnManaged(
+          resolvedCliSpawnPlan.command,
+          resolvedCliSpawnPlan.args,
+          spawnOptions,
+        );
         this.handleSpawnedAgentProcess({
           cwd,
           intervention,
@@ -1687,7 +1714,9 @@ export default class HeterogeneousAgentCtr {
           resolve,
           session,
           initialCumulativeUsage,
+          initialSessionCostUsd,
           spawnEnv,
+          startedAt,
           traceSession,
           useStdin,
           spawnPlan,
@@ -1702,6 +1731,10 @@ export default class HeterogeneousAgentCtr {
       });
       await session.hostedProviderBinding?.cleanup();
       throw error;
+    } finally {
+      // Settles once the process is gone (or never, when the app quits mid-run:
+      // the file then goes with the app's own exit).
+      await systemPrompt?.cleanup();
     }
   }
 
@@ -1710,342 +1743,171 @@ export default class HeterogeneousAgentCtr {
     this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
   }
 
-  private async sendPromptWithClaudeSdk(
-    params: SendPromptParams,
-    session: AgentSession,
-  ): Promise<void> {
-    const cwd = session.cwd || electronApp.getPath('desktop');
-    const spawnEnv = this.buildSessionSpawnEnv(session);
-    const commandPath = session.resolvedCommandPath ?? this.resolveSessionCommand(session);
-    const stdinPayload = await this.buildStreamJsonInput(
-      params.prompt,
-      params.imageList ?? [],
-      params.systemContext,
-    );
-    const traceSession = await this.createCliTraceSession({
-      cliArgs: ['sdk-stream', ...session.args],
-      cwd,
-      imageList: params.imageList ?? [],
-      session,
-      stdinPayload,
-    });
-
-    void this.writeCliTraceFile(traceSession, 'stdin.txt', stdinPayload);
-
-    if (session.cancelledByUs) {
-      await this.completeCancelledSessionBeforeLaunch(session);
-      return;
+  private async sendPromptWithDsh(params: SendPromptParams, session: AgentSession): Promise<void> {
+    if (params.imageList?.length) {
+      throw new Error('DeepSeek Harness currently supports text prompts only.');
     }
 
-    const sdkSession = new ClaudeAgentSdkSession({
-      args: session.args,
-      commandPath,
-      cwd,
-      env: spawnEnv,
-      onEvents: async (events) => {
-        for (const event of events) {
-          this.broadcast('heteroAgentEvent', {
-            event,
-            sessionId: session.sessionId,
-          });
-        }
-      },
-      onRawMessage: (line) => this.appendCliTraceFile(traceSession, 'stdout.jsonl', line),
-      onRuntimeStatus: (status) => {
-        this.broadcast('heteroAgentRuntimeStatus', status);
-      },
-      onSessionId: (agentSessionId) => {
-        if (agentSessionId !== session.agentSessionId) session.agentSessionId = agentSessionId;
-      },
-      onStderr: (data) => this.appendCliTraceFile(traceSession, 'stderr.log', data),
-      operationId: params.operationId,
-      resumeSessionId: session.agentSessionId,
-      sessionId: session.sessionId,
-      stdinPayload,
-      uploadImage: this.uploadResultImage,
-    });
-
-    session.sdkSession = sdkSession;
-
-    logger.info('Starting Claude Code SDK session:', {
-      commandPath,
-      cwd,
-      sessionId: session.sessionId,
-    });
-
-    try {
-      await sdkSession.run();
-      session.sdkSession = undefined;
-      void this.writeCliTraceJson(traceSession, 'exit.json', {
-        finishedAt: new Date().toISOString(),
-        transport: 'claude-sdk',
-      });
-      await this.flushCliTrace(traceSession);
-      this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
-    } catch (error) {
-      session.sdkSession = undefined;
-      logger.error('Claude SDK session error:', error);
-      void this.writeCliTraceJson(traceSession, 'process-error.json', {
-        message: error instanceof Error ? error.message : String(error),
-        name: error instanceof Error ? error.name : 'Error',
-        transport: 'claude-sdk',
-      });
-      await this.flushCliTrace(traceSession);
-
-      if (session.cancelledByUs) {
-        this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
-        return;
-      }
-
-      const sessionError = this.getSessionErrorPayload(error, session);
-      this.broadcast('heteroAgentSessionError', {
-        error: sessionError,
-        sessionId: session.sessionId,
-      });
-      throw new Error(typeof sessionError === 'string' ? sessionError : sessionError.message, {
-        cause: error,
-      });
-    } finally {
-      await session.hostedProviderBinding?.cleanup();
-    }
-  }
-
-  private async sendPromptWithCodexAppServer(
-    params: SendPromptParams,
-    session: AgentSession,
-  ): Promise<boolean> {
-    const cwd = session.cwd || electronApp.getPath('desktop');
-    const spawnEnv = this.buildSessionSpawnEnv(session);
-    const commandPath = session.resolvedCommandPath ?? this.resolveSessionCommand(session);
-    const promptInput = buildHeterogeneousPrompt({
-      imageList: params.imageList,
-      prompt: params.prompt,
-      systemContext: params.systemContext,
-    });
-    let inputPlan;
-    try {
-      inputPlan = await buildAgentInput('codex', promptInput, { cacheDir: this.fileCacheDir });
-    } catch (error) {
-      logger.error('Failed to prepare Codex app-server input:', error);
+    const cwd = this.resolveSessionWorkingDirectory(session);
+    const env = this.buildSessionSpawnEnv(session) as Record<string, string>;
+    // DSH is the user-installed DeepSeek Harness CLI, served through its `acp`
+    // profile. A GUI-launched app inherits a lean PATH, so resolve it the way
+    // the other CLI agents are resolved (login-shell PATH fallback) and spawn
+    // with the PATH it was found under.
+    const dsh = await detectDshCommand(session.command?.trim() || DSH_COMMAND, env);
+    if (!dsh.available || !dsh.path) {
+      // A CLI that was found but rejected (too old) carries its own reason.
       throw new Error(
-        `Failed to attach image(s) to Codex app-server: ${this.getErrorMessage(error) || 'Unknown error'}`,
-        { cause: error },
+        dsh.path && dsh.error
+          ? dsh.error
+          : `DeepSeek Harness CLI (dsh) not found${dsh.error ? `: ${dsh.error}` : ''}. Install it with: npm i -g @deepseek-ai/dsh`,
       );
     }
+    if (dsh.resolvedPathEnv) env.PATH = dsh.resolvedPathEnv;
+    // Same semantic prompt as every other transport: session-scoped context
+    // (the `lh` guide) only opens a new session, never a resumed one.
+    const prompt = buildHeterogeneousPrompt({
+      isNewSession: this.needsSessionIntroduction(session),
+      prompt: params.prompt,
+      systemContext: params.systemContext,
+    })
+      .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+      .join('\n\n');
 
-    const input = buildCodexAppServerInput(inputPlan);
-    const appServerArgs = buildCodexAppServerArgs(session.args);
-    const initialModel = await resolveCodexInitialModel({ args: session.args, env: spawnEnv });
-    if (initialModel?.model) {
-      session.model = initialModel.model;
-      session.modelSource = initialModel.source;
-    }
-    const initialCumulativeUsage = session.agentSessionId
-      ? (await readCodexSessionModel(session.agentSessionId, { env: spawnEnv }))?.cumulativeUsage
-      : undefined;
-    const inputPayload = `${JSON.stringify(input)}\n`;
-    const traceSession = await this.createCliTraceSession({
-      cliArgs: appServerArgs,
-      cwd,
-      imageList: params.imageList ?? [],
-      session,
-      stdinPayload: inputPayload,
-    });
-    void this.writeCliTraceFile(traceSession, 'stdin.txt', inputPayload);
-
-    if (session.cancelledByUs) {
-      await this.completeCancelledSessionBeforeLaunch(session);
-      return true;
-    }
-
-    const clientOptions = {
-      args: appServerArgs.slice(0, -1),
-      clientVersion: electronApp.getVersion(),
-      commandPath,
-      cwd,
-      env: spawnEnv,
-    };
-    const existingClient = this.codexAppServerClient;
-    if (existingClient && !existingClient.canReuseFor(clientOptions)) {
-      if (!existingClient.hasConsumers) {
-        existingClient.close();
-        if (this.codexAppServerClient === existingClient) this.codexAppServerClient = undefined;
-      } else {
-        const message =
-          'The running Codex app-server uses a different binary, global configuration, or environment';
-        logger.error('Cannot reuse the native Codex app-server client:', {
-          sessionId: session.sessionId,
-        });
-        void this.writeCliTraceJson(traceSession, 'process-error.json', {
-          message,
-          transport: 'codex-app-server',
-        });
-        await this.flushCliTrace(traceSession);
-        this.broadcast('heteroAgentSessionError', {
-          error: message,
-          sessionId: session.sessionId,
-        });
-        throw new Error(message);
-      }
-    }
-
-    const client =
-      this.codexAppServerClient ??
-      (this.codexAppServerClient = new CodexAppServerClient(clientOptions));
-    const appServerSession =
-      session.appServerSession ??
-      new CodexThreadSession({
-        client,
-        initialCumulativeUsage,
-        initialModel: session.model,
-        initialThreadId: session.agentSessionId,
-        threadName: truncateTitle(params.prompt),
-        onEvents: async (events) => {
-          for (const event of events) {
-            this.broadcast('heteroAgentEvent', {
-              event,
-              sessionId: session.sessionId,
-            });
-          }
-        },
-        onModel: (model) => {
-          session.model = model;
-          session.modelSource = 'codex-app-server';
-        },
-        onRuntimeStatus: (status) => {
-          this.broadcast('heteroAgentRuntimeStatus', status);
-        },
+    try {
+      const dshSession = spawnDshAcpSession({
+        args: session.args,
+        clientVersion: electronApp.getVersion(),
+        command: dsh.path,
+        cwd,
+        env,
+        model: session.model,
         onSessionId: (agentSessionId) => {
-          if (agentSessionId !== session.agentSessionId) session.agentSessionId = agentSessionId;
+          session.agentSessionId = agentSessionId;
         },
-        sessionId: session.sessionId,
-        threadParams: buildCodexAppServerThreadParams(session.args, cwd, session.model),
-      });
-    session.appServerSession = appServerSession;
-
-    logger.info('Starting Codex app-server session:', {
-      commandPath,
-      cwd,
-      sessionId: session.sessionId,
-    });
-
-    try {
-      await appServerSession.run({
-        input,
-        onRawMessage: (line) => this.appendCliTraceFile(traceSession, 'stdout.jsonl', line),
         operationId: params.operationId,
+        // A resumed topic continues its persisted harness session.
+        resumeSessionId: session.agentSessionId,
       });
-      void this.writeCliTraceJson(traceSession, 'exit.json', {
-        finishedAt: new Date().toISOString(),
-        transport: 'codex-app-server',
-      });
-      await this.flushCliTrace(traceSession);
-      this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
-      return true;
-    } catch (error) {
-      if (appServerSession.canFallbackToExec && isCodexAppServerCompatibilityError(error)) {
-        session.codexAppServerFallback = true;
-        logger.warn('Falling back to codex exec because native app-server is unavailable:', {
-          message: this.getErrorMessage(error),
-          sessionId: session.sessionId,
-        });
-        void this.writeCliTraceJson(traceSession, 'fallback.json', {
-          message: this.getErrorMessage(error),
-          transport: 'codex-app-server',
-        });
-        await this.flushCliTrace(traceSession);
-        this.broadcast('heteroAgentEvent', {
-          event: {
-            data: {
-              message:
-                'Codex app-server is unavailable or incompatible. Upgrade Codex to use the Labs transport; continuing with codex exec.',
-            },
-            operationId: params.operationId,
-            stepIndex: 0,
-            timestamp: Date.now(),
-            type: 'stream_retry',
-          } satisfies AgentStreamEvent,
-          sessionId: session.sessionId,
-        });
-        appServerSession.close();
-        if (session.appServerSession === appServerSession) session.appServerSession = undefined;
-        if (!client.hasConsumers) {
-          client.close();
-          if (this.codexAppServerClient === client) this.codexAppServerClient = undefined;
-        }
-        return false;
-      }
-
-      logger.error('Codex app-server session error:', error);
-      appServerSession.close();
-      if (session.appServerSession === appServerSession) session.appServerSession = undefined;
-      void this.writeCliTraceJson(traceSession, 'process-error.json', {
-        message: error instanceof Error ? error.message : String(error),
-        name: error instanceof Error ? error.name : 'Error',
-        transport: 'codex-app-server',
-      });
-      await this.flushCliTrace(traceSession);
-
+      session.dshSession = dshSession;
+      // Stop pressed before launch: nothing has spawned yet. The `finally`
+      // below still disposes the handle.
       if (session.cancelledByUs) {
         this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
-        return true;
+        return;
       }
 
-      const sessionError = this.getSessionErrorPayload(error, session);
+      for await (const event of dshSession.prompt(prompt)) {
+        this.broadcast('heteroAgentEvent', { event, sessionId: session.sessionId });
+      }
+
+      this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
+    } catch (error) {
+      if (session.cancelledByUs) {
+        this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
+        return;
+      }
+
+      const message = this.getErrorMessage(error) || 'DeepSeek Harness execution failed';
+      const sessionError: HeterogeneousAgentSessionError = {
+        agentType: 'deepseek-harness',
+        code: /DEEPSEEK_API_KEY|api key|401|unauthorized/i.test(message)
+          ? HeterogeneousAgentSessionErrorCode.AuthRequired
+          : undefined,
+        docsUrl: 'https://platform.deepseek.com/api_keys',
+        message: /DEEPSEEK_API_KEY|api key|401|unauthorized/i.test(message)
+          ? 'DeepSeek Harness could not authenticate. Configure the DeepSeek API key in Provider Settings, then retry.'
+          : message,
+        stderr: message,
+      };
       this.broadcast('heteroAgentSessionError', {
         error: sessionError,
         sessionId: session.sessionId,
       });
-      throw new Error(typeof sessionError === 'string' ? sessionError : sessionError.message, {
-        cause: error,
-      });
+      throw new Error(sessionError.message, { cause: error });
+    } finally {
+      const dshSession = session.dshSession;
+      session.dshSession = undefined;
+      await dshSession?.dispose().catch(() => {});
     }
   }
 
-  private async sendPromptWithGrokAcp(
-    params: SendPromptParams,
-    session: AgentSession,
-  ): Promise<void> {
-    const cwd = session.cwd || electronApp.getPath('desktop');
-    const spawnEnv = this.buildSessionSpawnEnv(session);
-    const commandPath = session.resolvedCommandPath ?? this.resolveSessionCommand(session);
-    const promptInput = buildHeterogeneousPrompt({
-      imageList: params.imageList,
-      prompt: params.prompt,
-      systemContext: params.systemContext,
-    });
-    let prompt;
-    try {
-      prompt = await buildGrokAcpPrompt(promptInput, { cacheDir: this.fileCacheDir });
-    } catch (error) {
-      logger.error('Failed to prepare Grok Build ACP input:', error);
-      throw new Error(
-        `Failed to attach image(s) to Grok Build: ${this.getErrorMessage(error) || 'Unknown error'}`,
-        { cause: error },
-      );
-    }
+  /** Controller-owned session services the Claude Code SDK transport runs on. */
+  private claudeCodeSdkHost(): ClaudeCodeSdkHost {
+    return {
+      ...this.codexAppServerHost(),
+      buildSessionSpawnEnv: (session) => this.buildSessionSpawnEnv(session),
+    };
+  }
 
-    const traceInput = `${JSON.stringify(prompt)}\n`;
-    const traceSession = await this.createCliTraceSession({
-      cliArgs: buildGrokAcpArgs(session.args),
-      cwd,
-      imageList: params.imageList ?? [],
+  /**
+   * Controller-owned session services the Codex transport runs on.
+   *
+   * Call stack:
+   *
+   * sendPrompt -> runtimeDispatchers -> {@link dispatchCodexPrompt}
+   */
+  private codexAppServerHost(): CodexAppServerHost {
+    return {
+      clientState: this.codexAppServerState,
+      fileCacheDir: this.fileCacheDir,
+      appendCliTraceFile: this.appendCliTraceFile.bind(this),
+      broadcast: this.broadcast.bind(this),
+      buildSessionSpawnEnv: this.buildSessionSpawnEnv.bind(this),
+      completeCancelledSessionBeforeLaunch: this.completeCancelledSessionBeforeLaunch.bind(this),
+      createCliTraceSession: this.createCliTraceSession.bind(this),
+      flushCliTrace: this.flushCliTrace.bind(this),
+      getErrorMessage: this.getErrorMessage.bind(this),
+      getInflightRuns: this.getInflightRuns.bind(this),
+      getSessionErrorPayload: this.getSessionErrorPayload.bind(this),
+      needsSessionIntroduction: this.needsSessionIntroduction.bind(this),
+      recordInflightRun: this.recordInflightRun.bind(this),
+      resolveSessionCommand: this.resolveSessionCommand.bind(this),
+      setupAcpInterventionForOp: this.setupAcpInterventionForOp.bind(this),
+      uploadImage: this.uploadResultImage,
+      writeCliTraceFile: this.writeCliTraceFile.bind(this),
+      writeCliTraceJson: this.writeCliTraceJson.bind(this),
+    };
+  }
+
+  private sendPromptWithAcp(params: SendPromptParams, session: AgentSession): Promise<void> {
+    return sendPromptWithAcpSession(
+      {
+        appendCliTraceFile: this.appendCliTraceFile.bind(this),
+        broadcast: this.broadcast.bind(this),
+        buildSessionSpawnEnv: this.buildSessionSpawnEnv.bind(this),
+        completeCancelledSessionBeforeLaunch: this.completeCancelledSessionBeforeLaunch.bind(this),
+        createCliTraceSession: this.createCliTraceSession.bind(this),
+        fileCacheDir: this.fileCacheDir,
+        flushCliTrace: this.flushCliTrace.bind(this),
+        getErrorMessage: this.getErrorMessage.bind(this),
+        getSessionErrorPayload: this.getSessionErrorPayload.bind(this),
+        needsSessionIntroduction: this.needsSessionIntroduction.bind(this),
+        resolveSessionCommand: this.resolveSessionCommand.bind(this),
+        resolveSessionWorkingDirectory: this.resolveSessionWorkingDirectory.bind(this),
+        setupAcpInterventionForOp: this.setupAcpInterventionForOp.bind(this),
+        writeCliTraceFile: this.writeCliTraceFile.bind(this),
+        writeCliTraceJson: this.writeCliTraceJson.bind(this),
+      },
+      params,
       session,
-      stdinPayload: traceInput,
-    });
-    void this.writeCliTraceFile(traceSession, 'stdin.txt', traceInput);
+    );
+  }
 
-    if (session.cancelledByUs) {
-      await this.completeCancelledSessionBeforeLaunch(session);
-      return;
-    }
-
-    const acpSession = new GrokAcpSession({
-      args: session.args,
-      clientVersion: electronApp.getVersion(),
-      commandPath,
-      cwd,
-      env: spawnEnv,
+  /**
+   * Pi RPC host callbacks for one run. Built per run (not per process) so a
+   * pooled process can be rebound to the current IPC session and trace.
+   */
+  private buildPiRpcCallbacks(
+    session: AgentSession,
+    traceSession: CliTraceSession | undefined,
+    operationId: string,
+    shellOperationId: string | null,
+  ): PiRpcSessionCallbacks {
+    return {
+      operationId,
+      sessionId: session.sessionId,
+      shellOperationId,
       onEvents: async (events) => {
         for (const event of events) {
           this.broadcast('heteroAgentEvent', {
@@ -2054,7 +1916,6 @@ export default class HeterogeneousAgentCtr {
           });
         }
       },
-      onRawMessage: (line) => this.appendCliTraceFile(traceSession, 'stdout.jsonl', line),
       onRuntimeStatus: (status) => {
         this.broadcast('heteroAgentRuntimeStatus', status);
       },
@@ -2062,41 +1923,143 @@ export default class HeterogeneousAgentCtr {
         if (agentSessionId !== session.agentSessionId) session.agentSessionId = agentSessionId;
       },
       onStderr: (data) => this.appendCliTraceFile(traceSession, 'stderr.log', data),
-      operationId: params.operationId,
-      prompt,
-      resumeSessionId: session.agentSessionId,
-      sessionId: session.sessionId,
-    });
-    session.grokAcpSession = acpSession;
+    };
+  }
 
-    logger.info('Starting Grok Build ACP session:', {
+  /**
+   * Pi over the RPC transport — the only pi execution path (no json fallback).
+   *
+   * The first prompt spawns a process; settled runs hand it to the pool for
+   * follow-up turns. A pool miss resumes the native session via --session-id.
+   */
+  private async sendPromptWithPiRpc(
+    params: SendPromptParams,
+    session: AgentSession,
+  ): Promise<void> {
+    const cwd = this.resolveSessionWorkingDirectory(session);
+    const spawnEnv = this.buildSessionSpawnEnv(session);
+    const commandPath = session.resolvedCommandPath ?? this.resolveSessionCommand(session);
+
+    // Text + base64 images for the RPC `prompt` command (no `@path` temp files).
+    const promptBlocks = buildHeterogeneousPrompt({
+      imageList: params.imageList,
+      isNewSession: this.needsSessionIntroduction(session),
+      prompt: params.prompt,
+      systemContext: params.systemContext,
+    });
+    const input = await preparePiRpcInput(promptBlocks, {
+      args: session.args,
+      cacheDir: this.fileCacheDir,
+      lobeHubContext: true,
+    });
+
+    const traceSession = await this.createCliTraceSession({
+      cliArgs: ['--mode', 'rpc', ...input.args],
+      cwd,
+      imageList: params.imageList ?? [],
+      session,
+      stdinPayload: '',
+    });
+    void this.writeCliTraceFile(traceSession, 'prompt.txt', params.prompt);
+
+    if (session.cancelledByUs) {
+      await this.completeCancelledSessionBeforeLaunch(session);
+      return;
+    }
+
+    // Cross-turn reuse: the pool keeps one `pi --mode rpc` process alive per
+    // `cwd::nativeSessionId`. The first turn spawns (no native id yet); later
+    // turns resume with `--session-id` and hit the pool instead of respawning.
+    const poolKey = session.agentSessionId ? `${cwd}::${session.agentSessionId}` : undefined;
+    // Extensions that cache env or launch unawaited work after settlement can
+    // opt out per agent without losing RPC or disabling their custom tools.
+    const reuse = spawnEnv.LOBE_PI_RPC_REUSE !== '0';
+    const callbacks = this.buildPiRpcCallbacks(
+      session,
+      traceSession,
+      params.operationId,
+      spawnEnv.LOBEHUB_OPERATION_ID ?? null,
+    );
+    // Fingerprint the runtime options that shape the spawned process (command
+    // path, args, env) so a pool hit under changed settings — model/provider,
+    // proxy env, cwd env — spawns fresh instead of reusing stale config.
+    const spawnFingerprint = [
       commandPath,
       cwd,
+      JSON.stringify(input.args),
+      JSON.stringify(
+        Object.entries(spawnEnv)
+          .filter(([key]) => key !== 'LOBEHUB_OPERATION_ID')
+          .sort(),
+      ),
+    ].join('::');
+    if (this.shuttingDown) throw new Error('Application is shutting down');
+    const pooledSession = poolKey ? this.piRpcPool.acquire(poolKey, spawnFingerprint) : undefined;
+    const rpcSession =
+      pooledSession ??
+      new PiRpcSession({
+        args: input.args,
+        commandPath,
+        cwd,
+        env: spawnEnv,
+        resumeSessionId: session.agentSessionId,
+        autoCloseOnSettle: !reuse,
+        uploadImage: this.uploadResultImage,
+        ...callbacks,
+      });
+    // A pooled process carries the callbacks of the run that spawned it —
+    // rebind to THIS run's IPC session / trace or events would broadcast to
+    // a stale sessionId.
+    if (pooledSession) pooledSession.rebind(callbacks);
+    session.piRpcSession = rpcSession;
+
+    logger.info(pooledSession ? 'Reusing pooled Pi RPC process:' : 'Starting Pi RPC session:', {
+      commandPath,
+      cwd,
+      pooled: !!pooledSession,
       sessionId: session.sessionId,
     });
 
     try {
-      await acpSession.run();
+      const { aborted } = await rpcSession.run(input.prompt);
+      if (session.piRpcSession === rpcSession) session.piRpcSession = undefined;
+      // Hand the process to the pool for the next turn (native id known now).
+      // A fresh process without a native id cannot be keyed — recycle it.
+      if (session.agentSessionId && reuse) {
+        const key = `${cwd}::${session.agentSessionId}`;
+        if (!pooledSession) this.piRpcPool.register(key, rpcSession, spawnFingerprint);
+        this.piRpcPool.release(rpcSession);
+      } else if (!pooledSession) {
+        await rpcSession.close().catch(() => {
+          /* best-effort */
+        });
+      }
       void this.writeCliTraceJson(traceSession, 'exit.json', {
+        aborted,
         finishedAt: new Date().toISOString(),
-        transport: 'acp-stdio',
+        pooled: !!pooledSession,
+        transport: 'pi-rpc',
       });
       await this.flushCliTrace(traceSession);
       this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
     } catch (error) {
-      logger.error('Grok Build ACP session error:', error);
+      if (session.piRpcSession === rpcSession) session.piRpcSession = undefined;
+      // The run failed — the process is not reusable; close and drop it.
+      this.piRpcPool.remove(rpcSession);
+      logger.error('Pi RPC session error:', error);
       void this.writeCliTraceJson(traceSession, 'process-error.json', {
-        message: error instanceof Error ? error.message : String(error),
+        message: this.getErrorMessage(error),
         name: error instanceof Error ? error.name : 'Error',
-        transport: 'acp-stdio',
+        transport: 'pi-rpc',
       });
       await this.flushCliTrace(traceSession);
 
+      // A user-initiated cancel resolves the run as `aborted`, so reaching the
+      // catch means a genuine failure — unless we tore the process down.
       if (session.cancelledByUs) {
         this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
         return;
       }
-
       const sessionError = this.getSessionErrorPayload(error, session);
       this.broadcast('heteroAgentSessionError', {
         error: sessionError,
@@ -2105,318 +2068,6 @@ export default class HeterogeneousAgentCtr {
       throw new Error(typeof sessionError === 'string' ? sessionError : sessionError.message, {
         cause: error,
       });
-    } finally {
-      await session.hostedProviderBinding?.cleanup();
-      if (session.grokAcpSession === acpSession) session.grokAcpSession = undefined;
-    }
-  }
-
-  private async sendPromptWithCursorAcp(
-    params: SendPromptParams,
-    session: AgentSession,
-  ): Promise<void> {
-    const cwd = this.resolveSessionWorkingDirectory(session);
-    const spawnEnv = this.buildSessionSpawnEnv(session);
-    const commandPath = session.resolvedCommandPath ?? this.resolveSessionCommand(session);
-    const promptInput = buildHeterogeneousPrompt({
-      imageList: params.imageList,
-      prompt: params.prompt,
-      systemContext: params.systemContext,
-    });
-    const prompt = buildCursorAcpPrompt(promptInput);
-    const tracePayload = `${JSON.stringify(prompt)}\n`;
-    const traceSession = await this.createCliTraceSession({
-      cliArgs: buildCursorAcpArgs(session.args),
-      cwd,
-      imageList: params.imageList ?? [],
-      session,
-      stdinPayload: tracePayload,
-    });
-    void this.writeCliTraceFile(traceSession, 'stdin.txt', tracePayload);
-
-    if (session.cancelledByUs) {
-      await this.completeCancelledSessionBeforeLaunch(session);
-      return;
-    }
-
-    const stderrChunks: string[] = [];
-    const intervention = this.setupAcpInterventionForOp(
-      params.operationId,
-      session.sessionId,
-      'cursor',
-    );
-    const cursorAcpSession = new CursorAcpSession({
-      args: session.args,
-      askUserBridge: intervention.bridge,
-      clientVersion: electronApp.getVersion(),
-      commandPath,
-      cwd,
-      env: spawnEnv,
-      onEvents: async (events) => {
-        for (const event of events) {
-          this.broadcast('heteroAgentEvent', { event, sessionId: session.sessionId });
-        }
-      },
-      onRawMessage: (line) => this.appendCliTraceFile(traceSession, 'stdout.jsonl', line),
-      onRuntimeStatus: (status) => this.broadcast('heteroAgentRuntimeStatus', status),
-      onSessionId: (agentSessionId) => {
-        session.agentSessionId = agentSessionId;
-      },
-      onStderr: (data) => {
-        stderrChunks.push(data);
-        return this.appendCliTraceFile(traceSession, 'stderr.log', data);
-      },
-      operationId: params.operationId,
-      prompt,
-      resumeSessionId: session.agentSessionId,
-      sessionId: session.sessionId,
-    });
-    session.cursorAcpSession = cursorAcpSession;
-
-    try {
-      await cursorAcpSession.run();
-      void this.writeCliTraceJson(traceSession, 'exit.json', {
-        finishedAt: new Date().toISOString(),
-        transport: 'cursor-acp',
-      });
-      await this.flushCliTrace(traceSession);
-      this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
-    } catch (error) {
-      void this.writeCliTraceJson(traceSession, 'process-error.json', {
-        message: this.getErrorMessage(error),
-        transport: 'cursor-acp',
-      });
-      await this.flushCliTrace(traceSession);
-      if (session.cancelledByUs) {
-        this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
-        return;
-      }
-      const stderr = stderrChunks.join('').trim();
-      const errorForClassification = isCursorAcpSessionNotFoundError(error)
-        ? error
-        : stderr
-          ? new Error([this.getErrorMessage(error), stderr].filter(Boolean).join('\n'), {
-              cause: error,
-            })
-          : error;
-      const sessionError = this.getSessionErrorPayload(errorForClassification, session);
-      this.broadcast('heteroAgentSessionError', {
-        error: sessionError,
-        sessionId: session.sessionId,
-      });
-      throw new Error(typeof sessionError === 'string' ? sessionError : sessionError.message, {
-        cause: error,
-      });
-    } finally {
-      await intervention.cleanup();
-      if (session.cursorAcpSession === cursorAcpSession) session.cursorAcpSession = undefined;
-    }
-  }
-
-  private async sendPromptWithDroidAcp(
-    params: SendPromptParams,
-    session: AgentSession,
-  ): Promise<void> {
-    const cwd = this.resolveSessionWorkingDirectory(session);
-    const spawnEnv = this.buildSessionSpawnEnv(session);
-    const commandPath = session.resolvedCommandPath ?? this.resolveSessionCommand(session);
-    const promptInput = buildHeterogeneousPrompt({
-      imageList: params.imageList,
-      prompt: params.prompt,
-      systemContext: params.systemContext,
-    });
-    const prompt = await buildDroidAcpPrompt(promptInput, { cacheDir: this.fileCacheDir });
-    const tracePayload = `${JSON.stringify(prompt)}\n`;
-    const traceSession = await this.createCliTraceSession({
-      cliArgs: buildDroidAcpArgs(session.args),
-      cwd,
-      imageList: params.imageList ?? [],
-      session,
-      stdinPayload: tracePayload,
-    });
-    void this.writeCliTraceFile(traceSession, 'stdin.txt', tracePayload);
-
-    if (session.cancelledByUs) {
-      await this.completeCancelledSessionBeforeLaunch(session);
-      return;
-    }
-
-    const stderrChunks: string[] = [];
-    const intervention = this.setupAcpInterventionForOp(
-      params.operationId,
-      session.sessionId,
-      'droid',
-    );
-    const droidAcpSession = new DroidAcpSession({
-      args: session.args,
-      askUserBridge: intervention.bridge,
-      clientVersion: electronApp.getVersion(),
-      commandPath,
-      cwd,
-      env: spawnEnv,
-      initialModel: session.model,
-      onEvents: async (events) => {
-        for (const event of events) {
-          this.broadcast('heteroAgentEvent', { event, sessionId: session.sessionId });
-        }
-      },
-      onModel: (model) => {
-        session.model = model;
-        session.modelSource = 'droid-acp';
-      },
-      onRawMessage: (line) => this.appendCliTraceFile(traceSession, 'stdout.jsonl', line),
-      onRuntimeStatus: (status) => this.broadcast('heteroAgentRuntimeStatus', status),
-      onSessionId: (agentSessionId) => {
-        session.agentSessionId = agentSessionId;
-      },
-      onStderr: (data) => {
-        stderrChunks.push(data);
-        return this.appendCliTraceFile(traceSession, 'stderr.log', data);
-      },
-      operationId: params.operationId,
-      prompt,
-      resumeSessionId: session.agentSessionId,
-      sessionId: session.sessionId,
-    });
-    session.droidAcpSession = droidAcpSession;
-
-    try {
-      await droidAcpSession.run();
-      void this.writeCliTraceJson(traceSession, 'exit.json', {
-        finishedAt: new Date().toISOString(),
-        transport: 'droid-acp',
-      });
-      await this.flushCliTrace(traceSession);
-      this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
-    } catch (error) {
-      void this.writeCliTraceJson(traceSession, 'process-error.json', {
-        message: this.getErrorMessage(error),
-        transport: 'droid-acp',
-      });
-      await this.flushCliTrace(traceSession);
-      if (session.cancelledByUs) {
-        this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
-        return;
-      }
-      const stderr = stderrChunks.join('').trim();
-      const errorForClassification = isDroidAcpSessionNotFoundError(error)
-        ? error
-        : stderr
-          ? new Error([this.getErrorMessage(error), stderr].filter(Boolean).join('\n'), {
-              cause: error,
-            })
-          : error;
-      const sessionError = this.getSessionErrorPayload(errorForClassification, session);
-      this.broadcast('heteroAgentSessionError', {
-        error: sessionError,
-        sessionId: session.sessionId,
-      });
-      throw new Error(typeof sessionError === 'string' ? sessionError : sessionError.message, {
-        cause: error,
-      });
-    } finally {
-      await intervention.cleanup();
-      if (session.droidAcpSession === droidAcpSession) session.droidAcpSession = undefined;
-    }
-  }
-
-  private async sendPromptWithTraeAcp(
-    params: SendPromptParams,
-    session: AgentSession,
-  ): Promise<void> {
-    const cwd = this.resolveSessionWorkingDirectory(session);
-    const spawnEnv = this.buildSessionSpawnEnv(session);
-    const commandPath = session.resolvedCommandPath ?? this.resolveSessionCommand(session);
-    const promptInput = buildHeterogeneousPrompt({
-      imageList: params.imageList,
-      prompt: params.prompt,
-      systemContext: params.systemContext,
-    });
-    const prompt = await buildTraeAcpPrompt(promptInput, { cacheDir: this.fileCacheDir });
-    const tracePayload = `${JSON.stringify(prompt)}\n`;
-    const traceSession = await this.createCliTraceSession({
-      cliArgs: buildTraeAcpArgs(session.args),
-      cwd,
-      imageList: params.imageList ?? [],
-      session,
-      stdinPayload: tracePayload,
-    });
-    void this.writeCliTraceFile(traceSession, 'stdin.txt', tracePayload);
-
-    if (session.cancelledByUs) {
-      await this.completeCancelledSessionBeforeLaunch(session);
-      return;
-    }
-
-    const stderrChunks: string[] = [];
-
-    const traeAcpSession = new TraeAcpSession({
-      args: session.args,
-      clientVersion: electronApp.getVersion(),
-      commandPath,
-      cwd,
-      env: spawnEnv,
-      initialModel: session.model,
-      onEvents: async (events) => {
-        for (const event of events) {
-          this.broadcast('heteroAgentEvent', { event, sessionId: session.sessionId });
-        }
-      },
-      onModel: (model) => {
-        session.model = model;
-        session.modelSource = 'trae-acp';
-      },
-      onRawMessage: (line) => this.appendCliTraceFile(traceSession, 'stdout.jsonl', line),
-      onRuntimeStatus: (status) => this.broadcast('heteroAgentRuntimeStatus', status),
-      onSessionId: (agentSessionId) => {
-        session.agentSessionId = agentSessionId;
-      },
-      onStderr: (data) => {
-        stderrChunks.push(data);
-        return this.appendCliTraceFile(traceSession, 'stderr.log', data);
-      },
-      operationId: params.operationId,
-      prompt,
-      resumeSessionId: session.agentSessionId,
-      sessionId: session.sessionId,
-    });
-    session.traeAcpSession = traeAcpSession;
-
-    try {
-      await traeAcpSession.run();
-      void this.writeCliTraceJson(traceSession, 'exit.json', {
-        finishedAt: new Date().toISOString(),
-        transport: 'trae-acp',
-      });
-      await this.flushCliTrace(traceSession);
-      this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
-    } catch (error) {
-      void this.writeCliTraceJson(traceSession, 'process-error.json', {
-        message: this.getErrorMessage(error),
-        transport: 'trae-acp',
-      });
-      await this.flushCliTrace(traceSession);
-      if (session.cancelledByUs) {
-        this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
-        return;
-      }
-      const stderr = stderrChunks.join('').trim();
-      const errorForClassification = stderr
-        ? new Error([this.getErrorMessage(error), stderr].filter(Boolean).join('\n'), {
-            cause: error,
-          })
-        : error;
-      const sessionError = this.getSessionErrorPayload(errorForClassification, session);
-      this.broadcast('heteroAgentSessionError', {
-        error: sessionError,
-        sessionId: session.sessionId,
-      });
-      throw new Error(typeof sessionError === 'string' ? sessionError : sessionError.message, {
-        cause: error,
-      });
-    } finally {
-      await session.hostedProviderBinding?.cleanup();
-      if (session.traeAcpSession === traeAcpSession) session.traeAcpSession = undefined;
     }
   }
 
@@ -2482,6 +2133,7 @@ export default class HeterogeneousAgentCtr {
   private handleSpawnedAgentProcess({
     cwd,
     initialCumulativeUsage,
+    initialSessionCostUsd,
     intervention,
     params,
     proc,
@@ -2490,6 +2142,7 @@ export default class HeterogeneousAgentCtr {
     session,
     spawnEnv,
     spawnPlan,
+    startedAt,
     traceSession,
     useStdin,
   }: {
@@ -2501,8 +2154,11 @@ export default class HeterogeneousAgentCtr {
     resolve: () => void;
     session: AgentSession;
     initialCumulativeUsage?: UsageData | undefined;
+    initialSessionCostUsd?: number | undefined;
     spawnEnv: NodeJS.ProcessEnv;
     spawnPlan: HeterogeneousAgentBuildPlan;
+    /** ISO time taken before the spawn — see `recordInflightRun`. */
+    startedAt?: string;
     traceSession: CliTraceSession | undefined;
     useStdin: boolean;
   }) {
@@ -2522,16 +2178,26 @@ export default class HeterogeneousAgentCtr {
       reject(new Error(typeof sessionError === 'string' ? sessionError : sessionError.message));
     });
 
-    // In stdin mode, write the prepared payload and close stdin.
+    // In stdin mode, write the prepared payload; close stdin unless live (Claude Code always is).
     if (useStdin && spawnPlan.stdinPayload !== undefined && proc.stdin) {
       void this.writeCliTraceFile(traceSession, 'stdin.txt', spawnPlan.stdinPayload);
-      const stdin = proc.stdin as Writable;
-      stdin.write(spawnPlan.stdinPayload, () => {
-        stdin.end();
-      });
+      const live = !!spawnPlan.liveInput;
+      session.liveInput = writeCliPrompt(proc.stdin as Writable, spawnPlan.stdinPayload, live);
     }
 
     session.process = proc;
+    this.recordInflightRun({
+      // The interpreter alone is not an identity — see describeHeteroCliProcess.
+      ...describeHeteroCliProcess(proc.spawnfile || session.command, proc.spawnargs),
+      // The EFFECTIVE profile: quota-account routing and agent env also set
+      // CLAUDE_CONFIG_DIR, and the transcript is written under whichever won.
+      configDir: spawnEnv.CLAUDE_CONFIG_DIR ?? session.hostedProviderBinding?.profileDir,
+      cwd,
+      params,
+      pid: proc.pid,
+      session,
+      startedAt,
+    });
 
     // Producer-side conversion (V3 contract): JSONL framing + adapter +
     // toStreamEvent all run inside the shared pipeline, so renderer + future
@@ -2540,17 +2206,23 @@ export default class HeterogeneousAgentCtr {
     // file-change diff/stat tracker when `agentType === 'codex'`, so this
     // controller stays agent-agnostic.
     const pipeline = new AgentStreamPipeline({
+      ...(session.liveInput && { adapter: createLiveCliAdapter() }),
       agentType: session.agentType,
       cwd,
+      env: spawnEnv,
       initialCumulativeUsage,
       initialModel: session.model,
+      startedAt: startedAt ? Date.parse(startedAt) : undefined,
+      initialSessionCostUsd,
       operationId: params.operationId,
       uploadImage: this.uploadResultImage,
     });
     let stdoutBroadcastQueue: Promise<void> = Promise.resolve();
+    let sawError = false;
 
     const broadcastStreamEvents = (events: AgentStreamEvent[]) => {
       for (const event of events) {
+        if (event.type === 'error') sawError = true;
         this.broadcast('heteroAgentEvent', {
           event,
           sessionId: session.sessionId,
@@ -2567,6 +2239,9 @@ export default class HeterogeneousAgentCtr {
           // IPC by mirroring the freshest value onto the session record.
           if (pipeline.sessionId && pipeline.sessionId !== session.agentSessionId) {
             session.agentSessionId = pipeline.sessionId;
+            this.getInflightRuns()?.patch(session.sessionId, {
+              agentSessionId: pipeline.sessionId,
+            });
           }
           events.push(
             ...(await this.verifyCodexSessionModel({
@@ -2604,15 +2279,26 @@ export default class HeterogeneousAgentCtr {
       });
       const slot = this.opIdToIntervention.get(params.operationId);
       if (slot) slot.pumpDone = pumpDone;
+      if (session.liveInput && params.permissionMode && session.agentType === 'claude-code') {
+        attachCliPermissionPrompts({
+          bridge: intervention.bridge,
+          emit: broadcastBridgeEvent,
+          live: session.liveInput,
+          operationId: params.operationId,
+          permissionMode: params.permissionMode,
+        });
+      }
     }
 
     // Stream stdout events through the producer pipeline.
     const stdout = proc.stdout as Readable;
     stdout.on('data', (chunk: Buffer) => {
       void this.appendCliTraceFile(traceSession, 'stdout.jsonl', chunk);
+      session.liveInput?.observe(chunk);
       broadcastPipelineBatch(() => pipeline.push(chunk));
     });
     stdout.on('end', () => {
+      session.liveInput?.finish();
       broadcastPipelineBatch(() => pipeline.flush());
     });
 
@@ -2641,6 +2327,12 @@ export default class HeterogeneousAgentCtr {
       void stdoutDrained
         .then(() => stdoutBroadcastQueue)
         .finally(async () => {
+          // Kimi Code reports token usage only via its on-disk session wire
+          // log, so it can only be collected now that the process has exited.
+          // Broadcast BEFORE `heteroAgentSessionComplete` so the renderer
+          // persists it with the run. No-op for other agent types.
+          broadcastStreamEvents(await pipeline.collectPostRunUsage({ env: spawnEnv }));
+
           // Tear down the AskUserQuestion bridge / temp `mcp.json` for this
           // op. Pending MCP handlers get a `session_ended` cancellation so
           // they return cleanly even if CC was killed mid-tool-call.
@@ -2661,20 +2353,34 @@ export default class HeterogeneousAgentCtr {
 
           logger.info('Agent process exited:', { code, sessionId: session.sessionId, signal });
           session.process = undefined;
+          // The ledger entry deliberately OUTLIVES the process. The CLI exiting
+          // says nothing about whether the renderer stored the turn — it may be
+          // reloading, or gone — and dropping the entry here would leave a
+          // reloading renderer with no recovery token at all. `stopSession`,
+          // which the executor calls once its terminal handling and persistence
+          // have settled, is the acknowledgement that releases it.
 
-          // If *we* killed it (cancel / stop / before-quit), treat the non-zero
-          // exit as a clean shutdown — surfacing it as an error would make a
-          // user-initiated cancel look like an agent failure, and an Electron
-          // shutdown affecting OTHER running CC sessions would pollute their
-          // topics with a misleading "Agent exited with code 143" message.
+          // If *we* killed it (cancel / stop / before-quit), a non-zero exit is a clean shutdown: as an
+          // error a cancel reads as an agent failure, a quit leaves "exited with code 143" elsewhere.
           if (session.cancelledByUs) {
+            // Quit-driven kill: say nothing to the renderer. A `complete`
+            // broadcast (or a settled `sendPrompt`) reaching a renderer that
+            // is still tearing down would let its executor mark the topic
+            // finished and drop the ledger entry — erasing exactly the state
+            // the next launch resumes from. The IPC promise is left pending;
+            // the process is exiting anyway.
+            if (this.shuttingDown) return;
             this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
             resolve();
             return;
           }
 
-          if (code === 0) {
-            broadcastStreamEvents(pipeline.validateCompletion());
+          const liveInput = session.liveInput;
+          session.liveInput = undefined;
+          if (code === 0) broadcastStreamEvents(pipeline.validateCompletion());
+          const liveEnd = endLiveCliRun(pipeline, liveInput, { code, sawError, signal });
+          if (pipeline.resolveExitCode(code) === 0 || liveEnd.length > 0) {
+            broadcastStreamEvents(liveEnd);
             this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
             resolve();
           } else {
@@ -2691,6 +2397,288 @@ export default class HeterogeneousAgentCtr {
           }
         });
     });
+  }
+
+  /**
+   * Runs this machine had in flight when the previous desktop process went
+   * away — only those belonging to the caller's user and workspace. Each is
+   * reaped first: a session that is still in memory (renderer reload, main
+   * survived) is stopped like a cancel, and a CLI left over from a crashed
+   * main (spawned detached, so it outlives its parent) is signalled after its
+   * command line is checked, so a recycled pid never gets an unrelated
+   * process killed. The caller replays the on-disk transcript, resumes from
+   * there, and calls {@link releaseInterruptedRun} when it is done.
+   *
+   * Entries are CLAIMED, not consumed: recovery spans several renderer steps
+   * and a crash in the middle would otherwise strand the topic with no token
+   * left to retry it. The claim count bounds the retries.
+   */
+  async listInterruptedRuns(params?: {
+    userId?: string;
+    workspaceId?: string;
+  }): Promise<HeteroInflightRun[]> {
+    const registry = this.getInflightRuns();
+    if (!registry) return [];
+    const recoverable: HeteroInflightRun[] = [];
+    for (const entry of registry.list()) {
+      // Topic lookups run through the caller's user and workspace scope, so a
+      // run recorded under either a different account (same Electron profile,
+      // someone signed in after) or a different workspace would resolve as a
+      // missing topic. Leave it for the launch that owns it — the workspace is
+      // undefined for personal space, which is why the user is compared too.
+      const sameOwner =
+        (entry.userId ?? undefined) === (params?.userId ?? undefined) &&
+        (entry.workspaceId ?? undefined) === (params?.workspaceId ?? undefined);
+      if (!sameOwner) continue;
+
+      const run = registry.claim(entry);
+      let safe = false;
+      try {
+        safe = await this.reapInterruptedRun(run);
+      } catch (error) {
+        logger.warn('Failed to reap interrupted run:', { error, ipcSessionId: run.ipcSessionId });
+      }
+
+      // An expired run is handed over for a status-only cleanup, but age only
+      // makes its transcript stale — it says nothing about the process. An
+      // orphan hung in a long-running tool is still reaped above; when even
+      // that cannot be confirmed, the topic is released anyway rather than
+      // left spinning, since the entry itself is already spent.
+      if (run.expired) {
+        if (!safe) {
+          logger.warn('Expired run may still be alive; settling its topic anyway:', {
+            ipcSessionId: run.ipcSessionId,
+            pid: run.pid,
+          });
+        }
+        recoverable.push(run);
+        continue;
+      }
+
+      // Safety could not be established (identity unreadable, the tree outlived
+      // SIGKILL, the reap threw). Withhold the run: replaying or resuming next
+      // to a live writer is worse than waiting — and put the entry back, since
+      // reaping an in-memory session goes through `stopSession`, which releases
+      // the claim as part of stopping it.
+      if (!safe) {
+        registry.upsert(run);
+        continue;
+      }
+      recoverable.push(run);
+    }
+    return recoverable;
+  }
+
+  /**
+   * Drop a claimed run from the ledger. The renderer owns this call: recovery
+   * is only over once the topic has been replayed, resumed or settled, and
+   * until then the entry has to survive another crash.
+   */
+  async releaseInterruptedRun(params: { ipcSessionId: string }): Promise<void> {
+    this.getInflightRuns()?.release(params.ipcSessionId);
+  }
+
+  /**
+   * Make sure nothing from the previous run is still writing before the
+   * renderer reads its transcript and resumes the session: a still-running
+   * orphan would keep flushing records under the replay's feet and then be a
+   * second writer on the same session id. Same TERM → wait → KILL ladder as
+   * `stopSession`.
+   *
+   * Returns false when a process matching this run is STILL alive afterwards.
+   * The caller then withholds the run: replaying or resuming next to a live
+   * writer is worse than leaving the topic for the stale-run watchdog.
+   */
+  private async reapInterruptedRun(run: HeteroInflightRun): Promise<boolean> {
+    if (this.sessions.has(run.ipcSessionId)) {
+      await this.stopSession({ sessionId: run.ipcSessionId });
+      if (!run.pid) return true;
+      if (await waitForProcessExit(run.pid, 5000)) return true;
+      logger.warn('Stopped session is still alive; withholding recovery:', { pid: run.pid });
+      return false;
+    }
+    // Unix liveness deliberately tests the whole process GROUP, so this stays
+    // true when the CLI leader has exited but one of its tool children is
+    // still running.
+    if (!run.pid || !isProcessAlive(run.pid)) return true;
+
+    const identity = await readProcessIdentity(run.pid);
+
+    if (identity.status === 'found') {
+      // A pid that no longer looks like our CLI was recycled, so the original
+      // process is gone and the run is safe to recover.
+      if (!commandLineLooksLikeHeteroCli(identity.commandLine, run)) {
+        logger.info('Skipping pid reuse for interrupted run:', {
+          commandLine: identity.commandLine,
+          pid: run.pid,
+        });
+        return true;
+      }
+    } else if (isPidAlive(run.pid)) {
+      // No command line while the pid itself is still there: the lookup failed
+      // operationally, so the identity is unknown and the leader may well be
+      // writing. Withhold rather than guess in either direction.
+      logger.warn('Could not read process identity; withholding recovery:', { pid: run.pid });
+      return false;
+    }
+
+    // Either the identity matched, or the leader is independently confirmed
+    // gone while its group lives on through a tool child. The group id is
+    // still ours — it is only released once empty — so reaping it cannot
+    // reach an unrelated tree.
+    logger.info('Reaping orphaned CLI from previous desktop process:', {
+      agentType: run.agentType,
+      leaderExited: identity.status !== 'found',
+      pid: run.pid,
+    });
+    killProcessTreeByPid(run.pid, 'SIGTERM');
+    if (await waitForProcessExit(run.pid, 3000)) return true;
+    killProcessTreeByPid(run.pid, 'SIGKILL');
+    if (await waitForProcessExit(run.pid, 2000)) return true;
+    logger.warn('Orphaned CLI survived SIGKILL; withholding recovery:', { pid: run.pid });
+    return false;
+  }
+
+  /**
+   * Read the replayable last turn of a Claude Code session's transcript.
+   * Shared by the probe (renderer decides whether recovery is possible before
+   * touching any rows) and the replay itself.
+   */
+  private async readClaudeCodeReplayTurn(params: {
+    configDir?: string;
+    cwd: string;
+    /** Prompt the interrupted run was given — see claudeCodeReplayTurnMatchesPrompt. */
+    expectedPrompt?: string;
+    /** ISO spawn time of the interrupted run; an older turn on disk is not it. */
+    notBefore?: string;
+    sessionId: string;
+  }): Promise<ReturnType<typeof buildClaudeCodeReplayTurn>> {
+    const filePath = await findClaudeCodeTranscriptPath(params);
+    if (!filePath) throw new Error(`Transcript replay rejected session id ${params.sessionId}`);
+
+    let content: string;
+    try {
+      content = await readFile(filePath, 'utf8');
+    } catch {
+      throw new Error(`No Claude Code transcript on disk for session ${params.sessionId}`);
+    }
+    const turn = buildClaudeCodeReplayTurn(content);
+    if (!turn) throw new Error(`Claude Code transcript ${params.sessionId} has no turn to replay`);
+
+    // A resumed session shares one transcript across turns, so a restart that
+    // lands before the CLI recorded the new prompt leaves the PREVIOUS turn as
+    // the last one. Replaying that under the new prompt would rewrite the
+    // conversation and report success. The spawn time settles it: the CLI
+    // cannot have written this run's prompt before the run existed.
+    if (!claudeCodeReplayTurnMatchesPrompt(turn, params.expectedPrompt, params.notBefore)) {
+      throw new Error(
+        `Claude Code transcript ${params.sessionId} last turn does not match the interrupted prompt`,
+      );
+    }
+    return turn;
+  }
+
+  /**
+   * Can this run's transcript be replayed? Answered without spawning
+   * anything, so restart recovery can keep the rows it already has when the
+   * answer is no.
+   */
+  async probeTranscriptReplay(params: {
+    agentType: string;
+    configDir?: string;
+    cwd?: string;
+    /** Prompt of the interrupted run; a transcript whose last turn is a different one is rejected. */
+    expectedPrompt?: string;
+    /** ISO spawn time of the interrupted run; a turn recorded before it is not this run's. */
+    notBefore?: string;
+    sessionId?: string;
+  }): Promise<HeteroTranscriptReplayProbe> {
+    if (params.agentType !== 'claude-code') {
+      return { available: false, reason: `unsupported agent type ${params.agentType}` };
+    }
+    if (!params.sessionId || !params.cwd) {
+      return { available: false, reason: 'missing session id or working directory' };
+    }
+    try {
+      const turn = await this.readClaudeCodeReplayTurn({
+        configDir: params.configDir,
+        cwd: params.cwd,
+        expectedPrompt: params.expectedPrompt,
+        notBefore: params.notBefore,
+        sessionId: params.sessionId,
+      });
+      return { available: true, complete: turn!.complete };
+    } catch (error) {
+      return { available: false, reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /**
+   * Stream the last turn of a Claude Code transcript as if the CLI were
+   * printing it live. Same pipeline as `handleSpawnedAgentProcess`, so the
+   * renderer's executor cannot tell the difference; a cut-off turn ends as
+   * interrupted (its dangling tool marked unsuccessful by the flush) instead
+   * of clean, so nothing downstream treats it as a finished run.
+   */
+  private async replayTranscript(params: SendPromptParams): Promise<HeteroTranscriptReplayOutcome> {
+    const session = this.sessions.get(params.sessionId);
+    if (!session) throw new Error(`Session not found: ${params.sessionId}`);
+    if (session.agentType !== 'claude-code') {
+      throw new Error(
+        `Transcript replay is only supported for Claude Code, got ${session.agentType}`,
+      );
+    }
+    if (!session.agentSessionId || !session.cwd) {
+      throw new Error('Transcript replay needs a resumable session id and a working directory');
+    }
+
+    const turn = (await this.readClaudeCodeReplayTurn({
+      configDir: params.replayTranscriptConfigDir ?? claudeProfileDirOf(session),
+      cwd: session.cwd,
+      // The prompt this run was given — re-checked here, not just at probe time.
+      expectedPrompt: params.prompt,
+      notBefore: params.replayTranscriptStartedAt,
+      sessionId: session.agentSessionId,
+    }))!;
+
+    const pipeline = new AgentStreamPipeline({
+      agentType: session.agentType,
+      cwd: session.cwd,
+      operationId: params.operationId,
+      uploadImage: this.uploadResultImage,
+    });
+    const emit = (events: AgentStreamEvent[]) => {
+      for (const event of events) {
+        this.broadcast('heteroAgentEvent', { event, sessionId: session.sessionId });
+      }
+    };
+
+    try {
+      for (const line of turn.lines) emit(await pipeline.push(`${line}\n`));
+      emit(await pipeline.flush());
+      if (turn.complete) {
+        emit(pipeline.validateCompletion());
+      } else {
+        emit(
+          pipeline.completeRuntime({
+            kind: 'aborted',
+            reason: 'interrupted',
+            subtype: 'app_restart',
+          }),
+        );
+      }
+      if (pipeline.sessionId) session.agentSessionId = pipeline.sessionId;
+    } finally {
+      await session.hostedProviderBinding?.cleanup();
+    }
+
+    logger.info('Replayed Claude Code transcript turn:', {
+      complete: turn.complete,
+      recordCount: turn.recordCount,
+      sessionId: session.sessionId,
+    });
+    this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
+    return { replay: { complete: turn.complete, recordCount: turn.recordCount } };
   }
 
   /**
@@ -2801,7 +2789,22 @@ export default class HeterogeneousAgentCtr {
 
     return this.claudeCodeQuotaCache.get(
       sourceKey,
-      () => fetchClaudeCodeQuota({ env: params.env }),
+      () => fetchClaudeCodeQuota({ env: params.env, force: params.force }),
+      { force: params.force },
+    );
+  }
+
+  /**
+   * Read the Kimi Code subscription quota. No CLI is spawned: the quota comes
+   * from the Kimi usage API using the local `kimi` login, and the request goes
+   * through the app's global proxy dispatcher.
+   */
+  async getKimiCodeQuota(params: GetKimiCodeQuotaParams = {}): Promise<KimiCodeQuotaSnapshot> {
+    const sourceKey = createQuotaCacheKey('kimi-code', params.env, params.kimiCodeHomePath);
+
+    return this.kimiCodeQuotaCache.get(
+      sourceKey,
+      () => fetchKimiCodeQuota({ env: params.env, kimiCodeHomePath: params.kimiCodeHomePath }),
       { force: params.force },
     );
   }
@@ -2836,6 +2839,39 @@ export default class HeterogeneousAgentCtr {
         // already exited
       }
     }
+  }
+
+  private isProcessGroupAlive(pid: number): boolean {
+    try {
+      process.kill(-pid, 0);
+      return true;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+    }
+  }
+
+  private async waitForProcessTreeExit(
+    task: LhHeteroExecTask,
+    timeoutMs: number,
+  ): Promise<boolean> {
+    if (process.platform === 'win32') {
+      let timer: NodeJS.Timeout | undefined;
+      const timedOut = new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), timeoutMs);
+      });
+      const exited = await Promise.race([task.exit.then(() => true as const), timedOut]);
+      if (timer) clearTimeout(timer);
+      return exited;
+    }
+    if (!task.process.pid) return true;
+
+    const deadline = Date.now() + timeoutMs;
+    while (this.isProcessGroupAlive(task.process.pid)) {
+      if (Date.now() >= deadline) return false;
+      await sleep(50);
+    }
+
+    return true;
   }
 
   /**
@@ -2904,16 +2940,11 @@ export default class HeterogeneousAgentCtr {
     if (!session) return;
 
     session.cancelledByUs = true;
-    if (session.grokAcpSession) {
-      session.grokAcpSession.interrupt();
+    if (session.dshSession) {
+      await session.dshSession.dispose();
       return;
     }
-    if (session.cursorAcpSession) {
-      session.cursorAcpSession.interrupt();
-      return;
-    }
-    if (session.droidAcpSession) {
-      session.droidAcpSession.interrupt();
+    if (await interruptActiveAcpSession(session)) {
       return;
     }
     if (session.appServerSession) {
@@ -2927,8 +2958,10 @@ export default class HeterogeneousAgentCtr {
       }
       return;
     }
-    if (session.traeAcpSession) {
-      await session.traeAcpSession.interrupt();
+    if (session.piRpcSession) {
+      // Resolves only after settlement or confirmed shutdown. Propagate a
+      // failed shutdown so "Send now" cannot start another native writer.
+      await session.piRpcSession.abort();
       return;
     }
     if (session.sdkSession) {
@@ -2942,6 +2975,7 @@ export default class HeterogeneousAgentCtr {
     }
     const proc = session.process;
     const gracefulExit = this.waitForProcessExit(proc, 2000);
+    session.liveInput?.close();
     this.killProcessTree(proc, 'SIGINT');
 
     if (await gracefulExit) return;
@@ -2956,26 +2990,38 @@ export default class HeterogeneousAgentCtr {
   }
 
   /**
+   * Stop one background task of a Claude Code run, whose input (SDK stream or
+   * CLI stdin) stays open in every Follow-up mode until the run winds down.
+   * Resolves once CC accepted the request; its `stopped` report, the proof,
+   * reaches the renderer through the run's own stream.
+   */
+  getSession(sessionId: string) {
+    return this.sessions.get(sessionId);
+  }
+
+  async stopBackgroundTask({ sessionId, taskId }: StopBackgroundTaskParams): Promise<void> {
+    await stopSessionBackgroundTask(this.sessions.get(sessionId), taskId);
+  }
+
+  /**
    * Stop and clean up a session.
    */
   async stopSession(params: StopSessionParams): Promise<void> {
+    // The renderer reaching its own cleanup IS the acknowledgement that the run
+    // was stored, so release the ledger entry before anything can return early.
+    // A stop racing app shutdown is the exception: that entry is what the next
+    // launch resumes from.
+    if (!this.shuttingDown) this.getInflightRuns()?.remove(params.sessionId);
+
     const session = this.sessions.get(params.sessionId);
     if (!session) return;
 
-    if (session.grokAcpSession) {
+    if (session.dshSession) {
       session.cancelledByUs = true;
-      session.grokAcpSession.close();
+      await session.dshSession.dispose();
+      session.dshSession = undefined;
     }
-
-    if (session.cursorAcpSession) {
-      session.cancelledByUs = true;
-      session.cursorAcpSession.close();
-    }
-
-    if (session.droidAcpSession) {
-      session.cancelledByUs = true;
-      session.droidAcpSession.close();
-    }
+    closeActiveAcpSessions(session);
 
     if (session.appServerSession) {
       session.cancelledByUs = true;
@@ -2987,9 +3033,10 @@ export default class HeterogeneousAgentCtr {
       session.appServerSession.close();
     }
 
-    if (session.traeAcpSession) {
+    if (session.piRpcSession) {
       session.cancelledByUs = true;
-      session.traeAcpSession.close();
+      // Healthy settled processes remain pooled; failed cancellation closes them.
+      await session.piRpcSession.abort();
     }
 
     if (session.sdkSession) {
@@ -3000,6 +3047,7 @@ export default class HeterogeneousAgentCtr {
     if (session.process && !session.process.killed) {
       session.cancelledByUs = true;
       const proc = session.process;
+      session.liveInput?.close();
       this.killProcessTree(proc, 'SIGTERM');
       setTimeout(() => {
         if (session.process === proc && !proc.killed) {
@@ -3012,8 +3060,16 @@ export default class HeterogeneousAgentCtr {
     this.sessions.delete(params.sessionId);
   }
 
-  async respondPermission(): Promise<void> {
-    // No-op for CLI mode (permissions handled by --permission-mode flag)
+  /** Switch a running Claude Code's permission mode (the mode chip); see the helper. */
+  async setPermissionMode({ mode, sessionId }: SetPermissionModeParams) {
+    return setSessionPermissionMode(this.sessions.get(sessionId), mode);
+  }
+
+  /** Flip a native Codex thread's Plan switch; it applies from the next turn. */
+  async setCollaborationMode({ mode, sessionId }: SetCollaborationModeParams) {
+    const appServerSession = this.sessions.get(sessionId)?.appServerSession;
+    if (!appServerSession) throw new Error('This run is not a native Codex thread');
+    await appServerSession.setCollaborationMode(mode);
   }
 
   /**
@@ -3063,41 +3119,47 @@ export default class HeterogeneousAgentCtr {
    * harnesses, OS shutdown) where Electron's lifecycle events never fire.
    */
   afterAppReady() {
-    electronApp.on('before-quit', () => {
+    let quitReady = false;
+    electronApp.on('before-quit', (event) => {
+      if (quitReady) return;
+      event.preventDefault();
+      if (this.shuttingDown) return;
+      this.shuttingDown = true;
+      const piClosing: Promise<void>[] = [shutdownManagedProcesses()];
       this.unlinkPendingInterventionConfigsSync();
       for (const [, session] of this.sessions) {
         session.hostedProviderBinding?.cleanupSync();
-        if (session.grokAcpSession) {
+        // First-turn processes have not reached the pool yet.
+        if (session.piRpcSession) {
           session.cancelledByUs = true;
-          session.grokAcpSession.close();
+          piClosing.push(session.piRpcSession.close());
         }
-        if (session.cursorAcpSession) {
-          session.cancelledByUs = true;
-          session.cursorAcpSession.close();
-        }
-        if (session.droidAcpSession) {
-          session.cancelledByUs = true;
-          session.droidAcpSession.close();
-        }
+        closeActiveAcpSessions(session);
         if (session.appServerSession) {
           session.cancelledByUs = true;
           session.appServerSession.close();
         }
-        if (session.traeAcpSession) {
-          session.cancelledByUs = true;
-          session.traeAcpSession.close();
-        }
         if (session.sdkSession) {
           session.cancelledByUs = true;
           session.sdkSession.close();
+        }
+        // A plain-spawned DSH runtime is not reaped with its parent, and stdin
+        // EOF alone starts an unbounded disposal — wait for its bounded
+        // shutdown → SIGTERM → SIGKILL so its tools stop writing to the workspace.
+        if (session.dshSession) {
+          session.cancelledByUs = true;
+          piClosing.push(session.dshSession.dispose());
+          session.dshSession = undefined;
         }
         if (session.process && !session.process.killed) {
           session.cancelledByUs = true;
           this.killProcessTree(session.process, 'SIGTERM');
         }
       }
-      this.codexAppServerClient?.close();
-      this.codexAppServerClient = undefined;
+      this.codexAppServerState.client?.close();
+      this.codexAppServerState.client = undefined;
+      // Pooled pi processes outlive their IPC sessions — reap them on quit.
+      piClosing.push(this.piRpcPool.closeAll());
       this.sessions.clear();
       // The exit handlers will tear each per-op intervention down, but if
       // CC's stdio close races shutdown we'd leave the MCP server bound to
@@ -3105,6 +3167,13 @@ export default class HeterogeneousAgentCtr {
       // `session_ended` and closes the listener.
       void this.builtinMcpServer?.stop().catch((err) => {
         logger.warn('AskUserQuestion MCP server stop error:', err);
+      });
+      void Promise.allSettled(piClosing).then((results) => {
+        for (const result of results) {
+          if (result.status === 'rejected') logger.warn('Pi RPC shutdown failed:', result.reason);
+        }
+        quitReady = true;
+        electronApp.quit();
       });
     });
 
@@ -3118,10 +3187,11 @@ export default class HeterogeneousAgentCtr {
         /* during late shutdown app.quit may throw — fine */
       }
       // Last-resort exit if Electron is wedged and won't quit on its own.
-      setTimeout(() => process.exit(signal === 'SIGINT' ? 130 : 143), 1000).unref();
+      // Allow EOF → TERM → KILL (up to seven seconds) to complete first.
+      setTimeout(() => process.exit(signal === 'SIGINT' ? 130 : 143), 10_000).unref();
     };
-    process.on('SIGTERM', onSignal);
-    process.on('SIGINT', onSignal);
+    process.on('SIGTERM', () => onSignal('SIGTERM'));
+    process.on('SIGINT', () => onSignal('SIGINT'));
   }
 
   /**
@@ -3135,39 +3205,54 @@ export default class HeterogeneousAgentCtr {
    * eager accepted ack would strand the server operation without a producer.
    */
   spawnLhHeteroExec(params: {
+    accountEnv?: Record<string, string>; // documented on `LhHeteroExecEnvParams`
+    accountUnsetEnv?: string[];
+    agentId?: string;
     agentType: string;
     assistantMessageId?: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    builtinTools?: HeteroBuiltinTools;
+    callerTools?: HeteroCallerTool[];
     cwd?: string;
+    denyToolPermissions?: boolean; // documented on `AgentRunRequestMessage`
     /** Image attachments (signed URLs) appended as image content blocks. */
     imageList?: HeteroExecImageRef[];
     jwt: string;
     operationId: string;
+    permissionMode?: HeteroPermissionMode;
+    /** Codex Plan switch, forwarded into the `--input-json` envelope. */
+    collaborationMode?: CodexCollaborationMode;
     prompt: string;
     resumeFallbackSystemContext?: string;
     resumeSessionId?: string;
+    runtimePrompt?: 'none';
     serverUrl: string;
     systemContext?: string;
+    /** See `AgentRunRequestMessage.systemPrompt`. */
+    systemPrompt?: string;
     topicId: string;
     /** Topic/run workspace — forwarded as `LOBEHUB_WORKSPACE_ID` for ingest. */
     workspaceId?: string;
+    /**
+     * Called once the child process has spawned (pid available). The caller
+     * (gateway dispatcher) uses this to register the process so a later
+     * `cancelHeteroTask` can kill it by operationId.
+     */
+    onChildSpawned?: (child: ChildProcess) => void;
   }): Promise<{ reason?: string; status: 'accepted' | 'rejected' }> {
     const {
       agentType,
-      assistantMessageId,
       args: extraArgs,
       cwd,
       imageList,
-      jwt,
       operationId,
+      onChildSpawned,
       prompt,
       resumeFallbackSystemContext,
       resumeSessionId,
-      serverUrl,
       systemContext,
       topicId,
-      workspaceId,
     } = params;
     const workDir = cwd ?? process.cwd();
     // Let the embedded CLI classify a stale project path and finish the
@@ -3208,10 +3293,18 @@ export default class HeterogeneousAgentCtr {
     ];
 
     const stdinPayload = buildHeteroExecStdinPayload({
+      builtinTools: params.builtinTools,
+      callerTools: params.callerTools,
+      collaborationMode: params.collaborationMode,
+      denyToolPermissions: params.denyToolPermissions,
       imageList,
+      isNewSession: !resumeSessionId,
+      permissionMode: params.permissionMode,
       prompt,
       resumeFallbackSystemContext,
+      runtimePrompt: params.runtimePrompt,
       systemContext,
+      systemPrompt: params.systemPrompt,
     });
     const cliScript = resolveCliScript();
     if (!existsSync(cliScript)) {
@@ -3221,34 +3314,35 @@ export default class HeterogeneousAgentCtr {
       });
     }
 
-    const env = {
-      ...process.env,
-      ...buildProxyEnv(this.app.storeManager.get('networkProxy')),
-      ELECTRON_RUN_AS_NODE: '1',
-      LOBEHUB_JWT: jwt,
-      ...(assistantMessageId ? { LOBEHUB_ASSISTANT_MESSAGE_ID: assistantMessageId } : {}),
-      LOBEHUB_SERVER: serverUrl,
-      // Same reason `runHeteroTask` injects this for notify: without it the
-      // CLI's heteroIngest/heteroFinish fall back to personal scope and the
-      // workspace topic 404s (empty assistant, topic stuck `running`).
-      ...(workspaceId ? { LOBEHUB_WORKSPACE_ID: workspaceId } : {}),
-    };
+    const env = buildLhHeteroExecEnv({
+      ...params,
+      proxyEnv: buildProxyEnv(this.app.storeManager.get('networkProxy')),
+    });
 
     logger.info('spawnLhHeteroExec: type=%s op=%s topic=%s', agentType, operationId, topicId);
 
     // Execute the CLI shipped with this desktop build. A bare `lh` would prefer
     // an older global install earlier on PATH, letting model discovery report a
     // capability that the actual execution runtime does not support.
-    const child = spawn(process.execPath, [cliScript, ...args], {
+    // `detached: true` puts the CLI in its own process group so
+    // `killPlatformProcessTree(-pid, signal)` reaches the CLI and its children;
+    // the inherited-group env contract prevents the inner agent from detaching
+    // into a second, unreachable group.
+    const child = spawnManaged(process.execPath, [cliScript, ...args], {
       cwd: spawnCwd,
-      env,
+      detached: true,
+      env: {
+        ...env,
+        ...managedProcessEnvironment({ topicId, agentId: params.agentId, label: agentType }),
+      },
       stdio: ['pipe', 'inherit', 'inherit'],
+      windowsHide: true,
     });
 
-    // Keep the wrapper reachable by the gateway cancellation tool. The wrapper
-    // owns the inner agent handle and forwards SIGINT/SIGTERM into the native
-    // CLI process group, so signalling this process is the only reliable way
-    // to release a Codex thread writer before a replacement turn starts.
+    // Keep the wrapper reachable by the gateway cancellation tool. Its pid is
+    // also the inherited process-group id shared by the native agent and tool
+    // descendants, so the gateway can confirm the complete writer tree exited
+    // before a replacement turn starts.
     const exit = new Promise<void>((resolve) => {
       child.once('exit', () => resolve());
       child.once('error', () => resolve());
@@ -3286,6 +3380,12 @@ export default class HeterogeneousAgentCtr {
       });
 
       child.once('spawn', () => {
+        // Register the child with the gateway's platform task registry so a
+        // later `cancelHeteroTask` (triggered by the user clicking Stop in the
+        // web UI) can find and kill this process by operationId. Without this
+        // the CLI keeps running after the user cancels — the server only marks
+        // its own operation state as interrupted, never signalling the device.
+        onChildSpawned?.(child);
         try {
           child.stdin.write(stdinPayload);
           child.stdin.end();
@@ -3324,7 +3424,7 @@ export default class HeterogeneousAgentCtr {
    */
   async cancelLhHeteroExec(params: {
     operationId: string;
-    signal?: NodeJS.Signals;
+    signal?: HeterogeneousAgentCancellationSignal;
   }): Promise<LhHeteroExecCancellationResult | undefined> {
     const { operationId, signal = 'SIGINT' } = params;
     const task = this.lhHeteroExecTasks.get(operationId);
@@ -3332,35 +3432,14 @@ export default class HeterogeneousAgentCtr {
     if (task.cancellation) return task.cancellation;
 
     task.cancellation = (async () => {
-      const waitForExit = async (timeoutMs: number): Promise<boolean> => {
-        // Bound cancellation so an unresponsive wrapper cannot hold the gateway
-        // request forever. The timeout only gates waiting; the second signal below
-        // escalates the inner agent through the wrapper's repeated-SIGINT handler.
-        let timer: NodeJS.Timeout | undefined;
-        const timedOut = new Promise<false>((resolve) => {
-          timer = setTimeout(() => resolve(false), timeoutMs);
-        });
-        const exited = await Promise.race([task.exit.then(() => true as const), timedOut]);
-        if (timer) clearTimeout(timer);
-        return exited;
-      };
-
-      task.process.kill(signal);
-      let exited = await waitForExit(2000);
+      this.killProcessTree(task.process, signal);
+      let exited = await this.waitForProcessTreeExit(task, 2000);
 
       if (!exited) {
-        // `lh hetero exec` treats a repeated SIGINT as an explicit SIGKILL of the
-        // inner native process group. Give that path a short drain window so its
-        // heteroFinish callback can settle before the replacement starts.
-        task.process.kill(signal === 'SIGINT' ? 'SIGINT' : 'SIGKILL');
-        exited = await waitForExit(2000);
-      }
-
-      if (!exited) {
-        // Last resort: terminate the wrapper itself. This is intentionally after
-        // the cooperative path because a direct SIGKILL cannot run its finish hook.
-        task.process.kill('SIGKILL');
-        exited = await waitForExit(1000);
+        // The wrapper and native agent inherit one detached group. Escalate that
+        // complete group instead of relying on a second wrapper-only SIGINT.
+        this.killProcessTree(task.process, 'SIGKILL');
+        exited = await this.waitForProcessTreeExit(task, 3000);
       }
 
       return { exited, pid: task.process.pid, signal };

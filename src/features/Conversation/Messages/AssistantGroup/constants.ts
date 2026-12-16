@@ -62,9 +62,6 @@ export const TOOL_HEADLINE_TRUNCATION_SUFFIX = '...';
 
 // ─── Time formatting (workflow summary / reasoning suffix) ───────────────
 
-/** Seconds per minute when formatting durations like "2m 30s". */
-export const DURATION_SECONDS_PER_MINUTE = 60;
-
 /** Duration inputs are in milliseconds; convert to whole seconds for display. */
 export const TIME_MS_PER_SECOND = 1000;
 
@@ -89,7 +86,9 @@ export const TOOL_API_DISPLAY_NAMES: Record<string, string> = {
 
   // Agent documents
   copyDocument: 'workflow.toolDisplayName.copyDocument',
+  createFolder: 'workflow.toolDisplayName.createFolder',
   listDocuments: 'workflow.toolDisplayName.listDocuments',
+  moveDocuments: 'workflow.toolDisplayName.moveDocuments',
   readDocument: 'workflow.toolDisplayName.readDocument',
   removeDocument: 'workflow.toolDisplayName.removeDocument',
   renameDocument: 'workflow.toolDisplayName.renameDocument',
@@ -149,7 +148,6 @@ export const TOOL_API_DISPLAY_NAMES: Record<string, string> = {
   // Memory
   addActivityMemory: 'workflow.toolDisplayName.addActivityMemory',
   addContextMemory: 'workflow.toolDisplayName.addContextMemory',
-  addExperienceMemory: 'workflow.toolDisplayName.addExperienceMemory',
   addIdentityMemory: 'workflow.toolDisplayName.addIdentityMemory',
   addPreferenceMemory: 'workflow.toolDisplayName.addPreferenceMemory',
   removeIdentityMemory: 'workflow.toolDisplayName.removeIdentityMemory',
@@ -164,6 +162,7 @@ export const TOOL_API_DISPLAY_NAMES: Record<string, string> = {
   updateAgent: 'workflow.toolDisplayName.updateAgent',
 
   // Page agent
+  bash: 'workflow.toolDisplayName.runCommand',
   editTitle: 'workflow.toolDisplayName.editTitle',
   getPageContent: 'workflow.toolDisplayName.getPageContent',
   initPage: 'workflow.toolDisplayName.initPage',
@@ -181,16 +180,23 @@ export const TOOL_API_DISPLAY_NAMES: Record<string, string> = {
   searchSkill: 'workflow.toolDisplayName.searchSkill',
 
   // Misc
-  finishOnboarding: 'workflow.toolDisplayName.finishOnboarding',
   getTopicContext: 'workflow.toolDisplayName.getTopicContext',
   listOnlineDevices: 'workflow.toolDisplayName.listOnlineDevices',
   activateDevice: 'workflow.toolDisplayName.activateDevice',
-
-  // Web onboarding
-  saveUserQuestion: 'workflow.toolDisplayName.saveUserQuestion',
-  writeDocument: 'workflow.toolDisplayName.writeDocument',
-
-  // Agent marketplace
-  showAgentMarketplace: 'workflow.toolDisplayName.showAgentMarketplace',
-  submitAgentPick: 'workflow.toolDisplayName.submitAgentPick',
 };
+
+/**
+ * Steps an opened workflow list mounts at first. A long turn can run hundreds
+ * of steps; mounting them all in one commit froze the page, so the list starts
+ * from its tail and earlier steps load on demand.
+ */
+export const WORKFLOW_LIST_INITIAL_STEPS = 50;
+
+/** Steps one "show earlier steps" click adds above the loaded ones. */
+export const WORKFLOW_LIST_LOAD_MORE_STEPS = 100;
+
+/**
+ * Above this many tool calls the workflow skips its open/close height
+ * animation: animating the height re-lays out the whole list on every frame.
+ */
+export const WORKFLOW_ANIMATED_MAX_TOOLS = 100;

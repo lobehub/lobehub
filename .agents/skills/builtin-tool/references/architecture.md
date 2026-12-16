@@ -65,7 +65,7 @@ The split exists so:
 
 ## Why ExecutionRuntime is the Default Home for Logic
 
-**Old pattern (grandfathered):** business logic in `src/executor/` directly. Examples: `builtin-tool-task`, older tools. Works, but the executor mixes runtime logic with frontend service plumbing — hard to reuse on the server.
+**Old pattern (grandfathered):** business logic in `src/executor/` directly. Examples: `builtin-tool-calculator`, older tools. Works, but the executor mixes runtime logic with frontend service plumbing — hard to reuse on the server.
 
 **New pattern (preferred):** business logic in `src/ExecutionRuntime/`, frontend wiring in `src/client/executor/`. Examples: `builtin-tool-local-system`, `builtin-tool-web-browsing`, `builtin-tool-calculator`.
 
@@ -108,7 +108,7 @@ The `client/executor` instantiates it once with the real service:
 
 ```ts
 import { localFileService } from '@/services/electron/localFileService';
-import { LocalSystemExecutionRuntime } from '../../ExecutionRuntime';
+import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 
 class LocalSystemExecutor extends BaseExecutor<typeof LocalSystemApiEnum> {
   private runtime = new LocalSystemExecutionRuntime(localFileService);
@@ -270,7 +270,7 @@ Five core files plus optional ones. Miss any and you'll see "tool not found", a 
 Lists in the same file you may need to touch:
 
 - `defaultToolIds` — added to the agent's tool list by default
-- `alwaysOnToolIds` — forced on regardless of user selection (use sparingly)
+- `alwaysOnToolIds` — forced on regardless of user selection (use sparingly). `builtin-skills` is the one exception to "always in full": a run with no skill to offer keeps only its sandbox shell (`runCommand` / `exportFile`) and its skill authoring APIs (`listSkills` / `getSkill` / `createSkill` / `updateSkill`), and the full manifest waits in `OperationToolSet.deferredManifestMap` until a skill is installed mid-run (`planSkillsToolDeferral` in `packages/mecha/src/toolSet/deferSkillsTool.ts`)
 - `runtimeManagedToolIds` — enable state controlled by runtime, not user UI; **must mirror the rules map** in `apps/server/src/modules/Mecha/AgentToolsEngine/index.ts` and `src/helpers/toolEngineering/index.ts`
 
 ---

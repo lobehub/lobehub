@@ -1,4 +1,10 @@
-import { DEFAULT_SECURITY_BLACKLIST, InterventionChecker } from '@lobechat/agent-runtime';
+import {
+  DEFAULT_SECURITY_BLACKLIST,
+  InterventionChecker,
+  selectSecurityBlacklist,
+  selectToolManifestMap,
+  selectUserInterventionConfig,
+} from '@lobechat/agent-runtime';
 import {
   type ChatToolPayload,
   classifyToolInterventionPresentation,
@@ -15,7 +21,6 @@ import type {
   NotifyAgentInterventionItem,
   NotifyAgentInterventionRequiredParams,
 } from '@/business/server/agent-run/agentInterventionReview';
-import { getAgentMarketplaceInterventionReview } from '@/business/server/agent-run/executeCustomIntervention';
 
 const MAX_SHORT_TEXT = 200;
 const MAX_LONG_TEXT = 1000;
@@ -34,14 +39,6 @@ const parseArguments = (value: string): Record<string, unknown> => {
   } catch {
     return {};
   }
-};
-
-const boundedStringList = (value: unknown, maxItems = 8): string[] => {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((item) => boundedString(item))
-    .filter((item): item is string => Boolean(item))
-    .slice(0, maxItems);
 };
 
 const MESSAGE_MAP_SCOPES = new Set<MessageMapScope>([
@@ -149,15 +146,29 @@ const actionsFor = (
     ];
   }
 
+  if (interactionKind === 'tool_approval') {
+    // A form resolved by approval (the secure credential form): the card
+    // approves after its own write, so there are no arguments to edit and no
+    // allow-list entry to remember.
+    //
+    // These actions become the durable row's `allowedActions`, which every
+    // surface resolves against, the conversation card included. `approve_tool`
+    // must stay here or the card's own submit is rejected as unavailable. The
+    // surfaces that cannot render the form (Review opened from a push or IM
+    // notification) withhold approve for this shape in the Cloud resolution
+    // service instead, so approving there cannot skip the secret entry.
+    return ['approve_tool', 'reject_continue', 'stop'];
+  }
+
   if (interactionKind === 'question') {
     // Standard runtime AskUser has Submit / Skip semantics. Cancel is a
     // provider/custom terminal action and has no runtime handler here.
     return ['submit_answers', 'skip_interaction', 'stop'];
   }
 
-  // Web marketplace exposes Submit / Skip / Stop. Keep cancel_interaction in
-  // the reserved v2 union, but never advertise it until an operation-wide
-  // atomic cancel emitter exists across Web and Mobile.
+  // Custom forms expose Submit / Skip / Stop. Keep cancel_interaction in the
+  // reserved v2 union, but never advertise it until an operation-wide atomic
+  // cancel emitter exists across Web and Mobile.
   return ['submit_custom', 'skip_interaction', 'stop'];
 };
 
@@ -168,7 +179,7 @@ const actionsFor = (
  * Unknown tools and incomplete discovery placeholders remain Review-only.
  */
 const hasAuthoritativeApiDefinition = (state: any, tool: ChatToolPayload): boolean => {
-  const baseManifestMap = state?.operationToolSet?.manifestMap ?? state?.toolManifestMap ?? {};
+  const baseManifestMap = selectToolManifestMap(state ?? {});
   const activatedManifestMap = Object.fromEntries(
     (Array.isArray(state?.activatedStepTools) ? state.activatedStepTools : [])
       .filter(
@@ -207,7 +218,7 @@ interface BuildRuntimeInterventionNotificationParams {
 
 /**
  * Build the notification-safe snapshot for one sealed runtime approval batch.
- * Raw tool arguments are used only to derive a revision and bounded custom
+ * Raw tool arguments are used only to derive a revision and bounded question
  * detail; they are never copied into the durable notification contract.
  */
 export const buildRuntimeInterventionNotification = async ({
@@ -224,6 +235,7 @@ export const buildRuntimeInterventionNotification = async ({
   const batch = state?.pendingApprovalBatch;
   const toolMessageIds = state?.pendingToolMessageIds;
   const metadata = state?.metadata ?? {};
+  const origin = state?.origin ?? {};
 
   if (
     state?.status !== 'waiting_for_human' ||
@@ -239,8 +251,10 @@ export const buildRuntimeInterventionNotification = async ({
   }
 
   const items: NotifyAgentInterventionItem[] = [];
-  const securityBlacklist = state?.securityBlacklist ?? DEFAULT_SECURITY_BLACKLIST;
-  const resolvedApprovalMode = approvalMode(state?.userInterventionConfig?.approvalMode);
+  const securityBlacklist = selectSecurityBlacklist(state ?? {}) ?? DEFAULT_SECURITY_BLACKLIST;
+  const resolvedApprovalMode = approvalMode(
+    selectUserInterventionConfig(state ?? {})?.approvalMode,
+  );
 
   for (const tool of pendingTools) {
     const toolMessageId = toolMessageIds[tool.id];
@@ -257,9 +271,7 @@ export const buildRuntimeInterventionNotification = async ({
       canonicalToolKey: `${tool.identifier}/${tool.apiName}`,
       interactionKind,
       provider:
-        boundedString(state?.modelRuntimeConfig?.provider) ??
-        boundedString(metadata?.modelRuntimeConfig?.provider) ??
-        boundedString(metadata?.provider),
+        boundedString(state?.modelRuntimeConfig?.provider) ?? boundedString(metadata?.provider),
       requestRevision: revisionFor(tool),
       ...(security.blocked && {
         risk: {
@@ -274,43 +286,12 @@ export const buildRuntimeInterventionNotification = async ({
 
     if (interactionKind === 'question') {
       item.detail = buildQuestionDetail(args);
-    } else if (
-      interactionKind === 'custom' &&
-      tool.identifier === 'lobe-web-onboarding' &&
-      tool.apiName === 'showAgentMarketplace'
-    ) {
-      const requestId = boundedString(args.requestId) ?? tool.id;
-      const categoryHints = boundedStringList(args.categoryHints);
-      const agents = await getAgentMarketplaceInterventionReview({
-        categoryHints,
-        prompt: boundedString(args.prompt, MAX_LONG_TEXT),
-        requestId,
-        userId,
-        workspaceId,
-      });
-      item.detail = {
-        agents: agents
-          .map((agent) => ({
-            avatar: boundedString(agent.avatar, MAX_LONG_TEXT),
-            description: boundedString(agent.description, MAX_LONG_TEXT),
-            id: boundedString(agent.id),
-            title: boundedString(agent.title),
-          }))
-          .filter((agent): agent is typeof agent & { id: string; title: string } =>
-            Boolean(agent.id && agent.title),
-          )
-          .slice(0, 50),
-        kind: 'agent_marketplace',
-        multiple: true,
-        title: boundedString(args.prompt, MAX_LONG_TEXT) ?? 'Choose agents',
-        type: 'custom',
-      };
-      item.request = { categoryHints, kind: 'agent_marketplace', requestId };
     }
 
     items.push(item);
   }
 
+  const shareVisitorUserId = boundedString(state?.principal?.actor?.shareVisitor?.visitorUserId);
   const allBinary = items.every((item) => item.surface === 'binary');
   const hasSecurityRisk = items.some((item) => item.risk?.level !== undefined);
   const allApisAuthoritative = pendingTools.every((tool) =>
@@ -358,7 +339,7 @@ export const buildRuntimeInterventionNotification = async ({
   }
 
   return {
-    agentId: boundedString(metadata.agentId),
+    agentId: boundedString(origin.agentId),
     approvalMode: resolvedApprovalMode,
     batch: {
       activityKey: deriveAgentInterventionActivityKey({
@@ -374,17 +355,17 @@ export const buildRuntimeInterventionNotification = async ({
       stepIndex: batch.stepIndex,
     },
     context: {
-      agentId: boundedString(metadata.agentId),
+      agentId: boundedString(origin.agentId),
       assistantMessageId: batch.assistantMessageId,
-      groupId: boundedString(metadata.groupId),
+      groupId: boundedString(origin.groupId),
       operationId,
-      pageId: boundedString(metadata.documentId),
-      scope: messageMapScope(metadata.scope),
-      sessionId: boundedString(metadata.sessionId),
-      taskId: boundedString(metadata.taskId),
-      threadId: boundedString(metadata.threadId),
-      topicId: boundedString(metadata.topicId),
-      triggerMessageId: boundedString(metadata.sourceMessageId),
+      pageId: boundedString(origin.documentId),
+      scope: messageMapScope(origin.scope),
+      sessionId: boundedString(origin.sessionId),
+      taskId: boundedString(origin.taskId),
+      threadId: boundedString(origin.threadId),
+      topicId: boundedString(origin.topicId),
+      triggerMessageId: boundedString(origin.sourceMessageId),
       workspaceId,
     },
     items,
@@ -392,11 +373,18 @@ export const buildRuntimeInterventionNotification = async ({
       items.length === 1
         ? `${items[0].summary} requires review`
         : `${items.length} actions require review`,
+    // A share run is approved by the visitor on the share page, never through
+    // the owner's signed direct actions.
     systemActionEligibility:
-      items.length === 1 && allBinary && !hasSecurityRisk && allApisAuthoritative
+      !shareVisitorUserId &&
+      items.length === 1 &&
+      allBinary &&
+      !hasSecurityRisk &&
+      allApisAuthoritative
         ? 'safe_single_binary'
         : 'review_only',
     ...(supersedes && { supersedes }),
+    ...(shareVisitorUserId && { shareVisitorUserId }),
     userId,
     workspaceId,
   };

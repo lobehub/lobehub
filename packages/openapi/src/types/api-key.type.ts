@@ -1,13 +1,14 @@
-import { API_KEY_FULL_ACCESS_SCOPE, API_KEY_SCOPES } from '@lobechat/const';
+import { API_KEY_SCOPES, normalizeApiKeyScopes } from '@lobechat/const';
 import { z } from 'zod';
+
+import { dateTimeSchema } from './common.type';
 
 const ApiKeyScopesSchema = z
   .array(z.enum(API_KEY_SCOPES, { error: 'Unknown API key scope' }))
   .min(1)
   .refine((scopes) => new Set(scopes).size === scopes.length, 'API key scopes must be unique')
-  .transform((scopes) =>
-    scopes.includes(API_KEY_FULL_ACCESS_SCOPE) ? [API_KEY_FULL_ACCESS_SCOPE] : scopes,
-  );
+  // full access collapses to ['*'], keeping explicit scopes (device:operate) beside it
+  .transform((scopes) => normalizeApiKeyScopes(scopes)!);
 
 const ExpiresAtSchema = z
   .string()
@@ -54,3 +55,26 @@ export interface CreatedApiKeyResponse extends ApiKeyResponse {
   /** Plaintext is returned only by the create operation. */
   key: string;
 }
+
+// ==================== Response Schemas ====================
+
+export const ApiKeySchema = z
+  .object({
+    createdAt: dateTimeSchema,
+    enabled: z.boolean().nullable(),
+    expiresAt: dateTimeSchema.nullable(),
+    id: z.string(),
+    lastUsedAt: dateTimeSchema.nullable(),
+    name: z.string(),
+    scopes: z.array(z.enum(API_KEY_SCOPES)).nullable(),
+    updatedAt: dateTimeSchema,
+  })
+  .strict()
+  .meta({ id: 'ApiKey' });
+
+export const CreatedApiKeySchema = ApiKeySchema.extend({
+  /** Plaintext is returned only by the create operation. */
+  key: z.string(),
+})
+  .strict()
+  .meta({ id: 'CreatedApiKey' });

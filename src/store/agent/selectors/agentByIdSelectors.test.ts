@@ -85,6 +85,39 @@ describe('agentByIdSelectors', () => {
     });
   });
 
+  describe('attached knowledge', () => {
+    // Regression: the server keeps the mount row but nulls the file / library
+    // when the caller can no longer see it; rendering that row crashed the
+    // Attachments menu (FileIcon -> `filename.split` on undefined).
+    it('drops mounts whose file or library is no longer visible', () => {
+      const state = createState({
+        agentMap: {
+          'agent-1': {
+            files: [
+              { enabled: true, id: null, name: null } as any,
+              { enabled: true, id: 'file-1', name: 'Brief.pdf' } as any,
+            ],
+            knowledgeBases: [
+              { enabled: true, id: null, name: null } as any,
+              { enabled: false, id: 'kb-1', name: 'Handbook' } as any,
+            ],
+          },
+        },
+      });
+
+      expect(
+        agentByIdSelectors
+          .getAgentFilesById('agent-1')(state)
+          .map((item) => item.id),
+      ).toEqual(['file-1']);
+      expect(
+        agentByIdSelectors
+          .getAgentKnowledgeBasesById('agent-1')(state)
+          .map((item) => item.id),
+      ).toEqual(['kb-1']);
+    });
+  });
+
   describe('agent mode', () => {
     it('should default to agent mode when enableAgentMode is not explicitly false', () => {
       const state = createState({
@@ -114,6 +147,24 @@ describe('agentByIdSelectors', () => {
 
       expect(agentByIdSelectors.getAgentModeById('agent-1')(state)).toBe('auto');
       expect(agentByIdSelectors.getAgentEnableModeById('agent-1')(state)).toBe(true);
+    });
+
+    it('normalizes legacy enableAgentMode=false to agent mode while preserving custom system agents', () => {
+      const state = createState({
+        agentMap: {
+          'legacy-chat': {
+            chatConfig: { enableAgentMode: false },
+          },
+          'verify-custom': {
+            chatConfig: { enableAgentMode: false, toolMode: 'custom' },
+          },
+        },
+      });
+
+      expect(agentByIdSelectors.getAgentModeById('legacy-chat')(state)).toBe('auto');
+      expect(agentByIdSelectors.getAgentEnableModeById('legacy-chat')(state)).toBe(true);
+      expect(agentByIdSelectors.getAgentModeById('verify-custom')(state)).toBeUndefined();
+      expect(agentByIdSelectors.getAgentEnableModeById('verify-custom')(state)).toBe(false);
     });
   });
 
@@ -207,6 +258,25 @@ describe('agentByIdSelectors', () => {
       const state = createState({ agentMap: {} });
 
       expect(agentByIdSelectors.getAgentTTSVoiceById('missing')(state)).toBe('alloy');
+    });
+  });
+
+  describe('hasAgentConfigInScope', () => {
+    it('only treats a cached config as renderable in the scope that wrote it', () => {
+      const state = createState({
+        agentConfigReplica: { entries: {}, scope: 'user-1:workspace-a' },
+        agentMap: { 'agent-1': { title: 'From workspace A' } },
+      });
+
+      expect(agentByIdSelectors.hasAgentConfigInScope('agent-1', 'user-1:workspace-a')(state)).toBe(
+        true,
+      );
+      // After a workspace switch the entry is still in `agentMap`, but it
+      // belongs to the previous scope.
+      expect(agentByIdSelectors.hasAgentConfigInScope('agent-1', 'user-1:workspace-b')(state)).toBe(
+        false,
+      );
+      expect(agentByIdSelectors.hasAgentConfigInScope('', 'user-1:workspace-a')(state)).toBe(false);
     });
   });
 

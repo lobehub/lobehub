@@ -6,12 +6,12 @@ import { apiPrompt, toolPrompt } from '@lobechat/prompts';
 import { type ToolManifest } from '@lobechat/types';
 import { type IEditor } from '@lobehub/editor';
 import { INSERT_MENTION_COMMAND } from '@lobehub/editor';
-import { Icon, Image } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
+import { cssVar, Icon, Image } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { memo, useCallback, useMemo } from 'react';
 
 import PluginAvatar from '@/components/Plugins/PluginAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { applyToolNameMaxLength } from '@/helpers/applyToolNameMaxLength';
 import { globalAgentContextManager } from '@/helpers/GlobalAgentContextManager';
 import { usePermission } from '@/hooks/usePermission';
@@ -38,7 +38,7 @@ const ComposioIcon = memo<Pick<ComposioAppType, 'icon' | 'label'>>(({ icon, labe
   }
 
   // Fill with theme color, automatically adapts in dark mode
-  return <Icon fill={cssVar.colorText} icon={icon} size={20} />;
+  return <Icon fill={cssVar.colorText} icon={icon} size={ICON_SIZE.xl} />;
 });
 
 const toolNameResolver = new ToolNameResolver();

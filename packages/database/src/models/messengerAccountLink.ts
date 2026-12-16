@@ -1,8 +1,9 @@
-import { and, eq, getTableColumns, type SQL } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, isNull, type SQL } from 'drizzle-orm';
 
 import type { MessengerAccountLinkItem, NewMessengerAccountLink } from '../schemas';
 import { messengerAccountLinks } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { uniqueViolationConstraint } from '../utils/uniqueViolation';
 
 interface GateKeeper {
   decrypt: (ciphertext: string) => Promise<{ plaintext: string }>;
@@ -47,21 +48,6 @@ const { credentials: _credentials, ...safeLinkColumns } = getTableColumns(messen
 const GLOBAL_TENANT_ID = '';
 
 const APPLICATION_UNIQUE_CONSTRAINT = 'messenger_account_links_platform_tenant_application_unique';
-
-/**
- * Returns the violated constraint name when `error` is a Postgres unique
- * violation. Diagnostics land on `cause` (drizzle/pg wrappers) or on the error
- * itself (node-postgres driver), so read both levels.
- */
-const uniqueViolationConstraint = (error: unknown): string | undefined => {
-  const pgError = error as {
-    cause?: { code?: string; constraint?: string };
-    code?: string;
-    constraint?: string;
-  };
-  const code = pgError.cause?.code ?? pgError.code;
-  return code === '23505' ? (pgError.cause?.constraint ?? pgError.constraint) : undefined;
-};
 
 /**
  * Thrown by `upsertForPlatform` when the IM identity is already bound to a
@@ -401,6 +387,35 @@ export class MessengerAccountLinkModel {
    * Telegram-only callers keep working without code changes; Slack callers in
    * the multi-tenant router pass the resolved `team_id` / `enterprise_id`.
    */
+  /**
+   * IM identities of a set of users that are active under the given scope —
+   * `workspaceId` for a workspace, `null` for personal use. Powers
+   * cross-platform person resolution (e.g. mapping a Discord `@handle` or
+   * `<@platformUserId>` mention in a digest to the workspace member to assign a
+   * task to). The scope filter is deliberate: a member's identities linked for
+   * another workspace or for personal use are not this workspace's business
+   * and must never reach coworkers' model-visible output. Safe projection only
+   * — never exposes credentials.
+   */
+  static findByUserIds = async (
+    db: LobeChatDatabase,
+    userIds: string[],
+    scope: { workspaceId: string | null },
+  ): Promise<SafeMessengerAccountLink[]> => {
+    if (userIds.length === 0) return [];
+    return db
+      .select(safeLinkColumns)
+      .from(messengerAccountLinks)
+      .where(
+        and(
+          inArray(messengerAccountLinks.userId, userIds),
+          scope.workspaceId
+            ? eq(messengerAccountLinks.workspaceId, scope.workspaceId)
+            : isNull(messengerAccountLinks.workspaceId),
+        ),
+      );
+  };
+
   static findByPlatformUser = async (
     db: LobeChatDatabase,
     platform: string,

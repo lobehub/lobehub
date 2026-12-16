@@ -7,6 +7,7 @@ import type {
   MessageTransport,
   StreamSink,
 } from '../transport';
+import { TOOL_CALL_BURST_LIMIT, TOOL_CALL_REPEAT_LIMIT } from '../utils/toolCallRepeatGuard';
 import {
   finalizeCallLlmTurn,
   persistInterruptedCallLlmResult,
@@ -19,6 +20,7 @@ const createMessageTransport = (): MessageTransport => ({
   deleteMessage: vi.fn(),
   findById: vi.fn(),
   findToolMessageIdByToolCallId: vi.fn(),
+  getToolMessage: vi.fn(),
   query: vi.fn(),
   update: vi.fn().mockResolvedValue(undefined),
   updatePluginState: vi.fn(),
@@ -61,13 +63,298 @@ const createOutput = (overrides: Partial<LLMAttemptOutput> = {}): LLMAttemptOutp
 });
 
 describe('callLlmFinalizer', () => {
+  it('retains the final assistant id independently of the rehydrated message shape', async () => {
+    const state = AgentRuntime.createInitialState({
+      messages: [{ id: 'group-1', role: 'assistantGroup', children: [] }],
+      origin: { sourceMessageId: 'user-1' },
+      operationId: 'operation-1',
+    });
+    const result = await finalizeCallLlmTurn({
+      assistantMessageId: 'final-assistant',
+      events: [],
+      host: createHost(),
+      model: 'gpt-4',
+      output: createOutput(),
+      provider: 'openai',
+      shouldReplayAssistantReasoning: false,
+      state,
+    });
+
+    expect(result.newState.origin).toMatchObject({ sourceMessageId: 'user-1' });
+    expect(result.newState.metadata).toMatchObject({ workAssistantMessageId: 'final-assistant' });
+    // This key belongs to error recovery; a completed tool turn must not
+    // redirect a subsequent LLM failure to the previous assistant message.
+    expect(result.newState.metadata).not.toHaveProperty('assistantMessageId');
+  });
+
+  it('blocks the limit-th consecutive identical tool call before it can execute', async () => {
+    const messages = createMessageTransport();
+    const stream = createStreamSink();
+    const state = AgentRuntime.createInitialState({ operationId: 'operation-1' });
+    state.toolCallRepeatGuard = {
+      counts: {
+        '["credentials","inject","{\\"keys\\":[\\"github\\"],\\"scope\\":\\"repo\\"}"]':
+          TOOL_CALL_REPEAT_LIMIT - 1,
+      },
+    };
+    const output = createOutput({
+      content: '',
+      toolCalls: [
+        {
+          function: {
+            arguments: '{"scope":"repo","keys":["github"]}',
+            name: 'inject',
+          },
+          id: 'call-5',
+          type: 'function',
+        },
+      ],
+      toolsCalling: [
+        {
+          apiName: 'inject',
+          arguments: '{"scope":"repo","keys":["github"]}',
+          id: 'call-5',
+          identifier: 'credentials',
+          type: 'default',
+        },
+      ],
+    });
+
+    const result = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-5',
+      events: [],
+      host: createHost(messages, stream),
+      model: 'glm',
+      output,
+      provider: 'lobehub',
+      shouldReplayAssistantReasoning: false,
+      state,
+    });
+
+    expect(result.nextContext).toMatchObject({
+      payload: {
+        hasToolsCalling: false,
+        result: {
+          content: `Stopped after the same tool call was requested ${TOOL_CALL_REPEAT_LIMIT} consecutive times.`,
+          tool_calls: [],
+        },
+        toolsCalling: [],
+      },
+      phase: 'llm_result',
+    });
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        result: expect.objectContaining({ finishReason: 'tool_call_repeat_limit' }),
+        type: 'llm_result',
+      }),
+    );
+    expect(messages.update).toHaveBeenCalledWith(
+      'assistant-5',
+      expect.objectContaining({
+        content: `Stopped after the same tool call was requested ${TOOL_CALL_REPEAT_LIMIT} consecutive times.`,
+        tools: undefined,
+      }),
+    );
+    expect(stream.publishEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ toolsCalling: [] }),
+        type: 'stream_end',
+      }),
+    );
+    // The turn finalizes with no tool calls, so the run ends in `status: 'done'`
+    // like any other. This marker is the only thing that says it was cut short.
+    expect(result.newState.toolCallRepeatGuard?.stoppedByRepeatLimit).toBe(true);
+  });
+
+  it('keeps the repeat-limit marker on later turns that call no tools', async () => {
+    const state = AgentRuntime.createInitialState({ operationId: 'operation-1' });
+    state.toolCallRepeatGuard = { counts: {}, stoppedByRepeatLimit: true };
+
+    const result = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-6',
+      events: [],
+      host: createHost(),
+      model: 'glm',
+      output: createOutput({ content: 'done' }),
+      provider: 'lobehub',
+      shouldReplayAssistantReasoning: false,
+      state,
+    });
+
+    expect(result.newState.toolCallRepeatGuard?.stoppedByRepeatLimit).toBe(true);
+  });
+
+  const createToolBatch = (count: number, argumentsFor: (index: number) => string) => {
+    const toolsCalling = Array.from({ length: count }, (_, index) => ({
+      apiName: 'get_users_posts',
+      arguments: argumentsFor(index),
+      id: `call-${index}`,
+      identifier: 'twitter',
+      type: 'default' as const,
+    }));
+    return {
+      toolCalls: toolsCalling.map((tool) => ({
+        function: { arguments: tool.arguments, name: tool.apiName },
+        id: tool.id,
+        type: 'function' as const,
+      })),
+      toolsCalling,
+    };
+  };
+
+  it('blocks a turn that repeats one tool call limit times within the same response', async () => {
+    const messages = createMessageTransport();
+    const state = AgentRuntime.createInitialState({ operationId: 'operation-1' });
+
+    const result = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-7',
+      events: [],
+      host: createHost(messages),
+      model: 'mimo',
+      output: createOutput({
+        content: '',
+        ...createToolBatch(TOOL_CALL_REPEAT_LIMIT, () => '{"id":"acme_ai","max_results":100}'),
+      }),
+      provider: 'openrouter',
+      shouldReplayAssistantReasoning: false,
+      state,
+    });
+
+    expect(result.nextContext).toMatchObject({
+      payload: { hasToolsCalling: false, toolsCalling: [] },
+      phase: 'llm_result',
+    });
+    expect(messages.update).toHaveBeenCalledWith(
+      'assistant-7',
+      expect.objectContaining({
+        content: `Stopped after the same tool call was requested ${TOOL_CALL_REPEAT_LIMIT} consecutive times.`,
+        tools: undefined,
+      }),
+    );
+    expect(result.newState.toolCallRepeatGuard?.stoppedByRepeatLimit).toBe(true);
+  });
+
+  it('blocks a turn that requests more distinct tool calls than the burst limit', async () => {
+    const messages = createMessageTransport();
+    const state = AgentRuntime.createInitialState({ operationId: 'operation-1' });
+    const count = TOOL_CALL_BURST_LIMIT + 1;
+
+    const result = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-8',
+      events: [],
+      host: createHost(messages),
+      model: 'mimo',
+      output: createOutput({
+        content: '',
+        ...createToolBatch(count, (index) => `{"query":"topic ${index}"}`),
+      }),
+      provider: 'openrouter',
+      shouldReplayAssistantReasoning: false,
+      state,
+    });
+
+    expect(result.nextContext).toMatchObject({
+      payload: { hasToolsCalling: false, toolsCalling: [] },
+      phase: 'llm_result',
+    });
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        result: expect.objectContaining({ finishReason: 'tool_call_repeat_limit' }),
+        type: 'llm_result',
+      }),
+    );
+    expect(messages.update).toHaveBeenCalledWith(
+      'assistant-8',
+      expect.objectContaining({
+        content: `Stopped after ${count} tool calls were requested in one turn (limit ${TOOL_CALL_BURST_LIMIT}).`,
+        tools: undefined,
+      }),
+    );
+    expect(result.newState.toolCallRepeatGuard?.stoppedByRepeatLimit).toBe(true);
+  });
+
+  it('lets a fan-out at the burst limit through to the tools', async () => {
+    const state = AgentRuntime.createInitialState({ operationId: 'operation-1' });
+    const batch = createToolBatch(TOOL_CALL_BURST_LIMIT, (index) => `{"query":"topic ${index}"}`);
+
+    const result = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-9',
+      events: [],
+      host: createHost(),
+      model: 'mimo',
+      output: createOutput({ content: '', ...batch }),
+      provider: 'openrouter',
+      shouldReplayAssistantReasoning: false,
+      state,
+    });
+
+    expect(result.nextContext).toMatchObject({
+      payload: { hasToolsCalling: true, toolsCalling: batch.toolsCalling },
+      phase: 'llm_result',
+    });
+    expect(result.newState.toolCallRepeatGuard?.stoppedByRepeatLimit).toBeUndefined();
+  });
+
+  it('preserves user cancellation when an aborted stream emits the limit-th repeated tool call', async () => {
+    const state = AgentRuntime.createInitialState({ operationId: 'operation-1' });
+    state.toolCallRepeatGuard = {
+      counts: {
+        '["credentials","inject","{\\"keys\\":[\\"github\\"]}"]': TOOL_CALL_REPEAT_LIMIT - 1,
+      },
+    };
+    const toolCalling = {
+      apiName: 'inject',
+      arguments: '{"keys":["github"]}',
+      id: 'call-5',
+      identifier: 'credentials',
+      type: 'default' as const,
+    };
+
+    const result = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-5',
+      events: [],
+      host: createHost(),
+      model: 'glm',
+      output: createOutput({
+        content: '',
+        finishReason: 'abort',
+        toolCalls: [
+          {
+            function: { arguments: toolCalling.arguments, name: toolCalling.apiName },
+            id: toolCalling.id,
+            type: 'function',
+          },
+        ],
+        toolsCalling: [toolCalling],
+      }),
+      provider: 'lobehub',
+      shouldReplayAssistantReasoning: false,
+      state,
+    });
+
+    expect(result.nextContext).toMatchObject({
+      payload: {
+        hasToolsCalling: true,
+        reason: 'user_cancelled',
+        toolsCalling: [toolCalling],
+      },
+      phase: 'human_abort',
+    });
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        result: expect.objectContaining({ finishReason: 'abort' }),
+        type: 'llm_result',
+      }),
+    );
+  });
+
   it('persists, builds replay-safe state and usage, and preserves finalization order', async () => {
     const messages = createMessageTransport();
     const stream = createStreamSink();
     const host = createHost(messages, stream);
     const state = AgentRuntime.createInitialState({
       messages: [{ content: 'Question', role: 'user' }],
-      metadata: { topicId: 'topic-1' },
+      origin: { topicId: 'topic-1' },
       operationId: 'operation-1',
     });
     const usage = {
@@ -267,7 +554,7 @@ describe('callLlmFinalizer', () => {
         },
         { content: 'created', id: 'tool-1', role: 'tool' },
       ],
-      metadata: { sourceMessageId: 'user-1' },
+      origin: { sourceMessageId: 'user-1' },
       operationId: 'operation-1',
     });
 
@@ -303,12 +590,67 @@ describe('callLlmFinalizer', () => {
       shouldReplayAssistantReasoning: false,
       state: AgentRuntime.createInitialState({
         messages: [{ content: 'Hi', id: 'user-2', role: 'user' }],
-        metadata: { sourceMessageId: 'user-2' },
+        origin: { sourceMessageId: 'user-2' },
         operationId: 'operation-1',
       }),
     });
     const [, plainUpdate] = vi.mocked(plainMessages.update).mock.calls[0];
     expect(plainUpdate.metadata ?? {}).not.toHaveProperty('work');
+  });
+
+  it('stamps the work display anchor when the tool interaction is nested in a parsed assistantGroup', async () => {
+    const messages = createMessageTransport();
+    // What the server runtime actually hands the finalizer: `state.messages` is
+    // `parse(...).flatList`, so a turn's tool calls live under
+    // `assistantGroup.children[].tools` — no `role: 'tool'` row and no
+    // top-level `tool_calls`.
+    const state = AgentRuntime.createInitialState({
+      messages: [
+        { content: 'Create a board', id: 'user-1', role: 'user' },
+        {
+          children: [
+            {
+              content: '',
+              id: 'assistant-0',
+              tools: [
+                {
+                  apiName: 'createArtboard',
+                  arguments: '{}',
+                  id: 'call-1',
+                  identifier: 'builtin-artboard',
+                  type: 'default',
+                },
+              ],
+            },
+          ],
+          content: '',
+          id: 'group-1',
+          role: 'assistantGroup',
+        },
+      ],
+      operationId: 'operation-1',
+      origin: { sourceMessageId: 'user-1' },
+    });
+
+    await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-1',
+      events: [],
+      host: createHost(messages),
+      model: 'gpt-4',
+      output: createOutput(),
+      provider: 'openai',
+      shouldReplayAssistantReasoning: false,
+      state,
+    });
+
+    expect(messages.update).toHaveBeenCalledWith(
+      'assistant-1',
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          work: { rootOperationId: 'operation-1', userMessageId: 'user-1' },
+        }),
+      }),
+    );
   });
 
   it('serializes multimodal parts and keeps the null grounding sentinel', async () => {
@@ -347,7 +689,7 @@ describe('callLlmFinalizer', () => {
           { text: 'Image answer', type: 'text' },
           { image: 'https://example.com/image.png', type: 'image' },
         ]),
-        metadata: { isMultimodal: true },
+        metadata: { interruptedMidStream: false, isMultimodal: true },
         reasoning: {
           content: JSON.stringify([
             { text: 'Visual reasoning', type: 'text' },
@@ -389,10 +731,13 @@ describe('callLlmFinalizer', () => {
       state: AgentRuntime.createInitialState({ operationId: 'operation-1' }),
     });
 
+    // Before: a Stop mid-stream persisted the partial with no stopped marker,
+    // so after a refresh the turn read as finished. After: it carries one.
     expect(messages.update).toHaveBeenCalledWith(
       'assistant-1',
       expect.objectContaining({
-        metadata: { finishType: 'abort' },
+        content: 'Partial answer',
+        metadata: { finishType: 'abort', interruptedMidStream: true },
         observationId: 'observation-1',
         reasoning: { content: 'Reasoning', duration: 120, signature: 'signature-1' },
         traceId: 'trace-1',
@@ -405,6 +750,155 @@ describe('callLlmFinalizer', () => {
       },
       phase: 'human_abort',
     });
+  });
+
+  it('keeps the placeholder and marks a turn stopped before its first token', async () => {
+    const messages = createMessageTransport();
+
+    await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-1',
+      events: [],
+      host: createHost(messages),
+      model: 'claude',
+      output: createOutput({ content: '', finishReason: 'abort', thinkingContent: '' }),
+      provider: 'anthropic',
+      shouldReplayAssistantReasoning: false,
+      state: AgentRuntime.createInitialState({ operationId: 'operation-1' }),
+    });
+
+    const [, update] = vi.mocked(messages.update).mock.calls[0];
+    expect(update.content).toBeUndefined();
+    expect(update.metadata).toMatchObject({ interruptedMidStream: true });
+  });
+
+  // A row stopped earlier keeps `interruptedMidStream` when it is written again,
+  // because the message model merges metadata. A continuation that finished
+  // normally therefore still read as stopped.
+  //
+  // Before: the marker survived. After: a normal final write clears it.
+  it('clears the stopped marker when the row then finishes normally', async () => {
+    const messages = createMessageTransport();
+
+    await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-1',
+      events: [],
+      host: createHost(messages),
+      model: 'claude',
+      output: createOutput({ finishReason: 'stop' }),
+      provider: 'anthropic',
+      shouldReplayAssistantReasoning: false,
+      state: AgentRuntime.createInitialState({ operationId: 'operation-1' }),
+    });
+
+    const [, update] = vi.mocked(messages.update).mock.calls[0];
+    expect(update.content).toBe('Answer');
+    expect(update.metadata).toMatchObject({ interruptedMidStream: false });
+  });
+
+  it('records a client-executed attempt and its estimated usage on the message', async () => {
+    const messages = createMessageTransport();
+
+    await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-1',
+      events: [],
+      host: createHost(messages),
+      model: 'llama3',
+      output: createOutput({
+        executionSite: 'client',
+        usage: { totalInputTokens: 9, totalOutputTokens: 3, totalTokens: 12 },
+        usageEstimated: true,
+      }),
+      provider: 'ollama',
+      shouldReplayAssistantReasoning: false,
+      state: AgentRuntime.createInitialState({ operationId: 'operation-1' }),
+    });
+
+    expect(messages.update).toHaveBeenCalledWith(
+      'assistant-1',
+      expect.objectContaining({
+        metadata: expect.objectContaining({ executionSite: 'client', usageEstimated: true }),
+      }),
+    );
+
+    await persistInterruptedCallLlmResult({
+      assistantMessageId: 'assistant-2',
+      host: createHost(messages),
+      output: createOutput({ content: 'Partial', executionSite: 'client' }),
+    });
+
+    expect(messages.update).toHaveBeenLastCalledWith(
+      'assistant-2',
+      expect.objectContaining({
+        metadata: { executionSite: 'client', interruptedMidStream: true },
+      }),
+    );
+  });
+
+  it('persists the request accounting on final and interrupted assistant messages', async () => {
+    const contextAccounting = {
+      bySource: {
+        content: 120,
+        fileContext: 40,
+        reasoning: 10,
+        thoughtSignature: 0,
+        toolCallId: 4,
+        toolCalls: 20,
+        toolDefinition: 300,
+      },
+      estimator: 'tokenx' as const,
+      messageCount: 4,
+      system: 500,
+      total: 994,
+    };
+    const messages = createMessageTransport();
+
+    await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-final',
+      contextAccounting,
+      events: [],
+      host: createHost(messages),
+      model: 'gpt-4',
+      output: createOutput(),
+      provider: 'openai',
+      shouldReplayAssistantReasoning: false,
+      state: AgentRuntime.createInitialState({ operationId: 'operation-1' }),
+    });
+    expect(messages.update).toHaveBeenLastCalledWith(
+      'assistant-final',
+      expect.objectContaining({ metadata: expect.objectContaining({ contextAccounting }) }),
+    );
+
+    await persistInterruptedCallLlmResult({
+      assistantMessageId: 'assistant-interrupted',
+      contextAccounting,
+      host: createHost(messages),
+      output: createOutput({ content: 'Partial' }),
+    });
+    expect(messages.update).toHaveBeenLastCalledWith(
+      'assistant-interrupted',
+      expect.objectContaining({ metadata: expect.objectContaining({ contextAccounting }) }),
+    );
+  });
+
+  it('persists the prompt-cache lifetime the request asked for', async () => {
+    const promptCache = { requestStartedAt: 1_700_000_000_000, ttlSeconds: 300 };
+    const messages = createMessageTransport();
+
+    await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-final',
+      events: [],
+      host: createHost(messages),
+      model: 'claude-sonnet',
+      output: createOutput({ promptCache }),
+      provider: 'anthropic',
+      shouldReplayAssistantReasoning: false,
+      state: AgentRuntime.createInitialState({ operationId: 'operation-1' }),
+    });
+
+    expect(messages.update).toHaveBeenLastCalledWith(
+      'assistant-final',
+      expect.objectContaining({ metadata: expect.objectContaining({ promptCache }) }),
+    );
   });
 
   it('persists partial interrupted output and skips empty interruptions', async () => {
@@ -461,6 +955,22 @@ describe('callLlmFinalizer', () => {
     expect(result.newState.messages.at(-1)).toMatchObject({ id: 'assistant-1' });
     expect(consoleError).toHaveBeenCalledWith('[call_llm] Failed to update message:', error);
     consoleError.mockRestore();
+  });
+
+  it('counts provider attempts even when a successful response omits usage', async () => {
+    const result = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-1',
+      attempts: 2,
+      events: [],
+      host: createHost(),
+      model: 'gpt-4',
+      output: createOutput({ usage: undefined }),
+      provider: 'openai',
+      shouldReplayAssistantReasoning: false,
+      state: AgentRuntime.createInitialState({ operationId: 'operation-1' }),
+    });
+
+    expect(result.newState.usage.llm.apiCalls).toBe(2);
   });
 
   it('does not publish early visible output end when the host disables it', async () => {

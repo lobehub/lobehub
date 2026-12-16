@@ -1,62 +1,88 @@
 'use client';
 
-import { Flexbox, Skeleton } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { cx } from 'antd-style';
+import { Flexbox, Icon, Skeleton, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { ChevronRight } from 'lucide-react';
+import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
-import { useClientDataSWR } from '@/libs/swr';
-import { portalKeys } from '@/libs/swr/keys';
-import { documentService } from '@/services/document';
-import { oneLineEllipsis } from '@/styles';
-import { getDocumentRenderMode } from '@/utils/documentRenderMode';
+import { usePortalDocumentTitleState } from './titleContext';
 
-import AutoSaveHint from './AutoSaveHint';
-import { useResolvedDocumentId } from './documentViewContext';
+const styles = stylex.create({
+  root: { minWidth: '0', fontSize: '13px' },
+  separator: { flexShrink: 0, color: cssVar.colorTextQuaternary },
+  title: { fontSize: '13px', fontWeight: 600 },
+  crumbButton: {
+    cursor: 'pointer',
+    flexShrink: 0,
+    padding: '0',
+    borderStyle: 'none',
+    fontSize: '13px',
+    color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    transition: `color ${cssVar.motionDurationFast} ${cssVar.motionEaseInOut}`,
+    borderRadius: { 'default': null, ':focus-visible': cssVar.borderRadiusSM },
+    outline: { 'default': null, ':focus-visible': 'none' },
+    boxShadow: { 'default': null, ':focus-visible': `0 0 0 2px ${cssVar.colorPrimaryBorder}` },
+  },
+  crumbLabel: { flexShrink: 0, fontSize: '13px' },
+});
 
-const Header = () => {
-  const documentId = useResolvedDocumentId();
+interface HeaderProps {
+  /** Navigate to the documents index on breadcrumb click (agent route has one). */
+  onOpenDocumentsIndex?: () => void;
+}
 
-  const { data: document, isLoading } = useClientDataSWR(
-    documentId ? portalKeys.documentHeader(documentId) : null,
-    () => documentService.getDocumentById(documentId!),
-  );
+const Header = memo<HeaderProps>(({ onOpenDocumentsIndex }) => {
+  const { t } = useTranslation('file');
+  const { isLoading, savedTitle, titleFallback } = usePortalDocumentTitleState();
 
-  const title = document?.filename || document?.title;
-  const isReadonly = !!document && getDocumentRenderMode(document).mode === 'highlight';
-
-  if (!documentId) return null;
-
-  if (isLoading || !title) {
-    return (
-      <Flexbox
-        horizontal
-        align={'center'}
-        flex={1}
-        gap={12}
-        justify={'space-between'}
-        width={'100%'}
-      >
-        <Flexbox flex={1}>
-          <Skeleton.Button active size={'small'} style={{ height: 16, width: 180 }} />
-        </Flexbox>
-      </Flexbox>
-    );
+  if (isLoading) {
+    return <Skeleton height={16} width={180} />;
   }
 
   return (
-    <Flexbox horizontal align={'center'} flex={1} gap={12} justify={'space-between'} width={'100%'}>
-      <Flexbox flex={1}>
-        <Text className={cx(oneLineEllipsis)} type={'secondary'}>
-          {title}
+    // Hug the title so the shared `…` rides right behind it.
+    <Flexbox
+      horizontal
+      align={'center'}
+      className={stylex.props(styles.root).className}
+      flex={'0 1 auto'}
+      gap={4}
+    >
+      {/* Navigable crumb gets a real button (keyboard reachable); a plain
+            notebook document renders a noninteractive label with no affordance. */}
+      {onOpenDocumentsIndex ? (
+        <button
+          {...stylex.props(styles.crumbButton)}
+          type={'button'}
+          onClick={onOpenDocumentsIndex}
+        >
+          {t('menu.allPages', { ns: 'file' })}
+        </button>
+      ) : (
+        <Text
+          className={stylex.props(styles.crumbLabel).className}
+          color={cssVar.colorTextQuaternary}
+        >
+          {t('menu.allPages', { ns: 'file' })}
         </Text>
-      </Flexbox>
-      {!isReadonly && (
-        <Flexbox horizontal align={'center'} gap={8}>
-          <AutoSaveHint />
-        </Flexbox>
       )}
+      <Icon className={stylex.props(styles.separator).className} icon={ChevronRight} />
+      {/* Display only — renaming goes through the `…` menu's dialog. */}
+      <Text
+        className={stylex.props(styles.title).className}
+        ellipsis={{ tooltip: savedTitle || titleFallback }}
+        style={{ minWidth: 0 }}
+      >
+        {savedTitle || titleFallback}
+      </Text>
     </Flexbox>
   );
-};
+});
+
+Header.displayName = 'PortalDocumentHeader';
 
 export default Header;

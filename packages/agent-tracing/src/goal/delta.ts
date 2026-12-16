@@ -25,13 +25,41 @@ const sameDecision = (a: GoalTraceDecision, b: GoalTraceDecision): boolean =>
   a.nodeId === b.nodeId &&
   (a.resolvedOptionId ?? null) === (b.resolvedOptionId ?? null);
 
+/**
+ * Structural equality for JSON-shaped values. A key holding `undefined` counts
+ * as absent, matching what survives a JSON round trip.
+ *
+ * Goal fields such as `exploration` are objects, and the previous state comes
+ * from a parsed partial or an earlier database read, so it is never the same
+ * reference as the next one. Comparing by reference re-stored the whole
+ * exploration config (an instruction of up to 12,000 characters) on every tick.
+ */
+export const sameJsonValue = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if ((a ?? null) === null || (b ?? null) === null) return (a ?? null) === (b ?? null);
+  if (typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const other = b as unknown[];
+    return a.length === other.length && a.every((item, index) => sameJsonValue(item, other[index]));
+  }
+
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  for (const key of keys) {
+    if (!sameJsonValue(left[key], right[key])) return false;
+  }
+  return true;
+};
+
 const goalDelta = (
   previous: GoalGraphState['goal'],
   next: GoalGraphState['goal'],
 ): Partial<GoalGraphState['goal']> | undefined => {
   const changed: Partial<GoalGraphState['goal']> = {};
   for (const key of Object.keys(next) as (keyof GoalGraphState['goal'])[]) {
-    if ((previous[key] ?? null) !== (next[key] ?? null)) {
+    if (!sameJsonValue(previous[key], next[key])) {
       changed[key] = next[key] as never;
     }
   }
@@ -154,8 +182,8 @@ export const buildGraphShape = (state: GoalGraphState): GoalGraphShape => {
   const resolvedNodeIds = new Set(
     state.nodes.filter((node) => node.status === 'resolved').map((node) => node.id),
   );
-  const work = state.nodes.filter((node) => node.kind === 'work');
-  const open = work.filter((node) => !TERMINAL_NODE_STATUSES.has(node.status));
+  const taskNodes = state.nodes.filter((node) => node.kind === 'task');
+  const open = taskNodes.filter((node) => !TERMINAL_NODE_STATUSES.has(node.status));
 
   const ready = open.filter((node) =>
     state.edges
@@ -171,6 +199,6 @@ export const buildGraphShape = (state: GoalGraphState): GoalGraphShape => {
     tasksBlocked: open.length - ready.length,
     tasksOpen: open.length,
     tasksReady: ready.length,
-    tasksCompleted: work.filter((node) => node.status === 'resolved').length,
+    tasksCompleted: taskNodes.filter((node) => node.status === 'resolved').length,
   };
 };

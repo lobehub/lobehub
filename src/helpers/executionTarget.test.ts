@@ -3,6 +3,7 @@ import { RequestTrigger } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
+  applyTopicDeviceBinding,
   canExecutionTargetReadLocalPaths,
   type ExecutionPlan,
   executionPlanToManifestExecutionEnv,
@@ -62,6 +63,7 @@ describe('isHeterogeneousSandboxExecutionAvailable', () => {
 
   it('keeps local-only CLIs on local or connected devices', () => {
     expect(isHeterogeneousSandboxExecutionAvailable('droid')).toBe(false);
+    expect(isHeterogeneousSandboxExecutionAvailable('devin')).toBe(false);
     expect(isHeterogeneousSandboxExecutionAvailable('qoder')).toBe(false);
     expect(isHeterogeneousSandboxExecutionAvailable('trae')).toBe(false);
   });
@@ -111,11 +113,11 @@ describe('resolveExecutionTarget', () => {
     ).toBe('sandbox');
   });
 
-  it('defaults to local on desktop, none on web when unset', () => {
+  it('defaults to local on desktop, auto on web when unset', () => {
     expect(resolveExecutionTarget(undefined, { clientExecutionAvailable: true })).toBe('local');
-    expect(resolveExecutionTarget(undefined, { clientExecutionAvailable: false })).toBe('none');
+    expect(resolveExecutionTarget(undefined, { clientExecutionAvailable: false })).toBe('auto');
     expect(resolveExecutionTarget(cfg(), { clientExecutionAvailable: true })).toBe('local');
-    expect(resolveExecutionTarget(cfg(), { clientExecutionAvailable: false })).toBe('none');
+    expect(resolveExecutionTarget(cfg(), { clientExecutionAvailable: false })).toBe('auto');
   });
 
   it('coerces a stored `local` to `sandbox` on web (no local filesystem)', () => {
@@ -170,15 +172,6 @@ describe('resolveExecutionTarget', () => {
         clientExecutionAvailable: false,
       }),
     ).toBe('device');
-  });
-
-  it('keeps an explicit `none` on both platforms', () => {
-    expect(
-      resolveExecutionTarget(cfg({ executionTarget: 'none' }), { clientExecutionAvailable: true }),
-    ).toBe('none');
-    expect(
-      resolveExecutionTarget(cfg({ executionTarget: 'none' }), { clientExecutionAvailable: false }),
-    ).toBe('none');
   });
 
   it('coerces `none` for hetero agents — they must execute somewhere', () => {
@@ -307,13 +300,13 @@ describe('resolveExecutionTarget', () => {
   });
 
   describe('workspaceScoped — a workspace agent never executes on the member client', () => {
-    it('suppresses the desktop `local` default (unset → none, hetero → sandbox)', () => {
+    it('suppresses the desktop `local` default (unset → auto, hetero → sandbox)', () => {
       expect(
         resolveExecutionTarget(undefined, {
           clientExecutionAvailable: true,
           workspaceScoped: true,
         }),
-      ).toBe('none');
+      ).toBe('auto');
       expect(
         resolveExecutionTarget(undefined, {
           clientExecutionAvailable: true,
@@ -392,8 +385,8 @@ describe('resolveExecutionTarget', () => {
       ).toBe('device');
     });
 
-    it('leaves `none` / `sandbox` / `device` untouched — explicit intent', () => {
-      for (const executionTarget of ['none', 'sandbox', 'device'] as const) {
+    it('leaves `sandbox` / `device` untouched — explicit intent', () => {
+      for (const executionTarget of ['sandbox', 'device'] as const) {
         expect(
           resolveExecutionTarget(cfg({ executionTarget }), {
             clientExecutionAvailable: true,
@@ -647,27 +640,6 @@ describe('resolveExecutionPlan', () => {
     ).toEqual({ kind: 'sandbox', target: 'sandbox' });
   });
 
-  describe('none — never routes to a device', () => {
-    it('stays none even with a bound device and exactly one device online', () => {
-      // the historical bug: single-online-device auto-activation used to
-      // bypass an explicit `none`
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: cfg({ executionTarget: 'none' }),
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ kind: 'none', target: 'none' });
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: cfg({ boundDeviceId: 'device-a', executionTarget: 'none' }),
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ kind: 'none', target: 'none' });
-    });
-  });
-
   describe('sandbox — mutually exclusive with devices', () => {
     it('resolves to sandbox regardless of bound / online devices', () => {
       expect(
@@ -746,25 +718,14 @@ describe('resolveExecutionPlan', () => {
       ).toEqual({ kind: 'device-unrouted', reason: 'no-bound-device', target: 'local' });
     });
 
-    it('treats the desktop default (unset target) as `local` but never auto-grabs a device', () => {
-      // unset → `local` on desktop; device-capable but unrouted until bound.
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: undefined,
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ kind: 'device-unrouted', reason: 'no-bound-device', target: 'local' });
-    });
-
-    it('resolves the unset web target to none', () => {
+    it('resolves the unset web target to auto', () => {
       expect(
         resolveExecutionPlan({
           agencyConfig: undefined,
           clientExecutionAvailable: false,
           onlineDeviceIds: ONLINE_A,
         }),
-      ).toEqual({ kind: 'none', target: 'none' });
+      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'auto' });
     });
   });
 
@@ -921,17 +882,6 @@ describe('resolveExecutionPlan', () => {
       ).toEqual({ kind: 'device-unrouted', reason: 'bound-device-offline', target: 'device' });
     });
 
-    it('does NOT upgrade `none` — an explicit opt-out stays plain chat', () => {
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: cfg({ executionTarget: 'none' }),
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-          trigger: RequestTrigger.Bot,
-        }),
-      ).toEqual({ kind: 'none', target: 'none' });
-    });
-
     it('does NOT upgrade `sandbox` — an explicit cloud choice stays', () => {
       expect(
         resolveExecutionPlan({
@@ -970,7 +920,7 @@ describe('resolveExecutionPlan', () => {
       ).toEqual({ deviceId: 'device-b', kind: 'device', target: 'auto' });
     });
 
-    it('still honours chat mode — a bot on a chat-mode agent stays plain chat', () => {
+    it('normalizes legacy chat-mode agent config so bot triggers upgrade local to auto', () => {
       expect(
         resolveExecutionPlan({
           agencyConfig: cfg({ executionTarget: 'local' }),
@@ -979,7 +929,7 @@ describe('resolveExecutionPlan', () => {
           onlineDeviceIds: ONLINE_A,
           trigger: RequestTrigger.Bot,
         }),
-      ).toEqual({ kind: 'none', target: 'none' });
+      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'auto' });
     });
 
     it('only fires for bot triggers — a chat trigger leaves `local` unrouted', () => {
@@ -1010,71 +960,27 @@ describe('resolveExecutionPlan', () => {
     });
   });
 
-  describe('chat mode — no execution environment, even on a local target', () => {
-    it('degrades every device-capable target to none despite an online device', () => {
-      // regression: chat mode only removes local-system from the rule-layer
-      // whitelist; the device track resolved an `activeDeviceId` from the
-      // default/stored `local` target and `buildStepToolDelta` re-injected
-      // local-system. The plan now honours chat mode at the source.
-      for (const executionTarget of ['local', 'device'] as const) {
-        // both ways of expressing chat mode degrade the plan
-        for (const chatConfig of [{ enableAgentMode: false }, { toolMode: 'chat' as const }]) {
-          expect(
-            resolveExecutionPlan({
-              agencyConfig: cfg({ boundDeviceId: 'device-a', executionTarget }),
-              chatConfig,
-              clientExecutionAvailable: true,
-              onlineDeviceIds: ONLINE_A,
-            }),
-          ).toEqual({ kind: 'none', target: 'none' });
-        }
+  describe('legacy chat mode normalization — keeps Agent execution environments active', () => {
+    it('normalizes legacy enableAgentMode=false and toolMode=chat configs to agent mode', () => {
+      for (const chatConfig of [{ enableAgentMode: false }, { toolMode: 'chat' as const }]) {
+        expect(
+          resolveExecutionPlan({
+            agencyConfig: cfg({ boundDeviceId: 'device-a', executionTarget: 'device' }),
+            chatConfig,
+            clientExecutionAvailable: true,
+            onlineDeviceIds: ONLINE_A,
+          }),
+        ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'device' });
+
+        expect(
+          resolveExecutionPlan({
+            agencyConfig: cfg({ executionTarget: 'sandbox' }),
+            chatConfig,
+            clientExecutionAvailable: true,
+            onlineDeviceIds: ONLINE_A,
+          }),
+        ).toEqual({ kind: 'sandbox', target: 'sandbox' });
       }
-    });
-
-    it('degrades the unset desktop default (local) and sandbox to none', () => {
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: undefined,
-          chatConfig: { enableAgentMode: false },
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ kind: 'none', target: 'none' });
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: cfg({ executionTarget: 'sandbox' }),
-          chatConfig: { enableAgentMode: false },
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ kind: 'none', target: 'none' });
-    });
-
-    it('does not degrade agent mode (toolMode wins over enableAgentMode)', () => {
-      // explicit toolMode='agent' must keep device routing even if
-      // enableAgentMode is somehow false. Uses `auto` so a single online device
-      // is still activated — proving the device track survives agent mode (only
-      // `auto` auto-activates; `local`'s no-grab behaviour is covered above).
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: cfg({ executionTarget: 'auto' }),
-          chatConfig: { enableAgentMode: false, toolMode: 'agent' },
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'auto' });
-    });
-
-    it('ignores chat mode for hetero agents (they always need a runtime)', () => {
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: cfg({ boundDeviceId: 'device-a', executionTarget: 'device' }),
-          chatConfig: { enableAgentMode: false },
-          clientExecutionAvailable: false,
-          isHetero: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'device' });
     });
   });
 
@@ -1103,6 +1009,60 @@ describe('resolveExecutionPlan', () => {
           requestedDeviceId: 'device-a',
         }),
       ).toEqual({ kind: 'sandbox', target: 'sandbox' });
+    });
+  });
+
+  // Agent Share visitors: `canUseDevice` is always false and the creator may
+  // have granted `lobe-cloud-sandbox` — the grant is honoured via the sandbox
+  // instead of being dropped with `none`.
+  describe('sandboxFallback — device-denied runs resolve to the sandbox', () => {
+    it('sends a denied device-capable target to the sandbox', () => {
+      for (const executionTarget of ['local', 'device', 'auto'] as const) {
+        expect(
+          resolveExecutionPlan({
+            agencyConfig: cfg({ boundDeviceId: 'device-a', executionTarget }),
+            canUseDevice: false,
+            clientExecutionAvailable: true,
+            onlineDeviceIds: ['device-a'],
+            sandboxFallback: true,
+          }),
+        ).toEqual({ kind: 'sandbox', target: 'sandbox' });
+      }
+    });
+
+    it('is a no-op without the flag — the denied run still degrades to none', () => {
+      expect(
+        resolveExecutionPlan({
+          agencyConfig: cfg({ executionTarget: 'local' }),
+          canUseDevice: false,
+          clientExecutionAvailable: true,
+          sandboxFallback: false,
+        }),
+      ).toEqual({ kind: 'none', target: 'none' });
+    });
+
+    it('routes legacy enableAgentMode=false configs to the sandbox fallback when device is denied', () => {
+      expect(
+        resolveExecutionPlan({
+          agencyConfig: cfg({ executionTarget: 'local' }),
+          canUseDevice: false,
+          chatConfig: { enableAgentMode: false },
+          clientExecutionAvailable: true,
+          sandboxFallback: true,
+        }),
+      ).toEqual({ kind: 'sandbox', target: 'sandbox' });
+    });
+
+    it('does not resurrect device routing when the device is allowed', () => {
+      expect(
+        resolveExecutionPlan({
+          agencyConfig: cfg({ boundDeviceId: 'device-a', executionTarget: 'device' }),
+          canUseDevice: true,
+          clientExecutionAvailable: true,
+          onlineDeviceIds: ['device-a'],
+          sandboxFallback: true,
+        }),
+      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'device' });
     });
   });
 
@@ -1275,5 +1235,86 @@ describe('canExecutionTargetReadLocalPaths', () => {
     expect(canExecutionTargetReadLocalPaths('sandbox', config, 'device-1')).toBe(false);
     expect(canExecutionTargetReadLocalPaths('auto', config, 'device-1')).toBe(false);
     expect(canExecutionTargetReadLocalPaths('none', config, 'device-1')).toBe(false);
+  });
+});
+
+describe('applyTopicDeviceBinding', () => {
+  it('keeps a topic on its remote device after the agent default moved elsewhere', () => {
+    const result = applyTopicDeviceBinding(
+      {
+        agencyConfig: cfg({ boundDeviceId: 'dev-b', executionTarget: 'device' }),
+        workspaceScoped: false,
+      },
+      'dev-a',
+      'this-desktop',
+    );
+
+    expect(result.agencyConfig).toMatchObject({
+      boundDeviceId: 'dev-a',
+      executionTarget: 'device',
+    });
+  });
+
+  it('runs a topic pinned to this desktop in-process even when the agent default is the sandbox', () => {
+    const result = applyTopicDeviceBinding(
+      { agencyConfig: cfg({ executionTarget: 'sandbox' }), workspaceScoped: true },
+      'this-desktop',
+      'this-desktop',
+    );
+
+    expect(result).toEqual({
+      agencyConfig: { boundDeviceId: 'this-desktop', executionTarget: 'local' },
+      workspaceScoped: false,
+    });
+  });
+
+  it('keeps the agent config when it already targets the topic machine', () => {
+    const gateway = cfg({ boundDeviceId: 'this-desktop', executionTarget: 'device' });
+    const local = cfg({ boundDeviceId: 'this-desktop', executionTarget: 'local' });
+
+    expect(
+      applyTopicDeviceBinding(
+        { agencyConfig: gateway, workspaceScoped: false },
+        'this-desktop',
+        'this-desktop',
+      ).agencyConfig,
+    ).toBe(gateway);
+    expect(
+      applyTopicDeviceBinding(
+        { agencyConfig: local, workspaceScoped: false },
+        'this-desktop',
+        undefined,
+      ).agencyConfig,
+    ).toBe(local);
+  });
+
+  it('never overrides a fixed workspace target', () => {
+    const fixed = cfg({
+      boundDeviceId: 'dev-b',
+      executionTarget: 'device',
+      executionTargetSelectionPolicy: 'fixed',
+    });
+
+    expect(
+      applyTopicDeviceBinding({ agencyConfig: fixed, workspaceScoped: true }, 'dev-a', undefined),
+    ).toEqual({ agencyConfig: fixed, workspaceScoped: true });
+  });
+
+  it('leaves an auto agent to pick a fresh device', () => {
+    const auto = cfg({ executionTarget: 'auto' });
+
+    expect(
+      applyTopicDeviceBinding({ agencyConfig: auto, workspaceScoped: false }, 'dev-a', undefined)
+        .agencyConfig,
+    ).toBe(auto);
+  });
+
+  it('leaves an unbound topic on the agent default', () => {
+    const agent = cfg({ executionTarget: 'sandbox' });
+
+    expect(
+      applyTopicDeviceBinding({ agencyConfig: agent, workspaceScoped: false }, undefined, 'x')
+        .agencyConfig,
+    ).toBe(agent);
   });
 });

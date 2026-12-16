@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   filterEnabledProvidersByModelType,
   filterHiddenBuiltinModels,
+  getAsrModelList,
   getChatModelList,
   getEmbeddingModelList,
   getImageModelList,
@@ -161,6 +162,34 @@ describe('aiProvider action helpers', () => {
       expect(result.knowledgeCutoff).toBe('2024-06');
       expect(result.pricing).toBe(pricing);
       expect(fallbackSpy).not.toHaveBeenCalled();
+    });
+
+    it('carries config description translations alongside the fallback description', async () => {
+      vi.mocked(runtimeModule.getModelPropertyWithFallback).mockImplementation(async (_id, key) => {
+        if (key === 'description') return 'English description';
+        if (key === 'descriptionLocales') return { 'zh-CN': '中文描述' };
+        return undefined;
+      });
+
+      const result = await normalizeChatModel(
+        createChatModel({ id: 'online-chat-model', providerId: 'lobehub' }),
+      );
+
+      expect(result.description).toBe('English description');
+      expect(result.descriptionLocales).toEqual({ 'zh-CN': '中文描述' });
+    });
+
+    it('skips description translations when the model has no description', async () => {
+      const fallbackSpy = vi.mocked(runtimeModule.getModelPropertyWithFallback);
+
+      const result = await normalizeChatModel(createChatModel({ id: 'no-description' }));
+
+      expect(result.descriptionLocales).toBeUndefined();
+      expect(fallbackSpy).not.toHaveBeenCalledWith(
+        'no-description',
+        'descriptionLocales',
+        expect.anything(),
+      );
     });
 
     it('fetches fallback model knowledge cutoff when missing', async () => {
@@ -332,7 +361,7 @@ describe('aiProvider action helpers', () => {
           }),
           createChatModel({
             displayName: 'Onboarding Alias',
-            id: 'lobehub-onboarding-v1',
+            id: 'hidden-chat-model',
             providerId: 'lobehub',
             visible: false,
           }),
@@ -374,6 +403,27 @@ describe('aiProvider action helpers', () => {
 
       expect(result.map((model) => model.id)).toEqual(['text-embedding-3-small']);
       expect(result[0].displayName).toBe('Text Embedding 3 Small');
+    });
+  });
+
+  describe('getAsrModelList', () => {
+    it('collects only visible speech-to-text models for a provider', async () => {
+      const result = await getAsrModelList(
+        [
+          createChatModel({ id: 'gpt-4o', providerId: 'openai' }),
+          createEmbeddingModel({ id: 'whisper-1', providerId: 'openai', type: 'asr' }),
+          createEmbeddingModel({
+            id: 'hidden-asr',
+            providerId: 'openai',
+            type: 'asr',
+            visible: false,
+          }),
+          createEmbeddingModel({ id: 'other-asr', providerId: 'groq', type: 'asr' }),
+        ],
+        'openai',
+      );
+
+      expect(result.map((model) => model.id)).toEqual(['whisper-1']);
     });
   });
 

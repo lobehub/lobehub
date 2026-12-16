@@ -11,14 +11,18 @@ export type { AgentConfigResolverContext, ResolvedAgentConfig } from './agentCon
 export { getTargetAgentId, resolveAgentConfig } from './agentConfigResolver';
 
 // Context engineering
-export { contextEngineering } from './contextEngineering';
+export { contextEngineering, contextEngineeringDetailed } from './contextEngineering';
 
 // Client model runtime
 export { initializeWithClientStore } from './clientModelRuntime';
 
 // Model parameters
-export type { ModelExtendParams, ModelParamsContext } from './modelParamsResolver';
-export { resolveModelExtendParams } from './modelParamsResolver';
+export type { BrowserModelParamsContext, ModelExtendParams } from './modelParamsResolver';
+export {
+  createBrowserModelParamsProviders,
+  resolveBrowserModelParams,
+  resolveDefaultEnableAdaptiveThinkingForModel,
+} from './modelParamsResolver';
 
 // Memory management
 export type { TopicMemoryResolverContext } from './memoryManager';

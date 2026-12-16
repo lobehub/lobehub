@@ -40,9 +40,17 @@ vi.mock('@/features/Settings/features/SettingHeader', () => ({
   ),
 }));
 
-const createWrapper = () => {
+const createWrapper = (enableBusinessFeatures = false) => {
   const Wrapper = ({ children }: { children: ReactNode }) => (
-    <Provider createStore={() => initServerConfigStore({})}>{children}</Provider>
+    <Provider
+      createStore={() =>
+        initServerConfigStore(
+          enableBusinessFeatures ? { serverConfig: { enableBusinessFeatures: true } as any } : {},
+        )
+      }
+    >
+      {children}
+    </Provider>
   );
 
   return Wrapper;
@@ -50,13 +58,13 @@ const createWrapper = () => {
 
 const initialUserStoreState = useUserStore.getState();
 
-const renderPage = () => {
+const renderPage = (options: { enableBusinessFeatures?: boolean } = {}) => {
   useUserStore.setState({
     isUserStateInit: true,
     updateLab: vi.fn(),
   });
 
-  return render(<Page />, { wrapper: createWrapper() });
+  return render(<Page />, { wrapper: createWrapper(options.enableBusinessFeatures) });
 };
 
 afterEach(() => {
@@ -89,10 +97,10 @@ describe('Labs settings page', () => {
     expect(screen.getByText('group.desktop')).toBeDefined();
   });
 
-  it('renders the message text selection actions lab toggle', () => {
+  it('no longer lists message text selection actions, which left Labs', () => {
     renderPage();
 
-    expect(screen.getByText('features.messageTextSelectionActions.title')).toBeDefined();
+    expect(screen.queryByText('features.messageTextSelectionActions.title')).toBeNull();
   });
 
   it('renders the desktop split view as an alpha lab toggle', () => {
@@ -102,16 +110,25 @@ describe('Labs settings page', () => {
     expect(within(splitView).getByText('stage.alpha.label')).toBeDefined();
   });
 
+  it('puts the self-evolving usage note on its own line below the description', () => {
+    renderPage();
+
+    const desc = screen.getByText('features.selfLearning.desc');
+    const note = screen.getByText('features.selfLearning.note');
+    expect(note).not.toBe(desc);
+    expect(desc.nextElementSibling).toBe(note);
+  });
+
   it('renders the OAuth Apps lab toggle', () => {
     renderPage();
 
     expect(screen.getByText('features.oauthApps.title')).toBeDefined();
   });
 
-  it('renders the topic acceptance (tray) lab toggle', () => {
+  it('does not render released Integrations as a lab toggle', () => {
     renderPage();
 
-    expect(screen.getByText('features.topicAcceptance.title')).toBeDefined();
+    expect(screen.queryByText('features.integrations.title')).toBeNull();
   });
 
   it('does not render released task verify as a lab toggle', () => {
@@ -126,6 +143,12 @@ describe('Labs settings page', () => {
     expect(screen.queryByText('features.inAppBrowser.title')).toBeNull();
   });
 
+  it('does not render the released agent provider binding as a lab toggle', () => {
+    renderPage();
+
+    expect(screen.queryByText('features.agentProviderBinding.title')).toBeNull();
+  });
+
   it('labels every experiment with a maturity stage tag', () => {
     renderPage();
 
@@ -134,20 +157,24 @@ describe('Labs settings page', () => {
     // Every toggle carries exactly one stage tag — counted against the registry
     // rather than a literal, so adding an experiment does not fail this test for
     // the wrong reason.
-    expect(alphaTags.length + betaTags.length).toBe(LAB_FEATURES.length);
+    expect(alphaTags.length + betaTags.length).toBe(
+      LAB_FEATURES.filter((feature) => !feature.workspaceOnly).length,
+    );
+  });
+
+  it('does not render an empty workspace group', () => {
+    renderPage({ enableBusinessFeatures: true });
+    expect(screen.queryByText('group.workspace')).toBeNull();
   });
 
   it('marks internal-testing experiments as alpha and usable ones as beta', () => {
     renderPage();
 
-    const agentProviderBinding = screen.getByText('features.agentProviderBinding.title');
-    expect(within(agentProviderBinding).getByText('stage.alpha.label')).toBeDefined();
-
     const claudeCodeSdk = screen.getByText('features.claudeCodeSdk.title');
     expect(within(claudeCodeSdk).getByText('stage.alpha.label')).toBeDefined();
 
-    const inputMarkdown = screen.getByText('features.inputMarkdown.title');
-    expect(within(inputMarkdown).getByText('stage.beta.label')).toBeDefined();
+    const oauthApps = screen.getByText('features.oauthApps.title');
+    expect(within(oauthApps).getByText('stage.beta.label')).toBeDefined();
   });
 
   it('explains what each stage means via the tag tooltip', () => {

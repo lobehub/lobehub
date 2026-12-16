@@ -3,14 +3,29 @@ import { BUILTIN_AGENTS } from '@lobechat/builtin-agents';
 import { DEFAULT_AGENT_CONFIG, DEFAULT_INBOX_AVATAR, DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getPersonalAgentDefaults } from '@/business/server/agentDefaults';
 import { AgentModel } from '@/database/models/agent';
+import { AgentShareModel } from '@/database/models/agentShare';
 import { SessionModel } from '@/database/models/session';
 import { UserModel } from '@/database/models/user';
-import type * as RedisModule from '@/libs/redis';
-import { initializeRedisWithPrefix, isRedisEnabled, RedisKeys } from '@/libs/redis';
 import { parseAgentConfig } from '@/server/globalConfig/parseDefaultAgent';
+import type * as RedisModule from '@/server/modules/Redis';
+import { initializeRedisWithPrefix, isRedisEnabled, RedisKeys } from '@/server/modules/Redis';
+import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 
 import { AgentService } from './index';
+
+vi.mock('@/server/services/resourcePermission', () => ({
+  assertCanPerformResourceAction: vi.fn(),
+}));
+
+vi.mock('@/business/agent-share', () => ({
+  AGENT_SHARE_ALLOWED_PROVIDERS: ['lobehub'],
+}));
+
+vi.mock('@/business/server/agentDefaults', () => ({
+  getPersonalAgentDefaults: vi.fn(),
+}));
 
 vi.mock('@/envs/app', () => ({
   appEnv: {
@@ -33,6 +48,10 @@ vi.mock('@/database/models/agent', () => ({
   AgentModel: vi.fn(),
 }));
 
+vi.mock('@/database/models/agentShare', () => ({
+  AgentShareModel: Object.assign(vi.fn(), { lockScopedAgentRow: vi.fn() }),
+}));
+
 vi.mock('@/database/models/user', () => ({
   UserModel: vi.fn(),
 }));
@@ -41,7 +60,7 @@ vi.mock('@/envs/redis', () => ({
   getRedisConfig: vi.fn().mockReturnValue({ enabled: true }),
 }));
 
-vi.mock('@/libs/redis', async (importOriginal) => {
+vi.mock('@/server/modules/Redis', async (importOriginal) => {
   const original = await importOriginal<typeof RedisModule>();
   return {
     ...original,
@@ -64,8 +83,13 @@ describe('AgentService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // Workspace reads skip the personal layers, so reset unconsumed one-off values too.
+    mockUserModel.getUserSettingsDefaultAgentConfig.mockReset().mockResolvedValue({});
+    vi.mocked(getPersonalAgentDefaults).mockReset().mockResolvedValue(undefined);
     // Setup default UserModel mock
-    (UserModel as any).mockImplementation(() => mockUserModel);
+    (UserModel as any).mockImplementation(function () {
+      return mockUserModel;
+    });
     service = new AgentService(mockDb, mockUserId);
   });
 
@@ -76,7 +100,9 @@ describe('AgentService', () => {
         createInbox: vi.fn(),
       };
 
-      (SessionModel as any).mockImplementation(() => mockSessionModel);
+      (SessionModel as any).mockImplementation(function () {
+        return mockSessionModel;
+      });
       (parseAgentConfig as any).mockReturnValue(mockConfig);
 
       await service.createInbox();
@@ -91,7 +117,9 @@ describe('AgentService', () => {
         createInbox: vi.fn(),
       };
 
-      (SessionModel as any).mockImplementation(() => mockSessionModel);
+      (SessionModel as any).mockImplementation(function () {
+        return mockSessionModel;
+      });
       (parseAgentConfig as any).mockReturnValue(undefined);
 
       await service.createInbox();
@@ -106,7 +134,9 @@ describe('AgentService', () => {
         createInbox: vi.fn(),
       };
 
-      (SessionModel as any).mockImplementation(() => mockSessionModel);
+      (SessionModel as any).mockImplementation(function () {
+        return mockSessionModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       const workspaceService = new AgentService(mockDb, mockUserId, mockWorkspaceId);
@@ -123,7 +153,9 @@ describe('AgentService', () => {
         getBuiltinAgent: vi.fn().mockResolvedValue(null),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       // Need to recreate service to use the new mock
@@ -145,7 +177,9 @@ describe('AgentService', () => {
         getBuiltinAgent: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue(serverDefaultConfig);
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -180,7 +214,9 @@ describe('AgentService', () => {
         getBuiltinAgent: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue(serverDefaultConfig);
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -204,7 +240,9 @@ describe('AgentService', () => {
         getBuiltinAgent: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -225,7 +263,9 @@ describe('AgentService', () => {
         getBuiltinAgent: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -247,7 +287,9 @@ describe('AgentService', () => {
         getBuiltinAgent: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue(serverDefaultConfig);
       // The member opening the workspace inbox has a personal default model.
       mockUserModel.getUserSettingsDefaultAgentConfig.mockResolvedValueOnce({
@@ -272,7 +314,9 @@ describe('AgentService', () => {
         getBuiltinAgent: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
       mockUserModel.getUserSettingsDefaultAgentConfig.mockResolvedValueOnce({
         config: { model: 'user-preferred-model', provider: 'user-provider' },
@@ -293,7 +337,9 @@ describe('AgentService', () => {
         getAgentConfig: vi.fn().mockResolvedValue(null),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -313,7 +359,9 @@ describe('AgentService', () => {
         getAgentConfig: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -335,7 +383,9 @@ describe('AgentService', () => {
         getAgentConfig: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -356,7 +406,9 @@ describe('AgentService', () => {
         getAgentConfig: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue(serverDefaultConfig);
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -384,7 +436,9 @@ describe('AgentService', () => {
         getAgentConfig: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -407,7 +461,9 @@ describe('AgentService', () => {
         getAgentConfig: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue(serverDefaultConfig);
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -428,7 +484,9 @@ describe('AgentService', () => {
         getAgentConfig: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
       // Use mockResolvedValueOnce to avoid affecting subsequent tests
       mockUserModel.getUserSettingsDefaultAgentConfig.mockResolvedValueOnce({
@@ -444,13 +502,90 @@ describe('AgentService', () => {
     });
   });
 
+  describe('resolveModelSelection', () => {
+    it("layers the user's default over the server default for an agent without a model", async () => {
+      (parseAgentConfig as any).mockReturnValue({ model: 'server-model', provider: 'server' });
+      mockUserModel.getUserSettingsDefaultAgentConfig.mockResolvedValueOnce({
+        config: { model: 'user-preferred-model', provider: 'user-provider' },
+      });
+
+      await expect(service.resolveModelSelection({ model: null, provider: null })).resolves.toEqual(
+        { model: 'user-preferred-model', provider: 'user-provider' },
+      );
+    });
+
+    it('falls back to the server default, then the hardcoded default, without a user default', async () => {
+      (parseAgentConfig as any).mockReturnValue({ model: 'server-model' });
+      mockUserModel.getUserSettingsDefaultAgentConfig.mockResolvedValueOnce(undefined);
+
+      await expect(service.resolveModelSelection({})).resolves.toEqual({
+        model: 'server-model',
+        provider: DEFAULT_AGENT_CONFIG.provider,
+      });
+    });
+
+    it("layers account defaults between the server default and the user's own default", async () => {
+      (parseAgentConfig as any).mockReturnValue({ model: 'server-model', provider: 'server' });
+      vi.mocked(getPersonalAgentDefaults).mockResolvedValueOnce({
+        model: 'account-model',
+        provider: 'account-provider',
+      });
+
+      await expect(service.resolveModelSelection({})).resolves.toEqual({
+        model: 'account-model',
+        provider: 'account-provider',
+      });
+      expect(getPersonalAgentDefaults).toHaveBeenCalledWith(mockUserId);
+
+      vi.mocked(getPersonalAgentDefaults).mockResolvedValueOnce({
+        model: 'account-model',
+        provider: 'account-provider',
+      });
+      mockUserModel.getUserSettingsDefaultAgentConfig.mockResolvedValueOnce({
+        config: { model: 'user-preferred-model', provider: 'user-provider' },
+      });
+      await expect(service.resolveModelSelection({})).resolves.toEqual({
+        model: 'user-preferred-model',
+        provider: 'user-provider',
+      });
+    });
+
+    it("keeps the agent's own model over every default", async () => {
+      (parseAgentConfig as any).mockReturnValue({ model: 'server-model', provider: 'server' });
+      mockUserModel.getUserSettingsDefaultAgentConfig.mockResolvedValueOnce({
+        config: { model: 'user-preferred-model', provider: 'user-provider' },
+      });
+
+      await expect(
+        service.resolveModelSelection({ model: 'claude-3-opus', provider: 'anthropic' }),
+      ).resolves.toEqual({ model: 'claude-3-opus', provider: 'anthropic' });
+    });
+
+    it('does not let a workspace agent inherit a personal or account default model', async () => {
+      (parseAgentConfig as any).mockReturnValue({});
+      mockUserModel.getUserSettingsDefaultAgentConfig.mockResolvedValue({
+        config: { model: 'user-preferred-model', provider: 'user-provider' },
+      });
+      vi.mocked(getPersonalAgentDefaults).mockResolvedValue({ model: 'account-model' });
+      const workspaceService = new AgentService(mockDb, mockUserId, mockWorkspaceId);
+
+      await expect(workspaceService.resolveModelSelection({})).resolves.toEqual({
+        model: DEFAULT_AGENT_CONFIG.model,
+        provider: DEFAULT_AGENT_CONFIG.provider,
+      });
+      expect(getPersonalAgentDefaults).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getAgentConfigById', () => {
     it('should return null if agent does not exist', async () => {
       const mockAgentModel = {
         getAgentConfigById: vi.fn().mockResolvedValue(null),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -470,7 +605,9 @@ describe('AgentService', () => {
         getAgentConfigById: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue(serverDefaultConfig);
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -503,7 +640,9 @@ describe('AgentService', () => {
         getAgentConfigById: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue(serverDefaultConfig);
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -529,7 +668,9 @@ describe('AgentService', () => {
         getAgentConfigById: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -551,7 +692,9 @@ describe('AgentService', () => {
         getAgentConfigById: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -572,7 +715,9 @@ describe('AgentService', () => {
         getAgentConfigById: vi.fn().mockResolvedValue(mockAgent),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -605,7 +750,9 @@ describe('AgentService', () => {
           getAgentConfigById: vi.fn().mockResolvedValue(mockAgent),
         };
 
-        (AgentModel as any).mockImplementation(() => mockAgentModel);
+        (AgentModel as any).mockImplementation(function () {
+          return mockAgentModel;
+        });
         (parseAgentConfig as any).mockReturnValue({});
         vi.mocked(isRedisEnabled).mockReturnValue(true);
         vi.mocked(initializeRedisWithPrefix).mockResolvedValue(mockRedisClient as any);
@@ -630,7 +777,9 @@ describe('AgentService', () => {
           getAgentConfigById: vi.fn().mockResolvedValue(mockAgent),
         };
 
-        (AgentModel as any).mockImplementation(() => mockAgentModel);
+        (AgentModel as any).mockImplementation(function () {
+          return mockAgentModel;
+        });
         (parseAgentConfig as any).mockReturnValue({});
         vi.mocked(isRedisEnabled).mockReturnValue(false);
 
@@ -654,7 +803,9 @@ describe('AgentService', () => {
           getAgentConfigById: vi.fn().mockResolvedValue(mockAgent),
         };
 
-        (AgentModel as any).mockImplementation(() => mockAgentModel);
+        (AgentModel as any).mockImplementation(function () {
+          return mockAgentModel;
+        });
         (parseAgentConfig as any).mockReturnValue({});
         vi.mocked(isRedisEnabled).mockReturnValue(true);
         vi.mocked(initializeRedisWithPrefix).mockResolvedValue(mockRedisClient as any);
@@ -679,7 +830,9 @@ describe('AgentService', () => {
           getAgentConfigById: vi.fn().mockResolvedValue(mockAgent),
         };
 
-        (AgentModel as any).mockImplementation(() => mockAgentModel);
+        (AgentModel as any).mockImplementation(function () {
+          return mockAgentModel;
+        });
         (parseAgentConfig as any).mockReturnValue({});
         vi.mocked(isRedisEnabled).mockReturnValue(true);
         vi.mocked(initializeRedisWithPrefix).mockRejectedValue(
@@ -704,7 +857,9 @@ describe('AgentService', () => {
           getAgentConfigById: vi.fn().mockResolvedValue(mockAgent),
         };
 
-        (AgentModel as any).mockImplementation(() => mockAgentModel);
+        (AgentModel as any).mockImplementation(function () {
+          return mockAgentModel;
+        });
         (parseAgentConfig as any).mockReturnValue({});
         vi.mocked(isRedisEnabled).mockReturnValue(true);
         vi.mocked(initializeRedisWithPrefix).mockResolvedValue(mockRedisClient as any);
@@ -720,14 +875,277 @@ describe('AgentService', () => {
     });
   });
 
+  describe('share provider restrictions', () => {
+    const storedAgent = { id: 'agent-1', model: 'gpt-4', provider: 'lobehub' };
+    let agent: Omit<typeof storedAgent, 'provider'> & {
+      agencyConfig?: { heterogeneousProvider?: { command?: string; type: string } | null };
+      provider: string | null;
+    };
+    let visibility: string;
+
+    beforeEach(() => {
+      agent = { ...storedAgent };
+      visibility = 'link';
+      mockDb.transaction = vi.fn(async (action) => action(mockDb));
+      vi.mocked(AgentShareModel.lockScopedAgentRow).mockResolvedValue({
+        id: 'agent-1',
+        slug: null,
+        workspaceId: null,
+      });
+      mockUserModel.getUserSettingsDefaultAgentConfig.mockResolvedValue({});
+      vi.mocked(parseAgentConfig).mockReturnValue({ provider: 'lobehub' });
+      vi.mocked(AgentModel).mockImplementation(function () {
+        return {
+          getAgentConfigById: vi.fn(async () => agent),
+          getSlugAndModelById: vi.fn(async () => ({ slug: null })),
+          updateConfig: vi.fn(async (_id, patch) => {
+            agent = { ...agent, ...patch };
+          }),
+        } as unknown as AgentModel;
+      });
+      vi.mocked(AgentShareModel).mockImplementation(function () {
+        return { getByAgentId: vi.fn(async () => ({ visibility })) } as unknown as AgentShareModel;
+      });
+      vi.mocked(isRedisEnabled).mockReturnValue(false);
+      service = new AgentService(mockDb, mockUserId);
+    });
+
+    it('preserves workspace scope and rechecks management permission under the lock', async () => {
+      const workspaceService = new AgentService(mockDb, mockUserId, 'workspace-1');
+      const options = { onAuthorizationChange: vi.fn() };
+      await workspaceService.withShareModelLock('agent-1', async () => undefined, options);
+      expect(AgentShareModel.lockScopedAgentRow).toHaveBeenCalledWith(mockDb, 'agent-1', {
+        userId: mockUserId,
+        workspaceId: 'workspace-1',
+      });
+      expect(assertCanPerformResourceAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'manage',
+          db: mockDb,
+          resourceId: 'agent-1',
+          workspaceId: 'workspace-1',
+        }),
+      );
+      expect(AgentShareModel).toHaveBeenCalledWith(mockDb, mockUserId, 'workspace-1', options);
+    });
+
+    it('rechecks visibility after acquiring the publication lock', async () => {
+      visibility = 'private';
+      vi.mocked(AgentShareModel.lockScopedAgentRow).mockImplementationOnce(async () => {
+        visibility = 'link';
+        return { id: 'agent-1', slug: null, workspaceId: null };
+      });
+      await expect(
+        service.updateAgentConfig('agent-1', { provider: 'openai' }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      expect(agent.provider).toBe('lobehub');
+    });
+
+    it('validates the provider after an earlier configuration writer releases the lock', async () => {
+      vi.mocked(AgentShareModel.lockScopedAgentRow).mockImplementationOnce(async () => {
+        agent.provider = 'openai';
+        return { id: 'agent-1', slug: null, workspaceId: null };
+      });
+      const publish = vi.fn();
+      await expect(
+        service.withShareModelLock('agent-1', async (lockedService) => {
+          await lockedService.prepareShareModel('agent-1');
+          publish();
+        }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('rejects changing a shared agent to a third-party provider without saving it', async () => {
+      await expect(
+        service.updateAgentConfig('agent-1', { provider: 'supergrok' }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      expect(agent.provider).toBe('lobehub');
+    });
+
+    it('allows changing the model within the supported provider', async () => {
+      await expect(service.updateAgentConfig('agent-1', { model: 'gpt-5' })).resolves.toMatchObject(
+        { success: true },
+      );
+      expect(agent.model).toBe('gpt-5');
+    });
+
+    it('allows third-party providers when there is no share', async () => {
+      vi.mocked(AgentShareModel).mockImplementation(function () {
+        return { getByAgentId: vi.fn(async () => null) } as unknown as AgentShareModel;
+      });
+      await expect(
+        service.updateAgentConfig('agent-1', { provider: 'openai' }),
+      ).resolves.toMatchObject({ success: true });
+      expect(agent.provider).toBe('openai');
+    });
+
+    it('allows third-party providers after sharing is disabled', async () => {
+      visibility = 'private';
+      await expect(
+        service.updateAgentConfig('agent-1', { provider: 'supergrok' }),
+      ).resolves.toMatchObject({ success: true });
+      expect(agent.provider).toBe('supergrok');
+    });
+
+    it('does not block unrelated edits to legacy shared agents', async () => {
+      agent.provider = 'supergrok';
+      await expect(
+        service.updateAgentConfig('agent-1', { title: 'Updated title' }),
+      ).resolves.toMatchObject({ success: true });
+    });
+
+    it('rejects publishing a third-party model', async () => {
+      agent.provider = 'supergrok';
+      await expect(service.assertShareModelAllowed('agent-1')).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+    });
+
+    it('pins inherited defaults when publishing before account defaults change', async () => {
+      agent.provider = null;
+      await service.prepareShareModel('agent-1');
+      mockUserModel.getUserSettingsDefaultAgentConfig.mockResolvedValue({
+        config: { provider: 'openai' },
+      });
+      expect(agent.provider).toBe('lobehub');
+      await expect(service.assertShareModelAllowed('agent-1')).resolves.toMatchObject({
+        provider: 'lobehub',
+      });
+    });
+
+    it('pins an inherited provider when clearing a shared selection', async () => {
+      await service.updateAgentConfig('agent-1', { provider: null });
+      expect(agent.provider).toBe('lobehub');
+    });
+
+    it('allows switching a shared agent to Claude Code, which runs no provider model', async () => {
+      await expect(
+        service.updateAgentConfig('agent-1', {
+          agencyConfig: { heterogeneousProvider: { command: 'claude', type: 'claude-code' } },
+          provider: 'claude-code',
+        } as any),
+      ).resolves.toMatchObject({ success: true });
+      expect(agent.provider).toBe('claude-code');
+    });
+
+    it('allows the clear-then-write step of switching between two heterogeneous drivers', async () => {
+      agent.agencyConfig = { heterogeneousProvider: { type: 'claude-code' } };
+      agent.provider = 'claude-code';
+      await expect(
+        service.updateAgentConfig('agent-1', {
+          agencyConfig: { heterogeneousProvider: null },
+        } as any),
+      ).resolves.toMatchObject({ success: true });
+      await expect(
+        service.updateAgentConfig('agent-1', {
+          agencyConfig: { heterogeneousProvider: { command: 'codex', type: 'codex' } },
+          provider: 'codex',
+        } as any),
+      ).resolves.toMatchObject({ success: true });
+      expect(agent.provider).toBe('codex');
+    });
+
+    it('publishes a heterogeneous agent without pinning a harness model over its stamp', async () => {
+      agent.agencyConfig = { heterogeneousProvider: { type: 'claude-code' } };
+      agent.provider = 'claude-code';
+      await service.prepareShareModel('agent-1');
+      expect(agent.provider).toBe('claude-code');
+      expect(agent.model).toBe('gpt-4');
+    });
+
+    it('keeps a shared agent on a runtime visitors cannot run under the restriction', async () => {
+      await expect(
+        service.updateAgentConfig('agent-1', {
+          agencyConfig: { heterogeneousProvider: { type: 'openclaw' } },
+          provider: 'openclaw',
+        } as any),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      expect(agent.provider).toBe('lobehub');
+    });
+
+    it('checks a patch that clears the whole agencyConfig of a shared Claude Code agent', async () => {
+      agent.agencyConfig = { heterogeneousProvider: { type: 'claude-code' } };
+      agent.provider = 'claude-code';
+      await expect(
+        service.updateAgentConfig('agent-1', {
+          agencyConfig: null,
+          model: 'gpt-5',
+          provider: 'openai',
+        } as any),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      expect(agent.provider).toBe('claude-code');
+    });
+
+    it('keeps the driver type when a shared Claude Code agent edits only its env', async () => {
+      agent.agencyConfig = { heterogeneousProvider: { command: 'claude', type: 'claude-code' } };
+      agent.provider = 'claude-code';
+      await expect(
+        service.updateAgentConfig('agent-1', {
+          agencyConfig: { heterogeneousProvider: { env: { FOO: 'bar' } } },
+        } as any),
+      ).resolves.toMatchObject({ success: true });
+    });
+
+    it('rejects saving a third-party model next to a shared Claude Code driver', async () => {
+      agent.agencyConfig = { heterogeneousProvider: { type: 'claude-code' } };
+      agent.provider = 'claude-code';
+      await expect(
+        service.updateAgentConfig('agent-1', { model: 'gpt-5', provider: 'openai' }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      expect(agent.provider).toBe('claude-code');
+    });
+
+    it('rejects clearing a Claude Code driver that would leave a third-party model', async () => {
+      agent.agencyConfig = { heterogeneousProvider: { type: 'claude-code' } };
+      agent.provider = 'openai';
+      await expect(
+        service.updateAgentConfig('agent-1', {
+          agencyConfig: { heterogeneousProvider: null },
+        } as any),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      expect(agent.agencyConfig).toEqual({ heterogeneousProvider: { type: 'claude-code' } });
+      expect(AgentShareModel.lockScopedAgentRow).toHaveBeenCalled();
+    });
+
+    it('still rejects switching a shared heterogeneous agent back to a third-party model', async () => {
+      agent.agencyConfig = { heterogeneousProvider: { type: 'claude-code' } };
+      agent.provider = 'claude-code';
+      await expect(
+        service.updateAgentConfig('agent-1', {
+          agencyConfig: { heterogeneousProvider: null },
+          model: 'gpt-5',
+          provider: 'openai',
+        } as any),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      expect(agent.provider).toBe('claude-code');
+    });
+
+    it('resolves inherited providers before publishing', async () => {
+      agent.provider = null;
+      await expect(service.assertShareModelAllowed('agent-1')).resolves.toMatchObject({
+        provider: 'lobehub',
+      });
+      mockUserModel.getUserSettingsDefaultAgentConfig.mockResolvedValue({
+        config: { provider: 'openai' },
+      });
+      await expect(service.assertShareModelAllowed('agent-1')).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+    });
+  });
+
   describe('updateAgentConfig', () => {
     it('should throw when the updated agent cannot be read back', async () => {
       const mockAgentModel = {
         getAgentConfigById: vi.fn().mockResolvedValue(null),
+        getSlugAndModelById: vi.fn().mockResolvedValue(undefined),
         updateConfig: vi.fn().mockResolvedValue(undefined),
       };
 
-      (AgentModel as any).mockImplementation(() => mockAgentModel);
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
       (parseAgentConfig as any).mockReturnValue({});
 
       const newService = new AgentService(mockDb, mockUserId);
@@ -738,6 +1156,45 @@ describe('AgentService', () => {
         code: 'NOT_FOUND',
         message: 'Agent not found',
       });
+    });
+
+    const createPromptService = () => {
+      const mockAgentModel = {
+        getAgentConfigById: vi.fn().mockResolvedValue({ id: 'agent-1' }),
+        getSlugAndModelById: vi.fn().mockResolvedValue({ slug: null }),
+        updateConfig: vi.fn().mockResolvedValue(undefined),
+      };
+      (AgentModel as any).mockImplementation(function () {
+        return mockAgentModel;
+      });
+      (parseAgentConfig as any).mockReturnValue({});
+
+      return { mockAgentModel, service: new AgentService(mockDb, mockUserId) };
+    };
+
+    it('clears stale editorData when only systemRole is written', async () => {
+      const { mockAgentModel, service } = createPromptService();
+
+      await service.updateAgentConfig('agent-1', { systemRole: 'new prompt' });
+
+      expect(mockAgentModel.updateConfig).toHaveBeenCalledWith(
+        'agent-1',
+        { editorData: null, systemRole: 'new prompt' },
+        undefined,
+      );
+    });
+
+    it('keeps editorData written together with systemRole', async () => {
+      const { mockAgentModel, service } = createPromptService();
+      const editorData = { root: { children: [{ type: 'paragraph' }], type: 'root' } };
+
+      await service.updateAgentConfig('agent-1', { editorData, systemRole: 'new prompt' });
+
+      expect(mockAgentModel.updateConfig).toHaveBeenCalledWith(
+        'agent-1',
+        { editorData, systemRole: 'new prompt' },
+        undefined,
+      );
     });
   });
 });

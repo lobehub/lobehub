@@ -1,72 +1,60 @@
 import { CUSTOM_DOCUMENT_FILE_TYPE } from '@lobechat/const';
 import { Notion } from '@lobehub/icons';
-import { Center, FileTypeIcon, Flexbox, Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { Upload } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Center, FileTypeIcon, Flexbox, Icon, Text, Upload } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ArrowUpIcon, PlusIcon } from 'lucide-react';
 import React, { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import NavHeader from '@/features/NavHeader';
+import { docsPagePath } from '@/features/ResourceHome/paths';
 import useNotionImport from '@/features/ResourceManager/components/Header/hooks/useNotionImport';
 import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
-import { usePageStore } from '@/store/page';
+import { pageActions } from '@/store/page';
+import { densityTokens } from '@/styles/density.stylex';
 import { DocumentSourceType } from '@/types/document';
-import { standardizeIdentifier } from '@/utils/identifier';
 
 const ICON_SIZE = 80;
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  actionTitle: css`
-    margin-block-start: 12px;
-    font-size: 16px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  card: css`
-    cursor: pointer;
-
-    position: relative;
-
-    overflow: hidden;
-
-    width: 200px;
-    height: 140px;
-    border-radius: ${cssVar.borderRadiusLG};
-
-    font-weight: 500;
-    text-align: center;
-
-    background: ${cssVar.colorFillTertiary};
-    box-shadow: 0 0 0 1px ${cssVar.colorFillTertiary} inset;
-
-    transition: background 0.3s ease-in-out;
-
-    &:hover {
-      background: ${cssVar.colorFillSecondary};
-    }
-  `,
-  glow: css`
-    position: absolute;
-    inset-block-end: -12px;
-    inset-inline-end: 0;
-
-    width: 48px;
-    height: 48px;
-
-    opacity: 0.5;
-    filter: blur(24px);
-  `,
-  icon: css`
-    position: absolute;
-    z-index: 1;
-    inset-block-end: -24px;
-    inset-inline-end: 8px;
-
-    flex: none;
-  `,
-}));
+const styles = stylex.create({
+  actionTitle: {
+    marginBlockStart: '12px',
+    fontSize: densityTokens['--lobe-density-page-title-font-size'],
+    color: cssVar.colorTextSecondary,
+  },
+  card: {
+    cursor: 'pointer',
+    position: 'relative',
+    overflow: 'hidden',
+    width: '200px',
+    height: '140px',
+    borderRadius: cssVar.borderRadiusLG,
+    fontWeight: 500,
+    textAlign: 'center',
+    backgroundColor: { 'default': cssVar.colorFillTertiary, ':hover': cssVar.colorFillSecondary },
+    backgroundImage: { 'default': 'none', ':hover': 'none' },
+    boxShadow: `0 0 0 1px ${cssVar.colorFillTertiary} inset`,
+    transition: 'background 0.3s ease-in-out',
+  },
+  glow: {
+    position: 'absolute',
+    insetBlockEnd: '-12px',
+    insetInlineEnd: '0',
+    width: '48px',
+    height: '48px',
+    opacity: 0.5,
+    filter: 'blur(24px)',
+  },
+  icon: {
+    position: 'absolute',
+    zIndex: 1,
+    insetBlockEnd: '-24px',
+    insetInlineEnd: '8px',
+    flex: 'none',
+  },
+});
 
 interface PageExplorerPlaceholderProps {
   hasPages?: boolean;
@@ -79,21 +67,6 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
     const { allowed: canCreate } = usePermission('create_content');
     const [isUploading, setIsUploading] = useState(false);
 
-    // Page-specific operations from pageStore
-    const [
-      createNewPage,
-      createOptimisticPage,
-      replaceTempPageWithReal,
-      setSelectedPageId,
-      fetchDocuments,
-    ] = usePageStore((s) => [
-      s.createNewPage,
-      s.createOptimisticPage,
-      s.replaceTempPageWithReal,
-      s.setSelectedPageId,
-      s.fetchDocuments,
-    ]);
-
     // File operations from FileStore (for uploads and notion import)
     const [createDocument] = useFileStore((s) => [s.createDocument]);
 
@@ -101,7 +74,7 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
       createDocument,
       currentFolderId: null,
       libraryId: knowledgeBaseId ?? null,
-      refetchResources: fetchDocuments,
+      refetchResources: pageActions.refreshDocuments,
       t,
     });
 
@@ -119,14 +92,14 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
 
       if (!content) {
         // For empty pages, use createNewPage which handles optimistic updates
-        await createNewPage(title);
+        await pageActions.createNewPage(title);
         return;
       }
 
       // For markdown uploads with content, use optimistic pattern similar to createNewPage
-      const tempPageId = createOptimisticPage(title);
+      const tempPageId = pageActions.createOptimisticPage(title);
       // Set selected page to temp ID immediately (with URL update disabled for temp IDs)
-      setSelectedPageId(tempPageId, false);
+      pageActions.setSelectedPageId(tempPageId, false);
 
       try {
         const newDoc = await createDocument({
@@ -156,20 +129,20 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
         };
 
         // Replace optimistic with real
-        replaceTempPageWithReal(tempPageId, realPage);
+        pageActions.replaceTempPageWithReal(tempPageId, realPage);
         // Update selected page ID and URL to the real page
-        setSelectedPageId(newDoc.id);
+        pageActions.setSelectedPageId(newDoc.id);
       } catch (error) {
         console.error('Failed to create page:', error);
         // Remove temp document on error
-        usePageStore.getState().removeTempPage(tempPageId);
-        setSelectedPageId(null);
+        pageActions.removeTempPage(tempPageId);
+        pageActions.setSelectedPageId(null);
         throw error;
       }
     };
 
     const handleUploadFile = async (file: File) => {
-      if (!canCreate) return false;
+      if (!canCreate) return;
 
       try {
         setIsUploading(true);
@@ -186,7 +159,7 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
           const fileName = file.name.replace(/\.(pdf|docx)$/i, '');
 
           // Create optimistic document but don't select it yet
-          const tempPageId = createOptimisticPage(fileName);
+          const tempPageId = pageActions.createOptimisticPage(fileName);
 
           try {
             // Upload file to server
@@ -226,19 +199,17 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
             };
 
             // Replace optimistic with real document in the store
-            replaceTempPageWithReal(tempPageId, realPage);
+            pageActions.replaceTempPageWithReal(tempPageId, realPage);
 
             // Update selected page ID in store (with full ID including prefix)
-            setSelectedPageId(parsedDocument.id, false);
+            pageActions.setSelectedPageId(parsedDocument.id, false);
 
             // Update URL with stripped ID (without prefix)
-            const cleanId = standardizeIdentifier(parsedDocument.id);
-            const newPath = cleanId ? `/page/${cleanId}` : '/page';
-            window.history.replaceState({}, '', newPath);
+            window.history.replaceState({}, '', docsPagePath(parsedDocument.id));
           } catch (error) {
             console.error('Failed to upload and parse file:', error);
             // Remove temp document on error
-            usePageStore.getState().removeTempPage(tempPageId);
+            pageActions.removeTempPage(tempPageId);
             throw error;
           }
         }
@@ -247,8 +218,6 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
       } finally {
         setIsUploading(false);
       }
-
-      return false; // Prevent default upload behavior
     };
 
     return (
@@ -263,15 +232,20 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
           )}
           <Flexbox horizontal gap={12}>
             <Flexbox
-              className={styles.card}
+              className={stylex.props(styles.card).className}
               padding={16}
               style={canCreate ? undefined : { cursor: 'not-allowed', opacity: 0.5 }}
               onClick={() => handleCreateDocument('', t('pageList.untitled'))}
             >
-              <span className={styles.actionTitle}>{t('pageEditor.empty.createNewDocument')}</span>
-              <div className={styles.glow} style={{ background: cssVar.purple }} />
+              <span {...stylex.props(styles.actionTitle)}>
+                {t('pageEditor.empty.createNewDocument')}
+              </span>
+              <div
+                className={stylex.props(styles.glow).className}
+                style={{ background: cssVar.purple }}
+              />
               <FileTypeIcon
-                className={styles.icon}
+                className={stylex.props(styles.icon).className}
                 color={cssVar.purple}
                 icon={<Icon color={'#fff'} icon={PlusIcon} />}
                 size={ICON_SIZE}
@@ -282,25 +256,27 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
             {/* Upload Files (PDF, DOCX, Markdown) */}
             <Upload
               accept=".md,.markdown,.pdf,.docx"
-              beforeUpload={handleUploadFile}
               disabled={!canCreate || isUploading}
               multiple={false}
-              showUploadList={false}
+              onFiles={([file]) => handleUploadFile(file)}
             >
               <Flexbox
-                className={styles.card}
+                className={stylex.props(styles.card).className}
                 padding={16}
                 style={{
                   cursor: canCreate ? undefined : 'not-allowed',
                   opacity: !canCreate || isUploading ? 0.5 : 1,
                 }}
               >
-                <span className={styles.actionTitle}>
+                <span {...stylex.props(styles.actionTitle)}>
                   {isUploading ? 'Uploading...' : t('pageEditor.empty.uploadFiles')}
                 </span>
-                <div className={styles.glow} style={{ background: cssVar.gold }} />
+                <div
+                  className={stylex.props(styles.glow).className}
+                  style={{ background: cssVar.gold }}
+                />
                 <FileTypeIcon
-                  className={styles.icon}
+                  className={stylex.props(styles.icon).className}
                   color={cssVar.gold}
                   icon={<Icon color={'#fff'} icon={ArrowUpIcon} />}
                   size={ICON_SIZE}
@@ -311,7 +287,7 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
 
             {/* Import from Notion */}
             <Flexbox
-              className={styles.card}
+              className={stylex.props(styles.card).className}
               padding={16}
               style={canCreate ? undefined : { cursor: 'not-allowed', opacity: 0.5 }}
               onClick={() => {
@@ -320,10 +296,15 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
                 notionImport.handleOpenNotionGuide();
               }}
             >
-              <span className={styles.actionTitle}>{t('pageEditor.empty.importNotion')}</span>
-              <div className={styles.glow} style={{ background: cssVar.geekblue }} />
+              <span {...stylex.props(styles.actionTitle)}>
+                {t('pageEditor.empty.importNotion')}
+              </span>
+              <div
+                className={stylex.props(styles.glow).className}
+                style={{ background: cssVar.geekblue }}
+              />
               <FileTypeIcon
-                className={styles.icon}
+                className={stylex.props(styles.icon).className}
                 color={cssVar.geekblue}
                 icon={<Notion color={'#fff'} />}
                 size={ICON_SIZE}

@@ -9,10 +9,10 @@ describe('resolveRejectedCopyKey', () => {
     );
   });
 
-  // Regression: the skip path is shared by all custom interactions (e.g. the
-  // onboarding marketplace picker) — those must not be labeled as questions.
+  // Regression: the skip path is shared by all custom interactions — those
+  // that are not questions must not be labeled as questions.
   it('picks generic skipped copy for a skipped non-question interaction', () => {
-    expect(resolveRejectedCopyKey({ apiName: 'showAgentMarketplace', skipped: true })).toBe(
+    expect(resolveRejectedCopyKey({ apiName: 'requestPermission', skipped: true })).toBe(
       'tool.intervention.toolSkipped',
     );
   });
@@ -30,6 +30,20 @@ describe('resolveRejectedCopyKey', () => {
   it('uses the reason variant for non-skipped rejections with a reason', () => {
     expect(resolveRejectedCopyKey({ reason: 'not safe' })).toBe(
       'tool.intervention.rejectedWithReason',
+    );
+  });
+
+  it('states a producer timeout as its own outcome, not as a user decision', () => {
+    // A timeout is nobody's choice. Falling through to the skip or rejection
+    // copy would tell the user they declined a question they never saw in time.
+    expect(resolveRejectedCopyKey({ apiName: 'askUserQuestion', timedOut: true })).toBe(
+      'tool.intervention.questionTimedOut',
+    );
+    expect(
+      resolveRejectedCopyKey({ apiName: 'askUserQuestion', skipped: true, timedOut: true }),
+    ).toBe('tool.intervention.questionTimedOut');
+    expect(resolveRejectedCopyKey({ reason: 'not safe', timedOut: true })).toBe(
+      'tool.intervention.questionTimedOut',
     );
   });
 });

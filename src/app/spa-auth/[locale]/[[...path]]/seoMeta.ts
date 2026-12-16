@@ -1,11 +1,8 @@
-import { APPLE_APP_STORE_ID, BRANDING_NAME, ORG_NAME } from '@lobechat/business-const';
-import { OG_URL } from '@lobechat/const';
-import urlJoin from 'url-join';
+import { APPLE_APP_STORE_ID, BRANDING_NAME } from '@lobechat/business-const';
 
-import { OFFICIAL_URL } from '@/const/url';
-import { isCustomORG } from '@/const/version';
 import { translation } from '@/libs/i18n/serverTranslation';
 import { normalizeLocale } from '@/locales/resources';
+import { findAppSignInPage } from '@/utils/oidcAppSignIn';
 
 interface AuthSeoEntry {
   canonicalPath?: string;
@@ -17,6 +14,16 @@ export async function buildAuthSeoEntry(locale: string, pathname: string): Promi
   const { t } = await translation('auth', normalizeLocale(locale));
   const normalizedPath =
     pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+
+  // An app's own pages carry its name and are reached only from the app: no canonical path.
+  const appPage = findAppSignInPage(normalizedPath);
+  if (appPage) {
+    const title =
+      appPage.page === 'signIn'
+        ? t('appSignIn.start.title', { appName: appPage.app.appName })
+        : t('betterAuth.signup.cardTitle', { appName: appPage.app.appName });
+    return { description: title, title };
+  }
 
   switch (normalizedPath) {
     case '/signin': {
@@ -44,25 +51,9 @@ export async function buildAuthSeoEntry(locale: string, pathname: string): Promi
 
 export async function buildSeoMeta(locale: string, pathname: string): Promise<string> {
   const lng = normalizeLocale(locale);
-  const { title, description, canonicalPath } = await buildAuthSeoEntry(lng, pathname);
-  const ogUrl = canonicalPath ? urlJoin(OFFICIAL_URL, canonicalPath) : OFFICIAL_URL;
+  const { title, description } = await buildAuthSeoEntry(lng, pathname);
 
-  const metas = [
-    `<title>${title}</title>`,
-    `<meta name="description" content="${description}" />`,
-    `<meta property="og:title" content="${title}" />`,
-    `<meta property="og:description" content="${description}" />`,
-    `<meta property="og:type" content="website" />`,
-    `<meta property="og:url" content="${ogUrl}" />`,
-    `<meta property="og:image" content="${OG_URL}" />`,
-    `<meta property="og:site_name" content="${BRANDING_NAME}" />`,
-    `<meta property="og:locale" content="${lng}" />`,
-    `<meta name="twitter:card" content="summary_large_image" />`,
-    `<meta name="twitter:title" content="${title}" />`,
-    `<meta name="twitter:description" content="${description}" />`,
-    `<meta name="twitter:image" content="${OG_URL}" />`,
-    `<meta name="twitter:site" content="${isCustomORG ? `@${ORG_NAME}` : '@lobehub'}" />`,
-  ];
+  const metas = [`<title>${title}</title>`, `<meta name="description" content="${description}" />`];
 
   if (APPLE_APP_STORE_ID) {
     metas.push(`<meta name="apple-itunes-app" content="app-id=${APPLE_APP_STORE_ID}" />`);

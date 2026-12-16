@@ -1,7 +1,6 @@
 'use client';
 
-import { Flexbox, Icon, Typography } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
+import { Flexbox, Icon, Text, Typography } from '@lobehub/ui';
 import { ExternalLink } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -34,7 +33,7 @@ const Overview = memo(() => {
             onClick={handleAuthorClick}
           >
             {author}
-            {authorUrl && <Icon icon={ExternalLink} size={12} />}
+            {authorUrl && <Icon icon={ExternalLink} />}
           </span>
         </Flexbox>
         <Text className={styles.trustWarning} type="secondary">
@@ -54,7 +53,7 @@ const Overview = memo(() => {
               onClick={handleAuthorClick}
             >
               {author}
-              {authorUrl && <Icon icon={ExternalLink} size={12} />}
+              {authorUrl && <Icon icon={ExternalLink} />}
             </span>
           </div>
         </Flexbox>

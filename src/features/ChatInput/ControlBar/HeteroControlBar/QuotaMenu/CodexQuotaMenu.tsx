@@ -6,16 +6,19 @@ import type {
   CodexRateLimitResetCredit,
 } from '@lobechat/electron-client-ipc';
 import { uuid } from '@lobechat/utils';
-import { Collapse, Flexbox, Icon } from '@lobehub/ui';
-import { Button, confirmModal, Text, toast } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
-import { RotateCcwIcon } from 'lucide-react';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { Accordion, Button, confirmModal, Flexbox, Icon, Text, toast } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { RotateCcwIcon, WalletIcon } from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
+import { createCodexQuotaReader } from '@/services/codexQuota';
 import { heterogeneousAgentService } from '@/services/electron/heterogeneousAgent';
 
-import type { FetchQuotaOptions, QuotaMenuHelpers, QuotaWindowItem } from './QuotaMenu';
+import QuotaAccountSwitcher from './QuotaAccountSwitcher';
+import type { QuotaMenuHelpers, QuotaWindowItem } from './QuotaMenu';
 import QuotaMenu, { createQuotaSourceKey } from './QuotaMenu';
 
 const FIVE_HOUR_WINDOW_MINUTES = 5 * 60;
@@ -23,76 +26,97 @@ const WEEKLY_WINDOW_MINUTES = 7 * 24 * 60;
 const MONTHLY_WINDOW_MIN_MINUTES = 28 * 24 * 60;
 const MONTHLY_WINDOW_MAX_MINUTES = 31 * 24 * 60;
 
+// Reference API usage value from the published Codex token rates.
+// https://learn.chatgpt.com/docs/pricing#token-rates
+const ESTIMATED_USD_PER_CODEX_CREDIT = 0.04;
+
+const formatCreditsUsdEstimate = (credits: CodexQuotaSnapshot['credits'], locale: string) => {
+  if (credits?.unlimited || !credits?.balance?.trim()) return;
+
+  const balance = Number(credits.balance);
+  if (!Number.isFinite(balance) || balance < 0) return;
+
+  const estimate = balance * ESTIMATED_USD_PER_CODEX_CREDIT;
+  return new Intl.NumberFormat(locale, {
+    currency: 'USD',
+    currencyDisplay: 'narrowSymbol',
+    maximumFractionDigits: estimate < 1 ? 2 : 0,
+    minimumFractionDigits: 0,
+    style: 'currency',
+  }).format(estimate);
+};
+
 const isConnectionError = (quota: CodexQuotaSnapshot) =>
   /error sending request for url|fetch failed|\b(?:ECONNREFUSED|ENOTFOUND|ETIMEDOUT)\b/i.test(
     quota.error ?? '',
   );
 
-const styles = createStaticStyles(({ css }) => ({
-  credit: css`
-    min-width: 0;
-    padding-block: 8px;
-    padding-inline: 10px;
-
-    &:not(:last-child) {
-      border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-    }
-  `,
-  creditCollapse: css`
-    width: 100%;
-  `,
-  creditExpiry: css`
-    flex: none;
-    text-align: end;
-    white-space: nowrap;
-  `,
-  creditIndex: css`
-    flex: 0 0 20px;
-    font-variant-numeric: tabular-nums;
-    color: ${cssVar.colorTextTertiary};
-    text-align: center;
-  `,
-  creditList: css`
-    overflow: hidden;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadius};
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  creditTitle: css`
-    overflow: hidden;
-    flex: 1;
-
-    min-width: 0;
-
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  feedback: css`
-    padding: 8px;
-    border: 1px solid ${cssVar.colorInfoBorder};
-    border-radius: ${cssVar.borderRadius};
-
-    color: ${cssVar.colorInfoText};
-
-    background: ${cssVar.colorInfoBg};
-
-    &[data-kind='error'] {
-      border-color: ${cssVar.colorErrorBorder};
-      color: ${cssVar.colorErrorText};
-      background: ${cssVar.colorErrorBg};
-    }
-
-    &[data-kind='success'] {
-      border-color: ${cssVar.colorSuccessBorder};
-      color: ${cssVar.colorSuccessText};
-      background: ${cssVar.colorSuccessBg};
-    }
-  `,
-  resetCredits: css`
-    padding-block-start: 8px;
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-}));
+const styles = stylex.create({
+  credit: {
+    minWidth: '0',
+    paddingBlock: '8px',
+    paddingInline: '10px',
+    borderBlockEndWidth: { 'default': '1px', ':last-child': '0' },
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+  },
+  creditCollapse: { width: '100%' },
+  creditExpiry: { flex: 'none', textAlign: 'end', whiteSpace: 'nowrap' },
+  creditIndex: {
+    flexGrow: '0',
+    flexShrink: '0',
+    flexBasis: '20px',
+    fontVariantNumeric: 'tabular-nums',
+    color: cssVar.colorTextTertiary,
+    textAlign: 'center',
+  },
+  creditList: {
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  creditTitle: {
+    overflow: 'hidden',
+    flex: '1',
+    minWidth: '0',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  feedback: {
+    padding: '8px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorInfoBorder,
+    borderRadius: cssVar.borderRadius,
+    color: cssVar.colorInfoText,
+    backgroundColor: cssVar.colorInfoBg,
+    backgroundImage: 'none',
+  },
+  // [data-kind='error']
+  feedbackError: {
+    borderColor: cssVar.colorErrorBorder,
+    color: cssVar.colorErrorText,
+    backgroundColor: cssVar.colorErrorBg,
+    backgroundImage: 'none',
+  },
+  // [data-kind='success']
+  feedbackSuccess: {
+    borderColor: cssVar.colorSuccessBorder,
+    color: cssVar.colorSuccessText,
+    backgroundColor: cssVar.colorSuccessBg,
+    backgroundImage: 'none',
+  },
+  footerSection: {
+    paddingBlockStart: '8px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+});
 
 const createErrorSnapshot = (error: unknown): CodexQuotaSnapshot => ({
   error: error instanceof Error ? error.message : String(error),
@@ -120,6 +144,7 @@ const getAvailableResetCredits = (credits: CodexRateLimitResetCredit[] | undefin
 
 interface CodexQuotaMenuProps {
   command?: string;
+  deviceId?: string;
   env?: Record<string, string>;
 }
 
@@ -133,9 +158,10 @@ interface ResetFeedback {
   text: string;
 }
 
-const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
-  const { t } = useTranslation('chat');
-  const sourceKey = createQuotaSourceKey('codex', command, env);
+const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) => {
+  const { i18n, t } = useTranslation('chat');
+  const agentId = useAgentId();
+  const sourceKey = createQuotaSourceKey('codex', agentId, deviceId, command, env);
   const activeSourceKeyRef = useRef(sourceKey);
   const resetAttemptRef = useRef<ResetAttempt | null>(null);
   const [resetFeedback, setResetFeedback] = useState<ResetFeedback>();
@@ -148,14 +174,9 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
     setResetting(false);
   }, [sourceKey]);
 
-  const fetchQuota = useCallback(
-    (options?: FetchQuotaOptions<CodexQuotaSnapshot>) =>
-      heterogeneousAgentService.getCodexQuota({
-        command,
-        env,
-        ...(options?.force ? { force: true } : {}),
-      }),
-    [command, env],
+  const fetchQuota = useMemo(
+    () => createCodexQuotaReader({ agentId, command, deviceId, env }),
+    [agentId, command, deviceId, env],
   );
 
   const getWindowLabel = useCallback(
@@ -216,8 +237,8 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
   );
 
   const hasExtraData = useCallback(
-    (quota: CodexQuotaSnapshot) => !!quota.rateLimitResetCredits,
-    [],
+    (quota: CodexQuotaSnapshot) => !!quota.credits || (!deviceId && !!quota.rateLimitResetCredits),
+    [deviceId],
   );
 
   const getErrorText = useCallback(
@@ -256,6 +277,9 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
         if (activeSourceKeyRef.current !== requestSourceKey) return;
 
         applyQuota(result.quota);
+        void fetchQuota
+          .acceptLocalSnapshot(result.quota)
+          .catch((error) => console.error('[codexQuota:reset-ingest]', error));
         resetAttemptRef.current = null;
 
         switch (result.outcome) {
@@ -292,7 +316,7 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
         if (activeSourceKeyRef.current === requestSourceKey) setResetting(false);
       }
     },
-    [command, env, t],
+    [command, env, fetchQuota, t],
   );
 
   const confirmReset = useCallback(
@@ -309,7 +333,7 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
     [consumeReset, sourceKey, t],
   );
 
-  const renderFooter = useCallback(
+  const renderResetCredits = useCallback(
     (
       quota: CodexQuotaSnapshot,
       { applyQuota, formatDuration, now }: QuotaMenuHelpers<CodexQuotaSnapshot>,
@@ -318,9 +342,9 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
 
       if (!resetCredits) {
         return (
-          <Flexbox className={styles.resetCredits} gap={4}>
-            <Flexbox horizontal align={'center'} gap={4}>
-              <Icon icon={RotateCcwIcon} size={14} />
+          <Flexbox className={stylex.props(styles.footerSection).className} gap={4}>
+            <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+              <Icon icon={RotateCcwIcon} />
               <Text style={{ fontSize: 12 }} type="secondary">
                 {t('heteroAgent.codexQuota.resetCreditsUnavailable')}
               </Text>
@@ -341,20 +365,18 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
       }));
 
       return (
-        <Flexbox className={styles.resetCredits}>
-          <Collapse
-            className={styles.creditCollapse}
-            collapsible={resetCreditCount > 0 || !!resetFeedback}
-            defaultActiveKey={[]}
-            expandIconPlacement={'end'}
-            padding={0}
+        <Flexbox className={stylex.props(styles.footerSection).className}>
+          <Accordion
+            className={stylex.props(styles.creditCollapse).className}
+            defaultValue={[]}
+            indicatorPlacement={'end'}
             variant={'borderless'}
             items={[
               {
                 children: (
                   <Flexbox gap={8}>
                     {resetCreditItems.length > 0 && (
-                      <Flexbox className={styles.creditList}>
+                      <Flexbox className={stylex.props(styles.creditList).className}>
                         {resetCreditItems.map(({ credit, index }) => {
                           const fallbackExpiry =
                             index === 1 ? resetCredits.nextExpiresAt : undefined;
@@ -365,18 +387,25 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
                             <Flexbox
                               horizontal
                               align={'center'}
-                              className={styles.credit}
+                              className={stylex.props(styles.credit).className}
                               gap={8}
                               key={credit?.id ?? `reset-credit-${index}`}
                             >
-                              <Text className={styles.creditIndex} style={{ fontSize: 12 }}>
+                              <Text
+                                className={stylex.props(styles.creditIndex).className}
+                                style={{ fontSize: 12 }}
+                              >
                                 {`#${index}`}
                               </Text>
-                              <Text strong className={styles.creditTitle} style={{ fontSize: 12 }}>
+                              <Text
+                                strong
+                                className={stylex.props(styles.creditTitle).className}
+                                style={{ fontSize: 12 }}
+                              >
                                 {credit?.title || t('heteroAgent.codexQuota.resetCreditTitle')}
                               </Text>
                               <Text
-                                className={styles.creditExpiry}
+                                className={stylex.props(styles.creditExpiry).className}
                                 style={{ fontSize: 12 }}
                                 type="secondary"
                               >
@@ -399,9 +428,13 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
                     {resetFeedback && (
                       <div
                         aria-live="polite"
-                        className={styles.feedback}
                         data-kind={resetFeedback.kind}
                         role={resetFeedback.kind === 'error' ? 'alert' : 'status'}
+                        {...stylex.props(
+                          styles.feedback,
+                          resetFeedback.kind === 'error' && styles.feedbackError,
+                          resetFeedback.kind === 'success' && styles.feedbackSuccess,
+                        )}
                       >
                         {resetFeedback.text}
                       </div>
@@ -413,7 +446,7 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
                         icon={RotateCcwIcon}
                         loading={resetting}
                         size={'small'}
-                        type={'primary'}
+                        variant={'primary'}
                         onClick={() => confirmReset(nextCredit?.id ?? undefined, applyQuota)}
                       >
                         {resetting
@@ -423,11 +456,12 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
                     )}
                   </Flexbox>
                 ),
+                disabled: !(resetCreditCount > 0 || !!resetFeedback),
                 key: 'reset-credits',
-                label: (
+                title: (
                   <Flexbox gap={2}>
-                    <Flexbox horizontal align={'center'} gap={4}>
-                      <Icon icon={RotateCcwIcon} size={14} />
+                    <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+                      <Icon icon={RotateCcwIcon} />
                       <Text strong style={{ fontSize: 12 }}>
                         {t('heteroAgent.codexQuota.resetCredits', { count: resetCreditCount })}
                       </Text>
@@ -456,13 +490,53 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, env }) => {
       createErrorSnapshot={createErrorSnapshot}
       fetchQuota={fetchQuota}
       getErrorText={getErrorText}
-      getRefreshErrorText={getErrorText}
       getWindows={getWindows}
       hasExtraData={hasExtraData}
-      renderFooter={renderFooter}
+      retainLastSnapshotOnError={false}
       sourceKey={sourceKey}
       title={t('heteroAgent.codexQuota.title')}
       tooltip={t('heteroAgent.codexQuota.tooltip')}
+      renderFooter={(quota, helpers) => {
+        const { credits } = quota;
+        const usdEstimate = formatCreditsUsdEstimate(credits, i18n.language);
+
+        return (
+          <>
+            {renderResetCredits(quota, helpers)}
+            {credits && (
+              <Flexbox
+                horizontal
+                align={'center'}
+                className={stylex.props(styles.footerSection).className}
+                gap={8}
+                justify={'space-between'}
+              >
+                <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+                  <Icon icon={WalletIcon} />
+                  <Text style={{ fontSize: 12 }} type="secondary">
+                    {t('heteroAgent.codexQuota.creditsBalance')}
+                  </Text>
+                </Flexbox>
+                <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'} wrap={'wrap'}>
+                  <Text style={{ fontSize: 12 }}>
+                    {credits.unlimited
+                      ? t('heteroAgent.codexQuota.creditsUnlimited')
+                      : credits.balance}
+                  </Text>
+                  {usdEstimate && (
+                    <Text style={{ fontSize: 12, whiteSpace: 'nowrap' }} type="secondary">
+                      {t('heteroAgent.codexQuota.creditsUsdEstimate', { amount: usdEstimate })}
+                    </Text>
+                  )}
+                </Flexbox>
+              </Flexbox>
+            )}
+          </>
+        );
+      }}
+      renderHeader={(quota) => (
+        <QuotaAccountSwitcher placement="top" provider="codex" snapshot={quota} />
+      )}
     />
   );
 });

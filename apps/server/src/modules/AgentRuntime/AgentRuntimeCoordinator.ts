@@ -1,9 +1,10 @@
 import { type AgentState } from '@lobechat/agent-runtime';
-import { type UIChatMessage } from '@lobechat/types';
+import { type FollowUpBehavior, type UIChatMessage } from '@lobechat/types';
 import debug from 'debug';
 
 import { type AgentOperationMetadata, type StepResult } from './AgentStateManager';
 import { createAgentStateManager, createStreamEventManager } from './factory';
+import type { GatewayInitMeta } from './GatewayStreamNotifier';
 import { type IAgentStateManager, type IStreamEventManager } from './types';
 import { hasVisibleOutputEndPublished } from './visibleOutputEnd';
 
@@ -40,6 +41,8 @@ const hasEnteredStreamEndState = (
 };
 
 export interface AgentRuntimeCoordinatorOptions {
+  /** Whether terminal reconciliation is delivered by protocol-v2 message patches. */
+  messagePatchModeResolver?: (state: AgentState) => boolean;
   /**
    * Custom state manager implementation
    * Defaults to automatic selection based on Redis availability
@@ -75,11 +78,13 @@ export interface AgentRuntimeCoordinatorOptions {
  * Supports dependency injection, allowing custom implementations to be passed in
  */
 export class AgentRuntimeCoordinator {
+  private messagePatchModeResolver?: (state: AgentState) => boolean;
   private stateManager: IAgentStateManager;
   private streamEventManager: IStreamEventManager;
   private uiMessagesResolver?: (state: AgentState) => Promise<UIChatMessage[] | undefined>;
 
   constructor(options?: AgentRuntimeCoordinatorOptions) {
+    this.messagePatchModeResolver = options?.messagePatchModeResolver;
     this.stateManager = options?.stateManager ?? createAgentStateManager();
     this.streamEventManager = options?.streamEventManager ?? createStreamEventManager();
     this.uiMessagesResolver = options?.uiMessagesResolver;
@@ -91,12 +96,19 @@ export class AgentRuntimeCoordinator {
   async createAgentOperation(
     operationId: string,
     data: {
-      agentConfig?: any;
+      acceptsMemberRuntimeEnd?: boolean;
       mirrorToOperationId?: string;
       modelRuntimeConfig?: any;
+      streamOwnerUserId?: string;
       userId?: string;
       workspaceId?: string;
     },
+    /**
+     * Routing facts (topicId, agentId, …) sent with the gateway `init` but not
+     * persisted: the hub's `op_lifecycle` carries them to every socket of the
+     * user, so a client that did not start the run can tell where it belongs.
+     */
+    initMeta?: GatewayInitMeta,
   ): Promise<void> {
     try {
       // Create operation metadata
@@ -107,7 +119,10 @@ export class AgentRuntimeCoordinator {
 
       if (metadata) {
         // Send agent runtime init event
-        await this.streamEventManager.publishAgentRuntimeInit(operationId, metadata);
+        await this.streamEventManager.publishAgentRuntimeInit(operationId, {
+          ...metadata,
+          ...initMeta,
+        });
         log('[%s] Agent operation created and initialized', operationId);
       }
     } catch (error) {
@@ -148,6 +163,16 @@ export class AgentRuntimeCoordinator {
     }
   }
 
+  private resolveMessagePatchMode(state: AgentState): boolean {
+    if (!this.messagePatchModeResolver) return false;
+    try {
+      return this.messagePatchModeResolver(state);
+    } catch (error) {
+      console.error('Failed to resolve message patch mode:', error);
+      return false;
+    }
+  }
+
   private async publishVisibleOutputEnd(
     operationId: string,
     state: AgentState,
@@ -172,19 +197,28 @@ export class AgentRuntimeCoordinator {
    */
   async saveAgentState(operationId: string, state: AgentState): Promise<void> {
     try {
-      const previousState = await this.stateManager.loadAgentState(operationId);
+      // Only the status is compared, so read it without the state blob. A
+      // state saved without `stepCount` still takes the step index from the
+      // previous blob; that rare case is the only one that downloads it.
+      const previousStatus = await this.stateManager.loadAgentStatus(operationId);
+      const previousStepCount =
+        state.stepCount === undefined
+          ? (await this.stateManager.loadAgentState(operationId))?.stepCount
+          : undefined;
 
       // Save state
       await this.stateManager.saveAgentState(operationId, state);
 
       // Send a terminal event once the operation first enters a terminal state.
-      if (hasEnteredStreamEndState(previousState?.status, state.status)) {
-        const stepIndex = state.stepCount ?? previousState?.stepCount ?? 0;
+      if (hasEnteredStreamEndState(previousStatus ?? undefined, state.status)) {
+        const stepIndex = state.stepCount ?? previousStepCount ?? 0;
+        const messagePatchMode = this.resolveMessagePatchMode(state);
         if (!hasVisibleOutputEndPublished(state)) {
           await this.publishVisibleOutputEnd(operationId, state, stepIndex);
         }
         await this.streamEventManager.publishAgentRuntimeEnd({
           finalState: state,
+          ...(messagePatchMode && { messagePatchMode: true, messageRevision: stepIndex + 1 }),
           operationId,
           reason: state.status,
           stepIndex,
@@ -203,24 +237,25 @@ export class AgentRuntimeCoordinator {
    */
   async saveStepResult(operationId: string, stepResult: StepResult): Promise<void> {
     try {
-      // Get previous state for detecting state changes
-      const previousState = await this.stateManager.loadAgentState(operationId);
+      // Only the previous status is needed to detect the terminal transition.
+      const previousStatus = await this.stateManager.loadAgentStatus(operationId);
 
       // Save step result
       await this.stateManager.saveStepResult(operationId, stepResult);
 
       // This ensures agent_runtime_end is sent after all step events.
-      if (hasEnteredStreamEndState(previousState?.status, stepResult.newState.status)) {
+      if (hasEnteredStreamEndState(previousStatus ?? undefined, stepResult.newState.status)) {
         // Example: call_llm step 3 can early-publish visible_output_end, then
         // finish step 4 enters done. Keep terminal stepIndex for end payloads,
         // but suppress visible_output_end once the operation marker exists.
-        const stepIndex =
-          stepResult.stepIndex ?? stepResult.newState.stepCount ?? previousState?.stepCount ?? 0;
+        const stepIndex = stepResult.stepIndex ?? stepResult.newState.stepCount ?? 0;
+        const messagePatchMode = this.resolveMessagePatchMode(stepResult.newState);
         if (!hasVisibleOutputEndPublished(stepResult.newState)) {
           await this.publishVisibleOutputEnd(operationId, stepResult.newState, stepIndex);
         }
         await this.streamEventManager.publishAgentRuntimeEnd({
           finalState: stepResult.newState,
+          ...(messagePatchMode && { messagePatchMode: true, messageRevision: stepIndex + 1 }),
           operationId,
           reason: stepResult.newState.status,
           stepIndex,
@@ -243,6 +278,60 @@ export class AgentRuntimeCoordinator {
    */
   async loadAgentState(operationId: string): Promise<AgentState | null> {
     return this.stateManager.loadAgentState(operationId);
+  }
+
+  /**
+   * Get only the persisted status, without loading the state blob.
+   */
+  async loadAgentStatus(operationId: string): Promise<AgentState['status'] | null> {
+    return this.stateManager.loadAgentStatus(operationId);
+  }
+
+  /**
+   * Set the interrupt sentinel so pollers can observe the stop request
+   * without loading the full state blob.
+   */
+  async markInterrupted(operationId: string): Promise<void> {
+    return this.stateManager.markInterrupted(operationId);
+  }
+
+  /**
+   * Check the interrupt sentinel.
+   */
+  async isInterrupted(operationId: string): Promise<boolean> {
+    return this.stateManager.isInterrupted(operationId);
+  }
+
+  /**
+   * Whether a step is executing for the operation right now (its step lock is held).
+   */
+  async isStepLockHeld(operationId: string): Promise<boolean> {
+    return this.stateManager.isStepLockHeld(operationId);
+  }
+
+  /**
+   * Record whether the client holds user messages queued behind the operation.
+   */
+  async setQueuedMessages(
+    operationId: string,
+    pending: boolean,
+    followUpMode?: FollowUpBehavior,
+  ): Promise<void> {
+    return this.stateManager.setQueuedMessages(operationId, pending, followUpMode);
+  }
+
+  /**
+   * The Follow-up behavior the client flagged its queued messages with.
+   */
+  async getQueuedMessagesMode(operationId: string): Promise<FollowUpBehavior | undefined> {
+    return this.stateManager.getQueuedMessagesMode(operationId);
+  }
+
+  /**
+   * Check the client's queued-messages flag.
+   */
+  async hasQueuedMessages(operationId: string): Promise<boolean> {
+    return this.stateManager.hasQueuedMessages(operationId);
   }
 
   /**
@@ -299,6 +388,45 @@ export class AgentRuntimeCoordinator {
    */
   async cleanupExpiredOperations(): Promise<number> {
     return this.stateManager.cleanupExpiredOperations();
+  }
+
+  /**
+   * Park the envelope for the step an inline loop is about to run. This stands in
+   * for the queue message that the loop chose not to publish, so a redelivery
+   * that arrives after the loop died resumes from the step it actually reached
+   * instead of being dismissed as a stale duplicate.
+   */
+  async saveInlineResume<T>(operationId: string, envelope: T): Promise<boolean> {
+    return this.stateManager.saveInlineResume(operationId, JSON.stringify(envelope));
+  }
+
+  /**
+   * Read a parked inline envelope. Returns null when there is none.
+   *
+   * A read failure propagates, so the delivery is retried rather than treated as
+   * "no envelope" — see `loadInlineResume` on the state manager. A value that no
+   * longer parses is different: retrying cannot fix it, so it is reported and
+   * treated as absent instead of looping the delivery into the DLQ.
+   */
+  async loadInlineResume<T>(operationId: string): Promise<null | T> {
+    const serialized = await this.stateManager.loadInlineResume(operationId);
+    if (!serialized) return null;
+
+    try {
+      return JSON.parse(serialized) as T;
+    } catch (error) {
+      console.error(`Unparseable inline resume envelope for ${operationId}:`, error);
+      return null;
+    }
+  }
+
+  /**
+   * Drop a parked inline envelope once the queue owns the next step again.
+   * Scoped to the lock owner, so a worker that lost the race cannot delete the
+   * envelope of the worker that is still running.
+   */
+  async clearInlineResume(operationId: string, ownerId: string): Promise<void> {
+    return this.stateManager.clearInlineResume(operationId, ownerId);
   }
 
   /**

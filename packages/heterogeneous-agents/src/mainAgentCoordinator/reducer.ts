@@ -1,7 +1,10 @@
 import type { AgentInterventionRequestData } from '@lobechat/agent-gateway-client';
 
+import { isEchoedErrorText } from '../errors/echo';
 import type { SubagentIntent, SubagentReduceCtx } from '../subagentCoordinator';
 import { getEventScope, reduceSubagentRuns } from '../subagentCoordinator';
+import type { HeteroResyncChannel } from '../textSnapshot';
+import { applyTextSnapshot, isSequencedSnapshot, spliceHasGap } from '../textSnapshot';
 import type { ToolCallPayload } from '../types';
 import type {
   MainAgentIntent,
@@ -57,8 +60,6 @@ const copyState = (s: MainAgentRunState): MainAgentRunState => ({
 
 // ─── Echo suppression (pure; mirrors both engines' shouldSuppressTerminalErrorEcho) ───
 
-const normalizeErrorText = (value?: string) => value?.replaceAll(/\s+/g, ' ').trim();
-
 /**
  * CC sometimes streams the error string into `content` BEFORE emitting the
  * structured error event (e.g. AuthRequired echoes the stderr line). Only
@@ -72,9 +73,7 @@ const shouldSuppressTerminalErrorEcho = (content: string, errorData: unknown): b
     { clearEchoedContent?: boolean; code?: string; message?: string; stderr?: string } | undefined;
   // Keep in sync with the interpreters' ECHO_TRIGGER_CODES.
   if (!body?.clearEchoedContent && body?.code !== 'AuthRequired') return false;
-  const normalizedContent = normalizeErrorText(content);
-  const normalizedError = normalizeErrorText(body?.stderr || body?.message);
-  return !!normalizedContent && !!normalizedError && normalizedContent === normalizedError;
+  return isEchoedErrorText(content, body?.stderr || body?.message);
 };
 
 // ─── Subagent delegation ───
@@ -169,6 +168,9 @@ const openTurn = (state: MainAgentRunState, data: any, ctx: MainAgentReduceCtx):
   next.accReasoning = '';
   next.lastReasoningSnapshotSeq = 0;
   next.lastTextSnapshotSeq = 0;
+  // The producer restarts its snapshots on a new message, so a gap on the
+  // previous one no longer matters.
+  next.resyncSnapshots = [];
   next.turnMetadata = {};
   next.toolState = emptyToolState();
   return { intents, state: next };
@@ -203,16 +205,45 @@ const streamInit = (state: MainAgentRunState, data: any): ReduceResult => {
   };
 };
 
+/**
+ * Mark a snapshot channel as needing a full `replace` from the producer (or as
+ * healed). Returns a new array so state copies never share it.
+ */
+const withResync = (
+  state: MainAgentRunState,
+  channel: HeteroResyncChannel,
+  needed: boolean,
+): HeteroResyncChannel[] => {
+  const rest = (state.resyncSnapshots ?? []).filter((c) => c !== channel);
+  return needed ? [...rest, channel] : rest;
+};
+
 const reduceTextChunk = (state: MainAgentRunState, data: any): ReduceResult => {
   const next = copyState(state);
-  const snapshotMode = data?.snapshotMode;
-  const snapshotSeq = typeof data?.snapshotSeq === 'number' ? data.snapshotSeq : undefined;
-
-  if (snapshotMode === 'replace' && snapshotSeq !== undefined) {
+  // `replace` carries the whole text, `splice` the part from its offset on; both
+  // are idempotent under redelivery, and the seq guard drops stale ones. The
+  // offset is applied to `accContent`, which `refreshMainStateFromDb` restores
+  // from the persisted message (batch-flushed) on a cold replica.
+  if (isSequencedSnapshot(data)) {
+    const snapshotSeq = data.snapshotSeq as number;
     if (snapshotSeq <= state.lastTextSnapshotSeq) return { intents: [], state }; // stale snapshot
+    // A splice that starts beyond the text held (a cold replica whose persisted
+    // row lags the producer's offset) cannot be applied: appending would silently
+    // drop the missing middle and persist it. Skip it and flag the channel; the
+    // server's pre-check dry-runs the batch through here and applies none of it,
+    // so this is the defensive floor. The seq stays put so a `replace` is not stale.
+    if (data.snapshotMode === 'splice' && spliceHasGap(state.accContent, data.snapshotOffset)) {
+      next.resyncSnapshots = withResync(state, 'text', true);
+      return { intents: [], state: next };
+    }
+    next.resyncSnapshots = withResync(state, 'text', false);
     next.lastTextSnapshotSeq = snapshotSeq;
     next.turnMetadata = { ...next.turnMetadata, heteroTextSnapshotSeq: snapshotSeq };
-    next.accContent = data.content;
+    next.accContent = applyTextSnapshot(state.accContent, {
+      content: data.content,
+      mode: data.snapshotMode,
+      offset: data.snapshotOffset,
+    });
   } else {
     if (!data?.content) return { intents: [], state };
     next.accContent = state.accContent + data.content;
@@ -228,17 +259,25 @@ const reduceTextChunk = (state: MainAgentRunState, data: any): ReduceResult => {
 
 const reduceReasoningChunk = (state: MainAgentRunState, data: any): ReduceResult => {
   const next = copyState(state);
-  const snapshotMode = data?.snapshotMode;
-  const snapshotSeq = typeof data?.snapshotSeq === 'number' ? data.snapshotSeq : undefined;
-
-  // Mirrors `reduceTextChunk`: `replace` snapshots are idempotent under batch
-  // redelivery (a raw delta re-append would durably duplicate reasoning on a
-  // cold-replica retry), and the seq guard drops stale/out-of-order ones.
-  if (snapshotMode === 'replace' && snapshotSeq !== undefined) {
+  // Mirrors `reduceTextChunk`: `replace`/`splice` snapshots are idempotent under
+  // batch redelivery (a raw delta re-append would durably duplicate reasoning on
+  // a cold-replica retry), and the seq guard drops stale/out-of-order ones.
+  if (isSequencedSnapshot(data)) {
+    const snapshotSeq = data.snapshotSeq as number;
     if (snapshotSeq <= state.lastReasoningSnapshotSeq) return { intents: [], state }; // stale snapshot
+    // See `reduceTextChunk`: a gapped splice is skipped and the channel flagged.
+    if (data.snapshotMode === 'splice' && spliceHasGap(state.accReasoning, data.snapshotOffset)) {
+      next.resyncSnapshots = withResync(state, 'reasoning', true);
+      return { intents: [], state: next };
+    }
+    next.resyncSnapshots = withResync(state, 'reasoning', false);
     next.lastReasoningSnapshotSeq = snapshotSeq;
     next.turnMetadata = { ...next.turnMetadata, heteroReasoningSnapshotSeq: snapshotSeq };
-    next.accReasoning = data.reasoning;
+    next.accReasoning = applyTextSnapshot(state.accReasoning, {
+      content: data.reasoning,
+      mode: data.snapshotMode,
+      offset: data.snapshotOffset,
+    });
   } else {
     if (!data?.reasoning) return { intents: [], state };
     next.accReasoning = state.accReasoning + data.reasoning;
@@ -345,13 +384,24 @@ const reduceInterventionRequest = (
   const intervention: MainAgentInterventionState = existing
     ? { ...existing, request }
     : { intervention: { status: 'pending' }, request, transition: 'pending' };
+  if (state.ended && intervention.intervention.status === 'pending') {
+    intervention.intervention = {
+      rejectedReason: 'session_ended',
+      resolving: false,
+      status: 'aborted',
+    };
+    intervention.transition = 'session_ended';
+  }
   preparedState.interventionsByCallId.set(request.toolCallId, intervention);
 
   // The bridge and the adapter run on independent async pumps, so the request
   // can arrive before tools_calling. The request already carries the complete
   // canonical tool payload; materialize it here instead of dropping pending
   // state or relying on process affinity for a later replay.
-  if (!state.toolState.toolMsgIdByCallId.has(request.toolCallId)) {
+  if (
+    !state.toolState.toolMsgIdByCallId.has(request.toolCallId) &&
+    !ctx.toolMessageIds?.has(request.toolCallId)
+  ) {
     return reduceToolsChunk(
       preparedState,
       [
@@ -373,7 +423,11 @@ const reduceInterventionRequest = (
   };
 };
 
-const reduceInterventionResponse = (state: MainAgentRunState, data: any): ReduceResult => {
+const reduceInterventionResponse = (
+  state: MainAgentRunState,
+  data: any,
+  ctx: MainAgentReduceCtx,
+): ReduceResult => {
   if (typeof data?.toolCallId !== 'string' || data.toolCallId.length === 0) {
     return { intents: [], state };
   }
@@ -404,7 +458,10 @@ const reduceInterventionResponse = (state: MainAgentRunState, data: any): Reduce
   const next = copyState(state);
   next.interventionsByCallId.set(data.toolCallId, intervention);
 
-  if (!state.toolState.toolMsgIdByCallId.has(data.toolCallId)) {
+  if (
+    !state.toolState.toolMsgIdByCallId.has(data.toolCallId) &&
+    !ctx.toolMessageIds?.has(data.toolCallId)
+  ) {
     return { intents: [], state: next };
   }
 
@@ -412,6 +469,31 @@ const reduceInterventionResponse = (state: MainAgentRunState, data: any): Reduce
     intents: [{ ...intervention, kind: 'setToolIntervention', toolCallId: data.toolCallId }],
     state: next,
   };
+};
+
+/** A terminal tool/run is authoritative even when its bridge ACK never arrives. */
+const endInterventions = (
+  state: MainAgentRunState,
+  toolCallIds: Iterable<string>,
+): ReduceResult => {
+  const next = copyState(state);
+  const intents: AnyIntent[] = [];
+  for (const toolCallId of toolCallIds) {
+    const existing = next.interventionsByCallId.get(toolCallId);
+    if (existing && existing.intervention.status !== 'pending') continue;
+    const ended: MainAgentInterventionState = {
+      ...existing,
+      intervention: { rejectedReason: 'session_ended', resolving: false, status: 'aborted' },
+      transition: 'session_ended',
+    };
+    // Remember results that race ahead of the bridge request, without creating
+    // an intervention write/notification for ordinary tools.
+    next.interventionsByCallId.set(toolCallId, ended);
+    if (existing?.request) {
+      intents.push({ ...ended, kind: 'setToolIntervention', toolCallId });
+    }
+  }
+  return { intents, state: next };
 };
 
 const reduceStreamChunk = (
@@ -475,8 +557,12 @@ const reduceToolResult = (
     pluginState: data.pluginState,
     toolCallId,
   };
-  const delegated = delegateSubagent(state, event, ctx);
-  return { intents: [main, ...delegated.intents], state: delegated.state };
+  const ended = endInterventions(state, [
+    toolCallId,
+    ...(state.subagents.runs.get(toolCallId)?.lifetimeToolCallIds ?? []),
+  ]);
+  const delegated = delegateSubagent(ended.state, event, ctx);
+  return { intents: [main, ...ended.intents, ...delegated.intents], state: delegated.state };
 };
 
 const reduceTurnMetadata = (state: MainAgentRunState, data: any): ReduceResult => {
@@ -498,6 +584,32 @@ const reduceTurnMetadata = (state: MainAgentRunState, data: any): ReduceResult =
       },
     ],
     state: next,
+  };
+};
+
+/**
+ * `visible_output_end` — the CLI finished its visible reply, but the run may
+ * stay open (CC SDK mode keeps the transport alive for background tasks, so
+ * the terminal flush can land minutes later). The UI already lets the user
+ * send a follow-up at this point, and that send replaces the store with the
+ * server's rows — so the final step's text must be durable NOW, or the prior
+ * answer renders empty until a refresh.
+ *
+ * Accumulators are kept, not reset: the later terminal flush rewrites the same
+ * content idempotently, and a background-task turn opens a new step through
+ * `openTurn` as usual.
+ */
+const reduceVisibleOutputEnd = (state: MainAgentRunState): ReduceResult => {
+  if (!state.accContent && !state.accReasoning) return { intents: [], state };
+
+  const flush: Record<string, any> = {};
+  if (state.accContent) flush.content = state.accContent;
+  if (state.accReasoning) flush.reasoning = state.accReasoning;
+  if (state.turnModel) flush.model = state.turnModel;
+  if (state.turnProvider) flush.provider = state.turnProvider;
+  return {
+    intents: [{ kind: 'persistAssistant', messageId: state.currentAssistantId, ...flush }],
+    state,
   };
 };
 
@@ -530,12 +642,34 @@ const reduceTerminal = (
 
   // Reset accumulators so a follow-up terminal/flush is an idempotent no-op,
   // then drain any subagent runs that never saw their parent tool_result.
-  const drained = copyState(state);
+  const ended = endInterventions(state, state.interventionsByCallId.keys());
+  const drained = ended.state;
   drained.accContent = '';
   drained.accReasoning = '';
   drained.ended = true;
   const delegated = delegateSubagent(drained, event, ctx);
-  return { intents: [...intents, ...delegated.intents], state: delegated.state };
+  return { intents: [...intents, ...ended.intents, ...delegated.intents], state: delegated.state };
+};
+
+/**
+ * A background task snapshot for a main-agent tool. Valid even after the run's
+ * terminal event: on the `on-result` runtime-end strategy CC keeps reporting a
+ * task after the result that ended the operation.
+ */
+const reduceBackgroundTask = (state: MainAgentRunState, data: any): ReduceResult => {
+  const task = data?.task;
+  if (
+    typeof data?.toolCallId !== 'string' ||
+    !data.toolCallId ||
+    typeof task?.taskId !== 'string' ||
+    typeof task.status !== 'string'
+  ) {
+    return { intents: [], state };
+  }
+  return {
+    intents: [{ backgroundTask: task, kind: 'updateBackgroundTask', toolCallId: data.toolCallId }],
+    state,
+  };
 };
 
 /**
@@ -549,7 +683,16 @@ export const reduce = (
   ctx: MainAgentReduceCtx,
 ): ReduceResult => {
   // Subagent-tagged chunks / turn_metadata belong wholly to the coordinator.
-  if (getEventScope(event).kind === 'subagent') return delegateSubagent(state, event, ctx);
+  if (getEventScope(event).kind === 'subagent') {
+    const ended =
+      event.type === 'tool_result' &&
+      typeof event.data?.toolCallId === 'string' &&
+      event.data.toolCallId
+        ? endInterventions(state, [event.data?.toolCallId])
+        : { intents: [], state };
+    const delegated = delegateSubagent(ended.state, event, ctx);
+    return { intents: [...ended.intents, ...delegated.intents], state: delegated.state };
+  }
 
   const data = event.data ?? {};
   switch (event.type) {
@@ -576,11 +719,17 @@ export const reduce = (
       return reduceInterventionRequest(state, data, ctx);
     }
     case 'agent_intervention_response': {
-      return reduceInterventionResponse(state, data);
+      return reduceInterventionResponse(state, data, ctx);
     }
     case 'step_complete': {
       if (data?.phase === 'turn_metadata') return reduceTurnMetadata(state, data);
       return { intents: [], state };
+    }
+    case 'visible_output_end': {
+      return reduceVisibleOutputEnd(state);
+    }
+    case 'background_task': {
+      return reduceBackgroundTask(state, data);
     }
     case 'agent_runtime_end':
     case 'error': {

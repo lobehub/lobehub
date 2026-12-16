@@ -2,13 +2,11 @@ import type { InvokeModelWithResponseStreamResponse } from '@aws-sdk/client-bedr
 
 import type { ChatStreamCallbacks } from '../../../types';
 import { nanoid } from '../../../utils/uuid';
-import { transformAnthropicStream } from '../anthropic';
+import { transformAnthropicStream } from '../../protocols/anthropicMessages/stream';
+import { eventCallbacksStage, modelEventStage, sseEncoderStage } from '../events';
+import { fuseStages } from '../fuse';
 import type { StreamContext } from '../protocol';
-import {
-  createCallbacksTransformer,
-  createSSEProtocolTransformer,
-  createTokenSpeedCalculator,
-} from '../protocol';
+import { tokenSpeedStage } from '../protocol';
 import { createBedrockStream } from './common';
 
 export const AWSBedrockClaudeStream = (
@@ -19,20 +17,26 @@ export const AWSBedrockClaudeStream = (
     payload?: Parameters<typeof transformAnthropicStream>[2];
   },
 ): ReadableStream<Uint8Array> => {
-  const streamStack: StreamContext = { id: 'chat_' + nanoid() };
+  const streamStack: StreamContext = {
+    id: 'chat_' + nanoid(),
+    pricingOptions: options?.payload?.pricingOptions,
+  };
 
   const stream = res instanceof ReadableStream ? res : createBedrockStream(res);
 
   const transformWithPayload: typeof transformAnthropicStream = (chunk, ctx) =>
     transformAnthropicStream(chunk, ctx, options?.payload);
 
-  return stream
-    .pipeThrough(
-      createTokenSpeedCalculator(transformWithPayload, {
+  return stream.pipeThrough(
+    fuseStages<any, Uint8Array>([
+      tokenSpeedStage(transformWithPayload, {
         inputStartAt: options?.inputStartAt,
         streamStack,
       }),
-    )
-    .pipeThrough(createSSEProtocolTransformer((c) => c, streamStack))
-    .pipeThrough(createCallbacksTransformer(options?.callbacks));
+      // Same Messages event contract as `AnthropicStream`: closing without a terminal event is a truncation.
+      modelEventStage((c) => c, streamStack, { requireTerminalEvent: true }),
+      eventCallbacksStage(options?.callbacks, { streamStack }),
+      sseEncoderStage(),
+    ]),
+  );
 };

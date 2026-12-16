@@ -1,7 +1,8 @@
 'use client';
 
 import { Flexbox } from '@lobehub/ui';
-import { AnimatePresence, m as motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as motion from 'motion/react-m';
 import type { ComponentType, CSSProperties } from 'react';
 import { memo } from 'react';
 import { useMatch } from 'react-router';
@@ -11,6 +12,7 @@ import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import WideScreenButton from '@/features/WideScreenContainer/WideScreenButton';
 import { useQueryState } from '@/hooks/useQueryParam';
+import { useDensityTokens } from '@/styles/density';
 
 // The drop zone is a sibling of NavHeader inside a column flex container.
 // `height: 100%` would size it to the FULL container (its content floor keeps
@@ -43,6 +45,7 @@ const CreateGenerationPage = memo<CreateGenerationPageProps>(
     const isPersonalPath = useMatch({ end: true, path });
     const isWorkspacePath = useMatch({ end: true, path: `/:workspaceSlug${path}` });
     const [topic] = useQueryState('topic');
+    const { spaceBase } = useDensityTokens();
     const isHome = !topic;
 
     if (!isPersonalPath && !isWorkspacePath) return null;
@@ -96,7 +99,7 @@ const CreateGenerationPage = memo<CreateGenerationPageProps>(
               key="bottom-input"
               transition={{ delay: 0.04, duration: 0.2, ease: 'easeOut' }}
             >
-              <WideScreenContainer style={{ marginTop: -8, paddingBlockEnd: 12 }}>
+              <WideScreenContainer style={{ marginTop: -8, paddingBlockEnd: spaceBase }}>
                 <PromptInput disableAnimation showTitle={false} />
               </WideScreenContainer>
             </motion.div>

@@ -1,8 +1,7 @@
 'use client';
 
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Text } from '@lobehub/ui/base-ui';
-import { cssVar, cx } from 'antd-style';
+import { cssVar, cx, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -15,27 +14,24 @@ export const SearchSkillInspector = memo<
 >(({ args, partialArgs, isArgumentsStreaming, isLoading, pluginState }) => {
   const { t } = useTranslation('plugin');
 
-  const query = args?.q || partialArgs?.q || '';
+  const query = args?.query || args?.q || partialArgs?.query || partialArgs?.q || '';
   const resultCount = pluginState?.items?.length ?? 0;
   const total = pluginState?.total ?? resultCount;
   const hasResults = resultCount > 0;
 
   if (isArgumentsStreaming && !query) {
     return (
-      <div className={cx(inspectorTextStyles.root, shinyTextStyles.shinyText)}>
-        <span>{t('builtins.lobe-skill-store.apiName.searchSkill')}</span>
+      <div className={inspectorTextStyles.root}>
+        <span className={shinyTextStyles.shinyText}>
+          {t('builtins.lobe-skill-store.apiName.searchSkill')}
+        </span>
       </div>
     );
   }
 
   return (
-    <div
-      className={cx(
-        inspectorTextStyles.root,
-        (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
-      )}
-    >
-      <span>
+    <div className={inspectorTextStyles.root}>
+      <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
         {t('builtins.lobe-skill-store.apiName.searchSkill')}:{'\u00A0'}
       </span>
       {query && <span className={highlightTextStyles.primary}>{query}</span>}

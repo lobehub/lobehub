@@ -8,11 +8,13 @@ import type {
   ListNightlyReviewEligibleUsersInput,
   NightlyReviewAgentTarget,
   NightlyReviewEligibleUser,
+  NightlyReviewEnqueueOptions,
 } from '../schedule';
 import {
   buildNightlyReviewSourceId,
   createSelfReviewScheduleService,
   createServerNightlyReviewScheduleService,
+  NIGHTLY_REVIEW_AGENT_STAGGER_SECONDS,
 } from '../schedule';
 
 const mocks = vi.hoisted(() => ({
@@ -23,10 +25,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/database/models/agentSignal/nightlyReview', () => ({
-  AgentSignalNightlyReviewModel: mocks.modelConstructor.mockImplementation(() => ({
-    listActiveAgentTargets: mocks.listActiveAgentTargets,
-    listEligibleUsers: mocks.listEligibleUsers,
-  })),
+  AgentSignalNightlyReviewModel: mocks.modelConstructor.mockImplementation(function () {
+    return {
+      listActiveAgentTargets: mocks.listActiveAgentTargets,
+      listEligibleUsers: mocks.listEligibleUsers,
+    };
+  }),
 }));
 
 vi.mock('@/server/services/agentSignal/emitter', () => ({
@@ -36,7 +40,10 @@ vi.mock('@/server/services/agentSignal/emitter', () => ({
 const createDeps = () => ({
   enqueueSource: vi
     .fn<
-      (input: AgentSignalSourceEventInput<'agent.nightly_review.requested'>) => Promise<unknown>
+      (
+        input: AgentSignalSourceEventInput<'agent.nightly_review.requested'>,
+        options: NightlyReviewEnqueueOptions,
+      ) => Promise<unknown>
     >()
     .mockResolvedValue(undefined),
   listActiveAgentTargets: vi
@@ -87,20 +94,62 @@ describe('nightlyReviewScheduleService', () => {
         windowEnd: new Date('2026-05-03T16:00:00.000Z'),
         windowStart: new Date('2026-05-02T16:00:00.000Z'),
       });
-      expect(deps.enqueueSource).toHaveBeenCalledWith({
-        payload: {
-          agentId: 'agent-1',
-          localDate: '2026-05-03',
-          requestedAt: '2026-05-03T18:30:00.000Z',
-          reviewWindowEnd: '2026-05-03T16:00:00.000Z',
-          reviewWindowStart: '2026-05-02T16:00:00.000Z',
-          timezone: 'Asia/Shanghai',
-          userId: 'user-1',
+      expect(deps.enqueueSource).toHaveBeenCalledWith(
+        {
+          payload: {
+            agentId: 'agent-1',
+            localDate: '2026-05-03',
+            requestedAt: '2026-05-03T18:30:00.000Z',
+            reviewWindowEnd: '2026-05-03T16:00:00.000Z',
+            reviewWindowStart: '2026-05-02T16:00:00.000Z',
+            timezone: 'Asia/Shanghai',
+            userId: 'user-1',
+          },
+          sourceId: 'nightly-review:user-1:agent-1:2026-05-03',
+          sourceType: 'agent.nightly_review.requested',
+          timestamp: new Date('2026-05-03T18:30:00.000Z').getTime(),
         },
-        sourceId: 'nightly-review:user-1:agent-1:2026-05-03',
-        sourceType: 'agent.nightly_review.requested',
-        timestamp: new Date('2026-05-03T18:30:00.000Z').getTime(),
+        { delaySeconds: 0 },
+      );
+    });
+
+    it('staggers the queued start of each agent review for the same user', async () => {
+      /**
+       * Every review run locks the same user's budget rows; enqueueing all of a user's agents
+       * at once makes those runs queue on their own rows.
+       *
+       * @example
+       * expect(delays).toEqual([0, 45, 90]);
+       */
+      const deps = createDeps();
+      deps.listActiveAgentTargets.mockResolvedValue([
+        { agentId: 'agent-1' },
+        { agentId: 'agent-2' },
+        { agentId: 'agent-3' },
+      ]);
+      const service = createSelfReviewScheduleService(deps);
+
+      const summary = await service.dispatchNightlyReviewForUser({
+        requestedAt: new Date('2026-05-03T18:30:00.000Z'),
+        user: {
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          id: 'user-1',
+          timezone: 'Asia/Shanghai',
+        },
       });
+
+      expect(summary).toEqual({ enqueued: 3, skipped: 0 });
+      expect(NIGHTLY_REVIEW_AGENT_STAGGER_SECONDS).toBeGreaterThanOrEqual(30);
+      expect(
+        deps.enqueueSource.mock.calls.map(([input, options]) => [
+          input.payload.agentId,
+          options.delaySeconds,
+        ]),
+      ).toEqual([
+        ['agent-1', 0],
+        ['agent-2', NIGHTLY_REVIEW_AGENT_STAGGER_SECONDS],
+        ['agent-3', 2 * NIGHTLY_REVIEW_AGENT_STAGGER_SECONDS],
+      ]);
     });
 
     it('skips users outside the local night window without enqueueing', async () => {
@@ -155,6 +204,7 @@ describe('nightlyReviewScheduleService', () => {
           }),
           sourceId: 'nightly-review:user-1:agent-1:2026-05-03',
         }),
+        { delaySeconds: 0 },
       );
     });
   });
@@ -230,8 +280,92 @@ describe('nightlyReviewScheduleService', () => {
       expect(deps.listEligibleUsers).toHaveBeenCalledWith({
         activeSince: new Date('2026-05-02T12:05:00.000Z'),
         limit: 50,
+        // The SQL prefilter is the 02:00-04:00 window widened by one hour on each side.
+        localHourWindow: { at: requestedAt, endHourExclusive: 5, startHour: 1 },
         requestedAt,
       });
+    });
+
+    it('filters the bot-retro job to its own 04:00-06:00 local window', async () => {
+      const deps = createDeps();
+      const createdAt = new Date('2026-01-01T00:00:00.000Z');
+      // At 2026-05-03T20:30Z: Shanghai is 04:30 (in), Tokyo is 05:30 (in), Bangkok is 03:30 (out).
+      deps.listEligibleUsers.mockResolvedValue([
+        { createdAt, id: 'shanghai', timezone: 'Asia/Shanghai' },
+        { createdAt, id: 'tokyo', timezone: 'Asia/Tokyo' },
+        { createdAt, id: 'bangkok', timezone: 'Asia/Bangkok' },
+      ]);
+      const service = createSelfReviewScheduleService(deps);
+      const requestedAt = new Date('2026-05-03T20:30:00.000Z');
+
+      const page = await service.listEligibleUsersPage({
+        job: 'bot-retro',
+        limit: 50,
+        requestedAt,
+      });
+
+      expect(deps.listEligibleUsers).toHaveBeenCalledWith({
+        activeSince: new Date('2026-05-02T14:30:00.000Z'),
+        limit: 50,
+        localHourWindow: { at: requestedAt, endHourExclusive: 7, startHour: 3 },
+        requestedAt,
+      });
+      expect(page.users.map((user) => user.id)).toEqual(['shanghai', 'tokyo']);
+    });
+
+    /**
+     * ROOT CAUSE:
+     *
+     * Pagination fanned every recently active user out to its own QStash execute workflow, and
+     * ~22 of 24 of those runs exited after discovering the user was outside the local 02:00-04:00
+     * window. The exact window now runs in the paginate step (and the Labs → Self-evolving switch
+     * in the SQL scan), so ineligible users never cost a message or a workflow run.
+     *
+     * At 2026-05-03T18:30Z: Shanghai is 02:30 (in), Tokyo is 03:30 (in), Bangkok is 01:30 (passes
+     * the widened SQL prefilter, out of the exact window), New York is 14:30 (out).
+     */
+    it('drops users outside the exact night window', async () => {
+      const deps = createDeps();
+      const createdAt = new Date('2026-01-01T00:00:00.000Z');
+      deps.listEligibleUsers.mockResolvedValue([
+        { createdAt, id: 'shanghai', timezone: 'Asia/Shanghai' },
+        { createdAt, id: 'tokyo', timezone: 'Asia/Tokyo' },
+        { createdAt, id: 'bangkok', timezone: 'Asia/Bangkok' },
+        { createdAt, id: 'new-york', timezone: 'America/New_York' },
+      ]);
+      const service = createSelfReviewScheduleService(deps);
+
+      const page = await service.listEligibleUsersPage({
+        limit: 50,
+        requestedAt: new Date('2026-05-03T18:30:00.000Z'),
+      });
+
+      expect(page.users.map((user) => user.id)).toEqual(['shanghai', 'tokyo']);
+      expect(page.nextCursor).toBeUndefined();
+    });
+
+    /**
+     * Filtering must never truncate the traversal: the cursor follows the scanned rows, so a full
+     * page whose users were all filtered out still continues to the next page.
+     *
+     * @example
+     * expect(page).toEqual({ nextCursor: { createdAt, id: 'user-2' }, users: [] });
+     */
+    it('keeps the next cursor when every scanned user is filtered out', async () => {
+      const deps = createDeps();
+      const createdAt = new Date('2026-01-01T00:00:00.000Z');
+      deps.listEligibleUsers.mockResolvedValue([
+        { createdAt, id: 'user-1', timezone: 'America/New_York' },
+        { createdAt, id: 'user-2', timezone: 'Europe/London' },
+      ]);
+      const service = createSelfReviewScheduleService(deps);
+
+      const page = await service.listEligibleUsersPage({
+        limit: 2,
+        requestedAt: new Date('2026-05-03T18:30:00.000Z'),
+      });
+
+      expect(page).toEqual({ nextCursor: { createdAt, id: 'user-2' }, users: [] });
     });
 
     /**
@@ -330,6 +464,7 @@ describe('nightlyReviewScheduleService', () => {
           agentId: 'agent-1',
           userId: 'user-1',
         },
+        { delaySeconds: 0 },
       );
     });
   });

@@ -1,8 +1,6 @@
 'use client';
 
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Tabs } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles, Flexbox, Icon, Tabs } from '@lobehub/ui';
 import { BookOpenIcon, BotIcon, CodeIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -37,17 +35,17 @@ const Nav = memo<NavProps>(({ activeTab = 'overview', setActiveTab }) => {
   const items = useMemo(
     () => [
       {
-        icon: <Icon icon={BookOpenIcon} size={16} />,
+        icon: <Icon icon={BookOpenIcon} />,
         key: 'overview',
         label: t('skillDetail.tabs.overview'),
       },
       {
-        icon: <Icon icon={CodeIcon} size={16} />,
+        icon: <Icon icon={CodeIcon} />,
         key: 'schema',
         label: t('skillDetail.tabs.tools'),
       },
       {
-        icon: <Icon icon={BotIcon} size={16} />,
+        icon: <Icon icon={BotIcon} />,
         key: 'agents',
         label: t('skillDetail.tabs.agents'),
       },

@@ -2,9 +2,7 @@
 
 import type { EvalRunTopicResult } from '@lobechat/types';
 import { formatCost, formatShortenNumber } from '@lobechat/utils';
-import { Flexbox } from '@lobehub/ui';
-import { ActionIcon, Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { ActionIcon, createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -17,6 +15,8 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { densityVars } from '@/styles/densityVars';
+
 const styles = createStaticStyles(({ css }) => ({
   backLink: css`
     cursor: pointer;
@@ -25,6 +25,7 @@ const styles = createStaticStyles(({ css }) => ({
 
     border-radius: ${cssVar.borderRadiusSM};
 
+    font-size: 12px;
     color: ${cssVar.colorTextTertiary};
 
     transition: color 0.15s ease;
@@ -43,8 +44,8 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
   header: css`
-    padding-block: 16px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.cardPadding};
+    padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   metricCard: css`
@@ -141,7 +142,7 @@ const CaseHeader = memo<CaseHeaderProps>(
                 }
               }}
             >
-              <ArrowLeft size={12} />
+              <ArrowLeft size="1em" />
               <Text fontSize={12}>{runName}</Text>
             </Flexbox>
             <Text as="h4" style={{ fontSize: 20, margin: 0 }} weight={600}>

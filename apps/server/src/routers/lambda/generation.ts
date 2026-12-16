@@ -1,3 +1,4 @@
+import { trace } from '@lobechat/observability-otel/api';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -10,7 +11,7 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
 import { type AsyncTaskError } from '@/types/asyncTask';
 import { AsyncTaskStatus } from '@/types/asyncTask';
-import { type Generation } from '@/types/generation';
+import { type Generation, type ImageGenerationLayer } from '@/types/generation';
 
 import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
 
@@ -57,6 +58,15 @@ export const generationRouter = router({
         if (asset.thumbnailUrl) {
           await ctx.fileService.deleteFile(asset.thumbnailUrl);
         }
+
+        // Each layer image is a file of its own and stays in the library like the main file;
+        // only the layer thumbnails belong to the generation
+        const layerKeys = ((asset.layers ?? []) as ImageGenerationLayer[]).flatMap((layer) =>
+          layer.thumbnailUrl ? [layer.thumbnailUrl] : [],
+        );
+        if (layerKeys.length > 0) {
+          await ctx.fileService.deleteFiles(layerKeys);
+        }
       }
 
       return deletedGeneration;
@@ -72,6 +82,15 @@ export const generationRouter = router({
       if (!asyncTask) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Async task not found' });
       }
+
+      /**
+       * Image and video clients (including the chat video tool, every 3s) poll this shared
+       * endpoint, so tag the request span with the task type to split polling volume by kind.
+       */
+      trace.getActiveSpan()?.setAttributes({
+        'generation.task.status': asyncTask.status ?? undefined,
+        'generation.task.type': asyncTask.type ?? undefined,
+      });
 
       const { status, error } = asyncTask;
       const result: GetGenerationStatusResult = {

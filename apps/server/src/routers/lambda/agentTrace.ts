@@ -8,6 +8,17 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileS3 } from '@/server/modules/S3';
 
+import {
+  assertCanViewConversationTargets,
+  assertCanViewTopicTargets,
+} from './_helpers/conversationResourceGuard';
+
+const guardCtx = (ctx: {
+  serverDB: Parameters<typeof assertCanViewTopicTargets>[0]['db'];
+  userId: string;
+  workspaceId?: string | null;
+}) => ({ db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId });
+
 /**
  * Read-only access to the agent execution snapshots uploaded by
  * `S3SnapshotStore`. Exists so `lh trace` can inspect a production run with
@@ -45,9 +56,20 @@ export const agentTraceRouter = router({
       try {
         // Ownership-scoped: an operation belonging to someone else reads as
         // absent rather than forbidden, so this can't be used to probe ids.
-        const operation = await ctx.agentOperationModel.findById(input.operationId);
+        // Agent-share visitor runs execute under the CREATOR's identity and so
+        // pass plain ownership — `findOwnOperationById` additionally excludes
+        // them, otherwise a creator holding a visitor operation id could pull
+        // that conversation's full trajectory snapshot.
+        const operation = await ctx.agentOperationModel.findOwnOperationById(input.operationId);
         if (!operation) {
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Operation not found' });
+        }
+        // Ownership matches every member's operations; the snapshot holds the
+        // whole conversation, so it needs `view` on the topic (or agent) it ran in.
+        if (operation.topicId) {
+          await assertCanViewTopicTargets(guardCtx(ctx), [operation.topicId]);
+        } else if (operation.agentId) {
+          await assertCanViewConversationTargets(guardCtx(ctx), [{ agentId: operation.agentId }]);
         }
 
         if (!operation.traceS3Key) {
@@ -158,6 +180,7 @@ export const agentTraceRouter = router({
   listOperations: agentTraceProcedure
     .input(z.object({ limit: z.number().min(1).max(100).default(20), topicId: z.string() }))
     .query(async ({ input, ctx }) => {
+      await assertCanViewTopicTargets(guardCtx(ctx), [input.topicId]);
       try {
         const operations = await ctx.agentOperationModel.listByTopic(input.topicId, input.limit);
 

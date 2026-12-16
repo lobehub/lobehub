@@ -1,9 +1,10 @@
-import { Center, Flexbox, Icon, stopPropagation } from '@lobehub/ui';
-import { Input } from 'antd';
-import { FileText, FolderIcon } from 'lucide-react';
+import { Center, Flexbox, Icon, Input, stopPropagation, Tooltip } from '@lobehub/ui';
+import { FileText, FolderIcon, LockIcon } from 'lucide-react';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 
+import LibraryTags from '../../LibraryTags';
 import { styles } from './styles';
 import TruncatedFileName from './TruncatedFileName';
 
@@ -14,11 +15,20 @@ interface FileListItemNameProps {
   inputRef: any;
   isFolder: boolean;
   isPage: boolean;
+  /**
+   * Private to its creator, so no other workspace member can open it. A library
+   * mixes both scopes (the Resources mode filter is deliberately skipped inside
+   * one), which is exactly where the distinction needs to be visible.
+   */
+  isPrivate?: boolean;
   isRenaming: boolean;
+  /** Libraries the row is filed into, tagged after the name in the drive. */
+  knowledgeBaseIds?: string[];
   name: string;
   onRenameCancel: () => void;
   onRenameConfirm: () => void;
   onRenamingValueChange: (value: string) => void;
+  privateTooltip: string;
   renamingValue: string;
 }
 
@@ -29,11 +39,14 @@ const FileListItemName = ({
   inputRef,
   isFolder,
   isPage,
+  isPrivate,
   isRenaming,
+  knowledgeBaseIds,
   name,
   onRenameCancel,
   onRenameConfirm,
   onRenamingValueChange,
+  privateTooltip,
   renamingValue,
 }: FileListItemNameProps) => (
   <Flexbox horizontal align={'center'} className={styles.nameContainer}>
@@ -42,18 +55,24 @@ const FileListItemName = ({
       justify={'center'}
       style={{ fontSize: 24, marginInline: 8, width: 24 }}
     >
-      {isFolder ? (
-        <Icon icon={FolderIcon} size={24} />
+      {isPrivate ? (
+        <Tooltip title={privateTooltip}>
+          <Center height={24} width={24}>
+            <Icon icon={LockIcon} size={ICON_SIZE.xxl} />
+          </Center>
+        </Tooltip>
+      ) : isFolder ? (
+        <Icon icon={FolderIcon} size={ICON_SIZE.xxl} />
       ) : isPage ? (
         emoji ? (
           <span style={{ fontSize: 24 }}>{emoji}</span>
         ) : (
           <Center height={24} width={24}>
-            <Icon icon={FileText} size={24} />
+            <Icon icon={FileText} size={ICON_SIZE.xxl} />
           </Center>
         )
       ) : (
-        <FileIcon fileName={name} fileType={fileType} size={24} />
+        <FileIcon fileName={name} fileType={fileType} size={ICON_SIZE.xxl} />
       )}
     </Flexbox>
     {isRenaming && isFolder ? (
@@ -77,7 +96,10 @@ const FileListItemName = ({
         }}
       />
     ) : (
-      <TruncatedFileName className={styles.name} name={name || fallbackName} />
+      <>
+        <TruncatedFileName className={styles.name} name={name || fallbackName} />
+        <LibraryTags knowledgeBaseIds={knowledgeBaseIds} />
+      </>
     )}
   </Flexbox>
 );

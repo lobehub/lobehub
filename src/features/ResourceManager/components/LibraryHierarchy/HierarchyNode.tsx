@@ -1,34 +1,50 @@
 'use client';
 
-import { CaretDownFilled, LoadingOutlined } from '@ant-design/icons';
 import { DERIVED_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
-import { Block, Flexbox, Icon, stopPropagation } from '@lobehub/ui';
-import { ActionIcon, toast } from '@lobehub/ui/base-ui';
-import { Input } from 'antd';
-import { cx } from 'antd-style';
-import { FileText, FolderIcon, FolderOpenIcon } from 'lucide-react';
-import * as m from 'motion/react-m';
-import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { Block, cx, Flexbox, Icon, Input, stopPropagation, toast, Tooltip } from '@lobehub/ui';
+import { FileText, FolderIcon, FolderOpenIcon, LockIcon } from 'lucide-react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
+import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import FileIcon from '@/components/FileIcon';
+import { useNavItemMetrics } from '@/features/NavPanel/density';
 import { PAGE_FILE_TYPE } from '@/features/ResourceManager/constants';
 import {
   getTransparentDragImage,
+  useCurrentDrag,
   useDragActive,
   useSetCurrentDrag,
 } from '@/features/ResourceManager/DndContextWrapper';
+import {
+  type DropPosition,
+  getRelativeY,
+  resolveDropPosition,
+} from '@/features/ResourceManager/dragDropPosition';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
+import { libraryFolderPath } from '@/features/ResourceManager/utils/resourcePath';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { showContextMenu } from '@/libs/contextMenu';
 import type { TreeItem } from '@/store/tree';
-import { useTreeStore } from '@/store/tree';
+import { isExpandable, useTreeStore } from '@/store/tree';
 
 import { useFileItemClick } from '../Explorer/hooks/useFileItemClick';
 import { useFileItemDropdown } from '../Explorer/ItemDropdown/useFileItemDropdown';
-import { isHierarchyNodeActive } from './selection';
+import FolderAddButton from './FolderAddButton';
+import HierarchyNodeMenuButton from './HierarchyNodeMenuButton';
+import HierarchyNodeToggle from './HierarchyNodeToggle';
+import { isRowOwnClick, resolveFolderRowClick } from './rowClick';
+import { isHierarchyNodeActive, resolveDeletedFolderRedirect } from './selection';
 import { styles } from './styles';
 
 interface HierarchyNodeProps {
+  /**
+   * Flat rendering for the sidebar search results: no expand caret (the row
+   * is not part of the loaded tree, so there is nothing to expand inline) and
+   * no drag source (its parent folder may not be loaded, so a drop could not
+   * be reconciled).
+   */
+  flat?: boolean;
   isExpanded: boolean;
   isLoading: boolean;
   item: TreeItem;
@@ -39,16 +55,27 @@ interface HierarchyNodeProps {
 }
 
 export const HierarchyNode = memo<HierarchyNodeProps>(
-  ({ item, level = 0, isExpanded, isLoading, onToggle, selectedKey, parentKey }) => {
+  ({ item, level = 0, flat, isExpanded, isLoading, onToggle, selectedKey, parentKey }) => {
+    const metrics = useNavItemMetrics();
     const navigate = useWorkspaceAwareNavigate();
 
     const [setMode, libraryId] = useResourceManagerStore((s) => [s.setMode, s.libraryId]);
+    const [pendingTreeRenameItemId, setPendingTreeRenameItemId] = useResourceManagerStore((s) => [
+      s.pendingTreeRenameItemId,
+      s.setPendingTreeRenameItemId,
+    ]);
 
     const renameItem = useTreeStore((s) => s.renameItem);
 
+    const { t } = useTranslation('chat');
+    // Personal mode has no second audience, so `visibility` carries no meaning
+    // there and every node would wear a lock for nothing.
+    const activeWorkspaceId = useActiveWorkspaceId();
+    const isPrivate = Boolean(activeWorkspaceId) && item.visibility === 'private';
+
     const [isRenaming, setIsRenaming] = useState(false);
     const [renamingValue, setRenamingValue] = useState(item.name);
-    const inputRef = useRef<any>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
 
     const { isPage, emoji } = useMemo(() => {
       const lowerFileType = item.fileType?.toLowerCase();
@@ -84,7 +111,7 @@ export const HierarchyNode = memo<HierarchyNodeProps>(
 
     const handleRenameConfirm = useCallback(async () => {
       if (!renamingValue.trim()) {
-        toast.error('Folder name cannot be empty');
+        toast.error(t('FileManager.actions.folderNameRequired', { ns: 'components' }));
         return;
       }
 
@@ -95,18 +122,76 @@ export const HierarchyNode = memo<HierarchyNodeProps>(
 
       try {
         await renameItem(item.id, parentKey, renamingValue.trim());
-        toast.success('Renamed successfully');
+        toast.success(t('FileManager.actions.renameSuccess', { ns: 'components' }));
         setIsRenaming(false);
       } catch (error) {
         console.error('Rename error:', error);
-        toast.error('Rename failed');
+        toast.error(t('FileManager.actions.renameError', { ns: 'components' }));
       }
-    }, [item.id, item.name, parentKey, renamingValue, renameItem]);
+    }, [item.id, item.name, parentKey, renamingValue, renameItem, t]);
+
+    // A folder freshly created from the tree's per-folder "+" enters inline
+    // rename as soon as its row mounts (the parent was expanded/revalidated by
+    // the creating button).
+    useEffect(() => {
+      if (!item.isFolder || pendingTreeRenameItemId !== item.id) return;
+      setPendingTreeRenameItemId(null);
+      handleRenameStart();
+    }, [
+      handleRenameStart,
+      item.id,
+      item.isFolder,
+      pendingTreeRenameItemId,
+      setPendingTreeRenameItemId,
+    ]);
 
     const handleRenameCancel = useCallback(() => {
       setIsRenaming(false);
       setRenamingValue(item.name);
     }, [item.name]);
+
+    /**
+     * Where the explorer sits right now, as of the last commit. The delete is
+     * async, so `handleDeleted` can run long after the context menu captured
+     * its closure — by then the user may have opened another folder or another
+     * library, and the captured values would send them back to a folder they
+     * have already left.
+     */
+    const live = useRef({ isMounted: true, libraryId, selectedKey });
+    useEffect(() => {
+      live.current.libraryId = libraryId;
+      live.current.selectedKey = selectedKey;
+    });
+    useEffect(
+      () => () => {
+        live.current.isMounted = false;
+      },
+      [],
+    );
+
+    /**
+     * Deleting a folder the explorer is sitting inside — the folder itself, or
+     * any ancestor of where it is parked — would leave it on a route that no
+     * longer resolves: an empty list under a breadcrumb naming a folder that
+     * was just removed. Step out to the deleted row's own parent instead.
+     *
+     * Runs before the tree purge, so the subtree is still walkable here. An
+     * unmounted row means the user navigated away mid-delete, which is reason
+     * enough to leave them alone.
+     */
+    const handleDeleted = useCallback(() => {
+      if (!live.current.isMounted) return;
+
+      const redirect = resolveDeletedFolderRedirect({
+        children: useTreeStore.getState().children,
+        item,
+        libraryId: live.current.libraryId,
+        parentKey,
+        selectedKey: live.current.selectedKey,
+      });
+
+      if (redirect) navigate(redirect);
+    }, [item, parentKey, navigate]);
 
     const { menuItems } = useFileItemDropdown({
       fileId: item.fileId,
@@ -114,7 +199,9 @@ export const HierarchyNode = memo<HierarchyNodeProps>(
       filename: item.name,
       id: item.id,
       libraryId,
+      onDeleted: handleDeleted,
       onRenameStart: item.isFolder ? handleRenameStart : undefined,
+      parentId: parentKey,
       size: item.size,
       sourceType: item.sourceType,
       url: item.url,
@@ -123,9 +210,10 @@ export const HierarchyNode = memo<HierarchyNodeProps>(
     });
 
     const isDragActive = useDragActive();
+    const currentDrag = useCurrentDrag();
     const setCurrentDrag = useSetCurrentDrag();
     const [isDragging, setIsDragging] = useState(false);
-    const [isOver, setIsOver] = useState(false);
+    const [dropPosition, setDropPosition] = useState<DropPosition>(null);
 
     const dragData = useMemo(
       () => ({
@@ -160,111 +248,126 @@ export const HierarchyNode = memo<HierarchyNodeProps>(
 
     const handleDragEnd = useCallback(() => {
       setIsDragging(false);
+      setDropPosition(null);
     }, []);
 
     const handleDragOver = useCallback(
       (e: React.DragEvent<HTMLDivElement>) => {
-        if (!item.isFolder || !isDragActive) return;
+        if (!isDragActive || !currentDrag) {
+          setDropPosition(null);
+          return;
+        }
+
+        const position = resolveDropPosition({
+          drag: currentDrag,
+          libraryId,
+          relY: getRelativeY(e.clientY, e.currentTarget.getBoundingClientRect()),
+          target: { id: item.id, isFolder: item.isFolder, parentKey },
+        });
+
+        setDropPosition(position);
+        if (!position) return;
 
         e.preventDefault();
         e.stopPropagation();
-        setIsOver(true);
       },
-      [item.isFolder, isDragActive],
+      [currentDrag, isDragActive, item.id, item.isFolder, libraryId, parentKey],
     );
 
-    const handleDragLeave = useCallback(() => {
-      setIsOver(false);
+    const handleDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+      const nextTarget = e.relatedTarget as Node | null;
+      if (nextTarget && e.currentTarget.contains(nextTarget)) return;
+
+      setDropPosition(null);
     }, []);
 
     const handleDrop = useCallback(() => {
-      setIsOver(false);
+      setDropPosition(null);
     }, []);
+
+    useEffect(() => {
+      if (!isDragActive) setDropPosition(null);
+    }, [isDragActive]);
 
     const handleItemClick = useFileItemClick({
       id: item.id,
       isFolder: item.isFolder,
       isPage,
       libraryId,
-      slug: item.slug,
     });
 
     const handleFolderClick = useCallback(
-      (folderId: string, folderSlug?: string | null) => {
-        const navKey = folderSlug || folderId;
-        navigate(`/resource/library/${libraryId}/${navKey}`);
+      (folderId: string) => {
+        if (libraryId) navigate(libraryFolderPath(libraryId, folderId));
 
         setMode('explorer');
       },
-      [libraryId, navigate],
+      [libraryId, navigate, setMode],
     );
 
     if (item.isFolder) {
       const isActive = isHierarchyNodeActive(item, selectedKey);
 
-      const handleToggle = () => {
-        onToggle(item.id);
+      const handleRowClick = (e: React.MouseEvent<HTMLDivElement>) => {
+        const action = resolveFolderRowClick(e, { flat, isActive });
+        if (action === 'toggle') onToggle(item.id);
+        else if (action === 'navigate') handleFolderClick(item.id);
       };
 
       return (
         <Flexbox gap={2}>
           <Block
             clickable
-            draggable
             horizontal
             align={'center'}
+            data-drop-item={flat ? undefined : 'true'}
             data-drop-target-id={item.id}
             data-is-folder={String(item.isFolder)}
-            gap={8}
-            height={36}
-            paddingInline={4}
+            data-parent-key={flat ? undefined : parentKey}
+            draggable={!flat}
+            gap={metrics.gap}
+            height={metrics.rowHeight}
+            paddingInline={metrics.paddingInline}
             variant={isActive ? 'filled' : 'borderless'}
             className={cx(
               styles.treeItem,
-              isOver && styles.fileItemDragOver,
+              dropPosition === 'inside' && styles.fileItemDragOver,
+              dropPosition === 'before' && styles.dropBefore,
+              dropPosition === 'after' && styles.dropAfter,
               isDragging && styles.dragging,
             )}
             style={{
-              paddingInlineStart: level * 12 + 4,
+              ...(metrics.radius === undefined ? undefined : { borderRadius: metrics.radius }),
+              paddingInlineStart: level * 12 + metrics.paddingInline,
             }}
-            onClick={() => handleFolderClick(item.id, item.slug)}
+            onClick={handleRowClick}
             onDragEnd={handleDragEnd}
-            onDragLeave={handleDragLeave}
-            onDragOver={handleDragOver}
+            onDragLeave={flat ? undefined : handleDragLeave}
+            onDragOver={flat ? undefined : handleDragOver}
             onDragStart={handleDragStart}
-            onDrop={handleDrop}
+            onDrop={flat ? undefined : handleDrop}
             onContextMenu={(e) => {
               e.preventDefault();
               showContextMenu(menuItems());
             }}
           >
-            {isLoading ? (
-              <ActionIcon spin icon={LoadingOutlined as any} size={'small'} style={{ width: 20 }} />
+            {flat ? (
+              <div style={{ width: 20 }} />
             ) : (
-              <m.div
-                animate={{ rotate: isExpanded ? 0 : -90 }}
-                initial={false}
-                transition={{ duration: 0.2, ease: 'easeInOut' }}
-              >
-                <ActionIcon
-                  icon={CaretDownFilled as any}
-                  size={'small'}
-                  style={{ width: 20 }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleToggle();
-                  }}
-                />
-              </m.div>
+              <HierarchyNodeToggle
+                isExpanded={isExpanded}
+                isLoading={isLoading}
+                onToggle={() => onToggle(item.id)}
+              />
             )}
             <Flexbox
               horizontal
               align={'center'}
               flex={1}
-              gap={8}
-              style={{ minHeight: 28, minWidth: 0, overflow: 'hidden' }}
+              gap={metrics.gap}
+              style={{ minHeight: metrics.iconBox, minWidth: 0, overflow: 'hidden' }}
             >
-              <Icon icon={isExpanded ? FolderOpenIcon : FolderIcon} size={18} />
+              <Icon icon={isExpanded ? FolderOpenIcon : FolderIcon} size={metrics.iconSize} />
               {isRenaming ? (
                 <Input
                   ref={inputRef}
@@ -289,6 +392,7 @@ export const HierarchyNode = memo<HierarchyNodeProps>(
                 <span
                   style={{
                     flex: 1,
+                    fontSize: metrics.fontSize,
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
@@ -298,58 +402,92 @@ export const HierarchyNode = memo<HierarchyNodeProps>(
                 </span>
               )}
             </Flexbox>
+            <Flexbox horizontal align={'center'}>
+              {!flat && <FolderAddButton folderId={item.id} />}
+              <HierarchyNodeMenuButton menuItems={menuItems} />
+            </Flexbox>
           </Block>
         </Flexbox>
       );
     }
 
-    // Render as file
+    // Render as file. A document that holds other documents gets the folder's
+    // caret; the row itself still opens the document.
     const isActive = isHierarchyNodeActive(item, selectedKey);
+    const handleFileRowClick = (e: React.MouseEvent<HTMLDivElement>) => {
+      if (isRowOwnClick(e)) handleItemClick();
+    };
+
     return (
       <Flexbox gap={2}>
         <Block
           clickable
-          draggable
           horizontal
           align={'center'}
-          className={cx(styles.treeItem, isDragging && styles.dragging)}
+          data-drop-item={flat ? undefined : 'true'}
           data-drop-target-id={item.id}
           data-is-folder={false}
-          gap={8}
-          height={36}
-          paddingInline={4}
+          data-parent-key={flat ? undefined : parentKey}
+          draggable={!flat}
+          gap={metrics.gap}
+          height={metrics.rowHeight}
+          paddingInline={metrics.paddingInline}
           variant={isActive ? 'filled' : 'borderless'}
+          className={cx(
+            styles.treeItem,
+            isDragging && styles.dragging,
+            dropPosition === 'inside' && styles.fileItemDragOver,
+            dropPosition === 'before' && styles.dropBefore,
+            dropPosition === 'after' && styles.dropAfter,
+          )}
           style={{
-            paddingInlineStart: level * 12 + 4,
+            ...(metrics.radius === undefined ? undefined : { borderRadius: metrics.radius }),
+            paddingInlineStart: level * 12 + metrics.paddingInline,
           }}
-          onClick={handleItemClick}
+          onClick={handleFileRowClick}
           onDragEnd={handleDragEnd}
+          onDragLeave={flat ? undefined : handleDragLeave}
+          onDragOver={flat ? undefined : handleDragOver}
           onDragStart={handleDragStart}
+          onDrop={flat ? undefined : handleDrop}
           onContextMenu={(e) => {
             e.preventDefault();
             showContextMenu(menuItems());
           }}
         >
-          <div style={{ width: 20 }} />
+          {!flat && isExpandable(item) ? (
+            <HierarchyNodeToggle
+              isExpanded={isExpanded}
+              isLoading={isLoading}
+              onToggle={() => onToggle(item.id)}
+            />
+          ) : (
+            <div style={{ width: 20 }} />
+          )}
           <Flexbox
             horizontal
             align={'center'}
             flex={1}
-            gap={8}
-            style={{ minHeight: 28, minWidth: 0, overflow: 'hidden' }}
+            gap={metrics.gap}
+            style={{ minHeight: metrics.iconBox, minWidth: 0, overflow: 'hidden' }}
           >
-            {isPage ? (
+            {isPrivate ? (
+              <Tooltip title={t('resources.visibility.privateTooltip', { ns: 'chat' })}>
+                <Icon icon={LockIcon} size={metrics.iconSize} />
+              </Tooltip>
+            ) : isPage ? (
               emoji ? (
-                <span style={{ fontSize: 18 }}>{emoji}</span>
+                <span style={{ fontSize: metrics.iconSize }}>{emoji}</span>
               ) : (
-                <Icon icon={FileText} size={18} />
+                <Icon icon={FileText} size={metrics.iconSize} />
               )
             ) : (
-              <FileIcon fileName={item.name} fileType={item.fileType} size={18} />
+              <FileIcon fileName={item.name} fileType={item.fileType} size={metrics.iconSize} />
             )}
             <span
               style={{
                 flex: 1,
+                fontSize: metrics.fontSize,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -358,6 +496,7 @@ export const HierarchyNode = memo<HierarchyNodeProps>(
               {item.name}
             </span>
           </Flexbox>
+          <HierarchyNodeMenuButton menuItems={menuItems} />
         </Block>
       </Flexbox>
     );

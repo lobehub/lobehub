@@ -1,47 +1,43 @@
 'use client';
 
-import { Center, Flexbox, Highlighter, Icon, Markdown } from '@lobehub/ui';
-import { Tabs } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Center, Flexbox, Highlighter, Icon, Markdown, Spin, Tabs } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { CodeIcon, EyeIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
+import AsyncError from '@/components/AsyncError';
 
 import { useTextFileLoader } from '../../hooks/useTextFileLoader';
+import NotSupport from '../../NotSupport';
 
-const styles = createStaticStyles(({ css }) => ({
-  // Same floating-controls treatment as the LocalFile portal's text preview, so
-  // the render/raw toggle reads identically across both file-preview surfaces.
-  controls: css`
-    position: absolute;
-    z-index: 2;
-    inset-block-start: 8px;
-    inset-inline-end: 12px;
-
-    padding: 4px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    opacity: 0.55;
-    background: ${cssVar.colorBgElevated};
-    backdrop-filter: blur(8px);
-    box-shadow: ${cssVar.boxShadowTertiary};
-
-    transition: opacity 150ms ease;
-
-    &:hover {
-      opacity: 1;
-    }
-  `,
-  page: css`
-    position: relative;
-    overflow: hidden auto;
-    width: 100%;
-    height: 100%;
-  `,
-}));
+const styles = stylex.create({
+  controls: {
+    position: 'absolute',
+    zIndex: 2,
+    insetBlockStart: '8px',
+    insetInlineEnd: '12px',
+    padding: '4px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    opacity: { 'default': 0.55, ':hover': 1 },
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
+    backdropFilter: 'blur(8px)',
+    boxShadow: cssVar.boxShadowTertiary,
+    transition: 'opacity 150ms ease',
+  },
+  page: {
+    position: 'relative',
+    overflowX: 'hidden',
+    overflowY: 'auto',
+    width: '100%',
+    height: '100%',
+  },
+});
 
 type PreviewMode = 'render' | 'raw';
 
@@ -57,19 +53,32 @@ interface MarkdownViewerProps {
  */
 const MarkdownViewer = memo<MarkdownViewerProps>(({ url }) => {
   const { t } = useTranslation('file');
-  const { fileData, loading } = useTextFileLoader(url);
+  const { error, fileData, loading, tooLarge } = useTextFileLoader(url);
   const [mode, setMode] = useState<PreviewMode>('render');
+
+  if (!loading && fileData === null)
+    return (
+      <Flexbox>
+        {error && <AsyncError error={error} variant={'block'} />}
+        <NotSupport tooLarge={tooLarge} url={url} />
+      </Flexbox>
+    );
 
   if (loading || fileData === null)
     return (
       <Center height={'100%'} width={'100%'}>
-        <NeuralNetworkLoading size={36} />
+        <Spin size="large" />
       </Center>
     );
 
   return (
-    <Flexbox className={styles.page}>
-      <Flexbox horizontal align={'center'} className={styles.controls} gap={4}>
+    <Flexbox className={stylex.props(styles.page).className}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.controls).className}
+        gap={4}
+      >
         <Tabs
           activeKey={mode}
           size={'small'}
@@ -81,9 +90,21 @@ const MarkdownViewer = memo<MarkdownViewerProps>(({ url }) => {
         />
       </Flexbox>
       {mode === 'render' ? (
-        <Markdown style={{ paddingBlock: 16, paddingInline: 24 }}>{fileData}</Markdown>
+        // `flex: none` keeps the article at its full height; as a shrinkable
+        // flex item it was squeezed to the page and its `overflow: hidden` cut
+        // the rest off, so the page had nothing to scroll.
+        <Markdown style={{ flex: 'none', paddingBlock: 16, paddingInline: 24 }}>
+          {fileData}
+        </Markdown>
       ) : (
-        <Highlighter language={'markdown'} showLanguage={false} variant={'borderless'}>
+        // The source scrolls inside the highlighter, so its horizontal scrollbar
+        // stays in view; the inset matches `Renderer/Code`.
+        <Highlighter
+          language={'markdown'}
+          showLanguage={false}
+          style={{ paddingBlock: 16, paddingInline: '24px 4px' }}
+          variant={'borderless'}
+        >
           {fileData}
         </Highlighter>
       )}

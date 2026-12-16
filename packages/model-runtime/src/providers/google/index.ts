@@ -9,8 +9,15 @@ import debug from 'debug';
 
 import type { LobeRuntimeAI } from '../../core/BaseAI';
 import { buildGoogleMessages, buildGoogleTools } from '../../core/contextBuilders/google';
+import {
+  finalizeProviderResponse,
+  initializeProviderDiagnostics,
+  observeProviderAsyncIterable,
+  recordProviderError,
+} from '../../core/providerDiagnostics';
 import { GoogleGenerativeAIStream } from '../../core/streams';
 import { LOBE_ERROR_KEY } from '../../core/streams/google';
+import { convertGoogleAIUsage } from '../../core/usageConverters/google-ai';
 import type {
   ASROptions,
   ASRPayload,
@@ -24,22 +31,31 @@ import type {
 } from '../../types';
 import { AgentRuntimeErrorType } from '../../types/error';
 import type { CreateImagePayload, CreateImageResponse } from '../../types/image';
-import type { CreateVideoPayload, CreateVideoResponse } from '../../types/video';
+import type { ProviderResponseDiagnostics } from '../../types/providerDiagnostics';
+import type { TextToSpeechOptions, TextToSpeechPayload } from '../../types/tts';
+import type {
+  CreateVideoPayload,
+  CreateVideoResult,
+  VideoGenerationCapabilities,
+} from '../../types/video';
 import { AgentRuntimeError } from '../../utils/createError';
 import { debugStream } from '../../utils/debugStream';
 import { getModelPricing } from '../../utils/getModelPricing';
 import { parseGoogleErrorMessage } from '../../utils/googleErrorParser';
 import type { ModelIdMappingOptions } from '../../utils/modelIdMapping';
-import { withMappedModelId } from '../../utils/modelIdMapping';
+import { resolveMappedModelId, withMappedModelId } from '../../utils/modelIdMapping';
 import { StreamingResponse } from '../../utils/response';
 import {
   createSignatureChannelId,
   createSignatureScope,
   getRuntimeSignatureScopeSource,
 } from '../../utils/signatureScope';
+import { systemPromptText } from '../../utils/systemPromptText';
 import { createGoogleImage } from './createImage';
-import { createGoogleVideo, pollGoogleVideoOperation } from './createVideo';
+import { createGeminiSpeech } from './createSpeech';
+import { createGoogleVideo, isGeminiOmniVideoModel, pollGoogleVideoOperation } from './createVideo';
 import { createGoogleGenerateObject, createGoogleGenerateObjectWithTools } from './generateObject';
+import { handleGoogleVideoWebhook } from './handleCreateVideoWebhook';
 import {
   isGemini3OrAbove,
   isGoogleImageResponseModel,
@@ -47,10 +63,12 @@ import {
   shouldDisableGoogleSystemInstruction,
   shouldDisableGoogleThinkingConfig,
   shouldOmitDeprecatedGoogleGenerationParams,
+  shouldOmitGoogleSamplingParams,
   shouldUseGoogleImageSearchTypes,
   supportsGoogleSearchOnImageResponseModel,
 } from './modelId';
-import { resolveGoogleThinkingConfig } from './thinkingResolver';
+import { recordGoogleGenerateContentResponse } from './providerDiagnostics';
+import { resolveGoogleThinkingConfig, resolveGoogleThinkingLevel } from './thinkingResolver';
 import { createGoogleTranscription } from './transcribe';
 
 const log = debug('model-runtime:google');
@@ -83,10 +101,38 @@ enum HarmCategory {
 }
 
 enum HarmBlockThreshold {
+  BLOCK_LOW_AND_ABOVE = 'BLOCK_LOW_AND_ABOVE',
+  BLOCK_MEDIUM_AND_ABOVE = 'BLOCK_MEDIUM_AND_ABOVE',
   BLOCK_NONE = 'BLOCK_NONE',
+  BLOCK_ONLY_HIGH = 'BLOCK_ONLY_HIGH',
 }
 
-function getThreshold(model: string): HarmBlockThreshold {
+export type GoogleSafetyBlockThreshold =
+  'BLOCK_LOW_AND_ABOVE' | 'BLOCK_MEDIUM_AND_ABOVE' | 'BLOCK_NONE' | 'BLOCK_ONLY_HIGH' | 'OFF';
+
+const VALID_GOOGLE_SAFETY_BLOCK_THRESHOLDS = new Set<string>([
+  'BLOCK_LOW_AND_ABOVE',
+  'BLOCK_MEDIUM_AND_ABOVE',
+  'BLOCK_NONE',
+  'BLOCK_ONLY_HIGH',
+  'OFF',
+]);
+
+function normalizeSafetyBlockThreshold(threshold?: string): GoogleSafetyBlockThreshold | undefined {
+  if (!threshold) return undefined;
+  const normalized = threshold.trim().toUpperCase();
+  return VALID_GOOGLE_SAFETY_BLOCK_THRESHOLDS.has(normalized)
+    ? (normalized as GoogleSafetyBlockThreshold)
+    : undefined;
+}
+
+function getThreshold(
+  model: string,
+  safetyBlockThreshold?: GoogleSafetyBlockThreshold,
+): HarmBlockThreshold {
+  if (safetyBlockThreshold) {
+    return safetyBlockThreshold as HarmBlockThreshold;
+  }
   if (isGoogleSafetyOffModel(model)) {
     return 'OFF' as HarmBlockThreshold; // https://discuss.ai.google.dev/t/59352
   }
@@ -102,6 +148,11 @@ interface LobeGoogleAIParams extends ModelIdMappingOptions {
   defaultHeaders?: Record<string, any>;
   id?: string;
   isVertexAi?: boolean;
+  /**
+   * Optional Google HarmBlockThreshold override applied to the standard safety categories.
+   * Unset keeps the OSS default (`BLOCK_NONE`, or `OFF` for legacy safety-off models).
+   */
+  safetyBlockThreshold?: string;
 }
 
 const isAbortError = (error: Error): boolean => {
@@ -122,6 +173,7 @@ export class LobeGoogleAI implements LobeRuntimeAI {
   apiKey?: string;
   provider: string;
   private readonly modelIdMappingOptions: ModelIdMappingOptions;
+  private readonly safetyBlockThreshold?: GoogleSafetyBlockThreshold;
 
   constructor({
     apiKey,
@@ -131,6 +183,7 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     id,
     defaultHeaders,
     modelIdMapping,
+    safetyBlockThreshold,
   }: LobeGoogleAIParams = {}) {
     if (!apiKey) throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidProviderAPIKey);
 
@@ -143,14 +196,21 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     this.baseURL = client ? undefined : baseURL || DEFAULT_BASE_URL;
     this.isVertexAi = isVertexAi || false;
     this.modelIdMappingOptions = { modelIdMapping };
+    this.safetyBlockThreshold = normalizeSafetyBlockThreshold(safetyBlockThreshold);
 
     this.provider = id || (isVertexAi ? 'vertexai' : 'google');
   }
 
   async chat(rawPayload: ChatStreamPayload, options?: ChatMethodOptions) {
+    let providerResponseDiagnostics: ProviderResponseDiagnostics | undefined;
+
     try {
       const payload = this.buildPayload(rawPayload);
-      const { model, thinkingBudget, thinkingLevel, imageAspectRatio, imageResolution } = payload;
+      const { model, thinkingBudget, imageAspectRatio, imageResolution } = payload;
+      const thinkingLevel = resolveGoogleThinkingLevel(
+        payload.thinkingLevel,
+        payload.reasoning_effort,
+      );
       const requestPayload = withMappedModelId(payload, this.modelIdMappingOptions);
       const requestModel = requestPayload.model;
       const thoughtSignatureScope = await this.getThoughtSignatureScope(requestModel);
@@ -209,25 +269,25 @@ export class LobeGoogleAI implements LobeRuntimeAI {
         safetySettings: [
           {
             category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-            threshold: getThreshold(model),
+            threshold: getThreshold(model, this.safetyBlockThreshold),
           },
           {
             category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-            threshold: getThreshold(model),
+            threshold: getThreshold(model, this.safetyBlockThreshold),
           },
           {
             category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-            threshold: getThreshold(model),
+            threshold: getThreshold(model, this.safetyBlockThreshold),
           },
           {
             category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-            threshold: getThreshold(model),
+            threshold: getThreshold(model, this.safetyBlockThreshold),
           },
         ],
         systemInstruction: shouldDisableGoogleSystemInstruction(model)
           ? undefined
           : (payload.system as string),
-        ...(shouldOmitDeprecatedGenerationParams
+        ...(shouldOmitDeprecatedGenerationParams || shouldOmitGoogleSamplingParams(requestModel)
           ? {}
           : {
               temperature: isImageResponseModel
@@ -253,6 +313,13 @@ export class LobeGoogleAI implements LobeRuntimeAI {
       const key = this.isVertexAi
         ? 'DEBUG_VERTEX_AI_CHAT_COMPLETION'
         : 'DEBUG_GOOGLE_CHAT_COMPLETION';
+      providerResponseDiagnostics = initializeProviderDiagnostics({
+        apiMode: this.isVertexAi ? 'vertex_generate_content' : 'google_generate_content',
+        diagnostics: options?.diagnostics,
+        endpoint: this.baseURL,
+        payload: finalPayload,
+        sentAt: Date.now(),
+      });
 
       if (process.env[key] === '1') {
         log('[requestPayload]');
@@ -260,11 +327,19 @@ export class LobeGoogleAI implements LobeRuntimeAI {
       }
 
       const geminiStreamResponse = await this.client.models.generateContentStream(finalPayload);
+      const observedGeminiStream = observeProviderAsyncIterable(
+        geminiStreamResponse,
+        providerResponseDiagnostics,
+        recordGoogleGenerateContentResponse,
+        controller.signal,
+      );
 
-      const googleStream = this.createEnhancedStream(geminiStreamResponse, controller.signal);
-      const [prod, useForDebug] = googleStream.tee();
+      const googleStream = this.createEnhancedStream(observedGeminiStream, controller.signal);
+      let prod = googleStream;
 
       if (process.env[key] === '1') {
+        const [productionStream, useForDebug] = googleStream.tee();
+        prod = productionStream;
         debugStream(useForDebug).catch();
       }
 
@@ -281,6 +356,8 @@ export class LobeGoogleAI implements LobeRuntimeAI {
       return StreamingResponse(stream, { headers: options?.headers });
     } catch (e) {
       const err = e as Error;
+      recordProviderError(providerResponseDiagnostics, err);
+      await finalizeProviderResponse(providerResponseDiagnostics, options?.signal);
 
       // Remove previous silent handling, throw error uniformly
       if (isAbortError(err)) {
@@ -316,12 +393,32 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     });
   }
 
-  async createVideo(payload: CreateVideoPayload): Promise<CreateVideoResponse> {
-    return createGoogleVideo(
-      this.client,
-      this.provider,
-      withMappedModelId(payload, this.modelIdMappingOptions),
-    );
+  async createVideo(payload: CreateVideoPayload): Promise<CreateVideoResult> {
+    const requestPayload = withMappedModelId(payload, this.modelIdMappingOptions);
+
+    if (this.isVertexAi && isGeminiOmniVideoModel(requestPayload.model)) {
+      throw AgentRuntimeError.createVideo({
+        error: {
+          message: 'Gemini Omni Flash is only supported by the Gemini Developer API',
+        },
+        errorType: AgentRuntimeErrorType.ProviderBizError,
+        provider: this.provider,
+      });
+    }
+
+    return createGoogleVideo(this.client, this.provider, requestPayload);
+  }
+
+  getVideoGenerationCapabilities(model: string): VideoGenerationCapabilities {
+    const requestModel = resolveMappedModelId(model, this.modelIdMappingOptions);
+
+    if (isGeminiOmniVideoModel(requestModel)) {
+      return { completionModes: ['polling', 'webhook'] };
+    }
+
+    return {
+      completionModes: ['polling'],
+    };
   }
 
   /**
@@ -330,11 +427,18 @@ export class LobeGoogleAI implements LobeRuntimeAI {
    */
   async transcribe(payload: ASRPayload, options?: ASROptions): Promise<ASRResponse> {
     try {
-      return await createGoogleTranscription(
+      const { text, usageMetadata } = await createGoogleTranscription(
         this.client,
         withMappedModelId(payload, this.modelIdMappingOptions),
         options,
       );
+
+      if (options?.onUsage && usageMetadata) {
+        const pricing = await getModelPricing(payload.model, this.provider, options.pricingContext);
+        await options.onUsage(convertGoogleAIUsage(usageMetadata, pricing));
+      }
+
+      return { text };
     } catch (e) {
       const err = e as Error;
 
@@ -354,8 +458,25 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     }
   }
 
+  /**
+   * Text-to-speech with Gemini TTS models (`responseModalities: AUDIO`). Gemini returns
+   * 16-bit PCM, which is encoded to the requested `mp3` / `wav` / `pcm` output.
+   * @see https://ai.google.dev/gemini-api/docs/speech-generation
+   */
+  textToSpeech(payload: TextToSpeechPayload, options?: TextToSpeechOptions) {
+    return createGeminiSpeech(this.client, payload, {
+      ...options,
+      ...this.modelIdMappingOptions,
+      provider: this.provider,
+    });
+  }
+
   async handlePollVideoStatus(inferenceId: string) {
     return pollGoogleVideoOperation(this.client, inferenceId, this.provider, this.apiKey!);
+  }
+
+  async handleCreateVideoWebhook(payload: Parameters<typeof handleGoogleVideoWebhook>[0]) {
+    return handleGoogleVideoWebhook(payload);
   }
 
   /**
@@ -377,7 +498,12 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     if (payload.tools && payload.tools.length > 0) {
       return createGoogleGenerateObjectWithTools(
         this.client,
-        { contents, model: requestPayload.model, tools: payload.tools },
+        {
+          contents,
+          model: requestPayload.model,
+          safetyBlockThreshold: this.safetyBlockThreshold,
+          tools: payload.tools,
+        },
         options,
         pricing,
       );
@@ -387,7 +513,12 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     if (payload.schema) {
       return createGoogleGenerateObject(
         this.client,
-        { contents, model: requestPayload.model, schema: payload.schema },
+        {
+          contents,
+          model: requestPayload.model,
+          safetyBlockThreshold: this.safetyBlockThreshold,
+          schema: payload.schema,
+        },
         options,
         pricing,
       );
@@ -564,13 +695,12 @@ export class LobeGoogleAI implements LobeRuntimeAI {
   }
 
   private buildPayload(payload: ChatStreamPayload) {
-    const system_message = payload.messages.find((m) => m.role === 'system');
     const user_messages = payload.messages.filter((m) => m.role !== 'system');
 
     return {
       ...payload,
       messages: user_messages,
-      system: system_message?.content,
+      system: systemPromptText(payload.messages),
     };
   }
 

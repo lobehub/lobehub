@@ -1,11 +1,16 @@
 import type { BuiltinInterventionProps } from '@lobechat/types';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { AskUserPrimaryAction } from './draft';
 import {
+  AUTO_SUBMIT_LEAD_MS,
   buildSubmitPayload,
+  DEFAULT_COUNTDOWN_MS,
   FREEFORM_PAYLOAD_KEY,
   isQuestionAnswered,
   readDraft,
+  resolvePrimaryAction,
+  SUBMIT_SETTLE_FALLBACK_MS,
   SUPPLEMENT_PAYLOAD_KEY,
 } from './draft';
 import { normalizeAskUserQuestions } from './normalize';
@@ -20,11 +25,30 @@ export interface UseAskUserFormParams {
    * `false`, no timer runs) — used by surfaces with no bridge timeout.
    */
   countdownMs?: number;
+  /**
+   * The producer's authoritative wall-clock deadline (unix ms) for this
+   * question. The producer owns the clock — it stops waiting at this instant
+   * no matter when the card mounted — so prefer it over `countdownMs`, which
+   * is mount-relative and therefore restarts a full countdown on every
+   * remount / refresh / tab switch.
+   */
+  deadlineAt?: number;
   /** Preserve the form but disable every action while a remote submit awaits producer ACK. */
   disabled?: boolean;
+  /**
+   * Never answer with option 1 when the countdown ends: the clock only closes the question.
+   * For a question the person may answer elsewhere (a Channel), where a default is not theirs.
+   */
+  noAnswerOnTimeout?: boolean;
   onInteractionAction?: BuiltinInterventionProps<AskUserQuestionArgs>['onInteractionAction'];
   /** Raw persisted draft blob read from the host's store (coerced internally). */
   persistedDraft: unknown;
+  /**
+   * Whether Submit waits for every question. Defaults to `true`; a host whose
+   * questions are all optional (task intent) passes `false` so answering one
+   * of three is still a submission.
+   */
+  requireAllAnswered?: boolean;
   /** Persist the full draft; host wires this to its own store. */
   writeDraft: (draft: AskUserDraft) => void;
 }
@@ -32,12 +56,20 @@ export interface UseAskUserFormParams {
 export interface AskUserFormApi {
   activeQuestion?: AskUserQuestionItem;
   activeTab: string;
+  answeredCount: number;
+  /** Whether this form can supply fallback answers when the countdown ends. */
+  autoSubmitOnTimeout: boolean;
+  /**
+   * The timeout fallback has fired for this card. Distinguishes "we answered
+   * on your behalf" from "the clock ran out and nothing was sent", which the
+   * footer must not conflate — one is an answer, the other is a dead card.
+   */
+  autoSubmitted: boolean;
   custom: Record<string, string>;
-  escapeActive: boolean;
-  escapeText: string;
   expired: boolean;
   handleCustomChange: (q: AskUserQuestionItem, value: string) => void;
-  handleEscapeTextChange: (value: string) => void;
+  handlePrimary: () => void;
+  handleRemoveNote: () => void;
   handleSkip: () => void;
   handleSubmit: () => void;
   handleSupplementTextChange: (value: string) => void;
@@ -54,14 +86,15 @@ export interface AskUserFormApi {
       submitOnComplete?: boolean;
     },
   ) => void;
-  isMulti: boolean;
+  hasDraft: boolean;
   isSubmitDisabled: boolean;
   picks: Record<string, string | string[]>;
+  primary: { action: AskUserPrimaryAction; enabled: boolean };
   questions: AskUserQuestionItem[];
   remainingMs: number;
-  setEscapeMode: (next: boolean) => void;
   setQuestionMode: (key: string) => void;
   setSupplementMode: (next: boolean) => void;
+  submissionFailed: boolean;
   submitting: boolean;
   supplementActive: boolean;
   supplementText: string;
@@ -78,9 +111,12 @@ export interface AskUserFormApi {
 export const useAskUserForm = ({
   args,
   countdownMs,
+  deadlineAt,
   disabled = false,
+  noAnswerOnTimeout = false,
   onInteractionAction,
   persistedDraft,
+  requireAllAnswered = true,
   writeDraft,
 }: UseAskUserFormParams): AskUserFormApi => {
   const questions = useMemo(() => normalizeAskUserQuestions(args), [args]);
@@ -91,25 +127,27 @@ export const useAskUserForm = ({
 
   const [picks, setPicks] = useState<Record<string, string | string[]>>(() => initial.picks);
   const [custom, setCustom] = useState<Record<string, string>>(() => initial.custom);
-  const [escapeText, setEscapeText] = useState<string>(() => initial.escapeText);
-  const [escapeActive, setEscapeActive] = useState<boolean>(() => initial.escapeActive);
   const [supplementText, setSupplementText] = useState<string>(() => initial.supplementText);
-  const [supplementActive, setSupplementActive] = useState<boolean>(
-    () => initial.supplementActive && !initial.escapeActive,
-  );
+  const [supplementActive, setSupplementActive] = useState<boolean>(() => initial.supplementActive);
   const [submitting, setSubmitting] = useState(false);
+  const [submissionFailed, setSubmissionFailed] = useState(false);
+  const inFlight = useRef(false);
+  const [autoSubmitted, setAutoSubmitted] = useState(false);
   const [activeTab, setActiveTab] = useState<string>(() => {
     // Resume on the first unanswered question rather than always at Q1.
     const idx = questions.findIndex((q) => !isQuestionAnswered(q, initial.picks, initial.custom));
     return String(idx >= 0 ? idx : 0);
   });
 
-  // Countdown is opt-in: only surfaces with a bridge timeout pass `countdownMs`.
-  const countdownEnabled = countdownMs != null;
+  // Countdown is opt-in: only surfaces with a bridge timeout pass a clock.
+  const countdownEnabled = countdownMs != null || deadlineAt != null;
 
-  // Mounted-time deadline; server has its own clock and will return isError if
-  // it expires first. Drift of a few seconds is fine.
-  const deadline = useMemo(() => Date.now() + (countdownMs ?? 0), [countdownMs]);
+  // The producer's deadline wins whenever it sent one: its bridge gives up at
+  // that wall-clock instant regardless of when this card mounted. Re-deriving
+  // the deadline from mount time would hand a remount / refresh / tab switch a
+  // fresh full countdown long after the producer stopped listening.
+  const [mountedAt] = useState(() => Date.now());
+  const deadline = deadlineAt ?? mountedAt + (countdownMs ?? 0);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!countdownEnabled) return;
@@ -117,9 +155,39 @@ export const useAskUserForm = ({
     return () => clearInterval(id);
   }, [countdownEnabled]);
   const expired = countdownEnabled ? now >= deadline : false;
+  // Bound the lead by the budget so a short countdown can't be swallowed whole
+  // by it — the fallback must still be a timeout, not an instant answer.
+  const leadMs = Math.min(
+    AUTO_SUBMIT_LEAD_MS,
+    Math.floor((countdownMs ?? DEFAULT_COUNTDOWN_MS) / 2),
+  );
+  // Submitting after the producer's own deadline is worse than not submitting:
+  // it has already settled the call and stopped polling, so no ACK can come
+  // back and the card parks on `resolving` with every button disabled. Fire
+  // inside the lead window instead, while the bridge still listens. Without a
+  // producer deadline the clock is only a mount-relative guess, so there is no
+  // authoritative instant to be late for and expiry still triggers it.
+  const autoSubmitDue =
+    countdownEnabled && now >= deadline - leadMs && !(deadlineAt != null && expired);
   const hasProviderOwnedOptionIds = questions.some((question) =>
     question.options.some((option) => !!option.id),
   );
+  const autoSubmitOnTimeout = countdownEnabled && !hasProviderOwnedOptionIds && !noAnswerOnTimeout;
+
+  // A resolved `onInteractionAction` means the answer was published, not that
+  // the producer consumed it — the card stays disabled until the host settles
+  // it, which normally happens well before this timer and takes the card off
+  // screen entirely. This is only the floor: a submit that never reached a
+  // transport at all would otherwise leave the form latched forever.
+  const ackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(ackTimer.current), []);
+  const awaitProducerAck = useCallback(() => {
+    clearTimeout(ackTimer.current);
+    ackTimer.current = setTimeout(() => {
+      inFlight.current = false;
+      setSubmitting(false);
+    }, SUBMIT_SETTLE_FALLBACK_MS);
+  }, []);
 
   /**
    * Submit `payload` exactly as given. Used by the Submit button (with the
@@ -128,16 +196,21 @@ export const useAskUserForm = ({
    */
   const submitWith = useCallback(
     async (payload: Record<string, string | string[]>) => {
-      if (!onInteractionAction || submitting || disabled) return;
+      if (!onInteractionAction || inFlight.current || disabled) return;
+      inFlight.current = true;
+      setSubmissionFailed(false);
       setSubmitting(true);
       try {
         await onInteractionAction({ payload, type: 'submit' });
+        awaitProducerAck();
       } catch (err) {
         console.error('[AskUserQuestion] submit failed:', err);
+        inFlight.current = false;
+        setSubmissionFailed(true);
         setSubmitting(false);
       }
     },
-    [disabled, onInteractionAction, submitting],
+    [awaitProducerAck, disabled, onInteractionAction, submitting],
   );
 
   const handleToggle = useCallback(
@@ -168,8 +241,8 @@ export const useAskUserForm = ({
       if (nextCustom !== custom) setCustom(nextCustom);
       writeDraft({
         custom: nextCustom,
-        escapeActive,
-        escapeText,
+        escapeActive: false,
+        escapeText: '',
         picks: nextPicks,
         supplementActive,
         supplementText,
@@ -204,18 +277,7 @@ export const useAskUserForm = ({
         }
       }
     },
-    [
-      picks,
-      custom,
-      disabled,
-      escapeActive,
-      escapeText,
-      questions,
-      submitWith,
-      supplementActive,
-      supplementText,
-      writeDraft,
-    ],
+    [picks, custom, disabled, questions, submitWith, supplementActive, supplementText, writeDraft],
   );
 
   const handleCustomChange = useCallback(
@@ -235,31 +297,14 @@ export const useAskUserForm = ({
       if (nextPicks !== picks) setPicks(nextPicks);
       writeDraft({
         custom: nextCustom,
-        escapeActive,
-        escapeText,
+        escapeActive: false,
+        escapeText: '',
         picks: nextPicks,
         supplementActive,
         supplementText,
       });
     },
-    [picks, custom, escapeActive, escapeText, supplementActive, supplementText, writeDraft],
-  );
-
-  const handleEscapeTextChange = useCallback(
-    (value: string) => {
-      setEscapeText(value);
-      // Persist freeform text alongside the (hidden) picks so a refresh resumes
-      // here; the picks survive a toggle back to the form.
-      writeDraft({
-        custom,
-        escapeActive: true,
-        escapeText: value,
-        picks,
-        supplementActive: false,
-        supplementText,
-      });
-    },
-    [custom, picks, supplementText, writeDraft],
+    [picks, custom, supplementActive, supplementText, writeDraft],
   );
 
   const handleSupplementTextChange = useCallback(
@@ -268,132 +313,97 @@ export const useAskUserForm = ({
       writeDraft({
         custom,
         escapeActive: false,
-        escapeText,
+        escapeText: '',
         picks,
         supplementActive: true,
         supplementText: value,
       });
     },
-    [custom, escapeText, picks, writeDraft],
-  );
-
-  const setEscapeMode = useCallback(
-    (next: boolean) => {
-      setEscapeActive(next);
-      if (next) setSupplementActive(false);
-      writeDraft({
-        custom,
-        escapeActive: next,
-        escapeText,
-        picks,
-        supplementActive: next ? false : supplementActive,
-        supplementText,
-      });
-    },
-    [custom, escapeText, picks, supplementActive, supplementText, writeDraft],
+    [custom, picks, writeDraft],
   );
 
   const setSupplementMode = useCallback(
     (next: boolean) => {
       setSupplementActive(next);
-      if (next) setEscapeActive(false);
       writeDraft({
         custom,
-        escapeActive: next ? false : escapeActive,
-        escapeText,
+        escapeActive: false,
+        escapeText: '',
         picks,
         supplementActive: next,
         supplementText,
       });
     },
-    [custom, escapeActive, escapeText, picks, supplementText, writeDraft],
+    [custom, picks, supplementText, writeDraft],
   );
 
-  // Returning to a question clears both whole-form modes and persists one
-  // coherent snapshot. Calling the two mode setters back-to-back would let the
-  // second stale closure restore the mode the first setter just cleared.
-  const setQuestionMode = useCallback(
-    (key: string) => {
-      setActiveTab(key);
-      setEscapeActive(false);
-      setSupplementActive(false);
-      writeDraft({
-        custom,
-        escapeActive: false,
-        escapeText,
-        picks,
-        supplementActive: false,
-        supplementText,
-      });
-    },
-    [custom, escapeText, picks, supplementText, writeDraft],
+  const handleRemoveNote = useCallback(() => {
+    setSupplementActive(false);
+    setSupplementText('');
+    writeDraft({
+      custom,
+      escapeActive: false,
+      escapeText: '',
+      picks,
+      supplementActive: false,
+      supplementText: '',
+    });
+  }, [custom, picks, writeDraft]);
+
+  const setQuestionMode = useCallback((key: string) => setActiveTab(key), []);
+
+  const answeredCount = useMemo(
+    () => questions.filter((q) => isQuestionAnswered(q, picks, custom)).length,
+    [custom, picks, questions],
   );
+  const noteOnly = answeredCount === 0 && !!supplementText.trim();
 
-  // Whole-form freeform only makes sense with more than one question — with a
-  // single question the per-question custom box already IS the full custom
-  // answer, so escape is redundant there and never offered.
-  const escapeAvailable = questions.length > 1;
-  const supplementAvailable = questions.length > 0;
-  const inEscape = escapeActive && escapeAvailable;
-  const inSupplement = supplementActive && supplementAvailable;
-
+  // With nothing picked, the note is the whole answer and goes out verbatim
+  // under `__freeform__`; next to picks it rides along as additional context.
   const handleSubmit = useCallback(() => {
-    if (escapeActive && escapeAvailable) {
-      // Escape mode is mutually exclusive with picks — send the text alone
-      // under `__freeform__`. Bridge formatter forwards it verbatim.
-      void submitWith({ [FREEFORM_PAYLOAD_KEY]: escapeText.trim() });
-    } else {
-      const payload = buildSubmitPayload(questions, picks, custom);
-      // Additional notes are a saved form value, not a tab-local value. Once
-      // entered, keep them on an explicit submit even after the user returns
-      // to a question to review or change an answer. Replace-all remains the
-      // only mutually exclusive submission mode.
-      if (supplementText.trim()) payload[SUPPLEMENT_PAYLOAD_KEY] = supplementText.trim();
-      void submitWith(payload);
+    if (noteOnly) {
+      void submitWith({ [FREEFORM_PAYLOAD_KEY]: supplementText.trim() });
+      return;
     }
-  }, [
-    custom,
-    escapeActive,
-    escapeAvailable,
-    escapeText,
-    inSupplement,
-    picks,
-    questions,
-    submitWith,
-    supplementText,
-  ]);
+    const payload = buildSubmitPayload(questions, picks, custom);
+    if (supplementText.trim()) payload[SUPPLEMENT_PAYLOAD_KEY] = supplementText.trim();
+    void submitWith(payload);
+  }, [custom, noteOnly, picks, questions, submitWith, supplementText]);
 
   const handleSkip = useCallback(async () => {
-    if (!onInteractionAction || submitting || disabled) return;
+    if (!onInteractionAction || inFlight.current || disabled) return;
+    inFlight.current = true;
+    setSubmissionFailed(false);
     setSubmitting(true);
     try {
       await onInteractionAction({ type: 'skip' });
+      awaitProducerAck();
     } catch (err) {
       console.error('[AskUserQuestion] skip failed:', err);
+      inFlight.current = false;
+      setSubmissionFailed(true);
       setSubmitting(false);
     }
-  }, [disabled, onInteractionAction, submitting]);
+  }, [awaitProducerAck, disabled, onInteractionAction, submitting]);
 
-  const allAnswered = useMemo(
-    () => questions.every((q) => isQuestionAnswered(q, picks, custom)),
-    [picks, custom, questions],
-  );
-
-  // Timeout fallback for legacy question forms: when the countdown hits zero
-  // and the user hasn't submitted, fill option 1 of each unanswered question and submit. Beats
-  // letting the bridge time out into a `cancelled` isError — the model gets a
-  // structured answer it can act on. Single-shot via the `submitting` guard.
+  // Timeout fallback for legacy question forms: shortly BEFORE the deadline,
+  // if the user hasn't submitted, fill option 1 of each unanswered question and
+  // submit. Beats letting the bridge time out into a `cancelled` isError — the
+  // model gets a structured answer it can act on. Single-shot via
+  // `autoSubmitted`, and never fired once `expired`, because an answer the
+  // producer can no longer receive only strands the card.
   //
-  // Escape-mode special case: if the user is in escape mode with non-empty text
-  // when the clock hits zero, submit that text as-is rather than discarding it.
+  // A note written with nothing picked is the user's own answer: submit it
+  // as-is rather than backfilling options they never chose.
   useEffect(() => {
-    if (!expired || submitting || disabled || questions.length === 0) return;
+    if (!autoSubmitDue || autoSubmitted || submitting || disabled || questions.length === 0) return;
     // A stable id means this is a provider-owned choice (permission/plan or a
     // newer exact-id question). Never infer consent by selecting option one:
     // let the producer timeout/cancel fail closed.
-    if (hasProviderOwnedOptionIds) return;
-    if (escapeActive && escapeAvailable && escapeText.trim().length > 0) {
-      void submitWith({ [FREEFORM_PAYLOAD_KEY]: escapeText.trim() });
+    if (!autoSubmitOnTimeout) return;
+    setAutoSubmitted(true);
+    if (noteOnly) {
+      void submitWith({ [FREEFORM_PAYLOAD_KEY]: supplementText.trim() });
       return;
     }
     // Start from whatever the user picked / typed, then backfill option 1 for
@@ -412,53 +422,75 @@ export const useAskUserForm = ({
     }
     void submitWith(fallback);
   }, [
-    expired,
+    autoSubmitDue,
+    autoSubmitted,
     submitting,
     disabled,
     questions,
-    escapeActive,
-    escapeAvailable,
-    escapeText,
+    noteOnly,
     picks,
     custom,
     supplementText,
     submitWith,
-    hasProviderOwnedOptionIds,
+    autoSubmitOnTimeout,
   ]);
 
   const activeQuestion = questions[Number(activeTab)] ?? questions[0];
+  const primary = useMemo(
+    () =>
+      resolvePrimaryAction({
+        activeIndex: Math.max(0, questions.indexOf(activeQuestion as AskUserQuestionItem)),
+        custom,
+        noteText: supplementText,
+        picks,
+        questions,
+        requireAllAnswered,
+      }),
+    [activeQuestion, custom, picks, questions, requireAllAnswered, supplementText],
+  );
   const isSubmitDisabled =
-    disabled ||
-    questions.length === 0 ||
-    (inEscape
-      ? !escapeText.trim() || submitting || expired
-      : inSupplement
-        ? !allAnswered || !supplementText.trim() || submitting || expired
-        : !allAnswered || expired || submitting);
+    disabled || questions.length === 0 || !primary.enabled || submitting || expired;
+
+  const handlePrimary = useCallback(() => {
+    if (isSubmitDisabled) return;
+    if (primary.action.kind === 'next') {
+      setActiveTab(String(primary.action.index));
+      return;
+    }
+    handleSubmit();
+  }, [handleSubmit, isSubmitDisabled, primary]);
+
+  const hasDraft =
+    answeredCount > 0 ||
+    Object.values(custom).some((text) => !!text.trim()) ||
+    !!supplementText.trim();
 
   return {
     activeQuestion,
     activeTab,
+    answeredCount,
+    autoSubmitOnTimeout,
+    autoSubmitted,
     custom,
-    escapeActive: inEscape,
-    escapeText,
     expired,
     handleCustomChange,
-    handleEscapeTextChange,
+    handlePrimary,
+    handleRemoveNote,
     handleSkip,
     handleSubmit,
     handleSupplementTextChange,
     handleToggle,
-    isMulti: escapeAvailable,
+    hasDraft,
     isSubmitDisabled,
     picks,
+    primary,
     questions,
     remainingMs: deadline - now,
-    setEscapeMode,
     setQuestionMode,
     setSupplementMode,
     submitting: submitting || disabled,
-    supplementActive: inSupplement,
+    submissionFailed,
+    supplementActive,
     supplementText,
   };
 };

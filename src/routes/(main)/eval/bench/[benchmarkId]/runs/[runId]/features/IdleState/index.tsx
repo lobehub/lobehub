@@ -1,12 +1,11 @@
 'use client';
 
-import { Icon } from '@lobehub/ui';
-import { Button, confirmModal, toast } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { Button, confirmModal, createStaticStyles, cssVar, cx, Icon, toast } from '@lobehub/ui';
 import { Brain, ChartBar, MessageSquare, Play } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useEvalStore } from '@/store/eval';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -134,24 +133,24 @@ const IdleState = memo<IdleStateProps>(({ run }) => {
         <div className={cx(styles.orbit, styles.orbit2)} />
         <div className={cx(styles.orbit, styles.orbit3)} />
         <div className={cx(styles.icon, styles.icon1)}>
-          <Icon icon={Brain} size={16} />
+          <Icon icon={Brain} size={ICON_SIZE.md} />
         </div>
         <div className={cx(styles.icon, styles.icon2)}>
-          <Icon icon={MessageSquare} size={16} />
+          <Icon icon={MessageSquare} size={ICON_SIZE.md} />
         </div>
         <div className={cx(styles.icon, styles.icon3)}>
-          <Icon icon={ChartBar} size={16} />
+          <Icon icon={ChartBar} size={ICON_SIZE.md} />
         </div>
         <div className={styles.center}>
-          <Icon icon={Play} size={18} />
+          <Icon icon={Play} size={ICON_SIZE.lg} />
         </div>
       </div>
       <div className={styles.hint}>{t('run.idle.hint')}</div>
       <Button
-        icon={<Play size={14} />}
+        icon={<Play size="1em" />}
         loading={starting}
         style={{ marginTop: 12 }}
-        type="primary"
+        variant="primary"
         onClick={handleStart}
       >
         {t('run.actions.start')}

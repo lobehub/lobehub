@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
+import { SILENT_TRPC_ERROR_LOG_KEY } from '@/libs/trpc/utils/errorLogger';
 import { canManageResourcePermission, getResourceMeta } from '@/server/services/resourcePermission';
 
 import { resourcePermissionRouter } from '../resourcePermission';
@@ -44,7 +45,9 @@ describe('resourcePermissionRouter.setGeneralAccess', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     permissionModelMock = { setAccessLevel: vi.fn().mockResolvedValue(undefined) };
-    vi.mocked(ResourcePermissionModel).mockImplementation(() => permissionModelMock);
+    vi.mocked(ResourcePermissionModel).mockImplementation(function () {
+      return permissionModelMock;
+    });
   });
 
   const caller = () =>
@@ -127,6 +130,110 @@ describe('resourcePermissionRouter.setGeneralAccess', () => {
 
     expect(result.visibility).toBe('public');
   });
+
+  it('keeps logging NOT_FOUND on the write path', async () => {
+    getResourceMetaMock.mockResolvedValue({
+      userId: 'user_creator',
+      visibility: 'public',
+      workspaceId: 'ws_2',
+    } as any);
+
+    const error = await caller()
+      .setGeneralAccess({ accessLevel: 'use', resourceId: 'agent-1', resourceType: 'agent' })
+      .catch((e: unknown) => e);
+
+    expect(error).toMatchObject({ code: 'NOT_FOUND' });
+    expect(
+      (error as { cause?: Record<string, unknown> }).cause?.[SILENT_TRPC_ERROR_LOG_KEY],
+    ).toBeUndefined();
+  });
+});
+
+describe('resourcePermissionRouter.getGeneralAccess', () => {
+  let permissionModelMock: any;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    permissionModelMock = { getAccessLevel: vi.fn().mockResolvedValue(null) };
+    vi.mocked(ResourcePermissionModel).mockImplementation(function () {
+      return permissionModelMock;
+    });
+  });
+
+  const caller = () =>
+    resourcePermissionRouter.createCaller({
+      serverDB: {},
+      userId: 'user_member',
+      workspaceId: 'ws_1',
+    } as any);
+
+  // Regression: a member opening someone else's workspace page got
+  // `view` from the resource default, and the editor renders `view` as
+  // read-only — so a shared page could be read but never edited, even though
+  // `documentRouter.updateDocument` would have accepted the write.
+  it('reports edit access on another member public document without a row', async () => {
+    getResourceMetaMock.mockResolvedValue({
+      userId: 'user_creator',
+      visibility: 'public',
+      workspaceId: 'ws_1',
+    } as any);
+    canManageMock.mockResolvedValue(false);
+
+    const result = await caller().getGeneralAccess({
+      resourceId: 'doc-1',
+      resourceType: 'document',
+    });
+
+    expect(result).toMatchObject({
+      accessLevel: 'edit',
+      canManage: false,
+      creatorId: 'user_creator',
+      visibility: 'public',
+    });
+  });
+
+  it('still reports an explicitly lowered document as view', async () => {
+    getResourceMetaMock.mockResolvedValue({
+      userId: 'user_creator',
+      visibility: 'public',
+      workspaceId: 'ws_1',
+    } as any);
+    canManageMock.mockResolvedValue(false);
+    permissionModelMock.getAccessLevel.mockResolvedValue('view');
+
+    const result = await caller().getGeneralAccess({
+      resourceId: 'doc-1',
+      resourceType: 'document',
+    });
+
+    expect(result.accessLevel).toBe('view');
+  });
+
+  // Clients ask about Agents outside the active workspace (cross-workspace
+  // channels); the expected NOT_FOUND must not flood the tRPC error log.
+  it.each([
+    [
+      'a resource from another workspace',
+      { userId: 'user_creator', visibility: 'public', workspaceId: 'ws_2' },
+    ],
+    ['a missing resource', undefined],
+    [
+      'a foreign private resource',
+      { userId: 'user_creator', visibility: 'private', workspaceId: 'ws_1' },
+    ],
+  ])('answers NOT_FOUND without error logging for %s', async (_label, meta) => {
+    getResourceMetaMock.mockResolvedValue(meta as any);
+
+    const error = await caller()
+      .getGeneralAccess({ resourceId: 'agent-1', resourceType: 'agent' })
+      .catch((e: unknown) => e);
+
+    expect(error).toMatchObject({ code: 'NOT_FOUND', message: 'Resource not found' });
+    expect((error as { cause?: Record<string, unknown> }).cause?.[SILENT_TRPC_ERROR_LOG_KEY]).toBe(
+      true,
+    );
+    expect(permissionModelMock.getAccessLevel).not.toHaveBeenCalled();
+  });
 });
 
 /**
@@ -175,7 +282,9 @@ describe('resourcePermissionRouter collaborators', () => {
       removeCollaborators: vi.fn().mockResolvedValue(undefined),
       upsertCollaborators: vi.fn().mockResolvedValue(undefined),
     };
-    vi.mocked(ResourcePermissionModel).mockImplementation(() => collaboratorModelMock);
+    vi.mocked(ResourcePermissionModel).mockImplementation(function () {
+      return collaboratorModelMock;
+    });
     getResourceMetaMock.mockResolvedValue({
       userId: 'user_creator',
       visibility: 'public',

@@ -226,7 +226,7 @@ executionTarget: 'local'` in `agencyConfig`) + one message per case asking CC to
   hand-written id like `tsk_foo`, then calling a task procedure — it 404s
   ("Task not found") even though the row exists and the caller is a member.
 - **Doesn't work**: any id not starting with `task_`. `TaskModel.resolve()`
-  (`packages/database/src/models/task.ts:220-223`) only treats the input as a row
+  (`packages/database/src/models/task/index.ts:116-119`) only treats the input as a row
   id when it starts with `task_`; everything else is upper-cased and looked up as
   a workspace `identifier` (e.g. `T-1`), so `tsk_foo` becomes the identifier
   lookup `TSK_FOO` → null.
@@ -256,7 +256,7 @@ executionTarget: 'local'` in `agencyConfig`) + one message per case asking CC to
   );
   r.status; // 401 → re-seed; 200 → the session is live
   ```
-  Recover with `agent-browser close --all` + `setup-auth.sh web-seed`, then re-open the route.
+  Recover with `agent-browser --session <name> close` + `setup-auth.sh web-seed`, then re-open the route.
   After re-seeding, the same bundle returned `isOwner: true` with the owner-only link rendered —
   the code was correct all along.
 - **Why it matters**: an auth-scoped assertion (owner-only / permission-gated UI) fails
@@ -279,7 +279,7 @@ executionTarget: 'local'` in `agencyConfig`) + one message per case asking CC to
 - **Test for it**: assert the field is `null` (not `undefined`) after the consume action; a test that
   only checks "the request was acted on" passes in both the broken and fixed versions.
 
-### C11. Persisted SWR cache serves a STALE agent config after a direct DB write
+### C11. Persisted cache serves a STALE agent config after a direct DB write
 
 - **Situation**: seeding `agents.agency_config` or `agents.model` directly in Postgres, then using
   the app to drive an assertion.
@@ -404,8 +404,8 @@ executionTarget: 'local'` in `agencyConfig`) + one message per case asking CC to
   `WebContentsView`s (not renderer `<webview>` guests — that is E16/D15, a different shape).
 - **Doesn't work**: assuming any tool that "just connects to the CDP port" lands on the app.
   Every live page shows up in `/json/list` as its own `type: page` target, so both
-  `agent-browser` and `scripts/cdp-screenshot.sh` can silently attach to a _web page the app
-  is hosting_ instead of the app itself. Measured: `cdp-screenshot.sh` reported
+  `agent-browser` and `bash .agents/skills/acceptance/scripts/cdp-screenshot.sh` can silently
+  attach to a _web page the app is hosting_ instead of the app itself. Measured: `cdp-screenshot.sh` reported
   `targetUrl: https://example.com/` and wrote that page's pixels while the intended evidence
   was the app window; an `agent-browser get url` on the same port hung.
 - **Works — pin the target by URL prefix.** Raw CDP, pick the target whose `url` starts with
@@ -493,9 +493,9 @@ executionTarget: 'local'` in `agencyConfig`) + one message per case asking CC to
 - **Situation**: `init-dev-env.sh setup-db` needs Docker (paradedb + redis images), but
   Docker Desktop's VM can wedge indefinitely (`no route to host` to 192.168.65.x, empty
   vm/console.log). Verified working substitute:
-  - **Postgres**: local brew Postgres 17 (pgvector available). The only paradedb-specific
-    migrations are `0090_enable_pg_search` / `0093_add_bm25_indexes_with_icu` — no-op them
-    in the worktree (`SELECT 1;`), everything else applies clean.
+  - **Postgres**: local brew Postgres 17 (pgvector available). Migrations apply clean: the
+    `pg_search` / BM25 migrations skip themselves without the extension. Set
+    `FTS_SEARCH_PROVIDER=pg_like` so product search works.
   - **Redis is a hard dependency of Better Auth sign-in** — with a dead REDIS\_URL the seed
     login 500s (`[Better Auth]: Error: Connection is closed`). `brew install redis`,
     `redis-server --port 6380 --daemonize yes`.
@@ -603,9 +603,15 @@ executionTarget: 'local'` in `agencyConfig`) + one message per case asking CC to
   });
   await d.updateDeviceCwd(did, entry, { setDefault: false }); // so the entry exists → sourcePath resolves
   ```
-  Create a throwaway agent with `agent().createAgent({ title })` and delete it afterwards with
-  `session().removeSession(agentId)` (there is no `deleteAgent` on the agent store) plus
-  `device().removeDeviceWorkingDir(did, path)` — otherwise the fixture cwd lingers in the real account.
+  Create a throwaway agent with `agent().createAgent({ title })`. Afterwards, clean up both the agent
+  and its device working directory:
+  ```js
+  await window.__LOBE_STORES.home().removeAgent(agentId);
+  await window.__LOBE_STORES.device().removeDeviceWorkingDir(did, path);
+  ```
+  Agent deletion lives on the home store and refreshes the agent list and evicts its message cache.
+  Removing the device working directory separately prevents the fixture cwd from lingering in the real
+  account.
 - **Identify icons precisely**: lucide renders `svg.lucide.lucide-git-fork`. Several git icons live in the
   same bar (the dir picker's `DirIcon` is `git-branch`, the review toggle is `git-compare`), so scope the
   assertion to the trigger: `document.querySelector('[role=button][aria-label="Worktrees"]') svg`, and
@@ -696,11 +702,11 @@ executionTarget: 'local'` in `agencyConfig`) + one message per case asking CC to
   log via stdout); confirm the rebuilt bundle actually contains the probe string
   (`grep "<probe>" apps/desktop/dist/main/index.js`) before interpreting silence.
 
-### E18. Cloud-connected desktop routes even `local` agents to the SERVER runtime — force client with `disableGatewayMode`
+### E18. Cloud-connected desktop routes even `local` agents to the SERVER runtime
 
 - **Situation**: verifying a **client-only** builtin tool (`executors: ['client']`) via a real agent turn on the desktop. The agent's `executionTarget` is `local` and the tool-enable gate (`isLocalSystemEnabled` = runtime `local`) passes, so it _looks_ like it will run client-side.
 - **Doesn't work**: sending the message as-is. On a cloud-connected desktop, gateway mode is on by default, so the run dispatches to `execServerAgentRuntime` (server/queue path) even for a `local` agent. The client-only tool isn't executable there — the model flails and returns a non-answer (e.g. "browser closed") with no real tool effect. Confirm the path by reading the running op's `type` in `window.__LOBE_STORES.chat().operations` (`execServerAgentRuntime` = server; `executeToolCall` = client).
-- **Works**: set the agent's `chatConfig.disableGatewayMode = true` (via `agentStore.updateAgentChatConfigById(id, { disableGatewayMode: true })`) before sending. The run then goes through `executeToolCall` (client runtime); the composer's runtime chip flips to "Local device" and the client executor runs. The gate (`isLocalSystemEnabled`) and the transport (`disableGatewayMode`) are INDEPENDENT — enabling the tool does not force client execution.
+- To exercise the client runtime, use a self-hosted test deployment with Gateway disabled. Changing the execution target on a Gateway-enabled deployment still sends ordinary agent runs through the server.
 
 ### E19. Desktop has no classic session store — reconfigure the existing agent, don't `createSession`
 
@@ -838,7 +844,7 @@ nodeintegration, plugins, disablewebsecurity, allowpopups, preload, …`). The h
   next on 33803, vite on 32459) — never hardcode 3010; re-run
   `scripts/test-env.sh` after the server is up, it reads the ports-file. And
   the `os error 35` agent-browser daemon wedge (D8) recovers with
-  `agent-browser close --all` + re-running `setup-auth.sh web-seed`.
+  `agent-browser --session <name> close` + re-running `setup-auth.sh web-seed`.
 
 ### E30. ✅ "Failed to fetch dynamically imported module" points at the WRONG file — the failure is downstream
 
@@ -1183,7 +1189,7 @@ permissions`, which raw member rows never create. And even after RBAC, a raw
   the cause; clearing `node_modules/.vite` does NOT fix it.
 - **Doesn't work:** clearing the Vite deps cache, restarting the dev server,
   `pnpm dedupe @lobehub/ui` (peer sets differ, instances survive).
-- **Works:** temporarily add `resolve: { dedupe: ['@lobehub/ui', 'antd-style',
+- **Works:** temporarily add `resolve: { dedupe: ['@lobehub/ui',
 'motion', 'react', 'react-dom'] }` to the cloud root `vite.config.ts` +
   `rm -rf node_modules/.vite`, and REVERT the config after capturing evidence
   (snapshot the file first — it may carry uncommitted edits).

@@ -1,43 +1,26 @@
 import type { TaskStatus } from '@lobechat/types';
-import { type DropdownItem, DropdownMenu, Icon, type MenuInfo, Tooltip } from '@lobehub/ui';
-import { createStaticStyles, cssVar } from 'antd-style';
-import type { LucideIcon } from 'lucide-react';
-import { Loader2Icon } from 'lucide-react';
+import {
+  createStaticStyles,
+  cssVar,
+  type DropdownItem,
+  DropdownMenu,
+  Icon,
+  type MenuInfo,
+  Spin,
+  Tooltip,
+} from '@lobehub/ui';
 import type { ReactNode } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { TASK_STATUS_VISUALS } from '@/components/ExecutionStatus';
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
-import { useTaskStore } from '@/store/task';
 
 import { renderMenuExtra } from './menuExtra';
+import { getTaskStatusMeta, USER_SELECTABLE_STATUSES } from './taskStatusMeta';
+import { useTaskStatusChange } from './useTaskStatusChange';
 
-interface StatusMeta {
-  color: string;
-  icon: LucideIcon;
-  label: string;
-  labelKey: string;
-}
-
-// Icons/colors come from the shared execution-status visuals; this map only
-// adds the task-specific labels.
-export const STATUS_META: Record<TaskStatus, StatusMeta> = {
-  backlog: { ...TASK_STATUS_VISUALS.backlog, label: 'Backlog', labelKey: 'status.backlog' },
-  canceled: { ...TASK_STATUS_VISUALS.canceled, label: 'Canceled', labelKey: 'status.canceled' },
-  completed: { ...TASK_STATUS_VISUALS.completed, label: 'Completed', labelKey: 'status.completed' },
-  failed: { ...TASK_STATUS_VISUALS.failed, label: 'Failed', labelKey: 'status.failed' },
-  paused: { ...TASK_STATUS_VISUALS.paused, label: 'Pending review', labelKey: 'status.paused' },
-  running: { ...TASK_STATUS_VISUALS.running, label: 'Running', labelKey: 'status.running' },
-  scheduled: { ...TASK_STATUS_VISUALS.scheduled, label: 'Scheduled', labelKey: 'status.scheduled' },
-};
-
-export const USER_SELECTABLE_STATUSES: TaskStatus[] = [
-  'backlog',
-  'paused',
-  'completed',
-  'canceled',
-];
+export { STATUS_META, USER_SELECTABLE_STATUSES } from './taskStatusMeta';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   trigger: css`
@@ -65,21 +48,31 @@ interface TaskStatusTagProps {
   children?: ReactNode;
   disableDropdown?: boolean;
   onChange?: (status: TaskStatus) => void;
+  /** The task runs on a schedule or heartbeat: its `paused` status reads "Paused". */
+  scheduled?: boolean;
   size?: number;
   status?: TaskStatus;
   taskIdentifier?: string;
 }
 
 const TaskStatusTag = memo<TaskStatusTagProps>(
-  ({ children, disableDropdown, onChange, size = 16, status, taskIdentifier }) => {
+  ({
+    children,
+    disableDropdown,
+    onChange,
+    scheduled,
+    size = ICON_SIZE.md,
+    status,
+    taskIdentifier,
+  }) => {
     const [loading, setLoading] = useState(false);
     const [open, setOpen] = useState(false);
     const { t } = useTranslation('chat');
     const { allowed: canEditTask, reason } = usePermission('create_content');
-    const updateTaskStatus = useTaskStore((s) => s.updateTaskStatus);
+    const changeTaskStatus = useTaskStatusChange();
 
     const displayStatus = status ?? 'backlog';
-    const meta = STATUS_META[displayStatus];
+    const meta = getTaskStatusMeta(displayStatus, scheduled);
 
     const handleStatusChange = useCallback(
       async (nextStatus: TaskStatus) => {
@@ -93,12 +86,12 @@ const TaskStatusTag = memo<TaskStatusTagProps>(
         setLoading(true);
 
         try {
-          await updateTaskStatus(taskIdentifier, nextStatus);
+          await changeTaskStatus(taskIdentifier, nextStatus);
         } finally {
           setLoading(false);
         }
       },
-      [canEditTask, displayStatus, onChange, taskIdentifier, updateTaskStatus],
+      [canEditTask, changeTaskStatus, displayStatus, onChange, taskIdentifier],
     );
 
     const handleStatusChangeRef = useRef(handleStatusChange);
@@ -123,11 +116,11 @@ const TaskStatusTag = memo<TaskStatusTagProps>(
     const menuItems = useMemo<DropdownItem[]>(
       () =>
         USER_SELECTABLE_STATUSES.map((key, index) => {
-          const statusMeta = STATUS_META[key];
+          const statusMeta = getTaskStatusMeta(key, scheduled);
           const isCurrent = key === displayStatus;
           return {
             extra: renderMenuExtra(String(index + 1), isCurrent),
-            icon: <Icon color={statusMeta.color} icon={statusMeta.icon} size={16} />,
+            icon: <Icon color={statusMeta.color} icon={statusMeta.icon} />,
             key,
             label: t(`taskDetail.${statusMeta.labelKey}`, { defaultValue: statusMeta.label }),
             onClick: ({ domEvent }: MenuInfo) => {
@@ -136,13 +129,13 @@ const TaskStatusTag = memo<TaskStatusTagProps>(
             },
           };
         }),
-      [displayStatus, handleStatusChange, t],
+      [displayStatus, handleStatusChange, scheduled, t],
     );
 
     const triggerNode =
       children ||
       (loading ? (
-        <Icon spin color={cssVar.colorTextDescription} icon={Loader2Icon} size={size} />
+        <Spin size={size} style={{ color: cssVar.colorTextDescription }} />
       ) : (
         <Tooltip title={t(`taskDetail.${meta.labelKey}`, { defaultValue: meta.label })}>
           <span className={styles.trigger} onClick={(e) => e.stopPropagation()}>

@@ -5,6 +5,10 @@ import { describe, expect, it } from 'vitest';
 
 import { EventScore, TraceEventClient } from './event';
 
+vi.mock('diff', () => ({
+  diffChars: vi.fn().mockReturnValue([{ added: true, count: 1, value: 'a' }]),
+}));
+
 describe('TraceEventClient', () => {
   it('should correctly initialize with a LangfuseTraceClient instance', () => {
     // 准备
@@ -122,14 +126,14 @@ describe('TraceEventClient', () => {
         traceId: 'trace321',
       };
 
-      vi.mock('diff', () => ({
-        diffChars: vi.fn().mockReturnValue([{ added: true, count: 1, value: 'a' }]),
-      }));
-
       await client.modifyMessage(params as any);
 
       // 验证 diffChars 是否被调用
-      expect(diffChars).toHaveBeenCalledWith(params.content, params.nextContent);
+      expect(diffChars).toHaveBeenCalledWith(
+        params.content,
+        params.nextContent,
+        expect.objectContaining({ maxEditLength: expect.any(Number), timeout: expect.any(Number) }),
+      );
 
       // 验证 _trace.event 是否被正确调用
       expect(eventSpy).toHaveBeenCalledWith({

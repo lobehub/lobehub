@@ -1,8 +1,6 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Button, cssVar, Flexbox } from '@lobehub/ui';
 import { Undo2Icon } from 'lucide-react';
 import { memo, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -46,7 +44,7 @@ const ProSettingsStep = memo<ProSettingsStepProps>(({ onBack, onNext }) => {
         <Button
           disabled={isNavigating}
           icon={Undo2Icon}
-          type={'text'}
+          variant={'ghost'}
           style={{
             color: cssVar.colorTextDescription,
           }}
@@ -57,7 +55,7 @@ const ProSettingsStep = memo<ProSettingsStepProps>(({ onBack, onNext }) => {
         <Button
           disabled={isNavigating}
           style={{ minWidth: 120 }}
-          type="primary"
+          variant="primary"
           onClick={handleNext}
         >
           {t('next')}

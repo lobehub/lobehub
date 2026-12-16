@@ -1,9 +1,9 @@
-import { Block, Flexbox, Icon } from '@lobehub/ui';
-import { Tag } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Block, cssVar, Flexbox, Icon, Tag } from '@lobehub/ui';
 import { MessageCircleHeartIcon, MessageCircleQuestionIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { ICON_SIZE } from '@/const/iconSize';
 
 import Title from '../../../../../features/Title';
 import MarkdownRender from '../../../../features/MakedownRender';
@@ -47,7 +47,7 @@ const SystemRole = memo(() => {
             <Icon
               color={cssVar.colorError}
               icon={MessageCircleHeartIcon}
-              size={20}
+              size={ICON_SIZE.xl}
               style={{
                 marginTop: 4,
               }}
@@ -66,7 +66,11 @@ const SystemRole = memo(() => {
           <Flexbox gap={8}>
             {openingQuestions?.map((item, key) => (
               <Block horizontal gap={12} key={key} padding={16} variant={'outlined'}>
-                <Icon color={cssVar.colorWarning} icon={MessageCircleQuestionIcon} size={20} />
+                <Icon
+                  color={cssVar.colorWarning}
+                  icon={MessageCircleQuestionIcon}
+                  size={ICON_SIZE.xl}
+                />
                 <MarkdownRender>{item}</MarkdownRender>
               </Block>
             ))}

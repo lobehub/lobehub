@@ -10,11 +10,12 @@ const FunASR: ModelProviderCard = {
   settings: {
     disableBrowserRequest: true,
     proxyUrl: {
-      placeholder: 'http://localhost:8000/v1',
+      placeholder: 'http://127.0.0.1:8000/v1',
     },
     sdkType: 'openai',
     showApiKey: false,
     showChecker: false,
+    showModelFetcher: false,
   },
   url: 'https://www.funasr.com',
 };

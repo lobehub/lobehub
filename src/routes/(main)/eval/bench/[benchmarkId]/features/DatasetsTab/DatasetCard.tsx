@@ -1,14 +1,26 @@
-import { DropdownMenu, Flexbox } from '@lobehub/ui';
-import { ActionIcon, Button, confirmModal, Tag, toast } from '@lobehub/ui/base-ui';
-import { Card } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  ActionIcon,
+  Block,
+  Button,
+  confirmModal,
+  createStaticStyles,
+  cssVar,
+  DropdownMenu,
+  Flexbox,
+  Spin,
+  Tag,
+  toast,
+} from '@lobehub/ui';
 import { ArrowRight, ChevronRight, Database, Ellipsis, Pencil, Play, Trash2 } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
+import { ICON_SIZE } from '@/const/iconSize';
+import { benchmarkDatasetPath } from '@/features/LobeBench/experimentNavigation';
+import { useIsLobeBenchBenchmark } from '@/features/LobeBench/useIsLobeBenchBenchmark';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
-import { agentEvalService } from '@/services/agentEval';
+import { useEvalStore } from '@/store/eval';
+import { densityVars } from '@/styles/densityVars';
 
 import { DATASET_PRESETS } from '../../../../config/datasetPresets';
 import TestCaseEmptyState from './TestCaseEmptyState';
@@ -16,9 +28,7 @@ import TestCaseTable from './TestCaseTable';
 
 const styles = createStaticStyles(({ css }) => ({
   card: css`
-    .ant-card-body {
-      padding: 0;
-    }
+    border-radius: ${cssVar.borderRadiusLG};
   `,
   // Tonal figure block that leads with the dataset's headline metric — its
   // test-case count — given mono weight so it reads as a result at a glance.
@@ -30,7 +40,7 @@ const styles = createStaticStyles(({ css }) => ({
     align-items: flex-end;
 
     padding-block: 6px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border-radius: ${cssVar.borderRadius};
 
     background: ${cssVar.colorFillQuaternary};
@@ -70,11 +80,11 @@ const styles = createStaticStyles(({ css }) => ({
     cursor: pointer;
 
     display: flex;
-    gap: 12px;
+    gap: ${densityVars.contentGap};
     align-items: center;
 
     width: 100%;
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
     border: none;
 
     text-align: start;
@@ -118,7 +128,7 @@ const styles = createStaticStyles(({ css }) => ({
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
   `,
   footer: css`
-    padding: 12px;
+    padding: ${densityVars.contentGap};
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
   `,
   footerLink: css`
@@ -171,6 +181,8 @@ const DatasetCard = memo<DatasetCardProps>(
     onRun,
   }) => {
     const { t } = useTranslation('eval');
+    const deleteDataset = useEvalStore((s) => s.deleteDataset);
+    const lobeBench = useIsLobeBenchBenchmark(benchmarkId);
 
     const handleDelete = useCallback(() => {
       confirmModal({
@@ -179,7 +191,7 @@ const DatasetCard = memo<DatasetCardProps>(
         okText: t('common.delete'),
         onOk: async () => {
           try {
-            await agentEvalService.deleteDataset(dataset.id);
+            await deleteDataset(dataset.id);
             toast.success(t('dataset.delete.success'));
             onRefresh();
           } catch {
@@ -188,10 +200,10 @@ const DatasetCard = memo<DatasetCardProps>(
         },
         title: t('common.delete'),
       });
-    }, [dataset.id, onRefresh, t]);
+    }, [dataset.id, deleteDataset, onRefresh, t]);
 
     return (
-      <Card className={styles.card}>
+      <Block className={styles.card} variant={'outlined'}>
         <div
           className={styles.datasetHeader}
           role="button"
@@ -205,7 +217,7 @@ const DatasetCard = memo<DatasetCardProps>(
           }}
         >
           <div className={styles.datasetIcon}>
-            <Database size={16} style={{ color: cssVar.colorPrimary }} />
+            <Database size={ICON_SIZE.md} style={{ color: cssVar.colorPrimary }} />
           </div>
           <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
             <Flexbox horizontal align="center" gap={8}>
@@ -236,7 +248,7 @@ const DatasetCard = memo<DatasetCardProps>(
             trigger={['click']}
             items={[
               {
-                icon: <Pencil size={14} />,
+                icon: <Pencil size="1em" />,
                 key: 'edit',
                 label: t('common.edit'),
                 onClick: () => onEdit(dataset),
@@ -244,7 +256,7 @@ const DatasetCard = memo<DatasetCardProps>(
               { type: 'divider' as const },
               {
                 danger: true,
-                icon: <Trash2 size={14} />,
+                icon: <Trash2 size="1em" />,
                 key: 'delete',
                 label: t('common.delete'),
                 onClick: handleDelete,
@@ -255,7 +267,7 @@ const DatasetCard = memo<DatasetCardProps>(
           </DropdownMenu>
           <ChevronRight
             className={styles.chevron}
-            size={16}
+            size={ICON_SIZE.md}
             style={{ transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)' }}
           />
         </div>
@@ -264,7 +276,7 @@ const DatasetCard = memo<DatasetCardProps>(
           <div className={styles.expandedSection}>
             {loading ? (
               <Flexbox align="center" justify="center" style={{ padding: '48px 24px' }}>
-                <NeuralNetworkLoading size={48} />
+                <Spin size="large" />
               </Flexbox>
             ) : total === 0 ? (
               <TestCaseEmptyState onAddCase={onAddCase} onImport={onImport} />
@@ -285,16 +297,16 @@ const DatasetCard = memo<DatasetCardProps>(
             <Flexbox horizontal align="center" className={styles.footer} justify="center">
               <WorkspaceLink
                 className={styles.footerLink}
-                to={`/eval/bench/${benchmarkId}/datasets/${dataset.id}`}
+                to={benchmarkDatasetPath(dataset.id, lobeBench)}
               >
-                <Button icon={ArrowRight} iconPosition="end" size="small" type="text">
+                <Button icon={ArrowRight} iconPosition="end" size="small" variant="ghost">
                   {t('dataset.detail.viewDetail')}
                 </Button>
               </WorkspaceLink>
             </Flexbox>
           </div>
         )}
-      </Card>
+      </Block>
     );
   },
 );

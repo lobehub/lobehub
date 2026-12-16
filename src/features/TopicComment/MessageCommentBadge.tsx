@@ -1,6 +1,4 @@
-import { Flexbox } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { Button, createStaticStyles, Flexbox } from '@lobehub/ui';
 import { MessageCircle } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -51,7 +49,7 @@ const MessageCommentBadge = memo<MessageCommentBadgeProps>(({ count, messageId, 
         icon={MessageCircle}
         size={'small'}
         title={label}
-        type={'text'}
+        variant={'ghost'}
         onClick={() => openTopicComments(topicId, messageId)}
       >
         {count > 99 ? '99+' : count}

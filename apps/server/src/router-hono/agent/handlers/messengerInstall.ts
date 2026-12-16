@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import debug from 'debug';
 import type { Context } from 'hono';
 
@@ -5,6 +6,7 @@ import { auth } from '@/auth';
 import { appEnv } from '@/envs/app';
 import { issueOAuthState } from '@/server/services/messenger/oauth/stateStore';
 import { messengerPlatformRegistry } from '@/server/services/messenger/platforms';
+import { redirectToPath } from '@/server/utils/redirectToPath';
 
 const log = debug('lobe-server:messenger:install');
 
@@ -52,7 +54,7 @@ export async function messengerInstall(c: Context): Promise<Response> {
   }
   if (!session?.user?.id) {
     const callbackUrl = encodeURIComponent(`/api/agent/messenger/${platform}/install`);
-    return Response.redirect(new URL(`/signin?callbackUrl=${callbackUrl}`, url.origin), 302);
+    return redirectToPath(`/signin?callbackUrl=${callbackUrl}`);
   }
 
   // 3. Config precondition — give a clear 503 instead of letting the upstream reject us.
@@ -60,7 +62,7 @@ export async function messengerInstall(c: Context): Promise<Response> {
   if (!config) {
     log('install: %s messenger not configured', platform);
     return new Response(
-      `${definition.name} messenger is not configured on this LobeHub deployment. ` +
+      `${definition.name} messenger is not configured on this ${BRANDING_NAME} deployment. ` +
         `Ask the operator to add a ${definition.name} bot in dc-center → Agent → System Bots ` +
         `and enable it.`,
       { status: 503 },

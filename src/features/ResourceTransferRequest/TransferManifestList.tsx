@@ -1,8 +1,6 @@
 'use client';
 
-import { Block, Flexbox, Icon, SkeletonParagraph } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Block, Button, cssVar, Flexbox, Icon, SkeletonText, Text } from '@lobehub/ui';
 import type { LucideIcon } from 'lucide-react';
 import { PowerOff, RotateCcw, TriangleAlert, Unlink } from 'lucide-react';
 import type { CSSProperties } from 'react';
@@ -29,13 +27,12 @@ interface RenderRow {
 }
 
 const ManifestRow = ({ icon, text, warning }: Omit<RenderRow, 'id'>) => (
-  <Flexbox horizontal align="flex-start" gap={8}>
+  <Flexbox horizontal align="flex-start" gap={8} style={{ fontSize: 12 }}>
     <Icon
       color={warning ? cssVar.colorWarning : cssVar.colorTextTertiary}
       icon={icon}
-      size={14}
-      // Optically centres a 14px glyph on the 12px/19px text line.
-      style={{ flex: 'none', marginBlockStart: 2 }}
+      // Optically centres the 12px glyph on the 12px/19px text line.
+      style={{ flex: 'none', marginBlockStart: 3.5 }}
     />
     <Text fontSize={12} type={warning ? 'warning' : 'secondary'}>
       {text}
@@ -115,14 +112,7 @@ const TransferManifestList = ({
   if (loading || !manifest)
     return loading ? (
       <Flexbox aria-label={t('transferRequest.manifestLoading')} role="status" style={style}>
-        <SkeletonParagraph
-          active
-          fontSize={12}
-          gap={8}
-          lineHeight={19}
-          rows={2}
-          width={['88%', '64%']}
-        />
+        <SkeletonText fontSize={12} gap={8} rows={2} width={['88%', '64%']} />
       </Flexbox>
     ) : null;
 

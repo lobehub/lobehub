@@ -10,6 +10,7 @@ import {
 } from './components/SideBarSkeleton';
 import { NAV_PANEL_RIGHT_DRAWER_ID } from './constants';
 import { getNavPanelRegistrySnapshot, subscribeNavPanelRegistry } from './registry';
+import { FULLSCREEN_NAV_KEY } from './routeKey';
 import { useActiveNavKey } from './useActiveNavKey';
 
 const NavPanelFallback = memo<{ navKey: string }>(({ navKey }) => (
@@ -17,20 +18,29 @@ const NavPanelFallback = memo<{ navKey: string }>(({ navKey }) => (
 ));
 
 const NavPanel = memo(() => {
-  const activeNavKey = useActiveNavKey();
-  const registry = useSyncExternalStore(
+  const routeNavKey = useActiveNavKey();
+  // A full screen route collapses the panel; it keeps the Home content so the
+  // panel has nothing to load and reopens as it was when the route is left.
+  const activeNavKey = routeNavKey === FULLSCREEN_NAV_KEY ? 'home' : routeNavKey;
+  const getActiveContent = () => getNavPanelRegistrySnapshot().get(activeNavKey);
+  const registeredContent = useSyncExternalStore(
     subscribeNavPanelRegistry,
-    getNavPanelRegistrySnapshot,
-    getNavPanelRegistrySnapshot,
+    getActiveContent,
+    getActiveContent,
   );
-  const registeredContent = registry.get(activeNavKey);
   const activeContent = registeredContent
     ? { key: activeNavKey, node: registeredContent.node }
     : { key: `pending:${activeNavKey}`, node: <NavPanelFallback navKey={activeNavKey} /> };
+  const getHomeContent = () => getNavPanelRegistrySnapshot().get('home')?.node;
+  const homeContent = useSyncExternalStore(
+    subscribeNavPanelRegistry,
+    getHomeContent,
+    getHomeContent,
+  );
 
   return (
     <>
-      <NavPanelDraggable activeContent={activeContent} />
+      <NavPanelDraggable activeContent={activeContent} homeContent={homeContent} />
       <div
         id={NAV_PANEL_RIGHT_DRAWER_ID}
         style={{

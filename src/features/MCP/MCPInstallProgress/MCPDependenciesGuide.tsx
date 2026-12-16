@@ -1,7 +1,13 @@
-import { Flexbox, Markdown, Snippet } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
-import { Card, Space } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  Block,
+  Button,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Markdown,
+  Snippet,
+  Text,
+} from '@lobehub/ui';
 import { AlertTriangle, CheckCircle, ExternalLink, Terminal } from 'lucide-react';
 import * as m from 'motion/react-m';
 import { memo } from 'react';
@@ -67,6 +73,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     display: flex;
     gap: ${cssVar.marginXXS};
     align-items: center;
+
+    font-size: 12px;
   `,
 }));
 
@@ -107,7 +115,7 @@ const MCPDependenciesGuide = memo<MCPDependenciesGuideProps>(
         >
           <Flexbox gap={8}>
             <Flexbox horizontal align="center" gap={8}>
-              <AlertTriangle color={cssVar.colorWarning} size={16} />
+              <AlertTriangle color={cssVar.colorWarning} size="1em" />
               <Text as={'h5'} style={{ margin: 0 }}>
                 {t('mcpInstall.dependenciesRequired')}
               </Text>
@@ -125,7 +133,12 @@ const MCPDependenciesGuide = memo<MCPDependenciesGuideProps>(
         >
           <Flexbox gap={8}>
             {systemDependencies.map((dep) => (
-              <Card className={styles.dependencyCard} key={dep.name} size="small">
+              <Block
+                className={styles.dependencyCard}
+                key={dep.name}
+                padding={12}
+                variant={'outlined'}
+              >
                 <Flexbox gap={12}>
                   <Flexbox horizontal align="center" justify="space-between">
                     <Flexbox horizontal align="center" gap={8}>
@@ -141,14 +154,14 @@ const MCPDependenciesGuide = memo<MCPDependenciesGuideProps>(
                     <div className={styles.statusIcon}>
                       {dep.meetRequirement ? (
                         <>
-                          <CheckCircle color={cssVar.colorSuccess} size={14} />
+                          <CheckCircle color={cssVar.colorSuccess} size="1em" />
                           <Text style={{ fontSize: 12 }} type="success">
                             {t('mcpInstall.dependencyStatus.installed')}
                           </Text>
                         </>
                       ) : (
                         <>
-                          <AlertTriangle color={cssVar.colorWarning} size={14} />
+                          <AlertTriangle color={cssVar.colorWarning} size="1em" />
                           <Text style={{ fontSize: 12 }} type="warning">
                             {t('mcpInstall.dependencyStatus.notInstalled')}
                           </Text>
@@ -162,7 +175,7 @@ const MCPDependenciesGuide = memo<MCPDependenciesGuideProps>(
                       {dep.installInstructions.current && (
                         <Flexbox gap={4}>
                           <Text strong style={{ fontSize: 12 }}>
-                            <Terminal size={12} style={{ marginRight: 4 }} />
+                            <Terminal size="1em" style={{ marginRight: 4 }} />
                             {t('mcpInstall.installMethods.recommended')}
                           </Text>
                           <Snippet language={'bash'}>{dep.installInstructions.current}</Snippet>
@@ -172,7 +185,7 @@ const MCPDependenciesGuide = memo<MCPDependenciesGuideProps>(
                       {dep.installInstructions.manual && (
                         <Flexbox gap={4}>
                           <Text strong style={{ fontSize: 12 }}>
-                            <ExternalLink size={12} style={{ marginRight: 4 }} />
+                            <ExternalLink size="1em" style={{ marginRight: 4 }} />
                             {t('mcpInstall.installMethods.manual')}
                           </Text>
                           <Markdown style={{ fontSize: 12 }}>
@@ -183,7 +196,7 @@ const MCPDependenciesGuide = memo<MCPDependenciesGuideProps>(
                     </Flexbox>
                   )}
                 </Flexbox>
-              </Card>
+              </Block>
             ))}
           </Flexbox>
         </m.div>
@@ -198,14 +211,14 @@ const MCPDependenciesGuide = memo<MCPDependenciesGuideProps>(
             <Button size="small" onClick={handleCancel}>
               {t('common:cancel')}
             </Button>
-            <Space>
+            <Flexbox horizontal align={'center'} gap={8}>
               <Button size="small" onClick={handleSkipCheck}>
                 {t('mcpInstall.skipDependencies')}
               </Button>
-              <Button size="small" type="primary" onClick={handleRetryCheck}>
+              <Button size="small" variant="primary" onClick={handleRetryCheck}>
                 {t('mcpInstall.recheckDependencies')}
               </Button>
-            </Space>
+            </Flexbox>
           </Flexbox>
         </m.div>
       </m.div>

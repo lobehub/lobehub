@@ -8,6 +8,7 @@ export const BrowserApiName = {
   readPage: 'readPage',
   screenshot: 'screenshot',
   scroll: 'scroll',
+  setViewport: 'setViewport',
   snapshot: 'snapshot',
 } as const;
 
@@ -27,8 +28,20 @@ export interface BrowserSnapshotState extends BrowserPageState {
 export interface BrowserClickState extends BrowserPageState {}
 
 export interface BrowserScreenshotState {
-  dataUrl: string;
+  /**
+   * Inline capture, produced by the client executor. The server-proxied path
+   * stores the image instead and sets {@link BrowserScreenshotState.url}, so a
+   * consumer must accept either.
+   */
+  dataUrl?: string;
   height?: number;
+  /**
+   * The shared tool-image contract the context engine sends to the model:
+   * stored artifacts with a `fileId`, or the local executor's inline capture.
+   */
+  images?: { fileId?: string; mediaType: string; url: string }[];
+  /** Accessible URL of the stored capture. */
+  url?: string;
   width?: number;
 }
 
@@ -47,6 +60,8 @@ export interface BrowserClickArgs {
 }
 
 export interface BrowserFillArgs {
+  /** Code editors only: replace this exact passage instead of the whole text. */
+  oldText?: string;
   ref: string;
   submit?: boolean;
   text: string;
@@ -59,4 +74,9 @@ export interface BrowserPressArgs {
 export interface BrowserScrollArgs {
   dx?: number;
   dy: number;
+}
+
+export interface BrowserSetViewportArgs {
+  height?: number;
+  width?: number;
 }

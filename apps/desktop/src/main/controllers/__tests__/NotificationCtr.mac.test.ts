@@ -38,7 +38,11 @@ vi.mock('electron', () => {
     on: vi.fn(),
     show: vi.fn(),
   };
-  const MockNotification = vi.fn(() => mockNotificationInstance) as any;
+  // `Notification` is instantiated with `new` by the production code, so the mock
+  // implementation must be constructable (vitest 5 rejects arrow functions).
+  const MockNotification = vi.fn(function () {
+    return mockNotificationInstance;
+  }) as any;
   MockNotification.isSupported = vi.fn(() => true);
 
   return {
@@ -151,7 +155,10 @@ describe('NotificationCtr.mac', () => {
     handler({ id: 'lobehub-nav', type: 'clicked' });
 
     expect(mockBrowserManager.showMainWindow).toHaveBeenCalled();
-    expect(mockMainWindow.broadcast).toHaveBeenCalledWith('navigate', navigate);
+    expect(mockMainWindow.broadcast).toHaveBeenCalledWith('navigate', {
+      ...navigate,
+      reuseTab: true,
+    });
   });
 
   it('reports permission status from the addon', async () => {

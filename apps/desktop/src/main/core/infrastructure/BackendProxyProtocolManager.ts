@@ -1,10 +1,11 @@
-import { AUTH_REQUIRED_HEADER } from '@lobechat/desktop-bridge';
+import { AUTH_FAILURE_HEADER, AUTH_REQUIRED_HEADER } from '@lobechat/desktop-bridge';
 import { BrowserWindow, type Session, session as electronSession } from 'electron';
 
 import { isDev } from '@/const/env';
-import { isBackendPath } from '@/const/protocol';
+import { isBackendPath, isSandboxedBackendRequestAllowed } from '@/const/protocol';
 import { getDesktopEnv } from '@/env';
 import { appendVercelCookie } from '@/utils/http-headers';
+import { describeJwtClaims } from '@/utils/jwt-claims';
 import { createLogger } from '@/utils/logger';
 import { netFetch } from '@/utils/net-fetch';
 import { classifyProxyNetworkError } from '@/utils/proxy-network-error';
@@ -38,8 +39,9 @@ const describeError = (error: unknown) => {
 /**
  * Serialize a network-level proxy failure as the JSON `ErrorResponse` envelope
  * (`{ body, errorType }`) the renderer's error chain already parses — a plain
- * 502 is indistinguishable from a real server-side 502, and users read that as
- * an app bug when it is almost always their own network/proxy/VPN.
+ * 500 is indistinguishable from a real server-side 500, and users read that as
+ * an app bug when it is almost always their own network/proxy/VPN. Never a 502:
+ * that status means a gateway failed, and the app answers 500 + a code instead.
  */
 const proxyNetworkErrorBody = (reason: string, url?: string) =>
   JSON.stringify({
@@ -203,17 +205,19 @@ export class BackendProxyProtocolManager {
    * protocol manager doesn't need to know what "backend" means.
    *
    * Returns `null` for non-backend paths (lets the fallback run). Returns a
-   * 502 if the backend context isn't wired up yet — for backend prefixes we
+   * 500 if the backend context isn't wired up yet — for backend prefixes we
    * must never fall through to the SPA HTML / Vite path.
    */
   createAppRequestInterceptor(): RendererRequestInterceptor {
     return async (request) => {
       const url = new URL(request.url);
       if (!isBackendPath(url.pathname)) return null;
+      if (!isSandboxedBackendRequestAllowed(request.headers.get('origin')))
+        return new Response('Forbidden', { status: 403 });
 
       const session = electronSession.defaultSession;
       if (!session)
-        return new Response('Backend Proxy Unavailable: no default session', { status: 502 });
+        return new Response('Backend Proxy Unavailable: no default session', { status: 500 });
 
       try {
         const proxied = await this.proxy(request, session);
@@ -222,7 +226,7 @@ export class BackendProxyProtocolManager {
         return (
           proxied ??
           new Response('Backend Proxy Unavailable: no proxy context for this session', {
-            status: 502,
+            status: 500,
           })
         );
       } catch (error) {
@@ -235,7 +239,7 @@ export class BackendProxyProtocolManager {
             'Content-Type': 'application/json',
             'X-Proxy-Error': reason,
           }),
-          status: 502,
+          status: 500,
         });
       }
     };
@@ -245,7 +249,7 @@ export class BackendProxyProtocolManager {
    * Proxy a renderer-originated request through the remote LobeHub backend.
    * Returns `null` if the session has no proxy context registered yet (caller
    * decides how to fall back). Upstream network failures become a controlled
-   * 502 response so they do not escape Electron's `protocol.handle` callback.
+   * 500 response (with `X-Proxy-Error`) so they do not escape Electron's `protocol.handle` callback.
    */
   async proxy(request: Request, session: Session): Promise<Response | null> {
     const context = this.contexts.get(session);
@@ -318,8 +322,8 @@ export class BackendProxyProtocolManager {
       }
       return new Response(proxyNetworkErrorBody(reason, rewrittenUrl), {
         headers: responseHeaders,
-        status: 502,
-        statusText: 'Bad Gateway',
+        status: 500,
+        statusText: 'Internal Server Error',
       });
     }
     // Headers are in: this request is no longer *pending*. The failure path above
@@ -348,7 +352,8 @@ export class BackendProxyProtocolManager {
     // checking only status === 401 misses that case and the login modal never opens.
     // Other failures keep 401 without this header (e.g., invalid API keys) and must not notify here.
     const authRequired = upstreamResponse.headers.get(AUTH_REQUIRED_HEADER) === 'true';
-    if (authRequired) {
+    const isAuthStatus = upstreamResponse.status === 401 || upstreamResponse.status === 403;
+    if (authRequired || isAuthStatus) {
       const pathTag = (() => {
         try {
           return new URL(rewrittenUrl).pathname;
@@ -358,6 +363,7 @@ export class BackendProxyProtocolManager {
       })();
       const sourceTag = context.source ? `${context.source}:` : '';
       const wwwAuth = upstreamResponse.headers.get('www-authenticate') ?? '';
+      const authFailure = upstreamResponse.headers.get(AUTH_FAILURE_HEADER) ?? '';
       // Clone before forwarding the body downstream — the original stream stays
       // intact for the renderer. Body snippet is truncated to keep logs small
       // and to avoid leaking large payloads if the server ever returns one.
@@ -371,10 +377,18 @@ export class BackendProxyProtocolManager {
         `proxy:${sourceTag}status=${upstreamResponse.status}`,
         `${request.method} ${pathTag}`,
         `hadToken=${Boolean(token)}`,
+        `authRequired=${authRequired}`,
+        describeJwtClaims(token),
       ];
+      if (authFailure) parts.push(`authFailure=${authFailure}`);
       if (wwwAuth) parts.push(`wwwAuth=${wwwAuth}`);
       if (bodySnippet) parts.push(`body=${bodySnippet}`);
-      this.notifyAuthorizationRequired(parts.join(' '));
+      const reason = parts.join(' ');
+      // Every auth-status response lands in the production log file, not only
+      // the ones that open the re-login modal: a 401 without X-Auth-Required is
+      // exactly the case that was previously invisible in user-supplied logs.
+      this.logger.info(`${logPrefix} auth response ${reason}`);
+      if (authRequired) this.notifyAuthorizationRequired(reason);
     }
 
     return new Response(

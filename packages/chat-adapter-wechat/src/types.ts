@@ -7,6 +7,11 @@ export interface WechatAdapterConfig {
   botToken: string;
   /** Called immediately before outbound `sendmessage` requests are attempted. */
   onBeforeSendMessage?: (event: WechatOutboundSendEvent) => Promise<void> | void;
+  /**
+   * Bearer token forwarded messages must carry. Defaults to the token derived
+   * from `botToken` (see `deriveWechatWebhookToken`).
+   */
+  webhookToken?: string;
 }
 
 export interface WechatOutboundSendEvent {
@@ -68,9 +73,15 @@ export interface ImageItem {
 }
 
 export interface VoiceItem {
+  bits_per_sample?: number;
+  /** `1 = pcm`, `2 = adpcm`, `3 = feature`, `4 = speex`, `5 = amr`, `6 = silk`, `7 = mp3`, `8 = ogg-speex`. */
   encode_type?: number;
   media?: CDNMedia;
+  /** Playback length in milliseconds. */
   playtime?: number;
+  /** Sample rate of the encoded audio; iLink voice defaults to 24000. */
+  sample_rate?: number;
+  /** Speech-to-text result provided by WeChat. */
   text?: string;
 }
 

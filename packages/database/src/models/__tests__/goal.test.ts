@@ -3,9 +3,9 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
-import { agents, goalEdges, goalNodeDecisions, goalNodes, users } from '../../schemas';
+import { agents, goalEdges, goalNodeDecisions, goalNodes, goals, users } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
-import { GoalModel } from '../goal';
+import { GOAL_SWEEP_BACKOFF_BASE_MS, GOAL_SWEEP_BACKOFF_MAX_MS, GoalModel } from '../goal';
 import { GoalGraphModel } from '../goalGraph';
 import { TaskModel } from '../task';
 
@@ -26,6 +26,81 @@ afterEach(async () => {
 });
 
 describe('GoalModel', () => {
+  describe('supervisor state', () => {
+    it('claims an incident once and preserves other configuration under concurrent writes', async () => {
+      const goal = await goalModel.create({
+        config: { supervision: { enabled: true }, recovery: { maxAttemptsPerTask: 4 } },
+        title: 'Supervised',
+      });
+      const state = { agentId: 'agent', incidents: [], topicId: 'topic' };
+      const claims = await Promise.all([
+        goalModel.updateSupervisorState(goal.id, 0, state),
+        goalModel.updateSupervisorState(goal.id, 0, state),
+      ]);
+      expect(claims.filter(Boolean)).toHaveLength(1);
+      await goalModel.updatePauseReason(goal.id, 'user');
+      await goalModel.updateSupervisorState(goal.id, 1, state);
+      expect((await goalModel.findById(goal.id))?.config).toMatchObject({
+        pausedBy: 'user',
+        recovery: { maxAttemptsPerTask: 4 },
+        supervisorState: { revision: 2 },
+      });
+      expect(await goalModel.updateSupervisorState(goal.id, 1, state)).toBeUndefined();
+      await goalModel.update(goal.id, { config: { supervision: { enabled: false } } });
+      expect((await goalModel.findById(goal.id))?.config?.supervisorState?.revision).toBe(2);
+    });
+
+    it('cannot read-lock or mutate another user supervisor state', async () => {
+      const goal = await goalModel.create({ title: 'Private supervision' });
+      const other = new GoalModel(serverDB, otherUserId);
+      expect(await other.lockById(goal.id)).toBeUndefined();
+      expect(
+        await other.updateSupervisorState(goal.id, 0, {
+          agentId: 'agent',
+          incidents: [],
+          topicId: 'topic',
+        }),
+      ).toBeUndefined();
+      expect((await goalModel.findById(goal.id))?.config?.supervisorState).toBeUndefined();
+    });
+  });
+
+  describe('update', () => {
+    it('keeps the batch recipe the coordinator revised when a stale config is saved', async () => {
+      const goal = await goalModel.create({
+        config: { rollout: { canarySize: 3, trigger: 'canary' } },
+        title: 'Batch',
+      });
+      // A budget editor reads the goal before the break revises the recipe…
+      const stale = (await goalModel.findById(goal.id))!.config!;
+      await goalModel.updateRolloutPolicy(goal.id, {
+        ...stale.rollout,
+        spec: { recipeOutline: 'v1\n\n### v2\nfix', repeatable: true },
+      });
+      // …and saves after it, with a new canary size of its own.
+      await goalModel.update(goal.id, {
+        config: { ...stale, rollout: { ...stale.rollout, canarySize: 4 }, maxConcurrentTasks: 2 },
+      });
+
+      const config = (await goalModel.findById(goal.id))!.config!;
+      expect(config.rollout?.spec?.recipeOutline).toBe('v1\n\n### v2\nfix');
+      expect(config.rollout?.canarySize).toBe(4);
+      expect(config.maxConcurrentTasks).toBe(2);
+    });
+
+    it('keeps the rollout policy when an edit leaves it out', async () => {
+      const goal = await goalModel.create({
+        config: { rollout: { canarySize: 3, trigger: 'canary' } },
+        title: 'Batch',
+      });
+      await goalModel.update(goal.id, { config: { maxConcurrentTasks: 2 } });
+      expect((await goalModel.findById(goal.id))!.config?.rollout).toMatchObject({
+        canarySize: 3,
+        trigger: 'canary',
+      });
+    });
+  });
+
   describe('create', () => {
     it('creates a goal with defaults', async () => {
       const result = await goalModel.create({
@@ -57,14 +132,58 @@ describe('GoalModel', () => {
     });
   });
 
-  describe('findByWorkTask', () => {
-    it('finds the goal whose graph owns a Work Task', async () => {
+  describe('updatePauseReason', () => {
+    it('patches only the marker, leaving a concurrent config edit intact', async () => {
+      // The coordinator writes this from a tick while the user edits budget and
+      // acceptance criteria on the same JSONB column from the goal page. A
+      // read-modify-write of the whole config would let whichever landed second
+      // discard the other's work.
+      const goal = await goalModel.create({
+        config: { acceptance: { metrics: [{ key: 'followers', target: 1000 }] } },
+        subjectType: 'standalone',
+        title: 'Concurrent config writers',
+      });
+
+      await goalModel.updatePauseReason(goal.id, 'measured_acceptance');
+
+      const parked = await goalModel.findById(goal.id);
+      expect(parked?.config).toMatchObject({
+        acceptance: { metrics: [{ key: 'followers', target: 1000 }] },
+        pausedBy: 'measured_acceptance',
+      });
+
+      await goalModel.updatePauseReason(goal.id, undefined);
+
+      const cleared = await goalModel.findById(goal.id);
+      expect(cleared?.config?.pausedBy).toBeUndefined();
+      expect(cleared?.config?.acceptance?.metrics).toEqual([{ key: 'followers', target: 1000 }]);
+    });
+
+    it('starts from an empty object when the goal has no config yet', async () => {
+      const goal = await goalModel.create({ subjectType: 'standalone', title: 'No config' });
+
+      await goalModel.updatePauseReason(goal.id, 'measured_acceptance');
+
+      expect((await goalModel.findById(goal.id))?.config?.pausedBy).toBe('measured_acceptance');
+    });
+
+    it('does not reach a goal owned by somebody else', async () => {
+      const goal = await goalModel.create({ subjectType: 'standalone', title: 'Owned' });
+
+      await new GoalModel(serverDB, otherUserId).updatePauseReason(goal.id, 'measured_acceptance');
+
+      expect((await goalModel.findById(goal.id))?.config?.pausedBy).toBeUndefined();
+    });
+  });
+
+  describe('findByGraphTask', () => {
+    it('finds the goal whose graph owns a Task', async () => {
       const task = await new TaskModel(serverDB, userId).create({ instruction: 'do the work' });
       const goal = await goalModel.create({ subjectType: 'standalone', title: 'Owner' });
       const node = await graphModel.createNode(goal.id, { kind: 'task', title: 'W1' });
       await serverDB.update(goalNodes).set({ taskId: task.id }).where(eq(goalNodes.id, node!.id));
 
-      expect((await goalModel.findByWorkTask(task.id))?.id).toBe(goal.id);
+      expect((await goalModel.findByGraphTask(task.id))?.id).toBe(goal.id);
     });
 
     it('does not cross user boundaries', async () => {
@@ -75,7 +194,7 @@ describe('GoalModel', () => {
       const node = await otherGraph.createNode(goal.id, { kind: 'task', title: 'W1' });
       await serverDB.update(goalNodes).set({ taskId: task.id }).where(eq(goalNodes.id, node!.id));
 
-      expect(await goalModel.findByWorkTask(task.id)).toBeUndefined();
+      expect(await goalModel.findByGraphTask(task.id)).toBeUndefined();
     });
   });
 
@@ -95,8 +214,8 @@ describe('GoalModel', () => {
       expect(goals[0]).toMatchObject({
         findingCount: 1,
         pendingDecisions: 0,
-        workDone: 1,
-        workTotal: 2,
+        taskDone: 1,
+        taskTotal: 2,
       });
       expect(goals[0].goal.id).toBe(goal.id);
     });
@@ -157,7 +276,7 @@ describe('GoalModel', () => {
 
     it('leaves out a goal that never got a graph', async () => {
       // Rows from the earlier task-carried flow have no `goal_nodes`. Listing
-      // them renders a goal page with no work, no frontier and no way forward.
+      // them renders a goal page with no tasks, no frontier and no way forward.
       const legacy = await goalModel.create({ subjectType: 'task', title: 'Carrier-bound' });
       const graphed = await goalModel.create({ subjectType: 'standalone', title: 'Has a graph' });
       await graphModel.createNode(graphed.id, { kind: 'task', title: 'W1' });
@@ -204,7 +323,7 @@ describe('GoalModel', () => {
       expect(stalled.map(({ id }) => id)).not.toContain(goal.id);
     });
 
-    it('leaves a goal alone while one of its Work Tasks is freshly active', async () => {
+    it('leaves a goal alone while one of its Tasks is freshly active', async () => {
       const goal = await goalModel.create({ subjectType: 'standalone', title: 'Working' });
       await goalModel.updateStatus(goal.id, 'running');
       const node = await graphModel.createNode(goal.id, { kind: 'task', title: 'W1' });
@@ -214,7 +333,7 @@ describe('GoalModel', () => {
       expect(stalled.map(({ id }) => id)).not.toContain(goal.id);
     });
 
-    it('reclaims a Work that outlived its operation lease', async () => {
+    it('reclaims a Task that outlived its operation lease', async () => {
       const goal = await goalModel.create({ subjectType: 'standalone', title: 'Lost' });
       await goalModel.updateStatus(goal.id, 'running');
       const node = await graphModel.createNode(goal.id, { kind: 'task', title: 'W1' });
@@ -241,6 +360,108 @@ describe('GoalModel', () => {
 
       const stalled = await GoalModel.listStalled(serverDB, { staleBefore: staleBefore() });
       expect(stalled.map(({ id }) => id)).not.toContain(goal.id);
+    });
+
+    describe('sweep backoff', () => {
+      const stalledGoal = async () => {
+        const goal = await goalModel.create({ subjectType: 'standalone', title: 'Stuck' });
+        await goalModel.updateStatus(goal.id, 'running');
+        await graphModel.createNode(goal.id, { kind: 'task', title: 'W1' });
+        return goal;
+      };
+      const listedAt = async (id: string, now: Date) =>
+        (await GoalModel.listStalled(serverDB, { now, staleBefore: staleBefore() })).some(
+          (goal) => goal.id === id,
+        );
+
+      it('skips an idle goal until its backoff runs out, doubling each time', async () => {
+        const goal = await stalledGoal();
+        const t0 = new Date('2026-12-10T00:00:00Z');
+
+        await goalModel.recordIdleSweep(goal.id, t0);
+        expect((await goalModel.findById(goal.id))?.config?.sweepBackoff?.misses).toBe(1);
+        expect(
+          await listedAt(goal.id, new Date(t0.getTime() + GOAL_SWEEP_BACKOFF_BASE_MS - 1000)),
+        ).toBe(false);
+        expect(await listedAt(goal.id, new Date(t0.getTime() + GOAL_SWEEP_BACKOFF_BASE_MS))).toBe(
+          true,
+        );
+
+        await goalModel.recordIdleSweep(goal.id, t0);
+        expect(
+          await listedAt(goal.id, new Date(t0.getTime() + 2 * GOAL_SWEEP_BACKOFF_BASE_MS - 1000)),
+        ).toBe(false);
+        expect(
+          await listedAt(goal.id, new Date(t0.getTime() + 2 * GOAL_SWEEP_BACKOFF_BASE_MS)),
+        ).toBe(true);
+      });
+
+      it('caps the wait so a stuck goal is still looked at a few times a day', async () => {
+        const goal = await stalledGoal();
+        const t0 = new Date('2026-12-10T00:00:00Z');
+        for (let i = 0; i < 40; i++) await goalModel.recordIdleSweep(goal.id, t0);
+
+        const backoff = (await goalModel.findById(goal.id))?.config?.sweepBackoff;
+        expect(backoff?.misses).toBe(40);
+        expect(backoff?.until).toBe(t0.getTime() + GOAL_SWEEP_BACKOFF_MAX_MS);
+      });
+
+      it('keeps other config and updatedAt, and clears on demand', async () => {
+        const goal = await stalledGoal();
+        await goalModel.updatePauseReason(goal.id, 'user');
+        const before = await goalModel.findById(goal.id);
+
+        await goalModel.recordIdleSweep(goal.id);
+        const backedOff = await goalModel.findById(goal.id);
+        expect(backedOff?.config).toMatchObject({ pausedBy: 'user', sweepBackoff: { misses: 1 } });
+        expect(backedOff?.updatedAt).toEqual(before?.updatedAt);
+        expect(await listedAt(goal.id, new Date())).toBe(false);
+
+        await goalModel.clearSweepBackoff(goal.id);
+        const cleared = await goalModel.findById(goal.id);
+        expect(cleared?.config?.sweepBackoff).toBeUndefined();
+        expect(cleared?.config?.pausedBy).toBe('user');
+        expect(await listedAt(goal.id, new Date())).toBe(true);
+      });
+
+      it('drops the backoff when the owner edits the goal config', async () => {
+        const goal = await stalledGoal();
+        await goalModel.recordIdleSweep(goal.id);
+
+        await goalModel.update(goal.id, { config: { maxConcurrentTasks: 2 } });
+
+        expect((await goalModel.findById(goal.id))?.config?.sweepBackoff).toBeUndefined();
+      });
+
+      it('ignores a malformed backoff instead of failing the whole scan', async () => {
+        const goal = await stalledGoal();
+        // Rows written before the key was reserved may hold anything.
+        await serverDB
+          .update(goals)
+          .set({ config: { sweepBackoff: { misses: 'x', until: 'not a date' } } as any })
+          .where(eq(goals.id, goal.id));
+
+        expect(await listedAt(goal.id, new Date())).toBe(true);
+        await goalModel.recordIdleSweep(goal.id);
+        expect((await goalModel.findById(goal.id))?.config?.sweepBackoff?.misses).toBe(1);
+      });
+
+      it('never lets a client seed the backoff at creation', async () => {
+        const goal = await goalModel.create({
+          config: { maxConcurrentTasks: 2, sweepBackoff: { misses: 9, until: Date.now() + 1e9 } },
+          subjectType: 'standalone',
+          title: 'Seeded',
+        });
+
+        expect(goal.config).toEqual({ maxConcurrentTasks: 2 });
+      });
+
+      it('cannot back off another user goal', async () => {
+        const goal = await stalledGoal();
+        await new GoalModel(serverDB, otherUserId).recordIdleSweep(goal.id);
+
+        expect((await goalModel.findById(goal.id))?.config?.sweepBackoff).toBeUndefined();
+      });
     });
 
     it.each(['achieved', 'failed', 'canceled', 'paused'] as const)(
@@ -308,6 +529,72 @@ describe('GoalModel', () => {
       expect(
         await serverDB.query.goalEdges.findMany({ where: eq(goalEdges.goalId, goal.id) }),
       ).toHaveLength(0);
+    });
+  });
+});
+
+describe('planning leases', () => {
+  it('does not take over a running goal claimed by a legacy worker', async () => {
+    const goal = await goalModel.create({ title: 'Legacy planner', status: 'running' });
+    expect(await goalModel.claimPlanning(goal.id)).toBeUndefined();
+    expect((await goalModel.findById(goal.id))?.config?.planningCheckpoint).toBeUndefined();
+  });
+
+  it.each([
+    null,
+    { acceptance: { criteriaIds: ['updated-criterion'] } },
+    { acceptance: { metrics: [{ key: 'followers', target: 1000 }] } },
+    { schedule: { deadline: null } },
+  ])(
+    'preserves the lease across a stale config replacement (%j) without resurrecting a released token',
+    async (config) => {
+      const goal = await goalModel.create({ title: 'Config race', config: { pausedBy: 'user' } });
+      const claim = await goalModel.claimPlanning(goal.id);
+      const claimed = await goalModel.findById(goal.id);
+      await goalModel.update(goal.id, { config });
+      expect((await goalModel.findById(goal.id))?.config?.planningCheckpoint?.token).toBe(
+        claim!.token,
+      );
+      expect(await goalModel.claimPlanning(goal.id)).toBeUndefined();
+
+      await goalModel.releasePlanning(goal.id, claim!.token);
+      await goalModel.update(goal.id, { config: claimed!.config });
+      expect((await goalModel.findById(goal.id))?.config?.planningCheckpoint).toBeUndefined();
+      // A lease-aware goal can retry; a legacy running goal cannot.
+      expect(await goalModel.claimPlanning(goal.id)).toBeDefined();
+    },
+  );
+
+  it('allows one owner, fences expired owners, and preserves unrelated config on release', async () => {
+    const goal = await goalModel.create({ title: 'Planning lease', config: { pausedBy: 'user' } });
+    const first = await goalModel.claimPlanning(goal.id);
+    expect(first).toBeDefined();
+    expect(await goalModel.claimPlanning(goal.id)).toBeUndefined();
+    expect(await new GoalModel(serverDB, otherUserId).claimPlanning(goal.id)).toBeUndefined();
+    await new GoalModel(serverDB, otherUserId).releasePlanning(goal.id, first!.token);
+    expect((await goalModel.findById(goal.id))?.config?.planningCheckpoint?.token).toBe(
+      first!.token,
+    );
+    await serverDB
+      .update(goals)
+      .set({
+        config: {
+          pausedBy: 'user',
+          planningProtocol: 'lease-v1',
+          planningCheckpoint: { token: first!.token, expiresAt: '2000-01-01T00:00:00.000Z' },
+        },
+      })
+      .where(eq(goals.id, goal.id));
+    const second = await goalModel.claimPlanning(goal.id);
+    expect(second?.token).not.toBe(first!.token);
+    await goalModel.releasePlanning(goal.id, first!.token);
+    expect((await goalModel.findById(goal.id))?.config?.planningCheckpoint?.token).toBe(
+      second!.token,
+    );
+    await goalModel.releasePlanning(goal.id, second!.token);
+    expect((await goalModel.findById(goal.id))?.config).toEqual({
+      pausedBy: 'user',
+      planningProtocol: 'lease-v1',
     });
   });
 });

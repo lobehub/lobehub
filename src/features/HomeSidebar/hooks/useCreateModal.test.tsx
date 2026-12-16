@@ -1,4 +1,4 @@
-import { createModal, type ModalInstance } from '@lobehub/ui/base-ui';
+import { createModal, type ModalInstance } from '@lobehub/ui';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -44,39 +44,40 @@ const chatInputState = vi.hoisted(() => {
   return state;
 });
 
-vi.mock('@lobehub/analytics', () => ({
-  getSingletonAnalyticsOptional: () => ({
-    getStatus: () => ({ initialized: true, providersCount: 1 }),
-    track: analyticsTrack,
-  }),
+vi.mock('@/libs/analytics/client', () => ({
+  analyticsClient: { track: analyticsTrack },
 }));
 
-vi.mock('@lobehub/ui', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  Button: ({
-    children,
-    disabled,
-    loading,
-    onClick,
-    type,
-  }: {
-    children?: ReactNode;
-    disabled?: boolean;
-    loading?: boolean;
-    onClick?: () => void;
-    type?: string;
-  }) => (
-    <button
-      data-button-loading={loading ? 'true' : undefined}
-      data-button-type={type}
-      disabled={disabled}
-      type="button"
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  ),
-}));
+vi.mock('@lobehub/ui', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    Button: ({
+      children,
+      disabled,
+      loading,
+      onClick,
+      variant,
+    }: {
+      children?: ReactNode;
+      disabled?: boolean;
+      loading?: boolean;
+      onClick?: () => void;
+      variant?: string;
+    }) => (
+      <button
+        data-button-loading={loading ? 'true' : undefined}
+        data-button-variant={variant}
+        disabled={disabled}
+        type="button"
+        onClick={onClick}
+      >
+        {children}
+      </button>
+    ),
+    createModal: vi.fn(),
+  };
+});
 
 vi.mock('@/services/marketApi', () => ({
   marketApiService: {
@@ -88,34 +89,6 @@ vi.mock('@/services/skill', () => ({
   agentSkillService: {
     importFromMarket: skillServiceMocks.importFromMarket,
   },
-}));
-
-vi.mock('@lobehub/ui/base-ui', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  Button: ({
-    children,
-    disabled,
-    loading,
-    onClick,
-    type,
-  }: {
-    children?: ReactNode;
-    disabled?: boolean;
-    loading?: boolean;
-    onClick?: () => void;
-    type?: string;
-  }) => (
-    <button
-      data-button-loading={loading ? 'true' : undefined}
-      data-button-type={type}
-      disabled={disabled}
-      type="button"
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  ),
-  createModal: vi.fn(),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -222,6 +195,23 @@ vi.mock('@/store/tool', () => ({
       refreshAgentSkills: toolStoreMocks.refreshAgentSkills,
     }),
 }));
+
+const createResumeSkillSearchResult = () => ({
+  currentPage: 1,
+  items: [
+    {
+      createdAt: '2026-01-01',
+      description: 'Review and improve resumes with a reusable checklist.',
+      identifier: 'resume-reviewer',
+      installCount: 12,
+      name: 'Resume Reviewer',
+      updatedAt: '2026-01-01',
+    },
+  ],
+  pageSize: 3,
+  totalCount: 1,
+  totalPages: 1,
+});
 
 const renderModal = (type: 'agent' | 'group' = 'agent') => {
   const onClose = vi.fn();
@@ -402,22 +392,7 @@ describe('CreateAgentModal analytics', () => {
   });
 
   it('interrupts high-confidence skill prompts with a stronger skill recommendation', async () => {
-    marketApiMocks.searchSkill.mockResolvedValueOnce({
-      currentPage: 1,
-      items: [
-        {
-          createdAt: '2026-01-01',
-          description: 'Review and improve resumes with a reusable checklist.',
-          identifier: 'resume-reviewer',
-          installCount: 12,
-          name: 'Resume Reviewer',
-          updatedAt: '2026-01-01',
-        },
-      ],
-      pageSize: 3,
-      totalCount: 1,
-      totalPages: 1,
-    });
+    marketApiMocks.searchSkill.mockResolvedValueOnce(createResumeSkillSearchResult());
     const { onSubmit } = renderModal();
 
     fireEvent.change(screen.getByLabelText('chat input'), {
@@ -441,10 +416,10 @@ describe('CreateAgentModal analytics', () => {
       top_skill_identifier: 'resume-reviewer',
     });
 
-    expect(screen.getByText('Add Skill')).toHaveAttribute('data-button-type', 'primary');
+    expect(screen.getByText('Add Skill')).toHaveAttribute('data-button-variant', 'primary');
 
     const createAnywayButton = screen.getByText('Create Agent Anyway');
-    expect(createAnywayButton).not.toHaveAttribute('data-button-type', 'primary');
+    expect(createAnywayButton).not.toHaveAttribute('data-button-variant', 'primary');
     fireEvent.click(createAnywayButton);
 
     await waitFor(() => {
@@ -481,22 +456,7 @@ describe('CreateAgentModal analytics', () => {
   });
 
   it('interrupts role-framed reusable prompts when the role maps to a skill workflow', async () => {
-    marketApiMocks.searchSkill.mockResolvedValueOnce({
-      currentPage: 1,
-      items: [
-        {
-          createdAt: '2026-01-01',
-          description: 'Review and improve resumes with a reusable checklist.',
-          identifier: 'resume-reviewer',
-          installCount: 12,
-          name: 'Resume Reviewer',
-          updatedAt: '2026-01-01',
-        },
-      ],
-      pageSize: 3,
-      totalCount: 1,
-      totalPages: 1,
-    });
+    marketApiMocks.searchSkill.mockResolvedValueOnce(createResumeSkillSearchResult());
     const { onSubmit } = renderModal();
 
     fireEvent.change(screen.getByLabelText('chat input'), {
@@ -558,27 +518,12 @@ describe('CreateAgentModal analytics', () => {
     const addSkillButtons = screen.getAllByText('Add Skill');
     expect(addSkillButtons).toHaveLength(3);
     addSkillButtons.forEach((button) => {
-      expect(button).not.toHaveAttribute('data-button-type', 'primary');
+      expect(button).not.toHaveAttribute('data-button-variant', 'primary');
     });
   });
 
   it('shows an installing state while adding the suggested skill', async () => {
-    marketApiMocks.searchSkill.mockResolvedValueOnce({
-      currentPage: 1,
-      items: [
-        {
-          createdAt: '2026-01-01',
-          description: 'Review and improve resumes with a reusable checklist.',
-          identifier: 'resume-reviewer',
-          installCount: 12,
-          name: 'Resume Reviewer',
-          updatedAt: '2026-01-01',
-        },
-      ],
-      pageSize: 3,
-      totalCount: 1,
-      totalPages: 1,
-    });
+    marketApiMocks.searchSkill.mockResolvedValueOnce(createResumeSkillSearchResult());
     let resolveImport: (value: {
       skill: { id: string; name: string };
       status: string;
@@ -608,22 +553,7 @@ describe('CreateAgentModal analytics', () => {
   });
 
   it('shows a completed skill state after installing the recommended skill', async () => {
-    marketApiMocks.searchSkill.mockResolvedValueOnce({
-      currentPage: 1,
-      items: [
-        {
-          createdAt: '2026-01-01',
-          description: 'Review and improve resumes with a reusable checklist.',
-          identifier: 'resume-reviewer',
-          installCount: 12,
-          name: 'Resume Reviewer',
-          updatedAt: '2026-01-01',
-        },
-      ],
-      pageSize: 3,
-      totalCount: 1,
-      totalPages: 1,
-    });
+    marketApiMocks.searchSkill.mockResolvedValueOnce(createResumeSkillSearchResult());
     const { onClose, onOpenSkills, onSubmit, onTryInLobeAI, update } = renderModal();
 
     fireEvent.change(screen.getByLabelText('chat input'), {
@@ -655,9 +585,9 @@ describe('CreateAgentModal analytics', () => {
     expect(screen.queryByText('Create Agent Anyway')).not.toBeInTheDocument();
 
     const tryInLobeAIButton = screen.getByText('Use in LobeAI');
-    expect(tryInLobeAIButton).toHaveAttribute('data-button-type', 'primary');
+    expect(tryInLobeAIButton).toHaveAttribute('data-button-variant', 'primary');
     const openSkillsButton = screen.getByText('View in Skills');
-    expect(openSkillsButton).not.toHaveAttribute('data-button-type', 'primary');
+    expect(openSkillsButton).not.toHaveAttribute('data-button-variant', 'primary');
     fireEvent.click(openSkillsButton);
 
     expect(onOpenSkills).toHaveBeenCalledWith('resume-reviewer');
@@ -674,22 +604,7 @@ describe('CreateAgentModal analytics', () => {
   });
 
   it('keeps the suggestion visible when installing the recommended skill fails', async () => {
-    marketApiMocks.searchSkill.mockResolvedValueOnce({
-      currentPage: 1,
-      items: [
-        {
-          createdAt: '2026-01-01',
-          description: 'Review and improve resumes with a reusable checklist.',
-          identifier: 'resume-reviewer',
-          installCount: 12,
-          name: 'Resume Reviewer',
-          updatedAt: '2026-01-01',
-        },
-      ],
-      pageSize: 3,
-      totalCount: 1,
-      totalPages: 1,
-    });
+    marketApiMocks.searchSkill.mockResolvedValueOnce(createResumeSkillSearchResult());
     skillServiceMocks.importFromMarket.mockRejectedValueOnce(new Error('Import failed'));
     const { onClose } = renderModal();
 

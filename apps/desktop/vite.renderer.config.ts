@@ -7,10 +7,14 @@ import type { PluginOption, UserConfig, ViteDevServer } from 'vite';
 import { defineConfig } from 'vite';
 import tsconfigPaths from 'vite-tsconfig-paths';
 
+import { canvasRuntimeEntries } from '../../plugins/vite/canvasRuntime';
+import { devLoadingProgress } from '../../plugins/vite/devLoadingProgress';
+import { viteRootInstallResolve } from '../../plugins/vite/rootInstallResolve';
 import {
   createSharedRolldownOutput,
   sharedModulePreload,
   sharedOptimizeDeps,
+  sharedRendererAlias,
   sharedRendererDedupe,
   sharedRendererDefine,
   sharedRendererPlugins,
@@ -29,6 +33,11 @@ import {
 } from './vite.shared';
 
 const RENDERER_OUT_DIR = path.resolve(__dirname, 'dist/renderer');
+const RENDERER_INPUTS = {
+  main: path.resolve(__dirname, 'index.html'),
+  overlay: path.resolve(__dirname, 'overlay.html'),
+  popup: path.resolve(__dirname, 'popup.html'),
+};
 
 /**
  * The repository public directory can contain ignored web build outputs after
@@ -229,12 +238,12 @@ export default defineConfig(async (env) => {
       outDir: RENDERER_OUT_DIR,
       reportCompressedSize: false,
       rolldownOptions: {
-        input: {
-          main: path.resolve(__dirname, 'index.html'),
-          overlay: path.resolve(__dirname, 'overlay.html'),
-          popup: path.resolve(__dirname, 'popup.html'),
-        },
-        output: createSharedRolldownOutput({ strictExecutionOrder: true }),
+        input: RENDERER_INPUTS,
+        output: createSharedRolldownOutput({
+          initialEntries: { ...RENDERER_INPUTS, ...canvasRuntimeEntries },
+          strictExecutionOrder: true,
+        }),
+        preserveEntrySignatures: 'allow-extension',
       },
       sourcemap: false,
       target: RENDERER_CHROME_TARGET,
@@ -249,16 +258,25 @@ export default defineConfig(async (env) => {
     plugins: [
       isCloudDesktop && cloudTsconfigPathsPlugin(),
       isCloudDesktop && cloudDesktopBusinessConstPlugin(),
+      // The renderer serves root code; keep the desktop install's copies out of the dev graph.
+      viteRootInstallResolve({ rootDir: ROOT_DIR }),
       electronDesktopHtmlPlugin(),
+      devLoadingProgress(),
       reactDevtoolsPlugin(),
       excludeWebSpaBuildArtifactsPlugin(),
       vanillaExtractPlugin(),
-      ...(sharedRendererPlugins({ platform: 'desktop' }) as PluginOption[]),
+      ...(sharedRendererPlugins({
+        platform: 'desktop',
+        stylexOverlaySrcDirs: isCloudDesktop ? [path.resolve(CLOUD_ROOT_DIR, 'src')] : undefined,
+      }) as PluginOption[]),
     ],
     resolve: {
+      alias: sharedRendererAlias(),
       dedupe: sharedRendererDedupe,
       tsconfigPaths: !isCloudDesktop,
     },
+    // Web and Electron share root but resolve different dependency trees.
+    cacheDir: path.resolve(__dirname, 'node_modules/.vite/renderer'),
     root: ROOT_DIR,
     // In dev the BrowserWindow loads `app://renderer/` and the Electron main process
     // proxies non-backend requests to this Vite dev server via `net.fetch`. The HMR

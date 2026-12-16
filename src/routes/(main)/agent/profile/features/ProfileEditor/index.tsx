@@ -1,301 +1,113 @@
 'use client';
 
-import { isDesktop } from '@lobechat/const';
-import {
-  isHeterogeneousProviderBindingSupported,
-  isRemoteHeterogeneousType,
-  isServerDefaultHeterogeneousAgentType,
-} from '@lobechat/heterogeneous-agents';
-import type { HeterogeneousApiConfig, HeterogeneousAuthMode } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import type { TabsItem } from '@lobehub/ui/base-ui';
-import { Tabs } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Button, Flexbox, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { Wrench } from 'lucide-react';
-import React, { memo } from 'react';
+import { PencilIcon } from 'lucide-react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { resolveServerDefaultAgentModels } from '@/features/HeterogeneousAgent/modelPicker';
-import ModelSelect from '@/features/ModelSelect';
-import RunPriorityHint from '@/features/ProfileEditor/AgentUserTools/RunPriorityHint';
-import { resolveExecutionTarget } from '@/helpers/executionTarget';
-import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
+import { createAgentIdentityModal } from '@/features/AgentIdentityModal';
+import { AgentProfileArtwork } from '@/features/AgentProfileArtwork';
+import AgentProfileStats from '@/features/AgentProfileStats';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
+import { agentSelectors } from '@/store/agent/selectors';
+import { useGlobalStore } from '@/store/global';
+import { globalGeneralSelectors } from '@/store/global/selectors';
 
-import EditorCanvas from '../EditorCanvas';
-import AgentHeader from './AgentHeader';
-import AgentTool from './AgentTool';
-import CloudHeterogeneousConfig from './CloudHeterogeneousConfig';
-import HeterogeneousAgentStatusCard from './HeterogeneousAgentStatusCard';
-import RemoteAgentConfigCard from './RemoteAgentConfigCard';
-import WorkspaceAgentDevicePolicy from './WorkspaceAgentDevicePolicy';
-import { WorkspaceAgentModelPolicy } from './WorkspaceAgentModelPolicy';
-import { WorkspaceAgentPolicyCard } from './WorkspaceAgentPolicyCard';
-
-const styles = createStaticStyles(({ css }) => ({
-  configLabel: css`
-    font-size: 12px;
-    line-height: 1;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  configStack: css`
-    container-type: inline-size;
-  `,
-  configPanel: css`
-    padding: 24px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  topArea: css`
-    cursor: default;
-    margin-block-end: 28px;
-  `,
-}));
-
-const ProfileEditor = memo(() => {
+/**
+ * Who the agent is, read-only: name, role, handle and description. Editing opens the
+ * identity form in a modal, so the page reads as a profile rather than a settings form.
+ */
+const ProfileSummary = memo<{ agentId: string; canEdit: boolean }>(({ agentId, canEdit }) => {
   const { t } = useTranslation('setting');
-  const { allowed: canEdit } = usePermission('edit_own_content');
-  const agentId = useAgentStore((s) => s.activeAgentId || '');
-  const config = useAgentStore(agentSelectors.getAgentConfigById(agentId), isEqual);
-  const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
-  const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
-  const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
-  const heterogeneousProvider = config?.agencyConfig?.heterogeneousProvider;
-  const { agencyConfig: effectiveAgencyConfig, workspaceScoped } =
-    useEffectiveAgencyConfig(agentId);
-
-  const updateHeterogeneousCommand = async (command: string) => {
-    if (!canEdit) return;
-    if (!heterogeneousProvider) return;
-    await updateAgentConfigById(agentId, {
-      agencyConfig: {
-        heterogeneousProvider: { ...heterogeneousProvider, command },
-      },
-    });
-  };
-
-  const updateHeterogeneousEnv = async (env: Record<string, string>) => {
-    if (!canEdit) return;
-    if (!heterogeneousProvider) return;
-    await updateAgentConfigById(agentId, {
-      agencyConfig: {
-        heterogeneousProvider: { ...heterogeneousProvider, env },
-      },
-    });
-  };
-
-  const updateHeterogeneousAuthMode = async (
-    authMode: HeterogeneousAuthMode,
-    apiConfig?: HeterogeneousApiConfig,
-  ) => {
-    if (!canEdit || !heterogeneousProvider) return;
-    await updateAgentConfigById(agentId, {
-      agencyConfig: {
-        heterogeneousProvider: { ...heterogeneousProvider, apiConfig, authMode },
-      },
-    });
-  };
-
-  const updateHeterogeneousApiConfig = async (apiConfig: HeterogeneousApiConfig | undefined) => {
-    if (!canEdit || !heterogeneousProvider) return;
-    await updateAgentConfigById(agentId, {
-      agencyConfig: {
-        heterogeneousProvider: { ...heterogeneousProvider, apiConfig },
-      },
-    });
-  };
-
-  const updateBoundDeviceId = async (boundDeviceId: string) => {
-    await updateAgentConfigById(agentId, {
-      agencyConfig: { ...config?.agencyConfig, boundDeviceId, executionTarget: 'device' },
-    });
-  };
-
-  const isRemoteHetero =
-    isHeterogeneous &&
-    !!heterogeneousProvider &&
-    isRemoteHeterogeneousType(heterogeneousProvider.type);
-  const showCloudHeterogeneousTab = heterogeneousProvider?.type === 'claude-code';
-  const apiModeLabEnabled = useUserStore(labPreferSelectors.enableAgentProviderBinding);
-  const localDesktopAvailable =
-    isDesktop &&
-    !!heterogeneousProvider &&
-    isHeterogeneousProviderBindingSupported(heterogeneousProvider.type) &&
-    resolveExecutionTarget(effectiveAgencyConfig, {
-      clientExecutionAvailable: true,
-      isHetero: true,
-      workspaceScoped,
-    }) === 'local';
-  // Workspace agents are excluded even when the author could spawn them
-  // locally: the binding UI would list workspace-scoped providers, but Desktop
-  // main resolves the reference in the personal scope only (see
-  // `selectRuntimeType`'s personal-scope guard). The deployment-default API
-  // source is not a user-provider binding, so it stays available whenever
-  // local Desktop execution is available.
-  const apiModeAvailable = localDesktopAvailable && !isWorkspaceAgent;
-  const useFetchServerDefaultCapability = useAgentStore(
-    (s) => s.useFetchServerDefaultHeterogeneousCapability,
-  );
-  // The shared matrix owns which native drivers can reach the deployment relay;
-  // model/runtime compatibility continues to come from the server capability below.
-  const serverDefaultAgentType =
-    heterogeneousProvider && isServerDefaultHeterogeneousAgentType(heterogeneousProvider.type)
-      ? heterogeneousProvider.type
-      : undefined;
-  // Labs-gated with the rest of API mode: with the flag off we never fetch the
-  // capability, so the deployment-default option cannot surface anywhere.
-  const serverCapabilityEnabled =
-    apiModeLabEnabled && localDesktopAvailable && !!serverDefaultAgentType;
-  const serverCapability = useFetchServerDefaultCapability(serverCapabilityEnabled);
-  const serverDefaultModels =
-    serverCapability.data?.enabled === true && serverDefaultAgentType
-      ? resolveServerDefaultAgentModels(serverCapability.data.models, serverDefaultAgentType)
-      : [];
-  const serverDefaultAvailable = serverCapabilityEnabled && serverDefaultModels.length > 0;
-  const serverDefaultUnavailableReason = !apiModeLabEnabled
-    ? undefined
-    : !localDesktopAvailable
-      ? t('heterogeneousStatus.apiMode.localOnly')
-      : serverCapability.error
-        ? t('heterogeneousStatus.apiMode.serverDefault.loadFailed')
-        : serverCapability.data?.enabled === false
-          ? t(
-              serverCapability.data.reason === 'disabled'
-                ? 'heterogeneousStatus.apiMode.serverDefault.disabled'
-                : 'heterogeneousStatus.apiMode.serverDefault.invalidConfiguration',
-            )
-          : serverCapabilityEnabled && !serverCapability.isLoading && !serverDefaultAvailable
-            ? t('heterogeneousStatus.apiMode.serverDefault.unsupported')
-            : undefined;
-  const heterogeneousTabItems: TabsItem[] = heterogeneousProvider
-    ? [
-        ...(showCloudHeterogeneousTab
-          ? [
-              {
-                key: 'cloud',
-                label: t('heterogeneousStatus.cloud.tabLabel'),
-                children: (
-                  <CloudHeterogeneousConfig
-                    provider={heterogeneousProvider}
-                    onEnvChange={updateHeterogeneousEnv}
-                  />
-                ),
-              },
-            ]
-          : []),
-        {
-          key: 'desktop',
-          label: t('heterogeneousStatus.desktop.tabLabel'),
-          disabled: !isDesktop,
-          children: (
-            <HeterogeneousAgentStatusCard
-              apiModeAvailable={apiModeAvailable}
-              apiModeLabEnabled={apiModeLabEnabled}
-              apiModeWorkspaceBlocked={isWorkspaceAgent}
-              provider={heterogeneousProvider}
-              serverDefaultAvailable={serverDefaultAvailable}
-              serverDefaultLoading={serverCapabilityEnabled && serverCapability.isLoading}
-              serverDefaultModels={serverDefaultModels}
-              serverDefaultUnavailableReason={serverDefaultUnavailableReason}
-              onApiConfigChange={updateHeterogeneousApiConfig}
-              onAuthModeChange={updateHeterogeneousAuthMode}
-              onCommandChange={updateHeterogeneousCommand}
-              onServerDefaultRetry={() => {
-                void serverCapability.mutate();
-              }}
-            />
-          ),
-        },
-      ]
-    : [];
+  const meta = useAgentStore(agentSelectors.getAgentMetaById(agentId), isEqual);
+  const slug = useAgentStore(agentSelectors.getAgentSlugById(agentId));
+  const name = meta.name?.trim() || meta.title?.trim() || t('settingAgent.identity.untitled');
+  const role = meta.name?.trim() ? meta.title?.trim() : undefined;
+  const subtitle = [role, slug && `@${slug}`].filter(Boolean).join(' · ');
 
   return (
-    <>
-      <Flexbox
-        className={styles.topArea}
-        onClick={(e) => {
-          e.stopPropagation();
-        }}
-      >
-        {/* Header: Avatar + Name + Description */}
-        <AgentHeader />
-        <Flexbox
-          className={styles.configStack}
-          gap={8}
-          paddingBlock={isRemoteHetero ? '8px 0' : undefined}
-        >
-          {isRemoteHetero && heterogeneousProvider ? (
-            // Remote platform agents (openclaw / hermes): show device config panel
-            <RemoteAgentConfigCard
-              provider={heterogeneousProvider}
-              onBoundDeviceChange={updateBoundDeviceId}
-            />
-          ) : isHeterogeneous && heterogeneousProvider ? (
-            // Local CLI agents: Claude Code supports cloud config; Codex is desktop-only for now.
-            <Tabs
-              defaultActiveKey={isDesktop || !showCloudHeterogeneousTab ? 'desktop' : 'cloud'}
-              items={heterogeneousTabItems}
-              size="small"
-            />
-          ) : isWorkspaceAgent ? (
-            <>
-              <Flexbox horizontal gap={8} wrap={'wrap'}>
-                <WorkspaceAgentModelPolicy agentId={agentId} />
-                <WorkspaceAgentDevicePolicy agentId={agentId} />
-              </Flexbox>
-              <WorkspaceAgentPolicyCard
-                fullWidth
-                action={<RunPriorityHint agentId={agentId} />}
-                icon={Wrench}
-                title={t('settingAgent.toolsConfig.title')}
-              >
-                <AgentTool />
-              </WorkspaceAgentPolicyCard>
-            </>
-          ) : (
-            <Flexbox className={styles.configPanel} gap={10}>
-              <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
-                <div className={styles.configLabel}>{t('settingAgent.runtimeConfig.title')}</div>
-                <RunPriorityHint agentId={agentId} />
-              </Flexbox>
-              <Flexbox horizontal align={'center'} gap={12} justify={'flex-start'} wrap={'wrap'}>
-                <ModelSelect
-                  initialWidth
-                  disabled={!canEdit}
-                  popupWidth={400}
-                  value={{
-                    model: config?.model,
-                    provider: config?.provider,
-                  }}
-                  onChange={(value) => {
-                    if (!canEdit) return;
-
-                    void updateAgentConfigById(agentId, value);
-                  }}
-                />
-              </Flexbox>
-              <AgentTool />
-            </Flexbox>
-          )}
-          {isHeterogeneous ? (
-            <WorkspaceAgentDevicePolicy agentId={agentId} showDevicePicker={!isRemoteHetero} />
-          ) : null}
-        </Flexbox>
+    <Flexbox horizontal align={'flex-start'} gap={16} justify={'space-between'}>
+      <Flexbox gap={6} style={{ minWidth: 0 }}>
+        <Text ellipsis fontSize={24} weight={600}>
+          {name}
+        </Text>
+        {subtitle && <Text type={'secondary'}>{subtitle}</Text>}
+        <Text style={{ marginBlockStart: 6, whiteSpace: 'pre-wrap' }} type={'secondary'}>
+          {meta.description?.trim() || t('settingAgent.profile.noDescription')}
+        </Text>
       </Flexbox>
-      {/* Main Content: Prompt Editor — built-in model runtime only. Hetero agents
-          (Claude Code / Codex + remote platforms) run an external CLI with its own
-          system prompt, so the agent's systemRole never reaches them. Hide the
-          editor here to avoid a control that looks effective but isn't (mirrors the
-          ModelSelect hiding above). */}
-      {!isHeterogeneous && <EditorCanvas />}
-    </>
+      {canEdit && (
+        <Button
+          icon={PencilIcon}
+          style={{ flex: 'none' }}
+          onClick={() => {
+            createAgentIdentityModal(agentId);
+          }}
+        >
+          {t('settingAgent.profile.edit')}
+        </Button>
+      )}
+    </Flexbox>
   );
 });
+
+ProfileSummary.displayName = 'ProfileSummary';
+
+/**
+ * The Profile page: the agent's face — avatar and cover — who it is, and what it has done so
+ * far (tokens, delivered tasks, task time, a year of activity). The identity is edited in a
+ * modal. The instruction, what runs it and what it can use each have their own page.
+ */
+const ProfileEditor = memo(() => {
+  const locale = useGlobalStore(globalGeneralSelectors.currentLanguage);
+  const { allowed: canEdit } = usePermission('edit_own_content');
+  const agentId = useAgentStore((s) => s.activeAgentId || '');
+  const meta = useAgentStore(agentSelectors.getAgentMetaById(agentId), isEqual);
+  const config = useAgentStore(agentSelectors.getAgentConfigById(agentId), isEqual);
+  /** Keeps the render-only fallback avatar out of generation references. */
+  const storedAvatar = useAgentStore(agentSelectors.getAgentStoredAvatarById(agentId));
+  const updateMetaById = useAgentStore((s) => s.updateAgentMetaById);
+
+  return (
+    <Flexbox
+      gap={32}
+      paddingBlock={'0 48px'}
+      // Clicking here must not pull focus into the prompt editor of the shared session.
+      style={{ cursor: 'default' }}
+      onClick={(e) => {
+        e.stopPropagation();
+      }}
+    >
+      <Flexbox style={{ marginInline: -16, width: 'calc(100% + 32px)' }}>
+        <AgentProfileArtwork
+          agentId={agentId}
+          avatar={meta.avatar}
+          background={meta.backgroundColor}
+          canEdit={canEdit}
+          description={meta.description}
+          locale={locale}
+          name={meta.name}
+          storedAvatar={storedAvatar}
+          systemRole={config?.systemRole}
+          title={meta.title}
+          onAvatarChange={(avatar) => {
+            if (canEdit) void updateMetaById(agentId, { avatar });
+          }}
+          onBackgroundChange={(backgroundColor) => {
+            if (canEdit) void updateMetaById(agentId, { backgroundColor });
+          }}
+        />
+      </Flexbox>
+      <Flexbox gap={24}>
+        <ProfileSummary agentId={agentId} canEdit={canEdit} />
+        <AgentProfileStats agentId={agentId} />
+      </Flexbox>
+    </Flexbox>
+  );
+});
+
+ProfileEditor.displayName = 'ProfileEditor';
 
 export default ProfileEditor;

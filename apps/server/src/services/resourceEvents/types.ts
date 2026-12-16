@@ -1,5 +1,5 @@
 /** Resource families that can broadcast realtime invalidation or collaboration events. */
-export type ResourceType = 'agent' | 'chatGroup' | 'document' | 'task' | 'topic';
+export type ResourceType = 'acceptance' | 'agent' | 'chatGroup' | 'document' | 'task' | 'topic';
 
 export interface ResourceRef {
   id: string;
@@ -7,7 +7,13 @@ export interface ResourceRef {
 }
 
 export type ResourceEventType =
-  'doc.updated' | 'document.commentsChanged' | 'lock.changed' | 'topic.commentsChanged';
+  | 'acceptance.commentsChanged'
+  | 'acceptance.sessionChanged'
+  | 'doc.updated'
+  | 'document.commentsChanged'
+  | 'document.likesChanged'
+  | 'lock.changed'
+  | 'topic.commentsChanged';
 
 export interface ResourceEvent {
   /** User id that triggered the event; allows subscriber-side attribution or filtering. */

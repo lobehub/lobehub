@@ -1,13 +1,15 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { deepseek as deepseekChatModels, ModelProvider } from 'model-bank';
+import { ModelProvider } from 'model-bank';
 import type OpenAI from 'openai';
 
-import { buildDefaultAnthropicPayload } from '../../core/anthropicCompatibleFactory';
+import { buildDefaultAnthropicPayload } from '../../core/anthropicCompatible';
 import type { ChatStreamPayload } from '../../types';
 import { getModelPropertyWithFallback } from '../../utils/getFallbackModelProperty';
 import { isDeepSeekV4FamilyModel } from '../../utils/modelParse';
-import { resolveSafeMaxTokens } from '../../utils/resolveSafeMaxTokens';
+import { assertContextWithinWindow, resolveSafeMaxTokens } from '../../utils/resolveSafeMaxTokens';
 import { sanitizeAnthropicThinkingParts } from '../../utils/sanitizeAnthropicThinkingParts';
+import { forcedToolChoiceInstruction, isForcedToolChoice } from '../../utils/toolChoice';
+import { deepseekRuntimeModels } from './runtimeModels';
 import { sanitizeDeepSeekJsonPayload } from './sanitizePayload';
 
 export const isDeepSeekV4Model = (model: string | undefined) => isDeepSeekV4FamilyModel(model);
@@ -127,6 +129,12 @@ export const buildDeepSeekAnthropicPayload = async (
     shouldEnableDeepSeekThinking(payload),
   );
 
+  // resolveSafeMaxTokens skips explicit completion budgets, but the input must
+  // still fit the model's context window before the upstream request is sent.
+  if (payload.max_tokens !== undefined) {
+    assertContextWithinWindow({ ...payload, messages: anthropicMessages }, deepseekRuntimeModels);
+  }
+
   const resolvedMaxTokens =
     payload.max_tokens ??
     // Cap the completion budget against the actual input size instead of always
@@ -140,7 +148,7 @@ export const buildDeepSeekAnthropicPayload = async (
     // is more actionable (fork_topic / larger-ctx suggestions) than either a
     // doomed upstream 400 or a truncated stub completion. Estimate against the
     // messages we actually send (anthropic-normalized).
-    resolveSafeMaxTokens({ ...payload, messages: anthropicMessages }, deepseekChatModels) ??
+    resolveSafeMaxTokens({ ...payload, messages: anthropicMessages }, deepseekRuntimeModels) ??
     (await getModelPropertyWithFallback<number | undefined>(
       payload.model,
       'maxOutput',
@@ -209,11 +217,17 @@ export const buildDeepSeekOpenAIPayload = (
   });
 
   // DeepSeek rejects `reasoning_effort` when thinking is explicitly disabled.
-  const { reasoning_effort, thinking, ...restPayload } = payload;
+  const { reasoning_effort, thinking, tool_choice, ...restPayload } = payload;
+  // Thinking mode refuses a forced tool choice, so the call is asked for in the prompt instead.
+  const forcedChoiceRefused =
+    isForcedToolChoice(tool_choice) && shouldForceAssistantReasoningContent;
 
   return sanitizeDeepSeekJsonPayload({
     ...restPayload,
-    messages,
+    messages: forcedChoiceRefused
+      ? [{ content: forcedToolChoiceInstruction(tool_choice!), role: 'system' }, ...messages]
+      : messages,
+    ...(tool_choice && { tool_choice: forcedChoiceRefused ? 'auto' : tool_choice }),
     ...(!thinkingExplicitlyDisabled && reasoning_effort && { reasoning_effort }),
     ...(thinking?.type === 'enabled' || thinking?.type === 'disabled'
       ? { thinking: { type: thinking.type } }

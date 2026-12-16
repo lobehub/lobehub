@@ -1,19 +1,43 @@
+import { isDesktop, isHeterogeneousAgentModelId } from '@lobechat/const';
 import type { LobeAgentAgencyConfig } from '@lobechat/types';
-import { resolveAgentAgencyConfig } from '@lobechat/types';
+import { applicableAgentDeviceOverride, resolveAgentAgencyConfig } from '@lobechat/types';
 
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
-import { resolveWorkspaceScoped } from '@/helpers/executionTarget';
+import { getAgentOwnDevice, projectTopicFallsBackToSandbox } from '@/helpers/agentOwnDevice';
+import {
+  applyTopicDeviceBinding,
+  applyWebDefaultTarget,
+  getTopicBoundDeviceId,
+  isSandboxDefaultAvailable,
+  isTopicDeviceUnknown,
+  resolveWorkspaceScoped,
+} from '@/helpers/executionTarget';
+import { getGatewayServerConfig, useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
+import { useChatStore } from '@/store/chat';
+import { topicSelectors } from '@/store/chat/selectors';
+import { deviceSelectors, useDeviceStore } from '@/store/device';
+import { useElectronStore } from '@/store/electron';
 import { useUserStore } from '@/store/user';
 
 export interface UseEffectiveAgencyConfigResult {
-  /** Shared `agents.agencyConfig` merged with the caller's per-agent override. */
+  /**
+   * Shared `agents.agencyConfig` merged with the caller's per-agent override,
+   * then pinned to the topic's machine when that conversation already ran on
+   * one (see `applyTopicDeviceBinding`).
+   */
   agencyConfig: LobeAgentAgencyConfig | undefined;
   /** Whether the execution target is ready to be shown as an effective runtime summary. */
   canDisplayExecutionTarget: boolean;
   /** Whether this caller may open the execution-target selector. */
   canSelectExecutionTarget: boolean;
+  /**
+   * The caller's own per-agent execution target applies instead of the shared
+   * row: a private workspace agent owner's this-machine pick, or an "Only me"
+   * pick on a public workspace agent. Ignores the topic binding.
+   */
+  executionTargetOverridden: boolean;
   /**
    * The workspace preference fetch is still in flight. Until it settles, a
    * workspace agent's `agencyConfig` may reflect only the shared row — callers
@@ -21,6 +45,11 @@ export interface UseEffectiveAgencyConfigResult {
    * should wait instead of acting on a value that may flip.
    */
   isPreferenceLoading: boolean;
+  /**
+   * The conversation holds a cwd but no recorded machine, so `agencyConfig`
+   * fell back to the agent default — which may not be where that cwd lives.
+   */
+  topicDeviceUnknown: boolean;
   /**
    * The effective config still comes from the workspace-shared fallback because
    * this member has not explicitly selected an execution target. Callers must
@@ -30,33 +59,65 @@ export interface UseEffectiveAgencyConfigResult {
   workspaceScoped: boolean;
 }
 
+export interface UseEffectiveAgencyConfigOptions {
+  /**
+   * The conversation whose machine binding applies. Defaults to the active
+   * topic; pass `null` for agent-level surfaces (e.g. the profile editor) that
+   * must show the default for new conversations.
+   */
+  topicId?: string | null;
+}
+
 /**
  * The agent's EFFECTIVE `agencyConfig` for the current caller.
  *
- * The workspace-shared `agents.agencyConfig` is one row per agent, but each
- * member picks their own execution device after the Agent is public
- * — that pick lives in
- * `workspace_user_settings.preference.agentDeviceOverrides[agentId]` and must
- * be merged over the shared row via `resolveAgentAgencyConfig` at read time.
- * Reading the shared row alone shows whichever device landed there (usually
- * the creator's machine) instead of this member's choice.
- *
- * The member policy applies only to public Workspace Agents, but the caller's
- * override merges for every workspace agent: managers and private-agent
- * owners also keep their `local` / this-machine pick in the override (the
- * shared row must never reference a personal device) — mirroring the write
- * side (`useSelectExecutionTarget`).
+ * A public Workspace Agent runs on the shared `agents.agencyConfig` row unless
+ * the caller chose "Only me"; a private Workspace Agent's owner may keep a
+ * this-machine pick. Both live in `agentDeviceOverrides` and merge over the
+ * row through `resolveAgentAgencyConfig`.
  *
  * Self-populates the workspace preference cache (SWR dedupes across callers;
  * personal mode short-circuits without a network call).
  */
-export const useEffectiveAgencyConfig = (agentId?: string): UseEffectiveAgencyConfigResult => {
+export const useEffectiveAgencyConfig = (
+  agentId?: string,
+  { topicId }: UseEffectiveAgencyConfigOptions = {},
+): UseEffectiveAgencyConfigResult => {
   const sharedAgencyConfig = useAgentStore((s) =>
     agentId ? agentByIdSelectors.getAgencyConfigById(agentId)(s) : undefined,
   );
   const agent = useAgentStore((s) =>
     agentId ? agentByIdSelectors.getAgentById(agentId)(s) : undefined,
   );
+  const isModelOnlyHetero = useAgentStore(
+    (s) =>
+      !!agentId && isHeterogeneousAgentModelId(agentByIdSelectors.getAgentModelById(agentId)(s)),
+  );
+  // The web default for a personal agent with no stored target: the user's only
+  // own online device. The server plan applies the same rule; a workspace agent
+  // runs on the workspace pool, which holds none of the user's own devices.
+  // Only a Gateway Mode send reaches that plan: with Gateway Mode off a plain
+  // agent runs in the browser, which no device can serve.
+  const gatewayModeEnabled = useIsGatewayModeEnabled(agentId);
+  const soleOwnDeviceId = useDeviceStore((s) =>
+    !isDesktop && gatewayModeEnabled && !agent?.workspaceId
+      ? deviceSelectors.soleOwnDeviceId(s)
+      : undefined,
+  );
+  // The web default falls back to the cloud sandbox, the same way the server's
+  // plan does (`resolveExecutionPlan`), which applies it only behind a device
+  // gateway. Desktop keeps `local`.
+  // Deployment config is loaded at startup, so it is read without the
+  // server-config context (this hook also runs outside that provider).
+  const serverConfig = getGatewayServerConfig();
+  const webSandboxDefaultAvailable =
+    !isDesktop &&
+    gatewayModeEnabled &&
+    !!serverConfig?.deviceGatewayConfigured &&
+    isSandboxDefaultAvailable(
+      serverConfig?.sandbox ?? 'market',
+      !!serverConfig?.enableMarketTrustedClient,
+    );
   const { canManageAgent, isAccessLoading } = useAgentManagementAccess(agentId);
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManageAgent;
@@ -74,12 +135,76 @@ export const useEffectiveAgencyConfig = (agentId?: string): UseEffectiveAgencyCo
   )();
   const storePreference = useUserStore((s) => s.workspaceUserPreference);
   const preference = fetchedPreference === undefined ? storePreference : (fetchedPreference ?? {});
-  const override = agentId ? preference.agentDeviceOverrides?.[agentId] : undefined;
-  const agencyConfig = resolveAgentAgencyConfig(sharedAgencyConfig, override, {
-    canManage: canManageAgent,
-    visibility: agent?.visibility,
-    workspaceId: agent?.workspaceId,
+  const override = agentId
+    ? applicableAgentDeviceOverride(preference.agentDeviceOverrides?.[agentId], {
+        selectionPolicy: sharedAgencyConfig?.executionTargetSelectionPolicy,
+        visibility: agent?.visibility,
+        workspaceId: agent?.workspaceId,
+      })
+    : undefined;
+  const agentAgencyConfig = applyWebDefaultTarget(
+    resolveAgentAgencyConfig(sharedAgencyConfig, override, {
+      canManage: canManageAgent,
+      visibility: agent?.visibility,
+      workspaceId: agent?.workspaceId,
+    }),
+    {
+      isHetero: isModelOnlyHetero,
+      sandboxAvailable: webSandboxDefaultAvailable,
+      soleOwnDeviceId,
+    },
+  );
+  const executionTargetOverridden = !!agent?.workspaceId && override?.executionTarget !== undefined;
+  // Select inside the store callback so an explicit `topicId` (including
+  // `null`) does not subscribe the caller to every active-topic switch.
+  const bindingTopicId = useChatStore((s) => (topicId === undefined ? s.activeTopicId : topicId));
+  const topicDeviceId = useChatStore((s) =>
+    getTopicBoundDeviceId(
+      bindingTopicId ? topicSelectors.getTopicById(bindingTopicId)(s) : undefined,
+      agentId,
+    ),
+  );
+  // A project-directory topic runs in its bound directory, so its execution
+  // target is owned by the binding rather than the picker.
+  const isProjectDirectoryTopic = useChatStore(
+    (s) =>
+      !!bindingTopicId &&
+      !!topicSelectors.getTopicById(bindingTopicId)(s)?.projectWorkingDirectoryId,
+  );
+  const topicDeviceUnknown = useChatStore((s) =>
+    isTopicDeviceUnknown(
+      bindingTopicId ? topicSelectors.getTopicById(bindingTopicId)(s) : undefined,
+      agentId,
+      agentAgencyConfig,
+    ),
+  );
+  // A project conversation its agent fell back to the sandbox for runs there.
+  const ownDeviceId = getAgentOwnDevice(agentAgencyConfig)?.deviceId;
+  const ownDeviceOnline = useDeviceStore((s) => {
+    const device = ownDeviceId
+      ? deviceSelectors.deviceList(s).find((item) => item.deviceId === ownDeviceId)
+      : undefined;
+    return !device || device.onlineUnknown ? undefined : !!device.online;
   });
+  const projectSandboxTopic = useChatStore((s) =>
+    projectTopicFallsBackToSandbox(
+      agentAgencyConfig,
+      bindingTopicId ? topicSelectors.getTopicById(bindingTopicId)(s) : undefined,
+      ownDeviceOnline,
+    ),
+  );
+  const currentDeviceId = useElectronStore((s) => s.gatewayDeviceInfo?.deviceId);
+  const { agencyConfig: boundAgencyConfig, workspaceScoped } = applyTopicDeviceBinding(
+    {
+      agencyConfig: agentAgencyConfig,
+      workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, override),
+    },
+    topicDeviceId,
+    currentDeviceId,
+  );
+  const agencyConfig = projectSandboxTopic
+    ? { ...boundAgencyConfig, executionTarget: 'sandbox' as const }
+    : boundAgencyConfig;
   // Managers and private-agent owners also keep their `local` pick in the
   // per-user override, so any workspace agent must wait for the preference
   // fetch — not just the member-selection case.
@@ -89,8 +214,13 @@ export const useEffectiveAgencyConfig = (agentId?: string): UseEffectiveAgencyCo
     agencyConfig,
     canDisplayExecutionTarget: !!agentId && !isPreferenceLoading,
     canSelectExecutionTarget:
-      !!agentId && !isPreferenceLoading && agencyConfig?.executionTargetSelectionPolicy !== 'fixed',
+      !!agentId &&
+      !isProjectDirectoryTopic &&
+      !isPreferenceLoading &&
+      agencyConfig?.executionTargetSelectionPolicy !== 'fixed',
+    executionTargetOverridden,
     isPreferenceLoading,
-    workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, override),
+    topicDeviceUnknown,
+    workspaceScoped,
   };
 };

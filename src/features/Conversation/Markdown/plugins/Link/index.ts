@@ -1,15 +1,21 @@
-import { type FC } from 'react';
+import { EntityLinkElement } from '@/features/EntityLink';
 
-import { type MarkdownElement, type MarkdownElementProps } from '../type';
-import { LOBE_LINK_TAG } from './parse';
-import { rehypeLobeLink } from './rehypePlugin';
-import Render from './Render';
+import { type MarkdownElement } from '../type';
+import { remarkAutolinkBoundary } from './remarkAutolinkBoundary';
+import { ConversationLink } from './Render';
 
+/**
+ * Binds the host-agnostic entity-link capability to the conversation markdown
+ * plugin registry.
+ *
+ * Conversation messages add topic actions to the shared entity-link renderer.
+ */
 const LinkElement: MarkdownElement = {
-  Component: Render as FC<MarkdownElementProps>,
-  rehypePlugin: rehypeLobeLink,
+  Component: ConversationLink,
+  rehypePlugin: EntityLinkElement.rehypePlugin,
+  remarkPlugin: remarkAutolinkBoundary,
   scope: 'all',
-  tag: LOBE_LINK_TAG,
+  tag: EntityLinkElement.tag,
 };
 
 export default LinkElement;

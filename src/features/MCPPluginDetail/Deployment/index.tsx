@@ -1,9 +1,21 @@
-import { SiApple, SiLinux } from '@icons-pack/react-simple-icons';
+import SiApple from '@icons-pack/react-simple-icons/icons/SiApple';
+import SiLinux from '@icons-pack/react-simple-icons/icons/SiLinux';
 import { Microsoft } from '@lobehub/icons';
-import { Block, Collapse, Empty, Flexbox, Icon, Popover, Snippet } from '@lobehub/ui';
-import { ActionIcon, Tag } from '@lobehub/ui/base-ui';
-import { Divider, Steps } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  Accordion,
+  ActionIcon,
+  Block,
+  createStaticStyles,
+  cssVar,
+  Divider,
+  Empty,
+  Flexbox,
+  Icon,
+  Popover,
+  Snippet,
+  Steps,
+  Tag,
+} from '@lobehub/ui';
 import { startCase } from 'es-toolkit/compat';
 import {
   CheckIcon,
@@ -19,6 +31,7 @@ import { useTranslation } from 'react-i18next';
 
 import Descriptions from '@/components/Descriptions';
 import InlineTable from '@/components/InlineTable';
+import { ICON_SIZE } from '@/const/iconSize';
 import Title from '@/routes/(main)/community/features/Title';
 import { markdownToTxt } from '@/utils/markdownToTxt';
 
@@ -67,28 +80,29 @@ const Deployment = memo<{ mobile?: boolean }>(({ mobile }) => {
   const getPlatformIcon = (type: string) => {
     switch (type.toLowerCase()) {
       case 'macos': {
-        return <SiApple color={cssVar.colorTextDescription} size={16} />;
+        return <SiApple color={cssVar.colorTextDescription} size={ICON_SIZE.xs} />;
       }
       case 'windows': {
-        return <Microsoft color={cssVar.colorTextDescription} size={16} />;
+        return <Microsoft color={cssVar.colorTextDescription} size={ICON_SIZE.xs} />;
       }
       case 'linux_debian': {
-        return <SiLinux color={cssVar.colorTextDescription} size={16} />;
+        return <SiLinux color={cssVar.colorTextDescription} size={ICON_SIZE.xs} />;
       }
       case 'manual': {
-        return <CodeIcon color={cssVar.colorTextDescription} size={16} />;
+        return <CodeIcon color={cssVar.colorTextDescription} size={ICON_SIZE.xs} />;
       }
       default: {
-        return <CodeIcon color={cssVar.colorTextDescription} size={16} />;
+        return <CodeIcon color={cssVar.colorTextDescription} size={ICON_SIZE.xs} />;
       }
     }
   };
 
   return (
-    <Collapse
-      activeKey={activeKey}
-      expandIconPlacement={'end'}
+    <Accordion
       gap={24}
+      indicatorPlacement={'end'}
+      styles={{ content: { padding: '12px 16px' } }}
+      value={activeKey}
       variant={'outlined'}
       items={deploymentOptions.map((item, index) => {
         let properties: {
@@ -114,6 +128,34 @@ const Deployment = memo<{ mobile?: boolean }>(({ mobile }) => {
         const showSystemDependencies =
           item?.systemDependencies && item.systemDependencies.length > 0;
         return {
+          key: String(index),
+          title: (
+            <Flexbox>
+              <Title
+                icon={<InstallationIcon size={ICON_SIZE.lg} type={item.installationMethod} />}
+                id={`deployment-${index}`}
+                tag={
+                  <>
+                    <Tag icon={getConnectionTypeIcon(item.connection.type)}>
+                      {item.connection.type}
+                    </Tag>
+                    {item.isRecommended && (
+                      <Tag color="success">{t('mcp.details.deployment.recommended')}</Tag>
+                    )}
+                  </>
+                }
+              >
+                {t('mcp.details.deployment.installation', {
+                  method: startCase(item.installationMethod),
+                })}
+              </Title>
+              {
+                <CollapseDesc hide={activeKey.includes(String(index))}>
+                  {item.description && markdownToTxt(item.description)}
+                </CollapseDesc>
+              }
+            </Flexbox>
+          ),
           children: (
             <CollapseLayout
               items={[
@@ -133,11 +175,9 @@ const Deployment = memo<{ mobile?: boolean }>(({ mobile }) => {
                       <p style={{ margin: 0 }}>{item.description}</p>
                       {setupSteps && setupSteps.length > 0 && (
                         <Steps
-                          progressDot
-                          current={-1}
-                          direction="vertical"
-                          size={'small'}
+                          orientation="vertical"
                           style={{ marginTop: 12 }}
+                          variant="dot"
                           items={setupSteps.map((i) => ({
                             title: <p style={{ color: cssVar.colorText }}>{i}</p>,
                           }))}
@@ -207,7 +247,7 @@ const Deployment = memo<{ mobile?: boolean }>(({ mobile }) => {
                       bordered
                       items={(item.systemDependencies || []).map((dep, i) => {
                         return {
-                          icon: <InstallationIcon size={16} type={dep.name} />,
+                          icon: <InstallationIcon size={ICON_SIZE.sm} type={dep.name} />,
                           key: `system-dependency-${i}`,
                           label: dep.name,
                           value: (
@@ -247,7 +287,7 @@ const Deployment = memo<{ mobile?: boolean }>(({ mobile }) => {
                                       />
                                       {dep.checkCommand && (
                                         <>
-                                          <Divider style={{ margin: 0 }} />
+                                          <Divider />
                                           <Descriptions
                                             rows={1}
                                             items={[
@@ -287,35 +327,9 @@ const Deployment = memo<{ mobile?: boolean }>(({ mobile }) => {
               ].filter(Boolean)}
             />
           ),
-          desc: (
-            <CollapseDesc hide={activeKey.includes(String(index))}>
-              {item.description && markdownToTxt(item.description)}
-            </CollapseDesc>
-          ),
-          key: String(index),
-          label: (
-            <Title
-              icon={<InstallationIcon size={20} type={item.installationMethod} />}
-              id={`deployment-${index}`}
-              tag={
-                <>
-                  <Tag icon={getConnectionTypeIcon(item.connection.type)}>
-                    {item.connection.type}
-                  </Tag>
-                  {item.isRecommended && (
-                    <Tag color="success">{t('mcp.details.deployment.recommended')}</Tag>
-                  )}
-                </>
-              }
-            >
-              {t('mcp.details.deployment.installation', {
-                method: startCase(item.installationMethod),
-              })}
-            </Title>
-          ),
         };
       })}
-      onChange={setActiveKey}
+      onValueChange={(keys) => setActiveKey?.(keys)}
     />
   );
 });

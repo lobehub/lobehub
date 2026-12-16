@@ -1,10 +1,9 @@
 import type {
-  UserMemoryActivitiesWithoutVectors,
-  UserMemoryContextsWithoutVectors,
-  UserMemoryExperiencesWithoutVectors,
-  UserMemoryIdentitiesWithoutVectors,
-  UserMemoryPreferencesWithoutVectors,
-} from '../../schemas';
+  UserMemoryActivityWithoutVectors,
+  UserMemoryContextWithoutVectors,
+  UserMemoryIdentityWithoutVectors,
+  UserMemoryPreferenceWithoutVectors,
+} from '@lobechat/types';
 
 export { UserMemoryTopicRepository } from './UserMemoryTopicRepository';
 
@@ -15,18 +14,14 @@ export interface MemorySource {
   title: string | null;
 }
 
-export interface DisplayExperienceMemory extends UserMemoryExperiencesWithoutVectors {
+export interface DisplayPreferenceMemory extends UserMemoryPreferenceWithoutVectors {
   title: string | null;
 }
 
-export interface DisplayPreferenceMemory extends UserMemoryPreferencesWithoutVectors {
-  title: string | null;
-}
+export type DisplayContextMemory = UserMemoryContextWithoutVectors;
 
-export type DisplayContextMemory = UserMemoryContextsWithoutVectors;
+export type DisplayIdentityMemory = UserMemoryIdentityWithoutVectors;
 
-export type DisplayIdentityMemory = UserMemoryIdentitiesWithoutVectors;
-
-export interface DisplayActivityMemory extends UserMemoryActivitiesWithoutVectors {
+export interface DisplayActivityMemory extends UserMemoryActivityWithoutVectors {
   title: string | null;
 }

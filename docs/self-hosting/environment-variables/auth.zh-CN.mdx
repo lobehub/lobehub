@@ -44,6 +44,13 @@ LobeHub 在部署时提供了完善的身份验证服务能力，以下是相关
 - 默认值：`-`
 - 示例：`google,github,microsoft,cognito`
 
+#### `AUTH_TRUSTED_SSO_PROVIDERS`
+
+- 类型：可选
+- 描述：以逗号分隔的 SSO 提供商列表（需同时出现在 `AUTH_SSO_PROVIDERS` 中）。列表中的提供商即使没有确认邮箱已验证，其登录也会按相同邮箱关联到已有账号。列表中的提供商在不返回邮箱验证状态时，也可以在个人资料设置中手动关联。默认不列出任何提供商，即只有提供商确认邮箱已验证时，SSO 登录才会关联到已有账号。只应列出由你自己运营、且能保证每个用户确实拥有其邮箱的提供商。未在 `AUTH_SSO_PROVIDERS` 中启用的提供商会被忽略。
+- 默认值：`-`
+- 示例：`wechat,casdoor`
+
 #### `AUTH_TRUSTED_ORIGINS`
 
 - 类型：可选

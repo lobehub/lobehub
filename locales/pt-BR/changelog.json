@@ -10,5 +10,15 @@
   "readDetails": "Ler detalhes",
   "title": "Registro de alterações",
   "versionDetails": "Detalhes da versão",
-  "welcomeBack": "Bem-vindo de volta!"
+  "welcomeBack": "Bem-vindo de volta!",
+  "whatsNew.compactDensity.desc": "Listas, menus e painéis agora usam um espaçamento mais compacto, então cabe mais conteúdo na tela. Você pode voltar atrás a qualquer momento em Configurações › Aparência.",
+  "whatsNew.compactDensity.setting": "Interface compacta",
+  "whatsNew.compactDensity.settingHint": "Desative para voltar ao espaçamento mais amplo",
+  "whatsNew.compactDensity.title": "Uma interface mais compacta por padrão",
+  "whatsNew.done": "Entendi",
+  "whatsNew.eyebrow": "Novidades",
+  "whatsNew.eyebrowStep": "Novidades · {{current}} / {{total}}",
+  "whatsNew.next": "Próximo",
+  "whatsNew.prev": "Voltar",
+  "whatsNew.skip": "Pular"
 }

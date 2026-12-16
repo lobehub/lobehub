@@ -1,31 +1,12 @@
 import { BriefIdentifier } from '@lobechat/builtin-tool-brief';
-import type { LobeChatDatabase } from '@lobechat/database';
 import { formatBriefCreated, formatCheckpointCreated } from '@lobechat/prompts';
-import { DEFAULT_BRIEF_ACTIONS } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import { DEFAULT_BRIEF_ACTIONS, normalizeBriefDecisionMetadata } from '@lobechat/types';
 
 import { BriefModel } from '@/database/models/brief';
 import { TaskModel } from '@/database/models/task';
-import { tasks } from '@/database/schemas';
 
+import { resolveTaskWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
-
-// Row-level fallback: the agent-runtime hasn't threaded `workspaceId` into
-// `ToolExecutionContext` yet, so we resolve it from the task row when the
-// runtime fires inside a task. Falls back to undefined (personal mode) when
-// there is no task association.
-const resolveWorkspaceId = async (
-  db: LobeChatDatabase,
-  taskId: string | undefined,
-): Promise<string | undefined> => {
-  if (!taskId) return undefined;
-  const [row] = await db
-    .select({ workspaceId: tasks.workspaceId })
-    .from(tasks)
-    .where(eq(tasks.id, taskId))
-    .limit(1);
-  return row?.workspaceId ?? undefined;
-};
 
 export const briefRuntime: ServerRuntimeRegistration = {
   factory: (context) => {
@@ -36,14 +17,18 @@ export const briefRuntime: ServerRuntimeRegistration = {
     const db = context.serverDB;
     const userId = context.userId;
     const { agentId, taskId } = context;
-    // Prefer the workspaceId threaded through the pipeline. Fall back to the
-    // owning task row when an older caller still doesn't populate it.
-    const resolveWs = async () => context.workspaceId ?? (await resolveWorkspaceId(db, taskId));
+    // A present task remains the durable scope anchor even when the pipeline
+    // supplied workspaceId; validate both liveness and scope before writes.
+    const resolveWs = async () => resolveTaskWorkspaceId(db, taskId, context.workspaceId);
 
     return {
       createBrief: async (args: {
         actions?: Array<{ key: string; label: string; type: string }>;
+        draft?: unknown;
         priority?: string;
+        recommendedAction?: string;
+        refs?: unknown;
+        suggestion?: string;
         summary: string;
         title: string;
         type: string;
@@ -54,12 +39,27 @@ export const briefRuntime: ServerRuntimeRegistration = {
         const actions =
           args.type === 'result' ? null : args.actions || DEFAULT_BRIEF_ACTIONS[args.type] || [];
 
+        // Advice, evidence and drafts only mean something on a question.
+        const decision =
+          args.type === 'decision'
+            ? normalizeBriefDecisionMetadata(
+                {
+                  draft: args.draft,
+                  recommendedAction: args.recommendedAction,
+                  refs: args.refs,
+                  suggestion: args.suggestion,
+                },
+                (actions ?? []).map(({ key }) => key),
+              )
+            : undefined;
+
         const workspaceId = await resolveWs();
         const briefModel = new BriefModel(db, userId, workspaceId);
 
         const brief = await briefModel.create({
           actions,
           agentId,
+          ...(decision && { metadata: { decision } }),
           priority: args.priority || 'info',
           summary: args.summary,
           taskId,

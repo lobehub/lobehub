@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ContentBlock from './ContentBlock';
+import { isEmptyBlock } from './groupChain';
 
 const continueGenerationMock = vi.fn();
 const deleteDBMessageMock = vi.fn();
@@ -14,6 +15,12 @@ const continueHeteroAfterErrorMock = vi.fn();
 const retryFailedAssistantStepMock = vi.fn();
 const navigateMock = vi.fn();
 let isInReasoningMock = false;
+let persistedFinishTypeMock: string | undefined;
+let compactMock = false;
+
+vi.mock('@/styles/density', () => ({
+  useDensity: () => ({ compact: compactMock }),
+}));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -39,6 +46,11 @@ vi.mock('@/business/client/hooks/useBusinessErrorContent', () => ({
 
 vi.mock('@/business/client/hooks/useRenderBusinessChatErrorMessageExtra', () => ({
   default: () => undefined,
+}));
+
+vi.mock('@/business/client/components/AssistantMessageNotice', () => ({
+  default: ({ finishType }: { finishType?: string }) =>
+    finishType ? <div>{`notice:${finishType}`}</div> : null,
 }));
 
 vi.mock('@/features/Electron/HeterogeneousAgent/StatusGuide', () => ({
@@ -108,7 +120,13 @@ vi.mock('./MessageContent', () => ({
 }));
 
 vi.mock('../../../store', () => ({
+  contextSelectors: {
+    agentId: () => undefined,
+    topicId: () => undefined,
+  },
   dataSelectors: {
+    getDbMessageById: (id: string) => (s: { dbMessages: { id: string }[] }) =>
+      s.dbMessages.find((message) => message.id === id),
     getDisplayMessageById: () => () => ({ parentId: 'user-1' }),
   },
   messageStateSelectors: {
@@ -120,6 +138,19 @@ vi.mock('../../../store', () => ({
       continueHeteroAfterError: continueHeteroAfterErrorMock,
       deleteDBMessage: deleteDBMessageMock,
       retryFailedAssistantStep: retryFailedAssistantStepMock,
+      dbMessages: [
+        { id: 'block-1', metadata: { finishType: persistedFinishTypeMock } },
+        {
+          id: 'launcher',
+          tools: [
+            {
+              apiName: 'Agent',
+              arguments: JSON.stringify({ description: 'Outbound audit' }),
+              id: 'call-agent',
+            },
+          ],
+        },
+      ],
       heteroOverloadRetryAttempts: {},
       internal_beginHeteroOverloadWait: vi.fn(),
       internal_endHeteroOverloadWait: vi.fn(),
@@ -138,6 +169,123 @@ describe('AssistantGroup ContentBlock', () => {
     retryFailedAssistantStepMock.mockClear();
     navigateMock.mockClear();
     isInReasoningMock = false;
+    persistedFinishTypeMock = undefined;
+    compactMock = false;
+  });
+
+  it('stacks compact reasoning and tool rows without an extra gap', () => {
+    compactMock = true;
+    const { container } = render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content=""
+        id="step-1"
+        reasoning={{ content: 'thinking' }}
+        tools={[{ id: 'call-1' } as any]}
+      />,
+    );
+
+    expect(
+      (container.firstElementChild as HTMLElement).style.getPropertyValue('--lobe-flex-gap'),
+    ).toBe('0px');
+  });
+
+  it('stacks compact step rows flush once the step persists its tool_use finish type', () => {
+    compactMock = true;
+    const { container } = render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content=""
+        id="step-1"
+        metadata={{ finishType: 'tool_use' }}
+        reasoning={{ content: 'thinking' }}
+        tools={[{ id: 'call-1' } as any]}
+      />,
+    );
+
+    expect(
+      (container.firstElementChild as HTMLElement).style.getPropertyValue('--lobe-flex-gap'),
+    ).toBe('0px');
+  });
+
+  it('keeps the compact gap between prose and tool rows', () => {
+    compactMock = true;
+    const { container } = render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content="Let me look that up"
+        id="step-1"
+        tools={[{ id: 'call-1' } as any]}
+      />,
+    );
+
+    expect(
+      (container.firstElementChild as HTMLElement).style.getPropertyValue('--lobe-flex-gap'),
+    ).toBe('4px');
+  });
+
+  it('names the finished task above a wake-up step', () => {
+    const metadata = {
+      signal: { sourceToolCallId: 'call-agent', sourceToolName: 'Agent', type: 'task-completion' },
+    } as any;
+
+    const { rerender } = render(
+      <ContentBlock
+        showTaskCompletionNotice
+        assistantId="assistant-1"
+        content="C is done"
+        id="wake-1"
+        metadata={metadata}
+      />,
+    );
+
+    expect(screen.getByText('taskCompletion.notice')).toBeInTheDocument();
+
+    rerender(
+      <ContentBlock
+        assistantId="assistant-1"
+        content="C is done"
+        id="wake-1"
+        metadata={metadata}
+      />,
+    );
+
+    expect(screen.queryByText('taskCompletion.notice')).not.toBeInTheDocument();
+  });
+
+  it('reads the persisted finish reason when the grouped block projection is stale', () => {
+    persistedFinishTypeMock = 'refusal';
+
+    render(<ContentBlock assistantId="assistant-1" content="final answer" id="block-1" />);
+
+    expect(screen.getByText('notice:refusal')).toBeInTheDocument();
+  });
+
+  it('prefers the current block finish reason while persistence catches up', () => {
+    persistedFinishTypeMock = 'end_turn';
+
+    render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content="final answer"
+        id="block-1"
+        metadata={{ finishType: 'refusal' }}
+      />,
+    );
+
+    expect(screen.getByText('notice:refusal')).toBeInTheDocument();
+  });
+
+  it('renders a terminal notice when the grouped block has no content', () => {
+    persistedFinishTypeMock = 'RECITATION';
+    expect(
+      isEmptyBlock({ content: '', id: 'block-1', metadata: { finishType: 'RECITATION' } }),
+    ).toBe(false);
+
+    render(<ContentBlock assistantId="assistant-1" content="" id="block-1" />);
+
+    expect(screen.getByText('notice:RECITATION')).toBeInTheDocument();
+    expect(screen.queryByText('message content')).not.toBeInTheDocument();
   });
 
   it('delegates a retry to the store instead of hand-rolling delete + continue', () => {
@@ -311,5 +459,25 @@ describe('AssistantGroup ContentBlock', () => {
     // Content is preserved AND the error is surfaced, instead of being dropped.
     expect(screen.getByText('message content')).toBeInTheDocument();
     expect(screen.getByText('guide:claude-code:rate_limit')).toBeInTheDocument();
+  });
+
+  it('keeps reasoning streamed before an error that cut the turn short', () => {
+    render(
+      <ContentBlock
+        assistantId="assistant-1"
+        content=""
+        id="block-1"
+        reasoning={{ content: 'Long reasoning before the step deadline' }}
+        error={
+          {
+            body: { provider: 'anthropic' },
+            message: 'LLM call stopped before the step invocation deadline',
+            type: 'LlmStepTimeout',
+          } as any
+        }
+      />,
+    );
+
+    expect(screen.getByText('reasoning')).toBeInTheDocument();
   });
 });

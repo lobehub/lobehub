@@ -1,6 +1,6 @@
 'use client';
 
-import { type DropdownItem, DropdownMenu, Switch } from '@lobehub/ui/base-ui';
+import { type DropdownItem, DropdownMenu, Switch } from '@lobehub/ui';
 import { Component, memo, type PropsWithChildren, Suspense, useSyncExternalStore } from 'react';
 
 import {
@@ -78,7 +78,7 @@ export const PinnedSelect = memo<{ item: DevDockSelectItem }>(({ item }) => {
       popupProps={{ style: { maxHeight: 360, minWidth: 180, overflow: 'auto' } }}
     >
       <span className={barButtonStyles.button} title={item.label}>
-        <Icon size={11} />
+        <Icon size={'1em'} />
         <span>{value}</span>
       </span>
     </DropdownMenu>

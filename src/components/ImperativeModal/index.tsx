@@ -6,7 +6,7 @@ import {
   type ImperativeModalProps as BaseImperativeModalProps,
   ModalFooter,
   type ModalInstance,
-} from '@lobehub/ui/base-ui';
+} from '@lobehub/ui';
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -124,7 +124,7 @@ const ImperativeModal = ({
           danger={okButtonProps?.danger}
           disabled={okButtonProps?.disabled}
           loading={confirmLoading || Boolean(okButtonProps?.loading)}
-          type="primary"
+          variant="primary"
           onClick={onOk}
         >
           {okText ?? t('ok', { defaultValue: 'OK' })}

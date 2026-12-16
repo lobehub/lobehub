@@ -3,24 +3,58 @@ import { ModelProvider } from 'model-bank';
 import { describe, expect, it } from 'vitest';
 
 import { providerRuntimeMap } from '../../runtimeMap';
-import { LobeFunASRAI, params } from './index';
+import { LobeFunASRAI } from './index';
 
 describe('LobeFunASRAI', () => {
-  it('uses the local OpenAI-compatible endpoint without requiring an API key', () => {
-    expect(params).toMatchObject({
-      apiKey: 'funasr-local',
-      baseURL: 'http://localhost:8000/v1',
-      provider: ModelProvider.FunASR,
-    });
-
-    const runtime = new LobeFunASRAI();
-    expect(runtime.baseURL).toBe('http://localhost:8000/v1');
-    expect(providerRuntimeMap.funasr).toBe(LobeFunASRAI);
+  it('requires an explicit endpoint even when the provider is enabled', () => {
+    expect(providerRuntimeMap[ModelProvider.FunASR]).toBe(LobeFunASRAI);
+    for (const baseURL of [undefined, '', '   ']) {
+      expect(() => new LobeFunASRAI({ baseURL })).toThrow(
+        expect.objectContaining({ errorType: 400 }),
+      );
+    }
   });
 
-  it('does not forward a constructor-supplied OpenAI key to FunASR', () => {
-    const runtime = new LobeFunASRAI({ apiKey: 'sk-openai-secret' });
+  it('uses a configured endpoint without an API key', () => {
+    const runtime = new LobeFunASRAI({ baseURL: 'https://speech.example.com/v1' });
 
+    expect(runtime.baseURL).toBe('https://speech.example.com/v1');
     expect(runtime.client.apiKey).toBe('funasr-local');
+  });
+
+  it('transcribes a file without forwarding an unrelated API key', async () => {
+    const requests: Request[] = [];
+    const runtime = new LobeFunASRAI({
+      apiKey: 'unrelated-test-key',
+      baseURL: 'https://speech.example.com/v1',
+      fetch: async (input, init) => {
+        // The SDK probes a custom fetch for FormData support before uploading.
+        if (input === 'data:,') return new Response();
+
+        requests.push(new Request(input, init));
+
+        return Response.json({ text: 'hello' });
+      },
+    });
+
+    const result = await runtime.transcribe({
+      file: new Blob(['test audio'], { type: 'audio/wav' }),
+      fileName: 'sample.wav',
+      language: 'en',
+      model: 'sensevoice',
+    });
+
+    expect(result).toEqual({ text: 'hello' });
+    expect(requests).toHaveLength(1);
+    const [request] = requests;
+    expect(request.url).toBe('https://speech.example.com/v1/audio/transcriptions');
+    expect(request.method).toBe('POST');
+    expect(request.headers.get('Authorization')).toBe('Bearer funasr-local');
+
+    const data = await request.formData();
+    expect(data.get('model')).toBe('sensevoice');
+    expect(data.get('language')).toBe('en');
+    expect((data.get('file') as File).name).toBe('sample.wav');
+    expect(await (data.get('file') as File).text()).toBe('test audio');
   });
 });

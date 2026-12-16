@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline';
 
+import { pick } from 'es-toolkit';
 import pc from 'picocolors';
 
 export function timeAgo(date: Date | string): string {
@@ -13,6 +14,35 @@ export function timeAgo(date: Date | string): string {
   if (hours > 0) return `${hours}h ago`;
   if (minutes > 0) return `${minutes}m ago`;
   return `${seconds}s ago`;
+}
+
+/** Absolute local time (`2026-10-15 14:03`) for history listings, where "3d ago" loses the day. */
+export function formatTimestamp(date: Date | string): string {
+  const value = new Date(date);
+  if (Number.isNaN(value.getTime())) return '-';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ${pad(value.getHours())}:${pad(value.getMinutes())}`;
+}
+
+/**
+ * Counterpart to `timeAgo` for deadlines. `timeAgo` only formats the past, so
+ * feeding it a future timestamp (an invitation expiry, a lease) renders a
+ * negative "-604800s ago".
+ */
+export function timeUntil(date: Date | string): string {
+  const diff = new Date(date).getTime() - Date.now();
+  if (Number.isNaN(diff)) return '-';
+  if (diff <= 0) return 'expired';
+
+  const seconds = Math.floor(diff / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+
+  if (days > 0) return `in ${days}d`;
+  if (hours > 0) return `in ${hours}h`;
+  if (minutes > 0) return `in ${minutes}m`;
+  return `in ${seconds}s`;
 }
 
 export function truncate(str: string, maxWidth: number): string {
@@ -44,7 +74,11 @@ export function truncate(str: string, maxWidth: number): string {
   return str;
 }
 
-export function printTable(rows: string[][], header: string[]) {
+/** A line break inside a cell (multi-line topic titles) would split its table row. */
+const singleLine = (cell: string) => cell.replaceAll(/\s*[\r\n]\s*/g, ' ');
+
+export function printTable(rawRows: string[][], header: string[]) {
+  const rows = rawRows.map((row) => row.map((cell) => singleLine(cell || '')));
   const allRows = [header, ...rows];
   const colWidths = header.map((_, i) => Math.max(...allRows.map((r) => displayWidth(r[i] || ''))));
 
@@ -232,11 +266,7 @@ export function printBoxTable(columns: BoxTableColumn[], rows: BoxTableRow[], ti
 }
 
 export function pickFields(obj: Record<string, any>, fields: string[]): Record<string, any> {
-  const result: Record<string, any> = {};
-  for (const f of fields) {
-    if (f in obj) result[f] = obj[f];
-  }
-  return result;
+  return pick(obj, fields);
 }
 
 export function outputJson(data: unknown, fields?: boolean | string) {
@@ -483,7 +513,23 @@ export function printKanban(columns: KanbanColumn[]) {
   console.log(bottomBorder);
 }
 
+/**
+ * Ask a `(y/N)` question on the terminal.
+ *
+ * Without a terminal there is nobody to answer: an agent's shell, a pipe or CI
+ * either never closes stdin (the command hangs until it is killed) or closes it
+ * empty (the action is silently cancelled). Fail loudly instead, so the caller
+ * learns it has to pass `--yes`.
+ */
 export function confirm(message: string): Promise<boolean> {
+  if (!process.stdin.isTTY) {
+    return Promise.reject(
+      new Error(
+        `${message}\nRefusing to continue without an interactive terminal to confirm. Re-run with --yes to skip the prompt.`,
+      ),
+    );
+  }
+
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   return new Promise((resolve) => {
     rl.question(`${message} (y/N) `, (answer: string) => {

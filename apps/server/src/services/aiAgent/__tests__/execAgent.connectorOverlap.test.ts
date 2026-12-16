@@ -2,9 +2,10 @@ import type * as ModelBankModule from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AiAgentService } from '../index';
+import { toolSetsFrom } from './helpers/connectorToolSets';
 
 const {
-  mockConnectorQueryByIdentifiers,
+  mockResolveAllConnectors,
   mockConnectorToolQueryAll,
   mockCreateOperation,
   mockCreateServerAgentToolsEngine,
@@ -12,7 +13,7 @@ const {
   mockMessageCreate,
   mockPluginQuery,
 } = vi.hoisted(() => ({
-  mockConnectorQueryByIdentifiers: vi.fn().mockResolvedValue([]),
+  mockResolveAllConnectors: vi.fn().mockResolvedValue([]),
   mockConnectorToolQueryAll: vi.fn().mockResolvedValue([]),
   mockCreateOperation: vi.fn(),
   mockCreateServerAgentToolsEngine: vi.fn().mockReturnValue({
@@ -37,80 +38,105 @@ vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
 }));
 
 vi.mock('@/database/models/message', () => ({
-  MessageModel: vi.fn().mockImplementation(() => ({
-    create: mockMessageCreate,
-    getLatestNonToolMessageId: vi.fn().mockResolvedValue(undefined),
-    getLatestSpineMessageId: vi.fn().mockResolvedValue(undefined),
-    query: vi.fn().mockResolvedValue([]),
-    update: vi.fn().mockResolvedValue({}),
-  })),
+  MessageModel: vi.fn().mockImplementation(function () {
+    return {
+      create: mockMessageCreate,
+      getLatestNonToolMessageId: vi.fn().mockResolvedValue(undefined),
+      getLatestSpineMessageId: vi.fn().mockResolvedValue(undefined),
+      query: vi.fn().mockResolvedValue([]),
+      update: vi.fn().mockResolvedValue({}),
+    };
+  }),
 }));
 
 vi.mock('@/database/models/agent', () => ({
-  AgentModel: vi.fn().mockImplementation(() => ({
-    getAgentConfig: vi.fn(),
-    queryAgents: vi.fn().mockResolvedValue([]),
-  })),
+  AgentModel: vi.fn().mockImplementation(function () {
+    return {
+      getAgentConfig: vi.fn(),
+      queryAgents: vi.fn().mockResolvedValue([]),
+    };
+  }),
 }));
 
 vi.mock('@/server/services/agent', () => ({
-  AgentService: vi.fn().mockImplementation(() => ({ getAgentConfig: mockGetAgentConfig })),
+  AgentService: vi.fn().mockImplementation(function () {
+    return { getAgentConfig: mockGetAgentConfig };
+  }),
 }));
 
 vi.mock('@/database/models/plugin', () => ({
-  PluginModel: vi.fn().mockImplementation(() => ({ query: mockPluginQuery })),
+  PluginModel: vi.fn().mockImplementation(function () {
+    return { query: mockPluginQuery };
+  }),
 }));
 
 vi.mock('@/database/models/connector', () => ({
-  ConnectorModel: vi.fn().mockImplementation(() => ({
-    queryByIdentifiers: mockConnectorQueryByIdentifiers,
-    resolveByIdentifiers: mockConnectorQueryByIdentifiers,
-  })),
+  ConnectorModel: vi.fn().mockImplementation(function () {
+    return {
+      resolveAll: mockResolveAllConnectors,
+      resolveByIdentifiers: vi.fn().mockResolvedValue([]),
+      resolveToolSets: toolSetsFrom(vi.fn().mockResolvedValue([]), mockResolveAllConnectors),
+    };
+  }),
 }));
 
 vi.mock('@/database/models/connectorTool', () => ({
-  ConnectorToolModel: vi.fn().mockImplementation(() => ({
-    queryAllByConnectorIds: mockConnectorToolQueryAll,
-    queryByConnector: vi.fn().mockResolvedValue([]),
-    queryByConnectorIds: vi.fn().mockResolvedValue([]),
-  })),
+  ConnectorToolModel: vi.fn().mockImplementation(function () {
+    return {
+      queryAllByConnectorIds: mockConnectorToolQueryAll,
+      queryByConnector: vi.fn().mockResolvedValue([]),
+      queryByConnectorIds: vi.fn().mockResolvedValue([]),
+    };
+  }),
 }));
 
 vi.mock('@/database/models/topic', () => ({
-  TopicModel: vi.fn().mockImplementation(() => ({
-    releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
-    tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
-    create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
-    findById: vi.fn().mockResolvedValue(null),
-  })),
+  TopicModel: vi.fn().mockImplementation(function () {
+    return {
+      releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
+      tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
+      create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
+      findById: vi.fn().mockResolvedValue(null),
+    };
+  }),
 }));
 
 vi.mock('@/database/models/thread', () => ({
-  ThreadModel: vi.fn().mockImplementation(() => ({
-    create: vi.fn(),
-    findById: vi.fn(),
-    update: vi.fn(),
-  })),
+  ThreadModel: vi.fn().mockImplementation(function () {
+    return {
+      create: vi.fn(),
+      findById: vi.fn(),
+      update: vi.fn(),
+    };
+  }),
 }));
 
 vi.mock('@/server/services/agentRuntime', () => ({
-  AgentRuntimeService: vi.fn().mockImplementation(() => ({ createOperation: mockCreateOperation })),
+  AgentRuntimeService: vi.fn().mockImplementation(function () {
+    return { createOperation: mockCreateOperation };
+  }),
 }));
 
 vi.mock('@/server/services/market', () => ({
-  MarketService: vi.fn().mockImplementation(() => ({
-    getLobehubSkillManifests: vi.fn().mockResolvedValue([]),
-  })),
+  MarketService: vi.fn().mockImplementation(function () {
+    return {
+      getLobehubSkillManifests: vi.fn().mockResolvedValue([]),
+    };
+  }),
 }));
 
 vi.mock('@/server/services/composio', () => ({
-  ComposioService: vi.fn().mockImplementation(() => ({
-    getComposioManifests: vi.fn().mockResolvedValue([]),
-  })),
+  ComposioService: vi.fn().mockImplementation(function () {
+    return {
+      getComposioManifests: vi.fn().mockResolvedValue([]),
+    };
+  }),
 }));
 
 vi.mock('@/server/services/file', () => ({
-  FileService: vi.fn().mockImplementation(() => ({ uploadFromUrl: vi.fn() })),
+  FileService: vi.fn().mockImplementation(function () {
+    return { uploadFromUrl: vi.fn() };
+  }),
 }));
 
 vi.mock('@/server/modules/Mecha', () => ({
@@ -153,6 +179,7 @@ const connectorOf = (over: Record<string, unknown>) => ({
   mcpServerUrl: 'https://mcp.example.com',
   mcpStdioConfig: null,
   name: 'Plugin A connector',
+  status: 'connected',
   ...over,
 });
 
@@ -175,7 +202,7 @@ describe('AiAgentService.execAgent - connector/plugin overlap', () => {
       chatConfig: {},
       id: 'agent-1',
       model: 'gpt-4',
-      plugins: ['plugin-a'],
+      plugins: [],
       provider: 'openai',
       systemRole: 'You are a helper',
     });
@@ -184,7 +211,7 @@ describe('AiAgentService.execAgent - connector/plugin overlap', () => {
   });
 
   it('keeps a same-named plugin when the connector is disabled', async () => {
-    mockConnectorQueryByIdentifiers.mockResolvedValue([connectorOf({ isEnabled: false })]);
+    mockResolveAllConnectors.mockResolvedValue([connectorOf({ isEnabled: false })]);
     mockConnectorToolQueryAll.mockResolvedValue([
       { permission: 'auto', toolName: 'x', userConnectorId: 'c1' },
     ]);
@@ -195,7 +222,7 @@ describe('AiAgentService.execAgent - connector/plugin overlap', () => {
   });
 
   it('keeps a same-named plugin when the connector has no synced tools', async () => {
-    mockConnectorQueryByIdentifiers.mockResolvedValue([connectorOf({ isEnabled: true })]);
+    mockResolveAllConnectors.mockResolvedValue([connectorOf({ isEnabled: true })]);
     mockConnectorToolQueryAll.mockResolvedValue([]);
 
     await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
@@ -204,7 +231,7 @@ describe('AiAgentService.execAgent - connector/plugin overlap', () => {
   });
 
   it('replaces the plugin when the connector actually produces tools', async () => {
-    mockConnectorQueryByIdentifiers.mockResolvedValue([connectorOf({ isEnabled: true })]);
+    mockResolveAllConnectors.mockResolvedValue([connectorOf({ isEnabled: true })]);
     mockConnectorToolQueryAll.mockResolvedValue([
       { permission: 'auto', toolName: 'x', userConnectorId: 'c1' },
     ]);
@@ -212,5 +239,47 @@ describe('AiAgentService.execAgent - connector/plugin overlap', () => {
     await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
 
     expect(installedPluginsArg().some((p) => p.identifier === 'plugin-a')).toBe(false);
+  });
+
+  describe('user-defined MCP', () => {
+    const manifestIds = () =>
+      Object.keys(mockCreateOperation.mock.calls[0][0].toolSet.manifestMap ?? {});
+    const customMcp = connectorOf({ id: 'c2', identifier: 'my-mcp', sourceType: 'custom' });
+
+    beforeEach(() => {
+      mockResolveAllConnectors.mockResolvedValue([customMcp]);
+      mockConnectorToolQueryAll.mockResolvedValue([
+        { permission: 'auto', toolName: 'x', userConnectorId: 'c2' },
+      ]);
+    });
+
+    it('stays out of a run until the agent turns it on', async () => {
+      await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
+
+      expect(manifestIds()).not.toContain('my-mcp');
+    });
+
+    it('is found on demand once the agent turned it on', async () => {
+      mockGetAgentConfig.mockResolvedValue({
+        chatConfig: {},
+        id: 'agent-1',
+        model: 'gpt-4',
+        plugins: [{ identifier: 'my-mcp', mode: 'auto' }],
+        provider: 'openai',
+        systemRole: 'You are a helper',
+      });
+
+      await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
+
+      expect(manifestIds()).toContain('my-mcp');
+    });
+
+    it('keeps the connector default for a row the agent owns', async () => {
+      mockResolveAllConnectors.mockResolvedValue([{ ...customMcp, agentId: 'agent-1' }]);
+
+      await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
+
+      expect(manifestIds()).toContain('my-mcp');
+    });
   });
 });

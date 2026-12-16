@@ -5,11 +5,14 @@ import { eq } from 'drizzle-orm';
 
 import { defaultClients } from '@/libs/oidc-provider/config';
 import { createContextForInteractionDetails } from '@/libs/oidc-provider/http-adapter';
-import { type OIDCProvider } from '@/libs/oidc-provider/provider';
+import { API_AUDIENCE, type OIDCProvider } from '@/libs/oidc-provider/provider';
 
 import { getOIDCProvider } from './oidcProvider';
 
 const log = debug('lobe-oidc:service');
+
+const CLI_CLIENT_ID = 'lobehub-cli';
+const CLI_SCOPES = 'openid profile email offline_access';
 
 const firstPartyClientIds = new Set(defaultClients.map((client) => client.client_id));
 
@@ -31,6 +34,11 @@ export class OIDCService {
     const provider = await getOIDCProvider();
 
     return new OIDCService(provider);
+  }
+
+  async findAuthorizationCodeResource(code: string) {
+    const authorizationCode = await this.provider.AuthorizationCode.find(code);
+    return authorizationCode?.resource;
   }
 
   async getInteractionDetails(uid: string) {
@@ -59,21 +67,17 @@ export class OIDCService {
         const accountMismatch = grant.accountId && grant.accountId !== accountId;
         const clientMismatch = grant.clientId && grant.clientId !== clientId;
 
+        // Leave the other grant in place: it still backs the tokens its own account or client
+        // holds, so destroying it would sign them out elsewhere. Only stop reusing it here.
         if (accountMismatch || clientMismatch) {
           log(
-            'Discarding stale grant %s due to mismatch (stored account=%s, client=%s; expected account=%s, client=%s)',
+            'Not reusing grant %s (stored account=%s, client=%s; expected account=%s, client=%s)',
             existingGrantId,
             grant.accountId,
             grant.clientId,
             accountId,
             clientId,
           );
-          try {
-            await grant.destroy();
-            log('Destroyed mismatched grant: %s', existingGrantId);
-          } catch (error) {
-            log('Failed to destroy mismatched grant %s: %O', existingGrantId, error);
-          }
           grant = undefined;
         }
       } else {
@@ -91,6 +95,77 @@ export class OIDCService {
     }
 
     return grant;
+  }
+
+  /**
+   * Grant everything a consent prompt is asking for and return the saved grant's id: what the
+   * user approves on the consent page, or what an app's own sign-in approves for them.
+   */
+  async grantConsentPrompt(
+    accountId: string,
+    details: Awaited<ReturnType<OIDCService['getInteractionDetails']>>,
+  ) {
+    const clientId = details.params.client_id as string;
+    const grant = await this.findOrCreateGrants(accountId, clientId, details.grantId);
+    const promptDetails = details.prompt.details;
+
+    const missingOIDCScope = (promptDetails.missingOIDCScope as string[]) || [];
+    grant.addOIDCScope(missingOIDCScope.join(' '));
+    log('Added OIDC scopes to grant: %s', missingOIDCScope.join(' '));
+
+    const missingOIDCClaims = (promptDetails.missingOIDCClaims as string[]) || [];
+    grant.addOIDCClaims(missingOIDCClaims);
+    log('Added OIDC claims to grant: %s', missingOIDCClaims.join(' '));
+
+    const missingResourceScopes =
+      (promptDetails.missingResourceScopes as Record<string, string[]>) || {};
+    for (const [indicator, scopes] of Object.entries(missingResourceScopes)) {
+      grant.addResourceScope(indicator, scopes.join(' '));
+      log('Added resource scopes for %s to grant: %s', indicator, scopes.join(' '));
+    }
+
+    const grantId = await grant.save();
+    log('Saved grant with ID: %s', grantId);
+    return grantId;
+  }
+
+  /**
+   * Mint a one-time pairing code that `lh login --pair <code>` redeems without a browser.
+   *
+   * The code is a device code the signed-in user has already approved: it carries the same
+   * account, grant, scope and resource the browser confirm step would have written, so the CLI
+   * redeems it at the ordinary device-code token endpoint and gets the same tokens (refresh
+   * token included) as an interactive `lh login`. The provider enforces the rest — the code
+   * expires with the DeviceCode TTL and is consumed on first redemption.
+   */
+  async createCliPairingCode(accountId: string) {
+    const client = await this.provider.Client.find(CLI_CLIENT_ID);
+    if (!client) throw new Error(`OIDC client ${CLI_CLIENT_ID} is not registered`);
+
+    // Mirrors what consent grants an interactive `lh login`: the OIDC scopes it requests. Those
+    // name no resource scope, so the API audience still lands on the access token through the
+    // code's `resource`, exactly as in the browser flow.
+    const grant = new this.provider.Grant({ accountId, clientId: CLI_CLIENT_ID });
+    grant.addOIDCScope(CLI_SCOPES);
+    const grantId = await grant.save();
+
+    const deviceCode = new this.provider.DeviceCode({
+      accountId,
+      authTime: Math.floor(Date.now() / 1000),
+      client,
+      deviceInfo: {},
+      grantId,
+      params: { client_id: CLI_CLIENT_ID, resource: API_AUDIENCE, scope: CLI_SCOPES },
+      resource: API_AUDIENCE,
+      scope: CLI_SCOPES,
+      // Approved up front, so there is no user code to type in; empty keeps it out of the
+      // adapter's user-code column and unreachable from the verification page.
+      userCode: '',
+    });
+    const code = await deviceCode.save();
+    log('Created CLI pairing code for account %s (grant %s)', accountId, grantId);
+
+    return { code, expiresIn: deviceCode.expiration };
   }
 
   async getClientMetadata(clientId: string) {

@@ -1,24 +1,20 @@
 'use client';
 
-import { Form } from '@lobehub/ui';
+import { Form, useForm } from '@lobehub/ui/form';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import OpeningMessage from './OpeningMessage';
 import OpeningQuestions from './OpeningQuestions';
-
-const wrapperCol = {
-  style: {
-    maxWidth: '100%',
-    width: '100%',
-  },
-};
+import WorkingStatusText from './WorkingStatusText';
 
 const AgentOpening = memo(() => {
   const { t } = useTranslation('setting');
+  const form = useForm();
 
   return (
     <Form
+      form={form}
       itemsType={'flat'}
       variant={'borderless'}
       items={[
@@ -27,14 +23,18 @@ const AgentOpening = memo(() => {
           desc: t('settingOpening.openingMessage.desc'),
           label: t('settingOpening.openingMessage.title'),
           layout: 'vertical',
-          wrapperCol,
         },
         {
           children: <OpeningQuestions />,
           desc: t('settingOpening.openingQuestions.desc'),
           label: t('settingOpening.openingQuestions.title'),
           layout: 'vertical',
-          wrapperCol,
+        },
+        {
+          children: <WorkingStatusText />,
+          desc: t('settingOpening.workingStatusText.desc'),
+          label: t('settingOpening.workingStatusText.title'),
+          layout: 'vertical',
         },
       ]}
     />

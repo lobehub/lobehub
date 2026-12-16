@@ -1,13 +1,23 @@
 'use client';
 
-import { Block, Center, Flexbox, Icon, Tooltip } from '@lobehub/ui';
-import { ActionIcon, DropdownMenu, Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import {
+  ActionIcon,
+  Block,
+  Center,
+  createStaticStyles,
+  cssVar,
+  cx,
+  DropdownMenu,
+  Flexbox,
+  Icon,
+  Text,
+  Tooltip,
+} from '@lobehub/ui';
 import { ChevronDownIcon, PlusIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
+import { useNavItemMetrics } from '@/features/NavPanel/density';
 import { usePermission } from '@/hooks/usePermission';
 import { SessionDefaultGroup } from '@/types/session';
 
@@ -45,17 +55,15 @@ interface CreateAgentButtonProps {
 }
 
 const CreateAgentButton = memo<CreateAgentButtonProps>(({ groupId, className, visibility }) => {
+  const metrics = useNavItemMetrics();
   const { t } = useTranslation('chat');
   const { allowed: canCreate, reason } = usePermission('create_content');
   const {
-    createAgent,
     createAgentListMenuItem,
     createAgentMenuItem,
-    createConnectAgentMenuItem,
     createGroupChatMenuItem,
     createMarketAgentMenuItem,
-    isMutatingAgent,
-    openCreateModal,
+    openCreateAgentModal,
   } = useCreateMenuItems();
 
   const isCustomGroup = Boolean(groupId) && groupId !== SessionDefaultGroup.Default;
@@ -72,7 +80,6 @@ const CreateAgentButton = memo<CreateAgentButtonProps>(({ groupId, className, vi
   );
 
   const dropdownItems = useMemo(() => {
-    const connectItem = createConnectAgentMenuItem(menuOptions);
     // Discovery entries stay available for the private bucket too — they only
     // navigate (list / market), so the bucket merely decides which tab the
     // agent-list page opens on.
@@ -80,7 +87,6 @@ const CreateAgentButton = memo<CreateAgentButtonProps>(({ groupId, className, vi
     return [
       createAgentMenuItem(menuOptions),
       createGroupChatMenuItem(menuOptions),
-      ...(connectItem ? [{ type: 'divider' as const }, connectItem] : []),
       ...(showDiscoveryItems
         ? [
             { type: 'divider' as const },
@@ -92,7 +98,6 @@ const CreateAgentButton = memo<CreateAgentButtonProps>(({ groupId, className, vi
   }, [
     createAgentListMenuItem,
     createAgentMenuItem,
-    createConnectAgentMenuItem,
     createGroupChatMenuItem,
     createMarketAgentMenuItem,
     isCustomGroup,
@@ -101,12 +106,7 @@ const CreateAgentButton = memo<CreateAgentButtonProps>(({ groupId, className, vi
   ]);
 
   const handleClick = () => {
-    if (!canCreate) return;
-    if (openCreateModal) {
-      openCreateModal('agent', menuOptions);
-    } else {
-      createAgent(menuOptions);
-    }
+    openCreateAgentModal(menuOptions);
   };
 
   const content = (
@@ -115,21 +115,21 @@ const CreateAgentButton = memo<CreateAgentButtonProps>(({ groupId, className, vi
       align={'center'}
       className={cx(styles.container, className)}
       clickable={canCreate}
-      gap={8}
-      height={36}
-      paddingInline={4}
-      style={canCreate ? { height: 36 } : { cursor: 'not-allowed', height: 36, opacity: 0.5 }}
+      gap={metrics.gap}
+      height={metrics.rowHeight}
+      paddingInline={metrics.paddingInline}
       variant={'borderless'}
+      style={
+        canCreate
+          ? { height: metrics.rowHeight }
+          : { cursor: 'not-allowed', height: metrics.rowHeight, opacity: 0.5 }
+      }
       onClick={handleClick}
     >
-      <Center flex={'none'} height={28} width={28}>
-        {isMutatingAgent ? (
-          <NeuralNetworkLoading size={14} />
-        ) : (
-          <Icon icon={PlusIcon} size={'small'} />
-        )}
+      <Center flex={'none'} height={metrics.iconBox} width={metrics.iconBox}>
+        <Icon icon={PlusIcon} size={'small'} />
       </Center>
-      <Text style={{ flex: 1 }} type={'secondary'}>
+      <Text fontSize={metrics.fontSize} style={{ flex: 1 }} type={'secondary'}>
         {t('addAgent')}
       </Text>
       {canCreate && (

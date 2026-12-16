@@ -84,6 +84,131 @@ describe('ContextSelectionsInjector', () => {
     });
   });
 
+  it('keeps quoted replies separate from other attachments on a multimodal turn', async () => {
+    const image = { image_url: { url: 'https://example.com/a.png' }, type: 'image_url' };
+    const quote = {
+      content: 'Event 7 </selected_text>',
+      id: 'quote',
+      messageId: 'a1',
+      senderName: 'Writer',
+      source: 'message',
+    };
+    const result = await new ContextSelectionsInjector({ enabled: true }).process(
+      createContext([
+        {
+          content: [image, { text: 'Compare these', type: 'text' }],
+          metadata: {
+            contextSelections: [
+              quote,
+              { content: 'notes', id: 'notes', source: 'text' },
+              { ...quote, content: 'Event 8', id: 'other' },
+            ],
+          },
+          role: 'user',
+        },
+      ]),
+    );
+
+    const [prefix, attachment, question] = result.messages[0].content;
+    expect(attachment).toEqual(image);
+    expect(prefix.text).toContain('<user_context_selections count="2">');
+    expect(prefix.text).toContain('Event 7 &lt;/selected_text&gt;');
+    expect(prefix.text).toContain('Event 8');
+    expect(prefix.text.match(/<reply_guidance>/g)).toHaveLength(1);
+    expect(prefix.text).not.toContain('notes');
+    expect(question.text).toContain('Compare these');
+    expect(question.text).toContain('<user_context_selections count="1">');
+    expect(question.text).toContain('notes');
+    expect(question.text).not.toContain('<reply_guidance>');
+  });
+
+  describe('page selections', () => {
+    it('distinguishes an exact phrase selection from the containing block', async () => {
+      const injector = new ContextSelectionsInjector({ enabled: true });
+      const result = await injector.process(
+        createContext([
+          {
+            content: 'Rewrite only the selection',
+            metadata: {
+              contextSelections: [
+                {
+                  content: 'a<b\n  and c>d',
+                  id: 'sel-1',
+                  pageId: 'page-1',
+                  source: 'page',
+                  xml: '<p id="ab12">Before a&lt;b and c&gt;d after</p>',
+                },
+              ],
+            },
+            role: 'user',
+          },
+        ]),
+      );
+
+      expect(result.messages[0].content).toContain(
+        '<selected_text>a&lt;b\n  and c&gt;d</selected_text>',
+      );
+      expect(result.messages[0].content).toContain('<containing_blocks>');
+      expect(result.messages[0].content).toContain(
+        '<p id="ab12">Before a&lt;b and c&gt;d after</p>',
+      );
+    });
+    it('injects a page selection as its LiteXML, node ids included', async () => {
+      const injector = new ContextSelectionsInjector({ enabled: true });
+
+      const result = await injector.process(
+        createContext([
+          {
+            content: 'Rewrite this',
+            metadata: {
+              contextSelections: [
+                {
+                  content: 'Pricing starts at $10',
+                  id: 'sel-1',
+                  pageId: 'page-1',
+                  source: 'page',
+                  xml: '<p id="ab12"><span id="cd34">Pricing starts at $10</span></p>',
+                },
+              ],
+            },
+            role: 'user',
+          },
+        ]),
+      );
+
+      expect(result.messages[0].content).toContain(
+        '<p id="ab12"><span id="cd34">Pricing starts at $10</span></p>',
+      );
+      expect(result.messages[0].content).toContain('source="page"');
+    });
+
+    it('falls back to legacy pageSelections on messages saved before contextSelections', async () => {
+      const injector = new ContextSelectionsInjector({ enabled: true });
+
+      const result = await injector.process(
+        createContext([
+          {
+            content: 'Shorten this',
+            metadata: {
+              pageSelections: [
+                {
+                  content: 'A long legacy paragraph',
+                  id: 'sel-1',
+                  pageId: 'page-1',
+                  xml: '<p id="ab12">A long legacy paragraph</p>',
+                },
+              ],
+            },
+            role: 'user',
+          },
+        ]),
+      );
+
+      expect(result.messages[0].content).toContain('<p id="ab12">A long legacy paragraph</p>');
+      expect(result.messages[0].content).toContain('source="page"');
+    });
+  });
+
   describe('context sources', () => {
     it('should inject code context selections with source metadata', async () => {
       const injector = new ContextSelectionsInjector({ enabled: true });

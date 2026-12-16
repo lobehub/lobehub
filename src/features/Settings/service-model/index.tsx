@@ -2,25 +2,24 @@
 
 import { useTranslation } from 'react-i18next';
 
-import { ModelAssignmentsForm } from '@/features/ServiceModel';
+import { ServiceModelForm } from '@/features/ServiceModel';
 import SettingHeader from '@/features/Settings/features/SettingHeader';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import Image from '../image/features/Image';
-import OpenAI from '../tts/features/OpenAI';
 
 interface PageProps {
+  scope?: 'personal' | 'workspace';
   showSettingHeader?: boolean;
 }
 
-const Page = ({ showSettingHeader = true }: PageProps) => {
+const Page = ({ scope, showSettingHeader = true }: PageProps) => {
   const { t } = useTranslation('setting');
-  const { enableSTT, showAiImage } = useServerConfigStore(featureFlagsSelectors);
+  const { showAiImage } = useServerConfigStore(featureFlagsSelectors);
   return (
     <>
       {showSettingHeader && <SettingHeader title={t('tab.serviceModel')} />}
-      <ModelAssignmentsForm />
-      {enableSTT && <OpenAI />}
+      <ServiceModelForm scope={scope} />
       {showAiImage && <Image />}
     </>
   );

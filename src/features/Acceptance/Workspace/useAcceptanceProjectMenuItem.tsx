@@ -1,64 +1,80 @@
 'use client';
 
-import type { DropdownItem } from '@lobehub/ui/base-ui';
+import type { DropdownItem } from '@lobehub/ui';
 import Icon from '@lobehub/ui/es/Icon/index';
 import { Check, FolderInput, FolderMinus, FolderPlus } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { openCreateProjectModal } from '@/features/Projects/CreateProjectModal';
-import { mutate, useClientDataSWR } from '@/libs/swr';
-import { projectService } from '@/services/project';
+import { type ProjectListItem, useLoadedProjectList, useProjectStore } from '@/store/project';
+import { PROJECT_LIST_KEY } from '@/store/project/projection';
 
 import { buildAcceptanceProjectMenuState } from './acceptanceProjectOptions';
 
-/**
- * Read and invalidation go through the same pair on purpose: `useClientDataSWR`
- * and the scoped `mutate` both run the key through `augmentKey`, so workspace
- * scoping stays symmetric. Plain `swr`'s global mutate cannot reach this cache
- * at all (the app installs a custom provider), and hand-scoping the key here
- * would double-augment it.
- */
-const PROJECT_OPTIONS_KEY = ['acceptance:projectOptions'];
-
-interface AcceptanceProjectMenuItemParams {
+interface AcceptanceProjectMenuParams {
   /** The project the acceptance is filed under, if any. */
   currentProjectId?: string | null;
   /** `null` takes the acceptance out of its project. */
   onSelect: (projectId: string | null) => void;
+  /**
+   * Offer the "remove from project" entry. Defaults to whether
+   * `currentProjectId` is set; a multi-selection passes its own answer, since
+   * a mixed pick has no single current project.
+   */
+  showRemove?: boolean;
+}
+
+interface AcceptanceProjectMenu {
+  items: DropdownItem[];
+  /** Wire to the menu's open change so projects load on first open, not mount. */
+  onOpenChange: (open: boolean) => void;
 }
 
 /**
- * The "file this delivery under a project" submenu on an acceptance row.
+ * The "file this delivery under a project" menu contents, shared between the
+ * per-row submenu and the batch bar's move dropdown.
  *
- * The projects are fetched the first time the submenu opens, not on row mount:
- * a list of 50 rows must not fire a project read nobody asked for.
+ * The projects are fetched the first time the menu opens, not on mount: a list
+ * of 50 rows must not fire a project read nobody asked for.
  *
- * Creating a project is offered from inside the submenu — it is the only way
- * out of the empty state, and the newly created project immediately receives
- * this delivery instead of navigating the user away from their list.
+ * Creating a project is offered from inside the menu — it is the only way out
+ * of the empty state, and the newly created project immediately receives the
+ * delivery instead of navigating the user away from their list.
  *
  * The caller owns the write (and its toast); this hook only decides what the
  * menu offers.
  */
-export const useAcceptanceProjectMenuItem = ({
+/**
+ * The caller's projects for acceptance menus: the project store's list replica,
+ * which the sidebar already keeps (and persists), synced only once `requested`.
+ * A restored empty list is not "no projects" until the server confirms it.
+ */
+export const useAcceptanceProjectOptions = (
+  requested: boolean,
+): { error: unknown; projects: ProjectListItem[] | undefined } => {
+  const useFetchProjectList = useProjectStore((s) => s.useFetchProjectList);
+  const { error } = useFetchProjectList(requested);
+  const loaded = useLoadedProjectList();
+  const confirmed = useProjectStore(
+    (s) => s.projectListReplica.entries[PROJECT_LIST_KEY]?.source === 'server',
+  );
+  const projects = loaded && (loaded.length > 0 || confirmed) ? loaded : undefined;
+  // A failed background refresh keeps the last list on screen.
+  return { error: projects ? undefined : error, projects };
+};
+
+export const useAcceptanceProjectMenu = ({
   currentProjectId,
   onSelect,
-}: AcceptanceProjectMenuItemParams): DropdownItem => {
+  showRemove = Boolean(currentProjectId),
+}: AcceptanceProjectMenuParams): AcceptanceProjectMenu => {
   const { t } = useTranslation('verify');
   const [requested, setRequested] = useState(false);
 
-  const { data, error } = useClientDataSWR(
-    requested ? PROJECT_OPTIONS_KEY : null,
-    () => projectService.listAll(),
-    { revalidateOnFocus: false },
-  );
+  const { error, projects } = useAcceptanceProjectOptions(requested);
 
-  const state = buildAcceptanceProjectMenuState({
-    currentProjectId,
-    error,
-    projects: data?.data,
-  });
+  const state = buildAcceptanceProjectMenuState({ currentProjectId, error, projects });
 
   const placeholder = (key: string, label: string): DropdownItem[] => [
     { disabled: true, key, label },
@@ -88,9 +104,7 @@ export const useAcceptanceProjectMenuItem = ({
     onClick: () =>
       openCreateProjectModal({
         onCreated: (project) => {
-          // This row's submenu is already subscribed, so nothing refetches it
-          // on the next open — the new project has to be pushed into the cache.
-          void mutate(PROJECT_OPTIONS_KEY);
+          // `createProject` already put the new project into the list replica.
           onSelect(project.id);
         },
       }),
@@ -104,19 +118,28 @@ export const useAcceptanceProjectMenuItem = ({
   };
 
   return {
-    children: [
-      ...listItems,
-      { type: 'divider' },
-      createItem,
-      ...(currentProjectId ? [removeItem] : []),
-    ],
+    items: [...listItems, { type: 'divider' }, createItem, ...(showRemove ? [removeItem] : [])],
+    onOpenChange: (open) => {
+      if (open) setRequested(true);
+    },
+  };
+};
+
+/** The per-row "file under a project" submenu item, built on the shared menu. */
+export const useAcceptanceProjectMenuItem = ({
+  currentProjectId,
+  onSelect,
+}: Omit<AcceptanceProjectMenuParams, 'showRemove'>): DropdownItem => {
+  const { t } = useTranslation('verify');
+  const { items, onOpenChange } = useAcceptanceProjectMenu({ currentProjectId, onSelect });
+
+  return {
+    children: items,
     icon: <Icon icon={FolderInput} />,
     key: 'project',
     label: currentProjectId
       ? t('acceptance.workspace.project.move')
       : t('acceptance.workspace.project.add'),
-    onOpenChange: (open) => {
-      if (open) setRequested(true);
-    },
+    onOpenChange,
   };
 };

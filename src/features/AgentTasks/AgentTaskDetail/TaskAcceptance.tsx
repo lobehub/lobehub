@@ -1,22 +1,34 @@
 'use client';
 
-import { Flexbox, Icon } from '@lobehub/ui';
-import { ActionIcon, Button, confirmModal, Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
 import {
+  ActionIcon,
+  Button,
+  Collapsible,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Icon,
+  Spin,
+  Text,
+  Tooltip,
+} from '@lobehub/ui';
+import dayjs from 'dayjs';
+import {
+  BadgeCheck,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
   ExternalLink,
   RotateCcw,
+  ShieldCheck,
   Trash,
 } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
 import {
   type AcceptanceCheck,
+  checkDisplayTitle,
   checkHeadMeta,
   CriterionList,
   CriterionRow,
@@ -25,25 +37,31 @@ import {
   useAcceptanceBundle,
   useAcceptanceBySubject,
 } from '@/features/Acceptance';
+import {
+  AcceptanceBundleGate,
+  AcceptanceScope,
+} from '@/features/Acceptance/Viewer/AcceptanceScope';
+import AcceptanceCheckInventory from '@/features/Acceptance/Viewer/Checks/AcceptanceCheckInventory';
+import AcceptanceDecision from '@/features/Acceptance/Viewer/Review/AcceptanceDecision';
+import { openAcceptanceDeleteConfirm } from '@/features/Acceptance/Workspace/AcceptanceDeleteConfirm';
 import { usePermission } from '@/hooks/usePermission';
 import { verifyService } from '@/services/verify';
 import { useChatStore } from '@/store/chat';
 import { useGlobalStore } from '@/store/global';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
+import { useVerifyStore } from '@/store/verify';
+import { densityVars } from '@/styles/densityVars';
 
-import GoalRoundTimeline from './GoalRoundTimeline';
 import { resolveTaskAcceptanceRequirement } from './resolveTaskAcceptanceProjection';
-import { TaskAcceptanceHeader } from './TaskAcceptanceHeader';
+import TaskAcceptanceRounds from './TaskAcceptanceRounds';
+import TaskSectionHeader from './TaskSectionHeader';
 import TaskVerifyConfig from './TaskVerifyConfig';
 
 const styles = createStaticStyles(({ css }) => ({
-  body: css`
-    padding-inline: 12px;
-  `,
   error: css`
-    padding-block: 10px;
-    padding-inline: 12px;
+    padding-block: 8px;
+    padding-inline: ${densityVars.contentGap};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorErrorBg};
   `,
@@ -54,8 +72,9 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   groupHeader: css`
     cursor: pointer;
-    padding-block: 9px;
-    padding-inline: 12px;
+    padding-block: 8px;
+    padding-inline: ${densityVars.contentGap};
+    font-size: 12px;
   `,
 }));
 
@@ -71,7 +90,7 @@ const AcceptanceError = memo<AcceptanceErrorProps>(({ onRetry }) => {
       <Text fontSize={12} style={{ flex: 1 }} type={'danger'}>
         {t('taskDetail.acceptance.loadError')}
       </Text>
-      <Button icon={<Icon icon={RotateCcw} />} size={'small'} type={'text'} onClick={onRetry}>
+      <Button icon={<Icon icon={RotateCcw} />} size={'small'} variant={'ghost'} onClick={onRetry}>
         {t('taskDetail.acceptance.retry')}
       </Button>
     </Flexbox>
@@ -86,14 +105,15 @@ interface CompactCheckRowProps {
 }
 
 const CompactCheckRow = memo<CompactCheckRowProps>(({ check, onOpen }) => {
+  const { t } = useTranslation('verify');
   const meta = checkHeadMeta(check);
 
   return (
     <CriterionRow
       data-task-acceptance-check={check.id}
-      icon={<Icon color={meta.color} icon={meta.icon} size={16} style={{ flex: 'none' }} />}
+      icon={<Icon color={meta.color} icon={meta.icon} style={{ flex: 'none' }} />}
       seq={check.seq}
-      title={check.title}
+      title={checkDisplayTitle(check.title, t('acceptance.checks.holisticTitle'))}
       onOpen={onOpen}
     />
   );
@@ -101,7 +121,18 @@ const CompactCheckRow = memo<CompactCheckRowProps>(({ check, onOpen }) => {
 
 CompactCheckRow.displayName = 'TaskAcceptanceCompactCheckRow';
 
-const TaskAcceptance = memo(() => {
+interface TaskAcceptanceProps {
+  /**
+   * `result` — the task result panel. The reader there has just read the
+   * delivery and wants to judge it on the spot, so this mounts the real
+   * Acceptance checklist and decision bar (the same atoms the acceptance page
+   * assembles) instead of a compact preview that only links out. The round
+   * timeline and the 验收目标 contract stay behind the report link.
+   */
+  variant?: 'default' | 'result';
+}
+
+const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
   const { t } = useTranslation(['chat', 'verify']);
   const openAcceptance = useChatStore((state) => state.openAcceptance);
   const openAcceptanceCheck = useChatStore((state) => state.openAcceptanceCheck);
@@ -109,16 +140,19 @@ const TaskAcceptance = memo(() => {
   const { allowed: canEditTask } = usePermission('create_content');
   const taskId = useTaskStore(taskDetailSelectors.activeTaskId);
   const taskDatabaseId = useTaskStore(taskDetailSelectors.activeTaskDatabaseId);
+  const taskName = useTaskStore(taskDetailSelectors.activeTaskName);
+  const automationMode = useTaskStore(taskDetailSelectors.activeTaskAutomationMode);
   const verify = useTaskStore(taskDetailSelectors.activeTaskVerifyConfig);
   const [sectionExpanded, setSectionExpanded] = useState(true);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  const [requirementExpanded, setRequirementExpanded] = useState(false);
 
   const {
     data: acceptanceSubject,
     error: subjectError,
     isLoading: subjectLoading,
     mutate: mutateSubject,
-  } = useAcceptanceBySubject('task', taskDatabaseId ?? null);
+  } = useAcceptanceBySubject('task', automationMode ? null : (taskDatabaseId ?? null));
   const {
     data: bundle,
     error: bundleError,
@@ -155,7 +189,12 @@ const TaskAcceptance = memo(() => {
   const groupKeys = groups.map((group) => group.key);
   const allGroupsCollapsed =
     groupKeys.length > 0 && groupKeys.every((key) => collapsedGroups.has(key));
-  if (subjectLoading) return <NeuralNetworkLoading size={28} />;
+  // A recurring task (schedule / heartbeat) never gets a verify plan on the
+  // server — its ticks are not deliveries. Offering the Verifier config or an
+  // acceptance section here would advertise a contract that never runs.
+  if (automationMode) return null;
+
+  if (subjectLoading) return <Spin size="middle" />;
   // Before the first Acceptance round exists, the configured criteria ARE the
   // delivery acceptance. Keep them in this single slot; once a round exists,
   // replace the definitions with their live/result projection below.
@@ -171,55 +210,101 @@ const TaskAcceptance = memo(() => {
   // to recreate it on the next run.
   const handleRemoveAcceptance = () => {
     if (!acceptanceSubject || !taskId) return;
-    confirmModal({
-      content: t('taskDetail.acceptance.removeConfirm.content'),
-      okButtonProps: { danger: true },
-      okText: t('taskDetail.acceptance.removeConfirm.ok'),
-      onOk: async () => {
+    openAcceptanceDeleteConfirm({
+      description: t('taskDetail.acceptance.removeConfirm.content'),
+      ids: [acceptanceSubject.id],
+      title: taskName || requirement || t('taskDetail.acceptance.untitled'),
+      onDelete: async (purge) => {
         await useTaskStore.getState().updateVerifyConfig(taskId, {
           enabled: false,
           requirement: null,
           verifyCriteriaIds: null,
         });
-        await verifyService.deleteAcceptance(acceptanceSubject.id);
+        await verifyService.deleteAcceptance(acceptanceSubject.id, purge);
+        useVerifyStore.getState().removeAcceptancesFromLists([acceptanceSubject.id]);
+        void useVerifyStore.getState().refreshAcceptanceLists();
         await mutateSubject();
       },
-      title: t('taskDetail.acceptance.removeConfirm.title'),
     });
   };
 
   // `acceptance.remove` only authorizes the acceptance creator (or a workspace
   // owner, cloud-side), not everyone who can edit the task — so the affordance
   // follows the bundle's isOwner rather than dead-ending in FORBIDDEN.
+  const reportButton = acceptanceSubject && (
+    <Flexbox horizontal align={'center'} gap={4}>
+      <Button
+        icon={<Icon icon={ExternalLink} />}
+        size={'small'}
+        variant={'ghost'}
+        onClick={() => openReport(acceptanceSubject.id)}
+      >
+        {t('taskDetail.acceptance.openReport')}
+      </Button>
+      {canEditTask && bundle?.isOwner && (
+        <ActionIcon
+          icon={Trash}
+          size={'small'}
+          title={t('taskDetail.acceptance.remove')}
+          onClick={handleRemoveAcceptance}
+        />
+      )}
+    </Flexbox>
+  );
+
+  // The result panel mounts the live checklist itself — rows expand in place,
+  // reviews land here, and the decision bar closes the loop without a detour
+  // through the acceptance page. Its own 验收检查清单 header replaces the
+  // section header; the report link rides in the inventory toolbar.
+  if (variant === 'result' && acceptanceSubject && !subjectError) {
+    // Signed off is finished: the verdict moves up beside the title, and the
+    // decision bar — which has nothing left to offer — stops covering the
+    // evidence below it.
+    const accepted = bundle?.acceptance.status === 'accepted';
+    const acceptedAt = accepted ? bundle?.acceptance.completedAt : undefined;
+    const acceptedBadge = accepted && (
+      <Tooltip
+        title={t('acceptance.banner.accepted', {
+          ns: 'verify',
+          time: acceptedAt ? dayjs(acceptedAt).format('YYYY-MM-DD HH:mm') : '',
+        })}
+      >
+        <Flexbox
+          data-task-acceptance-accepted
+          horizontal
+          align={'center'}
+          gap={4}
+          style={{ fontSize: 12 }}
+        >
+          <Icon color={cssVar.colorSuccess} icon={BadgeCheck} />
+          <Text fontSize={12} style={{ color: cssVar.colorSuccess, whiteSpace: 'nowrap' }}>
+            {t('taskDetail.acceptanceState.accepted')}
+          </Text>
+        </Flexbox>
+      </Tooltip>
+    );
+    return (
+      <AcceptanceScope embedded acceptanceId={acceptanceSubject.id}>
+        <AcceptanceBundleGate height={160}>
+          <Flexbox gap={16}>
+            <AcceptanceCheckInventory titleExtra={acceptedBadge} toolbar={reportButton} />
+            {!accepted && <AcceptanceDecision />}
+          </Flexbox>
+        </AcceptanceBundleGate>
+      </AcceptanceScope>
+    );
+  }
+
   const header = (
-    <TaskAcceptanceHeader
-      count={checks.length}
+    <TaskSectionHeader
+      count={checks.length || undefined}
       // The section shows the rounds and the checklist; the report is the full
       // record behind them — reachable from the block it belongs to, instead
       // of only from the status row at the top of the page.
+      extra={reportButton}
+      icon={ShieldCheck}
       isOpen={sectionExpanded}
-      extra={
-        acceptanceSubject && (
-          <Flexbox horizontal align={'center'} gap={4}>
-            <Button
-              icon={<Icon icon={ExternalLink} />}
-              size={'small'}
-              type={'text'}
-              onClick={() => openReport(acceptanceSubject.id)}
-            >
-              {t('taskDetail.acceptance.openReport')}
-            </Button>
-            {canEditTask && bundle?.isOwner && (
-              <ActionIcon
-                icon={Trash}
-                size={'small'}
-                title={t('taskDetail.acceptance.remove')}
-                onClick={handleRemoveAcceptance}
-              />
-            )}
-          </Flexbox>
-        )
-      }
+      title={t('taskDetail.acceptance.title')}
       onToggle={() => setSectionExpanded((expanded) => !expanded)}
     />
   );
@@ -228,7 +313,7 @@ const TaskAcceptance = memo(() => {
     return (
       <Flexbox gap={8}>
         {header}
-        <Flexbox className={styles.body}>
+        <Flexbox>
           <AcceptanceError onRetry={() => void mutateSubject()} />
         </Flexbox>
       </Flexbox>
@@ -238,28 +323,37 @@ const TaskAcceptance = memo(() => {
   return (
     <Flexbox gap={8}>
       {header}
-      {sectionExpanded && (
-        <Flexbox className={styles.body} gap={14}>
-          {bundleLoading && <NeuralNetworkLoading size={28} />}
-          {bundleError && <AcceptanceError onRetry={() => void mutateBundle()} />}
+      <Collapsible open={sectionExpanded}>
+        <Flexbox gap={12}>
+          {bundleLoading && <Spin size="middle" />}
+          {bundleError ? <AcceptanceError onRetry={() => void mutateBundle()} /> : null}
           {bundle && (
             <>
-              <GoalRoundTimeline rounds={bundle.rounds} />
               {requirement && (
-                <Flexbox gap={6}>
-                  <Text fontSize={12} type={'secondary'}>
+                // The contract, not the result. A goal-dispatched task carries a
+                // generated paragraph here; one line keeps the rounds — what the
+                // reader came for — in view, and a click opens the rest.
+                <Flexbox horizontal align={'baseline'} gap={8} style={{ minWidth: 0 }}>
+                  <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'} weight={500}>
                     {t('taskDetail.acceptance.goal')}
                   </Text>
-                  <Text>{requirement}</Text>
+                  <Text
+                    ellipsis={requirementExpanded ? undefined : { rows: 1 }}
+                    fontSize={12}
+                    style={{ cursor: 'pointer', flex: 1, minWidth: 0 }}
+                    title={requirement}
+                    type={'secondary'}
+                    onClick={() => setRequirementExpanded((open) => !open)}
+                  >
+                    {requirement}
+                  </Text>
                 </Flexbox>
               )}
-              <Flexbox gap={7}>
-                <Flexbox horizontal align={'center'} gap={8}>
-                  <Text fontSize={12} type={'secondary'}>
-                    {t('taskDetail.acceptance.checklist')}
-                  </Text>
-                  <Flexbox flex={1} />
-                  {grouped && groupKeys.length > 0 && (
+              <TaskAcceptanceRounds
+                bundle={bundle}
+                latestExtra={
+                  grouped &&
+                  groupKeys.length > 0 && (
                     <ActionIcon
                       icon={allGroupsCollapsed ? ChevronsUpDown : ChevronsDownUp}
                       size={'small'}
@@ -272,8 +366,9 @@ const TaskAcceptance = memo(() => {
                         setCollapsedGroups(allGroupsCollapsed ? new Set() : new Set(groupKeys))
                       }
                     />
-                  )}
-                </Flexbox>
+                  )
+                }
+              >
                 <CriterionList>
                   {grouped
                     ? groups.map((group) => {
@@ -296,14 +391,13 @@ const TaskAcceptance = memo(() => {
                               }
                             >
                               <Text fontSize={12}>{group.label}</Text>
-                              <Text fontSize={11} type={'secondary'}>
+                              <Text fontSize={12} type={'secondary'}>
                                 {group.checks.length}
                               </Text>
                               <Flexbox flex={1} />
                               <Icon
                                 color={cssVar.colorTextDescription}
                                 icon={ChevronRight}
-                                size={13}
                                 style={{
                                   transform: collapsed ? 'none' : 'rotate(90deg)',
                                   transition: 'transform 0.2s',
@@ -329,11 +423,11 @@ const TaskAcceptance = memo(() => {
                         />
                       ))}
                 </CriterionList>
-              </Flexbox>
+              </TaskAcceptanceRounds>
             </>
           )}
         </Flexbox>
-      )}
+      </Collapsible>
     </Flexbox>
   );
 });

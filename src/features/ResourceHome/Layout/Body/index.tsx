@@ -1,16 +1,27 @@
-import { AccordionItem, Tooltip } from '@lobehub/ui';
-import { ActionIcon, Text } from '@lobehub/ui/base-ui';
+import {
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  accordionStyles,
+  AccordionTrigger,
+  ActionIcon,
+  cx,
+  Text,
+  Tooltip,
+} from '@lobehub/ui';
 import { PlusIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useCreateNewModal } from '@/features/LibraryModal';
+import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 
 import LibraryList from './LibraryList';
 
 const SidebarBody = memo<{ itemKey: string }>(({ itemKey }) => {
+  const sectionTriggerStyle = useSectionTriggerStyle();
   const { t } = useTranslation('file');
   const navigate = useWorkspaceAwareNavigate();
 
@@ -37,18 +48,24 @@ const SidebarBody = memo<{ itemKey: string }>(({ itemKey }) => {
   );
 
   return (
-    <AccordionItem
-      action={canCreate ? createButton : <Tooltip title={reason}>{createButton}</Tooltip>}
-      itemKey={itemKey}
-      paddingBlock={4}
-      paddingInline={'8px 4px'}
-      title={
-        <Text ellipsis fontSize={12} type={'secondary'} weight={500}>
-          {t('library.title')}
-        </Text>
-      }
-    >
-      <LibraryList />
+    <AccordionItem value={itemKey}>
+      <AccordionHeader>
+        <AccordionTrigger style={sectionTriggerStyle}>
+          <SectionTitle>{t('docs.recentLibraries')}</SectionTitle>
+        </AccordionTrigger>
+        <div
+          className={cx(
+            'accordion-action',
+            accordionStyles.action,
+            accordionStyles.actionBorderless,
+          )}
+        >
+          {canCreate ? createButton : <Tooltip title={reason}>{createButton}</Tooltip>}
+        </div>
+      </AccordionHeader>
+      <AccordionPanel>
+        <LibraryList />
+      </AccordionPanel>
     </AccordionItem>
   );
 });

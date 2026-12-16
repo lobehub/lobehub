@@ -1,13 +1,12 @@
 'use client';
 
 import type { AgentEvalDatasetListItem } from '@lobechat/types';
-import { Flexbox, Icon } from '@lobehub/ui';
-import { ActionIcon, Button, Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { ActionIcon, Button, createStaticStyles, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import { ChevronRight, Database, Play } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -56,7 +55,7 @@ const DatasetRow = memo<DatasetRowProps>(({ dataset, onAddRun }) => {
   return (
     <Flexbox horizontal align="center" className={styles.row} gap={12}>
       <div className={styles.iconBox}>
-        <Icon icon={Database} size={16} />
+        <Icon icon={Database} size={ICON_SIZE.md} />
       </div>
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
         <Text ellipsis weight={500}>
@@ -69,7 +68,7 @@ const DatasetRow = memo<DatasetRowProps>(({ dataset, onAddRun }) => {
         )}
       </Flexbox>
 
-      <Button icon={Play} size={'small'} type={'text'} onClick={() => onAddRun(dataset)}>
+      <Button icon={Play} size={'small'} variant={'ghost'} onClick={() => onAddRun(dataset)}>
         {t('dataset.detail.addRun')}
       </Button>
       <WorkspaceLink to={`/eval/bench/${dataset.benchmarkId}/datasets/${dataset.id}`}>

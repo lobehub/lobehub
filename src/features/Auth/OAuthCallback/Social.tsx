@@ -1,11 +1,11 @@
 'use client';
 
-import { FluentEmoji } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { Result } from 'antd';
+import { FluentEmoji, Result, Text } from '@lobehub/ui';
 import React, { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
+
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 
 type CallbackStatus = 'error' | 'success';
 
@@ -79,8 +79,14 @@ const SocialOAuthCallbackPage = memo(() => {
 
   return (
     <Result
-      icon={<FluentEmoji emoji={status === 'success' ? '✅' : '🥵'} size={96} type={'anim'} />}
       status={status}
+      icon={
+        <FluentEmoji
+          emoji={status === 'success' ? '✅' : '🥵'}
+          size={ICON_DISPLAY_SIZE.xxxl}
+          type={'anim'}
+        />
+      }
       subTitle={
         <Text fontSize={16} type="secondary">
           {status === 'success' && provider

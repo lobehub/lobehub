@@ -1,8 +1,6 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { Button, createStaticStyles, cssVar, cx, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -66,7 +64,7 @@ const SourceFilter = memo(() => {
             className={cx(styles.option, isActive && styles.optionActive)}
             key={option.key}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => setSourceFilter(option.key)}
           >
             {t(option.labelKey as never)}

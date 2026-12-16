@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type * as BusinessConst from '@lobechat/business-const';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMessengerTelegramConfig } from '@/config/messenger';
@@ -27,7 +28,7 @@ const {
   mockGetBuiltinAgent,
   mockGetAgentRuntimeRedisClient,
   mockGetServerDB,
-  mockGetServerFeatureFlagsStateFromRuntimeConfig,
+  mockBusinessConst,
   mockHasAnyPermission,
   mockInitWithEnvKey,
   mockInvalidateMessengerBot,
@@ -65,7 +66,7 @@ const {
   mockGetBuiltinAgent: vi.fn(),
   mockGetAgentRuntimeRedisClient: vi.fn(),
   mockGetServerDB: vi.fn(),
-  mockGetServerFeatureFlagsStateFromRuntimeConfig: vi.fn(),
+  mockBusinessConst: { ENABLE_BUSINESS_FEATURES: true },
   mockHasAnyPermission: vi.fn(),
   mockInitWithEnvKey: vi.fn(),
   mockInvalidateMessengerBot: vi.fn(),
@@ -93,7 +94,9 @@ vi.mock('@lobechat/chat-adapter-wechat', () => ({
 
 vi.mock('@/business/server/bot/featureAccess', () => ({
   assertBotFeatureAccess: mockAssertBotFeatureAccess,
-  withBotPlatformAccessMeta: vi.fn((platforms) => platforms),
+  withBotPlatformAccessMeta: vi.fn(function (platforms) {
+    return platforms;
+  }),
 }));
 
 vi.mock('@/config/messenger', () => ({
@@ -161,9 +164,16 @@ vi.mock('@/server/modules/AgentRuntime/redis', () => ({
   getAgentRuntimeRedisClient: mockGetAgentRuntimeRedisClient,
 }));
 
-vi.mock('@/server/featureFlags', () => ({
-  getServerFeatureFlagsStateFromRuntimeConfig: mockGetServerFeatureFlagsStateFromRuntimeConfig,
-}));
+vi.mock('@lobechat/business-const', async (importOriginal) => {
+  const actual = await importOriginal<typeof BusinessConst>();
+  return {
+    ...actual,
+    // A getter so per-test mutation is observed by the already-imported router.
+    get ENABLE_BUSINESS_FEATURES() {
+      return mockBusinessConst.ENABLE_BUSINESS_FEATURES;
+    },
+  };
+});
 
 vi.mock('@/server/services/messenger', () => ({
   acquireWechatQrFinalizeLock: mockAcquireWechatQrFinalizeLock,
@@ -175,9 +185,11 @@ vi.mock('@/server/services/messenger', () => ({
     listSerializedPlatforms: vi.fn().mockReturnValue([]),
   },
   MessengerSlackBinder: vi.fn(),
-  MessengerTelegramBinder: vi.fn().mockImplementation(() => ({
-    notifyLinkSuccess: mockNotifyTelegramLinkSuccess,
-  })),
+  MessengerTelegramBinder: vi.fn().mockImplementation(function () {
+    return {
+      notifyLinkSuccess: mockNotifyTelegramLinkSuccess,
+    };
+  }),
   peekWechatQrSession: mockPeekWechatQrSession,
   peekConsumedLinkToken: mockPeekConsumedLinkToken,
   peekLinkToken: mockPeekLinkToken,
@@ -201,9 +213,11 @@ vi.mock('@/server/services/messenger/installations', () => ({
 
 vi.mock('@/server/services/bot/platforms/slack/api', () => ({
   SLACK_API_BASE: 'https://slack.com/api',
-  SlackApi: vi.fn().mockImplementation(() => ({
-    authTest: mockSlackAuthTest,
-  })),
+  SlackApi: vi.fn().mockImplementation(function () {
+    return {
+      authTest: mockSlackAuthTest,
+    };
+  }),
 }));
 
 vi.mock('@/database/models/file', () => ({
@@ -256,9 +270,13 @@ const buildTelegramLink = () => ({
 
 const createSelectBuilder = <T>(result: T) => {
   const builder = {
-    from: vi.fn(() => builder),
+    from: vi.fn(function () {
+      return builder;
+    }),
     limit: vi.fn().mockResolvedValue(result),
-    where: vi.fn(() => builder),
+    where: vi.fn(function () {
+      return builder;
+    }),
   };
 
   return builder;
@@ -266,13 +284,21 @@ const createSelectBuilder = <T>(result: T) => {
 
 const createAgentListBuilder = <T>(result: T) => {
   const builder = {
-    from: vi.fn(() => builder),
+    from: vi.fn(function () {
+      return builder;
+    }),
     orderBy: vi.fn().mockResolvedValue(result),
-    where: vi.fn(() => builder),
+    where: vi.fn(function () {
+      return builder;
+    }),
   };
 
   return builder;
 };
+
+beforeEach(() => {
+  mockBusinessConst.ENABLE_BUSINESS_FEATURES = true;
+});
 
 describe('messengerRouter.listMyInstallations', () => {
   const serverDB = { kind: 'server-db' };
@@ -417,7 +443,9 @@ describe('messengerRouter.pollWechatQrSession', () => {
       { id: 'agent-inbox', title: 'LobeAI', userId: 'user-1', workspaceId: null },
     ]);
     const serverDB = {
-      select: vi.fn(() => selectBuilder),
+      select: vi.fn(function () {
+        return selectBuilder;
+      }),
       transaction: vi.fn(),
     };
     serverDB.transaction.mockImplementation(async (callback: (tx: typeof serverDB) => unknown) =>
@@ -497,7 +525,9 @@ describe('messengerRouter.pollWechatQrSession', () => {
       { id: 'agent-inbox', title: 'LobeAI', userId: 'user-1', workspaceId: null },
     ]);
     const serverDB = {
-      select: vi.fn(() => selectBuilder),
+      select: vi.fn(function () {
+        return selectBuilder;
+      }),
       transaction: vi.fn(),
     };
     serverDB.transaction.mockImplementation(async (callback: (tx: typeof serverDB) => unknown) =>
@@ -509,7 +539,7 @@ describe('messengerRouter.pollWechatQrSession', () => {
     const caller = createCaller(await createContextInner({ userId: 'user-1' }));
 
     await expect(caller.pollWechatQrSession({ sessionId: 'session-1' })).rejects.toMatchObject({
-      code: 'BAD_GATEWAY',
+      code: 'INTERNAL_SERVER_ERROR',
       message: 'messenger.wechat.error.connectionFailed',
     });
     expect(mockDeleteByPlatform).toHaveBeenCalledWith('wechat', 'wechat-user');
@@ -543,7 +573,9 @@ describe('messengerRouter.pollWechatQrSession', () => {
       { id: 'agent-inbox', title: 'LobeAI', userId: 'user-1', workspaceId: null },
     ]);
     const serverDB = {
-      select: vi.fn(() => selectBuilder),
+      select: vi.fn(function () {
+        return selectBuilder;
+      }),
       transaction: vi.fn(),
     };
     serverDB.transaction.mockImplementation(async (callback: (tx: typeof serverDB) => unknown) =>
@@ -553,7 +585,7 @@ describe('messengerRouter.pollWechatQrSession', () => {
 
     const caller = createCaller(await createContextInner({ userId: 'user-1' }));
     await expect(caller.pollWechatQrSession({ sessionId: 'session-1' })).rejects.toMatchObject({
-      code: 'BAD_GATEWAY',
+      code: 'INTERNAL_SERVER_ERROR',
     });
 
     expect(mockUpsertForPlatform).toHaveBeenNthCalledWith(
@@ -611,7 +643,11 @@ describe('messengerRouter.peekLinkToken', () => {
 
   it('returns status:active with payload when the token is live', async () => {
     const selectBuilder = createSelectBuilder([]);
-    const serverDB = { select: vi.fn(() => selectBuilder) };
+    const serverDB = {
+      select: vi.fn(function () {
+        return selectBuilder;
+      }),
+    };
     mockGetServerDB.mockResolvedValue(serverDB);
     mockPeekLinkToken.mockResolvedValue({
       platform: 'slack',
@@ -670,13 +706,17 @@ describe('messengerRouter.peekLinkToken', () => {
 describe('messengerRouter.confirmLink', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGetServerFeatureFlagsStateFromRuntimeConfig.mockResolvedValue({ enableWorkspace: true });
+    mockBusinessConst.ENABLE_BUSINESS_FEATURES = true;
     mockInitWithEnvKey.mockResolvedValue(undefined);
   });
 
   it('blocks linking a different Telegram account when the user already has one', async () => {
     const selectBuilder = createSelectBuilder([{ id: 'agent-1', title: 'Agent 1' }]);
-    const serverDB = { select: vi.fn(() => selectBuilder) };
+    const serverDB = {
+      select: vi.fn(function () {
+        return selectBuilder;
+      }),
+    };
 
     mockGetServerDB.mockResolvedValue(serverDB);
     mockPeekLinkToken.mockResolvedValue({
@@ -706,7 +746,11 @@ describe('messengerRouter.confirmLink', () => {
 
   it('blocks linking a different Discord account when the user already has one', async () => {
     const selectBuilder = createSelectBuilder([{ id: 'agent-1', title: 'Agent 1' }]);
-    const serverDB = { select: vi.fn(() => selectBuilder) };
+    const serverDB = {
+      select: vi.fn(function () {
+        return selectBuilder;
+      }),
+    };
 
     mockGetServerDB.mockResolvedValue(serverDB);
     mockPeekLinkToken.mockResolvedValue({
@@ -736,7 +780,11 @@ describe('messengerRouter.confirmLink', () => {
 
   it('blocks linking a different Slack account in the same workspace when the user already has one', async () => {
     const selectBuilder = createSelectBuilder([{ id: 'agent-1', title: 'Agent 1' }]);
-    const serverDB = { select: vi.fn(() => selectBuilder) };
+    const serverDB = {
+      select: vi.fn(function () {
+        return selectBuilder;
+      }),
+    };
 
     mockGetServerDB.mockResolvedValue(serverDB);
     mockPeekLinkToken.mockResolvedValue({
@@ -768,7 +816,11 @@ describe('messengerRouter.confirmLink', () => {
     const selectBuilder = createSelectBuilder([
       { id: 'agent-1', title: 'Agent 1', userId: 'user-1', workspaceId: null },
     ]);
-    const serverDB = { select: vi.fn(() => selectBuilder) };
+    const serverDB = {
+      select: vi.fn(function () {
+        return selectBuilder;
+      }),
+    };
     const linkPayload = {
       platform: 'telegram',
       platformUserId: 'tg-same',
@@ -811,7 +863,11 @@ describe('messengerRouter.confirmLink', () => {
         workspaceId: 'workspace-1',
       },
     ]);
-    const serverDB = { select: vi.fn(() => selectBuilder) };
+    const serverDB = {
+      select: vi.fn(function () {
+        return selectBuilder;
+      }),
+    };
     const linkPayload = {
       platform: 'telegram',
       platformUserId: 'tg-same',
@@ -820,7 +876,7 @@ describe('messengerRouter.confirmLink', () => {
     };
 
     mockGetServerDB.mockResolvedValue(serverDB);
-    mockGetServerFeatureFlagsStateFromRuntimeConfig.mockResolvedValue({ enableWorkspace: false });
+    mockBusinessConst.ENABLE_BUSINESS_FEATURES = false;
     mockPeekLinkToken.mockResolvedValue(linkPayload);
     mockFindByPlatformUser.mockResolvedValue(undefined);
     mockFindByPlatform.mockResolvedValue(undefined);
@@ -833,7 +889,7 @@ describe('messengerRouter.confirmLink', () => {
       caller.confirmLink({ initialAgentId: 'agent-1', randomId: 'rand-1234' }),
     ).rejects.toMatchObject({
       code: 'FORBIDDEN',
-      message: 'Workspace feature is not enabled for this user',
+      message: 'Workspace feature is not enabled on this deployment',
     });
 
     expect(mockConsumeLinkToken).not.toHaveBeenCalled();
@@ -848,7 +904,7 @@ describe('messengerRouter.listBindingScopes', () => {
   });
 
   it('returns no workspace scopes when workspace feature is disabled', async () => {
-    mockGetServerFeatureFlagsStateFromRuntimeConfig.mockResolvedValue({ enableWorkspace: false });
+    mockBusinessConst.ENABLE_BUSINESS_FEATURES = false;
     mockListUserWorkspaces.mockResolvedValue([{ id: 'workspace-1', name: 'Workspace 1' }]);
 
     const caller = createCaller(await createContextInner({ userId: 'user-1' }));
@@ -867,10 +923,14 @@ describe('messengerRouter.listAgentsForBinding', () => {
 
   it('rejects workspace-scoped agent listing when workspace feature is disabled', async () => {
     const selectBuilder = createAgentListBuilder([]);
-    const serverDB = { select: vi.fn(() => selectBuilder) };
+    const serverDB = {
+      select: vi.fn(function () {
+        return selectBuilder;
+      }),
+    };
 
     mockGetServerDB.mockResolvedValue(serverDB);
-    mockGetServerFeatureFlagsStateFromRuntimeConfig.mockResolvedValue({ enableWorkspace: false });
+    mockBusinessConst.ENABLE_BUSINESS_FEATURES = false;
     mockListUserWorkspaces.mockResolvedValue([{ id: 'workspace-1', name: 'Workspace 1' }]);
 
     const caller = createCaller(await createContextInner({ userId: 'user-1' }));
@@ -878,7 +938,7 @@ describe('messengerRouter.listAgentsForBinding', () => {
     await expect(caller.listAgentsForBinding({ workspaceId: 'workspace-1' })).rejects.toMatchObject(
       {
         code: 'FORBIDDEN',
-        message: 'Workspace feature is not enabled for this user',
+        message: 'Workspace feature is not enabled on this deployment',
       },
     );
 

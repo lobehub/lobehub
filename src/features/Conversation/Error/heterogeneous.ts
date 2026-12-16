@@ -13,6 +13,7 @@ import type { UIChatMessage } from '@lobechat/types';
  */
 export const HETEROGENEOUS_AGENT_STATUS_GUIDE_ERROR_CODES = new Set<string>([
   HeterogeneousAgentSessionErrorCode.AuthRequired,
+  HeterogeneousAgentSessionErrorCode.CliDetectionTimeout,
   HeterogeneousAgentSessionErrorCode.CliNotFound,
   HeterogeneousAgentSessionErrorCode.Overloaded,
   HeterogeneousAgentSessionErrorCode.RateLimit,
@@ -27,12 +28,15 @@ export const isHeterogeneousAgentStatusGuideError = (
   const { agentType, code } = value as Partial<HeterogeneousAgentSessionError>;
 
   return (
-    (agentType === 'amp' ||
+    (agentType === 'antigravity' ||
+      agentType === 'amp' ||
       agentType === 'claude-code' ||
       agentType === 'codebuddy' ||
       agentType === 'codex' ||
+      agentType === 'copilot' ||
       agentType === 'cursor' ||
       agentType === 'droid' ||
+      agentType === 'devin' ||
       agentType === 'grok-build' ||
       agentType === 'kimi-code' ||
       agentType === 'opencode' ||

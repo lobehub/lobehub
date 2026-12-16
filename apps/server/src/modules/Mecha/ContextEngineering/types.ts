@@ -2,24 +2,32 @@
 import type {
   AgentBuilderContext,
   AgentContextDocument,
+  AgentDocumentChangesByMessage,
   AgentGroupConfig,
   AgentManagementContext,
   BotPlatformContext,
   DiscordContext,
+  DocumentReferenceItem,
   EvalContext,
   FileContent,
   GroupAgentBuilderContext,
   KnowledgeBaseInfo,
   LobeToolManifest,
-  OnboardingContext,
   PlanTodoConfig,
+  ProjectInstructionFile,
+  RevokedDocumentReads,
+  SandboxChangesByMessage,
+  SkillChangesByMessage,
   SkillMeta,
   ToolDiscoveryConfig,
   TopicReferenceItem,
   UserMemoryData,
+  WorkspaceContext,
 } from '@lobechat/context-engine';
-import type { PageContentContext } from '@lobechat/prompts';
+import type { AgentIdentityContext } from '@lobechat/prompts';
 import type {
+  AgentAccountContext,
+  ContextReplayInput,
   ExpertiseContextSnapshot,
   RuntimeAdditionalContextFragment,
   RuntimeInitialContext,
@@ -79,16 +87,27 @@ export interface ServerUserMemoryConfig {
  * instead of fetching from stores
  */
 export interface ServerMessagesEngineParams {
+  contextReplay?: ContextReplayInput;
   /** Agent-materialized presentation contexts for this LLM call */
   additionalContexts?: readonly RuntimeAdditionalContextFragment[];
   /** Additional variable values to merge with defaults (e.g. device paths) */
   additionalVariables?: Record<string, string>;
+  /**
+   * Attachments sent as a preview plus file id because the request's attachment
+   * budget is spent (planned by `shouldCompress`).
+   */
+  attachmentPreviewFileIds?: string[];
   /** Agent documents to inject into context based on load rules and positions */
   agentDocuments?: AgentContextDocument[];
+  /** Agent-document change notes keyed by the user message each belongs to */
+  agentDocumentChanges?: AgentDocumentChangesByMessage;
+  /** Documents deleted or disabled since earlier turns read them, per reading agent */
+  revokedDocumentReads?: RevokedDocumentReads[];
   /** Immutable expertise captured when the operation started. */
   expertise?: ExpertiseContextSnapshot;
   /** Whether to inject the operation expertise snapshot. */
   enableExpertise?: boolean;
+  enableMcpAppContext?: boolean;
   /** User's timezone for time-related variables (e.g. 'Asia/Shanghai') */
   userTimezone?: string;
   // ========== Extended contexts ==========
@@ -105,14 +124,19 @@ export interface ServerMessagesEngineParams {
   capabilities?: ServerModelCapabilities;
   /** Bot platform context for injecting platform capabilities (e.g. markdown support) */
   botPlatformContext?: BotPlatformContext;
+  inlineVisuals?: boolean;
+  /** App origin + workspace slug so the model writes links that resolve to the right scope */
+  workspaceContext?: WorkspaceContext;
   /** Discord context for injecting channel/guild info */
   discordContext?: DiscordContext;
   // ========== Eval context ==========
   /** Eval context for injecting environment prompts into system message */
+  /** Borrowed-connector attribution, injected into the system message. */
+  connectorOwnershipNote?: string;
   evalContext?: EvalContext;
-  // ========== Onboarding context ==========
-  /** Onboarding context for injecting phase guidance and documents */
-  onboardingContext?: OnboardingContext;
+  /** A project's root instruction files, injected into the system message. */
+  projectInstructions?: ProjectInstructionFile[];
+  runtimePrompt?: 'none';
 
   // ========== Agent configuration ==========
   /**
@@ -124,6 +148,12 @@ export interface ServerMessagesEngineParams {
 
   /** Whether to enable history message count limit */
   enableHistoryCount?: boolean;
+
+  /**
+   * Whether stale tool results are replaced with short placeholders in the
+   * model context. Undefined / true → trimming enabled (default).
+   */
+  enableStaleToolResultTrim?: boolean;
 
   /** Force finish flag: when true, injects summary prompt for max-steps completion */
   forceFinish?: boolean;
@@ -152,9 +182,6 @@ export interface ServerMessagesEngineParams {
   /** Model knowledge cutoff date, e.g. `2024-06`. Omit when unknown. */
   modelKnowledgeCutoff?: string;
 
-  /** Page content context (optional, for document editing) */
-  pageContentContext?: PageContentContext;
-
   /** Plan document TODO state used when conversation messages contain no TODO state */
   planTodo?: PlanTodoConfig;
 
@@ -164,7 +191,20 @@ export interface ServerMessagesEngineParams {
   /** System role */
   systemRole?: string;
 
+  /** The agent's identity (personal name + role title) for self-introduction */
+  agentIdentity?: AgentIdentityContext;
+  /**
+   * The agent's own accounts and inbox, gathered fresh this step. Injected as
+   * first-class identity state so the model knows its addresses and what
+   * arrived without a resident mailbox tool.
+   */
+  agentAccountContext?: AgentAccountContext;
+
   // ========== Skills ==========
+  /** Skill-index change notes keyed by the user message each belongs to */
+  skillChanges?: SkillChangesByMessage;
+  /** Cloud-sandbox change notes keyed by the user message each belongs to */
+  sandboxChanges?: SandboxChangesByMessage;
   /** Skills configuration for <available_skills> injection */
   skillsConfig?: { enabledSkills?: SkillMeta[] };
   /** Tool discovery configuration for <available_tools> injection */
@@ -175,6 +215,9 @@ export interface ServerMessagesEngineParams {
   // ========== Topic References ==========
   /** Topic reference summaries to inject into last user message */
   topicReferences?: TopicReferenceItem[];
+  // ========== Document References ==========
+  /** Agent documents referenced via `<refer_document>`, injected into last user message */
+  documentReferences?: DocumentReferenceItem[];
   // ========== User memory ==========
   /** User memory configuration */
   userMemory?: ServerUserMemoryConfig;
@@ -194,4 +237,3 @@ export {
   type TopicReferenceItem,
   type UserMemoryData,
 } from '@lobechat/context-engine';
-export type { PageContentContext } from '@lobechat/prompts';

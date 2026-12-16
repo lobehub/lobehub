@@ -1,5 +1,7 @@
-import type { WorkingDirEntry } from '@lobechat/types';
-import { and, desc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import type { DeviceBoundAgentItem, WorkingDirEntry } from '@lobechat/types';
+import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
+import type { SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import type { DeviceItem } from '../schemas';
 import { agents, devices, workspaces } from '../schemas';
@@ -25,12 +27,49 @@ export class WorkspaceDevicePrivateConflictError extends Error {
   }
 }
 
+/**
+ * A registration named the `deviceId` of an existing managed cloud device.
+ * The platform owns that row — its identity and machine-reported fields come
+ * from the managed device provider, not from a client — so `register` and
+ * `registerWorkspaceDevice` leave it untouched and fail with this instead.
+ * Routers map it to a CONFLICT response.
+ */
+export class ManagedDeviceRegistrationConflictError extends Error {
+  constructor(deviceId: string) {
+    super(
+      `Device "${deviceId}" is a managed cloud device and cannot be registered by a client — use a different device id.`,
+    );
+    this.name = 'ManagedDeviceRegistrationConflictError';
+  }
+}
+
+/**
+ * Upsert guard for both registration paths: the conflict update applies only
+ * when the stored row is not a managed cloud device. Checked in the same
+ * statement as the write, so no registration racing a managed device's
+ * creation can overwrite it.
+ */
+const notManagedRow = ne(devices.identitySource, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE);
+
 export interface RegisterDeviceParams {
+  /** CPU architecture reported by the client (`process.arch`); optional for older clients. */
+  architecture?: string | null;
   deviceId: string;
   hostname?: string | null;
   identitySource: string;
+  /** Extensible client-reported info bag (app version, runtime versions, OS release). */
+  metadata?: Record<string, string> | null;
   platform?: string | null;
 }
+
+/**
+ * Re-registration merges the reported bag instead of replacing it: the desktop
+ * app (`appVersion`) and `lh connect` (`cliVersion`) share one row on the same
+ * machine, and whichever connects last must not erase the other's version.
+ * Keys a client reports again are overwritten; `undefined` leaves the bag alone.
+ */
+const mergeReportedMetadata = (metadata: RegisterDeviceParams['metadata']) =>
+  metadata ? sql`coalesce(${devices.metadata}, '{}'::jsonb) || excluded.metadata` : undefined;
 
 /** Columns the user owns — never overwritten by an auto-register upsert. */
 export interface UpdateDeviceParams {
@@ -67,8 +106,18 @@ export class DeviceModel {
     this.workspaceId = workspaceId;
   }
 
+  /** Public agents of this workspace whose fixed run device is `deviceId`. */
+  private fixedAgentBindingWhere = (workspaceId: string, deviceId: string) =>
+    and(
+      eq(agents.workspaceId, workspaceId),
+      eq(agents.visibility, 'public'),
+      sql`${agents.agencyConfig}->>'executionTargetSelectionPolicy' = 'fixed'`,
+      sql`${agents.agencyConfig}->>'executionTarget' = 'device'`,
+      sql`${agents.agencyConfig}->>'boundDeviceId' = ${deviceId}`,
+    );
+
   /**
-   * Whether this workspace device is the enforced target of any fixed agent.
+   * Whether this workspace device is the enforced target of any fixed public agent.
    * Returns only a boolean so device-management callers cannot infer private
    * agent metadata from the reference guard.
    */
@@ -78,48 +127,94 @@ export class DeviceModel {
     const [row] = await this.db
       .select({ id: agents.id })
       .from(agents)
-      .where(
-        and(
-          eq(agents.workspaceId, this.workspaceId),
-          sql`${agents.agencyConfig}->>'executionTargetSelectionPolicy' = 'fixed'`,
-          sql`${agents.agencyConfig}->>'executionTarget' = 'device'`,
-          sql`${agents.agencyConfig}->>'boundDeviceId' = ${deviceId}`,
-        ),
-      )
+      .where(this.fixedAgentBindingWhere(this.workspaceId, deviceId))
       .limit(1);
 
     return !!row;
   };
 
   /**
+   * The fixed public agents that keep this workspace device from being removed
+   * or made private, for the confirm dialog to name before the user commits.
+   * Uses the same predicate as {@link hasFixedAgentBinding} so private agents
+   * do not hold the device hostage; any non-visible rows are still filtered and
+   * only counted as defense in depth.
+   */
+  listFixedAgentBindings = async (
+    deviceId: string,
+  ): Promise<{ agents: DeviceBoundAgentItem[]; hiddenCount: number }> => {
+    if (!this.workspaceId) return { agents: [], hiddenCount: 0 };
+
+    const rows = await this.db
+      .select({
+        avatar: agents.avatar,
+        backgroundColor: agents.backgroundColor,
+        id: agents.id,
+        name: agents.name,
+        title: agents.title,
+        userId: agents.userId,
+        visibility: agents.visibility,
+      })
+      .from(agents)
+      .where(this.fixedAgentBindingWhere(this.workspaceId, deviceId))
+      .orderBy(desc(agents.updatedAt));
+
+    const visible = rows.filter(
+      (row) => row.visibility !== 'private' || row.userId === this.userId,
+    );
+
+    return {
+      agents: visible.map(({ avatar, backgroundColor, id, name, title, visibility }) => ({
+        avatar,
+        backgroundColor,
+        id,
+        name,
+        title,
+        visibility,
+      })),
+      hiddenCount: rows.length - visible.length,
+    };
+  };
+
+  /**
    * Auto-register from desktop/CLI. Upserts on the (userId, deviceId) unique
    * index. On conflict only the machine-reported fields + lastSeenAt are
    * refreshed — friendlyName / defaultCwd / workingDirs are user-owned and
-   * must survive re-registration.
+   * must survive re-registration. A conflict with a managed cloud device
+   * changes nothing and throws {@link ManagedDeviceRegistrationConflictError}.
    */
   register = async (params: RegisterDeviceParams) => {
     const now = new Date();
     const [result] = await this.db
       .insert(devices)
       .values({
+        architecture: params.architecture,
         deviceId: params.deviceId,
         hostname: params.hostname,
         identitySource: params.identitySource,
+        metadata: params.metadata,
         lastSeenAt: now,
         platform: params.platform,
         userId: this.userId,
       })
       .onConflictDoUpdate({
         set: {
+          architecture: params.architecture,
           hostname: params.hostname,
           identitySource: params.identitySource,
           lastSeenAt: now,
+          metadata: mergeReportedMetadata(params.metadata),
           platform: params.platform,
         },
+        setWhere: notManagedRow,
         target: [devices.userId, devices.deviceId],
         targetWhere: sql`${devices.workspaceId} IS NULL`,
       })
       .returning();
+
+    // No row back means the conflict update was skipped: the id is taken by a
+    // managed cloud device.
+    if (!result) throw new ManagedDeviceRegistrationConflictError(params.deviceId);
 
     return result;
   };
@@ -128,7 +223,9 @@ export class DeviceModel {
    * Enroll a machine as a WORKSPACE device (admin-driven). Upserts on
    * `(userId, deviceId)` like {@link register}, but stamps `workspace_id` so the
    * row belongs to the workspace and surfaces to all its members. `userId`
-   * records the enrolling admin.
+   * records the enrolling admin. Like {@link register}, a conflict with a
+   * managed cloud device changes nothing and throws
+   * {@link ManagedDeviceRegistrationConflictError}.
    */
   /**
    * Fail closed when `deviceId` collides with ANOTHER member's PRIVATE
@@ -167,9 +264,11 @@ export class DeviceModel {
     const [result] = await this.db
       .insert(devices)
       .values({
+        architecture: params.architecture,
         deviceId: params.deviceId,
         hostname: params.hostname,
         identitySource: params.identitySource,
+        metadata: params.metadata,
         lastSeenAt: now,
         platform: params.platform,
         // Set for enrollments driven from the owner's personal device list —
@@ -203,16 +302,22 @@ export class DeviceModel {
       // `targetWhere`.
       .onConflictDoUpdate({
         set: {
+          architecture: params.architecture,
           hostname: params.hostname,
           identitySource: params.identitySource,
           lastSeenAt: now,
+          metadata: mergeReportedMetadata(params.metadata),
           platform: params.platform,
           visibility: params.visibility === 'public' ? 'public' : sql`${devices.visibility}`,
         },
+        setWhere: notManagedRow,
         target: [devices.workspaceId, devices.deviceId],
         targetWhere: sql`${devices.workspaceId} IS NOT NULL`,
       })
       .returning();
+
+    // Skipped conflict update: the id is taken by a managed cloud device.
+    if (!result) throw new ManagedDeviceRegistrationConflictError(params.deviceId);
 
     return result;
   };
@@ -286,9 +391,72 @@ export class DeviceModel {
     });
   };
 
+  /**
+   * Stamp `lastSeenAt` on rows the device gateway currently reports online.
+   *
+   * Registration stamps the column once per connect, so a device holding one
+   * session for weeks would otherwise go offline showing the time it last
+   * registered. Writes only rows the caller can read (its personal rows, or
+   * visible rows of the current workspace) and never moves the stamp back.
+   * `updatedAt` stays as it is: liveness is not an edit of the row.
+   *
+   * Only rows whose stored stamp is still older than `staleBefore` (at most
+   * `seenAt`) are written. The check sits in the UPDATE itself, so concurrent
+   * reads that all saw the same stale snapshot write the row once, not once each.
+   */
+  markSeen = async (rowIds: string[], seenAt: Date, staleBefore: Date): Promise<void> => {
+    if (rowIds.length === 0) return;
+
+    const personal = and(eq(devices.userId, this.userId), isNull(devices.workspaceId));
+    const readable = this.workspaceId
+      ? or(
+          personal,
+          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, devices),
+        )
+      : personal;
+
+    await this.db
+      .update(devices)
+      .set({ lastSeenAt: seenAt, updatedAt: sql`${devices.updatedAt}` })
+      .where(and(inArray(devices.id, rowIds), lt(devices.lastSeenAt, staleBefore), readable));
+  };
+
   findByDeviceId = async (deviceId: string) => {
     return this.db.query.devices.findFirst({
       where: and(eq(devices.userId, this.userId), eq(devices.deviceId, deviceId)),
+    });
+  };
+
+  /**
+   * The caller's PERSONAL row for a deviceId. Unlike `findByDeviceId`, never
+   * resolves to a workspace enrollment of the same machine, which may share the
+   * deviceId (the personal and workspace unique indexes are partial).
+   */
+  findPersonalByDeviceId = async (deviceId: string) => {
+    return this.db.query.devices.findFirst({
+      where: and(
+        eq(devices.userId, this.userId),
+        eq(devices.deviceId, deviceId),
+        isNull(devices.workspaceId),
+      ),
+    });
+  };
+
+  /**
+   * The managed cloud device a managed device token names: with a workspace,
+   * that workspace's row whoever enrolled it; without one, the user's
+   * personal row. Not a visibility check (a private workspace device resolves
+   * too), so call it only for a device that proved itself with its own token.
+   */
+  findManagedDevice = async (deviceId: string) => {
+    return this.db.query.devices.findFirst({
+      where: and(
+        eq(devices.deviceId, deviceId),
+        eq(devices.identitySource, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE),
+        this.workspaceId
+          ? eq(devices.workspaceId, this.workspaceId)
+          : and(eq(devices.userId, this.userId), isNull(devices.workspaceId)),
+      ),
     });
   };
 
@@ -299,11 +467,65 @@ export class DeviceModel {
       .where(and(eq(devices.userId, this.userId), eq(devices.deviceId, deviceId)));
   };
 
-  delete = async (deviceId: string) => {
-    return this.db
-      .delete(devices)
-      .where(and(eq(devices.userId, this.userId), eq(devices.deviceId, deviceId)));
+  updateDeviceInfo = async (
+    deviceId: string,
+    value: Pick<RegisterDeviceParams, 'architecture' | 'hostname' | 'metadata' | 'platform'>,
+  ) => {
+    const [device] = await this.db
+      .update(devices)
+      .set({ ...value, updatedAt: new Date() })
+      .where(
+        and(
+          eq(devices.userId, this.userId),
+          eq(devices.deviceId, deviceId),
+          isNull(devices.workspaceId),
+          notManagedRow,
+        ),
+      )
+      .returning();
+    return device;
   };
+
+  /**
+   * Remove a PERSONAL device. Workspace devices the user enrolled keep their
+   * rows; they go through `deleteWorkspaceDevice`. Returns the removed rows.
+   */
+  delete = async (deviceId: string): Promise<DeviceItem[]> =>
+    this.db.delete(devices).where(this.personalRow(deviceId)).returning();
+
+  /**
+   * Lock the rows `delete` would remove and return their internal ids, so a
+   * caller can clear what references them in the same transaction first.
+   */
+  lockPersonalDeviceRows = async (deviceId: string): Promise<string[]> => {
+    const rows = await this.db
+      .select({ id: devices.id })
+      .from(devices)
+      .where(this.personalRow(deviceId))
+      .for('update');
+    return rows.map((row) => row.id);
+  };
+
+  /** As {@link lockPersonalDeviceRows}, for the rows `deleteWorkspaceDevice` would remove. */
+  lockWorkspaceDeviceRows = async (deviceId: string): Promise<string[]> => {
+    if (!this.workspaceId) return [];
+    const rows = await this.db
+      .select({ id: devices.id })
+      .from(devices)
+      .where(this.workspaceRow(deviceId, this.workspaceId))
+      .for('update');
+    return rows.map((row) => row.id);
+  };
+
+  private personalRow = (deviceId: string) =>
+    and(
+      eq(devices.userId, this.userId),
+      eq(devices.deviceId, deviceId),
+      isNull(devices.workspaceId),
+    );
+
+  private workspaceRow = (deviceId: string, workspaceId: string) =>
+    and(eq(devices.workspaceId, workspaceId), eq(devices.deviceId, deviceId));
 
   /**
    * Update a WORKSPACE device's user-editable fields, scoped by `workspace_id`
@@ -320,15 +542,67 @@ export class DeviceModel {
   };
 
   /**
+   * Read-modify-write a WORKSPACE device's `workingDirs` under a row lock, so
+   * concurrent members adding or removing one directory each cannot overwrite
+   * the other's change with a stale client snapshot. Returns the stored list,
+   * or `undefined` when the device is not in the current workspace.
+   */
+  mutateWorkspaceDeviceWorkingDirs = async (
+    deviceId: string,
+    mutate: (current: WorkingDirEntry[]) => WorkingDirEntry[],
+  ): Promise<WorkingDirEntry[] | undefined> => {
+    if (!this.workspaceId) return undefined;
+    return this.mutateWorkingDirsWhere(
+      and(eq(devices.workspaceId, this.workspaceId), eq(devices.deviceId, deviceId)),
+      mutate,
+    );
+  };
+
+  /**
+   * Read-modify-write the caller's PERSONAL device `workingDirs` under a row
+   * lock, so a picker save landing meanwhile is not overwritten by a stale
+   * snapshot. Returns the stored list, or `undefined` when the caller has no
+   * personal row for the deviceId.
+   */
+  mutatePersonalDeviceWorkingDirs = async (
+    deviceId: string,
+    mutate: (current: WorkingDirEntry[]) => WorkingDirEntry[],
+  ): Promise<WorkingDirEntry[] | undefined> =>
+    this.mutateWorkingDirsWhere(
+      and(
+        eq(devices.userId, this.userId),
+        eq(devices.deviceId, deviceId),
+        isNull(devices.workspaceId),
+      ),
+      mutate,
+    );
+
+  private mutateWorkingDirsWhere = async (
+    where: SQL | undefined,
+    mutate: (current: WorkingDirEntry[]) => WorkingDirEntry[],
+  ): Promise<WorkingDirEntry[] | undefined> =>
+    this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ workingDirs: devices.workingDirs })
+        .from(devices)
+        .where(where)
+        .for('update');
+      if (!row) return undefined;
+
+      const next = mutate(row.workingDirs ?? []);
+      await tx.update(devices).set({ updatedAt: new Date(), workingDirs: next }).where(where);
+      return next;
+    });
+
+  /**
    * Remove a WORKSPACE device, scoped by `workspace_id`. Permission
    * (workspace owner, or the enroller acting on their own device) is enforced
-   * at the router via `canEditWorkspaceDevice`.
+   * at the router via `canEditWorkspaceDevice`. Returns the removed rows, or
+   * `undefined` without a current workspace.
    */
-  deleteWorkspaceDevice = async (deviceId: string) => {
+  deleteWorkspaceDevice = async (deviceId: string): Promise<DeviceItem[] | undefined> => {
     if (!this.workspaceId) return;
-    return this.db
-      .delete(devices)
-      .where(and(eq(devices.workspaceId, this.workspaceId), eq(devices.deviceId, deviceId)));
+    return this.db.delete(devices).where(this.workspaceRow(deviceId, this.workspaceId)).returning();
   };
 
   /**
@@ -378,7 +652,13 @@ export class DeviceModel {
         userId: this.userId,
         visibility: params.visibility,
       })
-      .where(and(eq(devices.workspaceId, this.workspaceId), eq(devices.deviceId, deviceId)))
+      .where(
+        and(
+          eq(devices.workspaceId, this.workspaceId),
+          eq(devices.deviceId, deviceId),
+          notManagedRow,
+        ),
+      )
       .returning();
     return row;
   };

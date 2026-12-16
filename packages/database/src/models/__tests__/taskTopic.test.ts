@@ -180,6 +180,42 @@ describe('TaskTopicModel', () => {
     });
   });
 
+  describe('cancelRunningByTaskIds', () => {
+    it('cancels running topics across the given tasks and stamps completedAt', async () => {
+      const taskModel = new TaskModel(serverDB, userId);
+      const topicModel = new TaskTopicModel(serverDB, userId);
+      const taskA = await taskModel.create({ instruction: 'A' });
+      const taskB = await taskModel.create({ instruction: 'B' });
+      const taskOutside = await taskModel.create({ instruction: 'Outside' });
+      await createTopic('tpc_bulk_a');
+      await createTopic('tpc_bulk_b');
+      await createTopic('tpc_bulk_done');
+      await createTopic('tpc_bulk_outside');
+
+      await topicModel.add(taskA.id, 'tpc_bulk_a', { seq: 1 });
+      await topicModel.add(taskB.id, 'tpc_bulk_b', { seq: 1 });
+      await topicModel.add(taskB.id, 'tpc_bulk_done', { seq: 2 });
+      await topicModel.updateStatus(taskB.id, 'tpc_bulk_done', 'completed');
+      await topicModel.add(taskOutside.id, 'tpc_bulk_outside', { seq: 1 });
+
+      const canceled = await topicModel.cancelRunningByTaskIds([taskA.id, taskB.id]);
+
+      expect(canceled.map(({ topicId }) => topicId).sort()).toEqual(['tpc_bulk_a', 'tpc_bulk_b']);
+      expect((await getTopic('tpc_bulk_a')).completedAt).toBeInstanceOf(Date);
+      expect((await getTopic('tpc_bulk_b')).completedAt).toBeInstanceOf(Date);
+
+      const outside = await topicModel.findByTaskId(taskOutside.id);
+      expect(outside[0]!.status).toBe('running');
+      // The set-based topic write only touches the canceled runs' topics.
+      expect((await getTopic('tpc_bulk_outside')).completedAt).toBeNull();
+    });
+
+    it('returns an empty list for an empty id set', async () => {
+      const topicModel = new TaskTopicModel(serverDB, userId);
+      await expect(topicModel.cancelRunningByTaskIds([])).resolves.toEqual([]);
+    });
+  });
+
   describe('timeoutRunning', () => {
     it('should timeout running topics only', async () => {
       const taskModel = new TaskModel(serverDB, userId);
@@ -294,6 +330,31 @@ describe('TaskTopicModel', () => {
       expect(await topicModel.countByTask(task.id, { triggers: ['schedule', 'heartbeat'] })).toBe(
         1,
       );
+    });
+
+    it('leaves skipped runs out of the quota count with excludeSkipped, and their topic ends completed', async () => {
+      // A tick that found nothing to do is not charged to maxExecutions.
+      const taskModel = new TaskModel(serverDB, userId);
+      const topicModel = new TaskTopicModel(serverDB, userId);
+      const task = await taskModel.create({ instruction: 'Test' });
+      await createTopic('tpc_did_work');
+      await createTopic('tpc_nothing');
+
+      await topicModel.add(task.id, 'tpc_did_work', { seq: 1, trigger: 'schedule' });
+      await topicModel.add(task.id, 'tpc_nothing', { seq: 2, trigger: 'schedule' });
+      await topicModel.updateStatus(task.id, 'tpc_did_work', 'completed');
+      await topicModel.updateStatus(task.id, 'tpc_nothing', 'skipped');
+
+      const opts = { triggers: ['schedule' as const] };
+      expect(await topicModel.countByTask(task.id, opts)).toBe(2);
+      expect(await topicModel.countByTask(task.id, { ...opts, excludeSkipped: true })).toBe(1);
+      expect(
+        await topicModel.countScheduleRunsSince([{ since: new Date(0), taskId: task.id }]),
+      ).toEqual(new Map([[task.id, 1]]));
+
+      const [ended] = await serverDB.select().from(topics).where(eq(topics.id, 'tpc_nothing'));
+      expect(ended.status).toBe('completed');
+      expect(ended.completedAt).not.toBeNull();
     });
 
     it('does not count topics owned by a different user', async () => {
@@ -576,7 +637,7 @@ describe('TaskTopicModel', () => {
       await serverDB
         .insert(topics)
         .values([
-          { id: 'tpc_d1', title: 'First', userId },
+          { agentId: null, id: 'tpc_d1', title: 'First', userId },
           { id: 'tpc_d2', title: 'Second', userId },
         ])
         .onConflictDoNothing();
@@ -599,6 +660,9 @@ describe('TaskTopicModel', () => {
 
       const d1 = rows.find((r) => r.id === 'tpc_d1')!;
       expect(d1.title).toBe('First');
+      // The CLI links a task topic through the conversation that owns it.
+      expect(d1).toHaveProperty('agentId', null);
+      expect(d1).toHaveProperty('groupId', null);
       expect(d1.operationId).toBe('op_d1');
       expect(d1.status).toBe('completed');
       expect(d1.reviewIteration).toBe(2);

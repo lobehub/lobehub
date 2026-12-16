@@ -1,6 +1,12 @@
-import { type ItemType } from '@lobehub/ui';
-import { Icon } from '@lobehub/ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import {
+  DropdownMenuItem,
+  DropdownMenuItemContent,
+  DropdownMenuItemIcon,
+  DropdownMenuItemLabel,
+  Icon,
+  type ItemType,
+} from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { LibraryBig } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -8,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
 import RepoIcon from '@/components/LibIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 
@@ -19,44 +26,16 @@ import CheckboxItem from '../components/CheckboxWithLoading';
 // growing past it.
 const labelMaxWidth = 'min(210px, 45vw)';
 
-const styles = createStaticStyles(({ css }) => ({
-  viewMore: css`
-    cursor: pointer;
-
-    display: flex;
-    gap: 12px;
-    align-items: center;
-
-    /* width 320 + margin-inline -12 anchors the submenu to 320px (matching the skill
-       submenu) and lets the row span full width; padding-inline 12 lines its icon/text
-       up with the menu items above. */
-    width: 320px;
-    min-height: 32px;
-
-    /* The footer wrapper adds padding-block: 8px top & bottom; the top keeps it separated
-       from the list, but the bottom leaves a dead gap against the popup edge — cancel it. */
-    margin-block-end: -8px;
-    margin-inline: -12px;
-    padding-inline: 12px;
-    border: 0;
-    border-radius: 6px;
-
-    font-size: 14px;
-    color: ${cssVar.colorText};
-
-    background: transparent;
-
-    transition: background 150ms ${cssVar.motionEaseOut};
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  viewMoreLabel: css`
-    flex: 1;
-    text-align: start;
-  `,
-}));
+const styles = stylex.create({
+  // The footer slot only drops its own inset when its direct child is a menuitem, so
+  // render the entry as a real menu item: it then shares the rows' padding, radius,
+  // hover state and icon column instead of approximating them with negative margins.
+  // The fixed width (320px minus the popup's 4px side padding) anchors the submenu at
+  // 320px, level with the skill submenu.
+  footerItem: {
+    width: 'calc(320px - 2 * var(--lobe-menu-popup-padding, 4px))',
+  },
+});
 
 export interface KnowledgeControls {
   enabledCount: number;
@@ -104,7 +83,7 @@ export const useControls = ({
   }));
 
   const fileItems = files.map((item) => ({
-    icon: <FileIcon fileName={item.name} fileType={item.type} size={20} />,
+    icon: <FileIcon fileName={item.name} fileType={item.type} size={ICON_SIZE.xl} />,
     key: item.id,
     label: (
       <CheckboxItem
@@ -131,19 +110,21 @@ export const useControls = ({
   // rendered when nothing is attached yet — otherwise the submenu shows "no related
   // files or libraries" with no way to attach the first one.
   const footer = (
-    <button
-      className={cx(styles.viewMore)}
-      type="button"
-      onClick={(event) => {
-        event.stopPropagation();
-        openAttachKnowledgeModal();
-      }}
+    <DropdownMenuItem
+      className={stylex.props(styles.footerItem).className}
+      onClick={openAttachKnowledgeModal}
     >
-      <Icon color={cssVar.colorTextSecondary} icon={LibraryBig} size={14} />
-      <span className={cx(styles.viewMoreLabel)}>
-        {relatedGroups.length > 0 ? t('knowledgeBase.viewMore') : t('knowledgeBase.related.browse')}
-      </span>
-    </button>
+      <DropdownMenuItemContent>
+        <DropdownMenuItemIcon>
+          <Icon icon={LibraryBig} />
+        </DropdownMenuItemIcon>
+        <DropdownMenuItemLabel>
+          {relatedGroups.length > 0
+            ? t('knowledgeBase.viewMore')
+            : t('knowledgeBase.related.browse')}
+        </DropdownMenuItemLabel>
+      </DropdownMenuItemContent>
+    </DropdownMenuItem>
   );
 
   return { enabledCount, footer, items: relatedGroups } satisfies KnowledgeControls;

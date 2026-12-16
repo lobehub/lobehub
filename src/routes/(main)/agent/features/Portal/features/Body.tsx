@@ -1,27 +1,26 @@
 'use client';
 
 import { Flexbox } from '@lobehub/ui';
-import { css, cx } from 'antd-style';
 import { type PropsWithChildren } from 'react';
 
-const body = css`
-  :has(.portal-artifact) {
-    overflow: hidden;
-    padding-block-end: 12px;
-  }
-`;
+import { densityVars } from '@/styles/densityVars';
 
-const Body = ({ children }: PropsWithChildren) => {
-  return (
-    <Flexbox
-      className={cx(body, 'portal-body')}
-      height={'100%'}
-      style={{ flex: 1, height: 0, position: 'relative' }}
-      width={'100%'}
-    >
-      {children}
-    </Flexbox>
-  );
-};
+// Avoid :has() here. Each PDF text span would invalidate the portal during text measurement.
+const Body = ({ children, isArtifact }: PropsWithChildren<{ isArtifact: boolean }>) => (
+  <Flexbox
+    className="portal-body"
+    height={'100%'}
+    width={'100%'}
+    style={{
+      flex: 1,
+      height: 0,
+      overflow: isArtifact ? 'hidden' : undefined,
+      paddingBlockEnd: isArtifact ? densityVars.contentGap : undefined,
+      position: 'relative',
+    }}
+  >
+    {children}
+  </Flexbox>
+);
 
 export default Body;

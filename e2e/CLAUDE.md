@@ -18,13 +18,15 @@ Related: [LOBE-2417](https://linear.app/lobehub/issue/LOBE-2417/建立核心产�
 
 ### 产品架构覆盖
 
-| 模块             | 子功能                            | 优先级 | 状态 |
-| ---------------- | --------------------------------- | ------ | ---- |
-| **Agent**        | Builder, 对话，Task               | P0     | 🚧   |
-| **Agent Group**  | Builder, 群聊                     | P0     | ⏳   |
-| **Page（文稿）** | 侧边栏 CRUD ✅，文档编辑，Copilot | P0     | 🚧   |
-| **知识库**       | 创建，上传，RAG 对话              | P1     | ⏳   |
-| **记忆**         | 查看，编辑，关联                  | P2     | ⏳   |
+| 模块             | 子功能                               | 优先级 | 状态 |
+| ---------------- | ------------------------------------ | ------ | ---- |
+| **Agent**        | Builder, 对话 ✅，Task               | P0     | 🚧   |
+| **Agent Group**  | Builder, 群聊（仅覆盖侧边栏入口）    | P0     | ⏳   |
+| **Page（文稿）** | 侧边栏 CRUD ✅，文档编辑 ✅，Copilot | P0     | 🚧   |
+| **知识库**       | 创建，上传，RAG 对话                 | P1     | ⏳   |
+| **记忆**         | 查看，编辑，关联                     | P2     | ⏳   |
+
+此外已覆盖 Home、Community 和核心路由（未排优先级）。当前覆盖范围以 `e2e/src/features/` 为准。
 
 ### 标签系统
 
@@ -38,11 +40,30 @@ Related: [LOBE-2417](https://linear.app/lobehub/issue/LOBE-2417/建立核心产�
 @P2           # 中优先级（发版前）
 
 @agent        # Agent 模块
-@agent-group  # Agent Group 模块
+@group        # Agent Group 模块
 @page         # Page 文稿模块
-@knowledge    # 知识库模块
-@memory       # 记忆模块
+@home         # Home 模块
+@community    # 社区模块
+@routes       # 核心路由
+@perf         # 渲染预算（React Profiler），见下方「渲染预算」
+@perf-local   # 仅本地的长列表渲染预算：默认套件和 CI 都不跑，`bun run test:perf:local` 单独串行跑，预算在 src/performance/budgets.ts
 ```
+
+### 渲染预算（`@perf`）
+
+`@perf` 场景读取 React `<Profiler>` 的渲染次数和耗时，只能跑在 `LOBE_REACT_PROFILING=1` 构建上；普通套件会跳过它们，PR CI 的 `Render Budget` job 单独构建并运行，超预算即失败。
+
+```bash
+# 在项目根目录构建 profiling 版本并启动服务
+LOBE_REACT_PROFILING=1 SKIP_LINT=1 bun run build && bunx next start -p 3006
+
+# 在 e2e 目录运行（串行执行，回执写入 reports/render-budget/<scenario>.json）
+BASE_URL=http://localhost:3006 DATABASE_URL=... bun run test:perf
+```
+
+- 区域：`src/components/RenderProfiler` 包住侧栏（`sidebar`）、会话区（`conversation`，含消息区）和消息区（`messages`）；页面通过 `window.__LOBE_RENDER_PROFILE__` 暴露 `begin` / `end` / `status`，profiling 构建在启动时自动开始 `boot` 场景。
+- 预算：`src/performance/chatRenderBudgets.ts`，按 p50 判定，本地与 CI（`CI` 环境变量）分别设置。调整预算时用多次运行的回执实测值，不要凭感觉改。
+- 流式预算：`streaming-render-budget.feature` 覆盖大段文本、密集工具调用、富文本回复和后台对话流式输出，回复内容与节奏在 `src/performance/streamingWorkloads.ts`（通过 `llmMockManager.addResponder` 注入），预算在 `src/performance/streamingRenderBudgets.ts`，另外按 p50 卡强制 GC 后的堆内存增长（CDP `JSHeapUsedSize`），回执为 `reports/render-budget/stream-<scenario>.json`。改动回复内容或节奏会改变渲染次数，必须同时重测预算。
 
 ### 执行策略
 
@@ -73,30 +94,16 @@ pnpm exec cucumber-js --config cucumber.config.js
 e2e/
 ├── src/
 │   ├── features/                    # Cucumber feature 文件
-│   │   ├── journeys/                # 用户旅程（体验基准线）
-│   │   │   ├── agent/
-│   │   │   │   ├── agent-builder.feature
-│   │   │   │   ├── agent-conversation.feature  ✅
-│   │   │   │   └── agent-task.feature
-│   │   │   ├── agent-group/
-│   │   │   │   ├── group-builder.feature
-│   │   │   │   └── group-chat.feature
-│   │   │   ├── page/
-│   │   │   │   └── page-crud.feature  ✅
-│   │   │   ├── knowledge/
-│   │   │   │   └── knowledge-rag.feature
-│   │   │   └── memory/
-│   │   │       └── memory-crud.feature
-│   │   ├── smoke/                   # 冒烟测试
-│   │   │   └── discover/
+│   │   ├── journeys/agent/          # Agent 用户旅程（体验基准线）
+│   │   ├── home/                    # Home 布局、侧边栏、聊天输入
+│   │   ├── page/                    # Page 文稿 CRUD 与编辑器
+│   │   ├── community/               # 社区详情页与互动
+│   │   ├── routes/                  # 核心路由冒烟
 │   │   └── regression/              # 回归测试
-│   ├── steps/                       # Step definitions
-│   │   ├── agent/                   # Agent 相关 steps
-│   │   ├── page/                    # Page 相关 steps
-│   │   ├── common/                  # 通用 steps (auth, navigation)
+│   ├── steps/                       # Step definitions，按模块分目录（agent/home/page/community/routes/auth/common）
 │   │   └── hooks.ts                 # Before/After hooks
 │   ├── mocks/                       # Mock 框架
-│   │   └── llm/                     # LLM Mock (拦截 AI 请求) ✅
+│   │   └── llm/                     # LLM Mock (拦截 AI 请求)
 │   └── support/                     # 测试支持文件
 │       └── world.ts                 # CustomWorld 定义
 ├── screenshots/                     # 失败截图

@@ -1,4 +1,4 @@
-import { NEWS_BRIEF_TYPES } from '@lobechat/types';
+import { HOME_FEED_EXCLUDED_BRIEF_TYPES, NEWS_BRIEF_TYPES } from '@lobechat/types';
 import { and, desc, eq, gte, inArray, isNull, lt, notInArray, type SQL, sql } from 'drizzle-orm';
 
 import { agents } from '../schemas/agent';
@@ -6,6 +6,7 @@ import type { BriefItem, NewBrief } from '../schemas/task';
 import { briefs, tasks } from '../schemas/task';
 import type { LobeChatDatabase } from '../type';
 import { normalizeInboxAgentAvatar, normalizeInboxAgentTitle } from '../utils/inboxAgent';
+import { notTrashed } from '../utils/softDelete';
 import { buildWorkspacePayload } from '../utils/workspace';
 
 export interface UnresolvedBriefRow {
@@ -38,7 +39,7 @@ export class BriefModel {
   // share content rows), which would leak each member's briefs to everyone else
   // in the workspace. Brief ownership therefore always requires `user_id` to
   // match, in both personal and workspace mode.
-  private ownership = (): SQL =>
+  ownership = (): SQL =>
     this.workspaceId
       ? (and(eq(briefs.userId, this.userId), eq(briefs.workspaceId, this.workspaceId)) as SQL)
       : (and(eq(briefs.userId, this.userId), isNull(briefs.workspaceId)) as SQL);
@@ -105,7 +106,16 @@ export class BriefModel {
       .from(briefs)
       .leftJoin(agents, eq(briefs.agentId, agents.id))
       .leftJoin(tasks, eq(briefs.taskId, tasks.id))
-      .where(and(this.ownership(), isNull(briefs.resolvedAt)))
+      .where(
+        and(
+          this.ownership(),
+          isNull(briefs.resolvedAt),
+          notInArray(briefs.type, HOME_FEED_EXCLUDED_BRIEF_TYPES),
+          // Briefs hide with their task while it sits in the recycle bin
+          // (a brief without a task joins NULL, which passes).
+          notTrashed(tasks.isDeleted),
+        ),
+      )
       .orderBy(
         sql`CASE
           WHEN ${briefs.priority} = 'urgent' THEN 0
@@ -146,6 +156,7 @@ export class BriefModel {
         and(
           this.ownership(),
           inArray(briefs.type, NEWS_BRIEF_TYPES),
+          notTrashed(tasks.isDeleted),
           gte(briefs.createdAt, startAt),
           lt(briefs.createdAt, endAt),
         ),
@@ -271,6 +282,35 @@ export class BriefModel {
       .where(and(...conditions))
       .limit(1);
     return rows.length > 0;
+  }
+
+  /**
+   * Which of `taskIds` have an unresolved urgent brief — the batch form of
+   * {@link hasUnresolvedUrgentByTask}, for lists that mark the tasks whose
+   * automation is held back until the user answers.
+   */
+  async findTaskIdsWithUnresolvedUrgent(
+    taskIds: string[],
+    options?: { excludeTypes?: string[] },
+  ): Promise<Set<string>> {
+    if (taskIds.length === 0) return new Set();
+
+    const excludeTypes = options?.excludeTypes ?? [];
+    const conditions = [
+      this.ownership(),
+      inArray(briefs.taskId, taskIds),
+      eq(briefs.priority, 'urgent'),
+      isNull(briefs.resolvedAt),
+    ];
+    if (excludeTypes.length > 0) {
+      conditions.push(notInArray(briefs.type, excludeTypes));
+    }
+
+    const rows = await this.db
+      .selectDistinct({ taskId: briefs.taskId })
+      .from(briefs)
+      .where(and(...conditions));
+    return new Set(rows.map((row) => row.taskId).filter((id): id is string => !!id));
   }
 
   async findByCronJobId(cronJobId: string): Promise<BriefItem[]> {

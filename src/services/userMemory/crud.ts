@@ -5,6 +5,10 @@ import { lambdaClient } from '@/libs/trpc/client';
 class MemoryCRUDService {
   // ============ Identity CRUD ============
 
+  deletePersona = async () => {
+    return lambdaClient.userMemory.deletePersona.mutate();
+  };
+
   deleteAll = async () => {
     return lambdaClient.userMemory.deleteAll.mutate();
   };
@@ -35,6 +39,14 @@ class MemoryCRUDService {
     return lambdaClient.userMemory.getContexts.query();
   };
 
+  getContextStories = async () => {
+    return lambdaClient.userMemory.getContextStories.query();
+  };
+
+  getContextStory = async (id: string) => {
+    return lambdaClient.userMemory.getContextStory.query({ id });
+  };
+
   updateContext = async (
     id: string,
     data: { currentStatus?: string; description?: string; title?: string },
@@ -57,23 +69,6 @@ class MemoryCRUDService {
     data: { narrative?: string; notes?: string; status?: string },
   ) => {
     return lambdaClient.userMemory.updateActivity.mutate({ data, id });
-  };
-
-  // ============ Experience CRUD ============
-
-  deleteExperience = async (id: string) => {
-    return lambdaClient.userMemory.deleteExperience.mutate({ id });
-  };
-
-  getExperiences = async () => {
-    return lambdaClient.userMemory.getExperiences.query();
-  };
-
-  updateExperience = async (
-    id: string,
-    data: { action?: string; keyLearning?: string; situation?: string },
-  ) => {
-    return lambdaClient.userMemory.updateExperience.mutate({ data, id });
   };
 
   // ============ Preference CRUD ============

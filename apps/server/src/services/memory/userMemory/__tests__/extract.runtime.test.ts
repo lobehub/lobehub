@@ -30,7 +30,6 @@ const createExecutor = (privateOverrides?: Partial<MemoryExtractionPrivateConfig
       layers: {
         activity: 'layer-act',
         context: 'layer-ctx',
-        experience: 'layer-exp',
         identity: 'layer-id',
         preference: 'layer-pref',
       },
@@ -66,15 +65,82 @@ const resolveRuntimeKeyVaults = async (
   return (executor as any).resolveRuntimeKeyVaults(runtimeState, memoryServiceConfig);
 };
 
+const availableRuntimeModels = (): EnabledAiModel[] => [
+  {
+    abilities: {},
+    enabled: true,
+    id: 'model-chat-1',
+    type: 'chat',
+    providerId: 'provider-a',
+  },
+  {
+    abilities: {},
+    enabled: true,
+    id: 'model-embedding-1',
+    type: 'embedding',
+    providerId: 'provider-e',
+  },
+  {
+    abilities: {},
+    enabled: true,
+    id: 'vendor-prefix/model-chat-1',
+    type: 'chat',
+    providerId: 'provider-b',
+  },
+  {
+    abilities: {},
+    enabled: true,
+    id: 'vendor-prefix/model-embedding-1',
+    type: 'embedding',
+    providerId: 'provider-b',
+  },
+  {
+    abilities: {},
+    enabled: false,
+    id: 'model-chat-1',
+    type: 'chat',
+    providerId: 'provider-c',
+  },
+  {
+    abilities: {},
+    enabled: false,
+    id: 'model-embedding-1',
+    type: 'embedding',
+    providerId: 'provider-c',
+  },
+];
+
+const fallbackEmbeddingConfig = (): MemoryExtractionPrivateConfig['embedding'] => ({
+  apiKey: 'openai-system-key',
+  baseURL: 'https://openai.example.com',
+  model: 'embed-1',
+  provider: 'openai',
+});
+
 describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
+  it('uses the embedding window independently of the extractor window', () => {
+    const executor = createExecutor({
+      agentLayerExtractor: {
+        model: 'chat-model',
+        provider: 'openai',
+        contextLimit: 32768,
+        layers: {
+          activity: 'chat-model',
+          context: 'chat-model',
+          identity: 'chat-model',
+          preference: 'chat-model',
+        },
+      },
+      embedding: { model: 'text-embedding-3-small', provider: 'openai' },
+    });
+    const config = (executor as any).resolveUserMemoryServiceConfig();
+    expect(config.embeddingContextLimit).toBe(8192);
+    expect(config.extractorContextLimit).toBe(32768);
+  });
+
   it('drops fallback credentials when user memory provider is overridden', () => {
     const executor = createExecutor({
-      embedding: {
-        apiKey: 'openai-system-key',
-        baseURL: 'https://openai.example.com',
-        model: 'embed-1',
-        provider: 'openai',
-      },
+      embedding: fallbackEmbeddingConfig(),
     });
 
     const memoryServiceConfig = (executor as any).resolveUserMemoryServiceConfig({
@@ -94,12 +160,7 @@ describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
 
   it('keeps fallback credentials when user memory provider is unchanged', () => {
     const executor = createExecutor({
-      embedding: {
-        apiKey: 'openai-system-key',
-        baseURL: 'https://openai.example.com',
-        model: 'embed-1',
-        provider: 'openai',
-      },
+      embedding: fallbackEmbeddingConfig(),
     });
 
     const memoryServiceConfig = (executor as any).resolveUserMemoryServiceConfig({
@@ -132,7 +193,6 @@ describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
         layers: {
           activity: 'layer-act',
           context: 'layer-ctx',
-          experience: 'layer-exp',
           identity: 'layer-id',
           preference: 'layer-pref',
         },
@@ -164,7 +224,6 @@ describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
     expect(memoryServiceConfig.modelConfig.layerModels).toEqual({
       activity: 'analysis-1',
       context: 'analysis-1',
-      experience: 'analysis-1',
       identity: 'analysis-1',
       preference: 'analysis-1',
     });
@@ -181,19 +240,13 @@ describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
         layers: {
           activity: 'layer-1',
           context: 'layer-1',
-          experience: 'layer-1',
           identity: 'layer-1',
           preference: 'layer-1',
         },
         model: 'layer-1',
         provider: 'provider-l',
       },
-      embedding: {
-        apiKey: 'openai-system-key',
-        baseURL: 'https://openai.example.com',
-        model: 'embed-1',
-        provider: 'openai',
-      },
+      embedding: fallbackEmbeddingConfig(),
       embeddingPreferredProviders: ['provider-b'],
     });
 
@@ -261,58 +314,12 @@ describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
       agentLayerExtractorPreferredProviders: ['provider-c', 'provider-a'],
     });
 
-    const runtimeState = createRuntimeState(
-      [
-        {
-          abilities: {},
-          enabled: true,
-          id: 'model-chat-1',
-          type: 'chat',
-          providerId: 'provider-a',
-        },
-        {
-          abilities: {},
-          enabled: true,
-          id: 'model-embedding-1',
-          type: 'embedding',
-          providerId: 'provider-e',
-        },
-        {
-          abilities: {},
-          enabled: true,
-          id: 'vendor-prefix/model-chat-1',
-          type: 'chat',
-          providerId: 'provider-b',
-        },
-        {
-          abilities: {},
-          enabled: true,
-          id: 'vendor-prefix/model-embedding-1',
-          type: 'embedding',
-          providerId: 'provider-b',
-        },
-        {
-          abilities: {},
-          enabled: false,
-          id: 'model-chat-1',
-          type: 'chat',
-          providerId: 'provider-c',
-        },
-        {
-          abilities: {},
-          enabled: false,
-          id: 'model-embedding-1',
-          type: 'embedding',
-          providerId: 'provider-c',
-        },
-      ],
-      {
-        'provider-a': { apiKey: 'a-key' },
-        'provider-b': { apiKey: 'b-key' },
-        'provider-c': { apiKey: 'c-key' },
-        'provider-e': { apiKey: 'e-key' },
-      },
-    );
+    const runtimeState = createRuntimeState(availableRuntimeModels(), {
+      'provider-a': { apiKey: 'a-key' },
+      'provider-b': { apiKey: 'b-key' },
+      'provider-c': { apiKey: 'c-key' },
+      'provider-e': { apiKey: 'e-key' },
+    });
 
     const keyVaults = await resolveRuntimeKeyVaults(executor, runtimeState);
 
@@ -326,56 +333,10 @@ describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
     const executor = createExecutor();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    const runtimeState = createRuntimeState(
-      [
-        {
-          abilities: {},
-          enabled: true,
-          id: 'model-chat-1',
-          type: 'chat',
-          providerId: 'provider-a',
-        },
-        {
-          abilities: {},
-          enabled: true,
-          id: 'model-embedding-1',
-          type: 'embedding',
-          providerId: 'provider-e',
-        },
-        {
-          abilities: {},
-          enabled: true,
-          id: 'vendor-prefix/model-chat-1',
-          type: 'chat',
-          providerId: 'provider-b',
-        },
-        {
-          abilities: {},
-          enabled: true,
-          id: 'vendor-prefix/model-embedding-1',
-          type: 'embedding',
-          providerId: 'provider-b',
-        },
-        {
-          abilities: {},
-          enabled: false,
-          id: 'model-chat-1',
-          type: 'chat',
-          providerId: 'provider-c',
-        },
-        {
-          abilities: {},
-          enabled: false,
-          id: 'model-embedding-1',
-          type: 'embedding',
-          providerId: 'provider-c',
-        },
-      ],
-      {
-        'provider-b': { apiKey: 'b-key' },
-        'provider-l': { apiKey: 'l-key' },
-      },
-    );
+    const runtimeState = createRuntimeState(availableRuntimeModels(), {
+      'provider-b': { apiKey: 'b-key' },
+      'provider-l': { apiKey: 'l-key' },
+    });
 
     const keyVaults = await resolveRuntimeKeyVaults(executor, runtimeState);
 

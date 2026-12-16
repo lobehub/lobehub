@@ -3,6 +3,9 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { sidebarRow } from '@/styles/density.stylex';
+
+import { COMPACT_FOLDER_ICON_CSS } from '../Conversation/WorkingSidebar/Files/fileTreeStyle';
 import {
   DOCUMENT_TREE_ICON_CSS,
   DOCUMENT_TREE_LAYOUT,
@@ -39,7 +42,7 @@ describe('document tree and code tree are styled independently', () => {
 
   it('confines the row treatment (folder weight, focus ring, trailing ellipsis) to the document tree', () => {
     expect(DOCUMENT_TREE_ROW_CSS).toContain('font-weight: 500');
-    expect(DOCUMENT_TREE_ROW_CSS).toContain('data-truncate-segment-priority');
+    expect(DOCUMENT_TREE_ROW_CSS).toContain('text-overflow: ellipsis');
     expect(DOCUMENT_TREE_ROW_CSS).toContain('outline: none');
     expect(FOLDER_ICON_CSS).not.toContain(DOCUMENT_TREE_ROW_CSS.trim());
   });
@@ -66,21 +69,35 @@ describe('code tree call sites', () => {
   const read = (relativePath: string) =>
     readFileSync(join(__dirname, '..', '..', '..', 'src', relativePath), 'utf8');
 
-  const CODE_TREE_FILES = [
-    'features/Conversation/WorkingSidebar/Files/index.tsx',
-    'features/Conversation/WorkingSidebar/Review/FileTreeNav.tsx',
-  ];
+  // A tree may keep its pierre CSS bundle in a sibling module; read those together.
+  const CODE_TREE_FILES: Record<string, string[]> = {
+    'features/Conversation/WorkingSidebar/Files/index.tsx': [
+      'features/Conversation/WorkingSidebar/Files/fileTreeStyle.ts',
+    ],
+    'features/Conversation/WorkingSidebar/Review/FileTreeNav.tsx': [
+      'features/Conversation/WorkingSidebar/Files/fileTreeStyle.ts',
+    ],
+  };
 
-  it.each(CODE_TREE_FILES)('%s renders with FOLDER_ICON_CSS and no document tokens', (file) => {
-    const source = read(file);
-    expect(source).toContain('FOLDER_ICON_CSS');
-    expect(source).not.toContain('DOCUMENT_TREE_ICON_CSS');
-    expect(source).not.toContain('DOCUMENT_TREE_ROW_CSS');
-    expect(source).not.toContain('DOCUMENT_TREE_LAYOUT');
-    // They keep their own pre-existing 12px label and pierre's default 30px row
-    // (no `itemHeight` prop) — that is what "文件的那个 tree 渲染保留原样" means.
-    // The document tree's 14px / 36px must never reach them.
-    expect(source).toContain('--trees-font-size-override: 12px');
-    expect(source).not.toContain('itemHeight');
+  it('sizes the code tree folders to the file glyph and spaces them by the row gap', () => {
+    expect(COMPACT_FOLDER_ICON_CSS).toContain('width: 16px');
+    expect(COMPACT_FOLDER_ICON_CSS).toContain('background-size: 16px 16px');
+    expect(COMPACT_FOLDER_ICON_CSS).toContain(`margin-inline-end: ${sidebarRow.gap}`);
   });
+
+  it.each(Object.keys(CODE_TREE_FILES))(
+    '%s renders with FOLDER_ICON_CSS and no document tokens',
+    (file) => {
+      const source = [file, ...CODE_TREE_FILES[file]].map(read).join('\n');
+      expect(source).toContain('FOLDER_ICON_CSS');
+      expect(source).not.toContain('DOCUMENT_TREE_ICON_CSS');
+      expect(source).not.toContain('DOCUMENT_TREE_ROW_CSS');
+      expect(source).not.toContain('DOCUMENT_TREE_LAYOUT');
+      // They follow the switchable WorkingSidebar row system, never the
+      // document tree's fixed 14px / 36px.
+      expect(source).toContain('COMPACT_FOLDER_ICON_CSS');
+      expect(source).toContain('itemHeight={density.treeItemHeight}');
+      expect(source).toMatch(/['"]--trees-font-size-override['"]:\s*sidebarRow\.textFontSize/);
+    },
+  );
 });

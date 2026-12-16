@@ -26,7 +26,7 @@ vi.mock(
   '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume',
   async (importOriginal) => ({
     ...(await importOriginal<object>()),
-    resolveHeteroResume: () => ({ cwdChanged: false, resumeSessionId: 'sess-1' }),
+    resolveHeteroResumeWithCarryover: () => ({ cwdChanged: false, resumeSessionId: 'sess-1' }),
   }),
 );
 
@@ -70,6 +70,7 @@ vi.mock('@/store/agent/selectors', () => ({
 vi.mock('@/store/chat/selectors', () => ({
   topicSelectors: {
     getTopicById: () => () => undefined,
+    getTopicHeteroPinById: () => () => undefined,
     getTopicModelById: () => () => undefined,
   },
 }));
@@ -78,14 +79,11 @@ vi.mock('@/store/electron', () => ({
   getElectronStoreState: () => ({ gatewayDeviceInfo: { deviceId: 'device-1' } }),
 }));
 
-vi.mock('@/components/AntdStaticMethods', () => ({
-  message: { info: vi.fn() },
-}));
-
 const noop = vi.fn();
 vi.mock('@/store/chat', () => ({
   useChatStore: {
     getState: vi.fn(() => ({
+      dbMessagesMap: {},
       operations: {},
       operationsByMessage: {},
 

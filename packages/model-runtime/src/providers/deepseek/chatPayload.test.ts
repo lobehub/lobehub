@@ -31,6 +31,18 @@ describe('buildDeepSeekAnthropicPayload — completion budget', () => {
     ).rejects.toBeInstanceOf(ContextExceededPreFlightError);
   });
 
+  it('checks the context window when max_tokens is explicitly supplied', async () => {
+    const huge = 'lorem ipsum dolor '.repeat(560_000);
+
+    await expect(
+      buildDeepSeekAnthropicPayload({
+        max_tokens: 2048,
+        messages: [{ content: huge, role: 'user' }],
+        model: 'deepseek-v4-pro',
+      } as any),
+    ).rejects.toBeInstanceOf(ContextExceededPreFlightError);
+  });
+
   // A normal small prompt must still produce a usable payload (no regression /
   // no spurious pre-flight throw for the common case).
   it('produces a payload with a positive max_tokens for a small prompt', async () => {
@@ -167,5 +179,43 @@ describe('buildDeepSeekAnthropicPayload — thinking history normalization', () 
         expect(part.signature).toBeUndefined();
       }
     }
+  });
+});
+
+describe('buildDeepSeekAnthropicPayload tool_choice', () => {
+  const base = {
+    messages: [{ content: 'What is 2+2?', role: 'user' as const }],
+    model: 'deepseek-v4-flash',
+    tools: [
+      {
+        function: {
+          description: 'Give the answer',
+          name: 'answer',
+          parameters: { type: 'object' },
+        },
+        type: 'function' as const,
+      },
+    ],
+  };
+
+  it('asks for the call in the prompt while thinking', async () => {
+    const payload = (await buildDeepSeekAnthropicPayload({
+      ...base,
+      thinking: { budget_tokens: 2048, type: 'enabled' },
+      tool_choice: 'required',
+    } as any)) as any;
+    expect(payload.tool_choice).toEqual({ type: 'auto' });
+    expect(JSON.stringify(payload.system)).toContain(
+      'You must respond by calling one of the provided tools.',
+    );
+  });
+
+  it('forces the call with thinking disabled', async () => {
+    const payload = (await buildDeepSeekAnthropicPayload({
+      ...base,
+      thinking: { type: 'disabled' },
+      tool_choice: { function: { name: 'answer' }, type: 'function' },
+    } as any)) as any;
+    expect(payload.tool_choice).toEqual({ name: 'answer', type: 'tool' });
   });
 });

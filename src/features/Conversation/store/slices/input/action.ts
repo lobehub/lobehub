@@ -1,4 +1,4 @@
-import { toast } from '@lobehub/ui/base-ui';
+import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 import { type StateCreator } from 'zustand';
 
@@ -24,8 +24,22 @@ export interface InputAction {
    * composer intact until it is: scheduling is one rejectable round-trip (the
    * chosen time may have just gone past, the request may fail) and — unlike a
    * normal send — there is no message row to recover the text from afterwards.
+   *
+   * `target` pins the agent and time captured when Send was pressed: the request
+   * may resume after the composer moved to another agent or armed another time,
+   * and neither may retarget this turn or be disarmed by it.
    */
-  commitScheduledSend: (message: string, files?: { id: string }[]) => Promise<boolean>;
+  commitScheduledSend: (
+    message: string,
+    files?: { id: string }[],
+    target?: { agentId?: string; runAt?: string },
+  ) => Promise<boolean>;
+
+  /**
+   * Close the prompt-cache notice until a newer reply arrives or the cache is lost for another
+   * reason; `key` comes from `toIdleCacheNoticeKey`.
+   */
+  dismissIdleCacheNotice: (key: string) => void;
 
   /**
    * Fill the composer with editable text and move focus to the editor.
@@ -42,6 +56,12 @@ export interface InputAction {
    * Set the editor instance
    */
   setEditor: (editor: any) => void;
+
+  /**
+   * Replace the agent tools recorded per reply; the composer builds the map with
+   * `recordToolsBaseline`. See `promptCacheToolsBaselines`.
+   */
+  setPromptCacheToolsBaselines: (baselines: Readonly<Record<string, string>>) => void;
 
   /** Arm (or, with `undefined`, disarm) a deferred send. */
   setScheduledSendAt: (runAt?: string) => void;
@@ -64,9 +84,10 @@ export const inputSlice: StateCreator<State & InputAction, [], [], InputAction> 
     useChatStore.setState({ mainInputEditor: null });
   },
 
-  commitScheduledSend: async (message, files) => {
-    const { context, scheduledSendAt } = get();
-    const agentId = context.agentId;
+  commitScheduledSend: async (message, files, target) => {
+    const { context, scheduledSendAt: armedAt } = get();
+    const agentId = target ? target.agentId : context.agentId;
+    const scheduledSendAt = target ? target.runAt : armedAt;
     if (!scheduledSendAt || !agentId || !message.trim()) return false;
 
     const fileIds = (files ?? []).map((file) => file.id);
@@ -89,8 +110,9 @@ export const inputSlice: StateCreator<State & InputAction, [], [], InputAction> 
     }
 
     // Disarm only now that the turn is parked: a live chip would otherwise claim
-    // the NEXT message is scheduled too.
-    set({ scheduledSendAt: undefined });
+    // the NEXT message is scheduled too. A time picked while the request was
+    // pending belongs to the next message and stays armed.
+    if (get().scheduledSendAt === scheduledSendAt) set({ scheduledSendAt: undefined });
 
     // Surface the new topic in the sidebar, where it renders with a clock.
     await useChatStore.getState().refreshTopic();
@@ -107,6 +129,13 @@ export const inputSlice: StateCreator<State & InputAction, [], [], InputAction> 
     );
 
     return true;
+  },
+
+  dismissIdleCacheNotice: (key) => {
+    // A handful of replies and reasons: older ones belong to conversations long left behind.
+    set((s) => ({
+      dismissedIdleCacheNoticeKeys: [...s.dismissedIdleCacheNoticeKeys, key].slice(-20),
+    }));
   },
 
   fillInputMessage: (message) => {
@@ -128,6 +157,10 @@ export const inputSlice: StateCreator<State & InputAction, [], [], InputAction> 
     set({ editor });
     // Sync to ChatStore's mainInputEditor for error recovery in sendMessage
     useChatStore.setState({ mainInputEditor: editor });
+  },
+
+  setPromptCacheToolsBaselines: (baselines) => {
+    set({ promptCacheToolsBaselines: baselines });
   },
 
   setScheduledSendAt: (runAt) => {

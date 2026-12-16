@@ -1,7 +1,6 @@
 'use client';
 
-import { Center, Empty, Flexbox, Icon } from '@lobehub/ui';
-import { Button, toast } from '@lobehub/ui/base-ui';
+import { Button, Center, Empty, Flexbox, Icon, toast } from '@lobehub/ui';
 import { FileTextIcon, PlusIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -60,7 +59,7 @@ const AgentDocumentsEmpty = memo(() => {
         <Button
           icon={<Icon icon={PlusIcon} />}
           loading={creating}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleCreate}
         >
           {t('workingPanel.resources.tree.newDocument')}

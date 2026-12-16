@@ -1,10 +1,10 @@
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Avatar, Button, Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { Button, createStaticStyles, cssVar, cx, Flexbox, Icon, Text } from '@lobehub/ui';
 import { ChevronRightIcon, FlagIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
 import { homeType } from '@/features/Home/components/homeType';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
@@ -28,6 +28,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 7px;
     padding-inline: ${BARE_PADDING_INLINE}px;
     border-radius: ${cssVar.borderRadius};
+
+    html[data-density='compact'] & {
+      padding-block: 5px;
+    }
   `,
   glyph: css`
     display: flex;
@@ -59,6 +63,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-inline: ${ROW_PADDING_INLINE}px;
     border: 0;
 
+    html[data-density='compact'] & {
+      padding-block: 6px;
+    }
+
     text-align: start;
 
     transition: background ${cssVar.motionDurationFast};
@@ -75,7 +83,8 @@ const GoalAgentAvatar = memo<{ agentId: string | null }>(({ agentId }) => {
   if (!agent) return null;
 
   return (
-    <Avatar
+    <AgentAvatar
+      agentId={agentId}
       avatar={agent.avatar}
       background={agent.backgroundColor}
       shape={'circle'}
@@ -100,7 +109,7 @@ const GoalRow = memo<GoalRowProps>(({ bare, entry }) => {
     <Button
       className={cx(styles.row, bare && styles.bareRow)}
       disabled={!href}
-      type={'text'}
+      variant={'ghost'}
       onClick={() => href && navigate(href)}
     >
       <Flexbox horizontal align={'center'} gap={ROW_GAP} style={{ width: '100%' }}>
@@ -111,25 +120,25 @@ const GoalRow = memo<GoalRowProps>(({ bare, entry }) => {
           {entry.bucket === 'running' ? (
             <RunningGlyph />
           ) : (
-            <Icon color={cssVar.colorInfo} icon={FlagIcon} size={16} />
+            <Icon color={cssVar.colorInfo} icon={FlagIcon} size={ICON_SIZE.md} />
           )}
         </span>
         <Text ellipsis className={homeType.itemTitle} style={{ flex: 1, minWidth: 0 }}>
           {entry.title}
         </Text>
         <GoalAgentAvatar agentId={entry.agentId} />
-        {/* A goal is measured in the work it has closed, not in time — how far
+        {/* A goal is measured in the tasks it has closed, not in time — how far
             through its own decomposition it is says more at a glance. */}
         <span className={cx(homeType.meta, styles.rounds)}>
           {entry.pendingDecisions > 0
             ? t('goalList.needsYou', { count: entry.pendingDecisions, ns: 'chat' })
-            : t('goalList.workProgress', {
-                done: entry.workDone,
+            : t('goalList.taskProgress', {
+                done: entry.taskDone,
                 ns: 'chat',
-                total: entry.workTotal,
+                total: entry.taskTotal,
               })}
         </span>
-        <Icon color={cssVar.colorTextQuaternary} icon={ChevronRightIcon} size={14} />
+        <Icon color={cssVar.colorTextQuaternary} icon={ChevronRightIcon} size={ICON_SIZE.xs} />
       </Flexbox>
     </Button>
   );
@@ -179,7 +188,7 @@ const GoalsRailCard = memo<GoalsRailCardProps>(({ bare, entries }) => {
       {collapsed && (
         <Button
           className={cx(styles.row, bare && styles.bareRow, homeType.supporting)}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => setExpanded(true)}
         >
           {t('inbox.goals.showAll', { count: entries.length })}

@@ -2,10 +2,9 @@ import type {
   ActivityMemoryItemSchema,
   AddIdentityActionSchema,
   ContextMemoryItemSchema,
-  ExperienceMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
-  UpdateIdentityActionSchema,
+  UpdateIdentityToolInputSchema,
 } from '@lobechat/memory-user-memory/schemas';
 import type {
   BuiltinToolContext,
@@ -93,14 +92,6 @@ class MemoryExecutor extends BaseExecutor<typeof MemoryApiName> {
     return this.runtime.addActivityMemory(params);
   };
 
-  addExperienceMemory = async (
-    params: z.infer<typeof ExperienceMemoryItemSchema>,
-    ctx?: BuiltinToolContext,
-  ): Promise<BuiltinToolResult> => {
-    this.ensureWritable(ctx?.agentId);
-    return this.runtime.addExperienceMemory(params);
-  };
-
   addIdentityMemory = async (
     params: z.infer<typeof AddIdentityActionSchema>,
     ctx?: BuiltinToolContext,
@@ -118,7 +109,7 @@ class MemoryExecutor extends BaseExecutor<typeof MemoryApiName> {
   };
 
   updateIdentityMemory = async (
-    params: z.infer<typeof UpdateIdentityActionSchema>,
+    params: z.input<typeof UpdateIdentityToolInputSchema>,
     ctx?: BuiltinToolContext,
   ): Promise<BuiltinToolResult> => {
     this.ensureWritable(ctx?.agentId);

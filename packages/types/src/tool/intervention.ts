@@ -138,15 +138,19 @@ export interface UserInterventionConfig {
    * - auto-run: Automatically approve all tools without user consent
    * - allow-list: Only approve tools in the allow list
    * - manual: Use tool's own humanIntervention config (default)
-   * - headless: Fully automated mode for async tasks - all tools execute automatically,
-   *             security blacklist tools are skipped (not blocked)
+   * - headless: Fully automated mode for async tasks - tools execute automatically,
+   *             except calls matching the security blacklist, which return a blocked
+   *             result instead of running
    */
   approvalMode: 'auto-run' | 'allow-list' | 'manual' | 'headless';
+  /** Return a blocked tool result when approval is needed and nobody can respond. */
+  unattended?: boolean;
 }
 
 export const UserInterventionConfigSchema = z.object({
   allowList: z.array(z.string()).optional(),
   approvalMode: z.enum(['auto-run', 'allow-list', 'manual', 'headless']),
+  unattended: z.boolean().optional(),
 });
 
 /**
@@ -163,8 +167,12 @@ export type ToolInterventionPresentation = {
 };
 
 const ASK_USER_QUESTION_IDENTIFIERS = new Set([
+  'antigravity',
   'claude-code',
+  'codex',
+  'copilot',
   'cursor',
+  'devin',
   'droid',
   'lobe-agent',
   'lobe-user-interaction',
@@ -173,7 +181,10 @@ const ASK_USER_QUESTION_IDENTIFIERS = new Set([
 
 const HETEROGENEOUS_CUSTOM_INTERACTION_IDENTIFIERS = new Set([
   'claude-code',
+  'codex',
+  'copilot',
   'cursor',
+  'devin',
   'droid',
   'qoder',
 ]);
@@ -186,11 +197,16 @@ export const classifyToolInterventionPresentation = (
     return { interactionKind: 'question', surface: 'form' };
   }
 
-  if (identifier === 'lobe-web-onboarding' && apiName === 'showAgentMarketplace') {
-    return { interactionKind: 'custom', surface: 'form' };
+  // Keep ordinary approval semantics, but require the card: a batch or push
+  // action would skip secret entry or the review of the exact device grant.
+  if (
+    identifier === 'lobe-creds' &&
+    (apiName === 'requestCredsInput' || apiName === 'authorizeDeviceCredential')
+  ) {
+    return { interactionKind: 'tool_approval', surface: 'form' };
   }
 
-  // Claude Code / Cursor ACP / Droid ACP / Qoder expose provider-specific intervention
+  // Claude Code / Cursor ACP / Devin ACP / Droid ACP / Qoder expose provider-specific intervention
   // forms (permission, plan, bespoke prompts). They are intentionally kept
   // non-binary even when a newly added API name is not yet known to Web.
   if (HETEROGENEOUS_CUSTOM_INTERACTION_IDENTIFIERS.has(identifier)) {

@@ -1,5 +1,5 @@
 /** Durable producer families which can pause an agent run for a person. */
-export const AGENT_INTERVENTION_SOURCES = ['runtime', 'heterogeneous'] as const;
+export const AGENT_INTERVENTION_SOURCES = ['runtime', 'heterogeneous', 'mcp'] as const;
 
 export type AgentInterventionSource = (typeof AGENT_INTERVENTION_SOURCES)[number];
 
@@ -166,23 +166,14 @@ export interface AgentInterventionFormField {
   type: AgentInterventionFormFieldType;
 }
 
-export interface AgentMarketplaceInterventionAgent {
-  avatar?: string;
-  description?: string;
-  id: string;
-  title: string;
+export interface McpElicitationInterventionDetail {
+  kind: 'mcp_elicitation';
+  /** Bounded protocol request for authorized rendering; no answers or requestState. */
+  requests: string;
+  serverName: string;
 }
 
-/** Notification-safe detail needed to reconstruct the Web marketplace picker. */
-export interface AgentMarketplaceInterventionDetail {
-  agents: AgentMarketplaceInterventionAgent[];
-  categoryHints?: string[];
-  kind: 'agent_marketplace';
-  requestId?: string;
-  selectedIds?: string[];
-}
-
-export type AgentInterventionCustomDetail = AgentMarketplaceInterventionDetail;
+export type AgentInterventionCustomDetail = McpElicitationInterventionDetail;
 
 /**
  * Durable render metadata. Raw arguments deliberately do not belong here: an

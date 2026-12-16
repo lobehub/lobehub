@@ -16,9 +16,12 @@ import { type ModelSwitchPanelProps } from './types';
 const ModelSwitchPanel = memo<ModelSwitchPanelProps>(
   ({
     ModelItemComponent,
+    activeSecondaryText,
     children,
     enabledList,
+    footer,
     model: modelProp,
+    notice,
     onModelChange,
     onOpenChange,
     open,
@@ -49,8 +52,11 @@ const ModelSwitchPanel = memo<ModelSwitchPanelProps>(
               <DropdownMenuPopup className={styles.container} onKeyDown={stopPropagation}>
                 <PanelContent
                   ModelItemComponent={ModelItemComponent}
+                  activeSecondaryText={activeSecondaryText}
                   enabledList={enabledList}
+                  footer={footer}
                   model={modelProp}
+                  notice={notice}
                   pricingMode={pricingMode}
                   provider={providerProp}
                   onModelChange={onModelChange}
@@ -69,5 +75,4 @@ ModelSwitchPanel.displayName = 'ModelSwitchPanel';
 
 export default ModelSwitchPanel;
 
-export { ModelSwitchSubmenuPopup } from './SubmenuPopup';
 export { type ModelSwitchPanelProps } from './types';

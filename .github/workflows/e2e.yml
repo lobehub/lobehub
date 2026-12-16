@@ -1,17 +1,51 @@
 name: E2E CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches:
+      - main
+      - canary
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - '.claude/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/workflows/claude*.yml'
+      - '.github/workflows/issue-*.yml'
+      - '.github/workflows/release*.yml'
+      - '.github/workflows/sync*.y*ml'
+      - '.github/workflows/auto-*.yml'
+      - '.github/workflows/manual-*.yml'
+      - '.github/workflows/bundle-analyzer.yml'
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - '.claude/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/workflows/claude*.yml'
+      - '.github/workflows/issue-*.yml'
+      - '.github/workflows/release*.yml'
+      - '.github/workflows/sync*.y*ml'
+      - '.github/workflows/auto-*.yml'
+      - '.github/workflows/manual-*.yml'
+      - '.github/workflows/bundle-analyzer.yml'
 
 permissions:
-  actions: write
+  actions: read
   contents: read
   pull-requests: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # PR pushes supersede each other; canary/main push runs always finish (they
+  # publish the size baselines), a newer push waits instead.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # Size gates run on every PR. Main/canary pushes run the full E2E job and publish
+  # their baselines, while the PR run owns the comparison gate.
+  SIZE_GATE_ENABLED: ${{ github.event_name == 'pull_request' }}
   APP_URL: http://localhost:3006
   DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
   DATABASE_DRIVER: node
@@ -25,27 +59,45 @@ env:
   S3_ENDPOINT: https://e2e-mock-s3.localhost
 
 jobs:
-  # Check for duplicate runs
-  check-duplicate-run:
-    name: Check Duplicate Run
+  # Same decision as Test CI (.github/scripts/ci-scope.mjs): a PR that changes
+  # nothing the deployed app is built from (tests only, desktop, CLI, docs, CI
+  # scripts) skips the build and the browser tests. Render Budget runs for UI
+  # changes only.
+  scope:
+    name: Scope
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
-      should_skip: ${{ steps.skip_check.outputs.should_skip }}
+      e2e: ${{ steps.scope.outputs.e2e }}
+      render_budget: ${{ steps.scope.outputs.render_budget }}
     steps:
-      - id: skip_check
-        uses: fkirc/skip-duplicate-actions@v5
-        with:
-          concurrent_skipping: 'same_content_newer'
-          skip_after_successful_duplicate: 'true'
-          do_not_skip: '["workflow_dispatch", "schedule"]'
+      - name: Checkout
+        env:
+          # Match the workflow's revision: PR merge commit, or the pushed commit.
+          # Keep fetching anonymously; PR tests must not need checkout credentials.
+          REF_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          git init .
+          git remote add origin "https://github.com/${REPOSITORY}.git"
+          git fetch --no-tags --depth=2 origin "${REF_SHA}"
+          git checkout --force FETCH_HEAD
+
+      - name: Decide what to test
+        id: scope
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node .github/scripts/ci-scope.mjs
 
   e2e:
-    needs: check-duplicate-run
-    if: >-
-      github.ref == 'refs/heads/main' ||
-      github.ref == 'refs/heads/canary' ||
-      needs.check-duplicate-run.outputs.should_skip != 'true'
     name: Test Web App
+    needs: scope
+    if: needs.scope.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -62,8 +114,10 @@ jobs:
     steps:
       - name: Checkout
         env:
-          REF_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-          REPOSITORY: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || github.repository }}
+          # Match the workflow's revision: PR merge commit, or the pushed commit.
+          # Keep fetching anonymously; PR tests must not need checkout credentials.
+          REF_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           git init .
           git remote add origin "https://github.com/${REPOSITORY}.git"
@@ -87,15 +141,40 @@ jobs:
       - name: Run database migrations
         run: bun run db:migrate
 
+      # Turbopack's persistent cache: with a warm cache the Next.js compile of
+      # the same tree took 2.2 s instead of 2.1 min. It is 1.1 GB and the repo's
+      # Actions cache is full, so only the first canary push of each day saves
+      # one; every run restores the newest.
+      - name: Restore the Next.js build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .next/cache
+          key: next-build-v1-${{ github.sha }}
+          restore-keys: |
+            next-build-v1-
+
       - name: Build application
         run: bun run build
         env:
           SKIP_LINT: '1'
 
+      - name: Name today's Next.js build cache
+        id: next_cache_day
+        if: github.event_name == 'push' && github.ref == 'refs/heads/canary'
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Save the Next.js build cache (first canary push of the day)
+        if: steps.next_cache_day.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .next/cache
+          key: next-build-v1-${{ steps.next_cache_day.outputs.day }}
+
       # ===== Bundle size gate (web dist) =====
-      # Baseline: artifact uploaded by the latest successful canary push run of this workflow.
+      # Baseline: artifact from the latest successful canary commit in the tested SHA's lineage.
       - name: Find latest canary baseline run
-        if: github.event_name == 'pull_request'
+        if: env.SIZE_GATE_ENABLED == 'true'
         id: baseline_run
         uses: actions/github-script@v8
         with:
@@ -103,10 +182,16 @@ jobs:
           result-encoding: string
           script: |
             const finder = require('${{ github.workspace }}/.github/scripts/find-size-baseline.cjs');
-            return await finder({ github, context, workflowId: 'e2e.yml', artifactName: 'bundle-size-baseline-web' });
+            return await finder({
+              github,
+              context,
+              workflowId: 'e2e.yml',
+              artifactName: 'bundle-size-baseline-web',
+              targetSha: context.sha,
+            });
 
       - name: Download web dist size baseline
-        if: github.event_name == 'pull_request' && steps.baseline_run.outputs.result != ''
+        if: env.SIZE_GATE_ENABLED == 'true' && steps.baseline_run.outputs.result != ''
         uses: actions/download-artifact@v7
         with:
           name: bundle-size-baseline-web
@@ -126,12 +211,66 @@ jobs:
           retention-days: 30
 
       - name: Check web dist size against baseline
-        if: github.event_name == 'pull_request'
+        if: env.SIZE_GATE_ENABLED == 'true'
         id: dist_size_check
+        continue-on-error: true
         run: node .github/scripts/bundle-size-gate.cjs check --current size-report/web.json --baseline .size-baseline/web.json --label "Web dist" --report size-report/report.md
 
+      # ===== Entry static-import graph gate =====
+      # Total dist size cannot see a lazy chunk being pulled back into the first-screen sync graph; this can.
+      - name: Find latest canary entry-graph baseline run
+        if: env.SIZE_GATE_ENABLED == 'true'
+        id: entry_graph_baseline_run
+        uses: actions/github-script@v8
+        with:
+          result-encoding: string
+          script: |
+            const finder = require('${{ github.workspace }}/.github/scripts/find-size-baseline.cjs');
+            return await finder({
+              github,
+              context,
+              workflowId: 'e2e.yml',
+              artifactName: 'bundle-size-baseline-entry-graph',
+              targetSha: context.sha,
+            });
+
+      - name: Download entry-graph baseline
+        if: env.SIZE_GATE_ENABLED == 'true' && steps.entry_graph_baseline_run.outputs.result != ''
+        uses: actions/download-artifact@v7
+        with:
+          name: bundle-size-baseline-entry-graph
+          path: .size-baseline/
+          run-id: ${{ steps.entry_graph_baseline_run.outputs.result }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Measure entry static-import graph
+        run: node .github/scripts/bundle-size-gate.cjs measure --type entry-graph --out size-report/entry-graph.json
+
+      - name: Upload entry-graph baseline (canary only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/canary'
+        uses: actions/upload-artifact@v6
+        with:
+          name: bundle-size-baseline-entry-graph
+          path: size-report/entry-graph.json
+          retention-days: 30
+
+      - name: Check entry static-import graph against baseline
+        if: env.SIZE_GATE_ENABLED == 'true'
+        id: entry_graph_check
+        continue-on-error: true
+        run: node .github/scripts/bundle-size-gate.cjs check --current size-report/entry-graph.json --baseline .size-baseline/entry-graph.json --label "First-screen static import graph (gzip)" --report size-report/report.md --floor 65536
+
+      - name: Upload size report with resolved dependency versions
+        if: ${{ !cancelled() && env.SIZE_GATE_ENABLED == 'true' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: size-report
+          path: size-report/
+          retention-days: 30
+          if-no-files-found: ignore
+
       - name: Comment bundle size report on PR
-        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: ${{ !cancelled() && env.SIZE_GATE_ENABLED == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: actions/github-script@v8
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -141,12 +280,24 @@ jobs:
               ? fs.readFileSync('size-report/report.md', 'utf8')
               : 'Build did not reach the size gate step.';
             const comment = require('${{ github.workspace }}/.github/scripts/size-gate-comment.cjs');
+            const issueNumber =
+              context.issue?.number ??
+              (await github.rest.repos.listPullRequestsAssociatedWithCommit({
+                commit_sha: context.sha,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+              })).data.find((pr) => pr.state === 'open')?.number;
+            if (!issueNumber) {
+              console.log('No open PR for this commit, skipping the size gate comment.');
+              return;
+            }
             await comment({
               github,
               context,
+              issueNumber,
               title: 'Web dist',
               report,
-              failed: ${{ steps.dist_size_check.outcome == 'failure' }},
+              failed: ${{ steps.dist_size_check.outcome == 'failure' || steps.entry_graph_check.outcome == 'failure' }},
               identifier: 'web',
             });
 
@@ -180,3 +331,108 @@ jobs:
             e2e/reports
             e2e/screenshots
           if-no-files-found: ignore
+
+  render-budget:
+    name: Render Budget
+    needs: scope
+    if: needs.scope.outputs.render_budget == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: paradedb/paradedb:latest
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s  --health-retries 5
+
+        ports:
+          - 5432:5432
+
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        env:
+          # Match the workflow's revision: PR merge commit, or the pushed commit.
+          # Keep fetching anonymously; PR tests must not need checkout credentials.
+          REF_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          git init .
+          git remote add origin "https://github.com/${REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${REF_SHA}"
+          git checkout --force FETCH_HEAD
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Generate OIDC test signing key
+        run: |
+          JWKS_KEY="$(bun -e "import { createTestOidcJwks } from './e2e/src/support/oidcTestKey'; process.stdout.write(createTestOidcJwks());")"
+          printf 'JWKS_KEY=%s\n' "$JWKS_KEY" >> "$GITHUB_ENV"
+
+      - name: Install Playwright browsers (with system deps)
+        run: bunx playwright install --with-deps chromium
+
+      - name: Run database migrations
+        run: bun run db:migrate
+
+      # React's profiling build makes <Profiler> report in a production bundle;
+      # the regular E2E job keeps the shipped bundle so its size gates stay exact.
+      - name: Build application (React profiling)
+        run: bun run build
+        env:
+          LOBE_REACT_PROFILING: '1'
+          SKIP_LINT: '1'
+
+      - name: Start E2E server
+        run: |
+          bunx next start -p 3006 > /tmp/lobehub-e2e-server.log 2>&1 &
+          for i in {1..60}; do
+            if curl -fsS http://localhost:3006 > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/lobehub-e2e-server.log
+          exit 1
+
+      - name: Run render budget scenarios
+        working-directory: e2e
+        run: bun run test:perf
+        env:
+          BASE_URL: http://localhost:3006
+          E2E_REPORTS: '0'
+          HEADLESS: 'true'
+
+      - name: Upload render budget receipts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: render-budget
+          path: |
+            e2e/reports/render-budget
+            e2e/screenshots
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # The one check to require: green when every job this run needed passed.
+  gate:
+    name: E2E CI Gate
+    if: always()
+    needs: [scope, e2e, render-budget]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the needed jobs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          node -e '
+            const needs = JSON.parse(process.env.NEEDS);
+            const bad = Object.entries(needs).filter(([, job]) => !["success", "skipped"].includes(job.result));
+            for (const [name, job] of Object.entries(needs)) console.log(`${name}: ${job.result}`);
+            if (needs.scope.result !== "success") bad.push(["scope", needs.scope]);
+            if (bad.length > 0) { console.log(`::error::${bad.map(([name]) => name).join(", ")} did not pass`); process.exit(1); }
+          '

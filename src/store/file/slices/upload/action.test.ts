@@ -1,5 +1,6 @@
-import { toast } from '@lobehub/ui/base-ui';
+import { toast } from '@lobehub/ui';
 import { act, renderHook } from '@testing-library/react';
+import { fileTypeFromBlob } from 'file-type';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { handleFileUploadError } from '@/business/client/handleFileUploadError';
@@ -7,11 +8,12 @@ import { fileService } from '@/services/file';
 import { uploadService } from '@/services/upload';
 import { getAudioDuration } from '@/utils/client/audioDuration';
 import { getImageDimensions } from '@/utils/client/imageDimensions';
+import { getImageThumbhash } from '@/utils/client/imageThumbhash';
 
 import { useFileStore as useStore } from '../../store';
 
 // Mock necessary modules
-vi.mock('@lobehub/ui/base-ui', async (importOriginal) => ({
+vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...(await import('~base-ui-stubs')).baseUiStubs,
 }));
@@ -28,31 +30,62 @@ vi.mock('@/utils/client/imageDimensions', () => ({
   getImageDimensions: vi.fn(),
 }));
 
+vi.mock('@/utils/client/imageThumbhash', () => ({
+  getImageThumbhash: vi.fn(),
+}));
+
 // Mock for sha256
 vi.mock('js-sha256', () => ({
-  sha256: vi.fn(() => 'mock-hash-value'),
+  sha256: {
+    create: vi.fn(() => ({
+      hex: vi.fn(() => 'mock-hash-value'),
+      update: vi.fn(),
+    })),
+  },
 }));
 
 // Mock file-type module (dynamic import)
 vi.mock('file-type', () => ({
-  fileTypeFromBuffer: vi.fn(),
+  fileTypeFromBlob: vi.fn(),
 }));
 
-// Mock File.arrayBuffer method
+// jsdom's File does not expose the browser stream API used by the upload path.
 beforeAll(() => {
-  Object.defineProperty(File.prototype, 'arrayBuffer', {
+  Object.defineProperty(File.prototype, 'stream', {
     configurable: true,
     value: function () {
-      return Promise.resolve(new ArrayBuffer(8));
+      return new ReadableStream<Uint8Array>({
+        type: 'bytes',
+        start(controller) {
+          const byteController = controller as ReadableByteStreamController;
+          byteController.enqueue(new Uint8Array([1, 2, 3]));
+          byteController.close();
+        },
+      });
     },
     writable: true,
   });
 });
 
+const mockSigned = {
+  metadata: {
+    date: '1',
+    dirname: 'files/1',
+    filename: 'signed.png',
+    pathname: 'files/1/signed.png',
+  },
+  url: Promise.resolve('https://example.com/signed'),
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(handleFileUploadError).mockReturnValue(false);
+  vi.mocked(fileTypeFromBlob).mockResolvedValue(undefined);
   vi.mocked(getAudioDuration).mockResolvedValue(undefined);
+  vi.mocked(getImageThumbhash).mockResolvedValue(undefined);
+  vi.spyOn(uploadService, 'releaseUpload').mockResolvedValue();
+  vi.spyOn(uploadService, 'signUpload').mockReturnValue(mockSigned);
+  vi.spyOn(uploadService, 'releaseSignedUpload').mockResolvedValue();
 });
 
 afterEach(() => {
@@ -85,6 +118,7 @@ describe('FileUploadAction', () => {
 
       // Mock dependencies
       vi.mocked(getImageDimensions).mockResolvedValue(mockDimensions);
+      vi.mocked(getImageThumbhash).mockResolvedValue('HBkSHYSIeHiPiHh8eJd4eTN0EEQG');
       vi.spyOn(uploadService, 'uploadBase64ToS3').mockResolvedValue(mockUploadResult);
       vi.spyOn(fileService, 'createFile').mockResolvedValue(mockFileResponse);
 
@@ -93,11 +127,16 @@ describe('FileUploadAction', () => {
       });
 
       expect(getImageDimensions).toHaveBeenCalledWith(base64Data);
+      expect(getImageThumbhash).toHaveBeenCalledWith(base64Data);
       expect(uploadService.uploadBase64ToS3).toHaveBeenCalledWith(base64Data);
       expect(fileService.createFile).toHaveBeenCalledWith({
         fileType: mockUploadResult.fileType,
         hash: mockUploadResult.hash,
-        metadata: { ...mockUploadResult.metadata, ...mockDimensions },
+        metadata: {
+          ...mockUploadResult.metadata,
+          ...mockDimensions,
+          thumbhash: 'HBkSHYSIeHiPiHh8eJd4eTN0EEQG',
+        },
         name: mockMetadata.filename,
         size: mockUploadResult.size,
         url: mockMetadata.path,
@@ -155,11 +194,9 @@ describe('FileUploadAction', () => {
       vi.mocked(getImageDimensions).mockResolvedValue(undefined);
       vi.spyOn(uploadService, 'uploadBase64ToS3').mockRejectedValue(new Error('Upload failed'));
 
-      await expect(
-        act(async () => {
-          await result.current.uploadBase64FileWithProgress(base64Data);
-        }),
-      ).rejects.toThrow('Upload failed');
+      await expect(result.current.uploadBase64FileWithProgress(base64Data)).rejects.toThrow(
+        'Upload failed',
+      );
     });
 
     it('should delegate handled base64 upload errors to the business upload error handler', async () => {
@@ -218,6 +255,7 @@ describe('FileUploadAction', () => {
         const onStatusUpdate = vi.fn();
 
         vi.mocked(getImageDimensions).mockResolvedValue(mockDimensions);
+        vi.mocked(getImageThumbhash).mockResolvedValue('HBkSHYSIeHiPiHh8eJd4eTN0EEQG');
         vi.spyOn(fileService, 'checkFileHash').mockResolvedValue(mockCheckResult);
         vi.spyOn(fileService, 'createFile').mockResolvedValue(mockFileResponse);
         const uploadToS3Spy = vi.spyOn(uploadService, 'uploadFileToS3');
@@ -229,8 +267,10 @@ describe('FileUploadAction', () => {
           });
         });
 
-        expect(fileService.checkFileHash).toHaveBeenCalledWith('mock-hash-value');
+        expect(fileService.checkFileHash).toHaveBeenCalledWith('mock-hash-value', undefined);
         expect(uploadToS3Spy).not.toHaveBeenCalled();
+        // Signed while the hash was checked; the duplicate gives the reservation back.
+        expect(uploadService.releaseSignedUpload).toHaveBeenCalledWith(mockSigned);
         expect(onStatusUpdate).toHaveBeenCalledWith({
           id: mockFile.name,
           type: 'updateFile',
@@ -240,11 +280,16 @@ describe('FileUploadAction', () => {
           {
             fileType: mockFile.type,
             hash: 'mock-hash-value',
-            metadata: { ...mockExistingMetadata, ...mockDimensions },
+            metadata: {
+              ...mockExistingMetadata,
+              ...mockDimensions,
+              thumbhash: 'HBkSHYSIeHiPiHh8eJd4eTN0EEQG',
+            },
             name: mockFile.name,
             size: mockFile.size,
             url: mockExistingMetadata.path, // Uses metadata.path when available
           },
+          undefined,
           undefined,
         );
         expect(uploadResult).toEqual({
@@ -293,6 +338,7 @@ describe('FileUploadAction', () => {
             url: mockCheckResult.url,
           },
           undefined,
+          undefined,
         );
         expect(uploadResult).toEqual({
           ...mockFileResponse,
@@ -339,12 +385,15 @@ describe('FileUploadAction', () => {
           });
         });
 
-        expect(fileService.checkFileHash).toHaveBeenCalledWith('mock-hash-value');
+        expect(fileService.checkFileHash).toHaveBeenCalledWith('mock-hash-value', undefined);
         expect(uploadService.uploadFileToS3).toHaveBeenCalledWith(mockFile, {
           onNotSupported: expect.any(Function),
           onProgress: expect.any(Function),
+          signed: mockSigned,
           skipCheckFileType: undefined,
         });
+        // The upload owns the signed key now, so it is not released.
+        expect(uploadService.releaseSignedUpload).not.toHaveBeenCalled();
         expect(fileService.createFile).toHaveBeenCalledWith(
           {
             fileType: mockFile.type,
@@ -355,12 +404,14 @@ describe('FileUploadAction', () => {
             url: mockMetadata.path,
           },
           undefined,
+          undefined,
         );
         expect(onStatusUpdate).toHaveBeenCalledWith({
           id: mockFile.name,
           type: 'updateFile',
           value: {
             dimensions: mockDimensions,
+            fileType: 'image/jpeg',
             fileUrl: mockFileResponse.url,
             id: mockFileResponse.id,
             status: 'success',
@@ -418,6 +469,7 @@ describe('FileUploadAction', () => {
               mimeType: mockFile.type,
             },
           }),
+          undefined,
           undefined,
         );
       });
@@ -557,10 +609,11 @@ describe('FileUploadAction', () => {
             fileType: 'image/png',
           }),
           undefined,
+          undefined,
         );
       });
 
-      it('should correct image file type from bytes when file.type is wrong', async () => {
+      it('should correct image file type from the Blob when file.type is wrong', async () => {
         const { result } = renderHook(() => useStore());
 
         const pngBytes = new Uint8Array([
@@ -581,10 +634,7 @@ describe('FileUploadAction', () => {
           id: 'file-id-mislabelled',
           url: 'https://example.com/mislabelled.jpg',
         };
-        const { fileTypeFromBuffer } = await import('file-type');
-
-        vi.spyOn(mockFile, 'arrayBuffer').mockResolvedValue(pngBytes.buffer);
-        vi.mocked(fileTypeFromBuffer).mockResolvedValue({ ext: 'png', mime: 'image/png' } as any);
+        vi.mocked(fileTypeFromBlob).mockResolvedValue({ ext: 'png', mime: 'image/png' });
         vi.mocked(getImageDimensions).mockResolvedValue(undefined);
         vi.spyOn(fileService, 'checkFileHash').mockResolvedValue(mockCheckResult);
         const uploadSpy = vi
@@ -610,10 +660,11 @@ describe('FileUploadAction', () => {
             name: 'mislabelled.jpg',
           }),
           undefined,
+          undefined,
         );
       });
 
-      it('should detect file type from buffer when file.type is empty', async () => {
+      it('should detect file type from the Blob when file.type is empty', async () => {
         const { result } = renderHook(() => useStore());
 
         const mockFile = new File(['test content'], 'noType.png', { type: '' });
@@ -632,9 +683,7 @@ describe('FileUploadAction', () => {
         vi.spyOn(uploadService, 'uploadFileToS3').mockResolvedValue(mockUploadResult);
         vi.spyOn(fileService, 'createFile').mockResolvedValue(mockFileResponse);
 
-        // Mock dynamic import of fileTypeFromBuffer
-        const { fileTypeFromBuffer } = await import('file-type');
-        vi.mocked(fileTypeFromBuffer).mockResolvedValue({ ext: 'png', mime: 'image/png' } as any);
+        vi.mocked(fileTypeFromBlob).mockResolvedValue({ ext: 'png', mime: 'image/png' });
 
         await act(async () => {
           await result.current.uploadWithProgress({
@@ -642,11 +691,12 @@ describe('FileUploadAction', () => {
           });
         });
 
-        expect(fileTypeFromBuffer).toHaveBeenCalled();
+        expect(fileTypeFromBlob).toHaveBeenCalledWith(mockFile);
         expect(fileService.createFile).toHaveBeenCalledWith(
           expect.objectContaining({
             fileType: 'image/png',
           }),
+          undefined,
           undefined,
         );
       });
@@ -670,9 +720,7 @@ describe('FileUploadAction', () => {
         vi.spyOn(uploadService, 'uploadFileToS3').mockResolvedValue(mockUploadResult);
         vi.spyOn(fileService, 'createFile').mockResolvedValue(mockFileResponse);
 
-        // Mock dynamic import to return undefined
-        const { fileTypeFromBuffer } = await import('file-type');
-        vi.mocked(fileTypeFromBuffer).mockResolvedValue(undefined);
+        vi.mocked(fileTypeFromBlob).mockResolvedValue(undefined);
 
         await act(async () => {
           await result.current.uploadWithProgress({
@@ -684,6 +732,7 @@ describe('FileUploadAction', () => {
           expect.objectContaining({
             fileType: 'text/plain',
           }),
+          undefined,
           undefined,
         );
       });
@@ -711,8 +760,7 @@ describe('FileUploadAction', () => {
           url: 'https://example.com/voice.m4a',
         });
 
-        const { fileTypeFromBuffer } = await import('file-type');
-        vi.mocked(fileTypeFromBuffer).mockResolvedValue({ ext: 'mp4', mime: 'video/mp4' } as any);
+        vi.mocked(fileTypeFromBlob).mockResolvedValue({ ext: 'mp4', mime: 'video/mp4' });
 
         await act(async () => {
           await result.current.uploadWithProgress({ file: mockFile });
@@ -721,6 +769,7 @@ describe('FileUploadAction', () => {
         expect(getAudioDuration).toHaveBeenCalledWith(mockFile);
         expect(fileService.createFile).toHaveBeenCalledWith(
           expect.objectContaining({ fileType: 'audio/mp4' }),
+          undefined,
           undefined,
         );
       });
@@ -753,6 +802,7 @@ describe('FileUploadAction', () => {
 
         expect(fileService.createFile).toHaveBeenCalledWith(
           expect.objectContaining({ fileType: 'audio/x-m4a' }),
+          undefined,
           undefined,
         );
       });
@@ -792,6 +842,7 @@ describe('FileUploadAction', () => {
             metadata: { ...mockMetadata, durationMs: 2501 },
           }),
           undefined,
+          undefined,
         );
       });
 
@@ -824,6 +875,7 @@ describe('FileUploadAction', () => {
         expect(getAudioDuration).not.toHaveBeenCalled();
         expect(fileService.createFile).toHaveBeenCalledWith(
           expect.objectContaining({ metadata: mockMetadata }),
+          undefined,
           undefined,
         );
       });
@@ -862,6 +914,47 @@ describe('FileUploadAction', () => {
             name: mockFile.name,
           }),
           knowledgeBaseId,
+          undefined,
+        );
+      });
+    });
+
+    describe('workspace scope', () => {
+      it('runs every step in the pinned scope instead of the active one', async () => {
+        const { result } = renderHook(() => useStore());
+
+        const mockFile = new File(['test content'], 'channel.txt', { type: 'text/plain' });
+        const mockMetadata = {
+          date: '12345',
+          dirname: '/files',
+          filename: 'channel.txt',
+          path: '/files/channel.txt',
+        };
+
+        vi.mocked(getImageDimensions).mockResolvedValue(undefined);
+        vi.spyOn(fileService, 'checkFileHash').mockResolvedValue({ isExist: false });
+        vi.spyOn(uploadService, 'uploadFileToS3').mockResolvedValue({
+          data: mockMetadata,
+          success: true,
+        });
+        vi.spyOn(fileService, 'createFile').mockResolvedValue({
+          id: 'file-id',
+          url: 'https://example.com/channel.txt',
+        });
+
+        await act(async () => {
+          await result.current.uploadWithProgress({ file: mockFile, workspaceId: 'ws-channel' });
+        });
+
+        expect(fileService.checkFileHash).toHaveBeenCalledWith('mock-hash-value', 'ws-channel');
+        expect(uploadService.uploadFileToS3).toHaveBeenCalledWith(
+          mockFile,
+          expect.objectContaining({ workspaceId: 'ws-channel' }),
+        );
+        expect(fileService.createFile).toHaveBeenCalledWith(
+          expect.anything(),
+          undefined,
+          'ws-channel',
         );
       });
     });
@@ -940,6 +1033,7 @@ describe('FileUploadAction', () => {
           type: 'updateFile',
           value: {
             dimensions: mockDimensions,
+            fileType: 'image/jpeg',
             fileUrl: mockFileResponse.url,
             id: mockFileResponse.id,
             status: 'success',
@@ -1028,13 +1122,7 @@ describe('FileUploadAction', () => {
         vi.mocked(getImageDimensions).mockResolvedValue(undefined);
         vi.spyOn(fileService, 'checkFileHash').mockRejectedValue(new Error('Hash check failed'));
 
-        await expect(
-          act(async () => {
-            await uploadWithProgress({
-              file: mockFile,
-            });
-          }),
-        ).rejects.toThrow('Hash check failed');
+        await expect(uploadWithProgress({ file: mockFile })).rejects.toThrow('Hash check failed');
       });
 
       it('should handle uploadFileToS3 errors', async () => {
@@ -1047,13 +1135,7 @@ describe('FileUploadAction', () => {
         vi.spyOn(fileService, 'checkFileHash').mockResolvedValue(mockCheckResult);
         vi.spyOn(uploadService, 'uploadFileToS3').mockRejectedValue(new Error('Upload failed'));
 
-        await expect(
-          act(async () => {
-            await uploadWithProgress({
-              file: mockFile,
-            });
-          }),
-        ).rejects.toThrow('Upload failed');
+        await expect(uploadWithProgress({ file: mockFile })).rejects.toThrow('Upload failed');
       });
 
       it('should handle createFile errors', async () => {
@@ -1074,13 +1156,7 @@ describe('FileUploadAction', () => {
         vi.spyOn(uploadService, 'uploadFileToS3').mockResolvedValue(mockUploadResult);
         vi.spyOn(fileService, 'createFile').mockRejectedValue(new Error('DB creation failed'));
 
-        await expect(
-          act(async () => {
-            await uploadWithProgress({
-              file: mockFile,
-            });
-          }),
-        ).rejects.toThrow('DB creation failed');
+        await expect(uploadWithProgress({ file: mockFile })).rejects.toThrow('DB creation failed');
       });
     });
   });

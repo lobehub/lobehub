@@ -1,12 +1,15 @@
+import { ordinaryWorkAccessScope, type WorkAccessScope } from '@lobechat/types';
 import type { SQL } from 'drizzle-orm';
 import { and, eq, ne, or, sql } from 'drizzle-orm';
 
 import { agentDocuments } from '../../schemas/agentDocuments';
+import { artboards } from '../../schemas/artboard';
 import { documents } from '../../schemas/file';
 import { tasks } from '../../schemas/task';
 import { works } from '../../schemas/work';
 import type { LobeChatDatabase } from '../../type';
 import { buildWorkspaceWhere } from '../../utils/workspace';
+import { workMatchesAccessScope } from '../../utils/workVisibility';
 
 /**
  * Ambient dependencies every Work query/mutation needs. Passed as the first
@@ -15,10 +18,18 @@ import { buildWorkspaceWhere } from '../../utils/workspace';
  * acyclic).
  */
 export interface WorkContext {
+  /**
+   * Agent Share access boundary. Omitted = ordinary (creator-facing) scope,
+   * which never sees share-stamped rows; see {@link workMatchesAccessScope}.
+   */
+  accessScope?: WorkAccessScope;
   db: LobeChatDatabase;
   userId: string;
   workspaceId?: string;
 }
+
+export const resolveWorkAccessScope = (ctx: Pick<WorkContext, 'accessScope'>): WorkAccessScope =>
+  ctx.accessScope ?? ordinaryWorkAccessScope;
 
 /**
  * Row-level guard for task Works: visible iff the viewer registered the Work
@@ -66,11 +77,29 @@ const documentVisibilityGuard = (ctx: WorkContext): SQL =>
     sql`exists (select 1 from ${documents} where ${documents.id} = ${works.resourceId} and (${documents.visibility} = 'public' or ${documents.userId} = ${ctx.userId}))`,
   ) as SQL;
 
+/**
+ * Row-level guard for artboard Works. Artboard Works register as public so a
+ * workspace's members find the board; this live check keeps that to boards
+ * they can open: one with no task, or whose task is public or theirs (the
+ * same rule as `artboardAccessWhere`). The registrant always keeps their card.
+ */
+const artboardVisibilityGuard = (ctx: WorkContext): SQL =>
+  or(
+    ne(works.resourceType, 'artboard'),
+    eq(works.userId, ctx.userId),
+    sql`exists (select 1 from ${artboards} where ${artboards.id} = ${works.resourceId} and (${artboards.taskId} is null or exists (select 1 from ${tasks} where ${tasks.id} = ${artboards.taskId} and (${tasks.visibility} is null or ${tasks.visibility} = 'public' or ${tasks.createdByUserId} = ${ctx.userId}))))`,
+  ) as SQL;
+
 export const workOwnership = (ctx: WorkContext) =>
   and(
     buildWorkspaceWhere({ userId: ctx.userId, workspaceId: ctx.workspaceId }, works),
+    // Share provenance fences visitor-registered Works off from the creator's
+    // ordinary surfaces (and one visitor topic from another) on EVERY read and
+    // write path, since every per-type module funnels through this predicate.
+    workMatchesAccessScope(works.metadata, resolveWorkAccessScope(ctx)),
     taskVisibilityGuard(ctx),
     documentVisibilityGuard(ctx),
+    artboardVisibilityGuard(ctx),
   ) as SQL;
 
 /**
@@ -81,7 +110,12 @@ export const workOwnership = (ctx: WorkContext) =>
 export const taskOwnership = (ctx: WorkContext) =>
   buildWorkspaceWhere(
     { userId: ctx.userId, workspaceId: ctx.workspaceId },
-    { userId: tasks.createdByUserId, visibility: tasks.visibility, workspaceId: tasks.workspaceId },
+    {
+      isDeleted: tasks.isDeleted,
+      userId: tasks.createdByUserId,
+      visibility: tasks.visibility,
+      workspaceId: tasks.workspaceId,
+    },
   );
 
 export const documentOwnership = (ctx: WorkContext) =>

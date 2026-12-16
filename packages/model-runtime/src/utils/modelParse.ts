@@ -47,10 +47,14 @@ export const MODEL_LIST_CONFIGS = {
   },
   google: {
     excludeKeywords: ['tts'],
-    functionCallKeywords: ['gemini', '!-image-', 'gemma-4'],
-    imageOutputKeywords: ['-image-'],
-    reasoningKeywords: ['thinking', '-2.5-', '!-image-', '-3-', 'gemma-4'],
-    searchKeywords: ['-search', '!-image-', 'gemma-4'],
+    // Nano Banana ids (`gemini-nano-banana-2.1`, `nano-banana-pro-preview`) lack `-image-` but are
+    // native image-output models with thinking and no function calling. Search is limited to the
+    // versioned `gemini-nano-banana-*` ids, the only aliases the runtime sends Google Search for
+    // (`supportsGoogleSearchOnImageResponseModel`).
+    functionCallKeywords: ['gemini', '!-image-', '!nano-banana', 'gemma-4'],
+    imageOutputKeywords: ['-image-', 'nano-banana'],
+    reasoningKeywords: ['thinking', '-2.5-', '!-image-', '-3-', 'gemma-4', 'nano-banana'],
+    searchKeywords: ['-search', '!-image-', 'gemma-4', 'gemini-nano-banana'],
     videoKeywords: ['-2.5-', '!-image-', '-3-'],
     visionKeywords: ['gemini', 'learnlm', 'gemma-4'],
   },
@@ -193,12 +197,10 @@ export const MODEL_OWNER_DETECTION_CONFIG = {
   zhipu: ['glm'],
 } as const;
 
-export const isDeepSeekV4FamilyModel = (model: string | undefined): boolean =>
-  typeof model === 'string' && model.toLowerCase().includes('deepseek-v4');
-
-export const isDeepSeekThinkingEligibleModel = (model: string | undefined): boolean =>
-  typeof model === 'string' &&
-  (model.toLowerCase().includes('deepseek-reasoner') || isDeepSeekV4FamilyModel(model));
+export {
+  isDeepSeekThinkingEligibleModel,
+  isDeepSeekV4FamilyModel,
+} from '../providers/deepseek/modelId';
 
 // Image model keyword configuration
 export const IMAGE_MODEL_KEYWORDS = [
@@ -449,6 +451,17 @@ const mergeSettings = (
     merged.extendParams = extendParams;
   } else {
     delete merged.extendParams;
+  }
+
+  // The effort control used to be an extend param, so it follows the same rule:
+  // inherit the known model's control only where its extend params are inherited.
+  const reasoningEffort =
+    modelSettings?.reasoningEffort ??
+    ((options?.includeKnownExtendParams ?? true) ? knownSettings?.reasoningEffort : undefined);
+  if (reasoningEffort) {
+    merged.reasoningEffort = reasoningEffort;
+  } else {
+    delete merged.reasoningEffort;
   }
 
   const includeSearchSettings = options?.includeSearchSettings ?? true;
@@ -757,10 +770,12 @@ export const processMultiProviderModelList = async (
 
       const includeKnownExtendParams =
         providerid === 'aihubmix' ||
+        providerid === 'lobebase' ||
         providerid === 'newapi' ||
         detectedProvider === 'openai' ||
         detectedProvider === 'google';
-      const includeSearchSettings = providerid === 'aihubmix' || providerid === 'newapi';
+      const includeSearchSettings =
+        providerid === 'aihubmix' || providerid === 'lobebase' || providerid === 'newapi';
 
       // If providerid is provided and has local configuration, try to get the model's enabled status from it
       const providerLocalModelConfig = getModelLocalEnableConfig(

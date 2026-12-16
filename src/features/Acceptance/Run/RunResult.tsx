@@ -1,81 +1,69 @@
 import { Flexbox, Icon } from '@lobehub/ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
-import { Check, Info, RefreshCw, Shield, ShieldCheck, X } from 'lucide-react';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { Info, Shield, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useVerifyResults, useVerifyState } from '../hooks';
 import { countResults, type DockPhase, phaseFromStatus } from '../utils';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  badge: css`
-    display: inline-flex;
-    flex: none;
-    gap: 5px;
-    align-items: center;
-
-    padding-block: 4px;
-    padding-inline: 10px;
-    border-radius: 999px;
-
-    font-size: 12px;
-    font-weight: 600;
-  `,
-  body: css`
-    padding-block: 12px;
-    padding-inline: 16px;
-
-    font-size: 13px;
-    line-height: 1.7;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  card: css`
-    overflow: hidden;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 16px;
-    background: ${cssVar.colorBgContainer};
-  `,
-  cardFailed: css`
-    border-color: ${cssVar.colorErrorBorder};
-  `,
-  foot: css`
-    display: flex;
-    gap: 8px;
-    align-items: center;
-
-    padding-block: 10px;
-    padding-inline: 16px;
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  head: css`
-    display: flex;
-    gap: 14px;
-    align-items: flex-start;
-    justify-content: space-between;
-
-    padding-block: 14px;
-    padding-inline: 16px;
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  sub: css`
-    margin-block-start: 4px;
-    font-size: 12px;
-    line-height: 1.5;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  title: css`
-    font-size: 15px;
-    font-weight: 700;
-    color: ${cssVar.colorText};
-  `,
-}));
+const styles = stylex.create({
+  body: {
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    fontSize: '13px',
+    lineHeight: 1.7,
+    color: cssVar.colorTextSecondary,
+  },
+  card: {
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: '16px',
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  cardFailed: { borderColor: cssVar.colorErrorBorder },
+  foot: {
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'center',
+    paddingBlock: '10px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+  head: {
+    display: 'flex',
+    gap: '14px',
+    alignItems: 'flex-start',
+    paddingBlock: '14px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+  },
+  status: { fontSize: '13px', fontWeight: 600 },
+  sub: {
+    marginBlockStart: '4px',
+    fontSize: '12px',
+    lineHeight: 1.5,
+    color: cssVar.colorTextTertiary,
+  },
+  title: { fontSize: '15px', fontWeight: 700, color: cssVar.colorText },
+});
 
 interface BadgeMeta {
   color: 'default' | 'success' | 'error' | 'warning';
-  icon: typeof Check;
+  /** Shield family only: the glyph is the block's identity AND its verdict. */
+  icon: typeof Shield;
   key: 'pending' | 'failed' | 'errored' | 'repairing' | 'passed';
 }
 
@@ -87,11 +75,11 @@ const phaseToResult: Record<DockPhase, { badge: BadgeMeta; subKey: string } | nu
   errored: {
     // Warning, not error: the verifier couldn't run, so the delivery was never
     // judged — never render it as a failed check.
-    badge: { color: 'warning', icon: Info, key: 'errored' },
+    badge: { color: 'warning', icon: ShieldAlert, key: 'errored' },
     subKey: 'result.errored.sub',
   },
   failed: {
-    badge: { color: 'error', icon: X, key: 'failed' },
+    badge: { color: 'error', icon: ShieldX, key: 'failed' },
     subKey: 'result.failed.sub',
   },
   idle: {
@@ -99,11 +87,11 @@ const phaseToResult: Record<DockPhase, { badge: BadgeMeta; subKey: string } | nu
     subKey: 'result.pending.sub',
   },
   passed: {
-    badge: { color: 'success', icon: Check, key: 'passed' },
+    badge: { color: 'success', icon: ShieldCheck, key: 'passed' },
     subKey: 'result.passed.sub',
   },
   repairing: {
-    badge: { color: 'warning', icon: RefreshCw, key: 'repairing' },
+    badge: { color: 'warning', icon: ShieldAlert, key: 'repairing' },
     subKey: 'result.repairing.sub',
   },
   verifying: {
@@ -149,27 +137,30 @@ const RunResult = memo<RunResultProps>(({ operationId, round = 1, embedded }) =>
     warning: cssVar.colorWarningTextActive,
   } as const;
 
+  // The verdict lives IN the title: the shield changes form and colour with the
+  // phase and the status text sits right after the round number, so the reader
+  // never has to travel to the far edge of the card — a pill there read as a
+  // separate control and left the title looking neutral on a failed round.
   const header = (
-    <div className={styles.head}>
+    <div {...stylex.props(styles.head)}>
       <Flexbox>
-        <Flexbox horizontal align="center" gap={7}>
-          <Icon icon={ShieldCheck} size={16} />
-          <span className={styles.title}>{t('result.title', { round })}</span>
+        <Flexbox horizontal align="center" gap={7} style={{ fontSize: 15 }}>
+          <Icon
+            color={meta.badge.color === 'default' ? undefined : badgeColorMap[meta.badge.color]}
+            icon={meta.badge.icon}
+          />
+          <span {...stylex.props(styles.title)}>{t('result.title', { round })}</span>
+          <span
+            className={stylex.props(styles.status).className}
+            style={{ color: badgeTextMap[meta.badge.color] }}
+          >
+            {t(`badge.${meta.badge.key}` as any)}
+          </span>
         </Flexbox>
-        <div className={styles.sub}>
+        <div {...stylex.props(styles.sub)}>
           {t(meta.subKey as any, { passed: counts.passed, total: counts.total } as any)}
         </div>
       </Flexbox>
-      <span
-        className={styles.badge}
-        style={{
-          background: `color-mix(in srgb, ${badgeColorMap[meta.badge.color]} 12%, transparent)`,
-          color: badgeTextMap[meta.badge.color],
-        }}
-      >
-        <Icon icon={meta.badge.icon} size={14} />
-        {t(`badge.${meta.badge.key}` as any)}
-      </span>
     </div>
   );
 
@@ -177,9 +168,9 @@ const RunResult = memo<RunResultProps>(({ operationId, round = 1, embedded }) =>
   if (embedded) return header;
 
   return (
-    <div className={cx(styles.card, phase === 'failed' && styles.cardFailed)}>
+    <div {...stylex.props(styles.card, phase === 'failed' && styles.cardFailed)}>
       {header}
-      <div className={styles.body}>
+      <div {...stylex.props(styles.body)}>
         <Flexbox gap={4}>
           {(state.verifyPlan ?? []).map((item) => {
             const result = (results ?? []).find((r) => r.checkItemId === item.id);
@@ -200,8 +191,8 @@ const RunResult = memo<RunResultProps>(({ operationId, round = 1, embedded }) =>
           })}
         </Flexbox>
       </div>
-      <div className={styles.foot}>
-        <Icon icon={Info} size={14} />
+      <div {...stylex.props(styles.foot)}>
+        <Icon icon={Info} />
         <span>{t('result.foot')}</span>
       </div>
     </div>

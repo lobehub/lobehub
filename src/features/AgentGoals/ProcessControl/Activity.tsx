@@ -1,14 +1,13 @@
 'use client';
 
-import { Empty, Flexbox, Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { createStaticStyles, cssVar, cx, Empty, Flexbox, Icon, Text } from '@lobehub/ui';
 import { BotMessageSquare, ChevronRight } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActivityTime } from '@/hooks/useActivityTime';
 
+import { coordinatorNodeTitleKey } from './coordinatorCopy';
 import type { GoalGraphView, GoalNodeView } from './goalGraphViewModel';
 import { KindDot } from './shared';
 import { useElapsed } from './useElapsed';
@@ -49,6 +48,9 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   row: css`
     cursor: pointer;
+
+    /* The hover wash keeps its inset; the row's content lines up with the section title. */
+    margin-inline: -9px;
     padding-block: 6px;
     padding-inline: 9px;
     border-radius: ${cssVar.borderRadiusSM};
@@ -125,6 +127,7 @@ const ActivityRow = memo<{ onSelect: (nodeId: string) => void; view: GoalNodeVie
     const [open, setOpen] = useState(false);
     const { text, title } = useActivityTime(lastTouch(view));
     const hasDetail = view.attempts.length > 0 || view.findings.length > 0;
+    const coordinatorTitleKey = coordinatorNodeTitleKey(view);
 
     return (
       <Flexbox gap={0}>
@@ -138,12 +141,11 @@ const ActivityRow = memo<{ onSelect: (nodeId: string) => void; view: GoalNodeVie
           <Icon
             className={cx(styles.arrow, open && styles.arrowOpen)}
             icon={ChevronRight}
-            size={14}
             style={{ opacity: hasDetail ? 1 : 0 }}
           />
           <KindDot kind={view.node.kind} />
           <Text ellipsis style={{ flexShrink: 1, minWidth: 0 }} weight={500}>
-            {view.node.title}
+            {coordinatorTitleKey ? t(coordinatorTitleKey as any) : view.node.title}
           </Text>
           <Text ellipsis fontSize={14} style={{ flexShrink: 1, minWidth: 0 }} type={'secondary'}>
             {summarize(view)}

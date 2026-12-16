@@ -7,15 +7,25 @@ import type { AgentHook } from '@/server/services/agentRuntime/hooks/types';
 // serverDatabase middleware calls getServerDB(); stub it (our model mocks
 // ignore the db handle anyway).
 vi.mock('@/database/core/db-adaptor', () => ({
-  getServerDB: vi.fn(() => ({})),
+  getServerDB: vi.fn(function () {
+    return {};
+  }),
 }));
 
 // RBAC middleware → pass-through.
 vi.mock('@/business/server/trpc-middlewares/rbacPermission', () => ({
-  withScopedPermission: vi.fn(() => (opts: any) => opts.next({ ctx: opts.ctx })),
+  withScopedPermission: vi.fn(function () {
+    return (opts: any) => opts.next({ ctx: opts.ctx });
+  }),
 }));
 
 const mockTopicFindById = vi.fn();
+// The entry lookup goes through the visitor-excluding twin; by default it
+// mirrors `findById` so the existing scenarios keep their single source of
+// topic state.
+const mockTopicFindOwnTopicById = vi.fn(function (...args: unknown[]) {
+  return mockTopicFindById(...args);
+});
 const mockTopicSettleRunningOperation = vi.fn();
 const mockTopicUpdateMetadata = vi.fn();
 const mockTopicRemoveRunningOperationChild = vi.fn();
@@ -24,10 +34,13 @@ const mockMessageUpdate = vi.fn();
 const mockMessageCreate = vi.fn();
 const mockExecAgent = vi.fn();
 const mockOpFindById = vi.fn();
+const mockOpTouchRunning = vi.fn();
 const mockInstantiateVerifyPlan = vi.fn();
 
 vi.mock('@/database/models/agentOperation', () => ({
-  AgentOperationModel: vi.fn(() => ({ findById: mockOpFindById })),
+  AgentOperationModel: vi.fn(function () {
+    return { findById: mockOpFindById, touchRunning: mockOpTouchRunning };
+  }),
 }));
 // Partial mock: keep the real runVerifyOnCompletion (CompletionLifecycle's gate
 // imports it from this barrel) and only stub the start-side plan instantiation.
@@ -37,32 +50,41 @@ vi.mock('@/server/services/verify', async (orig) => ({
 }));
 
 vi.mock('@/database/models/topic', () => ({
-  TopicModel: vi.fn(() => ({
-    findById: mockTopicFindById,
-    removeRunningOperationChild: mockTopicRemoveRunningOperationChild,
-    settleRunningOperation: mockTopicSettleRunningOperation,
-    updateMetadata: mockTopicUpdateMetadata,
-  })),
+  TopicModel: vi.fn(function () {
+    return {
+      findById: mockTopicFindById,
+      findOwnTopicById: mockTopicFindOwnTopicById,
+      removeRunningOperationChild: mockTopicRemoveRunningOperationChild,
+      settleRunningOperation: mockTopicSettleRunningOperation,
+      updateMetadata: mockTopicUpdateMetadata,
+    };
+  }),
 }));
 vi.mock('@/database/models/message', () => ({
-  MessageModel: vi.fn(() => ({
-    create: mockMessageCreate,
-    findById: mockMessageFindById,
-    update: mockMessageUpdate,
-  })),
+  MessageModel: vi.fn(function () {
+    return {
+      create: mockMessageCreate,
+      findById: mockMessageFindById,
+      update: mockMessageUpdate,
+    };
+  }),
 }));
 vi.mock('@/server/services/aiAgent', () => ({
-  AiAgentService: vi.fn(() => ({ execAgent: mockExecAgent })),
+  AiAgentService: vi.fn(function () {
+    return { execAgent: mockExecAgent };
+  }),
 }));
 
 const mockPublishAgentRuntimeEnd = vi.fn();
 const mockPublishStreamEvent = vi.fn();
 vi.mock('@/server/modules/AgentRuntime/factory', async (orig) => ({
   ...(await (orig as () => Promise<Record<string, unknown>>)()),
-  createStreamEventManager: vi.fn(() => ({
-    publishAgentRuntimeEnd: mockPublishAgentRuntimeEnd,
-    publishStreamEvent: mockPublishStreamEvent,
-  })),
+  createStreamEventManager: vi.fn(function () {
+    return {
+      publishAgentRuntimeEnd: mockPublishAgentRuntimeEnd,
+      publishStreamEvent: mockPublishStreamEvent,
+    };
+  }),
 }));
 
 // Imported after the mocks above are registered.
@@ -119,11 +141,32 @@ describe('agentNotifyRouter.notify — remote hetero terminal signal', () => {
     // Default: a non-task op so the plan-instantiation guard no-ops unless a
     // test opts into a task-bound op.
     mockOpFindById.mockResolvedValue({ parentOperationId: null, taskId: null });
+    mockOpTouchRunning.mockResolvedValue(true);
     mockInstantiateVerifyPlan.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
     hookDispatcher.unregister(OP);
+  });
+
+  // Visitor topics carry the creator's userId, so an ownership-only lookup
+  // would let a creator-side caller append to or overwrite a visitor
+  // transcript through this callback.
+  it('rejects an agent-share visitor topic with NOT_FOUND before any write', async () => {
+    mockTopicFindOwnTopicById.mockResolvedValueOnce(undefined);
+
+    await expect(
+      createCaller().notify({
+        content: 'hi',
+        messageId: 'msg-1',
+        role: 'assistant',
+        topicId: TOPIC,
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    expect(mockMessageUpdate).not.toHaveBeenCalled();
+    expect(mockMessageCreate).not.toHaveBeenCalled();
+    expect(mockExecAgent).not.toHaveBeenCalled();
   });
 
   it('empty done signal finalizes success AND carries the final reply into the hooks', async () => {
@@ -519,5 +562,140 @@ describe('agentNotifyRouter.notify — remote hetero terminal signal', () => {
       childOperationId,
       expect.objectContaining({ type: 'notify_update' }),
     );
+  });
+
+  it('refreshes the run lease on a nonterminal remote progress callback', async () => {
+    await createCaller().notify({
+      content: 'progress',
+      operationId: OP,
+      role: 'assistant',
+      topicId: TOPIC,
+    });
+
+    // The stale-operation sweep retires a stateless run whose lease went silent
+    // for the hetero window; a remote provider never calls `heteroIngest`, so
+    // this path is the only thing keeping an active remote run's lease fresh.
+    expect(mockOpTouchRunning).toHaveBeenCalledWith(OP);
+    expect(mockOpTouchRunning).toHaveBeenCalledTimes(1);
+    expect(mockMessageUpdate).toHaveBeenCalledWith(FINAL_MSG_ID, { content: 'progress' });
+  });
+
+  it('does not touch the lease on a terminal signal', async () => {
+    await createCaller().notify({ content: '', done: true, role: 'assistant', topicId: TOPIC });
+
+    expect(mockOpTouchRunning).not.toHaveBeenCalled();
+  });
+});
+
+describe('agentNotifyRouter.notify — an external agent run token', () => {
+  // `oidcAuth` resolves an `agent:notify` operation token to this scope.
+  const scopedCaller = () =>
+    agentNotifyRouter.createCaller({
+      heteroOperationScope: OP,
+      serverDB: {},
+      userId: 'user-1',
+    } as any);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockTopicFindById.mockResolvedValue({
+      agentId: 'agent-1',
+      metadata: { runningOperation: { assistantMessageId: FINAL_MSG_ID, operationId: OP } },
+    });
+    mockOpFindById.mockResolvedValue({ agentId: 'agent-1', topicId: TOPIC });
+    mockMessageFindById.mockResolvedValue({ content: '', topicId: TOPIC });
+    mockMessageCreate.mockResolvedValue({ id: 'msg-new' });
+  });
+
+  it("posts the run's own reply, as its operation", async () => {
+    await scopedCaller().notify({ content: 'hello', role: 'assistant', topicId: TOPIC });
+
+    expect(mockOpFindById).toHaveBeenCalledWith(OP);
+    expect(mockExecAgent).not.toHaveBeenCalled();
+  });
+
+  it("edits only its own run's reply, never someone else's message in the topic", async () => {
+    mockOpFindById.mockResolvedValue({
+      agentId: 'agent-1',
+      createdAt: new Date('2026-12-03T10:00:00Z'),
+      topicId: TOPIC,
+    });
+
+    // Its own placeholder.
+    await scopedCaller().notify({
+      content: 'v1',
+      messageId: FINAL_MSG_ID,
+      role: 'assistant',
+      topicId: TOPIC,
+    });
+    // A reply its agent wrote during this run.
+    mockMessageFindById.mockResolvedValueOnce({
+      agentId: 'agent-1',
+      createdAt: new Date('2026-12-03T10:01:00Z'),
+      role: 'assistant',
+      topicId: TOPIC,
+    });
+    await scopedCaller().notify({
+      content: 'v2',
+      messageId: 'msg-own',
+      role: 'assistant',
+      topicId: TOPIC,
+    });
+    expect(mockMessageUpdate).toHaveBeenCalledTimes(2);
+
+    for (const message of [
+      { agentId: null, createdAt: new Date('2026-12-03T10:02:00Z'), role: 'user' },
+      { agentId: 'agent-2', createdAt: new Date('2026-12-03T10:02:00Z'), role: 'assistant' },
+      { agentId: 'agent-1', createdAt: new Date('2026-12-03T09:00:00Z'), role: 'assistant' },
+    ]) {
+      mockMessageFindById.mockResolvedValueOnce({ ...message, topicId: TOPIC });
+      await expect(
+        scopedCaller().notify({
+          content: 'overwrite',
+          messageId: 'msg-other',
+          role: 'assistant',
+          topicId: TOPIC,
+        }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+    expect(mockMessageUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a user turn or a continued turn', async () => {
+    await expect(
+      scopedCaller().notify({ content: 'go', role: 'user', topicId: TOPIC }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(
+      scopedCaller().notify({ content: 'go', continue: true, role: 'assistant', topicId: TOPIC }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mockExecAgent).not.toHaveBeenCalled();
+  });
+
+  it('refuses another operation, another topic, or another agent', async () => {
+    await expect(
+      scopedCaller().notify({
+        content: 'x',
+        operationId: 'op-other',
+        role: 'assistant',
+        topicId: TOPIC,
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    mockOpFindById.mockResolvedValueOnce({ agentId: 'agent-1', topicId: 'topic-other' });
+    await expect(
+      scopedCaller().notify({ content: 'x', role: 'assistant', topicId: TOPIC }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    await expect(
+      scopedCaller().notify({
+        agentId: 'agent-2',
+        content: 'x',
+        role: 'assistant',
+        topicId: TOPIC,
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    expect(mockMessageCreate).not.toHaveBeenCalled();
+    expect(mockMessageUpdate).not.toHaveBeenCalled();
   });
 });

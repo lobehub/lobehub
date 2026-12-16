@@ -1,13 +1,14 @@
 'use client';
 
 import { DEFAULT_INBOX_AVATAR } from '@lobechat/const';
+import { getSelectedBlocksLiteXML } from '@lobechat/editor-runtime';
 import { nanoid } from '@lobechat/utils';
 import { type IEditor } from '@lobehub/editor';
 import { HIDE_TOOLBAR_COMMAND } from '@lobehub/editor';
 import { type ChatInputActionsProps } from '@lobehub/editor/react';
-import { Block } from '@lobehub/ui';
-import { Avatar } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Avatar, Block } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -18,16 +19,12 @@ import { useFileStore } from '@/store/file';
 import { usePageAgentPanelControl } from '../RightPanel/OverrideContext';
 import { usePageEditorStore } from '../store';
 
-const styles = createStaticStyles(({ css }) => ({
-  askCopilot: css`
-    border-radius: 6px;
-    color: ${cssVar.colorTextDescription};
-
-    &:hover {
-      color: ${cssVar.colorTextSecondary};
-    }
-  `,
-}));
+const styles = stylex.create({
+  askCopilot: {
+    borderRadius: '6px',
+    color: { 'default': cssVar.colorTextDescription, ':hover': cssVar.colorTextSecondary },
+  },
+});
 
 export const useAskCopilotItem = (
   editor: IEditor | undefined,
@@ -53,15 +50,18 @@ export const useAskCopilotItem = (
             clickable
             horizontal
             align="center"
-            className={styles.askCopilot}
+            className={stylex.props(styles.askCopilot).className}
             gap={8}
             paddingBlock={6}
             paddingInline={12}
             variant="borderless"
             onClick={() => {
-              const xml = (editor.getSelectionDocument?.('litexml') as string) || '';
+              const xml =
+                getSelectedBlocksLiteXML(editor) ||
+                (editor.getSelectionDocument?.('litexml') as string) ||
+                '';
               const plainText = (editor.getSelectionDocument?.('text') as string) || '';
-              const content = xml.trim() || plainText.trim();
+              const content = plainText || xml;
 
               if (!content) return;
 
@@ -83,6 +83,7 @@ export const useAskCopilotItem = (
                   preview,
                   title: 'Selection',
                   type: 'text',
+                  xml,
                 },
               });
 

@@ -1,17 +1,17 @@
 'use client';
 
-import { Block, Center, Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Block, Center, cssVar, Icon, Text } from '@lobehub/ui';
 import { ImageOffIcon } from 'lucide-react';
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import defaultErrorLocale from '@/locales/default/error';
 import { AsyncTaskErrorType } from '@/types/asyncTask';
 import { getRuntimeErrorMessage } from '@/utils/locale/runtimeErrorMessage';
 
 import { ActionButtons } from './ActionButtons';
+import { toImageSceneModerationKey } from './imageSceneModerationKey';
 import { styles } from './styles';
 import { type ErrorStateProps } from './types';
 import { getThumbnailMaxWidth } from './utils';
@@ -19,6 +19,7 @@ import { getThumbnailMaxWidth } from './utils';
 const providerContentModerationErrorKeys = [
   'response.ProviderContentModeration',
   'response.ProviderContentModerationWarning',
+  'response.ProviderImageContentModerationCooldown',
   'response.ProviderImageContentModerationWarning',
 ] as const;
 
@@ -27,16 +28,64 @@ const providerContentModerationKeyByDefaultMessage = new Map<
   (typeof providerContentModerationErrorKeys)[number]
 >(providerContentModerationErrorKeys.map((key) => [defaultErrorLocale[key], key]));
 
+/** Older tasks persist this wording instead of a locale key. */
+providerContentModerationKeyByDefaultMessage.set(
+  'Content policy check failed. Please revise your prompt.',
+  'response.ProviderContentModeration',
+);
+
 // Error state component
 export const ErrorState = memo<ErrorStateProps>(
   ({ generation, generationBatch, aspectRatio, onDelete, onCopyError }) => {
     const { t } = useTranslation('image');
-    const { t: tError } = useTranslation(['error', 'modelRuntime']);
+    const { t: tError, i18n } = useTranslation(['error', 'modelRuntime']);
+    const taskError = generation.task.error;
+    const errorBody = typeof taskError?.body === 'object' ? taskError.body : undefined;
+    const retryAt = errorBody?.retryAt;
+    const pausedModelGroup = errorBody?.pausedModelGroup;
+    const retryTime = retryAt ? Date.parse(retryAt) : NaN;
+    const [retryClock, setRetryClock] = useState(0);
+    const cooldownExpired = retryTime <= Date.now();
+
+    useEffect(() => {
+      const remaining = retryTime - Date.now();
+      if (!Number.isFinite(remaining) || remaining <= 0) return;
+
+      /** Recheck after background-tab suspension and avoid overflowing long timers. */
+      const timer = setTimeout(
+        () => setRetryClock((clock) => clock + 1),
+        Math.min(remaining, 60_000),
+      );
+      return () => clearTimeout(timer);
+    }, [retryTime, retryClock]);
 
     const errorMessage = useMemo(() => {
       if (!generation.task.error) return '';
 
       const error = generation.task.error;
+      if (
+        error.name === AsyncTaskErrorType.ProviderContentModeration &&
+        Number.isFinite(retryTime)
+      ) {
+        if (cooldownExpired) {
+          return tError('response.ProviderImageContentModerationCooldownExpired');
+        }
+
+        const time = new Intl.DateTimeFormat(i18n.resolvedLanguage || i18n.language, {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          timeZoneName: 'short',
+        }).format(retryTime);
+        // A pause scoped to one model family names it, so the user knows other models still work.
+        return pausedModelGroup
+          ? tError('response.ProviderImageContentModerationGroupCooldownUntil', {
+              group: pausedModelGroup,
+              time,
+            })
+          : tError('response.ProviderImageContentModerationCooldownUntil', { time });
+      }
       const errorBody = typeof error.body === 'string' ? error.body : error.body?.detail;
       const translateErrorKey = (translationKey: string, fallbackKey?: string) => {
         const translated = tError(translationKey as any);
@@ -56,13 +105,15 @@ export const ErrorState = memo<ErrorStateProps>(
       // Try to translate based on error type if it matches known AgentRuntimeErrorType
       if (errorBody) {
         if (errorBody.startsWith('response.')) {
-          return translateErrorKey(errorBody) || errorBody;
+          return translateErrorKey(toImageSceneModerationKey(errorBody)) || errorBody;
         }
 
         const defaultMessageTranslationKey =
           providerContentModerationKeyByDefaultMessage.get(errorBody);
         if (defaultMessageTranslationKey) {
-          return translateErrorKey(defaultMessageTranslationKey) || errorBody;
+          return (
+            translateErrorKey(toImageSceneModerationKey(defaultMessageTranslationKey)) || errorBody
+          );
         }
 
         // Try the unified ERROR_CODE_SPECS-driven lookup (routes to either the
@@ -79,7 +130,15 @@ export const ErrorState = memo<ErrorStateProps>(
 
       // Fallback to original error message
       return errorBody || error.name || 'Unknown error';
-    }, [generation.task.error, tError]);
+    }, [
+      generation.task.error,
+      tError,
+      i18n.resolvedLanguage,
+      i18n.language,
+      retryTime,
+      cooldownExpired,
+      pausedModelGroup,
+    ]);
 
     const isProviderContentModerationError =
       generation.task.error?.name === AsyncTaskErrorType.ProviderContentModeration;
@@ -99,7 +158,7 @@ export const ErrorState = memo<ErrorStateProps>(
         onClick={onCopyError}
       >
         <Center gap={8}>
-          <Icon color={cssVar.colorTextDescription} icon={ImageOffIcon} size={24} />
+          <Icon color={cssVar.colorTextDescription} icon={ImageOffIcon} size={ICON_SIZE.xxl} />
           <Text strong align={'center'} type={'secondary'}>
             {isProviderContentModerationError
               ? errorMessage || tError('response.ProviderContentModeration')

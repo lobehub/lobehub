@@ -12,6 +12,7 @@ interface TestAgentState {
 
 interface TestAiState {
   extendParams: string[];
+  reasoningEffort?: { default: string; levels: string[] };
 }
 
 const testState = vi.hoisted(() => ({
@@ -23,28 +24,16 @@ const testState = vi.hoisted(() => ({
   aiState: {
     extendParams: ['enableReasoning'],
   } as TestAiState,
-  setFieldsValue: vi.fn(),
+  setValues: vi.fn(),
   updateAgentChatConfig: vi.fn(),
 }));
 
-vi.mock('@lobehub/ui', async (importOriginal) => {
-  const MockForm = () => <div data-testid="controls-form" />;
-  MockForm.useForm = () => [{ setFieldsValue: testState.setFieldsValue }];
-
-  return {
-    ...(await importOriginal<object>()),
-    Form: MockForm,
-  };
-});
-
-vi.mock('antd', async (importOriginal) => {
-  const antd = await importOriginal<{ Form: object }>();
-
-  return {
-    ...antd,
-    Form: { ...antd.Form, useWatch: vi.fn(() => undefined) },
-  };
-});
+vi.mock('@lobehub/ui/form', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Form: () => <div data-testid="controls-form" />,
+  useForm: () => ({ setValues: testState.setValues }),
+  useWatch: vi.fn(() => undefined),
+}));
 
 vi.mock('react-i18next', () => {
   return {
@@ -77,7 +66,9 @@ vi.mock('@/store/agent/selectors', () => ({
 
 vi.mock('@/store/aiInfra', () => ({
   aiModelSelectors: {
+    modelChatImageResolutions: () => () => ['1K', '2K', '4K'],
     modelExtendParams: () => (state: TestAiState) => state.extendParams,
+    modelReasoningEffortSettings: () => (state: TestAiState) => state.reasoningEffort,
   },
   useAiInfraStore: <T,>(selector: (state: TestAiState) => T) => selector(testState.aiState),
 }));
@@ -102,7 +93,7 @@ describe('ControlsForm', () => {
 
     const { unmount } = render(<ControlsForm model="gpt-4" provider="openai" />);
 
-    expect(testState.setFieldsValue).toHaveBeenLastCalledWith({
+    expect(testState.setValues).toHaveBeenLastCalledWith({
       enableReasoning: false,
       thinking: 'disabled',
     });
@@ -116,7 +107,7 @@ describe('ControlsForm', () => {
 
     render(<ControlsForm model="gpt-4" provider="openai" />);
 
-    expect(testState.setFieldsValue).toHaveBeenLastCalledWith({
+    expect(testState.setValues).toHaveBeenLastCalledWith({
       enableReasoning: true,
       thinking: 'enabled',
     });
@@ -128,7 +119,7 @@ describe('ControlsForm', () => {
 
     render(<ControlsForm model="claude-sonnet-5" provider="lobehub" />);
 
-    expect(testState.setFieldsValue).toHaveBeenLastCalledWith(
+    expect(testState.setValues).toHaveBeenLastCalledWith(
       expect.objectContaining({
         enableAdaptiveThinking: true,
       }),
@@ -144,7 +135,7 @@ describe('ControlsForm', () => {
 
     render(<ControlsForm model="claude-sonnet-5" provider="lobehub" />);
 
-    expect(testState.setFieldsValue).toHaveBeenLastCalledWith(
+    expect(testState.setValues).toHaveBeenLastCalledWith(
       expect.objectContaining({
         enableAdaptiveThinking: false,
       }),

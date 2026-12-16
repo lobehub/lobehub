@@ -1,21 +1,23 @@
 import { type ChatToolPayloadWithResult } from '@lobechat/types';
-import { Accordion, AccordionItem, Block, Flexbox, Icon } from '@lobehub/ui';
-import { ActionIcon, Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Accordion, ActionIcon, cssVar, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
 import { Check, HandIcon, Maximize2, Minimize2, X } from 'lucide-react';
-import { AnimatePresence, m as motion } from 'motion/react';
-import { type Key, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence } from 'motion/react';
+import * as motion from 'motion/react-m';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
 import { useAutoScroll } from '@/hooks/useAutoScroll';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import { shinyTextStyles } from '@/styles';
+import { useDensity } from '@/styles/density';
 
+import StepStatusBox from '../../../components/StepStatusBox';
+import { STEP_ACTION_ICON_SIZE, STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
 import { messageStateSelectors, useConversationStore } from '../../../store';
 import {
   TIME_MS_PER_SECOND,
+  WORKFLOW_ANIMATED_MAX_TOOLS,
   WORKFLOW_EXPANDED_SCROLL_THRESHOLD_PX,
   WORKFLOW_HEADLINE_DEBOUNCE_MS,
   WORKFLOW_PROSE_IDLE_COMMIT_MS,
@@ -31,6 +33,7 @@ import {
   getWorkflowSummaryText,
   shapeProseForWorkflowHeadline,
 } from '../toolDisplayNames';
+import { getBlocksEndCreatedAt, getFirstBlockCreatedAt } from './groupChain';
 import type { RenderableAssistantContentBlock } from './types';
 import WorkflowExpandedList from './WorkflowExpandedList';
 
@@ -40,11 +43,25 @@ const WORKFLOW_EXPAND_TOGGLE_TRANSITION = {
   ease: [0.4, 0, 0.2, 1],
 } as const;
 
+// Animating the panel height re-lays out every mounted row on each frame; a
+// long list opens and closes in one step instead.
+const INSTANT_PANEL = { panel: { transitionDuration: '0s' } };
+const WORKFLOW_STYLES = {
+  compact: {
+    default: STEP_TRIGGER_STYLES.compact,
+    large: { ...STEP_TRIGGER_STYLES.compact, ...INSTANT_PANEL },
+  },
+  loose: {
+    default: STEP_TRIGGER_STYLES.loose,
+    large: { ...STEP_TRIGGER_STYLES.loose, ...INSTANT_PANEL },
+  },
+};
+
 export type WorkflowExpandLevel = 'collapsed' | 'semi' | 'full';
 
 /** Per-phase initial level. Pass an object when streaming and completion
- *  should differ — e.g. heterogeneous agents want full while streaming but
- *  still collapse once a turn finishes. A plain string applies to both. */
+ *  should differ — e.g. a surface that wants the list open mid-run but folded
+ *  once the turn ends. A plain string applies to both. */
 export type WorkflowExpandLevelDefault =
   WorkflowExpandLevel | { completion?: WorkflowExpandLevel; streaming?: WorkflowExpandLevel };
 
@@ -53,17 +70,17 @@ interface WorkflowCollapseProps {
   assistantMessageId: string;
   blocks: RenderableAssistantContentBlock[];
   /**
-   * Fixed default expand level. When set, overrides the built-in auto
-   * behavior (expand while streaming, collapse after completion) for the
-   * initial state and resets. Users can still toggle locally.
-   * Pass an object to override only one phase (e.g. `{ streaming: 'full' }`).
-   * Undefined = legacy auto behavior. Pending intervention still forces open.
+   * Fixed default expand level. When set, overrides the built-in defaults
+   * (streaming `full`, completion `collapsed`) for the initial state and resets.
+   * Users can still toggle locally. Pass an object to override only one
+   * phase (e.g. `{ streaming: 'collapsed' }`). Undefined = built-in defaults.
+   * Pending intervention still forces open.
    */
   defaultWorkflowExpandLevel?: WorkflowExpandLevelDefault;
   disableEditing?: boolean;
   /**
-   * Skip the completion auto-collapse (semi → collapsed, an animated Accordion
-   * height transition) because the parent is about to fold the whole workflow
+   * Skip applying the completion level (an animated Accordion height
+   * transition) because the parent is about to fold the whole workflow
    * into `ProcessFold` in a single commit. Collapsing twice — once as a
    * multi-frame animation, once as the fold swap — is what makes the
    * conversation visibly jitter when a turn with tool calls finishes.
@@ -152,6 +169,7 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     workflowChromeComplete = false,
   }) => {
     const { t } = useTranslation('chat');
+    const { compact, density } = useDensity();
     const toolCallsUnit = t('task.metrics.toolCallsShort');
     const allTools = useMemo(() => collectTools(blocks), [blocks]);
     const toolsPhaseComplete = areWorkflowToolsComplete(allTools);
@@ -166,29 +184,51 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
       if (ops.length === 0) return undefined;
       return ops.reduce((min, op) => Math.min(min, op.metadata.startTime), Infinity);
     });
+    /** Wall-clock bounds of this collapse's own steps. A long turn folds into
+     *  several collapses, so anchoring to the op start makes every one of them
+     *  read the same run-long number; both the live timer and the finished
+     *  header should cover this fold only. Read as two primitives so the
+     *  selectors stay reference-stable across streaming re-renders. */
+    const segmentStartTime = useConversationStore((s) =>
+      getFirstBlockCreatedAt(s.dbMessages, blocks),
+    );
+    const segmentEndTime = useConversationStore((s) => getBlocksEndCreatedAt(s.dbMessages, blocks));
+    /** Falls back to the op start (then to mount time) when the blocks don't
+     *  resolve against the raw messages. */
+    const workingStartTime = segmentStartTime ?? opStartTime;
 
     const allComplete = toolsPhaseComplete && (workflowChromeComplete || !isGenerating);
     const summaryText = useMemo(() => getWorkflowSummaryText(blocks), [blocks]);
     const completionStatus = useMemo(() => getWorkflowCompletionStatus(allTools), [allTools]);
 
-    /** Sum of per-round model output duration (not reasoning-only); see ModelPerformance.duration */
+    /** How long this fold actually occupied: last step (or tool result) minus
+     *  first step. `performance.duration` only sums per-round model output, so
+     *  a fold that spent minutes inside tool calls or waiting between rounds
+     *  under-reported badly — it is kept solely as a fallback for hosts that
+     *  render blocks without the raw `dbMessages` (share pages, portals). */
+    const wallClockMs =
+      segmentStartTime !== undefined && segmentEndTime !== undefined
+        ? segmentEndTime - segmentStartTime
+        : 0;
     const totalWorkflowMs = useMemo(
       () => blocks.reduce((sum, b) => sum + (b.performance?.duration ?? 0), 0),
       [blocks],
     );
-    const durationText = totalWorkflowMs > 0 ? formatReasoningDuration(totalWorkflowMs) : undefined;
+    const durationMs = wallClockMs > 0 ? wallClockMs : totalWorkflowMs;
+    const durationText = durationMs > 0 ? formatReasoningDuration(durationMs) : undefined;
     const { streaming: streamingDefault, completion: completionDefault } = useMemo(
       () => resolveExpandDefaults(defaultWorkflowExpandLevel),
       [defaultWorkflowExpandLevel],
     );
-    const streamingInitialLevel: WorkflowExpandLevel = streamingDefault ?? 'semi';
+    // Open means open: every level that isn't an explicit summary row resolves
+    // to the full list. `semi`'s height cap only ever bought a second hop (⤢)
+    // on exactly the long tool lists people open the row to read.
+    const streamingInitialLevel: WorkflowExpandLevel = streamingDefault ?? 'full';
+    // A finished turn folds back down to its summary row: opening a topic
+    // should read as a conversation, not as a wall of every tool that ran.
+    // Inspecting the list stays one click away — and that click lands on the
+    // full list (see manualExpandLevel), so nothing is two hops deep.
     const completionInitialLevel: WorkflowExpandLevel = completionDefault ?? 'collapsed';
-    /** When a consumer opts any phase into `full`, treat the workflow as a
-     *  "fully expanded" experience — manual expands from collapsed go to
-     *  `full` instead of the legacy `semi` cap. Heterogeneous agents rely on
-     *  this so all 40+ tool calls stay visible after the user re-expands. */
-    const manualExpandLevel: WorkflowExpandLevel =
-      streamingDefault === 'full' || completionDefault === 'full' ? 'full' : 'semi';
 
     const [expandLevel, setExpandLevel] = useState<WorkflowExpandLevel>(() =>
       allComplete ? completionInitialLevel : streamingInitialLevel,
@@ -233,12 +273,19 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     ]);
 
     const streaming = !allComplete;
+    /** Where a manual open from the summary row lands: the full list, in both
+     *  phases. Opening a workflow means "show me everything that ran"; the
+     *  height cap only hides part of the answer behind another click. `semi`
+     *  survives as the ⤢ toggle's other position and for a consumer that pins
+     *  that phase to it explicitly. */
+    const manualExpandLevel: WorkflowExpandLevel =
+      (streaming ? streamingDefault : completionDefault) === 'semi' ? 'semi' : 'full';
     const forceExpanded = streaming && pendingInterventionPresent;
     const isExpanded = forceExpanded || expandLevel !== 'collapsed';
 
     useEffect(() => {
       if (streaming && pendingInterventionPresent) {
-        setExpandLevel('semi');
+        setExpandLevel('full');
       }
     }, [pendingInterventionPresent, streaming]);
 
@@ -308,11 +355,12 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
       }
 
       if (activeWorkingStartedAtRef.current === null) {
-        // Initial/remount seeds from op start so elapsed reflects wall-clock
-        // since the op began. Intervention resume seeds from now so pause
-        // time stays excluded from the accumulator.
+        // Initial/remount seeds from this collapse's first step so elapsed
+        // reflects wall-clock since the fold began. Intervention resume seeds
+        // from now so pause time stays excluded from the accumulator.
         const isInitial = accumulatedWorkingMsRef.current === 0;
-        activeWorkingStartedAtRef.current = isInitial && opStartTime ? opStartTime : Date.now();
+        activeWorkingStartedAtRef.current =
+          isInitial && workingStartTime ? workingStartTime : Date.now();
       }
 
       const tick = () => {
@@ -328,7 +376,7 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
       const interval = setInterval(tick, 1000);
 
       return () => clearInterval(interval);
-    }, [opStartTime, pendingInterventionPresent, streaming]);
+    }, [workingStartTime, pendingInterventionPresent, streaming]);
 
     const showWorkingElapsed =
       !pendingInterventionPresent &&
@@ -339,7 +387,7 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     // every nested AccordionItem (each GroupTool) re-renders due to "context
     // changed" on every streaming chunk.
     const handleExpandedChange = useCallback(
-      (keys: Key[]) => {
+      (keys: string[]) => {
         const nowExpanded = keys.includes('workflow');
         if (forceExpanded && !nowExpanded) return;
 
@@ -362,27 +410,14 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     });
 
     const renderStatusBlock = (): React.ReactNode => {
-      const wrapInBlock = (inner: React.ReactNode) => (
-        <Block
-          horizontal
-          align="center"
-          flex="none"
-          height={24}
-          justify="center"
-          style={{ fontSize: 12 }}
-          variant="outlined"
-          width={24}
-        >
-          {inner}
-        </Block>
-      );
+      const wrapInBlock = (inner: React.ReactNode) => <StepStatusBox>{inner}</StepStatusBox>;
 
       if (streaming) {
         return wrapInBlock(
           pendingInterventionPresent ? (
             <Icon color={cssVar.colorInfo} icon={HandIcon} />
           ) : (
-            <NeuralNetworkLoading size={16} />
+            <Spin size="small" variant="network" />
           ),
         );
       }
@@ -427,8 +462,14 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
           >
             <ActionIcon
               icon={expandToggleIcon}
-              size={{ blockSize: 24, size: WORKFLOW_EXPAND_TOGGLE_ICON_SIZE }}
               title={expandToggleLabel}
+              size={
+                // The toggle always sits in the row, so in compact it is bounded
+                // by the row's height rather than adding to it.
+                compact
+                  ? STEP_ACTION_ICON_SIZE.compact
+                  : { blockSize: 24, size: WORKFLOW_EXPAND_TOGGLE_ICON_SIZE }
+              }
               onClick={handleToggleExpand}
             />
           </motion.div>
@@ -509,30 +550,35 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
       </Flexbox>
     );
 
+    const accordionStyles =
+      WORKFLOW_STYLES[density][allTools.length > WORKFLOW_ANIMATED_MAX_TOOLS ? 'large' : 'default'];
+
     return (
       <Accordion
-        expandedKeys={expandedKeys}
+        indicatorPlacement="inline"
+        styles={accordionStyles}
+        value={expandedKeys}
         variant="borderless"
-        onExpandedChange={handleExpandedChange}
-      >
-        <AccordionItem
-          alwaysShowAction
-          action={expandToggleNode}
-          itemKey="workflow"
-          paddingBlock={4}
-          paddingInline={4}
-          title={title}
-        >
-          <WorkflowExpandedList
-            assistantId={assistantMessageId}
-            blocks={blocks}
-            constrained={constrained}
-            disableEditing={disableEditing}
-            scrollRef={scrollRef}
-            onScroll={handleAutoScroll}
-          />
-        </AccordionItem>
-      </Accordion>
+        items={[
+          {
+            action: expandToggleNode,
+            alwaysShowAction: true,
+            children: (
+              <WorkflowExpandedList
+                assistantId={assistantMessageId}
+                blocks={blocks}
+                constrained={constrained}
+                disableEditing={disableEditing}
+                scrollRef={scrollRef}
+                onScroll={handleAutoScroll}
+              />
+            ),
+            key: 'workflow',
+            title,
+          },
+        ]}
+        onValueChange={handleExpandedChange}
+      />
     );
   },
 );

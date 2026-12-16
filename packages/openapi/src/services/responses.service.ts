@@ -1,12 +1,18 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 
+import { TopicModel } from '@/database/models/topic';
+import type { LobeChatDatabase } from '@/database/type';
+import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { InMemoryStreamEventManager } from '@/server/modules/AgentRuntime/InMemoryStreamEventManager';
 import type {
   StreamChunkData,
   StreamEvent,
 } from '@/server/modules/AgentRuntime/StreamEventManager';
+import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { AiAgentService } from '@/server/services/aiAgent';
+import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import { BaseService } from '../common/base.service';
 import type {
@@ -14,11 +20,21 @@ import type {
   FunctionCallOutputItem,
   InputItem,
   OutputItem,
+  ResponseError,
   ResponseObject,
   ResponseStreamEvent,
   ResponseUsage,
   Tool,
 } from '../types/responses.type';
+import {
+  assertCanResumeParkedRun,
+  ClientToolResumeError,
+  executeResponseRun,
+  parkedOnToolsReason,
+  pendingFunctionCallItems,
+  resolveParkedCallerRun,
+  resumeParkedClientTools,
+} from './client-tool-resume.responses';
 
 /**
  * Response API Service
@@ -29,6 +45,20 @@ import type {
  * with executeSync used when synchronous results are needed.
  */
 export class ResponsesService extends BaseService {
+  private readonly apiKeyId?: string;
+  private readonly oauthClientId?: string;
+
+  constructor(
+    db: LobeChatDatabase,
+    userId: string | null,
+    workspaceId?: string,
+    caller: { apiKeyId?: string; oauthClientId?: string } = {},
+  ) {
+    super(db, userId, workspaceId);
+    this.apiKeyId = caller.apiKeyId;
+    this.oauthClientId = caller.oauthClientId;
+  }
+
   /**
    * Extract hosted builtin tool identifiers from tools array
    */
@@ -102,6 +132,38 @@ export class ResponsesService extends BaseService {
     }
 
     return '';
+  }
+
+  /**
+   * Images on the last user message, as attachments for the run's new user turn.
+   * `data:` URLs are decoded here; http(s) URLs are fetched by the attachment
+   * ingestion, which blocks private addresses. Any other scheme is dropped.
+   */
+  private extractInputImages(input: string | InputItem[]): InternalExecAgentParams['files'] {
+    if (typeof input === 'string') return undefined;
+
+    const message = input.findLast((item) => item.type === 'message' && item.role === 'user');
+    if (!message || message.type !== 'message' || typeof message.content === 'string')
+      return undefined;
+
+    const files: NonNullable<InternalExecAgentParams['files']> = [];
+    for (const part of message.content) {
+      if (part.type !== 'input_image' || !part.image_url) continue;
+      const name = `image-${files.length + 1}`;
+      const data = /^data:([^;,]+)((?:;[^;,]+)*?);base64,(.*)$/s.exec(part.image_url);
+      if (data) {
+        const buffer = Buffer.from(data[3], 'base64');
+        files.push({
+          buffer,
+          mimeType: data[1],
+          name: `${name}.${data[1].split('/')[1] ?? 'bin'}`,
+          size: buffer.length,
+        });
+      } else if (/^https?:\/\//i.test(part.image_url)) {
+        files.push({ name, url: part.image_url });
+      }
+    }
+    return files.length > 0 ? files : undefined;
   }
 
   /**
@@ -250,9 +312,163 @@ export class ResponsesService extends BaseService {
     const tokens = state.usage?.llm?.tokens;
     return {
       input_tokens: tokens?.input ?? 0,
+      input_tokens_details: { cached_tokens: tokens?.cachedInput ?? 0 },
       output_tokens: tokens?.output ?? 0,
       total_tokens: tokens?.total ?? 0,
     };
+  }
+
+  /**
+   * Authorize a run before anything is created or read, mirroring the tRPC
+   * `aiAgent.execAgent` chain: workspace `message:create` capability (denies a
+   * viewer), `use` on the agent and every parent group, and `use` on the
+   * conversation a `previous_response_id` continues.
+   *
+   * The topic lookup fails closed on ids the caller cannot see at all: in
+   * personal mode `TopicModel` only resolves the caller's own rows, and in
+   * workspace mode — where every member's topic is readable — the resource
+   * guard still has to pass, so a colleague's private conversation cannot be
+   * pulled into context or written back.
+   */
+  async assertRunAuthorized(params: CreateResponseRequest): Promise<void> {
+    const permission = await this.resolveOperationPermission('MESSAGE_CREATE');
+    if (!permission.isPermitted) {
+      throw this.createAuthorizationError(
+        permission.message || 'No permission to create a response',
+      );
+    }
+
+    const previousTopicId = params.previous_response_id
+      ? this.extractTopicIdFromResponseId(params.previous_response_id)
+      : null;
+    if (previousTopicId) {
+      const topic = await new TopicModel(this.db, this.userId, this.workspaceId).findById(
+        previousTopicId,
+      );
+      if (!topic) {
+        throw this.createNotFoundError('The previous response was not found');
+      }
+    }
+
+    await assertCanUseWorkspaceAgent({
+      agentId: params.model,
+      db: this.db,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+    await assertCanUseAgentRunConversation({
+      db: this.db,
+      topicId: previousTopicId,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+
+    // A request carrying tool outputs resumes the run parked on this topic,
+    // which executes the parked operation's agent — not `params.model`. Check
+    // that agent here too, so its denial is an HTTP refusal instead of a
+    // `status: "failed"` body or an SSE event on an already-opened stream.
+    if (previousTopicId && this.extractFunctionCallOutputs(params.input).length > 0) {
+      const parked = await resolveParkedCallerRun({
+        agentRuntimeService: new AgentRuntimeService(this.db, this.userId, {
+          queueService: null,
+          workspaceId: this.workspaceId,
+        }),
+        db: this.db,
+        topicId: previousTopicId,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+      if (parked) {
+        await assertCanResumeParkedRun({
+          db: this.db,
+          run: parked,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        });
+      }
+    }
+  }
+
+  /**
+   * Start the run a request asks for. Function call outputs for a run parked on
+   * the caller's tools resume that same run; anything else creates a new
+   * operation (model field = agent id) without auto-start.
+   */
+  private async startRun(
+    params: CreateResponseRequest,
+    options: { agentRuntimeService: AgentRuntimeService; stream: boolean },
+  ): Promise<{ operationId: string; resumed?: boolean; topicId?: string }> {
+    // Resolve topicId from previous_response_id for multi-turn
+    const previousTopicId = params.previous_response_id
+      ? this.extractTopicIdFromResponseId(params.previous_response_id)
+      : null;
+    const functionCallOutputs = this.extractFunctionCallOutputs(params.input);
+    const isResumeFlow = functionCallOutputs.length > 0 && !!previousTopicId;
+
+    if (params.strict_tool_resume && !isResumeFlow) {
+      throw new ClientToolResumeError(
+        'Strict tool resume requires previous_response_id and function_call_output items.',
+      );
+    }
+
+    if (isResumeFlow) {
+      const resumed = await resumeParkedClientTools({
+        agentRuntimeService: options.agentRuntimeService,
+        db: this.db,
+        outputs: functionCallOutputs,
+        topicId: previousTopicId,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+      if (resumed) return { ...resumed, resumed: true, topicId: previousTopicId };
+      if (params.strict_tool_resume) {
+        throw new ClientToolResumeError(
+          'The response is no longer waiting for these tool outputs.',
+        );
+      }
+    }
+
+    const instructions = this.buildInstructions(params);
+    // No parked run to hand the outputs to: they become the next turn's prompt.
+    const prompt = isResumeFlow
+      ? this.buildToolResultPrompt(functionCallOutputs)
+      : this.extractPrompt(params.input);
+    const files = isResumeFlow ? undefined : this.extractInputImages(params.input);
+
+    this.log('info', 'Creating response via execAgent', {
+      hasInstructions: !!instructions,
+      isResumeFlow,
+      model: params.model,
+      previousTopicId,
+      prompt: prompt.slice(0, 50),
+    });
+
+    const additionalPluginIds = this.extractHostedToolIds(params.tools);
+    const functionTools = this.extractFunctionTools(params.tools);
+    const aiAgentService = new AiAgentService(this.db, this.userId, {
+      workspaceId: this.workspaceId,
+    });
+    const execResult = await aiAgentService.execAgent({
+      additionalPluginIds: additionalPluginIds.length > 0 ? additionalPluginIds : undefined,
+      agentId: params.model,
+      apiKeyId: this.apiKeyId,
+      oauthClientId: this.oauthClientId,
+      appContext: previousTopicId ? { topicId: previousTopicId } : undefined,
+      autoStart: false,
+      exclusivePluginIds: params.tools_mode === 'exclusive' ? additionalPluginIds : undefined,
+      files,
+      functionTools: functionTools.length > 0 ? functionTools : undefined,
+      instructions,
+      prompt,
+      stream: options.stream,
+      trigger: 'openapi',
+    });
+
+    if (!execResult.success) {
+      throw new Error(execResult.error || 'Failed to create agent operation');
+    }
+
+    return { operationId: execResult.operationId, topicId: execResult.topicId };
   }
 
   /**
@@ -262,77 +478,37 @@ export class ResponsesService extends BaseService {
   async createResponse(params: CreateResponseRequest): Promise<ResponseObject> {
     const createdAt = Math.floor(Date.now() / 1000);
 
+    // Kept outside the `try` below: an authorization refusal is an HTTP error,
+    // not a `status: "failed"` response object.
+    await this.assertRunAuthorized(params);
+
     try {
-      const model = params.model;
-      const instructions = this.buildInstructions(params);
-
-      // Resolve topicId from previous_response_id for multi-turn
-      const previousTopicId = params.previous_response_id
-        ? this.extractTopicIdFromResponseId(params.previous_response_id)
-        : null;
-
-      // Check for function_call_output resume flow
-      const functionCallOutputs = this.extractFunctionCallOutputs(params.input);
-      const isResumeFlow = functionCallOutputs.length > 0 && previousTopicId;
-
-      const prompt = isResumeFlow
-        ? this.buildToolResultPrompt(functionCallOutputs)
-        : this.extractPrompt(params.input);
-
-      this.log('info', 'Creating response via execAgent', {
-        hasInstructions: !!instructions,
-        isResumeFlow,
-        model,
-        previousTopicId,
-        prompt: prompt.slice(0, 50),
-      });
-
-      // 1. Create agent operation without auto-start
-      // model field is used as agentId
-      const additionalPluginIds = this.extractHostedToolIds(params.tools);
-      const functionTools = this.extractFunctionTools(params.tools);
-      const aiAgentService = new AiAgentService(this.db, this.userId, {
-        workspaceId: this.workspaceId,
-      });
-      const execResult = await aiAgentService.execAgent({
-        additionalPluginIds: additionalPluginIds.length > 0 ? additionalPluginIds : undefined,
-        agentId: model,
-        appContext: previousTopicId ? { topicId: previousTopicId } : undefined,
-        autoStart: false,
-        functionTools: functionTools.length > 0 ? functionTools : undefined,
-        instructions,
-        prompt,
-        stream: false,
-        trigger: 'openapi',
-      });
-
-      if (!execResult.success) {
-        throw new Error(execResult.error || 'Failed to create agent operation');
-      }
-
-      // Generate response ID encoding topicId for multi-turn support
-      const responseId = this.generateResponseId(execResult.topicId);
-
-      // 2. Execute synchronously to completion
       const agentRuntimeService = new AgentRuntimeService(this.db, this.userId, {
         queueService: null,
         workspaceId: this.workspaceId,
       });
-      const finalState = await agentRuntimeService.executeSync(execResult.operationId);
+      const run = await this.startRun(params, { agentRuntimeService, stream: false });
+
+      // Generate response ID encoding topicId for multi-turn support
+      const responseId = this.generateResponseId(run.topicId);
+
+      // 2. Execute synchronously to completion
+      const finalState = await executeResponseRun(agentRuntimeService, run);
 
       // 3. Extract results from final state
       const { output, outputText } = this.extractOutputItems(finalState, responseId);
       const usage = this.extractUsage(finalState);
 
-      const isClientToolInterrupt =
-        finalState.status === 'waiting_for_async_tool' &&
-        finalState.interruption?.reason === 'client_tool_execution';
+      const parkedReason = parkedOnToolsReason(finalState);
+      const isClientToolInterrupt = !!parkedReason;
+      if (isClientToolInterrupt)
+        output.push(...pendingFunctionCallItems(finalState, output, responseId));
 
       return this.buildResponseObject({
         completedAt: isClientToolInterrupt ? null : Math.floor(Date.now() / 1000),
         createdAt,
         id: responseId,
-        incompleteDetails: isClientToolInterrupt ? { reason: 'client_tool_execution' } : undefined,
+        incompleteDetails: parkedReason ? { reason: parkedReason } : undefined,
         output,
         outputText,
         params,
@@ -344,13 +520,18 @@ export class ResponsesService extends BaseService {
         usage,
       });
     } catch (error) {
+      // Shared-service refusals (resource guards — including the parked-run
+      // check inside a resume that raced the preflight) are HTTP errors, not
+      // `status: "failed"` response objects.
+      if (error instanceof Error && error.name === 'TRPCError') throw error;
+
       const errorResponseId = this.generateResponseId();
       this.log('error', 'Response creation failed', { error, responseId: errorResponseId });
 
       return this.buildResponseObject({
         createdAt,
         error: {
-          code: 'server_error',
+          code: error instanceof ClientToolResumeError ? 'invalid_request_error' : 'server_error',
           message: error instanceof Error ? error.message : 'Unknown error',
         },
         id: errorResponseId,
@@ -371,51 +552,57 @@ export class ResponsesService extends BaseService {
   ): AsyncGenerator<ResponseStreamEvent> {
     const createdAt = Math.floor(Date.now() / 1000);
     let sequenceNumber = 0;
+    // Set once the run has a subscription to release; the `finally` below runs
+    // even when the consumer closes this generator early (client disconnect).
+    let releaseStream: (() => Promise<void>) | undefined;
 
     try {
-      const model = params.model;
-      const instructions = this.buildInstructions(params);
+      // Inside the generator the refusal can only degrade to a `response.failed`
+      // event; the controller repeats this check before opening SSE so a denied
+      // request never sees a 200.
+      await this.assertRunAuthorized(params);
 
-      // Resolve topicId from previous_response_id for multi-turn
-      const previousTopicId = params.previous_response_id
-        ? this.extractTopicIdFromResponseId(params.previous_response_id)
-        : null;
-
-      // Check for function_call_output resume flow
-      const functionCallOutputs = this.extractFunctionCallOutputs(params.input);
-      const isResumeFlow = functionCallOutputs.length > 0 && previousTopicId;
-
-      const prompt = isResumeFlow
-        ? this.buildToolResultPrompt(functionCallOutputs)
-        : this.extractPrompt(params.input);
-
-      // 1. Create agent operation (before generating responseId so we have topicId)
-      // model field is used as agentId
-      const additionalPluginIds = this.extractHostedToolIds(params.tools);
-      const functionTools = this.extractFunctionTools(params.tools);
-      const aiAgentService = new AiAgentService(this.db, this.userId, {
+      // 1. Run the operation on the gateway-aware stream pipeline, with this
+      // generator's own subscription on a private in-memory manager.
+      //
+      // `execAgent` registers a new operation with the agent-gateway Durable
+      // Object (`publishAgentRuntimeInit`), and a run parked on client tools is
+      // still registered there; that DO only closes the session on an
+      // `agent_runtime_end`. Executing on a
+      // manager nothing mirrors leaves the DO holding a run that finished long
+      // ago as `running`, so its inactivity watchdog abandons the operation
+      // ~10 minutes later — writing an `Operation abandoned: inactivity_watchdog`
+      // failure on top of a turn that already succeeded, and handing the API
+      // caller an error after the response it already received. Going through
+      // `createStreamEventManager` puts every event, terminal included, on the
+      // gateway.
+      //
+      // The events this generator consumes stay push-style from the process that
+      // produces them: the subscription hangs off a private in-memory manager
+      // rather than taking a second Redis subscriber's connection per streamed
+      // request.
+      //
+      // `deferPushes` matches `AgentRuntimeService`'s own default: without it a
+      // `stream_end` / `message_patch` step would block on its gateway HTTP push
+      // (up to 5s whenever the gateway is slow). The `finally` below drains what
+      // this invocation deferred, which is what the option requires.
+      const localStreamManager = new InMemoryStreamEventManager();
+      const streamEventManager = createStreamEventManager({
+        deferPushes: true,
+        inner: localStreamManager,
+      });
+      const agentRuntimeService = new AgentRuntimeService(this.db, this.userId, {
+        queueService: null,
+        streamEventManager,
         workspaceId: this.workspaceId,
       });
-      const execResult = await aiAgentService.execAgent({
-        additionalPluginIds: additionalPluginIds.length > 0 ? additionalPluginIds : undefined,
-        agentId: model,
-        appContext: previousTopicId ? { topicId: previousTopicId } : undefined,
-        autoStart: false,
-        functionTools: functionTools.length > 0 ? functionTools : undefined,
-        instructions,
-        prompt,
-        stream: true,
-        trigger: 'openapi',
-      });
 
-      if (!execResult.success) {
-        throw new Error(execResult.error || 'Failed to create agent operation');
-      }
-
-      const operationId = execResult.operationId;
+      // 2. Start the run (before generating responseId so we have topicId)
+      const run = await this.startRun(params, { agentRuntimeService, stream: true });
+      const operationId = run.operationId;
 
       // Generate response ID encoding topicId for multi-turn support
-      const responseId = this.generateResponseId(execResult.topicId);
+      const responseId = this.generateResponseId(run.topicId);
 
       const response = this.buildResponseObject({
         createdAt,
@@ -434,26 +621,29 @@ export class ResponsesService extends BaseService {
         type: 'response.in_progress' as const,
       };
 
-      // 2. Create AgentRuntimeService with custom stream manager for event subscription
-      const streamEventManager = new InMemoryStreamEventManager();
-      const agentRuntimeService = new AgentRuntimeService(this.db, this.userId, {
-        queueService: null,
-        streamEventManager,
-        workspaceId: this.workspaceId,
-      });
-
       // 3. Setup async event queue to bridge push events → pull-based generator
       const eventQueue: StreamEvent[] = [];
       let resolveWaiting: (() => void) | null = null;
       let executionDone = false;
 
-      const unsubscribe = streamEventManager.subscribe(operationId, (events) => {
+      const unsubscribe = localStreamManager.subscribe(operationId, (events) => {
         eventQueue.push(...events);
         if (resolveWaiting) {
           resolveWaiting();
           resolveWaiting = null;
         }
       });
+
+      // Released in the `finally` below, which also covers this generator being
+      // closed early when the API client disconnects mid-stream.
+      releaseStream = async () => {
+        unsubscribe();
+        // Make sure the gateway pushes this invocation issued — including the
+        // terminal event that closes the DO session — land before the function
+        // can be frozen. Nothing else guarantees an unawaited push survives the
+        // end of the request.
+        await streamEventManager.drainPushes?.(operationId);
+      };
 
       // Helper to wait for next event batch
       const waitForEvents = (): Promise<void> =>
@@ -467,8 +657,7 @@ export class ResponsesService extends BaseService {
 
       // 4. Start execution in background
       let finalState: AgentState | undefined;
-      const executionPromise = agentRuntimeService
-        .executeSync(operationId)
+      const executionPromise = executeResponseRun(agentRuntimeService, run)
         .then((state) => {
           finalState = state;
         })
@@ -741,7 +930,6 @@ export class ResponsesService extends BaseService {
 
       // 6. Wait for execution to fully complete
       await executionPromise;
-      unsubscribe();
 
       // If no text came through streaming, extract from final state
       if (!accumulatedText && finalState) {
@@ -757,23 +945,24 @@ export class ResponsesService extends BaseService {
         ? this.extractOutputItems(finalState, responseId)
         : { output: [], outputText: accumulatedText };
 
-      // Determine if agent was interrupted for client tool execution
-      const isClientToolInterrupt =
-        finalState?.status === 'waiting_for_async_tool' &&
-        finalState?.interruption?.reason === 'client_tool_execution';
+      // Determine if the agent stopped to wait on tools (the caller's, or a mixed batch)
+      const parkedReason = parkedOnToolsReason(finalState);
+      const isClientToolInterrupt = !!parkedReason;
 
       if (isClientToolInterrupt) {
         yield {
           response: {
             ...response,
             completed_at: null,
-            incomplete_details: { reason: 'client_tool_execution' },
+            incomplete_details: { reason: parkedReason },
             output: fullOutput.output,
             output_text: fullOutput.outputText || accumulatedText,
             status: 'incomplete' as any,
             usage: {
               input_tokens: usage.input_tokens,
-              input_tokens_details: { cached_tokens: 0 },
+              input_tokens_details: {
+                cached_tokens: usage.input_tokens_details?.cached_tokens ?? 0,
+              },
               output_tokens: usage.output_tokens,
               output_tokens_details: { reasoning_tokens: 0 },
               total_tokens: usage.total_tokens,
@@ -792,7 +981,9 @@ export class ResponsesService extends BaseService {
             status: (finalState?.status === 'error' ? 'failed' : 'completed') as any,
             usage: {
               input_tokens: usage.input_tokens,
-              input_tokens_details: { cached_tokens: 0 },
+              input_tokens_details: {
+                cached_tokens: usage.input_tokens_details?.cached_tokens ?? 0,
+              },
               output_tokens: usage.output_tokens,
               output_tokens_details: { reasoning_tokens: 0 },
               total_tokens: usage.total_tokens,
@@ -809,7 +1000,7 @@ export class ResponsesService extends BaseService {
       const errorResponse = this.buildResponseObject({
         createdAt,
         error: {
-          code: 'server_error',
+          code: error instanceof ClientToolResumeError ? 'invalid_request_error' : 'server_error',
           message: error instanceof Error ? error.message : 'Unknown error',
         },
         id: errorResponseId,
@@ -824,6 +1015,11 @@ export class ResponsesService extends BaseService {
         sequence_number: sequenceNumber,
         type: 'response.failed' as const,
       };
+    } finally {
+      // Runs on the normal path and when the consumer closes this generator
+      // early, so a client that disconnects mid-stream still releases the
+      // subscription and flushes the gateway pushes it triggered.
+      await releaseStream?.();
     }
   }
 
@@ -854,7 +1050,7 @@ export class ResponsesService extends BaseService {
   private buildResponseObject(opts: {
     completedAt?: number | null;
     createdAt: number;
-    error?: { code: 'server_error'; message: string };
+    error?: ResponseError;
     id: string;
     incompleteDetails?: { reason: string };
     output: OutputItem[];
@@ -901,7 +1097,9 @@ export class ResponsesService extends BaseService {
           : (opts.params.truncation ?? 'disabled'),
       usage: {
         input_tokens: opts.usage?.input_tokens ?? 0,
-        input_tokens_details: { cached_tokens: 0 },
+        input_tokens_details: {
+          cached_tokens: opts.usage?.input_tokens_details?.cached_tokens ?? 0,
+        },
         output_tokens: opts.usage?.output_tokens ?? 0,
         output_tokens_details: { reasoning_tokens: 0 },
         total_tokens: opts.usage?.total_tokens ?? 0,

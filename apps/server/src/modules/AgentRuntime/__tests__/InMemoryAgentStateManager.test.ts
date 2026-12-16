@@ -39,22 +39,27 @@ describe('InMemoryAgentStateManager', () => {
       expect(meta!.totalCost).toBe(0);
       expect(meta!.totalSteps).toBe(0);
       expect(meta!.userId).toBeUndefined();
-      expect(meta!.agentConfig).toBeUndefined();
       expect(meta!.modelRuntimeConfig).toBeUndefined();
       expect(typeof meta!.createdAt).toBe('string');
       expect(typeof meta!.lastActiveAt).toBe('string');
     });
 
-    it('should store provided userId, agentConfig and modelRuntimeConfig', async () => {
+    it('stores the client member_runtime_end declaration', async () => {
+      await manager.createOperationMetadata('op-member-end', { acceptsMemberRuntimeEnd: true });
+
+      expect((await manager.getOperationMetadata('op-member-end'))!.acceptsMemberRuntimeEnd).toBe(
+        true,
+      );
+    });
+
+    it('should store provided userId and modelRuntimeConfig', async () => {
       await manager.createOperationMetadata('op-2', {
-        agentConfig: { maxSteps: 10 },
         modelRuntimeConfig: { model: 'gpt-4' },
         userId: 'user-42',
       });
 
       const meta = await manager.getOperationMetadata('op-2');
       expect(meta!.userId).toBe('user-42');
-      expect(meta!.agentConfig).toEqual({ maxSteps: 10 });
       expect(meta!.modelRuntimeConfig).toEqual({ model: 'gpt-4' });
     });
 
@@ -77,6 +82,23 @@ describe('InMemoryAgentStateManager', () => {
 
       await manager.releaseStepLock('op-lock', 1, 'owner-a');
       await expect(manager.tryClaimStep('op-lock', 2, 60, 'owner-b')).resolves.toBe(true);
+    });
+
+    it('reports whether a step currently holds the lock', async () => {
+      await expect(manager.isStepLockHeld('op-held')).resolves.toBe(false);
+
+      await manager.tryClaimStep('op-held', 1, 60, 'owner-a');
+      await expect(manager.isStepLockHeld('op-held')).resolves.toBe(true);
+
+      await manager.releaseStepLock('op-held', 1, 'owner-a');
+      await expect(manager.isStepLockHeld('op-held')).resolves.toBe(false);
+    });
+
+    it('treats an expired lock as free', async () => {
+      // A step that died stops refreshing; its lock lapses after the TTL.
+      await manager.tryClaimStep('op-expired', 1, 0, 'owner-a');
+
+      await expect(manager.isStepLockHeld('op-expired')).resolves.toBe(false);
     });
 
     it('refreshes only the caller-owned lock', async () => {
@@ -117,7 +139,7 @@ describe('InMemoryAgentStateManager', () => {
 
     it('should update metadata.status and totalCost when state is saved (with existing metadata)', async () => {
       await manager.createOperationMetadata('op-c', {});
-      const state = makeState({ status: 'done', stepCount: 5, cost: { total: 200 } });
+      const state = makeState({ status: 'done', stepCount: 5, llmCalls: 5, cost: { total: 200 } });
       await manager.saveAgentState('op-c', state);
 
       const meta = await manager.getOperationMetadata('op-c');
@@ -191,40 +213,10 @@ describe('InMemoryAgentStateManager', () => {
       expect(history.length).toBeLessThanOrEqual(200);
     });
 
-    it('should save event history when events are provided', async () => {
-      const events = [
-        { type: 'text', data: 'hello' },
-        { type: 'tool', data: 'run' },
-      ];
-      const stepResult = makeStepResult({ events });
-
-      await manager.saveStepResult('op-ev', stepResult);
-
-      const eventHistory = manager.getEventHistory('op-ev');
-      expect(eventHistory).toHaveLength(1);
-      expect(eventHistory[0]).toEqual(events);
-    });
-
-    it('should not add to event history when events array is empty', async () => {
-      const stepResult = makeStepResult({ events: [] });
-      await manager.saveStepResult('op-ev2', stepResult);
-
-      const eventHistory = manager.getEventHistory('op-ev2');
-      expect(eventHistory).toHaveLength(0);
-    });
-
-    it('should not add to event history when events is undefined', async () => {
-      const stepResult = makeStepResult({ events: undefined });
-      await manager.saveStepResult('op-ev3', stepResult);
-
-      const eventHistory = manager.getEventHistory('op-ev3');
-      expect(eventHistory).toHaveLength(0);
-    });
-
     it('should update metadata after saving step result', async () => {
       await manager.createOperationMetadata('op-meta-update', {});
       const stepResult = makeStepResult({
-        newState: makeState({ status: 'done', stepCount: 7, cost: { total: 300 } }),
+        newState: makeState({ status: 'done', stepCount: 7, llmCalls: 7, cost: { total: 300 } }),
         stepIndex: 7,
       });
 
@@ -310,6 +302,51 @@ describe('InMemoryAgentStateManager', () => {
   // ------------------------------------------------------------------ //
   // deleteAgentOperation
   // ------------------------------------------------------------------ //
+  describe('interrupt sentinel', () => {
+    it('should report false before markInterrupted and true after', async () => {
+      expect(await manager.isInterrupted('op-int')).toBe(false);
+
+      await manager.markInterrupted('op-int');
+
+      expect(await manager.isInterrupted('op-int')).toBe(true);
+    });
+
+    it('should clear the sentinel when the operation is deleted', async () => {
+      await manager.markInterrupted('op-int');
+      await manager.deleteAgentOperation('op-int');
+
+      expect(await manager.isInterrupted('op-int')).toBe(false);
+    });
+  });
+
+  describe('queued messages flag', () => {
+    it('should follow the latest setQueuedMessages value', async () => {
+      expect(await manager.hasQueuedMessages('op-q')).toBe(false);
+
+      await manager.setQueuedMessages('op-q', true);
+      expect(await manager.hasQueuedMessages('op-q')).toBe(true);
+
+      await manager.setQueuedMessages('op-q', false);
+      expect(await manager.hasQueuedMessages('op-q')).toBe(false);
+    });
+
+    it('should keep the Follow-up behavior the client named', async () => {
+      await manager.setQueuedMessages('op-q', true, 'steer');
+      expect(await manager.getQueuedMessagesMode('op-q')).toBe('steer');
+
+      await manager.setQueuedMessages('op-q', true);
+      expect(await manager.getQueuedMessagesMode('op-q')).toBeUndefined();
+      expect(await manager.hasQueuedMessages('op-q')).toBe(true);
+    });
+
+    it('should clear the flag when the operation is deleted', async () => {
+      await manager.setQueuedMessages('op-q', true);
+      await manager.deleteAgentOperation('op-q');
+
+      expect(await manager.hasQueuedMessages('op-q')).toBe(false);
+    });
+  });
+
   describe('deleteAgentOperation', () => {
     it('should remove all data for an operation', async () => {
       await manager.createOperationMetadata('op-del', { userId: 'u1' });
@@ -324,7 +361,6 @@ describe('InMemoryAgentStateManager', () => {
       expect(await manager.loadAgentState('op-del')).toBeNull();
       expect(await manager.getOperationMetadata('op-del')).toBeNull();
       expect(await manager.getExecutionHistory('op-del')).toEqual([]);
-      expect(manager.getEventHistory('op-del')).toEqual([]);
     });
 
     it('should not throw when deleting a non-existent operation', async () => {
@@ -489,30 +525,7 @@ describe('InMemoryAgentStateManager', () => {
       expect(await manager.loadAgentState('op-clear')).toBeNull();
       expect(await manager.getOperationMetadata('op-clear')).toBeNull();
       expect(await manager.getExecutionHistory('op-clear')).toEqual([]);
-      expect(manager.getEventHistory('op-clear')).toEqual([]);
       expect(await manager.getActiveOperations()).toEqual([]);
-    });
-  });
-
-  // ------------------------------------------------------------------ //
-  // getEventHistory
-  // ------------------------------------------------------------------ //
-  describe('getEventHistory', () => {
-    it('should return empty array for unknown operationId', () => {
-      expect(manager.getEventHistory('no-such')).toEqual([]);
-    });
-
-    it('should accumulate event history in newest-first order', async () => {
-      const events1 = [{ type: 'a' }];
-      const events2 = [{ type: 'b' }];
-
-      await manager.saveStepResult('op-evhist', makeStepResult({ events: events1 }));
-      await manager.saveStepResult('op-evhist', makeStepResult({ events: events2 }));
-
-      const history = manager.getEventHistory('op-evhist');
-      // newest first (unshift order)
-      expect(history[0]).toEqual(events2);
-      expect(history[1]).toEqual(events1);
     });
   });
 });

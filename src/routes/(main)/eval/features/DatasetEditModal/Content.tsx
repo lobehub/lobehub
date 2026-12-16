@@ -1,14 +1,28 @@
 'use client';
 
-import { Center, Flexbox, Icon, Input, TextArea } from '@lobehub/ui';
-import { Select, Text, toast, useModalContext } from '@lobehub/ui/base-ui';
-import { Form } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  Center,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Icon,
+  Input,
+  Select,
+  Text,
+  TextArea,
+  toast,
+  useModalContext,
+} from '@lobehub/ui';
+import { Form, useForm, useWatch } from '@lobehub/ui/form';
 import { CheckIcon } from 'lucide-react';
-import { type FC, useEffect, useState } from 'react';
+import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { agentEvalService } from '@/services/agentEval';
+import { densityVars } from '@/styles/densityVars';
 
 import { getPresetsByCategory } from '../../config/datasetPresets';
 
@@ -31,7 +45,7 @@ const styles = createStaticStyles(({ css }) => ({
 
     position: relative;
 
-    padding: 12px;
+    padding: ${densityVars.contentGap};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadius};
 
@@ -91,10 +105,10 @@ const styles = createStaticStyles(({ css }) => ({
 
 export interface DatasetEditContentProps {
   dataset: {
-    description?: string;
+    description?: string | null;
     evalMode?: string | null;
     id: string;
-    metadata?: Record<string, unknown>;
+    metadata?: Record<string, unknown> | null;
     name: string;
   };
   formId: string;
@@ -111,33 +125,31 @@ const DatasetEditContent: FC<DatasetEditContentProps> = ({
   const { t } = useTranslation('eval');
   const { close } = useModalContext();
 
-  const [form] = Form.useForm();
-  const [selectedPreset, setSelectedPreset] = useState<string>('custom');
-  const evalModeValue = Form.useWatch('evalMode', form);
-
-  useEffect(() => {
-    if (dataset) {
-      form.setFieldsValue({
-        description: dataset.description || '',
-        evalConfig: (dataset as any).evalConfig,
-        evalMode: dataset.evalMode || undefined,
-        name: dataset.name,
-      });
-      setSelectedPreset((dataset.metadata?.preset as string) || 'custom');
-    }
-  }, [dataset, form]);
+  const [selectedPreset, setSelectedPreset] = useState<string>(
+    () => (dataset.metadata?.preset as string) || 'custom',
+  );
 
   const presetsByCategory = getPresetsByCategory();
   const orderedCategories = Object.entries(presetsByCategory).filter(
     ([, presets]) => presets.length > 0,
   );
 
+  /** Submit failure shown below the form; the modal stays open with the user's input. */
+  const [error, setError] = useState<InlineErrorState | undefined>();
+
   const handleFinish = async (values: any) => {
+    setError(undefined);
     onLoadingChange?.(true);
     try {
       await agentEvalService.updateDataset({
         description: values.description?.trim() || undefined,
-        evalConfig: values.evalConfig?.judgePrompt ? values.evalConfig : null,
+        evalConfig:
+          (values.evalMode === 'llm-rubric' ||
+            values.evalMode === 'rule-checklist' ||
+            values.evalMode === 'answer-relevance') &&
+          values.evalConfig?.judgePrompt
+            ? values.evalConfig
+            : null,
         evalMode: values.evalMode || null,
         id: dataset.id,
         metadata: {
@@ -149,28 +161,48 @@ const DatasetEditContent: FC<DatasetEditContentProps> = ({
       toast.success(t('dataset.edit.success'));
       close();
       onSuccess?.();
-    } catch {
-      toast.error(t('dataset.edit.error'));
+    } catch (cause) {
+      console.error('Failed to update eval dataset:', cause);
+      setError(toInlineError(t('dataset.edit.failedRetry'), cause));
     } finally {
       onLoadingChange?.(false);
     }
   };
 
+  const evalConfig = (dataset as any).evalConfig;
+  const form = useForm({
+    initialValues: {
+      description: dataset.description || '',
+      evalConfig: {
+        criteria: evalConfig?.criteria,
+        judgePrompt: evalConfig?.judgePrompt,
+        model: evalConfig?.model ?? 'gpt-5-nano',
+        provider: evalConfig?.provider ?? 'aihubmix',
+        systemRole: evalConfig?.systemRole,
+      },
+      evalMode: dataset.evalMode || undefined,
+      name: dataset.name,
+    },
+    onSubmit: handleFinish,
+    onValuesChange: () => setError(undefined),
+  });
+  const evalModeValue = useWatch(form, 'evalMode');
+
   return (
-    <Form form={form} layout="vertical" name={formId} onFinish={handleFinish}>
-      <Form.Item
+    <Form form={form} id={formId} layout="vertical">
+      <Form.Field
         label={t('dataset.create.name.label')}
         name="name"
-        rules={[{ message: t('dataset.create.nameRequired'), required: true }]}
+        required={t('dataset.create.nameRequired')}
       >
         <Input autoFocus placeholder={t('dataset.create.name.placeholder')} />
-      </Form.Item>
+      </Form.Field>
 
-      <Form.Item label={t('dataset.create.description.label')} name="description">
+      <Form.Field label={t('dataset.create.description.label')} name="description">
         <TextArea placeholder={t('dataset.create.description.placeholder')} rows={3} />
-      </Form.Item>
+      </Form.Field>
 
-      <Form.Item extra={t('dataset.evalMode.hint')} label={t('evalMode.label')} name="evalMode">
+      <Form.Field extra={t('dataset.evalMode.hint')} label={t('evalMode.label')} name="evalMode">
         <Select
           allowClear
           placeholder={t('evalMode.placeholder')}
@@ -186,29 +218,32 @@ const DatasetEditContent: FC<DatasetEditContentProps> = ({
             { label: t('evalMode.equals'), value: 'equals' },
             { label: t('evalMode.contains'), value: 'contains' },
             { label: t('evalMode.llm-rubric'), value: 'llm-rubric' },
+            { label: t('evalMode.rule-checklist'), value: 'rule-checklist' },
             { label: t('evalMode.answer-relevance'), value: 'answer-relevance' },
             { label: t('evalMode.external'), value: 'external' },
           ]}
         />
-      </Form.Item>
+      </Form.Field>
 
-      {(evalModeValue === 'llm-rubric' || evalModeValue === 'answer-relevance') && (
+      {(evalModeValue === 'llm-rubric' ||
+        evalModeValue === 'rule-checklist' ||
+        evalModeValue === 'answer-relevance') && (
         <>
-          <Form.Item initialValue="aihubmix" label={'Provider'} name={['evalConfig', 'provider']}>
-            <TextArea placeholder={'LLM provider (e.g. openai, azure)'} rows={1} />
-          </Form.Item>
-          <Form.Item initialValue="gpt-5-nano" label={'Model'} name={['evalConfig', 'model']}>
-            <TextArea placeholder={'LLM model to use for evaluation (e.g. gpt-4)'} rows={1} />
-          </Form.Item>
-          <Form.Item label={'System Prompt'} name={['evalConfig', 'systemRole']}>
-            <TextArea placeholder={'Optional system prompt for the LLM judge'} rows={3} />
-          </Form.Item>
-          <Form.Item label={'Eval Prompt'} name={['evalConfig', 'criteria']}>
-            <TextArea placeholder={'Prompt template for the LLM judge'} rows={3} />
-          </Form.Item>
-          <Form.Item label={t('evalMode.prompt.label')} name={['evalConfig', 'judgePrompt']}>
+          <Form.Field label={t('evalMode.provider.label')} name="evalConfig.provider">
+            <TextArea placeholder={t('evalMode.provider.placeholder')} rows={1} />
+          </Form.Field>
+          <Form.Field label={t('evalMode.model.label')} name="evalConfig.model">
+            <TextArea placeholder={t('evalMode.model.placeholder')} rows={1} />
+          </Form.Field>
+          <Form.Field label={t('evalMode.systemRole.label')} name="evalConfig.systemRole">
+            <TextArea placeholder={t('evalMode.systemRole.placeholder')} rows={3} />
+          </Form.Field>
+          <Form.Field label={t('evalMode.criteria.label')} name="evalConfig.criteria">
+            <TextArea placeholder={t('evalMode.criteria.placeholder')} rows={3} />
+          </Form.Field>
+          <Form.Field label={t('evalMode.prompt.label')} name="evalConfig.judgePrompt">
             <TextArea placeholder={t('evalMode.prompt.placeholder')} rows={3} />
-          </Form.Item>
+          </Form.Field>
         </>
       )}
 
@@ -240,7 +275,7 @@ const DatasetEditContent: FC<DatasetEditContentProps> = ({
                   >
                     <Flexbox horizontal align="flex-start" gap={12}>
                       <Center className={styles.presetIcon} flex="none" height={36} width={36}>
-                        <Icon icon={preset.icon} size={18} />
+                        <Icon icon={preset.icon} size={ICON_SIZE.lg} />
                       </Center>
                       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                         <Text ellipsis weight={500}>
@@ -252,7 +287,7 @@ const DatasetEditContent: FC<DatasetEditContentProps> = ({
                       </Flexbox>
                       {isSelected && (
                         <span className={styles.selectedMark}>
-                          <Icon icon={CheckIcon} size={12} />
+                          <Icon icon={CheckIcon} size={ICON_SIZE.xs} />
                         </span>
                       )}
                     </Flexbox>
@@ -263,6 +298,7 @@ const DatasetEditContent: FC<DatasetEditContentProps> = ({
           </Flexbox>
         ))}
       </Flexbox>
+      {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
     </Form>
   );
 };

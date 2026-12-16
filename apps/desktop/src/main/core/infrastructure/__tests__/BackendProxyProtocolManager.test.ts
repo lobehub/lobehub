@@ -1,4 +1,4 @@
-import { AUTH_REQUIRED_HEADER } from '@lobechat/desktop-bridge';
+import { AUTH_FAILURE_HEADER, AUTH_REQUIRED_HEADER } from '@lobechat/desktop-bridge';
 import { BrowserWindow, session as electronSession } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,6 +9,18 @@ interface RequestInitWithDuplex extends RequestInit {
 }
 
 type FetchMock = (input: RequestInfo | URL, init?: RequestInitWithDuplex) => Promise<Response>;
+
+const loggerMock = vi.hoisted(() => ({
+  debug: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+  verbose: vi.fn(),
+  warn: vi.fn(),
+}));
+
+vi.mock('@/utils/logger', () => ({
+  createLogger: () => loggerMock,
+}));
 
 vi.mock('@/utils/platform', () => ({
   dev: vi.fn(() => false),
@@ -192,7 +204,7 @@ describe('BackendProxyProtocolManager', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('returns 502 when upstream fetch throws', async () => {
+  it('returns 500 when upstream fetch throws', async () => {
     const manager = new BackendProxyProtocolManager();
     const session = {} as any;
 
@@ -216,8 +228,8 @@ describe('BackendProxyProtocolManager', () => {
     );
 
     expect(response).not.toBeNull();
-    expect(response!.status).toBe(502);
-    expect(response!.statusText).toBe('Bad Gateway');
+    expect(response!.status).toBe(500);
+    expect(response!.statusText).toBe('Internal Server Error');
     expect(response!.headers.get('Access-Control-Allow-Origin')).toBe('app://renderer');
     expect(response!.headers.get('Access-Control-Allow-Credentials')).toBe('true');
     expect(response!.headers.get('X-Src-Url')).toBe('https://remote.example.com/trpc/hello');
@@ -225,7 +237,7 @@ describe('BackendProxyProtocolManager', () => {
     // body and a header, or a packaged build gives us nothing to go on.
     expect(response!.headers.get('X-Proxy-Error')).toBe('network down');
     // The body must be the JSON ErrorResponse envelope the renderer error chain
-    // parses — a plain-text 502 is indistinguishable from a real server 502.
+    // parses — a plain-text 500 is indistinguishable from a real server 500.
     expect(response!.headers.get('Content-Type')).toBe('application/json');
     expect(await response!.json()).toEqual({
       body: { detail: 'network down', url: 'https://remote.example.com/trpc/hello' },
@@ -271,7 +283,7 @@ describe('BackendProxyProtocolManager', () => {
       session,
     );
 
-    expect(failed!.status).toBe(502);
+    expect(failed!.status).toBe(500);
     // One other request really is still awaiting headers — the gauge shows 1, and
     // that 1 is the slow request, not the failure reporting itself.
     expect(failed!.headers.get('X-Proxy-Pending-Upstream')).toBe('1');
@@ -374,6 +386,85 @@ describe('BackendProxyProtocolManager', () => {
     expect(payload.reason).toContain('token expired');
   });
 
+  it('logs X-Auth-Failure and decoded token claims on a session 401', async () => {
+    vi.useFakeTimers();
+    const send = vi.fn();
+    vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([
+      { isDestroyed: () => false, webContents: { send } },
+    ] as any);
+
+    const manager = new BackendProxyProtocolManager();
+    const session = {} as any;
+    const token = `h.${Buffer.from(JSON.stringify({ client_id: 'desktop', exp: 1, sub: 'user_12345678' })).toString('base64url')}.s`;
+    const headers = new Headers({
+      [AUTH_FAILURE_HEADER]: 'jwt_expired',
+      [AUTH_REQUIRED_HEADER]: 'true',
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<FetchMock>(async () => new Response('{}', { headers, status: 401 })) as any,
+    );
+
+    manager.registerWithRemoteBaseUrl(session, {
+      getAccessToken: async () => token,
+      getRemoteBaseUrl: async () => 'https://remote.example.com',
+    });
+
+    await manager.proxy(
+      { headers: new Headers(), method: 'POST', url: 'app://renderer/trpc/lambda/me' } as any,
+      session,
+    );
+
+    const infoLine = loggerMock.info.mock.calls
+      .map((c) => String(c[0]))
+      .find((line) => line.includes('auth response'));
+    expect(infoLine).toContain('authFailure=jwt_expired');
+    expect(infoLine).toContain(
+      'token{sub=user_123 client=desktop exp=1970-01-01T00:00:01.000Z expiredBy=',
+    );
+    expect(infoLine).toContain('authRequired=true');
+
+    await vi.advanceTimersByTimeAsync(1000);
+    const [, payload] = send.mock.calls[0];
+    expect(payload.reason).toContain('authFailure=jwt_expired');
+  });
+
+  it('logs a 401 without X-Auth-Required at info but does not broadcast', async () => {
+    vi.useFakeTimers();
+    const send = vi.fn();
+    vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([
+      { isDestroyed: () => false, webContents: { send } },
+    ] as any);
+
+    const manager = new BackendProxyProtocolManager();
+    const session = {} as any;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<FetchMock>(
+        async () => new Response('{"errorType":"InvalidProviderAPIKey"}', { status: 401 }),
+      ) as any,
+    );
+
+    manager.registerWithRemoteBaseUrl(session, {
+      getAccessToken: async () => 'opaque',
+      getRemoteBaseUrl: async () => 'https://remote.example.com',
+    });
+
+    await manager.proxy(
+      { headers: new Headers(), method: 'POST', url: 'app://renderer/webapi/chat' } as any,
+      session,
+    );
+
+    const infoLine = loggerMock.info.mock.calls
+      .map((c) => String(c[0]))
+      .find((line) => line.includes('auth response'));
+    expect(infoLine).toContain('status=401 POST /webapi/chat hadToken=true authRequired=false');
+    expect(infoLine).toContain('InvalidProviderAPIKey');
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   describe('createAppRequestInterceptor', () => {
     it('returns null for non-backend paths', async () => {
       const manager = new BackendProxyProtocolManager();
@@ -388,7 +479,7 @@ describe('BackendProxyProtocolManager', () => {
       expect(res).toBeNull();
     });
 
-    it('returns 502 for backend paths when default session has no context', async () => {
+    it('returns 500 for backend paths when default session has no context', async () => {
       // electronSession.defaultSession is the empty {} mock; no register() was called.
       void electronSession.defaultSession;
 
@@ -402,7 +493,7 @@ describe('BackendProxyProtocolManager', () => {
       } as any);
 
       expect(res).not.toBeNull();
-      expect(res!.status).toBe(502);
+      expect(res!.status).toBe(500);
     });
 
     it('proxies backend paths through the registered default-session context', async () => {
@@ -431,7 +522,7 @@ describe('BackendProxyProtocolManager', () => {
       );
     });
 
-    it('returns 502 for backend paths when the proxy path fails unexpectedly', async () => {
+    it('returns 500 for backend paths when the proxy path fails unexpectedly', async () => {
       const manager = new BackendProxyProtocolManager();
       manager.register(electronSession.defaultSession as any, {
         getAccessToken: async () => {
@@ -448,7 +539,7 @@ describe('BackendProxyProtocolManager', () => {
       } as any);
 
       expect(res).not.toBeNull();
-      expect(res!.status).toBe(502);
+      expect(res!.status).toBe(500);
       expect(await res!.json()).toEqual({
         body: { detail: 'token lookup failed' },
         errorType: 'RemoteServerUnreachable',
@@ -474,7 +565,7 @@ describe('BackendProxyProtocolManager', () => {
         session,
       );
 
-      expect(response!.status).toBe(502);
+      expect(response!.status).toBe(500);
       expect(await response!.json()).toEqual({
         body: { detail: 'net::ERR_TIMED_OUT', url: 'https://remote.example.com/trpc/hello' },
         errorType: 'RemoteServerTimeout',

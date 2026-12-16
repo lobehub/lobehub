@@ -1,35 +1,34 @@
 'use client';
 
 import type { VerifyAgentPlanConfig } from '@lobechat/types';
-import { Center, Empty, Flexbox, Icon } from '@lobehub/ui';
-import { Button, Tag, Text, toast } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { Button, Center, Empty, Flexbox, Icon, Spin, Tag, Text, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
 import {
   checkHeadMeta,
   type CheckReviewInput,
   FocusedCheckDetails,
   useAcceptanceBundle,
 } from '@/features/Acceptance';
+import { canReviewAcceptance } from '@/features/Acceptance/Viewer/visibility';
 import { verifyService } from '@/services/verify';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { useTaskStore } from '@/store/task';
 
-const styles = createStaticStyles(({ css }) => ({
-  body: css`
-    overflow-y: auto;
-    flex: 1;
-
-    height: 100%;
-    min-height: 0;
-    padding-block: 0 24px;
-    padding-inline: 24px;
-  `,
-}));
+const styles = stylex.create({
+  body: {
+    overflowY: 'auto',
+    flex: '1',
+    height: '100%',
+    minHeight: '0',
+    paddingBlockStart: '0',
+    paddingBlockEnd: '24px',
+    paddingInline: '24px',
+  },
+});
 
 const Body = memo(() => {
   const { t } = useTranslation(['chat', 'verify']);
@@ -74,7 +73,7 @@ const Body = memo(() => {
   if (isLoading) {
     return (
       <Center height={'100%'}>
-        <NeuralNetworkLoading size={40} />
+        <Spin size="large" />
       </Center>
     );
   }
@@ -97,10 +96,10 @@ const Body = memo(() => {
   const usesMultimodalLlm = requiredEvidence.some((evidence) => evidence.type === 'screenshot');
 
   return (
-    <Flexbox className={styles.body} gap={16}>
-      <Flexbox horizontal align={'center'} gap={10}>
-        <Icon color={checkMeta.color} icon={checkMeta.icon} size={18} style={{ flex: 'none' }} />
-        <Text fontSize={16} weight={600}>
+    <Flexbox className={stylex.props(styles.body).className} gap={16}>
+      <Flexbox horizontal align={'center'} gap={10} style={{ fontSize: 16 }}>
+        <Icon color={checkMeta.color} icon={checkMeta.icon} style={{ flex: 'none' }} />
+        <Text weight={600}>
           C{check.seq} · {check.title}
         </Text>
       </Flexbox>
@@ -130,7 +129,7 @@ const Body = memo(() => {
         </Flexbox>
       )}
       <FocusedCheckDetails
-        canReview={data.isOwner}
+        canReview={canReviewAcceptance(data)}
         check={check}
         reviewPending={reviewPending}
         onOpenTrace={openVerifierTrace}

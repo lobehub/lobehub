@@ -4,6 +4,7 @@ import debug from 'debug';
 import { NextResponse } from 'next/server';
 
 import { checkAuth } from '@/app/(backend)/middleware/auth';
+import { withNoStore } from '@/app/(backend)/middleware/cacheControl';
 import { AiProviderModel } from '@/database/models/aiProvider';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { createErrorResponse } from '@/utils/errorResponse';
@@ -15,7 +16,7 @@ interface NewApiPricingKeyVaults {
   baseURL?: string;
 }
 
-export const GET = checkAuth(async (req, { params, userId, serverDB }) => {
+const getProviderPricing = checkAuth(async (req, { params, userId, serverDB }) => {
   const provider = (await params).provider;
 
   if (!provider) {
@@ -73,12 +74,18 @@ export const GET = checkAuth(async (req, { params, userId, serverDB }) => {
       res = await fetchWithAuth(false);
     }
 
+    // Error bodies are never read; release their connections now rather than at GC.
     if (!res.ok && usedAuth) {
+      await res.body?.cancel().catch(() => {});
       res = await fetchWithAuth(false);
     }
 
     if (!res.ok) {
-      return createErrorResponse(ChatErrorType.BadGateway, {
+      await res.body?.cancel().catch(() => {});
+      // A 500 with a code, not a 502: the edge in front of the app replaces a
+      // 502's body with its own error page.
+      return createErrorResponse(ChatErrorType.InternalServerError, {
+        code: 'UPSTREAM_ERROR',
         message: `Failed to fetch pricing from provider: ${res.statusText}`,
       });
     }
@@ -91,3 +98,7 @@ export const GET = checkAuth(async (req, { params, userId, serverDB }) => {
     return createErrorResponse(ChatErrorType.InternalServerError, { error });
   }
 });
+
+// Pricing is fetched with the caller's provider credentials: never cache it.
+export const GET = async (...args: Parameters<typeof getProviderPricing>) =>
+  withNoStore(await getProviderPricing(...args));

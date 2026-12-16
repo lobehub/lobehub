@@ -3,19 +3,16 @@ import type { Stream } from 'openai/streaming';
 
 import type { ChatStreamCallbacks } from '../../types';
 import { convertOpenAIUsage } from '../usageConverters';
+import { eventCallbacksStage, modelEventStage, sseEncoderStage } from './events';
+import { fuseStages } from './fuse';
 import type {
   ChatPayloadForTransformStream,
   StreamContext,
   StreamProtocolChunk,
   StreamProtocolToolCallChunk,
 } from './protocol';
-import {
-  convertIterableToStream,
-  createCallbacksTransformer,
-  createSSEProtocolTransformer,
-  generateToolCallId,
-  setOpenAIChatCompletionUsageMissingDiagnostics,
-} from './protocol';
+import { convertIterableToStream, generateToolCallId } from './protocol';
+import { setOpenAIChatCompletionUsageMissingDiagnostics } from './usageMissingDiagnostics';
 
 export function transformSparkResponseToStream(data: OpenAI.ChatCompletion) {
   return new ReadableStream({
@@ -235,7 +232,11 @@ export const SparkAIStream = (
   const transformWithPayload = (chunk: OpenAI.ChatCompletionChunk, streamContext: StreamContext) =>
     transformSparkStream(chunk, streamContext, payload);
 
-  return readableStream
-    .pipeThrough(createSSEProtocolTransformer(transformWithPayload, streamContext))
-    .pipeThrough(createCallbacksTransformer(callbacks, { streamStack: streamContext }));
+  return readableStream.pipeThrough(
+    fuseStages<any, Uint8Array>([
+      modelEventStage(transformWithPayload, streamContext),
+      eventCallbacksStage(callbacks, { streamStack: streamContext }),
+      sseEncoderStage(),
+    ]),
+  );
 };

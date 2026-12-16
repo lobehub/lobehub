@@ -1,5 +1,10 @@
-import type { BriefArtifacts, BriefMetadata } from '@lobechat/types';
-import { isNotNull, isNull } from 'drizzle-orm';
+import type {
+  BriefArtifacts,
+  BriefMetadata,
+  TaskActivityLogPayload,
+  TaskActivityLogType,
+} from '@lobechat/types';
+import { isNotNull, isNull, sql } from 'drizzle-orm';
 import {
   foreignKey,
   index,
@@ -87,7 +92,7 @@ export const tasks = pgTable(
 
     // Context & config (each task independent, no inheritance from parent)
     context: jsonb('context').default({}),
-    config: jsonb('config').default({}), // CheckpointConfig, ReviewConfig, etc.
+    config: jsonb('config').default({}), // CheckpointConfig, ReviewConfig, TaskExecutionConfig, etc.
     error: text('error'),
 
     // Visibility (mirrors agent.visibility semantics). Workspace-mode rows can be
@@ -101,6 +106,9 @@ export const tasks = pgTable(
     // Timestamps
     startedAt: timestamptz('started_at'),
     completedAt: timestamptz('completed_at'),
+    // Set when the user archives the task ("truly done"); orthogonal to
+    // `status`, null = not archived.
+    archivedAt: timestamptz('archived_at'),
     /** Recycle bin — see `schemas/trash.ts`. */
     ...softDeleteColumns(),
     ...timestamps,
@@ -120,6 +128,8 @@ export const tasks = pgTable(
     index('tasks_assignee_user_id_idx').on(t.assigneeUserId),
     index('tasks_assignee_agent_id_idx').on(t.assigneeAgentId),
     index('tasks_parent_task_id_idx').on(t.parentTaskId),
+    // Lookup for the ON DELETE action when a topic is hard-deleted (recycle-bin purge).
+    index('tasks_current_topic_id_idx').on(t.currentTopicId).where(isNotNull(t.currentTopicId)),
     index('tasks_status_idx').on(t.status),
     index('tasks_priority_idx').on(t.priority),
     index('tasks_automation_mode_idx').on(t.automationMode),
@@ -273,6 +283,10 @@ export const taskTopics = pgTable(
     index('task_topics_topic_id_idx').on(t.topicId),
     index('task_topics_user_id_idx').on(t.userId),
     index('task_topics_status_idx').on(t.taskId, t.status),
+    // The sweeps look for runs still marked running across all users; only a few are at a time.
+    index('task_topics_running_operation_id_idx')
+      .on(t.operationId)
+      .where(sql`${t.status} = 'running'`),
     index('task_topics_workspace_id_idx').on(t.workspaceId),
     index('task_topics_workspace_visibility_idx').on(t.workspaceId, t.visibility, t.userId),
   ],
@@ -390,3 +404,63 @@ export const taskComments = pgTable(
 
 export type NewTaskComment = typeof taskComments.$inferInsert;
 export type TaskCommentItem = typeof taskComments.$inferSelect;
+
+// ── Task Activities ─────────────────────────────────────
+
+/**
+ * Append-only event log for a task's non-content changes.
+ *
+ * The task detail feed used to be assembled purely from rows that happen to
+ * exist (`tasks.created_at`, `task_topics`, `task_comments`), so a mutation
+ * that only rewrites a column on `tasks` — reassigning the task — left no
+ * trace at all. This table is the missing side: one row per change, carrying
+ * who made it and what the value moved between.
+ *
+ * `type` is deliberately plain `text` (see the db-migrations skill): adding a
+ * new event kind is a type-only change, not a migration.
+ */
+export const taskActivities = pgTable(
+  'task_activities',
+  {
+    // Rows are only ever read in bulk for one task — never addressed by id in a
+    // URL or an API — so they take a plain uuid like the other task child
+    // tables (`task_dependencies` / `task_documents` / `task_topics`) rather
+    // than a prefixed id.
+    id: uuid('id').defaultRandom().primaryKey().notNull(),
+    taskId: text('task_id')
+      .references(() => tasks.id, { onDelete: 'cascade' })
+      .notNull(),
+    userId: text('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+
+    // Actor (user or agent, both nullable — an agent tool call has no user).
+    actorUserId: text('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    actorAgentId: text('actor_agent_id').references(() => agents.id, { onDelete: 'set null' }),
+
+    // 'assignee_agent' | 'assignee_user'
+    type: text('type').$type<TaskActivityLogType>().notNull(),
+    // { fromId, toId } — null on either side means "unassigned".
+    payload: jsonb('payload').$type<TaskActivityLogPayload>(),
+
+    // Mirror of the parent task's visibility, same contract as the other
+    // task-child tables: lets ownership filter without joining back to `tasks`.
+    visibility: text('visibility', { enum: ['private', 'public'] })
+      .default('public')
+      .notNull(),
+
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('task_activities_task_id_idx').on(t.taskId),
+    // Lookup for the ON DELETE action when an agent is hard-deleted (recycle-bin purge).
+    index('task_activities_actor_agent_id_idx').on(t.actorAgentId).where(isNotNull(t.actorAgentId)),
+    index('task_activities_user_id_idx').on(t.userId),
+    index('task_activities_workspace_id_idx').on(t.workspaceId),
+    index('task_activities_workspace_visibility_idx').on(t.workspaceId, t.visibility, t.userId),
+  ],
+);
+
+export type NewTaskActivity = typeof taskActivities.$inferInsert;
+export type TaskActivityItem = typeof taskActivities.$inferSelect;

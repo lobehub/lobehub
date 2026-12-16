@@ -1,17 +1,28 @@
-export type { ParseClaudeCodeOptions, ParsedClaudeCodeSession } from './claudeCode';
+export type {
+  ParseClaudeCodeOptions,
+  ParsedClaudeCodeSession,
+} from '../adapters/claudeCode/transcript/index';
 export {
   buildClaudeCodeImportPayload,
   CLAUDE_CODE_IDENTIFIER,
   parseClaudeCodeSession,
   parseClaudeCodeSessionDigest,
-} from './claudeCode';
-export type { ParsedCodexSession } from './codex';
+} from '../adapters/claudeCode/transcript/index';
+export type { BuildClaudeCodeTranscriptOptions } from '../adapters/claudeCode/transcript/rebuild';
+export {
+  buildClaudeCodeTranscript,
+  encodeClaudeProjectDir,
+} from '../adapters/claudeCode/transcript/rebuild';
+export type { ClaudeCodeReplayTurn } from '../adapters/claudeCode/transcript/replay';
+export {
+  buildClaudeCodeReplayTurn,
+  claudeCodeReplayTurnMatchesPrompt,
+} from '../adapters/claudeCode/transcript/replay';
+export type { ParsedCodexSession } from '../adapters/codex/transcript';
 export {
   buildCodexImportPayload,
   CODEX_IDENTIFIER,
   parseCodexSession,
   parseCodexSessionDigest,
-} from './codex';
-export type { BuildClaudeCodeTranscriptOptions } from './rebuildClaudeCode';
-export { buildClaudeCodeTranscript, encodeClaudeProjectDir } from './rebuildClaudeCode';
+} from '../adapters/codex/transcript';
 export { parseJsonlRecords, stripNulDeep, truncateTitle } from './utils';

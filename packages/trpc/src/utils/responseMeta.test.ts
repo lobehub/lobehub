@@ -1,4 +1,5 @@
 import {
+  AUTH_FAILURE_HEADER,
   AUTH_REQUIRED_HEADER,
   MARKET_AUTH_REQUIRED_MESSAGE,
   TRPC_ERROR_CODE_UNAUTHORIZED,
@@ -9,9 +10,15 @@ import { describe, expect, it } from 'vitest';
 import { createResponseMeta } from './responseMeta';
 
 describe('createResponseMeta', () => {
-  it('should return undefined headers when no errors and no resHeaders', () => {
+  it('should always set Cache-Control: no-store', () => {
     const result = createResponseMeta({ ctx: undefined, errors: [] });
-    expect(result.headers).toBeUndefined();
+    expect(result.headers?.get('Cache-Control')).toBe('no-store');
+  });
+
+  it('should not override an explicit Cache-Control from context', () => {
+    const resHeaders = new Headers({ 'Cache-Control': 'public, max-age=60' });
+    const result = createResponseMeta({ ctx: { resHeaders }, errors: [] });
+    expect(result.headers?.get('Cache-Control')).toBe('public, max-age=60');
   });
 
   it('should forward resHeaders from context', () => {
@@ -56,7 +63,8 @@ describe('createResponseMeta', () => {
       errors: [error],
     });
 
-    expect(result.headers).toBeUndefined();
+    expect(result.headers?.get(AUTH_REQUIRED_HEADER)).toBeNull();
+    expect(result.headers?.get('Cache-Control')).toBe('no-store');
   });
 
   it('should handle context without resHeaders property', () => {
@@ -80,7 +88,7 @@ describe('createResponseMeta', () => {
       errors: [error],
     });
 
-    expect(result.headers).toBeUndefined();
+    expect(result.headers?.get(AUTH_REQUIRED_HEADER)).toBeNull();
   });
 
   it('should NOT set AUTH_REQUIRED_HEADER for runtime provider auth errors', () => {
@@ -95,7 +103,7 @@ describe('createResponseMeta', () => {
       errors: [error],
     });
 
-    expect(result.headers).toBeUndefined();
+    expect(result.headers?.get(AUTH_REQUIRED_HEADER)).toBeNull();
   });
 
   it('should handle multiple errors where one is UNAUTHORIZED', () => {
@@ -110,5 +118,24 @@ describe('createResponseMeta', () => {
 
     expect(result.headers).toBeInstanceOf(Headers);
     expect(result.headers?.get(AUTH_REQUIRED_HEADER)).toBe('true');
+  });
+
+  it('keeps AUTH_FAILURE_HEADER next to an UNAUTHORIZED error', () => {
+    const resHeaders = new Headers({ [AUTH_FAILURE_HEADER]: 'jwt_expired' });
+    const result = createResponseMeta({
+      ctx: { resHeaders },
+      errors: [new TRPCError({ code: TRPC_ERROR_CODE_UNAUTHORIZED })],
+    });
+
+    expect(result.headers?.get(AUTH_REQUIRED_HEADER)).toBe('true');
+    expect(result.headers?.get(AUTH_FAILURE_HEADER)).toBe('jwt_expired');
+  });
+
+  it('drops AUTH_FAILURE_HEADER when the response is not an UNAUTHORIZED error', () => {
+    const resHeaders = new Headers({ [AUTH_FAILURE_HEADER]: 'no_token', 'X-Custom': 'v' });
+    const result = createResponseMeta({ ctx: { resHeaders }, errors: [] });
+
+    expect(result.headers?.get(AUTH_FAILURE_HEADER)).toBeNull();
+    expect(result.headers?.get('X-Custom')).toBe('v');
   });
 });

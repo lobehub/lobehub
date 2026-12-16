@@ -3,6 +3,7 @@ import { AsyncTaskStatus, AsyncTaskType } from '@lobechat/types';
 import { and, count, desc, eq, gte, ilike, inArray, lte, sum } from 'drizzle-orm';
 import { sha256 } from 'js-sha256';
 
+import { businessFileUploadCheck } from '@/business/server/lambda-routers/file';
 import type { PERMISSION_ACTIONS } from '@/const/rbac';
 import { ALL_SCOPE } from '@/const/rbac';
 import { AsyncTaskModel } from '@/database/models/asyncTask';
@@ -19,7 +20,7 @@ import {
   knowledgeBases,
   users,
 } from '@/database/schemas';
-import type { LobeChatDatabase } from '@/database/type';
+import type { LobeChatDatabase, Transaction } from '@/database/type';
 import type { S3 } from '@/server/modules/S3';
 import { FileS3 } from '@/server/modules/S3';
 import { DocumentService } from '@/server/services/document';
@@ -28,8 +29,10 @@ import { isChunkingUnsupported } from '@/utils/isChunkingUnsupported';
 import { nanoid } from '@/utils/uuid';
 
 import { BaseService } from '../common/base.service';
+import { ApiException } from '../common/errors';
 import { processPaginationConditions } from '../helpers/pagination';
 import { projectPublicFile, projectPublicUser } from '../helpers/public-fields';
+import type { DeletedResource } from '../types/common.type';
 import type {
   AsyncTaskErrorResponse,
   BatchFileUploadRequest,
@@ -55,6 +58,7 @@ import type {
   MoveKnowledgeBaseFilesRequest,
   MoveKnowledgeBaseFilesResponse,
 } from '../types/knowledge-base.type';
+import { assertKnowledgeBaseAcceptsUpload } from './file-upload-knowledge-base';
 
 /**
  * File upload service class
@@ -657,6 +661,40 @@ export class FileUploadService extends BaseService {
   }
 
   /**
+   * This surface streams the whole payload through the request body rather than
+   * a pre-signed URL, so there is no reservation to hold: the size is known up
+   * front and the server owns the write. Check the quota directly instead, once
+   * per path that actually adds bytes. The transaction is what lets the business
+   * slot lock the owner row, so admission and the row it authorizes cannot
+   * interleave with a concurrent upload.
+   */
+  private async assertStorageQuota(
+    size: number,
+    url: string,
+    transaction?: Transaction,
+  ): Promise<void> {
+    try {
+      await businessFileUploadCheck({
+        actualSize: size,
+        inputSize: size,
+        transaction,
+        url,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+    } catch (error) {
+      // The business slot rejects with a tRPC FORBIDDEN. Without this mapping
+      // `handleServiceError` would wrap it as a generic business error and the
+      // caller would see a 500 for an over-quota upload.
+      if ((error as { code?: string })?.code !== 'FORBIDDEN') throw error;
+
+      throw this.createAuthorizationError(
+        error instanceof Error ? error.message : 'File storage is beyond the plan limit',
+      );
+    }
+  }
+
+  /**
    * File upload
    */
   async uploadFile(file: File, options: PublicFileUploadRequest = {}): Promise<FileDetailResponse> {
@@ -673,6 +711,8 @@ export class FileUploadService extends BaseService {
         size: file.size,
         type: file.type,
       });
+
+      await assertKnowledgeBaseAcceptsUpload(this.db, this.userId, this.workspaceId, options);
 
       // 1. Validate file
       await this.validateFile(file, options.skipCheckFileType);
@@ -697,6 +737,8 @@ export class FileUploadService extends BaseService {
           const existingUserFile = await this.findExistingUserFile(hash);
 
           if (existingUserFile) {
+            // Re-requesting a record the caller already owns adds no bytes, so
+            // the quota gate below is deliberately skipped here.
             // User already has this file record, return directly
             this.log('info', 'User already has this public file record', {
               fileId: existingUserFile.id,
@@ -734,7 +776,12 @@ export class FileUploadService extends BaseService {
               userId: this.userId,
             };
 
-            const createResult = await this.fileModel.create(fileRecord, false); // Skip inserting into global table since it already exists
+            // Skip inserting into global table since it already exists
+            const createResult = await this.db.transaction(async (tx) => {
+              await this.assertStorageQuota(file.size, existingFileCheck.url || '', tx);
+
+              return this.fileModel.create(fileRecord, false, tx);
+            });
 
             // If sessionId is provided (supports agentId resolution), create file-session association
             if (resolvedSessionId) {
@@ -760,10 +807,7 @@ export class FileUploadService extends BaseService {
 
       // 4. File does not exist, proceed with normal upload flow
       const metadata = this.generateFileMetadata(file, options.directory);
-
-      // 5. Upload to S3
       const fileBuffer = Buffer.from(fileArrayBuffer);
-      await this.s3Service.uploadBuffer(metadata.path, fileBuffer, file.type);
 
       // 7. Save file record to database
       const fileRecord = {
@@ -780,7 +824,24 @@ export class FileUploadService extends BaseService {
         userId: this.userId,
       };
 
-      const createResult = await this.fileModel.create(fileRecord, true);
+      // Reject an obviously over-quota upload before spending the transfer. The
+      // authoritative check runs again under the owner lock once the bytes land,
+      // because only that one is atomic with the row it authorizes.
+      await this.assertStorageQuota(file.size, metadata.path);
+
+      // 5. Upload to S3
+      await this.s3Service.uploadBuffer(metadata.path, fileBuffer, file.type);
+
+      const createResult = await this.db
+        .transaction(async (tx) => {
+          await this.assertStorageQuota(file.size, metadata.path, tx);
+
+          return this.fileModel.create(fileRecord, true, tx);
+        })
+        .catch(async (error) => {
+          await this.s3Service.deleteFile(metadata.path).catch(() => {});
+          throw error;
+        });
 
       // If sessionId is provided (supports agentId resolution), create file-session association
       if (resolvedSessionId) {
@@ -861,7 +922,7 @@ export class FileUploadService extends BaseService {
         this.log('info', 'File parsed successfully', {
           contentLength: document.content?.length || 0,
           fileId,
-          pages: document.pages,
+          pageCount: document.pages?.length ?? 0,
           totalCharCount: document.totalCharCount,
         });
 
@@ -890,16 +951,12 @@ export class FileUploadService extends BaseService {
           name: file.name,
         });
 
-        // Return failure result
-        return {
-          content: '',
-          error: errorMessage,
-          fileId,
-          fileType: file.fileType,
-          name: file.name,
-          parseStatus: 'failed',
-          parsedAt: new Date().toISOString(),
-        };
+        // A failed parse is an error response, not a 200 with `parseStatus: 'failed'`.
+        throw new ApiException(
+          422,
+          'unprocessable_entity',
+          `File could not be parsed: ${errorMessage}`,
+        );
       }
     } catch (error) {
       this.handleServiceError(error, '解析文件');
@@ -998,9 +1055,8 @@ export class FileUploadService extends BaseService {
   /**
    * Delete file
    */
-  async deleteFile(fileId: string): Promise<void> {
+  async deleteFile(fileId: string): Promise<DeletedResource> {
     try {
-      // Permission check
       const permissionResult = await this.resolveOperationPermission('FILE_DELETE', {
         targetFileId: fileId,
       });
@@ -1019,7 +1075,7 @@ export class FileUploadService extends BaseService {
 
       this.log('info', 'File deleted successfully', { fileId, key: file.url });
 
-      return;
+      return { deleted: true, id: fileId };
     } catch (error) {
       this.handleServiceError(error, '删除文件');
     }

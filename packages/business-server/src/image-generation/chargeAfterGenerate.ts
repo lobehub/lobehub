@@ -1,10 +1,11 @@
-import { type ModelPricingContext } from '@lobechat/model-runtime';
-
-import { type ModelPerformance, type ModelUsage } from '@/types/index';
+import { type ModelPricingContext, type RouteAttemptIdentity } from '@lobechat/model-runtime';
+import { type ModelPerformance, type ModelUsage, type SpendOrigin } from '@lobechat/types';
 
 interface ChargeParams {
+  /** Generation params, to price fixed per-image models. */
+  computePriceParams?: Record<string, unknown>;
   isError?: boolean;
-  metadata: {
+  metadata: SpendOrigin & {
     asyncTaskId: string;
     generationBatchId: string;
     modelId: string;
@@ -16,6 +17,8 @@ interface ChargeParams {
   prechargeResult?: unknown;
   pricingContext?: ModelPricingContext;
   provider: string;
+  /** Router attempt that generated the image; attributes the charge to its channel. */
+  routeAttempt?: RouteAttemptIdentity;
   userId: string;
   workspaceId?: string;
 }

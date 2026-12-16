@@ -1,54 +1,160 @@
-import type { ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import treeKill from 'tree-kill';
-
 import type { GetCommandOutputParams, GetCommandOutputResult, KillCommandResult } from '../types';
+import type { ShellBackend, ShellHandle, ShellOutputFile, ShellOutputFiles } from './backend';
+import { ChildProcessBackend } from './child-process-backend';
 import { decodeClixml } from './clixml';
 import { buildOutputPreview } from './utils';
 
-const DEFAULT_OBSERVATION_TIMEOUT_MS = 30_000;
-const MAX_OBSERVATION_TIMEOUT_MS = 120_000;
+export const DEFAULT_OBSERVATION_TIMEOUT_MS = 60_000;
+/**
+ * Ceiling on a single observation window. Sized for the real unit of work an
+ * agent waits on — a test suite, a build, an install — because the alternative
+ * to waiting once is polling, and every poll costs a full LLM turn with the
+ * whole conversation replayed into it. Stays well inside the dispatcher's own
+ * ceiling (`MAX_TIMEOUT_MS`, 800s) so the wait can never outlive the call
+ * carrying it.
+ */
+export const MAX_OBSERVATION_TIMEOUT_MS = 600_000;
+/**
+ * Slice held back from the caller's budget. The same `timeout` value sets the
+ * dispatcher's deadline *and* this wait, and after the wait we still have to
+ * drain the pipes, read the output files and make the trip home — so a wait
+ * that spent the entire budget would be aborted right as it produced an answer,
+ * charging the agent the full wait for nothing.
+ *
+ * Proportional, with both ends pinned. The floor is what the transport alone
+ * costs: the renderer's client executor gives up 500ms before the server's
+ * deadline (`clientToolExecution`'s `SAFETY_BUFFER_MS`), so anything less than
+ * that is budget we never had. The ceiling keeps a ten-minute wait from
+ * surrendering a minute of itself.
+ */
+const OBSERVATION_TIMEOUT_HEADROOM_RATIO = 0.1;
+const MIN_OBSERVATION_TIMEOUT_HEADROOM_MS = 600;
+const MAX_OBSERVATION_TIMEOUT_HEADROOM_MS = 5_000;
+
+/**
+ * The margin never eats more than half the budget. Below the dispatcher's
+ * minimum (`MIN_TIMEOUT_MS`, 1s) there is no transport left to protect — such a
+ * budget only ever arrives from an in-process caller asking for a short,
+ * deliberate peek, and a peek that never waits is not a peek.
+ */
+const MAX_OBSERVATION_TIMEOUT_HEADROOM_RATIO = 0.5;
+
+/**
+ * What is left of `budget` once the trip home is paid for. Continuous and
+ * monotonic in `budget` — a caller that asks for more must never get a shorter
+ * wait, which is what a subtract-a-constant margin fails at around its own
+ * threshold.
+ */
+const resolveWaitTimeout = (budget: number): number => {
+  const headroom = Math.min(
+    Math.max(
+      Math.ceil(budget * OBSERVATION_TIMEOUT_HEADROOM_RATIO),
+      MIN_OBSERVATION_TIMEOUT_HEADROOM_MS,
+    ),
+    MAX_OBSERVATION_TIMEOUT_HEADROOM_MS,
+    budget * MAX_OBSERVATION_TIMEOUT_HEADROOM_RATIO,
+  );
+
+  return Math.max(budget - headroom, 0);
+};
 const RUN_COMMAND_HEAD_RATIO = 0.2;
 const GET_COMMAND_OUTPUT_HEAD_RATIO = 0;
 const OUTPUT_PREVIEW_TOTAL_MAX_BYTES = 22 * 1024;
 const OUTPUT_PREVIEW_STREAM_MAX_BYTES = 18 * 1024;
 const OUTPUT_PREVIEW_SECONDARY_MIN_BYTES = 4 * 1024;
-const KILL_SIGNAL: NodeJS.Signals = 'SIGKILL';
 
-export interface ShellOutputFile {
-  fd: number;
-  /** Tracks the parent fd only; child stdio close is tracked by ShellProcess.closedAt. */
-  fdClosed?: boolean;
-  path: string;
-}
-
-export interface ShellOutputFiles {
-  stderr: ShellOutputFile;
-  stdout: ShellOutputFile;
-}
+export type { ShellOutputFile, ShellOutputFiles } from './backend';
 
 export interface ShellProcess {
+  /** Backend that spawned the command; defaults to the manager's own. */
+  backend?: ShellBackend;
   closed?: Promise<void>;
   closedAt?: number;
   endedAt?: number;
   exitCode: number | null;
   outputFiles: ShellOutputFiles;
-  process: ChildProcess;
+  process: ShellHandle;
   spawnError?: Error;
   startedAt?: number;
 }
 
+const shellOwnerPid = (shellId: string): number | undefined => {
+  const match = /^sh-[\da-f]+-([\da-z]+)-\d+$/.exec(shellId);
+  return match ? Number.parseInt(match[1], 36) : undefined;
+};
+
+const isProcessAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
+/**
+ * Not-found text for a shell id this process never issued. Shell ids travel
+ * through the model and the device gateway, so a lookup can land on a device
+ * process other than the one that started the command (the app restarted, or
+ * two device processes are connected for the same machine). Say so, so the
+ * model re-runs the command instead of debugging a command that may be fine.
+ * The id carries the issuing pid, so a lookup can tell a live sibling process
+ * (status unknown here) from one that is gone.
+ */
+const shellNotFoundError = (shellId: string): string => {
+  const ownerPid = shellOwnerPid(shellId);
+  if (ownerPid && ownerPid !== process.pid && isProcessAlive(ownerPid)) {
+    return `Shell ID ${shellId} belongs to another running device process (pid ${ownerPid}); its output is not available here.`;
+  }
+  return `Shell ID ${shellId} not found in this device process. It may have been started by a different or restarted process; its output is not available here.`;
+};
+
+export interface ShellSettledOutcome {
+  exitCode: number | null;
+  signal: string | null;
+}
+
+export type ShellSettledListener = (shellId: string, outcome: ShellSettledOutcome) => void;
+
 export class ShellProcessManager {
+  /** Default backend for commands spawned through this manager. */
+  readonly backend: ShellBackend;
+
   private nextShellId = 1;
+
+  /**
+   * Per-instance random prefix for shell ids. A bare counter restarts at 1 in
+   * every process, so `sh-3` from one device process named an unrelated
+   * command in another and getCommandOutput returned that command's output.
+   * The prefix makes an id from another process miss (not found) instead.
+   */
+  private readonly shellIdToken = randomBytes(3).toString('hex');
 
   private readonly outputRunDir: string;
 
   private processes = new Map<string, ShellProcess>();
 
-  constructor(outputRoot?: string) {
+  private readonly settledListeners = new Set<ShellSettledListener>();
+
+  /** Includes commands whose observation window ended but whose process is still running. */
+  get activeCount(): number {
+    return [...this.processes.values()].filter(
+      (entry) =>
+        entry.process.exitCode === null &&
+        entry.exitCode === null &&
+        !entry.process.signalCode &&
+        !entry.spawnError &&
+        entry.closedAt === undefined,
+    ).length;
+  }
+
+  constructor(outputRoot?: string, backend: ShellBackend = new ChildProcessBackend()) {
+    this.backend = backend;
     const date = new Date();
 
     this.outputRunDir = path.join(
@@ -60,7 +166,7 @@ export class ShellProcessManager {
   }
 
   createShellId(): string {
-    return `sh-${this.nextShellId++}`;
+    return `sh-${this.shellIdToken}-${process.pid.toString(36)}-${this.nextShellId++}`;
   }
 
   createOutputFiles(shellId: string): ShellOutputFiles {
@@ -100,6 +206,23 @@ export class ShellProcessManager {
     };
   }
 
+  onSettled(listener: ShellSettledListener): () => void {
+    this.settledListeners.add(listener);
+    return () => {
+      this.settledListeners.delete(listener);
+    };
+  }
+
+  private notifySettled(shellId: string, outcome: ShellSettledOutcome): void {
+    for (const listener of this.settledListeners) {
+      try {
+        listener(shellId, outcome);
+      } catch (error) {
+        console.error('[ShellProcessManager] settled listener failed:', error);
+      }
+    }
+  }
+
   register(shellId: string, shellProcess: ShellProcess): void {
     shellProcess.startedAt ??= Date.now();
     if (shellProcess.exitCode !== null || shellProcess.process.exitCode !== null) {
@@ -117,11 +240,15 @@ export class ShellProcessManager {
     shellProcess.closed =
       shellProcess.closedAt === undefined
         ? new Promise<void>((resolve) => {
-            shellProcess.process.once('close', () => {
+            shellProcess.process.once('close', (code?: number | null, signal?: string | null) => {
               shellProcess.closedAt ??= Date.now();
               shellProcess.endedAt ??= shellProcess.closedAt;
               this.closeOutputFiles(shellProcess.outputFiles);
               resolve();
+              this.notifySettled(shellId, {
+                exitCode: code ?? shellProcess.exitCode ?? shellProcess.process.exitCode ?? null,
+                signal: signal ?? shellProcess.process.signalCode ?? null,
+              });
             });
           })
         : Promise.resolve();
@@ -143,25 +270,27 @@ export class ShellProcessManager {
     const shellProcess = this.processes.get(shell_id);
     if (!shellProcess) {
       return {
-        error: `Shell ID ${shell_id} not found`,
+        error: shellNotFoundError(shell_id),
         output: '',
+        running: false,
         stderr: '',
         stdout: '',
         success: false,
       };
     }
 
-    const { process: childProcess } = shellProcess;
+    const { process: handle } = shellProcess;
 
-    let exitCode = childProcess.exitCode ?? shellProcess.exitCode;
+    let exitCode = handle.exitCode ?? shellProcess.exitCode;
     // A signal-terminated child (killCommand on POSIX) never gets an exitCode
     // and its 'exit' event has already fired — waiting would just burn the
     // full observation timeout before returning the killed command's output.
-    if (exitCode === null && childProcess.signalCode == null) {
-      const waitTimeout =
+    if (exitCode === null && handle.signalCode == null) {
+      const budget =
         typeof timeout === 'number' && Number.isFinite(timeout)
           ? Math.min(Math.max(Math.trunc(timeout), 0), MAX_OBSERVATION_TIMEOUT_MS)
           : DEFAULT_OBSERVATION_TIMEOUT_MS;
+      const waitTimeout = resolveWaitTimeout(budget);
 
       if (waitTimeout > 0) {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -172,11 +301,11 @@ export class ShellProcessManager {
           await Promise.race([
             new Promise<void>((resolve) => {
               onError = resolve;
-              childProcess.once('error', onError);
+              handle.once('error', onError);
             }),
             new Promise<void>((resolve) => {
               onExit = resolve;
-              childProcess.once('exit', onExit);
+              handle.once('exit', onExit);
             }),
             new Promise<void>((resolve) => {
               timer = setTimeout(resolve, waitTimeout);
@@ -184,13 +313,13 @@ export class ShellProcessManager {
           ]);
         } finally {
           if (timer) clearTimeout(timer);
-          if (onError) childProcess.off('error', onError);
-          if (onExit) childProcess.off('exit', onExit);
+          if (onError) handle.off('error', onError);
+          if (onExit) handle.off('exit', onExit);
         }
       }
     }
 
-    exitCode = childProcess.exitCode ?? shellProcess.exitCode;
+    exitCode = handle.exitCode ?? shellProcess.exitCode;
     if (exitCode !== null) {
       shellProcess.endedAt ??= Date.now();
       await shellProcess.closed;
@@ -233,10 +362,20 @@ export class ShellProcessManager {
     const startedAt = shellProcess.startedAt ?? Date.now();
     const durationMs = Math.max(0, (shellProcess.endedAt ?? Date.now()) - startedAt);
 
+    // Liveness is reported, not inferred. A missing `exit_code` does not mean
+    // "still working": a signal-terminated child (`kill` on POSIX) exits
+    // without one, and so does a child that failed to spawn. Leaving the caller
+    // to guess from `exit_code` alone is how a killed session gets described as
+    // still running.
+    const signal = handle.signalCode ?? undefined;
+    const running = exitCode === null && !signal && !shellProcess.spawnError;
+
     return {
       duration_ms: durationMs,
       error: shellProcess.spawnError?.message,
       exit_code: shellProcess.spawnError ? undefined : (exitCode ?? undefined),
+      running,
+      signal,
       output: stdout + stderr,
       output_files: {
         stderr: {
@@ -259,11 +398,11 @@ export class ShellProcessManager {
   kill(shell_id: string): KillCommandResult {
     const shellProcess = this.processes.get(shell_id);
     if (!shellProcess) {
-      return { error: `Shell ID ${shell_id} not found`, success: false };
+      return { error: shellNotFoundError(shell_id), success: false };
     }
 
     try {
-      killProcessTree(shellProcess.process);
+      (shellProcess.backend ?? this.backend).kill(shell_id);
       // Keep the registry entry: getCommandOutput after a kill must still be
       // able to return the output produced before termination, exactly like a
       // naturally-exited command. Output fds are closed by the 'close' handler
@@ -276,11 +415,13 @@ export class ShellProcessManager {
 
   cleanupAll(): void {
     for (const [id, sp] of this.processes) {
+      const backend = sp.backend ?? this.backend;
       try {
-        killProcessTree(sp.process);
+        backend.kill(id);
       } catch {
         // Ignore
       }
+      backend.release?.(id);
       this.closeOutputFiles(sp.outputFiles);
       this.processes.delete(id);
     }
@@ -315,17 +456,6 @@ export class ShellProcessManager {
     };
   }
 }
-
-const killProcessTree = (childProcess: ChildProcess): void => {
-  const { pid } = childProcess;
-
-  if (pid) {
-    treeKill(pid, KILL_SIGNAL);
-    return;
-  }
-
-  childProcess.kill(KILL_SIGNAL);
-};
 
 // Keep the inline preview under the model-facing budget while preserving both
 // streams when stdout and stderr are both present.

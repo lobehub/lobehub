@@ -1,9 +1,7 @@
 'use client';
 
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { cssVar, cx } from 'antd-style';
+import { cssVar, cx, Icon, Text } from '@lobehub/ui';
 import { Plus } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -36,28 +34,35 @@ export const createWriteLocalFileInspector = (translationKey: string) => {
       if (isArgumentsStreaming) {
         if (!filePath)
           return (
-            <div className={cx(inspectorTextStyles.root, shinyTextStyles.shinyText)}>
-              <span>{t(translationKey as any)}</span>
+            <div className={inspectorTextStyles.root}>
+              <span className={shinyTextStyles.shinyText}>{t(translationKey as any)}</span>
             </div>
           );
 
         return (
-          <div className={cx(inspectorTextStyles.root, shinyTextStyles.shinyText)}>
-            <span style={{ marginInlineEnd: 6 }}>{t(translationKey as any)}:</span>
+          <div className={inspectorTextStyles.root}>
+            <span className={shinyTextStyles.shinyText} style={{ marginInlineEnd: 6 }}>
+              {t(translationKey as any)}:
+            </span>
             <FilePathDisplay filePath={filePath} />
           </div>
         );
       }
 
       return (
-        <div className={cx(inspectorTextStyles.root, isLoading && shinyTextStyles.shinyText)}>
-          <span style={{ marginInlineEnd: 6 }}>{t(translationKey as any)}:</span>
+        <div className={inspectorTextStyles.root}>
+          <span
+            className={cx(isLoading && shinyTextStyles.shinyText)}
+            style={{ marginInlineEnd: 6 }}
+          >
+            {t(translationKey as any)}:
+          </span>
           <FilePathDisplay filePath={filePath} />
           {!isLoading && lineCount && (
             <>
               {' '}
               <Text code as={'span'} color={cssVar.colorSuccess} fontSize={12}>
-                <Icon icon={Plus} size={12} />
+                <Icon icon={Plus} />
                 {lineCount}
               </Text>
             </>

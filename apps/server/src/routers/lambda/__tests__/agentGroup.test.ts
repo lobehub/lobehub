@@ -14,6 +14,7 @@ import { EditLockService } from '@/server/services/editLock';
 import { publishResourceEvent } from '@/server/services/resourceEvents';
 import { canPerformResourceAction } from '@/server/services/resourcePermission';
 import {
+  getWorkspaceScopedPermissionMatches,
   hasWorkspaceScopedPermission,
   isWorkspacePrimaryOwner,
 } from '@/server/services/workspacePermission';
@@ -27,6 +28,7 @@ import { agentGroupRouter } from '../agentGroup';
 vi.mock('@/server/services/resourceEvents', () => ({ publishResourceEvent: vi.fn() }));
 // Both read the DB directly; `mockCtx.serverDB` is a bare object.
 vi.mock('@/server/services/workspacePermission', () => ({
+  getWorkspaceScopedPermissionMatches: vi.fn(),
   hasWorkspaceScopedPermission: vi.fn().mockResolvedValue(true),
   isWorkspacePrimaryOwner: vi.fn().mockResolvedValue(true),
 }));
@@ -45,15 +47,19 @@ vi.mock('@/server/services/resourceTransferRequest', async (importOriginal) => {
 vi.mock('@/server/services/resourcePermission', () => ({
   assertCanEditResource: vi.fn(),
   assertCanPerformResourceAction: vi.fn(),
-  buildResourcePermissionState: vi.fn((params: any) => ({
-    ...params,
-    generalAccess: params.accessLevel === 'edit' ? 'editor' : 'viewer',
-  })),
+  buildResourcePermissionState: vi.fn(function (params: any) {
+    return {
+      ...params,
+      generalAccess: params.accessLevel === 'edit' ? 'editor' : 'viewer',
+    };
+  }),
   canPerformResourceAction: vi.fn(),
   getResourceMeta: vi.fn(),
   // `resourceConfigGuard` classifies collaborative builtins to exempt them from the
   // parent-group cap; without this export the guard throws before any assertion.
-  isCollaborativeBuiltinAgent: vi.fn(() => false),
+  isCollaborativeBuiltinAgent: vi.fn(function () {
+    return false;
+  }),
 }));
 
 const publishResourceEventMock = vi.mocked(publishResourceEvent);
@@ -109,10 +115,13 @@ describe('agentGroupRouter', () => {
       deleteGroup: vi.fn(),
       getGroupDetail: vi.fn(),
       getGroups: vi.fn(),
-      mergeAgentsDefaultConfig: vi.fn((_, agents) => agents),
-      normalizeGroupConfig: vi.fn((config) =>
-        config ? { ...DEFAULT_CHAT_GROUP_CHAT_CONFIG, ...config } : undefined,
-      ),
+      removeAgentsFromGroup: vi.fn(),
+      mergeAgentsDefaultConfig: vi.fn(function (_, agents) {
+        return agents;
+      }),
+      normalizeGroupConfig: vi.fn(function (config) {
+        return config ? { ...DEFAULT_CHAT_GROUP_CHAT_CONFIG, ...config } : undefined;
+      }),
     };
 
     resourcePermissionModelMock = {
@@ -127,23 +136,31 @@ describe('agentGroupRouter', () => {
     };
 
     // Use vi.spyOn to mock the class constructors to return our mock instances
-    vi.spyOn(AgentModelModule, 'AgentModel').mockImplementation(() => agentModelMock as any);
+    vi.spyOn(AgentModelModule, 'AgentModel').mockImplementation(function () {
+      return agentModelMock as any;
+    });
     vi.spyOn(ResourcePermissionModelModule, 'ResourcePermissionModel').mockImplementation(
-      () => resourcePermissionModelMock as any,
+      function () {
+        return resourcePermissionModelMock as any;
+      },
     );
-    vi.spyOn(ChatGroupModelModule, 'ChatGroupModel').mockImplementation(
-      () => chatGroupModelMock as any,
-    );
-    vi.spyOn(AgentGroupRepoModule, 'AgentGroupRepository').mockImplementation(
-      () => agentGroupRepoMock as any,
-    );
-    vi.spyOn(UserModelModule, 'UserModel').mockImplementation(() => userModelMock as any);
+    vi.spyOn(ChatGroupModelModule, 'ChatGroupModel').mockImplementation(function () {
+      return chatGroupModelMock as any;
+    });
+    vi.spyOn(AgentGroupRepoModule, 'AgentGroupRepository').mockImplementation(function () {
+      return agentGroupRepoMock as any;
+    });
+    vi.spyOn(UserModelModule, 'UserModel').mockImplementation(function () {
+      return userModelMock as any;
+    });
     vi.spyOn(ResourceTransferRequestModelModule, 'ResourceTransferRequestModel').mockImplementation(
-      () => transferRequestModelMock as any,
+      function () {
+        return transferRequestModelMock as any;
+      },
     );
-    vi.spyOn(ChatGroupServiceModule, 'AgentGroupService').mockImplementation(
-      () => chatGroupServiceMock as any,
-    );
+    vi.spyOn(ChatGroupServiceModule, 'AgentGroupService').mockImplementation(function () {
+      return chatGroupServiceMock as any;
+    });
 
     mockCtx = {
       serverDB: {},
@@ -336,6 +353,30 @@ describe('agentGroupRouter', () => {
           targetWorkspaceId: null,
         }),
       ).rejects.toMatchObject({ code: 'CONFLICT' });
+    });
+  });
+
+  describe('transferGroup to another workspace', () => {
+    it('maps a shared owned member failure to SharedTransferBlocked', async () => {
+      mockCtx.workspaceId = 'ws-1';
+      chatGroupModelMock.findById.mockResolvedValue({
+        id: 'cg_1',
+        userId,
+        workspaceId: 'ws-1',
+      });
+      agentGroupRepoMock.transferToWorkspace.mockRejectedValue(
+        new Error(AgentModelModule.AGENT_SHARED_TRANSFER_BLOCKED),
+      );
+
+      await expect(
+        agentGroupRouter.createCaller(mockCtx).transferGroup({
+          groupId: 'cg_1',
+          targetWorkspaceId: 'ws-2',
+        }),
+      ).rejects.toMatchObject({
+        cause: { data: { code: 'AGENT_SHARED_TRANSFER_BLOCKED' } },
+        code: 'PRECONDITION_FAILED',
+      });
     });
   });
 
@@ -587,12 +628,12 @@ describe('agentGroupRouter', () => {
       };
 
       chatGroupModelMock.findById.mockResolvedValue({ id: 'group-1', userId });
-      agentGroupRepoMock.removeAgentsFromGroup.mockResolvedValue(mockResult);
+      chatGroupServiceMock.removeAgentsFromGroup.mockResolvedValue(mockResult);
 
       const caller = agentGroupRouter.createCaller(mockCtx);
       const result = await caller.removeAgentsFromGroup(mockInput);
 
-      expect(agentGroupRepoMock.removeAgentsFromGroup).toHaveBeenCalledWith(
+      expect(chatGroupServiceMock.removeAgentsFromGroup).toHaveBeenCalledWith(
         'group-1',
         ['agent-1', 'agent-2'],
         undefined,
@@ -859,6 +900,95 @@ describe('agentGroupRouter', () => {
           userId,
         );
       });
+    });
+  });
+
+  describe('team pin', () => {
+    const wsCtx = () => ({ serverDB: {}, userId, workspaceId: 'ws-1' });
+
+    beforeEach(() => {
+      vi.spyOn(EditLockService.prototype, 'getBlockingHolder').mockResolvedValue(null);
+      chatGroupModelMock.update.mockResolvedValue({ id: 'group-1' });
+    });
+
+    it('refuses a member pinning a public workspace group', async () => {
+      chatGroupModelMock.findById.mockResolvedValue({ id: 'group-1', visibility: 'public' });
+      vi.mocked(getWorkspaceScopedPermissionMatches).mockResolvedValue({
+        hasAllScope: false,
+        hasOwnerScope: true,
+      });
+
+      await expect(
+        agentGroupRouter.createCaller(wsCtx()).updateGroup({
+          id: 'group-1',
+          value: { pinned: true },
+        }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      expect(chatGroupModelMock.update).not.toHaveBeenCalled();
+    });
+
+    it('lets an owner/admin pin a public workspace group for the team', async () => {
+      chatGroupModelMock.findById.mockResolvedValue({ id: 'group-1', visibility: 'public' });
+      vi.mocked(getWorkspaceScopedPermissionMatches).mockResolvedValue({
+        hasAllScope: true,
+        hasOwnerScope: false,
+      });
+
+      await agentGroupRouter
+        .createCaller(wsCtx())
+        .updateGroup({ id: 'group-1', value: { pinned: true } });
+
+      expect(chatGroupModelMock.update).toHaveBeenCalledWith(
+        'group-1',
+        expect.objectContaining({ pinned: true }),
+      );
+    });
+
+    it('never creates a public workspace group already pinned', async () => {
+      agentGroupRepoMock.createGroupWithSupervisor.mockResolvedValue({
+        group: { id: 'group-1', visibility: 'private' },
+        supervisorAgentId: 'sup-1',
+      });
+
+      const caller = agentGroupRouter.createCaller(wsCtx());
+      await caller.createGroup({ pinned: true, title: 'Team' });
+      await caller.createGroup({ pinned: true, title: 'Mine', visibility: 'private' });
+
+      expect(agentGroupRepoMock.createGroupWithSupervisor.mock.calls[0][0]).toMatchObject({
+        pinned: false,
+      });
+      // A private group's pin is its creator's own and stays.
+      expect(agentGroupRepoMock.createGroupWithSupervisor.mock.calls[1][0]).toMatchObject({
+        pinned: true,
+      });
+    });
+
+    it('never creates a public workspace group already pinned from members either', async () => {
+      agentModelMock.batchCreate.mockResolvedValue([]);
+      agentGroupRepoMock.createGroupWithSupervisor.mockResolvedValue({
+        group: { id: 'group-1', visibility: 'private' },
+        supervisorAgentId: 'sup-1',
+      });
+
+      await agentGroupRouter.createCaller(wsCtx()).createGroupWithMembers({
+        groupConfig: { pinned: true, title: 'Team' },
+        members: [],
+      });
+
+      expect(agentGroupRepoMock.createGroupWithSupervisor.mock.calls[0][0]).toMatchObject({
+        pinned: false,
+      });
+    });
+
+    it('keeps a private group pin and other edits free of the team check', async () => {
+      chatGroupModelMock.findById.mockResolvedValue({ id: 'group-1', visibility: 'private' });
+
+      const caller = agentGroupRouter.createCaller(wsCtx());
+      await caller.updateGroup({ id: 'group-1', value: { pinned: true } });
+      await caller.updateGroup({ id: 'group-1', value: { title: 'New' } });
+
+      expect(getWorkspaceScopedPermissionMatches).not.toHaveBeenCalled();
+      expect(chatGroupModelMock.update).toHaveBeenCalledTimes(2);
     });
   });
 

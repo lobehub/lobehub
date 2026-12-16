@@ -1,21 +1,31 @@
-import { toast } from '@lobehub/ui/base-ui';
-import { Form } from 'antd';
+import { toast } from '@lobehub/ui';
+import { useForm } from '@lobehub/ui/form';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 
 import type { CheckUserResponseData } from '@/app/(backend)/api/auth/check-user/route';
 import type { ResolveUsernameResponseData } from '@/app/(backend)/api/auth/resolve-username/route';
-import { useBusinessSignin } from '@/business/client/hooks/useBusinessSignin';
-import { useAuthServerConfigStore } from '@/features/AuthShell';
+import { useAuthAgreement } from '@/features/AuthShell/AuthAgreement';
+import { useAuthServerConfigStore } from '@/features/AuthShell/AuthServerConfigProvider';
 import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked';
 import { requestPasswordReset, signIn } from '@/libs/better-auth/auth-client';
-import { isBuiltinProvider, normalizeProviderId } from '@/libs/better-auth/utils/client';
-import { buildOnboardingRedirectUrl, sanitizeRedirectPath } from '@/utils/onboardingRedirect';
+import {
+  buildOnboardingRedirectUrl,
+  sanitizeRedirectPath,
+  toAbsoluteAuthCallbackUrl,
+} from '@/utils/onboardingRedirect';
 
+import { translateAuthError } from '../utils/translateAuthError';
 import { EMAIL_REGEX, USERNAME_REGEX } from './SignInEmailStep';
+import { useSocialSignIn } from './useSocialSignIn';
 
-const LAST_AUTH_PROVIDER_KEY = 'lobehub:auth:last-provider:v1';
+// Better Auth returns FORBIDDEN for several sign-in rejections (banned user,
+// access denied). Only the dedicated EMAIL_NOT_VERIFIED code means the account
+// is valid but needs to verify its address, so only that one goes to
+// /verify-email; every other 403 stays on the password field as an error.
+const isEmailNotVerifiedError = (error?: unknown) =>
+  (error as { code?: string } | null | undefined)?.code === 'EMAIL_NOT_VERIFIED';
 
 type Step = 'email' | 'password' | 'emailSent';
 
@@ -31,13 +41,16 @@ interface SignInFormValues {
   password: string;
 }
 
-interface ResolvedEmailResult {
-  email: string;
+interface IdentifierLookupResult {
+  exists: boolean;
+  hasPassword?: boolean;
+  /** Email or username, submitted as-is: the auth server resolves usernames itself */
+  identifier: string;
   identifierType: 'email' | 'username';
 }
 
 export const useSignIn = () => {
-  const { t } = useTranslation('auth');
+  const { t } = useTranslation(['auth', 'authError']);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const sessionExpired = searchParams.get('reason') === 'sessionExpired';
@@ -45,34 +58,56 @@ export const useSignIn = () => {
   const disableEmailPassword = useAuthServerConfigStore(
     (s) => s.serverConfig.disableEmailPassword || false,
   );
-  const enableBusinessFeatures = useAuthServerConfigStore(
-    (s) => s.serverConfig.enableBusinessFeatures || false,
-  );
-  const [form] = Form.useForm<SignInFormValues>();
+  const { agreementChecked, continueWithAgreement, setAgreementChecked } = useAuthAgreement();
+  const form = useForm<SignInFormValues>({
+    initialValues: { email: '', password: '' },
+    onSubmit: (values) => {
+      if (step === 'password') {
+        void handleSignIn(values);
+        return;
+      }
+      continueWithAgreement(() => {
+        void handleCheckUser(values);
+      });
+    },
+  });
   const [loading, setLoading] = useState(false);
   // Locks the email-dispatch actions (magic link / password reset / resend) so a
   // slow network can't be double-clicked into multiple emails.
   const [sending, setSending] = useState(false);
-  const [socialLoading, setSocialLoading] = useState<string | null>(null);
+  /**
+   * Failure of an email-dispatch action (sign-in link, password reset, resend). Shown next
+   * to the link or button that triggered it rather than as a corner toast.
+   */
+  const [sendError, setSendError] = useState('');
   const [step, setStep] = useState<Step>('email');
+  /**
+   * Identifier the user signs in with: an email, or a username that the auth server
+   * resolves to the account's email (see the `usernameSignIn` Better Auth plugin).
+   */
   const [email, setEmail] = useState('');
   const [sentInfo, setSentInfo] = useState<SentEmailInfo | null>(null);
   const [isSocialOnly, setIsSocialOnly] = useState(false);
-  const [lastAuthProvider] = useState(() => {
-    try {
-      return localStorage.getItem(LAST_AUTH_PROVIDER_KEY);
-    } catch {
-      return null;
-    }
-  });
-  const serverConfigInit = useAuthServerConfigStore((s) => s.serverConfigInit);
-  const oAuthSSOProviders = useAuthServerConfigStore((s) => s.serverConfig.oAuthSSOProviders) || [];
-  const { getAdditionalData, preSocialSigninCheck, ssoProviders } = useBusinessSignin();
+  const {
+    handleSocialSignIn,
+    lastAuthProvider,
+    oAuthSSOProviders,
+    serverConfigInit,
+    socialErrorProvider,
+    socialLoading,
+  } = useSocialSignIn();
 
   useEffect(() => {
     const emailParam = searchParams.get('email');
-    if (emailParam) form.setFieldValue('email', emailParam);
+    if (emailParam) form.setValue('email', emailParam);
   }, [searchParams, form]);
+
+  // On the email step the failure belongs to the email field; on the "check your inbox"
+  // screen it belongs to the Resend button.
+  const reportSendError = (message: string) => {
+    if (step === 'email') form.setErrors({ email: message });
+    else setSendError(message);
+  };
 
   const handleSendMagicLink = async (targetEmail?: string): Promise<boolean> => {
     if (sending) return false;
@@ -80,21 +115,26 @@ export const useSignIn = () => {
       const emailValue =
         targetEmail ||
         (await form
-          .validateFields(['email'])
-          .then((v) => v.email as string)
-          .catch(() => null));
+          .validate(['email'])
+          .then(({ valid }) => (valid ? form.getValue('email') : null)));
       if (!emailValue) return false;
 
       setSending(true);
+      setSendError('');
       const callbackUrl = searchParams.get('callbackUrl') || '/';
+      const authOrigin = window.location.origin;
       const { error } = await signIn.magicLink({
-        callbackURL: callbackUrl,
+        callbackURL: toAbsoluteAuthCallbackUrl(callbackUrl, authOrigin),
         email: emailValue,
         // First-time magic-link users are signups — land them on onboarding first
-        newUserCallbackURL: buildOnboardingRedirectUrl(callbackUrl),
+        newUserCallbackURL: toAbsoluteAuthCallbackUrl(
+          buildOnboardingRedirectUrl(callbackUrl),
+          authOrigin,
+        ),
       });
       if (error) {
-        toast.error(error.message || t('betterAuth.signin.magicLinkError'));
+        console.error('Magic link error:', error);
+        reportSendError(translateAuthError(error, t) || t('betterAuth.signin.magicLinkFailed'));
         return false;
       }
       // Success is a forward step, not a fleeting toast: land on a persistent
@@ -103,48 +143,46 @@ export const useSignIn = () => {
       setStep('emailSent');
       return true;
     } catch (error) {
-      if (!(error as any)?.errorFields) {
-        console.error('Magic link error:', error);
-        toast.error(t('betterAuth.signin.magicLinkError'));
-      }
+      console.error('Magic link error:', error);
+      reportSendError(t('betterAuth.signin.magicLinkFailed'));
       return false;
     } finally {
       setSending(false);
     }
   };
 
-  const resolveEmailFromIdentifier = async (
-    identifier: string,
-  ): Promise<ResolvedEmailResult | null> => {
+  const lookupIdentifier = async (identifier: string): Promise<IdentifierLookupResult | null> => {
     const trimmedIdentifier = identifier.trim();
     if (!trimmedIdentifier) return null;
 
-    const isEmailIdentifier = EMAIL_REGEX.test(trimmedIdentifier);
-    if (isEmailIdentifier)
-      return { email: trimmedIdentifier.toLowerCase(), identifierType: 'email' };
-
-    if (!USERNAME_REGEX.test(trimmedIdentifier)) {
-      toast.error(t('betterAuth.errors.emailInvalid'));
-      return null;
-    }
-
-    try {
-      const response = await fetch('/api/auth/resolve-username', {
-        body: JSON.stringify({ username: trimmedIdentifier }),
+    if (EMAIL_REGEX.test(trimmedIdentifier)) {
+      const email = trimmedIdentifier.toLowerCase();
+      const response = await fetch('/api/auth/check-user', {
+        body: JSON.stringify({ email }),
         headers: { 'Content-Type': 'application/json' },
         method: 'POST',
       });
-      const data: ResolveUsernameResponseData = await response.json();
-      if (!response.ok || !data.exists || !data.email) {
-        toast.error(t('betterAuth.errors.usernameNotRegistered'));
-        return null;
-      }
-      return { email: data.email, identifierType: 'username' };
-    } catch (error) {
-      console.error('Error resolving username:', error);
-      toast.error(t('betterAuth.signin.error'));
+      const data: CheckUserResponseData = await response.json();
+      return { ...data, identifier: email, identifierType: 'email' };
+    }
+
+    if (!USERNAME_REGEX.test(trimmedIdentifier)) {
+      form.setErrors({ email: t('betterAuth.errors.emailInvalid') });
       return null;
     }
+
+    const response = await fetch('/api/auth/resolve-username', {
+      body: JSON.stringify({ username: trimmedIdentifier }),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+    const data: ResolveUsernameResponseData = await response.json();
+    return {
+      exists: response.ok && data.exists,
+      hasPassword: data.hasPassword,
+      identifier: trimmedIdentifier,
+      identifierType: 'username',
+    };
   };
 
   const handleCheckUser = async (values: Pick<SignInFormValues, 'email'>) => {
@@ -152,25 +190,19 @@ export const useSignIn = () => {
     await trackLoginOrSignupClicked({ spm: 'signin.email_step.submit' });
 
     try {
-      const resolvedEmail = await resolveEmailFromIdentifier(values.email);
-      if (!resolvedEmail) return;
+      const result = await lookupIdentifier(values.email);
+      if (!result) return;
 
-      const { email: targetEmail, identifierType } = resolvedEmail;
-      const response = await fetch('/api/auth/check-user', {
-        body: JSON.stringify({ email: targetEmail }),
-        headers: { 'Content-Type': 'application/json' },
-        method: 'POST',
-      });
-      const data: CheckUserResponseData = await response.json();
+      const { identifier, identifierType } = result;
 
-      if (!data.exists) {
+      if (!result.exists) {
         if (identifierType === 'username') {
-          toast.error(t('betterAuth.errors.usernameNotRegistered'));
+          form.setErrors({ email: t('betterAuth.errors.usernameNotFound') });
           return;
         }
         const callbackUrl = searchParams.get('callbackUrl') || '/';
         const signupParams = new URLSearchParams();
-        signupParams.set('email', targetEmail);
+        signupParams.set('email', identifier);
         signupParams.set('callbackUrl', callbackUrl);
         const utmSource = searchParams.get('utm_source');
         if (utmSource) signupParams.set('utm_source', utmSource);
@@ -180,14 +212,14 @@ export const useSignIn = () => {
         return;
       }
 
-      setEmail(targetEmail);
-      if (data.hasPassword) {
+      setEmail(identifier);
+      if (result.hasPassword) {
         setStep('password');
         return;
       }
 
       if (enableMagicLink) {
-        await handleSendMagicLink(targetEmail);
+        await handleSendMagicLink(identifier);
         return;
       }
 
@@ -195,7 +227,7 @@ export const useSignIn = () => {
       setIsSocialOnly(true);
     } catch (error) {
       console.error('Error checking user:', error);
-      toast.error(t('betterAuth.signin.error'));
+      form.setErrors({ email: t('betterAuth.errors.requestFailed') });
     } finally {
       setLoading(false);
     }
@@ -208,11 +240,15 @@ export const useSignIn = () => {
     try {
       const callbackUrl = searchParams.get('callbackUrl') || '/';
       const result = await signIn.email(
-        { callbackURL: callbackUrl, email, password: values.password },
+        {
+          callbackURL: toAbsoluteAuthCallbackUrl(callbackUrl, window.location.origin),
+          email,
+          password: values.password,
+        },
         {
           onError: (ctx) => {
             console.error('Sign in error:', ctx.error);
-            if (ctx.error.status === 403) {
+            if (isEmailNotVerifiedError(ctx.error)) {
               navigate(
                 `/verify-email?email=${encodeURIComponent(email)}&callbackUrl=${encodeURIComponent(callbackUrl)}`,
               );
@@ -225,72 +261,20 @@ export const useSignIn = () => {
         },
       );
 
-      if (result.error && result.error.status !== 403) {
+      if (result.error && !isEmailNotVerifiedError(result.error)) {
         // Wrong password is the most common sign-in failure. Keep the error
         // pinned inline on the field (persistent, with retry context) rather
         // than a toast that vanishes in 3s (ux Read §1.1 / Same-Page Error).
-        form.setFields([
-          {
-            errors: [result.error.message || t('betterAuth.signin.error')],
-            name: 'password',
-          },
-        ]);
+        // Translate by code: the server message is English regardless of the UI locale.
+        form.setErrors({
+          password: translateAuthError(result.error, t) || t('betterAuth.signin.error'),
+        });
       }
     } catch (error) {
       console.error('Sign in error:', error);
-      toast.error(t('betterAuth.signin.error'));
+      form.setErrors({ password: t('betterAuth.errors.requestFailed') });
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleSocialSignIn = async (provider: string) => {
-    setSocialLoading(provider);
-    const normalizedProvider = normalizeProviderId(provider);
-    await trackLoginOrSignupClicked({
-      provider: normalizedProvider,
-      spm: 'signin.social.click',
-    });
-
-    try {
-      if (enableBusinessFeatures && !(await preSocialSigninCheck())) {
-        setSocialLoading(null);
-        return;
-      }
-
-      try {
-        localStorage.setItem(LAST_AUTH_PROVIDER_KEY, provider);
-      } catch {
-        // Ignore localStorage errors (e.g., quota exceeded, private mode)
-      }
-
-      const callbackUrl = searchParams.get('callbackUrl') || '/';
-      // First-time OAuth users are signups — land them on onboarding first
-      const newUserCallbackURL = buildOnboardingRedirectUrl(callbackUrl);
-      const additionalData = await getAdditionalData();
-      const signInWithAdditionalData = async () =>
-        isBuiltinProvider(normalizedProvider)
-          ? await signIn.social({
-              additionalData,
-              callbackURL: callbackUrl,
-              newUserCallbackURL,
-              provider: normalizedProvider,
-            })
-          : await signIn.oauth2({
-              additionalData,
-              callbackURL: callbackUrl,
-              newUserCallbackURL,
-              providerId: normalizedProvider,
-            });
-
-      const result = await signInWithAdditionalData();
-
-      if (result && 'error' in result && result.error) throw result.error;
-    } catch (error) {
-      console.error(`${normalizedProvider} sign in error:`, error);
-      toast.error(t('betterAuth.signin.socialError'));
-    } finally {
-      setSocialLoading(null);
     }
   };
 
@@ -298,14 +282,15 @@ export const useSignIn = () => {
     setStep('email');
     setEmail('');
     setIsSocialOnly(false);
+    setSendError('');
     // Drop the previous account's password + any inline error. The form
     // instance is shared across steps and defaults to preserve, so without this
     // the next email's password step remounts pre-filled with the stale value.
-    form.resetFields(['password']);
+    form.reset({ ...form.getValues(), password: '' });
   };
 
   const handleGoToSignup = () => {
-    const currentEmail = form.getFieldValue('email');
+    const currentEmail = form.getValue('email');
     const callbackUrl = searchParams.get('callbackUrl') || '/';
     const params = new URLSearchParams();
     if (currentEmail) params.set('email', currentEmail);
@@ -324,17 +309,25 @@ export const useSignIn = () => {
   const dispatchPasswordReset = async (targetEmail: string): Promise<boolean> => {
     if (sending) return false;
     setSending(true);
+    setSendError('');
     try {
       // The better-auth client resolves with `{ data, error }` instead of
       // throwing, so a failed send would otherwise land on the "email sent" screen.
       const { error } = await requestPasswordReset({
         email: targetEmail,
-        redirectTo: `/reset-password?email=${encodeURIComponent(targetEmail)}`,
+        redirectTo: toAbsoluteAuthCallbackUrl(
+          `/reset-password?email=${encodeURIComponent(targetEmail)}`,
+          window.location.origin,
+        ),
       });
       if (error) throw error;
       return true;
-    } catch {
-      toast.error(t('betterAuth.signin.forgotPasswordError'));
+    } catch (error) {
+      console.error('Password reset email error:', error);
+      setSendError(
+        translateAuthError(error as { code?: string }, t) ||
+          t('betterAuth.signin.resetEmailFailed'),
+      );
       return false;
     } finally {
       setSending(false);
@@ -365,16 +358,9 @@ export const useSignIn = () => {
     handleBackToEmail();
   };
 
-  const resolvedProviders = enableBusinessFeatures ? ssoProviders : oAuthSSOProviders;
-  const sortedProviders = lastAuthProvider
-    ? [...resolvedProviders].sort((a, b) => {
-        if (a === lastAuthProvider) return -1;
-        if (b === lastAuthProvider) return 1;
-        return 0;
-      })
-    : resolvedProviders;
-
   return {
+    agreementChecked,
+    continueWithAgreement,
     disableEmailPassword,
     email,
     form,
@@ -389,11 +375,14 @@ export const useSignIn = () => {
     isSocialOnly,
     lastAuthProvider,
     loading,
-    oAuthSSOProviders: sortedProviders,
+    oAuthSSOProviders,
+    sendError,
     sending,
     sessionExpired,
     sentInfo,
-    serverConfigInit: enableBusinessFeatures ? true : serverConfigInit,
+    serverConfigInit,
+    setAgreementChecked,
+    socialErrorProvider,
     socialLoading,
     step,
   };

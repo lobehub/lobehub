@@ -3,8 +3,17 @@
  * Each ComputerRuntime subclass maps its raw service response into this shape.
  */
 export interface ServiceResult {
-  error?: { message: string; name?: string };
+  error?: {
+    code?: string;
+    doc_url?: string;
+    hint?: string;
+    message: string;
+    name?: string;
+    status?: number;
+  };
   result: any;
+  /** The execution workspace was recreated before this call. */
+  sessionExpiredAndRecreated?: boolean;
   success: boolean;
 }
 
@@ -23,6 +32,8 @@ export interface ReadFileParams {
   /** Working directory a relative `path` resolves against on the service side. */
   cwd?: string;
   endLine?: number;
+  /** 0-based end-exclusive line window (local-system). */
+  loc?: [number, number];
   path: string;
   startLine?: number;
 }
@@ -200,6 +211,8 @@ export interface ReadFileState {
   totalCharCount?: number;
   /** Total line count of the entire file */
   totalLines?: number;
+  /** The service cut the content at its character cap before the window ended */
+  truncated?: boolean;
 }
 
 export interface WriteFileState {
@@ -262,6 +275,14 @@ export interface RunCommandState {
     stdout: { path: string; size: number; truncated: boolean };
   };
   /**
+   * Whether the command was still executing when the observation window closed.
+   *
+   * `exitCode === undefined` is not the same signal: a command killed by a
+   * signal never reports one. Callers that decide whether to keep waiting (the
+   * server's async-shell park, the client's completion watcher) read this.
+   */
+  running?: boolean;
+  /**
    * Whether the device sandbox actually confined this command.
    *
    * The execution-environment chip states the user's *intent*; this states the
@@ -271,6 +292,8 @@ export interface RunCommandState {
    * Undefined when no sandbox was requested.
    */
   sandboxed?: boolean;
+  /** The execution workspace was recreated before this command. */
+  sessionExpiredAndRecreated?: boolean;
   stderr?: string;
   stdout?: string;
   success: boolean;
@@ -285,6 +308,10 @@ export interface GetCommandOutputState {
     stdout: { path: string; size: number; truncated: boolean };
   };
   running?: boolean;
+  /** The sandbox workspace was recreated before polling this command. */
+  sessionExpiredAndRecreated?: boolean;
+  /** The signal that terminated the command, when one did. */
+  signal?: string;
   stderr?: string;
   stdout?: string;
   success: boolean;

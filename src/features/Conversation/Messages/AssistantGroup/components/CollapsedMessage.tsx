@@ -1,5 +1,4 @@
-import { Flexbox, MaskShadow } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, MaskShadow } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -25,7 +24,7 @@ export const CollapsedMessage = memo<CollapsedMessageProps>(({ id, content }) =>
         <Button
           block
           size={'small'}
-          type={'fill'}
+          variant={'secondary'}
           onClick={() => {
             toggleMessageCollapsed(id, false);
           }}

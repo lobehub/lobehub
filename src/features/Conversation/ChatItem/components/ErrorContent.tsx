@@ -1,5 +1,5 @@
-import { Skeleton } from '@lobehub/ui';
-import { Alert, Button } from '@lobehub/ui/base-ui';
+import { Alert, Button, cx, Skeleton } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { RotateCcw } from 'lucide-react';
 import { memo, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +11,28 @@ import {
 } from '@/features/Conversation/store';
 
 import { type ChatItemProps } from '../type';
+
+const NARROW = '@media (width <= 480px)';
+
+const styles = stylex.create({
+  close: {
+    width: { default: null, [NARROW]: '24px' },
+    height: { default: null, [NARROW]: '24px' },
+  },
+  extraContent: {
+    padding: 0,
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    marginInline: { default: null, [NARROW]: '8px' },
+  },
+  extraHeader: {
+    paddingInline: { default: null, [NARROW]: '8px' },
+  },
+  root: {
+    gap: { default: null, [NARROW]: '6px' },
+    paddingInline: { default: null, [NARROW]: '8px' },
+  },
+});
 
 export interface ErrorContentProps {
   customErrorRender?: ChatItemProps['customErrorRender'];
@@ -38,26 +60,24 @@ const ErrorContent = memo<ErrorContentProps>(({ customErrorRender, error, id, on
   if (!error) return;
 
   if (customErrorRender) {
-    return (
-      <Suspense fallback={<Skeleton.Button active block />}>{customErrorRender(error)}</Suspense>
-    );
+    return <Suspense fallback={<Skeleton height={36} />}>{customErrorRender(error)}</Suspense>;
   }
 
   return (
     <Alert
       closable
-      extraDefaultExpand
       showIcon
       extraIsolate={false}
       type={'secondary'}
+      variant={'outlined'}
       action={
         onRegenerate && (
           <Button
             disabled={retrying}
-            icon={<RotateCcw size={14} />}
+            icon={<RotateCcw size="1em" />}
             loading={retrying}
             size="small"
-            type="fill"
+            variant="secondary"
             onClick={onRegenerate}
           >
             {t('regenerate')}
@@ -77,6 +97,16 @@ const ErrorContent = memo<ErrorContentProps>(({ customErrorRender, error, id, on
         } else {
           deleteMessage(id);
         }
+      }}
+      classNames={{
+        ...error.classNames,
+        close: cx(stylex.props(styles.close).className, error.classNames?.close),
+        extraContent: cx(
+          stylex.props(styles.extraContent).className,
+          error.classNames?.extraContent,
+        ),
+        extraHeader: cx(stylex.props(styles.extraHeader).className, error.classNames?.extraHeader),
+        root: cx(stylex.props(styles.root).className, error.classNames?.root),
       }}
       style={{
         overflow: 'hidden',

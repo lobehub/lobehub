@@ -1,4 +1,8 @@
-import { LobeAgentIdentifier, MAX_MEDIA_URLS } from '@lobechat/builtin-tool-lobe-agent';
+import {
+  DEFAULT_SUB_AGENT_TIMEOUT_MS,
+  LobeAgentIdentifier,
+  MAX_MEDIA_URLS,
+} from '@lobechat/builtin-tool-lobe-agent';
 import { createMediaFileRef } from '@lobechat/const/mediaRef';
 import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -52,16 +56,20 @@ vi.mock('@/envs/tools', () => ({
 }));
 
 vi.mock('@/database/models/message', () => ({
-  MessageModel: vi.fn().mockImplementation(() => ({
-    query: (...args: any[]) => mockMessageModelQuery(...args),
-    queryByIds: (...args: any[]) => mockMessageModelQueryByIds(...args),
-  })),
+  MessageModel: vi.fn().mockImplementation(function () {
+    return {
+      query: (...args: any[]) => mockMessageModelQuery(...args),
+      queryByIds: (...args: any[]) => mockMessageModelQueryByIds(...args),
+    };
+  }),
 }));
 
 vi.mock('@/server/services/file', () => ({
-  FileService: vi.fn().mockImplementation(() => ({
-    getFullFileUrl: (path: string | null) => Promise.resolve(path || ''),
-  })),
+  FileService: vi.fn().mockImplementation(function () {
+    return {
+      getFullFileUrl: (path: string | null) => Promise.resolve(path || ''),
+    };
+  }),
 }));
 
 vi.mock('@/server/modules/ModelRuntime', () => ({
@@ -114,6 +122,14 @@ vi.mock('../lobeAgentPlan', () => ({
 }));
 
 const { lobeAgentRuntime } = await import('../lobeAgent');
+
+const previousImageMessage = () => ({
+  id: 'msg-previous',
+  imageList: [
+    { alt: 'previous.png', id: 'file-previous', url: 'https://example.com/previous.png' },
+  ],
+  role: 'user',
+});
 
 describe('lobeAgentRuntime', () => {
   const baseContext: ToolExecutionContext = {
@@ -212,6 +228,123 @@ describe('lobeAgentRuntime', () => {
     const convertedBuffer = Buffer.from(imagePart.image_url.url.split(',')[1], 'base64');
     const pixel = await sharp(convertedBuffer).raw().toBuffer();
     expect([...pixel.subarray(0, 3)]).toEqual([255, 255, 255]);
+  });
+
+  it('should explain that media analysis needs LobeHub balance when the budget is exhausted', async () => {
+    mockChat.mockRejectedValueOnce({
+      budget: { availableCredits: 0, requiredCredits: 1219, shortfallCredits: 1219 },
+      error: { message: 'Budget exceeded' },
+      errorType: 'InsufficientBudgetForModel',
+      provider: 'test-provider',
+    });
+    const runtime = lobeAgentRuntime.factory(baseContext);
+
+    const result = await runtime.analyzeMedia({
+      question: 'what is this?',
+      urls: ['https://example.com/image.png'],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({ code: 'InsufficientBudgetForModel' });
+    expect(result.content).toContain('balance');
+    expect(result.content).toContain('test-provider/vision-model');
+    expect(result.content).toMatch(/own API key/i);
+  });
+
+  it('should surface the gateway rejection reason instead of a bare blocked message', async () => {
+    mockChat.mockRejectedValueOnce({
+      _responseBody: { provider: 'lobehub', reason: 'not_onboarded' },
+      error: { message: 403 },
+      errorType: 403,
+      message: 'Request blocked.',
+    });
+    const runtime = lobeAgentRuntime.factory(baseContext);
+
+    const result = await runtime.analyzeMedia({
+      question: 'what is this?',
+      urls: ['https://example.com/image.png'],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({ code: 'GATEWAY_NOT_ONBOARDED' });
+    expect(result.content).toContain('platform model gateway');
+    expect(result.content).toContain('HTTP 403');
+    expect(result.content).toContain('provider: lobehub');
+    expect(result.content).toContain('not_onboarded');
+    expect(result.content).toMatch(/not a content-policy verdict/i);
+  });
+
+  it('should still rethrow unexpected non-gateway chat failures', async () => {
+    mockChat.mockRejectedValueOnce(new Error('socket hang up'));
+    const runtime = lobeAgentRuntime.factory(baseContext);
+
+    await expect(
+      runtime.analyzeMedia({
+        question: 'what is this?',
+        urls: ['https://example.com/image.png'],
+      }),
+    ).rejects.toThrow('socket hang up');
+  });
+
+  it('should rethrow ordinary structured HTTP errors without gateway response body', async () => {
+    mockChat.mockRejectedValueOnce({ errorType: 429, message: 'Rate limited' });
+    const runtime = lobeAgentRuntime.factory(baseContext);
+
+    await expect(
+      runtime.analyzeMedia({
+        question: 'what is this?',
+        urls: ['https://example.com/image.png'],
+      }),
+    ).rejects.toMatchObject({ errorType: 429, message: 'Rate limited' });
+  });
+
+  it('should rethrow a provider-only response body — provider alone is not a gateway marker', async () => {
+    // `normalizeChatMessageError` propagates `provider` into every error body as
+    // display metadata, so a provider-only `_responseBody` (e.g. a 429 rate
+    // limit tagged with the relay provider) must keep the rethrow behavior.
+    mockChat.mockRejectedValueOnce({
+      _responseBody: { provider: 'lobehub' },
+      errorType: 429,
+      message: 'Rate limited',
+    });
+    const runtime = lobeAgentRuntime.factory(baseContext);
+
+    await expect(
+      runtime.analyzeMedia({
+        question: 'what is this?',
+        urls: ['https://example.com/image.png'],
+      }),
+    ).rejects.toMatchObject({ errorType: 429, message: 'Rate limited' });
+  });
+
+  it('should classify a gateway rejection from the response body alone (no message needed)', async () => {
+    mockChat.mockRejectedValueOnce({
+      _responseBody: { provider: 'lobehub', reason: 'quota_exceeded' },
+      errorType: 402,
+    });
+    const runtime = lobeAgentRuntime.factory(baseContext);
+
+    const result = await runtime.analyzeMedia({
+      question: 'what is this?',
+      urls: ['https://example.com/image.png'],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({ code: 'GATEWAY_QUOTA_EXCEEDED' });
+  });
+
+  it('should reject loopback media urls before calling the multimodal model', async () => {
+    const runtime = lobeAgentRuntime.factory(baseContext);
+
+    const result = await runtime.analyzeMedia({
+      question: 'what is this?',
+      urls: ['http://127.0.0.1:8899/D.jpg'],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('local or private network address');
+    expect(mockChat).not.toHaveBeenCalled();
+    expect(mockImageUrlToBase64).not.toHaveBeenCalled();
   });
 
   it('should detect suffixless images after downloading without transcoding supported formats', async () => {
@@ -331,6 +464,24 @@ describe('lobeAgentRuntime', () => {
     });
     expect(result.content).toContain('Either refs or urls is required');
     expect(mockMessageModelQueryByIds).not.toHaveBeenCalled();
+  });
+
+  it('bills media analysis to the root agent, or to the share for a share visitor', async () => {
+    const ids = { agentId: 'agt_shared', shareId: 'shr_1', visitorUserId: 'visitor-1' };
+    const analyze = (origin: object) =>
+      lobeAgentRuntime
+        .factory({ ...baseContext, ...origin } as any)
+        .analyzeMedia({ question: 'q', urls: ['https://example.com/a.png'] });
+
+    await analyze({ billingAgentId: 'agt_public' });
+    await analyze({ agentShareVisitor: ids, billingAgentId: 'agt_shared' });
+
+    const [ordinary, share] = mockChat.mock.calls.slice(-2).map(([, options]) => options.metadata);
+    expect(ordinary).toMatchObject({
+      billingAgentId: 'agt_public',
+      trigger: RequestTrigger.MultimodalAnalysis,
+    });
+    expect(share).toEqual({ agentShare: ids, trigger: RequestTrigger.AgentShare });
   });
 
   it('should analyze direct media urls without querying message refs', async () => {
@@ -585,13 +736,7 @@ describe('lobeAgentRuntime', () => {
       },
     ]);
     mockMessageModelQuery.mockResolvedValue([
-      {
-        id: 'msg-previous',
-        imageList: [
-          { alt: 'previous.png', id: 'file-previous', url: 'https://example.com/previous.png' },
-        ],
-        role: 'user',
-      },
+      previousImageMessage(),
       {
         id: 'msg-1',
         imageList: [
@@ -647,15 +792,7 @@ describe('lobeAgentRuntime', () => {
         topicId: 'topic-1',
       },
     ]);
-    mockMessageModelQuery.mockResolvedValue([
-      {
-        id: 'msg-previous',
-        imageList: [
-          { alt: 'previous.png', id: 'file-previous', url: 'https://example.com/previous.png' },
-        ],
-        role: 'user',
-      },
-    ]);
+    mockMessageModelQuery.mockResolvedValue([previousImageMessage()]);
     const runtime = lobeAgentRuntime.factory({ ...baseContext, topicId: 'topic-1' });
 
     const result = await runtime.analyzeMedia({
@@ -703,15 +840,7 @@ describe('lobeAgentRuntime', () => {
     for (const { expectedQuery, sourceMessage } of cases) {
       vi.clearAllMocks();
       mockMessageModelQueryByIds.mockResolvedValue([sourceMessage]);
-      mockMessageModelQuery.mockResolvedValue([
-        {
-          id: 'msg-previous',
-          imageList: [
-            { alt: 'previous.png', id: 'file-previous', url: 'https://example.com/previous.png' },
-          ],
-          role: 'user',
-        },
-      ]);
+      mockMessageModelQuery.mockResolvedValue([previousImageMessage()]);
       mockInitModelRuntimeFromDB.mockResolvedValue({ chat: mockChat });
       mockConsumeStreamUntilDone.mockResolvedValue(undefined);
 
@@ -842,14 +971,15 @@ describe('lobeAgentRuntime', () => {
         .mockResolvedValue({ started: true, subOperationId: 'sub-op-1', threadId: 'thread-1' });
 
       const result = await runtime.callSubAgent(
-        { description: 'Research', instruction: 'Find the answer', timeout: 1000 },
+        { description: 'Research', instruction: 'Find the answer', timeout: 120_000 },
         { ...baseContext, subAgent: { run } } as ToolExecutionContext,
       );
 
       expect(run).toHaveBeenCalledWith({
+        background: false,
         description: 'Research',
         instruction: 'Find the answer',
-        timeout: 1000,
+        timeout: 120_000,
       });
       expect(result).toMatchObject({
         content: '',
@@ -889,6 +1019,105 @@ describe('lobeAgentRuntime', () => {
       expect(result.success).toBe(false);
       expect(result.content).toBe('Sub-agent failed to start: QStash queue unavailable');
       expect(result).toMatchObject({ error: { code: 'SUB_AGENT_START_FAILED' } });
+    });
+
+    it('passes subAgentId to the runner to continue an earlier sub-agent', async () => {
+      const runtime = lobeAgentRuntime.factory(baseContext);
+      const run = vi
+        .fn()
+        .mockResolvedValue({ started: true, subOperationId: 'sub-op-2', threadId: 'thread-1' });
+
+      const result = await runtime.callSubAgent(
+        {
+          description: 'Hand over',
+          instruction: 'Summarize your findings',
+          subAgentId: ' thread-1 ',
+        },
+        { ...baseContext, subAgent: { run } } as ToolExecutionContext,
+      );
+
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ subAgentId: 'thread-1' }));
+      expect(result).toMatchObject({ deferred: true, state: { threadId: 'thread-1' } });
+    });
+
+    it('explains why an earlier sub-agent could not be continued', async () => {
+      const runtime = lobeAgentRuntime.factory(baseContext);
+      const run = vi.fn().mockResolvedValue({
+        error: 'Sub-agent "thread-1" already has too many instructions waiting.',
+        started: false,
+        threadId: 'thread-1',
+      });
+
+      const result = await runtime.callSubAgent(
+        { description: 'Hand over', instruction: 'Summarize', subAgentId: 'thread-1' },
+        { ...baseContext, subAgent: { run } } as ToolExecutionContext,
+      );
+
+      expect(result.deferred).toBeUndefined();
+      expect(result.content).toBe(
+        'Sub-agent could not be continued: Sub-agent "thread-1" already has too many instructions waiting.',
+      );
+    });
+
+    it('returns a receipt instead of parking when it steers a running sub-agent', async () => {
+      const runtime = lobeAgentRuntime.factory(baseContext);
+      const run = vi.fn().mockResolvedValue({
+        started: true,
+        steered: true,
+        subOperationId: 'sub-op-1',
+        threadId: 'thread-1',
+        toolMessageId: 'tool-msg-steer',
+      });
+
+      const result = await runtime.callSubAgent(
+        { description: 'Correct course', instruction: 'Only cover 2025', subAgentId: 'thread-1' },
+        { ...baseContext, subAgent: { run } } as ToolExecutionContext,
+      );
+
+      expect(result.deferred).toBeUndefined();
+      expect(result).toMatchObject({
+        state: { status: 'completed', steered: true, threadId: 'thread-1' },
+        success: true,
+        toolMessageId: 'tool-msg-steer',
+      });
+      expect(result.content).toContain('queued');
+      expect(result.content).toContain('<sub_agent id="thread-1" />');
+    });
+
+    // GPT-family models fill every declared field, so "start a new sub-agent"
+    // arrives as `subAgentId: ""` rather than an omitted key.
+    it.each(['', '  '])('starts a new sub-agent when subAgentId is blank (%j)', async (blank) => {
+      const runtime = lobeAgentRuntime.factory(baseContext);
+      const run = vi
+        .fn()
+        .mockResolvedValue({ started: true, subOperationId: 'sub-op-3', threadId: 'thread-3' });
+
+      const result = await runtime.callSubAgent(
+        { description: 'Research', instruction: 'Find the answer', subAgentId: blank },
+        { ...baseContext, subAgent: { run } } as ToolExecutionContext,
+      );
+
+      expect(run).toHaveBeenCalledWith({
+        background: false,
+        description: 'Research',
+        instruction: 'Find the answer',
+        subAgentId: undefined,
+        timeout: DEFAULT_SUB_AGENT_TIMEOUT_MS,
+      });
+      expect(result).toMatchObject({ deferred: true, success: true });
+    });
+
+    it('rejects a non-string subAgentId', async () => {
+      const runtime = lobeAgentRuntime.factory(baseContext);
+      const run = vi.fn();
+
+      const result = await runtime.callSubAgent(
+        { description: 'Hand over', instruction: 'Summarize', subAgentId: 42 as any },
+        { ...baseContext, subAgent: { run } } as ToolExecutionContext,
+      );
+
+      expect(result).toMatchObject({ error: { code: 'INVALID_ARGUMENTS' }, success: false });
+      expect(run).not.toHaveBeenCalled();
     });
 
     it('fails (not deferred) when no sub-agent runner is available', async () => {
@@ -954,6 +1183,16 @@ describe('lobeAgentRuntime', () => {
 
       expect(result.state.todos.items).toHaveLength(4);
       expect(result.state.todos.items[3].text).toBe('publish report');
+    });
+
+    it('forwards ctx.todoCallStreak so a todo-only loop gets paused', async () => {
+      const loopingContext = { ...todoContext, todoCallStreak: 10 };
+      const runtime = lobeAgentRuntime.factory(loopingContext);
+
+      const result = await runtime.createTodos({ adds: ['publish report'] }, loopingContext);
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('Todo tools paused');
     });
   });
 });

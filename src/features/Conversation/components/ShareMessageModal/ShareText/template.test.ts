@@ -76,7 +76,25 @@ describe('generateMarkdown', () => {
     expect(result).toContain('**Bold** *Italic* `Code`');
   });
 
-  it('should normalize think tags before exporting markdown', () => {
+  it('should normalize a leading think tag before exporting markdown', () => {
+    const messagesWithThinkTags = [
+      {
+        id: '1',
+        content: '<think>Reasoning</think>Outro',
+        role: 'assistant',
+        createdAt: Date.now(),
+      },
+    ] as UIChatMessage[];
+
+    const result = generateMarkdown({
+      ...defaultParams,
+      messages: messagesWithThinkTags,
+    });
+
+    expect(result).toContain('<think>\n\nReasoning\n\n</think>\n\nOutro');
+  });
+
+  it('should keep a mid-message think tag untouched when exporting markdown', () => {
     const messagesWithThinkTags = [
       {
         id: '1',
@@ -91,6 +109,38 @@ describe('generateMarkdown', () => {
       messages: messagesWithThinkTags,
     });
 
-    expect(result).toContain('Intro\n\n<think>\n\nReasoning\n\n</think>\n\nOutro');
+    expect(result).toContain('Intro<think>Reasoning</think>Outro');
+  });
+});
+
+describe('generateMarkdown for a multi-step reply', () => {
+  it('shares the text of every step, without the tool results', () => {
+    const group = {
+      children: [
+        {
+          content: 'Let me draw it.',
+          id: 'step-1',
+          tools: [
+            {
+              apiName: 'generate',
+              arguments: '{}',
+              id: 'call-1',
+              identifier: 'image',
+              result: { content: '{"url":"https://example.com/a.png"}', id: 'tool-1' },
+              result_msg_id: 'tool-1',
+              type: 'builtin',
+            },
+          ],
+        },
+        { content: 'Here is the picture.', id: 'step-2' },
+      ],
+      content: '',
+      createdAt: Date.now(),
+      id: 'step-1',
+      role: 'assistantGroup',
+      updatedAt: Date.now(),
+    } as unknown as UIChatMessage;
+
+    expect(generateMarkdown({ messages: [group] })).toBe('Let me draw it.\n\nHere is the picture.');
   });
 });

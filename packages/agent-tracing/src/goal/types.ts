@@ -16,7 +16,20 @@
 
 /** What caused this advance. `unknown` covers traces written before a caller was labelled. */
 export type GoalAdvanceTrigger =
-  'create' | 'decide' | 'settle' | 'sweep' | 'resume' | 'budget' | 'manual' | 'unknown';
+  | 'wake'
+  | 'create'
+  /** A draft was started: the coordinator's first move on an arranged graph. */
+  | 'start'
+  | 'decide'
+  | 'settle'
+  | 'sweep'
+  | 'resume'
+  | 'restart'
+  | 'budget'
+  | 'manual'
+  /** A measurement landed — the goal moves on observation, not only on work. */
+  | 'observe'
+  | 'unknown';
 
 /** Which arm of the coordinator ran. One per `tick` return path. */
 export type GoalTickBranch =
@@ -25,11 +38,21 @@ export type GoalTickBranch =
   | 'goal_terminal'
   /** A gate is open; the goal is parked on a person. */
   | 'pending_decision'
-  /** No work node is eligible: none exists, or all remaining ones are blocked. */
+  /** No task node is eligible: none exists, or all remaining ones are blocked. */
   | 'no_frontier'
-  /** Every work node finished; the goal-level acceptance contract is next. */
+  /** The graph has no tasks yet — decompose the goal into explorable directions first. */
+  | 'plan_decomposition'
+  | 'explore_graph'
+  /** Every task node finished; the goal-level acceptance contract is next. */
   | 'terminal_acceptance'
-  /** The chosen work has no responsible task yet. */
+  /**
+   * Every task node finished, but a declared numeric clause is unmet, so the
+   * delivery contract is not attempted. Distinct from `terminal_acceptance`
+   * on purpose: both stop in the terminal phase, and a replay that could not
+   * tell them apart would report a regressed gate as a match.
+   */
+  | 'measured_acceptance'
+  /** The chosen task node has no responsible task yet. */
   | 'create_task'
   /** Its task row is gone. */
   | 'missing_task'
@@ -43,10 +66,14 @@ export type GoalTickBranch =
   /** Task is parked or already in flight. */
   | 'task_paused'
   | 'task_running'
-  /** Budget stopped the goal before this work could be dispatched. */
+  /** Budget stopped the goal before this task could be dispatched. */
   | 'budget_exhausted'
-  /** Start a run for the chosen work. */
-  | 'dispatch_task';
+  /** Start a run for the chosen task. */
+  | 'dispatch_task'
+  /** A repeated batch's gate passed; the coordinator releases the next wave. */
+  | 'rollout_gate'
+  /** A repeated batch's gate is blocked; the coordinator hands it to a person. */
+  | 'pattern_break';
 
 export type GoalTickOutcome =
   'advanced' | 'achieved' | 'waiting_human' | 'waiting_external' | 'no_progress' | 'failed';
@@ -55,6 +82,17 @@ export type GoalTickOutcome =
 
 export interface GoalTraceGoal {
   agentId?: string | null;
+  exploration?: {
+    instruction: string;
+    maxExperiments: number;
+    checkpoint?: {
+      token: string;
+      snapshot: string;
+      expiresAt: string;
+      readyForAcceptance?: boolean;
+      reviewedNodeIds?: string[];
+    };
+  };
   id: string;
   maxRounds?: number | null;
   maxTotalCost?: number | null;
@@ -114,7 +152,7 @@ export interface GoalGraphDelta {
 // ==================== Decision input surface ====================
 
 /**
- * A work node that was eligible this tick. Losers are recorded too — without
+ * A task node that was eligible this tick. Losers are recorded too — without
  * them a trace cannot answer "why not that node", which is the whole point of
  * keeping the input surface rather than the result.
  */
@@ -129,6 +167,13 @@ export interface FrontierCandidate {
 /** Budget as the coordinator read it, not as it looks now. */
 export interface GoalBudgetState {
   costLimitReached: boolean;
+  /**
+   * The goal's calendar-time budget (config.schedule.deadline), evaluated at
+   * decision time. Time-based stopping is derived, not stored — a replay of a
+   * recorded trajectory must see the same verdict the live run saw, so it
+   * travels with the budget rather than being recomputed from the wall clock.
+   */
+  deadlinePassed?: boolean;
   maxRounds?: number | null;
   maxTotalCost?: number | null;
   roundLimitReached: boolean;
@@ -136,11 +181,37 @@ export interface GoalBudgetState {
   totalCost: number;
 }
 
-/** The responsible task's state at decision time; drives every post-dispatch branch. */
+/**
+ * One numeric acceptance clause as it read at decision time.
+ *
+ * The measured value travels with the verdict for the same reason
+ * `deadlinePassed` does: a replay must see the number the live run saw, not
+ * whatever the series holds when the trajectory is re-read.
+ */
+export interface GoalMetricCriterionState {
+  key: string;
+  met: boolean;
+  /** When the recorded value was observed; absent when nothing was measured. */
+  observedAt?: number;
+  op: string;
+  target: number;
+  /** Latest observation, or null when the series has no points (or no series). */
+  value: number | null;
+}
+
+/** The measured half of Goal acceptance, evaluated only in the terminal phase. */
+export interface GoalMetricCriteriaState {
+  allMet: boolean;
+  criteria: GoalMetricCriterionState[];
+}
+
+/** A candidate's responsible task at decision time; drives every post-dispatch branch. */
 export interface GoalFrontierTaskState {
   error?: string | null;
   id: string;
   identifier?: string;
+  /** The task node this task belongs to, so a reader can line the two up. */
+  nodeId?: string;
   status: string;
   updatedAt: number;
 }
@@ -170,9 +241,23 @@ export interface GoalTickSnapshot {
    */
   budget?: GoalBudgetState;
   candidates: FrontierCandidate[];
+  /**
+   * The responsible task of every candidate that had one. The scheduler reads
+   * all of them — it has to know which are in flight before it can decide what
+   * else to start — so recording only the chosen one would leave a replay
+   * unable to reproduce the decision.
+   */
+  candidateTasks?: GoalFrontierTaskState[];
   chosenNodeId?: string;
+  /** Concurrency cap in force for this tick. */
+  concurrency?: number;
   /** What this tick changed. Attributed per tick so an advance's writes stay ordered. */
   effects: GoalAdvanceEffect[];
+  /**
+   * @deprecated Superseded by `candidateTasks`, which carries every candidate
+   * rather than only the chosen one. Still read when replaying trajectories
+   * recorded before the scheduler could look past the head of the frontier.
+   */
   frontierTask?: GoalFrontierTaskState;
   /**
    * Graph change since the previously recorded tick, observed on entry to this
@@ -185,6 +270,11 @@ export interface GoalTickSnapshot {
   graphShape: GoalGraphShape;
   index: number;
   message: string;
+  /**
+   * Present only on terminal-phase decisions of a goal that declares numeric
+   * criteria — the one place the coordinator reads them.
+   */
+  metricCriteria?: GoalMetricCriteriaState;
   outcome: GoalTickOutcome;
   taskId?: string;
 }
@@ -215,6 +305,18 @@ export interface GoalAdvanceSnapshot {
   completedAt: number;
   durationMs: number;
   error?: { message: string; type: string };
+  /**
+   * Completion time of the latest advance folded into this one; see `repeats`.
+   */
+  lastCompletedAt?: number;
+  /**
+   * How many later advances repeated this one exactly and were folded into it
+   * instead of being appended. A goal the sweep keeps re-ticking without
+   * anything changing would otherwise add an identical advance every five
+   * minutes, forever, to an object read and rewritten whole on each advance.
+   * Absent means the advance ran once.
+   */
+  repeats?: number;
   seq: number;
   startedAt: number;
   ticks: GoalTickSnapshot[];

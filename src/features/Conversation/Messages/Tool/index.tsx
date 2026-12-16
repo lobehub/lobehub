@@ -1,6 +1,5 @@
 import { type UIChatMessage } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { Alert, Button } from '@lobehub/ui/base-ui';
+import { Alert, Button, Flexbox } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -39,7 +38,7 @@ const ToolMessage = memo<ToolMessageProps>(({ disableEditing, id, index }) => {
           title={t('inspector.orphanedToolCall')}
           type={'secondary'}
           action={
-            <Button loading={loading} size={'small'} type={'primary'} onClick={handleDelete}>
+            <Button loading={loading} size={'small'} variant={'primary'} onClick={handleDelete}>
               {t('inspector.delete')}
             </Button>
           }

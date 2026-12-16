@@ -1,7 +1,7 @@
 import type { ImageGenerationModelSummary } from '@lobechat/builtin-tool-image-generation';
 import { ImageGenerationIdentifier } from '@lobechat/builtin-tool-image-generation';
 import { ImageGenerationExecutionRuntime } from '@lobechat/builtin-tool-image-generation/executionRuntime';
-import type { AiProviderModelListItem } from 'model-bank';
+import type { AiProviderModelListItem, ModelParamsSchema } from 'model-bank';
 
 import { aiModelRouter } from '@/server/routers/lambda/aiModel';
 import { aiProviderRouter } from '@/server/routers/lambda/aiProvider';
@@ -10,13 +10,15 @@ import { generationTopicRouter } from '@/server/routers/lambda/generationTopic';
 import { imageRouter } from '@/server/routers/lambda/image';
 import { filterHiddenProviderModels } from '@/utils/aiProvider';
 
+import { buildToolSpendOrigin } from './spendOrigin';
 import { type ServerRuntimeRegistration } from './types';
 
 const normalizeModel = (model: AiProviderModelListItem): ImageGenerationModelSummary => ({
   description: model.description,
   displayName: model.displayName,
   id: model.id,
-  parameters: model.parameters,
+  // Listed with `type: 'image'`, so `parameters` is the image schema, not a chat card's.
+  parameters: model.parameters as ModelParamsSchema | undefined,
   pricing: model.pricing,
   releasedAt: model.releasedAt,
 });
@@ -29,6 +31,7 @@ export const imageGenerationRuntime: ServerRuntimeRegistration = {
 
     const callerContext = {
       clientIp: context.clientIp,
+      spendOrigin: buildToolSpendOrigin(context),
       userId: context.userId,
       workspaceId: context.workspaceId,
     };

@@ -1,11 +1,10 @@
 'use client';
 
 import type { IEditor } from '@lobehub/editor';
-import { DiffAction, LITEXML_DIFFNODE_ALL_COMMAND } from '@lobehub/editor';
-import { Block, Icon } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { Space } from 'antd';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { DiffAction } from '@lobehub/editor';
+import { Block, Button, Flexbox, Icon } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Check, X } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,29 +12,24 @@ import { useTranslation } from 'react-i18next';
 import { useIsDark } from '@/hooks/useIsDark';
 import { useDocumentStore } from '@/store/document';
 
-const styles = createStaticStyles(({ css }) => ({
-  container: css`
-    position: absolute;
-    z-index: 1000;
-    inset-block-end: 24px;
-    inset-inline-start: 50%;
-    transform: translateX(-50%);
-  `,
-  toolbar: css`
-    border-color: ${cssVar.colorFillSecondary};
-    background: ${cssVar.colorBgElevated};
-  `,
-  toolbarDark: css`
-    box-shadow:
-      0 14px 28px -6px #0003,
-      0 2px 4px -1px #0000001f;
-  `,
-  toolbarLight: css`
-    box-shadow:
-      0 14px 28px -6px #0000001a,
-      0 2px 4px -1px #0000000f;
-  `,
-}));
+import { resolveAllDiffs } from './resolveAllDiffs';
+
+const styles = stylex.create({
+  container: {
+    position: 'absolute',
+    zIndex: 1000,
+    insetBlockEnd: '24px',
+    insetInlineStart: '50%',
+    transform: 'translateX(-50%)',
+  },
+  toolbar: {
+    borderColor: cssVar.colorFillSecondary,
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
+  },
+  toolbarDark: { boxShadow: '0 14px 28px -6px #0003,\n      0 2px 4px -1px #0000001f' },
+  toolbarLight: { boxShadow: '0 14px 28px -6px #0000001a,\n      0 2px 4px -1px #0000000f' },
+});
 
 const useIsEditorInit = (editor?: IEditor) => {
   const [isEditInit, setEditInit] = useState<boolean>(!!editor?.getLexicalEditor());
@@ -112,7 +106,7 @@ interface DiffAllToolbarProps {
 const DiffAllToolbar = memo<DiffAllToolbarProps>(({ documentId, editor }) => {
   const { t } = useTranslation('editor');
   const isDarkMode = useIsDark();
-  const [performSave, markDirty] = useDocumentStore((s) => [s.performSave, s.markDirty]);
+  const [saveVersion, markDirty] = useDocumentStore((s) => [s.saveVersion, s.markDirty]);
 
   const hasPendingDiffs = useEditorHasPendingDiffs(editor);
 
@@ -120,47 +114,46 @@ const DiffAllToolbar = memo<DiffAllToolbarProps>(({ documentId, editor }) => {
 
   const handleSave = async () => {
     markDirty(documentId);
-    await performSave(documentId, undefined, { saveSource: 'manual' });
+    await saveVersion(documentId);
   };
 
   return (
-    <div className={styles.container}>
+    <div {...stylex.props(styles.container)}>
       <Block
         horizontal
         shadow
-        className={cx(styles.toolbar, isDarkMode ? styles.toolbarDark : styles.toolbarLight)}
         gap={8}
         padding={4}
         variant="outlined"
+        className={
+          stylex.props(styles.toolbar, isDarkMode ? styles.toolbarDark : styles.toolbarLight)
+            .className
+        }
       >
-        <Space>
+        <Flexbox horizontal align={'center'} gap={8}>
           <Button
             size={'small'}
-            type="text"
+            variant="ghost"
             onClick={async () => {
-              editor.dispatchCommand(LITEXML_DIFFNODE_ALL_COMMAND, {
-                action: DiffAction.Reject,
-              });
+              resolveAllDiffs(editor, DiffAction.Reject);
               await handleSave();
             }}
           >
-            <Icon icon={X} size={16} />
+            <Icon icon={X} />
             {t('modifier.rejectAll')}
           </Button>
           <Button
             size={'small'}
-            type="fill"
+            variant="secondary"
             onClick={async () => {
-              editor.dispatchCommand(LITEXML_DIFFNODE_ALL_COMMAND, {
-                action: DiffAction.Accept,
-              });
+              resolveAllDiffs(editor, DiffAction.Accept);
               await handleSave();
             }}
           >
-            <Icon color={'green'} icon={Check} size={16} />
+            <Icon color={'green'} icon={Check} />
             {t('modifier.acceptAll')}
           </Button>
-        </Space>
+        </Flexbox>
       </Block>
     </div>
   );

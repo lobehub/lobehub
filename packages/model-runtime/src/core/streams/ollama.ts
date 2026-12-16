@@ -2,12 +2,10 @@ import type { ChatResponse } from 'ollama/browser';
 
 import type { ChatStreamCallbacks } from '../../types';
 import { nanoid } from '../../utils/uuid';
+import { eventCallbacksStage, modelEventStage, sseEncoderStage } from './events';
+import { fuseStages } from './fuse';
 import type { StreamContext, StreamProtocolChunk } from './protocol';
-import {
-  createCallbacksTransformer,
-  createSSEProtocolTransformer,
-  generateToolCallId,
-} from './protocol';
+import { generateToolCallId } from './protocol';
 
 const transformOllamaStream = (chunk: ChatResponse, stack: StreamContext): StreamProtocolChunk => {
   if (chunk.message.thinking) {
@@ -56,7 +54,11 @@ export const OllamaStream = (
 ): ReadableStream<Uint8Array> => {
   const streamStack: StreamContext = { id: 'chat_' + nanoid() };
 
-  return res
-    .pipeThrough(createSSEProtocolTransformer(transformOllamaStream, streamStack))
-    .pipeThrough(createCallbacksTransformer(cb));
+  return res.pipeThrough(
+    fuseStages<any, Uint8Array>([
+      modelEventStage(transformOllamaStream, streamStack),
+      eventCallbacksStage(cb),
+      sseEncoderStage(),
+    ]),
+  );
 };

@@ -17,12 +17,6 @@ const funasrASRModels: AIASRModelCard[] = [
     type: 'asr',
   },
   {
-    description: 'The English speech recognition route provided by the FunASR API server.',
-    displayName: 'Paraformer English',
-    id: 'paraformer-en',
-    type: 'asr',
-  },
-  {
     description:
       'An LLM-based speech recognition model for Chinese, English, Japanese, and Chinese dialects and regional accents.',
     displayName: 'Fun-ASR-Nano',

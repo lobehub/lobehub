@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
+import type { HeteroBuiltinTools, HeteroCallerTool } from '@lobechat/types';
+import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
+import { fromJsonSchema, isInitializeRequest, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
 import type { InterventionAnswer } from '../askUser/AskUserBridge';
@@ -15,6 +15,7 @@ import {
   ASK_USER_TOOL_NAME,
   DEFAULT_ASK_USER_TIMEOUT_MS,
 } from '../askUser/constants';
+import { type CallerToolBridge, formatCallerToolResult } from './CallerToolBridge';
 
 /**
  * Mirrors CC's built-in `AskUserQuestion` schema. CC's schema:
@@ -36,38 +37,14 @@ const askUserQuestionShape = z.object({
   question: z.string(),
 });
 
-const askUserInputShape: z.ZodRawShape = {
+const askUserInputShape = z.object({
   questions: z.array(askUserQuestionShape).min(1).max(4),
-};
+});
 
 /** Tool description seen by the model. Kept terse — full schema lives in `inputSchema`. */
 const ASK_USER_TOOL_DESCRIPTION =
   'Ask the user one or more clarifying questions with multiple-choice options. ' +
   "Use this whenever the user's intent is ambiguous and you need them to pick.";
-
-interface AskUserToolExtra {
-  _meta?: Record<string, unknown>;
-  sendNotification?: (notification: {
-    method: 'notifications/progress';
-    params: {
-      message: string;
-      progress: number;
-      progressToken: number | string;
-      total: number;
-    };
-  }) => Promise<void>;
-  sessionId?: string;
-}
-
-type AskUserToolRegistrar = (
-  name: string,
-  config: {
-    description: string;
-    inputSchema: typeof askUserInputShape;
-    title: string;
-  },
-  cb: (args: unknown, extra: AskUserToolExtra) => Promise<unknown>,
-) => void;
 
 export interface StartedServer {
   /** Effective listen port (auto-assigned when constructed with port=0). */
@@ -123,11 +100,20 @@ export interface LobeBuiltinMcpServerOptions {
 
 interface RegisteredOperation {
   bridge: AskUserBridge;
+  builtinTools?: HeteroBuiltinTools;
+  callerToolBridge?: CallerToolBridge;
+  callerTools?: HeteroCallerTool[];
+}
+
+export interface RegisterOperationOptions {
+  builtinTools?: HeteroBuiltinTools;
+  callerToolBridge?: CallerToolBridge;
+  callerTools?: HeteroCallerTool[];
 }
 
 interface SessionEntry {
   mcp: McpServer;
-  transport: StreamableHTTPServerTransport;
+  transport: NodeStreamableHTTPServerTransport;
 }
 
 /**
@@ -147,7 +133,7 @@ interface SessionEntry {
  * ## Per-session transport
  *
  * Each MCP `initialize` from a new CC subprocess gets its own
- * `StreamableHTTPServerTransport` + `McpServer` pair. The SDK's transport
+ * `NodeStreamableHTTPServerTransport` + `McpServer` pair. The SDK's transport
  * stores `_initialized=true` and a `sessionId` per instance, so reusing a
  * single transport across sequential ops makes the second `initialize` fail
  * with `Invalid Request: Server already initialized`. Subsequent requests
@@ -163,7 +149,7 @@ export class LobeBuiltinMcpServer {
    * MCP session id → operationId. Populated when a CC initialize POST
    * arrives at `/mcp?op=<opId>`; the URL's `op` is captured via
    * `AsyncLocalStorage`, the SDK's `onsessioninitialized` hook reads it
-   * at session-create time, and tool handler lookups use `extra.sessionId`.
+   * at session-create time, and tool handler lookups use `ctx.sessionId`.
    */
   private readonly sessionIdToOpId = new Map<string, string>();
   /** Per-request op id, populated for the duration of `handleRequest`. */
@@ -280,12 +266,16 @@ export class LobeBuiltinMcpServer {
    * `--mcp-config`-ready URL. The caller spawns CC pointing at this URL
    * and merges `bridge.events()` into the producer's outbound stream.
    */
-  registerOperation(operationId: string, bridge?: AskUserBridge): AskUserBridge {
+  registerOperation(
+    operationId: string,
+    bridge?: AskUserBridge,
+    options: RegisterOperationOptions = {},
+  ): AskUserBridge {
     if (this.operations.has(operationId)) {
       throw new Error(`LobeBuiltinMcpServer: operation already registered: ${operationId}`);
     }
     const created = bridge ?? new AskUserBridge(operationId);
-    this.operations.set(operationId, { bridge: created });
+    this.operations.set(operationId, { bridge: created, ...options });
     return created;
   }
 
@@ -293,6 +283,7 @@ export class LobeBuiltinMcpServer {
     const entry = this.operations.get(operationId);
     if (!entry) return;
     entry.bridge.cancelAll('session_ended');
+    entry.callerToolBridge?.cancelAll('session_ended');
     this.operations.delete(operationId);
     // Drop the reverse mapping for any sessions that were bound to this op.
     for (const [sid, oid] of this.sessionIdToOpId) {
@@ -334,7 +325,7 @@ export class LobeBuiltinMcpServer {
   private async resolveTransport(
     req: http.IncomingMessage,
     body: unknown,
-  ): Promise<StreamableHTTPServerTransport | undefined> {
+  ): Promise<NodeStreamableHTTPServerTransport | undefined> {
     const sessionId = (req.headers['mcp-session-id'] as string | undefined) ?? undefined;
     if (sessionId) {
       const entry = this.sessionTransports.get(sessionId);
@@ -352,20 +343,27 @@ export class LobeBuiltinMcpServer {
   }
 
   /**
-   * Build a fresh `StreamableHTTPServerTransport` + `McpServer` pair for a
+   * Build a fresh `NodeStreamableHTTPServerTransport` + `McpServer` pair for a
    * new MCP session. The pair is registered into `sessionTransports` from
    * the `onsessioninitialized` callback, so every subsequent request
    * tagged with that sessionId routes back here without reconstruction.
    */
-  private createSessionTransport(): StreamableHTTPServerTransport {
+  private createSessionTransport(): NodeStreamableHTTPServerTransport {
     const mcp = new McpServer(
       { name: ASK_USER_MCP_SERVER_NAME, version: '1.0.0' },
       { capabilities: { tools: {} } },
     );
-    this.registerAskUserTool(mcp);
-    for (const tool of this.options.extraTools ?? []) this.registerExtraTool(mcp, tool);
+    const op = this.operations.get(this.opIdContext.getStore() ?? '');
+    if (op?.builtinTools !== 'none') {
+      this.registerAskUserTool(mcp);
+      for (const tool of this.options.extraTools ?? []) this.registerExtraTool(mcp, tool);
+    }
+    if (op?.callerToolBridge) {
+      for (const tool of op.callerTools ?? [])
+        this.registerCallerTool(mcp, op.callerToolBridge, tool);
+    }
 
-    const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
+    const transport: NodeStreamableHTTPServerTransport = new NodeStreamableHTTPServerTransport({
       onsessionclosed: (sessionId: string) => {
         this.sessionTransports.delete(sessionId);
         this.sessionIdToOpId.delete(sessionId);
@@ -388,24 +386,18 @@ export class LobeBuiltinMcpServer {
 
   /**
    * Mount a producer-supplied tool with the same op routing as ask-user:
-   * `extra.sessionId` → `sessionIdToOpId` → handler(operationId, args).
+   * `ctx.sessionId` → `sessionIdToOpId` → handler(operationId, args).
    */
   private registerExtraTool(mcp: McpServer, tool: McpExtraTool) {
-    const registerTool = mcp.registerTool.bind(mcp) as (
-      name: string,
-      config: { description: string; inputSchema: z.ZodRawShape; title: string },
-      cb: (args: unknown, extra: AskUserToolExtra) => Promise<unknown>,
-    ) => void;
-
-    registerTool(
+    mcp.registerTool(
       tool.name,
       {
         description: tool.description,
-        inputSchema: tool.inputSchema,
+        inputSchema: z.object(tool.inputSchema),
         title: tool.title ?? tool.name,
       },
-      async (args, extra) => {
-        const sessionId = extra.sessionId;
+      async (args, ctx) => {
+        const sessionId = ctx.sessionId;
         const operationId = sessionId ? this.sessionIdToOpId.get(sessionId) : undefined;
         if (!operationId) {
           return errorResult(
@@ -413,7 +405,7 @@ export class LobeBuiltinMcpServer {
           );
         }
         try {
-          return await tool.handler(operationId, (args ?? {}) as Record<string, unknown>);
+          return { ...(await tool.handler(operationId, args)) };
         } catch (error) {
           return errorResult(String((error as Error)?.message ?? error));
         }
@@ -421,18 +413,65 @@ export class LobeBuiltinMcpServer {
     );
   }
 
-  private registerAskUserTool(mcp: McpServer) {
-    const registerTool = mcp.registerTool.bind(mcp) as AskUserToolRegistrar;
+  private registerCallerTool(mcp: McpServer, bridge: CallerToolBridge, tool: HeteroCallerTool) {
+    mcp.registerTool(
+      tool.name,
+      {
+        description: tool.description ?? tool.name,
+        inputSchema: fromJsonSchema<Record<string, unknown>>(
+          (tool.parameters ?? { properties: {}, type: 'object' }) as never,
+        ),
+        title: tool.name,
+      },
+      async (args, ctx) => {
+        const ccToolUseId = ctx.mcpReq._meta?.['claudecode/toolUseId'];
+        const rawProgressToken = ctx.mcpReq._meta?.progressToken;
+        const progressToken =
+          typeof rawProgressToken === 'string' || typeof rawProgressToken === 'number'
+            ? rawProgressToken
+            : undefined;
+        const onProgress =
+          progressToken !== undefined && ctx.mcpReq.notify
+            ? async (elapsedMs: number, totalMs: number) => {
+                try {
+                  await ctx.mcpReq.notify({
+                    method: 'notifications/progress',
+                    params: {
+                      message: `Waiting for the caller (${Math.round(elapsedMs / 1000)}s)`,
+                      progress: elapsedMs,
+                      progressToken,
+                      total: totalMs,
+                    },
+                  });
+                } catch {
+                  // The transport can close while the caller is still working.
+                }
+              }
+            : undefined;
 
-    registerTool(
+        const result = await bridge.pending(
+          {
+            arguments: args,
+            name: tool.name,
+            toolCallId: typeof ccToolUseId === 'string' ? ccToolUseId : undefined,
+          },
+          { intervalMs: this.progressIntervalMs, onProgress },
+        );
+        return formatCallerToolResult(result);
+      },
+    );
+  }
+
+  private registerAskUserTool(mcp: McpServer) {
+    mcp.registerTool(
       ASK_USER_TOOL_NAME,
       {
         description: ASK_USER_TOOL_DESCRIPTION,
         inputSchema: askUserInputShape,
         title: 'Ask User Question',
       },
-      async (args, extra) => {
-        const sessionId = extra.sessionId;
+      async (args, ctx) => {
+        const sessionId = ctx.sessionId;
         const operationId = sessionId ? this.sessionIdToOpId.get(sessionId) : undefined;
         if (!operationId) {
           return errorResult(
@@ -446,8 +485,8 @@ export class LobeBuiltinMcpServer {
           );
         }
 
-        const ccToolUseId = extra._meta?.['claudecode/toolUseId'];
-        const rawProgressToken = extra._meta?.progressToken;
+        const ccToolUseId = ctx.mcpReq._meta?.['claudecode/toolUseId'];
+        const rawProgressToken = ctx.mcpReq._meta?.progressToken;
         const progressToken =
           typeof rawProgressToken === 'string' || typeof rawProgressToken === 'number'
             ? rawProgressToken
@@ -463,10 +502,10 @@ export class LobeBuiltinMcpServer {
         // Empirically required for >~5min — we cap at 5min anyway, but
         // tick from the start so even 4-minute pendings get periodic life.
         const onProgress =
-          progressToken !== undefined && extra?.sendNotification
+          progressToken !== undefined && ctx.mcpReq.notify
             ? async (elapsedMs: number, totalMs: number) => {
                 try {
-                  await extra.sendNotification!({
+                  await ctx.mcpReq.notify({
                     method: 'notifications/progress',
                     params: {
                       message: `Waiting for user (${Math.round(elapsedMs / 1000)}s)`,

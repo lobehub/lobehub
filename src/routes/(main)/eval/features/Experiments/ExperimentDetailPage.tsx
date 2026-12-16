@@ -1,12 +1,14 @@
 'use client';
 
-import { Flexbox, Skeleton } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 import { useParams } from 'react-router';
 
-import AsyncBoundary from '@/components/AsyncBoundary';
+import AsyncError from '@/components/AsyncError';
+import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { experimentSelectors, useEvalStore } from '@/store/eval';
+import { useDensity } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 import BenchmarksSection from './BenchmarksSection';
 import ExperimentHeader from './ExperimentHeader';
@@ -18,8 +20,8 @@ import { useExperimentActions } from './useExperimentActions';
 const styles = createStaticStyles(({ css }) => ({
   container: css`
     overflow-y: auto;
-    padding-block: 24px;
-    padding-inline: 32px;
+    padding-block: ${densityVars.space3xl};
+    padding-inline: ${densityVars.space4xl};
   `,
 }));
 
@@ -36,34 +38,20 @@ const ExperimentDetailPage = memo(() => {
   const { error, isLoading, mutate } = useFetchExperimentDetail(experimentId);
 
   const actions = useExperimentActions(experiment);
+  const { tokens } = useDensity();
 
-  // Error (including a deleted / unknown experiment) must gate before the
-  // skeleton — otherwise a failed first load hangs on it forever (ux Feedback).
+  if (!experiment) {
+    if (isLoading || !error) return <RouteLoading />;
+    return <AsyncError error={error} variant={'page'} onRetry={() => void mutate()} />;
+  }
+
   return (
-    <Flexbox className={styles.container} gap={24} height="100%" width="100%">
-      <AsyncBoundary
-        data={experiment}
-        error={error}
-        errorVariant={'block'}
-        isLoading={isLoading && !experiment}
-        loading={
-          <>
-            <Skeleton active paragraph={{ rows: 2 }} title={{ width: 240 }} />
-            <Skeleton active paragraph={{ rows: 6 }} title={false} />
-          </>
-        }
-        onRetry={() => mutate()}
-      >
-        {experiment && (
-          <>
-            <ExperimentHeader experiment={experiment} />
-            <ExperimentStats datasetCount={experiment.datasets.length} experiment={experiment} />
-            <BenchmarksSection actions={actions} experiment={experiment} />
-            <ScopedDatasetsSection actions={actions} />
-            <RunsSection actions={actions} experiment={experiment} />
-          </>
-        )}
-      </AsyncBoundary>
+    <Flexbox className={styles.container} gap={tokens.space3xl} height="100%" width="100%">
+      <ExperimentHeader experiment={experiment} />
+      <ExperimentStats datasetCount={experiment.datasets.length} experiment={experiment} />
+      <BenchmarksSection actions={actions} experiment={experiment} />
+      <ScopedDatasetsSection actions={actions} />
+      <RunsSection actions={actions} experiment={experiment} />
     </Flexbox>
   );
 });

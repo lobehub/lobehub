@@ -1,10 +1,19 @@
 'use client';
 
 import { useEffect, useMemo, useRef } from 'react';
-import { useLocation, useSearchParams } from 'react-router';
+import { useLocation, useParams, useSearchParams } from 'react-router';
 
+import {
+  CHAT_MODEL_QUERY,
+  CHAT_PROVIDER_QUERY,
+} from '@/features/ChatInput/modelDeepLink/resolveChatModelDeepLink';
 import { useConversationStore } from '@/features/Conversation';
 import { useConversationResourceAccess } from '@/features/Conversation/hooks/useConversationResourceAccess';
+import { isOnRouteTopic } from '@/features/Conversation/utils/isOnRouteTopic';
+import {
+  consumeUrlMessageSend,
+  isUrlMessageSendRequested,
+} from '@/features/Conversation/utils/urlMessageSend';
 import { overlayCaptureUploadPool } from '@/features/Electron/ScreenCapture/overlayCaptureUploadPool';
 import { canConsumePendingOverlayDispatch } from '@/features/Electron/ScreenCapture/overlayDispatch';
 import { useOverlayDispatchStore } from '@/features/Electron/ScreenCapture/overlayDispatchStore';
@@ -18,16 +27,18 @@ import type { UploadFileItem } from '@/types/files/upload';
  *
  * Handles deferred sends that must wait for the current agent conversation to
  * finish switching and initializing before calling `sendMessage`.
+ *
+ * A `?message=` the app opened itself (see `buildAgentSendMessagePath`) is sent; any
+ * other `?message=` link only fills the composer and waits for the user.
  */
 const MessageFromUrl = () => {
-  const [sendMessage, context, messagesInit] = useConversationStore((s) => [
-    s.sendMessage,
-    s.context,
-    s.messagesInit,
-  ]);
+  const [sendMessage, context, messagesInit, editor, updateInputMessage] = useConversationStore(
+    (s) => [s.sendMessage, s.context, s.messagesInit, s.editor, s.updateInputMessage],
+  );
   const agentId = context.agentId;
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
+  const { topicId: routeTopicId } = useParams<{ topicId?: string }>();
   const isAgentConfigLoading = useAgentStore(agentSelectors.isAgentConfigLoading);
   const { allowed: canCreate } = usePermission('create_content');
   const { allowed: canEdit } = usePermission('edit_own_content');
@@ -54,6 +65,9 @@ const MessageFromUrl = () => {
     const message = searchParams.get('message');
     if (!message) return;
     if (!canCreate) return;
+    // `ModelFromUrl` picks the conversation model first; sending now would
+    // start the topic on the default model.
+    if (searchParams.has(CHAT_MODEL_QUERY) || searchParams.has(CHAT_PROVIDER_QUERY)) return;
 
     // Wait for agentId to be available before sending
     if (!agentId) return;
@@ -61,6 +75,8 @@ const MessageFromUrl = () => {
     // During agent switching, URL/searchParams may update before ConversationStore context updates.
     // Only consume the param when the route agentId matches the ConversationStore agentId.
     if (routeAgentId && routeAgentId !== agentId) return;
+    // Likewise wait for the topic the URL names, or the send starts a new one.
+    if (!isOnRouteTopic(routeTopicId, context.topicId)) return;
 
     // Ensure required agent info is loaded before consuming the param.
     // For existing conversations (topicId exists), also wait until messages are initialized
@@ -71,7 +87,13 @@ const MessageFromUrl = () => {
 
     if (isAccessLoading) return;
 
-    const signature = `${agentId}::${message}`;
+    const shouldSend = isUrlMessageSendRequested(agentId, message);
+    // A message that only fills the composer needs the editor mounted.
+    if (!shouldSend && canUseResource && !editor) return;
+
+    // A draft and a send of the same text are different events: a link that
+    // filled the composer must not swallow a later in-app send of that text.
+    const signature = `${agentId}::${shouldSend ? 'send' : 'draft'}::${message}`;
     if (lastProcessedSignatureRef.current === signature) return;
     lastProcessedSignatureRef.current = signature;
 
@@ -85,16 +107,29 @@ const MessageFromUrl = () => {
       { replace: true },
     );
 
+    consumeUrlMessageSend(agentId, message);
+
     // View-only: consume the param (so it doesn't linger in the URL) but
     // never send.
     if (!canUseResource) return;
 
-    // Send the message
-    sendMessage({ message });
+    if (shouldSend) {
+      sendMessage({ message });
+      return;
+    }
+
+    if (!editor) return;
+    // setDocument alone does not fire the change handler that keeps
+    // inputMessage in sync, so Send would stay disabled without the update.
+    editor.setDocument('markdown', message);
+    updateInputMessage(message);
+    editor.focus();
   }, [
     searchParams,
     setSearchParams,
     sendMessage,
+    editor,
+    updateInputMessage,
     agentId,
     canCreate,
     canUseResource,
@@ -103,6 +138,7 @@ const MessageFromUrl = () => {
     isAgentConfigLoading,
     messagesInit,
     routeAgentId,
+    routeTopicId,
   ]);
 
   useEffect(() => {

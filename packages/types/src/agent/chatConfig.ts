@@ -1,3 +1,4 @@
+import { type ReasoningEffortLevel, ReasoningEffortLevelSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
 import type { SearchMode } from '../search';
@@ -20,30 +21,23 @@ export interface AgentMemoryChatConfig {
 
 export interface AgentSelfIterationChatConfig {
   selfIteration?: {
+    /**
+     * Legacy per-agent switch, kept so stored configs still parse. Ignored: Labs →
+     * Self-evolving (`preference.lab.enableSelfLearning`) is the only self-iteration control.
+     */
     enabled?: boolean;
   };
 }
 
 export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIterationChatConfig {
-  codexMaxReasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
-  /**
-   * Model ID to use for generating compression summaries
-   */
-  compressionModelId?: string;
-  deepseekV4GAReasoningEffort?: 'none' | 'low' | 'high' | 'max';
-  deepseekV4ReasoningEffort?: 'none' | 'high' | 'max';
-
   /**
    * Disable context caching
    */
   disableContextCaching?: boolean;
-  /**
-   * Disable Gateway mode for this agent. Undefined means Gateway mode follows
-   * the app-level default and stays enabled when the server supports it.
-   */
-  disableGatewayMode?: boolean;
 
-  effort?: 'low' | 'medium' | 'high' | 'max';
+  /** Vault keys opted out for this agent. Existing and new credentials default to enabled. */
+  disabledCredentialKeys?: string[];
+
   /**
    * Whether to enable adaptive thinking (Claude Opus 4.6)
    */
@@ -84,25 +78,20 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   enableReasoningEffort?: boolean;
   /**
+   * Whether stale tool results (overwritten file reads, outdated browser
+   * snapshots, old command output) are replaced with short placeholders in the
+   * model context to save tokens.
+   * Treat undefined as `true` — trimming is the default.
+   */
+  enableStaleToolResultTrim?: boolean;
+  /**
    * Whether to enable streaming output
    */
   enableStreaming?: boolean;
-  glm5_2ReasoningEffort?: 'high' | 'max';
-  glm5_3ReasoningEffort?: 'low' | 'high' | 'max';
-  gpt5_1ReasoningEffort?: 'none' | 'low' | 'medium' | 'high';
-  gpt5_2ProReasoningEffort?: 'medium' | 'high' | 'xhigh';
-  gpt5_2ReasoningEffort?: 'none' | 'low' | 'medium' | 'high' | 'xhigh';
-  gpt5_6ReasoningEffort?: 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-  gpt5ReasoningEffort?: 'minimal' | 'low' | 'medium' | 'high';
-  grok4_3ReasoningEffort?: 'none' | 'low' | 'medium' | 'high';
-  grok4_5ReasoningEffort?: 'low' | 'medium' | 'high';
-  grok4_6ReasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
-  grok4_20ReasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
   /**
    * Number of historical messages
    */
   historyCount?: number;
-  hy3ReasoningEffort?: 'no_think' | 'low' | 'high';
   /**
    * Image aspect ratio for image generation models
    */
@@ -112,19 +101,15 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   imageAspectRatio2?: string;
   /**
-   * Image resolution for image generation models
+   * Image resolution for image generation models. The levels a model offers come from its
+   * card's `parameters.resolution` (1K / 2K / 4K when absent); 8K only where a card lists it.
    */
-  imageResolution?: '1K' | '2K' | '4K';
+  imageResolution?: '1K' | '2K' | '4K' | '8K';
   /**
    * Image resolution for image generation models (with 512 support)
    */
   imageResolution2?: '512' | '1K' | '2K' | '4K';
   inputTemplate?: string;
-  kimiK3ReasoningEffort?: 'low' | 'high' | 'max';
-  /**
-   * Effort level for Claude Opus 4.7 and later (adds xhigh tier between high and max)
-   */
-  opus47Effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
   /**
    * Whether to preserve and pass historical thinking content to the model
@@ -140,12 +125,16 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    * Reasoning budget token for models with 80k max (Qwen3 series)
    */
   reasoningBudgetToken80k?: number;
-  reasoningEffort?: 'low' | 'medium' | 'high';
+  /**
+   * Explicit reasoning effort; only sub-agent overrides still read it from the
+   * agent config. Levels outside the model card's `reasoningEffort.levels` are
+   * not sent.
+   */
+  reasoningEffort?: ReasoningEffortLevel;
   /**
    * Selects the Responses API reasoning execution mode.
    */
   reasoningMode?: 'standard' | 'pro';
-  ring2_6ReasoningEffort?: 'high' | 'xhigh';
   /**
    * Runtime environment configuration (desktop only)
    */
@@ -161,8 +150,6 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   skillActivateMode?: 'auto' | 'manual';
 
-  step3_5ReasoningEffort?: 'low' | 'high';
-
   /**
    * Output text verbosity control
    */
@@ -171,10 +158,6 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
   thinking?: 'disabled' | 'auto' | 'enabled';
 
   thinkingBudget?: number;
-  thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high';
-  thinkingLevel2?: 'low' | 'high';
-  thinkingLevel3?: 'low' | 'medium' | 'high';
-  thinkingLevel4?: 'minimal' | 'high';
   /**
    * Tool-resolution mode. When set it overrides the `enableAgentMode` derivation:
    * - `agent`  full default toolset + plugins + always-on tools
@@ -195,10 +178,26 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   topicGroupMode?: TopicGroupMode;
 
+  /**
+   * Topic sources (triggers) this agent's sidebar lists, e.g. `chat`, `bot`,
+   * `webhook`. Unset means the default (`chat` + `bot`).
+   */
+  topicSources?: string[];
+
   urlContext?: boolean;
 
   useModelBuiltinSearch?: boolean;
+
+  /**
+   * The agent's own word for working (e.g. "Drafting"), shown in place of the default
+   * "Working" wherever its reply in progress is described, such as a Channel's typing line.
+   * Empty or unset keeps the default.
+   */
+  workingStatusText?: string;
 }
+
+/** Longest `workingStatusText` an agent may set; it shares one line with the agent's name. */
+export const WORKING_STATUS_TEXT_MAX_LENGTH = 20;
 
 /**
  * Zod schema for RuntimeEnvConfig
@@ -227,13 +226,8 @@ export const SelfIterationChatConfigSchema = z.object({
 
 export const AgentChatConfigSchema = z
   .object({
-    codexMaxReasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh']).optional(),
-    deepseekV4GAReasoningEffort: z.enum(['none', 'low', 'high', 'max']).optional(),
-    deepseekV4ReasoningEffort: z.enum(['none', 'high', 'max']).optional(),
-    compressionModelId: z.string().optional(),
     disableContextCaching: z.boolean().optional(),
-    disableGatewayMode: z.boolean().optional(),
-    effort: z.enum(['low', 'medium', 'high', 'max']).optional(),
+    disabledCredentialKeys: z.array(z.string()).optional(),
     enableAdaptiveThinking: z.boolean().optional(),
     enableAgentMode: z.boolean().optional(),
     toolMode: z.enum(['agent', 'chat', 'custom']).optional(),
@@ -246,32 +240,18 @@ export const AgentChatConfigSchema = z
     enableReasoning: z.boolean().optional(),
     enableReasoningEffort: z.boolean().optional(),
     enableStreaming: z.boolean().optional(),
-    gpt5ReasoningEffort: z.enum(['minimal', 'low', 'medium', 'high']).optional(),
-    gpt5_1ReasoningEffort: z.enum(['none', 'low', 'medium', 'high']).optional(),
-    gpt5_2ProReasoningEffort: z.enum(['medium', 'high', 'xhigh']).optional(),
-    gpt5_2ReasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh']).optional(),
-    gpt5_6ReasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
-    glm5_2ReasoningEffort: z.enum(['high', 'max']).optional(),
-    glm5_3ReasoningEffort: z.enum(['low', 'high', 'max']).optional(),
-    grok4_20ReasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh']).optional(),
-    grok4_3ReasoningEffort: z.enum(['none', 'low', 'medium', 'high']).optional(),
-    grok4_5ReasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
-    grok4_6ReasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh']).optional(),
-    hy3ReasoningEffort: z.enum(['no_think', 'low', 'high']).optional(),
-    kimiK3ReasoningEffort: z.enum(['low', 'high', 'max']).optional(),
-    ring2_6ReasoningEffort: z.enum(['high', 'xhigh']).optional(),
+    enableStaleToolResultTrim: z.boolean().optional(),
     historyCount: z.number().optional(),
     imageAspectRatio: z.string().optional(),
     imageAspectRatio2: z.string().optional(),
-    imageResolution: z.enum(['1K', '2K', '4K']).optional(),
+    imageResolution: z.enum(['1K', '2K', '4K', '8K']).optional(),
     imageResolution2: z.enum(['512', '1K', '2K', '4K']).optional(),
-    opus47Effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
     runtimeEnv: RuntimeEnvConfigSchema.optional(),
     preserveThinking: z.boolean().optional(),
     reasoningBudgetToken: z.number().optional(),
     reasoningBudgetToken32k: z.number().optional(),
     reasoningBudgetToken80k: z.number().optional(),
-    reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
+    reasoningEffort: ReasoningEffortLevelSchema.optional(),
     reasoningMode: z.enum(['standard', 'pro']).optional(),
     searchFCModel: z
       .object({
@@ -280,19 +260,18 @@ export const AgentChatConfigSchema = z
       })
       .optional(),
     searchMode: z.enum(['off', 'on', 'auto']).optional(),
-    step3_5ReasoningEffort: z.enum(['low', 'high']).optional(),
     skillActivateMode: z.enum(['auto', 'manual']).optional(),
     textVerbosity: z.enum(['low', 'medium', 'high']).optional(),
     thinking: z.enum(['disabled', 'auto', 'enabled']).optional(),
     thinkingBudget: z.number().optional(),
-    thinkingLevel: z.enum(['minimal', 'low', 'medium', 'high']).optional(),
-    thinkingLevel2: z.enum(['low', 'high']).optional(),
-    thinkingLevel3: z.enum(['low', 'medium', 'high']).optional(),
-    thinkingLevel4: z.enum(['minimal', 'high']).optional(),
     toolResultMaxLength: z.number().default(25000),
-    topicGroupMode: z.enum(['byTime', 'byProject', 'flat', 'byStatus']).optional(),
+    topicGroupMode: z
+      .enum(['byTime', 'byProject', 'flat', 'byStatus', 'byAgent', 'byDevice'])
+      .optional(),
+    topicSources: z.array(z.string()).optional(),
     urlContext: z.boolean().optional(),
     useModelBuiltinSearch: z.boolean().optional(),
+    workingStatusText: z.string().max(WORKING_STATUS_TEXT_MAX_LENGTH).optional(),
   })
   .merge(MemoryChatConfigSchema)
   .merge(SelfIterationChatConfigSchema);

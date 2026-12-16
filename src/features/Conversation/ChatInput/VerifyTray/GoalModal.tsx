@@ -1,13 +1,14 @@
 'use client';
 
-import { Flexbox, TextArea } from '@lobehub/ui';
 import {
   Button,
   createModal,
+  Flexbox,
   type ModalInstance,
   Text,
+  TextArea,
   useModalContext,
-} from '@lobehub/ui/base-ui';
+} from '@lobehub/ui';
 import { t } from 'i18next';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -73,7 +74,13 @@ export const GoalContent = memo<GoalContentProps>(({ initialGoal, onDelete, onSu
       />
       <Flexbox horizontal align={'center'} justify={'space-between'}>
         {onDelete ? (
-          <Button danger disabled={busy} loading={deleting} type={'text'} onClick={handleDelete}>
+          <Button
+            danger
+            disabled={busy}
+            loading={deleting}
+            variant={'ghost'}
+            onClick={handleDelete}
+          >
             {tv('acceptance.tray.goalModal.delete')}
           </Button>
         ) : (
@@ -86,7 +93,7 @@ export const GoalContent = memo<GoalContentProps>(({ initialGoal, onDelete, onSu
           <Button
             disabled={!goal.trim() || busy}
             loading={saving}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleSave}
           >
             {tv('acceptance.tray.goalModal.save')}

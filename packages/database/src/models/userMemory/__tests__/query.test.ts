@@ -326,7 +326,7 @@ describe('user memory query layer', () => {
         layers: [LayersEnum.Activity],
         queries: ['external candidate'],
         status: ['completed'],
-        topK: { activities: 5, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+        topK: { activities: 5, contexts: 0, identities: 0, preferences: 0 },
       });
 
       expect(result.activities.map(({ id }) => id)).toEqual([activity.id]);
@@ -363,7 +363,7 @@ describe('user memory query layer', () => {
       const result = await memoryModel.searchMemory({
         layers: [LayersEnum.Activity],
         tags: ['atlas', 'urgent'],
-        topK: { activities: 5, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+        topK: { activities: 5, contexts: 0, identities: 0, preferences: 0 },
       });
 
       expect(result.activities.map((item) => item.id)).toEqual([exactMatch.id]);
@@ -376,7 +376,7 @@ describe('user memory query layer', () => {
       const result = await memoryModel.searchMemory({
         layers: [LayersEnum.Context],
         status: ['active'],
-        topK: { activities: 0, contexts: 5, experiences: 0, identities: 0, preferences: 0 },
+        topK: { activities: 0, contexts: 5, identities: 0, preferences: 0 },
       });
 
       expect(result.contexts.map((item) => item.id)).toEqual([active.id]);
@@ -393,7 +393,7 @@ describe('user memory query layer', () => {
       await memoryModel.searchMemory({
         layers: [LayersEnum.Activity, LayersEnum.Context],
         queries: ['atlas roadmap'],
-        topK: { activities: 1, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+        topK: { activities: 1, contexts: 0, identities: 0, preferences: 0 },
       });
 
       expect(activitySpy).toHaveBeenCalledOnce();
@@ -412,7 +412,7 @@ describe('user memory query layer', () => {
         {
           layers: [LayersEnum.Activity],
           queries: ['atlas roadmap', 'dependency review', 'migration plan'],
-          topK: { activities: 2, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+          topK: { activities: 2, contexts: 0, identities: 0, preferences: 0 },
         },
         [
           [0.1, 0.2, 0.3],
@@ -425,14 +425,38 @@ describe('user memory query layer', () => {
       expect(semanticSpy).toHaveBeenCalledOnce();
     });
 
+    it('skips the lexical leg for long context when semantic retrieval is available', async () => {
+      const ftsSearchCandidates = vi.fn().mockResolvedValue({ candidates: [], total: 0 });
+      const model = new UserMemoryModel(serverDB, userId, {
+        ftsSearchCandidateEnabled: true,
+        ftsSearchCandidates,
+      });
+      const queryModel = Reflect.get(model, 'queryModel') as {
+        searchActivitiesSemantic: (...args: unknown[]) => Promise<unknown[]>;
+      };
+      const semanticSpy = vi.spyOn(queryModel, 'searchActivitiesSemantic').mockResolvedValue([]);
+
+      await model.searchMemory(
+        {
+          layers: [LayersEnum.Activity],
+          queries: ['对话'.repeat(200)],
+          topK: { activities: 2, contexts: 0, identities: 0, preferences: 0 },
+        },
+        [[0.1, 0.2, 0.3]],
+      );
+
+      expect(semanticSpy).toHaveBeenCalledOnce();
+      expect(ftsSearchCandidates).not.toHaveBeenCalled();
+    });
+
     it('deduplicates contexts before applying the lexical candidate limit', async () => {
-      const { memory: linkedMemoryOne } = await createContextPair({
+      const { context: linkedContextOne, memory: linkedMemoryOne } = await createContextPair({
         description: 'Atlas roadmap and staffing',
         memoryTags: ['atlas'],
         tags: ['atlas'],
         title: 'Atlas staffing',
       });
-      const { memory: linkedMemoryTwo } = await createContextPair({
+      const { context: linkedContextTwo, memory: linkedMemoryTwo } = await createContextPair({
         description: 'Atlas roadmap and staffing duplicate link',
         memoryTags: ['atlas'],
         tags: ['atlas'],
@@ -456,10 +480,20 @@ describe('user memory query layer', () => {
         title: 'Atlas dependency context',
       });
 
+      // Rows inserted back to back can share a capturedAt; give them a strict recency order so the
+      // limit always keeps the two newest contexts.
+      const byRecency = [linkedContextOne, linkedContextTwo, duplicatedContext, distinctContext];
+      for (const [index, context] of byRecency.entries()) {
+        await serverDB
+          .update(userMemoriesContexts)
+          .set({ capturedAt: new Date(Date.UTC(2026, 0, 1, 0, index)) })
+          .where(eq(userMemoriesContexts.id, context.id));
+      }
+
       const result = await memoryModel.searchMemory({
         layers: [LayersEnum.Context],
         tags: ['atlas'],
-        topK: { activities: 0, contexts: 2, experiences: 0, identities: 0, preferences: 0 },
+        topK: { activities: 0, contexts: 2, identities: 0, preferences: 0 },
       });
 
       expect(result.contexts).toHaveLength(2);
@@ -491,7 +525,7 @@ describe('user memory query layer', () => {
       const result = await memoryModel.searchMemory({
         layers: [LayersEnum.Preference],
         tags: ['typescript', 'quality'],
-        topK: { activities: 0, contexts: 0, experiences: 0, identities: 0, preferences: 3 },
+        topK: { activities: 0, contexts: 0, identities: 0, preferences: 3 },
         types: ['coding-style'],
       });
 
@@ -529,7 +563,7 @@ describe('user memory query layer', () => {
           field: 'episodicDate',
           start: new Date('2026-03-19T00:00:00.000Z'),
         },
-        topK: { activities: 0, contexts: 0, experiences: 0, identities: 3, preferences: 0 },
+        topK: { activities: 0, contexts: 0, identities: 3, preferences: 0 },
         types: ['personal'],
       });
 

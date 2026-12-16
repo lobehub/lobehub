@@ -1,10 +1,13 @@
-import { and, count, desc, eq, ilike, inArray, isNull, or } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNull, not, or, sql } from 'drizzle-orm';
 
 import { AgentModel } from '@/database/models/agent';
+import { ResourceTransferRequestModel } from '@/database/models/resourceTransferRequest';
 import type { FileItem, KnowledgeBaseItem, NewAgent } from '@/database/schemas';
 import { agents, agentsToSessions } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { getNewAgentPlugins } from '@/database/utils/agentConfig';
 import { idGenerator, randomSlug } from '@/database/utils/idGenerator';
+import { TrashService } from '@/server/services/trash';
 import { isWorkspacePrimaryOwner } from '@/server/services/workspacePermission';
 
 import { BaseService } from '../common/base.service';
@@ -34,6 +37,34 @@ export class AgentService extends BaseService {
     super(db, userId, workspaceId);
   }
 
+  async duplicateAgent(id: string, title?: string) {
+    const permission = await this.resolveOperationPermission('AGENT_FORK', { targetAgentId: id });
+    if (!permission.isPermitted)
+      throw this.createAuthorizationError('No permission to duplicate agent');
+    const result = await new AgentModel(this.db, this.userId, this.workspaceId).duplicate(
+      id,
+      title,
+    );
+    if (!result) throw this.createNotFoundError('Agent not found');
+
+    // AgentModel.duplicate copies an explicit field list without metadata, and the
+    // rest of metadata is private, so only the public personal flag is carried over.
+    const source = await this.db.query.agents.findFirst({ where: eq(agents.id, id) });
+    if (source?.metadata?.personal === true) {
+      const copy = await this.db.query.agents.findFirst({ where: eq(agents.id, result.agentId) });
+      await this.db
+        .update(agents)
+        .set({ metadata: { ...copy?.metadata, personal: true } })
+        .where(eq(agents.id, result.agentId));
+    }
+
+    // The copy was just written in the caller's scope, so it is readable; a
+    // miss here would mean the copy vanished, which is still "not found".
+    const duplicated = await this.getAgentById(result.agentId);
+    if (!duplicated) throw this.createNotFoundError('Duplicated agent not found');
+    return duplicated;
+  }
+
   /**
    * Get the user's Agent list
    * @param page Page number, starting from 1
@@ -43,7 +74,7 @@ export class AgentService extends BaseService {
   async queryAgents(request: GetAgentsRequest): ServiceResult<AgentListResponse> {
     this.log('info', 'get agent list', { request });
 
-    const { keyword } = request;
+    const { keyword, personal } = request;
 
     try {
       // Base filter: current user + exclude virtual agents (inbox, supervisor, etc.)
@@ -52,9 +83,12 @@ export class AgentService extends BaseService {
         or(eq(agents.virtual, false), isNull(agents.virtual)),
       );
 
-      const whereConditions = keyword
-        ? and(baseConditions, ilike(agents.title, `%${keyword}%`))
-        : baseConditions;
+      const personalCondition = sql`coalesce(${agents.metadata} -> 'personal' = 'true'::jsonb, false)`;
+      const whereConditions = and(
+        baseConditions,
+        keyword ? ilike(agents.title, `%${keyword}%`) : undefined,
+        personal === undefined ? undefined : personal ? personalCondition : not(personalCondition),
+      );
 
       const query = this.db.query.agents.findMany({
         ...processPaginationConditions(request),
@@ -96,8 +130,10 @@ export class AgentService extends BaseService {
           createdAt: new Date(),
           description: request.description || null,
           id: idGenerator('agents'),
+          metadata: request.personal ? { personal: true } : null,
           model: request.model || null,
           params: request.params ?? {},
+          plugins: getNewAgentPlugins(request),
           provider: request.provider || null,
           slug: randomSlug(4), // Auto-generated slug
           systemRole: request.systemRole || null,
@@ -198,10 +234,15 @@ export class AgentService extends BaseService {
               : mergeJsonPatch(existingAgent.chatConfig, request.chatConfig);
         }
         if (request.description !== undefined) updateData.description = request.description ?? null;
+        if (request.plugins !== undefined) updateData.plugins = request.plugins;
         if (request.model !== undefined) updateData.model = request.model ?? null;
         if (request.provider !== undefined) updateData.provider = request.provider ?? null;
         if (request.systemRole !== undefined) updateData.systemRole = request.systemRole ?? null;
         if (request.title !== undefined) updateData.title = request.title;
+
+        if (request.personal !== undefined) {
+          updateData.metadata = { ...existingAgent.metadata, personal: request.personal };
+        }
 
         // Merge params instead of fully overwriting
         if (request.params !== undefined) {
@@ -254,7 +295,7 @@ export class AgentService extends BaseService {
       });
 
       if (!targetAgent) {
-        throw this.createBusinessError(`Agent ID ${request.agentId} not found`);
+        throw this.createNotFoundError(`Agent ID ${request.agentId} not found`);
       }
 
       if (request.migrateSessionTo) {
@@ -276,15 +317,24 @@ export class AgentService extends BaseService {
           from: request.agentId,
           to: request.migrateSessionTo,
         });
+      }
 
-        // After migration, delete the agent itself directly; sessions have been transferred so cascade delete is not needed
-        await this.db
-          .delete(agents)
-          .where(and(eq(agents.id, request.agentId), this.buildWorkspaceWhere(agents)));
-      } else {
-        // No migration: reuse AgentModel.delete, which cascades deletion of associated sessions, messages, topics, etc.
-        const agentModel = new AgentModel(this.db, this.userId, this.workspaceId);
-        await agentModel.delete(request.agentId);
+      // Recycle bin, as the app's own delete: the agent, its session shells and
+      // every topic still under it are stamped, not dropped, so the deletion
+      // shows up in `GET /trash` and can be restored. The FK cascade only runs
+      // when the bin is purged.
+      const trashed = await new TrashService(this.db, this.userId, this.workspaceId).trashAgent(
+        request.agentId,
+      );
+      if (!trashed) throw this.createNotFoundError(`Agent ID ${request.agentId} not found`);
+
+      // A pending handover would move ownership of trashed content; void it,
+      // as the app does.
+      if (this.workspaceId) {
+        await new ResourceTransferRequestModel(this.db, this.workspaceId).invalidateForResources(
+          'agent',
+          [request.agentId],
+        );
       }
 
       this.log('info', 'agent deleted successfully', { agentId: request.agentId });

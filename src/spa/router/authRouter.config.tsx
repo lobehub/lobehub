@@ -79,8 +79,16 @@ export const authRoutes: RouteObject[] = [
         path: 'signin',
       },
       {
+        element: lazyElement(() => import('@/routes/auth/signin/[app]')),
+        path: 'signin/:app',
+      },
+      {
         element: lazyElement(() => import('@/routes/auth/signup')),
         path: 'signup',
+      },
+      {
+        element: lazyElement(() => import('@/routes/auth/signup/[app]')),
+        path: 'signup/:app',
       },
       {
         element: lazyElement(() => import('@/routes/auth/verify-email')),
@@ -101,6 +109,10 @@ export const authRoutes: RouteObject[] = [
       {
         element: lazyElement(() => import('@/routes/auth/oauth/consent/[uid]')),
         path: 'oauth/consent/:uid',
+      },
+      {
+        element: lazyElement(() => import('@/routes/auth/oauth/error')),
+        path: 'oauth/error',
       },
       {
         element: lazyElement(() => import('@/routes/auth/oauth/device')),

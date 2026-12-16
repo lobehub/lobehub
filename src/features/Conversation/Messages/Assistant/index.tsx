@@ -6,31 +6,43 @@ import isEqual from 'fast-deep-equal';
 import type { MouseEventHandler, ReactNode } from 'react';
 import { memo, useCallback, useMemo } from 'react';
 
+import AssistantMessageNotice from '@/business/client/components/AssistantMessageNotice';
 import { MESSAGE_ACTION_BAR_PORTAL_ATTRIBUTES } from '@/const/messageActionPortal';
 import { ChatItem } from '@/features/Conversation/ChatItem';
+import { selectionStyles } from '@/features/Conversation/MessageForward/selectionStyles';
 import { useMessageCommentCount } from '@/features/TopicComment/hooks';
 import MessageCommentBadge from '@/features/TopicComment/MessageCommentBadge';
 import { useUserStore } from '@/store/user';
-import { userGeneralSettingsSelectors, userProfileSelectors } from '@/store/user/selectors';
+import { userProfileSelectors } from '@/store/user/selectors';
+import { sx } from '@/styles/sx';
 
 import { ReactionDisplay } from '../../components/Reaction';
 import ErrorMessageExtra, { useErrorContent } from '../../Error';
 import { useAgentMeta, useDoubleClickEdit } from '../../hooks';
 import { dataSelectors, messageStateSelectors, useConversationStore } from '../../store';
 import { normalizeThinkTags, processWithArtifact } from '../../utils/markdown';
+import ActionRowSpacer from '../components/ActionRowSpacer';
 import MessageBranch from '../components/MessageBranch';
+import Reasoning from '../components/Reasoning';
+import RefreshingIndicator from '../components/RefreshingIndicator';
 import {
   useSetMessageItemActionElementPortialContext,
   useSetMessageItemActionTypeContext,
 } from '../Contexts/message-action-context';
+import CredentialRequests from '../CredentialRequests';
 import MessageWorks from '../MessageWorks';
+import DirectMentionProgress, { DirectMentionStatus } from './components/DirectMentionProgress';
 import InterruptedHint from './components/InterruptedHint';
 import MessageContent from './components/MessageContent';
 import ThreadExecutionSummary from './components/ThreadExecutionSummary';
 import { AssistantMessageExtra } from './Extra';
+import { shouldShowReasoningAboveError } from './reasoningAboveError';
 
 const actionBarHolder = (
-  <div {...{ [MESSAGE_ACTION_BAR_PORTAL_ATTRIBUTES.assistant]: '' }} style={{ height: '28px' }} />
+  <div
+    {...{ [MESSAGE_ACTION_BAR_PORTAL_ATTRIBUTES.assistant]: '' }}
+    {...sx(selectionStyles.hidden, { height: '28px' })}
+  />
 );
 
 interface AssistantMessageProps {
@@ -60,9 +72,12 @@ const AssistantMessage = memo<AssistantMessageProps>(
       performance,
       usage,
       metadata,
+      reasoning,
+      taskDetail,
     } = item;
 
     const avatar = useAgentMeta(agentId);
+    const credentialMessageIds = useMemo(() => [id], [id]);
 
     // Get editing, generating, creating, and interrupted state from ConversationStore
     const editing = useConversationStore(messageStateSelectors.isMessageEditing(id));
@@ -107,7 +122,6 @@ const AssistantMessage = memo<AssistantMessageProps>(
       useSetMessageItemActionElementPortialContext();
     const setMessageItemActionTypeContext = useSetMessageItemActionTypeContext();
 
-    const isDevMode = useUserStore((s) => userGeneralSettingsSelectors.config(s).isDevMode);
     const { count: commentCount, topicId: commentTopicId } = useMessageCommentCount(id);
 
     const onMouseEnter: MouseEventHandler<HTMLDivElement> = useCallback(
@@ -118,6 +132,14 @@ const AssistantMessage = memo<AssistantMessageProps>(
       [id, index, setMessageItemActionElementPortialContext, setMessageItemActionTypeContext],
     );
 
+    // A direct @Agent reply still being written in its thread: show its live
+    // progress instead of an empty bubble until the answer lands here.
+    const processing = useConversationStore(messageStateSelectors.isMessageProcessing(id));
+    const runningThreadId =
+      processing && agentId && taskDetail?.threadId && (!content || content === LOADING_FLAT)
+        ? taskDetail.threadId
+        : undefined;
+
     const hasEmptyErrorMessage = Boolean(
       errorContent &&
       error &&
@@ -127,20 +149,29 @@ const AssistantMessage = memo<AssistantMessageProps>(
     return (
       <ChatItem
         showTitle
-        aboveMessage={<ThreadExecutionSummary messageId={id} />}
+        aboveMessage={
+          runningThreadId ? undefined : (
+            <>
+              <ThreadExecutionSummary messageId={id} />
+              {shouldShowReasoningAboveError({ hasEmptyErrorMessage, reasoning }) && (
+                <Reasoning {...reasoning} id={id} />
+              )}
+            </>
+          )
+        }
         // ChatItem renders this as the primary block when the message is empty,
         // or inside messageExtra (below the content) when the turn streamed
         // content before erroring — so don't gate it on empty content.
+        agentId={agentId ?? null}
         avatar={avatar}
-        belowMessage={hasEmptyErrorMessage ? footerRender : undefined}
         customErrorRender={(error) => <ErrorMessageExtra data={item} error={error} />}
         editing={editing}
         error={errorContent && error ? errorContent : undefined}
         id={id}
-        loading={generating || isCreating}
+        loading={generating || isCreating || !!runningThreadId}
         message={message}
         placement={'left'}
-        time={createdAt}
+        time={runningThreadId ? undefined : createdAt}
         actionAddon={
           reactions.length > 0 || (commentCount > 0 && commentTopicId) ? (
             <>
@@ -159,14 +190,14 @@ const AssistantMessage = memo<AssistantMessageProps>(
         }
         actions={
           <>
-            {isDevMode && branch && (
+            {branch && (
               <MessageBranch
                 activeBranchIndex={branch.activeBranchIndex}
                 count={branch.count}
                 messageId={id}
               />
             )}
-            {!disableEditing && actionBarHolder}
+            {disableEditing ? <ActionRowSpacer /> : actionBarHolder}
           </>
         }
         afterActions={
@@ -174,9 +205,16 @@ const AssistantMessage = memo<AssistantMessageProps>(
             <MessageWorks rootOperationId={metadata.work.rootOperationId} />
           ) : undefined
         }
+        belowMessage={
+          <>
+            {hasEmptyErrorMessage ? footerRender : undefined}
+            <CredentialRequests agentId={agentId} messageIds={credentialMessageIds} />
+          </>
+        }
         messageExtra={
           <>
             {interrupted && <InterruptedHint />}
+            <AssistantMessageNotice finishType={metadata?.finishType} />
             <AssistantMessageExtra
               content={content}
               extra={extra}
@@ -190,10 +228,25 @@ const AssistantMessage = memo<AssistantMessageProps>(
             {footerRender}
           </>
         }
+        titleAddon={
+          runningThreadId ? (
+            <DirectMentionStatus
+              startedAt={
+                taskDetail?.startedAt ? Date.parse(taskDetail.startedAt) : Number(createdAt)
+              }
+            />
+          ) : (
+            <RefreshingIndicator messageId={id} />
+          )
+        }
         onDoubleClick={onDoubleClick}
         onMouseEnter={onMouseEnter}
       >
-        <MessageContent {...item} />
+        {runningThreadId ? (
+          <DirectMentionProgress agentId={agentId!} messageId={id} threadId={runningThreadId} />
+        ) : (
+          <MessageContent {...item} />
+        )}
       </ChatItem>
     );
   },

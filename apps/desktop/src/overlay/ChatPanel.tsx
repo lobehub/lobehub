@@ -1,4 +1,5 @@
 import { Select } from '@base-ui/react/select';
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type {
   OverlayCaptureUploadStatus,
   ScreenCaptureAgentOption,
@@ -6,7 +7,14 @@ import type {
   ScreenCaptureOverlayTheme,
 } from '@lobechat/electron-client-ipc';
 import { ModelIcon } from '@lobehub/icons';
-import { AlertCircleIcon, CheckIcon, ChevronDownIcon, Loader2Icon, XIcon } from 'lucide-react';
+import {
+  AlertCircleIcon,
+  CameraIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  Loader2Icon,
+  XIcon,
+} from 'lucide-react';
 import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
@@ -45,10 +53,12 @@ export interface ChatPanelSubmitPayload {
 export interface ChatPanelProps {
   agentId?: string;
   agents?: ScreenCaptureAgentOption[];
+  capturing?: boolean;
   hidden?: boolean;
   modelId?: string;
   models?: ScreenCaptureModelOption[];
   onRemoveSelection: (selectionId: string) => void;
+  onStartCapture: () => void;
   onSubmit: (payload: ChatPanelSubmitPayload) => void;
   placementResetKey?: number;
   selections: ChatPanelSelection[];
@@ -59,6 +69,15 @@ export interface ChatPanelProps {
 
 export const shouldShowOverlayModelSelector = (agent?: ScreenCaptureAgentOption) =>
   !agent?.heterogeneousType;
+
+/** Screenshots are optional; a prompt alone is sendable once attached uploads finish. */
+export const canSubmitOverlayPrompt = ({
+  prompt,
+  selections,
+}: {
+  prompt: string;
+  selections: Pick<ChatPanelSelection, 'uploadStatus'>[];
+}) => prompt.trim().length > 0 && selections.every((item) => item.uploadStatus === 'ready');
 
 export const resolveOverlayModelSelectionPayload = ({
   agent,
@@ -96,7 +115,7 @@ const SendIcon = () => (
 );
 
 const UploadStatusIndicator = ({
-  iconSize = 16,
+  iconSize = ICON_SIZE.md,
   status,
 }: {
   iconSize?: number;
@@ -129,10 +148,12 @@ const ChatPanel = memo<ChatPanelProps>(
   ({
     agentId: initialAgentId,
     agents,
+    capturing = false,
     hidden = false,
     modelId: initialModelId,
     models,
     onRemoveSelection,
+    onStartCapture,
     onSubmit,
     placementResetKey = 0,
     selections,
@@ -290,16 +311,9 @@ const ChatPanel = memo<ChatPanelProps>(
       if (!hidden && textareaRef.current) {
         textareaRef.current.focus();
       }
-    }, [hidden, selected]);
+    }, [hidden, selected, capturing]);
 
-    useEffect(() => {
-      if (!selected) setPrompt('');
-    }, [selected]);
-
-    const allUploadsReady = useMemo(
-      () => selections.every((item) => item.uploadStatus === 'ready'),
-      [selections],
-    );
+    const canSend = canSubmitOverlayPrompt({ prompt, selections });
     const hasUploading = useMemo(
       () => selections.some((item) => item.uploadStatus === 'uploading'),
       [selections],
@@ -310,7 +324,7 @@ const ChatPanel = memo<ChatPanelProps>(
     );
 
     const submit = useCallback(() => {
-      if (selections.length === 0 || !prompt.trim() || !allUploadsReady) return;
+      if (!canSend) return;
       const modelSelection = resolveOverlayModelSelectionPayload({
         agent: currentAgent,
         model: currentModel,
@@ -324,16 +338,7 @@ const ChatPanel = memo<ChatPanelProps>(
         prompt: prompt.trim(),
         provider: modelSelection.provider,
       });
-    }, [
-      selections,
-      prompt,
-      agentId,
-      currentAgent,
-      modelId,
-      currentModel,
-      onSubmit,
-      allUploadsReady,
-    ]);
+    }, [selections, prompt, agentId, currentAgent, modelId, currentModel, onSubmit, canSend]);
 
     const handleKeyDown = useCallback(
       (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -344,8 +349,6 @@ const ChatPanel = memo<ChatPanelProps>(
       },
       [submit],
     );
-
-    const canSend = selected && prompt.trim().length > 0 && allUploadsReady;
 
     const handleAgentChange = useCallback((value: string) => {
       setAgentId(value || undefined);
@@ -395,7 +398,10 @@ const ChatPanel = memo<ChatPanelProps>(
                 className={styles.thumb}
                 style={{ backgroundImage: `url(${activeSelection.dataUrl})` }}
               >
-                <UploadStatusIndicator iconSize={16} status={activeSelection.uploadStatus} />
+                <UploadStatusIndicator
+                  iconSize={ICON_SIZE.md}
+                  status={activeSelection.uploadStatus}
+                />
               </div>
               <div className={styles.summaryText}>
                 <div className={styles.summaryTitle}>
@@ -409,7 +415,7 @@ const ChatPanel = memo<ChatPanelProps>(
                 type="button"
                 onClick={() => onRemoveSelection(activeSelection.captureId)}
               >
-                <XIcon size={14} strokeWidth={2} />
+                <XIcon size={ICON_SIZE.sm} strokeWidth={2} />
               </button>
             </div>
           )}
@@ -443,14 +449,14 @@ const ChatPanel = memo<ChatPanelProps>(
                           className={styles.multiSelectionThumb}
                           style={{ backgroundImage: `url(${item.dataUrl})` }}
                         />
-                        <UploadStatusIndicator iconSize={18} status={item.uploadStatus} />
+                        <UploadStatusIndicator iconSize={ICON_SIZE.lg} status={item.uploadStatus} />
                         <button
                           aria-label={OVERLAY_COPY.removeSelectionLabel}
                           className={styles.multiSelectionRemoveBtn}
                           type="button"
                           onClick={() => onRemoveSelection(item.captureId)}
                         >
-                          <XIcon size={12} strokeWidth={2} />
+                          <XIcon size={ICON_SIZE.xs} strokeWidth={2} />
                         </button>
                       </div>
                       <div className={styles.multiSelectionItemLabel}>{item.label}</div>
@@ -473,7 +479,9 @@ const ChatPanel = memo<ChatPanelProps>(
                   ? selectionCount > 1
                     ? OVERLAY_COPY.multipleSelectedPlaceholder
                     : OVERLAY_COPY.selectedPlaceholder
-                  : OVERLAY_COPY.idlePlaceholder
+                  : capturing
+                    ? OVERLAY_COPY.idlePlaceholder
+                    : OVERLAY_COPY.composePlaceholder
               }
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -500,7 +508,7 @@ const ChatPanel = memo<ChatPanelProps>(
                   <Select.Value className={styles.chipLabel}>
                     {currentAgent?.title ?? OVERLAY_COPY.agentSelectPlaceholder}
                   </Select.Value>
-                  <ChevronDownIcon className={styles.chevron} size={12} strokeWidth={2} />
+                  <ChevronDownIcon className={styles.chevron} size="1em" strokeWidth={2} />
                 </Select.Trigger>
                 <Select.Portal>
                   <Select.Positioner
@@ -512,7 +520,7 @@ const ChatPanel = memo<ChatPanelProps>(
                       {agents?.map((item) => (
                         <Select.Item className={styles.popupItem} key={item.id} value={item.id}>
                           <Select.ItemIndicator className={styles.popupItemIndicator}>
-                            <CheckIcon size={12} strokeWidth={2.4} />
+                            <CheckIcon size="1em" strokeWidth={2.4} />
                           </Select.ItemIndicator>
                           <Select.ItemText>
                             {item.avatar &&
@@ -540,7 +548,7 @@ const ChatPanel = memo<ChatPanelProps>(
                   >
                     {currentModel ? (
                       <span className={styles.modelIconBox}>
-                        <ModelIcon model={currentModel.id} size={16} />
+                        <ModelIcon model={currentModel.id} size={ICON_SIZE.md} />
                       </span>
                     ) : (
                       <span className={styles.modelIconBoxFallback} />
@@ -550,7 +558,7 @@ const ChatPanel = memo<ChatPanelProps>(
                         currentModel?.id ??
                         OVERLAY_COPY.modelSelectPlaceholder}
                     </Select.Value>
-                    <ChevronDownIcon className={styles.chevron} size={12} strokeWidth={2} />
+                    <ChevronDownIcon className={styles.chevron} size="1em" strokeWidth={2} />
                   </Select.Trigger>
                   <Select.Portal>
                     <Select.Positioner
@@ -562,7 +570,7 @@ const ChatPanel = memo<ChatPanelProps>(
                         {models?.map((item) => (
                           <Select.Item className={styles.popupItem} key={item.id} value={item.id}>
                             <Select.ItemIndicator className={styles.popupItemIndicator}>
-                              <CheckIcon size={12} strokeWidth={2.4} />
+                              <CheckIcon size="1em" strokeWidth={2.4} />
                             </Select.ItemIndicator>
                             <Select.ItemText>{item.displayName ?? item.id}</Select.ItemText>
                           </Select.Item>
@@ -575,6 +583,20 @@ const ChatPanel = memo<ChatPanelProps>(
             </div>
 
             <div className={styles.actionBarRight}>
+              <button
+                aria-label={OVERLAY_COPY.captureLabel}
+                aria-pressed={capturing}
+                title={OVERLAY_COPY.captureLabel}
+                type="button"
+                className={cn(
+                  styles.iconBtn,
+                  styles.captureBtn,
+                  capturing && styles.captureBtnActive,
+                )}
+                onClick={onStartCapture}
+              >
+                <CameraIcon size={ICON_SIZE.md} strokeWidth={2} />
+              </button>
               <button
                 aria-label={OVERLAY_COPY.sendAriaLabel}
                 className={styles.sendBtn}

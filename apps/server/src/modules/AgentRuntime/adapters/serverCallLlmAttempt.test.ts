@@ -1,27 +1,46 @@
 import type { AgentEvent, BlobStore } from '@lobechat/agent-runtime';
 import { ToolNameResolver } from '@lobechat/context-engine';
 import type { ChatMethodOptions, ModelRuntime } from '@lobechat/model-runtime';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { runWithInvocationDeadline } from '@/server/utils/invocationDeadline';
 
 import type { RuntimeExecutorContext } from '../context';
+import { formatErrorForState } from '../formatErrorForState';
 import { createServerCallLlmAttempt } from './serverCallLlmAttempt';
 import type { ServerCallLlmTooling } from './serverCallLlmTooling';
 
 const recordModelCompletionFailureMock = vi.hoisted(() => vi.fn());
 
+/**
+ * Behaves like a real runtime error hook: the trace id is attached only after an async side
+ * effect (writing the error log), so the attempt must await the hook before rethrowing.
+ */
+const attachTraceIdLater = async (error: { _responseBody?: unknown }) => {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  error._responseBody = { traceId: 'trace-1' };
+};
+
 vi.mock('@lobechat/model-runtime', async () => {
   const { isEmptyModelCompletion, ModelEmptyError } =
     await import('../../../../../../packages/model-runtime/src/errors/modelEmptyCompletion');
-  const { ModelRefusalError } =
+  const { isModelRefusalFinishReason, ModelRefusalError } =
     await import('../../../../../../packages/model-runtime/src/errors/modelRefusal');
   const { consumeStreamUntilDone } =
     await import('../../../../../../packages/model-runtime/src/utils/consumeStream');
+  const { cacheTTLToSeconds } =
+    await import('../../../../../../packages/model-runtime/src/core/protocols/anthropicMessages/resolveCacheTTL');
+  const { resolveImplicitCacheTTLSeconds } =
+    await import('../../../../../../packages/model-runtime/src/utils/implicitCacheTTL');
 
   return {
+    cacheTTLToSeconds,
     consumeStreamUntilDone,
     isEmptyModelCompletion,
+    isModelRefusalFinishReason,
     ModelEmptyError,
     ModelRefusalError,
+    resolveImplicitCacheTTLSeconds,
   };
 });
 
@@ -55,7 +74,15 @@ const resolved = {
 const createAttempt = (
   runCallbacks: (options: ChatMethodOptions) => Promise<void>,
   blobStore?: BlobStore,
-  attemptOverrides?: { clientIp?: string; userAgent?: string },
+  attemptOverrides?: {
+    clientIp?: string;
+    agentShareVisitorIds?: { agentId: string; shareId: string; visitorUserId: string };
+    billingAgentId?: string;
+    enforceInvocationDeadline?: boolean;
+    model?: string;
+    userAgent?: string;
+  },
+  abortSignal?: AbortSignal,
 ) => {
   const publishStreamChunk = vi.fn().mockResolvedValue('event-1');
   const streamManager = {
@@ -63,6 +90,7 @@ const createAttempt = (
     publishStreamEvent: vi.fn().mockResolvedValue('event-2'),
   } as unknown as RuntimeExecutorContext['streamManager'];
   const ctx = {
+    abortSignal,
     messageModel: {} as RuntimeExecutorContext['messageModel'],
     operationId: 'operation-1',
     serverDB: {} as RuntimeExecutorContext['serverDB'],
@@ -75,6 +103,7 @@ const createAttempt = (
     await runCallbacks(options!);
     return new Response('done');
   });
+  const handleChatStreamError = vi.fn();
   const events: AgentEvent[] = [];
   const onFirstChunk = vi.fn();
   const attempt = createServerCallLlmAttempt({
@@ -91,7 +120,10 @@ const createAttempt = (
     maxAttempts: 3,
     messageCount: 1,
     model: 'test-model',
-    modelRuntime: { chat } as unknown as Pick<ModelRuntime, 'chat'>,
+    modelRuntime: { chat, handleChatStreamError } as unknown as Pick<
+      ModelRuntime,
+      'chat' | 'handleChatStreamError'
+    >,
     onFirstChunk,
     operationLogId: 'operation-1:2',
     provider: 'test-provider',
@@ -101,7 +133,7 @@ const createAttempt = (
     ...attemptOverrides,
   });
 
-  return { attempt, chat, events, onFirstChunk, publishStreamChunk };
+  return { attempt, chat, events, handleChatStreamError, onFirstChunk, publishStreamChunk };
 };
 
 describe('ServerCallLlmAttempt', () => {
@@ -173,6 +205,84 @@ describe('ServerCallLlmAttempt', () => {
     );
   });
 
+  it('records the requested prompt-cache lifetime from the completion pricing options', async () => {
+    vi.useFakeTimers({ now: 1_700_000_000_000, toFake: ['Date'] });
+    try {
+      const { attempt } = createAttempt(async ({ callback }) => {
+        await callback?.onText?.('Answer');
+        await callback?.onCompletion?.({
+          pricingOptions: { lookupParams: { ttl: '1h' } },
+          text: '',
+          usage: { totalOutputTokens: 1 },
+        });
+      });
+
+      await attempt.execute();
+
+      expect(attempt.snapshot().promptCache).toEqual({
+        requestStartedAt: 1_700_000_000_000,
+        ttlSeconds: 3600,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('records no prompt-cache lifetime when the request did not ask for caching', async () => {
+    const { attempt } = createAttempt(async ({ callback }) => {
+      await callback?.onText?.('Answer');
+      await callback?.onCompletion?.({ text: '', usage: { totalOutputTokens: 1 } });
+    });
+
+    await attempt.execute();
+
+    expect(attempt.snapshot().promptCache).toBeUndefined();
+  });
+
+  it('records the implicit cache lifetime of a family whose reply read from cache', async () => {
+    vi.useFakeTimers({ now: 1_700_000_000_000, toFake: ['Date'] });
+    try {
+      const { attempt } = createAttempt(
+        async ({ callback }) => {
+          await callback?.onText?.('Answer');
+          await callback?.onCompletion?.({
+            text: '',
+            usage: { inputCachedTokens: 9000, totalInputTokens: 10_000, totalOutputTokens: 1 },
+          });
+        },
+        undefined,
+        { model: 'gpt-6.2-sol' },
+      );
+
+      await attempt.execute();
+
+      expect(attempt.snapshot().promptCache).toEqual({
+        requestStartedAt: 1_700_000_000_000,
+        ttlSeconds: 3600,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('records no implicit lifetime when the reply shows the channel did not cache', async () => {
+    const { attempt } = createAttempt(
+      async ({ callback }) => {
+        await callback?.onText?.('Answer');
+        await callback?.onCompletion?.({
+          text: '',
+          usage: { totalInputTokens: 10_000, totalOutputTokens: 1 },
+        });
+      },
+      undefined,
+      { model: 'gpt-6.2-sol' },
+    );
+
+    await attempt.execute();
+
+    expect(attempt.snapshot().promptCache).toBeUndefined();
+  });
+
   it('forwards clientIp / userAgent into the chat call metadata when provided', async () => {
     const { attempt, chat } = createAttempt(
       async ({ callback }) => {
@@ -199,6 +309,56 @@ describe('ServerCallLlmAttempt', () => {
     );
   });
 
+  // A share run is billed to the CREATOR's account, so without this the spend
+  // row is indistinguishable from the creator's own usage.
+  it('forwards share attribution into the chat call metadata', async () => {
+    const { attempt, chat } = createAttempt(
+      async ({ callback }) => {
+        await callback?.onText?.('Answer');
+        await callback?.onCompletion?.({ text: '', usage: { totalOutputTokens: 1 } });
+      },
+      undefined,
+      {
+        agentShareVisitorIds: {
+          agentId: 'agt_shared',
+          shareId: 'share-1',
+          visitorUserId: 'visitor-1',
+        },
+      },
+    );
+
+    await attempt.execute();
+
+    expect(chat).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          agentShare: { agentId: 'agt_shared', shareId: 'share-1', visitorUserId: 'visitor-1' },
+        }),
+      }),
+    );
+  });
+
+  it('forwards the billing agent into the chat call metadata', async () => {
+    const { attempt, chat } = createAttempt(
+      async ({ callback }) => {
+        await callback?.onText?.('Answer');
+        await callback?.onCompletion?.({ text: '', usage: { totalOutputTokens: 1 } });
+      },
+      undefined,
+      { billingAgentId: 'agt_root' },
+    );
+
+    await attempt.execute();
+
+    expect(chat).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        metadata: expect.objectContaining({ billingAgentId: 'agt_root' }),
+      }),
+    );
+  });
+
   it('leaves clientIp / userAgent metadata undefined when not provided', async () => {
     const { attempt, chat } = createAttempt(async ({ callback }) => {
       await callback?.onText?.('Answer');
@@ -212,8 +372,15 @@ describe('ServerCallLlmAttempt', () => {
     expect(metadata.userAgent).toBeUndefined();
   });
 
-  it('keeps partial output and usage readable after a stream error', async () => {
-    const { attempt } = createAttempt(async ({ callback }) => {
+  it('records provider evidence while keeping partial output readable after a stream error', async () => {
+    const providerEvidence = {
+      providerResponse: {
+        apiMode: 'google_generate_content',
+        rawEvents: [{ candidates: [], responseId: 'response-1' }],
+      },
+    };
+    const { attempt } = createAttempt(async ({ callback, diagnostics }) => {
+      Object.assign(diagnostics!, providerEvidence);
       await callback?.onText?.('Partial answer');
       await callback?.onCompletion?.({
         text: '',
@@ -239,6 +406,163 @@ describe('ServerCallLlmAttempt', () => {
         usage: { totalOutputTokens: 3 },
       }),
     );
+    expect(recordModelCompletionFailureMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: 'stream_error',
+        response: expect.objectContaining({
+          streamError: {
+            errorType: 'ProviderBizError',
+            message: 'provider stream failed',
+            status: 503,
+          },
+        }),
+        runtime: expect.objectContaining({ provider: providerEvidence }),
+      }),
+    );
+  });
+
+  it('records a provider error raised before any response event', async () => {
+    const { attempt } = createAttempt(async () => {
+      throw new Error('upstream request failed');
+    });
+
+    await expect(attempt.execute()).rejects.toThrow('upstream request failed');
+    expect(recordModelCompletionFailureMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: 'provider_error',
+        response: expect.objectContaining({
+          error: { message: 'upstream request failed', name: 'Error' },
+        }),
+      }),
+    );
+  });
+
+  it('does not record an aborted provider request as a failure', async () => {
+    const { attempt } = createAttempt(async ({ diagnostics }) => {
+      Object.assign(diagnostics!, { providerResponse: { aborted: true } });
+      throw new Error('Request aborted');
+    });
+
+    await expect(attempt.execute()).rejects.toThrow('Request aborted');
+    expect(recordModelCompletionFailureMock).not.toHaveBeenCalled();
+  });
+
+  it('hands the operation abort signal to the provider so an interrupt stops the stream', async () => {
+    const interrupt = new AbortController();
+    const { attempt } = createAttempt(
+      async ({ callback, signal }) => {
+        await callback?.onThinking?.('Planning the article');
+        interrupt.abort();
+        if (signal?.aborted) {
+          await callback?.onCompletion?.({ finishReason: 'abort', text: '' });
+          return;
+        }
+        await callback?.onText?.('Full article of the cancelled request');
+        await callback?.onCompletion?.({ text: '', usage: { totalOutputTokens: 800 } });
+      },
+      undefined,
+      undefined,
+      interrupt.signal,
+    );
+
+    await attempt.execute();
+
+    expect(attempt.snapshot()).toMatchObject({
+      content: '',
+      finishReason: 'abort',
+      thinkingContent: 'Planning the article',
+      usage: undefined,
+    });
+  });
+
+  it('stores an in-band stream error with the trace id attached by the error hook', async () => {
+    const { attempt, handleChatStreamError } = createAttempt(async ({ callback }) => {
+      await callback?.onError?.({ errorType: 'ProviderBizError', message: 'Provider timed out' });
+    });
+    handleChatStreamError.mockImplementation(attachTraceIdLater);
+
+    const error = await attempt.execute().catch((error: unknown) => error);
+
+    expect(error).toMatchObject({ message: 'LLM stream error: Provider timed out' });
+    expect(handleChatStreamError).toHaveBeenCalledWith(error, {
+      options: expect.objectContaining({
+        metadata: expect.objectContaining({ operationId: 'operation-1' }),
+      }),
+      payload: expect.objectContaining({ model: 'test-model' }),
+    });
+    expect(formatErrorForState(error).body).toMatchObject({ traceId: 'trace-1' });
+  });
+
+  it('stores a fallback failure raised mid-stream with the error hook trace id', async () => {
+    const fallbackError = {
+      error: { message: 'Access to Anthropic models is not allowed for this account.' },
+      errorType: 'ProviderBizError',
+      provider: 'lobehub',
+    };
+    const { attempt, chat, handleChatStreamError } = createAttempt(async () => {});
+    chat.mockImplementationOnce(
+      async () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              controller.error(fallbackError);
+            },
+          }),
+        ),
+    );
+
+    handleChatStreamError.mockImplementation(attachTraceIdLater);
+
+    await expect(attempt.execute()).rejects.toBe(fallbackError);
+    expect(handleChatStreamError).toHaveBeenCalledWith(fallbackError, expect.anything());
+    expect(formatErrorForState(fallbackError).body).toMatchObject({ traceId: 'trace-1' });
+  });
+
+  it('stores a plain stream read failure with the error hook trace id', async () => {
+    const readError = new TypeError('terminated');
+    const { attempt, chat, handleChatStreamError } = createAttempt(async () => {});
+    chat.mockImplementationOnce(
+      async () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              controller.error(readError);
+            },
+          }),
+        ),
+    );
+    handleChatStreamError.mockImplementation(attachTraceIdLater);
+
+    await expect(attempt.execute()).rejects.toBe(readError);
+    expect(formatErrorForState(readError).body).toMatchObject({ traceId: 'trace-1' });
+  });
+
+  it('leaves errors thrown by chat() and empty completions to their own handlers', async () => {
+    const { attempt: rejected, handleChatStreamError: rejectedHook } = createAttempt(async () => {
+      throw new Error('upstream request failed');
+    });
+    await expect(rejected.execute()).rejects.toThrow('upstream request failed');
+    expect(rejectedHook).not.toHaveBeenCalled();
+
+    const { ModelEmptyError } = await import('@lobechat/model-runtime');
+    const emptyError = new ModelEmptyError();
+    const {
+      attempt: empty,
+      chat,
+      handleChatStreamError: emptyHook,
+    } = createAttempt(async () => {});
+    chat.mockImplementationOnce(
+      async () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              controller.error(emptyError);
+            },
+          }),
+        ),
+    );
+    await expect(empty.execute()).rejects.toBe(emptyError);
+    expect(emptyHook).not.toHaveBeenCalled();
   });
 
   it('salvages a natural-stop answer emitted only in reasoning', async () => {
@@ -437,6 +761,20 @@ describe('ServerCallLlmAttempt', () => {
     );
   });
 
+  it('classifies a blank GLM sensitive-content stop as ModelRefusal', async () => {
+    const { attempt } = createAttempt(async ({ callback }) => {
+      await callback?.onCompletion?.({ finishReason: 'sensitive', text: '' });
+    });
+
+    await expect(attempt.execute()).rejects.toMatchObject({
+      diagnostics: expect.objectContaining({ finishReason: 'sensitive' }),
+      errorType: 'ModelRefusal',
+    });
+    expect(recordModelCompletionFailureMock).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'refusal' }),
+    );
+  });
+
   it('records an unexplained blank completion before throwing ModelEmptyError', async () => {
     const { attempt } = createAttempt(async ({ callback }) => {
       await callback?.onCompletion?.({
@@ -519,5 +857,78 @@ describe('ServerCallLlmAttempt', () => {
         },
       }),
     );
+  });
+
+  describe('invocation deadline', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Stream some output, then hang until the call is aborted. */
+    const streamUntilAborted =
+      (onAbort: 'end' | 'throw') =>
+      async ({ callback, signal }: ChatMethodOptions) => {
+        await callback?.onThinking?.('Long reasoning');
+        await callback?.onText?.('Partial answer');
+        await new Promise<void>((resolve, reject) => {
+          signal?.addEventListener('abort', () =>
+            onAbort === 'throw' ? reject(signal.reason) : resolve(),
+          );
+        });
+      };
+
+    const runNearDeadline = async (attempt: { execute: () => Promise<void> }) => {
+      // 100s left: the call must stop 60s before the host kills the invocation.
+      const run = runWithInvocationDeadline(Date.now() + 100_000, () => attempt.execute());
+      const settled = run.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(39_999);
+      await vi.advanceTimersByTimeAsync(1);
+      return settled;
+    };
+
+    it('stops a still-streaming call before the host kills the invocation', async () => {
+      const { attempt, handleChatStreamError } = createAttempt(
+        streamUntilAborted('throw'),
+        undefined,
+        { enforceInvocationDeadline: true },
+      );
+
+      const error = await runNearDeadline(attempt);
+
+      expect(error).toMatchObject({ errorType: 'LlmStepTimeout', provider: 'test-provider' });
+      // Partial output stays available so it can be kept on the message.
+      expect(attempt.snapshot()).toMatchObject({
+        content: 'Partial answer',
+        thinkingContent: 'Long reasoning',
+      });
+      expect(recordModelCompletionFailureMock).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: 'stream_error' }),
+      );
+      expect(handleChatStreamError).not.toHaveBeenCalled();
+    });
+
+    it('does not treat a stream that ends cleanly on abort as a completed turn', async () => {
+      const { attempt } = createAttempt(streamUntilAborted('end'), undefined, {
+        enforceInvocationDeadline: true,
+      });
+
+      const error = await runNearDeadline(attempt);
+
+      expect(error).toMatchObject({ errorType: 'LlmStepTimeout' });
+    });
+
+    it('leaves the call alone when deadline enforcement is off', async () => {
+      const { attempt, chat } = createAttempt(async ({ callback }) => {
+        await callback?.onText?.('Answer');
+      });
+
+      await runWithInvocationDeadline(Date.now() + 100_000, () => attempt.execute());
+
+      expect(chat.mock.calls[0][1]?.signal).toBeUndefined();
+    });
   });
 });

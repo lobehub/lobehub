@@ -1,3 +1,4 @@
+import { isCronOccurrence } from '@lobechat/utils/cronEval';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { and, eq } from 'drizzle-orm';
@@ -7,6 +8,7 @@ import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { tasks } from '@/database/schemas';
 import { getServerDB } from '@/database/server';
+import { notTrashed } from '@/database/utils/softDelete';
 
 import { TaskRunnerService } from './index';
 
@@ -15,10 +17,18 @@ const log = debug('task-runner:schedule-tick');
 const TERMINAL_STATUSES = new Set(['canceled', 'completed', 'failed']);
 const isTerminal = (status: string) => TERMINAL_STATUSES.has(status);
 
+/** `AiAgentService` rejects a run whose agent cannot be resolved with this error. */
+const isAgentMissingError = (error: unknown): error is TRPCError =>
+  error instanceof TRPCError &&
+  error.code === 'NOT_FOUND' &&
+  error.message.startsWith('Agent not found');
+
 export type ScheduleTickOutcome =
   { ran: true; taskIdentifier: string } | { ran: false; reason: ScheduleTickSkipReason };
 
 export type ScheduleTickSkipReason =
+  | 'agent-missing'
+  | 'archived'
   | 'human-waiting'
   | 'in-flight'
   | 'max-executions-reached'
@@ -26,6 +36,7 @@ export type ScheduleTickSkipReason =
   | 'no-pattern'
   | 'not-found'
   | 'paused'
+  | 'schedule-changed'
   | 'terminal';
 
 /**
@@ -38,6 +49,7 @@ export type ScheduleTickSkipReason =
 export async function runScheduleTick(
   taskId: string,
   userId: string,
+  options: { occurrence?: string } = {},
 ): Promise<ScheduleTickOutcome> {
   const db = await getServerDB();
 
@@ -48,11 +60,18 @@ export async function runScheduleTick(
   const [task] = await db
     .select()
     .from(tasks)
-    .where(and(eq(tasks.id, taskId), eq(tasks.createdByUserId, userId)))
+    .where(
+      and(eq(tasks.id, taskId), eq(tasks.createdByUserId, userId), notTrashed(tasks.isDeleted)),
+    )
     .limit(1);
   if (!task) {
     log('skip task=%s reason=not-found', taskId);
     return { ran: false, reason: 'not-found' };
+  }
+  // Archived tasks are hidden from every list; never run them out of sight.
+  if (task.archivedAt) {
+    log('skip task=%s reason=archived', taskId);
+    return { ran: false, reason: 'archived' };
   }
   const wsId = task.workspaceId ?? undefined;
   if (task.automationMode !== 'schedule') {
@@ -62,6 +81,15 @@ export async function runScheduleTick(
   if (!task.schedulePattern) {
     log('skip task=%s reason=no-pattern', taskId);
     return { ran: false, reason: 'no-pattern' };
+  }
+  // A delayed delivery was reserved before it fires; the user may have moved the
+  // schedule since, and the new time is dispatched on its own.
+  if (
+    options.occurrence &&
+    !isCronOccurrence(task.schedulePattern, task.scheduleTimezone, new Date(options.occurrence))
+  ) {
+    log('skip task=%s reason=schedule-changed (occurrence=%s)', taskId, options.occurrence);
+    return { ran: false, reason: 'schedule-changed' };
   }
   if (isTerminal(task.status)) {
     log('skip task=%s reason=terminal (status=%s)', taskId, task.status);
@@ -101,8 +129,9 @@ export async function runScheduleTick(
       const startedAt = new Date(startedAtIso);
       const topicModel = new TaskTopicModel(db, userId, wsId);
       // Only automation ticks count against the quota — ad-hoc manual runs must
-      // not consume scheduled executions.
+      // not consume scheduled executions, nor do ticks that found nothing to do.
       const runCount = await topicModel.countByTask(taskId, {
+        excludeSkipped: true,
         since: startedAt,
         triggers: ['schedule'],
       });
@@ -128,6 +157,15 @@ export async function runScheduleTick(
     if (e instanceof TRPCError && e.code === 'CONFLICT') {
       log('skip task=%s reason=in-flight', taskId);
       return { ran: false, reason: 'in-flight' };
+    }
+    // The assigned agent was trashed or is no longer visible to the owner. Every
+    // later tick (and every QStash redelivery) would fail the same way, and
+    // `runTask` has just restored `scheduled`, so park the task as `paused` with
+    // the error: dispatch stops picking it up until the owner reassigns it.
+    if (isAgentMissingError(e)) {
+      console.warn('[task/schedule-tick] Paused task=%s: %s', taskId, e.message);
+      await new TaskModel(db, userId, wsId).updateStatus(taskId, 'paused', { error: e.message });
+      return { ran: false, reason: 'agent-missing' };
     }
     throw e;
   }

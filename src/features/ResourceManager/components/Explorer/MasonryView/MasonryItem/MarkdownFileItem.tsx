@@ -1,16 +1,16 @@
-import { stopPropagation, Tooltip } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cx } from 'antd-style';
+import { Button, createStaticStyles, cx, stopPropagation, Tooltip } from '@lobehub/ui';
 import { isNull } from 'es-toolkit/compat';
 import { FileBoxIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+import { isChunkingSupported } from '@/libs/document-loaders/loaderType';
 import { fileManagerSelectors, useFileStore } from '@/store/file';
+import { densityVars } from '@/styles/densityVars';
 import { type AsyncTaskStatus, type IAsyncTaskError } from '@/types/asyncTask';
 import { formatSize } from '@/utils/format';
-import { isChunkingUnsupported } from '@/utils/isChunkingUnsupported';
 
 import ChunksBadge from '../../ListView/ListItem/ChunkTag';
 
@@ -39,7 +39,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     align-items: center;
     justify-content: center;
 
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
     border-radius: ${cssVar.borderRadiusLG};
 
     opacity: 0;
@@ -62,19 +62,6 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
     background: ${cssVar.colorFillQuaternary};
   `,
-  markdownLoading: css`
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    min-height: 120px;
-    border-radius: ${cssVar.borderRadiusLG};
-
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
   markdownPreview: css`
     position: relative;
 
@@ -83,7 +70,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     width: 100%;
     min-height: 120px;
     max-height: 300px;
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
     border-radius: ${cssVar.borderRadiusLG};
 
     font-size: 13px;
@@ -121,7 +108,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     max-width: 100%;
     margin-block-end: 8px;
 
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     font-weight: ${cssVar.fontWeightStrong};
     color: ${cssVar.colorTextLightSolid};
     text-align: center;
@@ -133,13 +120,12 @@ interface MarkdownFileItemProps {
   chunkCount?: number | null;
   chunkingError?: IAsyncTaskError | null;
   chunkingStatus?: AsyncTaskStatus | null;
+  contentPreview?: string | null;
   embeddingError?: IAsyncTaskError | null;
   embeddingStatus?: AsyncTaskStatus | null;
   fileType?: string;
   finishEmbedding?: boolean;
   id: string;
-  isLoadingMarkdown: boolean;
-  markdownContent: string;
   name: string;
   size: number;
 }
@@ -149,13 +135,12 @@ const MarkdownFileItem = memo<MarkdownFileItemProps>(
     chunkCount,
     chunkingError,
     chunkingStatus,
+    contentPreview,
     embeddingError,
     embeddingStatus,
     fileType,
     finishEmbedding,
     id,
-    isLoadingMarkdown,
-    markdownContent,
     name,
     size,
   }) => {
@@ -165,18 +150,16 @@ const MarkdownFileItem = memo<MarkdownFileItemProps>(
       s.parseFilesToChunks,
     ]);
 
-    const isSupportedForChunking = !isChunkingUnsupported(fileType || '');
+    const isSupportedForChunking = isChunkingSupported({ fileType, name });
 
     return (
       <>
         <div style={{ position: 'relative' }}>
-          {isLoadingMarkdown ? (
-            <div className={styles.markdownLoading}>Loading preview...</div>
-          ) : markdownContent ? (
-            <div className={styles.markdownPreview}>{markdownContent}</div>
+          {contentPreview ? (
+            <div className={styles.markdownPreview}>{contentPreview}</div>
           ) : (
             <div className={styles.iconWrapper}>
-              <FileIcon fileName={name} fileType={fileType} size={64} />
+              <FileIcon fileName={name} fileType={fileType} size={ICON_DISPLAY_SIZE.xl} />
             </div>
           )}
           {/* Hover overlay */}
@@ -218,7 +201,7 @@ const MarkdownFileItem = memo<MarkdownFileItemProps>(
                   icon={FileBoxIcon}
                   loading={isCreatingFileParseTask}
                   size={'small'}
-                  type={'text'}
+                  variant={'ghost'}
                 />
               </div>
             </Tooltip>

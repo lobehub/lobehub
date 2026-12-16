@@ -43,6 +43,10 @@ vi.mock('@/store/chat', () => ({
   },
 }));
 
+vi.mock('./hooks/useFetchMcpElicitations', () => ({
+  useFetchMcpElicitations: () => ({ data: [] }),
+}));
+
 interface SeedOp {
   cancelReason?: string;
   endTime?: number;
@@ -75,7 +79,7 @@ const seedOperations = (messageId: string, ops: SeedOp[]) => {
 
 const armAndSettle = (
   rerender: (ui: React.ReactElement) => void,
-  hook: ReturnType<typeof vi.fn>,
+  hook: (...args: any[]) => any,
 ) => {
   mockState.hooks.onAssistantTurnSettled = hook;
   mockState.displayMessages = [

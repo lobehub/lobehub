@@ -1,9 +1,9 @@
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Button, createStaticStyles, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import { Activity, Plus } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 
 const styles = createStaticStyles(({ css }) => ({
   emptyCard: css`
@@ -34,16 +34,22 @@ const styles = createStaticStyles(({ css }) => ({
 }));
 
 interface EmptyStateProps {
+  /** The button text; a Lobe Bench benchmark starts an experiment rather than a run. */
+  createLabel?: string;
   onCreate: () => void;
 }
 
-const EmptyState = memo<EmptyStateProps>(({ onCreate }) => {
+const EmptyState = memo<EmptyStateProps>(({ createLabel, onCreate }) => {
   const { t } = useTranslation('eval');
 
   return (
     <Flexbox className={styles.emptyCard} gap={16}>
       <div className={styles.iconBox}>
-        <Icon icon={Activity} size={28} style={{ color: cssVar.colorTextTertiary }} />
+        <Icon
+          icon={Activity}
+          size={ICON_DISPLAY_SIZE.xs}
+          style={{ color: cssVar.colorTextTertiary }}
+        />
       </div>
       <Flexbox align="center" gap={4}>
         <Text weight={600}>{t('run.empty.title')}</Text>
@@ -51,8 +57,8 @@ const EmptyState = memo<EmptyStateProps>(({ onCreate }) => {
           {t('run.empty.descriptionBenchmark')}
         </Text>
       </Flexbox>
-      <Button icon={Plus} size="small" type="primary" onClick={onCreate}>
-        {t('run.actions.create')}
+      <Button icon={Plus} variant="primary" onClick={onCreate}>
+        {createLabel ?? t('run.actions.create')}
       </Button>
     </Flexbox>
   );

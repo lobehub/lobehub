@@ -8,13 +8,14 @@ describe('FunASR model cards', () => {
     expect(funasrModels.map(({ id, type }) => ({ id, type }))).toEqual([
       { id: 'sensevoice', type: 'asr' },
       { id: 'paraformer', type: 'asr' },
-      { id: 'paraformer-en', type: 'asr' },
       { id: 'fun-asr-nano', type: 'asr' },
     ]);
   });
 
   it('enables SenseVoice as the portable default', () => {
-    expect(funasrModels.find(({ id }) => id === 'sensevoice')?.enabled).toBe(true);
+    expect(funasrModels.filter(({ enabled }) => enabled).map(({ id }) => id)).toEqual([
+      'sensevoice',
+    ]);
   });
 
   it('registers every alias in the builtin model list', () => {
@@ -22,6 +23,6 @@ describe('FunASR model cards', () => {
       LOBE_DEFAULT_MODEL_LIST.filter(({ providerId }) => providerId === 'funasr').map(
         ({ id }) => id,
       ),
-    ).toEqual(['sensevoice', 'paraformer', 'paraformer-en', 'fun-asr-nano']);
+    ).toEqual(['sensevoice', 'paraformer', 'fun-asr-nano']);
   });
 });

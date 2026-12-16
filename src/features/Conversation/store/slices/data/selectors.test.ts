@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { State } from '../../initialState';
 import { dataSelectors } from './selectors';
 
-const stateWith = (displayMessages: unknown[]): State => ({ displayMessages }) as unknown as State;
+const stateWith = (
+  displayMessages: unknown[],
+  compressedHistoryPages: Record<string, { messages: unknown[]; nextUntilId?: string }> = {},
+): State => ({ compressedHistoryPages, displayMessages }) as unknown as State;
 
 describe('taskCallbackTaskIds', () => {
   it('collects task ids from landed taskCallback messages only', () => {
@@ -41,5 +44,156 @@ describe('taskCallbackTaskIds', () => {
 
   it('returns an empty list when no callbacks landed', () => {
     expect(dataSelectors.taskCallbackTaskIds(stateWith([{ id: 'm1', role: 'user' }]))).toEqual([]);
+  });
+});
+
+describe('getRowLatestMessageWithoutTools', () => {
+  it('resolves a steered row to the final answer of its last turn', () => {
+    const state = stateWith([
+      { content: 'first draft', id: 'a1', role: 'assistant' },
+      { content: 'shorter please', id: 's1', metadata: { steer: true }, role: 'user' },
+      {
+        children: [
+          { content: '', id: 'b1', tools: [{ id: 't1' }] },
+          { content: 'final answer', id: 'b2' },
+        ],
+        id: 'g2',
+        role: 'assistantGroup',
+      },
+    ]);
+
+    expect(dataSelectors.getRowLatestMessageWithoutTools('a1')(state)).toMatchObject({
+      content: 'final answer',
+      id: 'b2',
+    });
+  });
+
+  it('uses a plain assistant tail as the row answer', () => {
+    const state = stateWith([
+      { children: [{ content: 'first', id: 'b1' }], id: 'g1', role: 'assistantGroup' },
+      { content: 'go on', id: 's1', metadata: { steer: true }, role: 'user' },
+      { content: 'tail answer', id: 'a2', role: 'assistant' },
+    ]);
+
+    expect(dataSelectors.getRowLatestMessageWithoutTools('g1')(state)).toMatchObject({
+      content: 'tail answer',
+      id: 'a2',
+    });
+  });
+
+  it('keeps the group answer for an unsteered row', () => {
+    const state = stateWith([
+      { children: [{ content: 'only answer', id: 'b1' }], id: 'g1', role: 'assistantGroup' },
+    ]);
+
+    expect(dataSelectors.getRowLatestMessageWithoutTools('g1')(state)).toMatchObject({
+      id: 'b1',
+    });
+  });
+});
+
+describe('isRefreshingAt', () => {
+  it('matches only the resolved refreshing row', () => {
+    const state = { refreshingRowId: 'g2' } as unknown as State;
+
+    expect(dataSelectors.isRefreshingAt('g2')(state)).toBe(true);
+    expect(dataSelectors.isRefreshingAt('a1')(state)).toBe(false);
+  });
+
+  it('matches nothing once the fetch settled', () => {
+    expect(dataSelectors.isRefreshingAt('g2')({} as State)).toBe(false);
+  });
+});
+
+describe('getBlockMetadata', () => {
+  it('resolves metadata of a block nested inside a compressed group', () => {
+    const state = stateWith([
+      {
+        compressedMessages: [
+          {
+            children: [
+              { content: '', id: 'step-1', tools: [] },
+              { content: '[]', id: 'step-2', metadata: { isMultimodal: true } },
+            ],
+            id: 'group-1',
+            role: 'assistantGroup',
+          },
+        ],
+        id: 'compressed-1',
+        role: 'compressedGroup',
+      },
+    ]);
+
+    expect(dataSelectors.getBlockMetadata('step-2')(state)).toEqual({ isMultimodal: true });
+  });
+
+  it('returns undefined for an unknown block', () => {
+    expect(dataSelectors.getBlockMetadata('missing')(stateWith([]))).toBeUndefined();
+  });
+});
+
+describe('getBlockContent', () => {
+  it('resolves compression members paged in on scroll', () => {
+    const state = stateWith([{ id: 'compressed-1', role: 'compressedGroup' }], {
+      'compressed-1': {
+        messages: [
+          { content: 'paged answer', id: 'a0', role: 'assistant' },
+          {
+            children: [{ content: 'paged step', id: 'step-0', tools: [{ id: 'call-0' }] }],
+            id: 'group-0',
+            role: 'assistantGroup',
+          },
+        ],
+      },
+    });
+
+    expect(dataSelectors.getBlockContent('a0')(state)).toBe('paged answer');
+    expect(dataSelectors.getBlockContent('step-0')(state)).toBe('paged step');
+    expect(dataSelectors.getBlockHasTools('step-0')(state)).toBe(true);
+  });
+});
+
+describe('rowTailId', () => {
+  // A steered row keeps its host id (`g1`) while rendering the continuation (`g2`)
+  // underneath it — the row tail is what the user is actually looking at.
+  const steeredRow = stateWith([
+    { id: 'u1', role: 'user' },
+    { id: 'g1', role: 'assistantGroup' },
+    { id: 's1', metadata: { steer: true }, role: 'user' },
+    { id: 'g2', role: 'assistantGroup' },
+    { id: 'u2', role: 'user' },
+    { id: 'g3', role: 'assistantGroup' },
+  ]);
+
+  it('resolves the host and a steer message to the last continuation of that row', () => {
+    expect(dataSelectors.rowTailId('g1')(steeredRow)).toBe('g2');
+    expect(dataSelectors.rowTailId('s1')(steeredRow)).toBe('g2');
+  });
+
+  it('resolves the row tail and a plain row to themselves', () => {
+    expect(dataSelectors.rowTailId('g2')(steeredRow)).toBe('g2');
+    expect(dataSelectors.rowTailId('u2')(steeredRow)).toBe('u2');
+    expect(dataSelectors.rowTailId('g3')(steeredRow)).toBe('g3');
+  });
+});
+
+describe('getDisplayMessageById', () => {
+  it('finds compression members, both the node slice and paged-in ones', () => {
+    const state = stateWith(
+      [
+        {
+          compressedMessages: [{ content: 'newest', id: 'u2', role: 'user' }],
+          id: 'group',
+          role: 'compressedGroup',
+        },
+        { id: 'u3', role: 'user' },
+      ],
+      { group: { messages: [{ content: 'paged', id: 'u1', role: 'user' }] } },
+    );
+
+    expect(dataSelectors.getDisplayMessageById('u3')(state)?.id).toBe('u3');
+    expect(dataSelectors.getDisplayMessageById('u2')(state)?.content).toBe('newest');
+    expect(dataSelectors.getDisplayMessageById('u1')(state)?.content).toBe('paged');
+    expect(dataSelectors.getDisplayMessageById('missing')(state)).toBeUndefined();
   });
 });

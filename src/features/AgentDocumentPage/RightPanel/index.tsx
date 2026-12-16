@@ -1,8 +1,7 @@
 'use client';
 
 import { agentDisplayName } from '@lobechat/types';
-import { Flexbox, Icon } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles, Flexbox, Icon } from '@lobehub/ui';
 import { ChevronLeftIcon } from 'lucide-react';
 import { memo, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -49,8 +48,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   body: css`
     overflow-y: auto;
-    flex: 1;
-    min-height: 0;
+    height: 100%;
   `,
 }));
 
@@ -100,10 +98,10 @@ const AgentDocumentSidebarContent = memo(() => {
       padding={'8px 6px'}
     >
       <a className={styles.backLink} href={agentPath} onClick={handleBack}>
-        <Icon icon={ChevronLeftIcon} size={14} />
+        <Icon icon={ChevronLeftIcon} />
         {t('agentDocument.backToAgent', { name: agentTitle })}
       </a>
-      <ToggleLeftPanelButton />
+      <ToggleLeftPanelButton drawerOnly />
     </Flexbox>
   );
 

@@ -3,7 +3,9 @@ import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { serverDBEnv } from '@/config/db';
 import { GenerationTopicModel } from '@/database/models/generationTopic';
+import { GenerationDeletionRepo } from '@/database/repositories/generationDeletion';
 import { type GenerationTopicItem } from '@/database/schemas/generation';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
@@ -19,6 +21,7 @@ const generationTopicProcedure = wsCompatProcedure.use(serverDatabase).use(async
   return opts.next({
     ctx: {
       fileService: new FileService(ctx.serverDB, ctx.userId, wsId),
+      generationDeletionRepo: new GenerationDeletionRepo(ctx.serverDB, ctx.userId, wsId),
       generationService: new GenerationService(ctx.serverDB, ctx.userId, wsId),
       generationTopicModel: new GenerationTopicModel(ctx.serverDB, ctx.userId, wsId),
     },
@@ -28,8 +31,11 @@ const generationTopicProcedure = wsCompatProcedure.use(serverDatabase).use(async
 // Define input schemas
 const updateTopicSchema = z.object({
   id: z.string(),
+  // No `coverUrl`: it must only reference cover objects the server created
+  // (`updateTopicCover` / generation success), because cover replacement and
+  // topic deletion delete that key from storage. An arbitrary key here would
+  // let a caller delete objects they do not own.
   value: z.object({
-    coverUrl: z.string().nullish(),
     title: z.string().nullish(),
   }),
 });
@@ -46,7 +52,7 @@ export const generationTopicRouter = router({
       z
         .object({
           title: z.string().trim().min(1).max(100).optional(),
-          type: z.enum(['image', 'video']).optional(),
+          type: z.enum(['image', 'music', 'video']).optional(),
           visibility: z.enum(['private', 'public']).optional(),
         })
         .optional(),
@@ -68,8 +74,11 @@ export const generationTopicRouter = router({
       if (!topic) return;
       assertWorkspaceRowManageable(ctx, topic.userId, 'generation topic');
 
-      // 1. Delete database records and get file URLs to clean
-      const result = await ctx.generationTopicModel.delete(input.id);
+      // 1. Delete database records (including the generated files) and get the storage keys to clean
+      const result = await ctx.generationDeletionRepo.deleteTopic(
+        input.id,
+        serverDBEnv.REMOVE_GLOBAL_FILE,
+      );
 
       // If topic not found, throw an error instead of returning undefined
       if (!result) {
@@ -94,7 +103,7 @@ export const generationTopicRouter = router({
       return deletedTopic;
     }),
   getAllGenerationTopics: generationTopicProcedure
-    .input(z.object({ type: z.enum(['image', 'video']).optional() }).optional())
+    .input(z.object({ type: z.enum(['image', 'music', 'video']).optional() }).optional())
     .query(async ({ ctx, input }) => {
       return ctx.generationTopicModel.queryAll(input?.type);
     }),
@@ -124,7 +133,22 @@ export const generationTopicRouter = router({
       const newCoverKey = await ctx.generationService.createCoverFromUrl(input.coverUrl);
 
       // Update the topic with the new cover key
-      return ctx.generationTopicModel.update(input.id, { coverUrl: newCoverKey });
+      const replaced = await ctx.generationTopicModel.replaceCover(input.id, newCoverKey);
+      const previousCoverUrl = replaced?.previousCoverUrl;
+
+      // Each cover is a dedicated object, so a replaced one is unreachable once the
+      // topic points elsewhere (e.g. an older client overwriting a server-set cover).
+      // Use the cover the update displaced, not the one read before the upload:
+      // another cover may have been set in between.
+      if (previousCoverUrl && previousCoverUrl !== newCoverKey) {
+        try {
+          await ctx.fileService.deleteFile(previousCoverUrl);
+        } catch (error) {
+          console.error('[generationTopic] Failed to delete replaced cover:', error);
+        }
+      }
+
+      return replaced?.topic;
     }),
 
   /**

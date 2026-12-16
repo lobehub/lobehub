@@ -1,3 +1,9 @@
+import type {
+  UserMemoryActivityInsert,
+  UserMemoryContextInsert,
+  UserMemoryIdentityInsert,
+  UserMemoryPreferenceInsert,
+} from '@lobechat/types';
 // @vitest-environment node
 import { LayersEnum, RelationshipEnum, UserMemoryContextObjectType } from '@lobechat/types';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -7,7 +13,6 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
   users,
@@ -41,11 +46,6 @@ const getQueryModel = () =>
       limit: number,
       params: Record<string, unknown>,
     ) => Promise<Array<{ id: string }>>;
-    searchExperiencesSemantic: (
-      embedding: number[],
-      limit: number,
-      params: Record<string, unknown>,
-    ) => Promise<Array<{ id: string }>>;
     searchIdentitiesSemantic: (
       embedding: number[],
       limit: number,
@@ -63,7 +63,6 @@ const vec = (seed: number) => Array.from({ length: 1024 }, (_, index) => (index 
 beforeEach(async () => {
   await serverDB.delete(userMemoriesActivities);
   await serverDB.delete(userMemoriesContexts);
-  await serverDB.delete(userMemoriesExperiences);
   await serverDB.delete(userMemoriesIdentities);
   await serverDB.delete(userMemoriesPreferences);
   await serverDB.delete(userMemories);
@@ -113,7 +112,7 @@ const createActivityPair = async (opts: {
       type: opts.type ?? 'task',
       userId: owner,
       userMemoryId: memory.id,
-    } as typeof userMemoriesActivities.$inferInsert)
+    } as UserMemoryActivityInsert)
     .returning();
 
   return { activity, memory };
@@ -156,52 +155,10 @@ const createContextPair = async (opts: {
       type: opts.type ?? 'project',
       userId,
       userMemoryIds: [memory.id],
-    } as typeof userMemoriesContexts.$inferInsert)
+    } as UserMemoryContextInsert)
     .returning();
 
   return { context, memory };
-};
-
-const createExperiencePair = async (opts: {
-  capturedAt?: Date;
-  memoryCategory?: string;
-  memoryTags?: string[];
-  situation?: string;
-  situationVector?: number[];
-  tags?: string[];
-  title?: string;
-  type?: string;
-}) => {
-  const [memory] = await serverDB
-    .insert(userMemories)
-    .values({
-      capturedAt: opts.capturedAt,
-      details: 'experience details',
-      lastAccessedAt: new Date(),
-      memoryCategory: opts.memoryCategory,
-      memoryLayer: 'experience',
-      memoryType: 'experience',
-      summary: 'experience summary',
-      tags: opts.memoryTags ?? opts.tags,
-      title: opts.title ?? 'Experience memory',
-      userId,
-    })
-    .returning();
-
-  const [experience] = await serverDB
-    .insert(userMemoriesExperiences)
-    .values({
-      capturedAt: opts.capturedAt,
-      situation: opts.situation ?? 'A tricky migration situation',
-      situationVector: opts.situationVector,
-      tags: opts.tags,
-      type: opts.type ?? 'lesson',
-      userId,
-      userMemoryId: memory.id,
-    } as typeof userMemoriesExperiences.$inferInsert)
-    .returning();
-
-  return { experience, memory };
 };
 
 const createPreferencePair = async (opts: {
@@ -238,7 +195,7 @@ const createPreferencePair = async (opts: {
       type: opts.type ?? 'coding-style',
       userId,
       userMemoryId: memory.id,
-    } as typeof userMemoriesPreferences.$inferInsert)
+    } as UserMemoryPreferenceInsert)
     .returning();
 
   return { memory, preference };
@@ -283,7 +240,7 @@ const createIdentityPair = async (opts: {
       type: opts.type ?? 'personal',
       userId,
       userMemoryId: memory.id,
-    } as typeof userMemoriesIdentities.$inferInsert)
+    } as UserMemoryIdentityInsert)
     .returning();
 
   return { identity, memory };
@@ -321,14 +278,13 @@ describe('queryTaxonomyOptions (extended)', () => {
   it('aggregates layer types merged across layers', async () => {
     await createActivityPair({ type: 'task' });
     await createContextPair({ type: 'project' });
-    await createExperiencePair({ type: 'lesson' });
     await createPreferencePair({ type: 'coding-style' });
     await createIdentityPair({ type: 'personal' });
 
     const result = await memoryModel.queryTaxonomyOptions({ include: ['types'], limit: 10 });
 
     const values = result.types.map((row) => row.value).sort();
-    expect(values).toEqual(['coding-style', 'lesson', 'personal', 'project', 'task']);
+    expect(values).toEqual(['coding-style', 'personal', 'project', 'task']);
     const taskRow = result.types.find((row) => row.value === 'task');
     expect(taskRow?.layers).toContain(LayersEnum.Activity);
   });
@@ -559,42 +515,6 @@ describe('semantic search (non-BM25 vector paths)', () => {
     expect(rows.map((row) => row.id)).toEqual([kept.id]);
   });
 
-  it('orders experiences by cosine similarity to the query embedding', async () => {
-    const { experience: near } = await createExperiencePair({
-      situation: 'near experience',
-      situationVector: vec(1),
-      title: 'near exp',
-    });
-    const { experience: far } = await createExperiencePair({
-      situation: 'far experience',
-      situationVector: vec(-1),
-      title: 'far exp',
-    });
-
-    const rows = await getQueryModel().searchExperiencesSemantic(vec(1), 5, {});
-
-    expect(rows.map((row) => row.id)).toEqual([near.id, far.id]);
-  });
-
-  it('applies category filter to experience semantic search', async () => {
-    const { experience: kept } = await createExperiencePair({
-      memoryCategory: 'project',
-      situation: 'kept experience',
-      situationVector: vec(1),
-    });
-    await createExperiencePair({
-      memoryCategory: 'personal',
-      situation: 'dropped experience',
-      situationVector: vec(1),
-    });
-
-    const rows = await getQueryModel().searchExperiencesSemantic(vec(1), 5, {
-      categories: ['project'],
-    });
-
-    expect(rows.map((row) => row.id)).toEqual([kept.id]);
-  });
-
   it('orders preferences by cosine similarity and respects type/category filter', async () => {
     const { preference: kept } = await createPreferencePair({
       conclusionDirectives: 'typed apis',
@@ -660,34 +580,10 @@ describe('lexical filter-only search (no BM25 query)', () => {
         field: 'capturedAt',
         start: new Date('2026-03-19T00:00:00.000Z'),
       },
-      topK: { activities: 5, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+      topK: { activities: 5, contexts: 0, identities: 0, preferences: 0 },
     });
 
     expect(result.activities.map((item) => item.id)).toEqual([kept.id]);
-  });
-
-  it('filters experiences by type and tags without running BM25', async () => {
-    const { experience: kept } = await createExperiencePair({
-      memoryTags: ['migration'],
-      tags: ['migration'],
-      title: 'migration lesson',
-      type: 'lesson',
-    });
-    await createExperiencePair({
-      memoryTags: ['other'],
-      tags: ['other'],
-      title: 'other note',
-      type: 'note',
-    });
-
-    const result = await memoryModel.searchMemory({
-      layers: [LayersEnum.Experience],
-      tags: ['migration'],
-      topK: { activities: 0, contexts: 0, experiences: 5, identities: 0, preferences: 0 },
-      types: ['lesson'],
-    });
-
-    expect(result.experiences.map((item) => item.id)).toEqual([kept.id]);
   });
 
   it('filters contexts by category without running BM25', async () => {
@@ -708,7 +604,7 @@ describe('lexical filter-only search (no BM25 query)', () => {
       categories: ['project'],
       layers: [LayersEnum.Context],
       tags: ['atlas'],
-      topK: { activities: 0, contexts: 5, experiences: 0, identities: 0, preferences: 0 },
+      topK: { activities: 0, contexts: 5, identities: 0, preferences: 0 },
     });
 
     expect(result.contexts.map((item) => item.id)).toEqual([kept.id]);
@@ -730,7 +626,7 @@ describe('lexical filter-only search (no BM25 query)', () => {
       categories: ['project'],
       layers: [LayersEnum.Preference],
       tags: ['typescript'],
-      topK: { activities: 0, contexts: 0, experiences: 0, identities: 0, preferences: 5 },
+      topK: { activities: 0, contexts: 0, identities: 0, preferences: 5 },
     });
 
     expect(result.preferences.map((item) => item.id)).toEqual([kept.id]);
@@ -755,7 +651,7 @@ describe('lexical filter-only search (no BM25 query)', () => {
       layers: [LayersEnum.Identity],
       relationships: [RelationshipEnum.Friend],
       tags: ['atlas'],
-      topK: { activities: 0, contexts: 0, experiences: 0, identities: 5, preferences: 0 },
+      topK: { activities: 0, contexts: 0, identities: 5, preferences: 0 },
     });
 
     expect(result.identities.map((item) => item.id)).toEqual([kept.id]);
@@ -779,32 +675,10 @@ describe('lexical filter-only search (no BM25 query)', () => {
       categories: ['project'],
       layers: [LayersEnum.Activity],
       tags: ['atlas'],
-      topK: { activities: 5, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+      topK: { activities: 5, contexts: 0, identities: 0, preferences: 0 },
     });
 
     expect(result.activities.map((item) => item.id)).toEqual([kept.id]);
-  });
-
-  it('filters experiences by category without running BM25', async () => {
-    const { experience: kept } = await createExperiencePair({
-      memoryCategory: 'project',
-      memoryTags: ['migration'],
-      tags: ['migration'],
-    });
-    await createExperiencePair({
-      memoryCategory: 'personal',
-      memoryTags: ['migration'],
-      tags: ['migration'],
-    });
-
-    const result = await memoryModel.searchMemory({
-      categories: ['project'],
-      layers: [LayersEnum.Experience],
-      tags: ['migration'],
-      topK: { activities: 0, contexts: 0, experiences: 5, identities: 0, preferences: 0 },
-    });
-
-    expect(result.experiences.map((item) => item.id)).toEqual([kept.id]);
   });
 
   it('supports a start-only timeRange filter', async () => {
@@ -823,7 +697,7 @@ describe('lexical filter-only search (no BM25 query)', () => {
       layers: [LayersEnum.Activity],
       tags: ['atlas'],
       timeRange: { field: 'capturedAt', start: new Date('2026-03-01T00:00:00.000Z') },
-      topK: { activities: 5, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+      topK: { activities: 5, contexts: 0, identities: 0, preferences: 0 },
     });
 
     expect(result.activities.map((item) => item.id)).toEqual([kept.id]);
@@ -845,7 +719,7 @@ describe('lexical filter-only search (no BM25 query)', () => {
       layers: [LayersEnum.Activity],
       tags: ['atlas'],
       timeRange: { end: new Date('2026-02-01T00:00:00.000Z'), field: 'capturedAt' },
-      topK: { activities: 5, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+      topK: { activities: 5, contexts: 0, identities: 0, preferences: 0 },
     });
 
     expect(result.activities.map((item) => item.id)).toEqual([kept.id]);
@@ -857,7 +731,7 @@ describe('lexical filter-only search (no BM25 query)', () => {
 
     const result = await memoryModel.searchMemory({
       layers: [LayersEnum.Activity],
-      topK: { activities: 5, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+      topK: { activities: 5, contexts: 0, identities: 0, preferences: 0 },
       types: ['task'],
     });
 
@@ -869,12 +743,11 @@ describe('lexical filter-only search (no BM25 query)', () => {
 
     const result = await memoryModel.searchMemory({
       tags: ['atlas'],
-      topK: { activities: 0, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+      topK: { activities: 0, contexts: 0, identities: 0, preferences: 0 },
     });
 
     expect(result.activities).toEqual([]);
     expect(result.contexts).toEqual([]);
-    expect(result.experiences).toEqual([]);
     expect(result.identities).toEqual([]);
     expect(result.preferences).toEqual([]);
   });
@@ -882,19 +755,17 @@ describe('lexical filter-only search (no BM25 query)', () => {
   it('skips both lexical and semantic retrieval when there are no queries and no filters', async () => {
     await createActivityPair({ tags: ['atlas'] });
     await createContextPair({ tags: ['atlas'] });
-    await createExperiencePair({ tags: ['atlas'] });
     await createIdentityPair({ tags: ['atlas'] });
     await createPreferencePair({ tags: ['atlas'] });
 
     // every layer is requested with topK > 0 but no queries/filters, so both the
     // lexical and semantic candidate lists collapse to [] in every hybrid method.
     const result = await memoryModel.searchMemory({
-      topK: { activities: 5, contexts: 5, experiences: 5, identities: 5, preferences: 5 },
+      topK: { activities: 5, contexts: 5, identities: 5, preferences: 5 },
     });
 
     expect(result.activities).toEqual([]);
     expect(result.contexts).toEqual([]);
-    expect(result.experiences).toEqual([]);
     expect(result.identities).toEqual([]);
     expect(result.preferences).toEqual([]);
   });
@@ -907,7 +778,7 @@ describe('lexical filter-only search (no BM25 query)', () => {
       tags: ['atlas'],
       // empty bounds -> buildTimeRangeCondition returns undefined, so only the tag filter applies
       timeRange: { field: 'capturedAt' },
-      topK: { activities: 5, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+      topK: { activities: 5, contexts: 0, identities: 0, preferences: 0 },
     });
 
     expect(result.activities).toHaveLength(1);
@@ -920,7 +791,7 @@ describe('lexical filter-only search (no BM25 query)', () => {
     const result = await memoryModel.searchMemory({
       layers: [LayersEnum.Activity],
       tags: ['atlas'],
-      topK: { activities: 1, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+      topK: { activities: 1, contexts: 0, identities: 0, preferences: 0 },
     });
 
     expect(result.activities).toHaveLength(1);

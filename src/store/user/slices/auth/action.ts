@@ -3,6 +3,7 @@ import { type SSOProvider } from '@lobechat/types';
 import { clearActiveScopeKey } from '@/libs/swr/useCacheScope';
 import { type StoreSetter } from '@/store/types';
 
+import { clearUserDisplaySnapshot } from '../../displaySnapshot';
 import { type UserStore } from '../../store';
 
 interface AuthProvidersData {
@@ -21,9 +22,10 @@ const fetchAuthProvidersData = async (): Promise<AuthProvidersData> => {
       .map(async (account) => {
         // In theory, the id_token could be decrypted from the accounts table, but I found that better-auth on GitHub does not save the id_token
         const info = await accountInfo({
-          query: { accountId: account.accountId },
+          query: { accountId: account.id },
         });
         return {
+          accountId: account.id,
           email: info.data?.user?.email ?? undefined,
           provider: account.providerId,
           providerAccountId: account.accountId,
@@ -61,6 +63,10 @@ export class UserAuthActionImpl {
   };
 
   logout = async (options?: { redirectTo?: string }): Promise<void> => {
+    // Capture the owner before any async work. The store may be updated by a
+    // concurrent session event before Better Auth confirms this sign-out.
+    const signingOutUserId = this.#get().user?.id;
+
     // Clear the OIDC Provider session for the current browser *before*
     // destroying the better-auth session. This prevents a stale OIDC session
     // from silently issuing tokens for the old account after the user signs
@@ -78,6 +84,7 @@ export class UserAuthActionImpl {
           // Drop the persisted active scope so the next boot doesn't hydrate the
           // signed-out user's cache (localStorage survives the reload below).
           clearActiveScopeKey();
+          clearUserDisplaySnapshot(signingOutUserId);
           // Use window.location.href to trigger a full page reload
           // This ensures all client-side state (React, Zustand, cache) is cleared
           window.location.href = options?.redirectTo || '/signin';

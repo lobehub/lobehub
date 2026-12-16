@@ -33,29 +33,93 @@ export default defineFixtures({
         ],
       },
     }),
-    readFile: single({
-      args: { path: '/workspace/src/routes/(main)/devtools/index.tsx' },
-      pluginState: {
+    readFile: variants([
+      {
+        args: { path: '/tmp/capture.png' },
+        label: 'View screenshot image',
+        partialArgs: { path: '/tmp/capture.png' },
+      },
+      {
+        args: { path: '/workspace/src/routes/(main)/devtools/index.tsx' },
+        label: 'Read source file',
+        pluginState: {
+          content:
+            'export default function DevtoolsPage() {\n  return <div>Render preview</div>;\n}\n',
+          endLine: 3,
+          fullPath: '/workspace/src/routes/(main)/devtools/index.tsx',
+          path: 'src/routes/(main)/devtools/index.tsx',
+          startLine: 1,
+          totalLines: 3,
+        },
+      },
+    ]),
+    // Current rows persist `stdout` alone; the legacy variants keep the shapes
+    // older rows still carry, which the card must render the same way.
+    runCommand: variants([
+      {
+        args: { command: 'bun run type-check' },
+        content: 'Command completed successfully.\n\nOutput:\nChecked 1247 files in 2.3s',
+        label: 'Stdout and stderr',
+        pluginState: {
+          exitCode: 0,
+          isBackground: false,
+          stderr: 'warning: 2 files skipped\n',
+          stdout: 'Checked 1247 files in 2.3s\nNo type errors found.\n',
+          success: true,
+        },
+      },
+      {
+        args: { command: 'bun run type-check' },
+        content: 'Command completed successfully.\n\nOutput:\nChecked 1247 files in 2.3s',
+        label: 'Legacy output and stdout',
+        pluginState: {
+          exitCode: 0,
+          isBackground: false,
+          output: 'Checked 1247 files in 2.3s\nNo type errors found.\nwarning: 2 files skipped\n',
+          stderr: 'warning: 2 files skipped\n',
+          stdout: 'Checked 1247 files in 2.3s\nNo type errors found.\n',
+          success: true,
+        },
+      },
+      {
+        args: { command: 'ls missing-dir' },
         content:
-          'export default function DevtoolsPage() {\n  return <div>Render preview</div>;\n}\n',
-        endLine: 3,
-        fullPath: '/workspace/src/routes/(main)/devtools/index.tsx',
-        path: 'src/routes/(main)/devtools/index.tsx',
-        startLine: 1,
-        totalLines: 3,
+          'Command failed with exit code 1\n\nStderr:\nls: missing-dir: No such file or directory',
+        label: 'Stderr only',
+        pluginState: {
+          exitCode: 1,
+          isBackground: false,
+          stderr: 'ls: missing-dir: No such file or directory\n',
+          stdout: '',
+          success: true,
+        },
       },
-    }),
-    runCommand: single({
-      args: { command: 'bun run type-check' },
-      content: 'Checked 1247 files in 2.3s\nNo type errors found.',
-      pluginState: {
-        exitCode: 0,
-        isBackground: false,
-        output: 'Checked 1247 files in 2.3s\nNo type errors found.',
-        stdout: 'Checked 1247 files in 2.3s\nNo type errors found.',
-        success: true,
+      {
+        args: { command: 'ls missing-dir' },
+        content:
+          'Command failed with exit code 1\n\nStderr:\nls: missing-dir: No such file or directory',
+        label: 'Legacy stderr only',
+        pluginState: {
+          exitCode: 1,
+          isBackground: false,
+          output: 'ls: missing-dir: No such file or directory\n',
+          stderr: 'ls: missing-dir: No such file or directory\n',
+          stdout: '',
+          success: true,
+        },
       },
-    }),
+      {
+        args: { command: 'bun run type-check' },
+        content: 'Checked 1247 files in 2.3s\nNo type errors found.',
+        label: 'Legacy output only',
+        pluginState: {
+          exitCode: 0,
+          isBackground: false,
+          output: 'Checked 1247 files in 2.3s\nNo type errors found.',
+          success: true,
+        },
+      },
+    ]),
     searchFiles: variants([
       {
         args: { keywords: 'quarterly report sample' },

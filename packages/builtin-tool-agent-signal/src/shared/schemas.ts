@@ -22,6 +22,43 @@ const obj = (
   required: readonly string[] = [],
 ): Record<string, unknown> => ({ properties, required: [...required], type: 'object' });
 
+const selfReviewProposalActionsSchema = {
+  description:
+    'One complete object per action. Keep idempotencyKey, proposalKey and summary at the top level, beside actions.',
+  items: {
+    additionalProperties: true,
+    properties: {
+      actionType: {
+        description:
+          'Kind of change. proposal_only records an idea without a change. Use the field name actionType, not type.',
+        enum: [
+          'create_skill',
+          'refine_skill',
+          'consolidate_skill',
+          'refine_prompt',
+          'write_memory',
+          'proposal_only',
+        ],
+        type: 'string',
+      },
+      operation: {
+        ...freeObj,
+        description:
+          'Domain operation, e.g. { domain: "skill", operation: "create", input: { name, title, description, bodyMarkdown } }.',
+      },
+      rationale: str,
+      target: {
+        ...freeObj,
+        description: 'Target such as { skillName }, { skillDocumentId } or { agentId }.',
+      },
+    },
+    required: ['actionType'],
+    type: 'object',
+  },
+  minItems: 1,
+  type: 'array',
+} as const;
+
 const evidenceRefsSchema = {
   items: {
     properties: {
@@ -158,10 +195,17 @@ export const REVIEW_TOOL_APIS: ToolApiSpec[] = [
     parameters: obj({ proposalId: str, proposalKey: str }),
   },
   {
-    description: 'Create one user-visible self-review proposal for later approval.',
+    description:
+      'Create one user-visible self-review proposal for later approval. Only agent prompt changes (refine_prompt) need approval; apply skill changes directly with createSkillIfAbsent or replaceSkillContentCAS.',
     name: 'createSelfReviewProposal',
     parameters: obj(
-      { actions: freeArr, idempotencyKey: str, metadata: freeObj, proposalKey: str, summary: str },
+      {
+        actions: selfReviewProposalActionsSchema,
+        idempotencyKey: str,
+        metadata: freeObj,
+        proposalKey: str,
+        summary: str,
+      },
       ['idempotencyKey', 'proposalKey', 'summary', 'actions'],
     ),
   },

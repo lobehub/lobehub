@@ -1,16 +1,21 @@
 import { ModelProvider } from 'model-bank';
 
-import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatibleFactory';
-import { createOpenAICompatibleRuntime } from '../../core/openaiCompatibleFactory';
+import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
+import { StandardErrorType } from '../../types/error';
+import { AgentRuntimeError } from '../../utils/createError';
 
-const localAPIKey = 'funasr-local';
+const BaseFunASR = createOpenAICompatibleRuntime({ provider: ModelProvider.FunASR });
 
-export const params = {
-  apiKey: localAPIKey,
-  baseURL: 'http://localhost:8000/v1',
-  // Never forward an unrelated provider key to a user-controlled local endpoint.
-  constructorOptions: { apiKey: localAPIKey },
-  provider: ModelProvider.FunASR,
-} satisfies OpenAICompatibleFactoryOptions;
+export class LobeFunASRAI extends BaseFunASR {
+  constructor(options: ConstructorParameters<typeof BaseFunASR>[0] = {}) {
+    // Never pick a server-local destination on behalf of an unconfigured user.
+    if (!options.baseURL?.trim()) {
+      throw AgentRuntimeError.createError(StandardErrorType.BadRequest, {
+        message: 'Set the FunASR endpoint, including /v1, in provider settings.',
+      });
+    }
 
-export const LobeFunASRAI = createOpenAICompatibleRuntime(params);
+    // The SDK needs a key. Never forward a different provider's key to FunASR.
+    super({ ...options, apiKey: 'funasr-local' });
+  }
+}

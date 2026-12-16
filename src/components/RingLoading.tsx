@@ -1,5 +1,7 @@
-import { cssVar, cx } from 'antd-style';
+import { cssVar, cx } from '@lobehub/ui';
 import { type CSSProperties, type SVGProps } from 'react';
+
+import { ICON_SIZE } from '@/const/iconSize';
 
 interface RingLoadingIconProps extends SVGProps<SVGSVGElement> {
   ringColor?: string;
@@ -9,7 +11,7 @@ interface RingLoadingIconProps extends SVGProps<SVGSVGElement> {
 
 const RingLoadingIcon = ({
   ref,
-  size = 16,
+  size = ICON_SIZE.md,
   className,
   style,
   ringColor = cssVar.colorBorder,
