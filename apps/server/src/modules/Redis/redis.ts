@@ -1,6 +1,8 @@
 import debug from 'debug';
 import IORedis, { type Redis } from 'ioredis';
 
+import { instrumentRedisClient } from '@/server/utils/agentLoopObservation/redis';
+
 import {
   type BaseRedisProvider,
   type RedisConfig,
@@ -26,17 +28,20 @@ export class IoRedisRedisProvider implements BaseRedisProvider {
   constructor(private config: RedisConfig) {}
 
   async initialize() {
-    this.client = new IORedis(this.config.url, {
-      commandTimeout: this.config.commandTimeoutMs ?? REDIS_COMMAND_TIMEOUT_MS,
-      connectTimeout: this.config.connectTimeoutMs ?? REDIS_CONNECT_TIMEOUT_MS,
-      db: this.config.database,
-      keyPrefix: this.config.prefix ? `${this.config.prefix}:` : undefined,
-      lazyConnect: true,
-      maxRetriesPerRequest: 2,
-      password: this.config.password,
-      tls: this.config.tls ? {} : undefined,
-      username: this.config.username,
-    });
+    // Commands an agent step sends are added to its phase's Redis time.
+    this.client = instrumentRedisClient(
+      new IORedis(this.config.url, {
+        commandTimeout: this.config.commandTimeoutMs ?? REDIS_COMMAND_TIMEOUT_MS,
+        connectTimeout: this.config.connectTimeoutMs ?? REDIS_CONNECT_TIMEOUT_MS,
+        db: this.config.database,
+        keyPrefix: this.config.prefix ? `${this.config.prefix}:` : undefined,
+        lazyConnect: true,
+        maxRetriesPerRequest: 2,
+        password: this.config.password,
+        tls: this.config.tls ? {} : undefined,
+        username: this.config.username,
+      }),
+    );
 
     await this.client.connect();
     await this.client.ping();
