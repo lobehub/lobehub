@@ -549,6 +549,8 @@ export interface ChannelThreadSummary {
   run: ChannelThreadRun | null;
   status: ChannelThreadStatus;
   threadId: string;
+  /** Explicit short title set on the Thread, if any. */
+  title?: string | null;
 }
 
 /** Opens a new Thread in the current Channel and gives an Agent its first request there. */
@@ -564,6 +566,19 @@ export interface ChannelCreateThreadParams {
 export interface ChannelCreatedThread {
   agent: { agentId: string; name: string };
   messageId: string;
+  threadId: string;
+  title: string;
+}
+
+/** Renames an existing Thread in the current Channel. */
+export interface ChannelRenameThreadParams {
+  /** Thread to rename (from `listThreads`); omit to rename the Thread you are answering in. */
+  threadId?: string;
+  /** New short title for the Thread. */
+  title: string;
+}
+
+export interface ChannelRenamedThread {
   threadId: string;
   title: string;
 }

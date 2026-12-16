@@ -61,6 +61,7 @@ export type ChannelCapabilityId =
   | 'readThread'
   | 'readExchange'
   | 'createThread'
+  | 'renameThread'
   | 'stopThread'
   | 'archiveThread'
   | 'steerThread'
@@ -174,8 +175,8 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     title: 'Show a file',
   },
   listThreads: {
-    cli: '`lh channel threads` (`--active` for those where your reply is queued or running)',
-    cliCommands: ['channel threads'],
+    cli: '`lh channel thread list` (`--active` for those where your reply is queued or running)',
+    cliCommands: ['channel thread list'],
     group: 'threads',
     guide: () =>
       'See every Thread, what it is about, and whether your reply there is queued, running or finished, with a running reply’s latest steps. Use it first whenever the person asks about progress or refers to work by position or topic, then map their words to Threads.',
@@ -201,13 +202,22 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     title: 'Read a conversation with another Agent',
   },
   createThread: {
-    cli: '`lh channel create-thread --title "<title>" -c "<self-contained request>"`',
-    cliCommands: ['channel create-thread'],
+    cli: '`lh channel thread create --title "<title>" -c "<self-contained request>"`',
+    cliCommands: ['channel thread create'],
     group: 'threads',
     guide: () =>
       'Open a Thread for one piece of work and start it, e.g. to split work so parts run in parallel, or because the person asks for one or it needs several rounds of discussion. Give a short title and a self-contained request. When you open one for the request you are answering, you answer there in a new run, so here say in one sentence that it continues in that Thread and stop.',
     native: ['createThread'],
     title: 'Open a Thread',
+  },
+  renameThread: {
+    cli: '`lh channel thread rename [threadId] --title "<title>"` (omit `threadId` to rename the Thread you are answering in; add `--channel <channelId>` with your own login)',
+    cliCommands: ['channel thread rename'],
+    group: 'threads',
+    guide: () =>
+      'Rename a Thread when the person asks for a clearer title, or when a Thread opened from a long message needs a short topic title. Omit threadId to rename the Thread you are answering in.',
+    native: ['renameThread'],
+    title: 'Rename a Thread',
   },
   stopThread: {
     group: 'threads',
@@ -216,8 +226,8 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     title: 'Stop a Thread',
   },
   archiveThread: {
-    cli: '`lh channel archive-thread <threadId> --channel <channelId>` (`lh channel unarchive-thread <threadId> --channel <channelId>` brings it back)',
-    cliCommands: ['channel archive-thread', 'channel unarchive-thread'],
+    cli: '`lh channel thread archive <threadId> --channel <channelId>` (`lh channel thread unarchive <threadId> --channel <channelId>` brings it back)',
+    cliCommands: ['channel thread archive', 'channel thread unarchive'],
     group: 'threads',
     guide: () =>
       'Archive a finished Thread when the person, or a routine they set up, asks for it; your requester must be a member of the Channel, and an external member only a Thread they opened. Archive only Threads the request names or its rule clearly selects, never to tidy up on your own.',
