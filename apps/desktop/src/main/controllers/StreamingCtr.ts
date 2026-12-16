@@ -2,7 +2,7 @@ import { app } from 'electron';
 
 import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
 import { openStreamViewer, serveStreamingOf } from '@/modules/streaming/sessions';
-import GatewayConnectionService from '@/services/gatewayConnectionSrv';
+import { setStreamingServer } from '@/services/gatewayDeviceSessions';
 
 import { ControllerModule, IpcMethod } from './index';
 
@@ -15,7 +15,7 @@ export default class StreamingCtr extends ControllerModule {
    */
   afterAppReady() {
     // Before GatewayConnectionCtr connects (afterFirstFrame), so the first auth declares streaming.
-    this.app.getService(GatewayConnectionService).setStreamingServer(serveStreamingOf);
+    setStreamingServer(serveStreamingOf);
 
     const udid = process.env.LOBE_STREAM_LOOPBACK_UDID;
     if (app.isPackaged || !udid) return;
