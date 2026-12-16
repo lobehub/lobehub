@@ -175,6 +175,7 @@ describe('useTopicAwareTargetSelect', () => {
     expect(state.selectExecutionTarget).not.toHaveBeenCalled();
     expect(state.updateTopicMetadata).not.toHaveBeenCalled();
 
+    state.topics['pane-topic'] = { heteroPermissionMode: 'default' };
     await act(() => state.confirmModal.mock.calls[0][0].onOk());
 
     expect(state.updateTopicMetadata).toHaveBeenCalledWith(

@@ -1,4 +1,4 @@
-import type { DeviceExecutionTarget } from '@lobechat/types';
+import type { ChatTopicMetadata, DeviceExecutionTarget } from '@lobechat/types';
 import { confirmModal, toast } from '@lobehub/ui';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -197,15 +197,19 @@ export const useTopicAwareTargetSelect = ({
           afterRepin: localSandbox ? () => ensureSandboxWorkingDirectory(true) : undefined,
           repinTopic: () => {
             const current = topicSelectors.getTopicById(id)(useChatStore.getState())?.metadata;
-            // Keep edits made while the dialog was open. Otherwise carry the
-            // session from the same server snapshot that supplied the pin.
+            // Apply only edits since lookup, so unrelated reports cannot drop
+            // a server-only session or restore stale fields from the cache.
+            const before = cached?.metadata;
+            const metadata = { ...topic?.metadata };
+            const keys = Object.keys({ ...before, ...current }) as (keyof ChatTopicMetadata)[];
+            for (const key of keys) {
+              if (current?.[key] !== before?.[key]) {
+                Object.assign(metadata, { [key]: current?.[key] });
+              }
+            }
             return updateTopicMetadata(
               id,
-              buildTopicMachineMovePatch(
-                current === cached?.metadata ? topic?.metadata : current,
-                boundDeviceId,
-                nextMachineId,
-              ),
+              buildTopicMachineMovePatch(metadata, boundDeviceId, nextMachineId),
             );
           },
           saveTarget: () => selectExecutionTarget(target, deviceId, { localSandbox }),
