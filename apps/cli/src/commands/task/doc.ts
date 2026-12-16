@@ -62,7 +62,8 @@ export function registerDocCommands(task: Command) {
       log.info(`Unpinned ${pc.dim(documentId)} from ${pc.bold(id)}.`);
     });
 
-  dc.command('mv <id> <documentId> <folder>')
+  dc.command('move <id> <documentId> <folder>')
+    .alias('mv')
     .description('Move a document into a folder (auto-creates folder if not found)')
     .action(async (id: string, documentId: string, folder: string) => {
       const client = await getTrpcClient();

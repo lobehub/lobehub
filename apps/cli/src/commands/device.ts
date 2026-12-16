@@ -25,6 +25,7 @@ import {
   readSessionDevice,
   writeSessionDevice,
 } from '../device/sessionDevice';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
 import { setPtyModulePath } from '../utils/pty';
@@ -170,40 +171,47 @@ export function registerDeviceCommand(program: Command) {
       ]);
     });
 
-  // ── info ──────────────────────────────────────────────
+  // ── view ──────────────────────────────────────────────
 
-  device
-    .command('info <deviceId>')
-    .description('Show system info of a specific device')
-    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
-    .option('--workspace <id|slug>', 'Reach the device through this workspace context')
-    .action(async (deviceId: string, options: { json?: string | boolean; workspace?: string }) => {
-      const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
-      const info = await client.device.getDeviceSystemInfo.query({ deviceId });
+  registerCommandWithAliases(
+    device,
+    'view <deviceId>',
+    (cmd) =>
+      cmd
+        .description('Show system info of a specific device')
+        .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+        .option('--workspace <id|slug>', 'Reach the device through this workspace context')
+        .action(
+          async (deviceId: string, options: { json?: string | boolean; workspace?: string }) => {
+            const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
+            const info = await client.device.getDeviceSystemInfo.query({ deviceId });
 
-      if (!info) {
-        log.error(`Device "${deviceId}" is not reachable or does not exist.`);
-        process.exit(1);
-        return;
-      }
+            if (!info) {
+              log.error(`Device "${deviceId}" is not reachable or does not exist.`);
+              process.exit(1);
+              return;
+            }
 
-      if (options.json !== undefined) {
-        const fields = typeof options.json === 'string' ? options.json : undefined;
-        outputJson(info, fields);
-        return;
-      }
+            if (options.json !== undefined) {
+              const fields = typeof options.json === 'string' ? options.json : undefined;
+              outputJson(info, fields);
+              return;
+            }
 
-      console.log(pc.bold('Device System Info'));
-      console.log(`  Architecture       : ${info.arch}`);
-      console.log(`  Working Directory  : ${info.workingDirectory}`);
-      console.log(`  Home               : ${info.homePath}`);
-      console.log(`  Desktop            : ${info.desktopPath}`);
-      console.log(`  Documents          : ${info.documentsPath}`);
-      console.log(`  Downloads          : ${info.downloadsPath}`);
-      console.log(`  Music              : ${info.musicPath}`);
-      console.log(`  Pictures           : ${info.picturesPath}`);
-      console.log(`  Videos             : ${info.videosPath}`);
-    });
+            console.log(pc.bold('Device System Info'));
+            console.log(`  Architecture       : ${info.arch}`);
+            console.log(`  Working Directory  : ${info.workingDirectory}`);
+            console.log(`  Home               : ${info.homePath}`);
+            console.log(`  Desktop            : ${info.desktopPath}`);
+            console.log(`  Documents          : ${info.documentsPath}`);
+            console.log(`  Downloads          : ${info.downloadsPath}`);
+            console.log(`  Music              : ${info.musicPath}`);
+            console.log(`  Pictures           : ${info.picturesPath}`);
+            console.log(`  Videos             : ${info.videosPath}`);
+          },
+        ),
+    [{ nameAndArgs: 'info <deviceId>' }],
+  );
 
   // ── delete ────────────────────────────────────────────
 

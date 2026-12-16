@@ -26,6 +26,9 @@ const NO_RUN_THREAD =
 const NO_RUN_POST =
   'Posting needs a running Agent conversation: run it from an Agent run that answers in a Channel';
 
+const NO_RUN_RENAME_THREAD =
+  'No running Agent conversation to rename a Thread in: pass <threadId> and --channel <channelId> (from `lh channel list`) to rename a Thread as yourself';
+
 const NO_RUN_CHANNEL =
   'No running Agent conversation to read: pass --channel <channelId> (from `lh channel list`) to read a Channel as yourself';
 
@@ -47,7 +50,7 @@ export const registerChannelCommand = (program: Command) => {
   const channel = program
     .command('channel')
     .description(
-      'Read the current Agent run’s Channel conversation and ask Agents in other Channels; with your own login, read and archive Threads of your Channels',
+      'Read the current Agent run’s Channel conversation and ask Agents in other Channels; with your own login, read, rename and archive Threads of your Channels',
     );
   channel
     .command('history')
@@ -56,7 +59,7 @@ export const registerChannelCommand = (program: Command) => {
     .option('--limit <count>', 'Messages per page (1–20, default 10)', numberOption)
     .option(
       '--thread <threadId>',
-      'Read another Thread of this Channel (from `channel threads`), or of --exchange, live',
+      'Read another Thread of this Channel (from `channel thread list`), or of --exchange, live',
     )
     .option(
       '--exchange <channelId>',
@@ -143,47 +146,113 @@ export const registerChannelCommand = (program: Command) => {
         );
       },
     );
-  channel
-    .command('threads')
-    .description('List the Threads of this Channel, newest first, to read one with --thread')
-    .option('--active', 'Only Threads where you have a queued or running reply')
-    .option('--before <threadId>', 'Exclusive cursor: nextBefore of the previous page')
-    .option('--limit <count>', 'Threads per page (1–20, default 10)', numberOption)
-    .option('--channel <channelId>', 'List every Thread of this Channel as yourself')
-    .option('--status <status>', 'With --channel: only `active` or `archived` Threads', (value) => {
-      if (value !== 'active' && value !== 'archived')
-        throw new Error('Expected `active` or `archived`');
-      return value as 'active' | 'archived';
-    })
-    .option('--json', 'Print structured JSON')
-    .action(
-      async (options: {
-        active?: boolean;
-        before?: string;
-        channel?: string;
-        limit?: number;
-        status?: 'active' | 'archived';
-      }) => {
-        if (options.channel) {
+  const configureListThreads = (cmd: Command) =>
+    cmd
+      .description('List the Threads of this Channel, newest first, to read one with --thread')
+      .option('--active', 'Only Threads where you have a queued or running reply')
+      .option('--before <threadId>', 'Exclusive cursor: nextBefore of the previous page')
+      .option('--limit <count>', 'Threads per page (1–20, default 10)', numberOption)
+      .option('--channel <channelId>', 'List every Thread of this Channel as yourself')
+      .option(
+        '--status <status>',
+        'With --channel: only `active` or `archived` Threads',
+        (value) => {
+          if (value !== 'active' && value !== 'archived')
+            throw new Error('Expected `active` or `archived`');
+          return value as 'active' | 'archived';
+        },
+      )
+      .option('--json', 'Print structured JSON')
+      .action(
+        async (options: {
+          active?: boolean;
+          before?: string;
+          channel?: string;
+          limit?: number;
+          status?: 'active' | 'archived';
+        }) => {
+          if (options.channel) {
+            outputJson(
+              await listOwnThreads(await getChannelUserApi(), {
+                channelId: options.channel,
+                status: options.status,
+              }),
+            );
+            return;
+          }
+          if (!inChannelRun()) throw new Error(NO_RUN_CHANNEL);
+          const channel = await getChannelApi();
           outputJson(
-            await listOwnThreads(await getChannelUserApi(), {
-              channelId: options.channel,
-              status: options.status,
+            await channel.listThreads.query({
+              activeOnly: options.active,
+              before: options.before,
+              limit: options.limit,
             }),
           );
-          return;
-        }
-        if (!inChannelRun()) throw new Error(NO_RUN_CHANNEL);
-        const channel = await getChannelApi();
-        outputJson(
-          await channel.listThreads.query({
-            activeOnly: options.active,
-            before: options.before,
-            limit: options.limit,
-          }),
-        );
-      },
-    );
+        },
+      );
+
+  const configureCreateThread = (cmd: Command) =>
+    cmd
+      .description(
+        'Open a new Thread in this Channel for one piece of work: the title is posted as its root, the request as its first message, and the Agent (you by default) answers there in a run of its own',
+      )
+      .requiredOption(
+        '--title <title>',
+        'Short title of the work, in the requester’s language (at most 200 characters)',
+      )
+      .requiredOption(
+        '-c, --content <text>',
+        'The request, self-contained: the run in the Thread sees the Thread and the Channel up to its root, not your conversation',
+      )
+      .option('--agent <agentId>', 'An Agent member of this Channel to answer; defaults to you')
+      .option(
+        '--request-key <key>',
+        'Defaults to one derived from this run and what you send, so repeating the same command in a run opens the Thread once',
+      )
+      .option('--json', 'Print structured JSON')
+      .action(
+        async (options: {
+          agent?: string;
+          content: string;
+          requestKey?: string;
+          title: string;
+        }) => {
+          if (!inChannelRun()) throw new Error(NO_RUN_THREAD);
+          const channel = await getChannelApi();
+          outputJson(
+            await channel.startThread.mutate({
+              agentId: options.agent,
+              content: options.content,
+              requestKey:
+                options.requestKey ??
+                defaultRequestKey('channel.create-thread', {
+                  agentId: options.agent,
+                  content: options.content,
+                  title: options.title,
+                }),
+              title: options.title,
+            }),
+          );
+        },
+      );
+
+  const configureArchiveThread = (cmd: Command, archived: boolean) =>
+    cmd
+      .description(
+        archived
+          ? 'Archive a Thread as yourself, like archiving it in the app'
+          : 'Bring an archived Thread back, as yourself',
+      )
+      .requiredOption('--channel <channelId>', 'The Channel the Thread belongs to')
+      .option('--json', 'Print structured JSON')
+      .action(async (threadId: string, options: { channel: string }) => {
+        const api = await getChannelUserApi();
+        const input = { channelId: options.channel, threadId };
+        await (archived ? api.archiveThread.mutate(input) : api.unarchiveThread.mutate(input));
+        outputJson({ archived, channelId: options.channel, threadId });
+      });
+
   channel
     .command('list')
     .description(
@@ -216,65 +285,55 @@ export const registerChannelCommand = (program: Command) => {
             }),
       );
     });
-  for (const [name, archived] of [
-    ['archive-thread', true],
-    ['unarchive-thread', false],
-  ] as const) {
-    channel
-      .command(`${name} <threadId>`)
-      .description(
-        archived
-          ? 'Archive a Thread as yourself, like archiving it in the app'
-          : 'Bring an archived Thread back, as yourself',
-      )
-      .requiredOption('--channel <channelId>', 'The Channel the Thread belongs to')
-      .option('--json', 'Print structured JSON')
-      .action(async (threadId: string, options: { channel: string }) => {
-        const api = await getChannelUserApi();
-        const input = { channelId: options.channel, threadId };
-        await (archived ? api.archiveThread.mutate(input) : api.unarchiveThread.mutate(input));
-        outputJson({ archived, channelId: options.channel, threadId });
-      });
-  }
-  channel
-    .command('create-thread')
+
+  const thread = channel.command('thread').description('Manage Threads in a Channel');
+  configureListThreads(thread.command('list'));
+  configureCreateThread(thread.command('create'));
+  thread
+    .command('rename [threadId]')
     .description(
-      'Open a new Thread in this Channel for one piece of work: the title is posted as its root, the request as its first message, and the Agent (you by default) answers there in a run of its own',
+      'Rename a Thread in the current Channel (omit threadId to rename the Thread you are answering in), or pass --channel <channelId> with a threadId as yourself',
     )
     .requiredOption(
-      '--title <title>',
-      'Short title of the work, in the requester’s language (at most 200 characters)',
+      '-t, --title <title>',
+      'New short title for the Thread (at most 100 characters)',
     )
-    .requiredOption(
-      '-c, --content <text>',
-      'The request, self-contained: the run in the Thread sees the Thread and the Channel up to its root, not your conversation',
-    )
-    .option('--agent <agentId>', 'An Agent member of this Channel to answer; defaults to you')
     .option(
-      '--request-key <key>',
-      'Defaults to one derived from this run and what you send, so repeating the same command in a run opens the Thread once',
+      '--channel <channelId>',
+      'Rename a Thread of this Channel as yourself (requires threadId)',
     )
     .option('--json', 'Print structured JSON')
-    .action(
-      async (options: { agent?: string; content: string; requestKey?: string; title: string }) => {
-        if (!inChannelRun()) throw new Error(NO_RUN_THREAD);
-        const channel = await getChannelApi();
-        outputJson(
-          await channel.startThread.mutate({
-            agentId: options.agent,
-            content: options.content,
-            requestKey:
-              options.requestKey ??
-              defaultRequestKey('channel.create-thread', {
-                agentId: options.agent,
-                content: options.content,
-                title: options.title,
-              }),
-            title: options.title,
-          }),
-        );
-      },
-    );
+    .action(async (threadId: string | undefined, options: { channel?: string; title: string }) => {
+      if (options.channel) {
+        if (!threadId?.trim()) throw new Error('Passing --channel requires a <threadId>');
+        const api = await getChannelUserApi();
+        const { data } = await api.renameThread.mutate({
+          channelId: options.channel,
+          threadId,
+          title: options.title,
+        });
+        outputJson({ channelId: options.channel, threadId: data.threadId, title: data.title });
+        return;
+      }
+      if (!inChannelRun()) throw new Error(NO_RUN_RENAME_THREAD);
+      const channel = await getChannelApi();
+      if (!channel.setThreadTitle)
+        throw new Error('This server does not support renaming Channel Threads');
+      outputJson(
+        await channel.setThreadTitle.mutate({
+          threadId,
+          title: options.title,
+        }),
+      );
+    });
+  configureArchiveThread(thread.command('archive <threadId>'), true);
+  configureArchiveThread(thread.command('unarchive <threadId>'), false);
+
+  // Backward-compatible hidden aliases for legacy flat Thread commands.
+  configureListThreads(channel.command('threads', { hidden: true }));
+  configureCreateThread(channel.command('create-thread', { hidden: true }));
+  configureArchiveThread(channel.command('archive-thread <threadId>', { hidden: true }), true);
+  configureArchiveThread(channel.command('unarchive-thread <threadId>', { hidden: true }), false);
   channel
     .command('post')
     .description(
@@ -286,7 +345,7 @@ export const registerChannelCommand = (program: Command) => {
     )
     .option(
       '--thread <threadId>',
-      'The Thread to post in (from `channel threads`); omit for the main timeline',
+      'The Thread to post in (from `channel thread list`); omit for the main timeline',
     )
     .option('--channel <channelId>', 'Another Channel (from `channel list`); omit for this one')
     .option(

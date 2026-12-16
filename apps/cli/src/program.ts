@@ -65,8 +65,8 @@ import { executeToolCall } from './tools';
 export function createProgram() {
   const program = createBaseProgram();
 
-  const internalToolWorker = program
-    .command('tool-worker')
+  program
+    .command('tool-worker', { hidden: true })
     .description('Internal command for isolated tool execution')
     .requiredOption('--api <name>')
     .requiredOption('--args-b64 <value>')
@@ -84,7 +84,6 @@ export function createProgram() {
       );
       process.stdout.write(JSON.stringify(result));
     });
-  internalToolWorker.helpInformation = () => '';
 
   registerLoginCommand(program);
   registerLogoutCommand(program);

@@ -8,18 +8,21 @@ import { buildChannelToolGuide, CHANNEL_CAPABILITIES } from './channelCapabiliti
 const cliGuide = buildChannelToolGuide('cli');
 const nativeGuide = buildChannelToolGuide('native');
 
-/** `lh channel <name>` subcommands the CLI registers, read from its source. */
+/** Visible `lh channel ...` subcommands the CLI registers, read from its source. */
 const registeredChannelCommands = () => {
   const source = readFileSync(
     resolve(__dirname, '../../../../apps/cli/src/commands/channel.ts'),
     'utf8',
   );
-  const names = [...source.matchAll(/\.command\('([\w-]+)/g)].map((match) => match[1]);
-  // `archive-thread` / `unarchive-thread` are registered in a loop over their names.
-  const looped = [...source.matchAll(/\['([\w-]+-thread)', (?:true|false)\]/g)].map(
-    (match) => match[1],
-  );
-  return [...names, ...looped].filter((name) => name !== 'channel');
+  const topLevel = [
+    ...source.matchAll(/\bchannel\s*\.command\('([\w-]+)(?:[^']*)'(?!,\s*\{\s*hidden:\s*true)/g),
+  ]
+    .map((match) => match[1])
+    .filter((name) => name !== 'thread');
+  const threadSubcommands = [
+    ...source.matchAll(/\bthread\s*\.command\('([\w-]+)(?:[^']*)'(?!,\s*\{\s*hidden:\s*true)/g),
+  ].map((match) => `thread ${match[1]}`);
+  return [...topLevel, ...threadSubcommands];
 };
 
 describe('channel capabilities', () => {
