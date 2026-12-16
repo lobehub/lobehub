@@ -1,3 +1,4 @@
+import { CUSTOM_DOCUMENT_FILE_TYPE } from '@lobechat/const';
 import type { ChatTopicStatus, TaskStatus } from '@lobechat/types';
 import { and, desc, eq, inArray, isNotNull, isNull, ne, not, or, sql } from 'drizzle-orm';
 import { type AnyPgColumn, unionAll } from 'drizzle-orm/pg-core';
@@ -98,7 +99,7 @@ export class RecentModel {
 
   queryRecent = async (
     limit: number = 10,
-    types?: RecentDbItem['type'][],
+    types?: RecentDbItem['type'][] | 'sidebar',
     withTopicPreview?: boolean,
     mineOnly?: boolean,
     /**
@@ -113,10 +114,15 @@ export class RecentModel {
     excludeArchived?: boolean,
   ): Promise<RecentDbItem[]> => {
     const scope = { userId: this.userId, workspaceId: this.workspaceId };
-    const excludedTopicStatuses = excludeArchived
-      ? [...TOPIC_INBOX_STATUSES, ...TOPIC_ARCHIVED_STATUSES]
-      : TOPIC_INBOX_STATUSES;
-    const requestedTypes = types ? new Set(types) : undefined;
+    // Keep a chat reachable while it runs or has unread replies. Home and the tray
+    // leave those conversations to Inbox.
+    const sidebar = types === 'sidebar';
+    const excludedTopicStatuses = sidebar
+      ? TOPIC_ARCHIVED_STATUSES
+      : excludeArchived
+        ? [...TOPIC_INBOX_STATUSES, ...TOPIC_ARCHIVED_STATUSES]
+        : TOPIC_INBOX_STATUSES;
+    const requestedTypes = types && new Set(sidebar ? ['topic', 'document'] : types);
 
     // `tasks` uses `createdByUserId` instead of `userId`, so apply the
     // workspace-aware predicate inline.
@@ -181,7 +187,19 @@ export class RecentModel {
                   or(eq(agents.slug, 'inbox'), ne(agents.virtual, true)),
                 ),
               ),
-              or(isNull(topics.trigger), not(inArray(topics.trigger, SYSTEM_TOPIC_TRIGGERS))),
+              sidebar
+                ? and(
+                    or(isNull(topics.mode), eq(topics.mode, 'default')),
+                    or(
+                      eq(topics.trigger, 'chat'),
+                      // Legacy chats have no trigger, as do automated task verifications.
+                      and(
+                        isNull(topics.trigger),
+                        sql`COALESCE(${topics.metadata} ->> 'taskId', '') = ''`,
+                      ),
+                    ),
+                  )
+                : or(isNull(topics.trigger), not(inArray(topics.trigger, SYSTEM_TOPIC_TRIGGERS))),
               or(isNull(topics.status), not(inArray(topics.status, excludedTopicStatuses))),
             ),
       );
@@ -213,7 +231,12 @@ export class RecentModel {
               mineDocumentWhere,
               not(inArray(documents.sourceType, TOOL_DOCUMENT_SOURCE_TYPES)),
               isNull(documents.knowledgeBaseId),
-              ne(documents.fileType, DOCUMENT_FOLDER_TYPE),
+              sidebar
+                ? and(
+                    eq(documents.fileType, CUSTOM_DOCUMENT_FILE_TYPE),
+                    isNull(documents.createdByAgentId),
+                  )
+                : ne(documents.fileType, DOCUMENT_FOLDER_TYPE),
             ),
       );
 
