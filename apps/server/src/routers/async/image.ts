@@ -144,18 +144,24 @@ export const imageRouter = router({
         // for reconciliation even when mapping resolution throws.
         const asyncTask = await asyncTaskModel.findById(taskId);
         const taskMetadata = asyncTask?.metadata as
-          { precharge?: unknown; spendOrigin?: SpendOrigin } | undefined;
+          { precharge?: unknown; requestedModelId?: string; spendOrigin?: SpendOrigin } | undefined;
         prechargeResult = taskMetadata?.precharge;
         // Origin of the submitting request, stamped on the completion charge so
         // spend keeps its attribution across the async boundary.
         spendOrigin = taskMetadata?.spendOrigin;
+        // Upstream routed/virtual model id (when resolved at submission time)
+        // must survive the async boundary and take precedence over any model
+        // alias mapping for both personal and workspace settlement.
+        const persistedRequestedModelId = taskMetadata?.requestedModelId;
+        if (persistedRequestedModelId) {
+          requestedModelId = persistedRequestedModelId;
+        }
 
         // Resolve model mapping up front so both the success and error billing
         // paths can reference the resolved model id.
-        ({ requestedModelId, resolvedModelId } = await resolveBusinessModelMapping(
-          provider,
-          model,
-        ));
+        const resolvedMapping = await resolveBusinessModelMapping(provider, model);
+        resolvedModelId = resolvedMapping.resolvedModelId;
+        requestedModelId = persistedRequestedModelId ?? resolvedMapping.requestedModelId;
 
         const imageGenerationPromise = async (signal: AbortSignal) => {
           log('Initializing agent runtime for provider: %s', provider);

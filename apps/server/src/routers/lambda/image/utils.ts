@@ -87,6 +87,65 @@ export function validateNoUrlsInConfig(obj: any, path: string = ''): void {
 }
 
 /**
+ * Core semantic parameters (reference images and specialized task directives) that must never be
+ * silently stripped when a request is dynamically routed to a target model. If the routed model's
+ * schema still does not support one of these after reference normalization, the request must fail
+ * loudly with BAD_REQUEST rather than generating an unrelated image.
+ */
+export const NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS = new Set([
+  'imageTask',
+  'imageUrl',
+  'imageUrls',
+  'layerCount',
+]);
+
+/**
+ * Losslessly adapts single-image vs multi-image reference fields to match the routed model's
+ * declared parameter schema (`imageUrl` <-> `imageUrls`) before unsupported-param validation.
+ *
+ * Multi-image inputs (`imageUrls.length > 1`) targeting a single-image-only schema are left
+ * untouched so validation rejects them instead of dropping extra reference images.
+ */
+export const normalizeDynamicImageReferenceParams = <T extends Record<string, unknown>>(
+  params: T,
+  parametersSchema: Record<string, unknown>,
+): T => {
+  const supportsImageUrl = 'imageUrl' in parametersSchema;
+  const supportsImageUrls = 'imageUrls' in parametersSchema;
+
+  if (supportsImageUrls && !supportsImageUrl && 'imageUrl' in params) {
+    const { imageUrl, ...rest } = params;
+    const trimmed = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+    if (!trimmed) return rest as T;
+
+    const existing = Array.isArray(rest.imageUrls)
+      ? rest.imageUrls
+          .filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
+          .map((url) => url.trim())
+      : [];
+    const merged = existing.includes(trimmed) ? existing : [trimmed, ...existing];
+    return { ...rest, imageUrls: merged } as T;
+  }
+
+  if (supportsImageUrl && !supportsImageUrls && 'imageUrls' in params) {
+    const { imageUrls, ...rest } = params;
+    if (!Array.isArray(imageUrls)) return params;
+
+    const normalized = imageUrls
+      .filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
+      .map((url) => url.trim());
+    if (normalized.length === 0) return rest as T;
+
+    const existingUrl = typeof rest.imageUrl === 'string' ? rest.imageUrl.trim() : '';
+    if (normalized.length === 1 && (!existingUrl || existingUrl === normalized[0])) {
+      return { ...rest, imageUrl: normalized[0] } as T;
+    }
+  }
+
+  return params;
+};
+
+/**
  * Keys of `params` that the model's declared parameter schema does not accept.
  *
  * Upstream image APIs reject unknown fields outright (gpt-image returns `400 Unknown parameter:

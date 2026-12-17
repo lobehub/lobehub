@@ -47,6 +47,8 @@ import {
   findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
+  NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS,
+  normalizeDynamicImageReferenceParams,
   validateNoUrlsInConfig,
 } from './utils';
 
@@ -216,11 +218,27 @@ export const imageRouter = router({
       const parametersSchema =
         modelCard && 'parameters' in modelCard ? modelCard.parameters : undefined;
       if (parametersSchema) {
+        if (isDynamicallyRouted) {
+          params = normalizeDynamicImageReferenceParams(params, parametersSchema);
+        }
+
         const unsupportedParams = findUnsupportedImageParams(params, parametersSchema);
         if (unsupportedParams.length > 0) {
           if (isDynamicallyRouted) {
-            // Dynamically routed callers cannot predict the routed model's parameter schema
-            // ahead of time; drop unsupported optional keys instead of failing with BAD_REQUEST.
+            // Dynamically routed callers cannot predict optional formatting/sizing keys ahead of
+            // time, so strip only non-semantic optional parameters; reference images and task
+            // directives (`imageUrl`, `imageUrls`, `imageTask`, `layerCount`) must fail loudly
+            // rather than silently producing an unrelated image.
+            const blockingUnsupported = unsupportedParams.filter((key) =>
+              NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS.has(key),
+            );
+            if (blockingUnsupported.length > 0) {
+              throw new TRPCError({
+                code: 'BAD_REQUEST',
+                message: `Unsupported parameters for ${model}: ${blockingUnsupported.join(', ')}. Supported: ${Object.keys(parametersSchema).join(', ')}`,
+              });
+            }
+
             const unsupportedSet = new Set(unsupportedParams);
             params = Object.fromEntries(
               Object.entries(params).filter(([key]) => !unsupportedSet.has(key)),
@@ -432,6 +450,7 @@ export const imageRouter = router({
               // unpriced models) still charge at completion.
               const taskMetadata = {
                 ...(prechargeItem === undefined ? {} : { precharge: prechargeItem }),
+                ...(routedRequestedModelId ? { requestedModelId: routedRequestedModelId } : {}),
                 ...(ctx.spendOrigin ? { spendOrigin: ctx.spendOrigin } : {}),
               };
               const [createdAsyncTask] = await tx

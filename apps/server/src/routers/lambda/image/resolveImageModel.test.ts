@@ -191,6 +191,107 @@ describe('imageRouter.createImage business image model resolution', () => {
         params: { prompt: 'a minimalist logo' },
       }),
     );
+    // Persists `requestedModelId` on asyncTask.metadata for async settlement (e.g. Workspace token-billed models).
+    expect(mocks.insertValues[2]).toMatchObject({
+      metadata: { requestedModelId: 'virtual-model' },
+    });
+  });
+
+  it('normalizes single-image imageUrl into imageUrls when the dynamically routed model declares imageUrls', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue({
+      model: 'gpt-image-2.5-sunburst',
+      provider: 'lobehub',
+      requestedModelId: 'virtual-model',
+    });
+    mocks.getAiProviderModelList.mockResolvedValue([
+      {
+        id: 'gpt-image-2.5-sunburst',
+        parameters: {
+          imageUrls: { default: [] },
+          prompt: { default: '' },
+          size: { default: '1024x1024' },
+        },
+      },
+    ]);
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: {
+        aspectRatio: '16:9',
+        imageUrl: 'files/source-photo.png',
+        prompt: 'change background to blue',
+      },
+    });
+
+    expect(mocks.asyncCreateImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'gpt-image-2.5-sunburst',
+        params: {
+          imageUrls: ['files/source-photo.png'],
+          prompt: 'change background to blue',
+        },
+      }),
+    );
+  });
+
+  it('rejects unsupported reference images or task directives instead of stripping them on dynamic routing', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue({
+      model: 'gpt-image-2.5-sunburst',
+      provider: 'lobehub',
+      requestedModelId: 'virtual-model',
+    });
+
+    await expect(
+      createCaller().createImage({
+        generationTopicId: 'topic-1',
+        imageNum: 1,
+        params: {
+          imageTask: 'layers',
+          layerCount: 4,
+          prompt: 'split into layers',
+        },
+      }),
+    ).rejects.toThrow(/Unsupported parameters for gpt-image-2\.5-sunburst:.*imageTask/);
+
+    await expect(
+      createCaller().createImage({
+        generationTopicId: 'topic-1',
+        imageNum: 1,
+        params: {
+          imageUrl: 'files/source-photo.png',
+          prompt: 'edit this photo',
+        },
+      }),
+    ).rejects.toThrow(/Unsupported parameters for gpt-image-2\.5-sunburst:.*imageUrl/);
+  });
+
+  it('rejects multi-image imageUrls when dynamically routed to a single-image-only model', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue({
+      model: 'single-image-model',
+      provider: 'lobehub',
+      requestedModelId: 'virtual-model',
+    });
+    mocks.getAiProviderModelList.mockResolvedValue([
+      {
+        id: 'single-image-model',
+        parameters: {
+          imageUrl: { default: null },
+          prompt: { default: '' },
+        },
+      },
+    ]);
+
+    await expect(
+      createCaller().createImage({
+        generationTopicId: 'topic-1',
+        imageNum: 1,
+        params: {
+          imageUrls: ['files/a.png', 'files/b.png'],
+          prompt: 'blend both images',
+        },
+      }),
+    ).rejects.toThrow(/Unsupported parameters for single-image-model:.*imageUrls/);
   });
 
   it('falls back to default model selection when model is omitted and business slot returns undefined', async () => {
