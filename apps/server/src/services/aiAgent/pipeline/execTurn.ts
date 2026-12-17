@@ -748,6 +748,7 @@ export const execAgentTurn = async (
         },
         runContext,
         {
+          apiKeyId,
           builtinTools,
           callerContexts: additionalContexts,
           callerTools: functionTools,
@@ -761,6 +762,7 @@ export const execAgentTurn = async (
           localDeviceId,
           maxSteps,
           memberDeviceOverride,
+          oauthClientId,
           operationTaskId,
           // The hetero run settles its fee on `heteroFinish` under this id, so the
           // fee moves to it as soon as the durable operation row exists.

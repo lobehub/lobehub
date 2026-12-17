@@ -33,6 +33,7 @@ vi.mock('@lobehub/market-sdk', () => {
       },
       connect: {
         authorize: vi.fn(),
+        getHealth: vi.fn(),
         getStatus: vi.fn(),
         listConnections: vi.fn(),
         revoke: vi.fn(),
@@ -1034,22 +1035,37 @@ describe('MarketService', () => {
       );
     });
 
-    it('delegates GitHub OAuth authorize, status, and revoke to connect', async () => {
+    it('delegates GitHub OAuth authorize, status, health, and revoke to isolated github-publisher provider', async () => {
       const service = new MarketService();
-      const auth = { authorize_url: 'https://market.lobehub.com/connect/github/start?code=abc' };
+      const auth = {
+        authorization_id: 'auth-1234567890abcdef',
+        authorize_url: 'https://market.lobehub.com/connect/github-publisher/start?code=abc',
+        provider: 'github-publisher',
+        scopes: ['read:org', 'read:user', 'user:email'],
+      };
       const status = { connected: true, username: 'octocat' };
+      const health = { healthy: true, provider: 'github-publisher', tokenStatus: 'unknown' };
       const revoked = { success: true };
 
       vi.mocked(service.market.connect.authorize).mockResolvedValue(auth as any);
+      vi.mocked(service.market.connect.getHealth).mockResolvedValue(health as any);
       vi.mocked(service.market.connect.getStatus).mockResolvedValue(status as any);
       vi.mocked(service.market.connect.revoke).mockResolvedValue(revoked as any);
 
       expect(await service.authorizeGithubConnect()).toEqual(auth);
-      expect(service.market.connect.authorize).toHaveBeenCalledWith('github');
+      expect(service.market.connect.authorize).toHaveBeenCalledWith('github-publisher');
+      expect(
+        await service.authorizeGithubConnect({ scopes: ['read:org', 'read:user', 'user:email'] }),
+      ).toEqual(auth);
+      expect(service.market.connect.authorize).toHaveBeenCalledWith('github-publisher', {
+        scopes: ['read:org', 'read:user', 'user:email'],
+      });
+      expect(await service.getGithubConnectHealth()).toEqual(health);
+      expect(service.market.connect.getHealth).toHaveBeenCalledWith('github-publisher');
       expect(await service.getGithubConnectStatus()).toEqual(status);
-      expect(service.market.connect.getStatus).toHaveBeenCalledWith('github');
+      expect(service.market.connect.getStatus).toHaveBeenCalledWith('github-publisher');
       expect(await service.revokeGithubConnect()).toEqual(revoked);
-      expect(service.market.connect.revoke).toHaveBeenCalledWith('github');
+      expect(service.market.connect.revoke).toHaveBeenCalledWith('github-publisher');
     });
   });
 

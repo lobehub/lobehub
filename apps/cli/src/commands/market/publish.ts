@@ -11,7 +11,7 @@ import writeFileAtomic from 'write-file-atomic';
 import { getPersonalTrpcClient } from '../../api/client';
 import { CLI_PRIMARY_BIN } from '../../constants/identity';
 import { log } from '../../utils/logger';
-import { extractGithubAccountName } from './github';
+import { extractGithubAccountName, GITHUB_PRIVATE_REPO_HINT } from './github';
 import {
   inspectMcpServer,
   inspectWithSafeDiagnostics,
@@ -741,8 +741,11 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
 
       if (/github account|push access/i.test(message)) {
         console.error(
-          `\nVerify your GitHub connection with \`${CLI_PRIMARY_BIN} market github status\` (or reconnect via \`${CLI_PRIMARY_BIN} market github connect\`).`,
+          `\nVerify your GitHub publisher connection with \`${CLI_PRIMARY_BIN} market github status\` (or connect/switch accounts via \`${CLI_PRIMARY_BIN} market github connect --force\`).`,
         );
+        if (/push access/i.test(message)) {
+          console.error(GITHUB_PRIVATE_REPO_HINT);
+        }
       } else if (/another repository|claimed by another|already published/i.test(message)) {
         console.error(
           `\nIf this listing already exists under your repository, claim it first with \`${CLI_PRIMARY_BIN} market mcp claim <identifier>\`.`,

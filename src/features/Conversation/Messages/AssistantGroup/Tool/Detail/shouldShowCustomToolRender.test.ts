@@ -1,4 +1,5 @@
 import { LobeAgentApiName, LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
+import { WebBrowsingApiName, WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { describe, expect, it } from 'vitest';
 
 import { shouldShowCustomToolRender } from './shouldShowCustomToolRender';
@@ -15,6 +16,20 @@ describe('shouldShowCustomToolRender', () => {
       shouldShowCustomToolRender({
         ...subAgent,
         result: { error: { message: 'Child failed' }, state: { threadId: 'thd_saved' } },
+      }),
+    ).toBe(true);
+  });
+
+  it('keeps the custom PageContent card for a failed crawl carrying structured results', () => {
+    expect(
+      shouldShowCustomToolRender({
+        apiName: WebBrowsingApiName.crawlSinglePage,
+        identifier: WebBrowsingManifest.identifier,
+        result: {
+          error: { message: 'Blocked', type: 'BlockedPageError' },
+          state: { results: [{ crawler: 'jina', data: { errorType: 'BlockedPageError' } }] },
+        },
+        showCustomToolRender: true,
       }),
     ).toBe(true);
   });

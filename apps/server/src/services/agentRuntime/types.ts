@@ -83,7 +83,7 @@ export interface StepPresentationData {
   /** true = next step is LLM thinking; false = next step is tool execution */
   thinking: boolean;
   /** Tools the LLM decided to call (undefined if no tool calls) */
-  toolsCalling?: Array<{ apiName: string; arguments?: string; identifier: string }>;
+  toolsCalling?: Array<{ apiName: string; arguments?: string; id?: string; identifier: string }>;
   /** Results from tool execution (only for call_tool steps) */
   toolsResult?: Array<{
     apiName: string;

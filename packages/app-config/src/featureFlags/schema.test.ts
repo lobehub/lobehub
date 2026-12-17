@@ -124,6 +124,18 @@ describe('FeatureFlagsSchema', () => {
     }
   });
 
+  it('should keep the user-scoped side of the workspace business rollout', () => {
+    for (const value of [true, false, ['user-123', 'rollout:10']]) {
+      const result = FeatureFlagsSchema.safeParse({
+        webhook: true,
+        workspace_unified_plans_users: value,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ webhook: true, workspace_unified_plans_users: value });
+    }
+  });
+
   it('should reject a boolean business tab workspace scope', () => {
     // Like dev_dock_workspaces: the whole snapshot is refused, so publishers must write a list.
     expect(FeatureFlagsSchema.safeParse({ cloud_device_bundle_workspaces: true }).success).toBe(

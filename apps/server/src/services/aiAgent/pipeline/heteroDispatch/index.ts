@@ -141,6 +141,8 @@ const dispatchHeteroAgentImpl = async (
         ...(shareGate && {
           agentShareVisitor: { shareId: shareGate.shareId, visitorUserId: shareGate.visitorUserId },
         }),
+        ...(input.apiKeyId && { apiKeyId: input.apiKeyId }),
+        ...(input.oauthClientId && { clientId: input.oauthClientId }),
         assistantMessageId,
         heterogeneousRuntimeConfig: runtimeConfig,
         // GET /runs reads the pending caller tool calls only for such a run.
