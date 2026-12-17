@@ -72,8 +72,9 @@ export const normalizeTopicListParams = (
 
 // A stored operation may have finished while this tab was closed. Reconnect
 // only from a fresh list or detail response, never from the first cached paint.
+// A persisted null would look like an explicit stop if it hydrates mid-read.
 export const withoutCachedRun = (topic: ChatTopic): ChatTopic => {
-  if (!topic.metadata?.runningOperation) return topic;
+  if (topic.metadata?.runningOperation === undefined) return topic;
   const { runningOperation: _run, ...metadata } = topic.metadata;
   return { ...topic, metadata };
 };

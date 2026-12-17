@@ -9,6 +9,7 @@ import { topicService } from '@/services/topic';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { initialOperationState } from '@/store/chat/slices/operation/initialState';
+import { withoutCachedRun } from '@/store/chat/slices/topic/projection';
 import type { ChatTopic } from '@/types/topic';
 
 import { useFetchActiveTopicDetail } from './useFetchActiveTopicDetail';
@@ -98,6 +99,28 @@ describe('background runs in the active topic', () => {
       expect(read()).toBeNull();
     },
   );
+  it('recovers a live run when an idle cached detail hydrates during the first read', async () => {
+    vi.useFakeTimers();
+    let resolve!: (value: ChatTopic) => void;
+    vi.mocked(topicService.getTopicDetail).mockReturnValue(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    useChatStore.setState({ topicDataMap: {}, topicDetailMap: {} });
+    renderHook(useConversation, { wrapper });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const idle = withoutCachedRun({ ...topic, metadata: { runningOperation: null } });
+    act(() => useChatStore.setState({ topicDetailMap: { [topic.id]: idle } }));
+    await act(async () => {
+      resolve({ ...topic, metadata: { runningOperation }, status: 'running' } as ChatTopic);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(useChatStore.getState().reconnectToGatewayOperation).toHaveBeenCalledTimes(1);
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
