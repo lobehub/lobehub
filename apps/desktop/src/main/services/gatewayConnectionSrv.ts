@@ -53,8 +53,8 @@ import type {
   WorkspaceDeviceChecker,
   WorkspaceTokenProvider,
 } from './gatewayConnectionHandlers';
+import { serveDeviceSessionsOf } from './gatewayDeviceSessions';
 import { discoverDeviceGateway } from './gatewayDiscovery';
-import { serveExecSessionsOf } from './gatewayExecSession';
 import { runGatewayMcpCall } from './gatewayMcpCall';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
 import {
@@ -698,7 +698,7 @@ export default class GatewayConnectionService extends ServiceModule {
       this.handleAgentRunRequest(client, request, scope?.workspaceId);
     });
 
-    serveExecSessionsOf(client);
+    serveDeviceSessionsOf(client, scope);
 
     client.on('auth_expired', () => {
       if (scope) {

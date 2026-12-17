@@ -12,6 +12,8 @@ export const labPreferSelectors = {
     s.preference.lab?.enableArtifactDeployment ?? false,
   enableClaudeCodeSdk: (s: UserState): boolean => s.preference.lab?.enableClaudeCodeSdk ?? false,
   enableCodexAppServer: (s: UserState): boolean => s.preference.lab?.enableCodexAppServer ?? false,
+  enableDeviceStreaming: (s: UserState): boolean =>
+    s.preference.lab?.enableDeviceStreaming ?? false,
   enableDeviceTunnel: (s: UserState): boolean => s.preference.lab?.enableDeviceTunnel ?? false,
   enableDesktopSplitView: (s: UserState): boolean =>
     s.preference.lab?.enableDesktopSplitView ?? false,

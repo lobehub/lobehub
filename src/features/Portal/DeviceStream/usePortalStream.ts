@@ -1,0 +1,58 @@
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { ViewerClient } from '@/features/DeviceStreaming/Viewer/client/ViewerClient';
+import { toastClipboardNotice } from '@/features/DeviceStreaming/Viewer/useViewerClient';
+import { electronStreamingService } from '@/services/electron/streaming';
+import { useElectronStore } from '@/store/electron';
+
+/**
+ * A session streaming `deviceId` into this page for as long as the caller is mounted. A new
+ * session starts when the device or preferred Simulator changes; the old one ends.
+ */
+export const usePortalStream = (deviceId: string, preferredUdid?: string) => {
+  const { t } = useTranslation('device');
+  const tRef = useRef(t);
+  tRef.current = t;
+  const viewerName = useElectronStore((s) => s.gatewayDeviceInfo?.hostname) || 'LobeHub Desktop';
+  const viewerNameRef = useRef(viewerName);
+  viewerNameRef.current = viewerName;
+  const [state, setState] = useState<{ error?: string; viewer?: ViewerClient }>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    let viewer: ViewerClient | undefined;
+    let sessionId: string | undefined;
+    setState({});
+    if (!deviceId) return;
+
+    electronStreamingService.openStreamPortal({ deviceId }).then(
+      (result) => {
+        sessionId = result.sessionId;
+        if (cancelled) {
+          void electronStreamingService.closeStreamPortal(result.sessionId).catch(() => {});
+          return;
+        }
+        viewer = new ViewerClient({
+          onClipboardNotice: (notice, detail) => toastClipboardNotice(tRef.current, notice, detail),
+          preferredUdid,
+          probe: false,
+          viewerName: viewerNameRef.current,
+        });
+        viewer.connect();
+        setState({ viewer });
+      },
+      (error: Error) => {
+        if (!cancelled) setState({ error: error.message });
+      },
+    );
+
+    return () => {
+      cancelled = true;
+      viewer?.dispose();
+      if (sessionId) void electronStreamingService.closeStreamPortal(sessionId).catch(() => {});
+    };
+  }, [deviceId, preferredUdid]);
+
+  return state;
+};

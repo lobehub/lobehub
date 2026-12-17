@@ -36,6 +36,7 @@ import { sx } from '@/styles/sx';
 
 import { SidebarRowSkeleton } from '../DeferredSkeleton';
 import { overviewLayout } from './layout.stylex';
+import { RemoteViewRow } from './RemoteViewRow';
 import { sectionProps } from './sectionStyles';
 import { useBoundDevice } from './useBoundDevice';
 
@@ -309,6 +310,7 @@ const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) 
           </UsageMeterGroup>
         </div>
       </Flexbox>
+      <RemoteViewRow device={device} />
     </Flexbox>
   );
 };

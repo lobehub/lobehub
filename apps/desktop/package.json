@@ -13,8 +13,8 @@
   "scripts": {
     "build:cli": "cd ../cli && cross-env MINIFY=1 bun run build",
     "build:main": "cross-env NODE_OPTIONS=--max-old-space-size=8192 npm run build:main:raw",
-    "build:main:raw": "vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts && vite build --config vite.renderer.config.ts && npm run build:cli && node scripts/assembleCore.mjs",
-    "build:renderer": "cross-env NODE_OPTIONS=--max-old-space-size=8192 vite build --config vite.renderer.config.ts",
+    "build:main:raw": "vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts && vite build --config vite.streamHost.config.ts && vite build --config vite.renderer.config.ts && vite build --config vite.stream.config.ts && npm run build:cli && node scripts/assembleCore.mjs",
+    "build:renderer": "cross-env NODE_OPTIONS=--max-old-space-size=8192 vite build --config vite.renderer.config.ts && cross-env NODE_OPTIONS=--max-old-space-size=8192 vite build --config vite.stream.config.ts",
     "build:run-unpack": "electron .",
     "db:generate:local": "drizzle-kit generate --config drizzle.local.config.ts",
     "dev": "node scripts/dev.mjs",
@@ -61,6 +61,7 @@
     "electron-sparkle-updater": "0.5.3",
     "font-list": "^2.1.0",
     "get-windows": "^9.3.0",
+    "node-datachannel": "^0.33.7",
     "node-screenshots": "^0.2.8"
   },
   "devDependencies": {
@@ -82,6 +83,7 @@
     "@lobechat/electron-mac-notifications": "workspace:*",
     "@lobechat/electron-mac-permission-guide": "workspace:*",
     "@lobechat/electron-mac-sidebar-glass": "workspace:*",
+    "@lobechat/electron-mac-stream": "workspace:*",
     "@lobechat/electron-server-ipc": "workspace:*",
     "@lobechat/file-loaders": "workspace:*",
     "@lobechat/heterogeneous-agents": "workspace:*",

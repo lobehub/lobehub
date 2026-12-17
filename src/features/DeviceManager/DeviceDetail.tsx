@@ -29,6 +29,7 @@ import {
   InfoIcon,
   LockIcon,
   PencilIcon,
+  ScreenShareIcon,
   SquareTerminalIcon,
   TerminalIcon,
   XIcon,
@@ -43,6 +44,7 @@ import ManagedDeviceConnectTab, {
 import ManagedDeviceResizeAction from '@/business/client/features/ManagedDeviceResizeAction';
 import { ICON_SIZE } from '@/const/iconSize';
 import DirIcon from '@/features/ChatInput/ControlBar/DirIcon';
+import { useRemoteView } from '@/features/DeviceStreaming/useRemoteView';
 import { openAddWorkingDirModal } from '@/features/WorkingDirectory';
 import { lambdaQuery } from '@/libs/trpc/client';
 import { deviceService } from '@/services/device';
@@ -138,6 +140,7 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
   const isEditableRow = useCanEditDevice()(device);
   const canEdit = isEditableRow && isConfirmed;
   const canOperate = useCanOperateDevice()(device) && isConfirmed;
+  const remoteView = useRemoteView(device);
   // Health monitoring and the directory settings are separate jobs; a tab each
   // keeps the charts from pushing the directories below the fold. The active
   // tab lives in `?tab=` so a view can be linked, reloaded and reached with
@@ -376,6 +379,15 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
           </Flexbox>
         </Flexbox>
         {isManagedCloudDevice(device) && canEdit && <ManagedDeviceResizeAction device={device} />}
+        {remoteView.visible && (
+          <Button
+            icon={ScreenShareIcon}
+            title={t('device:streaming.remoteViewDesc')}
+            onClick={() => void remoteView.open()}
+          >
+            {t('device:streaming.remoteView')}
+          </Button>
+        )}
       </Flexbox>
 
       <Tabs

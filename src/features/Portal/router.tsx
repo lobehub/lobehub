@@ -15,6 +15,7 @@ import { Browser } from './Browser';
 import Header from './components/Header';
 import { PortalMoreMenuProvider } from './components/PortalMoreMenu/context';
 import { DashboardWidget } from './DashboardWidget';
+import { DeviceStream } from './DeviceStream';
 import { Document } from './Document';
 import { FilePreview } from './FilePreview';
 import { Goal } from './Goal';
@@ -51,6 +52,7 @@ const VIEW_COMPONENTS: Record<PortalViewType, PortalImpl> = {
   [PortalViewType.Artifact]: Artifacts,
   [PortalViewType.Browser]: Browser,
   [PortalViewType.DashboardWidget]: DashboardWidget,
+  [PortalViewType.DeviceStream]: DeviceStream,
   [PortalViewType.Document]: Document,
   [PortalViewType.Notebook]: Notebook,
   [PortalViewType.FilePreview]: FilePreview,
