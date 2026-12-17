@@ -22,6 +22,18 @@ describe('classifyTopicSummaryFailure', () => {
     });
   });
 
+  // A provider's content-safety filter answers 403, but the normalized runtime
+  // error keeps only the type: no status survives to say it is final.
+  it('settles a content moderation rejection that carries no status', () => {
+    expect(
+      classifyTopicSummaryFailure({
+        error: { message: 'content rejected by the safety filter' },
+        errorType: 'ContentModeration',
+        provider: 'lobehub',
+      }),
+    ).toMatchObject({ errorType: 'ContentModeration', retryable: false, status: undefined });
+  });
+
   // The messages production logged for these calls.
   it.each([
     [400, undefined, '400 status code (no body)'],
