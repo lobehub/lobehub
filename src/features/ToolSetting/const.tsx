@@ -26,6 +26,7 @@ const CHANNEL_DISPLAY_NAME: Record<string, string> = {
   search1api: 'Search1API',
   searxng: 'SearXNG',
   tavily: 'Tavily',
+  tinyfish: 'TinyFish',
 };
 
 export const getChannelDisplayName = (id: string): string => CHANNEL_DISPLAY_NAME[id] ?? id;
