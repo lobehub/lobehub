@@ -46,6 +46,17 @@ describe('FrameAssembler (H.264)', () => {
     expect(assembler.needKeyframe).toBe(false);
   });
 
+  it('keeps a large frame whose packets are still arriving, however long it takes to send', () => {
+    const assembler = new FrameAssembler('h264');
+    const packets = keyframe(0, 1);
+    for (const [index, raw] of packets.slice(0, -1).entries()) {
+      assembler.push(parseRtp(raw)!, index * 20);
+      expect(assembler.expire(index * 20 + 15, 30)).toEqual({ dropped: 0, units: [] });
+    }
+    const last = (packets.length - 1) * 20;
+    expect(feed(assembler, packets.slice(-1), last).map((unit) => unit.key)).toEqual([true]);
+  });
+
   it('drops a frame whose packet never arrives, then waits for the next keyframe', () => {
     const assembler = new FrameAssembler('h264');
     feed(assembler, keyframe(0, 1), 0);

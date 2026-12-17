@@ -16,7 +16,7 @@ export interface AccessUnit {
 }
 
 interface PendingFrame {
-  firstArrivalMs: number;
+  lastArrivalMs: number;
   markerSeq?: number;
   maxSeq: number;
   minSeq: number;
@@ -75,7 +75,7 @@ export class FrameAssembler {
     let frame = this.pending.get(packet.timestamp);
     if (!frame) {
       frame = {
-        firstArrivalMs: nowMs,
+        lastArrivalMs: nowMs,
         maxSeq: seq,
         minSeq: seq,
         payloads: new Map(),
@@ -84,6 +84,7 @@ export class FrameAssembler {
       this.pending.set(packet.timestamp, frame);
     }
     if (frame.payloads.has(seq)) return [];
+    frame.lastArrivalMs = nowMs;
     frame.payloads.set(seq, packet.payload);
     frame.minSeq = Math.min(frame.minSeq, seq);
     frame.maxSeq = Math.max(frame.maxSeq, seq);
@@ -93,13 +94,15 @@ export class FrameAssembler {
     return this.drain();
   }
 
+  // The wait runs from a frame's latest packet: a 4K keyframe can take longer than one RTT just to
+  // send, and dropping it mid-flight asks for another keyframe just as large.
   /** Drops frames blocked for longer than `maxWaitMs` (about one RTT) and releases what follows. */
   expire(nowMs: number, maxWaitMs: number): { dropped: number; units: AccessUnit[] } {
     const before = this.droppedFrames;
     const units: AccessUnit[] = [];
     for (
       let oldest = this.oldest();
-      oldest && nowMs - oldest.firstArrivalMs > maxWaitMs;
+      oldest && nowMs - oldest.lastArrivalMs > maxWaitMs;
       oldest = this.oldest()
     ) {
       this.drop(oldest);

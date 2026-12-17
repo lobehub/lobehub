@@ -61,7 +61,7 @@ export interface PublisherSessionOptions {
 
 const CNAME = 'lobe-stream';
 const PACING_INTERVAL_MS = 2;
-const NACK_HISTORY_PACKETS = 1024;
+const NACK_HISTORY_PACKETS = 4096;
 
 /**
  * The sending end of a stream: offers one video m-line carrying H.264 and H.265 (switched without
