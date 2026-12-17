@@ -45,6 +45,7 @@ export default {
   'docs.cover.uploadFailed': 'Cover upload failed. Please try again.',
   'docs.drive.all': 'All',
   'docs.drive.inLibraries': 'In knowledge base: {{names}}',
+  'docs.drive.unlinked': 'Unlinked',
   'docs.home.columns.createdAt': 'Created',
   'docs.home.columns.location': 'Location',
   'docs.home.columns.owner': 'Owner',
@@ -670,6 +671,43 @@ export default {
   'work.updatedAt': 'Updated {{date}}',
   'work.topicGroup.other': 'Other',
   'work.totalCost': 'Total cost {{cost}}',
+  'unlinked.category.agentDocument': 'Agent documents',
+  'unlinked.category.agentShare': 'Shared chat uploads',
+  'unlinked.category.generation': 'Generated media',
+  'unlinked.category.meeting': 'Meeting recordings',
+  'unlinked.category.toolResult': 'Tool results',
+  'unlinked.categoryHint.agentDocument':
+    'Files attached to agent documents that were deleted, or whose agent was deleted',
+  'unlinked.categoryHint.agentShare':
+    'Files visitors uploaded through a share link that no longer exists',
+  'unlinked.categoryHint.generation':
+    'Images, videos and music whose generation record was deleted',
+  'unlinked.categoryHint.meeting':
+    'Recordings that were never attached to a meeting, or were replaced',
+  'unlinked.categoryHint.toolResult':
+    'Images returned by tool calls in conversations that were deleted',
+  'unlinked.collapse': 'Collapse',
+  'unlinked.confirm.content': 'Delete {{count}} files and free {{size}}? They cannot be recovered.',
+  'unlinked.confirm.ok': 'Delete {{count}} files',
+  'unlinked.confirm.title': 'Delete unlinked files',
+  'unlinked.delete': 'Delete',
+  'unlinked.deleteFailed': "Couldn't delete the files. Please try again.",
+  'unlinked.description':
+    'Files whose conversation, generation, agent document, share or meeting was deleted. Nothing else lists them, but they still count toward your storage.',
+  'unlinked.empty': 'No unlinked files. Everything you store is reachable from somewhere.',
+  'unlinked.expand': 'Expand',
+  'unlinked.freed': 'Freed {{size}}',
+  'unlinked.loadFailed': "Couldn't load unlinked files",
+  'unlinked.open': 'Open file',
+  'unlinked.partial': 'Freed {{size}}. {{kept}} files are in use again and were kept.',
+  'unlinked.scopeChanged': 'The workspace changed. Nothing was deleted.',
+  'unlinked.selectHint': 'Select files to delete',
+  'unlinked.selected': '{{count}} selected · {{size}}',
+  'unlinked.summary':
+    '{{count}} files no longer linked to anything still use {{size}} of your storage. Nothing else lists them.',
+  'unlinked.title': 'Unlinked files',
+  'unlinked.truncated':
+    'Showing the largest files. More remain; they appear here after you delete these.',
   'uploadDock.body.collapse': 'Collapse',
   'uploadDock.header.cancelAll': 'Cancel all',
   'uploadDock.body.item.cancel': 'Cancel',

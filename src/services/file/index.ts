@@ -81,6 +81,12 @@ export class FileService {
     await lambdaClient.file.removeFiles.mutate({ ids });
   };
 
+  /** The caller's unlinked files: uploads whose owner is gone but that still count toward storage. */
+  listOrphanedFiles = async () => lambdaClient.file.listOrphanedFiles.query();
+
+  removeOrphanedFiles = async (ids: string[]) =>
+    lambdaClient.file.removeOrphanedFiles.mutate({ ids });
+
   // V2.0 Migrate from getFiles to getKnowledgeItems
   getKnowledgeItems = async (params: QueryFileListParams) => {
     return lambdaClient.file.getKnowledgeItems.query(params as QueryFileListSchemaType);

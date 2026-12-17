@@ -1,13 +1,12 @@
 import { FileSource } from '@lobechat/types';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import pMap from 'p-map';
 
 import type { FileItem } from '../../schemas';
 import {
-  agentsFiles,
   agentShares,
   asyncTasks,
-  channelMessageFiles,
   chunks,
   customEmojis,
   documentChunks,
@@ -15,16 +14,10 @@ import {
   embeddings,
   fileChunks,
   files,
-  filesToSessions,
-  generations,
   globalFiles,
-  knowledgeBaseFiles,
-  meetings,
-  messagesFiles,
-  messageTTS,
-  verifyEvidence,
 } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { findReferencedFileIds } from '../../utils/fileReferences';
 import { notAgentShareFile } from '../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import {
@@ -84,65 +77,8 @@ export const findEmojiReferences = async (db: Transaction, hashList: string[]) =
   return rows.map((row) => row.fileHash);
 };
 
-/** Content references across all users keep a file alive, even when hidden from the caller. */
-export const findReferencedFileIds = async (trx: Transaction, ids: string[]) => {
-  const references = await trx
-    .select({ id: documents.fileId })
-    .from(documents)
-    .where(inArray(documents.fileId, ids))
-    .union(
-      trx
-        .select({ id: messagesFiles.fileId })
-        .from(messagesFiles)
-        .where(inArray(messagesFiles.fileId, ids)),
-    )
-    .union(
-      trx
-        .select({ id: channelMessageFiles.fileId })
-        .from(channelMessageFiles)
-        .where(inArray(channelMessageFiles.fileId, ids)),
-    )
-    .union(
-      trx
-        .select({ id: filesToSessions.fileId })
-        .from(filesToSessions)
-        .where(inArray(filesToSessions.fileId, ids)),
-    )
-    .union(
-      trx
-        .select({ id: knowledgeBaseFiles.fileId })
-        .from(knowledgeBaseFiles)
-        .where(inArray(knowledgeBaseFiles.fileId, ids)),
-    )
-    .union(
-      trx
-        .select({ id: agentsFiles.fileId })
-        .from(agentsFiles)
-        .where(inArray(agentsFiles.fileId, ids)),
-    )
-    .union(
-      trx
-        .select({ id: generations.fileId })
-        .from(generations)
-        .where(inArray(generations.fileId, ids)),
-    )
-    .union(
-      trx.select({ id: messageTTS.fileId }).from(messageTTS).where(inArray(messageTTS.fileId, ids)),
-    )
-    .union(
-      trx
-        .select({ id: verifyEvidence.fileId })
-        .from(verifyEvidence)
-        .where(inArray(verifyEvidence.fileId, ids)),
-    )
-    .union(
-      trx
-        .select({ id: meetings.audioFileId })
-        .from(meetings)
-        .where(inArray(meetings.audioFileId, ids)),
-    );
-  return new Set(references.map(({ id }) => id));
-};
+// The reference list lives with `fileUnreferenced`, so a delete and a cleanup scan share it.
+export { findReferencedFileIds } from '../../utils/fileReferences';
 
 /**
  * Deletes `files` rows together with what they own across aggregates: their
@@ -266,6 +202,66 @@ export class FileDeletionRepository {
         );
 
       return this.deleteRows(trx, fileList, removeGlobalFile);
+    });
+  };
+
+  /**
+   * Delete the rows among `ids` that still satisfy `condition`, re-checked under
+   * a row lock, so a reference written since the caller's scan keeps its file.
+   * For cleanups of files nothing references any more.
+   *
+   * `exclude`, when given, runs after the lock and names rows to keep anyway:
+   * for a check too costly to express per row in `condition`.
+   *
+   * Returns:
+   * - `deleted`: the rows removed.
+   * - `released`: rows whose stored object to remove after commit — a hashed row
+   *   whose global object became unreferenced, or an unhashed row whose key no
+   *   remaining row uses.
+   */
+  deleteStillMatching = async (
+    ids: string[],
+    condition: SQL | undefined,
+    removeGlobalFile: boolean = true,
+    options: {
+      exclude?: (trx: Transaction, rows: FileItem[]) => Promise<Set<string>>;
+    } = {},
+  ): Promise<{ deleted: FileItem[]; released: FileItem[] }> => {
+    if (ids.length === 0) return { deleted: [], released: [] };
+
+    return this.db.transaction(async (trx) => {
+      let fileList = await trx
+        .select()
+        .from(files)
+        .where(and(inArray(files.id, ids), this.ownership(), condition))
+        .orderBy(asc(files.id))
+        .for('update');
+
+      if (options.exclude && fileList.length > 0) {
+        const kept = await options.exclude(trx, fileList);
+        fileList = fileList.filter((file) => !kept.has(file.id));
+      }
+
+      const released = await this.deleteRows(trx, fileList, removeGlobalFile);
+
+      const unhashed = fileList.filter((file) => !file.fileHash);
+      if (!removeGlobalFile || unhashed.length === 0) return { deleted: fileList, released };
+
+      const stillUsed = await trx
+        .selectDistinct({ url: files.url })
+        .from(files)
+        .where(
+          inArray(
+            files.url,
+            unhashed.map((file) => file.url),
+          ),
+        );
+      const stillUsedUrls = new Set(stillUsed.map((row) => row.url));
+
+      return {
+        deleted: fileList,
+        released: [...released, ...unhashed.filter((file) => !stillUsedUrls.has(file.url))],
+      };
     });
   };
 
