@@ -4,9 +4,6 @@ import { FileTextIcon, HashIcon, MoreHorizontalIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { getPlatformIcon } from '@/features/AgentChannel/const';
-import TaskStatusIcon from '@/features/AgentTasks/features/TaskStatusIcon';
-import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { usePrefetchAgent } from '@/hooks/usePrefetchAgent';
 import { usePrefetchPage } from '@/hooks/usePrefetchPage';
@@ -16,30 +13,15 @@ import { useRecentItemDropdownMenu } from './useDropdownMenu';
 /** Same size as the Favorites row icons above. */
 const ICON_SIZE = 16;
 
-const TYPE_ICON_MAP: Partial<Record<'document' | 'task' | 'topic', typeof FileTextIcon>> = {
-  document: FileTextIcon,
-  topic: HashIcon,
-};
-
 const RecentListItem = memo<RecentItem>((item) => {
-  const { title, type, agentId, id, metadata, status } = item;
+  const { title, type, agentId, id } = item;
   const { t } = useTranslation('common');
-  const IconComponent = TYPE_ICON_MAP[type] || FileTextIcon;
   const prefetchAgent = usePrefetchAgent();
   const prefetchPage = usePrefetchPage();
 
   const handleMouseEnter = useCallback(() => {
-    switch (type) {
-      case 'topic':
-      case 'task': {
-        if (agentId) prefetchAgent(agentId);
-        break;
-      }
-      case 'document': {
-        prefetchPage(id);
-        break;
-      }
-    }
+    if (type === 'document') prefetchPage(id);
+    else if (agentId) prefetchAgent(agentId);
   }, [type, agentId, id, prefetchAgent, prefetchPage]);
 
   const { dropdownMenu } = useRecentItemDropdownMenu(item);
@@ -59,28 +41,13 @@ const RecentListItem = memo<RecentItem>((item) => {
             />
           </DropdownMenu>
         }
-        icon={(() => {
-          if (type === 'task') {
-            // Same liveness signal as running topics: an executing task wears
-            // the animated running mark, not the static status glyph.
-            if (status === 'running') return <RunningGlyph size={ICON_SIZE} />;
-            return <TaskStatusIcon size={ICON_SIZE} status={status ?? 'backlog'} />;
-          }
-
-          if (type === 'topic' && metadata?.bot?.platform) {
-            const ProviderIcon = getPlatformIcon(metadata.bot.platform);
-            if (ProviderIcon) {
-              return <ProviderIcon color={cssVar.colorTextDescription} size={ICON_SIZE} />;
-            }
-          }
-          return (
-            <Icon
-              icon={IconComponent}
-              size={ICON_SIZE}
-              style={{ color: cssVar.colorTextDescription }}
-            />
-          );
-        })()}
+        icon={
+          <Icon
+            icon={type === 'topic' ? HashIcon : FileTextIcon}
+            size={ICON_SIZE}
+            style={{ color: cssVar.colorTextDescription }}
+          />
+        }
         onMouseEnter={handleMouseEnter}
       />
     </Flexbox>

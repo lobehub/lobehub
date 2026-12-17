@@ -155,7 +155,8 @@ const agentPageSize = (s: GlobalState): number => s.status.agentPageSize || 5;
 
 const privateAgentPageSize = (s: GlobalState): number => s.status.privateAgentPageSize || 5;
 
-const recentPageSize = (s: GlobalState): number => s.status.recentPageSize || 5;
+const recentPageSize = (s: GlobalState): number =>
+  s.status.recentPageSize || INITIAL_STATUS.recentPageSize;
 const sidebarProjectPageSize = (s: GlobalState): number =>
   s.status.sidebarProjectPageSize || DEFAULT_SIDEBAR_PROJECT_PAGE_SIZE;
 

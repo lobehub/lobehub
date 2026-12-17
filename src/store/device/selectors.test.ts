@@ -71,3 +71,41 @@ describe('deviceSelectors.hasTerminalTarget', () => {
     expect(deviceSelectors.hasTerminalTarget(state([]))).toBe(false);
   });
 });
+
+describe('deviceSelectors.isDeviceKnownOffline', () => {
+  it('returns false when deviceId is undefined or missing from store', () => {
+    expect(deviceSelectors.isDeviceKnownOffline(undefined)(state([]))).toBe(false);
+    expect(
+      deviceSelectors.isDeviceKnownOffline('missing')(state([device({ deviceId: 'dev-1' })])),
+    ).toBe(false);
+  });
+
+  it('returns false when presence is unknown (hydrated from persistence)', () => {
+    expect(
+      deviceSelectors.isDeviceKnownOffline('dev-1')(
+        state([device({ deviceId: 'dev-1', online: false, onlineUnknown: true })]),
+      ),
+    ).toBe(false);
+  });
+
+  it('returns false when device is online', () => {
+    expect(
+      deviceSelectors.isDeviceKnownOffline('dev-1')(
+        state([device({ deviceId: 'dev-1', online: true })]),
+      ),
+    ).toBe(false);
+  });
+
+  it('returns true only when device is confirmed offline', () => {
+    expect(
+      deviceSelectors.isDeviceKnownOffline('dev-1')(
+        state([device({ deviceId: 'dev-1', online: false, onlineUnknown: false })]),
+      ),
+    ).toBe(true);
+    expect(
+      deviceSelectors.isDeviceKnownOffline('dev-1')(
+        state([device({ deviceId: 'dev-1', online: false })]),
+      ),
+    ).toBe(true);
+  });
+});

@@ -3,6 +3,7 @@ import {
   EXPERTISE_RULE_DIRECTIONS,
   type ExpertiseHistoryTopicsPage,
 } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import {
@@ -11,6 +12,7 @@ import {
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { ExpertiseModel } from '@/database/models/expertise';
 import { ExpertiseRuleRepository } from '@/database/repositories/expertiseRules';
+import { EXPERTISE_HIT_USER_DECISIONS } from '@/database/schemas';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import {
@@ -520,6 +522,24 @@ export const expertiseRouter = router({
     .mutation(async ({ ctx, input }) =>
       ctx.expertiseModel.reviseLesson(input.lessonId, input.text),
     ),
+
+  /**
+   * A person's verdict on one hit: `agree` confirms it, `reject` marks a false alarm, `incident`
+   * says the turn failed at the platform; `null` clears it. A hit outside the caller's scope is
+   * not found.
+   */
+  setHitDecision: expertiseWriteProcedure
+    .input(
+      z.object({
+        decision: z.enum(EXPERTISE_HIT_USER_DECISIONS).nullable(),
+        hitId: z.string().uuid(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const hit = await ctx.expertiseModel.setHitDecision(input.hitId, input.decision);
+      if (!hit) throw new TRPCError({ code: 'NOT_FOUND', message: 'Hit not found' });
+      return hit;
+    }),
 
   /** The user asks it to forget a lesson. */
   retireLesson: expertiseWriteProcedure

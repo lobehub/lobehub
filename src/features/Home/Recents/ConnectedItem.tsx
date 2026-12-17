@@ -1,34 +1,30 @@
 import { memo } from 'react';
 
-import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useHomeStore } from '@/store/home';
 import { homeRecentSelectors } from '@/store/home/selectors';
 import type { RecentEntityRef } from '@/store/home/slices/recent/initialState';
 
+import { handleRecentClick, type RecentClickSource } from './handleRecentClick';
 import RecentListItem from './Item';
 
 interface ConnectedItemProps {
   itemRef: RecentEntityRef;
+  position: number;
   queryKey: string;
+  source: RecentClickSource;
 }
 
-const ConnectedItem = memo<ConnectedItemProps>(({ itemRef, queryKey }) => {
+const ConnectedItem = memo<ConnectedItemProps>(({ itemRef, position, queryKey, source }) => {
   const item = useHomeStore(homeRecentSelectors.item(queryKey, itemRef));
-  if (!item) return null;
-
-  // `slugTitle`, not `title`: the displayed title falls back to the task's
-  // instruction, and feeding that into the path would publish a prompt body to
-  // browser history, analytics and every copied link. `slugTitle` is the task's
-  // own name, which is also what the detail page canonicalises to — so the slug
-  // this link carries survives arrival instead of being rewritten.
-  const route =
-    item.type === 'task'
-      ? taskDetailPath(item.taskIdentifier ?? item.id, item.agentId ?? undefined, item.slugTitle)
-      : item.routePath;
+  if (!item || item.type === 'task') return null;
 
   return (
-    <WorkspaceLink style={{ color: 'inherit', textDecoration: 'none' }} to={route}>
+    <WorkspaceLink
+      style={{ color: 'inherit', textDecoration: 'none' }}
+      to={item.routePath}
+      onClick={(event) => handleRecentClick(event.nativeEvent, item, source, position)}
+    >
       <RecentListItem {...item} />
     </WorkspaceLink>
   );
