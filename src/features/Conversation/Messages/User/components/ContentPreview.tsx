@@ -23,7 +23,7 @@ const ContentPreview = ({ content, id }: ContentPreviewProps) => {
         <Button
           block
           size={'small'}
-          type={'fill'}
+          variant={'secondary'}
           onClick={() => {
             openMessageDetail(id);
           }}

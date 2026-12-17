@@ -1,5 +1,5 @@
 import type { MessageMetadata, MessagePluginItem } from '@lobechat/types';
-import type { SQL } from 'drizzle-orm';
+import type { AnyColumn, SQL } from 'drizzle-orm';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
@@ -16,6 +16,23 @@ export class HumanApprovalAlreadyResolvedError extends Error {
     this.name = 'HumanApprovalAlreadyResolvedError';
   }
 }
+
+/**
+ * A row of an approval batch is outside this model's scope: deleted, or
+ * hidden from it (a share-visitor turn read without `includeShareVisitor`).
+ * Retrying the same call cannot change that.
+ */
+export class HumanApprovalTargetNotFoundError extends Error {
+  constructor(
+    readonly target: 'message' | 'plugin',
+    readonly messageId: string,
+  ) {
+    super(`${target === 'message' ? 'Message' : 'Plugin'} not found: ${messageId}`);
+    this.name = 'HumanApprovalTargetNotFoundError';
+  }
+}
+
+type InterventionStatus = NonNullable<MessagePluginItem['intervention']>['status'];
 
 /** One row of `listToolCallIndexByTopic`. */
 export interface ToolCallIndexItem extends Pick<
@@ -348,8 +365,12 @@ export class MessagePluginStore extends MessageScope {
    * the window. Accepted for now; the heterogeneous path is exact where it
    * applies. Rows carry `createdAt` so the caller can globally order tool calls
    * merged across an operation tree before folding them.
+   *
+   * `bodyIdentifiers` limits which tools' `content` and `state` are read. Other
+   * rows still come back, without those two fields.
    */
   listMessagePluginsForOperation = async (params: {
+    bodyIdentifiers?: string[];
     completedAt?: Date | null;
     operationId: string;
     startedAt: Date;
@@ -385,6 +406,14 @@ export class MessagePluginStore extends MessageScope {
     //   index, so a user-wide lookup filtered every message the user owns
     //   (1.6M rows, 40s–300s per `heteroFinish` for a heavy user); the topic
     //   index keeps it to the topic's few thousand rows at most.
+    const body = <T extends AnyColumn>(column: T) =>
+      params.bodyIdentifiers
+        ? sql<
+            T['_']['data'] | null
+          >`CASE WHEN ${inArray(messagePlugins.identifier, params.bodyIdentifiers)} THEN ${column} END`.mapWith(
+            column,
+          )
+        : column;
     const projection = {
       apiName: messagePlugins.apiName,
       arguments: messagePlugins.arguments,
@@ -393,13 +422,13 @@ export class MessagePluginStore extends MessageScope {
       // Bash) persist the command's stdout here rather than in a structured
       // `state` field, and the completion-time github Work scan reads the gh
       // CLI's printed entity URL from it.
-      content: messages.content,
+      content: body(messages.content),
       createdAt: messages.createdAt,
       error: messagePlugins.error,
       id: messagePlugins.id,
       identifier: messagePlugins.identifier,
       intervention: messagePlugins.intervention,
-      state: messagePlugins.state,
+      state: body(messagePlugins.state),
       toolCallId: messagePlugins.toolCallId,
       type: messagePlugins.type,
       userId: messagePlugins.userId,
@@ -528,6 +557,59 @@ export class MessagePluginStore extends MessageScope {
   };
 
   /**
+   * Cheap change probe for a topic that is waiting on approval cards: each
+   * card's intervention status plus a revision that moves whenever the topic
+   * gains, loses or edits a message, or a card's arguments change (plugin rows
+   * do not bump the parent message's `updatedAt`). Lets a waiting client skip
+   * re-reading the whole transcript page while nothing changed.
+   */
+  getInterventionSnapshot = async (params: {
+    ids: string[];
+    topicId: string;
+  }): Promise<{
+    revision: string;
+    statuses: Record<string, InterventionStatus | null>;
+  }> => {
+    const [cards, [topicRow]] = await Promise.all([
+      params.ids.length === 0
+        ? Promise.resolve([])
+        : this.db
+            .select({
+              argsHash: sql<string>`md5(coalesce(${messagePlugins.arguments}, ''))`,
+              id: messagePlugins.id,
+              status: sql<InterventionStatus | null>`${messagePlugins.intervention}->>'status'`,
+            })
+            .from(messagePlugins)
+            .innerJoin(messages, eq(messagePlugins.id, messages.id))
+            .where(
+              and(
+                inArray(messagePlugins.id, params.ids),
+                eq(messages.topicId, params.topicId),
+                this.ownership(),
+                this.pluginsOwnership(),
+                notShareVisitorMessage(),
+              ),
+            ),
+      this.db
+        .select({
+          count: sql<number>`count(*)::int`,
+          updatedAt: sql<string | null>`max(${messages.updatedAt})::text`,
+        })
+        .from(messages)
+        .where(and(eq(messages.topicId, params.topicId), this.ownership())),
+    ]);
+
+    const byId = new Map(cards.map((card) => [card.id, card]));
+    const statuses = Object.fromEntries(params.ids.map((id) => [id, byId.get(id)?.status ?? null]));
+    const argsHashes = params.ids.map((id) => byId.get(id)?.argsHash ?? '-').join(',');
+
+    return {
+      revision: `${topicRow?.count ?? 0}|${topicRow?.updatedAt ?? ''}|${argsHashes}`,
+      statuses,
+    };
+  };
+
+  /**
    * Resolve the tool result message id for a toolCallId — the stable identifier
    * the model emitted for the call. Lets server-side services push async state
    * onto a tool card when all they hold is the call id recorded at creation
@@ -566,5 +648,53 @@ export class MessagePluginStore extends MessageScope {
           .limit(1);
 
     return rows[0]?.id ?? null;
+  };
+
+  /**
+   * The plugin row a caller holding only a tool call id should act on.
+   *
+   * `tool_call_id` is provider-supplied and not unique, so the match is held to
+   * the same scope `updateToolMessage` writes in: the plugin row's
+   * user/workspace plus the message ownership (live topic, share-visitor
+   * exclusion). A reused id outside it must never resolve here. Inside the
+   * scope the id can still repeat, so a caller that needs one specific call
+   * narrows it with `stateContains` (JSONB containment on `state`, e.g. the
+   * operation that parked the row); the newest message breaks any tie.
+   */
+  findMessagePluginByToolCallId = async (
+    toolCallId: string,
+    options: { stateContains?: Record<string, unknown> } = {},
+  ): Promise<Pick<MessagePluginItem, 'id' | 'state' | 'toolCallId'> | undefined> => {
+    const { stateContains } = options;
+
+    const [row] = await this.db
+      .select({
+        id: messagePlugins.id,
+        state: messagePlugins.state,
+        toolCallId: messagePlugins.toolCallId,
+      })
+      .from(messagePlugins)
+      .innerJoin(messages, eq(messages.id, messagePlugins.id))
+      // Both scopes, the way `updateToolMessage` writes: a row it cannot match
+      // (another topic owner, a share-visitor turn) must not be returned here.
+      .where(
+        and(
+          eq(messagePlugins.toolCallId, toolCallId),
+          this.pluginsOwnership(),
+          this.ownership(),
+          stateContains
+            ? sql`${messagePlugins.state} @> ${JSON.stringify(stateContains)}::jsonb`
+            : undefined,
+        ),
+      )
+      .orderBy(desc(messages.createdAt))
+      .limit(1);
+
+    if (!row) return undefined;
+    return {
+      id: row.id,
+      state: row.state ?? undefined,
+      toolCallId: row.toolCallId ?? undefined,
+    };
   };
 }

@@ -88,7 +88,7 @@ const parseMatter = (content: string): ParsedMatterResult => {
     throw new Error('Skill index content must close frontmatter');
   }
 
-  const parsed = matter(normalizedContent);
+  const parsed = matter(normalizedContent, safeMatterOptions);
 
   return { body: parsed.content, data: parsed.data };
 };
@@ -105,7 +105,7 @@ const parseMatter = (content: string): ParsedMatterResult => {
 const stripPastedFrontmatter = (body: string): string | undefined => {
   let parsed: { content: string; data: unknown };
   try {
-    parsed = matter(body);
+    parsed = matter(body, safeMatterOptions);
   } catch {
     return undefined;
   }

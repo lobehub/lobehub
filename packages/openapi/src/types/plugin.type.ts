@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { dateTimeSchema } from './common.type';
+import { pageInfoShape, totalShape } from '../helpers/pagination';
+import { dateTimeSchema, jsonObjectSchema } from './common.type';
 
 // ==================== Response Schemas ====================
 
@@ -20,6 +21,30 @@ export const InstalledPluginSchema = z
   .meta({ id: 'InstalledPlugin' });
 
 export const InstalledPluginListSchema = z
-  .object({ plugins: z.array(InstalledPluginSchema), total: z.number().int().min(0) })
+  .object({
+    ...pageInfoShape,
+    plugins: z.array(InstalledPluginSchema),
+    ...totalShape,
+  })
   .strict()
   .meta({ id: 'InstalledPluginList' });
+
+// ==================== Request Schemas ====================
+
+export const PluginIdentifierParamSchema = z.object({
+  identifier: z.string().min(1).max(255),
+});
+
+export const UpdatePluginRequestSchema = z
+  .object({
+    customParams: jsonObjectSchema.optional(),
+    manifest: jsonObjectSchema.optional(),
+    settings: jsonObjectSchema.optional(),
+  })
+  .strict()
+  .refine((value) => Object.values(value).some((field) => field !== undefined), {
+    message: 'At least one field must be provided',
+  });
+
+export type InstalledPlugin = z.infer<typeof InstalledPluginSchema>;
+export type UpdatePluginRequest = z.infer<typeof UpdatePluginRequestSchema>;

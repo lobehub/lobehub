@@ -14,6 +14,8 @@ import {
 import { mergeQueuedMessages, type QueuedMessage } from '@/store/chat/slices/operation/types';
 import type { ChatStore } from '@/store/chat/store';
 
+import { leadingSteerCount } from '../../lifecycle/queuedFollowUpMode';
+
 const log = debug('lobe-store:client-steer');
 
 /** The decision points right before the run calls the model again — where the server steers too. */
@@ -53,8 +55,8 @@ export interface SteeredStep {
 
 /**
  * Steer a running client turn (Follow-up behavior: Steer): at a decision point
- * right before the next model call, take the leading queued messages that can
- * join into the run as ONE steer user message, and go on with the same run on
+ * right before the next model call, take the leading queued messages that
+ * steer (see `followUpModeOf`) and can join into the run as ONE steer user message, and go on with the same run on
  * top of it — the way the server joins its queue (`injectQueuedFollowUp`).
  *
  * Nothing is taken while a tool waits for the user's approval: the messages
@@ -78,8 +80,7 @@ export const steerQueuedFollowUps = async (
   if (findCurrentTurnPendingToolMessages(state.messages).length > 0) return;
 
   const queue = get().queuedMessages[contextKey] ?? [];
-  const firstHeld = queue.findIndex((message) => !canSteerClientRun(message));
-  const joinable = firstHeld === -1 ? queue.length : firstHeld;
+  const joinable = leadingSteerCount(queue, canSteerClientRun);
   if (joinable === 0) return;
 
   const taken = get().drainQueuedMessages(contextKey, { limit: joinable });

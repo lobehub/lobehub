@@ -4,6 +4,7 @@ import { getHeterogeneousTypeLabel } from '@lobechat/heterogeneous-agents';
 import {
   applyWorkingDirByDevicePatch,
   isChatGroupSessionId,
+  isSharedExecutionTarget,
   type LobeAgentAgencyConfig,
 } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
@@ -12,6 +13,7 @@ import { t } from 'i18next';
 import { produce } from 'immer';
 import type { PartialDeep } from 'type-fest';
 
+import { refreshChannelListIfEnabled } from '@/business/client/channel/storeHooks';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { MESSAGE_CANCEL_FLAT } from '@/const/message';
 import { analyticsClient } from '@/libs/analytics/client';
@@ -28,7 +30,6 @@ import type { AvailableAgentItem, CreateAgentParams, CreateAgentResult } from '@
 import { agentService, AVAILABLE_AGENTS_CONTEXT_QUERY_LIMIT } from '@/services/agent';
 import { resolveAgentDocumentsContext } from '@/services/agentDocument';
 import { aiAgentService } from '@/services/aiAgent';
-import { refreshChannelListIfEnabled } from '@/store/channel/refreshIfEnabled';
 import { refreshAgentDeviceBindings } from '@/store/device/agentDeviceBinding';
 import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
@@ -80,6 +81,12 @@ interface AgentConfigUpdateOptions {
   replaceWorkingDirDeviceIds?: string[];
   /** Propagate the persistence failure so a scoped editor can render failed + Retry. */
   rethrow?: boolean;
+  /**
+   * The patch is a public Workspace Agent's shared execution-target pick: save
+   * it through the narrow `updateAgentExecutionTarget` route, which members may
+   * call without edit access. Only `executionTarget` / `boundDeviceId` are sent.
+   */
+  sharedExecutionTarget?: boolean;
   /** Keep generic error messaging for ordinary config controls. @default true */
   showErrorMessage?: boolean;
 }
@@ -329,7 +336,13 @@ export class AgentSliceActionImpl {
           : randomAgentName(locale, await getSidebarAgentNames())),
     };
 
-    const result = await agentService.createAgent({ ...params, config });
+    // On web a new agent runs in the cloud sandbox when the user can use one;
+    // desktop leaves the target unset, so the agent runs on this machine.
+    const result = await agentService.createAgent({
+      ...params,
+      config,
+      defaultToSandbox: !isDesktop,
+    });
     this.#get().invalidateAvailableAgents();
     // The server opened the creator's direct Channel to the new Agent alongside it.
     refreshChannelListIfEnabled();
@@ -414,26 +427,10 @@ export class AgentSliceActionImpl {
   };
 
   toggleAgentPlugin = async (pluginId: string, state?: boolean): Promise<void> => {
-    const { activeAgentId, agentMap, updateAgentConfig } = this.#get();
+    const { activeAgentId, togglePlugin } = this.#get();
     if (!activeAgentId) return;
 
-    const currentPlugins = (agentMap[activeAgentId]?.plugins as string[]) || [];
-    const hasPlugin = currentPlugins.includes(pluginId);
-
-    // Determine new state
-    const shouldEnable = state !== undefined ? state : !hasPlugin;
-
-    let newPlugins: string[];
-    if (shouldEnable && !hasPlugin) {
-      newPlugins = [...currentPlugins, pluginId];
-    } else if (!shouldEnable && hasPlugin) {
-      newPlugins = currentPlugins.filter((id) => id !== pluginId);
-    } else {
-      // No change needed
-      return;
-    }
-
-    await updateAgentConfig({ plugins: newPlugins });
+    await togglePlugin(pluginId, state);
   };
 
   updateAgentChatConfig = async (
@@ -908,12 +905,21 @@ export class AgentSliceActionImpl {
 
     try {
       // 2. API call returns updated agent data
-      const result = await agentService.updateAgentConfig(
-        id,
-        mergedData,
-        signal,
-        replaceWorkingDirDeviceIds,
-      );
+      const sharedTarget = options?.sharedExecutionTarget
+        ? data.agencyConfig?.executionTarget
+        : undefined;
+      const result = isSharedExecutionTarget(sharedTarget)
+        ? await agentService.updateAgentExecutionTarget(
+            id,
+            {
+              executionTarget: sharedTarget,
+              ...(sharedTarget === 'device'
+                ? { boundDeviceId: data.agencyConfig?.boundDeviceId }
+                : {}),
+            },
+            signal,
+          )
+        : await agentService.updateAgentConfig(id, mergedData, signal, replaceWorkingDirDeviceIds);
 
       // 3. Apply returned data, then invalidate the SWR key for later subscribers.
       if (result?.success && result.agent) {
@@ -938,13 +944,10 @@ export class AgentSliceActionImpl {
         if (options?.showErrorMessage !== false) {
           toast.error(t('saveAgentConfigFail', { ns: 'common' }));
         }
-        // Roll back only agencyConfig patches: those are discrete picks the
-        // server actively validates (e.g. a workspace agent binding a
-        // non-workspace device is rejected), so keeping the optimistic value
-        // just shows a selection that never persisted. Other config fields keep
-        // the optimistic value on purpose — refetching would clobber in-flight
-        // form edits on a transient failure (see #16337).
-        if (data.agencyConfig) await this.#get().internal_refreshAgentConfig(id, undefined, scope);
+        // Roll back discrete device and credential selections. Refetching for
+        // ordinary form edits could clobber in-flight changes (see #16337).
+        if (data.agencyConfig || data.chatConfig?.disabledCredentialKeys)
+          await this.#get().internal_refreshAgentConfig(id, undefined, scope);
       }
       if (options?.rethrow) throw error;
     }

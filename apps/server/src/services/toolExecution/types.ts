@@ -1,17 +1,20 @@
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import { type LobeChatDatabase } from '@lobechat/database';
+import type { McpElicitationContinuation } from '@lobechat/mcp-elicitation';
 import {
   type AgentShareVisitorContext,
   type CancelVirtualSubAgentResult,
   type ChatToolPayload,
   type ChatTopicBotContext,
   type ClientSecretPayload,
+  type ContextReplayExecutionBinding,
   type DeviceUnavailableErrorData,
   type EvalMemoryReference,
   type ExecSubAgentParams,
   type ExecutionPlan,
   type StepActivatedSkill,
   type StepContextTodoItem,
+  type UserInterventionConfig,
   type WorkRegistrationIntent,
 } from '@lobechat/types';
 
@@ -162,7 +165,24 @@ export interface ServerAgentMemberRunner {
   run: (params: ServerAgentMemberRunParams) => Promise<ServerAgentMemberRunResult>;
 }
 
+/** What the run already has on the active device, built from its state. */
+export interface RunAgentFiles {
+  /** The device the record below describes; discovery on another device starts over. */
+  deviceId?: string;
+  /**
+   * Skill ids the agent has turned off (`project:<name>` for a filesystem
+   * skill), so a discovered skill the user disabled is never offered.
+   */
+  disabledSkillIds?: string[];
+  instructionPaths: string[];
+  /** The bound working directory, its scanned parents, and every directory walked mid-run. */
+  knownDirs: string[];
+  /** Every skill name in the run's pool, so a discovered skill never shadows one. */
+  skillNames: string[];
+}
+
 export interface ToolExecutionContext {
+  abortSignal?: AbortSignal;
   /**
    * Skills activated so far in the conversation (activateSkill /
    * activateTools tool results), extracted by the runtime executors from the
@@ -183,6 +203,12 @@ export interface ToolExecutionContext {
    * mid-run activation always picks from the workspace pool).
    */
   activeDeviceScope?: 'personal' | 'workspace';
+  /**
+   * Agent files the run already has on the active device: the start-of-run
+   * scan plus every mid-run discovery. File tools compare against it before
+   * asking the device for a directory's `AGENTS.md` and skills.
+   */
+  agentFiles?: RunAgentFiles;
   /** Agent ID executing the tool call */
   agentId?: string;
   /**
@@ -229,6 +255,11 @@ export interface ToolExecutionContext {
    * `messageId`.
    */
   assistantMessageId?: string;
+  /**
+   * See `RuntimeExecutorContext.billingAgentId`. Tool runtimes that trigger
+   * their own billed work stamp it on `spendOrigin.billingAgentId`.
+   */
+  billingAgentId?: string;
   /**
    * Who started this run from an IM conversation (`state.principal.actor.bot`): the platform
    * sender of the message the run answers and whether they are the bot's owner. Built per inbound
@@ -290,6 +321,12 @@ export interface ToolExecutionContext {
    */
   execSubAgent?: (params: ExecSubAgentParams) => Promise<unknown>;
   /**
+   * The persisted execution binding this run started under
+   * (`state.binding.executionBinding`). Dispatch compares it with the current
+   * binding to refuse calls only after a real mid-run device/target change.
+   */
+  executionBinding?: ContextReplayExecutionBinding;
+  /**
    * The run's resolved execution plan. Lets a runtime explain a gate the plan
    * imposes (e.g. a device-locked run has no device picker) instead of the
    * gated tool just looking missing.
@@ -297,6 +334,8 @@ export interface ToolExecutionContext {
   executionPlan?: ExecutionPlan;
   /** Per-call execution timeout resolved by the agent runtime. */
   executionTimeoutMs?: number;
+  /** Tools the run granted itself beyond the agent's plugins; see `OperationToolSet.grantedToolIds`. */
+  grantedToolIds?: string[];
   /** Current group ID for group chat context */
   groupId?: string | null;
   /** Eval trials must run on isolated Memory; set even when the scope is missing. */
@@ -319,6 +358,7 @@ export interface ToolExecutionContext {
    * {@link localSandbox}.
    */
   localSandboxNetwork?: boolean;
+  mcpContinuation?: McpElicitationContinuation;
   memoryEffort?: string;
   memoryEmbeddingRuntime?: ToolExecutionMemoryEmbeddingRuntime;
   /** Memory tool permission from agent chat config */
@@ -344,7 +384,12 @@ export interface ToolExecutionContext {
    * execution device. Used by the Skills runtime to load them on demand via the
    * device gateway. Derived from the operation's skill set.
    */
-  projectSkills?: { location: string; name: string; source?: 'device' | 'project' }[];
+  projectSkills?: {
+    description?: string;
+    location: string;
+    name: string;
+    source?: 'device' | 'project';
+  }[];
   /** Root AI runtime operation ID used to aggregate artifacts produced by one run. */
   rootOperationId?: string;
   /**
@@ -370,6 +415,12 @@ export interface ToolExecutionContext {
   taskId?: string;
   /** Current thread ID for thread-scoped conversations */
   threadId?: string | null;
+  /**
+   * Todo-mutating calls made right before this one with no other tool call in
+   * between, counted by the runtime executors. The lobe-agent todo APIs pause
+   * once it reaches their limit.
+   */
+  todoCallStreak?: number;
   /** Stable LLM tool call ID for structured tool outcome identity. */
   toolCallId?: string;
   toolManifestMap: Record<string, LobeToolManifest>;
@@ -383,6 +434,13 @@ export interface ToolExecutionContext {
   /** Topic ID for sandbox session management */
   topicId?: string;
   userId?: string;
+  /**
+   * The run's approval policy, as the runtime gate read it for this call. A
+   * tool whose effect is itself a grant (`authorizeDeviceCredential`) reads it
+   * to tell a call the policy let through from one a person approved. Absent
+   * outside an agent run, which such a tool must treat as "ask a person".
+   */
+  userInterventionConfig?: UserInterventionConfig;
   /**
    * Device-bound working directory resolved when the operation was created
    * (`resolveDeviceWorkingDirectory`: topic override > workingDirByDevice >

@@ -8,6 +8,7 @@ import {
   performanceRestrictedImportPaths,
   performanceRestrictedImportPatterns,
 } from './lint.bundleBoundaries.mjs';
+import { iconSizeOverrides } from './scripts/iconSizeToken/oxlint.mjs';
 import { stylexMigrationOverrides } from './scripts/stylexMigration/oxlint.mjs';
 
 const [, uiRestrictedImportOptions] = restrictedImports.rules['no-restricted-imports'] as [
@@ -416,7 +417,7 @@ export default defineConfig(
       // generated files (regenerate with `bun generate` in packages/sdk)
       'packages/sdk/src/generated/**',
       // generated files (regenerate with `codex app-server generate-ts`)
-      'packages/heterogeneous-agents/src/codex/protocol/generated.ts',
+      'packages/heterogeneous-agents/src/adapters/codex/appServer/protocol/generated.ts',
     ],
     next: true,
     react: 'next',
@@ -874,6 +875,7 @@ export default defineConfig(
     ],
   ),
   ...(stylexMigrationOverrides as UserOverride[]),
+  ...(iconSizeOverrides as UserOverride[]),
   // CommonJS files rely on `require()` by design
   {
     files: ['**/*.cjs', 'apps/desktop/shell/**/*.js'],

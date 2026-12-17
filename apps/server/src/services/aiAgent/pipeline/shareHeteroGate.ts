@@ -1,20 +1,19 @@
-import { isHeterogeneousAgentModelId } from '@lobechat/const';
+import { isAgentShareVisitorHeteroType, isHeterogeneousAgentModelId } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
-import type { LobeAgentAgencyConfig, RequestTrigger } from '@lobechat/types';
-import { ChatErrorType } from '@lobechat/types';
+import type { DeviceClient, LobeAgentAgencyConfig, RequestTrigger } from '@lobechat/types';
+import {
+  ChatErrorType,
+  DENY_TOOL_PERMISSIONS_RUNTIME,
+  HETERO_CALLER_TOOLS_RUNTIME,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import { resolveExecutionPlan } from '@/helpers/executionTarget';
+import { findWakeableManagedDevices } from '@/server/services/deviceGateway/managedDeviceWake';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 
 import type { AgentShareGate } from '../shareGate';
-
-/**
- * Heterogeneous runtimes a share visitor may run, on a device the share grants
- * them. Both run as a local CLI on that device; platform agents (OpenClaw /
- * Hermes) and the other CLIs have no visitor-scoped dispatch.
- */
-const SHARE_VISITOR_HETERO_TYPES = new Set<string>(['claude-code', 'codex']);
+import { type AgentRunSystemInfoRead, probeAgentRunRuntimes } from './codexDeviceRuntime';
 
 export interface AssertShareHeteroAllowedParams {
   agencyConfig?: LobeAgentAgencyConfig;
@@ -32,16 +31,19 @@ export interface AssertShareHeteroAllowedParams {
 /**
  * Share-visitor fail-closed gate for heterogeneous agents, checked BEFORE any
  * topic/message row is written (and so before the visitor's topic quota is
- * spent). A visitor may run Claude Code / Codex only when the share grants
+ * spent). A visitor may run a locally executed runtime (Claude Code, Codex and
+ * the other local CLIs) only when the share grants
  * them the Agent's device (`shareGate.canUseDevice`), and only there: the CLI
  * then has a shell on the creator's machine, which is exactly what that grant
- * hands over. Every other heterogeneous runtime, and every visitor without the
+ * hands over. Remote platform runtimes (OpenClaw / Hermes), and every visitor without the
  * grant, is refused.
  *
  * The run goes to the Agent's device or nowhere — never the cloud sandbox,
  * which would hold creator credentials in a box the visitor's prompt
  * controls. An offline or unset device is a clear refusal the visitor can
- * retry, instead of a failed turn counted against the topic.
+ * retry, instead of a failed turn counted against the topic. A sleeping managed
+ * cloud device is not a refusal: the dispatch wakes it, as it does for the
+ * creator's own runs.
  *
  * Returns the device the share run goes to, so the dispatch routes there too:
  * an `auto` Agent's single online device is found only here, because the
@@ -61,7 +63,7 @@ export const assertShareHeteroAllowed = async ({
   if (!shareGate) return;
   const type = heterogeneousType ?? (isHeterogeneousAgentModelId(model) ? model : undefined);
   if (!type) return;
-  if (!shareGate.canUseDevice || !SHARE_VISITOR_HETERO_TYPES.has(type))
+  if (!shareGate.canUseDevice || !isAgentShareVisitorHeteroType(type))
     throw new TRPCError({
       code: 'FORBIDDEN',
       message: ChatErrorType.ShareHeterogeneousAgentUnsupported,
@@ -72,6 +74,11 @@ export const assertShareHeteroAllowed = async ({
   const onlineDeviceIds = (await getScopedOnlineDevices(db, ownerUserId, workspaceId))
     .filter((device) => device.online)
     .map((device) => device.deviceId);
+  const wakeableDevices = await findWakeableManagedDevices(
+    { db, userId: ownerUserId, workspaceId },
+    [requestedDeviceId, agencyConfig?.boundDeviceId],
+    onlineDeviceIds,
+  );
   const plan = resolveExecutionPlan({
     agencyConfig,
     canUseDevice: true,
@@ -81,12 +88,58 @@ export const assertShareHeteroAllowed = async ({
     requestedDeviceId,
     sandboxExecutionAvailable: false,
     trigger: trigger as RequestTrigger | undefined,
+    wakeableDeviceIds: wakeableDevices.map((device) => device.deviceId),
   });
-  if (plan.kind !== 'device')
+  if (plan.kind !== 'device' && plan.kind !== 'device-wakeable')
     throw new TRPCError({
       code: 'PRECONDITION_FAILED',
       message: ChatErrorType.ShareHeteroDeviceUnavailable,
     });
 
   return plan.deviceId;
+};
+
+/** Whether a run that must deny tool permissions may go to the device, and on which client. */
+export type DenyToolPermissionsSupport =
+  /** Pin the dispatch to this client: it advertised the capability. */
+  | { clientKinds: DeviceClient[]; kind: 'supported' }
+  /** No client answered: the device is offline, or its connection did not reply. */
+  | { kind: 'unreachable' }
+  /** The client the run would reach is too old to deny permission requests. */
+  | { kind: 'outdated' };
+
+/**
+ * Checks that the connection a share visitor's Claude Code run reaches honors
+ * `denyToolPermissions`. An older `lh` ignores the flag and raises permission
+ * cards the visitor could approve, on the owner's machine, so such a run must
+ * not go out.
+ *
+ * Call stack:
+ *
+ * dispatchToCliDevice
+ *   -> {@link checkDenyToolPermissionsSupport}
+ *     -> probeAgentRunRuntimes
+ */
+export const checkDenyToolPermissionsSupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(DENY_TOOL_PERMISSIONS_RUNTIME)
+    ? { clientKinds, kind: 'supported' }
+    : { kind: 'outdated' };
+};
+
+/**
+ * Checks that the connection a run with caller tools reaches mounts them: an
+ * older `lh` would run the agent without the tools its caller waits on.
+ */
+export const checkCallerToolsSupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(HETERO_CALLER_TOOLS_RUNTIME)
+    ? { clientKinds, kind: 'supported' }
+    : { kind: 'outdated' };
 };

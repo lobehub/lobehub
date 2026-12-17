@@ -6,10 +6,18 @@ import { resolveMissingTaskModelConfig } from '@/server/services/task/modelSnaps
 
 import { resolveRunAgentConfig } from '../pipeline/resolveRunAgentConfig';
 
-const { getInfoForAIGeneration, getPreference, isResourceAuthorOrAdmin } = vi.hoisted(() => ({
-  getInfoForAIGeneration: vi.fn(),
-  getPreference: vi.fn(),
-  isResourceAuthorOrAdmin: vi.fn(),
+const { getInfoForAIGeneration, getPreference, isResourceAuthorOrAdmin, resolveConversationMode } =
+  vi.hoisted(() => ({
+    getInfoForAIGeneration: vi.fn(),
+    getPreference: vi.fn(),
+    isResourceAuthorOrAdmin: vi.fn(),
+    resolveConversationMode: vi.fn(),
+  }));
+
+vi.mock('@/database/models/topic', () => ({
+  TopicModel: class {
+    resolveConversationMode = resolveConversationMode;
+  },
 }));
 
 vi.mock('@/database/models/workspaceUserSettings', () => ({
@@ -32,15 +40,15 @@ const deps = {
   workspaceId: 'ws-1',
 };
 
-const webOnboardingRow = () =>
+const builtinRow = () =>
   ({
     agencyConfig: undefined,
     chatConfig: {},
-    id: 'agent-web-onboarding',
+    id: 'agent-task-recommender',
     model: 'gpt-4',
     plugins: [],
     provider: 'openai',
-    slug: 'web-onboarding',
+    slug: 'onboarding-task-recommender',
     systemRole: '',
     userId: 'author-1',
     visibility: 'public',
@@ -52,37 +60,62 @@ describe('resolveRunAgentConfig', () => {
     vi.clearAllMocks();
     getPreference.mockResolvedValue({});
     isResourceAuthorOrAdmin.mockResolvedValue(false);
-    getInfoForAIGeneration.mockResolvedValue({ responseLanguage: 'en-US' });
+    getInfoForAIGeneration.mockResolvedValue({ preferredReplyLanguage: 'en-US' });
+    resolveConversationMode.mockImplementation(async (_topicId, fallback) => fallback);
+  });
+
+  it('normalizes a historical chat topic mode to agent mode', async () => {
+    resolveConversationMode.mockResolvedValue('chat');
+    const { agentConfig } = await resolveRunAgentConfig(
+      {
+        ...deps,
+        resolveAgentConfigOrThrow: async () =>
+          ({
+            ...(builtinRow() as object),
+            id: 'agent-regular',
+            slug: null,
+            chatConfig: { enableAgentMode: false },
+          }) as never,
+      },
+      {
+        appContext: { topicId: 'topic-locked' },
+        identifier: 'agent-regular',
+        toolModeOverride: 'chat',
+        throwIfExecutionAborted: async () => {},
+      },
+    );
+    expect(agentConfig.chatConfig?.enableAgentMode).toBe(true);
+    expect(agentConfig.chatConfig?.toolMode).toBe('agent');
   });
 
   it('keeps a builtin runtime execution target over a saved member device override', async () => {
     // A workspace member pinned this agent to their local device …
     getPreference.mockResolvedValue({
       agentDeviceOverrides: {
-        'agent-web-onboarding': { boundDeviceId: 'dev-1', executionTarget: 'local' },
+        'agent-task-recommender': { boundDeviceId: 'dev-1', executionTarget: 'local' },
       },
     });
 
     const { agentConfig } = await resolveRunAgentConfig(
-      { ...deps, resolveAgentConfigOrThrow: async () => webOnboardingRow() },
-      { identifier: 'agent-web-onboarding', throwIfExecutionAborted: async () => {} },
+      { ...deps, resolveAgentConfigOrThrow: async () => builtinRow() },
+      { identifier: 'agent-task-recommender', throwIfExecutionAborted: async () => {} },
     );
 
-    // … but the onboarding runtime disables execution outright, and the
+    // … but the task recommender runtime disables execution outright, and the
     // runtime policy is merged on top of the member preference, not under it.
     expect(agentConfig.agencyConfig?.executionTarget).toBe('none');
   });
 
   it('reads the reply language for the share visitor, not the owner, on a shared-agent run', async () => {
     getInfoForAIGeneration.mockImplementation(async (_db: unknown, userId: string) => ({
-      responseLanguage: userId === 'visitor-1' ? 'ja-JP' : 'en-US',
+      preferredReplyLanguage: userId === 'visitor-1' ? 'ja-JP' : 'en-US',
     }));
 
     const { agentConfig } = await resolveRunAgentConfig(
       {
         ...deps,
         resolveAgentConfigOrThrow: async () =>
-          ({ ...(webOnboardingRow() as object), id: 'agent-regular', slug: null }) as never,
+          ({ ...(builtinRow() as object), id: 'agent-regular', slug: null }) as never,
       },
       {
         identifier: 'agent-regular',
@@ -95,12 +128,39 @@ describe('resolveRunAgentConfig', () => {
     expect(agentConfig.systemRole).toContain('Preferred reply language: ja-JP');
   });
 
+  it('reads the reply language from the shared settings row, per user', async () => {
+    const userSettings = vi.fn(async (userId: string) => ({
+      general: { responseLanguage: userId === 'visitor-1' ? 'fr-FR' : 'en-US' },
+    }));
+
+    const { agentConfig } = await resolveRunAgentConfig(
+      {
+        ...deps,
+        resolveAgentConfigOrThrow: async () =>
+          ({ ...(builtinRow() as object), id: 'agent-regular', slug: null }) as never,
+        runFacts: { userSettings: userSettings as never },
+      },
+      {
+        identifier: 'agent-regular',
+        shareVisitorUserId: 'visitor-1',
+        throwIfExecutionAborted: async () => {},
+      },
+    );
+
+    // The visitor's own settings supply the language; the owner's row is
+    // never consulted for it, and the users join is not read at all.
+    expect(userSettings).toHaveBeenCalledWith('visitor-1');
+    expect(userSettings).not.toHaveBeenCalledWith('member-1');
+    expect(getInfoForAIGeneration).not.toHaveBeenCalled();
+    expect(agentConfig.systemRole).toContain('Preferred reply language: fr-FR');
+  });
+
   it('reads the reply language for the caller on an ordinary run', async () => {
     await resolveRunAgentConfig(
       {
         ...deps,
         resolveAgentConfigOrThrow: async () =>
-          ({ ...(webOnboardingRow() as object), id: 'agent-regular', slug: null }) as never,
+          ({ ...(builtinRow() as object), id: 'agent-regular', slug: null }) as never,
       },
       { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
     );
@@ -108,7 +168,7 @@ describe('resolveRunAgentConfig', () => {
     expect(getInfoForAIGeneration).toHaveBeenCalledWith(expect.anything(), 'member-1');
   });
 
-  it('applies a saved member device override to a regular workspace agent', async () => {
+  it('ignores a legacy member device override on a public workspace agent', async () => {
     getPreference.mockResolvedValue({
       agentDeviceOverrides: {
         'agent-regular': { boundDeviceId: 'dev-1', executionTarget: 'local' },
@@ -119,7 +179,65 @@ describe('resolveRunAgentConfig', () => {
       {
         ...deps,
         resolveAgentConfigOrThrow: async () =>
-          ({ ...(webOnboardingRow() as object), id: 'agent-regular', slug: null }) as never,
+          ({ ...(builtinRow() as object), id: 'agent-regular', slug: null }) as never,
+      },
+      { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
+    );
+
+    expect(memberDeviceOverride).toBeUndefined();
+    expect(agentConfig.agencyConfig?.executionTarget).not.toBe('local');
+  });
+
+  it.each([
+    ['member', 'device'],
+    ['fixed', 'sandbox'],
+  ] as const)(
+    "routes a member's Only-me pick on a public workspace agent (policy %s)",
+    async (policy, expected) => {
+      getPreference.mockResolvedValue({
+        agentDeviceOverrides: {
+          'agent-regular': { boundDeviceId: 'own-box', executionTarget: 'device', scope: 'self' },
+        },
+      });
+
+      const { agentConfig, memberDeviceOverride } = await resolveRunAgentConfig(
+        {
+          ...deps,
+          resolveAgentConfigOrThrow: async () =>
+            ({
+              ...(builtinRow() as object),
+              agencyConfig: { executionTarget: 'sandbox', executionTargetSelectionPolicy: policy },
+              id: 'agent-regular',
+              slug: null,
+            }) as never,
+        },
+        { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
+      );
+
+      expect(agentConfig.agencyConfig?.executionTarget).toBe(expected);
+      expect(memberDeviceOverride?.boundDeviceId).toBe(
+        expected === 'device' ? 'own-box' : undefined,
+      );
+    },
+  );
+
+  it("applies the owner's saved device override to a private workspace agent", async () => {
+    getPreference.mockResolvedValue({
+      agentDeviceOverrides: {
+        'agent-regular': { boundDeviceId: 'dev-1', executionTarget: 'local' },
+      },
+    });
+
+    const { agentConfig, memberDeviceOverride } = await resolveRunAgentConfig(
+      {
+        ...deps,
+        resolveAgentConfigOrThrow: async () =>
+          ({
+            ...(builtinRow() as object),
+            id: 'agent-regular',
+            slug: null,
+            visibility: 'private',
+          }) as never,
       },
       { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
     );
@@ -132,7 +250,12 @@ describe('resolveRunAgentConfig', () => {
   // their ordinary conversation would; the frozen snapshot still decides the model.
   describe('a dispatcher snapshot', () => {
     const regular = () =>
-      ({ ...(webOnboardingRow() as object), id: 'agent-regular', slug: null }) as never;
+      ({
+        ...(builtinRow() as object),
+        id: 'agent-regular',
+        slug: null,
+        visibility: 'private',
+      }) as never;
     const run = (snapshotFollowsCallerDevice?: boolean) =>
       resolveRunAgentConfig(
         { ...deps, resolveAgentConfigOrThrow: async () => regular() },
@@ -153,7 +276,7 @@ describe('resolveRunAgentConfig', () => {
       });
     });
 
-    it("layers the caller's device override when it follows the caller's device", async () => {
+    it("layers the owner's device override on a private agent when it follows the caller's device", async () => {
       const { agentConfig, memberDeviceOverride } = await run(true);
 
       expect(memberDeviceOverride).toEqual({ boundDeviceId: 'dev-1', executionTarget: 'local' });
@@ -176,14 +299,14 @@ describe('Codex Task model overrides', () => {
     vi.clearAllMocks();
     getPreference.mockResolvedValue({});
     isResourceAuthorOrAdmin.mockResolvedValue(false);
-    getInfoForAIGeneration.mockResolvedValue({ responseLanguage: 'en-US' });
+    getInfoForAIGeneration.mockResolvedValue({ preferredReplyLanguage: 'en-US' });
   });
 
   it.each(['codex', undefined])(
     'applies a Task model with provider %s before snapshots are built',
     async (providerOverride) => {
       const row: AgentConfigWithId = {
-        ...(webOnboardingRow() as AgentConfigWithId),
+        ...(builtinRow() as AgentConfigWithId),
         agencyConfig: {
           heterogeneousProvider: {
             args: ['--model', 'gpt-5.5'],
@@ -219,7 +342,7 @@ describe('Codex Task model overrides', () => {
   it("keeps an API binding when the Task sends the runtime's own snapshot", async () => {
     const apiConfig = { model: 'deepseek-v4-pro', providerId: 'deepseek' };
     const row: AgentConfigWithId = {
-      ...(webOnboardingRow() as AgentConfigWithId),
+      ...(builtinRow() as AgentConfigWithId),
       agencyConfig: { heterogeneousProvider: { apiConfig, authMode: 'api', type: 'codex' } },
       id: 'agent-codex-api',
       slug: null,
@@ -242,7 +365,7 @@ describe('Codex Task model overrides', () => {
     'ignores a Task chat-model snapshot on an API binding (%o)',
     async (apiConfig) => {
       const row: AgentConfigWithId = {
-        ...(webOnboardingRow() as AgentConfigWithId),
+        ...(builtinRow() as AgentConfigWithId),
         agencyConfig: { heterogeneousProvider: { apiConfig, authMode: 'api', type: 'codex' } },
         id: 'agent-codex-api',
         slug: null,
@@ -267,7 +390,7 @@ describe('Codex Task model overrides', () => {
   /** @example Backfilled personal API Tasks retain the binding during execution resolution. */
   it('applies model-only backfill without replacing the personal API provider', async () => {
     const row: AgentConfigWithId = {
-      ...(webOnboardingRow() as AgentConfigWithId),
+      ...(builtinRow() as AgentConfigWithId),
       agencyConfig: {
         heterogeneousProvider: {
           authMode: 'api',
@@ -302,7 +425,7 @@ describe('Codex Task model overrides', () => {
   /** @example Incomplete API configuration cannot be manufactured from the wrapper snapshot. */
   it('keeps missing API configuration missing after model-only backfill', async () => {
     const row: AgentConfigWithId = {
-      ...(webOnboardingRow() as AgentConfigWithId),
+      ...(builtinRow() as AgentConfigWithId),
       agencyConfig: { heterogeneousProvider: { authMode: 'api', type: 'codex' } },
       id: 'agent-codex-api',
       slug: null,

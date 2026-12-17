@@ -558,7 +558,7 @@ describe('AgentRuntimeService.executeStep - durable Review lifecycle retry', () 
       runtime: { step: runtimeStep },
     });
     vi.spyOn(completionLifecycle, 'emitSignalEvents').mockResolvedValue([]);
-    vi.spyOn(completionLifecycle as any, 'persistCompletion').mockResolvedValue(true);
+    vi.spyOn(completionLifecycle as any, 'persistCompletion').mockResolvedValue({});
     const notifyPendingReview = vi
       .spyOn(completionLifecycle as any, 'notifyPendingAgentIntervention')
       .mockRejectedValueOnce(
@@ -1392,7 +1392,7 @@ describe('AgentRuntimeService.executeStep - error-path snapshot finalize ()', ()
     expect(failedStep).toBeDefined();
     expect(failedStep.events?.[0]).toMatchObject({ type: 'error' });
 
-    expect(snapshotStore.removePartial).toHaveBeenCalledWith('op-fatal-1');
+    expect(snapshotStore.removePartial).toHaveBeenCalledWith('op-fatal-1', []);
 
     dispatchSpy.mockRestore();
   });

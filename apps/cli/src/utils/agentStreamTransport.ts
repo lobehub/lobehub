@@ -1,7 +1,7 @@
 import type { AgentStreamEvent, OperationSubscription } from '@lobechat/agent-gateway-client';
 import { GatewayMuxClient } from '@lobechat/agent-gateway-client';
-import urlJoin from 'url-join';
 
+import { cliVersion } from '../pkg';
 import { log } from './logger';
 
 export interface AgentHistoryPage {
@@ -290,13 +290,17 @@ class GatewayWakeChannel implements WakeChannel {
 
   connect() {
     if (this.stopped) return;
-    const url = urlJoin(
-      this.options.gatewayUrl.replace(/^http/, 'ws'),
-      `/ws?operationId=${encodeURIComponent(this.options.operationId)}`,
-    );
     let socket: WebSocket;
     try {
-      socket = new WebSocket(url);
+      const base = this.options.gatewayUrl.endsWith('/')
+        ? this.options.gatewayUrl
+        : `${this.options.gatewayUrl}/`;
+      const wsUrl = new URL('ws', base);
+      if (wsUrl.protocol === 'http:') wsUrl.protocol = 'ws:';
+      else if (wsUrl.protocol === 'https:') wsUrl.protocol = 'wss:';
+      wsUrl.searchParams.set('operationId', this.options.operationId);
+      wsUrl.searchParams.set('clientVersion', cliVersion);
+      socket = new WebSocket(wsUrl.href);
     } catch (error) {
       this.reconnect(toError(error));
       return;
@@ -499,6 +503,7 @@ class MuxWakeChannel implements WakeChannel {
   connect() {
     if (this.stopped) return;
     const mux = new GatewayMuxClient({
+      clientVersion: cliVersion,
       // Same per-attempt bound as `/ws`: a token mint that hangs or a socket
       // that never gets `ready` is a failed dial, retried and counted toward
       // the fallback — mirrored member events only ever arrive on this wire.

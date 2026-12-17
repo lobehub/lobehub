@@ -28,14 +28,14 @@ const runCommandCall = (id: string): ChatToolPayload => ({
   apiName: 'runCommand',
   arguments: '{"command":"ls"}',
   id,
-  identifier: 'lobe-skills',
+  identifier: 'builtin-skills',
   type: 'builtin',
 });
 
 const toolManifestMap = {
-  'lobe-skills': {
+  'builtin-skills': {
     api: [{ description: '', humanIntervention: 'never', name: 'runCommand', parameters: {} }],
-    identifier: 'lobe-skills',
+    identifier: 'builtin-skills',
     meta: {},
     type: 'builtin',
   },
@@ -129,7 +129,7 @@ describe('AgentRuntime with unresolvable tool names', () => {
       { kind: 'unresolved', name: 'lobe-cloud-sandbox____writeFile' },
       { kind: 'unresolved', name: 'lobe-cloud-sandbox____runCommand' },
       { kind: 'tools', calls: [runCommandCall('call-ok')] },
-      { kind: 'unresolved', name: 'lobe-skills____executeCode' },
+      { kind: 'unresolved', name: 'builtin-skills____executeCode' },
       { kind: 'text' },
     ]);
 
@@ -145,9 +145,9 @@ describe('AgentRuntime with unresolvable tool names', () => {
   it('ends as done with a tool_name_unresolved reason after three consecutive misses', async () => {
     const { events, fixture, llmTurns, state } = await replay([
       { kind: 'tools', calls: [runCommandCall('call-ok')] },
-      { kind: 'unresolved', name: 'lobe-skills____executeCode' },
-      { kind: 'unresolved', name: 'lobe-skills____executeCode' },
-      { kind: 'unresolved', name: 'lobe-skills____executeCode' },
+      { kind: 'unresolved', name: 'builtin-skills____executeCode' },
+      { kind: 'unresolved', name: 'builtin-skills____executeCode' },
+      { kind: 'unresolved', name: 'builtin-skills____executeCode' },
     ]);
 
     expect(state.status).toBe('done');
@@ -155,7 +155,7 @@ describe('AgentRuntime with unresolvable tool names', () => {
     expect(events.at(-1)).toMatchObject({
       reason: 'tool_name_unresolved',
       reasonDetail:
-        'LLM returned 1 unresolvable tool_calls after 2 consecutive rejected rounds: lobe-skills____executeCode',
+        'LLM returned 1 unresolvable tool_calls after 2 consecutive rejected rounds: builtin-skills____executeCode',
       type: 'done',
     });
     expect(llmTurns).toBe(4);

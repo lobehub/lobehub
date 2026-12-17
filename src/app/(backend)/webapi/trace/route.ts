@@ -1,43 +1,32 @@
-import { TraceEventType } from '@lobechat/types';
 import { after } from 'next/server';
 
+import { checkAuth } from '@/app/(backend)/middleware/auth';
 import { TraceClient } from '@/libs/traces';
-import { type TraceEventBasePayload, type TraceEventPayloads } from '@/types/trace';
+import { parseUserTraceEvent, recordUserTraceEvent } from '@/libs/traces/userEvent';
 
-export const POST = async (req: Request) => {
-  type RequestData = TraceEventPayloads & TraceEventBasePayload;
-  const data = (await req.json()) as RequestData;
-  const { traceId, eventType } = data;
-
-  const traceClient = new TraceClient();
-
-  const eventClient = traceClient.createEvent(traceId);
-
-  switch (eventType) {
-    case TraceEventType.ModifyMessage: {
-      eventClient?.modifyMessage(data);
-      break;
-    }
-
-    case TraceEventType.DeleteAndRegenerateMessage: {
-      eventClient?.deleteAndRegenerateMessage(data);
-      break;
-    }
-
-    case TraceEventType.RegenerateMessage: {
-      eventClient?.regenerateMessage(data);
-      break;
-    }
-
-    case TraceEventType.CopyMessage: {
-      eventClient?.copyMessage(data);
-      break;
-    }
+export const POST = checkAuth(async (req) => {
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return new Response(undefined, { status: 400 });
   }
 
+  const event = parseUserTraceEvent(body);
+  if (!event) return new Response(undefined, { status: 400 });
+
+  const traceClient = new TraceClient();
+  if (!traceClient.enabled) return new Response(undefined, { status: 201 });
+
   after(async () => {
-    await traceClient.shutdownAsync();
+    try {
+      await recordUserTraceEvent(traceClient, event);
+    } catch (error) {
+      console.error('[trace] failed to record user event', error);
+    } finally {
+      await traceClient.shutdownAsync();
+    }
   });
 
   return new Response(undefined, { status: 201 });
-};
+});

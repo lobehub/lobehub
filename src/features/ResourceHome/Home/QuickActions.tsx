@@ -7,11 +7,13 @@ import { FilePlus2Icon, LibraryBigIcon, type LucideIcon, UploadIcon } from 'luci
 import { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useCreateNewModal } from '@/features/LibraryModal';
 import { useTopLevelFileUpload } from '@/features/ResourceManager/hooks/useTopLevelFileUpload';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { pageActions } from '@/store/page';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { docsPagePath } from '../paths';
 
@@ -19,10 +21,10 @@ const styles = stylex.create({
   action: {
     cursor: { 'default': 'pointer', ':disabled': 'not-allowed' },
     display: 'flex',
-    gap: '12px',
+    gap: densityTokens['--lobe-density-content-gap'],
     alignItems: 'center',
     paddingBlock: '14px',
-    paddingInline: '16px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: { 'default': cssVar.colorBorderSecondary, ':hover': cssVar.colorBorder },
@@ -41,7 +43,7 @@ const styles = stylex.create({
   grid: {
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
-    gap: '12px',
+    gap: densityTokens['--lobe-density-content-gap'],
   },
   icon: {
     display: 'flex',
@@ -55,7 +57,7 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorPrimaryBg,
   },
   title: {
-    fontSize: '14px',
+    fontSize: densityTokens['--lobe-density-font-size'],
     fontWeight: 500,
     color: cssVar.colorText,
   },
@@ -78,7 +80,7 @@ const Action = memo<ActionProps>(({ desc, disabled, icon, loading, onClick, titl
     onClick={onClick}
   >
     <span {...stylex.props(styles.icon)}>
-      <Icon icon={icon} size={18} spin={loading && icon === UploadIcon} />
+      <Icon icon={icon} size={ICON_SIZE.lg} spin={loading && icon === UploadIcon} />
     </span>
     <span>
       <div {...stylex.props(styles.title)}>{title}</div>

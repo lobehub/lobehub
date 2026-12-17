@@ -14,7 +14,7 @@ import ContextMotionItem, { CONTEXT_ITEM_GAP } from './ContextMotionItem';
 import ElementItem from './ElementItem';
 import SelectionItem from './SelectionItem';
 
-const styles = stylex.create({ container: { overflowX: 'scroll', width: '100%' } });
+const styles = stylex.create({ container: { width: '100%' } });
 
 const ContextList = memo(() => {
   const contextSelectionKey = useChatInputStore((s) => s.contextSelectionKey);
@@ -28,9 +28,9 @@ const ContextList = memo(() => {
   );
 
   // Filter duplicates based on preview content
-  const selectionList = rawSelectionList.filter(
-    (item, index, self) => index === self.findIndex((t) => t.preview === item.preview),
-  );
+  const selectionList = rawSelectionList
+    .filter((item) => item.source !== 'message')
+    .filter((item, index, self) => index === self.findIndex((t) => t.preview === item.preview));
 
   const hasSelections = showSelectionList && selectionList.length > 0;
 

@@ -74,6 +74,25 @@ vi.mock('@/server/routers/lambda/_helpers/knowledgeBaseAccess', () => ({
   assertContentsNotInRestrictedKnowledgeBase:
     routerMocks.assertContentsNotInRestrictedKnowledgeBase,
   assertKnowledgeBaseBrowsable: routerMocks.assertKnowledgeBaseBrowsable,
+  // Mirrors the shared helper so the route's model lookups and the restricted
+  // contents gate stay observable through the mocks above.
+  assertKnowledgeItemsAccessible: async (
+    ctx: {
+      documentModel: { findByIds: (ids: string[]) => Promise<unknown[]> };
+      fileModel: { findByIds: (ids: string[]) => Promise<unknown[]> };
+    },
+    ids: string[],
+  ) => {
+    const uniqueIds = [...new Set(ids)];
+    const [documents, files] = await Promise.all([
+      ctx.documentModel.findByIds(uniqueIds.filter((id) => id.startsWith('docs_'))),
+      ctx.fileModel.findByIds(uniqueIds.filter((id) => !id.startsWith('docs_'))),
+    ]);
+    if (documents.length + files.length !== uniqueIds.length) {
+      throw new TRPCError({ code: 'NOT_FOUND' });
+    }
+    await routerMocks.assertContentsNotInRestrictedKnowledgeBase(ctx, uniqueIds);
+  },
   filterRestrictedKnowledgeBases: routerMocks.filterRestrictedKnowledgeBases,
   getUseLevelKnowledgeBaseIds: vi.fn().mockResolvedValue([]),
 }));

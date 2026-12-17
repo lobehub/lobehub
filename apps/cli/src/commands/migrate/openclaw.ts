@@ -8,7 +8,7 @@ import pc from 'picocolors';
 
 import type { TrpcClient } from '../../api/client';
 import { getTrpcClient } from '../../api/client';
-import { resolveServerUrl } from '../../settings';
+import { resolveWebUrl } from '../../settings/webUrl';
 import { confirm } from '../../utils/format';
 import { log } from '../../utils/logger';
 
@@ -447,7 +447,7 @@ export function registerOpenClawMigration(migrate: Command) {
           }
         }
 
-        const agentUrl = `${resolveServerUrl()}/agent/${agentId}`;
+        const agentUrl = `${resolveWebUrl()}/agent/${agentId}`;
         const skippedInfo = skipped > 0 ? `, ${skipped} skipped` : '';
         console.log();
         if (failed === 0) {

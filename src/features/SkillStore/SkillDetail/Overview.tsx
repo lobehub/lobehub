@@ -33,7 +33,7 @@ const Overview = memo(() => {
             onClick={handleAuthorClick}
           >
             {author}
-            {authorUrl && <Icon icon={ExternalLink} size={12} />}
+            {authorUrl && <Icon icon={ExternalLink} />}
           </span>
         </Flexbox>
         <Text className={styles.trustWarning} type="secondary">
@@ -53,7 +53,7 @@ const Overview = memo(() => {
               onClick={handleAuthorClick}
             >
               {author}
-              {authorUrl && <Icon icon={ExternalLink} size={12} />}
+              {authorUrl && <Icon icon={ExternalLink} />}
             </span>
           </div>
         </Flexbox>

@@ -249,6 +249,37 @@ describe('withHeteroSteer', () => {
     expect(wait).toHaveBeenCalledTimes(1);
   });
 
+  it('stops polling once the server says the operation has already ended', async () => {
+    const wait = vi.fn(async () => {
+      throw Object.assign(new Error('Operation has already ended'), {
+        data: { code: 'CONFLICT' },
+      });
+    });
+    const client = {
+      aiAgent: { returnHeteroSteer: { mutate: vi.fn() }, waitHeteroSteer: { mutate: wait } },
+    } as unknown as HeteroSteerClient;
+    const stream = createStream();
+
+    vi.useFakeTimers();
+    try {
+      const out = collect(
+        withHeteroSteer(
+          { events: stream.events, sendUserMessage: async () => true },
+          { getTrpcClient: async () => client, operationId: 'op-1' },
+        ),
+      );
+      // The local session outlives the server's run: several retry intervals pass.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(wait).toHaveBeenCalledTimes(1);
+
+      stream.end();
+      await out;
+    } finally {
+      stream.end();
+      vi.useRealTimers();
+    }
+  });
+
   it('stops polling, and never marks the run, when the server says it is not steerable', async () => {
     const wait = vi.fn(async () => ({ message: null, steerable: false as const }));
     const client = {
@@ -269,6 +300,30 @@ describe('withHeteroSteer', () => {
 
     expect(await out).toEqual([{ data: {}, type: 'stream_start' }]);
     expect(wait).toHaveBeenCalledTimes(1);
+  });
+
+  // A run whose session takes no input (an ACP agent, Codex exec) used to say
+  // nothing, so the client could not tell it from a steerable run whose first
+  // poll was not answered yet, and could only wait for the run to end.
+  it('marks the first main stream_start of a run whose session takes no input', async () => {
+    const stream = createStream();
+    stream.push({ data: { subagent: { id: 's' } }, type: 'stream_start' });
+    stream.push({ data: { newStep: true }, type: 'stream_start' });
+    stream.push({ data: { newStep: true }, type: 'stream_start' });
+    stream.end();
+
+    expect(
+      await collect(
+        withHeteroSteer(
+          { events: stream.events },
+          { getTrpcClient: async () => createClient([]).client, operationId: 'op-1' },
+        ),
+      ),
+    ).toEqual([
+      { data: { subagent: { id: 's' } }, type: 'stream_start' },
+      { data: { liveSteer: false, newStep: true }, type: 'stream_start' },
+      { data: { newStep: true }, type: 'stream_start' },
+    ]);
   });
 
   it('passes events through without a server or a live session', async () => {

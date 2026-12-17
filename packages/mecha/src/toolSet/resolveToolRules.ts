@@ -1,4 +1,4 @@
-import { AgentAccountManifest } from '@lobechat/builtin-tool-agent-account';
+import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
 import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { BrowserManifest } from '@lobechat/builtin-tool-browser';
@@ -14,9 +14,9 @@ import { VideoGenerationManifest } from '@lobechat/builtin-tool-video-generation
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import {
   alwaysOnToolIds,
-  chatModeAllowedToolIds,
   defaultToolIds,
   groupSupervisorToolIds,
+  runtimeManagedToolIds,
 } from '@lobechat/builtin-tools';
 import { executionTargetToRuntimeMode, resolveToolMode } from '@lobechat/types';
 
@@ -54,7 +54,10 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
   const runtimeMode = executionTargetToRuntimeMode(executionTarget);
   // Device tools only exist for device-capable targets: `none` means no
   // device, and `sandbox` and devices are mutually exclusive.
-  const deviceCapable = executionTarget === 'local' || executionTarget === 'device';
+  const deviceCapable =
+    executionTarget === 'local' ||
+    executionTarget === 'device' ||
+    (executionTarget === 'auto' && !!device);
   const deviceLocked = deviceAccess?.deviceLocked ?? false;
 
   const searchMode = agent.chatConfig?.searchMode ?? 'auto';
@@ -78,20 +81,10 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
   const localToolsEnabled =
     !request.disableLocalSystem && runtimeMode === 'local' && request.localExecutionReady;
 
-  // Chat mode: a strict outer whitelist. No always-on tools, no runtime
-  // injection, no activator — each entry still passes its own gate.
-  const chatModeRules = {
-    [AttachmentsManifest.identifier]: attachmentsEnabled,
-    [ImageGenerationManifest.identifier]: imageGenerationEnabled,
-    [VideoGenerationManifest.identifier]: videoGenerationEnabled,
-    [KnowledgeBaseManifest.identifier]: kbEnabled,
-    [MemoryManifest.identifier]: memoryEnabled,
-    [WebBrowsingManifest.identifier]: isSearchEnabled,
-  };
   // Custom mode: the tool set is EXACTLY the agent's declared plugins, for
   // focused builtin sub-agents that configure themselves precisely.
   const customModeRules = enableAll(pinnedPluginIds);
-  const agentModeRules = {
+  const agentModeRules: Record<string, boolean> = {
     ...enableAll(request.runtimePluginIds ?? []),
     ...enableAll(pinnedPluginIds),
     ...enableAll(alwaysOnToolIds),
@@ -101,6 +94,12 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
     [AttachmentsManifest.identifier]: attachmentsEnabled,
     [CloudSandboxManifest.identifier]:
       runtimeMode === 'cloud' || executionTarget === 'auto' || !!request.pageScope,
+    ...(pinnedPluginIds.includes(ImageGenerationManifest.identifier) && {
+      [ImageGenerationManifest.identifier]: imageGenerationEnabled,
+    }),
+    ...(pinnedPluginIds.includes(VideoGenerationManifest.identifier) && {
+      [VideoGenerationManifest.identifier]: videoGenerationEnabled,
+    }),
     [KnowledgeBaseManifest.identifier]: kbEnabled,
     [LocalSystemManifest.identifier]: localToolsEnabled,
     // The in-app browser drives the same machine as local-system.
@@ -110,7 +109,7 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
     // The identity/inbox state is context, not a tool; this tool is the
     // on-demand action half and only costs a schema when the agent owns an
     // account. Replaces the always-on mailbox slot the channel design paid.
-    [AgentAccountManifest.identifier]: request.hasIdentityAccount ?? false,
+    [AgentEmailManifest.identifier]: request.hasMailAccount ?? false,
     [McpEventsManifest.identifier]: request.hasEventConnector ?? false,
     ...(request.isGroupSupervisor && enableAll(groupSupervisorToolIds)),
     // The device picker: only for device-capable targets behind a gateway,
@@ -128,6 +127,26 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
   if (!request.hasEventConnector) excludedIdentifiers.add(McpEventsManifest.identifier);
   if (device && !device.supportedTools?.includes(AuvManifest.identifier))
     excludedIdentifiers.add(AuvManifest.identifier);
+  if (toolMode === 'agent') {
+    // A runtime capability grants discovery. Its functions are loaded only after activation.
+    for (const id of runtimeManagedToolIds) {
+      // A device can be selected later in this operation. Keep its local executor
+      // available for the step that binds it.
+      if (
+        id === LocalSystemManifest.identifier &&
+        deviceCapable &&
+        device &&
+        !request.disableLocalSystem
+      )
+        continue;
+      // The knowledge-base tool also creates and manages libraries, so an agent
+      // with none bound must still be able to activate it to make the first one.
+      // It stays out of the default set; search with no bound library reports
+      // an empty scope instead of reaching unrelated content.
+      if (id === KnowledgeBaseManifest.identifier) continue;
+      if (!agentModeRules[id]) excludedIdentifiers.add(id);
+    }
+  }
   if (deviceAccess) {
     if (!deviceAccess.canUseDevice) {
       for (const identifier of DEVICE_TOOL_IDENTIFIERS) excludedIdentifiers.add(identifier);
@@ -135,29 +154,29 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
       for (const identifier of REMOTE_DEVICE_TOOL_IDENTIFIERS) excludedIdentifiers.add(identifier);
     }
   }
+  // Group orchestration can only dispatch members for the verified supervisor
+  // of a group run. When the host checked the roster and this run is not that
+  // supervisor, a pinned or runtime-supplied copy of the tools would still be
+  // advertised and then fail every call, so wall them off in every mode.
+  if (request.isGroupSupervisor === false) {
+    for (const identifier of groupSupervisorToolIds) excludedIdentifiers.add(identifier);
+  }
 
   return {
     allowExplicitActivation: toolMode === 'agent',
     defaultToolIds:
       toolMode === 'custom'
         ? [...pinnedPluginIds]
-        : toolMode === 'chat'
-          ? [...chatModeAllowedToolIds]
-          : [
-              ...defaultToolIds,
-              ...(request.hasIdentityAccount ? [AgentAccountManifest.identifier] : []),
-              ...(request.hasEventConnector ? [McpEventsManifest.identifier] : []),
-              ...(request.isGroupSupervisor ? groupSupervisorToolIds : []),
-            ],
+        : [
+            ...defaultToolIds,
+            ...(request.hasMailAccount ? [AgentEmailManifest.identifier] : []),
+            ...(request.hasEventConnector ? [McpEventsManifest.identifier] : []),
+            ...(request.isGroupSupervisor ? groupSupervisorToolIds : []),
+          ],
     deviceCapable,
     deviceLocked,
     excludedIdentifiers,
-    rules:
-      toolMode === 'custom'
-        ? customModeRules
-        : toolMode === 'chat'
-          ? chatModeRules
-          : agentModeRules,
+    rules: toolMode === 'custom' ? customModeRules : agentModeRules,
     runtimeMode,
     toolMode,
   };

@@ -38,7 +38,7 @@ Apply these before generating any migration — they change what the schema file
   id: uuid('id').defaultRandom().primaryKey().notNull(),
   ```
 
-- **Column order: identity → scope → the table's own columns → `visibility` → timestamps.** Put `id` and the parent FK first, then the ownership columns (`user_id`, `workspace_id`), then whatever this table is actually for, then `visibility`, then the `...timestamps` / `createdAt()` spread. A reader scanning an unfamiliar table then finds the same field in the same place. `visibility` sitting at the end is the deliberate slot, not an accident of history: of the 22 tables that carry the column today, 17 place it in the last three columns and **none** place it directly after `id`. A new table that hoists it to the front becomes the one outlier — if the placement is ever worth changing, change it repo-wide and update this rule, not one table at a time.
+- **Column order: identity → scope → the table's own columns → `visibility` → timestamps.** Put `id` and the parent FK first, then the ownership columns (`user_id`, `workspace_id`), then whatever this table is actually for, then `visibility`, then the `...timestamps` / `createdAt()` spread. A reader scanning an unfamiliar table then finds the same field in the same place. `visibility` sitting at the end is the deliberate slot, not an accident of history: of the 23 tables that carry the column today, 18 place it in the last three columns and **none** place it directly after `id`. A new table that hoists it to the front becomes the one outlier — if the placement is ever worth changing, change it repo-wide and update this rule, not one table at a time.
 
 ## Choose the rollout strategy
 

@@ -2,6 +2,7 @@ import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  getManagedDeviceWakeRefusal,
   MANAGED_DEVICE_WAKE_POLL,
   reconnectDevice,
   wakeManagedDeviceAndWait,
@@ -134,5 +135,19 @@ describe('wakeManagedDeviceAndWait', () => {
     await expect(wakeManagedDeviceAndWait(managed, { ...d, shouldStop })).resolves.toBe('starting');
     expect(d.wakeManagedDevice).toHaveBeenCalledTimes(1);
     expect(refreshDevices).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('getManagedDeviceWakeRefusal', () => {
+  it('reads the refusal codes the wake procedure answers with', () => {
+    expect(getManagedDeviceWakeRefusal({ message: 'MANAGED_DEVICE_FUNDS_EXHAUSTED' })).toBe(
+      'funds',
+    );
+    expect(getManagedDeviceWakeRefusal({ message: 'MANAGED_DEVICE_QUOTA_EXCEEDED' })).toBe('quota');
+  });
+
+  it('leaves any other failure unexplained', () => {
+    expect(getManagedDeviceWakeRefusal(new Error('Could not wake the device.'))).toBeUndefined();
+    expect(getManagedDeviceWakeRefusal(null)).toBeUndefined();
   });
 });

@@ -204,7 +204,7 @@ describe('BackendProxyProtocolManager', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('returns 502 when upstream fetch throws', async () => {
+  it('returns 500 when upstream fetch throws', async () => {
     const manager = new BackendProxyProtocolManager();
     const session = {} as any;
 
@@ -228,8 +228,8 @@ describe('BackendProxyProtocolManager', () => {
     );
 
     expect(response).not.toBeNull();
-    expect(response!.status).toBe(502);
-    expect(response!.statusText).toBe('Bad Gateway');
+    expect(response!.status).toBe(500);
+    expect(response!.statusText).toBe('Internal Server Error');
     expect(response!.headers.get('Access-Control-Allow-Origin')).toBe('app://renderer');
     expect(response!.headers.get('Access-Control-Allow-Credentials')).toBe('true');
     expect(response!.headers.get('X-Src-Url')).toBe('https://remote.example.com/trpc/hello');
@@ -237,7 +237,7 @@ describe('BackendProxyProtocolManager', () => {
     // body and a header, or a packaged build gives us nothing to go on.
     expect(response!.headers.get('X-Proxy-Error')).toBe('network down');
     // The body must be the JSON ErrorResponse envelope the renderer error chain
-    // parses — a plain-text 502 is indistinguishable from a real server 502.
+    // parses — a plain-text 500 is indistinguishable from a real server 500.
     expect(response!.headers.get('Content-Type')).toBe('application/json');
     expect(await response!.json()).toEqual({
       body: { detail: 'network down', url: 'https://remote.example.com/trpc/hello' },
@@ -283,7 +283,7 @@ describe('BackendProxyProtocolManager', () => {
       session,
     );
 
-    expect(failed!.status).toBe(502);
+    expect(failed!.status).toBe(500);
     // One other request really is still awaiting headers — the gauge shows 1, and
     // that 1 is the slow request, not the failure reporting itself.
     expect(failed!.headers.get('X-Proxy-Pending-Upstream')).toBe('1');
@@ -479,7 +479,7 @@ describe('BackendProxyProtocolManager', () => {
       expect(res).toBeNull();
     });
 
-    it('returns 502 for backend paths when default session has no context', async () => {
+    it('returns 500 for backend paths when default session has no context', async () => {
       // electronSession.defaultSession is the empty {} mock; no register() was called.
       void electronSession.defaultSession;
 
@@ -493,7 +493,7 @@ describe('BackendProxyProtocolManager', () => {
       } as any);
 
       expect(res).not.toBeNull();
-      expect(res!.status).toBe(502);
+      expect(res!.status).toBe(500);
     });
 
     it('proxies backend paths through the registered default-session context', async () => {
@@ -522,7 +522,7 @@ describe('BackendProxyProtocolManager', () => {
       );
     });
 
-    it('returns 502 for backend paths when the proxy path fails unexpectedly', async () => {
+    it('returns 500 for backend paths when the proxy path fails unexpectedly', async () => {
       const manager = new BackendProxyProtocolManager();
       manager.register(electronSession.defaultSession as any, {
         getAccessToken: async () => {
@@ -539,7 +539,7 @@ describe('BackendProxyProtocolManager', () => {
       } as any);
 
       expect(res).not.toBeNull();
-      expect(res!.status).toBe(502);
+      expect(res!.status).toBe(500);
       expect(await res!.json()).toEqual({
         body: { detail: 'token lookup failed' },
         errorType: 'RemoteServerUnreachable',
@@ -565,7 +565,7 @@ describe('BackendProxyProtocolManager', () => {
         session,
       );
 
-      expect(response!.status).toBe(502);
+      expect(response!.status).toBe(500);
       expect(await response!.json()).toEqual({
         body: { detail: 'net::ERR_TIMED_OUT', url: 'https://remote.example.com/trpc/hello' },
         errorType: 'RemoteServerTimeout',

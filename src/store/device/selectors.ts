@@ -2,9 +2,11 @@ import {
   DEVICE_TERMINAL_METADATA_KEY,
   type DeviceListItem,
   type DeviceMetricSeries,
+  isManagedCloudDevice,
 } from '@lobechat/types';
 
 import { getChannelKind } from '@/features/DeviceManager/channelKind';
+import { resolveSoleOwnDeviceId } from '@/helpers/executionTarget';
 
 import type { DeviceState } from './initialState';
 import {
@@ -29,6 +31,23 @@ const isDeviceListLoaded = (s: DeviceState): boolean =>
  */
 const isDeviceListConfirmed = (s: DeviceState): boolean =>
   s.deviceListReplica.entries[DEVICE_LIST_KEY]?.source === 'server';
+
+/**
+ * The user's only own online device, when exactly one is online — the web
+ * default for an agent with no stored target. Same rule as the server's run
+ * plan (`resolveSoleOwnDeviceId`): personal rows, without managed cloud
+ * devices. A row from the persisted copy has unknown presence (`online` is
+ * `false` until the server confirms it), so it never counts.
+ */
+const soleOwnDeviceId = (s: DeviceState): string | undefined =>
+  resolveSoleOwnDeviceId(
+    deviceList(s).map((device) => ({
+      deviceId: device.deviceId,
+      managed: isManagedCloudDevice(device),
+      online: device.online && !device.onlineUnknown,
+      scope: device.scope,
+    })),
+  );
 
 /**
  * Whether a shell opened from the browser can run on this device.
@@ -69,6 +88,19 @@ const getDeviceById =
   (s: DeviceState): DeviceListItem | undefined =>
     deviceId ? deviceList(s).find((d) => d.deviceId === deviceId) : undefined;
 
+/**
+ * Whether the server has confirmed this device is offline. Returns `false` when
+ * `deviceId` is omitted (local IPC), not yet in the store, or hydrated from
+ * persistence with unknown presence (`onlineUnknown: true`), so remote RPCs are
+ * only paused when we know for sure the device is unreachable.
+ */
+const isDeviceKnownOffline =
+  (deviceId: string | undefined) =>
+  (s: DeviceState): boolean => {
+    const device = getDeviceById(deviceId)(s);
+    return !!device && !device.online && !device.onlineUnknown;
+  };
+
 /** A device's user-configured default working directory (per-device fallback cwd). */
 const getDeviceDefaultCwd =
   (deviceId: string | undefined) =>
@@ -92,6 +124,8 @@ export const deviceSelectors = {
   getDeviceWorkingDirs,
   getMetricSeries,
   hasTerminalTarget,
+  isDeviceKnownOffline,
   isDeviceListConfirmed,
   isDeviceListLoaded,
+  soleOwnDeviceId,
 };

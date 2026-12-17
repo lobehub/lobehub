@@ -56,6 +56,10 @@ export class S3StaticFileImpl implements FileServiceImpl {
     return this.s3.listFileKeys(prefix, limit);
   }
 
+  async listFileObjects(prefix: string, limit?: number) {
+    return this.s3.listFileObjects(prefix, limit);
+  }
+
   async getFileContent(key: string, byteLength?: number): Promise<string> {
     return byteLength === undefined
       ? this.s3.getFileContent(key)
@@ -242,5 +246,15 @@ export class S3StaticFileImpl implements FileServiceImpl {
   ): Promise<{ key: string }> {
     await this.s3.uploadBuffer(key, buffer, contentType, undefined, options);
     return { key };
+  }
+
+  async uploadStream(
+    key: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ): Promise<{ key: string; size: number }> {
+    const { size } = await this.s3.uploadStream(key, chunks, contentType, options);
+    return { key, size };
   }
 }

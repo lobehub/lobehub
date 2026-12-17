@@ -17,6 +17,7 @@ import { taskExecutor } from '@lobechat/builtin-tool-task/client/executor';
 import { videoGenerationExecutor } from '@lobechat/builtin-tool-video-generation/executor';
 
 import type { IBuiltinToolExecutor } from '../types';
+import { artboardHookExecutor } from './artboard';
 import {
   ampExecutor,
   antigravityExecutor,
@@ -34,6 +35,7 @@ import {
   qoderExecutor,
   traeExecutor,
 } from './heteroCli';
+import { a2uiExecutor } from './lobe-a2ui';
 import { activatorExecutor } from './lobe-activator';
 import { agentDocumentsExecutor } from './lobe-agent-documents';
 import { attachmentsExecutor } from './lobe-attachments';
@@ -44,7 +46,6 @@ import { skillStoreExecutor } from './lobe-skill-store';
 import { skillsExecutor } from './lobe-skills';
 import { userInteractionExecutor } from './lobe-user-interaction';
 import { webBrowsing } from './lobe-web-browsing';
-import { webOnboardingExecutor } from './lobe-web-onboarding';
 import { localSystemExecutorWithGitEffects } from './localSystem';
 import { pageAgentHookExecutor, withPageEditHooks } from './pageEdits';
 
@@ -67,10 +68,12 @@ export const builtinToolExecutors = [
   qoderExecutor,
   traeExecutor,
   agentBuilderExecutor,
+  artboardHookExecutor,
   agentDocumentsExecutor,
   agentManagementExecutor,
   attachmentsExecutor,
   auvExecutor,
+  a2uiExecutor,
   calculatorExecutor,
   canvasExecutor,
   withPageEditHooks(cloudSandboxExecutor),
@@ -94,6 +97,5 @@ export const builtinToolExecutors = [
   activatorExecutor,
   userInteractionExecutor,
   lobeAgentExecutor,
-  webOnboardingExecutor,
   webBrowsing,
 ] satisfies IBuiltinToolExecutor[];

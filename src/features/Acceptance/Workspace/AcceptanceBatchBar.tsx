@@ -7,13 +7,15 @@ import { CircleCheck, FolderInput, Trash2, X } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { densityTokens } from '@/styles/density.stylex';
+
 import { useAcceptanceProjectMenu } from './useAcceptanceProjectMenuItem';
 
 const styles = stylex.create({
   bar: {
     flex: 'none',
     paddingBlock: '8px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
@@ -71,7 +73,7 @@ const AcceptanceBatchBar = memo<AcceptanceBatchBarProps>(
           disabled={pending || acceptCount === 0}
           icon={CircleCheck}
           size={'small'}
-          type={'fill'}
+          variant={'secondary'}
           onClick={onAccept}
         >
           {t('acceptance.workspace.batch.accept')}
@@ -80,7 +82,7 @@ const AcceptanceBatchBar = memo<AcceptanceBatchBarProps>(
           disabled={pending || closeCount === 0}
           icon={X}
           size={'small'}
-          type={'fill'}
+          variant={'secondary'}
           onClick={onClose}
         >
           {t('acceptance.workspace.batch.close')}

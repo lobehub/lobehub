@@ -9,14 +9,15 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useChatStore } from '@/store/chat';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { dataSelectors, useConversationStore } from '../../store';
 
 const styles = stylex.create({
   card: {
     overflow: 'hidden',
-    paddingBlock: '12px',
-    paddingInline: '16px',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
@@ -70,7 +71,7 @@ const TaskCallbackMessage = memo<TaskCallbackMessageProps>(({ id }) => {
   const openTask = () => openTaskDetail(callback.taskId ?? callback.identifier);
 
   const viewTaskButton = (
-    <Button icon={SquareArrowOutUpRight} size={'small'} type={'text'} onClick={openTask}>
+    <Button icon={SquareArrowOutUpRight} size={'small'} variant={'ghost'} onClick={openTask}>
       {t('taskCallback.viewTask')}
     </Button>
   );
@@ -80,7 +81,7 @@ const TaskCallbackMessage = memo<TaskCallbackMessageProps>(({ id }) => {
       <Flexbox className={stylex.props(styles.card).className} gap={8}>
         <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
           <Flexbox horizontal align={'center'} gap={8}>
-            <Icon color={cssVar[color]} icon={icon} size={18} />
+            <Icon color={cssVar[color]} icon={icon} />
             <Text strong>{t(i18nKey)}</Text>
             <span {...stylex.props(styles.identifier)}>{callback.identifier}</span>
           </Flexbox>

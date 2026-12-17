@@ -29,7 +29,7 @@ const FoldedText = memo<FoldedTextProps>(({ label, secondary, text }) => {
       aria-expanded={open}
       gap={4}
       role={'button'}
-      style={{ cursor: 'pointer', minWidth: 0, width: '100%' }}
+      style={{ cursor: 'pointer', fontSize: 12, minWidth: 0, width: '100%' }}
       tabIndex={0}
       onClick={(event) => {
         event.stopPropagation();
@@ -45,7 +45,6 @@ const FoldedText = memo<FoldedTextProps>(({ label, secondary, text }) => {
       <Icon
         color={cssVar.colorTextQuaternary}
         icon={ChevronRight}
-        size={12}
         style={{
           flex: 'none',
           marginBlockStart: 4,

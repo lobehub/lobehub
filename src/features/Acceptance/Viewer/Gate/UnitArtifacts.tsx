@@ -104,7 +104,7 @@ const ArtifactRow = memo<{ artifact: Artifact }>(({ artifact }) => {
           </Text>
         )}
       </Flexbox>
-      {url && <Icon color={cssVar.colorTextQuaternary} icon={ArrowUpRight} size={14} />}
+      {url && <Icon color={cssVar.colorTextQuaternary} icon={ArrowUpRight} />}
     </Block>
   );
 });

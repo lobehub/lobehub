@@ -6,24 +6,45 @@ import { deviceGateway } from '@/server/services/deviceGateway';
 
 import { ToolExecutionService } from './index';
 
-const mocks = vi.hoisted(() => ({ find: vi.fn(), links: vi.fn(), call: vi.fn(), tools: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  call: vi.fn(),
+  find: vi.fn(),
+  links: vi.fn(),
+  resolveTarget: vi.fn(),
+  toolModelOptions: vi.fn(),
+  tools: vi.fn(),
+}));
+vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
+  assertCurrentToolDispatch: vi.fn(async () => undefined),
+}));
+
 vi.mock('@/database/models/connector', () => ({
-  ConnectorModel: vi.fn(function () {
+  ConnectorModel: vi.fn(function (_db, _userId, workspaceId?: string) {
     return {
       context: { db: {}, userId: 'me' },
       // Any row by id: the marker alone must never pick the connector
       findById: mocks.find,
+      forRow() {
+        return this;
+      },
       // The connector the call's identifier resolves to for the run
-      resolveByIdentifiers: async () => {
+      resolveByIdentifiers: async (_identifiers: string[], target: unknown) => {
+        mocks.resolveTarget(target);
         const row = await mocks.find();
         return row ? [row] : [];
+      },
+      resolveToolSets: async (target: unknown) => {
+        mocks.resolveTarget(target);
+        const row = await mocks.find(workspaceId);
+        return row ? [{ ...row, toolIdentifier: row.toolIdentifier ?? row.identifier }] : [];
       },
       getLinkModel: () => ({ listByConnectorIds: mocks.links }),
     };
   }),
 }));
 vi.mock('@/database/models/connectorTool', () => ({
-  ConnectorToolModel: vi.fn(function () {
+  ConnectorToolModel: vi.fn(function (_db, _userId, _workspaceId, options) {
+    mocks.toolModelOptions(options);
     return { queryByConnector: mocks.tools };
   }),
 }));
@@ -40,9 +61,6 @@ vi.mock('@/server/services/deviceGateway/deviceChannels', () => ({
 }));
 vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
   resolveDeviceDispatchAuthorizationFailure: async () => undefined,
-}));
-vi.mock('./serverRuntimes/resolveWorkspaceScope', () => ({
-  resolveRunWorkspaceId: async () => undefined,
 }));
 const service = new ToolExecutionService({
   builtinToolsExecutor: {} as never,
@@ -96,6 +114,26 @@ beforeEach(() => {
   });
 });
 describe('live connector account resolution at dispatch', () => {
+  it("resolves the connector in the run's conversation, reading a personal row's tools", async () => {
+    // Regression: discovery advertised a private agent's own private connector
+    // (resolved with the topic), but dispatch re-resolved without it, found no
+    // row or a shared sibling, and failed every call with a connector mismatch.
+    const result = await service.executeTool(
+      payload,
+      context('https://mcp.example', {
+        agentId: 'agt-private',
+        topicId: 'tpc-own',
+        workspaceId: 'ws',
+      }),
+    );
+
+    expect(result.success).toBe(true);
+    // Every resolution (the permission gate's and the dispatch's) names the topic
+    expect(mocks.resolveTarget.mock.calls.length).toBeGreaterThan(0);
+    for (const [target] of mocks.resolveTarget.mock.calls)
+      expect(target).toEqual({ agentId: 'agt-private', topicId: 'tpc-own' });
+    expect(mocks.toolModelOptions).toHaveBeenCalledWith({ agentRun: true });
+  });
   it('resolves the selected token and strips the selector before HTTP execution', async () => {
     const result = await service.executeTool(payload, context('https://mcp.example'));
     expect(result.success).toBe(true);
@@ -103,6 +141,45 @@ describe('live connector account resolution at dispatch', () => {
       argsStr: '{"x":1}',
       clientParams: { auth: { accessToken: 'token-b' } },
     });
+  });
+  it('uses the selected workspace connector account when the chat uses a personal device', async () => {
+    mocks.find.mockImplementation(async (workspaceId: string | undefined) =>
+      workspaceId === 'ws'
+        ? {
+            credentials: null,
+            id: 'c',
+            identifier: 'multi',
+            isEnabled: true,
+            mcpConnectionType: 'http',
+            mcpServerUrl: 'https://mcp.example',
+            oidcConfig: { clientId: 'client', scheme: 'dcr' },
+            status: 'connected',
+            userId: 'teammate',
+            visibility: 'public',
+            workspaceId,
+          }
+        : { id: 'personal', identifier: 'multi', status: 'disconnected', workspaceId: null },
+    );
+
+    const result = await service.executeTool(
+      payload,
+      context('https://mcp.example', {
+        activeDeviceId: 'desktop',
+        activeDeviceScope: 'personal',
+        agentId: 'agt-workspace',
+        topicId: 'tpc-workspace',
+        workspaceId: 'ws',
+      }),
+    );
+
+    expect(result.success, result.content).toBe(true);
+    expect(mocks.links).toHaveBeenCalledExactlyOnceWith(['c']);
+    expect(mocks.call).toHaveBeenCalledTimes(1);
+    expect(mocks.call.mock.calls[0][0]).toMatchObject({
+      argsStr: '{"x":1}',
+      clientParams: { auth: { accessToken: 'token-b' } },
+    });
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
   });
   it('resolves the selected token and strips the selector before device execution', async () => {
     mocks.find.mockResolvedValue({
@@ -125,6 +202,33 @@ describe('live connector account resolution at dispatch', () => {
       arguments: '{"x":1}',
       params: { auth: { accessToken: 'token-b' } },
     });
+  });
+  it('refuses a personal device-only HTTP connector with a linked account in workspace device mode', async () => {
+    const url = 'http://localhost:1234/mcp';
+    mocks.find.mockResolvedValue({
+      credentials: null,
+      id: 'c',
+      identifier: 'multi',
+      isEnabled: true,
+      mcpConnectionType: 'http',
+      mcpServerUrl: url,
+      oidcConfig: { clientId: 'client', scheme: 'dcr' },
+      userId: 'me',
+      workspaceId: null,
+    });
+
+    const result = await service.executeTool(
+      payload,
+      context(url, { activeDeviceId: 'workspace-device', workspaceId: 'ws' }),
+    );
+
+    expect(result).toMatchObject({
+      content: expect.stringContaining('Switch to a personal device'),
+      error: { code: 'MCP_DEVICE_UNAVAILABLE' },
+      success: false,
+    });
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
+    expect(mocks.call).not.toHaveBeenCalled();
   });
   it('does not silently pick another account and uses neutral names for visitor errors', async () => {
     const result = await service.executeTool(
@@ -245,5 +349,78 @@ describe('live connector account resolution at dispatch', () => {
       expect(mocks.links).not.toHaveBeenCalled();
       expect(mocks.call).not.toHaveBeenCalled();
     });
+  });
+});
+
+// A single-account connector's manifest carries its endpoint and credentials
+// from discovery: a row that has left the conversation's scope since must not
+// keep running from that copy.
+describe('connector row revalidation at dispatch', () => {
+  const single = (url: string) =>
+    ({
+      userId: 'me',
+      serverDB: {},
+      toolManifestMap: {
+        multi: {
+          connector: { id: 'c', identifier: 'multi' },
+          mcpParams: { auth: { accessToken: 'discovery-token' }, type: 'http', url },
+        },
+      },
+    }) as any;
+
+  it('refuses a call whose row the run no longer resolves', async () => {
+    // Regression: made private mid-conversation, the shared row stopped
+    // resolving, yet the discovery-time params kept running its account.
+    mocks.find.mockResolvedValue(undefined);
+
+    const result = await service.executeTool(
+      { ...payload, arguments: '{"x":1}' },
+      single('https://mcp.example'),
+    );
+
+    expect(result.success).toBe(false);
+    expect(mocks.call).not.toHaveBeenCalled();
+  });
+
+  it('refuses a call whose prefix now names another row', async () => {
+    mocks.find.mockResolvedValue({ id: 'other', identifier: 'multi', isEnabled: true });
+
+    const result = await service.executeTool(
+      { ...payload, arguments: '{"x":1}' },
+      single('https://mcp.example'),
+    );
+
+    expect(result.success).toBe(false);
+    expect(mocks.call).not.toHaveBeenCalled();
+  });
+
+  it('runs a personal HTTP connector in a personal chat', async () => {
+    const result = await service.executeTool(
+      { ...payload, arguments: '{"x":1}' },
+      single('https://mcp.example'),
+    );
+
+    expect(result.success).toBe(true);
+    expect(mocks.call).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a workspace HTTP connector when the chat uses a personal device', async () => {
+    mocks.find.mockImplementation(async (workspaceId) =>
+      workspaceId === 'ws'
+        ? { id: 'c', identifier: 'multi', isEnabled: true, workspaceId }
+        : undefined,
+    );
+    const result = await service.executeTool(
+      { ...payload, arguments: '{"x":1}' },
+      {
+        ...single('https://mcp.example'),
+        activeDeviceId: 'desktop',
+        activeDeviceScope: 'personal',
+        workspaceId: 'ws',
+      },
+    );
+
+    expect(result.success).toBe(true);
+    expect(mocks.call).toHaveBeenCalledTimes(1);
   });
 });

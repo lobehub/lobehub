@@ -23,6 +23,7 @@ import { buildHostContext } from './bridge';
 import { availableDisplayModes, requestedDisplayMode, resolveDisplayMode } from './displayMode';
 import { buildAppFrameDocument, VIEW_FRAME_SANDBOX } from './frameDocument';
 import { retireAppFrame } from './frameRetire';
+import { useMcpAppInvocationSource } from './useMcpAppIdentity';
 import { APP_IFRAME_ALLOW, buildAppCsp, pickAppResource } from './utils';
 
 const DEFAULT_HEIGHT = 320;
@@ -52,9 +53,15 @@ export interface McpAppViewProps {
   apiName: string;
   /** Raw JSON arguments of the tool call. */
   arguments?: string;
+  conversationScope?: string;
   /** Rendered instead when the view can't be loaded. */
   fallback: ReactNode;
-  host: Pick<AppViewContext, 'agentId' | 'sendMessage' | 'canSendMessage'>;
+  /**
+   * `topicId`: the conversation the result belongs to. The view is read, and
+   * calls, with the same run scope the producing tool call had (a private
+   * agent's own topic can reach its owner's private connectors).
+   */
+  host: Pick<AppViewContext, 'agentId' | 'sendMessage' | 'canSendMessage' | 'topicId'>;
   identifier: string;
   /**
    * The connector account the view acts as, when its arguments cannot name
@@ -77,6 +84,12 @@ export interface McpAppViewProps {
     preferred?: 'inline' | 'fullscreen';
     retireOnRemove: () => boolean;
   };
+  /**
+   * The device the server relayed the result from (`mcpApp.relayDeviceId`):
+   * the view is read, and calls, through the server, on that device.
+   */
+  relayDeviceId?: string;
+  relayWorkspaceId?: string;
   resourceUri: string;
   /** Tool call result envelope (`{ content, state, success }`). */
   result: { content: string; state?: any };
@@ -93,12 +106,16 @@ const McpAppView = memo<McpAppViewProps>(
   ({
     apiName,
     arguments: args,
+    conversationScope,
     fallback,
     identifier,
     host,
     linkId,
+    messageId,
     presentation,
     onThisDevice = false,
+    relayDeviceId,
+    relayWorkspaceId,
     resourceUri,
     result,
     server,
@@ -109,19 +126,23 @@ const McpAppView = memo<McpAppViewProps>(
     // This view's requests still waiting for the user's answer
     const [waitingApprovals, setWaitingApprovals] = useState(0);
     const isDark = useIsDark();
-    const { agentId, sendMessage, canSendMessage } = host;
+    const { agentId, sendMessage, canSendMessage, topicId } = host;
     const containerRef = useRef<HTMLDivElement>(null);
     const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
     const [appModes, setAppModes] = useState<McpAppDisplayMode[]>();
     const { t } = useTranslation('plugin');
+    const sourceInvocation = useMcpAppInvocationSource(messageId, toolCallId);
 
     const useFetchMcpAppResource = useToolStore((s) => s.useFetchMcpAppResource);
     const { data, error, isLoading } = useFetchMcpAppResource(identifier, resourceUri, {
       agentId,
       linkId,
       onThisDevice,
+      relayDeviceId,
+      relayWorkspaceId,
       server,
       toolArguments: args,
+      topicId,
     });
 
     const resource = pickAppResource(data, resourceUri);
@@ -172,6 +193,7 @@ const McpAppView = memo<McpAppViewProps>(
     const latest = useLatest({
       agentId,
       args,
+      conversationScope,
       display,
       lifecycle,
       presentation,
@@ -180,10 +202,14 @@ const McpAppView = memo<McpAppViewProps>(
       isDark,
       linkId,
       onThisDevice,
+      relayDeviceId,
+      relayWorkspaceId,
       result,
       sendMessage,
       server,
+      sourceInvocation,
       t,
+      topicId,
     });
     const bridgeRef = useRef<AppBridge>(undefined);
     // The session of the view now in the frame

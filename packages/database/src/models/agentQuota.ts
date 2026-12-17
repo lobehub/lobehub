@@ -1,4 +1,5 @@
-import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
+import { and, desc, eq, gte, inArray, lte, notInArray, or, sql } from 'drizzle-orm';
 
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
@@ -21,6 +22,8 @@ import {
   agentQuotaUsageLedger,
   agentQuotaWindows,
   agents,
+  devices,
+  messages,
   topics,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
@@ -344,6 +347,20 @@ export class AgentAccountBindingModel {
 // Logins — which devices an account is signed in on
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * How long a login counts after the device last reported it. Devices report on
+ * connect and every 15 minutes while online, so this is four missed reports: a
+ * device that went away for good, or signed out without a final sync, drops out
+ * of the pool instead of lingering as "offline" forever. The row stays until
+ * the device reports again, which revives it. A managed cloud device is exempt:
+ * its token only opens the gateway, so the platform that provisioned it records
+ * its logins and nothing refreshes them.
+ */
+export const AGENT_LOGIN_STALE_MS = 60 * 60_000;
+
+/** Providers whose devices re-report their logins periodically, so a silent one has gone. */
+const PERIODIC_LOGIN_PROVIDERS = ['claude-code', 'codex'];
+
 export class AgentProviderAccountLoginModel {
   private userId: string;
   private db: LobeChatDatabase;
@@ -386,11 +403,56 @@ export class AgentProviderAccountLoginModel {
       .from(agentProviderAccountLogins)
       .where(and(this.mine(), eq(agentProviderAccountLogins.deviceId, deviceId)));
 
-  listByAccount = async (accountId: string) =>
+  /** Logins still being reported (see `AGENT_LOGIN_STALE_MS`). */
+  private fresh = (now: number) =>
+    or(
+      gte(agentProviderAccountLogins.lastSeenAt, new Date(now - AGENT_LOGIN_STALE_MS)),
+      // Other providers record a login only when someone samples it, so silence proves nothing.
+      notInArray(
+        agentProviderAccountLogins.accountId,
+        this.db
+          .select({ id: agentProviderAccounts.id })
+          .from(agentProviderAccounts)
+          .where(inArray(agentProviderAccounts.provider, PERIODIC_LOGIN_PROVIDERS)),
+      ),
+      inArray(
+        agentProviderAccountLogins.deviceId,
+        this.db
+          .select({ id: devices.id })
+          .from(devices)
+          .where(eq(devices.identitySource, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE)),
+      ),
+    );
+
+  /** Every login recorded for the account, reporting or not (to hand over state, not to route). */
+  listAllByAccount = async (accountId: string) =>
     this.db
       .select()
       .from(agentProviderAccountLogins)
       .where(and(this.mine(), eq(agentProviderAccountLogins.accountId, accountId)));
+
+  listByAccount = async (accountId: string, now = Date.now()) =>
+    this.db
+      .select()
+      .from(agentProviderAccountLogins)
+      .where(
+        and(this.mine(), eq(agentProviderAccountLogins.accountId, accountId), this.fresh(now)),
+      );
+
+  /** Logins of several accounts in one read (the account pool's device lookup). */
+  listByAccounts = async (accountIds: string[], now = Date.now()) => {
+    if (accountIds.length === 0) return [];
+    return this.db
+      .select()
+      .from(agentProviderAccountLogins)
+      .where(
+        and(
+          this.mine(),
+          inArray(agentProviderAccountLogins.accountId, accountIds),
+          this.fresh(now),
+        ),
+      );
+  };
 
   /** Forget logins on a device; device account bindings on them go with them (FK cascade). */
   removeOnDevice = async (deviceId: string, accountIds: string[]) => {
@@ -577,11 +639,46 @@ export class AgentQuotaUsageLedgerModel {
       agentQuotaUsageLedger,
     );
 
-  /** Insert one turn; a duplicate externalEventId is silently ignored. */
+  /**
+   * `id` when the caller can see that row of `table`, else NULL — a nullable FK
+   * value that cannot violate its constraint, and cannot link another user's
+   * row. Evaluated inside the insert itself.
+   */
+  private linkIfVisible = (
+    table: typeof agentOperations | typeof agents | typeof messages | typeof topics,
+    id: string | null | undefined,
+  ) =>
+    id
+      ? sql<string | null>`(select ${table.id} from ${table} where ${and(
+          eq(table.id, id),
+          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, table),
+        )})`
+      : null;
+
+  /**
+   * Insert one turn; a duplicate externalEventId is silently ignored.
+   *
+   * The provenance links are kept only when their target row exists in the
+   * caller's scope, and stored NULL otherwise, in the same statement: the client reports usage for
+   * messages and operations that may not have landed yet or were deleted since,
+   * and an FK violation would fail the whole insert. Compare the returned row
+   * with the input to see which links were dropped.
+   */
   append = async (row: Omit<NewAgentQuotaUsageLedger, 'userId'>) =>
     this.db
       .insert(agentQuotaUsageLedger)
-      .values(buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, row))
+      .values(
+        buildWorkspacePayload(
+          { userId: this.userId, workspaceId: this.workspaceId },
+          {
+            ...row,
+            agentId: this.linkIfVisible(agents, row.agentId),
+            messageId: this.linkIfVisible(messages, row.messageId),
+            operationId: this.linkIfVisible(agentOperations, row.operationId),
+            topicId: this.linkIfVisible(topics, row.topicId),
+          },
+        ),
+      )
       .onConflictDoNothing({
         // partial unique index → the predicate must be restated for arbiter match
         target: agentQuotaUsageLedger.externalEventId,

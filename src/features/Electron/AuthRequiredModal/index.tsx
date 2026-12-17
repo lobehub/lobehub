@@ -63,7 +63,12 @@ const AuthRequiredFooter = memo<FooterProps>(({ isSigningIn, onSignIn }) => {
   const { t } = useTranslation('auth');
   return (
     <ModalFooter>
-      <Button icon={<Icon icon={LogIn} />} loading={isSigningIn} type="primary" onClick={onSignIn}>
+      <Button
+        icon={<Icon icon={LogIn} />}
+        loading={isSigningIn}
+        variant="primary"
+        onClick={onSignIn}
+      >
         {isSigningIn ? t('authModal.signingIn') : t('authModal.signIn')}
       </Button>
     </ModalFooter>

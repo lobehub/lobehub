@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as RefreshModule from '../auth/refresh';
 import { getValidToken } from '../auth/refresh';
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { getOpenApi } from './openapi';
 
 vi.mock('../auth/refresh', async (importOriginal) => ({
@@ -53,17 +54,28 @@ describe('getOpenApi', () => {
 
     expect(fetchMock.mock.calls[0][0]).toBe('https://app.lobehub.com/api/v1/usage');
     expect(sentHeaders()).toEqual({
+      ...cliClientHeaders,
       'Authorization': `Bearer ${storedToken}`,
       'X-Workspace-Id': 'ws-1',
     });
   });
 
-  it("replaces a run's operation token with the same account's stored login", async () => {
+  /**
+   * Regression: a run's operation token was swapped for this machine's stored login, which on a
+   * shared device belongs to someone other than the run's user.
+   */
+  it("refuses a run's operation token instead of using the stored login", async () => {
     process.env.LOBEHUB_JWT = jwt({ purpose: 'hetero-operation', sub: 'user-1' });
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('exit');
+    }) as never);
 
-    await getOpenApi('/usage');
+    await expect(getOpenApi('/usage')).rejects.toThrow('exit');
 
-    expect(sentHeaders().Authorization).toBe(`Bearer ${storedToken}`);
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(getValidToken).not.toHaveBeenCalled();
+    exit.mockRestore();
   });
 
   it('keeps a regular JWT from the environment', async () => {

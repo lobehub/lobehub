@@ -81,6 +81,7 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
       tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
@@ -253,6 +254,7 @@ describe('AiAgentService.execAgent - share-visitor historical activations', () =
       prompt: 'Calculate again',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: { toolGrants: [{ identifier: 'lobe-calculator' }] },
         shareId: 'share-1',
         visitorUserId: 'visitor-1',

@@ -1,8 +1,10 @@
 import type { BriefArtifacts } from '../brief';
 import type { ChatFileItem } from '../message/ui/chat';
+import type { TaskChannelDelivery, TaskDeliveryContext } from './delivery';
 import type { TaskLabelRef } from './label';
 
 export * from './archive';
+export * from './delivery';
 export * from './execution';
 export * from './label';
 export * from './listFilter';
@@ -252,12 +254,38 @@ export interface TaskTopicHandoff {
 
 // ── Task context (runtime state pockets stored in tasks.context JSONB) ──
 
+/**
+ * Consecutive automation-tick failures after which a recurring task stops: a
+ * schedule is paused, a heartbeat is no longer re-armed. One transient upstream
+ * hiccup (429 / network / upstream 500) must not stop a recurring task for
+ * good; only this many in a row do. Shared so the scheduled tasks table reads
+ * "stopped" off the same number the lifecycle acts on.
+ */
+export const TASK_AUTOMATION_FAILURE_FUSE = 3;
+
+/**
+ * Why the failure fuse stopped a scheduled task, when the failure that blew it
+ * is one only the account owner can clear:
+ * - `insufficientBudget`: the account has no usage left to pay for the run.
+ * - `paidModelRequired`: the task's model is limited to paid plans.
+ *
+ * Any other failure leaves the cause unset, and the pause reads as plain
+ * consecutive failures.
+ */
+export type TaskAutomationPauseCause = 'insufficientBudget' | 'paidModelRequired';
+
 export interface TaskSchedulerContext {
   // Count of consecutive automation-tick 'error' reasons since the last 'done'.
-  // When it hits the fuse threshold (currently 3) we pause the task / stop
+  // When it hits `TASK_AUTOMATION_FAILURE_FUSE` we pause the task / stop
   // re-arming until the user resolves the urgent brief. Manual "run now"
-  // failures do NOT touch this counter.
+  // failures do NOT touch this counter. A user restart resets it.
   consecutiveFailures?: number;
+  /**
+   * Cause of the failure that blew the schedule fuse, set when the fuse pauses
+   * the task and cleared when the counter resets (a clean run or a user
+   * restart). `null` once cleared.
+   */
+  pauseCause?: TaskAutomationPauseCause | null;
   // ISO timestamp when the latest tick was scheduled. Informational only.
   scheduledAt?: string;
   // ISO timestamp opening the current schedule window: `maxExecutions` counts
@@ -318,15 +346,43 @@ export interface TaskOriginContext {
 }
 
 export interface TaskContext {
+  cancellation?: {
+    /** The running operation that asked to cancel its own task. The lifecycle
+     * cancels the task only after that operation has finished, so the request
+     * never interrupts the run that made it. */
+    requestedByOperationId?: string;
+  };
   completion?: {
     /** The running operation that asked to complete its own task. The lifecycle
      * finalizes the task only after that operation has finished cleanly. */
     requestedByOperationId?: string;
   };
+  /** How the task's Channel delivery last went (`TaskDeliveryContext`). */
+  delivery?: TaskDeliveryContext;
   lifecycle?: TaskLifecycleAudit;
   origin?: TaskOriginContext;
   scheduler?: TaskSchedulerContext;
+  skip?: {
+    /** The running operation of an automation task that judged its tick had
+     * nothing to do. When that operation finishes cleanly the lifecycle settles
+     * its run as `skipped` instead of `completed`: no success notification, no
+     * brief, no Channel post, and it does not count against `maxExecutions`. */
+    requestedByOperationId?: string;
+  };
 }
+
+/** Run (`task_topics.status`) a clean automation tick lands as when its agent
+ *  reported there was nothing to do this time. */
+export const TASK_RUN_SKIPPED_STATUS = 'skipped';
+
+/**
+ * Whether a successful scheduled run notifies the owner, from
+ * `config.schedule.notifyOnSuccess`. Missing = on; failure notifications are
+ * not affected by this switch.
+ */
+export const readScheduleNotifyOnSuccess = (config: unknown): boolean =>
+  (config as { schedule?: { notifyOnSuccess?: unknown } } | null | undefined)?.schedule
+    ?.notifyOnSuccess !== false;
 
 // ── Task list item (shared between router response and client) ──
 
@@ -392,8 +448,62 @@ export interface TaskItem {
   workspaceId: string | null;
 }
 
+/**
+ * One run of a task as a list row shows it: enough to draw the outcome strip
+ * of a recurring task and to open the run, nothing more.
+ */
+export interface TaskRecentRun {
+  /** When the run's topic finished; null while it is still going. */
+  completedAt: Date | null;
+  createdAt: Date;
+  seq: number;
+  /** `task_topics.status`: 'running', 'completed', 'skipped', 'failed', 'timeout', 'canceled', … */
+  status: string;
+  topicId: string | null;
+  /** Null for runs recorded before the trigger was tracked. */
+  trigger: TaskRunTrigger | null;
+}
+
+/**
+ * One run of a task as the Tasks calendar places it: the run plus the short
+ * note its handoff left (its title, else the first sentence of its summary).
+ */
+export interface TaskCalendarRun extends TaskRecentRun {
+  /**
+   * The agent whose topic the run wrote to. A task can be reassigned after it
+   * ran, so links to the run use this, not the task's current assignee.
+   */
+  agentId: string | null;
+  note: string | null;
+}
+
+/** Most runs a single `runsBetween` list request returns across its page. */
+export const TASK_CALENDAR_MAX_RUNS = 2000;
+
+/** Longest `runsBetween` window a list request accepts: a six-week month grid. */
+export const TASK_CALENDAR_MAX_RANGE_DAYS = 42;
+
 export type TaskListItem = TaskItem & {
+  /**
+   * The task has an unresolved urgent brief, so its schedule and heartbeat
+   * ticks are skipped until the user answers. Only set when the list was asked
+   * for `recentRuns`.
+   */
+  awaitingHuman?: boolean;
   participants: TaskParticipant[];
+  /**
+   * Runs started within the requested window, oldest first. Only set when the
+   * list was asked for `runsBetween`.
+   */
+  rangeRuns?: TaskCalendarRun[];
+  /**
+   * Scheduled runs a schedule's `maxExecutions` quota still allows, counted
+   * like the dispatcher counts them. Only set with `runsBetween`, and only on
+   * schedules that carry a quota.
+   */
+  remainingScheduledRuns?: number;
+  /** Latest runs, newest first. Only set when the list was asked for `recentRuns`. */
+  recentRuns?: TaskRecentRun[];
 };
 
 export interface NewTask {
@@ -549,7 +659,7 @@ export interface TaskDetailActivity {
   briefType?: string;
   /**
    * Topic-only: ISO timestamp when the topic run terminated (any of
-   * completed / failed / canceled / timeout). Pair with `time` (start) to
+   * completed / skipped / failed / canceled / timeout). Pair with `time` (start) to
    * compute elapsed duration.
    */
   completedAt?: string;
@@ -644,6 +754,11 @@ export interface TaskDetailData {
   archivedAt?: string | null;
   // null/undefined = no automation configured
   automationMode?: TaskAutomationMode | null;
+  /**
+   * Where each run's answer is posted (`config.delivery`), with the refusal of the latest post
+   * when the Channel stopped taking them.
+   */
+  channelDelivery?: TaskChannelDelivery & { lastError?: TaskDeliveryContext['lastError'] };
   checkpoint?: CheckpointConfig;
   config?: Record<string, unknown>;
   createdAt?: string;
@@ -656,6 +771,11 @@ export interface TaskDetailData {
   error?: string | null;
   /** Files attached to the task instruction (persistent context for every run). */
   files?: ChatFileItem[];
+  /**
+   * Set while the failure fuse holds a scheduled task paused: how many runs failed in a row and,
+   * when the account owner has to act, why. Absent for any other pause.
+   */
+  fusePause?: { cause: TaskAutomationPauseCause | null; consecutiveFailures: number } | null;
   /** The goal this task (or its nearest goal-bound ancestor) belongs to; null when none. */
   goal?: { id: string; title: string } | null;
   // heartbeat.interval: periodic execution interval | heartbeat.timeout+lastAt: watchdog monitoring (detects stuck tasks)
@@ -678,6 +798,11 @@ export interface TaskDetailData {
   projectId?: string | null;
   schedule?: {
     maxExecutions?: number | null;
+    /**
+     * `config.schedule.notifyOnSuccess`: whether a successful scheduled run notifies the
+     * owner. Failures always notify. Missing in config = on.
+     */
+    notifyOnSuccess?: boolean;
     pattern?: string | null;
     timezone?: string | null;
   };

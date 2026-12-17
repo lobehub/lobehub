@@ -3,9 +3,12 @@ import debug from 'debug';
 import { type NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
+import { withNoStore } from '@/app/(backend)/middleware/cacheControl';
+import { getOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { authEnv } from '@/envs/auth';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
+import { canRestartAuthorization } from '@/libs/oidc-provider/restartAuthorization';
 import { describeReviewTarget } from '@/server/services/acceptanceReview/reviewTarget';
 import { OIDCService } from '@/server/services/oidc';
 import type { OidcInteractionDetailsResponse, OidcInteractionErrorResponse } from '@/types/oidc';
@@ -20,7 +23,15 @@ const acceptanceReviewOf = async (
   return describeReviewTarget(await getServerDB(), userId, resource);
 };
 
-export async function GET(request: NextRequest, props: { params: Promise<{ uid: string }> }) {
+const clientAccessOf = async (
+  clientId: string,
+): Promise<OidcInteractionDetailsResponse['clientAccess']> => {
+  const { userId } = await getUserAuth();
+  if (!userId) return undefined;
+  return getOIDCClientAccess({ clientId, userId });
+};
+
+async function interaction(request: NextRequest, props: { params: Promise<{ uid: string }> }) {
   if (!authEnv.ENABLE_OIDC) {
     log('OIDC is not enabled');
     return new NextResponse(null, { status: 404 });
@@ -54,14 +65,21 @@ export async function GET(request: NextRequest, props: { params: Promise<{ uid: 
       details.prompt.name === 'consent' && isAcceptanceReviewClient(clientId)
         ? await acceptanceReviewOf(details.params.resource)
         : undefined;
+    const clientAccess =
+      details.prompt.name === 'consent' ? await clientAccessOf(clientId) : undefined;
+    const signInConfirmed =
+      details.prompt.name === 'consent' && Boolean(details.lastSubmission?.login);
 
     return NextResponse.json<OidcInteractionDetailsResponse>({
       acceptanceReview,
+      canSwitchAccount: canRestartAuthorization(details),
+      clientAccess,
       clientId,
       clientMetadata,
       prompt: details.prompt.name,
       redirectUri: details.params.redirect_uri as string,
       scopes,
+      signInConfirmed,
       uid,
     });
   } catch (error) {
@@ -80,4 +98,9 @@ export async function GET(request: NextRequest, props: { params: Promise<{ uid: 
       { status: 500 },
     );
   }
+}
+
+// Interaction details are bound to one OIDC session: never cache them.
+export async function GET(request: NextRequest, props: { params: Promise<{ uid: string }> }) {
+  return withNoStore(await interaction(request, props));
 }

@@ -138,7 +138,7 @@ describe('Metadata', () => {
 });
 
 describe('Metadata default description and branding', () => {
-  const loadMeta = async (branding?: Partial<typeof BusinessConst>) => {
+  const loadMeta = async (branding?: { BRANDING_NAME?: string; ORG_NAME?: string }) => {
     vi.resetModules();
     if (branding) {
       vi.doMock('@lobechat/business-const', async (importOriginal) => ({

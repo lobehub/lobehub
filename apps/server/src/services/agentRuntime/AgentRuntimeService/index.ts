@@ -1,4 +1,7 @@
 import type { Agent, GeneralAgentConfig } from '@lobechat/agent-runtime';
+import { selectOperationToolSet } from '@lobechat/agent-runtime';
+import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
+import type { LobeAgentConfig } from '@lobechat/types';
 import debug from 'debug';
 import urlJoin from 'url-join';
 
@@ -9,6 +12,11 @@ import { appEnv } from '@/envs/app';
 import { AgentRuntimeCoordinator, createStreamEventManager } from '@/server/modules/AgentRuntime';
 import { type IStreamEventManager } from '@/server/modules/AgentRuntime/types';
 import { mcpService } from '@/server/services/mcp';
+import type { ClientMcpStep } from '@/server/services/mcp/elicitation/clientStep';
+import { expireMcpElicitation } from '@/server/services/mcp/elicitation/expire';
+import { McpElicitationService } from '@/server/services/mcp/elicitation/McpElicitationService';
+import { ensureMcpRecoveryWorker } from '@/server/services/mcp/elicitation/recoveryBoot';
+import type { McpElicitationRuntime } from '@/server/services/mcp/elicitation/resume';
 import { MessageService } from '@/server/services/message';
 import { QueueService } from '@/server/services/queue';
 import { ToolExecutionService } from '@/server/services/toolExecution';
@@ -16,8 +24,10 @@ import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
 
 import { CompletionLifecycle } from '../CompletionLifecycle';
 import { HumanInterventionHandler } from '../HumanInterventionHandler';
+import { isOperationLeaseFresh } from '../operationLease';
 import { OperationTraceRecorder } from '../OperationTraceRecorder';
 import { createDefaultSnapshotStore } from '../snapshotStore';
+import type { DeferredShellWait } from './asyncShellResult';
 import {
   allPendingToolsFulfilled,
   maybeScheduleAsyncToolVerify,
@@ -66,6 +76,7 @@ import {
   usesGatewayMessagePatch,
 } from './messages';
 import {
+  acceptsArtboardWorks,
   acceptsFileWorks,
   acceptsMemberRuntimeEnd,
   controlCompletedToolResult,
@@ -97,8 +108,10 @@ import {
 } from './stepPolicy';
 import {
   completeSubAgentBridge,
+  handleSubAgentTimeout,
   isCallSubAgentToolMessage,
   publishSubAgentProgress,
+  scheduleSubAgentTimeout,
 } from './subAgentBridge';
 import type {
   AgentRuntimeDelegate,
@@ -202,6 +215,11 @@ export class AgentRuntimeService {
         }) ?? Promise.resolve(),
     });
     this.humanIntervention = new HumanInterventionHandler(db, this.messageModel);
+    // Self-hosted servers re-arm persisted MCP work the first time the runtime is used.
+    ensureMcpRecoveryWorker(
+      (runtimeDb, runtimeUserId, runtimeOptions) =>
+        new AgentRuntimeService(runtimeDb, runtimeUserId, runtimeOptions),
+    );
 
     // Initialize ToolExecutionService with dependencies
     const builtinToolsExecutor = new BuiltinToolsExecutor(db, userId);
@@ -209,6 +227,9 @@ export class AgentRuntimeService {
     this.toolExecutionService = new ToolExecutionService({
       builtinToolsExecutor,
       mcpService,
+      onMcpElicitationExpired: (service, itemId) =>
+        expireMcpElicitation(service, itemId, this.getMcpElicitationRuntime()),
+      mcpRuntime: this.getMcpElicitationRuntime(),
     });
 
     // Setup local execution callback for LocalQueueServiceImpl
@@ -216,6 +237,49 @@ export class AgentRuntimeService {
   }
 
   // ==================== Operation Interruption ====================
+  getMcpElicitationRuntime(): McpElicitationRuntime {
+    return {
+      executeTool: (...args) => this.toolExecutionService.executeTool(...args),
+      isOperationInterrupted: (id) => this.isOperationInterrupted(id),
+      getToolResultPolicy: async (id) => {
+        const operation = await new AgentOperationModel(
+          this.serverDB,
+          this.userId,
+          this.workspaceId,
+        ).findById(id);
+        const clientStep = operation?.metadata?.clientMcpStep as ClientMcpStep | undefined;
+        if (clientStep?.resultPolicy) return clientStep.resultPolicy;
+        const state = await this.coordinator.loadAgentState(id);
+        return {
+          limit: (state?.world?.agent as LobeAgentConfig | undefined)?.chatConfig
+            ?.toolResultMaxLength,
+          canReadArchive:
+            !!state &&
+            selectOperationToolSet(state).enabledToolIds.includes(AgentDocumentsIdentifier),
+        };
+      },
+      controlCompletedToolResult: (...args) => this.controlCompletedToolResult(...args),
+      tryResumeParentFromAsyncTool: async (...args) => {
+        const operation = await new AgentOperationModel(
+          this.serverDB,
+          this.userId,
+          this.workspaceId,
+        ).findById(args[0].parentOperationId!);
+        if (operation?.metadata?.clientMcpStep) return false;
+        return this.tryResumeParentFromAsyncTool(...args);
+      },
+    };
+  }
+
+  createMcpElicitationService() {
+    return new McpElicitationService(
+      this.serverDB,
+      this.userId,
+      this.workspaceId,
+      (service, itemId) => expireMcpElicitation(service, itemId, this.getMcpElicitationRuntime()),
+      this.getMcpElicitationRuntime(),
+    );
+  }
 
   // ==================== Operation Management ====================
 
@@ -293,6 +357,7 @@ export class AgentRuntimeService {
       get messageService() {
         return self.messageService;
       },
+      acceptsArtboardWorks: (...args) => self.acceptsArtboardWorks(...args),
       acceptsFileWorks: (...args) => self.acceptsFileWorks(...args),
       acceptsMemberRuntimeEnd: (...args) => self.acceptsMemberRuntimeEnd(...args),
       allPendingToolsFulfilled: (...args) => self.allPendingToolsFulfilled(...args),
@@ -319,6 +384,7 @@ export class AgentRuntimeService {
       getOperationStatus: (...args) => self.getOperationStatus(...args),
       getPendingInterventions: (...args) => self.getPendingInterventions(...args),
       handleGroupMemberTimeout: (...args) => self.handleGroupMemberTimeout(...args),
+      handleSubAgentTimeout: (...args) => self.handleSubAgentTimeout(...args),
       interruptOperation: (...args) => self.interruptOperation(...args),
       isCallSubAgentToolMessage: (...args) => self.isCallSubAgentToolMessage(...args),
       isOperationInterrupted: (...args) => self.isOperationInterrupted(...args),
@@ -353,6 +419,7 @@ export class AgentRuntimeService {
       revertClientWaitResumeWithRetry: (...args) => self.revertClientWaitResumeWithRetry(...args),
       scheduleContinuation: (...args) => self.scheduleContinuation(...args),
       scheduleGroupMemberTimeout: (...args) => self.scheduleGroupMemberTimeout(...args),
+      scheduleSubAgentTimeout: (...args) => self.scheduleSubAgentTimeout(...args),
       setQueuedMessages: (...args) => self.setQueuedMessages(...args),
       setupLocalExecutionCallback: (...args) => self.setupLocalExecutionCallback(...args),
       shouldContinueExecution: (...args) => self.shouldContinueExecution(...args),
@@ -377,6 +444,10 @@ export class AgentRuntimeService {
 
   interruptOperation(...args: MethodArgs<typeof interruptOperation>) {
     return interruptOperation(this.context, ...args);
+  }
+
+  acceptsArtboardWorks(...args: MethodArgs<typeof acceptsArtboardWorks>) {
+    return acceptsArtboardWorks(this.context, ...args);
   }
 
   acceptsFileWorks(...args: MethodArgs<typeof acceptsFileWorks>) {
@@ -513,6 +584,50 @@ export class AgentRuntimeService {
     return tryResumeParentFromAsyncTool(this.context, ...args);
   }
 
+  /**
+   * The tool message a paused operation recorded for one of its pending calls
+   * (`pendingToolMessageIds`), e.g. the placeholder a parked shell waits on.
+   * `undefined` when the operation has no such record (not paused yet, resumed
+   * or gone).
+   */
+  async findParkedToolMessageId(operationId: string, toolCallId: string) {
+    const state = await this.coordinator.loadAgentState(operationId);
+    return state?.pendingToolMessageIds?.[toolCallId];
+  }
+
+  /**
+   * Whether the operation can still write a parked shell's placeholder it has
+   * not written yet — see {@link DeferredShellWait}. Asked only when a device
+   * completion found no placeholder, to tell a short race (the command ended
+   * before the park landed) from a park that will never happen.
+   *
+   * The status comes first: a finished run never parks again, even while its
+   * last step is still letting go of the lock. Otherwise a step must be
+   * executing — the park runs inside the step that dispatched the command, so
+   * with none running there is nothing left to write it:
+   * - the step lock is the usual evidence. A crashed step stops refreshing it,
+   *   and it expires within `STEP_LOCK_TTL_SECONDS`.
+   * - a `running` run without the lock may still have a step admitted while
+   *   Redis was failing (`tryClaimStep` fails open and takes no lock). That step
+   *   still refreshes the durable lease, so a fresh lease keeps the wait open; a
+   *   dead step's lease goes stale within `OPERATION_LEASE_STALE_MS`.
+   */
+  async checkDeferredShellWait(operationId: string): Promise<DeferredShellWait> {
+    const status = await this.coordinator.loadAgentStatus(operationId);
+    if (!status) return 'operation_gone';
+    if (status === 'done' || status === 'error' || status === 'interrupted') {
+      return 'operation_ended';
+    }
+    if (await this.coordinator.isStepLockHeld(operationId)) return 'awaiting';
+    if (status !== 'running') return 'no_step_in_flight';
+
+    const row = await this.agentOperationModel.findById(operationId);
+    // Server-run steps only: a heterogeneous run never parks a device shell.
+    const leaseFresh =
+      row?.status === 'running' && row.updatedAt instanceof Date && isOperationLeaseFresh(row);
+    return leaseFresh ? 'awaiting' : 'no_step_in_flight';
+  }
+
   private maybeScheduleAsyncToolVerify(...args: MethodArgs<typeof maybeScheduleAsyncToolVerify>) {
     return maybeScheduleAsyncToolVerify(this.context, ...args);
   }
@@ -569,6 +684,14 @@ export class AgentRuntimeService {
 
   completeSubAgentBridge(...args: MethodArgs<typeof completeSubAgentBridge>) {
     return completeSubAgentBridge(this.context, ...args);
+  }
+
+  scheduleSubAgentTimeout(...args: MethodArgs<typeof scheduleSubAgentTimeout>) {
+    return scheduleSubAgentTimeout(this.context, ...args);
+  }
+
+  private handleSubAgentTimeout(...args: MethodArgs<typeof handleSubAgentTimeout>) {
+    return handleSubAgentTimeout(this.context, ...args);
   }
 
   private isCallSubAgentToolMessage(...args: MethodArgs<typeof isCallSubAgentToolMessage>) {

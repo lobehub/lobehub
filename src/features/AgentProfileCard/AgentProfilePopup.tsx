@@ -1,6 +1,6 @@
 'use client';
 
-import { agentDisplayName } from '@lobechat/types';
+import { agentDisplayName, getOptedInPluginIds } from '@lobechat/types';
 import {
   ActionIcon,
   createStaticStyles,
@@ -11,7 +11,7 @@ import {
   Text,
 } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
-import { BookOpen, FileText, Settings, SquareTerminal, UserRound } from 'lucide-react';
+import { BookOpen, FileText, Settings, SquareTerminal, UserRound, X } from 'lucide-react';
 import { memo, type PropsWithChildren, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -19,6 +19,7 @@ import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorksp
 import { ModelIcon } from '@/components/LobeIcons';
 import { ArticleSkeleton } from '@/components/Skeleton';
 import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { stopCardClick } from '@/features/MemberProfileCard/stopCardClick';
 import { useWorkspaceMemberProfile } from '@/features/MemberProfileCard/useWorkspaceMemberProfile';
 import ModelSelect from '@/features/ModelSelect';
@@ -28,6 +29,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
+import { densityVars } from '@/styles/densityVars';
 
 import AgentProfileCard from '.';
 import { resolveAgentRuntimeLabel } from './runtime';
@@ -35,16 +37,50 @@ import {
   type AgentProfilePreview as AgentPreview,
   useAgentProfileDetail,
 } from './useAgentProfileDetail';
+import { useAutoClosePopup } from './useAutoClosePopup';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
+  closeButton: css`
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 8px;
+    inset-inline-end: 8px;
+
+    color: ${cssVar.colorText};
+    opacity: 0;
+    filter: drop-shadow(0 0 2px ${cssVar.colorBgElevated});
+
+    transition: opacity ${cssVar.motionDurationMid} ${cssVar.motionEaseOut};
+
+    @media (hover: none) {
+      opacity: 1;
+    }
+  `,
+  content: css`
+    position: relative;
+
+    &:hover [data-profile-card-close],
+    &:focus-within [data-profile-card-close] {
+      opacity: 1;
+    }
+  `,
+  // A replaced card (another card opened, its trigger was pressed, the route changed)
+  // leaves at once instead of fading out over whatever replaced it.
+  instantClose: css`
+    &[data-ending-style],
+    &[data-closed] {
+      visibility: hidden;
+      transition: none;
+    }
+  `,
   footer: css`
-    padding-block: 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.cardPadding};
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
   `,
   section: css`
-    padding-block: 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.cardPadding};
   `,
   sectionTitle: css`
     margin-block-end: 8px;
@@ -53,6 +89,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     color: ${cssVar.colorTextTertiary};
   `,
   statItem: css`
+    font-size: 12px;
     color: ${cssVar.colorTextSecondary};
   `,
   trigger: css`
@@ -80,6 +117,11 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
     const { t } = useTranslation('chat');
     const navigate = useWorkspaceAwareNavigate();
     const [open, setOpen] = useState(false);
+    const { detached, instant, onOpenChange, triggerProps } = useAutoClosePopup({
+      open,
+      setOpen,
+      trigger,
+    });
     const [loading, setLoading] = useState(false);
     const { allowed: canEditContent } = usePermission('edit_own_content');
     const { canEditResource: canEditAgent, isAccessResolved: isAgentAccessResolved } =
@@ -145,7 +187,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
     const hasDisplay = Boolean(agentDisplayName(merged) || merged.avatar || merged.description);
     const showSkeleton = !hasDisplay && isLoading;
 
-    const pluginCount = fetched?.plugins?.length ?? 0;
+    const pluginCount = getOptedInPluginIds(fetched?.plugins).length;
     const knowledgeCount = fetched?.knowledgeBases?.length ?? 0;
     const fileCount = fetched?.files?.length ?? 0;
     const hasStats = pluginCount > 0 || knowledgeCount > 0 || fileCount > 0;
@@ -176,7 +218,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
         <Flexbox horizontal align={'center'} className={styles.footer} gap={14} wrap={'wrap'}>
           {isExternal ? (
             <Flexbox horizontal align={'center'} className={styles.statItem} gap={6}>
-              <Icon icon={SquareTerminal} size={14} />
+              <Icon icon={SquareTerminal} />
               <Text fontSize={12} type={'secondary'}>
                 {t('agentProfile.runtime', { name: runtimeLabel })}
               </Text>
@@ -184,7 +226,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
           ) : (
             merged.model && (
               <Flexbox horizontal align={'center'} className={styles.statItem} gap={6}>
-                <ModelIcon model={merged.model} size={14} />
+                <ModelIcon model={merged.model} size={ICON_SIZE.sm} />
                 <Text fontSize={12} type={'secondary'}>
                   {merged.model}
                 </Text>
@@ -193,7 +235,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
           )}
           {canConfigure && pluginCount > 0 && (
             <Flexbox horizontal align={'center'} className={styles.statItem} gap={4}>
-              <Icon icon={SkillsIcon} size={13} />
+              <Icon icon={SkillsIcon} />
               <Text fontSize={12} type={'secondary'}>
                 {t('agentProfile.skills', { count: pluginCount })}
               </Text>
@@ -201,7 +243,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
           )}
           {canConfigure && knowledgeCount > 0 && (
             <Flexbox horizontal align={'center'} className={styles.statItem} gap={4}>
-              <Icon icon={BookOpen} size={13} />
+              <Icon icon={BookOpen} />
               <Text fontSize={12} type={'secondary'}>
                 {t('agentProfile.knowledgeBases', { count: knowledgeCount })}
               </Text>
@@ -209,7 +251,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
           )}
           {canConfigure && fileCount > 0 && (
             <Flexbox horizontal align={'center'} className={styles.statItem} gap={4}>
-              <Icon icon={FileText} size={13} />
+              <Icon icon={FileText} />
               <Text fontSize={12} type={'secondary'}>
                 {t('agentProfile.files', { count: fileCount })}
               </Text>
@@ -220,7 +262,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
 
     const creatorSection = creator ? (
       <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
-        <Icon className={styles.statItem} icon={UserRound} size={14} />
+        <Icon className={styles.statItem} icon={UserRound} />
         <Text fontSize={12} type={'secondary'}>
           {t('agentProfile.creator')}
         </Text>
@@ -266,20 +308,34 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
 
     return (
       <Popover
+        className={instant ? styles.instantClose : undefined}
         classNames={trigger === 'click' ? { trigger: styles.trigger } : undefined}
         nativeButton={false}
         open={open}
         placement={placement ?? (trigger === 'hover' ? 'top' : 'right')}
         trigger={trigger}
+        triggerProps={triggerProps}
         content={
-          <div role="presentation" onClick={stopCardClick}>
-            {content}
-          </div>
+          // A hidden or unmounted trigger takes the whole popover with it (see useAutoClosePopup).
+          detached ? null : (
+            <div className={styles.content} role="presentation" onClick={stopCardClick}>
+              {content}
+              <ActionIcon
+                data-profile-card-close
+                aria-label={t('close', { ns: 'common' })}
+                className={styles.closeButton}
+                icon={X}
+                size={'small'}
+                title={t('close', { ns: 'common' })}
+                onClick={() => setOpen(false)}
+              />
+            </div>
+          )
         }
         styles={{
           content: { borderRadius: 12, overflow: 'hidden', padding: 0 },
         }}
-        onOpenChange={setOpen}
+        onOpenChange={onOpenChange}
       >
         {children}
       </Popover>

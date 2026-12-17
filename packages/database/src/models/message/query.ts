@@ -20,6 +20,7 @@ import { nonNull } from '../utils/rows';
 import { resolveCursorPageWindow } from './cursorWindow';
 import type { MessageLookupQueries } from './lookup';
 import type { MessagePageQueries } from './queryWithWhere';
+import type { MessageRowCache } from './rowCache';
 import type { MessageScopeArgs } from './scope';
 import { MessageScope } from './scope';
 import type {
@@ -27,7 +28,6 @@ import type {
   QueryTopicByCursorParams,
   TopicMessagesByCursorResult,
   TopicTranscriptResult,
-  VisitorRedactionOptions,
 } from './types';
 import { toVisitorMessage } from './visitor';
 
@@ -80,7 +80,8 @@ export class MessageConversationQueries extends MessageScope {
           ne(messages.content, ''),
         ),
       )
-      .orderBy(messages.topicId, desc(messages.createdAt));
+      // The id decides between equal timestamps, so every plan picks the same message.
+      .orderBy(messages.topicId, desc(messages.createdAt), desc(messages.id));
 
     const result = new Map<string, string>();
     for (const row of rows) {
@@ -102,14 +103,19 @@ export class MessageConversationQueries extends MessageScope {
       agentId,
       before,
       current = 0,
+      includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
+      omitReasoningContent,
       pageSize = 1000,
       sessionId,
       skipCompressedMembers,
+      stableHeadChunkSize,
       skipWorks,
       topicId,
       groupId,
       threadId,
+      viewModelPluginState,
     }: QueryMessageParams = {},
     options: {
       /**
@@ -125,6 +131,8 @@ export class MessageConversationQueries extends MessageScope {
         path: string | null,
         file: { fileType: string; id?: string | null },
       ) => Promise<string>;
+      /** See {@link QueryMessagesOptions.rowCache}. */
+      rowCache?: MessageRowCache;
       timing?: ModelTimingContext;
       /** See {@link QueryMessagesOptions.workAccessScope}. */
       workAccessScope?: WorkAccessScope;
@@ -176,9 +184,12 @@ export class MessageConversationQueries extends MessageScope {
       pageSize,
     });
 
-    // Build agent condition (handles legacy sessionId lookup)
+    // Build agent condition (handles legacy sessionId lookup). A concrete topic
+    // replaces it in every branch below, so only topic-less reads need the lookup.
     let agentCondition: SQL | undefined;
-    if (agentId) {
+    if (topicId) {
+      agentCondition = undefined;
+    } else if (agentId) {
       agentCondition = await runTimedStage(
         timing,
         'db.message.query.buildAgentCondition',
@@ -204,13 +215,20 @@ export class MessageConversationQueries extends MessageScope {
         allowShareVisitor: effectiveIncludeVisitor,
         before,
         current,
+        groupMemberScope: threadCondition,
+        includeArtboardWorks,
         includeFileWorks,
+        omitOversizedToolContent,
+        omitReasoningContent,
         pageSize,
         postProcessUrl: options.postProcessUrl,
+        rowCache: options.rowCache,
         skipCompressedMembers,
+        stableHeadChunkSize,
         skipWorks,
         timing,
         topicId: topicId ?? undefined,
+        viewModelPluginState,
         workAccessScope: options.workAccessScope,
         where: and(threadScopeCondition, threadCondition),
       });
@@ -235,13 +253,21 @@ export class MessageConversationQueries extends MessageScope {
         allowShareVisitor: effectiveIncludeVisitor,
         before,
         current,
+        // Main-conversation page: leave out the groups of the topic's threads.
+        groupMemberScope: this.matchThread(threadId),
+        includeArtboardWorks,
         includeFileWorks,
+        omitOversizedToolContent,
+        omitReasoningContent,
         pageSize,
         postProcessUrl: options.postProcessUrl,
+        rowCache: options.rowCache,
         skipCompressedMembers,
+        stableHeadChunkSize,
         skipWorks,
         timing,
         topicId: topicId ?? undefined,
+        viewModelPluginState,
         workAccessScope: options.workAccessScope,
         where: whereCondition,
       });
@@ -270,13 +296,21 @@ export class MessageConversationQueries extends MessageScope {
       allowShareVisitor: effectiveIncludeVisitor,
       before,
       current,
+      // Main-conversation page: leave out the groups of the topic's threads.
+      groupMemberScope: this.matchThread(threadId),
+      includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
+      omitReasoningContent,
       pageSize,
       postProcessUrl: options.postProcessUrl,
+      rowCache: options.rowCache,
       skipCompressedMembers,
+      stableHeadChunkSize,
       skipWorks,
       timing,
       topicId: topicId ?? undefined,
+      viewModelPluginState,
       where: whereCondition,
       workAccessScope: options.workAccessScope,
     });
@@ -292,9 +326,8 @@ export class MessageConversationQueries extends MessageScope {
    *
    * Share messages persist under the CREATOR's account (see `shareChat.ts`),
    * so `query()`'s joined `sender` and the billing/model-snapshot fields
-   * describe the creator, not the visitor reading them. `redaction` carries the
-   * share's own `showModelInfo` / `showErrorDetails` switches; omitting it
-   * strips everything (fail closed).
+   * describe the creator, not the visitor reading them. Errors are projected to
+   * a classified type; model, provider and spend never reach a visitor.
    */
   queryForVisitor = async (
     params: QueryMessageParams = {},
@@ -303,7 +336,6 @@ export class MessageConversationQueries extends MessageScope {
         path: string | null,
         file: { fileType: string; id?: string | null },
       ) => Promise<string>;
-      redaction?: VisitorRedactionOptions;
       timing?: ModelTimingContext;
       /**
        * The visitor's share scope for Work summaries. Omitting it skips Work
@@ -319,31 +351,7 @@ export class MessageConversationQueries extends MessageScope {
       { ...params, skipWorks: params.skipWorks || !options.workAccessScope },
       { ...options, allowShareVisitor: true },
     );
-    return messageItems.map((message) => toVisitorMessage(message, options.redaction));
-  };
-
-  /**
-   * Exact per-topic turn count for one role, used by `maxTurnsPerTopic`.
-   *
-   * MUST NOT reuse {@link MessageModel.count}: its `analyticsConditions()` ANDs
-   * in `notShareVisitorMessage()`, which excludes every message whose topic has
-   * a non-null `senderId` — i.e. every agent-share visitor topic. That
-   * predicate is correct for personal analytics (visitor usage is reported
-   * separately), but it would make `count()` return 0 forever for a share
-   * topic, silently disabling the turn cap.
-   *
-   * Safe without a visitor/ownership check here: the caller (shareChat router /
-   * `reserveShareVisitorTurn`) already resolved and authorized the topic, and
-   * `this.ownership()` matches because share messages carry the creator's
-   * `userId` (the model is constructed with `share.ownerId`).
-   */
-  countByTopic = async ({ role, topicId }: { role: string; topicId: string }): Promise<number> => {
-    const result = await this.db
-      .select({ count: count(messages.id) })
-      .from(messages)
-      .where(and(this.ownership(), eq(messages.topicId, topicId), eq(messages.role, role)));
-
-    return result[0].count;
+    return messageItems.map((message) => toVisitorMessage(message));
   };
 
   /**
@@ -461,10 +469,14 @@ export class MessageConversationQueries extends MessageScope {
       cursor,
       direction = 'backward',
       groupId,
+      includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
+      omitReasoningContent,
       roundLimit = DEFAULT_ROUND_LIMIT,
       skipWorks,
       topicId,
+      viewModelPluginState,
     }: QueryTopicByCursorParams,
     options: {
       postProcessUrl?: (
@@ -502,12 +514,18 @@ export class MessageConversationQueries extends MessageScope {
     const messages = await this.page.queryWithWhere({
       allowShareVisitor: true,
       current: 0,
+      // The windowed `where` would drop groups whose members predate the page.
+      groupMemberScope: this.matchThread(undefined),
+      includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
+      omitReasoningContent,
       pageSize: CURSOR_PAGE_CEILING,
       postProcessUrl: options.postProcessUrl,
       skipWorks,
       timing: options.timing,
       topicId,
+      viewModelPluginState,
       where,
       // Only assemble group nodes within this page's window (not the whole topic),
       // so scroll-up pages don't repeat groups or eagerly load compressed history.

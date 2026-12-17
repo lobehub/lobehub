@@ -11,8 +11,6 @@ import type {
   UserMemoryContextObjectType,
   UserMemoryContextSubjectType,
   UserMemoryContextWithoutVectors,
-  UserMemoryExperience,
-  UserMemoryExperienceWithoutVectors,
   UserMemoryIdentity,
   UserMemoryItemSimple,
   UserMemoryPreference,
@@ -58,16 +56,6 @@ export interface CreateUserMemoryActivityParams extends BaseCreateUserMemoryPara
   >;
 }
 
-export interface CreateUserMemoryExperienceParams extends BaseCreateUserMemoryParams {
-  experience: Optional<
-    Omit<
-      UserMemoryExperience,
-      'id' | 'userId' | 'createdAt' | 'updatedAt' | 'accessedAt' | 'userMemoryId'
-    >,
-    'capturedAt'
-  >;
-}
-
 export interface CreateUserMemoryIdentityParams extends BaseCreateUserMemoryParams {
   identity: Optional<
     Omit<
@@ -97,14 +85,13 @@ export interface CreateUserMemoryPreferenceParams extends BaseCreateUserMemoryPa
 export type CreateUserMemoryParams =
   | CreateUserMemoryActivityParams
   | CreateUserMemoryContextParams
-  | CreateUserMemoryExperienceParams
   | CreateUserMemoryIdentityParams
   | CreateUserMemoryPreferenceParams;
 
 export interface SearchUserMemoryParams {
   embedding?: number[];
   limit?: number;
-  limits?: Partial<Record<'activities' | 'contexts' | 'experiences' | 'preferences', number>>;
+  limits?: Partial<Record<'activities' | 'contexts' | 'preferences', number>>;
   memoryCategory?: string;
   memoryType?: string;
   query?: string;
@@ -112,7 +99,7 @@ export interface SearchUserMemoryParams {
 
 export interface SearchUserMemoryWithEmbeddingParams {
   embedding?: number[];
-  limits?: Partial<Record<'activities' | 'contexts' | 'experiences' | 'preferences', number>>;
+  limits?: Partial<Record<'activities' | 'contexts' | 'preferences', number>>;
   memoryCategory?: string;
   memoryType?: string;
 }
@@ -120,7 +107,6 @@ export interface SearchUserMemoryWithEmbeddingParams {
 export interface UserMemorySearchAggregatedResult {
   activities: UserMemoryActivityWithoutVectors[];
   contexts: UserMemoryContextWithoutVectors[];
-  experiences: UserMemoryExperienceWithoutVectors[];
   preferences: UserMemoryPreferenceWithoutVectors[];
 }
 
@@ -140,12 +126,6 @@ export interface UpdatePreferenceVectorsParams {
 
 export interface UpdateIdentityVectorsParams {
   descriptionVector?: number[] | null;
-}
-
-export interface UpdateExperienceVectorsParams {
-  actionVector?: number[] | null;
-  keyLearningVector?: number[] | null;
-  situationVector?: number[] | null;
 }
 
 export interface IdentityEntryPayload {
@@ -221,26 +201,6 @@ export interface UpdateContextEntryParams {
   contextId: string;
 }
 
-export interface ExperienceEntryPayload {
-  action?: string | null;
-  actionVector?: number[] | null;
-  keyLearning?: string | null;
-  keyLearningVector?: number[] | null;
-  metadata?: Record<string, unknown> | null;
-  possibleOutcome?: string | null;
-  reasoning?: string | null;
-  scoreConfidence?: number | null;
-  situation?: string | null;
-  situationVector?: number[] | null;
-  tags?: string[] | null;
-  type?: string | null;
-}
-
-export interface UpdateExperienceEntryParams {
-  experience?: ExperienceEntryPayload;
-  experienceId: string;
-}
-
 export interface PreferenceEntryPayload {
   conclusionDirectives?: string | null;
   conclusionDirectivesVector?: number[] | null;
@@ -279,7 +239,6 @@ export interface QueryIdentityRolesResult {
 
 export type QueryUserMemoriesSort =
   | 'capturedAt' // all layers
-  | 'scoreConfidence' // user_memories_experiences
   | 'scoreImpact' // user_memories_contexts
   | 'scorePriority' // user_memories_preferences
   | 'scoreUrgency' // user_memories_contexts

@@ -132,6 +132,10 @@ const activeTaskScheduleTimezone = (s: TaskStoreState) =>
 const activeTaskScheduleMaxExecutions = (s: TaskStoreState) =>
   activeTaskDetail(s)?.schedule?.maxExecutions ?? null;
 
+// `config.schedule.notifyOnSuccess`; missing = on. Failures always notify.
+const activeTaskScheduleNotifyOnSuccess = (s: TaskStoreState) =>
+  activeTaskDetail(s)?.schedule?.notifyOnSuccess ?? true;
+
 const activeTaskCheckpoint = (s: TaskStoreState) => activeTaskDetail(s)?.checkpoint;
 
 // Read the RESOLVED verify config that getTaskDetail populates via
@@ -147,6 +151,15 @@ const activeTaskWorkspace = (s: TaskStoreState) => activeTaskDetail(s)?.workspac
 const activeTaskWorkspaceId = (s: TaskStoreState) => activeTaskDetail(s)?.workspaceId;
 
 const activeTaskError = (s: TaskStoreState) => activeTaskDetail(s)?.error;
+
+/**
+ * The failure-fuse pause of the active task, gated on the live status too: a resume updates the
+ * status optimistically before the detail refetch clears the server projection.
+ */
+const activeTaskFusePause = (s: TaskStoreState) => {
+  const detail = activeTaskDetail(s);
+  return detail?.status === 'paused' ? (detail.fusePause ?? null) : null;
+};
 
 const activeTaskTopicCount = (s: TaskStoreState) => activeTaskDetail(s)?.topicCount ?? 0;
 
@@ -202,6 +215,7 @@ export const taskDetailSelectors = {
   activeTaskEditorData,
   activeTaskError,
   activeTaskFiles,
+  activeTaskFusePause,
   activeTaskId,
   activeTaskInstruction,
   activeTaskInstructionRevision,
@@ -214,6 +228,7 @@ export const taskDetailSelectors = {
   activeTaskProvider,
   activeTaskRuntimeConfig,
   activeTaskScheduleMaxExecutions,
+  activeTaskScheduleNotifyOnSuccess,
   activeTaskSchedulePattern,
   activeTaskScheduleTimezone,
   activeTaskStatus,

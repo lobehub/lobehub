@@ -2,11 +2,12 @@
 
 import type { WorkingDirConfig, WorkingDirEntry } from '@lobechat/types';
 import { getWorkingDirEffectivePath, getWorkingDirSourcePath } from '@lobechat/types';
-import { cx, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
+import { Block, cx, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
 import { CheckIcon, ChevronDownIcon, FolderPlusIcon } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import DirIcon from '@/features/ChatInput/ControlBar/DirIcon';
 import { formatLockedControlTooltip } from '@/features/ChatInput/utils/lockedControlTooltip';
 import { openAddWorkingDirModal } from '@/features/WorkingDirectory';
@@ -165,27 +166,55 @@ const TaskWorkingDirectoryChip = memo<TaskWorkingDirectoryChipProps>(
                     </Flexbox>
                     <div className={styles.rowDesc}>{path}</div>
                   </Flexbox>
-                  {isActive && <Icon className={styles.check} icon={CheckIcon} size={14} />}
+                  {isActive && (
+                    <Icon className={styles.check} icon={CheckIcon} size={ICON_SIZE.xs} />
+                  )}
                 </TaskPickerOption>
               );
             })
           )}
         </div>
         <TaskPickerOption disabled={disabled} onSelect={() => handleAdd()}>
-          <Icon className={styles.icon} icon={FolderPlusIcon} size={16} />
+          <Icon className={styles.icon} icon={FolderPlusIcon} size={ICON_SIZE.xs} />
           <div className={styles.rowTitle}>{t('workingDirectory.addFolder', { ns: 'device' })}</div>
         </TaskPickerOption>
       </Flexbox>
     );
 
-    // The muted directory trigger, not a chip — see `directoryTrigger`.
-    const trigger = (
-      <div className={cx(className ?? styles.directoryTrigger, disabled && styles.triggerDisabled)}>
-        <DirIcon repoType={current?.repoType} size={14} />
+    // The muted directory trigger in composer bars; when mounted in the task
+    // detail properties rail (`className` provided), adopt the rail's row box.
+    const isRow = Boolean(className);
+    const trigger = isRow ? (
+      <Block
+        clickable
+        horizontal
+        align="center"
+        className={cx(className, disabled && styles.triggerDisabled)}
+        gap={8}
+        variant={'borderless'}
+      >
+        <span
+          style={{
+            alignItems: 'center',
+            display: 'inline-flex',
+            flexShrink: 0,
+            justifyContent: 'center',
+            width: 16,
+          }}
+        >
+          <DirIcon repoType={current?.repoType} size={ICON_SIZE.sm} />
+        </span>
+        <Text ellipsis style={{ flex: 1, fontSize: 'inherit', minWidth: 0 }} weight={500}>
+          {chipLabel}
+        </Text>
+      </Block>
+    ) : (
+      <div className={cx(styles.directoryTrigger, disabled && styles.triggerDisabled)}>
+        <DirIcon repoType={current?.repoType} size={ICON_SIZE.xs} />
         <Text ellipsis className={styles.chipLabel} fontSize={12}>
           {chipLabel}
         </Text>
-        <Icon icon={ChevronDownIcon} size={12} />
+        <Icon icon={ChevronDownIcon} size={ICON_SIZE.xs} />
       </div>
     );
 

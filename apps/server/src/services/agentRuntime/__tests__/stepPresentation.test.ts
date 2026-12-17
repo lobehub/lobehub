@@ -117,7 +117,7 @@ describe('buildStepPresentation', () => {
               toolResults: [
                 {
                   data: 'rejected',
-                  toolCall: { apiName: 'executeCode', identifier: 'lobe-skills' },
+                  toolCall: { apiName: 'executeCode', identifier: 'builtin-skills' },
                 },
               ],
             },
@@ -128,7 +128,7 @@ describe('buildStepPresentation', () => {
       );
 
       expect(summary).toBe(
-        '[tools×1] lobe-skills/executeCode → [done] reason=tool_name_unresolved',
+        '[tools×1] builtin-skills/executeCode → [done] reason=tool_name_unresolved',
       );
     });
   });

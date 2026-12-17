@@ -30,7 +30,6 @@ describe('hybrid query budget', () => {
   it.each([
     ['activities', 'searchHybridActivities'],
     ['contexts', 'searchHybridContexts'],
-    ['experiences', 'searchHybridExperiences'],
     ['identities', 'searchHybridIdentities'],
     ['preferences', 'searchHybridPreferences'],
   ] as const)('skips fuzzy comparison of long contexts for %s', async (layer, name) => {

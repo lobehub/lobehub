@@ -35,7 +35,13 @@ const HTTP_METHODS = new Set(['DELETE', 'GET', 'PATCH', 'POST', 'PUT']);
 const SPEC_EXEMPT = new Set([
   'GET /api/v1/docs',
   'GET /api/v1/openapi.json',
+  'GET /api/v1/llms.txt',
+  'GET /api/v1/llms-full.txt',
   'POST /api/v1/anthropic/v1/messages',
+  // MCP (JSON-RPC over Streamable HTTP), documented in docs/usage/integrations/mcp-server.mdx
+  'DELETE /api/v1/mcp',
+  'GET /api/v1/mcp',
+  'POST /api/v1/mcp',
   'POST /api/v1/openai/v1/responses',
 ]);
 

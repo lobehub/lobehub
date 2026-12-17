@@ -34,6 +34,12 @@ type ShareVisitorRef =
   { column?: undefined; via: 'topicSender' } | { column: string; via: 'messageRef' | 'topicRef' };
 
 interface BaseTableConfig {
+  /**
+   * Read the table page by page by its `id` primary key instead of in one
+   * query. Set on the conversation tables, whose rows add up to hundreds of
+   * MB for a heavy account.
+   */
+  paged?: boolean;
   /** How this table reaches the topic that decides share-visitor ownership. */
   shareVisitorRef?: ShareVisitorRef;
   table: keyof typeof EXPORT_TABLES;
@@ -73,12 +79,24 @@ export const DATA_EXPORT_CONFIG = {
     // { table: 'knowledgeBases' },
     // { table: 'knowledgeBaseFiles' },
     { shareVisitorRef: { column: 'messageId', via: 'messageRef' }, table: 'messageChunks' },
-    { shareVisitorRef: { column: 'id', via: 'messageRef' }, table: 'messagePlugins' },
+    {
+      paged: true,
+      shareVisitorRef: { column: 'id', via: 'messageRef' },
+      table: 'messagePlugins',
+    },
     // { table: 'messageQueryChunks' },
     // { table: 'messageQueries' },
-    { shareVisitorRef: { column: 'id', via: 'messageRef' }, table: 'messageTranslates' },
+    {
+      paged: true,
+      shareVisitorRef: { column: 'id', via: 'messageRef' },
+      table: 'messageTranslates',
+    },
     // { table: 'messageTTS' },
-    { shareVisitorRef: { column: 'topicId', via: 'topicRef' }, table: 'messages' },
+    {
+      paged: true,
+      shareVisitorRef: { column: 'topicId', via: 'topicRef' },
+      table: 'messages',
+    },
     // { table: 'messagesFiles' },
 
     // next auth tables won't be included
@@ -88,8 +106,12 @@ export const DATA_EXPORT_CONFIG = {
     // { table: 'nextauthVerificationTokens' },
     { table: 'sessionGroups' },
     { table: 'sessions' },
-    { shareVisitorRef: { column: 'topicId', via: 'topicRef' }, table: 'threads' },
-    { shareVisitorRef: { via: 'topicSender' }, table: 'topics' },
+    {
+      paged: true,
+      shareVisitorRef: { column: 'topicId', via: 'topicRef' },
+      table: 'threads',
+    },
+    { paged: true, shareVisitorRef: { via: 'topicSender' }, table: 'topics' },
   ] as BaseTableConfig[],
   relationTables: [
     // {
@@ -110,6 +132,14 @@ export const DATA_EXPORT_CONFIG = {
     // },
   ] as RelationTableConfig[],
 };
+
+/** Rows fetched per query when a table is read page by page. */
+export const DATA_EXPORT_BATCH_SIZE = 200;
+
+export interface DataExportBatch {
+  rows: any[];
+  table: string;
+}
 
 export class DataExporterRepos {
   private userId: string;
@@ -215,30 +245,93 @@ export class DataExporterRepos {
     }
   }
 
+  /**
+   * The rows of a base table that belong in this export, or `undefined` when
+   * the table has no rows in this scope (a workspace export of a table that is
+   * not workspace-scoped).
+   */
+  private buildBaseTableFilter(config: BaseTableConfig, tableObj: Record<string, any>) {
+    if (this.workspaceId && !('workspaceId' in tableObj)) return undefined;
+
+    // Default to querying with userId, use userField for special cases
+    const userField = config.userField || 'userId';
+    const ownershipWhere: SQL | undefined =
+      'workspaceId' in tableObj
+        ? buildWorkspaceWhere(
+            { userId: this.userId, workspaceId: this.workspaceId },
+            tableObj as Parameters<typeof buildWorkspaceWhere>[1],
+          )
+        : eq(tableObj[userField], this.userId);
+
+    const shareVisitorWhere = config.shareVisitorRef
+      ? this.buildShareVisitorCondition(config.shareVisitorRef, tableObj)
+      : undefined;
+
+    const where = shareVisitorWhere ? and(ownershipWhere, shareVisitorWhere) : ownershipWhere;
+
+    return { ownershipWhere, shareVisitorWhere, where };
+  }
+
+  /**
+   * Reads a large table in pages: first the ids of every row that belongs in
+   * the export (one scan with the same filter as a full read, but only the id
+   * column), then the rows themselves by primary key, `batchSize` at a time.
+   * Only one page of full rows is ever held in memory.
+   *
+   * A failing id query drops the table like a failing full read does; a page
+   * that fails after rows were already handed out throws instead, so an
+   * export never silently misses part of a table.
+   */
+  private async *readPagedTable(config: BaseTableConfig, batchSize: number): AsyncGenerator<any[]> {
+    const { table } = config;
+    const tableObj = EXPORT_TABLES[table] as Record<string, any>;
+    const filter = this.buildBaseTableFilter(config, tableObj);
+    if (!filter) {
+      yield [];
+      return;
+    }
+
+    let ids: string[];
+    try {
+      const idRows = await this.db
+        .select({ id: tableObj.id })
+        .from(tableObj as any)
+        .where(filter.where);
+      ids = idRows.map((row) => row.id as string);
+    } catch (error) {
+      console.error(`Error querying table ${table}:`, error);
+      yield [];
+      return;
+    }
+
+    if (ids.length === 0) {
+      console.info(`Successfully exported table: ${table}, count: 0`);
+      yield [];
+      return;
+    }
+
+    for (let start = 0; start < ids.length; start += batchSize) {
+      const rows = await this.db
+        .select()
+        .from(tableObj as any)
+        .where(
+          and(filter.ownershipWhere, inArray(tableObj.id, ids.slice(start, start + batchSize))),
+        );
+      yield this.removeUserId(rows);
+    }
+    console.info(`Successfully exported table: ${table}, count: ${ids.length}`);
+  }
+
   private async queryBaseTables(config: BaseTableConfig) {
     const { table } = config;
     const tableObj = EXPORT_TABLES[table];
     if (!tableObj) throw new Error(`Table ${table} not found`);
 
     try {
-      if (this.workspaceId && !('workspaceId' in tableObj)) {
-        return [];
-      }
+      const filter = this.buildBaseTableFilter(config, tableObj);
+      if (!filter) return [];
 
-      // If there's relation config, use relation query
-
-      // Default to querying with userId, use userField for special cases
-      const userField = config.userField || 'userId';
-      const ownershipWhere =
-        'workspaceId' in tableObj
-          ? buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, tableObj)
-          : eq(tableObj[userField], this.userId);
-
-      const shareVisitorWhere = config.shareVisitorRef
-        ? this.buildShareVisitorCondition(config.shareVisitorRef, tableObj)
-        : undefined;
-
-      const where = shareVisitorWhere ? and(ownershipWhere, shareVisitorWhere) : ownershipWhere;
+      const { shareVisitorWhere, where } = filter;
 
       // Plain select builder instead of `db.query...findMany` whenever a
       // share-visitor predicate is involved: the relational query API
@@ -256,6 +349,61 @@ export class DataExporterRepos {
     } catch (error) {
       console.error(`Error querying table ${table}:`, error);
       return [];
+    }
+  }
+
+  /**
+   * The same rows as `export()`, handed out a batch at a time so a caller can
+   * write them out without ever holding the whole account in memory.
+   *
+   * Tables come in the order of `export()`'s keys and each table yields at
+   * least one batch (empty when it has no rows), all of its batches in a row.
+   * Large tables (`paged`) are read `batchSize` rows per query; the rest are
+   * small configuration tables and are read in one query each.
+   */
+  async *exportBatches(
+    options: { batchSize?: number; signal?: AbortSignal } = {},
+  ): AsyncGenerator<DataExportBatch> {
+    const { batchSize = DATA_EXPORT_BATCH_SIZE, signal } = options;
+
+    // Relation tables are filtered by the ids of these tables, so keep their rows.
+    const sourceTables = new Set<string>(
+      DATA_EXPORT_CONFIG.relationTables.flatMap((config) =>
+        config.relations.map((relation) => relation.sourceTable),
+      ),
+    );
+    const sourceData: Record<string, any[]> = {};
+
+    for (const config of DATA_EXPORT_CONFIG.baseTables) {
+      signal?.throwIfAborted();
+      const batches = config.paged
+        ? this.readPagedTable(config, batchSize)
+        : (async function* (rows: Promise<any[]>) {
+            yield await rows;
+          })(this.queryBaseTables(config));
+
+      for await (const rows of batches) {
+        signal?.throwIfAborted();
+        if (sourceTables.has(config.table)) {
+          sourceData[config.table] = (sourceData[config.table] ?? []).concat(rows);
+        }
+        yield { rows, table: config.table };
+      }
+    }
+
+    for (const config of DATA_EXPORT_CONFIG.relationTables) {
+      signal?.throwIfAborted();
+      const allSourcesHaveData = config.relations.every(
+        (relation) => (sourceData[relation.sourceTable] || []).length > 0,
+      );
+
+      if (!allSourcesHaveData) {
+        console.info(`Skipping table ${config.table} as some source tables have no data`);
+        yield { rows: [], table: config.table };
+        continue;
+      }
+
+      yield { rows: await this.queryTable(config, sourceData), table: config.table };
     }
   }
 

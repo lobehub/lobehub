@@ -1,6 +1,6 @@
 import { CUSTOM_DOCUMENT_FILE_TYPE, DERIVED_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 
-import { lambdaClient } from '@/libs/trpc/client';
+import { lambdaClient, scopedLambdaClient } from '@/libs/trpc/client';
 import {
   type CheckFileHashResult,
   type FileItem,
@@ -35,8 +35,13 @@ export class FileService {
       visibility?: 'private' | 'public';
     },
     knowledgeBaseId?: string,
+    /** Pins the scope the file is created in; `undefined` follows the active workspace. */
+    workspaceId?: string | null,
   ): Promise<{ id: string; url: string }> => {
-    return lambdaClient.file.createFile.mutate({ ...params, knowledgeBaseId } as CreateFileParams);
+    return scopedLambdaClient(workspaceId).file.createFile.mutate({
+      ...params,
+      knowledgeBaseId,
+    } as CreateFileParams);
   };
 
   getFile = async (id: string): Promise<FileItem> => {
@@ -110,19 +115,21 @@ export class FileService {
         ? await lambdaClient.file.getFileItemById.query({ id: doc.fileId })
         : undefined;
 
-      // Convert document to FileListItem format
+      // Convert document to FileListItem format. A parsed file is addressed by its
+      // `docs_` id while its chunks and tasks belong to the backing `file_` row, so
+      // take them from there instead of reporting "no chunks" (#18051).
       return {
-        chunkCount: null,
-        chunkingError: null,
-        chunkingStatus: null,
+        chunkCount: backingFile?.chunkCount ?? null,
+        chunkingError: backingFile?.chunkingError ?? null,
+        chunkingStatus: backingFile?.chunkingStatus ?? null,
         content: doc.content,
         createdAt: doc.createdAt ? new Date(doc.createdAt) : new Date(),
         editorData: doc.editorData,
-        embeddingError: null,
-        embeddingStatus: null,
+        embeddingError: backingFile?.embeddingError ?? null,
+        embeddingStatus: backingFile?.embeddingStatus ?? null,
         fileId: doc.fileId,
         fileType: backingFile?.fileType || doc.fileType || CUSTOM_DOCUMENT_FILE_TYPE,
-        finishEmbedding: false,
+        finishEmbedding: backingFile?.finishEmbedding ?? false,
         id: doc.id,
         metadata: doc.metadata,
         name: backingFile?.name || doc.title || doc.filename || 'Untitled',
@@ -143,8 +150,11 @@ export class FileService {
     return lambdaClient.document.getFolderBreadcrumb.query({ slug });
   };
 
-  checkFileHash = async (hash: string): Promise<CheckFileHashResult> => {
-    return lambdaClient.file.checkFileHash.mutate({ hash });
+  checkFileHash = async (
+    hash: string,
+    workspaceId?: string | null,
+  ): Promise<CheckFileHashResult> => {
+    return scopedLambdaClient(workspaceId).file.checkFileHash.mutate({ hash });
   };
 
   removeFileAsyncTask = async (id: string, type: 'embedding' | 'chunk') => {

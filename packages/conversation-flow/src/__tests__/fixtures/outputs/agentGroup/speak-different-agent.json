@@ -43,6 +43,7 @@
       },
       "children": [
         {
+          "createdAt": 1704067201000,
           "id": "msg-supervisor-1",
           "content": "I'll ask the backend developer to explain the API design.",
           "metadata": {
@@ -59,6 +60,7 @@
               "identifier": "lobe-group-management",
               "result": {
                 "content": "Triggered agent \"agent-backend\" to respond.",
+                "createdAt": 1704067202000,
                 "id": "msg-speak-tool-1"
               },
               "result_msg_id": "msg-speak-tool-1",

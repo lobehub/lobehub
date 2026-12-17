@@ -10,6 +10,7 @@ import ClarificationQuestions, {
   type ClarificationAnswer,
   type ClarificationQuestion,
 } from '@/features/ClarificationQuestions';
+import { densityVars } from '@/styles/densityVars';
 
 import type { ClarificationAnswers } from './taskIntent';
 
@@ -24,8 +25,8 @@ const styles = createStaticStyles(({ css }) => ({
        (The absolute cap is the leftover from the confirm step's instruction
         editor, which no longer exists — the questions never needed it.) */
     max-height: min(420px, 42dvh);
-    padding-block: 12px 16px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap} 16px;
+    padding-inline: ${densityVars.cardPadding};
   `,
   footer: css`
     padding-block: 8px;
@@ -34,13 +35,14 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   goalCallout: css`
     padding-block: 10px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
+    font-size: 13px;
   `,
   head: css`
-    padding-block: 12px 0;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap} 0;
+    padding-inline: ${densityVars.cardPadding};
   `,
   // Reuses OptionCard's row rhythm so the recap reads as the same list the
   // user just answered, not as a different kind of object.
@@ -48,7 +50,7 @@ const styles = createStaticStyles(({ css }) => ({
     cursor: pointer;
 
     padding-block: 8px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border-radius: 8px;
 
     transition: background 0.12s ease;
@@ -70,7 +72,7 @@ const styles = createStaticStyles(({ css }) => ({
     border: none;
 
     font-family: inherit;
-    font-size: 16px;
+    font-size: ${densityVars.pageTitleFontSize};
     font-weight: 600;
     line-height: 1.4;
     color: inherit;
@@ -157,8 +159,8 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
   return (
     <>
       <Flexbox className={styles.head} gap={6}>
-        <Flexbox horizontal align={'center'} gap={6}>
-          <Icon color={cssVar.colorTextDescription} icon={Sparkles} size={13} />
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorTextDescription} icon={Sparkles} />
           <Text fontSize={12} type={'secondary'}>
             {t('taskIntent.reviewStep')}
           </Text>
@@ -178,7 +180,7 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
 
         {showGoalExit && (
           <Flexbox horizontal align={'center'} className={styles.goalCallout} gap={12}>
-            <Icon color={cssVar.colorTextSecondary} icon={Target} size={16} />
+            <Icon color={cssVar.colorTextSecondary} icon={Target} />
             <Flexbox flex={1} gap={2}>
               <Text fontSize={13} weight={500}>
                 {t('taskIntent.goalCallout.title')}
@@ -187,7 +189,7 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
                 {analysis.kindReason || t('taskIntent.goalCallout.desc')}
               </Text>
             </Flexbox>
-            <Button size={'small'} type={'fill'} onClick={onSwitchToGoal}>
+            <Button size={'small'} variant={'secondary'} onClick={onSwitchToGoal}>
               {t('taskIntent.goalCallout.action')}
             </Button>
           </Flexbox>
@@ -211,7 +213,7 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
       </Flexbox>
 
       <Flexbox horizontal align={'center'} className={styles.footer} justify={'space-between'}>
-        <Button icon={ArrowLeft} size={'small'} type={'text'} onClick={onBack}>
+        <Button icon={ArrowLeft} size={'small'} variant={'ghost'} onClick={onBack}>
           {t('taskIntent.back')}
         </Button>
         {hasQuestions ? (
@@ -223,7 +225,7 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
             loading={isCreating}
             shape={'round'}
             size={'small'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => onConfirm()}
           >
             {t('taskIntent.create')}

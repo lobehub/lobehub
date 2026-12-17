@@ -15,7 +15,12 @@ import { isDev } from '@/utils/env';
 import { createFileServiceModule } from './impls';
 import type { FileServiceImpl, PreSignedUpload } from './impls/type';
 
-export const getFileProxyUrl = (fileId: string): string => `${appEnv.APP_URL}/f/${fileId}`;
+/**
+ * The public `/f/:id` link for a file. Built on `LOBEHUB_URL` when set (a host that
+ * answers `/f/:id` with the file itself), else on `APP_URL` (a 302 to signed storage).
+ */
+export const getFileProxyUrl = (fileId: string): string =>
+  `${(appEnv.LOBEHUB_URL || appEnv.APP_URL).replace(/\/+$/, '')}/f/${fileId}`;
 
 export interface FileAccessUrlItem {
   fileId?: string | null;
@@ -100,6 +105,13 @@ export class FileService {
    */
   public async listFileKeys(prefix: string, limit?: number): Promise<string[]> {
     return this.impl.listFileKeys(prefix, limit);
+  }
+
+  /**
+   * Like listFileKeys, with each object's ETag (unquoted) and size
+   */
+  public async listFileObjects(prefix: string, limit?: number) {
+    return this.impl.listFileObjects(prefix, limit);
   }
 
   /**
@@ -229,6 +241,19 @@ export class FileService {
     options?: { abortSignal?: AbortSignal; private?: boolean },
   ): Promise<{ key: string }> {
     return this.impl.uploadBuffer(key, buffer, contentType, options);
+  }
+
+  /**
+   * Upload content produced piece by piece (e.g. a large export) without
+   * holding all of it in memory.
+   */
+  public async uploadStream(
+    key: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ): Promise<{ key: string; size: number }> {
+    return this.impl.uploadStream(key, chunks, contentType, options);
   }
 
   private async isStoredFileAvailable(url: string): Promise<boolean> {
@@ -503,62 +528,6 @@ export class FileService {
       throw error;
     });
     const url = await this.getFileAccessUrl({ id: createdId, url: key });
-
-    return { fileId: createdId, key, url };
-  }
-
-  /**
-   * Download file from external URL, upload to S3, and create database record
-   * @param externalUrl - External file URL to download (e.g., Discord CDN)
-   * @param pathname - File storage path in S3 (must include file extension)
-   * @returns Contains key (storage path), fileId (database record ID) and url (proxy access path)
-   */
-  public async uploadFromUrl(
-    externalUrl: string,
-    pathname: string,
-  ): Promise<{ fileId: string; key: string; url: string }> {
-    const response = await fetch(externalUrl);
-
-    if (!response.ok) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: `Failed to download file from URL: ${response.status} ${response.statusText}`,
-      });
-    }
-
-    const buffer = Buffer.from(await response.arrayBuffer());
-
-    // Upload to storage (S3 or local)
-    const { key } = await this.uploadMedia(pathname, buffer);
-
-    // Extract filename from pathname
-    const name = pathname.split('/').pop() || 'unknown';
-
-    // Calculate file metadata
-    const size = buffer.length;
-    let fileType = response.headers.get('content-type') || '';
-    if (!fileType || fileType === 'application/octet-stream') {
-      try {
-        fileType = inferContentTypeFromImageUrl(pathname);
-      } catch {
-        // inferContentTypeFromImageUrl throws for non-image extensions — fall back
-        fileType = fileType || 'application/octet-stream';
-      }
-    }
-    const hash = sha256(buffer);
-
-    // Generate UUID for cleaner URLs
-    const fileId = uuid();
-
-    // Use common method to create file record
-    const { fileId: createdId, url } = await this.createFileRecord({
-      fileHash: hash,
-      fileType,
-      id: fileId,
-      name,
-      size,
-      url: key,
-    });
 
     return { fileId: createdId, key, url };
   }

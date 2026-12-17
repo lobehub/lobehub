@@ -20,6 +20,7 @@ const parseRedisTls = (value?: string) => {
 export const getRedisEnv = () => {
   return createEnv({
     runtimeEnv: {
+      INTERNAL_REDIS_URL: process.env.INTERNAL_REDIS_URL?.trim() || undefined,
       REDIS_DATABASE: parseNumber(process.env.REDIS_DATABASE),
       REDIS_PASSWORD: process.env.REDIS_PASSWORD,
       REDIS_PREFIX: process.env.REDIS_PREFIX || 'lobechat',
@@ -28,6 +29,13 @@ export const getRedisEnv = () => {
       REDIS_USERNAME: process.env.REDIS_USERNAME,
     },
     server: {
+      /**
+       * A second Redis, reachable only on the private network, as `redis://` or
+       * `rediss://` with credentials. Separate from REDIS_URL: none of the REDIS_*
+       * options or the REDIS_PREFIX key prefix apply to it. Server-only. When set,
+       * Edge Config items are read from it instead of VERCEL_EDGE_CONFIG.
+       */
+      INTERNAL_REDIS_URL: z.string().optional(),
       REDIS_DATABASE: z.number().int().optional(),
       REDIS_PASSWORD: z.string().optional(),
       REDIS_PREFIX: z.string(),

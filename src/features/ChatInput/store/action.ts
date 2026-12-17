@@ -34,7 +34,8 @@ export interface Action {
   dismissInputCompletionError: () => void;
   getJSONState: () => Record<string, any> | undefined;
   getMarkdownContent: () => string;
-  handleSendButton: () => void;
+  /** `alternate`: sent with the alternate send key (see `resolveAlternateSend`). */
+  handleSendButton: (options?: { alternate?: boolean }) => void;
   handleStop: () => void;
   pauseInputCompletion: (error: State['inputCompletionError']) => void;
   setActiveAudioInputMode: (mode?: State['activeAudioInputMode']) => void;
@@ -84,7 +85,8 @@ export const store: CreateStore = (publicState) => (set, get) => ({
   getMarkdownContent: () => {
     return String(readDocument(get().editor, 'markdown', { format: false }) || '').trimEnd();
   },
-  handleSendButton: () => {
+  handleSendButton: (options) => {
+    const alternate = !!options?.alternate;
     const editor = get().editor;
     if (!editor) return;
 
@@ -98,10 +100,13 @@ export const store: CreateStore = (publicState) => (set, get) => ({
     // through this same path with whatever the composer holds by then, so an edit made
     // while waiting is sent too and a failed upload is left for the host to drop.
     const uploadKey = get().uploadContextKey ?? get().contextSelectionKey;
+    const queueSendWhileUploading = get().queueSendWhileUploading;
     if (
-      get().queueSendWhileUploading &&
+      queueSendWhileUploading &&
       uploadKey &&
-      fileChatSelectors.isUploadingFiles(uploadKey)(useFileStore.getState())
+      fileChatSelectors.isUploadingFiles(uploadKey)(useFileStore.getState()) &&
+      (typeof queueSendWhileUploading !== 'function' ||
+        queueSendWhileUploading({ editorData: get().getJSONState() }))
     ) {
       const queued = { draftKey: get().draftKey, unsubscribe: () => {} };
       set({ uploadQueuedSend: queued });
@@ -121,7 +126,7 @@ export const store: CreateStore = (publicState) => (set, get) => ({
         get().editor?.dispatchCommand(SYNC_IMAGE_REF_TAGS_COMMAND, {
           refs: getImageUploadRefs(fileChatSelectors.chatUploadFileList(uploadKey)(fileState)),
         });
-        get().handleSendButton();
+        get().handleSendButton({ alternate });
       });
       queued.unsubscribe = unsubscribe;
       return;
@@ -173,6 +178,7 @@ export const store: CreateStore = (publicState) => (set, get) => ({
       const sentDraftKey = get().draftKey;
 
       onSend?.({
+        ...(alternate && { alternate }),
         clearContent: () => {
           editor?.cleanDocument();
           if (sentDraftKey) removeDraft(sentDraftKey);
@@ -228,7 +234,7 @@ export const store: CreateStore = (publicState) => (set, get) => ({
         // The composer stays editable meanwhile: an edit may pick other Market
         // entries, so send its current content through the same preparation.
         if (JSON.stringify(get().getJSONState()) !== submitted) {
-          get().handleSendButton();
+          get().handleSendButton({ alternate });
           return;
         }
         commit(installedAgentIds);

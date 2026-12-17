@@ -7,7 +7,11 @@ import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import { useChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
-import { createMockMessage, createMockResolvedAgentConfig } from '../__tests__/fixtures';
+import {
+  createMockAgentConfig,
+  createMockMessage,
+  createMockResolvedAgentConfig,
+} from '../__tests__/fixtures';
 
 vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: {
@@ -63,10 +67,8 @@ const seed = (serverSource = true) => {
     questionSubmissions: {},
   });
   const store = useChatStore.getState();
-  vi.spyOn(agentSelectors, 'getAgentConfigById').mockReturnValue(() =>
-    createMockResolvedAgentConfig(),
-  );
-  vi.spyOn(agentByIdSelectors, 'getAgentById').mockReturnValue(() => undefined);
+  vi.spyOn(agentSelectors, 'getAgentConfigById').mockReturnValue(() => createMockAgentConfig());
+  vi.spyOn(agentByIdSelectors, 'getAgentById').mockReturnValue(() => undefined as any);
   vi.spyOn(store, 'isGatewayModeEnabled').mockReturnValue(false);
   vi.spyOn(store, 'executeGatewayAgent').mockResolvedValue({} as never);
   vi.spyOn(store, 'executeClientAgent').mockResolvedValue(undefined);
@@ -210,22 +212,6 @@ describe('server-origin intervention with client-configured agent after reload',
       }),
     );
   });
-
-  it.each(['skip', 'cancel'] as const)(
-    'preserves the %s legacy side effect on client fallback',
-    async (action) => {
-      const store = seed();
-      sourceMutation().mockResolvedValue({ success: false } as never);
-      const prepare = vi.fn(async () => {});
-      if (action === 'skip')
-        await store.skipToolInteraction(toolMessageId, undefined, context, {
-          onLegacyFallback: prepare,
-        });
-      else await store.cancelToolInteraction(toolMessageId, context, { onLegacyFallback: prepare });
-      expect(prepare).toHaveBeenCalledOnce();
-      expect(store.executeGatewayAgent).not.toHaveBeenCalled();
-    },
-  );
 
   it('subscribes to the server-created continuation in the original group thread', async () => {
     const store = seed();

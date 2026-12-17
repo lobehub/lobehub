@@ -6,8 +6,9 @@ import type { DeviceUnavailableErrorData } from '../device';
 import { workingDirConfigSchema } from '../device';
 import type { EvalToolForwardingConfig } from '../eval/agentEval';
 import type { EvalMemoryReference } from '../eval/evalMemory';
+import { HETERO_PERMISSION_MODES } from '../heteroPermissionMode';
 import type { ComposerUserMessage, TaskDetail, UIChatMessage } from '../message';
-import type { ChatTopic } from '../topic';
+import type { ChatTopic, ChatTopicBotContext } from '../topic';
 
 export * from './credentialFacts';
 export * from './initRequest';
@@ -24,6 +25,15 @@ export * from './modelFacts';
  * and the call still answers 200.
  */
 export const initialTopicMetadataSchema = z.object({
+  /**
+   * Claude Code permission mode the composer chip showed; the topic's first dispatched run starts in it.
+   */
+  heteroPermissionMode: z.enum(HETERO_PERMISSION_MODES).optional(),
+  /**
+   * Codex Plan switch the composer showed; the
+   * topic's first native turn sends `plan` / `default` from it.
+   */
+  heteroPlanMode: z.boolean().optional(),
   repos: z.array(z.string()).optional(),
   /**
    * Cloud-sandbox placement the composer chose before any topic existed — an
@@ -350,6 +360,13 @@ export interface ExecAgentParams {
   /** Optional existing message IDs to include in context */
   existingMessageIds?: string[];
   /**
+   * Deployment-specific parameters of the NEW topic this run opens
+   * (`lh topic send --new --ext key=value`), handed to the deployment's
+   * `resolveExecAgentExtensions` before the topic is written. The open-source
+   * build ignores them; so does a run that continues an existing topic.
+   */
+  extensions?: Record<string, string>;
+  /**
    * File IDs of already-uploaded attachments to attach to the new user message.
    * Resolved server-side via FileModel.findByIds into imageList / videoList / fileList.
    * Use this when files were uploaded separately via the file upload flow
@@ -372,6 +389,13 @@ export interface ExecAgentParams {
   /** Override the agent's default model */
   model?: string;
   /**
+   * The conversation this NEW topic is opened from — its parent topic
+   * (`metadata.openedBy`). Resolved through the caller's own topic scope: an
+   * unknown or foreign topic records no link. Ignored when the run continues
+   * an existing topic.
+   */
+  openedByTopicId?: string;
+  /**
    * Parent operation ID when this run is a sub-agent invocation. Forwarded
    * to `agent_operations.parent_operation_id` so analytics can join the
    * sub-tree back to its root.
@@ -388,6 +412,14 @@ export interface ExecAgentParams {
   replacesOperationId?: string;
   /** The agent slug to run (either agentId or slug is required) */
   slug?: string;
+  /**
+   * The device the user sent this message from: the desktop app's own gateway
+   * device id, sent with every target. Kept only when the sender owns the
+   * device, then stamped on the user message (`metadata.sourceDevice`); the
+   * `auto` target routes to it while it is online. Unlike `localDeviceId` it
+   * never changes the target or pins the run.
+   */
+  sourceDeviceId?: string;
   /**
    * The operation the launcher's run belongs to, when another agent started this
    * run. Every runtime hands its process its own `LOBEHUB_OPERATION_ID` but
@@ -619,6 +651,12 @@ export interface ExecGroupAgentResponse {
 export interface ExecSubAgentParams {
   /** The agent ID to execute */
   agentId: string;
+  /**
+   * The IM sender of the parent run, when a bot message started it. The child
+   * works for the same person, so it resolves device access and bot tools
+   * from the same context as its parent. Unset for first-party parents.
+   */
+  botContext?: ChatTopicBotContext;
   /** The Group ID (optional, only for Group mode) */
   groupId?: string;
   /** Instruction/prompt for the agent */
@@ -653,6 +691,8 @@ export interface ExecVirtualSubAgentParams {
    * answer is delivered to the parent as a separate message on completion.
    */
   background?: boolean;
+  /** See {@link ExecSubAgentParams.botContext}. */
+  botContext?: ChatTopicBotContext;
   /**
    * chatConfig overrides (thinking / reasoning-effort extend params) for the
    * sub-agent run, from the parent agent's `agencyConfig.subagent.chatConfig`.

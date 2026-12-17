@@ -1,6 +1,7 @@
 import type { GoalAdvanceEffect } from '@lobechat/agent-tracing';
 import type { GoalGraphNode, GoalGraphSnapshot, GoalTickResult, TaskItem } from '@lobechat/types';
 import { provenanceParentId } from '@lobechat/utils/goalGraph';
+import { getGoalOriginalInput } from '@lobechat/utils/goalOriginalInput';
 import { sql } from 'drizzle-orm';
 
 import { GoalModel } from '@/database/models/goal';
@@ -349,11 +350,20 @@ export const buildTaskInstruction = (
   graph: GoalGraphSnapshot,
   title: string,
   description: string | null,
-) =>
-  [
+) => {
+  const originalInput = getGoalOriginalInput(
+    graph.goal.requirement,
+    graph.goal.config?.originalInput,
+  );
+  return [
     `Overall goal context (background only): ${graph.goal.title}`,
     graph.goal.requirement
       ? `Overall goal acceptance context (background only): ${graph.goal.requirement}`
+      : undefined,
+    // The reviewed requirement above is an AI-drafted summary; the user's own
+    // words (and any attachment links) can carry detail the draft dropped.
+    originalInput
+      ? `User's original input for this goal (verbatim, attachment links included; background only — open linked images or files when they matter):\n${originalInput}`
       : undefined,
     `Current Task contract (authoritative execution scope): ${title}`,
     description,
@@ -372,6 +382,7 @@ export const buildTaskInstruction = (
   ]
     .filter(Boolean)
     .join('\n\n');
+};
 
 export const buildTaskAcceptanceRequirement = (
   ctx: GoalServiceContext,

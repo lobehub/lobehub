@@ -10,12 +10,15 @@ import {
 } from '@lobehub/ui';
 import { isNull } from 'es-toolkit/compat';
 import { FileBoxIcon } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { isChunkingSupported } from '@/libs/document-loaders/loaderType';
 import { fileManagerSelectors, useFileStore } from '@/store/file';
+import { densityVars } from '@/styles/densityVars';
 import { type AsyncTaskStatus, type IAsyncTaskError } from '@/types/asyncTask';
+import { thumbhashToDataUrl } from '@/utils/client/imageThumbhash';
 import { formatSize } from '@/utils/format';
 
 import ChunksBadge from '../../ListView/ListItem/ChunkTag';
@@ -58,7 +61,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     align-items: center;
     justify-content: center;
 
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
 
     opacity: 0;
     background: ${cssVar.colorBgMask};
@@ -93,7 +96,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     max-width: 100%;
     margin-block-end: 8px;
 
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     font-weight: ${cssVar.fontWeightStrong};
     color: ${cssVar.colorTextLightSolid};
     text-align: center;
@@ -117,7 +120,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     align-items: center;
     justify-content: center;
 
-    padding-inline: 16px;
+    padding-inline: ${densityVars.cardPadding};
 
     color: ${cssVar.colorTextQuaternary};
   `,
@@ -195,6 +198,11 @@ const ImageFileItem = memo<ImageFileItemProps>(
   }) => {
     const { t } = useTranslation('components');
     const knownAspectRatio = readAspectRatio(metadata);
+    const thumbhash = metadata?.thumbhash;
+    const thumbhashUrl = useMemo(
+      () => (typeof thumbhash === 'string' ? thumbhashToDataUrl(thumbhash) : undefined),
+      [thumbhash],
+    );
     const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
     // Falls back to a reserved box until the bitmap reports its own ratio.
     const [aspectRatio, setAspectRatio] = useState(knownAspectRatio ?? FALLBACK_ASPECT_RATIO);
@@ -208,15 +216,29 @@ const ImageFileItem = memo<ImageFileItemProps>(
 
     return (
       <>
-        <div className={styles.imageWrapper} style={{ aspectRatio }}>
-          {!imageLoaded && (
+        <div
+          className={styles.imageWrapper}
+          style={{
+            aspectRatio,
+            // Blurred preview from the ThumbHash recorded at upload: painted beneath the bitmap
+            // so it shows while the image loads and stays under its fade-in.
+            ...(thumbhashUrl &&
+              status !== 'error' && {
+                backgroundImage: `url(${thumbhashUrl})`,
+                backgroundPosition: 'center',
+                backgroundSize: 'cover',
+              }),
+          }}
+        >
+          {/* A ThumbHash already says "picture on its way"; the glyph is for boxes without one. */}
+          {!imageLoaded && !(status === 'loading' && thumbhashUrl) && (
             <div
               className={cx(styles.placeholder, status === 'loading' && styles.placeholderLoading)}
             >
               <Icon
                 className={styles.placeholderIcon}
                 icon={readPlaceholderIcon(status)}
-                size={28}
+                size={ICON_DISPLAY_SIZE.xs}
               />
               {status === 'error' && (
                 <>
@@ -302,7 +324,7 @@ const ImageFileItem = memo<ImageFileItemProps>(
                   icon={FileBoxIcon}
                   loading={isCreatingFileParseTask}
                   size={'small'}
-                  type={'text'}
+                  variant={'ghost'}
                 />
               </div>
             </Tooltip>

@@ -10,6 +10,11 @@ class UsageService {
     return lambdaClient.usage.findAndGroupByDay.query({ mo });
   };
 
+  /** Lifetime figures shown on an agent's profile page. */
+  getAgentProfileStats = async (agentId: string) => {
+    return lambdaClient.usage.getAgentProfileStats.query({ agentId });
+  };
+
   /**
    * Rich usage + cost stats for a single agent over a date range.
    */

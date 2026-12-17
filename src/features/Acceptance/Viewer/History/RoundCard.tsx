@@ -102,7 +102,7 @@ const RoundCard = memo<RoundCardProps>(({ active, card, onOpen }) => {
         </span>
         {openable && (
           <span {...stylex.props(styles.chevron)}>
-            <Icon icon={ChevronRight} size={14} />
+            <Icon icon={ChevronRight} />
           </span>
         )}
       </span>
@@ -111,7 +111,7 @@ const RoundCard = memo<RoundCardProps>(({ active, card, onOpen }) => {
       )}
       <span {...stylex.props(styles.line)}>
         <span {...stylex.props(styles.state, styles[meta.tone])}>
-          {meta.icon && <Icon icon={meta.icon} size={14} spin={meta.spin} />}
+          {meta.icon && <Icon icon={meta.icon} spin={meta.spin} />}
           {meta.label}
         </span>
         {state === 'toReview' && total > 0 && (

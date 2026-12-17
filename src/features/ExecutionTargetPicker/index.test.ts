@@ -6,7 +6,6 @@ import {
   devicePoolForTask,
   executionTargetValue,
   findOwnWorkspaceDevice,
-  getMachineDefaultTarget,
   groupExecutionTargetDevices,
   isSharedExecutionTarget,
   parseExecutionTargetValue,
@@ -41,6 +40,10 @@ describe('ExecutionTargetPicker helpers', () => {
       deviceId: 'workspace-device',
       target: 'device',
     });
+  });
+
+  it('never parses "No device" as a pick', () => {
+    expect(parseExecutionTargetValue(executionTargetValue('none'))).toBeUndefined();
   });
 
   it('separates personal, private workspace, and public workspace devices', () => {
@@ -92,13 +95,27 @@ describe('ExecutionTargetPicker helpers', () => {
       ).toBeUndefined();
     });
 
-    it('falls back to "none" only for built-in-runtime agents with nothing stored', () => {
+    it('falls back to "auto" only for built-in-runtime agents with nothing stored', () => {
       expect(resolveExecutionTargetSelection({ devices: [], isHeterogeneous: false })).toEqual({
-        target: 'none',
+        target: 'auto',
       });
       expect(
         resolveExecutionTargetSelection({ devices: [], isHeterogeneous: true }),
       ).toBeUndefined();
+    });
+
+    it('never selects none: auto for a built-in agent, no selection otherwise', () => {
+      const none = { configuredTarget: 'none' as const, devices: [], isHeterogeneous: false };
+      expect(resolveExecutionTargetSelection(none)).toEqual({ target: 'auto' });
+      expect(resolveExecutionTargetSelection({ ...none, selectionPolicy: 'member' })).toEqual({
+        target: 'auto',
+      });
+      // an old fixed none asks the author to pick, rather than fixing none again
+      expect(
+        resolveExecutionTargetSelection({ ...none, selectionPolicy: 'fixed' }),
+      ).toBeUndefined();
+      // a heterogeneous agent's none is its pending state, not a selection
+      expect(resolveExecutionTargetSelection({ ...none, isHeterogeneous: true })).toBeUndefined();
     });
 
     it('passes through a stored shared target', () => {
@@ -177,75 +194,5 @@ describe('findOwnWorkspaceDevice', () => {
     expect(findOwnWorkspaceDevice([personal, own, other], ['personal-id', 'ws-id'])).toBe(own);
     expect(findOwnWorkspaceDevice([personal, other], ['personal-id', 'ws-id'])).toBeUndefined();
     expect(findOwnWorkspaceDevice(undefined, ['personal-id'])).toBeUndefined();
-  });
-});
-
-describe('getMachineDefaultTarget', () => {
-  it('defaults an unset agent to this machine’s workspace row when it has one', () => {
-    expect(
-      getMachineDefaultTarget({
-        isOwnPick: true,
-        localSandboxEnabled: false,
-        ownWorkspaceDeviceId: 'ws-id',
-      }),
-    ).toEqual({ deviceId: 'ws-id', target: 'device' });
-  });
-
-  it('defaults an unset agent to local without a workspace row', () => {
-    expect(getMachineDefaultTarget({ isOwnPick: true, localSandboxEnabled: false })).toEqual({
-      target: 'local',
-    });
-  });
-
-  it('moves a plain local pick onto the workspace row', () => {
-    expect(
-      getMachineDefaultTarget({
-        boundDeviceId: 'personal-id',
-        executionTarget: 'local',
-        isOwnPick: true,
-        localSandboxEnabled: false,
-        ownWorkspaceDeviceId: 'ws-id',
-      }),
-    ).toEqual({ deviceId: 'ws-id', target: 'device' });
-  });
-
-  it('keeps a sandboxed local pick, and any other explicit pick', () => {
-    expect(
-      getMachineDefaultTarget({
-        executionTarget: 'local',
-        isOwnPick: true,
-        localSandboxEnabled: true,
-        ownWorkspaceDeviceId: 'ws-id',
-      }),
-    ).toBeUndefined();
-    expect(
-      getMachineDefaultTarget({
-        executionTarget: 'sandbox',
-        isOwnPick: true,
-        localSandboxEnabled: false,
-        ownWorkspaceDeviceId: 'ws-id',
-      }),
-    ).toBeUndefined();
-    expect(
-      getMachineDefaultTarget({
-        executionTarget: 'local',
-        isOwnPick: true,
-        localSandboxEnabled: false,
-      }),
-    ).toBeUndefined();
-  });
-
-  // A legacy shared `local` routes every member to its bound workspace device;
-  // a member who only inherits it must keep following the agent.
-  it('leaves an inherited shared local alone', () => {
-    expect(
-      getMachineDefaultTarget({
-        boundDeviceId: 'shared-ws-device',
-        executionTarget: 'local',
-        isOwnPick: false,
-        localSandboxEnabled: false,
-        ownWorkspaceDeviceId: 'ws-id',
-      }),
-    ).toBeUndefined();
   });
 });

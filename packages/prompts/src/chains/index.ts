@@ -5,7 +5,6 @@ export * from './botReplyOpener';
 export * from './botRetro';
 export * from './botWakeClassifier';
 export * from './builderSuggestion';
-export * from './channelRouting';
 export * from './compressContext';
 export * from './expertise';
 export * from './followUpAction';

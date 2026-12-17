@@ -1,13 +1,14 @@
-import { Command } from 'commander';
-
 import { registerAcceptanceCommands } from './commands/acceptance';
 import { registerVerifyCommand } from './commands/acceptance/deprecatedVerify';
 import { registerAgentCommand } from './commands/agent';
 import { registerAgentGroupCommand } from './commands/agent-group';
 import { registerAgentSignalCommand } from './commands/agent-signal';
+import { registerAppCommand } from './commands/app';
+import { registerArtboardCommand } from './commands/artboard';
 import { registerArtifactCommand } from './commands/artifact';
 import { registerAutomationCommand } from './commands/automation';
 import { registerBotCommand } from './commands/bot';
+import { registerCardCommand } from './commands/card';
 import { registerChannelCommand } from './commands/channel';
 import { registerCompletionCommand } from './commands/completion';
 import { registerConfigCommand } from './commands/config';
@@ -17,15 +18,18 @@ import { registerDashboardCommand } from './commands/dashboard';
 import { registerDeviceCommand } from './commands/device';
 import { registerDocCommand } from './commands/doc';
 import { registerDoctorCommand } from './commands/doctor';
+import { registerEmojiCommand } from './commands/emoji';
 import { registerEvalCommand } from './commands/eval';
 import { registerFileCommand } from './commands/file';
 import { registerGenerateCommand } from './commands/generate';
 import { registerGoalCommand } from './commands/goal';
 import { registerHeteroCommand } from './commands/hetero';
+import { registerInboxCommand } from './commands/inbox';
 import { registerKbCommand } from './commands/kb';
 import { registerLoginCommand } from './commands/login';
 import { registerLogoutCommand } from './commands/logout';
 import { registerManCommand } from './commands/man';
+import { registerMarketCommand } from './commands/market';
 import { registerMeetingCommand } from './commands/meeting';
 import { registerMemoryCommand } from './commands/memory';
 import { registerMessageCommand } from './commands/message';
@@ -44,29 +48,25 @@ import { registerSessionGroupCommand } from './commands/session-group';
 import { registerSkillCommand } from './commands/skill';
 import { registerStatusCommand } from './commands/status';
 import { registerTaskCommand } from './commands/task';
+import { registerTermCommand } from './commands/term';
 import { registerThreadCommand } from './commands/thread';
 import { registerTopicCommand } from './commands/topic';
 import { registerTraceCommand } from './commands/trace';
 import { registerUpdateCommand } from './commands/update';
 import { registerUserCommand } from './commands/user';
+import { registerVaultCommand } from './commands/vault';
 import { registerWebhookCommand } from './commands/webhook';
 import { registerWidgetCommand } from './commands/widget';
 import { registerWorkCommand } from './commands/work';
 import { registerWorkspaceCommand } from './commands/workspace';
-import { CLI_DISPLAY_NAME, CLI_PRIMARY_BIN, CLI_PRODUCT_NAME } from './constants/identity';
-import { cliVersion } from './pkg';
+import { createBaseProgram } from './programBase';
 import { executeToolCall } from './tools';
 
 export function createProgram() {
-  const program = new Command();
+  const program = createBaseProgram();
 
   program
-    .name(CLI_PRIMARY_BIN)
-    .description(`${CLI_DISPLAY_NAME} - manage and connect to ${CLI_PRODUCT_NAME} services`)
-    .version(cliVersion);
-
-  const internalToolWorker = program
-    .command('tool-worker')
+    .command('tool-worker', { hidden: true })
     .description('Internal command for isolated tool execution')
     .requiredOption('--api <name>')
     .requiredOption('--args-b64 <value>')
@@ -84,7 +84,6 @@ export function createProgram() {
       );
       process.stdout.write(JSON.stringify(result));
     });
-  internalToolWorker.helpInformation = () => '';
 
   registerLoginCommand(program);
   registerLogoutCommand(program);
@@ -105,8 +104,13 @@ export function createProgram() {
   registerAgentCommand(program);
   registerAgentGroupCommand(program);
   registerAgentSignalCommand(program);
+  registerAppCommand(program);
   registerBotCommand(program);
+  registerArtboardCommand(program);
   registerChannelCommand(program);
+  registerInboxCommand(program);
+  registerCardCommand(program);
+  registerEmojiCommand(program);
   registerGenerateCommand(program);
   registerGoalCommand(program);
   registerFileCommand(program);
@@ -115,6 +119,7 @@ export function createProgram() {
   registerSkillCommand(program);
   registerSessionGroupCommand(program);
   registerTaskCommand(program);
+  registerTermCommand(program);
   registerThreadCommand(program);
   registerTopicCommand(program);
   registerWorkCommand(program);
@@ -129,6 +134,8 @@ export function createProgram() {
   registerWidgetCommand(program);
   registerLegacyPluginCommand(program);
   registerConnectorCommand(program);
+  registerMarketCommand(program);
+  registerVaultCommand(program);
   registerWebhookCommand(program);
   registerAutomationCommand(program);
   registerWorkspaceCommand(program);
@@ -141,7 +148,9 @@ export function createProgram() {
   registerMigrateCommand(program);
   registerUpdateCommand(program);
 
-  return program;
+  // Only the root owns the CLI version. Enable this after registration so
+  // existing subcommands retain their own option parsing conventions.
+  return program.enablePositionalOptions();
 }
 
 export { cliPackageName, cliVersion } from './pkg';

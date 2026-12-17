@@ -1,0 +1,181 @@
+---
+title: SDKs, Amp & Custom Clients
+description: Call the LobeHub Coding Plan API using official Anthropic and OpenAI SDKs, Amp Model Routing, or cURL across POST /v1/messages and POST /v1/responses.
+tags:
+  - LobeHub
+  - Coding Plans
+  - Anthropic SDK
+  - OpenAI SDK
+  - Amp
+  - cURL
+---
+
+# SDKs, Amp & Custom Clients
+
+Any client or SDK that speaks the **Anthropic Messages API** (`POST /v1/messages`, `POST /v1/messages/count_tokens`) or the **OpenAI Responses API** (`POST /v1/responses`) can use your LobeHub Coding Plan API key (`lhcp_...`).
+
+## Endpoint summary
+
+| Protocol | Base URL | Endpoint | Auth header |
+| --- | --- | --- | --- |
+| Anthropic Messages | `https://api.lobehub.com/coding` | `POST /v1/messages`, `POST /v1/messages/count_tokens` | `x-api-key: lhcp_...` or `Authorization: Bearer lhcp_...` |
+| OpenAI Responses | `https://api.lobehub.com/coding/v1` | `POST /v1/responses` | `Authorization: Bearer lhcp_...` |
+| Model Discovery (Read-only, free) | `https://api.lobehub.com/coding` or `/v1` | `GET /v1/models`, `GET /v1/models/:model` (also without `/v1`) | `x-api-key` / `anthropic-version` (Anthropic) or `Authorization: Bearer` (OpenAI) |
+
+Maximum request body size: **32 MB**. Standard OpenAI Chat Completions (`POST /v1/chat/completions`) is not supported.
+
+## Quick verification with cURL
+
+<Tabs items={['Anthropic Messages', 'OpenAI Responses', 'Token Counting (Free)']}>
+  <Tab>
+    ```bash
+    curl https://api.lobehub.com/coding/v1/messages \
+      -H "content-type: application/json" \
+      -H "anthropic-version: 2023-06-01" \
+      -H "x-api-key: $LOBEHUB_CODING_PLAN_KEY" \
+      -d '{
+        "model": "claude-sonnet-4-6",
+        "max_tokens": 256,
+        "messages": [
+          { "role": "user", "content": "Say hello from LobeHub Coding Plan." }
+        ]
+      }'
+    ```
+  </Tab>
+
+  <Tab>
+    ```bash
+    curl https://api.lobehub.com/coding/v1/responses \
+      -H "content-type: application/json" \
+      -H "authorization: Bearer $LOBEHUB_CODING_PLAN_KEY" \
+      -d '{
+        "model": "gpt-5.3-codex",
+        "input": "Say hello from LobeHub Coding Plan."
+      }'
+    ```
+  </Tab>
+
+  <Tab>
+    `POST /v1/messages/count_tokens` is forwarded to Anthropic without counting against your plan allowance:
+
+    ```bash
+    curl https://api.lobehub.com/coding/v1/messages/count_tokens \
+      -H "content-type: application/json" \
+      -H "anthropic-version: 2023-06-01" \
+      -H "x-api-key: $LOBEHUB_CODING_PLAN_KEY" \
+      -d '{
+        "model": "claude-sonnet-4-6",
+        "messages": [
+          { "role": "user", "content": "Count the tokens in this message." }
+        ]
+      }'
+    ```
+  </Tab>
+</Tabs>
+
+## Official Anthropic SDK
+
+Point `baseURL` / `base_url` to `https://api.lobehub.com/coding` (without `/v1`):
+
+<Tabs items={['TypeScript', 'Python']}>
+  <Tab>
+    ```ts
+    import Anthropic from '@anthropic-ai/sdk';
+
+    const client = new Anthropic({
+      apiKey: process.env.LOBEHUB_CODING_PLAN_KEY,
+      baseURL: 'https://api.lobehub.com/coding',
+    });
+
+    const message = await client.messages.create({
+      max_tokens: 1024,
+      messages: [{ content: 'Write a hello world in TypeScript.', role: 'user' }],
+      model: 'claude-sonnet-4-6',
+    });
+
+    console.log(message.content);
+    ```
+  </Tab>
+
+  <Tab>
+    ```python
+    import os
+    from anthropic import Anthropic
+
+    client = Anthropic(
+        api_key=os.environ["LOBEHUB_CODING_PLAN_KEY"],
+        base_url="https://api.lobehub.com/coding",
+    )
+
+    message = client.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Write a hello world in Python."}],
+    )
+
+    print(message.content)
+    ```
+  </Tab>
+</Tabs>
+
+## Official OpenAI SDK (Responses API)
+
+Point `baseURL` / `base_url` to `https://api.lobehub.com/coding/v1` and call **`client.responses.create(...)`** (do not call `client.chat.completions.create(...)`):
+
+<Tabs items={['TypeScript', 'Python']}>
+  <Tab>
+    ```ts
+    import OpenAI from 'openai';
+
+    const client = new OpenAI({
+      apiKey: process.env.LOBEHUB_CODING_PLAN_KEY,
+      baseURL: 'https://api.lobehub.com/coding/v1',
+    });
+
+    const response = await client.responses.create({
+      input: 'Write a hello world in TypeScript.',
+      model: 'gpt-5.3-codex',
+    });
+
+    console.log(response.output_text);
+    ```
+  </Tab>
+
+  <Tab>
+    ```python
+    import os
+    from openai import OpenAI
+
+    client = OpenAI(
+        api_key=os.environ["LOBEHUB_CODING_PLAN_KEY"],
+        base_url="https://api.lobehub.com/coding/v1",
+    )
+
+    response = client.responses.create(
+        model="gpt-5.3-codex",
+        input="Write a hello world in Python.",
+    )
+
+    print(response.output_text)
+    ```
+  </Tab>
+</Tabs>
+
+## Amp (Model Routing)
+
+If you use **Amp** with custom Model Routing, you can configure **either or both** protocols with the same `lhcp_...` key:
+
+1. Open **Settings → Model Routing** in Amp and choose **Add → Custom URL**.
+2. Pick one of the supported formats:
+   - **Claude models**: set **API Format** to `anthropic-messages` and **Base URL** to `https://api.lobehub.com/coding`.
+   - **Codex models**: set **API Format** to `responses` and **Base URL** to `https://api.lobehub.com/coding/v1`.
+3. Paste your `lhcp_...` key into **API Key** and map your target models.
+
+<Callout type={'warning'}>
+  Do not select `chat-completions` in Amp—the coding plan proxy does not forward `/v1/chat/completions`.
+</Callout>
+
+## Related references
+
+- [Unified API Key Access](/docs/usage/agent/coding-plans/api-key) — key management, workspace permissions, and complete error code reference.
+- [Coding Plans Overview](/docs/usage/agent/coding-plans) — allowances, billing, and cloud device management.

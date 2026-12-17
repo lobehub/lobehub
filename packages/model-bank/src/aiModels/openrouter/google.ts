@@ -35,8 +35,75 @@ export const openrouterGoogleModels: AIChatModelCard[] = [
     // tool OpenRouter does not proxy, so it is left out.
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel3'],
+      reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      search: true,
+      structuredOutput: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_048_576,
+    description:
+      'Gemini 4 Neon sits between Hydrogen and Carbon, bringing near-Carbon quality to complex software engineering, knowledge work and science workflows at faster speeds and lower cost.',
+    displayName: 'Gemini 4 Neon',
+    enabled: true,
+    family: 'gemini',
+    generation: 'gemini-4',
+    id: 'google/gemini-4-neon',
+    maxOutput: 65_536,
+    // https://openrouter.ai/api/v1/models/google/gemini-4-neon/endpoints
+    pricing: {
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.15, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 3, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 3, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'audioInput', rate: 3, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 15, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheWrite', rate: 0.0833, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-11-18',
+    // OpenRouter forwards `thinkingLevel` as `reasoning.effort`, including `xhigh`. `urlContext`
+    // is a Gemini API tool OpenRouter does not proxy, so it is left out.
+    settings: {
+      disabledParams: ['temperature', 'top_p'],
+      reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh'] },
+      searchImpl: 'params',
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      imageOutput: true,
+      reasoning: true,
+      vision: true,
+    },
+    contextWindowTokens: 131_072 + 65_536,
+    description:
+      'Nano Banana 3 is Google’s most precise image model, editing a single object while keeping the rest of the scene intact, with transparent backgrounds, layer decomposition and stronger multi-turn consistency.',
+    displayName: 'Nano Banana 3',
+    family: 'gemini',
+    id: 'google/gemini-nano-banana-3',
+    maxOutput: 65_536,
+    pricing: {
+      approximatePricePerImage: 0.038,
+      units: [
+        { name: 'imageOutput', rate: 30, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-12-08',
+    settings: {
+      // The API rejects `512`, so use `imageResolution` (1K / 2K / 4K) instead of `imageResolution2`.
+      extendParams: ['imageAspectRatio2', 'imageResolution'],
+      reasoningEffort: { default: 'medium', levels: ['minimal', 'medium', 'high'] },
     },
     type: 'chat',
   },
@@ -65,7 +132,8 @@ export const openrouterGoogleModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-02-26',
     settings: {
-      extendParams: ['imageAspectRatio2', 'imageResolution2', 'thinkingLevel4'],
+      extendParams: ['imageAspectRatio2', 'imageResolution2'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'high'] },
     },
     type: 'chat',
   },

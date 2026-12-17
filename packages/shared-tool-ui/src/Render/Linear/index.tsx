@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { fromNow } from '@lobechat/utils/time';
 import { Block, Flexbox, Highlighter, Icon, Markdown, Tag, Text } from '@lobehub/ui';
@@ -153,11 +154,11 @@ const LinkList = memo<{ links: LinearLink[] }>(({ links }) => {
           rel={'noreferrer'}
           target={'_blank'}
         >
-          <Icon icon={Link2} size={13} />
+          <Icon icon={Link2} />
           <Text ellipsis className={stylex.props(styles.linkText).className} title={link.title}>
             {link.title}
           </Text>
-          <Icon icon={ExternalLink} size={12} />
+          <Icon icon={ExternalLink} />
         </a>
       ))}
     </Flexbox>
@@ -189,7 +190,7 @@ const EntityCard = memo<{ entity: LinearEntity }>(({ entity }) => {
                 <Text ellipsis weight={600}>
                   {title}
                 </Text>
-                <Icon icon={ExternalLink} size={12} />
+                <Icon icon={ExternalLink} />
               </a>
             ) : (
               <Text ellipsis weight={600}>
@@ -205,7 +206,7 @@ const EntityCard = memo<{ entity: LinearEntity }>(({ entity }) => {
                 target={'_blank'}
               >
                 <Tag size={'small'}>{id}</Tag>
-                <Icon icon={ExternalLink} size={12} />
+                <Icon icon={ExternalLink} size={ICON_SIZE.xs} />
               </a>
             ) : (
               <Tag size={'small'}>{id}</Tag>
@@ -267,7 +268,7 @@ const LinearRender = memo<BuiltinRenderProps<Record<string, unknown>, unknown, u
         )}
         {model.emptyCollectionKey && (
           <div {...stylex.props(styles.empty)}>
-            <Icon icon={Inbox} size={14} />
+            <Icon icon={Inbox} />
             <span>
               {t('builtins.linear.render.empty', { collection: model.emptyCollectionKey })}
             </span>

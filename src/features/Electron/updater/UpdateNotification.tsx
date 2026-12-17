@@ -18,15 +18,11 @@ import { useTranslation } from 'react-i18next';
 
 import { autoUpdateService } from '@/services/electron/autoUpdate';
 import { rendererOtaService } from '@/services/electron/rendererOta';
-import { useUserStore } from '@/store/user';
-import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import { applyCoreUpdate } from './applyCoreUpdate';
 import { formatCoreVersion } from './coreVersion';
 import { selectUpdateInfo } from './selectUpdateInfo';
-import { useAutoDismiss } from './useAutoDismiss';
-
-const APPLIED_TOAST_DURATION = 3000;
+import { useAppliedNotice } from './useAppliedNotice';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   installLaterCloseButton: css`
@@ -67,7 +63,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
     max-inline-size: calc(100vw - 32px);
     padding-block: 8px;
-    padding-inline: 12px 8px;
+    /* Start the text past the corner arc so no glyph sits under the curve */
+    padding-inline: calc(${cssVar.borderRadiusLG} + 4px) 8px;
     border-radius: ${cssVar.borderRadiusLG};
 
     font-size: ${cssVar.fontSizeSM};
@@ -124,7 +121,7 @@ const UpdateDetailContent = memo<UpdateDetailContentProps>(({ updateInfo }) => {
         </BaseButton>
         <BaseButton
           loading={isInstalling}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             setIsInstalling(true);
             autoUpdateService.installNow();
@@ -155,7 +152,13 @@ export const UpdateNotification: React.FC = () => {
     'unconfirm' | 'installLater' | 'installNow' | null
   >('unconfirm');
   const [isInstalling, setIsInstalling] = useState(false);
-  const [appliedVersion, setAppliedVersion] = useState<string | null>(null);
+  // The "updated to version" toast only shows when no pending update takes its slot
+  const {
+    appliedVersion,
+    dismiss: dismissAppliedNotice,
+    hoverHandlers: appliedToastHoverHandlers,
+    setAppliedVersion,
+  } = useAppliedNotice(!!updateInfo);
   const receivedUpdateEvent = useRef(false);
   useEffect(() => {
     let active = true;
@@ -178,7 +181,7 @@ export const UpdateNotification: React.FC = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [setAppliedVersion]);
   useWatchBroadcast('coreUpdateApplied', (version) => {
     receivedUpdateEvent.current = true;
     setAppliedVersion(version);
@@ -191,14 +194,6 @@ export const UpdateNotification: React.FC = () => {
     setIsInstalling(false);
     toast.info(tElectron('updater.rendererUpdateDeferred'));
   });
-  const isDevMode = useUserStore((s) => userGeneralSettingsSelectors.config(s).isDevMode);
-
-  // The "updated to version" toast only shows when no pending update takes its slot
-  const appliedToastHoverHandlers = useAutoDismiss(
-    updateInfo ? null : appliedVersion,
-    () => setAppliedVersion(null),
-    APPLIED_TOAST_DURATION,
-  );
 
   useWatchBroadcast('updateReady', (info) => {
     receivedUpdateEvent.current = true;
@@ -226,13 +221,13 @@ export const UpdateNotification: React.FC = () => {
         <span>
           {tElectron('updater.rendererReady', { version: formatCoreVersion(updateInfo.version) })}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={() => setUpdateInfo(null)}>
+        <BaseButton size={'small'} variant={'ghost'} onClick={() => setUpdateInfo(null)}>
           {tElectron('updater.ignore')}
         </BaseButton>
         <BaseButton
           loading={isInstalling}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => applyCoreUpdateNow(false)}
         >
           {tElectron('updater.upgradeNow')}
@@ -246,15 +241,15 @@ export const UpdateNotification: React.FC = () => {
       <div className={styles.installLaterToast}>
         <span>
           {tElectron('updater.updateReady')}
-          {isDevMode ? ` · ${formatCoreVersion(updateInfo.version)}` : ''}
+          {` · ${formatCoreVersion(updateInfo.version)}`}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={() => setUpdateInfo(null)}>
+        <BaseButton size={'small'} variant={'ghost'} onClick={() => setUpdateInfo(null)}>
           {tElectron('updater.later')}
         </BaseButton>
         <BaseButton
           loading={isInstalling}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => applyCoreUpdateNow(true)}
         >
           {tElectron('updater.upgradeNow')}
@@ -269,14 +264,7 @@ export const UpdateNotification: React.FC = () => {
         <span>
           {tElectron('updater.rendererUpdated', { version: formatCoreVersion(appliedVersion) })}
         </span>
-        <BaseButton
-          size={'small'}
-          type={'text'}
-          onClick={() => {
-            setAppliedVersion(null);
-            rendererOtaService.dismissAppliedNotice().catch(console.error);
-          }}
-        >
+        <BaseButton size={'small'} variant={'ghost'} onClick={dismissAppliedNotice}>
           {tElectron('updater.ignore')}
         </BaseButton>
       </div>
@@ -303,15 +291,19 @@ export const UpdateNotification: React.FC = () => {
       <div className={styles.installLaterToast}>
         <span style={{ cursor: 'pointer' }} onClick={() => openUpdateDetailModal(updateInfo)}>
           {tElectron('updater.updateReady')}
-          {isDevMode && updateInfo?.version ? ` · ${updateInfo.version}` : ''}
+          {updateInfo?.version ? ` · ${updateInfo.version}` : ''}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={() => autoUpdateService.installLater()}>
+        <BaseButton
+          size={'small'}
+          variant={'ghost'}
+          onClick={() => autoUpdateService.installLater()}
+        >
           {tElectron('updater.later')}
         </BaseButton>
         <BaseButton
           loading={isInstalling}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             setIsInstalling(true);
             autoUpdateService.installNow();

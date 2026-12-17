@@ -6,7 +6,9 @@ import { useTranslation } from 'react-i18next';
 
 import { BrandingProviderCard } from '@/business/client/features/BrandingProviderCard';
 import { ProviderCombine, ProviderIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useIsDark } from '@/hooks/useIsDark';
+import { useDensityTokens } from '@/styles/density';
 import { type AiProviderListItem } from '@/types/aiProvider';
 
 import EnableSwitch from './EnableSwitch';
@@ -31,6 +33,7 @@ const ProviderCard = memo<ProviderCardProps>(
   ({ id, description, name, enabled, source, logo, loading, onProviderSelect }) => {
     const { t } = useTranslation('providers');
     const isDarkMode = useIsDark();
+    const { pageTitleFontSize } = useDensityTokens();
 
     if (loading)
       return (
@@ -71,11 +74,13 @@ const ProviderCard = memo<ProviderCardProps>(
                       <Flexbox horizontal align={'center'} gap={12}>
                         <ProviderIcon
                           provider={id}
-                          size={24}
+                          size={ICON_SIZE.xxl}
                           style={{ borderRadius: 6 }}
                           type={'avatar'}
                         />
-                        <Text style={{ fontSize: 16, fontWeight: 'bold' }}>{name || id}</Text>
+                        <Text style={{ fontSize: pageTitleFontSize, fontWeight: 'bold' }}>
+                          {name || id}
+                        </Text>
                       </Flexbox>
                     ) : (
                       <ProviderCombine
@@ -94,12 +99,14 @@ const ProviderCard = memo<ProviderCardProps>(
                     ) : (
                       <ProviderIcon
                         provider={id}
-                        size={24}
+                        size={ICON_SIZE.xxl}
                         style={{ borderRadius: 6 }}
                         type={'avatar'}
                       />
                     )}
-                    <Text style={{ fontSize: 16, fontWeight: 'bold' }}>{name || id}</Text>
+                    <Text style={{ fontSize: pageTitleFontSize, fontWeight: 'bold' }}>
+                      {name || id}
+                    </Text>
                   </Flexbox>
                 )}
               </Flexbox>

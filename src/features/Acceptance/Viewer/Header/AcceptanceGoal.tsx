@@ -90,12 +90,12 @@ const AcceptanceGoal = ({ editSlot }: AcceptanceGoalProps) => {
             <Flexbox horizontal align={'center'} gap={16} wrap={'wrap'}>
               {scope.branch && (
                 <Flexbox horizontal align={'center'} gap={4} {...stylex.props(styles.scopeChip)}>
-                  <Icon icon={GitBranch} size={13} /> {scope.branch}
+                  <Icon icon={GitBranch} /> {scope.branch}
                 </Flexbox>
               )}
               {scope.commit && (
                 <Flexbox horizontal align={'center'} gap={4} {...stylex.props(styles.scopeChip)}>
-                  <Icon icon={GitCommitHorizontal} size={13} /> {scope.commit.slice(0, 10)}
+                  <Icon icon={GitCommitHorizontal} /> {scope.commit.slice(0, 10)}
                 </Flexbox>
               )}
             </Flexbox>

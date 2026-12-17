@@ -17,6 +17,7 @@ import ContentViewer from '@/features/AgentSkillDetail/ContentViewer';
 import { EditorCanvas } from '@/features/EditorCanvas';
 import FileTree from '@/features/FileTree';
 import SkillFrontmatterCard from '@/features/Portal/Document/SkillFrontmatterCard';
+import { densityTokens } from '@/styles/density.stylex';
 import { parseSkillMarkdownFrontmatter } from '@/utils/skillMarkdown';
 
 import { shownSkillFile, skillFileTree } from './skillFileTree';
@@ -59,7 +60,7 @@ const styles = stylex.create({
     paddingInlineStart: 8,
   },
   index: {
-    paddingInline: 16,
+    paddingInline: densityTokens['--lobe-density-card-padding'],
   },
 });
 
@@ -85,8 +86,8 @@ export interface SkillViewerProps {
 
 /**
  * A skill read the way the product reads a skill document: its frontmatter
- * card (folded — the instructions are what one comes to read), then the
- * selected file — `SKILL.md` on the same canvas documents render on,
+ * card (folded — the instructions are what one comes to read; shown only
+ * while `SKILL.md` is selected), then the selected file — `SKILL.md` on the same canvas documents render on,
  * read-only — and, when files are passed, the skill's file tree beside it.
  *
  * The caller loads the skill; this only presents it.
@@ -115,10 +116,14 @@ const SkillViewer = ({
 
   const atStart = filesPosition === 'start';
 
-  const intro = (notice || frontmatter) && (
+  // The frontmatter describes `SKILL.md`, so it stays with that file: on any
+  // other file it would read as that file's metadata.
+  const showFrontmatter = !!frontmatter && shown === SKILL_INDEX;
+
+  const intro = (notice || showFrontmatter) && (
     <Flexbox paddingInline={16} style={{ flex: 'none' }}>
       {notice}
-      {frontmatter && <SkillFrontmatterCard defaultCollapsed frontmatter={frontmatter} />}
+      {showFrontmatter && <SkillFrontmatterCard defaultCollapsed frontmatter={frontmatter} />}
     </Flexbox>
   );
 

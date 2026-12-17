@@ -56,7 +56,7 @@ const InterventionTabBar = memo<InterventionTabBarProps>(
                 icon={CheckCheck}
                 loading={approveAll.loading}
                 size={'small'}
-                type={'fill'}
+                variant={'secondary'}
                 onClick={approveAll.onApprove}
               >
                 {t('tool.intervention.approveAll', { count: approveAll.count })}

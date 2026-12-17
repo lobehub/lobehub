@@ -89,6 +89,12 @@ declare global {
       AUTH_SECRET?: string;
       AUTH_SSO_PROVIDERS?: string;
       AUTH_TRUSTED_ORIGINS?: string;
+      /**
+       * Comma-separated SSO providers (subset of AUTH_SSO_PROVIDERS) whose sign-ins may be linked
+       * to an existing account with the same email even when the provider does not report the
+       * email as verified. Empty by default.
+       */
+      AUTH_TRUSTED_SSO_PROVIDERS?: string;
 
       AUTH_WECHAT_ID?: string;
       AUTH_WECHAT_SECRET?: string;
@@ -114,6 +120,17 @@ declare global {
        * Can be generated using `node scripts/generate-oidc-jwk.mjs`.
        */
       JWKS_KEY?: string;
+
+      OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL?: string;
+      OIDC_ENABLE_API_SCOPES?: string;
+      OIDC_ENABLE_CLIENT_CREDENTIALS?: string;
+      OIDC_ENABLE_DYNAMIC_REGISTRATION?: string;
+      /**
+       * Origin of the built-in OIDC issuer (`<origin>/oidc`), when it differs from APP_URL: e.g. a
+       * deployment whose sign-in pages live on another host that proxies `/oidc`. Defaults to
+       * APP_URL. The provider keeps answering on APP_URL as well.
+       */
+      OIDC_ISSUER_ORIGIN?: string;
     }
   }
 }
@@ -128,6 +145,7 @@ export const getAuthConfig = () => {
       AUTH_SSO_PROVIDERS: z.string().optional().default(''),
       AUTH_ADDITIONAL_TRUSTED_ORIGINS: z.string().optional(),
       AUTH_TRUSTED_ORIGINS: z.string().optional(),
+      AUTH_TRUSTED_SSO_PROVIDERS: z.string().optional(),
       AUTH_EMAIL_VERIFICATION: z.boolean().optional().default(false),
       AUTH_ENABLE_MAGIC_LINK: z.boolean().optional().default(false),
       AUTH_ALLOWED_EMAILS: z.string().optional(),
@@ -209,6 +227,17 @@ export const getAuthConfig = () => {
       // Generic JWKS key for signing/verifying JWTs
       JWKS_KEY: z.string().optional(),
       ENABLE_OIDC: z.boolean(),
+      OIDC_ISSUER_ORIGIN: z.string().url().optional(),
+
+      // OAuth open platform — every switch is off unless set to `1`
+      // Advertise API key scopes (`agent:read`, …) as OAuth scopes and narrow tokens to them
+      OIDC_ENABLE_API_SCOPES: z.boolean(),
+      // RFC 7591 dynamic client registration, gated by an owner-issued initial access token
+      OIDC_ENABLE_DYNAMIC_REGISTRATION: z.boolean(),
+      // Dynamically registered clients start disabled until their owner enables them
+      OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL: z.boolean(),
+      // client_credentials grant for confidential clients (needs OIDC_ENABLE_API_SCOPES)
+      OIDC_ENABLE_CLIENT_CREDENTIALS: z.boolean(),
 
       // Internal JWT expiration time (e.g., '10s', '1m', '1h')
       INTERNAL_JWT_EXPIRATION: z
@@ -228,6 +257,7 @@ export const getAuthConfig = () => {
       AUTH_SECRET: process.env.AUTH_SECRET,
       AUTH_SSO_PROVIDERS: process.env.AUTH_SSO_PROVIDERS,
       AUTH_TRUSTED_ORIGINS: process.env.AUTH_TRUSTED_ORIGINS,
+      AUTH_TRUSTED_SSO_PROVIDERS: process.env.AUTH_TRUSTED_SSO_PROVIDERS,
       AUTH_ALLOWED_EMAILS: process.env.AUTH_ALLOWED_EMAILS,
       AUTH_DISABLE_EMAIL_PASSWORD: process.env.AUTH_DISABLE_EMAIL_PASSWORD === '1',
 
@@ -310,6 +340,13 @@ export const getAuthConfig = () => {
 
       JWKS_KEY: process.env.JWKS_KEY,
       ENABLE_OIDC: !!process.env.JWKS_KEY,
+      OIDC_ISSUER_ORIGIN: process.env.OIDC_ISSUER_ORIGIN || undefined,
+
+      OIDC_ENABLE_API_SCOPES: process.env.OIDC_ENABLE_API_SCOPES === '1',
+      OIDC_ENABLE_DYNAMIC_REGISTRATION: process.env.OIDC_ENABLE_DYNAMIC_REGISTRATION === '1',
+      OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL:
+        process.env.OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL === '1',
+      OIDC_ENABLE_CLIENT_CREDENTIALS: process.env.OIDC_ENABLE_CLIENT_CREDENTIALS === '1',
 
       // Internal JWT expiration time
       INTERNAL_JWT_EXPIRATION: process.env.INTERNAL_JWT_EXPIRATION,

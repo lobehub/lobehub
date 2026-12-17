@@ -73,6 +73,23 @@ describe('finalizeHeteroDispatchError', () => {
     );
   });
 
+  it('keeps a missing device off the lifecycle error', async () => {
+    await finalizeHeteroDispatchError(createDeps(), {
+      ...baseParams,
+      errorData: {
+        code: 'DEVICE_NOT_FOUND',
+        deviceId: 'device-1',
+        retryable: true,
+        scope: 'personal',
+      },
+    });
+
+    expect(mocks.completeOperation.mock.calls[0][0].error).toEqual({
+      message: baseParams.message,
+      type: ChatErrorType.ServerAgentRuntimeError,
+    });
+  });
+
   it('keeps the lifecycle error unchanged for other dispatch failures', async () => {
     await finalizeHeteroDispatchError(createDeps(), baseParams);
 

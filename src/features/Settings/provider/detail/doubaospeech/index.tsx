@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { FormInput, FormPassword } from '@/components/FormInput';
 import { ProviderIcon } from '@/components/LobeIcons';
 import { SkeletonInput } from '@/components/Skeleton';
+import { ICON_SIZE } from '@/const/iconSize';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { type GlobalLLMProviderKey } from '@/types/user/settings';
 
@@ -34,7 +35,7 @@ const useProviderCard = (): ProviderItem => {
         <ProviderIcon
           provider={providerKey}
           shape={'square'}
-          size={24}
+          size={ICON_SIZE.xxl}
           style={{ borderRadius: 6 }}
           type={'avatar'}
         />

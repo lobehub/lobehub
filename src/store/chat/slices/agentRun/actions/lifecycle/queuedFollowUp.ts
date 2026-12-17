@@ -10,7 +10,7 @@ import {
 import type { ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
-import { getFollowUpMode } from './followUpMode';
+import { headSteers, leadingSteerCount } from './queuedFollowUpMode';
 
 /**
  * The conversation key whose queue nothing will drain, so a new send must
@@ -40,12 +40,25 @@ export interface QueuedTurn {
 }
 
 /**
- * Take what the next turn sends from a queue nothing runs behind any more. In
- * Queue mode that is its head alone, one message per turn; otherwise all of it,
- * merged into one message.
+ * Take what the next turn sends from a queue nothing runs behind any more. A
+ * head sent in Queue mode goes alone, one message per turn; otherwise the
+ * leading Steer messages go, merged into one message, and a Queue message
+ * behind them waits for its own turn.
  */
 export const drainQueuedTurn = (get: () => ChatStore, contextKey: string): QueuedTurn => {
-  if (getFollowUpMode() !== 'queue') return { messages: get().drainQueuedMessages(contextKey) };
+  // What a drain can take: a steer that may already be with the agent is never sent on its own.
+  const queue = (get().queuedMessages[contextKey] ?? []).filter(isSendableQueuedMessage);
+  if (queue.length === 0 || headSteers(queue)) {
+    const steering = leadingSteerCount(queue);
+    // A Queue message waits behind the Steer ones: they start their turn as the
+    // queue's head, or the send would queue them again behind it.
+    if (steering < queue.length)
+      return {
+        messages: get().drainQueuedMessages(contextKey, { limit: steering }),
+        queueHead: true,
+      };
+    return { messages: get().drainQueuedMessages(contextKey) };
+  }
 
   return { messages: get().drainQueuedMessages(contextKey, { limit: 1 }), queueHead: true };
 };

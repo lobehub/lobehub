@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { resolveToolMode } from './executionTargetRules';
+
 /**
  * Three-state per-agent plugin config.
  *
@@ -12,6 +14,8 @@ import { z } from 'zod';
 export type AgentPluginMode = 'pinned' | 'auto' | 'disabled';
 
 export interface AgentPluginConfigItem {
+  /** An explicit agent choice made after library-wide builtin uninstalls were retired. */
+  builtinOverride?: true;
   identifier: string;
   /**
    * @default 'pinned' — absent on legacy string entries and on object
@@ -33,20 +37,48 @@ export const AgentPluginModeSchema = z.enum(['pinned', 'auto', 'disabled']);
  */
 export const AgentPluginEntrySchema: z.ZodType<AgentPluginEntry> = z.union([
   z.string(),
-  z.object({ identifier: z.string(), mode: AgentPluginModeSchema.optional() }),
+  z.object({
+    builtinOverride: z.literal(true).optional(),
+    identifier: z.string(),
+    mode: AgentPluginModeSchema.optional(),
+  }),
 ]);
+
+/**
+ * Builtin tool identifiers that were renamed after agents had saved them, by
+ * their legacy id. Literal copies of each tool package's `Legacy…Identifier`
+ * (this package cannot depend on the tool packages); the tool packages keep
+ * their renders, executors and runtimes registered under both ids for
+ * message history. Only the skills tool for now: the goal and dashboard
+ * renames keep their own handling.
+ */
+const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
+  ['lobe-skills', 'builtin-skills'],
+]);
+
+/**
+ * The current identifier of a renamed builtin tool, or `identifier` itself.
+ * Stored configs are never migrated: every read goes through this, and the
+ * next write of a touched entry stores the current id.
+ */
+export const normalizeBuiltinToolIdentifier = (identifier: string): string =>
+  RENAMED_BUILTIN_TOOL_IDENTIFIERS.get(identifier) ?? identifier;
 
 /**
  * Normalizes a single entry: legacy strings and mode-less objects both
  * resolve to `'pinned'`, matching the pre-existing "present in the array ==
- * pinned" behavior.
+ * pinned" behavior. A renamed builtin tool reads as its current identifier
+ * ({@link normalizeBuiltinToolIdentifier}).
  */
 export const parsePluginEntry = (
   entry: AgentPluginEntry,
 ): { identifier: string; mode: AgentPluginMode } =>
   typeof entry === 'string'
-    ? { identifier: entry, mode: 'pinned' }
-    : { identifier: entry.identifier, mode: entry.mode ?? 'pinned' };
+    ? { identifier: normalizeBuiltinToolIdentifier(entry), mode: 'pinned' }
+    : {
+        identifier: normalizeBuiltinToolIdentifier(entry.identifier),
+        mode: entry.mode ?? 'pinned',
+      };
 
 /**
  * Resolves an identifier's mode. An identifier absent from `plugins`
@@ -58,35 +90,38 @@ export const getPluginMode = (
   plugins: AgentPluginEntry[] | undefined,
   identifier: string,
 ): AgentPluginMode => {
-  const entry = plugins?.find((item) => parsePluginEntry(item).identifier === identifier);
+  const entry = plugins?.find(
+    (item) => parsePluginEntry(item).identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
   return entry ? parsePluginEntry(entry).mode : 'auto';
 };
 
-/**
- * Library skills — the ones a user installs from the market or authors
- * themselves — are opt-in per agent. The agent's profile is where one is
- * turned on, so a library skill the agent has no entry for is `'disabled'`
- * there, not the implicit `'auto'` every other plugin kind resolves to.
- * Builtin skills, tools and connectors keep {@link getPluginMode}.
- */
-export const LIBRARY_SKILL_IMPLICIT_MODE: AgentPluginMode = 'disabled';
+/** Profile-managed skills are off without an entry and loaded on demand when on. */
+export const LIBRARY_SKILL_IMPLICIT_MODE = 'disabled' as const;
 
-/** A library skill's mode for this agent; see {@link LIBRARY_SKILL_IMPLICIT_MODE}. */
 export const getLibrarySkillMode = (
   plugins: AgentPluginEntry[] | undefined,
   identifier: string,
-): AgentPluginMode => {
-  const entry = plugins?.find((item) => parsePluginEntry(item).identifier === identifier);
-  return entry ? parsePluginEntry(entry).mode : LIBRARY_SKILL_IMPLICIT_MODE;
+): 'auto' | 'disabled' => {
+  const entry = plugins?.find(
+    (item) => parsePluginEntry(item).identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
+  return entry && parsePluginEntry(entry).mode !== 'disabled' ? 'auto' : 'disabled';
 };
 
 /**
- * Connectors — the user's MCP connectors, Composio and LobeHub connections and
- * installed plugins — are opt-in per agent and have two states. The agent's
- * profile is where one is turned on, so a connector the agent has no entry for
- * is off there, exactly like a library skill.
+ * Connectors — Composio and LobeHub connections, marketplace installs and
+ * installed plugins — are discoverable by default in agent mode. Custom
+ * toolsets only include their explicitly configured connectors, and so does a
+ * user-defined MCP in every mode ({@link OPT_IN_CONNECTOR_IMPLICIT_MODE}).
  */
-export const CONNECTOR_IMPLICIT_MODE: AgentPluginMode = 'disabled';
+export const CONNECTOR_IMPLICIT_MODE = 'auto' as const;
+
+/**
+ * A user-defined MCP (`isOptInMcpConnector` in `@lobechat/const`) is off
+ * without an entry: adding one to the library does not hand it to every agent.
+ */
+export const OPT_IN_CONNECTOR_IMPLICIT_MODE = 'disabled' as const;
 
 /** The mode the two-state connector switch writes for "on". */
 export const CONNECTOR_ON_MODE: AgentPluginMode = 'auto';
@@ -99,11 +134,32 @@ export const CONNECTOR_ON_MODE: AgentPluginMode = 'auto';
 export const getConnectorMode = (
   plugins: AgentPluginEntry[] | undefined,
   identifier: string,
+  chatConfig?: Parameters<typeof resolveToolMode>[0],
+  /** The connector is a user-defined MCP, which has to be turned on per agent. */
+  optIn = false,
 ): 'auto' | 'disabled' => {
-  const entry = plugins?.find((item) => parsePluginEntry(item).identifier === identifier);
-  if (!entry) return 'disabled';
+  const entry = plugins?.find(
+    (item) => parsePluginEntry(item).identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
+  if (!entry)
+    return optIn
+      ? OPT_IN_CONNECTOR_IMPLICIT_MODE
+      : resolveToolMode(chatConfig) === 'agent'
+        ? CONNECTOR_IMPLICIT_MODE
+        : 'disabled';
   return parsePluginEntry(entry).mode === 'disabled' ? 'disabled' : 'auto';
 };
+
+/** A connection initiated from an exact toolset needs an entry unless the agent already chose a mode. */
+export const shouldEnableConnectorOnConnect = (
+  plugins: AgentPluginEntry[] | undefined,
+  identifier: string,
+  chatConfig?: Parameters<typeof resolveToolMode>[0],
+): boolean =>
+  resolveToolMode(chatConfig) !== 'agent' &&
+  !plugins?.some(
+    (entry) => parsePluginEntry(entry).identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
 
 const getPluginIdsByMode = (
   plugins: AgentPluginEntry[] | undefined,
@@ -117,11 +173,7 @@ const getPluginIdsByMode = (
 export const getPinnedPluginIds = (plugins: AgentPluginEntry[] | undefined): string[] =>
   getPluginIdsByMode(plugins, 'pinned');
 
-/**
- * Identifiers carrying an explicit `{ mode: 'auto' }` entry. Only library
- * skills persist one (see {@link LIBRARY_SKILL_IMPLICIT_MODE}); for everything
- * else `'auto'` is the absence of an entry.
- */
+/** Identifiers explicitly configured for on-demand activation. */
 export const getAutoPluginIds = (plugins: AgentPluginEntry[] | undefined): string[] =>
   getPluginIdsByMode(plugins, 'auto');
 
@@ -130,8 +182,7 @@ export const getDisabledPluginIds = (plugins: AgentPluginEntry[] | undefined): s
 
 /**
  * Every identifier the agent turned on, pinned or `auto`. This is the opt-in
- * list for the kinds that are off without an entry — library skills and
- * connectors ({@link CONNECTOR_IMPLICIT_MODE}).
+ * list for library skills and explicitly configured toolsets.
  */
 export const getOptedInPluginIds = (plugins: AgentPluginEntry[] | undefined): string[] =>
   (plugins ?? [])
@@ -167,7 +218,9 @@ export const upsertPluginMode = (
   implicitMode: AgentPluginMode = 'auto',
 ): AgentPluginEntry[] => {
   const list = plugins ? [...plugins] : [];
-  const index = list.findIndex((item) => parsePluginEntry(item).identifier === identifier);
+  const index = list.findIndex(
+    (item) => parsePluginEntry(item).identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
 
   if (mode === implicitMode) {
     if (index !== -1) list.splice(index, 1);
@@ -175,20 +228,24 @@ export const upsertPluginMode = (
   }
 
   if (index === -1) {
-    list.push({ identifier, mode });
+    list.push({ identifier: normalizeBuiltinToolIdentifier(identifier), mode });
     return list;
   }
 
+  // Written under `identifier`: a legacy id the entry matched through
+  // `parsePluginEntry` is upgraded to the current one.
   const existing = list[index];
   list[index] =
-    typeof existing === 'string' ? { identifier: existing, mode } : { ...existing, mode };
+    typeof existing === 'string'
+      ? { identifier: normalizeBuiltinToolIdentifier(identifier), mode }
+      : { ...existing, identifier: normalizeBuiltinToolIdentifier(identifier), mode };
 
   return list;
 };
 
 /**
  * Writes the two-state connector switch. On is an explicit `auto` entry —
- * without one the connector is off. Off keeps a `disabled` entry rather than
+ * including for custom toolsets. Off keeps a `disabled` entry rather than
  * dropping it, so the connector stays listed on the agent and can be turned
  * back on; removing it from the agent is `upsertPluginMode(…, 'auto')`.
  */
@@ -198,5 +255,31 @@ export const upsertConnectorEnabled = (
   enabled: boolean,
 ): AgentPluginEntry[] =>
   enabled
-    ? upsertPluginMode(plugins, identifier, CONNECTOR_ON_MODE, CONNECTOR_IMPLICIT_MODE)
+    ? upsertPluginMode(plugins, identifier, CONNECTOR_ON_MODE, 'disabled')
     : upsertPluginMode(plugins, identifier, 'disabled');
+
+export const getBuiltinOverrides = (plugins?: AgentPluginEntry[] | null): string[] =>
+  (plugins ?? []).flatMap((entry) =>
+    typeof entry !== 'string' && entry.builtinOverride
+      ? [normalizeBuiltinToolIdentifier(entry.identifier)]
+      : [],
+  );
+
+export const setBuiltinPluginMode = (
+  plugins: AgentPluginEntry[] | undefined,
+  identifier: string,
+  mode: AgentPluginMode,
+): AgentPluginEntry[] => {
+  const choice = {
+    builtinOverride: true,
+    identifier: normalizeBuiltinToolIdentifier(identifier),
+    mode,
+  } as const;
+  const entries = plugins ?? [];
+  const index = entries.findIndex(
+    (entry) => parsePluginEntry(entry).identifier === normalizeBuiltinToolIdentifier(identifier),
+  );
+  return index === -1
+    ? [...entries, choice]
+    : entries.map((entry, i) => (i === index ? choice : entry));
+};

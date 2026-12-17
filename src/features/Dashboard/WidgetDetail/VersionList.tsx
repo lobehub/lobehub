@@ -16,6 +16,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import { ICON_SIZE } from '@/const/iconSize';
 import type { DashboardWidgetVersionItem } from '@/services/dashboard';
 import { dashboardSelectors, useDashboardStore } from '@/store/dashboard';
 
@@ -40,6 +41,7 @@ const styles = createStaticStyles(({ css }) => ({
   toggle: css`
     cursor: pointer;
     user-select: none;
+    font-size: 12px;
   `,
 }));
 
@@ -61,7 +63,7 @@ const VersionItem = memo<{ version: DashboardWidgetVersionItem }>(({ version }) 
           <Icon
             color={cssVar.colorTextTertiary}
             icon={version.sourceType === 'agent' ? BotIcon : UserIcon}
-            size={14}
+            size={ICON_SIZE.sm}
           />
         </Tooltip>
         <Text
@@ -87,7 +89,7 @@ const VersionItem = memo<{ version: DashboardWidgetVersionItem }>(({ version }) 
         gap={4}
         onClick={() => setShowScript((value) => !value)}
       >
-        <Icon icon={showScript ? ChevronDownIcon : ChevronRightIcon} size={14} />
+        <Icon icon={showScript ? ChevronDownIcon : ChevronRightIcon} />
         <Text fontSize={12} type={'secondary'}>
           {t('version.script')}
         </Text>

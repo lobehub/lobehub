@@ -4,6 +4,8 @@ import { AGENT_SIGNAL_SOURCE_TYPES, createSourceEvent } from '@lobechat/agent-si
 import type { ISnapshotStore } from '@lobechat/agent-tracing';
 import { agents, messages, threads, topics, users } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
+import { ChatErrorType } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createProcedurePolicyOptions as createProcedurePolicyOptionsFixture } from '@/server/services/agentSignal/procedure';
@@ -1059,5 +1061,62 @@ describe('runAgentSignalWorkflow', () => {
         }),
       }),
     );
+  });
+
+  describe('when the owner is out of usage', () => {
+    const toolOutcomeSource = (agentId: string) =>
+      createSourceEvent({
+        payload: {
+          agentId,
+          domainKey: 'skill:tool-call',
+          outcome: { status: 'failed', summary: 'Tool failed twice.' },
+          tool: { apiName: 'writeFile', identifier: 'filesystem' },
+          toolCallId: 'tool-call-1',
+          topicId: 'topic-1',
+        },
+        scopeKey: 'topic:topic-1',
+        sourceId: 'tool-outcome:filesystem:writeFile:failed:tool-call-1',
+        sourceType: AGENT_SIGNAL_SOURCE_TYPES.toolOutcomeFailed,
+        timestamp: Date.now(),
+      });
+
+    it('ends the run without throwing, so the workflow is not retried', async () => {
+      const db = await getTestDB();
+      const userId = `eval_${uuid()}`;
+      const agentId = `agent_${uuid()}`;
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const executeSourceEvent: NonNullable<RunAgentSignalWorkflowDeps['executeSourceEvent']> =
+        vi.fn(async () => {
+          throw new TRPCError({
+            code: 'PAYMENT_REQUIRED',
+            message: ChatErrorType.InsufficientBudgetForModel,
+          });
+        });
+
+      const result = await runAgentSignalWorkflow(
+        createWorkflowContext({ agentId, sourceEvent: toolOutcomeSource(agentId), userId }),
+        { executeSourceEvent, getDb: async () => db },
+      );
+
+      expect(result).toEqual({ error: ChatErrorType.InsufficientBudgetForModel, success: false });
+      warn.mockRestore();
+    });
+
+    it('still re-throws any other failure', async () => {
+      const db = await getTestDB();
+      const userId = `eval_${uuid()}`;
+      const agentId = `agent_${uuid()}`;
+      const executeSourceEvent: NonNullable<RunAgentSignalWorkflowDeps['executeSourceEvent']> =
+        vi.fn(async () => {
+          throw new Error('provider unavailable');
+        });
+
+      await expect(
+        runAgentSignalWorkflow(
+          createWorkflowContext({ agentId, sourceEvent: toolOutcomeSource(agentId), userId }),
+          { executeSourceEvent, getDb: async () => db },
+        ),
+      ).rejects.toThrow('provider unavailable');
+    });
   });
 });

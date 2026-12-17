@@ -5,7 +5,7 @@ import {
 import { AgentSignalToolExecutionRuntime } from '@lobechat/builtin-tool-agent-signal/executionRuntime';
 
 import { createResourceRuntimePrimitives } from '@/server/services/agentSignal/services/selfIteration/tools/runtimePrimitives';
-import { SkillManagementDocumentService } from '@/server/services/skillManagement';
+import { SkillManagementService } from '@/server/services/skillManagement';
 
 import type { ServerRuntimeRegistration } from './types';
 
@@ -18,7 +18,7 @@ import type { ServerRuntimeRegistration } from './types';
  */
 export const agentSignalSkillManagementRuntime: ServerRuntimeRegistration = {
   factory: (context) => {
-    const { agentId, serverDB, userId, workspaceId } = context;
+    const { agentId, operationId, serverDB, userId, workspaceId } = context;
     if (!agentId || !userId || !serverDB) {
       throw new Error('agent-signal-skill-management requires agentId, userId and serverDB');
     }
@@ -28,7 +28,8 @@ export const agentSignalSkillManagementRuntime: ServerRuntimeRegistration = {
       db: serverDB,
       memoryReason: (count) =>
         `Agent Signal skill-management memory candidate from ${count} evidence refs.`,
-      skillDocumentService: new SkillManagementDocumentService(serverDB, userId, workspaceId),
+      operationId,
+      skillDocumentService: new SkillManagementService(serverDB, userId, workspaceId),
       userId,
     });
 
