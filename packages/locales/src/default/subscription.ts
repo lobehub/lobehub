@@ -723,7 +723,7 @@ export default {
   'plans.legacy.banner.title': 'You are on {{plan}}, a legacy plan',
   'plans.legacy.banner.viewBenefits': 'View current benefits',
   'plans.legacy.banner.yearlyMonthlyDesc':
-    'Your legacy plan can only be upgraded on yearly billing. To pay monthly, cancel renewal and subscribe again after your current term ends.',
+    'Upgrading during an annual billing cycle requires yearly billing. To move to a monthly plan, cancel auto-renewal and subscribe again after your current term ends.',
   'plans.legacy.upgradeOnly': 'A legacy plan can only be upgraded to a higher-tier plan',
   'plans.limits.agentMemory.unavailable': 'Agent memory',
   'plans.limits.agentMemory.unlimited': 'Agent memory',
@@ -848,10 +848,10 @@ export default {
   'plans.mostPicked': 'Most popular',
   'plans.navs.monthly': 'Monthly',
   'plans.navs.monthlySwitchHint':
-    'You can switch your current plan to monthly at renewal. To change plans now, choose Yearly.',
+    'Changing plans during an annual billing cycle requires yearly billing. You can switch your current plan to monthly at next renewal.',
   'plans.navs.monthlyUnavailable': 'Monthly unavailable',
   'plans.navs.monthlyUnavailableTooltip':
-    'Changing plans during an annual subscription requires yearly billing',
+    'Changing plans during an annual billing cycle requires yearly billing',
   'plans.navs.payonce': 'One-time',
   'plans.navs.viewYearlyPlans': 'View yearly plans',
   'plans.navs.yearly': 'Yearly',
