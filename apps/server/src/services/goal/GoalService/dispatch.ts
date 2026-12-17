@@ -10,7 +10,7 @@ import { TaskModel } from '@/database/models/task';
 
 import { TaskRunnerService } from '../../taskRunner';
 import { GoalAssignmentService } from '../assignment';
-import { learnedRulesClause, planSkillIdentifier } from '../batchPlanSkill';
+import { learnedRulesClause, livePlanSkill } from '../batchPlanSkill';
 import { GOAL_ACCEPTANCE_TASK_TITLE } from '../decideNextMove';
 import { clearDeviceDispatchStreak, parkDeviceUnavailableDispatch } from '../deviceDispatchStreak';
 import { experimentResults } from '../exploreGraph';
@@ -76,7 +76,7 @@ export const createResponsibleTask = async (
     // by every rule the batch's breaks have taught.
     const rollout = graph.goal.config?.rolloutState;
     const batchUnit = frontier.kind === 'task' && ctx.isBatchMember(graph, frontier.id);
-    const planSkill = batchUnit ? rollout?.planSkill : undefined;
+    const planSkill = batchUnit ? livePlanSkill(rollout?.planSkill) : undefined;
     const learnedRules = batchUnit ? (rollout?.learnings ?? []) : [];
     const assignment = await new GoalAssignmentService(
       ctx.db,
@@ -88,7 +88,7 @@ export const createResponsibleTask = async (
       assigneeUserId: assignment.assigneeUserId,
       config: {
         checkpoint: { topic: { after: false } },
-        ...(planSkill ? { skills: [planSkillIdentifier(planSkill)] } : {}),
+        ...(planSkill ? { skills: [planSkill.identifier] } : {}),
         ...assignment.model,
       },
       description: description?.slice(0, TASK_DESCRIPTION_MAX_LENGTH),

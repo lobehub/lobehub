@@ -14,7 +14,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { SkillRegistryService } from '../../../skillRegistry';
 import { TaskRunnerService } from '../../../taskRunner';
 import { UserSkillService } from '../../../userSkill';
-import { BatchPlanSkillService } from '../../batchPlanSkill';
+import { BatchPlanSkillService, planUnitBrief } from '../../batchPlanSkill';
 import { GoalCriteriaGeneratorService } from '../../criteriaGenerator';
 import { createBatchDecomposition, registerGoalServiceTestCleanup } from '../../testUtils';
 import { GoalService } from '../index';
@@ -362,7 +362,7 @@ describe('GoalService', () => {
     expect(v2?.content).toContain('### v2\n补上 SSR 播种这一步');
   });
 
-  it('keeps revising a plan planned into the user skill library before the move', async () => {
+  it('reads a plan planned into the user skill library before the move as gone', async () => {
     const legacy = await new UserSkillService(serverDB, userId).createSkill({
       body: 'v1 plan',
       description: 'A plan from before the move',
@@ -376,9 +376,15 @@ describe('GoalService', () => {
       { goalId: 'goal', plan: 'v2 plan', revision: 2 },
     );
 
-    expect(version).toBe(2);
+    // Not revised in the old store, and a unit is briefed with the plan text.
+    expect(version).toBeUndefined();
     const skill = await new UserSkillService(serverDB, userId).getSkill(legacy.id);
-    expect(skill?.versions.map((item) => item.version)).toEqual([1, 2]);
+    expect(skill?.versions.map((item) => item.version)).toEqual([1]);
+    const brief = planUnitBrief('Unit 1', {
+      outline: 'v2 plan',
+      skill: { id: legacy.id, name: legacy.name },
+    });
+    expect(brief).toBe('v2 plan\n\nUnit: Unit 1');
   });
 
   it('takes the next free name when the library already has the plan name', async () => {

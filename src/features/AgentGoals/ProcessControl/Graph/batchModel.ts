@@ -123,8 +123,6 @@ export interface BatchModel {
   phase?: GoalRolloutPhase;
   /** The execution plan as a skill in the user's library; round N is its version N. */
   planSkill?: GoalRolloutPlanSkill;
-  /** How the plan skill reads on the graph (see `planSkillLabel`). */
-  planSkillLabel?: string;
   /** The retro after each execution: index 0 reads the probes, N reads roster wave N. */
   retros: GoalRolloutRetro[];
   rounds: BatchRound[];
@@ -448,7 +446,6 @@ export const buildBatchModel = (graph: GoalGraphView, batchId: string): BatchMod
     learnings: state?.learnings ?? [],
     phase: state?.phase,
     planSkill: state?.planSkill,
-    planSkillLabel: state?.planSkill && planSkillLabel(state.planSkill),
     retros: state?.retros ?? [],
     rounds,
     verifier: state?.verifier,
@@ -581,14 +578,6 @@ export const reopenedRows = (
  * The batch and round a plan version belongs to, when `nodeId` is one — so the
  * panel that opens on it can show every version and what changed between them.
  */
-/**
- * How the plan skill reads on the graph: its library name, or, for a batch
- * planned before plans moved into the skill library, the `user-skills:<name>`
- * identifier its units load.
- */
-export const planSkillLabel = (skill: GoalRolloutPlanSkill) =>
-  skill.identifier ? skill.name : `user-skills:${skill.name}`;
-
 /** How a round's plan is named: a skill when the batch keeps its plan as one. */
 export const batchPlanTitleKey = (model: Pick<BatchModel, 'planSkill'>, round: BatchRound) =>
   model.planSkill

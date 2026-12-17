@@ -436,7 +436,7 @@ const useBatchCopy = () => {
           ? {
               icon: SKILL_ICON,
               palette: SKILL_COLOR,
-              subtitle: model.planSkillLabel,
+              subtitle: model.planSkill.name,
             }
           : { subtitle: view.node.description?.split('\n')[0] ?? '' }),
         title: t(batchPlanTitleKey(model, round), { revision: round.planVersion }),

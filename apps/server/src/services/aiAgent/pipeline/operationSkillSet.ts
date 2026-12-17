@@ -327,8 +327,8 @@ export const buildOperationSkillSet = async (
         deps.workspaceId,
         await deps.agentModel.getAgentVisibility(resolvedAgentId),
       );
-    // A plan from before plans moved into the library (`user-skills:<name>`)
-    // loads from the user skill library, even through a public agent.
+    // The user skills the run's own Task names (`user-skills:<name>`) load
+    // even through a public agent — and only those.
     const namedUserSkills = await resolvedUserSkills.loadRuntimeSkills(
       [...injectedSkillIds, ...(agentPlugins ?? []), ...taskSkillIds],
       { trustedGenerated: taskSkillIds },

@@ -1,4 +1,3 @@
-import { buildUserSkillIdentifier } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type {
   GoalRolloutLearning,
@@ -12,8 +11,6 @@ import { AgentSkillModel } from '@/database/models/agentSkill';
 import { type ExpertiseCarrier, ExpertiseModel } from '@/database/models/expertise';
 import { expertiseBindings, expertiseDomains } from '@/database/schemas';
 
-import { UserSkillService } from '../userSkill';
-
 /**
  * A batch's execution plan lives as a skill in the skill library
  * (`agent_skills`), not as text copied into every unit: units load the skill,
@@ -21,9 +18,8 @@ import { UserSkillService } from '../userSkill';
  * goal for reuse elsewhere. It is a library skill rather than one agent's own,
  * because the goal's executor can change while the batch runs.
  *
- * A batch planned before that keeps its skill in the documents-backed user
- * skill library (`user-skills:<name>`, no `identifier` on the reference); its
- * revisions still go there, so a running batch never switches store mid-way.
+ * A batch planned before that (its reference carries no `identifier`) is not
+ * read: its plan skill counts as gone, and units carry the plan as text.
  *
  * A gate break also teaches the batch. Its guidance becomes a rule in the
  * batch's expertise domain, and every later unit's acceptance adds it as a
@@ -82,9 +78,15 @@ export const planSkillName = (params: {
     .slice(0, 8)}`;
 };
 
-/** The identifier a unit's Task names to load the plan skill. */
-export const planSkillIdentifier = (skill: GoalRolloutPlanSkill) =>
-  skill.identifier ?? buildUserSkillIdentifier(skill.name);
+/** A plan skill in the skill library, which units load by its `identifier`. */
+export type LivePlanSkill = GoalRolloutPlanSkill & { identifier: string };
+
+/**
+ * The batch's plan skill when it lives in the skill library; a reference from
+ * before plans moved there (no `identifier`) is not read and counts as gone.
+ */
+export const livePlanSkill = (skill?: GoalRolloutPlanSkill): LivePlanSkill | undefined =>
+  skill?.identifier ? (skill as LivePlanSkill) : undefined;
 
 /** How many names a plan skill tries before giving up on a library full of clashes. */
 const MAX_NAME_ATTEMPTS = 50;
@@ -110,17 +112,19 @@ export const PLAN_SKILL_BRIEF_LEAD = "Do this unit by the batch's execution plan
 export const planUnitBrief = (
   title: string,
   plan: { outline?: string; skill?: GoalRolloutPlanSkill },
-): string =>
-  plan.skill
+): string => {
+  const skill = livePlanSkill(plan.skill);
+  return skill
     ? [
         `Unit: ${title}`,
-        `${PLAN_SKILL_BRIEF_LEAD}, the skill \`${planSkillIdentifier(plan.skill)}\` loaded for this run. Follow its latest version.`,
+        `${PLAN_SKILL_BRIEF_LEAD}, the skill \`${skill.identifier}\` loaded for this run. Follow its latest version.`,
         plan.outline &&
           `If that skill is not loaded in this run, follow the plan as it stood at dispatch:\n\n${plan.outline}`,
       ]
         .filter(Boolean)
         .join('\n\n')
     : [plan.outline, `Unit: ${title}`].filter(Boolean).join('\n\n');
+};
 
 /**
  * The clause a batch unit's acceptance adds for what the batch learned: every
@@ -231,13 +235,7 @@ export class BatchPlanSkillService {
     skill: GoalRolloutPlanSkill,
     params: { goalId: string; guidance?: string; plan: string; revision: number },
   ): Promise<number | undefined> => {
-    // A batch planned before plans moved into the skill library.
-    if (!skill.identifier)
-      return new UserSkillService(this.db, this.userId, this.workspaceId).reviseSkill(skill.id, {
-        body: params.plan,
-        note: params.guidance,
-        origin: { goalId: params.goalId, revision: params.revision },
-      });
+    if (!livePlanSkill(skill)) return undefined;
 
     const library = this.library();
     if (!(await library.findById(skill.id))) return undefined;
@@ -326,8 +324,9 @@ export class BatchPlanSkillService {
         domainFilter: BATCH_DOMAIN_FILTER,
         title: BATCH_DOMAIN_TITLE,
       }));
-    const scope = params.planSkill
-      ? `the batch plan ${planSkillIdentifier(params.planSkill)}`
+    const planSkill = livePlanSkill(params.planSkill);
+    const scope = planSkill
+      ? `the batch plan ${planSkill.identifier}`
       : `the batch of "${params.goalTitle}"`;
 
     const title = oneLine(params.guidance, MAX_TITLE);
