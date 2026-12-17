@@ -346,6 +346,14 @@ describe('HomeRepository', () => {
             trigger: 'channel',
             userId,
           },
+          {
+            agentId,
+            id: 'goal-supervision-unread-topic',
+            status: 'unread',
+            title: 'Goal supervision unread topic',
+            trigger: 'goal_supervision',
+            userId,
+          },
         ]);
       });
 
