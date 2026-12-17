@@ -84,7 +84,7 @@ export const listExternalAgentRegistrations = (
 ): { id: string; registration: ExternalAgentRegistration }[] => {
   let names: string[];
   try {
-    names = fs.readdirSync(dir);
+    names = fs.readdirSync(/* turbopackIgnore: true */ dir);
   } catch {
     return [];
   }
