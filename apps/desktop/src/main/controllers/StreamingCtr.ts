@@ -2,7 +2,9 @@ import { app } from 'electron';
 
 import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
 import { StreamingRuntime } from '@/modules/streaming/sessions';
+import { fitViewerWindow } from '@/modules/streaming/sessions/viewerWindow';
 import { setStreamingServer } from '@/services/gatewayDeviceSessions';
+import { getIpcContext } from '@/utils/ipc';
 
 import { ControllerModule, IpcMethod } from './index';
 
@@ -40,6 +42,29 @@ export default class StreamingCtr extends ControllerModule {
     udid?: string;
   }): Promise<{ sessionId: string }> {
     return this.streaming.openViewer(params);
+  }
+
+  /** Streams another Mac of this account into the calling page's Portal; ends its previous one. */
+  @IpcMethod()
+  async openStreamPortal(params: { deviceId: string }): Promise<{ sessionId: string }> {
+    const sender = getIpcContext()?.sender;
+    if (!sender) throw new Error('openStreamPortal needs a calling page');
+    return this.streaming.openPortalViewer(sender, params.deviceId);
+  }
+
+  @IpcMethod()
+  async closeStreamPortal(params: { sessionId: string }) {
+    const sender = getIpcContext()?.sender;
+    if (sender) this.streaming.closePortalViewer(sender, params.sessionId);
+  }
+
+  /** Fits the calling viewer window to a source of `width` × `height` below its toolbar. */
+  @IpcMethod()
+  async fitViewerWindow(params: { chromeHeight: number; height: number; width: number }) {
+    const { chromeHeight, height, width } = params;
+    const sender = getIpcContext()?.sender;
+    if (!sender || !(width > 0) || !(height > 0) || !(chromeHeight >= 0)) return;
+    fitViewerWindow(sender.id, { height, width }, chromeHeight);
   }
 
   /** Viewer devices allowed to stream this Mac's desktop without asking, newest first. */

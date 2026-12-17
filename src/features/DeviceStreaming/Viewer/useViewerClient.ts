@@ -1,6 +1,9 @@
 import { toast } from '@lobehub/ui';
+import type { TFunction } from 'i18next';
 import { useEffect, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { electronStreamingService } from '@/services/electron/streaming';
 
 import { type ClipboardNotice, ViewerClient } from './client/ViewerClient';
 
@@ -28,6 +31,10 @@ const getClient = () => {
     const params = readViewerParams();
     client = new ViewerClient({
       onClipboardNotice: (notice, detail) => clipboardNotice(notice, detail),
+      onSourceSize: (size) =>
+        void electronStreamingService
+          .fitViewerWindow({ ...size, chromeHeight: client?.chromeHeight() ?? 0 })
+          .catch(() => {}),
       preferredUdid: params.preferredUdid,
       probe: params.probe,
       viewerName: params.viewerName,
@@ -47,15 +54,25 @@ const NOTICE_TONE: Record<ClipboardNotice, 'error' | 'info' | 'success'> = {
   writeFailed: 'error',
 };
 
+export const toastClipboardNotice = (
+  t: TFunction<'device'>,
+  notice: ClipboardNotice,
+  detail?: string,
+) => {
+  toast[NOTICE_TONE[notice]](t(`streaming.clipboard.${notice}`, { detail }));
+};
+
+export const useViewerSnapshot = (viewer: ViewerClient) =>
+  useSyncExternalStore(viewer.subscribe, viewer.getSnapshot);
+
+/** The viewer window's client, joined to the session the main process opened the window for. */
 export const useViewerClient = () => {
   const { t } = useTranslation('device');
   const viewer = getClient();
-  const snapshot = useSyncExternalStore(viewer.subscribe, viewer.getSnapshot);
+  const snapshot = useViewerSnapshot(viewer);
 
   useEffect(() => {
-    clipboardNotice = (notice, detail) => {
-      toast[NOTICE_TONE[notice]](t(`streaming.clipboard.${notice}`, { detail }));
-    };
+    clipboardNotice = (notice, detail) => toastClipboardNotice(t, notice, detail);
     viewer.connect();
   }, [viewer, t]);
 

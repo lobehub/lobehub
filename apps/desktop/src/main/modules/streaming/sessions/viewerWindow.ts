@@ -1,13 +1,25 @@
 import os from 'node:os';
 
 import { STREAM_VIEWER_PORT_CHANNEL } from '@lobechat/electron-client-ipc/streaming';
-import { MessageChannelMain } from 'electron';
+import { MessageChannelMain, screen } from 'electron';
 
 import type { BrowserManager } from '@/core/browser/BrowserManager';
 
 import type { HostHandle } from './sessionManager';
+import { fitViewerBounds } from './viewerWindowFit';
 
 export type ViewerWindowOpener = Pick<BrowserManager, 'createMultiInstanceWindow'>;
+
+type SourceSize = { height: number; width: number };
+
+const viewerFitters = new Map<number, (source: SourceSize, chromeHeight: number) => void>();
+
+/**
+ * Resizes the viewer window whose page is `webContentsId` to show a source of `source` pixels
+ * whole, until the user resizes that window by hand.
+ */
+export const fitViewerWindow = (webContentsId: number, source: SourceSize, chromeHeight: number) =>
+  viewerFitters.get(webContentsId)?.(source, chromeHeight);
 
 /**
  * Opens a viewer window (the popup SPA's `/popup/stream` page) and joins it to `host` with a
@@ -38,7 +50,32 @@ export const openViewerWindow = (options: {
     `/popup/stream?${query}`,
   );
   const window = browser.browserWindow;
-  window.once('closed', options.onClosed);
+  const contentsId = window.webContents.id;
+  // setBounds does not emit will-resize, so this only records a drag by the user.
+  let resizedByUser = false;
+  window.on('will-resize', () => {
+    resizedByUser = true;
+  });
+  viewerFitters.set(contentsId, (source, chromeHeight) => {
+    if (resizedByUser || window.isDestroyed() || window.isFullScreen() || window.isMaximized())
+      return;
+    const current = window.getBounds();
+    const [minWidth] = window.getMinimumSize();
+    window.setBounds(
+      fitViewerBounds({
+        chromeHeight,
+        current,
+        minWidth,
+        source,
+        workArea: screen.getDisplayMatching(current).workArea,
+      }),
+      true,
+    );
+  });
+  window.once('closed', () => {
+    viewerFitters.delete(contentsId);
+    options.onClosed();
+  });
   window.webContents.once('did-finish-load', () => {
     window.webContents.postMessage(STREAM_VIEWER_PORT_CHANNEL, null, [port2]);
   });

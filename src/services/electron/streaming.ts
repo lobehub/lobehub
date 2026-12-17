@@ -18,6 +18,20 @@ class ElectronStreamingService {
     return this.ipc.streaming.openStreamViewer(params);
   }
 
+  /** Streams another Mac of this account into this page's Portal. */
+  openStreamPortal(params: { deviceId: string }): Promise<{ sessionId: string }> {
+    return this.ipc.streaming.openStreamPortal(params);
+  }
+
+  closeStreamPortal(sessionId: string) {
+    return this.ipc.streaming.closeStreamPortal({ sessionId });
+  }
+
+  /** Fits the calling viewer window to a source of `width` × `height` below its toolbar. */
+  fitViewerWindow(params: { chromeHeight: number; height: number; width: number }) {
+    return this.ipc.streaming.fitViewerWindow(params);
+  }
+
   /** Viewer devices allowed to stream this Mac's desktop without asking, newest first. */
   listUnattendedViewers(): Promise<UnattendedViewer[]> {
     return this.ipc.streaming.listUnattendedViewers();

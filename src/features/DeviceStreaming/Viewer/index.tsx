@@ -5,10 +5,10 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 
+import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
 import SourcePicker from './SourcePicker';
 import StageOverlay from './StageOverlay';
 import StatsPanel from './StatsPanel';
-import { readViewerParams, useViewerClient } from './useViewerClient';
 import ViewerActions from './ViewerActions';
 
 /** How long after a pick the picker's trigger may still take focus back from the picture. */
@@ -34,8 +34,15 @@ const styles = stylex.create({
 });
 
 interface StreamViewerProps {
-  /** Renders the window's title bar around the source picker and actions. */
+  /** The streamed device's name, for the stage's messages. */
+  name: string;
+  probe?: boolean;
+  /** Renders the title bar around the source picker and actions. */
   renderTitleBar: (slots: { actions: ReactNode; picker: ReactNode }) => ReactNode;
+  /** Leaves the Mac's desktop out of the picker, for hosts too small to show it. */
+  simulatorsOnly?: boolean;
+  snapshot: ViewerSnapshot;
+  viewer: ViewerClient;
 }
 
 /**
@@ -43,67 +50,64 @@ interface StreamViewerProps {
  * title bar what is streamed (the Mac's desktop or a Simulator), sound, clipboard, Simulator
  * buttons, stream stats and the connection state.
  */
-const StreamViewer = memo<StreamViewerProps>(({ renderTitleBar }) => {
-  const { snapshot, viewer } = useViewerClient();
-  const [{ name, probe }] = useState(readViewerParams);
-  const [statsOpen, setStatsOpen] = useState(probe);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+const StreamViewer = memo<StreamViewerProps>(
+  ({ name, probe = false, renderTitleBar, simulatorsOnly, snapshot, viewer }) => {
+    const [statsOpen, setStatsOpen] = useState(probe);
+    const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  useEffect(() => viewer.attachCanvas(canvasRef.current!), [viewer]);
+    useEffect(() => viewer.attachCanvas(canvasRef.current!), [viewer]);
 
-  useEffect(() => {
-    if (name) document.title = name;
-  }, [name]);
-
-  // Back to the picture after picking a source, so typing reaches the stream again. The picker's
-  // popup returns focus to its trigger once its close animation ends, so focus that lands on the
-  // trigger shortly after is handed back to the picture too.
-  const focusPictureAfterPick = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    canvas.focus();
-    const reclaim = (event: FocusEvent) => {
-      if (event.target instanceof Element && event.target.closest('[role="combobox"]'))
-        canvas.focus();
+    // Back to the picture after picking a source, so typing reaches the stream again. The picker's
+    // popup returns focus to its trigger once its close animation ends, so focus that lands on the
+    // trigger shortly after is handed back to the picture too.
+    const focusPictureAfterPick = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      canvas.focus();
+      const reclaim = (event: FocusEvent) => {
+        if (event.target instanceof Element && event.target.closest('[role="combobox"]'))
+          canvas.focus();
+      };
+      document.addEventListener('focusin', reclaim);
+      setTimeout(() => document.removeEventListener('focusin', reclaim), PICK_REFOCUS_WINDOW_MS);
     };
-    document.addEventListener('focusin', reclaim);
-    setTimeout(() => document.removeEventListener('focusin', reclaim), PICK_REFOCUS_WINDOW_MS);
-  };
 
-  return (
-    <Flexbox height={'100%'} width={'100%'} {...stylex.props(styles.root)}>
-      {renderTitleBar({
-        actions: (
-          <ViewerActions
-            snapshot={snapshot}
-            statsOpen={statsOpen}
-            viewer={viewer}
-            onToggleStats={() => setStatsOpen((open) => !open)}
+    return (
+      <Flexbox height={'100%'} width={'100%'} {...stylex.props(styles.root)}>
+        {renderTitleBar({
+          actions: (
+            <ViewerActions
+              snapshot={snapshot}
+              statsOpen={statsOpen}
+              viewer={viewer}
+              onToggleStats={() => setStatsOpen((open) => !open)}
+            />
+          ),
+          picker: (
+            <SourcePicker
+              simulatorsOnly={simulatorsOnly}
+              snapshot={snapshot}
+              onSelect={(value) => {
+                viewer.selectSource(value);
+                focusPictureAfterPick();
+              }}
+            />
+          ),
+        })}
+        <div {...stylex.props(styles.stage)}>
+          <canvas
+            data-testid={'stream-canvas'}
+            ref={canvasRef}
+            tabIndex={0}
+            {...stylex.props(styles.canvas)}
           />
-        ),
-        picker: (
-          <SourcePicker
-            snapshot={snapshot}
-            onSelect={(value) => {
-              viewer.selectSource(value);
-              focusPictureAfterPick();
-            }}
-          />
-        ),
-      })}
-      <div {...stylex.props(styles.stage)}>
-        <canvas
-          data-testid={'stream-canvas'}
-          ref={canvasRef}
-          tabIndex={0}
-          {...stylex.props(styles.canvas)}
-        />
-        <StageOverlay deviceName={name} snapshot={snapshot} />
-        {statsOpen && <StatsPanel stats={snapshot.stats} />}
-      </div>
-    </Flexbox>
-  );
-});
+          <StageOverlay deviceName={name} snapshot={snapshot} />
+          {statsOpen && <StatsPanel stats={snapshot.stats} />}
+        </div>
+      </Flexbox>
+    );
+  },
+);
 
 StreamViewer.displayName = 'StreamViewer';
 

@@ -10,6 +10,7 @@ describe('ViewerClient source selection', () => {
   let host: MessagePort;
   let sent: Array<{ source?: unknown; type: string }>;
   let client: ViewerClient;
+  let sourceSizes: Array<{ height: number; width: number }>;
 
   beforeEach(async () => {
     vi.stubGlobal('VideoDecoder', { isConfigSupported: async () => ({ supported: false }) });
@@ -17,7 +18,13 @@ describe('ViewerClient source selection', () => {
     host = channel.port1;
     sent = [];
     host.onmessage = ({ data }) => sent.push(data);
-    client = new ViewerClient({ onClipboardNotice: () => {}, probe: false, viewerName: 'laptop' });
+    sourceSizes = [];
+    client = new ViewerClient({
+      onClipboardNotice: () => {},
+      onSourceSize: (size) => sourceSizes.push(size),
+      probe: false,
+      viewerName: 'laptop',
+    });
     client.connect();
     window.dispatchEvent(
       new MessageEvent('message', { data: STREAM_VIEWER_PORT_CHANNEL, ports: [channel.port2] }),
@@ -64,6 +71,31 @@ describe('ViewerClient source selection', () => {
     expect(client.getSnapshot()).toMatchObject({ selected: 'A', streaming: 'A' });
     client.selectSource(DISPLAY_SOURCE);
     await vi.waitFor(() => expect(selects()).toHaveLength(2));
+  });
+
+  it('reports the size of each source the publisher starts streaming', async () => {
+    await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
+    client.selectSource(DISPLAY_SOURCE);
+    await fromHost({
+      codec: 'hevc',
+      height: 2160,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 3840,
+    });
+    expect(sourceSizes).toEqual([
+      { height: 2622, width: 1206 },
+      { height: 2160, width: 3840 },
+    ]);
+  });
+
+  it('stops talking to the host once disposed', async () => {
+    client.dispose();
+    const before = sent.length;
+    client.selectSource(DISPLAY_SOURCE);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toHaveLength(before);
+    expect(client.getSnapshot().connection).toBe('ended');
   });
 
   it('keeps a source that opened view-only selected', async () => {

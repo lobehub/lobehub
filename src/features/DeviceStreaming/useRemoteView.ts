@@ -5,6 +5,7 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { electronStreamingService } from '@/services/electron/streaming';
+import { useChatStore } from '@/store/chat';
 import { canHostStream } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 
@@ -16,6 +17,7 @@ export const useRemoteView = (device: DeviceListItem | undefined) => {
   const { t } = useTranslation('device');
   const useFetchDeviceInfo = useElectronStore((s) => s.useFetchGatewayDeviceInfo);
   const currentDeviceId = useElectronStore((s) => s.gatewayDeviceInfo?.deviceId);
+  const openDeviceStream = useChatStore((s) => s.openDeviceStream);
   useFetchDeviceInfo();
 
   const visible =
@@ -33,5 +35,14 @@ export const useRemoteView = (device: DeviceListItem | undefined) => {
     }
   }, [device, t]);
 
-  return { open, visible };
+  /** Streams the device's Simulators into the Portal beside the conversation. */
+  const openInPortal = useCallback(() => {
+    if (!device) return;
+    openDeviceStream({
+      deviceId: device.deviceId,
+      deviceName: device.friendlyName || device.hostname || undefined,
+    });
+  }, [device, openDeviceStream]);
+
+  return { open, openInPortal, visible };
 };

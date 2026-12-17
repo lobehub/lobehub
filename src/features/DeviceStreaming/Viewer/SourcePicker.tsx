@@ -9,6 +9,7 @@ import { DISPLAY_SOURCE, type SimulatorEntry } from './client/viewerState';
 
 interface SourcePickerProps {
   onSelect: (value: string) => void;
+  simulatorsOnly?: boolean;
   snapshot: ViewerSnapshot;
 }
 
@@ -41,7 +42,7 @@ SimulatorLabel.displayName = 'StreamSimulatorLabel';
  * What the viewer streams: the Mac's main display, or one of its Simulators (a shut-down one boots
  * on selection). Lives in the title bar; disabled until the publisher has listed its sources.
  */
-const SourcePicker = memo<SourcePickerProps>(({ onSelect, snapshot }) => {
+const SourcePicker = memo<SourcePickerProps>(({ onSelect, simulatorsOnly, snapshot }) => {
   const { t } = useTranslation('device');
   const { boot, connection, selected, sources } = snapshot;
 
@@ -55,7 +56,9 @@ const SourcePicker = memo<SourcePickerProps>(({ onSelect, snapshot }) => {
       title: sources.display.reason,
       value: DISPLAY_SOURCE,
     };
-    const groups: SelectOptions = [{ label: t('streaming.source.groupMac'), options: [desktop] }];
+    const groups: SelectOptions = simulatorsOnly
+      ? []
+      : [{ label: t('streaming.source.groupMac'), options: [desktop] }];
     if (sources.simulators.length > 0) {
       groups.push({
         label: t('streaming.source.groupSimulators'),
@@ -72,7 +75,7 @@ const SourcePicker = memo<SourcePickerProps>(({ onSelect, snapshot }) => {
       });
     }
     return groups;
-  }, [boot, sources, t]);
+  }, [boot, simulatorsOnly, sources, t]);
 
   return (
     <Select

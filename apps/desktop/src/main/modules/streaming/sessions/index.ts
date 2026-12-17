@@ -6,10 +6,12 @@ import {
   BrowserWindow,
   dialog,
   Menu,
+  MessageChannelMain,
   nativeImage,
   powerSaveBlocker,
   safeStorage,
   Tray as ElectronTray,
+  type WebContents,
 } from 'electron';
 
 import type { App } from '@/core/App';
@@ -24,6 +26,7 @@ import { type PresenceTray, PublishingPresence } from '../consent/publishingPres
 import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
+import { PortalViewers } from './portalViewers';
 import { StreamingSessionManager } from './sessionManager';
 import { openViewerWindow } from './viewerWindow';
 
@@ -112,6 +115,7 @@ const createPresenceTray = (): PresenceTray => {
 export class StreamingRuntime {
   readonly sessions: StreamingSessionManager;
   readonly unattendedViewers: UnattendedViewers;
+  private readonly portalViewers: PortalViewers;
 
   constructor(private readonly app: App) {
     const store = app.storeManager;
@@ -174,6 +178,12 @@ export class StreamingRuntime {
         },
       },
     });
+
+    this.portalViewers = new PortalViewers({
+      closeSession: (sessionId) => this.sessions.close(sessionId, 'viewer_closed'),
+      createChannel: () => new MessageChannelMain(),
+      openSession: (deviceId) => this.sessions.openViewer(deviceId),
+    });
   }
 
   /** Binds streaming to the personal gateway connection `client`. */
@@ -188,6 +198,15 @@ export class StreamingRuntime {
     client.on('status_changed', (status) => {
       if (status === 'disconnected') this.sessions.stopAll('signed_out');
     });
+  }
+
+  /** Streams `deviceId` into `page` (the Portal of an app window), ending its previous session. */
+  openPortalViewer(page: WebContents, deviceId: string) {
+    return this.portalViewers.open(page, deviceId);
+  }
+
+  closePortalViewer(page: WebContents, sessionId: string) {
+    this.portalViewers.close(page, sessionId);
   }
 
   /** Opens a viewer window streaming `deviceId`; `udid` picks its Simulator when listed. */

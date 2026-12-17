@@ -84,6 +84,8 @@ export type ClipboardNotice =
 export interface ViewerClientOptions {
   /** Transient outcomes the page shows as a toast; `detail` is the system's own message. */
   onClipboardNotice: (notice: ClipboardNotice, detail?: string) => void;
+  /** The pixel size of each source the publisher starts streaming, so the window can fit it. */
+  onSourceSize?: (size: { height: number; width: number }) => void;
   preferredUdid?: string;
   probe: boolean;
   viewerName: string;
@@ -145,7 +147,21 @@ export class ViewerClient {
     this.timer = setInterval(() => this.tick(), TICK_MS);
   }
 
-  /** Draws on `canvas` and takes input from it; returns the detach function. */
+  /** Ends this viewer's side: no more messages either way, and the port is closed. */
+  dispose() {
+    window.removeEventListener('message', this.onWindowMessage);
+    clearInterval(this.timer);
+    this.timer = undefined;
+    this.port?.close();
+    this.port = undefined;
+    this.end('viewer_closed');
+  }
+
+  /** Window height outside the picture: the toolbar and anything else around the stage. */
+  chromeHeight() {
+    return this.canvas ? Math.max(0, window.innerHeight - this.canvas.clientHeight) : 0;
+  }
+
   attachCanvas(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.context = canvas.getContext('2d') ?? undefined;
@@ -298,6 +314,7 @@ export class ViewerClient {
           hasPicture: streaming === this.snapshot.streaming && this.snapshot.hasPicture,
           streaming,
         });
+        this.options.onSourceSize?.({ height: message.height, width: message.width });
         break;
       }
       case 'audio': {
