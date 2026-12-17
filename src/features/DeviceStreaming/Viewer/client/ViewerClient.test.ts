@@ -36,17 +36,34 @@ describe('ViewerClient source selection', () => {
   };
   const selects = () => sent.filter((message) => message.type === 'select');
 
-  it('lets a source that failed to open be chosen again', async () => {
+  it('lets any source be chosen after one failed to open in place of the previous', async () => {
     await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
     client.selectSource(DISPLAY_SOURCE);
     await fromHost({ code: 'screen_recording_denied', message: 'denied', type: 'error' });
 
-    // The picker shows what is still streaming, so picking the desktop again is a new choice.
-    expect(client.getSnapshot().selected).toBe('A');
-    expect(client.getSnapshot().error?.code).toBe('screen_recording_denied');
+    // The Mac closed the Simulator before the desktop failed: nothing streams, nothing is chosen.
+    expect(client.getSnapshot()).toMatchObject({
+      error: { code: 'screen_recording_denied' },
+      selected: undefined,
+      streaming: undefined,
+    });
+    client.selectSource(DISPLAY_SOURCE);
+    client.selectSource('A');
+    await vi.waitFor(() => expect(selects()).toHaveLength(3));
+    expect(
+      selects()
+        .slice(1)
+        .map((message) => message.source),
+    ).toEqual([{ kind: 'display' }, SIM]);
+  });
+
+  it('goes back to the source still streaming when viewing the desktop is refused', async () => {
+    await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
+    client.selectSource(DISPLAY_SOURCE);
+    await fromHost({ code: 'consent_denied', message: 'refused', type: 'error' });
+    expect(client.getSnapshot()).toMatchObject({ selected: 'A', streaming: 'A' });
     client.selectSource(DISPLAY_SOURCE);
     await vi.waitFor(() => expect(selects()).toHaveLength(2));
-    expect(selects()[1].source).toEqual({ kind: 'display' });
   });
 
   it('keeps a source that opened view-only selected', async () => {

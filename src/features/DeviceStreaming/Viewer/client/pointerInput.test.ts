@@ -7,21 +7,21 @@ describe('attachPointerInput keys', () => {
   let canvas: HTMLCanvasElement;
   let button: HTMLButtonElement;
   let sent: ViewerInput[];
-  let detach: () => void;
+  let input: ReturnType<typeof attachPointerInput>;
 
   beforeEach(() => {
     canvas = document.createElement('canvas');
     button = document.createElement('button');
     document.body.append(canvas, button);
     sent = [];
-    detach = attachPointerInput(canvas, {
+    input = attachPointerInput(canvas, {
       isDisplay: () => true,
-      sendInput: (input) => sent.push(input),
-    }).detach;
+      sendInput: (message) => sent.push(message),
+    });
   });
 
   afterEach(() => {
-    detach();
+    input.detach();
     canvas.remove();
     button.remove();
   });
@@ -49,6 +49,14 @@ describe('attachPointerInput keys', () => {
     // Nothing is left to release afterwards.
     window.dispatchEvent(new Event('blur'));
     expect(sent).toHaveLength(4);
+  });
+
+  it('releases held keys to the current source before switching, which may be refused', () => {
+    key(canvas, 'keydown', 'ShiftLeft');
+    input.reset();
+    expect(sent.at(-1)).toEqual({ code: 'ShiftLeft', phase: 'up', t: 'key' });
+    key(button, 'keyup', 'ShiftLeft');
+    expect(sent).toHaveLength(2);
   });
 
   it('keeps keys pressed in the title bar out of the stream', () => {

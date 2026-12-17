@@ -142,12 +142,12 @@ export const attachPointerInput = (
   window.addEventListener('blur', releaseHeld);
 
   return {
-    /** A new source starts with no finger down, no queued move and no key held (closing the old
-     * source's input released them there). */
+    /** A new source starts with no finger down, no queued move and no key held. Held keys are
+     * released to the current source first: a refused switch keeps it streaming. */
     reset: () => {
       activePointer = undefined;
       pendingMove = undefined;
-      held.clear();
+      releaseHeld();
     },
     detach: () => {
       releaseHeld();

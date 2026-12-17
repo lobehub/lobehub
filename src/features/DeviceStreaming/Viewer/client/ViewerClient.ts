@@ -17,7 +17,7 @@ import { TapProbe } from './tapProbe';
 import {
   connectionFromPeerState,
   DISPLAY_SOURCE,
-  failsSelection,
+  endsStreaming,
   fromSourceValue,
   pickInitialSource,
   type SourcesMessage,
@@ -311,13 +311,19 @@ export class ViewerClient {
       }
       case 'error': {
         const code = toErrorCode(message.code);
-        // The choice did not open: the previous source is still streaming, so the picker goes back
-        // to it, and choosing the failed source again (once fixed) is a new selection.
+        // A refused desktop leaves the previous source streaming, so the picker goes back to it.
+        // Other failures come after the Mac closed it: nothing is chosen, so any source (the
+        // failed one too, once fixed) can be picked again.
         this.set({
           boot: code === 'boot_failed' ? undefined : this.snapshot.boot,
           consentPending: false,
           error: { code, message: message.message },
-          ...(failsSelection(code) && { selected: this.snapshot.streaming }),
+          ...(code === 'consent_denied' && { selected: this.snapshot.streaming }),
+          ...(endsStreaming(code) && {
+            hasPicture: false,
+            selected: undefined,
+            streaming: undefined,
+          }),
         });
         break;
       }
