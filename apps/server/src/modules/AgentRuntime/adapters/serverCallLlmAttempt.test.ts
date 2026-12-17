@@ -75,10 +75,11 @@ const createAttempt = (
   runCallbacks: (options: ChatMethodOptions) => Promise<void>,
   blobStore?: BlobStore,
   attemptOverrides?: {
-    clientIp?: string;
     agentShareVisitorIds?: { agentId: string; shareId: string; visitorUserId: string };
     billingAgentId?: string;
+    clientIp?: string;
     enforceInvocationDeadline?: boolean;
+    executionModel?: string;
     model?: string;
     userAgent?: string;
   },
