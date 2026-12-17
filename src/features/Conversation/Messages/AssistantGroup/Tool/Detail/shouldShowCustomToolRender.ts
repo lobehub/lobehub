@@ -1,4 +1,5 @@
 import { isCallSubAgentCall } from '@lobechat/builtin-tool-lobe-agent';
+import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import type { ChatToolResult } from '@lobechat/types';
 
 interface CustomToolRenderInput {
@@ -20,8 +21,20 @@ const isFailedSubAgentWithThread = ({
   isCallSubAgentCall({ apiName, identifier }) && typeof result.state?.threadId === 'string';
 
 /**
- * Errored results fall back to the generic error view, except
- * {@link isFailedSubAgentWithThread}.
+ * A failed crawl with structured per-URL results renders through `PageContent`
+ * (`CrawlerResultCard` displays its own `<Alert>` error card + crawler meta).
+ */
+const isFailedCrawlWithResults = ({
+  identifier,
+  result,
+}: Omit<CustomToolRenderInput, 'showCustomToolRender'>): boolean =>
+  identifier === WebBrowsingManifest.identifier &&
+  Array.isArray(result.state?.results) &&
+  result.state.results.length > 0;
+
+/**
+ * Errored results fall back to the generic error view, except tools whose
+ * custom render owns structured failure state.
  */
 export const shouldShowCustomToolRender = ({
   apiName,
@@ -32,5 +45,8 @@ export const shouldShowCustomToolRender = ({
   if (!showCustomToolRender) return false;
   if (!result.error) return true;
 
-  return isFailedSubAgentWithThread({ apiName, identifier, result });
+  return (
+    isFailedSubAgentWithThread({ apiName, identifier, result }) ||
+    isFailedCrawlWithResults({ apiName, identifier, result })
+  );
 };

@@ -1,5 +1,6 @@
 import { CRAWL_SAVE_MAX_CHARS } from '@lobechat/builtin-tool-web-browsing/executionRuntime';
 import type { LobeChatDatabase } from '@lobechat/database';
+import { type DocumentAccessScope, ordinaryDocumentAccessScope } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { Md5 } from 'ts-md5';
 
@@ -21,11 +22,7 @@ export interface UpsertCrawledDocumentParams {
   contentType?: 'json';
   description?: string;
   title: string;
-  /**
-   * When provided, the resulting document is also (idempotently) linked to
-   * the topic so the notebook UI can list it. Server agent runtimes leave
-   * this unset — they bind to the agent instead via `associateDocument`.
-   */
+  /** Link this topic to the page even when the URL and content are unchanged. */
   topicId?: string;
   url: string;
 }
@@ -33,7 +30,7 @@ export interface UpsertCrawledDocumentParams {
 export interface UpsertCrawledDocumentResult {
   id: string;
   /**
-   * - `created`: this URL is new for the user; a `documents` row was inserted.
+   * - `created`: this URL is new in the caller's scope; a `documents` row was inserted.
    * - `updated`: the URL existed and the content changed; the row was updated
    *   and a `document_histories` snapshot was written.
    * - `unchanged`: the URL existed with byte-identical content; no write
@@ -100,6 +97,7 @@ export class WebBrowsingDocumentService {
   private readonly db: LobeChatDatabase;
   private readonly userId: string;
   private readonly workspaceId?: string;
+  private readonly documentAccessScope: DocumentAccessScope;
   private readonly documentModel: DocumentModel;
   private readonly topicDocumentModel: TopicDocumentModel;
   private documentServiceInstance?: DocumentService;
@@ -115,13 +113,21 @@ export class WebBrowsingDocumentService {
     userId: string,
     workspaceId?: string,
     callerAgentVisibility?: 'private' | 'public' | null,
+    documentAccessScope: DocumentAccessScope = ordinaryDocumentAccessScope,
   ) {
     this.db = db;
     this.userId = userId;
     this.workspaceId = workspaceId;
     this.callerAgentVisibility = callerAgentVisibility;
-    this.documentModel = new DocumentModel(db, userId, workspaceId, callerAgentVisibility);
-    this.topicDocumentModel = new TopicDocumentModel(db, userId, workspaceId);
+    this.documentAccessScope = documentAccessScope;
+    this.documentModel = new DocumentModel(
+      db,
+      userId,
+      workspaceId,
+      callerAgentVisibility,
+      documentAccessScope,
+    );
+    this.topicDocumentModel = new TopicDocumentModel(db, userId, workspaceId, documentAccessScope);
   }
 
   private get documentService() {
@@ -130,6 +136,7 @@ export class WebBrowsingDocumentService {
       this.userId,
       this.workspaceId,
       this.callerAgentVisibility,
+      this.documentAccessScope,
     );
     return this.documentServiceInstance;
   }
@@ -137,7 +144,12 @@ export class WebBrowsingDocumentService {
   upsertCrawledDocument = async (
     params: UpsertCrawledDocumentParams,
   ): Promise<UpsertCrawledDocumentResult> => {
-    const { content, contentType, description, title, topicId, url } = params;
+    const { content, contentType, description, title, url } = params;
+    // The junction insert does not enforce provenance: pin visitor writes to the authorized topic.
+    const topicId =
+      this.documentAccessScope.type === 'agentShare'
+        ? this.documentAccessScope.topicId
+        : params.topicId;
 
     // A page past the save limit costs the editor snapshot below tens of seconds
     // (on its worker thread) and builds megabytes of editor data. The crawl

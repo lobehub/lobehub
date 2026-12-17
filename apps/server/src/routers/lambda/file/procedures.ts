@@ -89,10 +89,16 @@ export const getKnowledgeItemStatusMap = async (
         ? embeddingTaskMap.get(item.embeddingTaskId)
         : null;
 
+      // No chunk rows means "not parsed" only while no chunking has finished; once
+      // it has, the file was parsed into zero chunks and must not read as unknown.
+      const chunkCount =
+        chunkCountMap.get(item.fileId ?? item.id) ??
+        (chunkTask?.status === AsyncTaskStatus.Success ? 0 : null);
+
       return [
         item.id,
         {
-          chunkCount: chunkCountMap.get(item.fileId ?? item.id) ?? null,
+          chunkCount,
           chunkingError: (chunkTask?.error as IAsyncTaskError | null | undefined) ?? null,
           chunkingStatus: (chunkTask?.status as AsyncTaskStatus | null | undefined) ?? null,
           embeddingError: (embeddingTask?.error as IAsyncTaskError | null | undefined) ?? null,

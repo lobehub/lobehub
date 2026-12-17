@@ -182,6 +182,9 @@ describe('lh market mcp owner management commands', () => {
       expect(consoleErrSpy).toHaveBeenCalledWith(
         expect.stringContaining('lh market github connect'),
       );
+      expect(consoleErrSpy).toHaveBeenCalledWith(
+        expect.stringContaining('lh market github connect --private-repos'),
+      );
     });
   });
 

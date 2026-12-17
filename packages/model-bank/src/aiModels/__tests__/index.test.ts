@@ -789,3 +789,25 @@ describe('reasoning effort declarations', () => {
     expect(model?.settings?.reasoningEffort?.default).toBe('max');
   });
 });
+
+describe('OpenRouter decision models', () => {
+  it('exposes TypeSafe Jev 1.16 with its 262k context window and standard list price', () => {
+    const model = LOBE_DEFAULT_MODEL_LIST.find(
+      (entry) => entry.providerId === ModelProvider.OpenRouter && entry.id === 'typesafe/jev-1.16',
+    );
+
+    expect(model).toMatchObject({
+      contextWindowTokens: 262_144,
+      displayName: 'Jev 1.16',
+      family: 'jev',
+      generation: 'jev-1.16',
+      pricing: {
+        currency: 'USD',
+        units: [{ name: 'textInput', rate: 0.042, strategy: 'fixed', unit: 'millionTokens' }],
+      },
+      releasedAt: '2026-12-16',
+      type: 'decision',
+    });
+    expect(model?.isOfficial).toBeUndefined();
+  });
+});

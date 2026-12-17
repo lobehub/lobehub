@@ -9,6 +9,7 @@ import { topicService } from '@/services/topic';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { initialOperationState } from '@/store/chat/slices/operation/initialState';
+import { withoutCachedRun } from '@/store/chat/slices/topic/projection';
 import type { ChatTopic } from '@/types/topic';
 
 import { useFetchActiveTopicDetail } from './useFetchActiveTopicDetail';
@@ -79,6 +80,45 @@ describe('background runs in the active topic', () => {
         useChatStore.getState().startOperation({ context, type: 'execServerAgentRuntime' });
       },
     );
+  });
+
+  it.each([false, true])(
+    'clears a stale list marker when detail was already loaded: %s',
+    async (loaded) => {
+      const state = useChatStore.getState();
+      if (loaded) await state.refreshTopicDetail(topic.id, true);
+      state.internal_updateTopics(context.agentId, {
+        items: [{ ...topic, metadata: { runningOperation } } as ChatTopic],
+        pageSize: 20,
+        total: 1,
+      });
+      const read = () =>
+        topicSelectors.getTopicById(topic.id)(useChatStore.getState())?.metadata?.runningOperation;
+      expect(read()).toEqual(runningOperation);
+      await state.refreshTopicDetail(topic.id, true);
+      expect(read()).toBeNull();
+    },
+  );
+  it('recovers a live run when an idle cached detail hydrates during the first read', async () => {
+    vi.useFakeTimers();
+    let resolve!: (value: ChatTopic) => void;
+    vi.mocked(topicService.getTopicDetail).mockReturnValue(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    useChatStore.setState({ topicDataMap: {}, topicDetailMap: {} });
+    renderHook(useConversation, { wrapper });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const idle = withoutCachedRun({ ...topic, metadata: { runningOperation: null } });
+    act(() => useChatStore.setState({ topicDetailMap: { [topic.id]: idle } }));
+    await act(async () => {
+      resolve({ ...topic, metadata: { runningOperation }, status: 'running' } as ChatTopic);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(useChatStore.getState().reconnectToGatewayOperation).toHaveBeenCalledTimes(1);
   });
 
   afterEach(() => {

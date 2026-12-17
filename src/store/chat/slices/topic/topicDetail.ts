@@ -19,7 +19,7 @@ import type { ChatTopic } from '@/types/topic';
 import { setNamespace } from '@/utils/storeDebug';
 
 import { INPUT_LOADING_OPERATION_TYPES } from '../operation/types';
-import { topicDetailResource } from './projection';
+import { topicDetailResource, withoutCachedRun } from './projection';
 import { topicSelectors } from './selectors';
 
 const topicOperations = (state: ChatStore, topicId: string) =>
@@ -54,7 +54,9 @@ export const createTopicDetailSlice = ({
     actionPrefix: setNamespace('t')('topicDetail'),
     effects: {
       onApplied: (topic) => {
-        if (topic?.metadata?.runningOperation && !hasLocalTopicRun(get(), topic.id)) {
+        if (!topic || hasLocalTopicRun(get(), topic.id)) return;
+        const current = topicSelectors.getTopicById(topic.id)(get());
+        if (topic.metadata?.runningOperation || current?.metadata?.runningOperation) {
           onRunningOperation(topic);
         }
       },
@@ -108,6 +110,7 @@ export const createTopicDetailSlice = ({
     },
     set,
     stateKey: 'topicDetailReplica',
+    toPersisted: withoutCachedRun,
     view: recordLens<ChatStore, ChatTopic>('topicDetailMap'),
   });
 };

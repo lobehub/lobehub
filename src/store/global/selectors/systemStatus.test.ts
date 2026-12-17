@@ -278,6 +278,9 @@ describe('systemStatusSelectors', () => {
   describe('sidebarItems', () => {
     it('should return DEFAULT_SIDEBAR_ITEMS when no data is set', () => {
       expect(systemStatusSelectors.sidebarItems(null)(initialState)).toEqual(DEFAULT_SIDEBAR_ITEMS);
+      expect(DEFAULT_SIDEBAR_ITEMS.indexOf('recents')).toBe(
+        DEFAULT_SIDEBAR_ITEMS.indexOf('agent') + 1,
+      );
     });
 
     it('should re-anchor the spacer immediately after the accordion block', () => {
