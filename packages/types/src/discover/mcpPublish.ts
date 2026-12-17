@@ -144,37 +144,29 @@ const containsSecretInConfigSchema = (
   node: unknown,
   inSecretProperty: boolean,
   depth: number,
+  literal = false,
 ): 'depth' | 'secret' | null => {
   if (depth > MAX_CONFIG_SCHEMA_DEPTH) return 'depth';
-  if (!node || typeof node !== 'object') return null;
+  if (node === null || typeof node !== 'object') {
+    if (!literal) return null;
+    if (inSecretProperty && !isSafeTemplateValue(node)) return 'secret';
+    return typeof node === 'string' &&
+      (isKnownSecretLiteral(node) || hasUrlCredentials(node.trim()))
+      ? 'secret'
+      : null;
+  }
 
   if (Array.isArray(node)) {
     for (const item of node) {
-      const found = containsSecretInConfigSchema(item, false, depth + 1);
+      const found = containsSecretInConfigSchema(item, inSecretProperty, depth + 1, literal);
       if (found) return found;
     }
     return null;
   }
 
-  const record = node as Record<string, unknown>;
-  if (inSecretProperty) {
-    if (!isSafeTemplateValue(record.default) || !isSafeTemplateValue(record.const)) {
-      return 'secret';
-    }
-    if (Array.isArray(record.examples) && record.examples.some((ex) => !isSafeTemplateValue(ex))) {
-      return 'secret';
-    }
-  } else {
-    for (const field of ['default', 'const'] as const) {
-      const val = record[field];
-      if (typeof val === 'string' && (isKnownSecretLiteral(val) || hasUrlCredentials(val.trim()))) {
-        return 'secret';
-      }
-    }
-  }
-
-  for (const [key, value] of Object.entries(record)) {
+  for (const [key, value] of Object.entries(node)) {
     if (
+      !literal &&
       (key === 'properties' || key === 'patternProperties') &&
       value &&
       typeof value === 'object' &&
@@ -190,7 +182,13 @@ const containsSecretInConfigSchema = (
       }
       continue;
     }
-    const found = containsSecretInConfigSchema(value, false, depth + 1);
+    // Subschemas constrain the same value. Inside a literal, keys are data, not schema keywords.
+    const found = containsSecretInConfigSchema(
+      value,
+      inSecretProperty || (literal && isSecretKeyName(key)),
+      depth + 1,
+      literal || ['default', 'const', 'examples', 'enum'].includes(key),
+    );
     if (found) return found;
   }
 
@@ -210,13 +208,6 @@ export const publicOAuthConfigSchema = z.strictObject({
 const configSchemaInput = z
   .record(z.string(), z.unknown())
   .superRefine((schema, ctx) => {
-    if (JSON.stringify(schema).length > MAX_CONFIG_SCHEMA_BYTES) {
-      ctx.addIssue({
-        code: 'custom',
-        message: `configSchema must be at most ${MAX_CONFIG_SCHEMA_BYTES} bytes`,
-      });
-      return;
-    }
     const violation = containsSecretInConfigSchema(schema, false, 0);
     if (violation === 'depth') {
       ctx.addIssue({
@@ -226,7 +217,12 @@ const configSchemaInput = z
     } else if (violation === 'secret') {
       ctx.addIssue({
         code: 'custom',
-        message: 'Remove secret default, const, or example values from configSchema.',
+        message: 'Remove secret default, const, examples, or enum values from configSchema.',
+      });
+    } else if (Buffer.byteLength(JSON.stringify(schema)) > MAX_CONFIG_SCHEMA_BYTES) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `configSchema must be at most ${MAX_CONFIG_SCHEMA_BYTES} bytes`,
       });
     }
   })
@@ -412,7 +408,7 @@ const installationDetailsInput = z
     url: publicMcpEndpointSchema.optional(),
   })
   .superRefine((details, ctx) => {
-    if (JSON.stringify(details).length > MAX_CONFIG_SCHEMA_BYTES) {
+    if (Buffer.byteLength(JSON.stringify(details)) > MAX_CONFIG_SCHEMA_BYTES) {
       ctx.addIssue({
         code: 'custom',
         message: `installationDetails must be at most ${MAX_CONFIG_SCHEMA_BYTES} bytes`,

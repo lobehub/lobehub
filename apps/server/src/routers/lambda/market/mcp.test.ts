@@ -379,6 +379,35 @@ describe('mcpRouter owner management & GitHub procedures', () => {
       },
     ],
     [
+      'nested configSchema secret',
+      {
+        deploymentOptions: [
+          {
+            connection: {
+              configSchema: { properties: { token: { anyOf: [{ default: 'fixture-only' }] } } },
+              type: 'http',
+              url: 'https://mcp.acme.dev/mcp',
+            },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'installationDetails exceeding 32 KiB in UTF-8',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: {
+              setupSteps: Array.from({ length: 11 }, () => '界'.repeat(1000)),
+            },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
       'prefixed OPENAI_API_KEY env literal',
       {
         deploymentOptions: [

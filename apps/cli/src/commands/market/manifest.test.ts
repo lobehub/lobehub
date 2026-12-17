@@ -219,6 +219,69 @@ Repository = "https://github.com/ClickHouse/loom"
       );
       expect(result.warnings.some((w) => w.includes('0 tools'))).toBe(true);
     });
+
+    const validateConfig = (configSchema: Record<string, unknown> | null, setupSteps?: string[]) =>
+      validateManifestForPublish(
+        {
+          deploymentOptions: [
+            {
+              connection: { configSchema, type: 'http', url: 'https://mcp.acme.dev/mcp' },
+              installationDetails: setupSteps && { setupSteps },
+              installationMethod: 'none',
+            },
+          ],
+          description: 'Remote MCP server',
+          identifier: 'acme-mcp',
+          name: 'Acme MCP',
+          version: '1.0.0',
+        },
+        { gitUrl: 'https://github.com/acme/mcp', mode: 'first' },
+      );
+
+    it.each([
+      { properties: { API_KEY: { anyOf: [{ default: 'fixture-only' }] } } },
+      { properties: { token: { oneOf: [{ allOf: [{ const: 'fixture-only' }] }] } } },
+      { patternProperties: { password: { items: { examples: ['fixture-only'] } } } },
+      { properties: { token: { enum: ['{{TOKEN}}', 'fixture-only'] } } },
+      { default: { properties: { clientSecret: 'fixture-only' } } },
+      { const: [{ nested: { password: 'fixture-only' } }] },
+      { examples: [{ settings: [{ token: 'fixture-only' }] }] },
+      { examples: ['https://example.com/?token=fixture-only'] },
+      { default: { nested: ['Bearer fixture-only'] } },
+    ])('rejects nested configSchema secrets without echoing them (%#)', (schema) => {
+      const result = validateConfig(schema);
+      expect(result.errors).toEqual([expect.stringMatching(/configSchema.*secret/)]);
+      expect(result.errors[0]).not.toContain('fixture-only');
+      expect(result.payload).toBeUndefined();
+    });
+
+    it('allows nested placeholders, ordinary values and schema metadata', () => {
+      const result = validateConfig({
+        default: { API_KEY: '{{API_KEY}}', region: 'us-east-1' },
+        properties: {
+          API_KEY: { anyOf: [{ default: '${API_KEY}' }, { type: 'null' }], title: 'API key' },
+          default: { examples: ['ordinary'] },
+          pageToken: { oneOf: [{ const: 'next' }] },
+        },
+      });
+      expect(result.errors).toEqual([]);
+      expect(result.payload).toBeDefined();
+    });
+
+    it('counts the serialized configSchema in UTF-8 bytes and accepts exactly 32 KiB', () => {
+      const description = '界'.repeat(10_000) + 'a'.repeat(2768 - '{"description":""}'.length);
+      expect(validateConfig({ description }).errors).toEqual([]);
+      expect(validateConfig({ description: description + 'a' }).errors).toEqual([
+        expect.stringContaining('configSchema must be at most 32768 bytes'),
+      ]);
+    });
+
+    it('rejects installationDetails over 32 KiB even with fewer than 32768 characters', () => {
+      const steps = Array.from({ length: 11 }, () => '界'.repeat(1000));
+      expect(validateConfig(null, steps).errors).toEqual([
+        expect.stringContaining('installationDetails must be at most 32768 bytes'),
+      ]);
+    });
   });
 
   describe('parseKeyValueArgs & parseStdioCommand', () => {
