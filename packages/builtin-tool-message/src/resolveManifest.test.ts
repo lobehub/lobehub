@@ -41,15 +41,47 @@ describe('resolveMessageManifest', () => {
     expect(names).toHaveLength(MessageManifest.api.length - 2);
   });
 
-  it('rewrites systemRole so the model is told the APIs are unavailable', () => {
+  it('renders systemRole from the offered APIs, never naming a removed one', () => {
     const result = resolveMessageManifest({
       botPlatform: { id: 'wechat', unsupportedMessageApis: [MessageApiName.readMessages] },
     })!;
 
     expect(result.systemRole).toContain('platform_unavailable_apis');
-    expect(result.systemRole).toContain(MessageApiName.readMessages);
-    // the base tool documentation is preserved
-    expect(result.systemRole).toContain(MessageManifest.systemRole);
+    expect(result.systemRole).not.toContain(MessageApiName.readMessages);
+    // offered APIs stay documented
+    expect(result.systemRole).toContain(MessageApiName.sendMessage);
+    expect(result.systemRole).toContain(MessageApiName.searchMessages);
+  });
+
+  it('drops every removed API from the role for a send-only platform (WeChat)', () => {
+    // Mirrors PLATFORM_UNSUPPORTED_MESSAGE_APIS.wechat: every channel API but sendMessage.
+    const unsupported = [
+      MessageApiName.createPoll,
+      MessageApiName.createThread,
+      MessageApiName.deleteMessage,
+      MessageApiName.editMessage,
+      MessageApiName.getChannelInfo,
+      MessageApiName.getMemberInfo,
+      MessageApiName.getReactions,
+      MessageApiName.listChannels,
+      MessageApiName.listPins,
+      MessageApiName.listThreads,
+      MessageApiName.pinMessage,
+      MessageApiName.reactToMessage,
+      MessageApiName.readDocument,
+      MessageApiName.readMessages,
+      MessageApiName.replyToThread,
+      MessageApiName.searchMessages,
+      MessageApiName.sendDirectMessage,
+      MessageApiName.unpinMessage,
+    ];
+    const result = resolveMessageManifest({
+      botPlatform: { id: 'wechat', unsupportedMessageApis: unsupported },
+    })!;
+
+    for (const api of unsupported)
+      expect(result.systemRole).not.toMatch(new RegExp(`\\b${api}\\b`));
+    expect(result.systemRole).toContain(MessageApiName.sendMessage);
   });
 
   it('does not mutate the original static manifest', () => {

@@ -1,6 +1,7 @@
 import type { BuiltinManifestResolver } from '@lobechat/types';
 
 import { MessageManifest } from './manifest';
+import { createSystemPrompt } from './systemRole';
 
 /**
  * Context-aware manifest for the `lobe-message` tool.
@@ -13,9 +14,11 @@ import { MessageManifest } from './manifest';
  * `readMessages`, gets an unsupported error, and apologizes).
  *
  * When the resolve context carries `botPlatform.unsupportedMessageApis`, this
- * trims those APIs from the tool list AND appends a capability note to the
- * systemRole — mirroring `resolveLobeAgentManifest`, which rewrites both halves
- * so the prompt never instructs the model to call a tool it no longer has.
+ * trims those APIs from the tool list AND renders the systemRole from the APIs
+ * still offered — mirroring `resolveLobeAgentManifest`, which rewrites both
+ * halves so the prompt never instructs the model to call a tool it no longer
+ * has. The role does not name the removed APIs at all; the note only tells the
+ * model the gaps are platform limits.
  */
 export const resolveMessageManifest: BuiltinManifestResolver = (context) => {
   const unsupported = context.botPlatform?.unsupportedMessageApis;
@@ -34,12 +37,11 @@ export const resolveMessageManifest: BuiltinManifestResolver = (context) => {
     ...MessageManifest,
     api: trimmedApi,
     systemRole: [
-      MessageManifest.systemRole,
+      createSystemPrompt((api) => !unsupportedSet.has(api)),
       '',
       `<platform_unavailable_apis platform="${platformLabel}">`,
-      `On ${platformLabel} the following message operations are NOT available and have been removed from your tools: ${unsupported.join(', ')}.`,
+      `On ${platformLabel} some message operations are not available, so they are not among your tools.`,
       'Do NOT ask the user to enable them or claim a configuration issue — they are platform limitations.',
-      'If you need earlier conversation context, rely on any pre-injected recent history in the system prompt instead of trying to read messages.',
       '</platform_unavailable_apis>',
     ].join('\n'),
   };

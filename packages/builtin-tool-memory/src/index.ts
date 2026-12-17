@@ -1,5 +1,6 @@
 export { MemoryIdentifier, MemoryManifest } from './manifest';
 export { memoryReadOnlySystemPrompt } from './readOnlySystemRole';
+export { resolveMemoryManifest } from './resolveManifest';
 export { resolveMemoryRestrictedManifest } from './resolveRestrictedManifest';
 export { systemPrompt } from './systemRole';
 export {
