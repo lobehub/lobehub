@@ -1,5 +1,6 @@
 import {
   AGENT_SIGNAL_ANALYZE_INTENT_FEEDBACK_SATISFACTION_SYSTEM_ROLE,
+  type AgentSignalFeedbackSatisfactionPriorTurn,
   createAgentSignalAnalyzeIntentFeedbackSatisfactionPrompt,
 } from '../../../prompts';
 
@@ -11,12 +12,13 @@ import {
  *
  * Expects:
  * - `message` is one normalized feedback message
+ * - `priorTurn` is the judged assistant reply and its platform fault, when known
  * - `serializedContext` is the optional serialized execution context for the same feedback event
  *
  * Returns:
  * - A two-message chat payload for the satisfaction step
  */
-export const AGENT_SIGNAL_FEEDBACK_SATISFACTION_PROMPT_VERSION = 'v1';
+export const AGENT_SIGNAL_FEEDBACK_SATISFACTION_PROMPT_VERSION = 'v2';
 
 export const AGENT_SIGNAL_FEEDBACK_SATISFACTION_JSON_SCHEMA = {
   name: 'agent_signal_feedback_satisfaction',
@@ -47,6 +49,7 @@ export const AGENT_SIGNAL_FEEDBACK_SATISFACTION_JSON_SCHEMA = {
 
 export const chainAgentSignalAnalyzeIntentFeedbackSatisfaction = (input: {
   message: string;
+  priorTurn?: AgentSignalFeedbackSatisfactionPriorTurn;
   serializedContext?: string;
 }): { messages: Array<{ content: string; role: 'system' | 'user' }> } => {
   return {

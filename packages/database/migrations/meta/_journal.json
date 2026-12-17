@@ -1750,6 +1750,13 @@
       "when": 1797412977349,
       "tag": "0249_topic_analyses_add_review",
       "breakpoints": true
+    },
+    {
+      "idx": 250,
+      "version": "7",
+      "when": 1797518482859,
+      "tag": "0250_operation_analyses",
+      "breakpoints": true
     }
   ],
   "version": "6"
