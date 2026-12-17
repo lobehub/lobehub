@@ -659,7 +659,7 @@ export class HomeRepository {
 
   /**
    * Search agents and chat groups by keyword
-   * Searches in title and description fields
+   * Searches agent names as well as titles and descriptions
    *
    * @param includeInbox - also match the scope's inbox (Lobe AI); see
    *   {@link getSidebarAgentList}.
@@ -674,7 +674,7 @@ export class HomeRepository {
             entity: 'agents',
             filters: { excludeVirtual: true },
             pagination: {},
-            query: { fields: ['title', 'description'], text: keyword },
+            query: { fields: ['name', 'title', 'description'], text: keyword },
           }),
           this.ftsSearchCandidateSource.ftsSearchCandidates({
             entity: 'chatGroups',
@@ -713,7 +713,7 @@ export class HomeRepository {
                 not(eq(agents.virtual, true)),
                 agentCandidateIds
                   ? inJsonStringArray(agents.id, agentCandidateIds)
-                  : sql`(${agents.title} @@@ ${bm25Query} OR ${agents.description} @@@ ${bm25Query})`,
+                  : sql`(${agents.name} @@@ ${bm25Query} OR ${agents.title} @@@ ${bm25Query} OR ${agents.description} @@@ ${bm25Query})`,
               ),
               // The inbox is a virtual row the search index skips, so it is matched by name
               // here. Its stored title is usually blank and shown as Lobe AI, so a blank

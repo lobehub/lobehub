@@ -29,7 +29,12 @@ import {
 import type { LobeChatDatabase } from '../../../type';
 import { notAgentShareDocument } from '../../../utils/documentVisibility';
 import { libraryVisibleFile, notAgentShareFileReference } from '../../../utils/fileVisibility';
-import { normalizeInboxAgentMeta, normalizeInboxAgentTitle } from '../../../utils/inboxAgent';
+import {
+  normalizeInboxAgentAvatar,
+  normalizeInboxAgentMeta,
+  normalizeInboxAgentTitle,
+  resolveAgentLabel,
+} from '../../../utils/inboxAgent';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import { visibleMemoryState } from '../../../utils/memoryVisibility';
 import { searchableMessage } from '../../../utils/searchableMessage';
@@ -154,6 +159,7 @@ export const hydrateAgents = async (
       createdAt: agents.createdAt,
       description: agents.description,
       id: agents.id,
+      name: agents.name,
       slug: agents.slug,
       tags: agents.tags,
       title: agents.title,
@@ -173,13 +179,8 @@ export const hydrateAgents = async (
   return attachScores(rows, hits)
     .slice(0, limit)
     .map((row) => {
-      const meta = normalizeInboxAgentMeta(
-        { avatar: row.avatar, title: row.title },
-        { slug: row.slug },
-      );
-
       return {
-        avatar: meta.avatar,
+        avatar: normalizeInboxAgentAvatar(row.avatar, row),
         backgroundColor: row.backgroundColor,
         createdAt: row.createdAt,
         description: row.description,
@@ -187,7 +188,7 @@ export const hydrateAgents = async (
         relevance: row.relevance,
         slug: row.slug,
         tags: (row.tags as string[]) || [],
-        title: meta.title || '',
+        title: resolveAgentLabel(row, '') ?? '',
         type: 'agent' as const,
         updatedAt: row.updatedAt,
       };

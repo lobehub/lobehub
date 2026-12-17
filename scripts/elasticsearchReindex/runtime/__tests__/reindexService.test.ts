@@ -7,7 +7,6 @@ import type { FtsSearchDocumentEntity } from '@lobechat/types';
 import { FTS_SEARCH_DOCUMENT_ENTITIES } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type * as FtsSearchDocumentRepository from '../../../../packages/database/src/repositories/ftsSearchDocument';
 import {
   buildFtsSearchIndexMeta,
   FTS_SEARCH_INDEX_ANALYSIS,
@@ -25,18 +24,18 @@ import type {
 } from '../reindexService';
 import { FtsSearchReindexEntityError, FtsSearchReindexService } from '../reindexService';
 
-/**
- * Every real search entity currently declares schema version 1, so overriding one entity's declared
- * version is the only way to exercise a checkpoint generation that an entity has already left.
- */
-const { declaredSchemaVersions } = vi.hoisted(() => ({
-  declaredSchemaVersions: new Map<string, number>(),
-}));
+// These checkpoints start with all entities on the original v1 mappings.
+vi.mock('../../../../packages/database/src/repositories/ftsSearchDocument/migration', async () => {
+  const { initialSearchIndexes: v1 } =
+    await import('../../../../packages/database/src/repositories/ftsSearchDocument/migration/0000-initial-search-indexes/mapping');
+  return { FTS_SEARCH_CURRENT_MAPPINGS: v1.definitions, FTS_SEARCH_INDEX_ANALYSIS: v1.analysis };
+});
 
+const declaredSchemaVersions = vi.hoisted(() => new Map<string, number>());
 vi.mock(
-  '../../../../packages/database/src/repositories/ftsSearchDocument',
+  import('../../../../packages/database/src/repositories/ftsSearchDocument'),
   async (importActual) => {
-    const actual = await importActual<typeof FtsSearchDocumentRepository>();
+    const actual = await importActual();
     return {
       ...actual,
       getFtsSearchIndexSchemaVersion: (entity: FtsSearchDocumentEntity) =>
