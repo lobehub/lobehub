@@ -1,0 +1,128 @@
+import { LOADING_FLAT } from '@lobechat/const';
+import { IN_FLIGHT_OPERATION_STATUS_LIST } from '@lobechat/types';
+import { and, desc, eq, gt, inArray, notExists, sql } from 'drizzle-orm';
+
+import { agentOperations, messages, topics } from '../../schemas';
+import type { TopicModelContext } from './context';
+import { isRunningOperationAlive } from './runningOperation';
+import { hasLiveTaskCallbackReservation } from './taskCallback';
+
+const CLIENT_TIMEOUT = 5 * 60_000;
+const LEGACY_PLACEHOLDER_TIMEOUT = 10 * 60_000;
+const FALLBACK_TIMEOUT = 2 * 60 * 60_000;
+
+/** A delayed heartbeat must neither revive a finished run nor extend its successor. */
+export const heartbeatClientRun = async (ctx: TopicModelContext, id: string, runId: string) => {
+  const [renewed] = await ctx.db
+    .update(topics)
+    .set({
+      metadata: sql`jsonb_set(${topics.metadata}, '{clientRun,heartbeatAt}', to_jsonb(now()))`,
+      updatedAt: sql`${topics.updatedAt}`,
+    })
+    .where(
+      and(
+        ctx.ownership(),
+        eq(topics.id, id),
+        eq(topics.status, 'running'),
+        sql`${topics.metadata} -> 'clientRun' ->> 'id' = ${runId}`,
+      ),
+    )
+    .returning({ id: topics.id });
+  return !!renewed;
+};
+
+/**
+ * A sidebar can suggest a topic, never the deadline or the outcome. Serialize
+ * with new runs and heartbeats on the topic row and check activity again at
+ * the write. Do not edit messages or restart a potentially side-effecting turn.
+ */
+export const recoverStaleRun = async (ctx: TopicModelContext, id: string) =>
+  ctx.db.transaction(async (tx) => {
+    const scope = and(eq(topics.id, id), ctx.mine(), ctx.notShareVisitor());
+    const [row] = await tx
+      .select({ metadata: topics.metadata, status: topics.status, updatedAt: topics.updatedAt })
+      .from(topics)
+      .where(scope)
+      .for('update');
+    if (!row) return null;
+
+    const { metadata, status } = row;
+    const marker = metadata?.runningOperation;
+    if (hasLiveTaskCallbackReservation(metadata) || metadata?.scheduledRun) return null;
+    if (status !== 'running') {
+      // Another window already settled this topic. Repair only the local copy.
+      return marker ? null : { recovered: false, status: status ?? 'active' };
+    }
+
+    const now = Date.now();
+    const age = now - row.updatedAt.getTime();
+    if (age < CLIENT_TIMEOUT) return null;
+
+    // An old marker may coexist with a newer client turn.
+    if (metadata?.clientRun) {
+      const lastBeat = Date.parse(metadata.clientRun.heartbeatAt);
+      if (!Number.isFinite(lastBeat) || now - lastBeat < CLIENT_TIMEOUT) return null;
+    }
+    let timeout = FALLBACK_TIMEOUT;
+    if (marker) {
+      if (
+        age < FALLBACK_TIMEOUT ||
+        marker.childOperations?.length ||
+        (await isRunningOperationAlive(ctx, tx, marker))
+      )
+        return null;
+    } else if (metadata?.clientRun) {
+      timeout = CLIENT_TIMEOUT;
+    } else if (age < FALLBACK_TIMEOUT) {
+      // Old clients did not send heartbeats. Only shorten the fallback for
+      // the specific abandoned assistant placeholder, never an arbitrary reply.
+      if (age < LEGACY_PLACEHOLDER_TIMEOUT) return null;
+      const [last] = await tx
+        .select({
+          placeholder: sql<boolean>`${messages.role} = 'assistant' and ${messages.content} = ${LOADING_FLAT}
+            and coalesce(${messages.metadata} ->> 'operationId', '') <> ''`,
+        })
+        .from(messages)
+        .where(
+          and(eq(messages.topicId, id), eq(messages.userId, ctx.userId), ctx.messageOwnership()),
+        )
+        // A user turn and its reply can share the transaction timestamp.
+        // Random message ids do not encode their order.
+        .orderBy(desc(messages.createdAt), sql`${messages.role} = 'user'`, desc(messages.id))
+        .limit(1);
+      if (!last?.placeholder) return null;
+      timeout = LEGACY_PLACEHOLDER_TIMEOUT;
+    }
+
+    const operations = tx
+      .select({ id: agentOperations.id })
+      .from(agentOperations)
+      .where(
+        and(
+          eq(agentOperations.topicId, id),
+          inArray(agentOperations.status, [...IN_FLIGHT_OPERATION_STATUS_LIST]),
+        ),
+      );
+    const recentActivity = tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.topicId, id), gt(messages.updatedAt, new Date(now - timeout))));
+
+    const { clientRun: _lease, ...rest } = metadata ?? {};
+    const [recovered] = await tx
+      .update(topics)
+      .set({
+        metadata: marker
+          ? { ...rest, lastSettledOperationId: marker.operationId, runningOperation: null }
+          : metadata?.clientRun
+            ? rest
+            : metadata,
+        status: 'active',
+        updatedAt: sql`${topics.updatedAt}`,
+      })
+      .where(
+        and(scope, eq(topics.status, 'running'), notExists(operations), notExists(recentActivity)),
+      )
+      .returning({ id: topics.id });
+    return recovered ? { recovered: true, status: 'active' as const } : null;
+  });

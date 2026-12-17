@@ -79,6 +79,9 @@ const currentUnFavTopics = (s: ChatStoreState): ChatTopic[] =>
 const currentTopicLength = (s: ChatStoreState): number =>
   currentTopicsWithoutSystemTriggers(s)?.length || 0;
 
+const hasPersistedRunningTopic = (s: ChatStoreState): boolean =>
+  currentTopics(s)?.some((topic) => topic.status === 'running') ?? false;
+
 const currentTopicCount = (s: ChatStoreState): number => currentTopicData(s)?.total || 0;
 
 const getTopicById =
@@ -602,6 +605,7 @@ export const topicSelectors = {
   groupedTopicsSelector,
   hasMoreTopics,
   hasMoreTopicsForSidebar,
+  hasPersistedRunningTopic,
   isCreatingTopic,
   isExpandingPageSize,
   isInSearchMode,

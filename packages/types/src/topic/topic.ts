@@ -178,6 +178,9 @@ export interface ChatTopicMetadata {
   botCreator?: BotSenderMetadata | null;
 
   boundDeviceId?: string;
+  /** Liveness of a client-executed turn. Only the server stamps the heartbeat. */
+  clientRun?: { heartbeatAt: string; id: string };
+
   /** The Execute plan / Keep discussing buttons under the latest Codex plan. */
   codexPlanDecision?: CodexPlanDecision | null;
   /** Committed with the first user turn; later turns inherit this intent. */
