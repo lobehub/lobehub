@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MAX_IN_MEMORY_ATTACHMENT_BYTES } from '../loadAttachmentBuffer';
-import { SlackApi } from './api';
+import { SlackApi, SlackFileTooLargeError } from './api';
 
 describe('SlackApi.downloadFile size cap', () => {
   const fetchMock = vi.fn();
@@ -70,9 +70,18 @@ describe('SlackApi.downloadFile size cap', () => {
     });
     fetchMock.mockResolvedValue(new Response(body));
 
-    await expect(
-      new SlackApi('xoxb-test').downloadFile('https://files.slack.com/stream.bin'),
-    ).rejects.toThrow(/download limit/);
+    const error = await new SlackApi('xoxb-test')
+      .downloadFile('https://files.slack.com/stream.bin')
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(SlackFileTooLargeError);
     expect(pulls).toBeLessThanOrEqual(3);
+
+    const line = JSON.parse(warn.mock.calls[0][0] as string);
+    expect(line).toMatchObject({
+      bytes: 2 * chunk.byteLength,
+      limitBytes: MAX_IN_MEMORY_ATTACHMENT_BYTES,
+      op: 'slack.downloadFile',
+      rejected: true,
+    });
   });
 });

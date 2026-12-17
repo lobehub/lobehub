@@ -71,6 +71,8 @@ export const readCappedBody = async (
   response: Response,
   limit: number,
   declaredLength?: number,
+  /** Called with the bytes received so far when the body passes `limit`. */
+  onOverflow?: (receivedBytes: number) => void,
 ): Promise<Buffer | undefined> => {
   if (!response.body) return undefined;
 
@@ -89,6 +91,7 @@ export const readCappedBody = async (
       if (total + value.byteLength > limit) {
         // Cancel so the remaining bytes are never pulled over the wire.
         await reader.cancel();
+        onOverflow?.(total + value.byteLength);
         return undefined;
       }
 

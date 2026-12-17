@@ -31,6 +31,22 @@ function normalizeSlackEmoji(input: string): string {
  * Lightweight Slack Web API client for outbound messaging operations
  * used by callback and extension flows outside the Chat SDK adapter surface.
  */
+/**
+ * A Slack file was larger than MAX_IN_MEMORY_ATTACHMENT_BYTES. `bytes` is the
+ * declared size, or how much had arrived when the stream passed the cap.
+ */
+export class SlackFileTooLargeError extends Error {
+  readonly bytes: number;
+  readonly limit: number;
+
+  constructor(bytes: number, limit: number) {
+    super(`Slack file is larger than the ${limit}-byte download limit`);
+    this.name = 'SlackFileTooLargeError';
+    this.bytes = bytes;
+    this.limit = limit;
+  }
+}
+
 export class SlackApi {
   private readonly botToken: string;
 
@@ -473,26 +489,27 @@ export class SlackApi {
 
     // Slack files can be about 1 GB; hold at most the in-memory attachment cap.
     const limit = MAX_IN_MEMORY_ATTACHMENT_BYTES;
-    const declared = Number(response.headers.get('content-length'));
     const tooLarge = (bytes: number) => {
       reportLargeAllocation({ bytes, limitBytes: limit, op: 'slack.downloadFile', rejected: true });
-      return new Error(`Slack file is larger than the ${limit}-byte download limit`);
+      return new SlackFileTooLargeError(bytes, limit);
     };
+    const declared = Number(response.headers.get('content-length'));
     if (Number.isFinite(declared) && declared > limit) {
       await response.body?.cancel().catch(() => {});
       throw tooLarge(declared);
     }
 
+    let overflowBytes: number | undefined;
     const buffer = await readCappedBody(
       response,
       limit,
       Number.isFinite(declared) ? declared : undefined,
+      (received) => {
+        overflowBytes = received;
+      },
     );
-    if (!buffer) {
-      throw new Error(
-        `Failed to download Slack file: it exceeded the ${limit}-byte download limit or the stream failed`,
-      );
-    }
+    if (overflowBytes !== undefined) throw tooLarge(overflowBytes);
+    if (!buffer) throw new Error('Failed to download Slack file: the response stream failed');
     return buffer;
   }
 
