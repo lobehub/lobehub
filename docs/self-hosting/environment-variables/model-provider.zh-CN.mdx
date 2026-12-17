@@ -997,6 +997,29 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 - 默认值：`-`
 - 示例：`-all,+claude-opus-4-1-20250805,+claude-opus-4-20250514=claude-opus-4`
 
+## Brocoding
+
+### `BROCODING_API_KEY`
+
+- 类型：服务端使用时必选
+- 描述：Brocoding 的 API 密钥。填写后会在服务端配置中启用该服务商；`ENABLED_BROCODING` 由该密钥推导而来，并非独立开关。用户也可以在服务商设置中填写自己的密钥。Brocoding 的 `/v1/models` 与对话请求都需要密钥。
+- 默认值：-
+- 示例：`sk-xxxxxx...xxxxxx`
+
+### `BROCODING_PROXY_URL`
+
+- 类型：可选
+- 描述：Brocoding 网关的基础地址，可指向镜像或 LobeHub 服务端可访问的代理；未设置时默认使用官方网关。
+- 默认值：`https://brocod.ing/v1`
+- 示例：`https://brocod.ing/v1`
+
+### `BROCODING_MODEL_LIST`
+
+- 类型：可选
+- 描述：用来控制 Brocoding 模型列表，使用 `+` 增加一个模型，使用 `-` 来隐藏一个模型，使用 `模型名=展示名` 来自定义模型的展示名，用英文逗号隔开。模型定义语法规则与其他 provider 保持一致。
+- 默认值：`-`
+- 示例：`-all,+claude-opus-5.5,+deepseek-v4.1=DeepSeek V4.1`
+
 ## Straico
 
 ### `STRAICO_API_KEY`

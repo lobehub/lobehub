@@ -1,0 +1,59 @@
+---
+title: 在 LobeHub 中使用 Brocoding
+description: 用一个 Brocoding API Key，在 LobeHub 中使用 Claude、GPT、Gemini、DeepSeek 与 Grok 模型。
+tags:
+  - Brocoding
+  - 服务商配置
+  - 配置指南
+---
+
+# 在 LobeHub 中使用 Brocoding
+
+[Brocoding](https://brocod.ing) 是一个兼容 OpenAI 规范的 AI API 网关。一个 API Key 即可调用 Claude、GPT、Gemini、DeepSeek、Grok 等模型，用量按 token 计费。
+
+<Steps>
+  ### 创建 Brocoding API Key
+
+  - 在 [brocod.ing](https://brocod.ing) 登录。
+  - 为账户充值，然后在 [API Keys 页面](https://brocod.ing/keys) 创建 Key。
+
+  ### 在 LobeHub 中配置 Brocoding
+
+  - 打开 **设置 → AI 服务商**，选择 **Brocoding**。
+  - 粘贴 API Key，点击 **检查** 验证连通性。
+  - **API 代理地址** 留空即使用 `https://brocod.ing/v1`。
+
+  ### 选择模型
+
+  - 点击 **获取模型列表** 拉取当前 Key 可调用的模型。
+  - 开启需要的模型，然后在对话的模型选择器中选择并开始对话。
+</Steps>
+
+## 模型选择
+
+Brocoding 在一个端点后提供多个模型家族的模型，模型目录会持续更新。**获取模型列表** 会从 `/v1/models` 读取当前列表；完整的模型目录与每 token 价格见 [Brocoding 模型页面](https://brocod.ing/models)。
+
+<Callout type={'warning'}>
+  使用 API 时可能产生费用，请参考 [Brocoding 文档](https://brocod.ing/docs) 与模型列表了解当前价格。
+</Callout>
+
+## API 配置
+
+Brocoding 使用兼容 OpenAI 的 API 格式，基础地址为：
+
+```
+https://brocod.ing/v1
+```
+
+请求通过 Bearer API Key 认证，支持 `/v1/chat/completions` 与 `/v1/models`。任何兼容 OpenAI 的客户端都可以使用该端点与你的 Brocoding Key。
+
+## 服务端配置
+
+管理员可以通过 `BROCODING_API_KEY` 为部署内所有用户提供同一个 Key，通过 `BROCODING_PROXY_URL` 指向其他端点，或通过 `ENABLED_BROCODING=0` 关闭该服务商。Brocoding 的 `/v1/models` 与对话请求都需要 Key。详见 [模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider#brocoding)。
+
+## 常见问题
+
+- **401 Unauthorized**：Key 缺失或已被删除，请在 [API Keys 页面](https://brocod.ing/keys) 重新创建。
+- **402 或余额不足**：请为 Brocoding 账户充值。
+- **模型不可用**：该 Key 可能没有此模型的权限，重新获取模型列表即可看到它能调用的模型。
+- **请求被限流**：请求会按账户限流，请稍后重试或升级套餐。
