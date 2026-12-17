@@ -61,6 +61,7 @@ export const imageGenerationRuntime: ServerRuntimeRegistration = {
         };
       },
       isServerRoutedModel: isBusinessRoutedImageModel,
+      stopOnTerminalAccountError: context.acceptsImageToolErrorCard === true,
       listImageModels: async ({ provider, limit }) => {
         const runtimeState = await aiProviderCaller.getAiProviderRuntimeState({});
         const enabledProviders = provider

@@ -12,6 +12,8 @@ export interface RenderBusinessImageToolErrorParams {
   messageId?: string;
   /** Top-level tool execution error before generation tasks were created. */
   pluginError?: unknown;
+  /** Persisted requested model id from generation task metadata (used by status checks). */
+  requestedModelId?: string;
   /** Tool call id from the assistant message, when available. */
   toolCallId?: string;
 }

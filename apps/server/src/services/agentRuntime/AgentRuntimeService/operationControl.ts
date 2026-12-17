@@ -241,6 +241,19 @@ export async function acceptsArtboardWorks(
   }
 }
 
+export async function acceptsImageToolErrorCard(
+  deps: OperationControlDeps,
+  operationId: string,
+): Promise<boolean> {
+  try {
+    const state = await deps.coordinator.loadAgentState(operationId);
+    return state?.host?.acceptsImageToolErrorCard === true;
+  } catch (error) {
+    log('[%s] Failed to read the image tool error card declaration: %O', operationId, error);
+    return false;
+  }
+}
+
 /**
  * Whether the client that started this operation declared it handles
  * `member_runtime_end`. An unknown or expired operation reads as `false`, so

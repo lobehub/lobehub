@@ -114,6 +114,8 @@ export interface GetImageGenerationStatusState {
   error: AsyncTaskError | null;
   generation: Generation | null;
   generationId: string;
+  /** Original requested model identifier persisted on the async task, when available. */
+  requestedModelId?: string;
   status: AsyncTaskStatus;
 }
 

@@ -55,6 +55,14 @@ export interface ImageGenerationRuntimeService {
     params: Required<Pick<ListImageModelsParams, 'limit'>> &
       Pick<ListImageModelsParams, 'provider'>,
   ) => Promise<ListImageModelsState>;
+  /**
+   * Whether terminal account/workspace failures should return `stop: true` so
+   * the runtime ends without a follow-up LLM step. Defaults to `true` for
+   * client-side execution; server runtimes gate this on the caller's
+   * `image_tool_error_card` stream feature so older released clients keep their
+   * follow-up recovery card.
+   */
+  stopOnTerminalAccountError?: boolean;
 }
 
 const clampInteger = (value: number | undefined, fallback: number, max: number) => {
@@ -666,9 +674,11 @@ export class ImageGenerationExecutionRuntime {
 
       if (waitResult.generations.some((item) => item.status === AsyncTaskStatus.Error)) {
         const message = 'One or more image generations failed.';
-        const stop = waitResult.generations.some(
-          (item) => item.status === AsyncTaskStatus.Error && isTerminalAccountError(item.error),
-        );
+        const stop =
+          (this.service.stopOnTerminalAccountError ?? true) &&
+          waitResult.generations.some(
+            (item) => item.status === AsyncTaskStatus.Error && isTerminalAccountError(item.error),
+          );
         return {
           content: formatFailedContent(waitedState),
           error: { message, type: 'ImageGenerationFailed' },
@@ -709,7 +719,8 @@ export class ImageGenerationExecutionRuntime {
       const content = formatStatusContent(state);
 
       if (state.status === 'error') {
-        const stop = isTerminalAccountError(state.error);
+        const stop =
+          (this.service.stopOnTerminalAccountError ?? true) && isTerminalAccountError(state.error);
         return {
           content,
           error: { message: asyncTaskErrorMessage(state.error), type: 'ImageGenerationFailed' },

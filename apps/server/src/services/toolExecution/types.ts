@@ -184,6 +184,11 @@ export interface RunAgentFiles {
 export interface ToolExecutionContext {
   abortSignal?: AbortSignal;
   /**
+   * Whether the calling client renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card` stream feature).
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * Skills activated so far in the conversation (activateSkill /
    * activateTools tool results), extracted by the runtime executors from the
    * operation's message history — the server-side equivalent of the client

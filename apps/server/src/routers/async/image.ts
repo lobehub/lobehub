@@ -161,7 +161,9 @@ export const imageRouter = router({
         // paths can reference the resolved model id.
         const resolvedMapping = await resolveBusinessModelMapping(provider, model);
         resolvedModelId = resolvedMapping.resolvedModelId;
-        requestedModelId = persistedRequestedModelId ?? resolvedMapping.requestedModelId;
+        if (!persistedRequestedModelId) {
+          requestedModelId = resolvedMapping.requestedModelId;
+        }
 
         const imageGenerationPromise = async (signal: AbortSignal) => {
           log('Initializing agent runtime for provider: %s', provider);

@@ -515,6 +515,40 @@ describe('ImageGenerationExecutionRuntime', () => {
     expect(result.stop).toBe(true);
   });
 
+  it('keeps running on terminal account errors when stopOnTerminalAccountError is false (older clients)', async () => {
+    for (const errorType of [
+      AsyncTaskErrorType.SubscriptionPlanLimit,
+      AsyncTaskErrorType.WorkspaceFrozenByAdmin,
+    ]) {
+      const runtime = new ImageGenerationExecutionRuntime(
+        createService({
+          getGenerationStatus: vi.fn().mockResolvedValue({
+            asyncTaskId: 'task-1',
+            error: {
+              body: { detail: 'Account blocked' },
+              name: errorType,
+            },
+            generation: null,
+            generationId: 'generation-1',
+            status: AsyncTaskStatus.Error,
+          }),
+          stopOnTerminalAccountError: false,
+        }),
+      );
+
+      const generateResult = await runtime.generateImage({ prompt: 'A compact workbench UI' });
+      expect(generateResult.success).toBe(false);
+      expect(generateResult.stop).toBeUndefined();
+
+      const statusResult = await runtime.getImageGenerationStatus({
+        asyncTaskId: 'task-1',
+        generationId: 'generation-1',
+      });
+      expect(statusResult.success).toBe(false);
+      expect(statusResult.stop).toBeUndefined();
+    }
+  });
+
   it('rejects invalid image counts before creating tasks', async () => {
     const service = createService();
     const runtime = new ImageGenerationExecutionRuntime(service);

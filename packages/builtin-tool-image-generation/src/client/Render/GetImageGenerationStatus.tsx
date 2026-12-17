@@ -59,6 +59,7 @@ export const GetImageGenerationStatusRender = memo<
     errors: [live?.error],
     messageId,
     pluginError,
+    requestedModelId: live?.requestedModelId ?? pluginState?.requestedModelId,
     toolCallId,
   });
 
