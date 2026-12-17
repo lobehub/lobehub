@@ -9,6 +9,7 @@ import {
 describe('applyImageOutputParams', () => {
   it('renames GIF output controls to Images API fields', () => {
     const input: Record<string, any> = {
+      background: 'transparent',
       frameCount: 12,
       frameDurationMs: 120,
       outputFormat: 'gif',
@@ -26,11 +27,16 @@ describe('applyImageOutputParams', () => {
   });
 
   it('drops frame fields when the output is not a GIF', () => {
-    const input: Record<string, any> = { frameCount: 9, frameDurationMs: 200, outputFormat: 'png' };
+    const input: Record<string, any> = {
+      background: 'transparent',
+      frameCount: 9,
+      frameDurationMs: 200,
+      outputFormat: 'png',
+    };
 
     applyImageOutputParams(input, { isImageEdit: true });
 
-    expect(input).toEqual({ output_format: 'png' });
+    expect(input).toEqual({ background: 'transparent', output_format: 'png' });
   });
 
   it('drops frame fields when no output format is requested', () => {

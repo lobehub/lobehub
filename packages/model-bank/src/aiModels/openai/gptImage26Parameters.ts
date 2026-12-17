@@ -9,6 +9,7 @@ import type { ModelParamsSchema } from '../../standard-parameters';
  * @see https://developers.openai.com/api/docs/guides/image-generation#generate-animated-gif-output
  */
 export const gptImage26Schema: ModelParamsSchema = {
+  background: gptImage2Schema.background,
   // The API rejects 17 with "Use an integer from 2 to 16".
   frameCount: { default: 9, max: 16, min: 2, step: 1 },
   frameDurationMs: { default: 200, max: 2000, min: 20, step: 10 },
