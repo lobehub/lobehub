@@ -1,3 +1,7 @@
+import {
+  ImageGenerationApiName,
+  ImageGenerationIdentifier,
+} from '@lobechat/builtin-tool-image-generation';
 import { LobeAgentApiName, LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
 import { WebBrowsingApiName, WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { describe, expect, it } from 'vitest';
@@ -46,6 +50,34 @@ describe('shouldShowCustomToolRender', () => {
         ...subAgent,
         apiName: LobeAgentApiName.createTodos,
         result: { error: 'Todo update failed', state: { threadId: 'thd_saved' } },
+      }),
+    ).toBe(false);
+  });
+
+  it('keeps the custom renderer for a failed generateImage call with generation records', () => {
+    expect(
+      shouldShowCustomToolRender({
+        apiName: ImageGenerationApiName.generateImage,
+        identifier: ImageGenerationIdentifier,
+        result: {
+          error: { message: 'One or more image generations failed.' },
+          state: {
+            generations: [{ asyncTaskId: 'task-1', generationId: 'gen-1', status: 'error' }],
+          },
+        },
+        showCustomToolRender: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldShowCustomToolRender({
+        apiName: ImageGenerationApiName.generateImage,
+        identifier: ImageGenerationIdentifier,
+        result: {
+          error: { message: 'Invalid arguments' },
+          state: { generations: [] },
+        },
+        showCustomToolRender: true,
       }),
     ).toBe(false);
   });
