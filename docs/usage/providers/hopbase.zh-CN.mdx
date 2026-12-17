@@ -1,0 +1,59 @@
+---
+title: 在 LobeHub 中使用 HopBase
+description: 在 LobeHub 中配置 HopBase 企业级 AI 网关，通过单一密钥统一接入多家主流模型并按协议自动路由。
+tags:
+  - HopBase
+  - 服务商配置
+  - 模型网关
+---
+
+# 在 LobeHub 中使用 HopBase
+
+[HopBase](https://hop-base.com) 是面向企业与开发者服务的 AI 网关，支持通过单一 API 密钥统一接入 Claude、OpenAI、Gemini、DeepSeek、Qwen、GLM、Kimi、Grok、Kling 与 Seedance 等对话、编码、图像、视频与语音模型，并提供高并发调度、自动故障转移与分组额度治理。
+
+<Steps>
+  ### 步骤一：创建 HopBase API 密钥
+
+  1. 登录 [HopBase 控制台](https://api.hop-base.com/login)。
+  2. 创建 API 密钥并勾选需要开通的模型分组（例如 Claude、GPT / Codex、Gemini、DeepSeek、Qwen 或 GLM）。
+  3. 复制生成的密钥（`sk-...`）。
+
+  <Callout type={'info'}>
+    HopBase 按密钥绑定的分组控制可用模型范围。携带该密钥请求 `GET /v1/models`
+    会返回所含全部分组可用模型的精确并集。
+  </Callout>
+
+  ### 步骤二：在 LobeHub 中启用 HopBase
+
+  打开 **应用设置 → AI 服务商**，选择 **HopBase** 并打开右侧开关：
+
+  - **API Key**：粘贴你的 HopBase API 密钥。
+  - **API 代理地址**（可选）：留空默认使用 `https://api.hop-base.com`。
+  - 点击 **获取模型列表** 读取当前密钥可调用的模型，并开启需要在对话中使用的模型。
+
+  ### 步骤三：开始对话
+
+  新建会话，在模型选择器中切换到已启用的 HopBase 模型即可开始对话。LobeHub 会将 Claude 模型路由至原生 Anthropic Messages 协议端点（`https://api.hop-base.com`）以完整保留思考链与提示词缓存，并将 OpenAI、Gemini、DeepSeek、Qwen、GLM、Kimi 与 Grok 模型路由至 OpenAI 兼容 `/v1` 端点。
+</Steps>
+
+## 自托管环境变量
+
+在自托管部署中，可以在 `.env` 中配置共享服务端密钥：
+
+```bash
+HOPBASE_API_KEY=sk-your-hopbase-key
+# 可选自定义网关地址：
+# HOPBASE_PROXY_URL=https://api.hop-base.com
+```
+
+## 常见问题排查
+
+- **401 鉴权失败**：请确认 `HOPBASE_API_KEY` 填写无误且在 [HopBase 控制台](https://api.hop-base.com/login) 中处于启用状态。
+- **404 `model_not_found`**：所选模型所在分组未绑定到当前密钥。请在控制台编辑密钥分组，随后回到 LobeHub 重新点击 **获取模型列表**。
+- **402 `insufficient_quota`**：请同时检查账户余额与该密钥自身的额度上限设置。
+
+## 相关资源
+
+- [HopBase 接入文档](https://hop-base.com/zh-cn/docs)
+- [公开模型目录](https://hop-base.com/models)
+- [官方牌价基准](https://hop-base.com/pricing)

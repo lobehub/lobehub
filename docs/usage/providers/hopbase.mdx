@@ -1,0 +1,59 @@
+---
+title: Using HopBase in LobeHub
+description: Configure the HopBase enterprise AI gateway in LobeHub for unified multi-model access with automatic protocol routing and key-scoped discovery.
+tags:
+  - HopBase
+  - Provider Configuration
+  - Model Gateway
+---
+
+# Using HopBase in LobeHub
+
+[HopBase](https://hop-base.com) is an enterprise AI gateway that unifies chat, coding, image, video, and speech models across Claude, OpenAI, Gemini, DeepSeek, Qwen, GLM, Kimi, Grok, Kling, and Seedance behind one API key, with high-concurrency routing, automatic failover, and key-scoped quotas.
+
+<Steps>
+  ### Step 1: Create a HopBase API key
+
+  1. Sign in to the [HopBase Console](https://api.hop-base.com/login).
+  2. Create an API key and attach the model groups you want that key to serve (for example Claude, GPT / Codex, Gemini, DeepSeek, Qwen, or GLM).
+  3. Copy the generated key (`sk-...`).
+
+  <Callout type={'info'}>
+    HopBase scopes model availability to the groups attached to each API key. Calling `GET /v1/models`
+    with your key returns the exact union of models enabled for those groups.
+  </Callout>
+
+  ### Step 2: Configure HopBase in LobeHub
+
+  Open **App Settings → AI Providers**, select **HopBase**, and turn on the provider switch:
+
+  - **API Key**: Paste your HopBase API key.
+  - **API Proxy URL** *(optional)*: Leave empty to use the default `https://api.hop-base.com`.
+  - Click **Fetch Models** to load the models enabled for your key, then toggle on the models you want to use in chat.
+
+  ### Step 3: Start chatting
+
+  Open a conversation, pick any enabled HopBase model from the model selector, and send a message. LobeHub routes Claude models over the native Anthropic Messages API (`https://api.hop-base.com`) to preserve extended thinking and prompt caching, while routing OpenAI, Gemini, DeepSeek, Qwen, GLM, Kimi, and Grok models over the OpenAI-compatible `/v1` endpoints.
+</Steps>
+
+## Self-hosted environment variables
+
+For self-hosted deployments, you can preconfigure a shared server key in `.env`:
+
+```bash
+HOPBASE_API_KEY=sk-your-hopbase-key
+# Optional custom gateway endpoint:
+# HOPBASE_PROXY_URL=https://api.hop-base.com
+```
+
+## Troubleshooting
+
+- **401 Unauthorized**: Verify that your `HOPBASE_API_KEY` is valid and active in the [HopBase Console](https://api.hop-base.com/login).
+- **404 `model_not_found`**: The selected model belongs to a group that is not attached to your API key. Edit the key's groups in the console, then click **Fetch Models** again in LobeHub.
+- **402 `insufficient_quota`**: Check both your account balance and any per-key spend cap configured on the key.
+
+## Resources
+
+- [HopBase Documentation](https://hop-base.com/en/docs)
+- [Public Model Catalog](https://hop-base.com/models)
+- [Official List-Price Benchmarks](https://hop-base.com/pricing)
