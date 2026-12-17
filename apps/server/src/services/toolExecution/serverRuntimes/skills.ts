@@ -44,6 +44,7 @@ import {
   buildDeviceLhEnv,
   isLhCommand,
   preprocessLhCommand,
+  signDeviceRunJwt,
 } from '@/server/services/toolExecution/preprocessLhCommand';
 import { canonicalUserSkillIdentifier } from '@/server/services/userSkill';
 
@@ -698,9 +699,16 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       // Content scope, NOT the gateway-addressing scope resolved above: a
       // workspace agent routed to the caller's own machine is still editing
       // workspace content.
+      const contentWorkspaceId = await this.resolveWorkspaceId();
       const deviceLhEnv = buildDeviceLhEnv({
+        jwt: await signDeviceRunJwt({
+          operationId: device.operationId,
+          shareVisitor: this.shareVisitorBlocked,
+          userId: this.userId,
+          workspaceId: contentWorkspaceId,
+        }),
         operationId: device.operationId,
-        workspaceId: await this.resolveWorkspaceId(),
+        workspaceId: contentWorkspaceId,
       });
       const response = await executeAuthorizedDeviceToolCall(
         this.serverDB,

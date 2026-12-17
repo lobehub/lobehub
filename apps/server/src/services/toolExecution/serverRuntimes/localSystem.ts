@@ -12,7 +12,10 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildShellCompletion } from '@/server/services/deviceGateway/toolCallCompletion';
 import { runWithDeviceCredential } from '@/server/services/managedDeviceCredential/tools';
-import { buildDeviceLhEnv } from '@/server/services/toolExecution/preprocessLhCommand';
+import {
+  buildDeviceLhEnv,
+  signDeviceRunJwt,
+} from '@/server/services/toolExecution/preprocessLhCommand';
 
 import {
   buildAgentFileScanRequest,
@@ -166,9 +169,16 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             topicId: context.topicId,
             agentId: context.agentId,
           };
+          const contentWorkspaceId = await getContentWorkspaceId();
           const lhEnv = buildDeviceLhEnv({
+            jwt: await signDeviceRunJwt({
+              operationId: context.operationId,
+              shareVisitor: !!context.agentShareVisitor,
+              userId: context.userId,
+              workspaceId: contentWorkspaceId,
+            }),
             operationId: context.operationId,
-            workspaceId: await getContentWorkspaceId(),
+            workspaceId: contentWorkspaceId,
           });
           if (lhEnv) finalArgs = { ...finalArgs, env: { ...lhEnv, ...finalArgs.env } };
 

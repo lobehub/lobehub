@@ -10,11 +10,14 @@ import {
   isDirectLhInvocation,
   isLhCommand,
   preprocessLhCommand,
+  signDeviceRunJwt,
 } from '../preprocessLhCommand';
 
 const mockSignUserJWT = vi.hoisted(() => vi.fn().mockResolvedValue('mock-jwt-token'));
+const mockSignHeteroOperationJWT = vi.hoisted(() => vi.fn().mockResolvedValue('run-token'));
 
 vi.mock('@/libs/trpc/utils/internalJwt', () => ({
+  signHeteroOperationJWT: mockSignHeteroOperationJWT,
   signUserJWT: mockSignUserJWT,
 }));
 
@@ -433,8 +436,24 @@ describe('buildDeviceLhEnv', () => {
     expect(buildDeviceLhEnv({ workspaceId: 'ws-1' })).toEqual({ LOBEHUB_WORKSPACE_ID: 'ws-1' });
   });
 
-  it('never ships the caller JWT onto the device', () => {
+  it('never ships a JWT without a run to bind it to', () => {
     expect(buildDeviceLhEnv({ workspaceId: 'ws-1' })).not.toHaveProperty('LOBEHUB_JWT');
+    expect(buildDeviceLhEnv({ jwt: 'run-token', workspaceId: 'ws-1' })).not.toHaveProperty(
+      'LOBEHUB_JWT',
+    );
+  });
+
+  // Regression: only the run id travelled, and inside a run the CLI refuses the
+  // device's own login, so every `lh` call on a `lh connect` device (`lh gen`
+  // included) failed with "the run passed no LobeHub sign-in".
+  it("carries the run's own sign-in next to its id", () => {
+    expect(
+      buildDeviceLhEnv({ jwt: 'run-token', operationId: 'op-1', workspaceId: 'ws-1' }),
+    ).toEqual({
+      LOBEHUB_JWT: 'run-token',
+      LOBEHUB_OPERATION_ID: 'op-1',
+      LOBEHUB_WORKSPACE_ID: 'ws-1',
+    });
   });
 
   it('returns undefined when there is neither a workspace nor a run id', () => {
@@ -461,5 +480,37 @@ describe('buildDeviceLhEnv', () => {
       expect(isLhCommand(command)).toBe(false);
       expect(buildDeviceLhEnv({ workspaceId: 'ws-1' })).toEqual({ LOBEHUB_WORKSPACE_ID: 'ws-1' });
     }
+  });
+});
+
+describe('signDeviceRunJwt', () => {
+  it('mints a caller:act token bound to the run, its user and workspace', async () => {
+    mockSignHeteroOperationJWT.mockClear();
+    await expect(
+      signDeviceRunJwt({ operationId: 'op-1', userId: 'user-1', workspaceId: 'ws-1' }),
+    ).resolves.toBe('run-token');
+    expect(mockSignHeteroOperationJWT).toHaveBeenCalledWith({
+      capabilities: ['caller:act'],
+      operationId: 'op-1',
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
+  });
+
+  it('never mints for a share visitor or without a run and user', async () => {
+    mockSignHeteroOperationJWT.mockClear();
+    await expect(
+      signDeviceRunJwt({ operationId: 'op-1', shareVisitor: true, userId: 'user-1' }),
+    ).resolves.toBeUndefined();
+    await expect(signDeviceRunJwt({ userId: 'user-1' })).resolves.toBeUndefined();
+    await expect(signDeviceRunJwt({ operationId: 'op-1' })).resolves.toBeUndefined();
+    expect(mockSignHeteroOperationJWT).not.toHaveBeenCalled();
+  });
+
+  it('lets the command run without a token when signing fails', async () => {
+    mockSignHeteroOperationJWT.mockRejectedValueOnce(new Error('no key'));
+    await expect(signDeviceRunJwt({ operationId: 'op-1', userId: 'user-1' })).resolves.toBe(
+      undefined,
+    );
   });
 });
