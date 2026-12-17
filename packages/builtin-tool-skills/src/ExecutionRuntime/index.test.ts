@@ -35,6 +35,30 @@ describe('SkillsExecutionRuntime', () => {
     });
   });
 
+  describe('exportFile', () => {
+    it.each([undefined, null, '', '  '])(
+      'exports under the basename of the path when the filename is %j',
+      async (filename) => {
+        const exportFile = vi.fn().mockResolvedValue({
+          fileId: 'file-1',
+          filename: 'report.csv',
+          success: true,
+          url: '/f/file-1',
+        });
+        const runtime = new SkillsExecutionRuntime({ service: createMockService({ exportFile }) });
+
+        const result = await runtime.exportFile({
+          filename: filename as unknown as string,
+          path: './output/report.csv',
+        });
+
+        expect(exportFile).toHaveBeenCalledWith('./output/report.csv', 'report.csv');
+        expect(result.success).toBe(true);
+        expect(result.content).toContain('File exported successfully: report.csv');
+      },
+    );
+  });
+
   describe('getCommandOutput', () => {
     it('requires a shell_id', async () => {
       const getCommandOutput = vi.fn();

@@ -514,6 +514,16 @@ export class KnowledgeBaseExecutionRuntime {
 
       const { knowledgeBaseId, title, content, parentId } = args;
 
+      // Required in the manifest, but tool arguments are not validated against it:
+      // a document without a title cannot be listed by name, and its library file
+      // row needs one.
+      if (typeof title !== 'string' || !title.trim()) {
+        return {
+          content: 'Error: "title" is required to create a document. Call again with a title.',
+          success: false,
+        };
+      }
+
       const result = await this.documentService.createDocument({
         content,
         fileType: 'custom/document',
