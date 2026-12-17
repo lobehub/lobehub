@@ -8,7 +8,7 @@ import ChatHeader from '@/routes/(main)/agent/features/Conversation/Header';
 
 const ChatLayout = () => (
   <RenderProfiler region={'conversation'}>
-    <ConversationWorkspace header={<ChatHeader />}>
+    <ConversationWorkspace floatingHeader header={<ChatHeader />}>
       <Outlet />
     </ConversationWorkspace>
   </RenderProfiler>
