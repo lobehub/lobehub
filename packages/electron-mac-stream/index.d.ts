@@ -26,6 +26,29 @@ export interface DisplayStreamOptions extends EncodeOptions {
   width: number;
 }
 
+export interface WindowStreamOptions extends DisplayStreamOptions {
+  windowId: number;
+}
+
+/** A rectangle in global display points, origin at the main display's top left. */
+export interface ScreenFrame {
+  height: number;
+  width: number;
+  x: number;
+  y: number;
+}
+
+export interface MacWindow {
+  app: string;
+  bundleId: string;
+  frame: ScreenFrame;
+  /** CGWindowID. */
+  id: number;
+  pid: number;
+  /** Empty when the app gives the window no title. */
+  title: string;
+}
+
 export interface EncodedVideoFrame {
   /** Monotonic host clock (mach_absolute_time) in microseconds when the frame was captured. */
   captureUs: number;
@@ -159,6 +182,28 @@ export function openDisplayStream(
     onFrame: (frame: EncodedVideoFrame) => void;
   },
 ): VideoStream;
+
+/**
+ * Streams one window, whatever covers it, scaled to width × height. With `onAudio` it also captures
+ * what its app plays. Stops (`stopped` event) when the window closes.
+ */
+export function openWindowStream(
+  options: WindowStreamOptions,
+  handlers: {
+    onAudio?: (packet: EncodedAudioPacket) => void;
+    onEvent?: (event: VideoStreamEvent) => void;
+    onFrame: (frame: EncodedVideoFrame) => void;
+  },
+): VideoStream;
+
+/** The normal windows on screen, front to back. Needs Screen Recording; throws when it cannot list. */
+export function listWindows(): MacWindow[];
+
+/** Where the window is now, or null once it is gone. */
+export function windowFrame(id: number): ScreenFrame | null;
+
+/** Raises the window and brings its app to the front. Needs Accessibility. */
+export function focusWindow(id: number): boolean;
 
 export type ProcessAudioEvent =
   | { message: string; type: 'audio-error' }

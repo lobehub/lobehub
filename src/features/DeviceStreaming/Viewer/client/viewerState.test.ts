@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   connectionFromPeerState,
+  DISPLAY_SOURCE,
+  fromSourceValue,
+  isDesktopValue,
   pickInitialSource,
   type SimulatorEntry,
   toEndReason,
   toErrorCode,
+  toSourceValue,
 } from './viewerState';
 
 const sim = (udid: string, state: SimulatorEntry['state']): SimulatorEntry => ({
@@ -13,6 +17,25 @@ const sim = (udid: string, state: SimulatorEntry['state']): SimulatorEntry => ({
   runtime: 'iOS 27.2',
   state,
   udid,
+});
+
+describe('source values', () => {
+  it('round-trips the desktop, a Simulator and a window through the picker value', () => {
+    for (const source of [
+      { kind: 'display' as const },
+      { kind: 'simulator' as const, udid: 'ABC-123' },
+      { kind: 'window' as const, windowId: 42 },
+    ]) {
+      expect(fromSourceValue(toSourceValue(source))).toEqual(source);
+    }
+  });
+
+  it('counts a window as the desktop for mouse input and the picker', () => {
+    expect(isDesktopValue(toSourceValue({ kind: 'window', windowId: 42 }))).toBe(true);
+    expect(isDesktopValue(DISPLAY_SOURCE)).toBe(true);
+    expect(isDesktopValue('ABC-123')).toBe(false);
+    expect(isDesktopValue(undefined)).toBe(false);
+  });
 });
 
 describe('pickInitialSource', () => {

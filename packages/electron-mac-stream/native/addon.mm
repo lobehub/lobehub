@@ -8,6 +8,7 @@
 
 #import "DisplayInput.h"
 #import "DisplaySource.h"
+#import "WindowList.h"
 #import "OpusEncoder.h"
 #import "Pasteboard.h"
 #import "ProcessTapSource.h"
@@ -135,14 +136,17 @@ class VideoStream : public Napi::ObjectWrap<VideoStream> {
     config.expectedFrameRate = (int)GetNumber(options, "frameRate", 60);
 
     std::string error;
-    if (GetString(options, "kind") == "display") {
+    std::string kind = GetString(options, "kind");
+    if (kind == "display" || kind == "window") {
       int width = (int)GetNumber(options, "width", 0);
       int height = (int)GetNumber(options, "height", 0);
-      if (width < 2 || height < 2) {
-        Napi::TypeError::New(env, "display streams need a width and height").ThrowAsJavaScriptException();
+      uint32_t windowId = kind == "window" ? (uint32_t)GetNumber(options, "windowId", 0) : 0;
+      if (width < 2 || height < 2 || (kind == "window" && windowId == 0)) {
+        Napi::TypeError::New(env, "display and window streams need a width and height, windows an id")
+            .ThrowAsJavaScriptException();
         return;
       }
-      auto display = std::make_unique<DisplaySource>(width, height);
+      auto display = std::make_unique<DisplaySource>(width, height, windowId);
       if (info.Length() > 3 && info[3].IsFunction()) {
         audioEncoder_ = std::make_unique<OpusEncoder>(
             (int)GetNumber(options, "audioBitrate", kDefaultAudioBitrate),
@@ -501,6 +505,54 @@ Napi::Value MainDisplay(const Napi::CallbackInfo &info) {
   return out;
 }
 
+Napi::Object FrameToJs(Napi::Env env, CGRect frame) {
+  Napi::Object out = Napi::Object::New(env);
+  out.Set("x", frame.origin.x);
+  out.Set("y", frame.origin.y);
+  out.Set("width", frame.size.width);
+  out.Set("height", frame.size.height);
+  return out;
+}
+
+// listWindows(): [{ id, pid, app, bundleId, title, frame }] front to back; throws when it cannot list.
+Napi::Value ListWindowsJs(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  std::string error;
+  std::vector<WindowInfo> windows = ListWindows(&error);
+  if (!error.empty()) {
+    Napi::Error::New(env, error).ThrowAsJavaScriptException();
+    return env.Undefined();
+  }
+  Napi::Array out = Napi::Array::New(env, windows.size());
+  for (size_t i = 0; i < windows.size(); i++) {
+    Napi::Object window = Napi::Object::New(env);
+    window.Set("id", windows[i].id);
+    window.Set("pid", windows[i].pid);
+    window.Set("app", windows[i].app);
+    window.Set("bundleId", windows[i].bundleId);
+    window.Set("title", windows[i].title);
+    window.Set("frame", FrameToJs(env, windows[i].frame));
+    out.Set(i, window);
+  }
+  return out;
+}
+
+// windowFrame(id): { x, y, width, height } in global points, or null once the window is gone.
+Napi::Value WindowFrameJs(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  CGRect frame;
+  if (info.Length() < 1 || !info[0].IsNumber() || !WindowFrame(info[0].As<Napi::Number>().Uint32Value(), &frame))
+    return env.Null();
+  return FrameToJs(env, frame);
+}
+
+// focusWindow(id): whether the window was raised with its app brought to the front.
+Napi::Value FocusWindowJs(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  if (info.Length() < 1 || !info[0].IsNumber()) return Napi::Boolean::New(env, false);
+  return Napi::Boolean::New(env, FocusWindow(info[0].As<Napi::Number>().Uint32Value()));
+}
+
 // readPasteboard(name?): { mime, data } or null.
 Napi::Value ReadPasteboardJs(const Napi::CallbackInfo &info) {
   Napi::Env env = info.Env();
@@ -552,6 +604,9 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   DisplayInputWrap::Init(env, exports);
   AudioTap::Init(env, exports);
   exports.Set("mainDisplay", Napi::Function::New(env, MainDisplay));
+  exports.Set("listWindows", Napi::Function::New(env, ListWindowsJs));
+  exports.Set("windowFrame", Napi::Function::New(env, WindowFrameJs));
+  exports.Set("focusWindow", Napi::Function::New(env, FocusWindowJs));
   exports.Set("displayPermissions", Napi::Function::New(env, DisplayPermissions));
   exports.Set("requestDisplayPermissions", Napi::Function::New(env, RequestDisplayPermissions));
   exports.Set("readPasteboard", Napi::Function::New(env, ReadPasteboardJs));

@@ -89,6 +89,19 @@ describe('ViewerClient source selection', () => {
     ]);
   });
 
+  it('asks for the desktop windows and keeps the answer, streaming a picked one', async () => {
+    client.listWindows();
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ type: 'list-windows' }));
+    const windows = [{ app: 'Safari', id: 7, title: 'Docs' }];
+    await fromHost({ type: 'windows', windows });
+    expect(client.getSnapshot().windows).toEqual(windows);
+
+    client.selectSource('window:7');
+    await vi.waitFor(() =>
+      expect(selects().at(-1)).toEqual({ source: { kind: 'window', windowId: 7 }, type: 'select' }),
+    );
+  });
+
   it('stops talking to the host once disposed', async () => {
     client.dispose();
     const before = sent.length;

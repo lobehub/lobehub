@@ -1,7 +1,8 @@
 import type { IceServerInput } from '../transport/iceServers';
 import type { SignalMessage } from '../transport/signaling';
 
-export type PublishingSource = { kind: 'display' } | { kind: 'simulator'; name: string };
+export type PublishingSource =
+  { kind: 'display' } | { kind: 'simulator'; name: string } | { kind: 'window'; name: string };
 
 /** Commands the main process sends to the stream host utility process over its parentPort. */
 export type HostCommand =

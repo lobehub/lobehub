@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { electronStylish } from '@/styles/electron';
 
 import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
-import { DISPLAY_SOURCE } from './client/viewerState';
+import { isDesktopValue } from './client/viewerState';
 
 const ACTION_SIZE = { blockSize: 28, size: ICON_SIZE.md };
 
@@ -47,7 +47,7 @@ const ViewerActions = memo<ViewerActionsProps>(({ onToggleStats, snapshot, stats
   const { t } = useTranslation('device');
   const { clipboardBusy, connection, sound, streaming } = snapshot;
   const live = connection !== 'ended' && streaming !== undefined;
-  const simulator = live && streaming !== DISPLAY_SOURCE;
+  const simulator = live && !isDesktopValue(streaming);
 
   return (
     <Flexbox horizontal align={'center'} className={electronStylish.nodrag} gap={2}>

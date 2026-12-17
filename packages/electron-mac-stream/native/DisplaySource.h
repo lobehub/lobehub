@@ -27,15 +27,15 @@ bool HasScreenRecordingAccess();
 // Privacy & Security → Screen Recording, where the user turns it on. Returns whether it is granted.
 bool RequestScreenRecordingAccess();
 
-// Captures the main display with ScreenCaptureKit, scaled to width×height, at most 60 fps, with the
-// cursor. Idle frames (nothing changed) are not delivered. Needs the Screen Recording permission,
+// Captures the main display, or one window when given its id, with ScreenCaptureKit, scaled to
+// width×height, at most 60 fps, with the cursor. Idle frames (nothing changed) are not delivered. Needs the Screen Recording permission,
 // which also covers the system audio it captures when given an audio handler.
 class DisplaySource : public FrameSource {
  public:
   // Interleaved stereo float at 48 kHz, on a queue of its own.
   using PcmHandler = std::function<void(const float *interleaved, size_t frames, double captureUs)>;
 
-  DisplaySource(int width, int height);
+  DisplaySource(int width, int height, uint32_t windowId = 0);
   ~DisplaySource() override;
 
   // Set before Start(): also captures what the Mac plays, except this process's own sound.
@@ -54,6 +54,7 @@ class DisplaySource : public FrameSource {
  private:
   int width_;
   int height_;
+  uint32_t windowId_;
   dispatch_queue_t queue_;
   dispatch_queue_t audioQueue_;
   id stream_ = nil;  // SCStream

@@ -21,6 +21,32 @@ describe('parseControlMessage', () => {
     ).toEqual({ source: { kind: 'simulator', udid: 'ABC' }, type: 'select' });
   });
 
+  it('accepts a window selection, a window listing request and its answer', () => {
+    expect(
+      parseControlMessage(
+        JSON.stringify({ source: { kind: 'window', windowId: 42 }, type: 'select' }),
+      ),
+    ).toEqual({ source: { kind: 'window', windowId: 42 }, type: 'select' });
+    expect(parseControlMessage(JSON.stringify({ type: 'list-windows' }))).toEqual({
+      type: 'list-windows',
+    });
+    expect(
+      parseControlMessage(
+        JSON.stringify({ type: 'windows', windows: [{ app: 'Safari', id: 7, title: 'Docs' }] }),
+      ),
+    ).toEqual({ type: 'windows', windows: [{ app: 'Safari', id: 7, title: 'Docs' }] });
+  });
+
+  it('rejects a window without a positive integer id', () => {
+    for (const windowId of [0, -1, 1.5, '7']) {
+      expect(
+        parseControlMessage(
+          JSON.stringify({ source: { kind: 'window', windowId }, type: 'select' }),
+        ),
+      ).toBeUndefined();
+    }
+  });
+
   it('rejects malformed JSON, unknown types and missing fields', () => {
     expect(parseControlMessage('{')).toBeUndefined();
     expect(parseControlMessage(JSON.stringify({ type: 'format-disk' }))).toBeUndefined();

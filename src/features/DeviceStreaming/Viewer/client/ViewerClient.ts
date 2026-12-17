@@ -6,6 +6,7 @@ import {
   type HostToViewerMessage,
   STREAM_VIEWER_PORT_CHANNEL,
   STREAM_VIEWER_PORT_REQUEST,
+  type StreamWindowEntry,
   type ViewerInput,
   type ViewerToHostMessage,
 } from '@lobechat/electron-client-ipc/streaming';
@@ -16,9 +17,9 @@ import { attachPointerInput } from './pointerInput';
 import { TapProbe } from './tapProbe';
 import {
   connectionFromPeerState,
-  DISPLAY_SOURCE,
   endsStreaming,
   fromSourceValue,
+  isDesktopValue,
   pickInitialSource,
   type SourcesMessage,
   type StreamEndReason,
@@ -69,6 +70,8 @@ export interface ViewerSnapshot {
   stats: ViewerStats;
   /** What the publisher actually streams; input follows this, not the picker. */
   streaming?: string;
+  /** The streamed desktop's windows, as last listed. */
+  windows?: StreamWindowEntry[];
 }
 
 export type ClipboardNotice =
@@ -166,7 +169,7 @@ export class ViewerClient {
     this.canvas = canvas;
     this.context = canvas.getContext('2d') ?? undefined;
     this.input = attachPointerInput(canvas, {
-      isDisplay: () => this.snapshot.streaming === DISPLAY_SOURCE,
+      isDisplay: () => isDesktopValue(this.snapshot.streaming),
       sendInput: (input) => this.sendInput(input),
     });
     return () => {
@@ -186,6 +189,10 @@ export class ViewerClient {
     this.input?.reset();
     this.set({ boot: undefined, error: undefined, selected: value });
     this.send({ source: fromSourceValue(value), type: 'select' });
+  }
+
+  listWindows() {
+    this.send({ type: 'list-windows' });
   }
 
   setSound(enabled: boolean) {
@@ -296,6 +303,10 @@ export class ViewerClient {
         if (this.snapshot.selected) return;
         const initial = pickInitialSource(message, this.options.preferredUdid);
         if (initial) this.selectSource(initial);
+        break;
+      }
+      case 'windows': {
+        this.set({ windows: message.windows });
         break;
       }
       case 'boot-progress': {

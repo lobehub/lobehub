@@ -79,9 +79,10 @@ bool HasScreenRecordingAccess() { return CGPreflightScreenCaptureAccess(); }
 
 bool RequestScreenRecordingAccess() { return CGRequestScreenCaptureAccess(); }
 
-DisplaySource::DisplaySource(int width, int height)
+DisplaySource::DisplaySource(int width, int height, uint32_t windowId)
     : width_(width),
       height_(height),
+      windowId_(windowId),
       queue_(dispatch_queue_create("lobestream.display",
                                    dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,
                                                                            QOS_CLASS_USER_INTERACTIVE, 0))),
@@ -98,7 +99,7 @@ bool DisplaySource::Start(FrameHandler onFrame, EventHandler onEvent, std::strin
   __block SCShareableContent *content = nil;
   __block NSError *contentError = nil;
   dispatch_semaphore_t listed = dispatch_semaphore_create(0);
-  [SCShareableContent getShareableContentExcludingDesktopWindows:NO
+  [SCShareableContent getShareableContentExcludingDesktopWindows:windowId_ != 0
                                              onScreenWindowsOnly:YES
                                                completionHandler:^(SCShareableContent *result, NSError *failure) {
                                                  content = result;
@@ -113,17 +114,27 @@ bool DisplaySource::Start(FrameHandler onFrame, EventHandler onEvent, std::strin
     *error = "Listing displays failed: " + Describe(contentError);
     return false;
   }
-  SCDisplay *display = nil;
-  CGDirectDisplayID mainId = CGMainDisplayID();
-  for (SCDisplay *candidate in content.displays) {
-    if (candidate.displayID == mainId) display = candidate;
+  SCContentFilter *filter = nil;
+  if (windowId_ != 0) {
+    for (SCWindow *candidate in content.windows) {
+      if (candidate.windowID == windowId_) filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:candidate];
+    }
+    if (!filter) {
+      *error = "The window is no longer on screen";
+      return false;
+    }
+  } else {
+    SCDisplay *display = nil;
+    CGDirectDisplayID mainId = CGMainDisplayID();
+    for (SCDisplay *candidate in content.displays) {
+      if (candidate.displayID == mainId) display = candidate;
+    }
+    if (!display) {
+      *error = "The main display is not capturable";
+      return false;
+    }
+    filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
   }
-  if (!display) {
-    *error = "The main display is not capturable";
-    return false;
-  }
-
-  SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
   SCStreamConfiguration *config = [[SCStreamConfiguration alloc] init];
   config.width = width_;
   config.height = height_;

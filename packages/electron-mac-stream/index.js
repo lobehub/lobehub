@@ -42,6 +42,15 @@ const openSimulatorStream = (options, handlers) =>
 const openDisplayStream = (options, handlers) =>
   openStream({ lowLatency: false, ...options, kind: 'display' }, handlers);
 
+const openWindowStream = (options, handlers) =>
+  openStream({ lowLatency: false, ...options, kind: 'window' }, handlers);
+
+const listWindows = () => requireBinding().listWindows();
+
+const windowFrame = (id) => requireBinding().windowFrame(id);
+
+const focusWindow = (id) => requireBinding().focusWindow(id);
+
 const openDisplayInput = () => new (requireBinding().DisplayInput)();
 
 const openProcessAudio = (options, handlers) =>
@@ -89,7 +98,9 @@ const openSimulatorInput = (options, handlers = {}) => {
 
 module.exports = {
   displayPermissions,
+  focusWindow,
   isSupported,
+  listWindows,
   mainDisplay,
   openDisplayInput,
   requestDisplayPermissions,
@@ -97,6 +108,8 @@ module.exports = {
   openProcessAudio,
   openSimulatorInput,
   openSimulatorStream,
+  openWindowStream,
   readPasteboard,
+  windowFrame,
   writePasteboard,
 };

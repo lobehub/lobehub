@@ -94,6 +94,10 @@ export class ViewerBridge {
         this.session.sendControl({ source: message.source, type: 'select' });
         break;
       }
+      case 'list-windows': {
+        this.session.sendControl({ type: 'list-windows' });
+        break;
+      }
       case 'audio': {
         this.session.sendControl({ enabled: message.enabled, type: 'audio' });
         break;

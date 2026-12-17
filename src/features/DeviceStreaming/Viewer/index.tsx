@@ -10,6 +10,7 @@ import SourcePicker from './SourcePicker';
 import StageOverlay from './StageOverlay';
 import StatsPanel from './StatsPanel';
 import ViewerActions from './ViewerActions';
+import WindowPicker from './WindowPicker';
 
 /** How long after a pick the picker's trigger may still take focus back from the picture. */
 const PICK_REFOCUS_WINDOW_MS = 1000;
@@ -84,14 +85,26 @@ const StreamViewer = memo<StreamViewerProps>(
             />
           ),
           picker: (
-            <SourcePicker
-              simulatorsOnly={simulatorsOnly}
-              snapshot={snapshot}
-              onSelect={(value) => {
-                viewer.selectSource(value);
-                focusPictureAfterPick();
-              }}
-            />
+            <Flexbox horizontal align={'center'} gap={2} style={{ minWidth: 0 }}>
+              <SourcePicker
+                simulatorsOnly={simulatorsOnly}
+                snapshot={snapshot}
+                onSelect={(value) => {
+                  viewer.selectSource(value);
+                  focusPictureAfterPick();
+                }}
+              />
+              {!simulatorsOnly && (
+                <WindowPicker
+                  snapshot={snapshot}
+                  viewer={viewer}
+                  onSelect={(value) => {
+                    viewer.selectSource(value);
+                    canvasRef.current?.focus();
+                  }}
+                />
+              )}
+            </Flexbox>
           ),
         })}
         <div {...stylex.props(styles.stage)}>

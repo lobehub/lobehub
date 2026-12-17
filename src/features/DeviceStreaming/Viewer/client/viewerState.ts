@@ -3,14 +3,30 @@ import type { ControlMessage, StreamSource } from '@lobechat/electron-client-ipc
 export type SourcesMessage = Extract<ControlMessage, { type: 'sources' }>;
 export type SimulatorEntry = SourcesMessage['simulators'][number];
 
-/** The picker value of the main display; every other value is a Simulator's udid. */
+/** The picker value of the main display; `window:<id>` is one of its windows, anything else a udid. */
 export const DISPLAY_SOURCE = 'display';
+const WINDOW_PREFIX = 'window:';
 
 export const toSourceValue = (source: StreamSource) =>
-  source.kind === 'display' ? DISPLAY_SOURCE : source.udid;
+  source.kind === 'display'
+    ? DISPLAY_SOURCE
+    : source.kind === 'window'
+      ? `${WINDOW_PREFIX}${source.windowId}`
+      : source.udid;
 
-export const fromSourceValue = (value: string): StreamSource =>
-  value === DISPLAY_SOURCE ? { kind: 'display' } : { kind: 'simulator', udid: value };
+export const fromSourceValue = (value: string): StreamSource => {
+  if (value === DISPLAY_SOURCE) return { kind: 'display' };
+  const windowId = value.startsWith(WINDOW_PREFIX)
+    ? Number(value.slice(WINDOW_PREFIX.length))
+    : NaN;
+  return Number.isInteger(windowId) && windowId > 0
+    ? { kind: 'window', windowId }
+    : { kind: 'simulator', udid: value };
+};
+
+/** The desktop or one of its windows: mouse input, and the desktop's place in the picker. */
+export const isDesktopValue = (value: string | undefined) =>
+  value === DISPLAY_SOURCE || !!value?.startsWith(WINDOW_PREFIX);
 
 /**
  * What the viewer streams when the publisher first lists its sources: the Simulator the window was
@@ -86,6 +102,7 @@ const ERROR_CODES = [
   'screen_recording_denied',
   'source_stopped',
   'source_unavailable',
+  'windows_unavailable',
 ] as const;
 export type StreamErrorCode = (typeof ERROR_CODES)[number] | 'unknown';
 

@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import StreamViewer from '@/features/DeviceStreaming/Viewer';
 import type { ViewerClient } from '@/features/DeviceStreaming/Viewer/client/ViewerClient';
-import { DISPLAY_SOURCE } from '@/features/DeviceStreaming/Viewer/client/viewerState';
+import { isDesktopValue } from '@/features/DeviceStreaming/Viewer/client/viewerState';
 import { useViewerSnapshot } from '@/features/DeviceStreaming/Viewer/useViewerClient';
 import { electronStreamingService } from '@/services/electron/streaming';
 import { useChatStore } from '@/store/chat';
@@ -41,7 +41,7 @@ const PortalStream = memo<PortalStreamProps>(({ deviceId, deviceName, viewer }) 
 
   const openInWindow = () => {
     const udid =
-      snapshot.streaming && snapshot.streaming !== DISPLAY_SOURCE ? snapshot.streaming : undefined;
+      snapshot.streaming && !isDesktopValue(snapshot.streaming) ? snapshot.streaming : undefined;
     clearPortalStack();
     void electronStreamingService.openStreamViewer({ deviceId, deviceName, udid });
   };

@@ -79,6 +79,8 @@ export type ViewerToHostMessage =
       viewport: { height: number; width: number };
     }
   | { source: StreamSource; type: 'select' }
+  /** The streamed desktop's windows, answered with a `windows` control message. */
+  | { type: 'list-windows' }
   /** The sound switch. */
   | { enabled: boolean; type: 'audio' }
   /** This device's clipboard, to put on the clipboard of what is streamed. */

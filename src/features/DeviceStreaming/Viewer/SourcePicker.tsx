@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { electronStylish } from '@/styles/electron';
 
 import type { ViewerSnapshot } from './client/ViewerClient';
-import { DISPLAY_SOURCE, type SimulatorEntry } from './client/viewerState';
+import { DISPLAY_SOURCE, isDesktopValue, type SimulatorEntry } from './client/viewerState';
 
 interface SourcePickerProps {
   onSelect: (value: string) => void;
@@ -86,7 +86,7 @@ const SourcePicker = memo<SourcePickerProps>(({ onSelect, simulatorsOnly, snapsh
       popupMatchSelectWidth={false}
       size={'small'}
       style={{ maxWidth: 280, minWidth: 120, width: '100%' }}
-      value={selected ?? null}
+      value={isDesktopValue(selected) ? DISPLAY_SOURCE : (selected ?? null)}
       variant={'borderless'}
       onChange={(value) => {
         if (typeof value === 'string') onSelect(value);

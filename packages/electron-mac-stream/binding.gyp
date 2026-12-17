@@ -11,7 +11,8 @@
         "native/ProcessTapSource.mm",
         "native/SimulatorHID.mm",
         "native/SimulatorSource.mm",
-        "native/VideoEncoder.mm"
+        "native/VideoEncoder.mm",
+        "native/WindowList.mm"
       ],
       "include_dirs": ["<!@(node -p \"require('node-addon-api').include\")"],
       "dependencies": ["<!(node -p \"require('node-addon-api').gyp\")"],

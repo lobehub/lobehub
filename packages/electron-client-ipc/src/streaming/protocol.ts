@@ -12,6 +12,7 @@ const pressPhase = z.enum(['down', 'up']);
 export const streamSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('display') }),
   z.object({ kind: z.literal('simulator'), udid: z.string().min(1) }),
+  z.object({ kind: z.literal('window'), windowId: z.number().int().positive() }),
 ]);
 export type StreamSource = z.infer<typeof streamSourceSchema>;
 
@@ -21,6 +22,13 @@ const simulatorEntry = z.object({
   state: z.enum(['booted', 'booting', 'shutdown']),
   udid: z.string(),
 });
+
+const windowEntry = z.object({
+  app: z.string().max(200),
+  id: z.number().int().positive(),
+  title: z.string().max(500),
+});
+export type StreamWindowEntry = z.infer<typeof windowEntry>;
 
 const controlSchema = z.discriminatedUnion('type', [
   // viewer → publisher
@@ -39,6 +47,8 @@ const controlSchema = z.discriminatedUnion('type', [
       .optional(),
   }),
   z.object({ source: streamSourceSchema, type: z.literal('select') }),
+  // viewer → publisher: the desktop's windows, answered with `windows` once the desktop is allowed.
+  z.object({ type: z.literal('list-windows') }),
   // viewer → publisher: the sound switch; publisher → viewer: whether sound is now on.
   z.object({ enabled: z.boolean(), type: z.literal('audio') }),
   z.object({ type: z.literal('bye') }),
@@ -59,6 +69,7 @@ const controlSchema = z.discriminatedUnion('type', [
     type: z.literal('selected'),
     width: z.number().int().positive(),
   }),
+  z.object({ type: z.literal('windows'), windows: z.array(windowEntry).max(500) }),
   z.object({ state: z.enum(['pending', 'granted', 'denied']), type: z.literal('consent') }),
   z.object({
     type: z.literal('boot-progress'),
