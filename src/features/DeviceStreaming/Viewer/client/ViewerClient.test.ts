@@ -73,6 +73,52 @@ describe('ViewerClient source selection', () => {
     await vi.waitFor(() => expect(selects()).toHaveLength(2));
   });
 
+  it('keeps the warning that controls are off once the first frame of that source arrives', async () => {
+    client.selectSource(DISPLAY_SOURCE);
+    await fromHost({ code: 'input_unavailable', message: 'no accessibility', type: 'error' });
+    await fromHost({
+      codec: 'hevc',
+      height: 2160,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 3840,
+    });
+    expect(client.getSnapshot()).toMatchObject({
+      error: { code: 'input_unavailable' },
+      streaming: DISPLAY_SOURCE,
+    });
+  });
+
+  it('lets a source the Mac stopped be chosen again', async () => {
+    client.selectSource(DISPLAY_SOURCE);
+    await fromHost({
+      codec: 'hevc',
+      height: 2160,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 3840,
+    });
+    await fromHost({ code: 'source_stopped', message: 'capture stopped', type: 'error' });
+    expect(client.getSnapshot()).toMatchObject({ selected: undefined, streaming: undefined });
+    client.selectSource(DISPLAY_SOURCE);
+    await vi.waitFor(() => expect(selects()).toHaveLength(2));
+  });
+
+  it('ends the session when the stream host goes away without saying so', async () => {
+    host.close();
+    await vi.waitFor(() =>
+      expect(client.getSnapshot()).toMatchObject({ connection: 'ended', endReason: 'host_exited' }),
+    );
+  });
+
+  it('keeps the reason the host gave when its port closes afterwards', async () => {
+    host.postMessage({ reason: 'peer_closed', type: 'ended' });
+    await vi.waitFor(() => expect(client.getSnapshot().connection).toBe('ended'));
+    host.close();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(client.getSnapshot().endReason).toBe('peer_closed');
+  });
+
   it('reports the size of each source the publisher starts streaming', async () => {
     await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
     client.selectSource(DISPLAY_SOURCE);

@@ -111,13 +111,18 @@ export const toErrorCode = (code: string): StreamErrorCode =>
   (ERROR_CODES as readonly string[]).includes(code) ? (code as StreamErrorCode) : 'unknown';
 
 /**
- * Errors that mean the chosen source never opened after the Mac had already closed the previous
- * one, so nothing streams. A refused desktop (`consent_denied`) is asked before closing anything.
+ * Errors that leave nothing streaming: the chosen source never opened after the Mac had already
+ * closed the previous one, or the streamed one stopped. A refused desktop (`consent_denied`) is
+ * asked before closing anything.
  */
 const FAILURES_AFTER_CLOSING: Partial<Record<StreamErrorCode, true>> = {
   boot_failed: true,
   screen_recording_denied: true,
+  source_stopped: true,
   source_unavailable: true,
 };
 
 export const endsStreaming = (code: StreamErrorCode) => FAILURES_AFTER_CLOSING[code] === true;
+
+export const isCapabilityWarning = (code: StreamErrorCode | undefined) =>
+  code === 'input_unavailable' || code === 'audio_unavailable';

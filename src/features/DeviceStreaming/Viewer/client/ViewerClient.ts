@@ -20,6 +20,7 @@ import {
   connectionFromPeerState,
   endsStreaming,
   fromSourceValue,
+  isCapabilityWarning,
   isDesktopValue,
   pickInitialSource,
   type SourcesMessage,
@@ -238,8 +239,13 @@ export class ViewerClient {
   private onWindowMessage = (event: MessageEvent) => {
     if (event.data !== STREAM_VIEWER_PORT_CHANNEL || !event.ports[0]) return;
     window.removeEventListener('message', this.onWindowMessage);
-    this.port = event.ports[0];
-    this.port.onmessage = ({ data }: MessageEvent<HostToViewerMessage>) => this.onHostMessage(data);
+    const port = event.ports[0];
+    this.port = port;
+    port.onmessage = ({ data }: MessageEvent<HostToViewerMessage>) => this.onHostMessage(data);
+    // A host process that dies cannot post `ended`; its end of the port closing is all that is left.
+    port.addEventListener('close', () => {
+      if (this.port === port && this.snapshot.connection !== 'ended') this.end('host_exited');
+    });
     void this.sendHello();
   };
 
@@ -330,7 +336,8 @@ export class ViewerClient {
         this.set({
           boot: undefined,
           consentPending: false,
-          error: undefined,
+          // A capability warning came with this source, before its first frame.
+          error: isCapabilityWarning(this.snapshot.error?.code) ? this.snapshot.error : undefined,
           hasPicture: streaming === this.snapshot.streaming && this.snapshot.hasPicture,
           streaming,
         });
