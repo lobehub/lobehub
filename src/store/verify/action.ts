@@ -20,7 +20,7 @@ import {
 } from '@/libs/replica';
 import { acceptanceCommentService } from '@/services/acceptanceComment';
 import { documentService } from '@/services/document';
-import { type UserSkillDetail, userSkillService } from '@/services/userSkill';
+import { type PlanSkillDetail, userSkillService } from '@/services/userSkill';
 import type {
   AcceptanceBundle,
   AcceptanceBySubject,
@@ -281,13 +281,13 @@ export class ActionImpl {
           if (key && isTerminalReadError(error)) this.#planSkill.remove(key, scope);
         },
       },
-      fetcher: async (skillId) => ({ value: (await userSkillService.get(skillId)) ?? null }),
+      fetcher: async (skillId) => ({ value: await userSkillService.getPlanSkill(skillId) }),
       get,
       merge: (incoming, confirmed) => (isEqual(incoming, confirmed) ? undefined : incoming),
       set,
       stateKey: 'planSkillReplica',
       toPersisted: toPersistedLookup,
-      view: recordLens<Store, VerifyLookup<UserSkillDetail>>('planSkillMap'),
+      view: recordLens<Store, VerifyLookup<PlanSkillDetail>>('planSkillMap'),
     });
     this.#skillVersion = createReplicaSlice(skillVersionResource, {
       actionPrefix: 'skillVersion',

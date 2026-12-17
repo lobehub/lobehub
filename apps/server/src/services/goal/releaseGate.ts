@@ -14,6 +14,7 @@ import { WorkModel } from '@/database/models/work';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { AcceptanceService } from '../verify/acceptanceService';
+import { livePlanSkill } from './batchPlanSkill';
 import { carriedUnitBrief } from './rolloutBatch';
 import type { RolloutGateResult } from './rolloutGate';
 
@@ -107,6 +108,7 @@ export const buildReleaseGateDossier = (
   });
 
   const roster = state.unitTitles ?? [];
+  const planSkill = livePlanSkill(state.planSkill);
   const released = state.releasedCount ?? state.probeNodeIds.length;
   const nextWave = roster.slice(released, released + input.waveSize).map((title) => ({
     ...(policy.unitBriefs?.[title] && { brief: policy.unitBriefs[title] }),
@@ -124,7 +126,7 @@ export const buildReleaseGateDossier = (
     plan: {
       content: policy.spec?.recipeOutline ?? '',
       revision: state.planVersions?.[String(state.templateRevision)] ?? state.templateRevision,
-      ...(state.planSkill && { skillId: state.planSkill.id, skillName: state.planSkill.name }),
+      ...(planSkill && { skillId: planSkill.id, skillName: planSkill.name }),
     },
     remainingAfter: Math.max(0, roster.length - released - nextWave.length),
     units,

@@ -333,7 +333,7 @@ describe('verify read replicas', () => {
         value: { files: [{ content: '', path: 'scripts/a.sh' }], id: 'skill-1', versions: [] },
       });
       await persist('skillVersion', 'skill-1@2', { value: { content: '# v2', files: [] } });
-      vi.spyOn(userSkillService, 'get').mockImplementation(pending);
+      vi.spyOn(userSkillService, 'getPlanSkill').mockImplementation(pending);
       vi.spyOn(userSkillService, 'getVersion').mockImplementation(pending);
 
       const { result } = renderHook(
@@ -349,8 +349,8 @@ describe('verify read replicas', () => {
 
     it('sends one request for the gate directory and its file toggle', async () => {
       const get = vi
-        .spyOn(userSkillService, 'get')
-        .mockResolvedValue({ files: [], id: 'skill-1', versions: [] } as never);
+        .spyOn(userSkillService, 'getPlanSkill')
+        .mockResolvedValue({ files: [], versions: [] });
 
       const { result } = renderHook(() => [usePlanSkill('skill-1'), usePlanSkill('skill-1')], {
         wrapper,

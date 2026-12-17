@@ -10,7 +10,7 @@ import { VerifyRunModel } from '@/database/models/verifyRun';
 import { agents, goalNodes, goals } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { AiAgentService } from '@/server/services/aiAgent';
-import { UserSkillService } from '@/server/services/userSkill';
+import { SkillRegistryService } from '@/server/services/skillRegistry';
 
 import { GoalService } from './index';
 import { GoalManagerService } from './manager';
@@ -134,9 +134,12 @@ describe('distilling the plan from settled probes', () => {
     expect(state.pendingDistill).toBeUndefined();
     // Every later wave is briefed from the distilled plan, and the skill holds it.
     expect(config.rollout!.spec!.recipeOutline).toBe(distilled);
-    const skill = await new UserSkillService(db, userId).getSkill(state.planSkill!.id);
-    expect(skill?.versions.map((version) => version.version)).toEqual([1, 2]);
-    expect(skill?.content).toContain('Scope the persisted key by workspace');
+    const registry = new SkillRegistryService(db, userId);
+    const skill = await registry.getLibrarySkillHistory(state.planSkill!.id);
+    expect(skill?.versions.map((version) => version.version)).toEqual([2, 1]);
+    expect((await registry.getLibrarySkillVersion(skill!.id, 2))?.content).toContain(
+      'Scope the persisted key by workspace',
+    );
     const template = (await service().graph(id)).nodes.find((n) => n.id === state.templateNodeId);
     expect(template?.description).toBe(distilled);
     // The probes are not run again; the owner reviews them with the plan they taught.
@@ -292,8 +295,10 @@ describe('distilling the plan from settled probes', () => {
     await distill.route(before);
 
     const after = (await model().findById(id))!.config!.rolloutState!;
-    const skill = await new UserSkillService(db, userId).getSkill(after.planSkill!.id);
-    expect(skill?.versions.map((version) => version.version)).toEqual([1, 2]);
+    const skill = await new SkillRegistryService(db, userId).getLibrarySkillHistory(
+      after.planSkill!.id,
+    );
+    expect(skill?.versions.map((version) => version.version)).toEqual([2, 1]);
     expect(after.planVersions).toEqual({ '1': 2 });
   });
 });

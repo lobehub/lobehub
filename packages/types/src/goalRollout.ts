@@ -189,11 +189,16 @@ export interface GoalRolloutLearning {
   title: string;
 }
 
-/** The batch's execution plan, kept as a skill in the user's own skill library. */
+/** The batch's execution plan, kept as a skill in the skill library. */
 export interface GoalRolloutPlanSkill {
-  /** The skill bundle's document id. */
+  /** The skill's `agent_skills` row id. */
   id: string;
-  /** The skill's name: units load it as `user-skills:<name>`. */
+  /**
+   * The library identifier units load it by. Absent on a batch planned before
+   * plans moved into `agent_skills`; such a plan skill is not read.
+   */
+  identifier?: string;
+  /** The skill's name. */
   name: string;
 }
 
