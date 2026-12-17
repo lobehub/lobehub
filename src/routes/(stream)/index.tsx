@@ -8,9 +8,8 @@ import {
   readViewerParams,
   useViewerClient,
 } from '@/features/DeviceStreaming/Viewer/useViewerClient';
+import WindowTitleBar from '@/features/Electron/titlebar/WindowTitleBar';
 import { removeStaticLoadingScreen } from '@/spa/loadingScreen';
-
-import PopupTitleBar from '../(popup)/_layout/TitleBar';
 
 /** Device streaming viewer window, opened by the desktop main process for one session. */
 const StreamViewerPage = () => {
@@ -32,7 +31,7 @@ const StreamViewerPage = () => {
       snapshot={snapshot}
       viewer={viewer}
       renderTitleBar={({ actions, picker }) => (
-        <PopupTitleBar actions={actions}>{picker}</PopupTitleBar>
+        <WindowTitleBar actions={actions}>{picker}</WindowTitleBar>
       )}
     />
   );

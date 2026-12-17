@@ -13,8 +13,8 @@
   "scripts": {
     "build:cli": "cd ../cli && cross-env MINIFY=1 bun run build",
     "build:main": "cross-env NODE_OPTIONS=--max-old-space-size=8192 npm run build:main:raw",
-    "build:main:raw": "vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts && vite build --config vite.streamHost.config.ts && vite build --config vite.renderer.config.ts && npm run build:cli && node scripts/assembleCore.mjs",
-    "build:renderer": "cross-env NODE_OPTIONS=--max-old-space-size=8192 vite build --config vite.renderer.config.ts",
+    "build:main:raw": "vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts && vite build --config vite.streamHost.config.ts && vite build --config vite.renderer.config.ts && vite build --config vite.stream.config.ts && npm run build:cli && node scripts/assembleCore.mjs",
+    "build:renderer": "cross-env NODE_OPTIONS=--max-old-space-size=8192 vite build --config vite.renderer.config.ts && cross-env NODE_OPTIONS=--max-old-space-size=8192 vite build --config vite.stream.config.ts",
     "build:run-unpack": "electron .",
     "db:generate:local": "drizzle-kit generate --config drizzle.local.config.ts",
     "dev": "node scripts/dev.mjs",
