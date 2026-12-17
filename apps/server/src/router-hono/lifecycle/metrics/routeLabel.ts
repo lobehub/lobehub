@@ -153,3 +153,34 @@ export const createRouteClassifier = (
     return FILE_NAME.test(segments.at(-1) ?? '') ? ROUTE_GROUPS.static : ROUTE_GROUPS.page;
   };
 };
+
+/** Procedures a stall log line names per request; a batch can hold dozens. */
+const PROCEDURE_LOG_LIMIT = 3;
+
+/**
+ * Reads the procedure names of a tRPC request for the event loop stall log, which can name them
+ * because it is a log line, not a label. Only names that pass the same checks as the label
+ * (canonical `<router>.<procedure>` of a known router) are returned, at most
+ * {@link PROCEDURE_LOG_LIMIT} plus a `+N` marker; `undefined` when it is not a tRPC request.
+ */
+export const createTrpcProcedureReader = ({ trpcRouters = {} }: RouteClassifierOptions = {}) => {
+  const endpoints = new Map(
+    Object.entries(trpcRouters).map(([endpoint, routers]) => [endpoint, new Set(routers)]),
+  );
+  return (url: string | undefined): string[] | undefined => {
+    const pathname = (url ?? '/').split('?', 1)[0];
+    if (!pathname.startsWith(TRPC_PREFIX)) return undefined;
+    const rest = pathname.slice(TRPC_PREFIX.length);
+    const slash = rest.indexOf('/');
+    const routers = endpoints.get(slash === -1 ? rest : rest.slice(0, slash));
+    if (!routers || slash === -1) return undefined;
+    const procedures = decode(rest.slice(slash + 1))?.split(',') ?? [];
+    const known = procedures.filter(
+      (procedure) =>
+        PROCEDURE_PATH.test(procedure) && routers.has(procedure.slice(0, procedure.indexOf('.'))),
+    );
+    if (!known.length) return undefined;
+    const shown = known.slice(0, PROCEDURE_LOG_LIMIT);
+    return known.length > shown.length ? [...shown, `+${known.length - shown.length}`] : shown;
+  };
+};

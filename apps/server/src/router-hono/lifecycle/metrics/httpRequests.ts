@@ -20,6 +20,15 @@ import type { RouteClassifier } from './routeLabel';
 const KNOWN_METHODS = new Set(['DELETE', 'GET', 'HEAD', 'OPTIONS', 'PATCH', 'POST', 'PUT']);
 const STREAM_CONTENT_TYPES = ['text/event-stream', 'application/x-ndjson'];
 const STALL_LOG_LIMIT = 10;
+/**
+ * Procedures that hold their request open on purpose until something happens (the hetero exec
+ * side waiting for steer messages or a human answer). They are in flight during almost every
+ * stall, so the stall log counts them instead of listing them.
+ */
+export const LONG_POLL_PROCEDURES: ReadonlySet<string> = new Set([
+  'aiAgent.waitHeteroSteer',
+  'aiAgent.waitInterventionResponse',
+]);
 /** A response closed before its headers were sent. */
 const CLOSED_EARLY = '4xx';
 
@@ -30,7 +39,11 @@ export interface RequestLabels {
 }
 
 interface OpenRequest {
+  /** Waits by design: a long-poll procedure. */
+  longPoll: boolean;
   method: string;
+  /** tRPC procedure names, for the stall log only. */
+  procedures?: string[];
   route: string;
   startedAt: number;
   stream: boolean;
@@ -41,6 +54,8 @@ export interface HttpRequestMetricsOptions {
   now?: () => number;
   /** Called once per request when it ends, with its duration in seconds. */
   observe: (labels: RequestLabels, seconds: number) => void;
+  /** tRPC procedure names of a request URL (`createTrpcProcedureReader`), for the stall log. */
+  procedures?: (url: string | undefined) => string[] | undefined;
 }
 
 export const statusClass = (statusCode: number) =>
@@ -73,14 +88,23 @@ export const createHttpRequestMetrics = ({
   classify,
   now = () => performance.now(),
   observe,
+  procedures: readProcedures,
 }: HttpRequestMetricsOptions) => {
   const open = new Map<ServerResponse, OpenRequest>();
   let streams = 0;
 
   const onRequest = (request: IncomingMessage, response: ServerResponse) => {
     const method = request.method && KNOWN_METHODS.has(request.method) ? request.method : 'other';
+    let procedures: string[] | undefined;
+    try {
+      procedures = readProcedures?.(request.url);
+    } catch {
+      procedures = undefined;
+    }
     const entry: OpenRequest = {
+      longPoll: !!procedures?.length && procedures.every((name) => LONG_POLL_PROCEDURES.has(name)),
       method,
+      procedures,
       route: classify(request.method, request.url),
       startedAt: now(),
       stream: false,
@@ -117,15 +141,23 @@ export const createHttpRequestMetrics = ({
     get inFlight() {
       return open.size;
     },
-    /** The oldest open requests, for the stall log: `METHOD route age`. */
+    /**
+     * The oldest open requests, for the stall log: `METHOD route [procedures] age`. Long polls
+     * wait by design and are only counted, as a trailing `+N long polls`.
+     */
     oldest(limit = STALL_LOG_LIMIT) {
       const at = now();
-      return [...open.values()]
+      const all = [...open.values()];
+      const working = all.filter((entry) => !entry.longPoll);
+      const listed = working
         .sort((a, b) => a.startedAt - b.startedAt)
         .slice(0, limit)
-        .map(
-          ({ method, route, startedAt }) => `${method} ${route} ${Math.round(at - startedAt)}ms`,
-        );
+        .map(({ method, procedures, route, startedAt }) => {
+          const names = procedures?.length ? ` [${procedures.join(',')}]` : '';
+          return `${method} ${route}${names} ${Math.round(at - startedAt)}ms`;
+        });
+      const waiting = all.length - working.length;
+      return waiting > 0 ? [...listed, `+${waiting} long polls`] : listed;
     },
     onRequest,
     get streamsInFlight() {

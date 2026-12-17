@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createRouteClassifier, ROUTE_GROUPS } from './routeLabel';
+import { createRouteClassifier, createTrpcProcedureReader, ROUTE_GROUPS } from './routeLabel';
 import { topLevelRouters } from './trpcRouters';
 
 const TEMPLATES = [
@@ -146,5 +146,28 @@ describe('topLevelRouters', () => {
     };
 
     expect(topLevelRouters(router)).toEqual(['message', 'topic']);
+  });
+});
+
+describe('createTrpcProcedureReader', () => {
+  const read = createTrpcProcedureReader({ trpcRouters: TRPC_ROUTERS });
+
+  it('lists known procedures of a batch, capped', () => {
+    expect(read('/trpc/lambda/message.getMessages?batch=1')).toEqual(['message.getMessages']);
+    expect(read('/trpc/lambda/message.a,topic.b,message.c,topic.d,message.e?batch=1')).toEqual([
+      'message.a',
+      'topic.b',
+      'message.c',
+      '+2',
+    ]);
+  });
+
+  it('drops unknown routers, malformed names and non-tRPC paths', () => {
+    expect(read('/trpc/lambda/secret.x,message.ok')).toEqual(['message.ok']);
+    expect(read('/trpc/lambda/secret.x')).toBeUndefined();
+    expect(read('/trpc/lambda/message.%E0%A4%A')).toBeUndefined();
+    expect(read('/trpc/unknown/message.a')).toBeUndefined();
+    expect(read('/api/agent/run')).toBeUndefined();
+    expect(read(undefined)).toBeUndefined();
   });
 });

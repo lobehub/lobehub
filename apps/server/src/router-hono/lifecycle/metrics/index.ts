@@ -7,6 +7,8 @@
  * - `lobehub_eventloop_*`: event loop stalls, see `eventLoopStalls.ts`.
  * - `lobehub_http_*`: requests and streams in flight and request duration, see `httpRequests.ts`.
  * - `lobehub_after_tasks_*`: after-response work waiting for its response, running, and failed.
+ * - `lobehub_agent_*`: agent loop steps (phase durations, I/O per phase, TTFT), queue deliveries and
+ *   step-lock heartbeats, fed by the agent loop observation, see `agentLoop.ts`.
  * - whatever `extend` registers, such as the hosted build's database pool metrics.
  *
  * Nothing here does I/O on the request path; labels carry no user, workspace or model.
@@ -16,9 +18,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from '@prometheus-io/client';
 
 import { afterTaskStats } from '../../../utils/requestScope';
+import { describeActiveAgentPhases, installAgentLoopMetrics } from './agentLoop';
 import { createEventLoopStalls, DEFAULT_STALL_THRESHOLD_MS } from './eventLoopStalls';
 import { createHttpRequestMetrics } from './httpRequests';
-import { createRouteClassifier } from './routeLabel';
+import { createRouteClassifier, createTrpcProcedureReader } from './routeLabel';
+import { type StallStackWatchdog, startStallStackWatchdog } from './stallStackWatchdog';
 
 /** Up to 30 minutes: chat replies and agent runs stream for a long time. */
 export const HTTP_DURATION_BUCKETS = [
@@ -29,6 +33,11 @@ export interface ServerMetricsOptions {
   extend?: (registry: Registry) => void;
   /** Route templates for the `route` label; see `routeLabel.ts`. */
   routeTemplates: Iterable<string>;
+  /**
+   * Blocked time after which a worker captures the main thread's stack once
+   * (`stallStackWatchdog.ts`); 0 or unset leaves the watchdog off.
+   */
+  stallStackCaptureMs?: number;
   stallThresholdMs?: number;
   trpcRouters?: Record<string, readonly string[]>;
   warn: (message: string) => void;
@@ -37,6 +46,7 @@ export interface ServerMetricsOptions {
 export const createServerMetrics = ({
   extend,
   routeTemplates,
+  stallStackCaptureMs = 0,
   stallThresholdMs = DEFAULT_STALL_THRESHOLD_MS,
   trpcRouters,
   warn,
@@ -55,13 +65,36 @@ export const createServerMetrics = ({
   const http = createHttpRequestMetrics({
     classify: createRouteClassifier(routeTemplates, { trpcRouters }),
     observe: (labels, seconds) => duration.observe(labels, seconds),
+    procedures: createTrpcProcedureReader({ trpcRouters }),
   });
   const stalls = createEventLoopStalls({
+    agentPhases: (sinceMs) => describeActiveAgentPhases(sinceMs),
     inFlight: () => http.oldest(),
     stallThresholdMs,
     warn,
   });
   stalls.start();
+  const uninstallAgentLoopMetrics = installAgentLoopMetrics(registers);
+  let stackWatchdog: StallStackWatchdog | undefined;
+  if (stallStackCaptureMs > 0) {
+    try {
+      stackWatchdog = startStallStackWatchdog({
+        onStack: ({ blockedMs, frames, stalledSince }) => {
+          // Logged once the loop is free; the phases are those that overlapped the stall.
+          const phases = describeActiveAgentPhases(performance.now() - (Date.now() - stalledSince));
+          warn(
+            `[metrics] event loop blocked for at least ${blockedMs} ms; main thread stack: ` +
+              `${frames.length ? frames.join(' < ') : 'unavailable'}` +
+              (phases.length ? `; agent phases: ${phases.join(', ')}` : ''),
+          );
+        },
+        thresholdMs: stallStackCaptureMs,
+        warn,
+      });
+    } catch (error) {
+      warn(`[metrics] stall stack watchdog did not start: ${(error as Error).message}`);
+    }
+  }
 
   new Gauge({
     collect() {
@@ -151,6 +184,8 @@ export const createServerMetrics = ({
     render: () => registry.metrics(),
     stop() {
       stalls.stop();
+      uninstallAgentLoopMetrics();
+      void stackWatchdog?.stop();
       registry.clear();
     },
   };

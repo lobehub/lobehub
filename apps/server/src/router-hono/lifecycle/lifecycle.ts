@@ -164,6 +164,9 @@ export async function createKubernetesLifecycle(
   const metrics = createServerMetrics({
     extend: options.extendMetrics,
     routeTemplates: options.routeTemplates ?? [],
+    stallStackCaptureMs: readDuration(env, 'EVENT_LOOP_STALL_STACK_MS', 0, logger, {
+      allowZero: true,
+    }),
     stallThresholdMs: readDuration(
       env,
       'EVENT_LOOP_STALL_THRESHOLD_MS',

@@ -24,6 +24,11 @@ export interface StallClock {
 }
 
 export interface EventLoopStallsOptions {
+  /**
+   * Agent step phases that ran during the stall (running now or ended at or after `sinceMs`, on
+   * the clock's milliseconds), for the stall log line.
+   */
+  agentPhases?: (sinceMs: number) => string[];
   clock?: StallClock;
   /** Requests open right now, for the stall log line. */
   inFlight?: () => string[];
@@ -48,6 +53,7 @@ const systemClock: StallClock = {
 const toSeconds = (ms: number) => Math.round(ms * 1000) / 1e6;
 
 export const createEventLoopStalls = ({
+  agentPhases,
   clock = systemClock,
   inFlight,
   sampleIntervalMs = DEFAULT_SAMPLE_INTERVAL_MS,
@@ -72,6 +78,14 @@ export const createEventLoopStalls = ({
     }
   };
 
+  const phasesSince = (sinceMs: number) => {
+    try {
+      return agentPhases?.(sinceMs) ?? [];
+    } catch {
+      return [];
+    }
+  };
+
   const schedule = () => {
     expectedAt = clock.now() + sampleIntervalMs;
     timer = clock.setTimeout(sample, sampleIntervalMs);
@@ -85,9 +99,12 @@ export const createEventLoopStalls = ({
       stalls += 1;
       stallMs += lagMs;
       const open = openRequests();
+      // The loop was blocked from about the previous due time until now.
+      const phases = phasesSince(expectedAt - sampleIntervalMs);
       warn(
         `[metrics] event loop blocked for ${Math.round(lagMs)} ms (threshold ` +
-          `${stallThresholdMs} ms); in flight: ${open.length ? open.join(', ') : 'none'}`,
+          `${stallThresholdMs} ms); in flight: ${open.length ? open.join(', ') : 'none'}` +
+          (phases.length ? `; agent phases: ${phases.join(', ')}` : ''),
       );
     }
     if (now - windowStartedAt >= windowMs) {
