@@ -848,9 +848,9 @@ export default {
   'plans.navs.payonce': 'One-time',
   'plans.navs.yearly': 'Yearly',
   'plans.navs.yearlyLockedHint':
-    'Active annual subscriptions stay on annual billing when upgrading, and unused time is credited automatically. To switch to monthly at renewal, update your billing cycle in Billing.',
+    'Upgrades during an annual plan stay annual with unused time credited. Switch to monthly at renewal in Billing.',
   'plans.navs.yearlyLockedLegacyHint':
-    'Active annual subscriptions stay on annual billing when upgrading, and unused time is credited automatically. To switch to a monthly plan, cancel and resubscribe after the current period ends.',
+    'Upgrades during an annual plan stay annual with unused time credited. For monthly, cancel and resubscribe after this period ends.',
   'plans.navs.yearlyLockedTooltip':
     'Switching to monthly is unavailable during an active annual subscription',
   'plans.payonce.cancel': 'Cancel',
