@@ -5,6 +5,7 @@ import { getPersonalTrpcClient } from '../../api/client';
 import { CLI_PRIMARY_BIN } from '../../constants/identity';
 import { confirm, printTable, truncate } from '../../utils/format';
 import { log } from '../../utils/logger';
+import { GITHUB_PRIVATE_REPO_HINT } from './github';
 import {
   addMarketOutputOptions,
   emitMarketDataListJson,
@@ -127,9 +128,10 @@ export function registerMarketMcpCommand(market: Command, deps?: MarketPublishDe
       console.error(
         '\nMake sure:\n' +
           '  1. The plugin exists in LobeHub Market\n' +
-          `  2. Your GitHub account is connected (${CLI_PRIMARY_BIN} market github connect)\n` +
+          `  2. Your GitHub account is connected (${CLI_PRIMARY_BIN} market github connect; use --force to switch accounts)\n` +
           "  3. You own, or have push access to, the plugin's GitHub repository\n" +
-          '  4. If that repository was deleted or moved, pass the new one with --repo <gitUrl>',
+          '  4. If that repository was deleted or moved, pass the new one with --repo <gitUrl>\n' +
+          `\n${GITHUB_PRIVATE_REPO_HINT}`,
       );
       process.exit(1);
     }

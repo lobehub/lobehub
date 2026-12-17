@@ -6,6 +6,7 @@ const {
   mockAuthorizeGithubConnect,
   mockClaimPlugin,
   mockDeletePlugin,
+  mockGetGithubConnectHealth,
   mockGetGithubConnectStatus,
   mockIsTrustedClientEnabled,
   mockListOwnPlugins,
@@ -18,6 +19,7 @@ const {
   mockAuthorizeGithubConnect: vi.fn(),
   mockClaimPlugin: vi.fn(),
   mockDeletePlugin: vi.fn(),
+  mockGetGithubConnectHealth: vi.fn(),
   mockGetGithubConnectStatus: vi.fn(),
   mockIsTrustedClientEnabled: vi.fn(() => true),
   mockListOwnPlugins: vi.fn(),
@@ -64,6 +66,7 @@ vi.mock('@/server/services/market', () => ({
       authorizeGithubConnect: mockAuthorizeGithubConnect,
       claimPlugin: mockClaimPlugin,
       deletePlugin: mockDeletePlugin,
+      getGithubConnectHealth: mockGetGithubConnectHealth,
       getGithubConnectStatus: mockGetGithubConnectStatus,
       listOwnPlugins: mockListOwnPlugins,
       publishPlugin: mockPublishPlugin,
@@ -304,21 +307,162 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     });
   });
 
-  it('manages GitHub OAuth connection lifecycle (authorize, status, revoke)', async () => {
-    mockAuthorizeGithubConnect.mockResolvedValue({
-      authorize_url: 'https://market.lobehub.com/api/connect/github/start?code=123',
+  it('manages isolated GitHub publisher OAuth lifecycle with narrow default scopes', async () => {
+    const authPayload = {
+      authorization_id: 'auth-marker-1234567890',
+      authorize_url: 'https://market.lobehub.com/api/connect/github-publisher/start?code=123',
       expires_in: 300,
-    });
+      provider: 'github-publisher',
+      scopes: ['read:org', 'read:user', 'user:email'],
+    };
+    mockAuthorizeGithubConnect.mockResolvedValue(authPayload);
     mockGetGithubConnectStatus.mockResolvedValue({ connected: true, username: 'octocat' });
     mockRevokeGithubConnect.mockResolvedValue({ success: true });
     const caller = await createCaller();
 
-    expect(await caller.authorizeGithub()).toEqual({
-      authorize_url: 'https://market.lobehub.com/api/connect/github/start?code=123',
-      expires_in: 300,
+    // Legacy no-arg authorizeGithub call still requests only narrow scopes on the isolated provider
+    expect(await caller.authorizeGithub()).toEqual(authPayload);
+    expect(mockAuthorizeGithubConnect).toHaveBeenCalledWith({
+      scopes: ['read:org', 'read:user', 'user:email'],
     });
-    expect(await caller.getGithubStatus()).toEqual({ connected: true, username: 'octocat' });
+    expect(await caller.getGithubStatus()).toEqual({
+      connected: true,
+      supportsIsolatedPublisher: true,
+      supportsScopedAuth: true,
+      username: 'octocat',
+    });
+    expect(mockGetGithubConnectHealth).not.toHaveBeenCalled();
     expect(await caller.revokeGithub()).toEqual({ success: true });
+    expect(await caller.revokeGithubPublisher()).toEqual({ success: true });
+  });
+
+  it('refuses legacy no-arg authorizeGithub when existing publisher already holds repo scope', async () => {
+    const caller = await createCaller();
+    mockGetGithubConnectStatus.mockResolvedValueOnce({
+      connected: true,
+      connection: { scopes: ['read:org', 'read:user', 'user:email', 'repo'] },
+    });
+
+    await expect(caller.authorizeGithub()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(mockAuthorizeGithubConnect).not.toHaveBeenCalled();
+
+    // Explicit includePrivateRepos: false (after new CLI confirmation) is allowed
+    mockAuthorizeGithubConnect.mockResolvedValueOnce({
+      authorization_id: 'auth-pub-explicit-1234',
+      authorize_url: 'https://market.lobehub.com/api/connect/github-publisher/start?code=pub',
+      provider: 'github-publisher',
+      scopes: ['read:org', 'read:user', 'user:email'],
+    });
+    await expect(caller.authorizeGithub({ includePrivateRepos: false })).resolves.toMatchObject({
+      provider: 'github-publisher',
+    });
+  });
+
+  it('adds repo scope only when includePrivateRepos is true and ignores arbitrary scopes', async () => {
+    const caller = await createCaller();
+
+    mockAuthorizeGithubConnect.mockResolvedValueOnce({
+      authorization_id: 'auth-priv-1234567890',
+      authorize_url: 'https://market.lobehub.com/api/connect/github-publisher/start?code=456',
+      expires_in: 300,
+      provider: 'github-publisher',
+      scopes: ['read:org', 'read:user', 'user:email', 'repo'],
+    });
+    await caller.authorizeGithub({ includePrivateRepos: true });
+    expect(mockAuthorizeGithubConnect).toHaveBeenLastCalledWith({
+      scopes: ['read:org', 'read:user', 'user:email', 'repo'],
+    });
+
+    mockAuthorizeGithubConnect.mockResolvedValueOnce({
+      authorization_id: 'auth-pub-1234567890',
+      authorize_url: 'https://market.lobehub.com/api/connect/github-publisher/start?code=789',
+      expires_in: 300,
+      provider: 'github-publisher',
+      scopes: ['read:org', 'read:user', 'user:email'],
+    });
+    await caller.authorizeGithub({
+      includePrivateRepos: false,
+      scopes: ['delete_repo'],
+    } as any);
+    expect(mockAuthorizeGithubConnect).toHaveBeenLastCalledWith({
+      scopes: ['read:org', 'read:user', 'user:email'],
+    });
+  });
+
+  it('rejects with PRECONDITION_FAILED when Market lacks github-publisher or omits/mismatches authorize contract', async () => {
+    const caller = await createCaller();
+    mockGetGithubConnectStatus.mockResolvedValue({ connected: false, connection: null });
+
+    mockAuthorizeGithubConnect.mockRejectedValueOnce(
+      new MarketAPIError(404, 'Not Found', {
+        error: { code: 'PROVIDER_NOT_FOUND', message: 'Provider not found' },
+      }),
+    );
+    await expect(caller.authorizeGithub()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+    for (const badAuth of [
+      { authorize_url: 'https://market.lobehub.com/old' },
+      {
+        authorization_id: 'auth-1234567890abcdef',
+        authorize_url: 'https://market.lobehub.com/old',
+        provider: 'github',
+        scopes: ['read:org', 'read:user', 'user:email'],
+      },
+      {
+        authorization_id: 'auth-1234567890abcdef',
+        authorize_url: 'https://market.lobehub.com/old',
+        provider: 'github-publisher',
+        scopes: ['repo', 'gist', 'workflow'],
+      },
+    ]) {
+      mockAuthorizeGithubConnect.mockResolvedValueOnce(badAuth);
+      await expect(caller.authorizeGithub()).rejects.toMatchObject({
+        code: 'PRECONDITION_FAILED',
+      });
+    }
+
+    mockRevokeGithubConnect.mockRejectedValueOnce(
+      new MarketAPIError(404, 'Not Found', {
+        error: { code: 'PROVIDER_NOT_FOUND', message: 'Provider not found' },
+      }),
+    );
+    await expect(caller.revokeGithub()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+    mockRevokeGithubConnect.mockRejectedValueOnce(
+      new MarketAPIError(404, 'Not Found', {
+        error: { code: 'CONNECTION_NOT_FOUND', message: 'No connection found' },
+      }),
+    );
+    await expect(caller.revokeGithub()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('checks token health on getGithubStatus only when requested and connected', async () => {
+    const caller = await createCaller();
+
+    mockGetGithubConnectStatus.mockResolvedValueOnce({ connected: false, connection: null });
+    expect(await caller.getGithubStatus({ checkHealth: true })).toEqual({
+      connected: false,
+      connection: null,
+      supportsIsolatedPublisher: true,
+      supportsScopedAuth: true,
+    });
+    expect(mockGetGithubConnectHealth).not.toHaveBeenCalled();
+
+    mockGetGithubConnectStatus.mockResolvedValueOnce({ connected: true, username: 'octocat' });
+    mockGetGithubConnectHealth.mockResolvedValueOnce({
+      error: 'TOKEN_INVALID',
+      healthy: false,
+      provider: 'github-publisher',
+      tokenStatus: 'unknown',
+    });
+    expect(await caller.getGithubStatus({ checkHealth: true })).toEqual({
+      connected: true,
+      healthError: 'TOKEN_INVALID',
+      healthy: false,
+      supportsIsolatedPublisher: true,
+      supportsScopedAuth: true,
+      username: 'octocat',
+    });
   });
 
   it.each([
