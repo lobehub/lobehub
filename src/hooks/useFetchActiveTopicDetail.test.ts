@@ -81,6 +81,23 @@ describe('background runs in the active topic', () => {
     );
   });
 
+  it.each([false, true])(
+    'clears a stale list marker when detail was already loaded: %s',
+    async (loaded) => {
+      const state = useChatStore.getState();
+      if (loaded) await state.refreshTopicDetail(topic.id, true);
+      state.internal_updateTopics(context.agentId, {
+        items: [{ ...topic, metadata: { runningOperation } } as ChatTopic],
+        pageSize: 20,
+        total: 1,
+      });
+      const read = () =>
+        topicSelectors.getTopicById(topic.id)(useChatStore.getState())?.metadata?.runningOperation;
+      expect(read()).toEqual(runningOperation);
+      await state.refreshTopicDetail(topic.id, true);
+      expect(read()).toBeNull();
+    },
+  );
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
