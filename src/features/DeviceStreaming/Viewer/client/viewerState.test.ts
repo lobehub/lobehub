@@ -52,6 +52,7 @@ describe('toEndReason / toErrorCode', () => {
   it('keeps the codes the viewer words and folds the rest into unknown', () => {
     expect(toEndReason('busy')).toBe('busy');
     expect(toEndReason('peer_closed')).toBe('peer_closed');
+    expect(toEndReason('relay_unavailable')).toBe('relay_unavailable');
     expect(toEndReason('rejected')).toBe('unknown');
     expect(toErrorCode('consent_denied')).toBe('consent_denied');
     expect(toErrorCode('decoder')).toBe('unknown');

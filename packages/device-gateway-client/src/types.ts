@@ -711,6 +711,8 @@ export interface StreamSignalDeliveryMessage {
   iceServers?: StreamIceServer[];
   kind: StreamSignalKind | 'ice_servers';
   payload?: unknown;
+  /** On `open` and `ice_servers`: the account gets no relay, so only a direct connection can work. */
+  relayUnavailable?: boolean;
   sessionId: string;
   type: 'stream_signal';
 }

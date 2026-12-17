@@ -36,6 +36,8 @@ interface Session {
   peer: string;
   /** Signals that arrived before the host was started. */
   pending: SignalMessage[];
+  /** The gateway gave this session no relay, so a network that needs one cannot connect. */
+  relayUnavailable?: boolean;
   role: 'publisher' | 'viewer';
   /** Publisher role: what the viewer is shown. */
   source?: PublishingSource;
@@ -123,7 +125,7 @@ export class StreamingSessionManager {
     };
     session.host.onEvent((event) => this.onHostEvent(session, event));
     session.connectTimer = setTimeout(
-      () => this.end(session, 'connect_timeout', true),
+      () => this.end(session, this.failedToConnect(session, 'connect_timeout'), true),
       CONNECT_TIMEOUT_MS,
     );
     this.sessions.set(id, session);
@@ -149,10 +151,9 @@ export class StreamingSessionManager {
         if (session.role === 'publisher' && session.peer === message.fromDeviceId)
           this.end(session, 'replaced', false);
       }
-      this.start(
-        this.create(message.sessionId, 'publisher', message.fromDeviceId),
-        message.iceServers ?? [],
-      );
+      const publisher = this.create(message.sessionId, 'publisher', message.fromDeviceId);
+      publisher.relayUnavailable = message.relayUnavailable;
+      this.start(publisher, message.iceServers ?? []);
       return;
     }
 
@@ -160,8 +161,10 @@ export class StreamingSessionManager {
     if (!session || session.peer !== message.fromDeviceId) return;
     switch (message.kind) {
       case 'ice_servers': {
-        if (session.role === 'viewer' && !session.started)
+        if (session.role === 'viewer' && !session.started) {
+          session.relayUnavailable = message.relayUnavailable;
           this.start(session, message.iceServers ?? []);
+        }
         return;
       }
       case 'reject': {
@@ -232,8 +235,18 @@ export class StreamingSessionManager {
         DISCONNECT_GRACE_MS,
       );
     } else if (event.state === 'failed') {
-      this.end(session, 'connection_failed', true);
+      this.end(
+        session,
+        session.connectTimer
+          ? this.failedToConnect(session, 'connection_failed')
+          : 'connection_failed',
+        true,
+      );
     }
+  }
+
+  private failedToConnect(session: Session, reason: string) {
+    return session.relayUnavailable ? 'relay_unavailable' : reason;
   }
 
   private async answerConsent(

@@ -121,6 +121,47 @@ describe('StreamingSessionManager', () => {
       expect(hosts[0].commands.at(-1)).toEqual({ reason: 'connect_timeout', type: 'stop' });
     });
 
+    it('blames the missing relay when a session without one cannot connect', () => {
+      const failed = manager.openViewer('mac').sessionId;
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        iceServers: ICE,
+        kind: 'ice_servers',
+        relayUnavailable: true,
+        sessionId: failed,
+      });
+      hosts[0].emit({ state: 'failed', type: 'peer-state' });
+
+      const timedOut = manager.openViewer('mac').sessionId;
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        iceServers: ICE,
+        kind: 'ice_servers',
+        relayUnavailable: true,
+        sessionId: timedOut,
+      });
+      vi.advanceTimersByTime(30_000);
+
+      expect(ended).toEqual([
+        { reason: 'relay_unavailable', sessionId: failed },
+        { reason: 'relay_unavailable', sessionId: timedOut },
+      ]);
+    });
+
+    it('keeps its own reason for a session without relay that had connected', () => {
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        iceServers: ICE,
+        kind: 'ice_servers',
+        relayUnavailable: true,
+        sessionId,
+      });
+      hosts[0].emit({ state: 'connected', type: 'peer-state' });
+      hosts[0].emit({ state: 'failed', type: 'peer-state' });
+      expect(ended).toEqual([{ reason: 'connection_failed', sessionId }]);
+    });
+
     it('keeps a session that connected in time, however long it then runs', () => {
       const { sessionId } = manager.openViewer('mac');
       gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });

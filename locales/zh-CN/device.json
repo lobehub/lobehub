@@ -92,6 +92,7 @@
   "streaming.ended.host_exited": "串流意外停止",
   "streaming.ended.not_personal": "只能查看你自己的设备",
   "streaming.ended.peer_closed": "Mac 结束了这次查看",
+  "streaming.ended.relay_unavailable": "这两台 Mac 无法直接连接，而你当前的套餐不包含中继连接。请让两台 Mac 连到同一网络后再试。",
   "streaming.ended.replaced": "已被新的查看会话取代",
   "streaming.ended.self": "这就是你正在使用的 Mac",
   "streaming.ended.signed_out": "你已退出登录",

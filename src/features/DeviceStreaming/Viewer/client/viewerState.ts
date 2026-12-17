@@ -64,6 +64,7 @@ const END_REASONS = [
   'host_exited',
   'not_personal',
   'peer_closed',
+  'relay_unavailable',
   'replaced',
   'self',
   'signed_out',

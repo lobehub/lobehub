@@ -113,6 +113,8 @@ export default {
   'streaming.ended.host_exited': 'Streaming stopped unexpectedly',
   'streaming.ended.not_personal': 'Only your own devices can be viewed',
   'streaming.ended.peer_closed': 'The Mac ended the session',
+  'streaming.ended.relay_unavailable':
+    "These two Macs can't connect directly, and relayed connections aren't included in your plan. Put both on the same network and try again.",
   'streaming.ended.replaced': 'A newer session replaced this one',
   'streaming.ended.self': 'This is the Mac you are using',
   'streaming.ended.signed_out': 'You signed out',
