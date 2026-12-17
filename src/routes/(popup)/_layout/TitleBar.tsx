@@ -4,7 +4,7 @@ import { TITLE_BAR_HEIGHT } from '@lobechat/desktop-bridge';
 import { Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 
 import { useWatchThemeUpdate } from '@/features/Electron/system/useWatchThemeUpdate';
 import { WINDOWS_NATIVE_CONTROL_WIDTH } from '@/features/Electron/titlebar/layout';
@@ -38,10 +38,14 @@ const styles = stylex.create({
 });
 
 interface PopupTitleBarProps {
+  /** Controls placed before the pin button; they opt out of the drag region themselves. */
+  actions?: ReactNode;
+  /** Replaces the centred title, e.g. with a picker; opts out of the drag region itself. */
+  children?: ReactNode;
   title?: string;
 }
 
-const PopupTitleBar = memo<PopupTitleBarProps>(({ title }) => {
+const PopupTitleBar = memo<PopupTitleBarProps>(({ actions, children, title }) => {
   useWatchThemeUpdate();
 
   const platform = getPlatform();
@@ -65,8 +69,9 @@ const PopupTitleBar = memo<PopupTitleBarProps>(({ title }) => {
     >
       <div style={{ flex: `0 0 ${leftSpacer}px` }} />
       <Flexbox flex={1} style={{ minWidth: 0 }}>
-        {title && <div {...stylex.props(styles.title)}>{title}</div>}
+        {children ?? (title && <div {...stylex.props(styles.title)}>{title}</div>)}
       </Flexbox>
+      {actions}
       <PinOnTopButton />
       {showWinControl ? <WinControl /> : <div style={{ flex: `0 0 ${rightSpacer}px` }} />}
     </Flexbox>

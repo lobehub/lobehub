@@ -255,6 +255,12 @@ export interface DeviceRunningSummary {
  */
 export const DEVICE_TERMINAL_METADATA_KEY = 'terminal';
 
+/**
+ * `metadata` key a macOS desktop client reports when it can publish its main display and
+ * Simulators to another desktop of the same account (device streaming).
+ */
+export const DEVICE_STREAMING_METADATA_KEY = 'streaming';
+
 export interface DeviceListItem {
   architecture?: string | null;
   channels: DeviceChannel[];

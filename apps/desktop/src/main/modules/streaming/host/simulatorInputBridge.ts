@@ -1,6 +1,5 @@
+import type { InputMessage } from '@lobechat/electron-client-ipc/streaming';
 import type { SimulatorInput } from '@lobechat/electron-mac-stream';
-
-import type { InputMessage } from '~common/streaming/protocol';
 
 import { hidUsageForCode } from '../input/hidUsages';
 

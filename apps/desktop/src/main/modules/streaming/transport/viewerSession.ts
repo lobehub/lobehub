@@ -1,12 +1,11 @@
 import { performance } from 'node:perf_hooks';
 
-import nodeDataChannel, { type DataChannel, type Track } from 'node-datachannel';
-
 import {
   type ControlMessage,
   type InputMessage,
   parseControlMessage,
-} from '~common/streaming/protocol';
+} from '@lobechat/electron-client-ipc/streaming';
+import nodeDataChannel, { type DataChannel, type Track } from 'node-datachannel';
 
 import { ReceiveStats } from '../congestion/receiveStats';
 import { type AccessUnit, FrameAssembler, type RtpVideoCodec } from '../rtp/frameAssembler';

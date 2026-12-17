@@ -1,14 +1,20 @@
 // Plays the stream's sound: Opus packets decoded with WebCodecs, scheduled back to back about 40 ms
 // ahead on a Web Audio clock. Video is never delayed to match; the two may drift tens of ms apart.
-import { AudioPlayout } from '../common/streaming/audioPlayout';
+import { AudioPlayout } from '@lobechat/electron-client-ipc/streaming';
 
 const SAMPLE_RATE = 48_000;
 const CHANNELS = 2;
 const PACKET_US = 20_000;
 
+export interface AudioSummary {
+  dropped: number;
+  levelDb: number;
+  played: number;
+}
+
 export class AudioPlayer {
   /** Chunks played and dropped (late or over the playout bound) in the current second. */
-  readonly metrics = { dropped: 0, levelDb: -Infinity, played: 0 };
+  private readonly metrics: AudioSummary = { dropped: 0, levelDb: -Infinity, played: 0 };
 
   private context?: AudioContext;
   private decoder?: AudioDecoder;
@@ -42,8 +48,15 @@ export class AudioPlayer {
     this.playout.reset();
   }
 
+  close() {
+    if (this.decoder?.state !== 'closed') this.decoder?.close();
+    void this.context?.close();
+    this.decoder = undefined;
+    this.context = undefined;
+  }
+
   /** Rolls the per-second numbers over; call once a second. */
-  tick() {
+  tick(): AudioSummary {
     this.metrics.levelDb =
       this.samples > 0 ? 10 * Math.log10(this.sumSquares / this.samples) : -Infinity;
     this.sumSquares = 0;
@@ -55,7 +68,11 @@ export class AudioPlayer {
   }
 
   private play(audio: AudioData) {
-    const context = this.context!;
+    const context = this.context;
+    if (!context) {
+      audio.close();
+      return;
+    }
     const buffer = context.createBuffer(
       audio.numberOfChannels,
       audio.numberOfFrames,

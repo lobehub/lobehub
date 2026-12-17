@@ -1,5 +1,10 @@
 import { performance } from 'node:perf_hooks';
 
+import type {
+  ControlMessage,
+  InputMessage,
+  StreamSource,
+} from '@lobechat/electron-client-ipc/streaming';
 import {
   displayPermissions,
   type EncodedAudioPacket,
@@ -14,8 +19,6 @@ import {
   type VideoStream,
   type VideoStreamEvent,
 } from '@lobechat/electron-mac-stream';
-
-import type { ControlMessage, InputMessage, StreamSource } from '~common/streaming/protocol';
 
 import { macClipboard, simulatorClipboard } from '../clipboard/backends';
 import { ClipboardServer } from '../clipboard/endpoints';

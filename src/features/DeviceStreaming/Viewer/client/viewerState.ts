@@ -1,0 +1,92 @@
+import type { ControlMessage, StreamSource } from '@lobechat/electron-client-ipc/streaming';
+
+export type SourcesMessage = Extract<ControlMessage, { type: 'sources' }>;
+export type SimulatorEntry = SourcesMessage['simulators'][number];
+
+/** The picker value of the main display; every other value is a Simulator's udid. */
+export const DISPLAY_SOURCE = 'display';
+
+export const toSourceValue = (source: StreamSource) =>
+  source.kind === 'display' ? DISPLAY_SOURCE : source.udid;
+
+export const fromSourceValue = (value: string): StreamSource =>
+  value === DISPLAY_SOURCE ? { kind: 'display' } : { kind: 'simulator', udid: value };
+
+/**
+ * What the viewer streams when the publisher first lists its sources: the Simulator the window was
+ * opened for, else the first booted one. The desktop is never picked on the viewer's behalf: showing
+ * it asks the person at the Mac, so it is the user's choice.
+ */
+export const pickInitialSource = (
+  sources: Pick<SourcesMessage, 'simulators'>,
+  preferredUdid?: string,
+): string | undefined =>
+  (
+    sources.simulators.find((simulator) => simulator.udid === preferredUdid) ??
+    sources.simulators.find((simulator) => simulator.state === 'booted')
+  )?.udid;
+
+export type ViewerConnection = 'connected' | 'connecting' | 'ended' | 'reconnecting';
+
+/**
+ * The title bar's connection state from the PeerConnection's. `disconnected` is ICE trying again
+ * (the session manager ends the session if it stays down), so it reads as reconnecting; `failed` and
+ * `closed` are followed by the host's `ended`.
+ */
+export const connectionFromPeerState = (
+  state: string,
+  previous: ViewerConnection,
+): ViewerConnection => {
+  if (previous === 'ended') return 'ended';
+  switch (state) {
+    case 'connected': {
+      return 'connected';
+    }
+    case 'disconnected': {
+      return 'reconnecting';
+    }
+    case 'new':
+    case 'connecting': {
+      return previous === 'connected' ? 'reconnecting' : 'connecting';
+    }
+    default: {
+      return previous;
+    }
+  }
+};
+
+const END_REASONS = [
+  'busy',
+  'connection_failed',
+  'connection_lost',
+  'disconnected_on_host',
+  'host_exited',
+  'not_personal',
+  'peer_closed',
+  'replaced',
+  'self',
+  'signed_out',
+  'target_cannot_stream',
+  'target_offline',
+  'viewer_closed',
+] as const;
+export type StreamEndReason = (typeof END_REASONS)[number] | 'unknown';
+
+/** Sorts the session's end reason into the ones the viewer words; anything else is `unknown`. */
+export const toEndReason = (reason: string): StreamEndReason =>
+  (END_REASONS as readonly string[]).includes(reason) ? (reason as StreamEndReason) : 'unknown';
+
+const ERROR_CODES = [
+  'audio_unavailable',
+  'boot_failed',
+  'consent_denied',
+  'input_unavailable',
+  'screen_recording_denied',
+  'source_stopped',
+  'source_unavailable',
+] as const;
+export type StreamErrorCode = (typeof ERROR_CODES)[number] | 'unknown';
+
+/** Sorts a publisher error code into the ones the viewer words; anything else is `unknown`. */
+export const toErrorCode = (code: string): StreamErrorCode =>
+  (ERROR_CODES as readonly string[]).includes(code) ? (code as StreamErrorCode) : 'unknown';

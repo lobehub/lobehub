@@ -1,6 +1,5 @@
+import type { ControlMessage, StreamSource } from '@lobechat/electron-client-ipc/streaming';
 import { describe, expect, it, vi } from 'vitest';
-
-import type { ControlMessage, StreamSource } from '~common/streaming/protocol';
 
 import type { SimulatorEntry } from '../simulators';
 import { SourceError, SourceManager } from '../sourceManager';

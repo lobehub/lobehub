@@ -1,11 +1,3 @@
-import nodeDataChannel, {
-  type DataChannel,
-  type H264RtpPacketizer,
-  type H265RtpPacketizer,
-  type RtpPacketizationConfig,
-  type Track,
-} from 'node-datachannel';
-
 import {
   type ControlMessage,
   type InputMessage,
@@ -13,7 +5,14 @@ import {
   parseInputMessage,
   parseStatsReport,
   type StatsReport,
-} from '~common/streaming/protocol';
+} from '@lobechat/electron-client-ipc/streaming';
+import nodeDataChannel, {
+  type DataChannel,
+  type H264RtpPacketizer,
+  type H265RtpPacketizer,
+  type RtpPacketizationConfig,
+  type Track,
+} from 'node-datachannel';
 
 import { PointerOrder } from '../input/pointerOrder';
 import { parseFeedback } from '../rtp/rtcp';

@@ -59,8 +59,8 @@ export default class StreamingCtr extends ControllerModule {
   /** M0 harness: stream a local Simulator to a viewer window over localhost. */
   @IpcMethod()
   async openLoopbackViewer(params: { probe?: boolean; udid: string }): Promise<void> {
-    await openLoopbackViewer({
-      buildRendererUrl: (path) => this.app.buildRendererUrl(path),
+    openLoopbackViewer({
+      browsers: this.app.browserManager,
       probe: params.probe,
       udid: params.udid,
     });

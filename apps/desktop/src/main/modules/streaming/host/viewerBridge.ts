@@ -1,7 +1,9 @@
+import type {
+  HostToViewerMessage,
+  ViewerToHostMessage,
+} from '@lobechat/electron-client-ipc/streaming';
+import { STREAM_PROTOCOL_VERSION } from '@lobechat/electron-client-ipc/streaming';
 import type { MessagePortMain } from 'electron';
-
-import { STREAM_PROTOCOL_VERSION } from '~common/streaming/protocol';
-import type { HostToViewerMessage, ViewerToHostMessage } from '~common/streaming/viewerPort';
 
 import { ClipboardClient } from '../clipboard/endpoints';
 import type { IceServerInput } from '../transport/iceServers';

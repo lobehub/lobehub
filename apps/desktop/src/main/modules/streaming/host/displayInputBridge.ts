@@ -1,6 +1,5 @@
+import type { InputMessage } from '@lobechat/electron-client-ipc/streaming';
 import type { DisplayInput } from '@lobechat/electron-mac-stream';
-
-import type { InputMessage } from '~common/streaming/protocol';
 
 import { macKeyCodeForCode } from '../input/keycodes';
 

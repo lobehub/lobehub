@@ -1,4 +1,4 @@
-import type { StatsReport } from '~common/streaming/protocol';
+import type { StatsReport } from '@lobechat/electron-client-ipc/streaming';
 
 import { Unwrapper } from '../rtp/sequence';
 

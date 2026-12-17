@@ -4,9 +4,11 @@
 // MessagePort it is handed.
 import { execFileSync } from 'node:child_process';
 
+import type {
+  HostToViewerMessage,
+  ViewerToHostMessage,
+} from '@lobechat/electron-client-ipc/streaming';
 import type { MessagePortMain } from 'electron';
-
-import type { HostToViewerMessage, ViewerToHostMessage } from '~common/streaming/viewerPort';
 
 import type { IceServerInput } from '../transport/iceServers';
 import {
@@ -89,9 +91,13 @@ const startViewer = (
   unattendedCredential?: string,
 ) => {
   if (!viewerPort) throw new Error('viewer role needs the viewer window port first');
-  const bridge = new ViewerBridge(viewerPort, {
+  const port = viewerPort;
+  const bridge = new ViewerBridge(port, {
     iceServers,
-    onPeerState: (state) => emit({ state, type: 'peer-state' }),
+    onPeerState: (state) => {
+      emit({ state, type: 'peer-state' });
+      port.postMessage({ state, type: 'connection' } satisfies HostToViewerMessage);
+    },
     onUnattendedCredential: (credential) => emit({ credential, type: 'unattended-credential' }),
     signaling,
     unattendedCredential,
@@ -175,8 +181,8 @@ process.parentPort.on('message', (event) => {
         stop();
         if (command.reason) {
           viewerPort?.postMessage({
-            message: `Session ended: ${command.reason}`,
-            type: 'error',
+            reason: command.reason,
+            type: 'ended',
           } satisfies HostToViewerMessage);
         }
         viewerPort?.close();

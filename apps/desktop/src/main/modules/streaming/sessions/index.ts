@@ -194,8 +194,8 @@ export class StreamingRuntime {
   async openViewer(options: { deviceId: string; deviceName?: string; udid?: string }) {
     // The host is started once the gateway returns ICE servers, after it holds the window's port.
     const { host, sessionId } = this.sessions.openViewer(options.deviceId);
-    await openViewerWindow({
-      buildRendererUrl: (path) => this.app.buildRendererUrl(path),
+    openViewerWindow({
+      browsers: this.app.browserManager,
       host,
       onClosed: () => this.sessions.close(sessionId, 'viewer_closed'),
       title: options.deviceName ?? options.deviceId,

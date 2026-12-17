@@ -4,6 +4,11 @@ import type { ControlMessage, InputMessage, StreamSource } from './protocol';
 export type ClipboardMime = 'image/png' | 'text/plain';
 
 export const STREAM_VIEWER_PORT_CHANNEL = 'streamViewerPort';
+/**
+ * The viewer page posts this to its own window once it listens for the port; the preload hands the
+ * port over then, whichever of the two arrives first. A port can be handed over once.
+ */
+export const STREAM_VIEWER_PORT_REQUEST = 'streamViewerPortRequest';
 
 /** Viewer-side input, before the transport stamps a sequence number on it. */
 export type ViewerInput = InputMessage extends infer T
@@ -55,6 +60,13 @@ export type HostToViewerMessage =
     }
   /** A control message from the publisher: sources, selected, error, boot progress, consent. */
   | { message: ControlMessage; type: 'control' }
+  /** The PeerConnection state (`connecting`, `connected`, `disconnected`, `failed`, `closed`). */
+  | { state: string; type: 'connection' }
+  /**
+   * The session is over and the host is exiting. `reason` is the session manager's or the
+   * gateway's code: `peer_closed`, `connection_lost`, `connection_failed`, `busy`, `target_offline`…
+   */
+  | { reason: string; type: 'ended' }
   | { message: string; type: 'error' };
 
 export type ViewerToHostMessage =

@@ -1,4 +1,4 @@
-import type { ControlMessage, StreamSource } from '~common/streaming/protocol';
+import type { ControlMessage, StreamSource } from '@lobechat/electron-client-ipc/streaming';
 
 import type { SimulatorEntry } from './simulators';
 

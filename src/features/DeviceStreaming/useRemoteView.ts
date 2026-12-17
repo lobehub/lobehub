@@ -1,0 +1,37 @@
+import { isDesktop } from '@lobechat/const';
+import type { DeviceListItem } from '@lobechat/types';
+import { toast } from '@lobehub/ui';
+import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { electronStreamingService } from '@/services/electron/streaming';
+import { canHostStream } from '@/store/device';
+import { useElectronStore } from '@/store/electron';
+
+/**
+ * The "Remote view" entry for a device: shown in the desktop app for another Mac of this account
+ * that can be streamed now. `open` starts a session in its own viewer window.
+ */
+export const useRemoteView = (device: DeviceListItem | undefined) => {
+  const { t } = useTranslation('device');
+  const useFetchDeviceInfo = useElectronStore((s) => s.useFetchGatewayDeviceInfo);
+  const currentDeviceId = useElectronStore((s) => s.gatewayDeviceInfo?.deviceId);
+  useFetchDeviceInfo();
+
+  const visible =
+    isDesktop && !!device && device.deviceId !== currentDeviceId && canHostStream(device);
+
+  const open = useCallback(async () => {
+    if (!device) return;
+    try {
+      await electronStreamingService.openStreamViewer({
+        deviceId: device.deviceId,
+        deviceName: device.friendlyName || device.hostname || undefined,
+      });
+    } catch (error) {
+      toast.error(t('streaming.openFailed', { message: (error as Error).message }));
+    }
+  }, [device, t]);
+
+  return { open, visible };
+};
