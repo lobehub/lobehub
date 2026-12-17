@@ -156,6 +156,11 @@ export const FeatureFlagsSchema = z.object({
    * an array lists workspace ids (never user ids, no `rollout:<n>` token). Unset or false: off.
    */
   workspace_unified_plans: FeatureFlagValue.optional(),
+  /**
+   * The same rollout named by user: array values are user ids (or `rollout:<n>`), matched against
+   * the user creating a workspace and the primary owner of an existing one. Unset or false: off.
+   */
+  workspace_unified_plans_users: FeatureFlagValue.optional(),
 
   topic_preview: FeatureFlagValue.optional(),
 
