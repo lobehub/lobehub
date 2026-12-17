@@ -104,10 +104,16 @@ afterEach(() => {
 });
 
 describe('recents replica', () => {
+  it('uses the same sidebar feed for the overflow probe and the drawer', async () => {
+    await load([], []);
+    expect(recentService.getAll).toHaveBeenCalledWith(11, 'sidebar', false, undefined, undefined);
+    expect(recentService.getAll).toHaveBeenCalledWith(50, 'sidebar', false, undefined, undefined);
+  });
+
   it('paints the persisted rows before the network answers', async () => {
     await recentListResource.storage!.set(
       { queryKey: recentListResource.storageKey({ limit: 11 }), scope },
-      { data: [item('a', 'Cached')], updatedAt: 1 },
+      { data: [item('a', 'Cached', 'topic')], updatedAt: 1 },
     );
     vi.spyOn(recentService, 'getAll').mockImplementation(() => new Promise(() => {}));
 
@@ -115,7 +121,7 @@ describe('recents replica', () => {
       wrapper,
     });
 
-    await waitFor(() => expect(titleOf(SIDEBAR, 'task:a')).toBe('Cached'));
+    await waitFor(() => expect(titleOf(SIDEBAR, 'topic:a')).toBe('Cached'));
     expect(result.current.isValidating).toBe(true);
   });
 
@@ -243,8 +249,9 @@ const seed = (
 describe('Home topic and tray recents on the recentList replica', () => {
   it('keeps each query in its own entry, apart from the sidebar', () => {
     expect(new Set([SIDEBAR, DRAWER, HOME_TOPICS, TRAY]).size).toBe(4);
-    // Sidebar entries keep their original key, so persisted rows still hydrate.
-    expect(SIDEBAR).toBe('limit:11');
+    // Do not hydrate old task-and-document snapshots.
+    expect(SIDEBAR).not.toBe('limit:11');
+    expect(DRAWER).not.toBe('limit:50');
   });
 
   it('asks the server for the same rows as before', async () => {
