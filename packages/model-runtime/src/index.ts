@@ -59,6 +59,7 @@ export { LobeCometAPIAI } from './providers/cometapi';
 export { LobeComfyUI } from './providers/comfyui';
 export { LobeDeepSeekAI } from './providers/deepseek';
 export { LobeDoubaoSpeechAI } from './providers/doubaospeech';
+export { LobeEdenAIAI } from './providers/edenai';
 export { LobeElevenLabsAI } from './providers/elevenlabs';
 export { LobeFishAudioAI } from './providers/fishaudio';
 export { LobeGLMCodingPlanAI } from './providers/glmCodingPlan';
