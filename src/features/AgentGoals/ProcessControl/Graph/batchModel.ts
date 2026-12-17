@@ -123,6 +123,8 @@ export interface BatchModel {
   phase?: GoalRolloutPhase;
   /** The execution plan as a skill in the user's library; round N is its version N. */
   planSkill?: GoalRolloutPlanSkill;
+  /** How the plan skill reads on the graph (see `planSkillLabel`). */
+  planSkillLabel?: string;
   /** The retro after each execution: index 0 reads the probes, N reads roster wave N. */
   retros: GoalRolloutRetro[];
   rounds: BatchRound[];
@@ -446,6 +448,7 @@ export const buildBatchModel = (graph: GoalGraphView, batchId: string): BatchMod
     learnings: state?.learnings ?? [],
     phase: state?.phase,
     planSkill: state?.planSkill,
+    planSkillLabel: state?.planSkill && planSkillLabel(state.planSkill),
     retros: state?.retros ?? [],
     rounds,
     verifier: state?.verifier,
