@@ -173,9 +173,9 @@ export const oidcSessions = pgTable(
     id: varchar('id', { length: 255 }).primaryKey(),
     data: jsonb('data').notNull(),
     expiresAt: timestamptz('expires_at').notNull(),
-    userId: text('user_id')
-      .references(() => users.id, { onDelete: 'cascade' })
-      .notNull(),
+    // Null until someone signs in: the device-code page stores its xsrf secret in a session
+    // before the browser has logged in, so an anonymous session must be storable.
+    userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
     ...timestamps,
   },
   (t) => ({
