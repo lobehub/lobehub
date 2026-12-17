@@ -220,6 +220,22 @@ export const imageRouter = router({
       if (parametersSchema) {
         if (isDynamicallyRouted) {
           params = normalizeDynamicImageReferenceParams(params, parametersSchema);
+
+          const imageUrlsSchema =
+            'imageUrls' in parametersSchema
+              ? (parametersSchema.imageUrls as { maxCount?: number } | undefined)
+              : undefined;
+          const maxReferenceImages = imageUrlsSchema?.maxCount;
+          if (
+            typeof maxReferenceImages === 'number' &&
+            Array.isArray(params.imageUrls) &&
+            params.imageUrls.length > maxReferenceImages
+          ) {
+            throw new TRPCError({
+              code: 'BAD_REQUEST',
+              message: `Too many reference images for ${model}: received ${params.imageUrls.length}, maximum supported is ${maxReferenceImages}.`,
+            });
+          }
         }
 
         const unsupportedParams = findUnsupportedImageParams(params, parametersSchema);

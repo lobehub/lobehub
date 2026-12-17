@@ -294,6 +294,37 @@ describe('imageRouter.createImage business image model resolution', () => {
     ).rejects.toThrow(/Unsupported parameters for single-image-model:.*imageUrls/);
   });
 
+  it('rejects merged reference images that exceed the routed model imageUrls maxCount', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue({
+      model: 'gpt-image-2',
+      provider: 'lobehub',
+      requestedModelId: 'virtual-model',
+    });
+    mocks.getAiProviderModelList.mockResolvedValue([
+      {
+        id: 'gpt-image-2',
+        parameters: {
+          imageUrls: { default: [], maxCount: 1 },
+          prompt: { default: '' },
+        },
+      },
+    ]);
+
+    await expect(
+      createCaller().createImage({
+        generationTopicId: 'topic-1',
+        imageNum: 1,
+        params: {
+          imageUrl: 'files/a.png',
+          imageUrls: ['files/b.png'],
+          prompt: 'merge both images',
+        },
+      }),
+    ).rejects.toThrow(
+      /Too many reference images for gpt-image-2: received 2, maximum supported is 1/,
+    );
+  });
+
   it('falls back to default model selection when model is omitted and business slot returns undefined', async () => {
     mocks.resolveBusinessImageModel.mockResolvedValue(undefined);
 

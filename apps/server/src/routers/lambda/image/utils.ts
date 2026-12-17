@@ -116,7 +116,7 @@ export const normalizeDynamicImageReferenceParams = <T extends Record<string, un
   if (supportsImageUrls && !supportsImageUrl && 'imageUrl' in params) {
     const { imageUrl, ...rest } = params;
     const trimmed = typeof imageUrl === 'string' ? imageUrl.trim() : '';
-    if (!trimmed) return rest as T;
+    if (!trimmed) return rest as unknown as T;
 
     const existing = Array.isArray(rest.imageUrls)
       ? rest.imageUrls
@@ -124,7 +124,7 @@ export const normalizeDynamicImageReferenceParams = <T extends Record<string, un
           .map((url) => url.trim())
       : [];
     const merged = existing.includes(trimmed) ? existing : [trimmed, ...existing];
-    return { ...rest, imageUrls: merged } as T;
+    return { ...rest, imageUrls: merged } as unknown as T;
   }
 
   if (supportsImageUrl && !supportsImageUrls && 'imageUrls' in params) {
@@ -134,11 +134,11 @@ export const normalizeDynamicImageReferenceParams = <T extends Record<string, un
     const normalized = imageUrls
       .filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
       .map((url) => url.trim());
-    if (normalized.length === 0) return rest as T;
+    if (normalized.length === 0) return rest as unknown as T;
 
     const existingUrl = typeof rest.imageUrl === 'string' ? rest.imageUrl.trim() : '';
     if (normalized.length === 1 && (!existingUrl || existingUrl === normalized[0])) {
-      return { ...rest, imageUrl: normalized[0] } as T;
+      return { ...rest, imageUrl: normalized[0] } as unknown as T;
     }
   }
 
