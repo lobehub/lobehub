@@ -8,11 +8,13 @@ import { ExpertiseModel } from '@/database/models/expertise';
 import { GoalModel } from '@/database/models/goal';
 import { GoalGraphModel } from '@/database/models/goalGraph';
 import { TaskModel } from '@/database/models/task';
-import { agents, documents, goals, projects } from '@/database/schemas';
+import { agents, agentSkills, goals, projects } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
+import { SkillRegistryService } from '../../../skillRegistry';
 import { TaskRunnerService } from '../../../taskRunner';
 import { UserSkillService } from '../../../userSkill';
+import { BatchPlanSkillService } from '../../batchPlanSkill';
 import { GoalCriteriaGeneratorService } from '../../criteriaGenerator';
 import { createBatchDecomposition, registerGoalServiceTestCleanup } from '../../testUtils';
 import { GoalService } from '../index';
@@ -93,18 +95,24 @@ describe('GoalService', () => {
     // counts against its gate (it would re-open the same break at once).
     expect(next.massNodeIds).toBeUndefined();
 
-    // The plan lives as a skill in the user's library: v1 at decomposition,
+    // The plan lives as a skill in the skill library: v1 at decomposition,
     // v2 when the break revised it — each version kept whole.
     // Named after the goal ("Migrate stores"), not the batch id.
     const planSkill = next.planSkill!;
     expect(planSkill.name).toBe('migrate-stores-plan');
-    const skills = new UserSkillService(serverDB, userId);
-    const skill = await skills.getSkill(planSkill.id);
-    expect(skill?.versions.map((version) => version.version)).toEqual([1, 2]);
-    expect(skill?.content).toContain('### v2\n补上冷启动这一步');
-    expect((await skills.getVersion(planSkill.id, 1))?.content).not.toContain('### v2');
+    expect(planSkill.identifier).toMatch(/^user\./);
+    const registry = new SkillRegistryService(serverDB, userId);
+    const skill = await registry.getLibrarySkillHistory(planSkill.id);
+    expect(skill?.versions.map((version) => version.version)).toEqual([2, 1]);
+    expect(skill?.versions[0].note).toBe('补上冷启动这一步');
+    const [row] = await serverDB.select().from(agentSkills).where(eq(agentSkills.id, planSkill.id));
+    expect(row).toMatchObject({ latestVersion: 2, ownerAgentId: null, visibility: 'private' });
+    expect(row.content).toContain('### v2\n补上冷启动这一步');
+    expect((await registry.getLibrarySkillVersion(planSkill.id, 1))?.content).not.toContain(
+      '### v2',
+    );
     // A re-opened unit names the skill, which carries every later revision…
-    expect(reopened.description).toContain(`user-skills:${planSkill.name}`);
+    expect(reopened.description).toContain(planSkill.identifier);
     // …and still carries the revised plan, in case the skill does not load.
     expect(reopened.description).toContain('### v2\n补上冷启动这一步');
 
@@ -128,7 +136,7 @@ describe('GoalService', () => {
       (node) => next.probeNodeIds.includes(node.id) && node.taskId,
     )!;
     const task = await new TaskModel(serverDB, userId).findById(dispatched.taskId!);
-    expect(task?.config).toMatchObject({ skills: [`user-skills:${planSkill.name}`] });
+    expect(task?.config).toMatchObject({ skills: [planSkill.identifier] });
     const acceptance = await new AcceptanceModel(serverDB, userId).findBySubject(
       'task',
       dispatched.taskId!,
@@ -152,7 +160,7 @@ describe('GoalService', () => {
     const goalModel = new GoalModel(serverDB, userId);
     const state = (await service.graph(graph.goal.id)).goal.config!.rolloutState!;
     // The plan skill was deleted from the library in the meantime.
-    await serverDB.delete(documents).where(eq(documents.id, state.planSkill!.id));
+    await serverDB.delete(agentSkills).where(eq(agentSkills.id, state.planSkill!.id));
 
     const decision = await graphModel.createDecision(graph.goal.id, state.assayNodeId!, {
       authority: 'user',
@@ -173,7 +181,7 @@ describe('GoalService', () => {
     expect(next.planSkill).toBeUndefined();
     const probe = after.nodes.find((node) => node.id === next.probeNodeIds[0])!;
     expect(probe.description).toContain('### v2\n补上冷启动这一步');
-    expect(probe.description).not.toContain('user-skills:');
+    expect(probe.description).not.toContain(state.planSkill!.identifier);
   });
 
   it('mounts what a break taught on the agent that runs the units, even in a project', async () => {
@@ -342,13 +350,60 @@ describe('GoalService', () => {
     await service.decide(graph.goal.id, decision!.id, 'revise', '补上 SSR 播种这一步');
 
     const next = (await service.graph(graph.goal.id)).goal.config!.rolloutState!;
-    const skills = new UserSkillService(serverDB, userId);
-    const skill = await skills.getSkill(next.planSkill!.id);
+    const registry = new SkillRegistryService(serverDB, userId);
+    const skill = await registry.getLibrarySkillHistory(next.planSkill!.id);
     // The plan's earlier version becomes v1 and the revision v2, so version N
     // still reads as round N.
-    expect(skill?.versions.map((version) => version.version)).toEqual([1, 2]);
-    const [v1, v2] = await Promise.all([1, 2].map((n) => skills.getVersion(skill!.id, n)));
+    expect(skill?.versions.map((version) => version.version)).toEqual([2, 1]);
+    const [v1, v2] = await Promise.all(
+      [1, 2].map((n) => registry.getLibrarySkillVersion(skill!.id, n)),
+    );
     expect(v1?.content).toContain('把 store 换成 replica 支撑的实现');
     expect(v2?.content).toContain('### v2\n补上 SSR 播种这一步');
+  });
+
+  it('keeps revising a plan planned into the user skill library before the move', async () => {
+    const legacy = await new UserSkillService(serverDB, userId).createSkill({
+      body: 'v1 plan',
+      description: 'A plan from before the move',
+      name: 'legacy-plan',
+      title: 'Legacy plan',
+    });
+    const plans = new BatchPlanSkillService(serverDB, userId);
+
+    const version = await plans.revise(
+      { id: legacy.id, name: legacy.name },
+      { goalId: 'goal', plan: 'v2 plan', revision: 2 },
+    );
+
+    expect(version).toBe(2);
+    const skill = await new UserSkillService(serverDB, userId).getSkill(legacy.id);
+    expect(skill?.versions.map((item) => item.version)).toEqual([1, 2]);
+  });
+
+  it('takes the next free name when the library already has the plan name', async () => {
+    const plans = new BatchPlanSkillService(serverDB, userId);
+    const params = { batchNodeId: 'batch', goalId: 'goal', goalTitle: 'Migrate stores' };
+
+    const first = await plans.create({ ...params, plan: 'one' });
+    const second = await plans.create({ ...params, plan: 'two' });
+
+    expect(first.name).toBe('migrate-stores-plan');
+    expect(second.name).toBe('migrate-stores-plan-2');
+    expect(second.identifier).not.toBe(first.identifier);
+  });
+
+  it('publishes no version when a revision leaves the plan as it was', async () => {
+    const plans = new BatchPlanSkillService(serverDB, userId);
+    const skill = await plans.create({
+      batchNodeId: 'batch',
+      goalId: 'goal',
+      goalTitle: 'Same plan',
+      plan: 'unchanged',
+    });
+
+    const version = await plans.revise(skill, { goalId: 'goal', plan: 'unchanged', revision: 2 });
+
+    expect(version).toBe(1);
   });
 });

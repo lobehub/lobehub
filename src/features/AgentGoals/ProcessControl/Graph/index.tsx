@@ -69,6 +69,7 @@ import {
   batchPlanTitleKey,
   type BatchRound,
   buildBatchModel,
+  planSkillLabel,
   verdictChecks,
 } from './batchModel';
 import { batchStageId, batchStages, layoutBatchScope } from './batchScopeLayout';
@@ -436,7 +437,7 @@ const useBatchCopy = () => {
           ? {
               icon: SKILL_ICON,
               palette: SKILL_COLOR,
-              subtitle: `user-skills:${model.planSkill.name}`,
+              subtitle: planSkillLabel(model.planSkill),
             }
           : { subtitle: view.node.description?.split('\n')[0] ?? '' }),
         title: t(batchPlanTitleKey(model, round), { revision: round.planVersion }),

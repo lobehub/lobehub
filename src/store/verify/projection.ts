@@ -17,7 +17,7 @@ import {
   type ReplicaEntityAdapter,
   type ReplicaPagedData,
 } from '@/libs/replica';
-import type { UserSkillDetail } from '@/services/userSkill';
+import type { PlanSkillDetail } from '@/services/userSkill';
 import type {
   AcceptanceBundle,
   AcceptanceBySubject,
@@ -364,7 +364,7 @@ export const goalCriteriaResource = defineReplica<string[], GoalCriterionWithIns
  * skill id (`planSkillMap`): the gate's skill directory and the batch plan's
  * version list. Ships the skill's files, so the persisted set is capped.
  */
-export const planSkillResource = defineReplica<string, VerifyLookup<UserSkillDetail>>({
+export const planSkillResource = defineReplica<string, VerifyLookup<PlanSkillDetail>>({
   key: (skillId) => skillId,
   name: 'planSkill',
   persist: { maxEntries: 20 },

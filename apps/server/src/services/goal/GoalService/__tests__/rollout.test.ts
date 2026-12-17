@@ -9,7 +9,7 @@ import { GoalGraphModel } from '@/database/models/goalGraph';
 import { goals } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
-import { UserSkillService } from '../../../userSkill';
+import { SkillRegistryService } from '../../../skillRegistry';
 import { GoalCriteriaGeneratorService } from '../../criteriaGenerator';
 import {
   approveRelease,
@@ -268,9 +268,11 @@ describe('GoalService', () => {
     expect(after.goal.config!.rollout!.spec?.recipeOutline).toContain('补上 SSR 播种这一步');
     // The re-opened probes load the plan skill, whose latest version carries it.
     const openedProbe = after.nodes.find((n) => next.probeNodeIds.includes(n.id))!;
-    expect(openedProbe.description).toContain(`user-skills:${next.planSkill!.name}`);
-    const skill = await new UserSkillService(serverDB, userId).getSkill(next.planSkill!.id);
-    expect(skill?.content).toContain('补上 SSR 播种这一步');
+    expect(openedProbe.description).toContain(next.planSkill!.identifier);
+    const registry = new SkillRegistryService(serverDB, userId);
+    const skill = await registry.getLibrarySkillHistory(next.planSkill!.id);
+    const latest = await registry.getLibrarySkillVersion(skill!.id, skill!.latestVersion!);
+    expect(latest?.content).toContain('补上 SSR 播种这一步');
   });
 
   it('materializes and answers a pattern-break gate on a full rollout', async () => {
