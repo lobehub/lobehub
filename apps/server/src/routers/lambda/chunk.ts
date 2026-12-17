@@ -94,7 +94,12 @@ export const chunkRouter = router({
         await service.getFileMetadata(key);
       } catch (error) {
         if (error instanceof Error && ['NotFound', 'NoSuchKey'].includes(error.name)) {
-          if (!input.includeStatus) return null;
+          // Browsers also label TypeScript as video/mp2t. A queued parse task
+          // alone cannot tell us whether a video preview is expected.
+          if (!input.includeStatus || file.size < 377) return null;
+          const header = await service.getFileByteArray(file.url, 377);
+          if (!isTransportStreamHeader(header)) return null;
+
           if (file.chunkTaskId) {
             const task = await ctx.asyncTaskModel.findById(file.chunkTaskId);
             if (
@@ -103,14 +108,9 @@ export const chunkRouter = router({
               Date.now() - task.createdAt.getTime() <= ASYNC_TASK_TIMEOUT
             )
               return { status: 'pending' as const };
-          }
-          // A file may be opened before its parse task has been assigned. Check only
-          // the sync bytes so the code viewer never loads the entire binary.
-          if (file.size < 377) return null;
-          const header = await service.getFileByteArray(file.url, 377);
-          if (!isTransportStreamHeader(header)) return null;
-          if (!file.chunkTaskId && Date.now() - file.createdAt.getTime() < 60_000)
+          } else if (Date.now() - file.createdAt.getTime() < 60_000) {
             return { status: 'pending' as const };
+          }
           return { status: 'failed' as const };
         }
         throw error;
