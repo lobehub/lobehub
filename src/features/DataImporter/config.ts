@@ -1,7 +1,8 @@
 import { type ImportPgDataStructure } from '@/types/export';
 
 export type ConfigFileParseResult =
-  { data: ImportPgDataStructure; success: true } | { error: string; success: false };
+  | { data: ImportPgDataStructure; success: true }
+  | { error: string; reason?: 'unsupportedFormat'; success: false };
 
 export const parseConfigFile = async (file: File): Promise<ConfigFileParseResult> => {
   const text = await file.text();
@@ -21,7 +22,11 @@ export const parseConfigFile = async (file: File): Promise<ConfigFileParseResult
   // `LobeChat-config` export) must be rejected here instead of crashing the page.
   const tables = (parsed as Partial<ImportPgDataStructure> | null)?.data;
   if (typeof tables !== 'object' || tables === null || Array.isArray(tables)) {
-    return { error: 'Unsupported export format: missing "data" object', success: false };
+    return {
+      error: 'Unsupported export format: missing "data" object',
+      reason: 'unsupportedFormat',
+      success: false,
+    };
   }
 
   return { data: parsed as ImportPgDataStructure, success: true };

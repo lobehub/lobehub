@@ -40,6 +40,9 @@ describe('parseConfigFile', () => {
     const result = await parseConfigFile(file);
 
     expect(result.success).toBe(false);
-    if (!result.success) expect(result.error).toContain('"data"');
+    if (!result.success) {
+      expect(result.error).toContain('"data"');
+      expect(result.reason).toBe('unsupportedFormat');
+    }
   });
 });
