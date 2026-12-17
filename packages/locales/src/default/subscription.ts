@@ -722,6 +722,8 @@ export default {
   'plans.legacy.banner.downgrade': 'Switches to {{plan}} when this billing period ends',
   'plans.legacy.banner.title': 'You are on {{plan}}, a legacy plan',
   'plans.legacy.banner.viewBenefits': 'View current benefits',
+  'plans.legacy.banner.yearlyMonthlyDesc':
+    'Your legacy plan can only be upgraded on yearly billing. To pay monthly, cancel renewal and subscribe again after your current term ends.',
   'plans.legacy.upgradeOnly': 'A legacy plan can only be upgraded to a higher-tier plan',
   'plans.limits.agentMemory.unavailable': 'Agent memory',
   'plans.limits.agentMemory.unlimited': 'Agent memory',
@@ -845,7 +847,13 @@ export default {
   'plans.messageChannels.wechat': 'WeChat channel',
   'plans.mostPicked': 'Most popular',
   'plans.navs.monthly': 'Monthly',
+  'plans.navs.monthlySwitchHint':
+    'You can switch your current plan to monthly at renewal. To change plans now, choose Yearly.',
+  'plans.navs.monthlyUnavailable': 'Monthly unavailable',
+  'plans.navs.monthlyUnavailableTooltip':
+    'Changing plans during an annual subscription requires yearly billing',
   'plans.navs.payonce': 'One-time',
+  'plans.navs.viewYearlyPlans': 'View yearly plans',
   'plans.navs.yearly': 'Yearly',
   'plans.payonce.cancel': 'Cancel',
   'plans.payonce.ok': 'Confirm selection',
