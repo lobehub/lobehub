@@ -1,0 +1,33 @@
+---
+title: Using IteraCompute in LobeHub
+description: Learn how to configure and use IteraCompute API keys and models in LobeHub.
+tags:
+  - IteraCompute
+  - WebUI
+  - API Key
+---
+
+# Using IteraCompute in LobeHub
+
+[IteraCompute](https://iteracompute.com/) is a unified OpenAI-compatible AI model gateway providing pay-as-you-go access to frontier LLMs from Anthropic, OpenAI, Google Gemini, DeepSeek, Qwen, Moonshot AI (Kimi), MiniMax, and Z.AI with a single API key.
+
+## Step 1: Get an IteraCompute API Key
+
+1. Sign in to [IteraCompute](https://iteracompute.com/).
+2. Create an API key from your console.
+3. Review available models and live USD/1M token pricing at [iteracompute.com/models](https://iteracompute.com/models/).
+
+## Step 2: Configure IteraCompute in LobeHub
+
+1. Open **Settings → AI Service Provider → IteraCompute** in LobeHub.
+2. Paste your API key into the **API Key** field.
+3. The default API endpoint is `https://api.iteracompute.com/v1` (customizable if needed).
+4. Click **Fetch Models** or enable any of the curated models (e.g. `Auto`, `anthropic/claude-sonnet-5-5`, `openai/gpt-6.2-sol`, `gemini/gemini-4-argon`, `deepseek/deepseek-v4.1-flash`).
+
+## Self-Hosting Environment Variables
+
+```bash
+ITERACOMPUTE_API_KEY=sk-xxxxxxxx
+# Optional custom endpoint override
+ITERACOMPUTE_PROXY_URL=https://api.iteracompute.com/v1
+```
