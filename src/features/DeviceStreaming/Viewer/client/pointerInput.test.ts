@@ -26,11 +26,15 @@ describe('attachPointerInput keys', () => {
     button.remove();
   });
 
-  const key = (target: EventTarget, type: 'keydown' | 'keyup', code: string) =>
-    target.dispatchEvent(new KeyboardEvent(type, { bubbles: true, code }));
+  const key = (
+    target: EventTarget,
+    type: 'keydown' | 'keyup',
+    code: string,
+    modifiers: Pick<KeyboardEventInit, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'> = {},
+  ) => target.dispatchEvent(new KeyboardEvent(type, { bubbles: true, code, ...modifiers }));
 
   it('releases a forwarded key whose keyup lands on a toolbar control', () => {
-    key(canvas, 'keydown', 'ShiftLeft');
+    key(canvas, 'keydown', 'ShiftLeft', { shiftKey: true });
     key(button, 'keyup', 'ShiftLeft');
     expect(sent).toEqual([
       { code: 'ShiftLeft', phase: 'down', t: 'key' },
@@ -39,10 +43,10 @@ describe('attachPointerInput keys', () => {
   });
 
   it('releases a key pressed with ⌘ when ⌘ is let go, since macOS never sends its keyup', () => {
-    key(canvas, 'keydown', 'MetaLeft');
-    key(canvas, 'keydown', 'ShiftLeft');
-    key(canvas, 'keydown', 'KeyW');
-    key(canvas, 'keyup', 'MetaLeft');
+    key(canvas, 'keydown', 'MetaLeft', { metaKey: true });
+    key(canvas, 'keydown', 'ShiftLeft', { metaKey: true, shiftKey: true });
+    key(canvas, 'keydown', 'KeyW', { metaKey: true, shiftKey: true });
+    key(canvas, 'keyup', 'MetaLeft', { shiftKey: true });
     expect(sent.slice(3)).toEqual([
       { code: 'KeyW', phase: 'up', t: 'key' },
       { code: 'MetaLeft', phase: 'up', t: 'key' },
@@ -52,8 +56,8 @@ describe('attachPointerInput keys', () => {
   });
 
   it('releases every held key when the window loses focus', () => {
-    key(canvas, 'keydown', 'MetaLeft');
-    key(canvas, 'keydown', 'KeyC');
+    key(canvas, 'keydown', 'MetaLeft', { metaKey: true });
+    key(canvas, 'keydown', 'KeyC', { metaKey: true });
     window.dispatchEvent(new Event('blur'));
     expect(sent.slice(2)).toEqual([
       { code: 'MetaLeft', phase: 'up', t: 'key' },
@@ -65,11 +69,47 @@ describe('attachPointerInput keys', () => {
   });
 
   it('releases held keys to the current source before switching, which may be refused', () => {
-    key(canvas, 'keydown', 'ShiftLeft');
+    key(canvas, 'keydown', 'ShiftLeft', { shiftKey: true });
     input.reset();
     expect(sent.at(-1)).toEqual({ code: 'ShiftLeft', phase: 'up', t: 'key' });
     key(button, 'keyup', 'ShiftLeft');
     expect(sent).toHaveLength(2);
+  });
+
+  it('presses ⌘ into the stream when a key arrives with ⌘ already down elsewhere', () => {
+    key(canvas, 'keydown', 'KeyW', { metaKey: true });
+    expect(sent).toEqual([
+      { code: 'MetaLeft', phase: 'down', t: 'key' },
+      { code: 'KeyW', phase: 'down', t: 'key' },
+    ]);
+  });
+
+  it('lets go of a modifier the next key shows is no longer down', () => {
+    key(canvas, 'keydown', 'KeyW', { metaKey: true });
+    key(canvas, 'keydown', 'KeyA');
+    expect(sent.slice(2)).toEqual([
+      { code: 'KeyW', phase: 'up', t: 'key' },
+      { code: 'MetaLeft', phase: 'up', t: 'key' },
+      { code: 'KeyA', phase: 'down', t: 'key' },
+    ]);
+  });
+
+  it('presses ⌘ into the stream before a ⌘-click', () => {
+    canvas.width = 100;
+    canvas.height = 100;
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+    canvas.setPointerCapture = () => {};
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        button: 0,
+        clientX: 50,
+        clientY: 50,
+        metaKey: true,
+      }),
+    );
+    expect(sent[0]).toEqual({ code: 'MetaLeft', phase: 'down', t: 'key' });
+    expect(sent[1]).toMatchObject({ button: 'left', phase: 'down', t: 'mouse' });
   });
 
   it('keeps keys pressed in the title bar out of the stream', () => {

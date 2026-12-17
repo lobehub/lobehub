@@ -8,6 +8,12 @@ const MOUSE_BUTTONS: Record<number, 'left' | 'middle' | 'right'> = {
 };
 const WHEEL_LINE_PX = 16;
 const MODIFIER_CODE = /^(Alt|Control|Meta|Shift)(Left|Right)$|^CapsLock$|^Fn$/;
+const MODIFIER_FLAGS = [
+  ['Meta', 'metaKey'],
+  ['Shift', 'shiftKey'],
+  ['Alt', 'altKey'],
+  ['Control', 'ctrlKey'],
+] as const;
 
 /**
  * Turns pointer, wheel and key events on the stream canvas into viewer input. Coordinates are 0..1
@@ -26,6 +32,33 @@ export const attachPointerInput = (
   let pendingMove: ViewerInput | undefined;
   /** Keys pressed into the stream: the streamed Mac keeps them down until it gets their keyup. */
   const held = new Set<string>();
+
+  const releaseKeysHeldWithMeta = () => {
+    for (const code of held) {
+      if (MODIFIER_CODE.test(code)) continue;
+      held.delete(code);
+      sendInput({ code, phase: 'up', t: 'key' });
+    }
+  };
+
+  // A modifier pressed before the picture had focus (⌘` into this window) never sent its keydown
+  // here, and synthesized keystrokes send none at all: each event's own flags are the truth.
+  const syncModifiers = (event: KeyboardEvent | MouseEvent) => {
+    for (const [name, flag] of MODIFIER_FLAGS) {
+      if (event instanceof KeyboardEvent && event.code.startsWith(name)) continue;
+      const sides = [`${name}Left`, `${name}Right`].filter((code) => held.has(code));
+      if (event[flag] && sides.length === 0) {
+        held.add(`${name}Left`);
+        sendInput({ code: `${name}Left`, phase: 'down', t: 'key' });
+      } else if (!event[flag] && sides.length > 0) {
+        if (name === 'Meta') releaseKeysHeldWithMeta();
+        for (const code of sides) {
+          held.delete(code);
+          sendInput({ code, phase: 'up', t: 'key' });
+        }
+      }
+    }
+  };
 
   const toPoint = (event: MouseEvent, clamp: boolean) =>
     canvas.width === 0
@@ -56,6 +89,7 @@ export const attachPointerInput = (
       if (!button) return;
       canvas.setPointerCapture(event.pointerId);
       pendingMove = undefined;
+      syncModifiers(event);
       sendInput({ button, phase: 'down', t: 'mouse', ...point });
       return;
     }
@@ -115,11 +149,7 @@ export const attachPointerInput = (
       (event.code === 'MetaLeft' || event.code === 'MetaRight') &&
       held.has(event.code)
     ) {
-      for (const code of held) {
-        if (MODIFIER_CODE.test(code)) continue;
-        held.delete(code);
-        sendInput({ code, phase: 'up', t: 'key' });
-      }
+      releaseKeysHeldWithMeta();
     }
     // A key pressed into the stream is released there wherever focus has moved since.
     if (!down && held.delete(event.code)) {
@@ -134,6 +164,7 @@ export const attachPointerInput = (
     // viewer's own repeats are forwarded for the display.
     if (event.repeat && !isDisplay()) return;
     event.preventDefault();
+    syncModifiers(event);
     if (down) held.add(event.code);
     sendInput({ code: event.code, phase: down ? 'down' : 'up', t: 'key' });
   };
