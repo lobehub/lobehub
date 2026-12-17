@@ -317,6 +317,7 @@ export async function createOperation(
       deps.coordinator.createAgentOperation(
         operationId,
         {
+          acceptsImageToolErrorCard: imageToolErrorCardAccepted,
           acceptsMemberRuntimeEnd,
           mirrorToOperationId,
           modelRuntimeConfig: withoutFrozenModelFacts(modelRuntimeConfig),

@@ -245,13 +245,8 @@ export async function acceptsImageToolErrorCard(
   deps: OperationControlDeps,
   operationId: string,
 ): Promise<boolean> {
-  try {
-    const state = await deps.coordinator.loadAgentState(operationId);
-    return state?.host?.acceptsImageToolErrorCard === true;
-  } catch (error) {
-    log('[%s] Failed to read the image tool error card declaration: %O', operationId, error);
-    return false;
-  }
+  const metadata = await deps.coordinator.getOperationMetadata(operationId).catch(() => null);
+  return metadata?.acceptsImageToolErrorCard === true;
 }
 
 /**
