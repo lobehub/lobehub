@@ -1,6 +1,7 @@
 import type { ImageGenerationModelSummary } from '@lobechat/builtin-tool-image-generation';
 import { ImageGenerationIdentifier } from '@lobechat/builtin-tool-image-generation';
 import { ImageGenerationExecutionRuntime } from '@lobechat/builtin-tool-image-generation/executionRuntime';
+import { isBusinessRoutedImageModel } from '@lobechat/business-const';
 import type { AiProviderModelListItem, ModelParamsSchema } from 'model-bank';
 
 import { aiModelRouter } from '@/server/routers/lambda/aiModel';
@@ -59,6 +60,7 @@ export const imageGenerationRuntime: ServerRuntimeRegistration = {
           generationId,
         };
       },
+      isServerRoutedModel: isBusinessRoutedImageModel,
       listImageModels: async ({ provider, limit }) => {
         const runtimeState = await aiProviderCaller.getAiProviderRuntimeState({});
         const enabledProviders = provider

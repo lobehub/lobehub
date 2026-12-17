@@ -255,6 +255,47 @@ describe('ImageGenerationExecutionRuntime', () => {
     );
   });
 
+  it('passes through a server-routed virtual model without requiring a concrete card match', async () => {
+    const service = createService({
+      isServerRoutedModel: ({ model, provider }) =>
+        model === 'virtual-auto' && (!provider || provider === DEFAULT_IMAGE_GENERATION_PROVIDER),
+    });
+    const runtime = new ImageGenerationExecutionRuntime(service);
+
+    const omittedProviderResult = await runtime.generateImage({
+      model: 'virtual-auto',
+      prompt: 'A studio product shot',
+    });
+    expect(omittedProviderResult.success).toBe(true);
+    expect(service.createImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'virtual-auto',
+        provider: undefined,
+      }),
+    );
+
+    const explicitProviderResult = await runtime.generateImage({
+      model: 'virtual-auto',
+      prompt: 'A studio product shot',
+      provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
+    });
+    expect(explicitProviderResult.success).toBe(true);
+    expect(service.createImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'virtual-auto',
+        provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
+      }),
+    );
+
+    const otherProviderResult = await runtime.generateImage({
+      model: 'virtual-auto',
+      prompt: 'A studio product shot',
+      provider: 'other-provider',
+    });
+    expect(otherProviderResult.success).toBe(false);
+    expect(otherProviderResult.error?.type).toBe('ImageModelNotFound');
+  });
+
   it('rejects an unavailable explicit provider and model before creating a topic', async () => {
     const service = createService({
       listImageModels: vi.fn().mockResolvedValue({ providers: [], totalModels: 0 }),

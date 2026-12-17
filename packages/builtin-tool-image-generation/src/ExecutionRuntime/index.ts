@@ -45,6 +45,11 @@ export interface ImageGenerationRuntimeService {
   getGenerationStatus: (
     params: GetImageGenerationStatusParams,
   ) => Promise<GetImageGenerationStatusState>;
+  /**
+   * Returns true when `(provider, model)` names a server-routed virtual image model that the
+   * backend resolves dynamically on `createImage` rather than matching a concrete enabled card.
+   */
+  isServerRoutedModel?: (params: { model: string; provider?: string }) => boolean;
   listImageModels: (
     params: Required<Pick<ListImageModelsParams, 'limit'>> &
       Pick<ListImageModelsParams, 'provider'>,
@@ -419,6 +424,21 @@ export class ImageGenerationExecutionRuntime {
           model,
           provider: matchedProvider.id,
         };
+      }
+
+      if (this.service.isServerRoutedModel?.({ model, provider })) {
+        const targetProvider = provider
+          ? state.providers.find((item) => item.id === provider)
+          : state.providers.find((item) => item.models.length > 0);
+        const firstModel = targetProvider?.models[0];
+        if (targetProvider && firstModel) {
+          return {
+            fallbackModel: firstModel.id,
+            fallbackProvider: targetProvider.id,
+            model,
+            provider,
+          };
+        }
       }
     } else {
       for (const providerItem of state.providers) {
