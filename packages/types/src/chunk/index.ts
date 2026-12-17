@@ -13,9 +13,12 @@ export interface Elements {
 
 export interface ChunkMetadata {
   coordinates: Coordinates;
+  endTime?: number;
   languages: string[];
   pageNumber?: number;
   parent_id?: string;
+  source?: string;
+  startTime?: number;
   text_as_html?: string;
 }
 

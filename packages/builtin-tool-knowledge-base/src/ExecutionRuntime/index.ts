@@ -109,7 +109,7 @@ interface RagService {
   ) => Promise<{
     chunks: any[];
     documents?: any[];
-    errors?: { bm25?: string; vector?: string };
+    errors?: { bm25?: string; keyword?: string; vector?: string };
     fileResults: any[];
     /**
      * Knowledge base IDs the search actually covered, when the service

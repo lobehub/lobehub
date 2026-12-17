@@ -3,6 +3,7 @@ import {
   type ChatSemanticSearchChunk,
   type FileSearchResult,
   RequestTrigger,
+  type SemanticSearchChunk,
   type SemanticSearchSchemaType,
 } from '@lobechat/types';
 import { and, inArray } from 'drizzle-orm';
@@ -18,15 +19,18 @@ import { isFileBackedPlaceholder } from '@/database/utils/fileBackedPlaceholder'
 import { readOriginalCharCount } from '@/database/utils/parsedDocument';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { FRAME_MODEL, getFrameQueryEncoder } from '@/server/services/chunk/videoEmbedding';
 import { DocumentService } from '@/server/services/document';
 import { resolveEnterpriseContentScopes } from '@/server/services/enterpriseKnowledge/contentAccess';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
 import {
   assertContentsNotInRestrictedKnowledgeBase,
+  getRestrictedKnowledgeBaseIds,
   type UsableKnowledgeBaseResolver,
 } from '@/server/services/knowledgeBaseAccess';
 
 import { resolveFileEmbeddingModel } from './fileEmbeddingModel';
+import { fuseVideoResults, selectVideoEvidence, videoSearchTerms } from './videoSearch';
 
 export interface FileContentResult {
   content: string;
@@ -42,16 +46,16 @@ export interface FileContentResult {
 }
 
 export interface SemanticSearchForChatResult {
-  chunks: ChatSemanticSearchChunk[];
+  chunks: SemanticSearchChunk[];
   documents: FtsSearchKnowledgeBaseDocumentHit[];
-  errors?: { bm25?: string; vector?: string };
+  errors?: { bm25?: string; keyword?: string; vector?: string };
   fileResults: FileSearchResult[];
   /**
    * Raw rejection reasons preserved for callers (e.g. lambda chunk router)
    * that need to map provider errors to TRPCError codes. Present only when
    * a search path failed.
    */
-  rejections?: { bm25?: unknown; vector?: unknown };
+  rejections?: { bm25?: unknown; keyword?: unknown; vector?: unknown };
   totalResults: number;
 }
 
@@ -136,12 +140,85 @@ export class KnowledgeBaseSearchService {
 
   async semanticSearchForChat(
     input: SemanticSearchSchemaType,
+    options: { resolveUsableKnowledgeBaseIds?: UsableKnowledgeBaseResolver } = {},
   ): Promise<SemanticSearchForChatResult> {
     const topK = input.topK ?? 20;
-    const knowledgeIds = input.knowledgeIds ?? [];
+    const restricted = this.workspaceId
+      ? await getRestrictedKnowledgeBaseIds({
+          serverDB: this.serverDB,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        })
+      : [];
+    const blocked = new Set(restricted);
+    if (restricted.length && options.resolveUsableKnowledgeBaseIds) {
+      for (const id of await options.resolveUsableKnowledgeBaseIds(restricted)) blocked.delete(id);
+    }
+    const knowledgeIds = (input.knowledgeIds ?? []).filter((id) => !blocked.has(id));
+
+    const candidateLimit = Math.max(topK, 20);
+    const fileScope = (async () => {
+      let finalFileIds = input.fileIds ?? [];
+      if (knowledgeIds.length > 0) {
+        // Scope the knowledge-base → file resolution to the caller so a user
+        // cannot resolve another user's knowledgeBaseId to the victim's fileIds.
+        const knowledgeFiles = await this.serverDB.query.knowledgeBaseFiles.findMany({
+          where: and(
+            inArray(knowledgeBaseFiles.knowledgeBaseId, knowledgeIds),
+            buildWorkspaceWhere(
+              { userId: this.userId, workspaceId: this.workspaceId },
+              knowledgeBaseFiles,
+            ),
+          ),
+        });
+        finalFileIds = knowledgeFiles.map((f) => f.fileId).concat(finalFileIds);
+      }
+
+      const ids = new Set(finalFileIds);
+      // A file shared with another, unreadable library is still restricted.
+      if (ids.size && blocked.size) {
+        const memberships = await this.serverDB.query.knowledgeBaseFiles.findMany({
+          columns: { fileId: true },
+          where: and(
+            inArray(knowledgeBaseFiles.fileId, [...ids]),
+            inArray(knowledgeBaseFiles.knowledgeBaseId, [...blocked]),
+          ),
+        });
+        for (const { fileId } of memberships) ids.delete(fileId);
+      }
+      return [...ids];
+    })();
+
+    const keywordPath = async () => {
+      const fileIds = await fileScope;
+      const terms = videoSearchTerms(input.query);
+      if (!fileIds.length || !terms.length) return [];
+      return this.chunkModel.searchVideoKeywords({
+        callerAgentVisibility: this.callerAgentVisibility,
+        fileIds,
+        terms,
+        topK: candidateLimit,
+      });
+    };
+
+    const imagePath = async (): Promise<SemanticSearchChunk[]> => {
+      const encode = getFrameQueryEncoder();
+      if (!encode || !input.query.trim()) return [];
+      const scope = {
+        callerAgentVisibility: this.callerAgentVisibility,
+        fileIds: await fileScope,
+        model: FRAME_MODEL,
+      };
+      if (!scope.fileIds.length || !(await this.chunkModel.hasVideoFrames(scope))) return [];
+      return this.chunkModel.searchVideoFrames({
+        ...scope,
+        embedding: await encode(input.query),
+        topK: 3,
+      });
+    };
 
     // Path 1: vector search over file chunks
-    const vectorPath = async (): Promise<ChatSemanticSearchChunk[]> => {
+    const vectorPath = async (): Promise<SemanticSearchChunk[]> => {
       const { model, provider } = await resolveFileEmbeddingModel(
         this.serverDB,
         this.userId,
@@ -162,27 +239,12 @@ export class KnowledgeBaseSearchService {
         { metadata: { trigger: RequestTrigger.SemanticSearch }, user: this.userId },
       );
 
-      let finalFileIds = input.fileIds ?? [];
-      if (knowledgeIds.length > 0) {
-        // Scope the knowledge-base → file resolution to the caller so a user
-        // cannot resolve another user's knowledgeBaseId to the victim's fileIds.
-        const knowledgeFiles = await this.serverDB.query.knowledgeBaseFiles.findMany({
-          where: and(
-            inArray(knowledgeBaseFiles.knowledgeBaseId, knowledgeIds),
-            buildWorkspaceWhere(
-              { userId: this.userId, workspaceId: this.workspaceId },
-              knowledgeBaseFiles,
-            ),
-          ),
-        });
-        finalFileIds = knowledgeFiles.map((f) => f.fileId).concat(finalFileIds);
-      }
-
       return this.chunkModel.semanticSearchForChat({
         embedding: embeddings![0],
-        fileIds: finalFileIds,
+        callerAgentVisibility: this.callerAgentVisibility,
+        fileIds: await fileScope,
         query: input.query,
-        topK,
+        topK: candidateLimit,
       });
     };
 
@@ -200,18 +262,39 @@ export class KnowledgeBaseSearchService {
         usage: 'knowledge_base',
         workspaceId: this.workspaceId,
       });
-      return ftsSearchRepo.searchKnowledgeBaseDocuments(input.query, knowledgeIds, topK);
+      const hits = await ftsSearchRepo.searchKnowledgeBaseDocuments(
+        input.query,
+        knowledgeIds,
+        topK,
+      );
+      if (!blocked.size) return hits;
+      const allowed = new Set(await fileScope);
+      return hits.filter((hit) => !hit.fileId || allowed.has(hit.fileId));
     };
 
-    const [vectorResult, bm25Result] = await Promise.allSettled([vectorPath(), bm25Path()]);
+    const [vectorResult, bm25Result, keywordResult, imageResult] = await Promise.allSettled([
+      vectorPath(),
+      bm25Path(),
+      keywordPath(),
+      imagePath(),
+    ]);
+    if (imageResult.status === 'rejected') {
+      // Encoder errors may contain the question or local paths.
+      console.warn('[KnowledgeBaseSearchService] Frame retrieval unavailable.');
+    }
 
-    const chunks: ChatSemanticSearchChunk[] =
-      vectorResult.status === 'fulfilled' ? vectorResult.value : [];
+    const chunks = fuseVideoResults<SemanticSearchChunk>(
+      vectorResult.status === 'fulfilled' ? vectorResult.value : [],
+      keywordResult.status === 'fulfilled' ? keywordResult.value : [],
+      topK,
+      input.query,
+      imageResult.status === 'fulfilled' ? imageResult.value : [],
+    );
     const documents: FtsSearchKnowledgeBaseDocumentHit[] =
       bm25Result.status === 'fulfilled' ? bm25Result.value : [];
 
-    const errors: { bm25?: string; vector?: string } = {};
-    const rejections: { bm25?: unknown; vector?: unknown } = {};
+    const errors: { bm25?: string; keyword?: string; vector?: string } = {};
+    const rejections: { bm25?: unknown; keyword?: unknown; vector?: unknown } = {};
 
     if (vectorResult.status === 'rejected') {
       const error = vectorResult.reason as any;
@@ -220,6 +303,15 @@ export class KnowledgeBaseSearchService {
       rejections.vector = error;
       console.error('[KnowledgeBaseSearchService] vector path failed', error);
     }
+    if (keywordResult.status === 'rejected') {
+      errors.keyword = 'Video keyword search failed';
+      console.warn('[KnowledgeBaseSearchService] keyword path failed', {
+        fileCount: input.fileIds?.length ?? 0,
+        knowledgeBaseCount: knowledgeIds.length,
+        vectorAvailable: vectorResult.status === 'fulfilled',
+      });
+      rejections.keyword = keywordResult.reason;
+    }
     if (bm25Result.status === 'rejected') {
       const error = bm25Result.reason as any;
       errors.bm25 = error?.message || 'BM25 search failed';
@@ -227,7 +319,7 @@ export class KnowledgeBaseSearchService {
       console.error('[KnowledgeBaseSearchService] BM25 path failed', error);
     }
 
-    const fileResults = groupAndRankFiles(chunks, topK);
+    const fileResults = groupAndRankFiles(selectVideoEvidence(chunks, input.query), topK);
 
     return {
       chunks,
@@ -362,7 +454,10 @@ export class KnowledgeBaseSearchService {
     { filename, resultId }: { filename?: string; resultId: string },
   ): Promise<FileContentResult> {
     const file = await this.fileModel.findById(fileId);
-    if (!file) {
+    if (
+      !file ||
+      (this.workspaceId && this.callerAgentVisibility === 'public' && file.visibility === 'private')
+    ) {
       return {
         content: '',
         error: 'File not found',

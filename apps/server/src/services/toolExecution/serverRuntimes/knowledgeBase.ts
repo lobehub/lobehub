@@ -61,20 +61,20 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
       return [...new Set([...agentIds, ...projectIds])];
     };
 
+    // Restricted knowledge bases stay usable on the agents that mount them.
+    const resolveUsableKnowledgeBaseIds = async (restrictedIds: string[]) => {
+      const mounted = new Set(await resolveAgentKnowledgeBaseIds());
+      return getKnowledgeBaseIdsMountedByBrowsers(
+        { serverDB, workspaceId },
+        { agentId, projectId, taskId },
+        restrictedIds.filter((id) => mounted.has(id)),
+      );
+    };
+
     return new KnowledgeBaseExecutionRuntime(
       {
         getFileContents: (fileIds) =>
-          searchService.getFileContents(fileIds, {
-            // "No access" keeps a knowledge base usable on the agents it is mounted on.
-            resolveUsableKnowledgeBaseIds: async (restrictedIds) => {
-              const mounted = new Set(await resolveAgentKnowledgeBaseIds());
-              return getKnowledgeBaseIdsMountedByBrowsers(
-                { serverDB, workspaceId },
-                { agentId, projectId, taskId },
-                restrictedIds.filter((id) => mounted.has(id)),
-              );
-            },
-          }),
+          searchService.getFileContents(fileIds, { resolveUsableKnowledgeBaseIds }),
         semanticSearchForChat: async ({ knowledgeIds, query, topK }) => {
           const effectiveKnowledgeIds = await resolveAgentKnowledgeBaseIds(knowledgeIds);
           // No enabled KB in scope (none attached, or all turned off) → both search paths would return nothing (BM25 is
@@ -83,11 +83,14 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
           if (effectiveKnowledgeIds.length === 0) {
             return { chunks: [], documents: [], fileResults: [], searchedKnowledgeBaseIds: [] };
           }
-          const result = await searchService.semanticSearchForChat({
-            knowledgeIds: effectiveKnowledgeIds,
-            query,
-            topK,
-          });
+          const result = await searchService.semanticSearchForChat(
+            {
+              knowledgeIds: effectiveKnowledgeIds,
+              query,
+              topK,
+            },
+            { resolveUsableKnowledgeBaseIds },
+          );
           return {
             chunks: result.chunks,
             documents: result.documents,

@@ -66,8 +66,14 @@ export class S3StaticFileImpl implements FileServiceImpl {
       : this.s3.getFileContent(key, byteLength);
   }
 
-  async getFileByteArray(key: string): Promise<Uint8Array> {
-    return this.s3.getFileByteArray(key);
+  async getFileStream(key: string, signal: AbortSignal) {
+    return this.s3.getFileStream(key, signal);
+  }
+
+  async getFileByteArray(key: string, byteLength?: number): Promise<Uint8Array> {
+    return byteLength === undefined
+      ? this.s3.getFileByteArray(key)
+      : this.s3.getFileByteArray(key, byteLength);
   }
 
   async createPreSignedUrl(key: string): Promise<string> {
@@ -246,5 +252,15 @@ export class S3StaticFileImpl implements FileServiceImpl {
   ): Promise<{ key: string }> {
     await this.s3.uploadBuffer(key, buffer, contentType, undefined, options);
     return { key };
+  }
+
+  async uploadStream(
+    key: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ): Promise<{ key: string; size: number }> {
+    const { size } = await this.s3.uploadStream(key, chunks, contentType, options);
+    return { key, size };
   }
 }

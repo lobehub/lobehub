@@ -13,6 +13,8 @@ import {
   AsyncTaskType,
 } from '@/types/asyncTask';
 
+import { getVideoTranscriber } from './videoTranscript';
+
 export class ChunkService {
   private userId: string;
   private workspaceId?: string;
@@ -97,16 +99,15 @@ export class ChunkService {
     // surface a retryable "Chunking failed" for a limitation retrying cannot fix.
     if (!getChunkingLoaderType(result.name)) return;
 
-    // 1. create a asyncTaskId
+    const tooLarge = result.size > MAX_FILE_PARSE_SIZE && !getVideoTranscriber(result);
     const asyncTaskId = await this.asyncTaskModel.create({
-      status:
-        result.size > MAX_FILE_PARSE_SIZE ? AsyncTaskStatus.Error : AsyncTaskStatus.Processing,
+      status: tooLarge ? AsyncTaskStatus.Error : AsyncTaskStatus.Processing,
       type: AsyncTaskType.Chunking,
     });
 
     await this.fileModel.update(fileId, { chunkTaskId: asyncTaskId });
 
-    if (result.size > MAX_FILE_PARSE_SIZE) {
+    if (tooLarge) {
       await this.asyncTaskModel.update(asyncTaskId, {
         error: new AsyncTaskError(
           AsyncTaskErrorType.FileTooLargeToParse,

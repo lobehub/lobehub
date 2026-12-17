@@ -95,6 +95,21 @@ export const embeddings = pgTable(
   ],
 );
 
+// Frame and text embeddings use different models and must never share a distance metric.
+export const videoFrameEmbeddings = pgTable(
+  'video_frame_embeddings',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    chunkId: uuid('chunk_id')
+      .notNull()
+      .references(() => chunks.id, { onDelete: 'cascade' }),
+    model: text('model').notNull(),
+    embedding: vector('embedding', { dimensions: 768 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('video_frame_embeddings_chunk_id_unique').on(t.chunkId)],
+);
+
 export type NewEmbeddingsItem = typeof embeddings.$inferInsert;
 export type EmbeddingsSelectItem = typeof embeddings.$inferSelect;
 

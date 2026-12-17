@@ -1,6 +1,6 @@
 import type { TaskDetail, ThreadStatus, WorkAccessScope, WorkSummaryItem } from '@lobechat/types';
 import { logTimingSink as logTiming, runTimedSinkStage as runTimedStage } from '@lobechat/utils';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import pMap from 'p-map';
 
 import {
@@ -35,6 +35,7 @@ interface MessageChunkRelation {
   id: string | null;
   messageId: string | null;
   similarity: string | null;
+  startTime: number | null;
   text: string | null;
 }
 
@@ -170,6 +171,7 @@ export class MessageRelationQueries extends MessageScope {
             id: chunks.id,
             messageId: messageQueryChunks.messageId,
             similarity: messageQueryChunks.similarity,
+            startTime: sql<number | null>`${chunks.metadata}->'startTime'`,
             text: chunks.text,
           })
           .from(messageQueryChunks)

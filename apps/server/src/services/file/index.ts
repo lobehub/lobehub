@@ -14,6 +14,7 @@ import { isDev } from '@/utils/env';
 
 import { createFileServiceModule } from './impls';
 import type { FileServiceImpl, PreSignedUpload } from './impls/type';
+import { videoPreviewKey } from './videoPreview';
 
 export const getFileProxyUrl = (fileId: string): string => `${appEnv.APP_URL}/f/${fileId}`;
 
@@ -58,6 +59,7 @@ export class FileService {
    * Delete file
    */
   public async deleteFile(key: string) {
+    if (/\.ts$/i.test(key)) return this.deleteFiles([key]);
     return this.impl.deleteFile(key);
   }
 
@@ -92,7 +94,10 @@ export class FileService {
    * Delete files in batch
    */
   public async deleteFiles(keys: string[]) {
-    return this.impl.deleteFiles(keys);
+    // Only remove the private preview when the original object is no longer referenced.
+    return this.impl.deleteFiles(
+      keys.flatMap((key) => (/\.ts$/i.test(key) ? [key, videoPreviewKey(key)] : [key])),
+    );
   }
 
   /**
@@ -119,10 +124,16 @@ export class FileService {
   }
 
   /**
-   * Get file byte array
+   * Read from the internal storage endpoint without buffering the object.
    */
-  public async getFileByteArray(key: string): Promise<Uint8Array> {
-    return this.impl.getFileByteArray(key);
+  async getFileStream(key: string, signal: AbortSignal) {
+    return this.impl.getFileStream(key, signal);
+  }
+
+  public async getFileByteArray(key: string, byteLength?: number): Promise<Uint8Array> {
+    return byteLength === undefined
+      ? this.impl.getFileByteArray(key)
+      : this.impl.getFileByteArray(key, byteLength);
   }
 
   /**
@@ -236,6 +247,19 @@ export class FileService {
     options?: { abortSignal?: AbortSignal; private?: boolean },
   ): Promise<{ key: string }> {
     return this.impl.uploadBuffer(key, buffer, contentType, options);
+  }
+
+  /**
+   * Upload content produced piece by piece (e.g. a large export) without
+   * holding all of it in memory.
+   */
+  public async uploadStream(
+    key: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ): Promise<{ key: string; size: number }> {
+    return this.impl.uploadStream(key, chunks, contentType, options);
   }
 
   private async isStoredFileAvailable(url: string): Promise<boolean> {

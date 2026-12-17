@@ -50,11 +50,7 @@ export interface FileServiceImpl {
    */
   deleteFiles: (keys: string[]) => Promise<any>;
 
-  /**
-   * Get file byte array
-   */
-  getFileByteArray: (key: string) => Promise<Uint8Array>;
-
+  getFileByteArray: (key: string, byteLength?: number) => Promise<Uint8Array>;
   /**
    * Get file content
    */
@@ -65,6 +61,11 @@ export interface FileServiceImpl {
    * Used to verify actual file size instead of trusting client-provided values
    */
   getFileMetadata: (key: string) => Promise<{ contentLength: number; contentType?: string }>;
+
+  /**
+   * Stream file content with cancellation.
+   */
+  getFileStream: (key: string, signal: AbortSignal) => Promise<AsyncIterable<Uint8Array>>;
 
   /**
    * Get full file URL
@@ -108,4 +109,14 @@ export interface FileServiceImpl {
    * Upload media file (images only)
    */
   uploadMedia: (key: string, buffer: Buffer) => Promise<{ key: string }>;
+
+  /**
+   * Upload content produced piece by piece without holding all of it in memory
+   */
+  uploadStream: (
+    key: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ) => Promise<{ key: string; size: number }>;
 }
