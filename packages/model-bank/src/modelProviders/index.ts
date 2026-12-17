@@ -26,6 +26,7 @@ import ElevenLabsProvider from './elevenlabs';
 import FalProvider from './fal';
 import FireworksAIProvider from './fireworksai';
 import FishAudioProvider from './fishaudio';
+import FunASRProvider from './funasr';
 import GiteeAIProvider from './giteeai';
 import GithubProvider from './github';
 import GithubCopilotProvider from './githubCopilot';
@@ -196,6 +197,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   TogetherAIProvider,
   TypeSafeProvider,
   FireworksAIProvider,
+  FunASRProvider,
   GroqProvider,
   PerplexityProvider,
   ModelScopeProvider,
@@ -352,6 +354,7 @@ export { default as ElevenLabsProviderCard } from './elevenlabs';
 export { default as FalProviderCard } from './fal';
 export { default as FireworksAIProviderCard } from './fireworksai';
 export { default as FishAudioProviderCard } from './fishaudio';
+export { default as FunASRProviderCard } from './funasr';
 export { default as GiteeAIProviderCard } from './giteeai';
 export { default as GithubProviderCard } from './github';
 export { default as GithubCopilotProviderCard } from './githubCopilot';

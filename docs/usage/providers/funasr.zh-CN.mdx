@@ -1,0 +1,50 @@
+---
+title: 使用 FunASR 转写语音消息
+description: 将自托管的 LobeHub 连接到 SenseVoice、Paraformer 或 Fun-ASR-Nano。
+tags:
+  - LobeHub
+  - FunASR
+  - SenseVoice
+  - 语音转写
+---
+
+# 使用 FunASR 转写语音消息
+
+向只接受文字的外部 Agent 发送语音时，LobeHub 会把录音发往你配置的 [FunASR](https://github.com/modelscope/FunASR) 服务，再将转写文本交给 Agent。命令行也能通过这个服务转写音频文件。实时听写使用单独的服务。
+
+## 用 CPU 启动 SenseVoice
+
+以下示例假设 LobeHub 和 FunASR 在同一台机器上运行，且共用网络环境。先安装 FFmpeg 和版本匹配的 PyTorch、TorchAudio。首次运行需要下载模型。
+
+```bash
+python -m pip install funasr==1.4.29 fastapi uvicorn python-multipart
+funasr-server --model sensevoice --device cpu --host 127.0.0.1 --port 8000
+```
+
+另开一个终端，向 FunASR 直接提交一段六秒的普通话录音。
+
+```bash
+curl -fL https://raw.githubusercontent.com/QwenAudio/Fun-ASR/815f5568112bae7acd0675115f41203a636d8288/runtime/llama.cpp/tests/sample.wav -o sample.wav
+curl -fsS http://127.0.0.1:8000/v1/audio/transcriptions \
+  -F file=@sample.wav -F model=sensevoice -F language=zh
+```
+
+检查返回的 JSON 中 `text` 字段是否包含 “滨海新区”。首次请求可能需要等待模型加载。
+
+## 选择转写模型
+
+1. 打开**设置 → AI 服务商 → FunASR**，将地址填为 `http://127.0.0.1:8000/v1`。保留 `/v1`，省略 `/audio/transcriptions`。本地服务无需密钥。
+2. 开启 FunASR，在语音识别模型列表里确认 **SenseVoice Small** 已启用。
+3. 打开**设置 → 服务模型 → 语音 → 语音消息转写**，在 FunASR 下选择 **SenseVoice Small**。向只接受文字的外部 Agent 发送一条短语音。
+
+也可以在命令行登录同一台 LobeHub 服务器，直接转写文件，用来排除麦克风问题。
+
+```bash
+lh generate asr sample.wav --provider funasr --model sensevoice --language zh --json
+```
+
+## 常见问题
+
+- **连接被拒绝。** 从 LobeHub 后端检查服务地址。两个容器的回环地址分别指向各自的容器。若使用专用容器网络，让 FunASR 监听内网接口，再填写服务地址，例如 `http://funasr:8000/v1`。请勿将无鉴权服务暴露在公网。
+- **模型列表为空。** 检查服务商和模型开关。若缺少设置权限，请联系工作区管理员。
+- **模型名无效。** 内置选项 `sensevoice`、`paraformer` 和 `fun-asr-nano` 都适用于安装包中的服务。`paraformer-en` 需要改用单独的[示例服务](https://github.com/modelscope/FunASR/blob/main/examples/openai_api/server.py)。

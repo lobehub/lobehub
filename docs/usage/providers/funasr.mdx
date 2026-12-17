@@ -1,0 +1,50 @@
+---
+title: Transcribe voice messages with FunASR
+description: Connect a self-hosted LobeHub server to SenseVoice, Paraformer or Fun-ASR-Nano.
+tags:
+  - LobeHub
+  - FunASR
+  - SenseVoice
+  - Speech-to-Text
+---
+
+# Transcribe voice messages with FunASR
+
+Use [FunASR](https://github.com/modelscope/FunASR) to turn voice messages into text for external agents that only accept text. LobeHub sends the recording to the endpoint you configure. The selected agent receives the transcript. This setting also works for file transcription through the CLI. Live dictation uses a separate service.
+
+## Run SenseVoice on a CPU
+
+These steps assume that LobeHub and FunASR run on the same host and share a network namespace. Install FFmpeg and matching versions of PyTorch and TorchAudio. Start the server in a Python environment with access to the model downloads.
+
+```bash
+python -m pip install funasr==1.4.29 fastapi uvicorn python-multipart
+funasr-server --model sensevoice --device cpu --host 127.0.0.1 --port 8000
+```
+
+In a second terminal, send a six-second Mandarin recording directly to FunASR.
+
+```bash
+curl -fL https://raw.githubusercontent.com/QwenAudio/Fun-ASR/815f5568112bae7acd0675115f41203a636d8288/runtime/llama.cpp/tests/sample.wav -o sample.wav
+curl -fsS http://127.0.0.1:8000/v1/audio/transcriptions \
+  -F file=@sample.wav -F model=sensevoice -F language=zh
+```
+
+Look for a JSON `text` field containing `滨海新区`. The first request may need to load model weights.
+
+## Choose the transcription model
+
+1. In **Settings → Provider → FunASR**, set the endpoint to `http://127.0.0.1:8000/v1`. Include `/v1` and leave off `/audio/transcriptions`. The local server needs no API key.
+2. Enable FunASR and check that **SenseVoice Small** is enabled in its speech recognition models.
+3. Open **Settings → Service model → Voice → Voice message transcription** and select **SenseVoice Small** under FunASR. Send a short voice message to a text-only external agent.
+
+To check the server connection independently of the microphone, sign in to the same LobeHub server in the CLI and run the following command.
+
+```bash
+lh generate asr sample.wav --provider funasr --model sensevoice --language zh --json
+```
+
+## Troubleshooting
+
+- **Connection refused.** Check the address from the LobeHub backend. In separate containers, loopback refers to each container itself. On a private shared network, bind FunASR to its internal network interface and use its service address, for example `http://funasr:8000/v1`. Keep the unauthenticated service off the public internet.
+- **No model to select.** Check that the provider and model are enabled. Ask a workspace administrator to configure them if you lack permission.
+- **Unknown model.** The built-in options for the packaged server are `sensevoice`, `paraformer`, and `fun-asr-nano`. The separate [example server](https://github.com/modelscope/FunASR/blob/main/examples/openai_api/server.py) also supports `paraformer-en`.
