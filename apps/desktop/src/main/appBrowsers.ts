@@ -77,13 +77,13 @@ export const windowTemplates = {
     titleBarStyle: 'hidden',
     width: 900,
   },
-  // Device streaming viewer: one window per session, loads the popup SPA's `/popup/stream`. Not a
+  // Device streaming viewer: one window per session, loads its own `/stream` entry. Not a
   // child of the main window, so it can be arranged and minimized on its own.
   streamViewer: {
     allowMultipleInstances: true,
     autoHideMenuBar: true,
     baseIdentifier: 'streamViewer',
-    basePath: '/popup/stream',
+    basePath: '/stream',
     height: 880,
     keepAlive: false,
     minWidth: 360,

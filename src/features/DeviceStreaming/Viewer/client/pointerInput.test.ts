@@ -38,6 +38,19 @@ describe('attachPointerInput keys', () => {
     ]);
   });
 
+  it('releases a key pressed with ⌘ when ⌘ is let go, since macOS never sends its keyup', () => {
+    key(canvas, 'keydown', 'MetaLeft');
+    key(canvas, 'keydown', 'ShiftLeft');
+    key(canvas, 'keydown', 'KeyW');
+    key(canvas, 'keyup', 'MetaLeft');
+    expect(sent.slice(3)).toEqual([
+      { code: 'KeyW', phase: 'up', t: 'key' },
+      { code: 'MetaLeft', phase: 'up', t: 'key' },
+    ]);
+    key(canvas, 'keyup', 'ShiftLeft');
+    expect(sent.at(-1)).toEqual({ code: 'ShiftLeft', phase: 'up', t: 'key' });
+  });
+
   it('releases every held key when the window loses focus', () => {
     key(canvas, 'keydown', 'MetaLeft');
     key(canvas, 'keydown', 'KeyC');

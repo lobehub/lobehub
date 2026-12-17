@@ -7,7 +7,6 @@ import PopupAgentQuickPage from '@/routes/(popup)/agent/[aid]';
 import PopupAgentTopicPage from '@/routes/(popup)/agent/[aid]/[tid]';
 import PopupGroupTopicPage from '@/routes/(popup)/group/[gid]/[tid]';
 import ProcessExplorerPage from '@/routes/(popup)/processes';
-import StreamViewerPage from '@/routes/(popup)/stream';
 import { ErrorBoundary, redirectElement } from '@/utils/router';
 
 // Popup router configuration — dedicated SPA entry for single-topic windows.
@@ -17,11 +16,6 @@ export const popupRoutes: RouteObject[] = [
     element: <ProcessExplorerPage />,
     errorElement: <ErrorBoundary resetPath="/popup/processes" />,
     path: '/popup/processes',
-  },
-  {
-    element: <StreamViewerPage />,
-    errorElement: <ErrorBoundary resetPath="/popup/stream" />,
-    path: '/popup/stream',
   },
   {
     children: [

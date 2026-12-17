@@ -37,6 +37,7 @@ const RENDERER_INPUTS = {
   main: path.resolve(__dirname, 'index.html'),
   overlay: path.resolve(__dirname, 'overlay.html'),
   popup: path.resolve(__dirname, 'popup.html'),
+  stream: path.resolve(__dirname, 'stream.html'),
 };
 
 /**
@@ -64,6 +65,7 @@ function excludeWebSpaBuildArtifactsPlugin(): PluginOption {
  * dev server serves the right HTML when root is the monorepo root.
  *
  * - `/popup/*` → `/apps/desktop/popup.html` (topic popup SPA)
+ * - `/stream` → `/apps/desktop/stream.html` (device streaming viewer)
  * - `/`, `/index.html`, and everything else → `/apps/desktop/index.html`
  */
 function electronDesktopHtmlPlugin(): PluginOption {
@@ -81,6 +83,11 @@ function electronDesktopHtmlPlugin(): PluginOption {
         }
         if (pathname === '/overlay' || pathname === '/overlay.html') {
           req.url = '/apps/desktop/overlay.html';
+          next();
+          return;
+        }
+        if (pathname === '/stream' || pathname === '/stream.html') {
+          req.url = '/apps/desktop/stream.html';
           next();
           return;
         }

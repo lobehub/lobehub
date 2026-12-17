@@ -7,6 +7,7 @@ const MOUSE_BUTTONS: Record<number, 'left' | 'middle' | 'right'> = {
   2: 'right',
 };
 const WHEEL_LINE_PX = 16;
+const MODIFIER_CODE = /^(Alt|Control|Meta|Shift)(Left|Right)$|^CapsLock$|^Fn$/;
 
 /**
  * Turns pointer, wheel and key events on the stream canvas into viewer input. Coordinates are 0..1
@@ -108,6 +109,18 @@ export const attachPointerInput = (
 
   const onKey = (event: KeyboardEvent) => {
     const down = event.type === 'keydown';
+    // macOS sends no keyup for a key released while ⌘ is down, so letting go of ⌘ releases them.
+    if (
+      !down &&
+      (event.code === 'MetaLeft' || event.code === 'MetaRight') &&
+      held.has(event.code)
+    ) {
+      for (const code of held) {
+        if (MODIFIER_CODE.test(code)) continue;
+        held.delete(code);
+        sendInput({ code, phase: 'up', t: 'key' });
+      }
+    }
     // A key pressed into the stream is released there wherever focus has moved since.
     if (!down && held.delete(event.code)) {
       event.preventDefault();

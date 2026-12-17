@@ -7,8 +7,9 @@ import {
   readViewerParams,
   useViewerClient,
 } from '@/features/DeviceStreaming/Viewer/useViewerClient';
+import { removeStaticLoadingScreen } from '@/spa/loadingScreen';
 
-import PopupTitleBar from '../_layout/TitleBar';
+import PopupTitleBar from '../(popup)/_layout/TitleBar';
 
 /** Device streaming viewer window, opened by the desktop main process for one session. */
 const StreamViewerPage = () => {
@@ -18,6 +19,8 @@ const StreamViewerPage = () => {
   useEffect(() => {
     if (name) document.title = name;
   }, [name]);
+
+  useEffect(removeStaticLoadingScreen, []);
 
   return (
     <StreamViewer

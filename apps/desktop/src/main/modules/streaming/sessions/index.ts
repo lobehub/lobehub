@@ -28,6 +28,7 @@ import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
 import { PortalViewers } from './portalViewers';
 import { StreamingSessionManager } from './sessionManager';
+import { createViewerKeyboard, type ViewerKeyboard } from './viewerKeyboard';
 import { openViewerWindow } from './viewerWindow';
 
 const logger = createLogger('streaming:sessions');
@@ -85,6 +86,42 @@ const showConsentDialog = async (t: Translate, viewerName: string, signal: Abort
   }
 };
 
+/**
+ * The app menu while a viewer window is focused. Its shortcuts are shown but not registered, so
+ * the keys reach the stream; the items stay reachable with the mouse.
+ */
+const buildViewerMenu = (t: Translate) =>
+  Menu.buildFromTemplate([
+    ...(process.platform === 'darwin'
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' as const },
+              { type: 'separator' as const },
+              {
+                accelerator: 'Command+Q',
+                click: () => app.quit(),
+                label: t('file.quit'),
+                registerAccelerator: false,
+              },
+            ],
+          },
+        ]
+      : []),
+    {
+      label: t('window.title'),
+      submenu: [
+        {
+          accelerator: 'CommandOrControl+W',
+          click: (_item, window) => window?.close(),
+          label: t('window.close'),
+          registerAccelerator: false,
+        },
+      ],
+    },
+  ]);
+
 /** A menubar item of its own: it must show while streaming even when the app tray is hidden. */
 const createPresenceTray = (): PresenceTray => {
   const tray = new ElectronTray(nativeImage.createEmpty());
@@ -116,6 +153,7 @@ export class StreamingRuntime {
   readonly sessions: StreamingSessionManager;
   readonly unattendedViewers: UnattendedViewers;
   private readonly portalViewers: PortalViewers;
+  readonly viewerKeyboard: ViewerKeyboard;
 
   constructor(private readonly app: App) {
     const store = app.storeManager;
@@ -179,6 +217,22 @@ export class StreamingRuntime {
       },
     });
 
+    this.viewerKeyboard = createViewerKeyboard<Menu>({
+      buildViewerMenu: () => {
+        try {
+          return buildViewerMenu(menuT);
+        } catch (error) {
+          // A window focused before the main-process i18n is ready (the dev loopback viewer).
+          logger.warn('Viewer menu labels unavailable, using an empty menu', error);
+          return Menu.buildFromTemplate([]);
+        }
+      },
+      getMenu: () => Menu.getApplicationMenu(),
+      resumeShortcuts: () => app.shortcutManager.resume(),
+      setMenu: (menu) => Menu.setApplicationMenu(menu),
+      suspendShortcuts: () => app.shortcutManager.suspend(),
+    });
+
     this.portalViewers = new PortalViewers({
       closeSession: (sessionId) => this.sessions.close(sessionId, 'viewer_closed'),
       createChannel: () => new MessageChannelMain(),
@@ -216,6 +270,7 @@ export class StreamingRuntime {
     openViewerWindow({
       browsers: this.app.browserManager,
       host,
+      keyboard: this.viewerKeyboard,
       onClosed: () => this.sessions.close(sessionId, 'viewer_closed'),
       title: options.deviceName ?? options.deviceId,
       udid: options.udid,

@@ -86,6 +86,7 @@ export default class StreamingCtr extends ControllerModule {
   async openLoopbackViewer(params: { probe?: boolean; udid: string }): Promise<void> {
     openLoopbackViewer({
       browsers: this.app.browserManager,
+      keyboard: this.streaming.viewerKeyboard,
       probe: params.probe,
       udid: params.udid,
     });

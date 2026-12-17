@@ -6,6 +6,7 @@ import { MessageChannelMain, screen } from 'electron';
 import type { BrowserManager } from '@/core/browser/BrowserManager';
 
 import type { HostHandle } from './sessionManager';
+import type { ViewerKeyboard } from './viewerKeyboard';
 import { fitViewerBounds } from './viewerWindowFit';
 
 export type ViewerWindowOpener = Pick<BrowserManager, 'createMultiInstanceWindow'>;
@@ -22,13 +23,15 @@ export const fitViewerWindow = (webContentsId: number, source: SourceSize, chrom
   viewerFitters.get(webContentsId)?.(source, chromeHeight);
 
 /**
- * Opens a viewer window (the popup SPA's `/popup/stream` page) and joins it to `host` with a
+ * Opens a viewer window (the `/stream` entry) and joins it to `host` with a
  * MessagePort: the host gets one end at once, the window's preload the other once the page has
  * loaded, and keeps it until the page asks.
  */
 export const openViewerWindow = (options: {
   browsers: ViewerWindowOpener;
   host: HostHandle;
+  /** Hands every key to the stream while the window is focused. */
+  keyboard?: ViewerKeyboard;
   onClosed: () => void;
   /** Runs after the host holds its port end, so a host role started here can reach the window. */
   onPortAttached?: () => void;
@@ -47,7 +50,7 @@ export const openViewerWindow = (options: {
   if (options.probe) query.set('probe', '1');
   const { browser } = options.browsers.createMultiInstanceWindow(
     'streamViewer',
-    `/popup/stream?${query}`,
+    `/stream?${query}`,
   );
   const window = browser.browserWindow;
   const contentsId = window.webContents.id;
@@ -72,7 +75,14 @@ export const openViewerWindow = (options: {
       true,
     );
   });
+  const windowId = window.id;
+  const { keyboard } = options;
+  if (keyboard) {
+    window.on('focus', () => keyboard.claim(windowId));
+    window.on('blur', () => keyboard.release(windowId));
+  }
   window.once('closed', () => {
+    keyboard?.release(windowId);
     viewerFitters.delete(contentsId);
     options.onClosed();
   });
@@ -80,5 +90,6 @@ export const openViewerWindow = (options: {
     window.webContents.postMessage(STREAM_VIEWER_PORT_CHANNEL, null, [port2]);
   });
   browser.show();
+  if (keyboard && window.isFocused()) keyboard.claim(windowId);
   return window;
 };

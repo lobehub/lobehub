@@ -1,3 +1,4 @@
+import type { ViewerKeyboard } from '../sessions/viewerKeyboard';
 import { openViewerWindow, type ViewerWindowOpener } from '../sessions/viewerWindow';
 import { forkStreamHost } from './hostProcess';
 
@@ -7,6 +8,7 @@ import { forkStreamHost } from './hostProcess';
  */
 export const openLoopbackViewer = (options: {
   browsers: ViewerWindowOpener;
+  keyboard?: ViewerKeyboard;
   probe?: boolean;
   udid: string;
 }) => {
@@ -14,6 +16,7 @@ export const openLoopbackViewer = (options: {
   return openViewerWindow({
     browsers: options.browsers,
     host,
+    keyboard: options.keyboard,
     onClosed: () => host.send({ type: 'stop' }),
     onPortAttached: () => host.send({ type: 'start-loopback' }),
     probe: options.probe,
