@@ -135,55 +135,57 @@ export const imageRouter = router({
       );
 
       // Callers such as `lh gen image` or the chat image tool may omit the model/provider or pass
-      // `'auto'`; resolve through the business slot first, then fall back to the image page's
-      // default rule instead of a client-side guess.
+      // a business-managed virtual model id; give the business slot first refusal, then fall back
+      // to the image page's default rule when model or provider is still unspecified.
       let model = input.model;
       let provider = input.provider;
       let routedRequestedModelId: string | undefined;
       let isDynamicallyRouted = false;
-      if (!model || !provider || model === 'auto') {
-        const runtimeState = await getUserScopedAiProviderRuntimeState(userId, () =>
-          aiInfraRepos.getAiProviderRuntimeState(),
-        );
-        const enabledProviderModels = buildEnabledImageProviderModels(runtimeState);
-        const hasReferenceImage =
-          (typeof params.imageUrl === 'string' && params.imageUrl.trim().length > 0) ||
-          (Array.isArray(params.imageUrls) &&
-            params.imageUrls.some((url) => typeof url === 'string' && url.trim().length > 0));
-
-        const businessSelection = await resolveBusinessImageModel({
-          enabledProviderModels,
-          hasReferenceImage,
-          model,
-          prompt: params.prompt,
-          provider,
-          userId,
-          workspaceId: wsId,
-        });
-
-        if (businessSelection) {
-          model = businessSelection.model;
-          provider = businessSelection.provider;
-          routedRequestedModelId = businessSelection.requestedModelId;
-          isDynamicallyRouted = true;
-          log('Resolved business image model selection: %s/%s', provider, model);
-        } else {
-          const selection = resolveImageModelSelection(enabledProviderModels, {
-            model: model === 'auto' ? undefined : model,
-            provider,
-          });
-          if (!selection) {
-            const requested = [provider, model].filter(Boolean).join('/');
-            throw new TRPCError({
-              code: 'BAD_REQUEST',
-              message: requested
-                ? `No enabled image model matched ${requested}.`
-                : 'No enabled image model is available.',
-            });
-          }
-          ({ model, provider } = selection);
-          log('Resolved image model selection: %s/%s', provider, model);
+      let enabledProviderModelsPromise:
+        Promise<ReturnType<typeof buildEnabledImageProviderModels>> | undefined;
+      const getEnabledProviderModels = () => {
+        if (!enabledProviderModelsPromise) {
+          enabledProviderModelsPromise = getUserScopedAiProviderRuntimeState(userId, () =>
+            aiInfraRepos.getAiProviderRuntimeState(),
+          ).then(buildEnabledImageProviderModels);
         }
+        return enabledProviderModelsPromise;
+      };
+      const hasReferenceImage =
+        (typeof params.imageUrl === 'string' && params.imageUrl.trim().length > 0) ||
+        (Array.isArray(params.imageUrls) &&
+          params.imageUrls.some((url) => typeof url === 'string' && url.trim().length > 0));
+
+      const businessSelection = await resolveBusinessImageModel({
+        getEnabledProviderModels,
+        hasReferenceImage,
+        model,
+        prompt: params.prompt,
+        provider,
+        userId,
+        workspaceId: wsId,
+      });
+
+      if (businessSelection) {
+        model = businessSelection.model;
+        provider = businessSelection.provider;
+        routedRequestedModelId = businessSelection.requestedModelId;
+        isDynamicallyRouted = true;
+        log('Resolved business image model selection: %s/%s', provider, model);
+      } else if (!model || !provider) {
+        const enabledProviderModels = await getEnabledProviderModels();
+        const selection = resolveImageModelSelection(enabledProviderModels, { model, provider });
+        if (!selection) {
+          const requested = [provider, model].filter(Boolean).join('/');
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: requested
+              ? `No enabled image model matched ${requested}.`
+              : 'No enabled image model is available.',
+          });
+        }
+        ({ model, provider } = selection);
+        log('Resolved image model selection: %s/%s', provider, model);
       }
 
       const { resolvedModelId } = await resolveBusinessModelMapping(provider, model);
@@ -217,9 +219,8 @@ export const imageRouter = router({
         const unsupportedParams = findUnsupportedImageParams(params, parametersSchema);
         if (unsupportedParams.length > 0) {
           if (isDynamicallyRouted) {
-            // Dynamically routed callers (e.g. omitted or `'auto'` model) cannot predict the
-            // routed model's parameter schema ahead of time; drop unsupported optional keys
-            // instead of failing the request with BAD_REQUEST.
+            // Dynamically routed callers cannot predict the routed model's parameter schema
+            // ahead of time; drop unsupported optional keys instead of failing with BAD_REQUEST.
             const unsupportedSet = new Set(unsupportedParams);
             params = Object.fromEntries(
               Object.entries(params).filter(([key]) => !unsupportedSet.has(key)),

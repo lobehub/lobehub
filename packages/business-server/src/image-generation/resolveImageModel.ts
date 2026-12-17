@@ -1,7 +1,7 @@
 import type { EnabledImageProviderModels } from '@/utils/defaultImageModel';
 
 export interface ResolveBusinessImageModelParams {
-  enabledProviderModels: EnabledImageProviderModels[];
+  getEnabledProviderModels: () => Promise<EnabledImageProviderModels[]>;
   hasReferenceImage: boolean;
   model?: string;
   prompt: string;
@@ -13,7 +13,7 @@ export interface ResolveBusinessImageModelParams {
 export interface ResolveBusinessImageModelResult {
   model: string;
   provider: string;
-  /** Original virtual or requested model id before routing (e.g. `'auto'`), for attribution. */
+  /** Original virtual or requested model id before routing, for attribution. */
   requestedModelId?: string;
 }
 

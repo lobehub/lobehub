@@ -405,7 +405,7 @@ export class ImageGenerationExecutionRuntime {
       provider,
     });
 
-    if (model && model !== 'auto') {
+    if (model) {
       const matchedProvider = state.providers.find(
         (item) =>
           (!provider || item.id === provider) &&
@@ -424,7 +424,7 @@ export class ImageGenerationExecutionRuntime {
       for (const providerItem of state.providers) {
         const firstModel = providerItem.models[0];
         if (firstModel) {
-          // Defer default / `auto` model selection to the server (`imageRouter.createImage`)
+          // Defer default model selection to the server (`imageRouter.createImage`)
           // while preserving the first enabled model as fallback display metadata.
           return {
             fallbackModel: firstModel.id,

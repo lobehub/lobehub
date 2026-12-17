@@ -227,40 +227,6 @@ describe('ImageGenerationExecutionRuntime', () => {
     );
   });
 
-  it('passes auto model through to createImage without rejecting it as unknown', async () => {
-    const service = createService({
-      createImage: vi.fn().mockResolvedValue({
-        data: {
-          batch: {
-            id: 'batch-1',
-            model: 'auto-selected-model',
-            provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
-          },
-          generations: [{ asyncTaskId: 'task-1', id: 'generation-1' }],
-        },
-        success: true,
-      }),
-    });
-    const runtime = new ImageGenerationExecutionRuntime(service);
-
-    const result = await runtime.generateImage({
-      model: 'auto',
-      prompt: 'A compact workbench UI',
-    });
-
-    expect(result.success).toBe(true);
-    expect(service.createImage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        model: 'auto',
-        provider: undefined,
-      }),
-    );
-    expect(result.state).toMatchObject({
-      model: 'auto-selected-model',
-      provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
-    });
-  });
-
   it('resolves the provider for an explicitly requested model', async () => {
     const service = createService({
       listImageModels: vi.fn().mockResolvedValue({

@@ -161,7 +161,7 @@ describe('imageRouter.createImage business image model resolution', () => {
     mocks.resolveBusinessImageModel.mockResolvedValue({
       model: 'gpt-image-2.5-sunburst',
       provider: 'lobehub',
-      requestedModelId: 'auto',
+      requestedModelId: 'virtual-model',
     });
 
     const result = await createCaller().createImage({
@@ -181,7 +181,7 @@ describe('imageRouter.createImage business image model resolution', () => {
       expect.objectContaining({
         model: 'gpt-image-2.5-sunburst',
         provider: 'lobehub',
-        requestedModelId: 'auto',
+        requestedModelId: 'virtual-model',
       }),
     );
     // `aspectRatio` is not declared on gpt-image-2.5-sunburst, so dynamic routing strips it.
@@ -193,13 +193,12 @@ describe('imageRouter.createImage business image model resolution', () => {
     );
   });
 
-  it('falls back to default model selection when model is auto and business slot returns undefined', async () => {
+  it('falls back to default model selection when model is omitted and business slot returns undefined', async () => {
     mocks.resolveBusinessImageModel.mockResolvedValue(undefined);
 
     const result = await createCaller().createImage({
       generationTopicId: 'topic-1',
       imageNum: 1,
-      model: 'auto',
       params: { prompt: 'a mountain sunset' },
     });
 
@@ -207,5 +206,19 @@ describe('imageRouter.createImage business image model resolution', () => {
       model: 'gpt-image-2.5-sunburst',
       provider: 'lobehub',
     });
+  });
+
+  it('skips loading runtime state when explicit model/provider passes through business slot untouched', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue(undefined);
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      model: 'gpt-image-2.5-sunburst',
+      params: { prompt: 'a mountain sunset' },
+      provider: 'lobehub',
+    });
+
+    expect(mocks.getAiProviderRuntimeState).not.toHaveBeenCalled();
   });
 });
