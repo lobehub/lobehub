@@ -37,6 +37,19 @@ describe('parseControlMessage', () => {
     ).toEqual({ type: 'windows', windows: [{ app: 'Safari', id: 7, title: 'Docs' }] });
   });
 
+  it("accepts the publisher's encoder report, with or without a known path", () => {
+    expect(
+      parseControlMessage(JSON.stringify({ bitrate: 40_000_000, link: 'lan', type: 'encoder' })),
+    ).toEqual({ bitrate: 40_000_000, link: 'lan', type: 'encoder' });
+    expect(parseControlMessage(JSON.stringify({ bitrate: 1, type: 'encoder' }))).toEqual({
+      bitrate: 1,
+      type: 'encoder',
+    });
+    expect(
+      parseControlMessage(JSON.stringify({ bitrate: 1, link: 'wifi', type: 'encoder' })),
+    ).toBeUndefined();
+  });
+
   it('rejects a window without a positive integer id', () => {
     for (const windowId of [0, -1, 1.5, '7']) {
       expect(

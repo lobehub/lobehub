@@ -3,6 +3,7 @@ import { performance } from 'node:perf_hooks';
 import type {
   ControlMessage,
   InputMessage,
+  StreamLink,
   StreamSource,
 } from '@lobechat/electron-client-ipc/streaming';
 import {
@@ -39,15 +40,13 @@ import { fitWindowSize, toWindowEntries, windowResized } from '../sources/window
 import type { IceServerInput } from '../transport/iceServers';
 import { PublisherSession } from '../transport/publisherSession';
 import type { SignalingChannel } from '../transport/signaling';
+import { bitrateProfile, pacingFor } from './bitrate';
 import { applyDisplayInput } from './displayInputBridge';
 import type { PublishingSource } from './hostCommands';
 import { applySimulatorInput } from './simulatorInputBridge';
 import { windowInput } from './windowInput';
 
-const BITRATE = {
-  display: { initial: 12_000_000, max: 25_000_000, min: 1_000_000 },
-  simulator: { initial: 8_000_000, max: 12_000_000, min: 1_000_000 },
-};
+const ENCODER_REPORT_MS = 1000;
 
 interface OpenedSource {
   applyInput?: (message: InputMessage) => void;
@@ -96,7 +95,9 @@ export class PublisherController {
 
   private readonly session: PublisherSession;
   private readonly sources: SourceManager;
-  private aimd = new AimdController(BITRATE.simulator);
+  private aimd = new AimdController(bitrateProfile('simulator', undefined));
+  private link?: StreamLink;
+  private lastEncoderReportMs = -Infinity;
   private hello?: Extract<ControlMessage, { type: 'hello' }>;
   private stream?: VideoStream;
   private applyInput?: (message: InputMessage) => void;
@@ -146,7 +147,10 @@ export class PublisherController {
         this.stream?.requestKeyframe();
       },
       onStateChange: options.onPeerState,
-      onStats: (report) => this.stream?.setBitrate(this.aimd.update(report, performance.now())),
+      onStats: (report) => {
+        this.stream?.setBitrate(this.aimd.update(report, performance.now()));
+        this.reportEncoder();
+      },
       signaling: options.signaling,
     });
     this.sources = new SourceManager({
@@ -171,6 +175,13 @@ export class PublisherController {
   close() {
     this.sources.close();
     this.session.close();
+  }
+
+  private reportEncoder() {
+    const now = performance.now();
+    if (!this.stream || now - this.lastEncoderReportMs < ENCODER_REPORT_MS) return;
+    this.lastEncoderReportMs = now;
+    this.session.sendControl({ bitrate: this.aimd.current, link: this.link, type: 'encoder' });
   }
 
   private onControl(message: ControlMessage) {
@@ -279,7 +290,11 @@ export class PublisherController {
   private open(source: StreamSource, simulator?: SimulatorEntry): ActiveSource {
     const codec = this.hello?.decoders.hevc ? 'hevc' : 'h264';
     this.session.useCodec(codec === 'hevc' ? 'h265' : 'h264');
-    this.aimd = new AimdController(BITRATE[source.kind === 'simulator' ? 'simulator' : 'display']);
+    this.link = this.session.link;
+    this.session.setPacing(pacingFor(this.link));
+    this.aimd = new AimdController(
+      bitrateProfile(source.kind === 'simulator' ? 'simulator' : 'display', this.link),
+    );
     let size: { height: number; width: number } | undefined;
     const handlers = {
       onEvent: (event: VideoStreamEvent) => {

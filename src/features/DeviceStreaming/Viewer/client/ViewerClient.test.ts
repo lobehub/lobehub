@@ -8,7 +8,7 @@ const SIM = { kind: 'simulator', udid: 'A' } as const;
 
 describe('ViewerClient source selection', () => {
   let host: MessagePort;
-  let sent: Array<{ source?: unknown; type: string }>;
+  let sent: Array<{ input?: unknown; source?: unknown; type: string }>;
   let client: ViewerClient;
   let sourceSizes: Array<{ height: number; width: number }>;
 
@@ -87,6 +87,38 @@ describe('ViewerClient source selection', () => {
       { height: 2622, width: 1206 },
       { height: 2160, width: 3840 },
     ]);
+  });
+
+  it('presses ⌘ again once the Mac falls back to the desktop, whose input starts with nothing held', async () => {
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+    const detach = client.attachCanvas(canvas);
+    const keys = () => sent.filter((message) => message.type === 'input').map(({ input }) => input);
+    const press = (code: string) =>
+      canvas.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code, metaKey: true }));
+
+    await fromHost({
+      codec: 'hevc',
+      height: 900,
+      source: { kind: 'window', windowId: 7 },
+      type: 'selected',
+      width: 1440,
+    });
+    press('KeyW');
+    await fromHost({
+      codec: 'hevc',
+      height: 2160,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 3840,
+    });
+    press('KeyQ');
+    await vi.waitFor(() =>
+      expect(keys().at(-1)).toEqual({ code: 'KeyQ', phase: 'down', t: 'key' }),
+    );
+    expect(keys().at(-2)).toEqual({ code: 'MetaLeft', phase: 'down', t: 'key' });
+    detach();
+    canvas.remove();
   });
 
   it('asks for the desktop windows and keeps the answer, streaming a picked one', async () => {

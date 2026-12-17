@@ -17,6 +17,7 @@ import nodeDataChannel, {
 import { PointerOrder } from '../input/pointerOrder';
 import { parseFeedback } from '../rtp/rtcp';
 import type { IceServerInput } from './iceServers';
+import { classifyLink } from './link';
 import {
   AUDIO_MID,
   AUDIO_SSRC,
@@ -59,8 +60,6 @@ export interface PublisherSessionOptions {
 }
 
 const CNAME = 'lobe-stream';
-// Spreads a large IDR over a few milliseconds instead of one burst a congested hop would drop.
-const PACING_BITS_PER_SECOND = 60_000_000;
 const PACING_INTERVAL_MS = 2;
 const NACK_HISTORY_PACKETS = 1024;
 
@@ -79,13 +78,13 @@ export class PublisherSession {
   private rtpConfig!: RtpPacketizationConfig;
   private codec?: StreamCodec;
   /**
-   * One packetizer chain per codec, built once: a fresh config would restart its SSRC's sequence
+   * One config per codec, kept for the session: a fresh config would restart its SSRC's sequence
    * numbers, which the viewer's SRTP replay check takes for old packets and drops.
    */
-  private readonly packetizers = new Map<
-    StreamCodec,
-    { config: RtpPacketizationConfig; packetizer: H264RtpPacketizer | H265RtpPacketizer }
-  >();
+  private readonly configs = new Map<StreamCodec, RtpPacketizationConfig>();
+  private readonly packetizers = new Map<StreamCodec, H264RtpPacketizer | H265RtpPacketizer>();
+  // Spreads a large IDR over a few milliseconds instead of one burst a congested hop would drop.
+  private pacingBitsPerSecond = 60_000_000;
   private closed = false;
 
   constructor(private readonly options: PublisherSessionOptions) {
@@ -171,30 +170,55 @@ export class PublisherSession {
   }
 
   /** Switches the packetizer; the caller follows with a keyframe in the new codec. */
+  /** Switches the packetizer; the caller follows with a keyframe in the new codec. */
   useCodec(codec: StreamCodec) {
     if (codec === this.codec) return;
-    let chain = this.packetizers.get(codec);
-    if (!chain) {
-      const config = new nodeDataChannel.RtpPacketizationConfig(
+    this.attachPacketizer(codec);
+  }
+
+  /** The kind of path ICE settled on, once it has. */
+  get link() {
+    try {
+      return classifyLink(this.peer.pc.getSelectedCandidatePair());
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Paces video at a new rate; the packetizers are rebuilt over the same configs. */
+  setPacing(bitsPerSecond: number) {
+    if (bitsPerSecond === this.pacingBitsPerSecond) return;
+    this.pacingBitsPerSecond = bitsPerSecond;
+    this.packetizers.clear();
+    if (this.codec) this.attachPacketizer(this.codec);
+  }
+
+  private attachPacketizer(codec: StreamCodec) {
+    let config = this.configs.get(codec);
+    if (!config) {
+      config = new nodeDataChannel.RtpPacketizationConfig(
         VIDEO_SSRCS[codec],
         CNAME,
         PAYLOAD_TYPES[codec],
         90_000,
       );
-      const packetizer =
+      this.configs.set(codec, config);
+    }
+    let packetizer = this.packetizers.get(codec);
+    if (!packetizer) {
+      packetizer =
         codec === 'h264'
           ? new nodeDataChannel.H264RtpPacketizer('Length', config, RTP_MAX_FRAGMENT)
           : new nodeDataChannel.H265RtpPacketizer('Length', config, RTP_MAX_FRAGMENT);
       packetizer.addToChain(new nodeDataChannel.RtcpSrReporter(config));
       packetizer.addToChain(new nodeDataChannel.RtcpNackResponder(NACK_HISTORY_PACKETS));
       packetizer.addToChain(
-        new nodeDataChannel.PacingHandler(PACING_BITS_PER_SECOND, PACING_INTERVAL_MS),
+        new nodeDataChannel.PacingHandler(this.pacingBitsPerSecond, PACING_INTERVAL_MS),
       );
-      chain = { config, packetizer };
-      this.packetizers.set(codec, chain);
+      this.packetizers.set(codec, packetizer);
     }
-    this.track.setMediaHandler(chain.packetizer);
-    this.rtpConfig = chain.config;
+    this.track.setMediaHandler(packetizer);
+    this.rtpConfig = config;
     this.codec = codec;
   }
 

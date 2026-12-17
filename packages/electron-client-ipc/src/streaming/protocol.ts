@@ -16,6 +16,9 @@ export const streamSourceSchema = z.discriminatedUnion('kind', [
 ]);
 export type StreamSource = z.infer<typeof streamSourceSchema>;
 
+export const streamLinkSchema = z.enum(['lan', 'direct', 'relay']);
+export type StreamLink = z.infer<typeof streamLinkSchema>;
+
 const simulatorEntry = z.object({
   name: z.string(),
   runtime: z.string(),
@@ -70,6 +73,11 @@ const controlSchema = z.discriminatedUnion('type', [
     width: z.number().int().positive(),
   }),
   z.object({ type: z.literal('windows'), windows: z.array(windowEntry).max(500) }),
+  z.object({
+    bitrate: z.number().int().positive(),
+    link: streamLinkSchema.optional(),
+    type: z.literal('encoder'),
+  }),
   z.object({ state: z.enum(['pending', 'granted', 'denied']), type: z.literal('consent') }),
   z.object({
     type: z.literal('boot-progress'),

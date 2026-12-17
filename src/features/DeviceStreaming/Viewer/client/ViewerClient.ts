@@ -6,6 +6,7 @@ import {
   type HostToViewerMessage,
   STREAM_VIEWER_PORT_CHANNEL,
   STREAM_VIEWER_PORT_REQUEST,
+  type StreamLink,
   type StreamWindowEntry,
   type ViewerInput,
   type ViewerToHostMessage,
@@ -41,6 +42,7 @@ export interface ViewerStats {
   audio?: AudioSummary;
   codec?: string;
   decodeMs: number;
+  encoder?: { bitrate: number; link?: StreamLink };
   fps: number;
   /** The last internal failure (decoder, host), for the debug panel. */
   hostError?: string;
@@ -48,6 +50,8 @@ export interface ViewerStats {
   probe: string;
   publisher?: PublisherStats;
   received?: number;
+  receivedBps?: number;
+  resolution?: { height: number; width: number };
   rttMs?: number;
 }
 
@@ -114,6 +118,9 @@ export class ViewerClient {
   private chunkTimestamp = 0;
   private readonly decodeStartedAt = new Map<number, number>();
   private framesThisSecond = 0;
+  private bytesThisSecond = 0;
+  private resolution?: { height: number; width: number };
+  private encoder?: { bitrate: number; link?: StreamLink };
   private decodeMs = 0;
   private hostToViewerMs = 0;
   private hostStats?: Extract<HostToViewerMessage, { type: 'stats' }>;
@@ -318,6 +325,8 @@ export class ViewerClient {
       }
       case 'selected': {
         const streaming = toSourceValue(message.source);
+        // The Mac opens a fresh input for every source, also one it falls back to by itself.
+        if (streaming !== this.snapshot.streaming) this.input?.reset();
         this.set({
           boot: undefined,
           consentPending: false,
@@ -326,6 +335,10 @@ export class ViewerClient {
           streaming,
         });
         this.options.onSourceSize?.({ height: message.height, width: message.width });
+        break;
+      }
+      case 'encoder': {
+        this.encoder = { bitrate: message.bitrate, link: message.link };
         break;
       }
       case 'audio': {
@@ -430,6 +443,7 @@ export class ViewerClient {
   private onAccessUnit(unit: Extract<HostToViewerMessage, { type: 'access-unit' }>) {
     if (this.snapshot.connection === 'ended') return;
     this.hostToViewerMs = Date.now() - unit.receivedWallMs;
+    this.bytesThisSecond += unit.data.byteLength;
     if (
       unit.key &&
       unit.codecString &&
@@ -471,6 +485,11 @@ export class ViewerClient {
       }
       this.context.drawImage(frame, 0, 0);
     }
+    if (
+      this.resolution?.width !== frame.displayWidth ||
+      this.resolution.height !== frame.displayHeight
+    )
+      this.resolution = { height: frame.displayHeight, width: frame.displayWidth };
     this.probe?.onFrame(frame);
     frame.close();
     this.framesThisSecond++;
@@ -490,17 +509,22 @@ export class ViewerClient {
       this.requestKeyframe();
     const fps = this.framesThisSecond;
     this.framesThisSecond = 0;
+    const receivedBps = (this.bytesThisSecond * 8 * 1000) / TICK_MS;
+    this.bytesThisSecond = 0;
     this.set({
       stats: {
         audio: this.snapshot.sound ? this.audio.tick() : undefined,
         codec: this.configuredCodec,
         decodeMs: this.decodeMs,
+        encoder: this.encoder,
         fps,
         hostError: this.hostError,
         hostToViewerMs: this.hostToViewerMs,
         probe: this.probe?.summary ?? '',
         publisher: this.hostStats?.publisher,
         received: this.hostStats?.received,
+        receivedBps,
+        resolution: this.resolution,
         rttMs: this.hostStats?.rttMs,
       },
     });

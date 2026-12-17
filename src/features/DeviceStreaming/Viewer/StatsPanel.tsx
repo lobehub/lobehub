@@ -3,6 +3,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import type { ViewerStats } from './client/ViewerClient';
+import { formatStats } from './formatStats';
 
 const styles = stylex.create({
   panel: {
@@ -28,30 +29,10 @@ const styles = stylex.create({
   },
 });
 
-const ms = (value: number) => `${value.toFixed(1)}ms`;
-
-/**
- * Developer numbers for the stream, one line per stage: decode on this side, the network, the
- * publisher's encoder (loopback only), sound and the tap probe.
- */
 const StatsPanel = memo<{ stats: ViewerStats }>(({ stats }) => {
-  const { audio, publisher } = stats;
-  const lines = [
-    `${stats.codec ?? '--'} · ${stats.fps} fps · decode ${ms(stats.decodeMs)} · host→view ${stats.hostToViewerMs}ms`,
-    stats.rttMs === undefined ? '' : `net ${ms(stats.rttMs)} · received ${stats.received ?? 0}`,
-    publisher
-      ? `encode ${ms(publisher.encodeP50Ms)} · ${(publisher.bitrate / 1e6).toFixed(1)} Mbps · captured ${publisher.captured} (dropped enc ${publisher.encoderDropped} / queue ${publisher.queueDropped}) · sent ${publisher.sent} · PLI ${publisher.keyframeRequests} · audio ${publisher.audioSent}`
-      : '',
-    audio
-      ? `sound · played ${audio.played}/s · dropped ${audio.dropped} · ${Number.isFinite(audio.levelDb) ? `${audio.levelDb.toFixed(1)} dBFS` : 'silent'}`
-      : '',
-    stats.probe,
-    stats.hostError ?? '',
-  ].filter(Boolean);
-
   return (
     <div data-testid={'stream-stats'} {...stylex.props(styles.panel)}>
-      {lines.join('\n')}
+      {formatStats(stats).join('\n')}
     </div>
   );
 });
