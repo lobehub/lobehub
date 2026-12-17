@@ -36,7 +36,13 @@ export type {
   PartialSaveResult,
   PartialSnapshot,
 } from './store/types';
-export type { ExecutionSnapshot, PartialChunkRef, SnapshotSummary, StepSnapshot } from './types';
+export type {
+  ClientToolTiming,
+  ExecutionSnapshot,
+  PartialChunkRef,
+  SnapshotSummary,
+  StepSnapshot,
+} from './types';
 export { resolveContextEngineSteps, type ResolvedContextEngine } from './utils/contextEngine';
 export {
   expandSnapshot,
