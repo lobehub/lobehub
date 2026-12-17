@@ -2,6 +2,10 @@ import { useResourceAccess } from '@/features/ResourcePermission/useResourceAcce
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 
+/**
+ * Edit access to the agent: installing skills on it, and writing, promoting and
+ * deleting its own registry skills — the same `edit` rule the server applies.
+ */
 export const useCanManageUserSkills = (agentId: string) => {
   const { allowed } = usePermission('edit_own_content');
   const visibility = useAgentStore((s) => s.agentMap[agentId]?.visibility);
@@ -10,21 +14,4 @@ export const useCanManageUserSkills = (agentId: string) => {
     visibility === 'private' ? undefined : agentId || undefined,
   );
   return Boolean(agentId && allowed && isAccessResolved && canEditResource);
-};
-
-/**
- * Promoting the agent's own registry skills into the library. The server admits
- * only the agent's creator or a workspace owner, so this keys off the
- * fail-closed `canManageResource` (creator / admin), not edit access: a member
- * with edit access to a shared agent may write and delete its skills
- * (`useCanManageUserSkills`), but not move them into the library.
- */
-export const useCanManageAgentOwnedSkills = (agentId: string) => {
-  const { allowed } = usePermission('edit_own_content');
-  const visibility = useAgentStore((s) => s.agentMap[agentId]?.visibility);
-  const { canManageResource } = useResourceAccess(
-    'agent',
-    visibility === 'private' ? undefined : agentId || undefined,
-  );
-  return Boolean(agentId && allowed && canManageResource);
 };

@@ -47,9 +47,7 @@ export const useAgentOwnedSkills = (agentId: string | undefined, enabled = true)
 
 interface AgentOwnedSkillRowsOptions {
   agentId: string;
-  /** Offer "Delete" (edit access to the agent). */
-  canEdit: boolean;
-  /** Offer "Promote to library" (authority over the agent). */
+  /** Offer "Promote to library" and "Delete" (edit access to the agent). */
   canManage: boolean;
 }
 
@@ -60,18 +58,14 @@ interface AgentOwnedSkillRowsOptions {
  * a right-click opens the detail or promotes the skill. `isOwned` tells the
  * host which rows these handlers are for.
  */
-export const useAgentOwnedSkillRows = ({
-  agentId,
-  canEdit,
-  canManage,
-}: AgentOwnedSkillRowsOptions) => {
+export const useAgentOwnedSkillRows = ({ agentId, canManage }: AgentOwnedSkillRowsOptions) => {
   const { t } = useTranslation('chat');
   const list = useAgentOwnedSkillStore(agentOwnedSkillSelectors.getSkillList(agentId));
   const byId = useMemo(() => new Map((list ?? []).map((skill) => [skill.id, skill])), [list]);
-  const { buildMenuItems, openDetail, showSkillContextMenu } = useAgentOwnedSkillMenu(agentId, {
-    canEdit,
+  const { buildMenuItems, openDetail, showSkillContextMenu } = useAgentOwnedSkillMenu(
+    agentId,
     canManage,
-  });
+  );
 
   const isOwned = useCallback((item: SkillListItem) => byId.has(item.id), [byId]);
 

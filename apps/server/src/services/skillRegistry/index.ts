@@ -1,9 +1,9 @@
 import { buildSkillUrl } from '@lobechat/builtin-tool-skills';
 import { buildAgentSkillIdentifier } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
-import { agents, workspaceMembers } from '@lobechat/database/schemas';
+import { agents } from '@lobechat/database/schemas';
 import type { SkillResourceMeta, SkillVersionOrigin, SkillVisibility } from '@lobechat/types';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import matter from 'gray-matter';
 import pMap from 'p-map';
 
@@ -107,17 +107,15 @@ export class SkillRegistryService {
   /**
    * The agent in the caller's scope, with the visibility its own skills mirror.
    *
-   * An agent's own skills are part of the agent's configuration, so:
-   * - `read` takes reading the agent;
-   * - `write` (create / update / rollback / delete) takes edit access to the
-   *   agent — the same `edit` rule the agent's other settings answer to, so a
-   *   member granted edit on a shared agent can maintain its skills;
-   * - `manage` (promote into the library) takes authority over the agent itself:
-   *   its creator or a workspace owner.
+   * An agent's own skills are part of the agent's configuration, so reading
+   * one takes reading the agent, and every write (create / update / rollback /
+   * delete / promote) takes edit access to it — the same `edit` rule the
+   * agent's other settings answer to, so a member granted edit on a shared
+   * agent can maintain its skills.
    */
   private resolveAgent = async (
     agentId: string,
-    access: 'read' | 'write' | 'manage' = 'read',
+    access: 'read' | 'write' = 'read',
   ): Promise<{ visibility: SkillVisibility }> => {
     const [agent] = await this.db
       .select({
@@ -151,25 +149,6 @@ export class SkillRegistryService {
         throw new SkillRegistryError(
           'FORBIDDEN',
           "You don't have edit access to this agent, so you can't change its skills.",
-        );
-    }
-
-    if (access === 'manage' && this.workspaceId && agent.userId !== this.userId) {
-      const [member] = await this.db
-        .select({ role: workspaceMembers.role })
-        .from(workspaceMembers)
-        .where(
-          and(
-            eq(workspaceMembers.workspaceId, this.workspaceId),
-            eq(workspaceMembers.userId, this.userId),
-            isNull(workspaceMembers.deletedAt),
-          ),
-        )
-        .limit(1);
-      if (member?.role !== 'owner')
-        throw new SkillRegistryError(
-          'FORBIDDEN',
-          "Only the agent's creator or a workspace owner can move this agent's skills into the library.",
         );
     }
 
@@ -488,8 +467,8 @@ export class SkillRegistryService {
   };
 
   /**
-   * Deletes one of an agent's own skills with its version history. Takes the
-   * right to manage the agent, as every other write here.
+   * Deletes one of an agent's own skills with its version history. Takes edit
+   * access to the agent, as every other write here.
    */
   deleteAgentSkill = async (agentId: string, skillId: string): Promise<RegistrySkill> => {
     await this.resolveAgent(agentId, 'write');
@@ -504,7 +483,7 @@ export class SkillRegistryService {
     skillId: string,
     visibility: SkillVisibility,
   ): Promise<RegistrySkill> => {
-    await this.resolveAgent(agentId, 'manage');
+    await this.resolveAgent(agentId, 'write');
     let row: RegistrySkill | undefined;
     try {
       row = await this.model.promoteToLibrary(agentId, skillId, visibility);

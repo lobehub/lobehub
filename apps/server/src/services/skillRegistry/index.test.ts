@@ -389,9 +389,24 @@ describe('SkillRegistryService', () => {
       expect(read.map((s) => s.id)).toEqual([skill.id]);
     });
 
-    it('keeps promoting into the library to the agent’s creator or a workspace owner', async () => {
+    it('lets a member with edit access promote a skill into the library', async () => {
       const workspaceId = await setup('member');
       const skill = await create(userId, workspaceId);
+
+      await expect(
+        asMember(workspaceId).promoteAgentSkill(ownerAgent, skill.id, 'public'),
+      ).resolves.toMatchObject({ id: skill.id });
+    });
+
+    it('refuses promoting from a member the agent is shared with for use only', async () => {
+      const workspaceId = await setup('member');
+      const skill = await create(userId, workspaceId);
+      await new ResourcePermissionModel(serverDB, workspaceId).setAccessLevel(
+        'agent',
+        ownerAgent,
+        'use',
+        userId,
+      );
 
       await expect(
         asMember(workspaceId).promoteAgentSkill(ownerAgent, skill.id, 'public'),
