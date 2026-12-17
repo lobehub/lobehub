@@ -51,7 +51,7 @@ const windowFrame = (id) => requireBinding().windowFrame(id);
 
 const focusWindow = (id) => requireBinding().focusWindow(id);
 
-const openDisplayInput = () => new (requireBinding().DisplayInput)();
+const openDisplayInput = (options = {}) => new (requireBinding().DisplayInput)(options);
 
 const openProcessAudio = (options, handlers) =>
   new (requireBinding().AudioTap)(options, handlers.onPacket, parseEvents(handlers.onEvent));

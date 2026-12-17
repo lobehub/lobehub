@@ -1,22 +1,24 @@
 import type { DisplayInput, ScreenFrame } from '@lobechat/electron-mac-stream';
 
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+
 /**
- * Display input for one streamed window: points are 0..1 of the window's picture, mapped onto the
- * main display where the window is at the moment of each event, since it may have moved. A press
- * first brings the window to the front, as a click on it would; pointer input for a window that
- * is gone is dropped.
+ * Display input for one streamed window: points are 0..1 of the window's picture, mapped to the
+ * global point where the window is at the moment of each event, on whichever display, since it may
+ * have moved. `input` must take global points. A press first brings the window to the front, as a
+ * click on it would; pointer input for a window that is gone is dropped.
  */
 export const windowInput = (
   input: DisplayInput,
-  deps: { display: ScreenFrame; focus: () => void; frame: () => ScreenFrame | null },
+  deps: { focus: () => void; frame: () => ScreenFrame | null },
 ): DisplayInput => {
-  const { display } = deps;
   const map = (x: number, y: number) => {
     const frame = deps.frame();
     if (!frame) return;
+    // The far edge minus one point: the edge itself belongs to whatever is next to the window.
     return {
-      x: (frame.x + x * frame.width - display.x) / display.width,
-      y: (frame.y + y * frame.height - display.y) / display.height,
+      x: frame.x + clamp01(x) * (frame.width - 1),
+      y: frame.y + clamp01(y) * (frame.height - 1),
     };
   };
   return {

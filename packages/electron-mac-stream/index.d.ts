@@ -168,7 +168,10 @@ export function requestDisplayPermissions(): DisplayPermissions;
 
 export function mainDisplay(): MainDisplay;
 
-export function openDisplayInput(): DisplayInput;
+/** Points are 0..1 of the main display, or global points on any display with `global`. */
+export function openDisplayInput(options?: {
+  coordinates?: 'global' | 'main-display';
+}): DisplayInput;
 
 /**
  * Streams the main display. With `onAudio` it also captures what the Mac plays (except this

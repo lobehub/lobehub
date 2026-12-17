@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { windowInput } from '../windowInput';
 
-const display = { height: 1000, width: 2000, x: 0, y: 0 };
-
 const setup = (frame: { height: number; width: number; x: number; y: number } | null) => {
   const input = {
     button: vi.fn(),
@@ -14,17 +12,23 @@ const setup = (frame: { height: number; width: number; x: number; y: number } | 
     wheel: vi.fn(),
   } satisfies DisplayInput;
   const focus = vi.fn();
-  const mapped = windowInput(input, { display, focus, frame: () => frame });
+  const mapped = windowInput(input, { focus, frame: () => frame });
   return { focus, input, mapped };
 };
 
 describe('windowInput', () => {
-  it('maps a point of the window picture onto the main display where the window is now', () => {
-    const { input, mapped } = setup({ height: 400, width: 800, x: 200, y: 100 });
+  it('maps a point of the window picture to the global point where the window is now', () => {
+    const { input, mapped } = setup({ height: 401, width: 801, x: 200, y: 100 });
     mapped.move(0.5, 0.5);
-    expect(input.move).toHaveBeenCalledWith(0.3, 0.3);
+    expect(input.move).toHaveBeenCalledWith(600, 300);
     mapped.wheel(0, 10, 1, 1);
-    expect(input.wheel).toHaveBeenCalledWith(0, 10, 0.5, 0.5);
+    expect(input.wheel).toHaveBeenCalledWith(0, 10, 1000, 500);
+  });
+
+  it('keeps a window on a display left of or above the main one where it is', () => {
+    const { input, mapped } = setup({ height: 201, width: 401, x: -1920, y: -300 });
+    mapped.move(0.5, 0.5);
+    expect(input.move).toHaveBeenCalledWith(-1720, -200);
   });
 
   it('brings the window to the front before a press so clicks and keys reach it', () => {
@@ -35,7 +39,7 @@ describe('windowInput', () => {
     expect(focus.mock.invocationCallOrder[0]).toBeLessThan(
       input.button.mock.invocationCallOrder[0],
     );
-    expect(input.button).toHaveBeenCalledWith('left', 'down', 0.1, 0.1);
+    expect(input.button).toHaveBeenCalledWith('left', 'down', 200, 100);
   });
 
   it('drops pointer input once the window is gone and still passes keys', () => {

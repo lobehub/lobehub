@@ -10,7 +10,8 @@ namespace lobestream {
 enum class MouseButton { Left = 0, Right = 1, Middle = 2 };
 
 // Injects mouse and keyboard input into the macOS session with CGEventPost, as if from hardware.
-// Points are 0..1 of the main display. Modifier state is tracked here and stamped on every event,
+// Points are 0..1 of the main display, or global points (top-left origin, any display) once
+// UseGlobalPoints() is called. Modifier state is tracked here and stamped on every event,
 // and whatever is still held is released on Close(), so an ended session cannot leave a key down.
 // Needs the Accessibility permission; without it the system drops the events silently.
 class DisplayInput {
@@ -29,6 +30,7 @@ class DisplayInput {
   // `keyCode` is a macOS virtual key code (kVK_*). A down while already down is an autorepeat.
   void Key(uint16_t keyCode, bool down);
   void Close();
+  void UseGlobalPoints() { globalPoints_ = true; }
 
  private:
   CGPoint ToGlobal(double x, double y) const;
@@ -46,6 +48,7 @@ class DisplayInput {
   int lastClickButton_ = -1;
   int clickCount_ = 0;
   bool closed_ = false;
+  bool globalPoints_ = false;
 };
 
 }  // namespace lobestream

@@ -461,8 +461,7 @@ export class PublisherController {
       this.viewOnly();
       return { closeInput: () => {}, name, stopWatching, stream };
     }
-    const input = windowInput(openDisplayInput(), {
-      display,
+    const input = windowInput(openDisplayInput({ coordinates: 'global' }), {
       focus: () => focusWindow(windowId),
       frame: () => windowFrame(windowId),
     });

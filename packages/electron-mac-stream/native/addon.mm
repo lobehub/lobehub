@@ -449,7 +449,12 @@ class DisplayInputWrap : public Napi::ObjectWrap<DisplayInputWrap> {
     exports.Set("DisplayInput", fn);
   }
 
-  DisplayInputWrap(const Napi::CallbackInfo &info) : Napi::ObjectWrap<DisplayInputWrap>(info) {}
+  // new DisplayInput({ coordinates?: 'main-display' | 'global' })
+  DisplayInputWrap(const Napi::CallbackInfo &info) : Napi::ObjectWrap<DisplayInputWrap>(info) {
+    if (info.Length() < 1 || !info[0].IsObject()) return;
+    Napi::Value coordinates = info[0].As<Napi::Object>().Get("coordinates");
+    if (coordinates.IsString() && coordinates.As<Napi::String>().Utf8Value() == "global") input_.UseGlobalPoints();
+  }
 
  private:
   static double Arg(const Napi::CallbackInfo &info, size_t index) {

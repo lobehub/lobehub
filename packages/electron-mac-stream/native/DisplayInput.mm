@@ -85,6 +85,7 @@ DisplayInput::~DisplayInput() {
 }
 
 CGPoint DisplayInput::ToGlobal(double x, double y) const {
+  if (globalPoints_) return CGPointMake(x, y);
   CGRect bounds = CGDisplayBounds(CGMainDisplayID());
   // The last point is the far edge minus one: CGEvents at width/height land on the next display.
   return CGPointMake(bounds.origin.x + Clamp01(x) * (bounds.size.width - 1),
