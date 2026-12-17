@@ -43,6 +43,9 @@ const BITRATE = {
   simulator: { initial: 8_000_000, max: 12_000_000, min: 1_000_000 },
 };
 
+/** Encode latencies kept between two stats drains: well over one second of frames. */
+const MAX_ENCODE_SAMPLES = 600;
+
 export interface ConsentAnswer {
   /** A credential to hand the viewer: its user allowed it from now on. */
   credential?: string;
@@ -101,7 +104,8 @@ export class PublisherController {
 
   constructor(
     private readonly options: {
-      developerDir: string;
+      /** Xcode's location; only a Simulator source needs it. */
+      developerDir: () => string;
       iceServers: IceServerInput[];
       onPeerState?: (state: string) => void;
       /** Who is watching what, for the streaming indicator on this Mac. */
@@ -248,7 +252,9 @@ export class PublisherController {
       },
       onFrame: (frame: EncodedVideoFrame) => {
         this.counters.captured++;
-        this.encodeLatencies.push((frame.encodedUs - frame.captureUs) / 1000);
+        // Drained by the loopback stats; a remote viewer never drains them, so they stay bounded.
+        if (this.encodeLatencies.length < MAX_ENCODE_SAMPLES)
+          this.encodeLatencies.push((frame.encodedUs - frame.captureUs) / 1000);
         if (size?.width !== frame.width || size.height !== frame.height) {
           size = { height: frame.height, width: frame.width };
           this.session.sendControl({ codec, ...size, source, type: 'selected' });
@@ -292,8 +298,9 @@ export class PublisherController {
     codec: 'h264' | 'hevc',
     handlers: Parameters<typeof openSimulatorStream>[1],
   ) {
+    const developerDir = this.options.developerDir();
     const input = openSimulatorInput(
-      { developerDir: this.options.developerDir, udid },
+      { developerDir, udid },
       {
         onEvent: (event) => {
           if (event.type === 'hid-error') this.sendError('input_unavailable', event.message);
@@ -305,7 +312,7 @@ export class PublisherController {
         {
           bitrate: this.aimd.current,
           codec,
-          developerDir: this.options.developerDir,
+          developerDir,
           lowLatency: true,
           udid,
         },

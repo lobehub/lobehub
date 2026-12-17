@@ -91,3 +91,13 @@ export type StreamErrorCode = (typeof ERROR_CODES)[number] | 'unknown';
 /** Sorts a publisher error code into the ones the viewer words; anything else is `unknown`. */
 export const toErrorCode = (code: string): StreamErrorCode =>
   (ERROR_CODES as readonly string[]).includes(code) ? (code as StreamErrorCode) : 'unknown';
+
+/** Errors that mean the chosen source never opened; the others leave it streaming. */
+const SELECTION_FAILURES: Partial<Record<StreamErrorCode, true>> = {
+  boot_failed: true,
+  consent_denied: true,
+  screen_recording_denied: true,
+  source_unavailable: true,
+};
+
+export const failsSelection = (code: StreamErrorCode) => SELECTION_FAILURES[code] === true;

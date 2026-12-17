@@ -23,6 +23,8 @@ export const attachPointerInput = (
   const { isDisplay, sendInput } = deps;
   let activePointer: number | undefined;
   let pendingMove: ViewerInput | undefined;
+  /** Keys pressed into the stream: the streamed Mac keeps them down until it gets their keyup. */
+  const held = new Set<string>();
 
   const toPoint = (event: MouseEvent, clamp: boolean) =>
     canvas.width === 0
@@ -105,6 +107,13 @@ export const attachPointerInput = (
   };
 
   const onKey = (event: KeyboardEvent) => {
+    const down = event.type === 'keydown';
+    // A key pressed into the stream is released there wherever focus has moved since.
+    if (!down && held.delete(event.code)) {
+      event.preventDefault();
+      sendInput({ code: event.code, phase: 'up', t: 'key' });
+      return;
+    }
     // Keys go to the stream while the picture (or nothing) has focus; a focused picker or menu
     // in the title bar, including its popups, keeps its own keys.
     if (event.target !== canvas && event.target !== document.body) return;
@@ -112,7 +121,14 @@ export const attachPointerInput = (
     // viewer's own repeats are forwarded for the display.
     if (event.repeat && !isDisplay()) return;
     event.preventDefault();
-    sendInput({ code: event.code, phase: event.type === 'keydown' ? 'down' : 'up', t: 'key' });
+    if (down) held.add(event.code);
+    sendInput({ code: event.code, phase: down ? 'down' : 'up', t: 'key' });
+  };
+
+  /** A window that loses focus never sees the keyups, so everything still held is let go. */
+  const releaseHeld = () => {
+    for (const code of held) sendInput({ code, phase: 'up', t: 'key' });
+    held.clear();
   };
 
   canvas.addEventListener('pointerdown', onPointerDown);
@@ -123,14 +139,19 @@ export const attachPointerInput = (
   canvas.addEventListener('wheel', onWheel, { passive: false });
   window.addEventListener('keydown', onKey);
   window.addEventListener('keyup', onKey);
+  window.addEventListener('blur', releaseHeld);
 
   return {
-    /** A new source starts with no finger down and no queued move. */
+    /** A new source starts with no finger down, no queued move and no key held (closing the old
+     * source's input released them there). */
     reset: () => {
       activePointer = undefined;
       pendingMove = undefined;
+      held.clear();
     },
     detach: () => {
+      releaseHeld();
+      window.removeEventListener('blur', releaseHeld);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerEnd);

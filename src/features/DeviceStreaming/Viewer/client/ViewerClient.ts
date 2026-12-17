@@ -17,6 +17,7 @@ import { TapProbe } from './tapProbe';
 import {
   connectionFromPeerState,
   DISPLAY_SOURCE,
+  failsSelection,
   fromSourceValue,
   pickInitialSource,
   type SourcesMessage,
@@ -310,12 +311,13 @@ export class ViewerClient {
       }
       case 'error': {
         const code = toErrorCode(message.code);
-        // Refused: the previous source is still streaming, so the picker goes back to it.
+        // The choice did not open: the previous source is still streaming, so the picker goes back
+        // to it, and choosing the failed source again (once fixed) is a new selection.
         this.set({
           boot: code === 'boot_failed' ? undefined : this.snapshot.boot,
           consentPending: false,
           error: { code, message: message.message },
-          ...(code === 'consent_denied' && { selected: this.snapshot.streaming }),
+          ...(failsSelection(code) && { selected: this.snapshot.streaming }),
         });
         break;
       }

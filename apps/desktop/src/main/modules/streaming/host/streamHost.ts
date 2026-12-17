@@ -53,7 +53,11 @@ const stop = () => {
   }
 };
 
-const developerDir = () => execFileSync('xcode-select', ['-p'], { encoding: 'utf8' }).trim();
+let resolvedDeveloperDir: string | undefined;
+/** Xcode's location, looked up when a Simulator is first opened: a Mac without it still streams its
+ * desktop. */
+const developerDir = () =>
+  (resolvedDeveloperDir ??= execFileSync('xcode-select', ['-p'], { encoding: 'utf8' }).trim());
 
 const pendingConsent = new Map<number, (answer: ConsentAnswer) => void>();
 let consentRequests = 0;
@@ -73,7 +77,7 @@ const startPublisher = (
   requestConsent: (viewerName: string, credential: string | undefined) => Promise<ConsentAnswer>,
 ) => {
   const controller = new PublisherController({
-    developerDir: developerDir(),
+    developerDir,
     iceServers,
     onPeerState: (state) => emit({ state, type: 'peer-state' }),
     onPublishing: (viewerName, source) => emit({ source, type: 'publishing', viewerName }),
