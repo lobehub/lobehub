@@ -50,7 +50,6 @@ import { goalService } from '@/services/goal';
 import { useGoalStore } from '@/store/goal';
 import { shinyTextStyles } from '@/styles';
 import { densityVars } from '@/styles/densityVars';
-import { buildOnboardingRedirectUrl } from '@/utils/onboardingRedirect';
 
 import GoalAgentPill from '../GoalAgentPill';
 import {
@@ -271,7 +270,8 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
   // Drafting failed, so the review step offers to draft again.
   const [generateFailed, setGenerateFailed] = useState(false);
   // The official provider refused the draft until the user finishes onboarding:
-  // drafting again cannot help, so the review step points to onboarding instead.
+  // say so instead of the generic failure. The modal stays open (navigating to
+  // onboarding would drop the draft); drafting again works once onboarding is done.
   const [onboardingRequired, setOnboardingRequired] = useState(false);
   // The stopgap title a failed draft leaves behind; still unedited at submit,
   // it is replaced by a generated one once the goal exists.
@@ -380,12 +380,6 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
       );
     }
   }, [canCreate, generateFailed, plan.instruction, plan.name, t]);
-
-  const handleFinishOnboarding = useCallback(() => {
-    const { pathname, search } = window.location;
-    // Same full navigation as the chat's finish-onboarding card; finishing returns here.
-    window.location.href = buildOnboardingRedirectUrl(pathname + search);
-  }, []);
 
   const handleCreateBlank = useCallback(() => {
     if (!canCreate) return;
@@ -588,21 +582,15 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
                       ? t('chatOnboardingRequired.title', { ns: 'error' })
                       : t('createGoal.generateFailed')}
                   </Text>
-                  {onboardingRequired ? (
-                    <Button size={'small'} variant={'ghost'} onClick={handleFinishOnboarding}>
-                      {t('chatOnboardingRequired.action', { ns: 'error' })}
-                    </Button>
-                  ) : (
-                    <Button
-                      disabled={!canCreate}
-                      icon={RotateCw}
-                      size={'small'}
-                      variant={'ghost'}
-                      onClick={() => void handleNext()}
-                    >
-                      {t('regenerate', { ns: 'common' })}
-                    </Button>
-                  )}
+                  <Button
+                    disabled={!canCreate}
+                    icon={RotateCw}
+                    size={'small'}
+                    variant={'ghost'}
+                    onClick={() => void handleNext()}
+                  >
+                    {t('regenerate', { ns: 'common' })}
+                  </Button>
                 </Flexbox>
               )}
             </>
