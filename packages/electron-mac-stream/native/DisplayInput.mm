@@ -65,6 +65,10 @@ double Clamp01(double value) { return std::isfinite(value) ? std::fmin(1, std::f
 
 bool DisplayInput::HasAccessibilityAccess() { return AXIsProcessTrusted(); }
 
+bool DisplayInput::RequestAccessibilityAccess() {
+  return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef) @{(__bridge NSString *)kAXTrustedCheckOptionPrompt : @YES});
+}
+
 DisplayInput::DisplayInput() : source_(CGEventSourceCreate(kCGEventSourceStateHIDSystemState)) {
   // The Mac's own user keeps full control while a viewer types or moves the mouse.
   if (source_) CGEventSourceSetLocalEventsSuppressionInterval(source_, 0);

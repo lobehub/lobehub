@@ -23,6 +23,9 @@ struct DisplayInfo {
 DisplayInfo MainDisplayInfo();
 // Whether this process may capture the screen (Screen Recording). Does not prompt.
 bool HasScreenRecordingAccess();
+// Asks for Screen Recording: the first time it prompts, and it always lists the app under
+// Privacy & Security → Screen Recording, where the user turns it on. Returns whether it is granted.
+bool RequestScreenRecordingAccess();
 
 // Captures the main display with ScreenCaptureKit, scaled to width×height, at most 60 fps, with the
 // cursor. Idle frames (nothing changed) are not delivered. Needs the Screen Recording permission,

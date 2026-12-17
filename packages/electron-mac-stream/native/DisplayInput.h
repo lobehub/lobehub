@@ -16,6 +16,8 @@ enum class MouseButton { Left = 0, Right = 1, Middle = 2 };
 class DisplayInput {
  public:
   static bool HasAccessibilityAccess();
+  // Asks for Accessibility: prompts and lists the app under Privacy & Security → Accessibility.
+  static bool RequestAccessibilityAccess();
 
   DisplayInput();
   ~DisplayInput();

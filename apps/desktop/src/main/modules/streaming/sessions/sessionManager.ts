@@ -27,6 +27,8 @@ export interface HostHandle {
 }
 
 interface Session {
+  /** Runs until the peer connection first connects. */
+  connectTimer?: NodeJS.Timeout;
   disconnectTimer?: NodeJS.Timeout;
   host: HostHandle;
   id: string;
@@ -66,11 +68,18 @@ export interface StreamingSessionDeps {
 const DISCONNECT_GRACE_MS = 10_000;
 
 /**
+ * How long a session may take to connect at all. The peer can stay silent for good: a gateway
+ * without the streaming relay drops the open, and so does a desktop too old to publish.
+ */
+const CONNECT_TIMEOUT_MS = 30_000;
+
+/**
  * Runs streaming sessions in the main process: relays signaling between Device Gateway and each
  * session's stream host, holds early signals until the host is started, and ends a session when the
- * peer closes or rejects, when its connection stays down, or when the app signs out. It also
- * answers the hosts' requests that need the main process: desktop consent, keeping a viewer's
- * unattended credential, and the publishing state behind the streaming indicator.
+ * peer closes or rejects, when it never connects, when its connection stays down, or when the app
+ * signs out. It also answers the hosts' requests that need the main process: desktop consent,
+ * keeping a viewer's unattended credential, and the publishing state behind the streaming
+ * indicator.
  */
 export class StreamingSessionManager {
   private gateway?: GatewayLink;
@@ -113,6 +122,10 @@ export class StreamingSessionManager {
       startedAt: (this.deps.now ?? Date.now)(),
     };
     session.host.onEvent((event) => this.onHostEvent(session, event));
+    session.connectTimer = setTimeout(
+      () => this.end(session, 'connect_timeout', true),
+      CONNECT_TIMEOUT_MS,
+    );
     this.sessions.set(id, session);
     return session;
   }
@@ -210,7 +223,10 @@ export class StreamingSessionManager {
     }
     clearTimeout(session.disconnectTimer);
     session.disconnectTimer = undefined;
-    if (event.state === 'disconnected') {
+    if (event.state === 'connected') {
+      clearTimeout(session.connectTimer);
+      session.connectTimer = undefined;
+    } else if (event.state === 'disconnected') {
       session.disconnectTimer = setTimeout(
         () => this.end(session, 'connection_lost', true),
         DISCONNECT_GRACE_MS,
@@ -254,6 +270,7 @@ export class StreamingSessionManager {
   private end(session: Session, reason: string, notifyPeer: boolean) {
     if (!this.sessions.delete(session.id)) return;
     if (session.viewerName !== undefined) this.publishingChanged();
+    clearTimeout(session.connectTimer);
     clearTimeout(session.disconnectTimer);
     if (notifyPeer)
       this.gateway?.sendStreamSignal({

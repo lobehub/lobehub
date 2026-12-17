@@ -136,6 +136,13 @@ export function writePasteboard(content: PasteboardContent, name?: string): void
 
 export function displayPermissions(): DisplayPermissions;
 
+/**
+ * Asks for whichever display permission is missing: the first request prompts, and every request
+ * lists the app under Privacy & Security, where the user turns it on. A grant usually takes effect
+ * only in a new process.
+ */
+export function requestDisplayPermissions(): DisplayPermissions;
+
 export function mainDisplay(): MainDisplay;
 
 export function openDisplayInput(): DisplayInput;

@@ -6,7 +6,6 @@ import type {
   StreamSource,
 } from '@lobechat/electron-client-ipc/streaming';
 import {
-  displayPermissions,
   type EncodedAudioPacket,
   type EncodedVideoFrame,
   mainDisplay,
@@ -16,6 +15,7 @@ import {
   openSimulatorInput,
   openSimulatorStream,
   type ProcessAudio,
+  requestDisplayPermissions,
   type VideoStream,
   type VideoStreamEvent,
 } from '@lobechat/electron-mac-stream';
@@ -324,10 +324,12 @@ export class PublisherController {
 
   /**
    * Missing Screen Recording fails the selection; missing Accessibility leaves it view-only. Either
-   * way the matching System Settings pane opens on this Mac for whoever sits at it.
+   * way it is requested, which lists LobeHub in System Settings (an app that never asked is not
+   * listed there, so the user would have nothing to turn on), and the matching pane opens on this
+   * Mac for whoever sits at it.
    */
   private openDisplay(codec: 'h264' | 'hevc', handlers: Parameters<typeof openDisplayStream>[1]) {
-    const permissions = displayPermissions();
+    const permissions = requestDisplayPermissions();
     if (!permissions.screenRecording) {
       openPrivacySettings('ScreenCapture');
       throw new SourceError(

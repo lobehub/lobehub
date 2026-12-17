@@ -77,6 +77,8 @@ DisplayInfo MainDisplayInfo() {
 
 bool HasScreenRecordingAccess() { return CGPreflightScreenCaptureAccess(); }
 
+bool RequestScreenRecordingAccess() { return CGRequestScreenCaptureAccess(); }
+
 DisplaySource::DisplaySource(int width, int height)
     : width_(width),
       height_(height),

@@ -109,6 +109,27 @@ describe('StreamingSessionManager', () => {
       ]);
     });
 
+    it('gives up after 30 seconds when the publisher never answers, and tells it', () => {
+      // A gateway without the streaming relay, or a publisher on an older desktop, stays silent.
+      const { sessionId } = manager.openViewer('mac');
+      vi.advanceTimersByTime(29_999);
+      expect(ended).toEqual([]);
+
+      vi.advanceTimersByTime(1);
+      expect(ended).toEqual([{ reason: 'connect_timeout', sessionId }]);
+      expect(gateway.sent.at(-1)).toEqual({ kind: 'close', sessionId, targetDeviceId: 'mac' });
+      expect(hosts[0].commands.at(-1)).toEqual({ reason: 'connect_timeout', type: 'stop' });
+    });
+
+    it('keeps a session that connected in time, however long it then runs', () => {
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
+      vi.advanceTimersByTime(20_000);
+      hosts[0].emit({ state: 'connected', type: 'peer-state' });
+      vi.advanceTimersByTime(120_000);
+      expect(ended).toEqual([]);
+    });
+
     it('ends when the gateway or the publisher rejects', () => {
       const { sessionId } = manager.openViewer('mac');
       gateway.deliver({

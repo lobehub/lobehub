@@ -534,6 +534,16 @@ Napi::Value DisplayPermissions(const Napi::CallbackInfo &info) {
   return out;
 }
 
+// requestDisplayPermissions(): asks for whichever of the two is missing, which also lists the app
+// in System Settings so the user can turn it on; returns what this process holds afterwards.
+Napi::Value RequestDisplayPermissions(const Napi::CallbackInfo &info) {
+  Napi::Object out = Napi::Object::New(info.Env());
+  out.Set("accessibility",
+          DisplayInput::HasAccessibilityAccess() || DisplayInput::RequestAccessibilityAccess());
+  out.Set("screenRecording", HasScreenRecordingAccess() || RequestScreenRecordingAccess());
+  return out;
+}
+
 }  // namespace
 
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
@@ -543,6 +553,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   AudioTap::Init(env, exports);
   exports.Set("mainDisplay", Napi::Function::New(env, MainDisplay));
   exports.Set("displayPermissions", Napi::Function::New(env, DisplayPermissions));
+  exports.Set("requestDisplayPermissions", Napi::Function::New(env, RequestDisplayPermissions));
   exports.Set("readPasteboard", Napi::Function::New(env, ReadPasteboardJs));
   exports.Set("writePasteboard", Napi::Function::New(env, WritePasteboardJs));
   return exports;

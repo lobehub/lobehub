@@ -57,6 +57,7 @@ export const connectionFromPeerState = (
 
 const END_REASONS = [
   'busy',
+  'connect_timeout',
   'connection_failed',
   'connection_lost',
   'disconnected_on_host',

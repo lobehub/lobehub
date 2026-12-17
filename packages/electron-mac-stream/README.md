@@ -13,7 +13,8 @@ The Mac's main display is captured with ScreenCaptureKit (`openDisplayStream`, c
 idle frames skipped, encoded with normal rate control capped by DataRateLimits) and driven with
 CGEvent mouse and keyboard input (`openDisplayInput`, macOS virtual key codes). These need the
 Screen Recording and Accessibility permissions, which `displayPermissions()` reports without
-prompting.
+prompting. `requestDisplayPermissions()` asks for the missing ones: the first request prompts, and
+every request lists the app under Privacy & Security, where the user turns it on.
 
 Sound is encoded to Opus (48 kHz stereo, 20 ms, 64 kbps) with AudioToolbox. The display stream
 captures it with ScreenCaptureKit when given `onAudio` (no extra permission). A Simulator's sound

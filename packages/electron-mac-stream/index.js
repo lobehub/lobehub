@@ -51,6 +51,8 @@ const mainDisplay = () => requireBinding().mainDisplay();
 
 const displayPermissions = () => requireBinding().displayPermissions();
 
+const requestDisplayPermissions = () => requireBinding().requestDisplayPermissions();
+
 const readPasteboard = (name) => requireBinding().readPasteboard(name);
 
 const writePasteboard = (content, name) => {
@@ -90,6 +92,7 @@ module.exports = {
   isSupported,
   mainDisplay,
   openDisplayInput,
+  requestDisplayPermissions,
   openDisplayStream,
   openProcessAudio,
   openSimulatorInput,
