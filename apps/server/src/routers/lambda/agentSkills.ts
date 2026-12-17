@@ -18,6 +18,8 @@ import {
   ensureMarketSkillsInputSchema,
   SkillImporter,
   SkillImportError,
+  SkillManifestError,
+  SkillParseError,
   SkillResourceError,
   SkillResourceService,
 } from '@/server/services/skill';
@@ -68,6 +70,15 @@ const skillImportErrorToTRPCCode = (
 };
 
 const handleSkillImportError = (error: unknown): never => {
+  // A package the caller or the market supplies that cannot be read is the
+  // caller's input, not a server fault: a corrupt / non-ZIP archive or a missing
+  // SKILL.md is a 400, a SKILL.md whose frontmatter fails validation a 422.
+  if (error instanceof SkillParseError) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
+  }
+  if (error instanceof SkillManifestError) {
+    throw new TRPCError({ code: 'UNPROCESSABLE_CONTENT', message: error.message });
+  }
   if (error instanceof SkillImportError) {
     throw new TRPCError({
       code: skillImportErrorToTRPCCode(error.code),
