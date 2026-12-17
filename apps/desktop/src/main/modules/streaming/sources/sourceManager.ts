@@ -90,6 +90,11 @@ export class SourceManager {
     }
   }
 
+  /** Closes `source` if it is still the open one, leaving any selection in flight alone. */
+  release(source: ActiveSource) {
+    if (this.active === source) this.closeActive();
+  }
+
   /** Ends whatever is current: the open source and any selection in flight. */
   close() {
     this.generation++;

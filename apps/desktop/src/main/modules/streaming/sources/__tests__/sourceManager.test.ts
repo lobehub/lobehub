@@ -2,7 +2,7 @@ import type { ControlMessage, StreamSource } from '@lobechat/electron-client-ipc
 import { describe, expect, it, vi } from 'vitest';
 
 import type { SimulatorEntry } from '../simulators';
-import { SourceError, SourceManager } from '../sourceManager';
+import { type ActiveSource, SourceError, SourceManager } from '../sourceManager';
 
 const sim = (udid: string, state: SimulatorEntry['state']): SimulatorEntry => ({
   name: `iPhone ${udid}`,
@@ -107,6 +107,33 @@ describe('SourceManager', () => {
 
     manager.close();
     expect(closed).toEqual(['A', 'B']);
+  });
+
+  it('releases a source that stopped by itself, unless another one has replaced it', async () => {
+    const handles: ActiveSource[] = [];
+    const closed: string[] = [];
+    const manager = new SourceManager({
+      authorize: async () => true,
+      boot: async () => {},
+      display: () => ({ available: true }),
+      listSimulators: async () => [sim('A', 'booted')],
+      open: (source: StreamSource) => {
+        const id = source.kind === 'simulator' ? source.udid : 'display';
+        const handle = { close: () => closed.push(id) };
+        handles.push(handle);
+        return handle;
+      },
+      sendControl: () => {},
+    });
+    await manager.select({ kind: 'display' });
+    await manager.select({ kind: 'simulator', udid: 'A' });
+    manager.release(handles[0]);
+    expect(closed).toEqual(['display']);
+
+    manager.release(handles[1]);
+    expect(closed).toEqual(['display', 'A']);
+    manager.close();
+    expect(closed).toEqual(['display', 'A']);
   });
 
   it('reports a Simulator that is not on this Mac, and one that fails to open', async () => {

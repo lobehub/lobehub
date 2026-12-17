@@ -300,8 +300,14 @@ export class PublisherController {
       onEvent: (event: VideoStreamEvent) => {
         if (event.type !== 'stopped') return;
         // A closed window hands the viewer back the whole desktop, which it was allowed to see.
-        if (this.current?.kind === 'window') void this.sources.select({ kind: 'display' });
-        else this.sendError('source_stopped', event.message);
+        if (this.current?.kind === 'window') {
+          void this.sources.select({ kind: 'display' });
+          return;
+        }
+        // Input and the clipboard go with the picture: nothing reaches a Mac the viewer cannot see.
+        // Deferred, so the capture is not closed from inside its own callback.
+        setImmediate(() => this.sources.release(active));
+        this.sendError('source_stopped', event.message);
       },
       onFrame: (frame: EncodedVideoFrame) => {
         this.counters.captured++;
@@ -335,7 +341,7 @@ export class PublisherController {
           ? { kind: 'window', name: opened.name ?? '' }
           : { kind: 'simulator', name: simulator?.name ?? source.udid },
     );
-    return {
+    const active: ActiveSource = {
       close: () => {
         opened.stopWatching?.();
         opened.stream.close();
@@ -349,6 +355,7 @@ export class PublisherController {
         }
       },
     };
+    return active;
   }
 
   private openSimulator(
