@@ -1,10 +1,10 @@
-import { sliceHead } from '@lobechat/prompts/textWindow';
 import { estimateTextTokens } from '@lobechat/token-estimator';
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
 import type { Message, PipelineContext, ProcessorOptions } from '../types';
 import { toEpochMs } from '../utils/toEpochMs';
+import { webResultExcerpt } from './webResultExcerpt';
 
 declare module '../types' {
   interface PipelineContextMetadataOverrides {
@@ -56,7 +56,7 @@ export interface StaleToolResultTrimConfig {
    */
   commandKeepChars?: number;
   /**
-   * Head chars kept when an old web-browsing search/crawl result is trimmed.
+   * Body chars kept alongside source URLs and errors in an old web result.
    * @default 1000
    */
   crawlKeepChars?: number;
@@ -187,8 +187,12 @@ interface ReplayIndex {
   trimmedSavedByIndex: Map<number, number>;
   /** Untrimmed readFile windows in [0, scanned) per path, re-derived when a later write or covering re-read arrives. */
   untrimmedReadsByPath: Map<string, ReadWindow[]>;
-  /** Closed web results, oldest first. The total includes evicted results' notices. */
-  web: { pending: Map<number, number>; scanned: number; tokens: number };
+  /** Closed web results, oldest first. The total includes summaries and notices. */
+  web: {
+    pending: Map<number, { stage: (typeof WEB_TRIM_ORDER)[number]; tokens: number }>;
+    scanned: number;
+    tokens: number;
+  };
 }
 
 const LOCAL_SYSTEM = 'lobe-local-system';
@@ -311,6 +315,7 @@ const SANDBOX_CODE_APIS = new Set(['executeCode']);
 const CRAWL_APIS = new Set(['search', 'crawlSinglePage', 'crawlMultiPages']);
 const WEB_HISTORY_TOKENS = 12_000;
 const WEB_TRIM_NOTICE = '[web result trimmed]';
+const WEB_TRIM_ORDER = ['body', 'sources', 'errors', 'notice'] as const;
 const MESSAGE_READ_APIS = new Set(['readMessages', 'searchMessages']);
 
 interface PluginInfo {
@@ -643,33 +648,49 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
 
       const tokens = estimateTextTokens(message.content);
       web.tokens += tokens;
-      web.pending.set(web.scanned, tokens);
+      web.pending.set(web.scanned, { stage: 'body', tokens });
     }
     for (const candidate of accepted) {
       if (candidate.kind !== 'toolResult' || candidate.rule !== 'staleCrawlResult') continue;
       const tokens = estimateTextTokens(candidate.content);
-      web.tokens += tokens - web.pending.get(candidate.index)!;
-      web.pending.set(candidate.index, tokens);
+      web.tokens += tokens - web.pending.get(candidate.index)!.tokens;
+      web.pending.set(candidate.index, { stage: 'body', tokens });
     }
 
-    if (web.tokens <= WEB_HISTORY_TOKENS) return;
-    const noticeTokens = estimateTextTokens(WEB_TRIM_NOTICE);
-    for (const [index, tokens] of web.pending) {
-      if (web.tokens <= WEB_HISTORY_TOKENS) break;
-      const original = messages[index].content as string;
-      if (tokens <= noticeTokens || original.length <= WEB_TRIM_NOTICE.length) continue;
+    // Only sacrifice source lists if metadata alone exceeds the ceiling. Keep
+    // failed pages longest, and never upgrade an earlier turn's replacement.
+    for (const stage of WEB_TRIM_ORDER) {
+      for (const [index, entry] of web.pending) {
+        if (web.tokens <= WEB_HISTORY_TOKENS) return;
+        if (entry.stage !== stage) continue;
+        const original = messages[index].content as string;
+        let content = WEB_TRIM_NOTICE;
+        if (stage === 'body') {
+          const excerpt = webResultExcerpt(original, this.config.crawlKeepChars, WEB_TRIM_NOTICE);
+          const available = WEB_HISTORY_TOKENS - web.tokens + entry.tokens;
+          if (excerpt.length < original.length && estimateTextTokens(excerpt) <= available) {
+            content = excerpt;
+          } else {
+            content = webResultExcerpt(original, 0, WEB_TRIM_NOTICE);
+            entry.stage = content === WEB_TRIM_NOTICE ? 'notice' : 'sources';
+          }
+        } else if (stage === 'sources') {
+          content = webResultExcerpt(original, 'errors', WEB_TRIM_NOTICE);
+          entry.stage = content === WEB_TRIM_NOTICE ? 'notice' : 'errors';
+        } else if (stage === 'notice') {
+          // Even the notices can overflow in a history of thousands of calls.
+          content = '';
+        } else {
+          entry.stage = 'notice';
+        }
 
-      // Keep the source and lead of the last over-budget result when they fit.
-      const excerpt = `${sliceHead(original, this.config.crawlKeepChars)}\n${WEB_TRIM_NOTICE}`;
-      const excerptTokens = estimateTextTokens(excerpt);
-      const keepLead =
-        excerpt.length < original.length &&
-        web.tokens - tokens + excerptTokens <= WEB_HISTORY_TOKENS;
-      const content = keepLead ? excerpt : WEB_TRIM_NOTICE;
-      accepted.push({ content, index, kind: 'toolResult', rule: 'webHistoryBudget' });
-      web.tokens -= tokens - (keepLead ? excerptTokens : noticeTokens);
-      if (keepLead) web.pending.set(index, excerptTokens);
-      else web.pending.delete(index);
+        const tokens = estimateTextTokens(content);
+        if (tokens >= entry.tokens || content.length >= original.length) continue;
+        accepted.push({ content, index, kind: 'toolResult', rule: 'webHistoryBudget' });
+        web.tokens += tokens - entry.tokens;
+        entry.tokens = tokens;
+        if (!tokens) web.pending.delete(index);
+      }
     }
   }
 
@@ -1133,9 +1154,12 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
 
     if (identifier === WEB_BROWSING && CRAWL_APIS.has(apiName)) {
       if (content.length <= this.config.crawlKeepChars) return undefined;
-      const head = sliceHead(content, this.config.crawlKeepChars);
       return {
-        content: `${head}\n[... trimmed ${content.length - head.length} chars of stale web-browsing result. Search or crawl again if you need the full content.]`,
+        content: webResultExcerpt(
+          content,
+          this.config.crawlKeepChars,
+          '[... trimmed stale web-browsing result. Search or crawl again if you need the full content.]',
+        ),
         rule: 'staleCrawlResult',
       };
     }

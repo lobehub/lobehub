@@ -1,5 +1,6 @@
 import type { BuiltinToolManifest } from '@lobechat/types';
 
+import { CRAWL_MAX_URLS } from './const';
 import { systemPrompt } from './systemRole';
 import { WebBrowsingApiName } from './types';
 
@@ -42,7 +43,7 @@ export const WebBrowsingManifest: BuiltinToolManifest = {
         properties: {
           offset: {
             description:
-              '1-based starting line number to read from when paging through a truncated webpage (default: 1).',
+              'Omit on first read. To continue a truncated page without saving it again, use the 1-based line number in the result, including 1.',
             minimum: 1,
             type: 'integer',
           },
@@ -66,6 +67,8 @@ export const WebBrowsingManifest: BuiltinToolManifest = {
               description: 'Absolute http(s) URL to crawl',
               type: 'string',
             },
+            maxItems: CRAWL_MAX_URLS,
+            minItems: 1,
             type: 'array',
           },
         },

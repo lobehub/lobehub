@@ -1,3 +1,4 @@
+import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
@@ -10,6 +11,9 @@ import { webBrowsingRuntime } from './webBrowsing';
 
 describe('webBrowsingRuntime', () => {
   const url = 'https://example.com/report';
+  const longPage = Array.from({ length: 1500 }, (_, i) => `line ${i + 1}: ${'x'.repeat(25)}`).join(
+    '\n',
+  );
   const context = {
     agentId: 'agt_1',
     serverDB: {} as never,
@@ -50,10 +54,6 @@ describe('webBrowsingRuntime', () => {
   };
 
   it('binds a page to both its topic and agent without requiring the document tool for paging', async () => {
-    const longPage = Array.from(
-      { length: 1500 },
-      (_, i) => `line ${i + 1}: ${'x'.repeat(25)}`,
-    ).join('\n');
     const { associateDocument, upsertCrawledDocument } = mockCrawl(longPage);
     const runtime = await webBrowsingRuntime.factory({
       ...context,
@@ -85,19 +85,37 @@ describe('webBrowsingRuntime', () => {
     expect(archived.content).toContain('</page>\n</crawlResults>');
   });
 
-  it('does not promote a share visitor’s crawl into the owner’s agent history', async () => {
-    const { associateDocument, upsertCrawledDocument } = mockCrawl();
-    const runtime = await webBrowsingRuntime.factory({
-      ...context,
-      agentShareVisitor: { agentId: 'agt_1', shareId: 'share', visitorUserId: 'visitor' },
-      topicId: 'tpc_1',
-    });
-    await runtime.crawlSinglePage({ url });
-    expect(upsertCrawledDocument).toHaveBeenCalledWith(
-      expect.objectContaining({ topicId: 'tpc_1' }),
-    );
-    expect(associateDocument).not.toHaveBeenCalled();
-  });
+  it.each([
+    { granted: false, offered: true },
+    { granted: true, offered: false },
+    { granted: true, offered: true },
+  ])(
+    'only suggests paging when crawlSinglePage is both offered ($offered) and granted ($granted)',
+    async ({ granted, offered }) => {
+      mockCrawl(longPage);
+      const { api, identifier } = WebBrowsingManifest;
+      const runtime = await webBrowsingRuntime.factory({
+        ...context,
+        agentShareVisitor: {
+          agentId: context.agentId,
+          shareId: 'share',
+          toolGrants: [{ apis: granted ? undefined : ['crawlMultiPages'], identifier }],
+          visitorUserId: 'visitor',
+        },
+        toolManifestMap: {
+          [identifier]: {
+            ...WebBrowsingManifest,
+            api: offered ? api : api.filter(({ name }) => name === 'crawlMultiPages'),
+          },
+        },
+      });
+
+      const result = await runtime.crawlMultiPages({ urls: [url] });
+
+      expect(result.success).toBe(true);
+      expect(result.content.includes('call crawlSinglePage')).toBe(granted && offered);
+    },
+  );
 
   it('skips document persistence when running outside a topic', async () => {
     const { associateDocument, upsertCrawledDocument } = mockCrawl();

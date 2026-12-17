@@ -316,6 +316,97 @@ describe('WebBrowsingExecutionRuntime', () => {
       expect(result.content).toContain(`call crawlSinglePage with url="${urls[1]}" and offset=3.`);
     });
 
+    it('rejects oversized batches before crawling and fits all 12 allowed pages in one result', async () => {
+      const urls = Array.from({ length: 12 }, (_, i) => `https://example.com/${i}`);
+      const searchService = createSearchService();
+      searchService.crawlPages.mockResolvedValue({
+        results: urls.map((url) => ({
+          data: { content: 'a'.repeat(3000), url },
+          originalUrl: url,
+        })),
+      });
+      const runtime = new WebBrowsingExecutionRuntime({ searchService });
+
+      const tooMany = await runtime.crawlMultiPages({ urls: [...urls, 'https://example.com/13'] });
+      expect(tooMany.error).toMatchObject({ type: 'InvalidArguments' });
+      expect(searchService.crawlPages).not.toHaveBeenCalled();
+
+      const batch = await runtime.crawlMultiPages({ urls });
+      expect(batch.success).toBe(true);
+      expect(batch.content.length).toBeLessThanOrEqual(25_000);
+      for (const url of urls) expect(batch.content).toContain(`url="${url}" and offset=1`);
+    });
+
+    it('budgets escaped XML without skipping a line that fits in a fresh window', async () => {
+      const url = 'https://example.com/escaped';
+      const content = `${'&'.repeat(4000)}\n${'<'.repeat(3000)}\ntail`;
+      const searchService = createSearchService();
+      searchService.crawlPages.mockResolvedValue({ results: [{ data: { content, url } }] });
+      const runtime = new WebBrowsingExecutionRuntime({ searchService });
+
+      const first = await runtime.crawlSinglePage({ url });
+      expect(first.content.length).toBeLessThanOrEqual(25_000);
+      expect(first.content).toContain('&amp;'.repeat(4000));
+      expect(first.content).toContain('offset=2');
+      const rest = await runtime.crawlSinglePage({ offset: 2, url });
+      expect(rest.content).toContain(`${'&lt;'.repeat(3000)}\ntail`);
+      expect(rest.content).not.toContain('offset=');
+    });
+
+    it('bounds untrusted metadata, errors and escaping without looping on an unpageable line', async () => {
+      const urls = ['https://example.com/a', 'https://example.com/b'];
+      const huge = '&'.repeat(25_000);
+      const searchService = createSearchService();
+      const results = [
+        { data: { content: `${huge}\ntail`, description: huge, title: huge, url: urls[0] } },
+        {
+          data: { content: huge, errorMessage: `Timeout ${huge}`, errorType: 'TimeoutError' },
+          originalUrl: urls[1],
+        },
+      ];
+      searchService.crawlPages.mockResolvedValue({ results });
+      const runtime = new WebBrowsingExecutionRuntime({ searchService });
+
+      const result = await runtime.crawlMultiPages({ urls });
+      expect(result.content.length).toBeLessThanOrEqual(25_000);
+      expect(result.content).toContain(`url="${urls[0]}" and offset=2`);
+      expect(result.content).toContain('errorMessage="Timeout');
+      expect(result.content).toContain(`url="${urls[1]}"`);
+      expect(result.content).toContain('</crawlResults>\n<guidance>');
+      expect(result.state).toEqual({ results });
+    });
+
+    it('recovers a cut first line via offset=1 without re-saving that page', async () => {
+      const urls = ['https://example.com/a', 'https://example.com/b'];
+      const content = 'x'.repeat(15_000);
+      const results = urls.map((url) => ({ data: { content, url }, originalUrl: url }));
+      const searchService = createSearchService();
+      searchService.crawlPages
+        .mockResolvedValueOnce({ results })
+        .mockResolvedValueOnce({ results: [results[0]] });
+      const createDocument = vi.fn().mockResolvedValue({ id: 'doc' });
+      const runtime = new WebBrowsingExecutionRuntime({
+        documentService: { createDocument },
+        searchService,
+      });
+
+      const first = await runtime.crawlMultiPages({ urls });
+      expect(first.content).toContain(`url="${urls[0]}" and offset=1`);
+      const rest = await runtime.crawlSinglePage({ offset: 1, url: urls[0] });
+      expect(rest.content).toContain(content);
+      expect(createDocument).toHaveBeenCalledTimes(2);
+    });
+
+    it('only reports omitted lines when single-page reads are unavailable', async () => {
+      const runtime = new WebBrowsingExecutionRuntime({
+        canCrawlSinglePage: false,
+        searchService: createSearchService(),
+      });
+      const result = await runtime.crawlMultiPages({ urls: ['https://example.com/long'] });
+      expect(result.content).toContain('were left out');
+      expect(result.content).not.toContain('crawlSinglePage');
+    });
+
     it('rejects invalid offset or unknown crawl arguments', async () => {
       const searchService = createSearchService();
       const runtime = new WebBrowsingExecutionRuntime({ searchService: searchService as any });

@@ -1,8 +1,6 @@
 import { crawlResultsPrompt, searchResultsPrompt } from '@lobechat/prompts';
-import { appendTextWindowNotice, sliceTextWindow } from '@lobechat/prompts/textWindow';
 import type {
   BuiltinServerRuntimeOutput,
-  CrawlErrorResult,
   CrawlMultiPagesQuery,
   CrawlSinglePageQuery,
   SearchContent,
@@ -13,15 +11,15 @@ import type { CrawlSuccessResult } from '@lobechat/web-crawler';
 
 import {
   CRAWL_CONTENT_LIMITED_COUNT,
+  CRAWL_MAX_URLS,
   CRAWL_SAVE_MAX_CHARS,
   SEARCH_ITEM_LIMITED_COUNT,
 } from '../const';
-import { compactWebMarkdown } from './compactWebMarkdown';
+import { crawlWindow } from './crawlWindow';
 
 export { CRAWL_SAVE_MAX_CHARS } from '../const';
 
 const MAX_LOGGED_ERROR_LENGTH = 500;
-const MIN_MULTI_PAGE_WINDOW_CHARS = 2000;
 
 const ALLOWED_SEARCH_KEYS = new Set([
   'query',
@@ -125,6 +123,8 @@ const formatCrawlFailureGuidance = (canUseBrowserSkill: boolean | undefined): st
 };
 
 export interface WebBrowsingRuntimeOptions {
+  /** A shared tool grant may allow only multi-page crawls. */
+  canCrawlSinglePage?: boolean;
   /**
    * Whether a device-capable browser fallback (`agent-browser` skill) is available in this run.
    * When `false`, crawl-failure guidance omits `agent-browser` so the model does not hunt for
@@ -136,6 +136,7 @@ export interface WebBrowsingRuntimeOptions {
 }
 
 export class WebBrowsingExecutionRuntime {
+  private canCrawlSinglePage: boolean;
   private canUseBrowserSkill?: boolean;
   private documentService?: WebBrowsingDocumentService;
   private searchService: SearchServiceImpl;
@@ -143,6 +144,7 @@ export class WebBrowsingExecutionRuntime {
   constructor(options: WebBrowsingRuntimeOptions) {
     this.searchService = options.searchService;
     this.documentService = options.documentService;
+    this.canCrawlSinglePage = options.canCrawlSinglePage ?? true;
     this.canUseBrowserSkill = options.canUseBrowserSkill;
   }
 
@@ -260,6 +262,11 @@ export class WebBrowsingExecutionRuntime {
         'crawlMultiPages requires a non-empty "urls" array of URL strings.',
       );
     }
+    if (args.urls.length > CRAWL_MAX_URLS) {
+      return invalidArgumentsOutput(
+        `crawlMultiPages accepts at most ${CRAWL_MAX_URLS} URLs. Split the request into smaller batches.`,
+      );
+    }
 
     return this.executeCrawl({ urls: args.urls });
   }
@@ -272,11 +279,9 @@ export class WebBrowsingExecutionRuntime {
     const response = await this.searchService.crawlPages({ urls });
 
     const { results } = response;
-    const isPagingContinuation = offset !== undefined && offset > 1;
 
-    // Save crawled pages on initial fetch (never on follow-up `offset > 1` slices,
-    // which read the continuation of an already-fetched page).
-    if (this.documentService && !isPagingContinuation) {
+    // A multi-page window can instruct the model to re-read a cut first line at offset=1.
+    if (this.documentService && offset === undefined) {
       await Promise.all(
         results.map(async (item) => {
           if ('errorMessage' in item.data) return;
@@ -308,52 +313,19 @@ export class WebBrowsingExecutionRuntime {
       );
     }
 
-    const successPageCount = results.filter((item) => !('errorMessage' in item.data)).length;
-    const perPageMaxChars = Math.max(
-      MIN_MULTI_PAGE_WINDOW_CHARS,
-      Math.floor(CRAWL_CONTENT_LIMITED_COUNT / Math.max(1, successPageCount)),
+    const guidance = results.some((item) => isEscalatableCrawlError(item.data))
+      ? `\n${formatCrawlFailureGuidance(this.canUseBrowserSkill)}`
+      : '';
+    const budget = Math.floor(
+      (CRAWL_CONTENT_LIMITED_COUNT - guidance.length) / Math.max(1, results.length),
     );
+    const content = results.map((item, index) =>
+      crawlWindow(item, index, budget, offset ?? 1, this.canCrawlSinglePage),
+    );
+    const finalContent = crawlResultsPrompt(content) + guidance;
 
-    const content = results.map((item) => {
-      // keep the failing url attached so the model knows which page to give up on
-      if ('errorMessage' in item.data)
-        return { ...item.data, url: item.data.url ?? item.originalUrl };
-
-      const pageData = item.data as CrawlSuccessResult;
-      if (!pageData.content) return pageData;
-
-      const pageUrl = pageData.url || item.originalUrl;
-      const window = sliceTextWindow(pageData.content, {
-        maxChars: perPageMaxChars,
-        offset,
-      });
-      // Page the original lines so the next offset and any cut-line warning remain accurate.
-      // A continuation of a fenced example may not include its opening delimiter.
-      if (
-        pageData.contentType !== 'json' &&
-        !(isPagingContinuation && /^ {0,3}(?:```|~~~)/m.test(pageData.content))
-      ) {
-        window.content = compactWebMarkdown(window.content);
-      }
-
-      return {
-        ...pageData,
-        content: appendTextWindowNotice(window, {
-          continueFrom: (line) =>
-            `call crawlSinglePage with url=${JSON.stringify(pageUrl)} and offset=${line}`,
-          continueMaxChars: CRAWL_CONTENT_LIMITED_COUNT,
-        }),
-      };
-    });
-    const xmlContent = crawlResultsPrompt(content as any);
-    const hasEscalatableError = results.some((item) => isEscalatableCrawlError(item.data as any));
-    const finalContent = hasEscalatableError
-      ? `${xmlContent}\n${formatCrawlFailureGuidance(this.canUseBrowserSkill)}`
-      : xmlContent;
-
-    const allFailed = results.length > 0 && results.every((item) => 'errorMessage' in item.data);
-    if (allFailed) {
-      const firstError = results[0].data as CrawlErrorResult;
+    if (content.length > 0 && content.every((page) => 'errorMessage' in page)) {
+      const firstError = content[0];
       return {
         content: finalContent,
         error: {
