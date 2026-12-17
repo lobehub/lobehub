@@ -34,6 +34,20 @@ describe('mobileRouter workspace home', () => {
   });
 });
 
+describe('mobileRouter agent chat routes', () => {
+  // #16732: picking a topic from the mobile selector on `/agent/:aid` replaces the
+  // URL with `/agent/:aid/:topicId`. A separate element per route remounted the
+  // whole chat page mid-switch, and the remounted page kept stale messages.
+  it('keeps the chat page mounted when switching between the agent and topic routes', () => {
+    const agentMatches = matchRoutes(mobileRoutes, '/agent/agt_fixture')!;
+    const topicMatches = matchRoutes(mobileRoutes, '/agent/agt_fixture/tpc_fixture')!;
+
+    expect(topicMatches.at(-1)?.params).toMatchObject({ topicId: 'tpc_fixture' });
+    expect(agentMatches.at(-1)?.route.element).toBeTruthy();
+    expect(topicMatches.at(-1)?.route.element).toBe(agentMatches.at(-1)?.route.element);
+  });
+});
+
 describe('mobileRouter agent share route', () => {
   it('leaves the agent-share visitor surface to the business routes', () => {
     // Agent sharing runs a visitor's conversation on the creator's account, so
