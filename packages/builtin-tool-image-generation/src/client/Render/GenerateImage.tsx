@@ -7,6 +7,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useRenderBusinessImageToolError } from '@/business/client/hooks/useRenderBusinessImageToolError';
 import { downloadPreviewImage } from '@/features/Conversation/Messages/components/downloadPreviewImage';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 
@@ -102,6 +103,11 @@ export const GenerateImageRender = memo<
 >(({ args, pluginError, pluginState, toolCallId }) => {
   const { t } = useTranslation('plugin');
   const generations = pluginState?.generations ?? [];
+  const businessErrorCard = useRenderBusinessImageToolError(generations);
+
+  if (businessErrorCard) {
+    return businessErrorCard;
+  }
 
   if (pluginError && generations.length === 0) {
     return (
