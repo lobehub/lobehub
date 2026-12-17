@@ -28,6 +28,10 @@ export const gptImage1Schema: ModelParamsSchema = {
 export const gptImage2Schema: ModelParamsSchema = {
   imageUrls: { default: [], maxCount: 1, maxFileSize: 5 * 1024 * 1024 },
   prompt: { default: '' },
+  quality: {
+    default: 'auto',
+    enum: ['auto', 'low', 'medium', 'high'],
+  },
   size: {
     default: 'auto',
     enum: [
@@ -41,6 +45,23 @@ export const gptImage2Schema: ModelParamsSchema = {
       '2160x3840',
     ],
   },
+};
+
+// Listed field by field rather than spread from gptImage2Schema: a parameter added to
+// GPT Image 2 later must not appear on 2.5 until it has been verified there.
+export const gptImage25Schema: ModelParamsSchema = {
+  // Flare and Sunburst both support transparency. Reuse the shared option once
+  // background has been wired through the parameter validator and provider.
+  ...('background' in gptImage2Schema && { background: gptImage2Schema.background }),
+  imageUrls: gptImage2Schema.imageUrls,
+  prompt: { default: '' },
+  // The GPT Image 2.5 model pages list six quality tiers. The two extra ones are rejected
+  // by gpt-image-2, which answers 400 "does not support quality 'xhigh'" (same for 'max').
+  quality: {
+    default: 'auto',
+    enum: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  size: gptImage2Schema.size,
 };
 
 export const nanoBananaParameters: ModelParamsSchema = {
