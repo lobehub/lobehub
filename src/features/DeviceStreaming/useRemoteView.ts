@@ -6,8 +6,11 @@ import { useTranslation } from 'react-i18next';
 
 import { electronStreamingService } from '@/services/electron/streaming';
 import { useChatStore } from '@/store/chat';
-import { canHostStream } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
+import { useUserStore } from '@/store/user';
+import { labPreferSelectors } from '@/store/user/selectors';
+
+import { isRemoteViewAvailable } from './remoteViewVisibility';
 
 /**
  * The "Remote view" entry for a device: shown in the desktop app for another Mac of this account
@@ -20,8 +23,8 @@ export const useRemoteView = (device: DeviceListItem | undefined) => {
   const openDeviceStream = useChatStore((s) => s.openDeviceStream);
   useFetchDeviceInfo();
 
-  const visible =
-    isDesktop && !!device && device.deviceId !== currentDeviceId && canHostStream(device);
+  const labEnabled = useUserStore(labPreferSelectors.enableDeviceStreaming);
+  const visible = isRemoteViewAvailable({ currentDeviceId, device, isDesktop, labEnabled });
 
   const open = useCallback(async () => {
     if (!device) return;
