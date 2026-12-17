@@ -1,0 +1,27 @@
+---
+title: 在 LobeHub 中使用 ModelPop AI
+description: 在 LobeHub 中配置 ModelPop AI，通过单一美元按量付费 API Key 调用 Claude、GPT、Gemini、DeepSeek、Grok 等前沿多模态模型。
+tags:
+  - LobeHub
+  - ModelPop AI
+  - API Key
+  - 模型网关
+---
+
+# 在 LobeHub 中使用 ModelPop AI
+
+[ModelPop AI](https://modelpop.dev) 是一个统一多模态 AI API 网关，通过单一美元按量付费 API Key 提供 OpenAI 兼容端点（`https://modelpop.dev/v1`），覆盖前沿文本、生图与视频模型；网关不归档媒体内容也不用于模型训练（企业客户可选配 ZDR 路由与 DPA，详见 [企业方案](https://modelpop.dev/enterprise)），且生图/视频失败任务自动 `$0` 退费。
+
+<Steps>
+  ### 步骤一：获取 ModelPop AI API Key
+
+  1. 登录 [ModelPop AI](https://modelpop.dev) 控制台并进入 **API Keys** 页面。
+  2. 创建并复制 API Key（`sk-...`）。
+  3. 可在 [实时定价页](https://modelpop.dev/pricing) 或 `https://modelpop.dev/api/pricing` 查看各模型公开单价。
+
+  ### 步骤二：在 LobeHub 中配置 ModelPop AI
+
+  1. 打开 **设置 → AI 服务商 → ModelPop AI**。
+  2. 填入您的 API Key（默认接口地址 `https://modelpop.dev/v1` 已预置）。
+  3. 点击 **获取模型列表** 通过 `GET /v1/models` 自动同步全部在线模型，或直接启用 `claude-opus-5`、`claude-sonnet-5`、`gpt-6.2-astra`、`gpt-6.1-terra`、`gemini-4-argon`、`deepseek-v4.1-flash`、`grok-4.7` 等默认模型。
+</Steps>

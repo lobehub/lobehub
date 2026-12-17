@@ -1,0 +1,27 @@
+---
+title: Using ModelPop AI in LobeHub
+description: Configure ModelPop AI in LobeHub to access frontier Claude, GPT, Gemini, DeepSeek, Grok, and multimodal models with a single pay-as-you-go API key.
+tags:
+  - LobeHub
+  - ModelPop AI
+  - API Key
+  - Model Gateway
+---
+
+# Using ModelPop AI in LobeHub
+
+[ModelPop AI](https://modelpop.dev) is a unified pay-as-you-go multimodal AI API gateway providing OpenAI-compatible (`https://modelpop.dev/v1`) endpoints across frontier LLM, image, and video models under a single USD API key, with no gateway media archiving or model training (optional Enterprise ZDR routing & DPA via [ModelPop Enterprise](https://modelpop.dev/enterprise)) and automatic `$0` refunds on failed media tasks.
+
+<Steps>
+  ### Step 1: Create a ModelPop AI API Key
+
+  1. Sign in to [ModelPop AI](https://modelpop.dev) and open the **API Keys** page.
+  2. Create and copy your API key (`sk-...`).
+  3. Browse live per-unit USD rates on the [Pricing page](https://modelpop.dev/pricing) or `https://modelpop.dev/api/pricing`.
+
+  ### Step 2: Configure ModelPop AI in LobeHub
+
+  1. Open **Settings → AI Service Provider → ModelPop AI**.
+  2. Paste your API key into the **API Key** field (the default Base URL `https://modelpop.dev/v1` is pre-configured).
+  3. Click **Fetch models** to sync active models from `GET /v1/models`, or enable flagship defaults such as `claude-opus-5`, `claude-sonnet-5`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gemini-4-argon`, `deepseek-v4.1-flash`, and `grok-4.7`.
+</Steps>

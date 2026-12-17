@@ -1,6 +1,7 @@
 export enum ModelProvider {
   Ai21 = 'ai21',
   Ai302 = 'ai302',
+  ModelPop = 'modelpop',
   Ai360 = 'ai360',
   AiHubMix = 'aihubmix',
   AkashChat = 'akashchat',
