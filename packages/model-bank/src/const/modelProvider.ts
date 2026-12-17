@@ -84,6 +84,7 @@ export enum ModelProvider {
   VLLM = 'vllm',
   Volcengine = 'volcengine',
   VolcengineCodingPlan = 'volcenginecodingplan',
+  Vora = 'vora',
   Wenxin = 'wenxin',
   XAI = 'xai',
   XiaomiMiMo = 'xiaomimimo',
