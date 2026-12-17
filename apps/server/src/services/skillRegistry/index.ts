@@ -17,6 +17,7 @@ import {
 import { WorkspaceModel } from '@/database/models/workspace';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { appEnv } from '@/envs/app';
+import { canPerformResourceAction } from '@/server/services/resourcePermission';
 import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
 import { renderSkillIndexContent, validateSkillName } from '../skillManagement/frontmatter';
@@ -106,17 +107,26 @@ export class SkillRegistryService {
   /**
    * The agent in the caller's scope, with the visibility its own skills mirror.
    *
-   * An agent's own skills are part of the agent, so writing them takes the
-   * right to manage the agent: in a workspace, its creator or a workspace
-   * owner — the rule `assertWorkspaceRowManageable` applies to agents. Reading
-   * one only takes reading the agent.
+   * An agent's own skills are part of the agent's configuration, so:
+   * - `read` takes reading the agent;
+   * - `write` (create / update / rollback / delete) takes edit access to the
+   *   agent — the same `edit` rule the agent's other settings answer to, so a
+   *   member granted edit on a shared agent can maintain its skills;
+   * - `manage` (promote into the library) takes authority over the agent itself:
+   *   its creator or a workspace owner.
    */
   private resolveAgent = async (
     agentId: string,
-    access: 'read' | 'write' = 'read',
+    access: 'read' | 'write' | 'manage' = 'read',
   ): Promise<{ visibility: SkillVisibility }> => {
     const [agent] = await this.db
-      .select({ userId: agents.userId, visibility: agents.visibility })
+      .select({
+        slug: agents.slug,
+        userId: agents.userId,
+        virtual: agents.virtual,
+        visibility: agents.visibility,
+        workspaceId: agents.workspaceId,
+      })
       .from(agents)
       .where(
         and(
@@ -127,7 +137,24 @@ export class SkillRegistryService {
       .limit(1);
     if (!agent) throw new SkillRegistryError('AGENT_NOT_FOUND', `Agent not found: ${agentId}`);
 
-    if (access === 'write' && this.workspaceId && agent.userId !== this.userId) {
+    if (access === 'write' && this.workspaceId) {
+      const allowed = await canPerformResourceAction({
+        action: 'edit',
+        db: this.db,
+        meta: agent,
+        resourceId: agentId,
+        resourceType: 'agent',
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+      if (!allowed)
+        throw new SkillRegistryError(
+          'FORBIDDEN',
+          "You don't have edit access to this agent, so you can't change its skills.",
+        );
+    }
+
+    if (access === 'manage' && this.workspaceId && agent.userId !== this.userId) {
       const [member] = await this.db
         .select({ role: workspaceMembers.role })
         .from(workspaceMembers)
@@ -142,7 +169,7 @@ export class SkillRegistryService {
       if (member?.role !== 'owner')
         throw new SkillRegistryError(
           'FORBIDDEN',
-          "Only the agent's creator or a workspace owner can change this agent's skills.",
+          "Only the agent's creator or a workspace owner can move this agent's skills into the library.",
         );
     }
 
@@ -477,7 +504,7 @@ export class SkillRegistryService {
     skillId: string,
     visibility: SkillVisibility,
   ): Promise<RegistrySkill> => {
-    await this.resolveAgent(agentId, 'write');
+    await this.resolveAgent(agentId, 'manage');
     let row: RegistrySkill | undefined;
     try {
       row = await this.model.promoteToLibrary(agentId, skillId, visibility);

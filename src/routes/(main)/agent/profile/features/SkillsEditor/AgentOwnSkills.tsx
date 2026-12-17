@@ -11,7 +11,10 @@ import AsyncBoundary from '@/components/AsyncBoundary';
 import { ICON_SIZE } from '@/const/iconSize';
 import { buildAgentDocumentPath } from '@/features/AgentDocumentPage/navigation';
 import { useAgentOwnedSkillMenu } from '@/features/AgentOwnedSkillModal/useAgentOwnedSkillMenu';
-import { useCanManageAgentOwnedSkills } from '@/features/Conversation/WorkingSidebar/ResourcesSection/useCanManageUserSkills';
+import {
+  useCanManageAgentOwnedSkills,
+  useCanManageUserSkills,
+} from '@/features/Conversation/WorkingSidebar/ResourcesSection/useCanManageUserSkills';
 import ItemRow from '@/features/ProfileEditor/ItemRow';
 import ToolListGroup from '@/features/ProfileEditor/ToolListGroup';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -40,8 +43,9 @@ interface AgentOwnSkillsProps {
 const AgentOwnSkills = memo<AgentOwnSkillsProps>(({ agentId, hideWhenEmpty }) => {
   const { t } = useTranslation('chat');
   const navigate = useWorkspaceAwareNavigate();
+  const canEdit = useCanManageUserSkills(agentId);
   const canManage = useCanManageAgentOwnedSkills(agentId);
-  const { buildMenuItems, openDetail } = useAgentOwnedSkillMenu(agentId, canManage);
+  const { buildMenuItems, openDetail } = useAgentOwnedSkillMenu(agentId, { canEdit, canManage });
 
   const { error: ownedError, revalidate } = agentOwnedSkillActions.useFetchSkillList(agentId);
   const ownedList = useAgentOwnedSkillStore(agentOwnedSkillSelectors.getSkillList(agentId));

@@ -17,12 +17,23 @@ export interface AgentOwnedSkillRef {
   name: string;
 }
 
+export interface AgentOwnedSkillAccess {
+  /** Edit access to the agent: may delete its skills, as the server allows. */
+  canEdit: boolean;
+  /** Authority over the agent (creator / owner): may also promote a skill to the library. */
+  canManage: boolean;
+}
+
 /**
- * What a row of the agent's own skills offers: its details, and, for whoever
- * manages the agent, "Promote to library" and "Delete". Shared by the
- * conversation sidebar and the agent's Skills page so both menus stay the same.
+ * What a row of the agent's own skills offers: its details, "Promote to
+ * library" for whoever manages the agent, and "Delete" for anyone who can edit
+ * it. Shared by the conversation sidebar and the agent's Skills page so both
+ * menus stay the same.
  */
-export const useAgentOwnedSkillMenu = (agentId: string, canManage: boolean) => {
+export const useAgentOwnedSkillMenu = (
+  agentId: string,
+  { canEdit, canManage }: AgentOwnedSkillAccess,
+) => {
   const { t } = useTranslation('chat');
   const { t: tc } = useTranslation('common');
   const inWorkspace = !!useActiveWorkspaceId();
@@ -83,6 +94,10 @@ export const useAgentOwnedSkillMenu = (agentId: string, canManage: boolean) => {
               label: t('agentOwnedSkill.action.promote'),
               onClick: () => promote(skill),
             },
+          ]
+        : []),
+      ...(canEdit || canManage
+        ? [
             { type: 'divider' as const },
             {
               danger: true,
@@ -94,7 +109,7 @@ export const useAgentOwnedSkillMenu = (agentId: string, canManage: boolean) => {
           ]
         : []),
     ],
-    [canManage, openDetail, promote, remove, t],
+    [canEdit, canManage, openDetail, promote, remove, t],
   );
 
   const showSkillContextMenu = useCallback(
@@ -115,6 +130,10 @@ export const useAgentOwnedSkillMenu = (agentId: string, canManage: boolean) => {
                 label: t('agentOwnedSkill.action.promote'),
                 onClick: () => promote(skill),
               },
+            ]
+          : []),
+        ...(canEdit || canManage
+          ? [
               { type: 'divider' as const },
               {
                 danger: true,
@@ -128,7 +147,7 @@ export const useAgentOwnedSkillMenu = (agentId: string, canManage: boolean) => {
           : []),
       ]);
     },
-    [canManage, openDetail, promote, remove, t],
+    [canEdit, canManage, openDetail, promote, remove, t],
   );
 
   return { buildMenuItems, openDetail, promote, remove, showSkillContextMenu };

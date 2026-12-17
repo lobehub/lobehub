@@ -436,7 +436,7 @@ describe('AgentDocumentsGroup', () => {
     );
   });
 
-  it('offers promotion and deletion from the right-click menu only to managers', async () => {
+  it('offers promotion to managers and deletion to anyone who can edit the agent', async () => {
     documentListMock.mockReturnValue(singleFileListState());
     ownedSkills.list = [ownedSkill];
     const { unmount } = render(<AgentDocumentsGroup />);
@@ -463,8 +463,16 @@ describe('AgentDocumentsGroup', () => {
     unmount();
 
     // A member who can edit the shared agent but neither created it nor owns
-    // the workspace: the server would refuse promote and delete, so neither is offered.
+    // the workspace: the server lets them delete its skills, not promote them.
     userSkillInventory.canManageAgent = false;
+    const { unmount: unmountEditor } = render(<AgentDocumentsGroup />);
+    fireEvent.contextMenu(screen.getByText('weekly-report'));
+    const editorItems = showContextMenuMock.mock.calls.at(-1)![0] as { key: string }[];
+    expect(editorItems.map((item) => item.key)).toEqual(['details', undefined, 'delete']);
+    unmountEditor();
+
+    // Without edit access, only the details.
+    userSkillInventory.canManage = false;
     render(<AgentDocumentsGroup />);
     fireEvent.contextMenu(screen.getByText('weekly-report'));
     const viewerItems = showContextMenuMock.mock.calls.at(-1)![0] as { key: string }[];

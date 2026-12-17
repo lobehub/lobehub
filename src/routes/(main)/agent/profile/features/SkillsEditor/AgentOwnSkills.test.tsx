@@ -11,7 +11,7 @@ const owned = vi.hoisted(() => ({
   revalidate: vi.fn(),
 }));
 const documents = vi.hoisted(() => ({ list: [] as unknown[] | undefined }));
-const access = vi.hoisted(() => ({ canManage: true }));
+const access = vi.hoisted(() => ({ canEdit: true, canManage: true }));
 const openDetailMock = vi.hoisted(() => vi.fn());
 const promoteMock = vi.hoisted(() => vi.fn());
 const navigateMock = vi.hoisted(() => vi.fn());
@@ -46,6 +46,7 @@ vi.mock('@/features/AgentOwnedSkillModal/loader', () => ({
 
 vi.mock('@/features/Conversation/WorkingSidebar/ResourcesSection/useCanManageUserSkills', () => ({
   useCanManageAgentOwnedSkills: () => access.canManage,
+  useCanManageUserSkills: () => access.canEdit,
 }));
 
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
@@ -89,6 +90,7 @@ describe('AgentOwnSkills', () => {
     owned.list = [];
     owned.revalidate.mockReset();
     documents.list = [];
+    access.canEdit = true;
     access.canManage = true;
     openDetailMock.mockReset();
     promoteMock.mockReset();

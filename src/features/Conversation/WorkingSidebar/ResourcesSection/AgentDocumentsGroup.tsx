@@ -458,6 +458,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     const ownedRows = useAgentOwnedSkillRows({
       agentId: agentId || '',
+      canEdit: canManageSkills,
       canManage: !isDocumentMode && canManageAgentOwnedSkills,
     });
 
