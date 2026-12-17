@@ -17,6 +17,17 @@ export interface ResolveBusinessImageModelResult {
   requestedModelId?: string;
 }
 
+/**
+ * Whether a `(provider, model)` pair names a server-routed virtual image model that the
+ * backend resolves dynamically rather than matching a concrete enabled model card upfront.
+ */
+export function isBusinessRoutedImageModel(_params: {
+  model?: string;
+  provider?: string;
+}): boolean {
+  return false;
+}
+
 export async function resolveBusinessImageModel(
   _params: ResolveBusinessImageModelParams,
 ): Promise<ResolveBusinessImageModelResult | undefined> {

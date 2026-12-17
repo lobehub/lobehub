@@ -1,9 +1,9 @@
 import type { ImageGenerationModelSummary } from '@lobechat/builtin-tool-image-generation';
 import { ImageGenerationIdentifier } from '@lobechat/builtin-tool-image-generation';
 import { ImageGenerationExecutionRuntime } from '@lobechat/builtin-tool-image-generation/executionRuntime';
-import { isBusinessRoutedImageModel } from '@lobechat/business-const';
 import type { AiProviderModelListItem, ModelParamsSchema } from 'model-bank';
 
+import { isBusinessRoutedImageModel } from '@/business/server/image-generation/resolveImageModel';
 import { aiModelRouter } from '@/server/routers/lambda/aiModel';
 import { aiProviderRouter } from '@/server/routers/lambda/aiProvider';
 import { generationRouter } from '@/server/routers/lambda/generation';
