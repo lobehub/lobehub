@@ -1,0 +1,45 @@
+---
+title: Using Impact Relay in LobeHub
+description: >-
+  Create an Impact Relay API key and configure it in LobeHub to chat with GPT,
+  Claude, Gemini and other models through one OpenAI-compatible endpoint.
+tags:
+  - LobeHub
+  - Impact Relay
+  - API key
+  - OpenAI-compatible
+---
+
+# Using Impact Relay in LobeHub
+
+[Impact Relay](https://impact-relay.com) serves GPT, Claude, Gemini, Grok and other models on one OpenAI-compatible API, with one API key and one balance. Usage is paid per token at the prices listed on [Models](https://impact-relay.com/models).
+
+This guide walks through using Impact Relay in LobeHub:
+
+<Steps>
+  ### Step 1: Create an account and top up
+
+  - Sign up at [impact-relay.com](https://impact-relay.com) with your email
+  - Top up your balance on the Billing page by card, SBP or crypto
+
+  ### Step 2: Create an API key
+
+  - Open the [API keys](https://impact-relay.com/api-keys) page, click **Create key**, and copy the new `sk-imp-…` key
+
+  ### Step 3: Configure Impact Relay in LobeHub
+
+  - Open **Settings → AI Providers**
+  - Select **Impact Relay** in the provider list
+  - Turn it on and paste your API key
+  - Click **Fetch models** to load every model your key can use from `https://api.impact-relay.com/v1/models`, with each model's context window and prices
+
+  ### Step 4: Start chatting
+
+  - Choose an Impact Relay model for your assistant and start chatting
+
+  <Callout type={'warning'}>
+    Requests are billed to your Impact Relay balance. See [Models](https://impact-relay.com/models) for current prices.
+  </Callout>
+</Steps>
+
+For questions about your account or billing, contact [support@impact-relay.com](mailto:support@impact-relay.com).
