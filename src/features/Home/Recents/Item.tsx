@@ -1,6 +1,6 @@
 import type { RecentItem } from '@lobechat/types';
 import { ActionIcon, cssVar, DropdownMenu, Flexbox, Icon, Tooltip } from '@lobehub/ui';
-import { FileTextIcon, MessageSquareIcon, MoreHorizontalIcon } from 'lucide-react';
+import { FileTextIcon, MessageCircleTextIcon, MoreHorizontalIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -32,7 +32,7 @@ const RecentListItem = memo<RecentItem>((item) => {
 
   const iconNode = (
     <Icon
-      icon={type === 'topic' ? MessageSquareIcon : FileTextIcon}
+      icon={type === 'topic' ? MessageCircleTextIcon : FileTextIcon}
       size={ICON_SIZE}
       style={{ color: cssVar.colorTextDescription }}
     />
