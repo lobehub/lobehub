@@ -31,6 +31,8 @@
   "detail.data.embedding.success": "Completed",
   "detail.data.embeddingStatus": "embedding",
   "detail.data.noChunk": "No chunk",
+  "detail.data.notParsed": "Not parsed yet",
+  "detail.data.zeroChunk": "Parsed, no text chunks found",
   "docs.allLibraries": "All knowledge bases",
   "docs.artboards.detail.agent": "For agents",
   "docs.artboards.detail.agentHint": "Hand this command to an agent so it can keep working on the artboard.",
