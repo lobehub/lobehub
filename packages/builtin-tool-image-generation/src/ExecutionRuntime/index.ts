@@ -1,5 +1,6 @@
 import {
   type AsyncTaskError,
+  AsyncTaskErrorType,
   AsyncTaskStatus,
   type BuiltinServerRuntimeOutput,
 } from '@lobechat/types';
@@ -147,6 +148,21 @@ const formatLayerLines = (asset: GeneratedImageTask['asset'], label: string) => 
     ...layers.map((layer, index) => `  - layer ${index}: ${layer.url}`),
   ];
 };
+
+/**
+ * Account- and workspace-level billing/freeze errors that no follow-up LLM turn can resolve.
+ * Stopping the agent loop right after the tool renders its recovery card prevents a second
+ * LLM step from failing with the same billing/freeze error and stacking a duplicate card.
+ */
+const TERMINAL_IMAGE_ACCOUNT_ERROR_TYPES = new Set<string>([
+  AsyncTaskErrorType.FreePlanLimit,
+  AsyncTaskErrorType.SubscriptionPlanLimit,
+  AsyncTaskErrorType.WorkspaceFrozenByAdmin,
+  AsyncTaskErrorType.WorkspaceFrozenByRiskControl,
+]);
+
+const isTerminalAccountError = (error: AsyncTaskError | null | undefined): boolean =>
+  Boolean(error?.name && TERMINAL_IMAGE_ACCOUNT_ERROR_TYPES.has(error.name));
 
 const isTerminalStatus = (status: AsyncTaskStatus) =>
   status === AsyncTaskStatus.Success || status === AsyncTaskStatus.Error;
@@ -650,10 +666,14 @@ export class ImageGenerationExecutionRuntime {
 
       if (waitResult.generations.some((item) => item.status === AsyncTaskStatus.Error)) {
         const message = 'One or more image generations failed.';
+        const stop = waitResult.generations.some(
+          (item) => item.status === AsyncTaskStatus.Error && isTerminalAccountError(item.error),
+        );
         return {
           content: formatFailedContent(waitedState),
           error: { message, type: 'ImageGenerationFailed' },
           state: waitedState,
+          ...(stop && { stop: true }),
           success: false,
         };
       }
@@ -689,10 +709,12 @@ export class ImageGenerationExecutionRuntime {
       const content = formatStatusContent(state);
 
       if (state.status === 'error') {
+        const stop = isTerminalAccountError(state.error);
         return {
           content,
           error: { message: asyncTaskErrorMessage(state.error), type: 'ImageGenerationFailed' },
           state,
+          ...(stop && { stop: true }),
           success: false,
         };
       }

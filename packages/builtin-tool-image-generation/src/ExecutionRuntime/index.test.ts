@@ -1,4 +1,4 @@
-import { AsyncTaskStatus } from '@lobechat/types';
+import { AsyncTaskErrorType, AsyncTaskStatus } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ImageGenerationRuntimeService } from './index';
@@ -437,13 +437,44 @@ describe('ImageGenerationExecutionRuntime', () => {
     ).rejects.toThrow('Image generation wait was aborted');
   });
 
-  it('returns the persisted async-task error after a generation is rejected', async () => {
+  it('returns the persisted async-task error and stops execution on terminal account/workspace errors', async () => {
+    for (const errorName of [
+      AsyncTaskErrorType.FreePlanLimit,
+      AsyncTaskErrorType.SubscriptionPlanLimit,
+      AsyncTaskErrorType.WorkspaceFrozenByAdmin,
+      AsyncTaskErrorType.WorkspaceFrozenByRiskControl,
+    ]) {
+      const service = createService({
+        getGenerationStatus: vi.fn().mockResolvedValue({
+          asyncTaskId: 'task-1',
+          error: {
+            body: { detail: 'Insufficient budget to perform this operation' },
+            name: errorName,
+          },
+          generation: null,
+          generationId: 'generation-1',
+          status: AsyncTaskStatus.Error,
+        }),
+      });
+      const runtime = new ImageGenerationExecutionRuntime(service);
+
+      const result = await runtime.generateImage({ prompt: 'A compact workbench UI' });
+
+      expect(result.success).toBe(false);
+      expect(result.stop).toBe(true);
+      expect(result.error?.type).toBe('ImageGenerationFailed');
+      expect(result.content).toContain('finished with errors');
+      expect(result.content).toContain('Insufficient budget to perform this operation');
+    }
+  });
+
+  it('does not stop execution on non-account generation errors so the assistant can respond', async () => {
     const service = createService({
       getGenerationStatus: vi.fn().mockResolvedValue({
         asyncTaskId: 'task-1',
         error: {
-          body: { detail: 'Insufficient budget to perform this operation' },
-          name: 'SubscriptionPlanLimit',
+          body: { detail: 'Upstream model timeout' },
+          name: AsyncTaskErrorType.ServerError,
         },
         generation: null,
         generationId: 'generation-1',
@@ -455,9 +486,33 @@ describe('ImageGenerationExecutionRuntime', () => {
     const result = await runtime.generateImage({ prompt: 'A compact workbench UI' });
 
     expect(result.success).toBe(false);
+    expect(result.stop).toBeUndefined();
     expect(result.error?.type).toBe('ImageGenerationFailed');
-    expect(result.content).toContain('finished with errors');
-    expect(result.content).toContain('Insufficient budget to perform this operation');
+  });
+
+  it('stops execution in getImageGenerationStatus on terminal account errors', async () => {
+    const runtime = new ImageGenerationExecutionRuntime(
+      createService({
+        getGenerationStatus: vi.fn().mockResolvedValue({
+          asyncTaskId: 'task-1',
+          error: {
+            body: { detail: 'Insufficient budget' },
+            name: AsyncTaskErrorType.SubscriptionPlanLimit,
+          },
+          generation: null,
+          generationId: 'generation-1',
+          status: AsyncTaskStatus.Error,
+        }),
+      }),
+    );
+
+    const result = await runtime.getImageGenerationStatus({
+      asyncTaskId: 'task-1',
+      generationId: 'generation-1',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.stop).toBe(true);
   });
 
   it('rejects invalid image counts before creating tasks', async () => {

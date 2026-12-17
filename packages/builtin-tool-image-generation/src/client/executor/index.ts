@@ -160,11 +160,12 @@ class ImageGenerationExecutor extends BaseExecutor<typeof ImageGenerationApiName
           ? { body: output.error, message: errorMessage ?? content, type: 'PluginServerError' }
           : undefined,
         state: output.state,
+        ...(output.stop && { stop: true }),
         success: false,
       };
     }
 
-    return { content, state: output.state, success: true };
+    return { content, state: output.state, ...(output.stop && { stop: true }), success: true };
   }
 
   listImageModels = async (params: ListImageModelsParams): Promise<BuiltinToolResult> =>

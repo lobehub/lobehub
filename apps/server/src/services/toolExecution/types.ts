@@ -474,6 +474,11 @@ export interface ToolExecutionResult {
   /** Structured unavailable-device context preserved through the runtime error envelope. */
   errorData?: DeviceUnavailableErrorData;
   state?: Record<string, any>;
+  /**
+   * Whether to stop the agent loop after this tool result instead of scheduling
+   * a follow-up LLM step.
+   */
+  stop?: boolean;
   success: boolean;
   /**
    * The tool message this call already created for itself; the agent runtime
