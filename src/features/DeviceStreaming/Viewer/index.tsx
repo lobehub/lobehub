@@ -35,6 +35,8 @@ const styles = stylex.create({
 });
 
 interface StreamViewerProps {
+  /** Ends the view for its host: the viewer window closes, a Portal dismisses itself. */
+  close: { label: string; onClose: () => void };
   /** The streamed device's name, for the stage's messages. */
   name: string;
   probe?: boolean;
@@ -52,7 +54,7 @@ interface StreamViewerProps {
  * buttons, stream stats and the connection state.
  */
 const StreamViewer = memo<StreamViewerProps>(
-  ({ name, probe = false, renderTitleBar, simulatorsOnly, snapshot, viewer }) => {
+  ({ close, name, probe = false, renderTitleBar, simulatorsOnly, snapshot, viewer }) => {
     const [statsOpen, setStatsOpen] = useState(probe);
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -114,7 +116,12 @@ const StreamViewer = memo<StreamViewerProps>(
             tabIndex={0}
             {...stylex.props(styles.canvas)}
           />
-          <StageOverlay deviceName={name} snapshot={snapshot} />
+          <StageOverlay
+            closeLabel={close.label}
+            deviceName={name}
+            snapshot={snapshot}
+            onClose={close.onClose}
+          />
           {statsOpen && <StatsPanel stats={snapshot.stats} />}
         </div>
       </Flexbox>

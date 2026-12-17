@@ -331,8 +331,9 @@ export class ViewerClient {
       }
       case 'selected': {
         const streaming = toSourceValue(message.source);
+        const previous = this.snapshot.streaming;
         // The Mac opens a fresh input for every source, also one it falls back to by itself.
-        if (streaming !== this.snapshot.streaming) this.input?.reset();
+        if (streaming !== previous) this.input?.reset();
         this.set({
           boot: undefined,
           consentPending: false,
@@ -341,6 +342,9 @@ export class ViewerClient {
           hasPicture: streaming === this.snapshot.streaming && this.snapshot.hasPicture,
           streaming,
         });
+        // Video and control travel apart: the new source's first keyframe may have decoded before
+        // this, and an idle desktop sends no other frame to show the picture by.
+        if (streaming !== previous) this.requestKeyframe();
         this.options.onSourceSize?.({ height: message.height, width: message.width });
         break;
       }

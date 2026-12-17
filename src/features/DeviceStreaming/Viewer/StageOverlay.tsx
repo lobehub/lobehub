@@ -60,7 +60,9 @@ const Waiting = ({ overPicture, text }: { overPicture?: boolean; text: string })
 );
 
 interface StageOverlayProps {
+  closeLabel: string;
   deviceName: string;
+  onClose: () => void;
   snapshot: ViewerSnapshot;
 }
 
@@ -69,7 +71,7 @@ interface StageOverlayProps {
  * booting a Simulator, waiting for the Mac to allow the desktop, choosing a source, the session's
  * end. Errors about the chosen source sit in a banner above whatever is still streaming.
  */
-const StageOverlay = memo<StageOverlayProps>(({ deviceName, snapshot }) => {
+const StageOverlay = memo<StageOverlayProps>(({ closeLabel, deviceName, onClose, snapshot }) => {
   const { t } = useTranslation('device');
   const { boot, connection, consentPending, endReason, error, hasPicture, selected, sources } =
     snapshot;
@@ -106,7 +108,7 @@ const StageOverlay = memo<StageOverlayProps>(({ deviceName, snapshot }) => {
             {t(`streaming.ended.${endReason ?? 'unknown'}`)}
           </Text>
         </Flexbox>
-        <Button onClick={() => window.close()}>{t('streaming.ended.close')}</Button>
+        <Button onClick={onClose}>{closeLabel}</Button>
       </Centered>
     );
   } else if (!sources) {

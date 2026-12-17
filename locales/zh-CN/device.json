@@ -85,6 +85,7 @@
   "streaming.connection.reconnecting": "重新连接中",
   "streaming.ended.busy": "这台 Mac 正在被另一台设备查看",
   "streaming.ended.close": "关闭窗口",
+  "streaming.ended.closePortal": "关闭",
   "streaming.ended.connect_timeout": "这台 Mac 没有响应。请确认它在线，并且运行的是最新版 LobeHub。",
   "streaming.ended.connection_failed": "无法连接到这台 Mac",
   "streaming.ended.connection_lost": "连接已断开",

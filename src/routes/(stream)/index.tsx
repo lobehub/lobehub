@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import StreamViewer from '@/features/DeviceStreaming/Viewer';
 import {
@@ -13,6 +14,7 @@ import PopupTitleBar from '../(popup)/_layout/TitleBar';
 
 /** Device streaming viewer window, opened by the desktop main process for one session. */
 const StreamViewerPage = () => {
+  const { t } = useTranslation('device');
   const { snapshot, viewer } = useViewerClient();
   const [{ name, probe }] = useState(readViewerParams);
 
@@ -24,6 +26,7 @@ const StreamViewerPage = () => {
 
   return (
     <StreamViewer
+      close={{ label: t('streaming.ended.close'), onClose: () => window.close() }}
       name={name}
       probe={probe}
       snapshot={snapshot}

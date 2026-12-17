@@ -105,6 +105,7 @@ export default {
   'streaming.connection.reconnecting': 'Reconnecting',
   'streaming.ended.busy': 'This Mac is already being viewed from another device',
   'streaming.ended.close': 'Close window',
+  'streaming.ended.closePortal': 'Close',
   'streaming.ended.connect_timeout':
     'The Mac did not answer. Make sure it is online and runs the latest LobeHub.',
   'streaming.ended.connection_failed': 'Could not connect to the Mac',

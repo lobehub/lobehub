@@ -119,6 +119,27 @@ describe('ViewerClient source selection', () => {
     expect(client.getSnapshot().endReason).toBe('peer_closed');
   });
 
+  it('asks for a fresh keyframe when a new source starts, in case its first frame came first', async () => {
+    const keyframes = () => sent.filter((message) => message.type === 'keyframe').length;
+    const before = keyframes();
+    await fromHost({
+      codec: 'hevc',
+      height: 2160,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 3840,
+    });
+    expect(keyframes()).toBe(before + 1);
+    await fromHost({
+      codec: 'hevc',
+      height: 1080,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 1920,
+    });
+    expect(keyframes()).toBe(before + 1);
+  });
+
   it('reports the size of each source the publisher starts streaming', async () => {
     await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
     client.selectSource(DISPLAY_SOURCE);
