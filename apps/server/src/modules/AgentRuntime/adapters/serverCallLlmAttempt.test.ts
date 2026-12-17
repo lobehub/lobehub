@@ -265,6 +265,33 @@ describe('ServerCallLlmAttempt', () => {
     }
   });
 
+  it('resolves implicit cache lifetime from executionModel when the request uses a virtual model id', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(1_700_000_000_000));
+    try {
+      const { attempt } = createAttempt(
+        async ({ callback }) => {
+          await callback?.onText?.('Answer');
+          await callback?.onCompletion?.({
+            text: '',
+            usage: { inputCachedTokens: 9000, totalInputTokens: 10_000, totalOutputTokens: 1 },
+          });
+        },
+        undefined,
+        { executionModel: 'gpt-6.2-sol', model: 'virtual-model' },
+      );
+
+      await attempt.execute();
+
+      expect(attempt.snapshot().promptCache).toEqual({
+        requestStartedAt: 1_700_000_000_000,
+        ttlSeconds: 3600,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('records no implicit lifetime when the reply shows the channel did not cache', async () => {
     const { attempt } = createAttempt(
       async ({ callback }) => {
