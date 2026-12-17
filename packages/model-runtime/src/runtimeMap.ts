@@ -77,6 +77,7 @@ import { LobeTogetherAI } from './providers/togetherai';
 import { LobeTypeSafeAI } from './providers/typesafe';
 import { LobeUnslothAI } from './providers/unsloth';
 import { LobeUpstageAI } from './providers/upstage';
+import { LobeUttapenAI } from './providers/uttapen';
 import { LobeV0AI } from './providers/v0';
 import { LobeVercelAIGatewayAI } from './providers/vercelaigateway';
 import { LobeVLLMAI } from './providers/vllm';
@@ -171,6 +172,7 @@ export const providerRuntimeMap = {
   typesafe: LobeTypeSafeAI,
   unsloth: LobeUnslothAI,
   upstage: LobeUpstageAI,
+  uttapen: LobeUttapenAI,
   v0: LobeV0AI,
   vercelaigateway: LobeVercelAIGatewayAI,
   vllm: LobeVLLMAI,
