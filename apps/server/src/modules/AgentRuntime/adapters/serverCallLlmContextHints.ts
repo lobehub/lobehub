@@ -16,7 +16,7 @@ import type { UIChatMessage } from '@lobechat/types';
 import { type LobeDefaultAiModelListItem, ModelProvider } from 'model-bank';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
-import { resolveExecutionModelId } from '@/business/server/model-runtime';
+import { resolveExecutionModelId } from '@/business/server/resolveExecutionModel';
 import type { AiModelModel } from '@/database/models/aiModel';
 import {
   createServerModelParamsProviders,

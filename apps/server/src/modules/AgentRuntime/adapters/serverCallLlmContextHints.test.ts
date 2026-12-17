@@ -37,7 +37,7 @@ vi.mock('@/business/client/model-bank/loadModels', () => ({
   loadModels: loadModelsMock,
 }));
 
-vi.mock('@/business/server/model-runtime', () => ({
+vi.mock('@/business/server/resolveExecutionModel', () => ({
   resolveExecutionModelId: resolveExecutionModelIdMock,
 }));
 
