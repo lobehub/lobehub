@@ -146,6 +146,7 @@ interface LobeGoogleAIParams extends ModelIdMappingOptions {
   baseURL?: string;
   client?: GoogleGenAI;
   defaultHeaders?: Record<string, any>;
+  fetch?: HttpOptions['fetch'];
   id?: string;
   isVertexAi?: boolean;
   /**
@@ -182,14 +183,16 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     isVertexAi,
     id,
     defaultHeaders,
+    fetch,
     modelIdMapping,
     safetyBlockThreshold,
   }: LobeGoogleAIParams = {}) {
     if (!apiKey) throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidProviderAPIKey);
 
-    const httpOptions = baseURL
-      ? ({ baseUrl: baseURL, headers: defaultHeaders } as HttpOptions)
-      : undefined;
+    const httpOptions: HttpOptions | undefined =
+      baseURL || fetch
+        ? { ...(baseURL && { baseUrl: baseURL, headers: defaultHeaders }), ...(fetch && { fetch }) }
+        : undefined;
 
     this.apiKey = apiKey;
     this.client = client ?? new GoogleGenAI({ apiKey, httpOptions });
