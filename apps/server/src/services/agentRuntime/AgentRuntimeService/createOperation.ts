@@ -228,7 +228,7 @@ export async function createOperation(
       initialMessages.length,
       operationToolSet.manifestMap ? Object.keys(operationToolSet.manifestMap).length : 0,
       memories
-        ? `{contexts:${memories.contexts?.length ?? 0},experiences:${memories.experiences?.length ?? 0},preferences:${memories.preferences?.length ?? 0},identities:${memories.identities?.length ?? 0},activities:${memories.activities?.length ?? 0},persona:${memories.persona ? 'yes' : 'no'}}`
+        ? `{contexts:${memories.contexts?.length ?? 0},preferences:${memories.preferences?.length ?? 0},identities:${memories.identities?.length ?? 0},activities:${memories.activities?.length ?? 0},persona:${memories.persona ? 'yes' : 'no'}}`
         : 'none',
     );
 

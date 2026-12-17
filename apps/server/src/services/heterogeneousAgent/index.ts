@@ -356,6 +356,8 @@ export class HeterogeneousAgentService {
       return this.rejectIngest(operationId, 'operation-not-running', events.length);
     }
 
+    await this.trackCallerToolCalls(operationId, events);
+
     // Record the execution trace WHILE the batch is persisted and published,
     // and answer only once it is written. The device sends its next batch only
     // after this one is acked, so every R2 round trip here delayed everything
@@ -382,6 +384,23 @@ export class HeterogeneousAgentService {
     } finally {
       if (!resynced) startTracing();
       await tracing;
+    }
+  }
+
+  private async trackCallerToolCalls(operationId: string, events: AgentStreamEvent[]) {
+    for (const event of events) {
+      const data = (event.data ?? {}) as Record<string, unknown>;
+      if (typeof data.toolCallId !== 'string') continue;
+      if (event.type === 'caller_tool_request') {
+        await redisService.heteroCallerTools.add(operationId, {
+          arguments: typeof data.arguments === 'string' ? data.arguments : '{}',
+          createdAt: event.timestamp,
+          id: data.toolCallId,
+          name: String(data.name ?? ''),
+        });
+      } else if (event.type === 'caller_tool_response' && data.cancelled === true) {
+        await redisService.heteroCallerTools.take(operationId, [data.toolCallId]);
+      }
     }
   }
 
@@ -650,6 +669,9 @@ export class HeterogeneousAgentService {
       result,
       topicId,
     });
+    await redisService.heteroCallerTools
+      .clear(operationId)
+      .catch((err) => log('heteroFinish: clear caller tool calls (non-fatal): %O', err));
     // `cancelled` is followed by the terminal callback, which settles this.
     if (result !== 'cancelled') {
       await settlePermissionModeReport(this.topicModel, {
@@ -667,6 +689,9 @@ export class HeterogeneousAgentService {
     // Where the user's follow-ups queue: unknown (and never drained) until the
     // operation row says this is a top-level run.
     let steerScope: SteerQueueScope | undefined;
+    // When the run started, so the terminal row keeps its processing time (and the
+    // Agent's deliveries their working time) instead of writing it as null.
+    let operationStartedAt: Date | undefined;
 
     // The operation row is the durable lifecycle owner. The frontend may have
     // already consumed the in-stream terminal event and cleared the topic's
@@ -680,6 +705,7 @@ export class HeterogeneousAgentService {
         assistantMessageId = metadata.assistantMessageId;
       }
       isolationThreadId = operation?.threadId ?? undefined;
+      operationStartedAt = operation?.startedAt ?? operation?.createdAt ?? undefined;
       // A child run (group member, sub-agent) is not where the user types.
       if (operation && !operation.parentOperationId) {
         steerScope = { threadId: operation.threadId ?? null, topicId, userId: this.userId };
@@ -760,8 +786,9 @@ export class HeterogeneousAgentService {
       return;
     }
 
+    // A new session id also spends what a machine move left for this run to restore.
     const resumeBindingUpdate = sessionId
-      ? { heteroSessionId: sessionId }
+      ? { heteroSessionCarryover: undefined, heteroSessionId: sessionId }
       : result === 'error' && resumeSessionInvalidated
         ? { heteroSessionId: undefined }
         : undefined;
@@ -957,6 +984,7 @@ export class HeterogeneousAgentService {
         provider: totals?.provider ?? assistantProvider,
         serializedHooks,
         shareVisitor: this.shareVisitor,
+        startedAt: operationStartedAt,
         stepCount: totals?.stepCount ?? null,
         topicId,
         usage: {

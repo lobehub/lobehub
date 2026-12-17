@@ -28,6 +28,15 @@ import {
 
 const serverDB: LobeChatDatabase = await getTestDB();
 const userId = 'skill-management-service-user';
+const SELF_UPDATE_SECTION = String.raw`
+
+## Self-update
+
+- Trigger: a review of a run finds the same problem again.
+- Ledger: learnings/LOG.md — symptom, source, occurrences, layer, verification.
+- Layer: rule — the criterion is writable but not yet a check.
+- Verify: rerun the review on the same diff.`;
+
 const agentId = 'skill-management-service-agent';
 
 beforeEach(async () => {
@@ -46,6 +55,17 @@ beforeEach(async () => {
       })
       .onConflictDoNothing();
   });
+  // Files beside SKILL.md — including the seeded learnings ledger — are stored by
+  // content hash; keep their content inline so reads do not need S3 either.
+  vi.spyOn(skillRegistryStorage, 'storeFiles').mockImplementation(
+    async (_owner, _zipHash, files) =>
+      Object.fromEntries(
+        [...files.entries()].map(([path, buffer]) => [
+          path,
+          { content: buffer.toString('utf8'), fileHash: `hash-${path}`, size: buffer.length },
+        ]),
+      ),
+  );
 });
 
 afterEach(async () => {
@@ -69,9 +89,10 @@ const createLegacySkill = (name: string, body = 'Legacy body.') =>
 const createRegistrySkill = (name: string) =>
   service().createSkill({
     agentId,
-    bodyMarkdown: 'Registry body.',
+    bodyMarkdown: 'Registry body.' + SELF_UPDATE_SECTION,
     description: `Registry ${name}`,
     name,
+    note: 'Created by Agent Signal.',
     origin: { agentId, kind: 'system' },
     title: name,
   });
@@ -86,7 +107,7 @@ describe('SkillManagementService', () => {
     it('writes a new skill to the registry as the agent’s own skill', async () => {
       const skill = await service().createSkill({
         agentId,
-        bodyMarkdown: '## Steps\n\nCheck the diff.',
+        bodyMarkdown: '## Steps\n\nCheck the diff.' + SELF_UPDATE_SECTION,
         description: 'Review a diff.',
         name: 'code-review',
         note: 'Created by Agent Signal.',
@@ -122,6 +143,37 @@ describe('SkillManagementService', () => {
         version: 1,
       });
       expect(await listLegacyBundles()).toHaveLength(0);
+    });
+
+    it('seeds the update ledger and refuses a body without a self-update section', async () => {
+      const skill = await service().createSkill({
+        agentId,
+        bodyMarkdown: '## Steps\n\nCheck the diff.' + SELF_UPDATE_SECTION,
+        description: 'Review a diff.',
+        name: 'ledger-skill',
+        note: 'Created by Agent Signal.',
+        origin: { agentId, kind: 'system' },
+        title: 'Ledger skill',
+      });
+
+      const [row] = await serverDB
+        .select()
+        .from(agentSkills)
+        .where(eq(agentSkills.id, skill.bundle.agentDocumentId));
+      expect(Object.keys(row.resources ?? {})).toContain('learnings/LOG.md');
+
+      await expect(
+        service().createSkill({
+          agentId,
+          bodyMarkdown: '## Steps\n\nNo hook here.',
+          description: 'Review a diff.',
+          name: 'no-hook',
+          note: 'Created by Agent Signal.',
+          origin: { agentId, kind: 'system' },
+          title: 'No hook',
+        }),
+      ).rejects.toThrow('## Self-update');
+      expect(await serverDB.select().from(agentSkills)).toHaveLength(1);
     });
 
     it('treats a name already used by a legacy skill as taken', async () => {
@@ -327,7 +379,7 @@ describe('SkillManagementService', () => {
         .where(eq(agentSkillVersions.skillId, registry.bundle.agentDocumentId));
       expect(versions.map((version) => [version.version, version.note])).toEqual(
         expect.arrayContaining([
-          [1, null],
+          [1, 'Created by Agent Signal.'],
           [2, 'Refined by Agent Signal.'],
         ]),
       );
@@ -396,9 +448,10 @@ describe('SkillManagementService', () => {
       const error = await new SkillManagementService(serverDB, memberId, ws.id)
         .createSkill({
           agentId: wsAgent,
-          bodyMarkdown: 'Body',
+          bodyMarkdown: 'Body' + SELF_UPDATE_SECTION,
           description: 'd',
           name: 'member-skill',
+          note: 'Created by Agent Signal.',
           title: 'Member skill',
         })
         .catch((caught: unknown) => caught);

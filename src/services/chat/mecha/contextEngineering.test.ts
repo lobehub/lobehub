@@ -95,16 +95,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-// Helper to compute expected date content from SystemDateProvider
-const getCurrentDateContent = () => {
-  const tz = 'UTC';
-  const today = new Date();
-  const year = today.toLocaleString('en-US', { timeZone: tz, year: 'numeric' });
-  const month = today.toLocaleString('en-US', { month: '2-digit', timeZone: tz });
-  const day = today.toLocaleString('en-US', { day: '2-digit', timeZone: tz });
-  return `Current date: ${year}-${month}-${day} (${tz})`;
-};
-
 const setupDocument = {
   content: 'Project setup steps',
   filename: 'setup.md',
@@ -178,34 +168,29 @@ describe('contextEngineering', () => {
     expect(documentsMessage).toBeUndefined();
   });
 
-  it('should fall back to stored chat mode when runtime agent mode is omitted', async () => {
-    useAgentStore.setState({
-      activeAgentId: 'agent-1',
-      agentDocumentsMap: { 'agent-1': [setupDocument] },
-      agentMap: {
-        'agent-1': {
-          chatConfig: { enableAgentMode: false },
-        },
-      },
-    } as any);
+  it('normalizes legacy enableAgentMode=false to agent mode while preserving custom system agents', async () => {
+    const run = async (chatConfig: Record<string, unknown>) => {
+      useAgentStore.setState({
+        activeAgentId: 'agent-1',
+        agentDocumentsMap: { 'agent-1': [setupDocument] },
+        agentMap: { 'agent-1': { chatConfig } },
+      } as any);
+      const out = await contextEngineering({
+        agentId: 'agent-1',
+        messages: [{ content: 'Summarize the setup', role: 'user' }] as UIChatMessage[],
+        model: 'gpt-4',
+        provider: 'openai',
+      });
+      return out.some(
+        (m) =>
+          m.role === 'user' &&
+          typeof m.content === 'string' &&
+          m.content.includes('Project setup steps'),
+      );
+    };
 
-    const output = await contextEngineering({
-      agentId: 'agent-1',
-      messages: [{ content: 'Summarize the setup', role: 'user' }] as UIChatMessage[],
-      model: 'gpt-4',
-      provider: 'openai',
-    });
-
-    // Example: preset-task calls do not pass runtime mode, but explicit stored
-    // Chat mode should still suppress agent-document context.
-    const documentsMessage = output.find(
-      (message) =>
-        message.role === 'user' &&
-        typeof message.content === 'string' &&
-        message.content.includes('Project setup steps'),
-    );
-
-    expect(documentsMessage).toBeUndefined();
+    expect(await run({ enableAgentMode: false })).toBe(true);
+    expect(await run({ enableAgentMode: false, toolMode: 'custom' })).toBe(false);
   });
 
   it('should read the documents of the edited agent while the agent builder is active', async () => {
@@ -369,7 +354,7 @@ describe('contextEngineering', () => {
       });
 
       expect(output).toEqual([
-        { content: expect.stringContaining(getCurrentDateContent()), role: 'system' },
+        { content: expect.stringContaining('Current model:'), role: 'system' },
         {
           content: [
             {
@@ -437,7 +422,7 @@ describe('contextEngineering', () => {
       });
 
       expect(output).toEqual([
-        { content: expect.stringContaining(getCurrentDateContent()), role: 'system' },
+        { content: expect.stringContaining('Current model:'), role: 'system' },
         {
           content: [
             {
@@ -497,9 +482,7 @@ describe('contextEngineering', () => {
 
     expect(result).toEqual([
       {
-        content: expect.stringContaining(
-          '## Tools\n\nYou can use these tools\n\n' + getCurrentDateContent(),
-        ),
+        content: expect.stringContaining('## Tools\n\nYou can use these tools\n\nCurrent model:'),
         role: 'system',
       },
       {
@@ -528,7 +511,7 @@ describe('contextEngineering', () => {
     });
 
     expect(result).toEqual([
-      { content: expect.stringContaining(getCurrentDateContent()), role: 'system' },
+      { content: expect.stringContaining('Current model:'), role: 'system' },
       {
         content: [
           {
@@ -598,7 +581,7 @@ describe('contextEngineering', () => {
     });
 
     expect(result[0]).toEqual({
-      content: expect.stringContaining(getCurrentDateContent()),
+      content: expect.stringContaining('Current model:'),
       role: 'system',
     });
     expect(result[1].role).toBe('user');
@@ -629,7 +612,7 @@ describe('contextEngineering', () => {
       });
 
       expect(result[0]).toEqual({
-        content: expect.stringContaining(getCurrentDateContent()),
+        content: expect.stringContaining('Current model:'),
         role: 'system',
       });
       expect(result[1].content).toEqual([
@@ -659,7 +642,7 @@ describe('contextEngineering', () => {
       });
 
       expect(result[0]).toEqual({
-        content: expect.stringContaining(getCurrentDateContent()),
+        content: expect.stringContaining('Current model:'),
         role: 'system',
       });
       expect(result[1].content).toEqual([
@@ -698,7 +681,7 @@ describe('contextEngineering', () => {
     });
 
     expect(result[0]).toEqual({
-      content: expect.stringContaining(getCurrentDateContent()),
+      content: expect.stringContaining('Current model:'),
       role: 'system',
     });
     expect(result[1].tool_calls).toBeUndefined();
@@ -733,7 +716,7 @@ describe('contextEngineering', () => {
       });
 
       expect(result[0]).toEqual({
-        content: expect.stringContaining(getCurrentDateContent()),
+        content: expect.stringContaining('Current model:'),
         role: 'system',
       });
       // Temporal placeholders come from the shared core: the user's timezone,
@@ -821,7 +804,7 @@ describe('contextEngineering', () => {
       });
 
       expect(result[0]).toEqual({
-        content: expect.stringContaining(getCurrentDateContent()),
+        content: expect.stringContaining('Current model:'),
         role: 'system',
       });
       expect(Array.isArray(result[1].content)).toBe(true);
@@ -869,9 +852,8 @@ describe('contextEngineering', () => {
             type: 'project',
             updatedAt: new Date('2024-01-02T00:00:00.000Z'),
             userMemoryIds: ['mem-1'],
-          },
+          } as never,
         ],
-        experiences: [],
         preferences: [],
       });
       vi.spyOn(memoryManager, 'resolveUserPersona').mockReturnValue(undefined);
@@ -883,12 +865,12 @@ describe('contextEngineering', () => {
         provider: 'openai',
       });
 
-      // Keep the original system message as-is (with date appended by SystemDateProvider)
+      // Keep the original system message as-is, followed by the model context
       expect(result[0].role).toBe('system');
       expect(result[0].content).toContain(
-        'Memory load: available={{memory_available}}, total contexts={{memory_contexts_count}}\n{{memory_summary}}\n\n' +
-          getCurrentDateContent(),
+        'Memory load: available={{memory_available}}, total contexts={{memory_contexts_count}}\n{{memory_summary}}\n\nCurrent model:',
       );
+      expect(result[0].content).not.toContain('Current date');
 
       // Memory context is injected as a consolidated user message before the first user message
       // Note: meta/id fields are removed by the engine cleanup step, so assert via content.
@@ -920,7 +902,7 @@ describe('contextEngineering', () => {
       });
 
       expect(result[0]).toEqual({
-        content: expect.stringContaining(getCurrentDateContent()),
+        content: expect.stringContaining('Current model:'),
         role: 'system',
       });
       expect(result[1].content).toBe('Hello TestUser, missing: {{missing_var}}');
@@ -944,7 +926,7 @@ describe('contextEngineering', () => {
       });
 
       expect(result[0]).toEqual({
-        content: expect.stringContaining(getCurrentDateContent()),
+        content: expect.stringContaining('Current model:'),
         role: 'system',
       });
       expect(result[1].content).toBe('Hello there, no variables here');
@@ -980,7 +962,7 @@ describe('contextEngineering', () => {
       });
 
       expect(result[0]).toEqual({
-        content: expect.stringContaining(getCurrentDateContent()),
+        content: expect.stringContaining('Current model:'),
         role: 'system',
       });
       expect(Array.isArray(result[1].content)).toBe(true);
@@ -1048,10 +1030,10 @@ describe('contextEngineering', () => {
         provider: 'openai',
       });
 
-      // Should keep all messages (plus system date)
+      // Should keep all messages (plus system context)
       expect(result).toHaveLength(6);
       expect(result).toEqual([
-        { content: expect.stringContaining(getCurrentDateContent()), role: 'system' },
+        { content: expect.stringContaining('Current model:'), role: 'system' },
         { content: 'Message 1', role: 'user' },
         { content: 'Response 1', role: 'assistant' },
         { content: 'Message 2', role: 'user' },
@@ -1087,7 +1069,7 @@ describe('contextEngineering', () => {
 
       // Should apply template to user message only
       expect(result).toEqual([
-        { content: expect.stringContaining(getCurrentDateContent()), role: 'system' },
+        { content: expect.stringContaining('Current model:'), role: 'system' },
         {
           content: 'Template: Original user input - End',
           role: 'user',
@@ -1118,12 +1100,10 @@ describe('contextEngineering', () => {
         systemRole: 'You are a helpful assistant.',
       });
 
-      // Should have system role at the beginning (with date appended)
+      // Should have system role at the beginning (with model context appended)
       expect(result).toEqual([
         {
-          content: expect.stringContaining(
-            'You are a helpful assistant.\n\n' + getCurrentDateContent(),
-          ),
+          content: expect.stringContaining('You are a helpful assistant.\n\nCurrent model:'),
           role: 'system',
         },
         { content: 'User message', role: 'user' },
@@ -1163,10 +1143,10 @@ describe('contextEngineering', () => {
         inputTemplate: 'Processed: {{text}}',
       });
 
-      // System role should be first (with date appended), followed by all messages with input template applied to user messages
+      // System role should be first (with model context appended), followed by all messages with input template applied to user messages
       expect(result).toEqual([
         {
-          content: expect.stringContaining('System instructions.\n\n' + getCurrentDateContent()),
+          content: expect.stringContaining('System instructions.\n\nCurrent model:'),
           role: 'system',
         },
         {
@@ -1201,9 +1181,9 @@ describe('contextEngineering', () => {
         provider: 'openai',
       });
 
-      // Should pass message unchanged (with system date prepended)
+      // Should pass message unchanged (with system context prepended)
       expect(result).toEqual([
-        { content: expect.stringContaining(getCurrentDateContent()), role: 'system' },
+        { content: expect.stringContaining('Current model:'), role: 'system' },
         {
           content: 'Simple message',
           role: 'user',
@@ -1243,10 +1223,10 @@ describe('contextEngineering', () => {
         systemRole: 'System role here.',
       });
 
-      // Should have system role (with date) + all messages
+      // Should have system role (with model context) + all messages
       expect(result).toEqual([
         {
-          content: expect.stringContaining('System role here.\n\n' + getCurrentDateContent()),
+          content: expect.stringContaining('System role here.\n\nCurrent model:'),
           role: 'system',
         },
         {
@@ -1264,7 +1244,7 @@ describe('contextEngineering', () => {
       ]);
     });
 
-    it('should handle input template compilation errors gracefully', async () => {
+    it('should emit template expressions literally instead of evaluating them', async () => {
       const messages: UIChatMessage[] = [
         {
           role: 'user',
@@ -1275,19 +1255,19 @@ describe('contextEngineering', () => {
         },
       ];
 
-      // This should not throw an error, but handle it gracefully
+      // A template is user-authored text: nothing in it is compiled or
+      // evaluated, so a buffered code block reaches the model as-is.
       const result = await contextEngineering({
         messages,
         model: 'gpt-4',
         provider: 'openai',
-        inputTemplate: '<%- invalid javascript syntax %>',
+        inputTemplate: '<%- invalid javascript syntax %> {{text}}',
       });
 
-      // Should keep original message when template fails (with system date prepended)
       expect(result).toEqual([
-        { content: expect.stringContaining(getCurrentDateContent()), role: 'system' },
+        { content: expect.stringContaining('Current model:'), role: 'system' },
         {
-          content: 'User message',
+          content: '<%- invalid javascript syntax %> User message',
           role: 'user',
         },
       ]);

@@ -195,7 +195,6 @@ describe('resolveServerCallLlmContextHints - user media capabilities', () => {
     });
     const result = await new MessagesEngine({
       capabilities: hints.capabilities,
-      enableSystemDate: false,
       messages: [
         {
           content: 'Describe this image',

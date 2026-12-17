@@ -9,6 +9,7 @@ import debug from 'debug';
 import type { AgentConfigWithId } from '@/server/services/agent';
 
 import type { RunFacts } from '../runFacts';
+import { timezoneFromSettings } from '../sentAt';
 import type { AgentShareGate } from '../shareGate';
 
 const log = debug('lobe-server:ai-agent-service');
@@ -58,12 +59,9 @@ export const resolveRunSettings = async ({
     // `allowReadMemory`), but the timezone has no such gate and must not
     // leak the creator's own setting into a visitor's turn.
     if (shareGate) {
-      const visitorSettings = await runFacts.userSettings(shareGate.visitorUserId);
-      const visitorGeneralSettings = visitorSettings?.general as { timezone?: string } | undefined;
-      userTimezone = visitorGeneralSettings?.timezone;
+      userTimezone = timezoneFromSettings(await runFacts.userSettings(shareGate.visitorUserId));
     } else {
-      const generalSettings = settings?.general as { timezone?: string } | undefined;
-      userTimezone = generalSettings?.timezone;
+      userTimezone = timezoneFromSettings(settings);
     }
   } catch (error) {
     log('execAgent: failed to fetch user settings: %O', error);

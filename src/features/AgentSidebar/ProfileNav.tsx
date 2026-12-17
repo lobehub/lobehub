@@ -9,6 +9,7 @@ import {
   DnaIcon,
   GitBranchIcon,
   InboxIcon,
+  KeyRoundIcon,
   LibraryBigIcon,
   MailIcon,
   MessageSquareHeartIcon,
@@ -46,6 +47,7 @@ import Agent from './Header/Agent';
 const TAB_ICONS: Record<AgentProfileTab, LucideIcon> = {
   'automations': ZapIcon,
   'channel': RadioTowerIcon,
+  'credentials': KeyRoundIcon,
   'deliveries': PackageCheckIcon,
   'engine': CpuIcon,
   'environment': MonitorSmartphoneIcon,
@@ -119,9 +121,9 @@ const ProfileNav = ({ active }: ProfileNavProps) => {
               title={t('tab.backToChat')}
               onClick={() => navigate(urlJoin('/agent', agentId))}
             />
-            <ToggleLeftPanelButton />
+            <ToggleLeftPanelButton drawerOnly />
           </Flexbox>
-          <Flexbox paddingBlock={'0 8px'} paddingInline={6}>
+          <Flexbox horizontal paddingBlock={'0 8px'} paddingInline={6}>
             <Agent />
           </Flexbox>
         </>

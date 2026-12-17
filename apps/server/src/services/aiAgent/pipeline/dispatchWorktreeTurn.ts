@@ -142,6 +142,8 @@ export const dispatchWorktreeTurn = async (
       workspaceId,
     }).execAgent({
       agentId,
+      // The sender recorded at submit: the run sees it as an `execAgent` send's would.
+      agentSender: message.metadata?.agentSender,
       appContext: { topicId: topic.id },
       deviceId,
       fileIds: job.fileIds,
@@ -156,7 +158,7 @@ export const dispatchWorktreeTurn = async (
       selectedSkillIds: job.selectedSkillIds,
       selectedToolIds: job.selectedToolIds,
       suppressUserMessage: true,
-      trigger: RequestTrigger.Chat,
+      trigger: job.trigger ?? RequestTrigger.Chat,
       userInterventionConfig: job.userInterventionConfig,
       userMessage: toComposerUserMessage({
         editorData: message.editorData,

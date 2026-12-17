@@ -1,5 +1,5 @@
 import type { ArtboardCommentView } from '@lobechat/types';
-import { Icon } from '@lobehub/ui';
+import { Avatar, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { BotIcon } from 'lucide-react';
@@ -52,19 +52,30 @@ const timeOf = (value: Date | string) =>
 const Message = ({ comment }: { comment: ArtboardCommentView }) => {
   const { t } = useTranslation('project');
   const me = useUserStore(userProfileSelectors.userId);
+  const myName = useUserStore(userProfileSelectors.displayUserName);
+  const myAvatar = useUserStore(userProfileSelectors.userAvatar);
   const agent = !!comment.authorAgentId;
-  const name = agent
-    ? t('artboard.comment.agent')
-    : comment.authorUserId === me
-      ? t('artboard.comment.you')
-      : t('artboard.comment.member');
+  // A comment just sent has no author resolved by the server yet; it is ours.
+  const mine = !agent && comment.authorUserId === me;
+  const name =
+    comment.author?.name ||
+    (agent
+      ? t('artboard.comment.agent')
+      : mine
+        ? myName || t('artboard.comment.you')
+        : t('artboard.comment.member'));
+  const avatar = comment.author?.avatar || (mine ? myAvatar : '');
 
   return (
     <div>
       <div {...stylex.props(styles.who)}>
-        <span {...stylex.props(styles.avatar, agent && styles.agent)}>
-          {agent ? <Icon icon={BotIcon} size={ICON_SIZE.xs} /> : [...name][0]}
-        </span>
+        {avatar ? (
+          <Avatar avatar={avatar} size={20} title={name} />
+        ) : (
+          <span {...stylex.props(styles.avatar, agent && styles.agent)}>
+            {agent ? <Icon icon={BotIcon} size={ICON_SIZE.xs} /> : [...name][0]}
+          </span>
+        )}
         {name}
         <span {...stylex.props(styles.time)}>{timeOf(comment.createdAt)}</span>
       </div>

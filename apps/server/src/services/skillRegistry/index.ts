@@ -9,6 +9,7 @@ import pMap from 'p-map';
 
 import {
   AgentSkillRegistryModel,
+  type OwnedSkillWithAgent,
   type RegistrySkill,
   type SkillPackage,
   type SkillVersionSummary,
@@ -213,6 +214,9 @@ export class SkillRegistryService {
     return this.model.listOwned(agentId);
   };
 
+  /** Every agent-owned skill the caller can see, across the agents they can read. */
+  listAllAgentSkills = async (): Promise<OwnedSkillWithAgent[]> => this.model.listAllOwned();
+
   getAgentSkill = async (
     agentId: string,
     target: { id?: string; name?: string },
@@ -298,6 +302,14 @@ export class SkillRegistryService {
     const files = params.files ?? [];
     assertFiles(files);
 
+    // A skill written from a conversation must say why its first version
+    // exists, as every later version does.
+    if (params.origin?.kind === 'agent' && !params.note?.trim())
+      throw new SkillRegistryError(
+        'INVALID',
+        'A new skill needs a note: one line on why this version exists.',
+      );
+
     if (await this.model.findOwned(params.agentId, { name }))
       throw new SkillRegistryError(
         'NAME_TAKEN',
@@ -362,6 +374,13 @@ export class SkillRegistryService {
       throw new SkillRegistryError(
         'INVALID',
         'Nothing to update: pass body, description or files.',
+      );
+    // A write from a conversation must say why the version exists: the history
+    // is where the next run learns what changed and why.
+    if (params.origin?.kind === 'agent' && !params.note?.trim())
+      throw new SkillRegistryError(
+        'INVALID',
+        'A skill update needs a note: one line on why this version exists.',
       );
 
     const upserts = params.files?.upsert ?? [];
@@ -439,6 +458,17 @@ export class SkillRegistryService {
       );
     if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${skill.id}`);
     return result;
+  };
+
+  /**
+   * Deletes one of an agent's own skills with its version history. Takes the
+   * right to manage the agent, as every other write here.
+   */
+  deleteAgentSkill = async (agentId: string, skillId: string): Promise<RegistrySkill> => {
+    await this.resolveAgent(agentId, 'write');
+    const row = await this.model.deleteOwned(agentId, skillId);
+    if (!row) throw new SkillRegistryError('NOT_FOUND', `This agent has no skill ${skillId}.`);
+    return row;
   };
 
   /** Moves an agent's own skill into the library; the agent keeps it through a binding. */

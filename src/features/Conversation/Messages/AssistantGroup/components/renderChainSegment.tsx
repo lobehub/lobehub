@@ -3,9 +3,8 @@ import type { ReactNode } from 'react';
 import CouncilList from '../../AgentCouncil/components/CouncilList';
 import type { GroupChainView } from './groupChain';
 import {
-  hasPendingIntervention,
-  hasRenderedContentAfter,
   isEmptyBlock,
+  isWorkflowSegmentChromeComplete,
   shouldInlineWorkflowSegment,
   withMarkdownStreamingState,
 } from './groupChain';
@@ -119,10 +118,7 @@ export const renderChainSegment = (
         // (tool-only turn, no final answer), suppression releases and
         // WorkflowCollapse applies its completion level then.
         suppressAutoCollapse={!!enableProcessFold && view.hasActiveOperation}
-        workflowChromeComplete={
-          view.workflowChromeComplete ||
-          (hasRenderedContentAfter(segments, index) && !hasPendingIntervention(segment.blocks))
-        }
+        workflowChromeComplete={isWorkflowSegmentChromeComplete(view, index, segment.blocks)}
       />
     );
   }

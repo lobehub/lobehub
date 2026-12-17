@@ -238,6 +238,7 @@
   "rename": "Rename channel",
   "renameFailed": "Could not rename the channel. Try again.",
   "renameForbidden": "Only the channel owner or an administrator can rename this channel.",
+  "renameThread": "Rename thread",
   "reply.action": "Reply",
   "reply.attachment": "Attachment",
   "reply.cancel": "Cancel reply",

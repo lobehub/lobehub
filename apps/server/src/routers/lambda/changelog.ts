@@ -2,7 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { publicProcedure, router } from '@/libs/trpc/lambda';
-import { ChangelogService } from '@/server/services/changelog';
+import { CHANGELOG_ID_PATTERN, ChangelogService } from '@/server/services/changelog';
 
 const changelogProcedure = publicProcedure.use(async ({ next }) => {
   return next({
@@ -27,7 +27,7 @@ export const changelogRouter = router({
   getPostById: changelogProcedure
     .input(
       z.object({
-        id: z.string(),
+        id: z.string().regex(CHANGELOG_ID_PATTERN),
         locale: z.string().optional(),
       }),
     )

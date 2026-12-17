@@ -30,10 +30,12 @@ const dailyDocument = () => ({
 const documentRuntimeStub = () => ({
   copyDocument: vi.fn(),
   createDocument: vi.fn(),
+  createFolder: vi.fn(),
   createTopicDocument: vi.fn(),
   listDocuments: vi.fn(),
   listTopicDocuments: vi.fn(),
   modifyNodes: vi.fn(),
+  moveDocuments: vi.fn(),
   readDocument: vi.fn(),
   removeDocument: vi.fn(),
   renameDocument: vi.fn(),
@@ -86,6 +88,7 @@ describe('agentDocumentsRuntime auto-pin to task', () => {
 
   let serviceImpl: {
     copyDocumentById: ReturnType<typeof vi.fn>;
+    countChildren: ReturnType<typeof vi.fn>;
     createDocument: ReturnType<typeof vi.fn>;
     createForTopic: ReturnType<typeof vi.fn>;
     getDocumentSnapshotById: ReturnType<typeof vi.fn>;

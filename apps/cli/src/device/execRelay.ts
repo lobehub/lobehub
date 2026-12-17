@@ -17,6 +17,8 @@ import {
 import WebSocket from 'ws';
 import { z } from 'zod';
 
+import { cliFetch } from '../api/fetch';
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { cliVersion } from '../pkg';
 import { loadPty } from '../utils/pty';
 import {
@@ -29,10 +31,7 @@ import {
   resolveAgentFilesSessionKey,
   shouldRequestAgentFiles,
 } from './execAgentFiles';
-import {
-  readRemoteAgentFilesViaFs,
-  type RemoteAgentFilesViaFsResult,
-} from './remoteContextFs';
+import { readRemoteAgentFilesViaFs, type RemoteAgentFilesViaFsResult } from './remoteContextFs';
 
 const RELAY_CONNECT_TIMEOUT_MS = 15_000;
 /**
@@ -108,7 +107,7 @@ export const buildExecRelayWebSocketOptions = (
   return {
     ...(agent ? { agent } : {}),
     handshakeTimeout: timeoutMs,
-    headers: { Authorization: `Bearer ${bearerToken}` },
+    headers: { ...cliClientHeaders, Authorization: `Bearer ${bearerToken}` },
   };
 };
 
@@ -333,7 +332,12 @@ export async function openDirectExecRelayConnection(
 export interface OpenExecRelayOptions {
   deviceId: string;
   gatewayUrl: string;
-  token: string;
+  /**
+   * Bearer for `POST /api/exec/open`, or a function that returns a fresh one
+   * per session (a workspace exec token expires in minutes, while a bridge
+   * opens sessions for as long as it runs).
+   */
+  token: string | (() => Promise<string>);
   workspaceId?: string;
 }
 
@@ -346,13 +350,14 @@ export async function openExecRelayConnection(
   options: OpenExecRelayOptions,
 ): Promise<{ sessionToken: string; ws: WebSocket }> {
   const openUrl = new URL('/api/exec/open', options.gatewayUrl).toString();
-  const openRes = await fetch(openUrl, {
+  const token = typeof options.token === 'string' ? options.token : await options.token();
+  const openRes = await cliFetch(openUrl, {
     body: JSON.stringify({
       deviceId: options.deviceId,
       workspaceId: options.workspaceId,
     }),
     headers: {
-      'Authorization': `Bearer ${options.token}`,
+      'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
     method: 'POST',
@@ -361,6 +366,28 @@ export async function openExecRelayConnection(
 
   if (!openRes.ok) {
     const detail = await openRes.text().catch(() => '');
+    if (openRes.status === 426 && detail) {
+      try {
+        const parsed = JSON.parse(detail) as {
+          error?: unknown;
+          minimumVersion?: unknown;
+          upgradeCommand?: unknown;
+        };
+        if (typeof parsed.error === 'string' && parsed.error) {
+          const cmd =
+            typeof parsed.upgradeCommand === 'string' &&
+            parsed.upgradeCommand &&
+            !parsed.error.includes(parsed.upgradeCommand)
+              ? ` Run: ${parsed.upgradeCommand}`
+              : '';
+          throw new Error(`Upgrade required (426): ${parsed.error}${cmd}`);
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('Upgrade required (426):')) {
+          throw error;
+        }
+      }
+    }
     throw new Error(
       `Failed to open remote exec session (${openRes.status}): ${detail || openRes.statusText}`,
     );
@@ -430,6 +457,8 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   return await new Promise<number>((resolve) => {
     let settled = false;
     let cleanupTerminal: () => void = () => {};
+    // Assigned by `openExec` below; the callbacks defined before it read it.
+    // eslint-disable-next-line prefer-const
     let handle!: ExecStreamHandle;
 
     /** Print negotiated RBEP extension agent files after command output, before closing. */

@@ -756,7 +756,6 @@
   "builtins.lobe-user-memory.apiName.updateIdentityMemory": "تحديث ذاكرة الهوية",
   "builtins.lobe-user-memory.inspector.noResults": "لا توجد نتائج",
   "builtins.lobe-user-memory.render.contexts": "السياقات",
-  "builtins.lobe-user-memory.render.experiences": "التجارب",
   "builtins.lobe-user-memory.render.preferences": "التفضيلات",
   "builtins.lobe-user-memory.title": "الذاكرة",
   "builtins.lobe-video-generation.apiName.generateVideo": "إنشاء فيديو",

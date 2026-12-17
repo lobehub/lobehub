@@ -40,7 +40,13 @@ const callerFor = (userId: string) =>
 const fileProjection = (userId: string, identifier: string, account: string, linker: string) =>
   new PluginModel(testDB, userId, workspaceId).create({
     customParams: {
-      composio: { connectedAccountId: account, linkedByUserId: linker, status: 'ACTIVE' },
+      composio: {
+        appSlug: identifier,
+        authConfigId: `ac-${identifier}`,
+        connectedAccountId: account,
+        linkedByUserId: linker,
+        status: 'ACTIVE',
+      },
     },
     identifier,
     type: 'plugin',
@@ -66,7 +72,15 @@ describe('composioToolsRouter.executeAction — legacy projection (real models)'
     // The owner's Gmail connection, made private.
     await testDB.insert(userConnectors).values({
       identifier: 'gmail',
-      metadata: { composio: { connectedAccountId: 'acc-owner', linkedByUserId: owner } },
+      metadata: {
+        composio: {
+          appSlug: 'gmail',
+          authConfigId: 'ac-gmail',
+          connectedAccountId: 'acc-owner',
+          linkedByUserId: owner,
+          status: 'ACTIVE',
+        },
+      },
       name: 'Gmail',
       sourceType: 'marketplace',
       status: 'connected',

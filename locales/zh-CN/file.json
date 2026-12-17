@@ -31,6 +31,8 @@
   "detail.data.embedding.success": "已完成",
   "detail.data.embeddingStatus": "向量化",
   "detail.data.noChunk": "无分块",
+  "detail.data.notParsed": "尚未解析",
+  "detail.data.zeroChunk": "已解析，未切出分块",
   "docs.allLibraries": "全部知识库",
   "docs.artboards.detail.agent": "给 Agent",
   "docs.artboards.detail.agentHint": "把这条命令交给 Agent，它就能接着改这块画板。",
@@ -605,6 +607,7 @@
   "work.type.linearDocument": "Linear 文档",
   "work.type.linearIssue": "Linear Issue",
   "work.type.link": "链接",
+  "work.type.liveReport": "动态报告",
   "work.type.task": "任务",
   "work.updatedAt": "更新于 {{date}}"
 }

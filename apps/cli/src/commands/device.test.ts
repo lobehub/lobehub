@@ -185,6 +185,46 @@ describe('device command', () => {
       expect(output).toMatch(/p1.*my-mbp.*personal.*you/);
       expect(output).toMatch(/ws1.*tj-m5.*workspace.*member: TJ/);
     });
+
+    it('should show the custom device name, or a dash when none is set', async () => {
+      mockTrpcClient.device.listDevices.query.mockResolvedValue([
+        {
+          deviceId: 'd1',
+          friendlyName: 'Build box',
+          hostname: 'sa1-8c16g',
+          platform: 'linux',
+          scope: 'personal',
+        },
+        {
+          deviceId: 'd2',
+          friendlyName: null,
+          hostname: 'my-mbp',
+          platform: 'darwin',
+          scope: 'personal',
+        },
+      ]);
+
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'list']);
+
+      const output = consoleSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+      expect(output).toMatch(/DEVICE ID\s+NAME\s+HOSTNAME/);
+      expect(output).toMatch(/d1\s+Build box\s+sa1-8c16g\s+linux/);
+      expect(output).toMatch(/d2\s+-\s+my-mbp\s+darwin/);
+    });
+
+    it('should keep friendlyName in --json output', async () => {
+      mockTrpcClient.device.listDevices.query.mockResolvedValue([
+        { deviceId: 'd1', friendlyName: 'Build box', scope: 'personal' },
+        { deviceId: 'd2', friendlyName: null, scope: 'personal' },
+      ]);
+
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'list', '--json']);
+
+      const printed = JSON.parse(consoleSpy.mock.calls.at(-1)![0]);
+      expect(printed.map((d: any) => d.friendlyName)).toEqual(['Build box', null]);
+    });
   });
 
   describe('exec', () => {

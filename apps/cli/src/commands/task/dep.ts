@@ -24,7 +24,8 @@ export function registerDepCommands(task: Command) {
     });
 
   dep
-    .command('rm <taskId> <dependsOnId>')
+    .command('remove <taskId> <dependsOnId>')
+    .alias('rm')
     .description('Remove dependency')
     .action(async (taskId: string, dependsOnId: string) => {
       const client = await getTrpcClient();

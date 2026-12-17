@@ -751,9 +751,9 @@ export function renderMemory(step: StepSnapshot, allSteps?: StepSnapshot[]): str
     return lines.join('\n');
   }
 
-  // Dict format: { contexts, experiences, persona, preferences, ... }
-  // Render in priority order: persona first, then identity, contexts, preferences, experiences, rest
-  const categoryOrder = ['persona', 'identity', 'contexts', 'preferences', 'experiences'];
+  // Dict format: { contexts, persona, preferences, ... }
+  // Render in priority order: persona first, then identity, contexts, preferences, rest
+  const categoryOrder = ['persona', 'identity', 'contexts', 'preferences'];
   const allKeys = Object.keys(memories);
   const sortedKeys = [
     ...categoryOrder.filter((k) => allKeys.includes(k)),

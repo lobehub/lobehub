@@ -6,11 +6,18 @@ import urlJoin from 'url-join';
 
 import { FetchCacheTag } from '@/const/cacheControl';
 import { type Locales } from '@/locales/resources';
+import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 import { type ChangelogIndexItem } from '@/types/changelog';
 import { markdownToTxt } from '@/utils/markdownToTxt';
 
 const URL_TEMPLATE = 'https://raw.githubusercontent.com/{{user}}/{{repo}}/{{branch}}/{{path}}';
 const LAST_MODIFIED = new Date().toISOString();
+
+/**
+ * Changelog post ids are file slugs under `docs/changelog` (e.g. `2025-01-22-new-ai-provider`).
+ * Anything else would not name a post and must not be spliced into the fetch URL.
+ */
+export const CHANGELOG_ID_PATTERN = /^[\w-]+$/;
 
 const docCdnPrefix = process.env.DOC_S3_PUBLIC_DOMAIN || '';
 
@@ -82,6 +89,8 @@ export class ChangelogService {
   }
 
   async getPostById(id: string, options?: { locale?: Locales }) {
+    if (!CHANGELOG_ID_PATTERN.test(id)) return false as any;
+
     await this.cdnInit();
     try {
       const post = await this.getIndexItemById(id);
@@ -94,7 +103,7 @@ export class ChangelogService {
       });
 
       const text = await response.text();
-      const { data, content } = matter(text);
+      const { data, content } = matter(text, safeMatterOptions);
 
       const regex = /^#\s(.+)/;
       const match = regex.exec(content.trim());

@@ -12,6 +12,7 @@ import {
   TopicMigrationPlaceholder,
   useTopicMigrationPending,
 } from '@/features/AgentTransferMigration';
+import ModelFromUrl from '@/features/ChatInput/modelDeepLink/ModelFromUrl';
 import ChatMiniMap from '@/features/ChatMiniMap';
 import { ChatList, ConversationProvider } from '@/features/Conversation';
 import { useMessageDeepLink } from '@/features/Conversation/ChatList/hooks/useMessageDeepLink';
@@ -218,6 +219,7 @@ const Conversation = memo(() => {
           in the URL, so the send fires once the backfill lands. */}
       {!topicPending && (
         <Suspense>
+          <ModelFromUrl />
           <MessageFromUrl />
         </Suspense>
       )}

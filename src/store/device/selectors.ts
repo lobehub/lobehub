@@ -88,6 +88,19 @@ const getDeviceById =
   (s: DeviceState): DeviceListItem | undefined =>
     deviceId ? deviceList(s).find((d) => d.deviceId === deviceId) : undefined;
 
+/**
+ * Whether the server has confirmed this device is offline. Returns `false` when
+ * `deviceId` is omitted (local IPC), not yet in the store, or hydrated from
+ * persistence with unknown presence (`onlineUnknown: true`), so remote RPCs are
+ * only paused when we know for sure the device is unreachable.
+ */
+const isDeviceKnownOffline =
+  (deviceId: string | undefined) =>
+  (s: DeviceState): boolean => {
+    const device = getDeviceById(deviceId)(s);
+    return !!device && !device.online && !device.onlineUnknown;
+  };
+
 /** A device's user-configured default working directory (per-device fallback cwd). */
 const getDeviceDefaultCwd =
   (deviceId: string | undefined) =>
@@ -111,6 +124,7 @@ export const deviceSelectors = {
   getDeviceWorkingDirs,
   getMetricSeries,
   hasTerminalTarget,
+  isDeviceKnownOffline,
   isDeviceListConfirmed,
   isDeviceListLoaded,
   soleOwnDeviceId,

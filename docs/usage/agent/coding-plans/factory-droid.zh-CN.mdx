@@ -1,0 +1,96 @@
+---
+title: 在 Factory Droid 中使用编程套餐
+description: 通过 Factory Droid CLI 的 BYOK customModels 配置，使用同一把 LobeHub 编程套餐 API Key 同时接入 Claude 与 Codex。
+tags:
+  - LobeHub
+  - 编程套餐
+  - Factory Droid
+  - API Key
+---
+
+# 在 Factory Droid 中使用编程套餐
+
+**Factory Droid CLI** 的 BYOK（自带密钥）功能原生支持 `anthropic`（Messages API）与 `openai`（Responses API）两种协议，使用同一把 `lhcp_...` 密钥即可同时调用编程套餐的 **Claude Code** 与 **Codex** 额度。
+
+## 前置准备
+
+1. 拥有生效中的 LobeHub 编程套餐，并已创建 API Key（`lhcp_...`）。详见[统一 API Key 接入](/zh/docs/usage/agent/coding-plans/api-key)。
+2. 本地已安装 **Factory Droid CLI**（`droid`）。
+
+## 第 1 步：设置 API Key 环境变量
+
+<Tabs items={['macOS / Linux 环境变量', 'Windows PowerShell']}>
+  <Tab>
+    在 `~/.zshrc`（或 `~/.bashrc`）中添加并重新加载：
+
+    ```bash
+    export LOBEHUB_CODING_PLAN_KEY="lhcp_你的_api_key"
+    source ~/.zshrc
+    ```
+  </Tab>
+
+  <Tab>
+    在 PowerShell 中写入持久化环境变量并重新打开终端：
+
+    ```powershell
+    [System.Environment]::SetEnvironmentVariable("LOBEHUB_CODING_PLAN_KEY", "lhcp_你的_api_key", "User")
+    ```
+  </Tab>
+</Tabs>
+
+## 第 2 步：在 `settings.json` 中添加 `customModels`
+
+新建或编辑 Factory Droid 配置文件：
+
+- **macOS / Linux**：`~/.factory/settings.json`
+- **Windows**：`%USERPROFILE%\.factory\settings.json`
+
+添加 Claude（`provider: "anthropic"`）与 Codex（`provider: "openai"`）自定义模型：
+
+```json
+{
+  "customModels": [
+    {
+      "model": "claude-sonnet-4-6",
+      "displayName": "LobeHub Claude Sonnet 4.6",
+      "baseUrl": "https://api.lobehub.com/coding",
+      "apiKey": "${LOBEHUB_CODING_PLAN_KEY}",
+      "provider": "anthropic"
+    },
+    {
+      "model": "claude-opus-4-6",
+      "displayName": "LobeHub Claude Opus 4.6",
+      "baseUrl": "https://api.lobehub.com/coding",
+      "apiKey": "${LOBEHUB_CODING_PLAN_KEY}",
+      "provider": "anthropic"
+    },
+    {
+      "model": "gpt-5.3-codex",
+      "displayName": "LobeHub GPT-5.3 Codex",
+      "baseUrl": "https://api.lobehub.com/coding/v1",
+      "apiKey": "${LOBEHUB_CODING_PLAN_KEY}",
+      "provider": "openai"
+    }
+  ]
+}
+```
+
+<Callout type={'warning'}>
+  - **注意两个协议的 `/v1` 区别**：`"provider": "anthropic"` 会自动拼接 `/v1/messages`，`baseUrl` 填写 `https://api.lobehub.com/coding`；`"provider": "openai"` 使用 Responses API，`baseUrl` 填写 `https://api.lobehub.com/coding/v1`。
+  - **请勿使用 `"provider": "generic-chat-completion-api"`**：该模式调用 `/v1/chat/completions`，编程套餐代理不放行该路径。
+</Callout>
+
+## 第 3 步：选择模型并运行
+
+运行 `droid` 进入交互界面后输入 `/model`，在 **Custom Models** 下选择对应模型；也可以在命令行中使用 Droid 自动生成的自定义模型 ID（未显式配置 `"id"` 时，按 `displayName` 空格转连字符并追加从 0 开始的索引生成）：
+
+```bash
+droid exec --model custom:LobeHub-Claude-Sonnet-4.6-0 "总结当前仓库的架构"
+```
+
+随时可以运行 `droid exec --help` 查看当前 `~/.factory/settings.json` 中已生效的完整自定义模型 ID 列表。
+
+## 常见问题排查
+
+- **`404 CODING_PLAN_ENDPOINT_NOT_FOUND`**：检查 `anthropic` 条目的 `baseUrl` 是否为 `https://api.lobehub.com/coding`、`openai` 条目是否为 `https://api.lobehub.com/coding/v1`，且未使用 `generic-chat-completion-api`。
+- **`401 CODING_PLAN_INVALID_KEY`**：确认启动 `droid` 的终端中已正确导出 `LOBEHUB_CODING_PLAN_KEY`。

@@ -8,7 +8,7 @@ import type { EvalToolForwardingConfig } from '../eval/agentEval';
 import type { EvalMemoryReference } from '../eval/evalMemory';
 import { HETERO_PERMISSION_MODES } from '../heteroPermissionMode';
 import type { ComposerUserMessage, TaskDetail, UIChatMessage } from '../message';
-import type { ChatTopic } from '../topic';
+import type { ChatTopic, ChatTopicBotContext } from '../topic';
 
 export * from './credentialFacts';
 export * from './initRequest';
@@ -360,6 +360,13 @@ export interface ExecAgentParams {
   /** Optional existing message IDs to include in context */
   existingMessageIds?: string[];
   /**
+   * Deployment-specific parameters of the NEW topic this run opens
+   * (`lh topic send --new --ext key=value`), handed to the deployment's
+   * `resolveExecAgentExtensions` before the topic is written. The open-source
+   * build ignores them; so does a run that continues an existing topic.
+   */
+  extensions?: Record<string, string>;
+  /**
    * File IDs of already-uploaded attachments to attach to the new user message.
    * Resolved server-side via FileModel.findByIds into imageList / videoList / fileList.
    * Use this when files were uploaded separately via the file upload flow
@@ -644,6 +651,12 @@ export interface ExecGroupAgentResponse {
 export interface ExecSubAgentParams {
   /** The agent ID to execute */
   agentId: string;
+  /**
+   * The IM sender of the parent run, when a bot message started it. The child
+   * works for the same person, so it resolves device access and bot tools
+   * from the same context as its parent. Unset for first-party parents.
+   */
+  botContext?: ChatTopicBotContext;
   /** The Group ID (optional, only for Group mode) */
   groupId?: string;
   /** Instruction/prompt for the agent */
@@ -678,6 +691,8 @@ export interface ExecVirtualSubAgentParams {
    * answer is delivered to the parent as a separate message on completion.
    */
   background?: boolean;
+  /** See {@link ExecSubAgentParams.botContext}. */
+  botContext?: ChatTopicBotContext;
   /**
    * chatConfig overrides (thinking / reasoning-effort extend params) for the
    * sub-agent run, from the parent agent's `agencyConfig.subagent.chatConfig`.

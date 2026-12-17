@@ -4,6 +4,7 @@ import {
   claimAutoCreatedWorktree,
   findOwnedWorktree,
   isRetiredTopicStatus,
+  type OwnedWorktreeMetadata,
   resolveOwnedWorktrees,
 } from './ownedWorktree';
 
@@ -12,7 +13,7 @@ const WT = '/Users/me/.lobehub/worktrees/repo-1a2b3c4d/quiet-hill';
 
 describe('claimAutoCreatedWorktree', () => {
   it('records the worktree the app created, with its branch and device', () => {
-    const claimed = claimAutoCreatedWorktree(
+    const claimed = claimAutoCreatedWorktree<OwnedWorktreeMetadata>(
       {
         boundDeviceId: 'dev-1',
         workingDirectoryConfig: {
@@ -60,7 +61,7 @@ describe('claimAutoCreatedWorktree', () => {
   });
 
   it('carries the creation receipt into the claim', () => {
-    const claimed = claimAutoCreatedWorktree(
+    const claimed = claimAutoCreatedWorktree<OwnedWorktreeMetadata>(
       {
         workingDirectoryConfig: {
           git: { activeWorktree: WT, autoCreated: true, ownerToken: 'receipt-0123456789abcdef' },
@@ -73,7 +74,7 @@ describe('claimAutoCreatedWorktree', () => {
   });
 
   it('fills a device id that arrives later', () => {
-    const claimed = claimAutoCreatedWorktree(
+    const claimed = claimAutoCreatedWorktree<OwnedWorktreeMetadata>(
       {
         boundDeviceId: 'dev-2',
         ownedWorktrees: [{ createdAt: 'y', path: WT, sourcePath: '/code/repo' }],
@@ -95,7 +96,7 @@ describe('claimAutoCreatedWorktree', () => {
   });
 
   it('keeps an earlier claim after the topic moved to another worktree', () => {
-    const first = claimAutoCreatedWorktree(
+    const first = claimAutoCreatedWorktree<OwnedWorktreeMetadata>(
       {
         workingDirectoryConfig: {
           git: { activeWorktree: WT, autoCreated: true },
@@ -105,7 +106,7 @@ describe('claimAutoCreatedWorktree', () => {
       NOW,
     );
     // The marker is dropped on a move (`dropStaleAutoCreated`); the claim stays.
-    const moved = claimAutoCreatedWorktree(
+    const moved = claimAutoCreatedWorktree<OwnedWorktreeMetadata>(
       {
         ...first,
         workingDirectoryConfig: { git: { activeWorktree: '/other' }, path: '/code/repo' },

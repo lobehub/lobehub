@@ -140,29 +140,6 @@ const nativeFixture: EvalMemoryFixture = {
       },
     },
   ],
-  experiences: [
-    {
-      details: 'Reacted to hidden shrimp paste in a sauce.',
-      memoryCategory: 'health',
-      memoryType: 'other',
-      sourceIds: [],
-      summary: 'Learned to ask about sauces',
-      tags: ['dining'],
-      title: 'Hidden shellfish in sauces',
-      withExperience: {
-        action: 'Asked the kitchen for ingredient lists.',
-        keyLearning: 'Always ask about sauce bases.',
-        knowledgeValueScore: 0.7,
-        labels: ['allergy'],
-        possibleOutcome: 'Fewer accidental exposures.',
-        problemSolvingScore: 0.8,
-        reasoning: 'Shrimp paste is a common hidden ingredient.',
-        scoreConfidence: 0.9,
-        situation: 'Had a reaction at a Thai restaurant.',
-        type: 'lesson',
-      },
-    },
-  ],
   identities: [
     {
       details: null,
@@ -221,7 +198,6 @@ const runtimeFor = (
 type SearchState = {
   activities: Record<string, any>[];
   contexts: Record<string, any>[];
-  experiences: Record<string, any>[];
   identities?: Record<string, any>[];
   preferences: Record<string, any>[];
 };
@@ -265,8 +241,6 @@ describe('AgentEvalMemoryService', () => {
       startsAt: new Date('2024-05-03T14:00:00Z'),
       status: 'completed',
     });
-    // Experience memory is retired: the account's search never returns it either.
-    expect(state.experiences).toEqual([]);
     expect(state.identities?.[0]).toMatchObject({ role: 'pastry chef', relationship: 'self' });
     expect(read.content).toContain('Do not recommend shellfish.');
 
@@ -277,7 +251,6 @@ describe('AgentEvalMemoryService', () => {
       'preference',
       'context',
       'activity',
-      'experience',
       'identity',
     ]);
     expect(snapshot.entries.every((e) => e.source === 'fixture')).toBe(true);
@@ -374,7 +347,7 @@ describe('AgentEvalMemoryService', () => {
         .insert(threads)
         .values({ title, topicId: params.topicId, type: 'eval', userId, ...extra } as any)
         .returning()
-        .then(([row]) => row as { id: string });
+        .then((rows) => (rows as Array<{ id: string }>)[0]);
     // A sub-agent runs in an isolation thread hanging off the tool message that started it.
     const spawnFrom = async (parentThreadId: string, title: string) => {
       const [message] = (await db
@@ -410,13 +383,13 @@ describe('AgentEvalMemoryService', () => {
   it('keeps retained deleted-thread memories out of the parent and live sibling attempts', async () => {
     const params = await trial();
     const service = new AgentEvalMemoryService(db, userId);
-    const [deletedThread, liveThread] = await db
+    const [deletedThread, liveThread] = (await db
       .insert(threads)
       .values([
         { title: 'Deleted attempt', topicId: params.topicId, type: 'eval', userId },
         { title: 'Live attempt', topicId: params.topicId, type: 'eval', userId },
       ])
-      .returning();
+      .returning()) as Array<{ id: string }>;
     const parentRef = await service.prepare({
       ...params,
       fixture: { preferences: [preference('Parent tea', 'Parent tea only.')] },
@@ -566,7 +539,7 @@ describe('AgentEvalMemoryService', () => {
     await db.update(agentEvalRuns).set({ workspaceId }).where(eq(agentEvalRuns.id, params.runId));
     await db.update(agentEvalRunTopics).set({ workspaceId });
     await db.update(topics).set({ workspaceId, metadata: { evalHistoryTailMessageId: 'keep' } });
-    const [thread] = await db
+    const [thread] = (await db
       .insert(threads)
       .values({
         topicId: params.topicId,
@@ -574,7 +547,7 @@ describe('AgentEvalMemoryService', () => {
         userId: collaborator,
         workspaceId,
       })
-      .returning();
+      .returning()) as Array<{ id: string }>;
     const target = { ...params, threadId: thread.id };
     const service = new AgentEvalMemoryService(db, collaborator, workspaceId);
     const reference = await service.prepare({ ...target, fixture });
@@ -698,7 +671,7 @@ describe('AgentEvalMemoryService', () => {
     expect(taxonomy.success).toBe(true);
     expect(taxonomy.state).toMatchObject({
       categories: expect.arrayContaining([
-        { count: 3, layers: expect.any(Array), value: 'health' },
+        { count: 2, layers: expect.any(Array), value: 'health' },
       ]),
       tags: expect.arrayContaining([{ count: 1, layers: ['context'], value: 'wedding' }]),
       types: [],

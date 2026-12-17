@@ -8,6 +8,7 @@ export {
   LocalSystemExecutionRuntime,
 } from './LocalSystemExecutionRuntime';
 export {
+  isHomeRelativePath,
   isPathWithinScope,
   normalizePathForScope,
   resolveArgsWithScope,

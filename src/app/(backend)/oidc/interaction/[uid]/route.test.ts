@@ -89,6 +89,7 @@ describe('GET /oidc/interaction/[uid]', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
+      canSwitchAccount: true,
       clientAccess: { allowed: true },
       clientId: 'lobehub-desktop',
       clientMetadata: {
@@ -99,10 +100,24 @@ describe('GET /oidc/interaction/[uid]', () => {
       prompt: 'consent',
       redirectUri: 'https://example.com/callback',
       scopes: ['openid', 'profile', 'email'],
+      signInConfirmed: false,
       uid: 'uid-1',
     });
     expect(mocks.getInteractionDetails).toHaveBeenCalledWith('uid-1');
     expect(mocks.getConsentClientMetadata).toHaveBeenCalledWith('lobehub-desktop');
+  });
+
+  it('tells the consent page when this authorization already confirmed the sign-in', async () => {
+    mocks.getInteractionDetails.mockResolvedValue({
+      lastSubmission: { login: { accountId: 'user-1' } },
+      params: { client_id: 'lobehub-desktop', scope: 'profile' },
+      prompt: { name: 'consent' },
+    });
+    mocks.getConsentClientMetadata.mockResolvedValue({ isFirstParty: true });
+
+    const response = await GET(createRequest('uid-4'), createProps('uid-4'));
+
+    expect((await response.json()).signInConfirmed).toBe(true);
   });
 
   it('tells the consent page when the user may not authorize a gated client', async () => {
@@ -171,6 +186,19 @@ describe('GET /oidc/interaction/[uid]', () => {
     expect(body.prompt).toBe('login');
     expect(body.scopes).toEqual([]);
     expect(body.uid).toBe('uid-3');
+  });
+
+  it('offers no account switch on a device-flow sign-in', async () => {
+    mocks.getInteractionDetails.mockResolvedValue({
+      deviceCode: 'device-code-jti',
+      params: { client_id: 'lobehub-cli' },
+      prompt: { name: 'login' },
+    });
+    mocks.getConsentClientMetadata.mockResolvedValue({ clientName: 'LobeHub CLI' });
+
+    const response = await GET(createRequest('uid-4'), createProps('uid-4'));
+
+    expect((await response.json()).canSwitchAccount).toBe(false);
   });
 
   it('returns 409 for unsupported interaction prompts', async () => {

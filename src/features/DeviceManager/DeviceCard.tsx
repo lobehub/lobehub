@@ -8,7 +8,6 @@ import {
   confirmModal,
   createStaticStyles,
   cssVar,
-  cx,
   DropdownMenu,
   Flexbox,
   Icon,
@@ -33,6 +32,7 @@ import PrivateLockIcon from '@/components/PrivateLockIcon';
 import UserAvatar from '@/components/UserAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
+import { deviceService } from '@/services/device';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { densityVars } from '@/styles/densityVars';
@@ -46,8 +46,9 @@ import {
 import { useDeviceMetricSeries } from './DeviceHealth/shared';
 import UsageMeter, { UsageMeterGroup, UsageMeterSkeleton } from './DeviceHealth/UsageMeter';
 import { latestUsageView } from './DeviceHealth/viewState';
+import { runUnlessPinnedByFixedAgents } from './fixedAgentGuard';
+import { openFixedAgentsBlockModal } from './FixedAgentsBlockModal';
 import { getDeviceIcon, getPlatformLabel } from './getDeviceIcon';
-import ManagedDeviceBadge from './ManagedDeviceBadge';
 import { getManagedDeviceStatus, presenceDotColor } from './managedDeviceStatus';
 import { openShareDeviceModal } from './ShareDeviceModal';
 import { useCanEditDevice } from './useCanEditDevice';
@@ -119,10 +120,6 @@ const styles = createStaticStyles(({ css }) => ({
     color: ${cssVar.colorTextSecondary};
 
     background: ${cssVar.colorFillTertiary};
-  `,
-  iconTileCloud: css`
-    color: ${cssVar.colorInfoText};
-    background: ${cssVar.colorInfoBg};
   `,
   infoGrid: css`
     display: grid;
@@ -210,7 +207,18 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
       title: t('devices.visibility.publishConfirmTitle'),
     });
 
-  const handleMakePrivate = () =>
+  // A workspace agent pinning this device as its fixed run device blocks both
+  // making it private and removing it. Look that up before the confirm, so
+  // the dialog names the agents to change instead of failing on confirm.
+  const unlessPinnedByFixedAgents = (blockedTitle: string, proceed: () => void) =>
+    runUnlessPinnedByFixedAgents({
+      device,
+      fetchBindings: (deviceId) => deviceService.getFixedAgentBindings(deviceId),
+      onBlocked: (bindings) => openFixedAgentsBlockModal({ bindings, title: blockedTitle }),
+      proceed,
+    });
+
+  const confirmMakePrivate = () =>
     confirmModal({
       content: <VisibilityConfirmContent variant={'makePrivate'} />,
       okButtonProps: { danger: true },
@@ -221,14 +229,18 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
       title: tCommon('makePrivate.confirm.title'),
     });
 
+  const handleMakePrivate = () =>
+    unlessPinnedByFixedAgents(t('devices.visibility.makePrivateBlockedTitle'), confirmMakePrivate);
+
   // Only persisted workspace rows carry a visibility to toggle — ghosts
-  // (unregistered) and personal devices don't. The toggle is enroller-only
-  //: an owner demoting another member's public device would
-  // move it into that member's private list, appropriating their data. The
-  // server rejects non-enroller writes as the backstop.
+  // (unregistered) and personal devices don't. The enroller may toggle both
+  // ways; a workspace owner / admin manages a PUBLIC device with the enroller's
+  // rights (`canEdit`), so they may pull it back to private — it returns to
+  // the enroller's private list. The server enforces the same rule.
   const isEnroller = !!currentUserId && device.enroller?.userId === currentUserId;
+  const canToggleVisibility = isEnroller || (device.visibility === 'public' && canEdit);
   const visibilityItems =
-    device.scope === 'workspace' && device.registered && isEnroller
+    device.scope === 'workspace' && device.registered && canToggleVisibility
       ? device.visibility === 'private'
         ? [
             {
@@ -264,7 +276,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
       ]
     : [];
 
-  const handleRemove = () =>
+  const confirmRemove = () =>
     confirmModal({
       content: isCurrent
         ? `${t(removeConfirmDescKey(device))}\n\n${t('devices.remove.currentSessionWarning')}`
@@ -276,6 +288,9 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
       },
       title: t('devices.remove.confirm'),
     });
+
+  const handleRemove = () =>
+    unlessPinnedByFixedAgents(t('devices.remove.blockedTitle'), confirmRemove);
 
   const enrollerName =
     device.enroller?.fullName ||
@@ -301,7 +316,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
     >
       <Flexbox className={styles.body} gap={20}>
         <Flexbox horizontal align={'flex-start'} gap={16}>
-          <div className={cx(styles.iconTile, isManaged && styles.iconTileCloud)}>
+          <div className={styles.iconTile}>
             {isManaged ? (
               <Icon icon={CloudIcon} size={ICON_SIZE.xl} />
             ) : (
@@ -334,7 +349,6 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
                   #{idFragment}
                 </Text>
               )}
-              {isManaged && <ManagedDeviceBadge />}
               {isCurrent && <Tag size={'small'}>{t('devices.currentBadge')}</Tag>}
               {device.scope === 'workspace' && device.sharedFromPersonal && (
                 // Member-shared machine (vs directly enrolled infra) — mirrors the

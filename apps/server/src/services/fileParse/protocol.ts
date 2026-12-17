@@ -15,7 +15,7 @@ export interface DatasetParseOptions {
   sheet?: number | string;
 }
 
-/** What a worker thread is asked to do. Local path or content plus options: no credentials, no DB. */
+/** What a child process is asked to do. Local path or content plus options: no credentials, no DB. */
 export type FileParseJob =
   /** Knowledge-base chunking: file name and bytes in, `DocumentChunk[]` out. No DB, no env routing. */
   | { content: Uint8Array; filename: string; kind: 'chunk' }

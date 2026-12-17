@@ -25,6 +25,7 @@ import {
   createComposioLocalIntent,
   mergeComposioServers,
 } from './projection';
+import { ComposioServerStatus } from './types';
 
 const mocks = vi.hoisted(() => ({
   createConnection: vi.fn(),
@@ -156,7 +157,7 @@ describe('composio connections replica', () => {
       createdAt: 0,
       identifier: 'gmail',
       label: 'Gmail',
-      status: 'active' as const,
+      status: ComposioServerStatus.ACTIVE,
     };
     await composioServersResource.storage!.set(
       { queryKey: SERVERS_STORAGE_KEY, scope },

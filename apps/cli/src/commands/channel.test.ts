@@ -1,5 +1,6 @@
+import { TRPCClientError } from '@trpc/client';
 import { Command } from 'commander';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerChannelCommand } from './channel';
 
@@ -26,7 +27,9 @@ const {
   readMessages,
   readMessage,
   react,
+  renameThread,
   sendMessage,
+  setThreadTitle,
   unarchiveThread,
   output,
 } = vi.hoisted(() => ({
@@ -41,11 +44,18 @@ const {
   readMessages: vi.fn(),
   readMessage: vi.fn(),
   react: vi.fn(),
+  renameThread: vi.fn(),
   sendMessage: vi.fn(),
+  setThreadTitle: vi.fn(),
   unarchiveThread: vi.fn(),
   output: vi.fn(),
 }));
-vi.mock('./goal/reads', () => ({ hasOperationToken }));
+vi.mock('./goal/reads', () => ({
+  channelRunOperationId: () =>
+    hasOperationToken() ? undefined : process.env.LOBEHUB_OPERATION_ID || undefined,
+  hasOperationToken,
+  inChannelRun: () => hasOperationToken() || !!process.env.LOBEHUB_OPERATION_ID,
+}));
 vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     channel: {
@@ -60,7 +70,9 @@ vi.mock('../api/client', () => ({
       readMessages: { query: readMessages },
       readMessage: { query: readMessage },
       react: { mutate: react },
+      renameThread: { mutate: renameThread },
       sendMessage: { mutate: sendMessage },
+      setThreadTitle: { mutate: setThreadTitle },
     },
   }),
 }));
@@ -138,7 +150,7 @@ describe('Channel CLI', () => {
   it('lists the Channel Threads and reads one by its id', async () => {
     const threads = { nextBefore: null, threads: [] };
     listThreads.mockResolvedValue(threads);
-    await run(['channel', 'threads', '--active', '--limit', '3', '--json']);
+    await run(['channel', 'thread', 'list', '--active', '--limit', '3', '--json']);
     expect(listThreads).toHaveBeenCalledWith({ activeOnly: true, before: undefined, limit: 3 });
     expect(output).toHaveBeenCalledWith(threads);
 
@@ -218,7 +230,8 @@ describe('Channel CLI', () => {
     startThread.mockResolvedValue(created);
     await run([
       'channel',
-      'create-thread',
+      'thread',
+      'create',
       '--title',
       'Coding plan regions',
       '-c',
@@ -236,7 +249,8 @@ describe('Channel CLI', () => {
 
     await run([
       'channel',
-      'create-thread',
+      'thread',
+      'create',
       '--title',
       'Review',
       '-c',
@@ -275,6 +289,21 @@ describe('Channel CLI', () => {
       threadId: undefined,
     });
     expect(postMessage.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
+  });
+
+  it('posts once when a run repeats the same post without --request-key', async () => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', 'op-1');
+    try {
+      postMessage.mockResolvedValue({ channelId: 'chn-dm', messageId: 'msg-1', threadId: null });
+      await run(['channel', 'post', '--user', 'user-tj', '-c', 'Sync']);
+      await run(['channel', 'post', '--user', 'user-tj', '-c', 'Sync']);
+      await run(['channel', 'post', '--user', 'user-arvin', '-c', 'Sync']);
+      const [first, repeat, other] = postMessage.mock.calls.map(([input]) => input.requestKey);
+      expect(repeat).toBe(first);
+      expect(other).not.toBe(first);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('posts to a person directly with --user, never together with --channel or --thread', async () => {
@@ -327,8 +356,52 @@ describe('Channel CLI', () => {
     expect(postMessage).not.toHaveBeenCalled();
   });
 
+  describe('with your own login inside a Channel run', () => {
+    beforeEach(() => {
+      hasOperationToken.mockReturnValue(false);
+      vi.stubEnv('LOBEHUB_OPERATION_ID', 'op-run');
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('reads the run’s conversation, naming the run', async () => {
+      readMessages.mockResolvedValue({ hasMore: false, messages: [] });
+      await run(['channel', 'history', '--limit', '3']);
+      expect(readMessages).toHaveBeenCalledWith(
+        expect.objectContaining({ limit: 3, operationId: 'op-run' }),
+      );
+    });
+
+    it('posts as the run’s Agent, naming the run', async () => {
+      postMessage.mockResolvedValue({ channelId: 'chn-1', messageId: 'msg-1', threadId: null });
+      await run(['channel', 'post', '--progress', '-c', 'Half done']);
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ operationId: 'op-run', progress: 'update' }),
+      );
+    });
+
+    it('lists your own Channels when the run is not a Channel run', async () => {
+      listChannels.mockRejectedValue(
+        TRPCClientError.from({
+          error: {
+            code: -32003,
+            data: { code: 'FORBIDDEN', httpStatus: 403 },
+            message: 'No running Channel conversation of yours',
+          },
+        }),
+      );
+      list.mockResolvedValue({ data: [], success: true });
+      await run(['channel', 'list']);
+      expect(listChannels).toHaveBeenCalledWith(expect.objectContaining({ operationId: 'op-run' }));
+      expect(list).toHaveBeenCalled();
+    });
+  });
+
   describe('with your own login', () => {
-    beforeEach(() => hasOperationToken.mockReturnValue(false));
+    beforeEach(() => {
+      hasOperationToken.mockReturnValue(false);
+      vi.stubEnv('LOBEHUB_OPERATION_ID', '');
+    });
+    afterEach(() => vi.unstubAllEnvs());
 
     it('posts nothing outside an Agent run', async () => {
       await expect(run(['channel', 'post', '-c', 'Hi'])).rejects.toThrow(
@@ -339,7 +412,7 @@ describe('Channel CLI', () => {
 
     it('opens no Thread outside an Agent run', async () => {
       await expect(
-        run(['channel', 'create-thread', '--title', 'Work', '-c', 'Do it']),
+        run(['channel', 'thread', 'create', '--title', 'Work', '-c', 'Do it']),
       ).rejects.toThrow('running Agent conversation');
       expect(startThread).not.toHaveBeenCalled();
     });
@@ -389,7 +462,7 @@ describe('Channel CLI', () => {
 
     it('refuses to guess a Channel without --channel instead of calling the run-only route', async () => {
       await expect(run(['channel', 'history'])).rejects.toThrow('--channel <channelId>');
-      await expect(run(['channel', 'threads'])).rejects.toThrow('--channel <channelId>');
+      await expect(run(['channel', 'thread', 'list'])).rejects.toThrow('--channel <channelId>');
       expect(readMessages).not.toHaveBeenCalled();
       expect(listThreads).not.toHaveBeenCalled();
     });
@@ -503,7 +576,7 @@ describe('Channel CLI', () => {
       detail.mockImplementation(async (input: { threadId?: string }) => ({
         data: input.threadId ? olderThreadView : channelView,
       }));
-      await run(['channel', 'threads', '--channel', 'chn_example00001']);
+      await run(['channel', 'thread', 'list', '--channel', 'chn_example00001']);
       expect(detail).toHaveBeenCalledWith({ channelId: 'chn_example00001', limit: 100 });
       expect(detail).toHaveBeenCalledWith({
         channelId: 'chn_example00001',
@@ -536,7 +609,15 @@ describe('Channel CLI', () => {
       ]);
 
       detail.mockClear();
-      await run(['channel', 'threads', '--channel', 'chn_example00001', '--status', 'archived']);
+      await run([
+        'channel',
+        'thread',
+        'list',
+        '--channel',
+        'chn_example00001',
+        '--status',
+        'archived',
+      ]);
       expect(output.mock.calls[1][0].threads.map((t: { threadId: string }) => t.threadId)).toEqual([
         'cht_old000000001',
       ]);
@@ -549,7 +630,15 @@ describe('Channel CLI', () => {
           ? { ...channelView, hasMore: true, messages: [], rootMessage: null, threads: [] }
           : channelView,
       }));
-      await run(['channel', 'threads', '--channel', 'chn_example00001', '--status', 'active']);
+      await run([
+        'channel',
+        'thread',
+        'list',
+        '--channel',
+        'chn_example00001',
+        '--status',
+        'active',
+      ]);
       expect(output.mock.calls[0][0].threads[0]).toMatchObject({
         lastReply: null,
         replyCount: null,
@@ -560,15 +649,118 @@ describe('Channel CLI', () => {
     it('archives and unarchives a Thread', async () => {
       archiveThread.mockResolvedValue({ success: true });
       unarchiveThread.mockResolvedValue({ success: true });
-      await run(['channel', 'archive-thread', 'cht_a', '--channel', 'chn_b']);
+      await run(['channel', 'thread', 'archive', 'cht_a', '--channel', 'chn_b']);
       expect(archiveThread).toHaveBeenCalledWith({ channelId: 'chn_b', threadId: 'cht_a' });
       expect(output).toHaveBeenLastCalledWith({
         archived: true,
         channelId: 'chn_b',
         threadId: 'cht_a',
       });
-      await run(['channel', 'unarchive-thread', 'cht_a', '--channel', 'chn_b']);
+      await run(['channel', 'thread', 'unarchive', 'cht_a', '--channel', 'chn_b']);
       expect(unarchiveThread).toHaveBeenCalledWith({ channelId: 'chn_b', threadId: 'cht_a' });
     });
+
+    it('renames a Thread with --channel and requires a threadId', async () => {
+      renameThread.mockResolvedValue({
+        data: { threadId: 'cht_a', title: 'Realtime Voice (LiveKit)' },
+        success: true,
+      });
+      await run([
+        'channel',
+        'thread',
+        'rename',
+        'cht_a',
+        '--channel',
+        'chn_b',
+        '--title',
+        'Realtime Voice (LiveKit)',
+        '--json',
+      ]);
+      expect(renameThread).toHaveBeenCalledWith({
+        channelId: 'chn_b',
+        threadId: 'cht_a',
+        title: 'Realtime Voice (LiveKit)',
+      });
+      expect(output).toHaveBeenLastCalledWith({
+        channelId: 'chn_b',
+        threadId: 'cht_a',
+        title: 'Realtime Voice (LiveKit)',
+      });
+      await expect(
+        run(['channel', 'thread', 'rename', '--channel', 'chn_b', '--title', 'Short']),
+      ).rejects.toThrow('--channel requires a <threadId>');
+      await expect(
+        run(['channel', 'thread', 'rename', '   ', '--channel', 'chn_b', '--title', 'Short']),
+      ).rejects.toThrow('--channel requires a <threadId>');
+    });
+
+    it('refuses thread rename without --channel outside a Channel run', async () => {
+      await expect(run(['channel', 'thread', 'rename', '--title', 'Short'])).rejects.toThrow(
+        'pass <threadId> and --channel',
+      );
+    });
+  });
+
+  it('renames the current or a named Thread in a Channel run', async () => {
+    setThreadTitle.mockResolvedValue({ threadId: 'cht_cur', title: 'LiveKit Call' });
+    await run(['channel', 'thread', 'rename', '--title', 'LiveKit Call', '--json']);
+    expect(setThreadTitle).toHaveBeenLastCalledWith({
+      threadId: undefined,
+      title: 'LiveKit Call',
+    });
+    expect(output).toHaveBeenLastCalledWith({ threadId: 'cht_cur', title: 'LiveKit Call' });
+
+    setThreadTitle.mockResolvedValue({ threadId: 'cht_other', title: 'Other Topic' });
+    await run(['channel', 'thread', 'rename', 'cht_other', '-t', 'Other Topic', '--json']);
+    expect(setThreadTitle).toHaveBeenLastCalledWith({
+      threadId: 'cht_other',
+      title: 'Other Topic',
+    });
+    expect(output).toHaveBeenLastCalledWith({ threadId: 'cht_other', title: 'Other Topic' });
+  });
+
+  it('keeps legacy flat Thread commands as hidden backward-compatible aliases', async () => {
+    const program = new Command();
+    registerChannelCommand(program);
+    const channelCmd = program.commands.find((c) => c.name() === 'channel')!;
+    const visibleNames = channelCmd
+      .createHelp()
+      .visibleCommands(channelCmd)
+      .map((c) => c.name());
+
+    expect(visibleNames).toContain('thread');
+    for (const legacy of ['threads', 'create-thread', 'archive-thread', 'unarchive-thread']) {
+      expect(visibleNames).not.toContain(legacy);
+    }
+
+    listThreads.mockResolvedValue({ nextBefore: null, threads: [] });
+    await run(['channel', 'threads', '--active', '--limit', '2', '--json']);
+    expect(listThreads).toHaveBeenCalledWith({ activeOnly: true, before: undefined, limit: 2 });
+
+    startThread.mockResolvedValue({ messageId: 'm1', threadId: 'cht_1', title: 'Legacy' });
+    await run([
+      'channel',
+      'create-thread',
+      '--title',
+      'Legacy',
+      '-c',
+      'Body',
+      '--request-key',
+      'k1',
+    ]);
+    expect(startThread).toHaveBeenCalledWith({
+      agentId: undefined,
+      content: 'Body',
+      requestKey: 'k1',
+      title: 'Legacy',
+    });
+
+    archiveThread.mockResolvedValue({ success: true });
+    await run(['channel', 'archive-thread', 'cht_a', '--channel', 'chn_b']);
+    expect(archiveThread).toHaveBeenCalledWith({ channelId: 'chn_b', threadId: 'cht_a' });
+
+    unarchiveThread.mockResolvedValue({ success: true });
+    await run(['channel', 'unarchive-thread', 'cht_a', '--channel', 'chn_b']);
+    expect(unarchiveThread).toHaveBeenCalledWith({ channelId: 'chn_b', threadId: 'cht_a' });
   });
 });

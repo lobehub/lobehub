@@ -4,6 +4,7 @@ import { parseToolCalls } from '../../helpers';
 import type { ChatStreamCallbacks, OnFinishData } from '../../types';
 import { AgentRuntimeErrorType } from '../../types/error';
 import { nanoid } from '../../utils/uuid';
+import type { StreamStage } from './fuse';
 import type {
   StreamContext,
   StreamPartChunkData,
@@ -239,14 +240,14 @@ export const createStreamCallbackDispatcher = (
  * Convert provider chunks into model stream events, closing with an error event when
  * `requireTerminalEvent` is set and the upstream ended without one.
  */
-export const createModelEventTransformer = (
+export const modelEventStage = (
   transformer: (chunk: any, stack: StreamContext) => StreamProtocolChunk | StreamProtocolChunk[],
   streamStack?: StreamContext,
   options?: { requireTerminalEvent?: boolean },
-) => {
+): StreamStage<any, ModelStreamEvent> => {
   let hasTerminalEvent = false;
 
-  return new TransformStream<any, ModelStreamEvent>({
+  return {
     flush(controller) {
       if (!options?.requireTerminalEvent || hasTerminalEvent) return;
 
@@ -275,17 +276,17 @@ export const createModelEventTransformer = (
         }
       }
     },
-  });
+  };
 };
 
 /** Fires chat callbacks for each event, forwarding the event before its callback resolves. */
-export const createEventCallbacksTransformer = (
+export const eventCallbacksStage = (
   cb: ChatStreamCallbacks | undefined,
   options?: { streamStack?: StreamContext },
-) => {
+): StreamStage<ModelStreamEvent, ModelStreamEvent> => {
   const dispatcher = createStreamCallbackDispatcher(cb, options);
 
-  return new TransformStream<ModelStreamEvent, ModelStreamEvent>({
+  return {
     flush: () => dispatcher.finish(),
     start: async () => {
       await dispatcher.start();
@@ -294,18 +295,27 @@ export const createEventCallbacksTransformer = (
       controller.enqueue(event);
       await dispatcher.dispatch(event);
     },
-  });
+  };
 };
 
 /** Encode model stream events as the SSE bytes sent to clients. */
-export const createSSEEncoder = () => {
+export const sseEncoderStage = (): StreamStage<ModelStreamEvent, Uint8Array> => {
   const textEncoder = new TextEncoder();
 
-  return new TransformStream<ModelStreamEvent, Uint8Array>({
+  return {
     transform: ({ data, id, type }, controller) => {
       controller.enqueue(textEncoder.encode(`id: ${id}\n`));
       controller.enqueue(textEncoder.encode(`event: ${type}\n`));
       controller.enqueue(textEncoder.encode(`data: ${JSON.stringify(data)}\n\n`));
     },
-  });
+  };
 };
+
+export const createModelEventTransformer = (...args: Parameters<typeof modelEventStage>) =>
+  new TransformStream<any, ModelStreamEvent>(modelEventStage(...args));
+
+export const createEventCallbacksTransformer = (...args: Parameters<typeof eventCallbacksStage>) =>
+  new TransformStream<ModelStreamEvent, ModelStreamEvent>(eventCallbacksStage(...args));
+
+export const createSSEEncoder = () =>
+  new TransformStream<ModelStreamEvent, Uint8Array>(sseEncoderStage());

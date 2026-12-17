@@ -30,6 +30,12 @@ export interface ExecutionSnapshot {
   userId?: string;
 }
 
+/** Reference to a sealed chunk of a partial snapshot: `steps` is its step count. */
+export interface PartialChunkRef {
+  id: string;
+  steps: number;
+}
+
 export interface StepSnapshot {
   /**
    * Tools newly activated during this step via tool discovery.

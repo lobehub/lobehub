@@ -33,7 +33,7 @@ import { docsPageLoader } from '@/spa/router/docsPageLoader';
 import { libraryTreeLoader } from '@/spa/router/libraryTreeLoader';
 import { routeMeta } from '@/spa/router/routeMeta';
 import { worksLoader } from '@/spa/router/worksLoader';
-import { dynamicElement, ErrorBoundary } from '@/utils/router';
+import { dynamicElement, dynamicLayout, ErrorBoundary } from '@/utils/router';
 
 // Drive views share the Docs home page: /resource/drive, /resource/drive/images, …
 const resourceDriveRoutes: RouteObject[] = [
@@ -297,7 +297,11 @@ export const resourceRoute: RouteObject = {
  * (`/resource/artboards`), where a bare `/artboards` lands. Shared by the
  * root, workspace and mobile route trees.
  */
-/** An agent-owned skill's own page (`/skills/:id`), the link skill authoring hands out. */
+/**
+ * An agent-owned skill's own page (`/skills/:id`), the link skill authoring
+ * hands out. Its layout owns the sidebar listing every agent's skills (a
+ * drawer on mobile, which reuses this route).
+ */
 export const skillPageRoute: RouteObject = {
   children: [
     {
@@ -306,6 +310,10 @@ export const skillPageRoute: RouteObject = {
       path: ':id',
     },
   ],
+  element: dynamicLayout(
+    () => import('@/routes/(main)/skills/_layout'),
+    'Desktop > Skill > Layout',
+  ),
   errorElement: <ErrorBoundary />,
   handle: { meta: routeMeta({ Skeleton: createSurfaceSkeleton('detail') }) },
   path: 'skills',

@@ -1211,17 +1211,14 @@ describe('StaleToolResultTrimProcessor', () => {
       expect(defaultResult.messages[2].content).toBe('a'.repeat(5000));
       expect(defaultResult.metadata.staleToolResultTrim?.trimmedMessages ?? 0).toBe(0);
 
-      const messages = [
-        readFileResult('/a.ts', 'x'.repeat(5000), [0, 200]),
-        assistantToolCall(
-          'lobe-local-system',
-          'writeFile',
-          { content: 'w'.repeat(5000), path: '/a.ts' },
-          'protected-write',
-        ),
-        writeFileResult('/a.ts'),
-        ...recencyPadding(3),
-      ];
+      const readResult = readFileResult('/a.ts', 'x'.repeat(5000), [0, 200]);
+      const writeCall = assistantToolCall(
+        'lobe-local-system',
+        'writeFile',
+        { content: 'w'.repeat(5000), path: '/a.ts' },
+        'protected-write',
+      );
+      const messages = [readResult, writeCall, writeFileResult('/a.ts'), ...recencyPadding(3)];
 
       const processor = new StaleToolResultTrimProcessor({
         keepRecentMessages: 3,
@@ -1230,7 +1227,7 @@ describe('StaleToolResultTrimProcessor', () => {
       });
       const result = await processor.process(createContext(messages));
       expect(result.messages[0].content).toBe('x'.repeat(5000));
-      expect(result.messages[1].tools[0].arguments).toBe(messages[1].tools[0].arguments);
+      expect(result.messages[1].tools[0].arguments).toBe(writeCall.tools[0].arguments);
       expect(result.metadata.staleToolResultTrim?.trimmedMessages ?? 0).toBe(0);
     });
   });

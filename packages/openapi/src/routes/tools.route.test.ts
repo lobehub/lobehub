@@ -264,7 +264,7 @@ describe('POST /tools/call — the conversation permission model', () => {
     expect(mcp.callTool).not.toHaveBeenCalled();
   });
 
-  it('answers 503 when the server is unreachable and a bare 502 on any other failure', async () => {
+  it('answers 503 when the server is unreachable and a bare 500 upstream_error on any other failure', async () => {
     const connector = await seedConnector({ identifier: 'linear' });
     await seedTool(connector, 'search');
 
@@ -286,7 +286,7 @@ describe('POST /tools/call — the conversation permission model', () => {
 
     mcp.callTool.mockRejectedValueOnce(new Error('relation "secret_table" does not exist'));
     const failed = await toolCall({ identifier: 'linear', toolName: 'search' });
-    expect(failed.status).toBe(502);
+    expect(failed.status).toBe(500);
     const body = await json(failed);
     expect(body.code).toBe('upstream_error');
     expect(body.message).not.toContain('secret_table');
@@ -393,6 +393,7 @@ describe('GET /mcp-servers/{id}/tools | resources | prompts', () => {
     ]);
     expect(mcp.listRawTools).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'http', url: 'https://docs.example.com/mcp' }),
+      { owner: { userId: OWNER, workspaceId: null } },
     );
 
     const resources = (
@@ -416,7 +417,7 @@ describe('GET /mcp-servers/{id}/tools | resources | prompts', () => {
     ]);
   });
 
-  it('maps the tRPC errors mcpService raises: unreachable → 503, failed → 502', async () => {
+  it('maps the tRPC errors mcpService raises: unreachable → 503, failed → 500 upstream_error', async () => {
     const server = await seedConnector({ identifier: 'docs' });
     const trpcError = (code: string, message: string) =>
       Object.assign(new Error(message), { code, name: 'TRPCError' });
@@ -428,16 +429,16 @@ describe('GET /mcp-servers/{id}/tools | resources | prompts', () => {
 
     mcp.listRawTools.mockRejectedValue(trpcError('INTERNAL_SERVER_ERROR', 'Error listing tools'));
     const failed = await call(`/mcp-servers/${server.id}/tools`, { key: KEYS.mcpRead });
-    expect(failed.status).toBe(502);
+    expect(failed.status).toBe(500);
     expect((await json(failed)).code).toBe('upstream_error');
   });
 
-  it('answers 502 upstream_error when the server fails', async () => {
+  it('answers 500 upstream_error when the server fails', async () => {
     const server = await seedConnector({ identifier: 'docs' });
     mcp.listResources.mockRejectedValue(new Error('socket hang up'));
 
     const res = await call(`/mcp-servers/${server.id}/resources`, { key: KEYS.mcpRead });
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(500);
     expect((await json(res)).code).toBe('upstream_error');
   });
 

@@ -114,6 +114,21 @@ export async function mintWorkspaceConnectToken(
 }
 
 /**
+ * Mint the ticket for one remote exec session on a workspace device. The
+ * server answers only when the caller may operate that device (a private one
+ * is limited to its enrolling member and workspace owners), and the token is
+ * bound to `deviceId` for a few minutes.
+ */
+export async function mintDeviceExecToken(
+  auth: Auth,
+  workspaceId: string,
+  deviceId: string,
+): Promise<{ deviceId: string; expiresAt: string; token: string; workspaceId: string }> {
+  const trpc = createLambdaClient(auth, workspaceId);
+  return withWorkspaceTokenRetry(() => trpc.device.mintDeviceExecToken.mutate({ deviceId }));
+}
+
+/**
  * Register this machine as a device of the given workspace (member+).
  * `visibility: 'public'` enrolls it into the shared pool visible to every
  * member (`lh connect --workspace <id> --public`); omitted → the server

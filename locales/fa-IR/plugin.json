@@ -756,7 +756,6 @@
   "builtins.lobe-user-memory.apiName.updateIdentityMemory": "به‌روزرسانی حافظه هویتی",
   "builtins.lobe-user-memory.inspector.noResults": "نتیجه‌ای یافت نشد",
   "builtins.lobe-user-memory.render.contexts": "زمینه‌ها",
-  "builtins.lobe-user-memory.render.experiences": "تجربه‌ها",
   "builtins.lobe-user-memory.render.preferences": "ترجیحات",
   "builtins.lobe-user-memory.title": "حافظه",
   "builtins.lobe-video-generation.apiName.generateVideo": "تولید ویدیو",

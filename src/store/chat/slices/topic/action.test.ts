@@ -639,15 +639,15 @@ describe('topic action', () => {
           finishModel = resolve;
         });
         let persistedEffort = 'high';
-        const modelSpy = vi.spyOn(topicService, 'updateTopicModel').mockImplementation(async () => {
-          await modelPending;
-          persistedEffort = 'default';
-          return [];
-        });
-        vi.spyOn(topicService, 'updateTopicMetadata').mockImplementation(async () => {
+        const modelSpy = vi.spyOn(topicService, 'updateTopicModel').mockImplementation((() =>
+          modelPending.then(() => {
+            persistedEffort = 'default';
+            return [];
+          })) as any);
+        vi.spyOn(topicService, 'updateTopicMetadata').mockImplementation((async () => {
           persistedEffort = 'low';
           return [];
-        });
+        }) as any);
         vi.spyOn(
           useChatStore.getState(),
           'internal_resolveTopicReasoningSnapshot',
@@ -820,10 +820,10 @@ describe('topic action', () => {
       });
       const spy = vi
         .spyOn(topicService, 'updateTopicMetadata')
-        .mockImplementationOnce(async () => {
+        .mockImplementationOnce((async () => {
           await firstWrite;
           return [];
-        })
+        }) as any)
         .mockResolvedValue([]);
       let first!: Promise<void>;
       let second!: Promise<void>;
@@ -2257,7 +2257,7 @@ describe('topic action', () => {
       expect(switchTopicSpy).toHaveBeenCalled();
     });
 
-    it('should not remove topic when neither agentId nor groupId is active', async () => {
+    it('removes the topic from a project page, where no agent or group is open', async () => {
       const topicId = 'topic-1';
       const { result } = renderHook(() => useChatStore());
 
@@ -2271,7 +2271,7 @@ describe('topic action', () => {
         await result.current.removeTopic(topicId);
       });
 
-      expect(topicService.removeTopic).not.toHaveBeenCalled();
+      expect(topicService.removeTopic).toHaveBeenCalledWith(topicId, undefined);
       expect(refreshTopicSpy).not.toHaveBeenCalled();
     });
 

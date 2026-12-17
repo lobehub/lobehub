@@ -6,6 +6,7 @@ import {
 import { parse } from '@lobechat/conversation-flow';
 import { type ChatToolPayload, type UIChatMessage } from '@lobechat/types';
 
+import type { MessageRowCache } from '@/database/models/message';
 import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
 import { FileService } from '@/server/services/file';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration';
@@ -46,6 +47,8 @@ export async function queryUiMessages(
      * rendered works when applying a skipped snapshot (`preserveWorks`).
      */
     skipWorks?: boolean;
+    /** See `AgentExecutionParams.messageRowCache`. */
+    rowCache?: MessageRowCache;
     /** See `QueryMessageParams.skipCompressedMembers`. */
     skipCompressedMembers?: boolean;
     /**
@@ -104,7 +107,11 @@ export async function queryUiMessages(
       // terminal Source of Truth — wiping the conversation the run just
       // produced. Visitor-facing redaction of the pushed snapshot happens in
       // `GatewayStreamNotifier`.
-      { allowShareVisitor: true, ...(workAccessScope && { workAccessScope }) },
+      {
+        allowShareVisitor: true,
+        rowCache: options?.rowCache,
+        ...(workAccessScope && { workAccessScope }),
+      },
     );
     return messages.map(omitToolWorkRegistration);
   } catch (error) {
@@ -255,6 +262,7 @@ export async function resolveLastAssistantContentFromThread(
 export async function queryStepEntryMessages(
   deps: MessagesDeps,
   state: AgentState,
+  rowCache?: MessageRowCache,
 ): Promise<{
   messages?: UIChatMessage[];
   uiMessages?: UIChatMessage[];
@@ -291,7 +299,7 @@ export async function queryStepEntryMessages(
         topicId: state.origin.topicId,
         viewModelPluginState: messagePatch,
       },
-      { allowShareVisitor: true },
+      { allowShareVisitor: true, rowCache },
     );
     messages = messages.map(omitToolWorkRegistration);
   } catch (error) {

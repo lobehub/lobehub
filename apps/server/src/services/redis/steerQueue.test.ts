@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { redisService } from './index';
-import { STEER_QUEUE_MAX_ENTRIES, SteerQueueWriteUnknownError } from './steerQueue';
+import {
+  STEER_QUEUE_MAX_ENTRIES,
+  SteerQueueUnavailableError,
+  SteerQueueWriteUnknownError,
+} from './steerQueue';
 
 const getRedisServiceClient = vi.hoisted(() => vi.fn());
 vi.mock('./client', () => ({ getRedisServiceClient }));
@@ -453,6 +457,22 @@ describe('redisService.steerQueue', () => {
     await expect(q.drain(scope, 'op-1', [], 'd1')).rejects.toThrow('Redis is unavailable');
     await expect(q.settle(scope, 'd1')).rejects.toThrow('Redis is unavailable');
     await expect(q.boundOperations(scope)).rejects.toThrow('Redis is unavailable');
+  });
+
+  it('tells a call that sent no command apart from a failed command', async () => {
+    getRedisServiceClient.mockResolvedValue(null);
+
+    await expect(q.listHeteroDeliveries('op-1')).rejects.toBeInstanceOf(SteerQueueUnavailableError);
+    await expect(q.drain(scope, 'op-1', [], 'd1')).rejects.toBeInstanceOf(
+      SteerQueueUnavailableError,
+    );
+    await expect(q.boundOperations(scope)).rejects.toBeInstanceOf(SteerQueueUnavailableError);
+
+    getRedisServiceClient.mockImplementation(async () => redis.client);
+    redis.client.eval.mockRejectedValueOnce(new Error('Command timed out'));
+    const sent = q.drain(scope, 'op-1', [], 'd1');
+    await expect(sent).rejects.toThrow('Command timed out');
+    await expect(sent).rejects.not.toBeInstanceOf(SteerQueueUnavailableError);
   });
 
   it('takes back an append that committed before its command failed, then falls back', async () => {
