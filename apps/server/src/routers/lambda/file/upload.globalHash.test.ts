@@ -165,3 +165,28 @@ describe('uploadRouter.createFile global hash pointer', () => {
     expect(mocks.create).toHaveBeenCalledWith(expect.anything(), true, mocks.transaction);
   });
 });
+
+/**
+ * Every file row references its content hash in `global_files`, whose `hash_id` is NOT NULL, so
+ * an upload naming no hash could only end in a database constraint failure (a 500). It is a
+ * malformed request and is refused at the input before any lookup.
+ */
+describe('uploadRouter.createFile content hash', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['omitted', { hash: undefined }],
+    ['empty', { hash: '' }],
+  ])('rejects an upload whose hash is %s as BAD_REQUEST', async (_label, override) => {
+    await expect(
+      caller().createFile({ ...upload, ...override } as typeof upload),
+    ).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
+
+    expect(mocks.checkHash).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+});
