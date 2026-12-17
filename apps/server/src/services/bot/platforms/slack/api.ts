@@ -1,5 +1,8 @@
+import { reportLargeAllocation } from '@lobechat/const/largeAllocation';
 import { defaultEmojiResolver } from 'chat';
 import debug from 'debug';
+
+import { MAX_IN_MEMORY_ATTACHMENT_BYTES, readCappedBody } from '../loadAttachmentBuffer';
 
 const log = debug('bot-platform:slack:client');
 
@@ -468,7 +471,29 @@ export class SlackApi {
       );
     }
 
-    return Buffer.from(await response.arrayBuffer());
+    // Slack files can be about 1 GB; hold at most the in-memory attachment cap.
+    const limit = MAX_IN_MEMORY_ATTACHMENT_BYTES;
+    const declared = Number(response.headers.get('content-length'));
+    const tooLarge = (bytes: number) => {
+      reportLargeAllocation({ bytes, limitBytes: limit, op: 'slack.downloadFile', rejected: true });
+      return new Error(`Slack file is larger than the ${limit}-byte download limit`);
+    };
+    if (Number.isFinite(declared) && declared > limit) {
+      await response.body?.cancel().catch(() => {});
+      throw tooLarge(declared);
+    }
+
+    const buffer = await readCappedBody(
+      response,
+      limit,
+      Number.isFinite(declared) ? declared : undefined,
+    );
+    if (!buffer) {
+      throw new Error(
+        `Failed to download Slack file: it exceeded the ${limit}-byte download limit or the stream failed`,
+      );
+    }
+    return buffer;
   }
 
   // ------------------------------------------------------------------

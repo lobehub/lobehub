@@ -67,7 +67,7 @@ const INITIAL_CAPACITY_BYTES = 64 * 1024;
  * twice it — undermining the very ceiling this module exists to enforce. With a
  * usable `content-length` the buffer is sized exactly once and never grows.
  */
-const readCappedBody = async (
+export const readCappedBody = async (
   response: Response,
   limit: number,
   declaredLength?: number,
