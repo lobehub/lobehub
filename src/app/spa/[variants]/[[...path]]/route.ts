@@ -98,5 +98,5 @@ export async function GET(
   const template = await getTemplate(isMobile);
   const seoMeta = await buildSeoMeta(locale, isMobile);
 
-  return renderSpaHtml(template, { seoMeta, serverConfig: spaConfig });
+  return renderSpaHtml(template, { enablePwaInstall: true, seoMeta, serverConfig: spaConfig });
 }
