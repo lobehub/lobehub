@@ -78,6 +78,7 @@ const END_REASONS = [
   'connection_lost',
   'disconnected_on_host',
   'host_exited',
+  'host_start_failed',
   'not_personal',
   'peer_closed',
   'relay_unavailable',

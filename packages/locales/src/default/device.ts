@@ -112,6 +112,8 @@ export default {
   'streaming.ended.connection_lost': 'The connection was lost',
   'streaming.ended.disconnected_on_host': 'Disconnected on the Mac',
   'streaming.ended.host_exited': 'Streaming stopped unexpectedly',
+  'streaming.ended.host_start_failed':
+    "Remote view couldn't start on this Mac. Update LobeHub and try again.",
   'streaming.ended.not_personal': 'Only your own devices can be viewed',
   'streaming.ended.peer_closed': 'The Mac ended the session',
   'streaming.ended.relay_unavailable':

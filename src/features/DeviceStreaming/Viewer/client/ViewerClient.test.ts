@@ -104,7 +104,18 @@ describe('ViewerClient source selection', () => {
     await vi.waitFor(() => expect(selects()).toHaveLength(2));
   });
 
+  it('says the viewer could not start when its stream host dies before connecting', async () => {
+    host.close();
+    await vi.waitFor(() =>
+      expect(client.getSnapshot()).toMatchObject({
+        connection: 'ended',
+        endReason: 'host_start_failed',
+      }),
+    );
+  });
+
   it('ends the session when the stream host goes away without saying so', async () => {
+    await fromHost({ displays: [], simulators: [], type: 'sources' });
     host.close();
     await vi.waitFor(() =>
       expect(client.getSnapshot()).toMatchObject({ connection: 'ended', endReason: 'host_exited' }),
