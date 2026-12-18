@@ -7,7 +7,6 @@ import {
   agentAutomationsRouteMeta,
   agentChannelDetailRouteMeta,
   agentChannelRouteMeta,
-  agentChannelRunTopicRouteMeta,
   agentCredentialsRouteMeta,
   agentDeliveriesRouteMeta,
   agentDocumentsRouteMeta,
@@ -238,9 +237,8 @@ export const agentPageChildren: RouteObject[] = [
   {
     element: dynamicElement(
       () => import('@/routes/(main)/agent/channel-topic/[topicId]'),
-      'Desktop > Chat > Channel Run Topic',
+      'Desktop > Chat > Channel Run Topic Redirect',
     ),
-    handle: { meta: agentChannelRunTopicRouteMeta },
     path: 'channel-topic/:topicId',
   },
   {
