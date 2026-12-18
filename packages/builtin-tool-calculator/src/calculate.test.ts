@@ -317,6 +317,38 @@ describe('Calculator Base Conversion', () => {
     expect(result.content).toBe('10');
     expect(result.state?.decimalValue).toBe(10);
   });
+  it('should handle negative numbers', async () => {
+    const result = await calculatorExecutor.base({
+      number: '-101',
+      fromBase: 2,
+      toBase: 10,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.content).toBe('-5');
+    expect(result.state?.decimalValue).toBe(-5);
+  });
+  it('should convert negative decimal to binary', async () => {
+    const result = await calculatorExecutor.base({
+      number: -5,
+      fromBase: 10,
+      toBase: 2,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.content).toBe('-101');
+  });
+  it('should handle negative hexadecimal numbers', async () => {
+    const result = await calculatorExecutor.base({
+      number: '-FF',
+      fromBase: 16,
+      toBase: 10,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.content).toBe('-255');
+    expect(result.state?.decimalValue).toBe(-255);
+  });
   it('should handle invalid numbers', async () => {
     const result = await calculatorExecutor.base({
       number: '2AB',

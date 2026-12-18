@@ -92,6 +92,12 @@ class CalculatorExecutor
     // Convert input number to string
     let numStr = String(number).trim().toUpperCase();
 
+    // @thi.ng/base-n doesn't accept a sign, so strip it and re-apply it below
+    const isNegative = numStr.startsWith('-');
+    if (isNegative) {
+      numStr = numStr.slice(1);
+    }
+
     // Handle decimal input like parseInt - take only integer part
     const decimalIndex = numStr.indexOf('.');
     if (decimalIndex !== -1) {
@@ -102,7 +108,9 @@ class CalculatorExecutor
     const decimal = sourceConverter.decodeBigInt(numStr);
 
     // Convert decimal to target base
-    return targetConverter.encodeBigInt(decimal);
+    const converted = targetConverter.encodeBigInt(decimal);
+
+    return isNegative && decimal !== 0n ? `-${converted}` : converted;
   }
 
   /**
