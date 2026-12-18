@@ -49,13 +49,6 @@ export function buildAnalyticsConfig(options: { desktop?: boolean } = {}): Analy
     config.reactScan = { apiKey: analyticsEnv.REACT_SCAN_MONITOR_API_KEY };
   }
 
-  if (analyticsEnv.ENABLE_VERCEL_ANALYTICS) {
-    config.vercel = {
-      debug: analyticsEnv.DEBUG_VERCEL_ANALYTICS,
-      enabled: true,
-    };
-  }
-
   if (
     options.desktop &&
     process.env.NEXT_PUBLIC_DESKTOP_PROJECT_ID &&

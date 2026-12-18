@@ -78,7 +78,7 @@ We need to configure an S3 storage service in the server-side database to store 
 
   <Image alt={'Cross-Origin Settings in Cloudflare R2'} src={'/blog/assets28616219/ab008be7-26b2-4b78-8bd9-24301bf34d23.webp'} />
 
-  Add a CORS rule to allow requests from your domain (in the previous section, it is `https://your-project.vercel.app`):
+  Add a CORS rule to allow requests from your LobeHub domain (for example, `https://lobe.example.com`):
 
   <Image alt={'Configure allowed site domain'} src={'/blog/assets28616219/dfcc2cb3-2958-4498-a8a4-51bec584fe7d.webp'} />
 
@@ -91,7 +91,7 @@ We need to configure an S3 storage service in the server-side database to store 
   ```json
   [
     {
-      "AllowedOrigins": ["https://your-project.vercel.app", "http://localhost:3015"],
+      "AllowedOrigins": ["https://lobe.example.com", "http://localhost:3015"],
       "AllowedMethods": ["GET", "PUT", "HEAD", "POST", "DELETE"],
       "AllowedHeaders": ["*"]
     }

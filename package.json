@@ -371,8 +371,6 @@
     "@trpc/server": "^11.18.0",
     "@upstash/qstash": "2.12.0",
     "@upstash/workflow": "^0.2.23",
-    "@vercel/edge-config": "^1.5.1",
-    "@vercel/functions": "^3.9.2",
     "@virtuoso.dev/masonry": "^1.4.3",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-web-links": "^0.12.0",
