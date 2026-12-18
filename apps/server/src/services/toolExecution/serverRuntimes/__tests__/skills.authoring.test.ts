@@ -132,6 +132,7 @@ vi.mock('@/server/services/toolExecution/preprocessLhCommand', () => ({
   buildDeviceLhEnv: mocks.buildDeviceLhEnv,
   isLhCommand: mocks.isLhCommand,
   preprocessLhCommand: mocks.preprocessLhCommand,
+  signDeviceRunJwt: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('@/server/services/deviceGateway', () => ({

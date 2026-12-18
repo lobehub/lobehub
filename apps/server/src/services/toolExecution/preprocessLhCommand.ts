@@ -2,7 +2,7 @@ import { OFFICIAL_URL } from '@lobechat/const';
 import debug from 'debug';
 
 import { appEnv } from '@/envs/app';
-import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
+import { signHeteroOperationJWT, signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import { isDev } from '@/utils/env';
 
 import { buildCliShimCommand, shellSingleQuote } from './cliShim';
@@ -83,27 +83,70 @@ export const isDirectLhInvocation = (command: string): boolean =>
  * non-secret ids that only the LobeHub CLI reads, so setting them on a command
  * that never calls `lh` costs nothing.
  *
- * `LOBEHUB_JWT` is deliberately NOT sent: on a personal device the stored
- * credentials already are the caller's, so it buys nothing, while a workspace
- * device belongs to another member and shipping the caller's token onto their
- * machine would be a real credential leak. Auth stays with the device; only the
- * scope and the run id travel. A device owner who is not a member of that
- * workspace now gets an explicit error rather than a silent personal-scope
- * write.
+ * `LOBEHUB_JWT` carries the run's own sign-in ({@link signDeviceRunJwt}), never
+ * the caller's user token. Inside an agent run the CLI refuses the device's own
+ * login and API key (on a shared workspace device they belong to whoever
+ * enrolled it), so with the run id alone every `lh` call on a `lh connect`
+ * device failed with "the run passed no LobeHub sign-in". The run token is the
+ * same `caller:act` operation token a heterogeneous device run already gets: it
+ * acts as the user who started the run, only in the run's workspace, only
+ * within `HETERO_CALLER_SCOPES`, and stops working the moment the run ends, so
+ * it is safe on another member's machine where a user token would not be.
+ * Desktop still swaps in the app's own sign-in for the `lh` calls it routes
+ * (`ShellCommandCtr`), so this mainly serves `lh connect` devices.
  */
 export const buildDeviceLhEnv = ({
+  jwt,
   operationId,
   workspaceId,
 }: {
+  /** The run's own sign-in from {@link signDeviceRunJwt}; omitted when none could be minted. */
+  jwt?: string;
   operationId?: string;
   workspaceId?: string;
 }): Record<string, string> | undefined => {
   const env: Record<string, string> = {
     ...(workspaceId && { LOBEHUB_WORKSPACE_ID: workspaceId }),
     ...(operationId && { LOBEHUB_OPERATION_ID: operationId }),
+    ...(operationId && jwt && { LOBEHUB_JWT: jwt }),
   };
 
   return Object.keys(env).length > 0 ? env : undefined;
+};
+
+/**
+ * The sign-in a device run's `lh` commands use: a `caller:act` operation token
+ * bound to the run, its user and its workspace (see {@link buildDeviceLhEnv}).
+ *
+ * Never minted for a share visitor's run (the visitor is not a member who may
+ * act in the workspace) or without a run id to bind it to. A signing failure
+ * returns `undefined`: the command still runs, and `lh` explains the missing
+ * sign-in itself, rather than the whole tool call failing.
+ */
+export const signDeviceRunJwt = async ({
+  operationId,
+  shareVisitor,
+  userId,
+  workspaceId,
+}: {
+  operationId?: string;
+  shareVisitor?: boolean;
+  userId?: string;
+  workspaceId?: string;
+}): Promise<string | undefined> => {
+  if (shareVisitor || !operationId || !userId) return undefined;
+
+  try {
+    return await signHeteroOperationJWT({
+      capabilities: ['caller:act'],
+      operationId,
+      userId,
+      workspaceId,
+    });
+  } catch (error) {
+    log('Failed to sign the device run token for operation %s: %O', operationId, error);
+    return undefined;
+  }
 };
 
 /** Shell variable holding the per-command directory the `lh` wrapper is written to. */

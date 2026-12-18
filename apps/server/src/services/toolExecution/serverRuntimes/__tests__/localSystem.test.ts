@@ -13,6 +13,12 @@ vi.mock('@/server/services/deviceGateway/authorizedToolCall', () => ({
     mockExecuteToolCall(...args),
 }));
 
+const mockSignHeteroOperationJWT = vi.hoisted(() => vi.fn().mockResolvedValue('run-token'));
+vi.mock('@/libs/trpc/utils/internalJwt', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  signHeteroOperationJWT: mockSignHeteroOperationJWT,
+}));
+
 // Import after mock setup
 const { localSystemRuntime } = await import('../localSystem');
 
@@ -582,6 +588,33 @@ describe('localSystemRuntime', () => {
         command: 'lh goal plan goal_1 --file plan.json',
       });
 
+      expect(parseArgs().env).toEqual({ LOBEHUB_JWT: 'run-token', LOBEHUB_OPERATION_ID: 'op-1' });
+    });
+
+    // Regression: inside a run the CLI refuses the device's own login, so with
+    // the run id alone every `lh` call on a `lh connect` device (`lh gen`
+    // included) failed with "the run passed no LobeHub sign-in".
+    it("hands the device the run's own sign-in, bound to the run and its workspace", async () => {
+      const proxy = buildProxy({ operationId: 'op-1', workspaceId: 'ws-42' });
+      await proxy[LocalSystemApiName.runCommand]({ command: 'lh gen text "hi"' });
+
+      expect(mockSignHeteroOperationJWT).toHaveBeenCalledWith({
+        capabilities: ['caller:act'],
+        operationId: 'op-1',
+        userId: 'user-1',
+        workspaceId: 'ws-42',
+      });
+      expect(parseArgs().env).toMatchObject({ LOBEHUB_JWT: 'run-token' });
+    });
+
+    it("never hands a share visitor's run a sign-in", async () => {
+      const proxy = buildProxy({
+        agentShareVisitor: { shareId: 'share-1', visitorUserId: 'visitor-1' },
+        operationId: 'op-1',
+      } as any);
+      await proxy[LocalSystemApiName.runCommand]({ command: 'lh gen text "hi"' });
+
+      expect(mockSignHeteroOperationJWT).not.toHaveBeenCalled();
       expect(parseArgs().env).toEqual({ LOBEHUB_OPERATION_ID: 'op-1' });
     });
 
@@ -590,6 +623,7 @@ describe('localSystemRuntime', () => {
       await proxy[LocalSystemApiName.runCommand]({ command: 'npm run sync' });
 
       expect(parseArgs().env).toEqual({
+        LOBEHUB_JWT: 'run-token',
         LOBEHUB_OPERATION_ID: 'op-1',
         LOBEHUB_WORKSPACE_ID: 'ws-42',
       });
