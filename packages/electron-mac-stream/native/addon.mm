@@ -12,6 +12,7 @@
 #import "OpusEncoder.h"
 #import "Pasteboard.h"
 #import "ProcessTapSource.h"
+#import "ScreenLock.h"
 #import "SimulatorHID.h"
 #import "SimulatorSource.h"
 #import "VideoEncoder.h"
@@ -601,6 +602,28 @@ Napi::Value RequestDisplayPermissions(const Napi::CallbackInfo &info) {
   return out;
 }
 
+Napi::Value ScreenLockedJs(const Napi::CallbackInfo &info) {
+  return Napi::Boolean::New(info.Env(), IsScreenLocked());
+}
+
+Napi::Value DeclareUserActivityJs(const Napi::CallbackInfo &info) {
+  return Napi::Boolean::New(info.Env(), DeclareUserActivity());
+}
+
+Napi::Value TypeTextJs(const Napi::CallbackInfo &info) {
+  if (info.Length() > 0 && info[0].IsString()) TypeText(info[0].As<Napi::String>().Utf8Value());
+  return info.Env().Undefined();
+}
+
+Napi::Value TapKeyJs(const Napi::CallbackInfo &info) {
+  if (info.Length() > 0 && info[0].IsNumber()) TapKey((uint16_t)info[0].As<Napi::Number>().Uint32Value());
+  return info.Env().Undefined();
+}
+
+Napi::Value LockScreenJs(const Napi::CallbackInfo &info) {
+  return Napi::Boolean::New(info.Env(), LockScreen());
+}
+
 }  // namespace
 
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
@@ -616,6 +639,11 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("requestDisplayPermissions", Napi::Function::New(env, RequestDisplayPermissions));
   exports.Set("readPasteboard", Napi::Function::New(env, ReadPasteboardJs));
   exports.Set("writePasteboard", Napi::Function::New(env, WritePasteboardJs));
+  exports.Set("screenLocked", Napi::Function::New(env, ScreenLockedJs));
+  exports.Set("declareUserActivity", Napi::Function::New(env, DeclareUserActivityJs));
+  exports.Set("typeText", Napi::Function::New(env, TypeTextJs));
+  exports.Set("tapKey", Napi::Function::New(env, TapKeyJs));
+  exports.Set("lockScreen", Napi::Function::New(env, LockScreenJs));
   return exports;
 }
 

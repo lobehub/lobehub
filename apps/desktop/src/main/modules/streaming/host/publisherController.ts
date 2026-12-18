@@ -7,10 +7,13 @@ import type {
   StreamSource,
 } from '@lobechat/electron-client-ipc/streaming';
 import {
+  declareUserActivity,
+  displayPermissions,
   type EncodedAudioPacket,
   type EncodedVideoFrame,
   focusWindow,
   listWindows,
+  lockScreen,
   mainDisplay,
   openDisplayInput,
   openDisplayStream,
@@ -20,6 +23,9 @@ import {
   openWindowStream,
   type ProcessAudio,
   requestDisplayPermissions,
+  screenLocked,
+  tapKey,
+  typeText,
   type VideoStream,
   type VideoStreamEvent,
   windowFrame,
@@ -43,6 +49,7 @@ import type { SignalingChannel } from '../transport/signaling';
 import { bitrateProfile, pacingFor } from './bitrate';
 import { applyDisplayInput } from './displayInputBridge';
 import type { PublishingSource } from './hostCommands';
+import { ScreenLockGuard } from './screenLock';
 import { applySimulatorInput } from './simulatorInputBridge';
 import { windowInput } from './windowInput';
 
@@ -110,6 +117,16 @@ export class PublisherController {
   private simulatorAudio?: ProcessAudio;
   /** Identifies the tap being opened, so a stale one is dropped when the source moved on. */
   private audioToken?: object;
+  private readonly screenLock = new ScreenLockGuard(
+    {
+      declareUserActivity,
+      isLocked: screenLocked,
+      lock: lockScreen,
+      tapKey,
+      typeText,
+    },
+    (message) => this.session.sendControl(message),
+  );
   /** Only ever the clipboard of what is streamed: the desktop's is reachable once it was allowed. */
   private readonly clipboard = new ClipboardServer({
     backend: () =>
@@ -173,6 +190,7 @@ export class PublisherController {
   }
 
   close() {
+    this.screenLock.close();
     this.sources.close();
     this.session.close();
   }
@@ -196,7 +214,19 @@ export class PublisherController {
     } else if (message.type === 'audio') {
       this.audioChoice = message.enabled;
       this.applyAudio();
+    } else if (message.type === 'unlock') {
+      this.unlockScreen(message.password);
     }
+  }
+
+  // The password is the desktop's key: it is typed only for a viewer already shown the desktop.
+  private unlockScreen(password: string) {
+    const desktop = this.current?.kind === 'display' || this.current?.kind === 'window';
+    if (!this.desktopAllowed || !desktop || !displayPermissions().accessibility) {
+      this.session.sendControl({ outcome: 'not_allowed', type: 'unlock-result' });
+      return;
+    }
+    void this.screenLock.unlock(password);
   }
 
   private audioEnabled() {
@@ -331,6 +361,7 @@ export class PublisherController {
     this.stream = opened.stream;
     this.applyInput = opened.applyInput;
     this.current = source;
+    if (source.kind !== 'simulator') this.screenLock.watch();
     this.applyAudio();
     const viewerName = this.hello?.viewerName ?? '';
     this.options.onPublishing?.(

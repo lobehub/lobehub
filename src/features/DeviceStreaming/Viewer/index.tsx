@@ -9,6 +9,7 @@ import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
 import SourcePicker from './SourcePicker';
 import StageOverlay from './StageOverlay';
 import StatsPanel from './StatsPanel';
+import UnlockPanel from './UnlockPanel';
 import ViewerActions from './ViewerActions';
 import WindowPicker from './WindowPicker';
 
@@ -124,6 +125,7 @@ const StreamViewer = memo<StreamViewerProps>(
             snapshot={snapshot}
             onClose={close.onClose}
           />
+          <UnlockPanel deviceId={deviceId} deviceName={name} snapshot={snapshot} viewer={viewer} />
           {statsOpen && <StatsPanel stats={snapshot.stats} />}
         </div>
       </Flexbox>

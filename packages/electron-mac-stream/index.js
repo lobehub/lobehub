@@ -64,6 +64,16 @@ const requestDisplayPermissions = () => requireBinding().requestDisplayPermissio
 
 const readPasteboard = (name) => requireBinding().readPasteboard(name);
 
+const screenLocked = () => requireBinding().screenLocked();
+
+const declareUserActivity = () => requireBinding().declareUserActivity();
+
+const typeText = (text) => requireBinding().typeText(text);
+
+const tapKey = (keyCode) => requireBinding().tapKey(keyCode);
+
+const lockScreen = () => requireBinding().lockScreen();
+
 const writePasteboard = (content, name) => {
   if (!requireBinding().writePasteboard(content.mime, content.data, name)) {
     throw new Error(
@@ -110,6 +120,11 @@ module.exports = {
   openSimulatorStream,
   openWindowStream,
   readPasteboard,
+  declareUserActivity,
+  lockScreen,
+  screenLocked,
+  tapKey,
+  typeText,
   windowFrame,
   writePasteboard,
 };

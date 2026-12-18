@@ -9,6 +9,7 @@
         "native/OpusEncoder.mm",
         "native/Pasteboard.mm",
         "native/ProcessTapSource.mm",
+        "native/ScreenLock.mm",
         "native/SimulatorHID.mm",
         "native/SimulatorSource.mm",
         "native/VideoEncoder.mm",
@@ -32,6 +33,7 @@
                 "-framework CoreGraphics",
                 "-framework CoreMedia",
                 "-framework CoreVideo",
+                "-framework IOKit",
                 "-framework IOSurface",
                 "-framework ScreenCaptureKit",
                 "-framework VideoToolbox"

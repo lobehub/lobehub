@@ -88,5 +88,6 @@ export type ViewerToHostMessage =
   /** Bring back the clipboard of what is streamed. */
   | { type: 'clipboard-fetch' }
   | { input: ViewerInput; type: 'input' }
+  | { password: string; type: 'unlock' }
   | { type: 'keyframe' }
   | { samples: number[]; type: 'probe-result' };

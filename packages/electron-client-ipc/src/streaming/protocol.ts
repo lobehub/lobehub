@@ -55,6 +55,8 @@ const controlSchema = z.discriminatedUnion('type', [
   // viewer → publisher: the sound switch; publisher → viewer: whether sound is now on.
   z.object({ enabled: z.boolean(), type: z.literal('audio') }),
   z.object({ type: z.literal('bye') }),
+  // viewer → publisher
+  z.object({ password: z.string().min(1).max(512), type: z.literal('unlock') }),
   // either direction: round-trip probe for the latency panel's `net` segment, echoed verbatim
   z.object({ t: z.number(), type: z.literal('ping') }),
   z.object({ t: z.number(), type: z.literal('pong') }),
@@ -85,6 +87,11 @@ const controlSchema = z.discriminatedUnion('type', [
     state: z.enum(['booting', 'booted', 'failed']),
   }),
   z.object({ credential: z.string().max(128), type: z.literal('unattended-credential') }),
+  z.object({ locked: z.boolean(), type: z.literal('screen-lock') }),
+  z.object({
+    outcome: z.enum(['unlocked', 'still_locked', 'not_allowed']),
+    type: z.literal('unlock-result'),
+  }),
   z.object({ code: z.string(), message: z.string(), type: z.literal('error') }),
 ]);
 export type ControlMessage = z.infer<typeof controlSchema>;

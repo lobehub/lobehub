@@ -1,3 +1,4 @@
+import { isDeviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
 import type { UserCredSummary } from '@lobechat/types';
 import { MarketAPIError, orgRefToPathSegment } from '@lobehub/market-sdk';
 import { TRPCError } from '@trpc/server';
@@ -423,6 +424,12 @@ export const credsRouter = router({
           message: 'Sign in to inject credentials',
         });
       }
+
+      if (input.keys.some(isDeviceUnlockCredKey))
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'A device unlock password cannot be injected',
+        });
 
       // A browser tool can resume after the agent settings changed. Check
       // the actual injection keys again before creating a sandbox.
