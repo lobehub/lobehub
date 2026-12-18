@@ -52,6 +52,7 @@ import ModelScopeProvider from './modelscope';
 import MoonshotProvider from './moonshot';
 import NebiusProvider from './nebius';
 import NewAPIProvider from './newapi';
+import NodecodeProvider from './nodecode';
 import NovitaProvider from './novita';
 import NvidiaProvider from './nvidia';
 import OllamaProvider from './ollama';
@@ -189,6 +190,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   GithubCopilotProvider,
   NewAPIProvider,
   BflProvider,
+  NodecodeProvider,
   NovitaProvider,
   PPIOProvider,
   Ai302Provider,
@@ -378,6 +380,7 @@ export { default as ModelScopeProviderCard } from './modelscope';
 export { default as MoonshotProviderCard } from './moonshot';
 export { default as NebiusProviderCard } from './nebius';
 export { default as NewAPIProviderCard } from './newapi';
+export { default as NodecodeProviderCard } from './nodecode';
 export { default as NovitaProviderCard } from './novita';
 export { default as NvidiaProviderCard } from './nvidia';
 export { default as OllamaProviderCard } from './ollama';
