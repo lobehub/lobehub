@@ -4,7 +4,7 @@ import type { Hono } from 'hono';
 
 import type { KubernetesLifecycle, LifecycleOptions } from './lifecycle/lifecycle';
 import { startKubernetesLifecycle } from './lifecycle/lifecycle';
-import { waitForEventLoopIdle, warmUpRoutes } from './lifecycle/warmup';
+import { collectGarbage, loadRouteModules, waitForEventLoopIdle } from './lifecycle/startup';
 import { createStandaloneServer, resolveStandaloneOptions } from './standaloneServer';
 
 type HonoStandaloneGlobal = typeof globalThis & {
@@ -76,20 +76,25 @@ export const startStandalone = async (
   let lifecycle: KubernetesLifecycle | undefined;
   if (withLifecycle) lifecycle = await startKubernetesLifecycle({ env, ...lifecycleOptions });
 
+  await loadRouteModules(routeLoaders);
   await listen();
-  console.info(`Hono runtime ready at http://${options.host}:${options.port}`);
+  console.info(
+    `Hono runtime ready at http://${options.host}:${options.port} ` +
+      `${Math.round(process.uptime() * 1000)} ms after the process started`,
+  );
 
   if (lifecycle) {
     const started = lifecycle;
     try {
-      if (env.DEPLOY_PLATFORM === 'aws' && env.STARTUP_WARMUP !== '0') {
-        await warmUpRoutes(routeLoaders);
-      }
+      collectGarbage();
     } catch (error) {
-      console.warn(`[warmup] skipped: ${(error as Error).message}`);
+      console.warn(`[startup] garbage collection failed: ${(error as Error).message}`);
     }
     void waitForEventLoopIdle().then((idle) => {
-      if (!idle) console.warn('[warmup] event loop still busy; reporting started anyway');
+      if (!idle) console.warn('[startup] event loop still busy; reporting started anyway');
+      console.info(
+        `[startup] settled ${Math.round(process.uptime() * 1000)} ms after the process started`,
+      );
       started.markStarted();
     });
   }

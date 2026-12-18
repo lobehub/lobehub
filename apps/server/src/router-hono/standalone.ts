@@ -27,5 +27,5 @@ void startStandalone(honoApp, {
   routeLoaders: routeModuleLoaders,
 }).catch((error) => {
   console.error('Failed to start Hono runtime:', error);
-  process.exitCode = 1;
+  process.exit(1);
 });
