@@ -227,3 +227,85 @@ describe('ViewerClient source selection', () => {
     expect(client.getSnapshot().selected).toBe(DISPLAY_SOURCE);
   });
 });
+
+describe('ViewerClient lock screen and cursor', () => {
+  let host: MessagePort;
+  let sent: Array<{ password?: string; type: string }>;
+  let client: ViewerClient;
+
+  beforeEach(async () => {
+    vi.stubGlobal('VideoDecoder', { isConfigSupported: async () => ({ supported: false }) });
+    const channel = new MessageChannel();
+    host = channel.port1;
+    sent = [];
+    host.onmessage = ({ data }) => sent.push(data);
+    client = new ViewerClient({ onClipboardNotice: () => {}, probe: false, viewerName: 'laptop' });
+    client.connect();
+    window.dispatchEvent(
+      new MessageEvent('message', { data: STREAM_VIEWER_PORT_CHANNEL, ports: [channel.port2] }),
+    );
+    await vi.waitFor(() => expect(sent.some((message) => message.type === 'hello')).toBe(true));
+  });
+
+  afterEach(() => {
+    host.close();
+    vi.unstubAllGlobals();
+  });
+
+  const fromHost = async (message: unknown) => {
+    host.postMessage({ message, type: 'control' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const unlocks = () => sent.filter((message) => message.type === 'unlock');
+
+  it('follows the lock screen of the streamed Mac', async () => {
+    expect(client.getSnapshot().screenLocked).toBe(false);
+    await fromHost({ locked: true, type: 'screen-lock' });
+    expect(client.getSnapshot().screenLocked).toBe(true);
+    await fromHost({ locked: false, type: 'screen-lock' });
+    expect(client.getSnapshot().screenLocked).toBe(false);
+  });
+
+  it('sends the password once and resolves with what the Mac answered', async () => {
+    await fromHost({ locked: true, type: 'screen-lock' });
+    const outcome = client.unlock('secret');
+    const again = client.unlock('secret');
+    expect(client.getSnapshot().unlocking).toBe(true);
+    await vi.waitFor(() => expect(unlocks()).toEqual([{ password: 'secret', type: 'unlock' }]));
+
+    await fromHost({ outcome: 'still_locked', type: 'unlock-result' });
+    await expect(outcome).resolves.toBe('still_locked');
+    await expect(again).resolves.toBe('still_locked');
+    expect(client.getSnapshot().unlocking).toBe(false);
+  });
+
+  it("keeps each cursor image it was sent and shows the streamed Mac's current one", async () => {
+    const arrow = { height: 22, hotX: 12, hotY: 11, sourceWidth: 1512, width: 23 };
+    await fromHost({ ...arrow, id: 'arrow', png: 'QVJST1c=', type: 'cursor' });
+    await fromHost({
+      height: 32,
+      hotX: 12,
+      hotY: 8,
+      id: 'hand',
+      png: 'SEFORA==',
+      sourceWidth: 1512,
+      type: 'cursor',
+      width: 32,
+    });
+    await fromHost({ ...arrow, id: 'arrow', sourceWidth: 800, type: 'cursor' });
+    expect(client.getSnapshot().cursor).toEqual({
+      ...arrow,
+      sourceWidth: 800,
+      url: 'data:image/png;base64,QVJST1c=',
+    });
+
+    await fromHost({ ...arrow, id: 'never-sent', type: 'cursor' });
+    expect(client.getSnapshot().cursor?.url).toBe('data:image/png;base64,QVJST1c=');
+  });
+
+  it('settles a pending unlock when the session ends', async () => {
+    const outcome = client.unlock('secret');
+    host.postMessage({ reason: 'peer_closed', type: 'ended' });
+    await expect(outcome).resolves.toBe('ended');
+  });
+});

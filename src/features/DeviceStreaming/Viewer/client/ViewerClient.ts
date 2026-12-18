@@ -15,6 +15,7 @@ import {
 import { AudioPlayer, type AudioSummary } from './audioPlayer';
 import { readLocalClipboard, writeLocalClipboard } from './localClipboard';
 import { attachPointerInput } from './pointerInput';
+import type { RemoteCursor } from './remoteCursor';
 import { TapProbe } from './tapProbe';
 import {
   connectionFromPeerState,
@@ -38,6 +39,8 @@ const HEVC_PROBE_CODEC = 'hvc1.1.6.L153.B0';
 const TICK_MS = 1000;
 
 type PublisherStats = NonNullable<Extract<HostToViewerMessage, { type: 'stats' }>['publisher']>;
+
+export type UnlockOutcome = Extract<ControlMessage, { type: 'unlock-result' }>['outcome'] | 'ended';
 
 export interface ViewerStats {
   audio?: AudioSummary;
@@ -63,11 +66,13 @@ export interface ViewerSnapshot {
   connection: ViewerConnection;
   /** The person at the Mac is being asked to allow the desktop. */
   consentPending: boolean;
+  cursor?: RemoteCursor;
   endReason?: StreamEndReason;
   /** The publisher's last error about the chosen source; cleared when a source is streamed. */
   error?: { code: StreamErrorCode; message: string };
   /** At least one frame of the current source was drawn. */
   hasPicture: boolean;
+  screenLocked: boolean;
   /** The picker value: what the user (or the first listing) chose. */
   selected?: string;
   sound: boolean;
@@ -75,6 +80,7 @@ export interface ViewerSnapshot {
   stats: ViewerStats;
   /** What the publisher actually streams; input follows this, not the picker. */
   streaming?: string;
+  unlocking: boolean;
   /** The streamed desktop's windows, as last listed. */
   windows?: StreamWindowEntry[];
 }
@@ -104,9 +110,14 @@ export class ViewerClient {
     connection: 'connecting',
     consentPending: false,
     hasPicture: false,
+    screenLocked: false,
     sound: false,
     stats: { decodeMs: 0, fps: 0, hostToViewerMs: 0, probe: '' },
+    unlocking: false,
   };
+  private readonly cursorImages = new Map<string, string>();
+  private pendingUnlock?: Promise<UnlockOutcome>;
+  private settleUnlock?: (outcome: UnlockOutcome) => void;
   private readonly listeners = new Set<() => void>();
 
   private port?: MessagePort;
@@ -232,6 +243,24 @@ export class ViewerClient {
   fetchClipboard() {
     this.set({ clipboardBusy: 'fetch' });
     this.send({ type: 'clipboard-fetch' });
+  }
+
+  unlock(password: string): Promise<UnlockOutcome> {
+    if (this.pendingUnlock) return this.pendingUnlock;
+    const { promise, resolve } = Promise.withResolvers<UnlockOutcome>();
+    this.pendingUnlock = promise;
+    this.settleUnlock = resolve;
+    this.set({ unlocking: true });
+    this.send({ password, type: 'unlock' });
+    return promise;
+  }
+
+  private finishUnlock(outcome: UnlockOutcome) {
+    const settle = this.settleUnlock;
+    this.pendingUnlock = undefined;
+    this.settleUnlock = undefined;
+    if (this.snapshot.unlocking) this.set({ unlocking: false });
+    settle?.(outcome);
   }
 
   // ── Host messages ──────────────────────────────────────────────────────────────────────────
@@ -362,6 +391,21 @@ export class ViewerClient {
         this.set({ consentPending: message.state === 'pending' });
         break;
       }
+      case 'cursor': {
+        const { id, png, type: _type, ...shape } = message;
+        if (png) this.cursorImages.set(id, `data:image/png;base64,${png}`);
+        const url = this.cursorImages.get(id);
+        if (url) this.set({ cursor: { ...shape, url } });
+        break;
+      }
+      case 'screen-lock': {
+        this.set({ screenLocked: message.locked });
+        break;
+      }
+      case 'unlock-result': {
+        this.finishUnlock(message.outcome);
+        break;
+      }
       case 'error': {
         const code = toErrorCode(message.code);
         // A refused desktop leaves the previous source streaming, so the picker goes back to it.
@@ -412,6 +456,7 @@ export class ViewerClient {
   }
 
   private end(reason: string) {
+    this.finishUnlock('ended');
     this.decoder?.close();
     this.decoder = undefined;
     this.configuredCodec = undefined;

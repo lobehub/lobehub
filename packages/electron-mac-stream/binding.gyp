@@ -4,11 +4,13 @@
       "target_name": "lobehub_mac_stream",
       "sources": [
         "native/addon.mm",
+        "native/Cursor.mm",
         "native/DisplayInput.mm",
         "native/DisplaySource.mm",
         "native/OpusEncoder.mm",
         "native/Pasteboard.mm",
         "native/ProcessTapSource.mm",
+        "native/ScreenLock.mm",
         "native/SimulatorHID.mm",
         "native/SimulatorSource.mm",
         "native/VideoEncoder.mm",
@@ -32,6 +34,7 @@
                 "-framework CoreGraphics",
                 "-framework CoreMedia",
                 "-framework CoreVideo",
+                "-framework IOKit",
                 "-framework IOSurface",
                 "-framework ScreenCaptureKit",
                 "-framework VideoToolbox"

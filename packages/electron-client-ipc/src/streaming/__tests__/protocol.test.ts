@@ -50,6 +50,44 @@ describe('parseControlMessage', () => {
     ).toBeUndefined();
   });
 
+  it('accepts an unlock request, the lock state and the outcome, and bounds the password', () => {
+    expect(parseControlMessage(JSON.stringify({ password: 'p@ss 中', type: 'unlock' }))).toEqual({
+      password: 'p@ss 中',
+      type: 'unlock',
+    });
+    expect(parseControlMessage(JSON.stringify({ password: '', type: 'unlock' }))).toBeUndefined();
+    expect(
+      parseControlMessage(JSON.stringify({ password: 'x'.repeat(513), type: 'unlock' })),
+    ).toBeUndefined();
+    expect(parseControlMessage(JSON.stringify({ locked: true, type: 'screen-lock' }))).toEqual({
+      locked: true,
+      type: 'screen-lock',
+    });
+    expect(
+      parseControlMessage(JSON.stringify({ outcome: 'still_locked', type: 'unlock-result' })),
+    ).toEqual({ outcome: 'still_locked', type: 'unlock-result' });
+    expect(
+      parseControlMessage(JSON.stringify({ outcome: 'maybe', type: 'unlock-result' })),
+    ).toBeUndefined();
+  });
+
+  it("accepts the streamed Mac's cursor shape, with or without its image", () => {
+    const shape = {
+      height: 22,
+      hotX: 12,
+      hotY: 11,
+      id: 'abc',
+      sourceWidth: 1512,
+      type: 'cursor',
+      width: 23,
+    };
+    expect(parseControlMessage(JSON.stringify(shape))).toEqual(shape);
+    expect(parseControlMessage(JSON.stringify({ ...shape, png: 'iVBORw0KGgo=' }))).toMatchObject({
+      png: 'iVBORw0KGgo=',
+    });
+    expect(parseControlMessage(JSON.stringify({ ...shape, width: 0 }))).toBeUndefined();
+  });
+
   it('rejects a window without a positive integer id', () => {
     for (const windowId of [0, -1, 1.5, '7']) {
       expect(

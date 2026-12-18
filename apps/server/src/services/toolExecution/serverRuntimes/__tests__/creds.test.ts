@@ -218,6 +218,40 @@ describe('credsRuntime', () => {
   });
 });
 
+describe('ServerCredsService keeps Mac unlock passwords from agents', () => {
+  const unlockKey = 'lobehub-device-unlock-mac-1';
+  const buildMarketService = () => {
+    const creds = {
+      get: vi.fn(async () => ({ values: { MAC_LOGIN_PASSWORD: 'secret' } })),
+      inject: vi.fn(),
+      list: vi.fn(async () => ({
+        data: [
+          { id: 1, key: 'github-token-x7k2m9' },
+          { id: 2, key: unlockKey },
+        ],
+      })),
+    };
+    return { creds, service: new ServerCredsService({ market: { creds } } as any) };
+  };
+
+  it('leaves them out of the list an agent reads', async () => {
+    const { service } = buildMarketService();
+    expect((await service.listCreds()).data?.map((cred) => cred.key)).toEqual([
+      'github-token-x7k2m9',
+    ]);
+  });
+
+  it('refuses to read or inject one', async () => {
+    const { creds, service } = buildMarketService();
+    await expect(service.getByKey(unlockKey, { decrypt: true })).rejects.toThrow();
+    await expect(
+      service.injectCreds({ keys: [unlockKey], topicId: 'topic-1', userId: 'user-1' }),
+    ).rejects.toThrow();
+    expect(creds.get).not.toHaveBeenCalled();
+    expect(creds.inject).not.toHaveBeenCalled();
+  });
+});
+
 describe('ServerCredsService.injectCreds', () => {
   const buildMarketService = (inject = vi.fn()) =>
     ({ market: { creds: { inject } } }) as unknown as MarketService;
