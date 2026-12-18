@@ -49,7 +49,7 @@ export function attributesForVercel(): DetectedResourceAttributes {
     'vercel.host': process.env.VERCEL_URL || process.env.NEXT_PUBLIC_VERCEL_URL || undefined,
     'vercel.project_id': process.env.VERCEL_PROJECT_ID || undefined,
     'vercel.region': process.env.VERCEL_REGION,
-    'vercel.runtime': process.env.NEXT_RUNTIME || 'nodejs',
+    'vercel.runtime': 'nodejs',
     'vercel.sha':
       process.env.VERCEL_GIT_COMMIT_SHA || process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA,
   };
