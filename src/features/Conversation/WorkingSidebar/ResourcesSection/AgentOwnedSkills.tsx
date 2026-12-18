@@ -47,7 +47,7 @@ export const useAgentOwnedSkills = (agentId: string | undefined, enabled = true)
 
 interface AgentOwnedSkillRowsOptions {
   agentId: string;
-  /** Offer "Promote to library" (a write on the agent). */
+  /** Offer "Promote to library" and "Delete" (edit access to the agent). */
   canManage: boolean;
 }
 

@@ -45,7 +45,6 @@ const openPromoteModalMock = vi.hoisted(() => vi.fn());
 const userSkillInventory = vi.hoisted(() => ({
   canManage: true,
   // Creator / workspace owner of the agent: may promote its own skills.
-  canManageAgent: true,
   enabledIds: [] as string[],
   items: [] as { id: string; name: string }[],
 }));
@@ -173,7 +172,6 @@ vi.mock('@/features/SkillsList', async () => {
 });
 
 vi.mock('./useCanManageUserSkills', () => ({
-  useCanManageAgentOwnedSkills: () => userSkillInventory.canManageAgent,
   useCanManageUserSkills: () => userSkillInventory.canManage,
 }));
 // Keep the real user-skill section and accordion so header interactions are covered.
@@ -361,7 +359,6 @@ describe('AgentDocumentsGroup', () => {
     userSkillInventory.items = [];
     userSkillInventory.enabledIds = [];
     userSkillInventory.canManage = true;
-    userSkillInventory.canManageAgent = true;
     ownedSkills.error = undefined;
     ownedSkills.list = [];
     ownedSkills.revalidate.mockReset();
@@ -436,7 +433,7 @@ describe('AgentDocumentsGroup', () => {
     );
   });
 
-  it('offers promotion and deletion from the right-click menu only to managers', async () => {
+  it('offers promotion and deletion to anyone who can edit the agent', async () => {
     documentListMock.mockReturnValue(singleFileListState());
     ownedSkills.list = [ownedSkill];
     const { unmount } = render(<AgentDocumentsGroup />);
@@ -462,9 +459,8 @@ describe('AgentDocumentsGroup', () => {
     });
     unmount();
 
-    // A member who can edit the shared agent but neither created it nor owns
-    // the workspace: the server would refuse promote and delete, so neither is offered.
-    userSkillInventory.canManageAgent = false;
+    // Without edit access, only the details.
+    userSkillInventory.canManage = false;
     render(<AgentDocumentsGroup />);
     fireEvent.contextMenu(screen.getByText('weekly-report'));
     const viewerItems = showContextMenuMock.mock.calls.at(-1)![0] as { key: string }[];

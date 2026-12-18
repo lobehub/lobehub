@@ -56,7 +56,7 @@ import { useAgentOwnedSkillRows, useAgentOwnedSkills } from './AgentOwnedSkills'
 import DeviceLevelSkills from './DeviceLevelSkills';
 import { webDocumentRowMarker } from './markers.stylex';
 import ProjectLevelSkills from './ProjectLevelSkills';
-import { useCanManageAgentOwnedSkills, useCanManageUserSkills } from './useCanManageUserSkills';
+import { useCanManageUserSkills } from './useCanManageUserSkills';
 import UserLevelSkills, { useUserSkills } from './UserLevelSkills';
 import { useSelectSkill } from './useSelectSkill';
 
@@ -352,7 +352,6 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     const agentId = useAgentStore((s) => s.activeAgentId);
     const canManageUserSkills = useCanManageUserSkills(agentId || '');
-    const canManageAgentOwnedSkills = useCanManageAgentOwnedSkills(agentId || '');
     const { docId } = useParams<{ docId?: string }>();
     const navigate = useWorkspaceAwareNavigate();
     const openDocument = useChatStore((s) => s.openDocument);
@@ -458,7 +457,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     const ownedRows = useAgentOwnedSkillRows({
       agentId: agentId || '',
-      canManage: !isDocumentMode && canManageAgentOwnedSkills,
+      canManage: canManageSkills,
     });
 
     const openAgentDocument = useCallback(
