@@ -15,6 +15,7 @@ import type { LobeChatDatabase } from '../../type';
 import { visibleMemoryState } from '../../utils/memoryVisibility';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
 import { notTrashed } from '../../utils/softDelete';
+import { notChannelTopicRef } from '../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
 const parseAggregateTimestamp = (value: Date | string) =>
@@ -204,6 +205,9 @@ export class AgentSignalReviewContextModel {
         and(
           this.ws(messagePlugins),
           eq(effectiveAgentId, options.agentId),
+          // Tool arguments and errors are separate evidence, even for an excluded topic.
+          notShareVisitorMessage(),
+          notChannelTopicRef(messages.topicId),
           gte(messages.createdAt, options.windowStart),
           lte(messages.createdAt, options.windowEnd),
         ),
@@ -305,9 +309,9 @@ export class AgentSignalReviewContextModel {
           // Share-visitor traffic bills to the creator but is not the
           // creator's own activity — it must never feed self-learning/expertise
           // context. See `notShareVisitorMessage` for the shared predicate rule.
-          // Channel run topics (`topics.trigger = 'channel'`) are deliberately kept:
-          // self-iteration reviews every topic the Agent worked in, Channel or not.
           notShareVisitorMessage(),
+          // Channel runs carry other members' Channel content; it stays in the Channel.
+          notChannelTopicRef(messages.topicId),
         ),
       )
       .groupBy(topics.id, topics.title, topics.historySummary, topics.description, topics.content)
@@ -372,6 +376,7 @@ export class AgentSignalReviewContextModel {
           eq(messages.topicId, options.topicId),
           // See `listTopicActivity` above / `notShareVisitorMessage` for the rule.
           notShareVisitorMessage(),
+          notChannelTopicRef(messages.topicId),
         ),
       )
       .groupBy(topics.id, topics.title, topics.historySummary, topics.description, topics.content)
