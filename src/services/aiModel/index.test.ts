@@ -5,6 +5,7 @@ import { LOBE_DEFAULT_MODEL_LIST } from 'model-bank';
 import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { scopedLambdaClient } from '@/libs/trpc/client';
 import { testService } from '~test-utils';
 
 import { AiModelService, aiModelService } from './index';
@@ -27,6 +28,7 @@ const mockLambdaClient = vi.hoisted(() => ({
 
 vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: mockLambdaClient,
+  scopedLambdaClient: vi.fn(() => mockLambdaClient),
 }));
 
 beforeEach(() => {
@@ -35,6 +37,31 @@ beforeEach(() => {
 
 describe('AiModelService', () => {
   testService(AiModelService);
+
+  it('keeps ordinary batch updates on the default client', async () => {
+    await aiModelService.batchUpdateAiModels('openrouter', []);
+    expect(scopedLambdaClient).not.toHaveBeenCalled();
+    expect(mockLambdaClient.aiModel.batchUpdateAiModels.mutate).toHaveBeenCalledWith({
+      id: 'openrouter',
+      models: [],
+    });
+  });
+
+  it.each(['team-a', null])(
+    'pins the fetched catalog mutation to workspace %s',
+    async (workspaceId) => {
+      const controller = new AbortController();
+      await aiModelService.batchUpdateAiModels('modellix', [], {
+        workspaceId,
+        signal: controller.signal,
+      });
+      expect(scopedLambdaClient).toHaveBeenCalledWith(workspaceId);
+      expect(mockLambdaClient.aiModel.batchUpdateAiModels.mutate).toHaveBeenCalledWith(
+        { id: 'modellix', models: [] },
+        { signal: controller.signal },
+      );
+    },
+  );
 
   describe('getAiProviderModelList', () => {
     it('filters hidden runtime-only models from frontend settings lists', async () => {

@@ -1,9 +1,28 @@
+import { ModelProvider } from './const/modelProvider';
 import type {
   AiModelSettings,
   AiModelType,
   LobeDefaultAiModelListItem,
   ModelSearchImplementType,
 } from './types';
+
+// Modellix uses the original model IDs with its own prices and capabilities.
+export const canUseModelCardFrom = (
+  provider: string | null | undefined,
+  source: string | null | undefined,
+) =>
+  provider === source || (provider !== ModelProvider.Modellix && source !== ModelProvider.Modellix);
+
+/** Prefer the requested provider, then consider cards that may be shared by model ID. */
+export const findModelCardForProvider = <T extends { id: string; providerId?: string | null }>(
+  cards: readonly T[],
+  model: string,
+  provider?: string | null,
+): T | undefined =>
+  (provider
+    ? cards.find((card) => card.id === model && card.providerId === provider)
+    : undefined) ??
+  cards.find((card) => card.id === model && canUseModelCardFrom(provider, card.providerId));
 
 export interface ResolveSearchDecisionInput {
   modelSearchImpl?: ModelSearchImplementType | null;

@@ -5,6 +5,7 @@ import type {
   TTSModelParamsSchema,
   VideoModelParamsSchema,
 } from 'model-bank';
+import { canUseModelCardFrom } from 'model-bank';
 
 import type { ModelPricingContext } from '../types';
 
@@ -37,7 +38,9 @@ const findModelCard = async (
     if (exactMatch && hasProperty(exactMatch)) return exactMatch;
   }
 
-  const fallbackMatch = models.find((m) => m.id === model);
+  const fallbackMatch = models.find(
+    (m) => m.id === model && canUseModelCardFrom(provider, m.providerId),
+  );
   return fallbackMatch && hasProperty(fallbackMatch) ? fallbackMatch : undefined;
 };
 

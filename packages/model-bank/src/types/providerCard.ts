@@ -3,6 +3,7 @@ import type { AiModelSettings, AiModelType, ChatModelParamsSchema, Pricing } fro
 import type { AiProviderSettings } from './aiProvider';
 
 export interface ChatModelCard {
+  audio?: boolean;
   /**
    * the context window (or input + output tokens limit)
    */

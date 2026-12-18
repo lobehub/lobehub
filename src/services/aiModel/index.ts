@@ -9,7 +9,7 @@ import {
 } from 'model-bank';
 import { isAiModelVisible } from 'model-bank/aiModel';
 
-import { lambdaClient } from '@/libs/trpc/client';
+import { lambdaClient, scopedLambdaClient } from '@/libs/trpc/client';
 
 export interface GetAiProviderModelListParams {
   enabled?: boolean;
@@ -58,8 +58,17 @@ export class AiModelService {
     return lambdaClient.aiModel.updateAiModelReasoningConfig.mutate({ id, providerId, value });
   };
 
-  batchUpdateAiModels = async (id: string, models: AiProviderModelListItem[]) => {
-    return lambdaClient.aiModel.batchUpdateAiModels.mutate({ id, models });
+  batchUpdateAiModels = async (
+    id: string,
+    models: AiProviderModelListItem[],
+    options?: { signal?: AbortSignal; workspaceId: string | null },
+  ) => {
+    if (!options) return lambdaClient.aiModel.batchUpdateAiModels.mutate({ id, models });
+
+    return scopedLambdaClient(options.workspaceId).aiModel.batchUpdateAiModels.mutate(
+      { id, models },
+      { signal: options.signal },
+    );
   };
 
   batchToggleAiModels = async (id: string, models: string[], enabled: boolean) => {

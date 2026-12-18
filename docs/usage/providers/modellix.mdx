@@ -1,0 +1,23 @@
+---
+title: Use Modellix in LobeHub
+description: Connect Modellix to LobeHub with a Modellix API key and choose a model for chat.
+tags:
+  - Modellix
+  - Provider Configuration
+---
+
+# Use Modellix in LobeHub
+
+Modellix provides access to language models through one API. Usage is billed by token. See [Modellix Models & Pricing](https://www.modellix.ai/llm) for availability and current rates.
+
+1. Create an API key in the [Modellix console](https://www.modellix.ai/console/api-key).
+2. In LobeHub, go to **Settings → AI Providers → Modellix**, enable the provider, and enter your key. The default OpenAI-compatible API base URL is `https://llm.modellix.ai/v1`.
+3. The built-in catalog includes 47 fixed model IDs and 15 Latest aliases. **Fetch models** uses your configured key to read the list published by the Modellix gateway. To verify that your key can call a particular model, select it for the connection check. You can then choose an enabled model in a chat.
+
+Keep the full model ID when adding a model manually. For example, `moonshot/kimi-k3.1-pro` selects a fixed model. `~moonshot/kimi-latest` follows the target selected by Modellix. Keep the leading `~` when using an alias. If the connection check returns 401, verify your key in the Modellix console. Refer to the [Modellix API guide](https://docs.modellix.ai/llm/api/api) for other API errors.
+
+Reasoning controls and supported attachments depend on the model. For Qwen, switching thinking off takes precedence. With thinking on, a numeric budget overrides the effort level. Clear the budget to use the selected effort. For models with long-context pricing, the full prompt, including cache reads and writes, determines the rate for the request.
+
+Claude requires explicit cache markers, which standard LobeHub chats through Modellix omit.
+
+For self-hosted deployments, set `MODELLIX_API_KEY` and restart LobeHub to enable the provider by default.

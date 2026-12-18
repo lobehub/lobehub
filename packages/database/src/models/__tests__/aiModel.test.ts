@@ -328,6 +328,16 @@ describe('AiModelModel', () => {
       expect(updatedModel?.type).toBe('image');
     });
 
+    it('does not assign another provider’s builtin type to a custom Modellix model', async () => {
+      await aiProviderModel.toggleModelEnabled({
+        enabled: true,
+        id: 'whisper-1',
+        providerId: 'modellix',
+      });
+      const row = await aiProviderModel.findByIdAndProvider('whisper-1', 'modellix');
+      expect(row?.type).toBe('chat');
+    });
+
     it('keeps the builtin type when a toggle without a type creates the row', async () => {
       await aiProviderModel.toggleModelEnabled({
         enabled: true,

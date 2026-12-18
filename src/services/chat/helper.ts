@@ -1,5 +1,6 @@
 import type { EnabledAiModel } from 'model-bank';
 import { ModelProvider } from 'model-bank/modelProvider';
+import { canUseModelCardFrom } from 'model-bank/utils';
 
 import { getAiInfraStoreState } from '@/store/aiInfra';
 import { aiProviderSelectors } from '@/store/aiInfra/selectors';
@@ -15,7 +16,9 @@ export const getEnabledRuntimeModel = (
 
   if (exactModel || provider !== ModelProvider.LobeHub) return exactModel;
 
-  return state.enabledAiModels?.find((item) => item.id === model);
+  return state.enabledAiModels?.find(
+    (item) => item.id === model && canUseModelCardFrom(provider, item.providerId),
+  );
 };
 
 const getModelAbilities = (model: string, provider: string) => {

@@ -1,11 +1,8 @@
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime/getModelPropertyWithFallback';
 import { merge } from '@lobechat/utils';
 import { produce } from 'immer';
-import {
-  type AiFullModelCard,
-  type AiModelType,
-  type LobeDefaultAiModelListItem,
-} from 'model-bank';
+import type { AiFullModelCard, AiModelType, LobeDefaultAiModelListItem } from 'model-bank/aiModel';
+import { findModelCardForProvider } from 'model-bank/utils';
 
 /**
  * Parse model string to add or remove models.
@@ -164,14 +161,9 @@ export const transformToAiModelList = async ({
   return produce(chatModels, (draft) => {
     // Handle add or replace logic
     for (const toAddModel of modelConfig.add) {
-      // First try to find the model in the provider-specific builtin list.
-      let knownModel = builtinModels.find(
-        (model) => model.id === toAddModel.id && model.providerId === providerId,
-      );
-
-      if (!knownModel) {
-        knownModel = builtinModels.find((model) => model.id === toAddModel.id);
-        if (knownModel) knownModel = { ...knownModel, providerId };
+      let knownModel = findModelCardForProvider(builtinModels, toAddModel.id, providerId);
+      if (knownModel && knownModel.providerId !== providerId) {
+        knownModel = { ...knownModel, providerId };
       }
       if (withDeploymentName) {
         toAddModel.config = toAddModel.config || {};

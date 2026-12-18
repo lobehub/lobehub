@@ -96,6 +96,77 @@ describe('Checker', () => {
     expect(screen.queryByText('render:ConnectionCheckFailed')).not.toBeInTheDocument();
   });
 
+  describe('chat check mode', () => {
+    it('disables the check button when no model is selected', async () => {
+      render(
+        <CheckerHarness
+          provider="modellix"
+          onAfterCheck={async () => {}}
+          onBeforeCheck={async () => true}
+        />,
+      );
+
+      expect(screen.getByRole('button')).toBeDisabled();
+
+      await act(async () => {
+        await userEvent.click(screen.getByRole('button'));
+      });
+
+      expect(fetchPresetTaskResult).not.toHaveBeenCalled();
+      expect(checkProviderConnectivity).not.toHaveBeenCalled();
+    });
+
+    it('sends the exact namespaced model when one is selected', async () => {
+      fetchPresetTaskResult.mockResolvedValue(undefined);
+
+      render(
+        <CheckerHarness
+          model="modellix/exact-chat-model"
+          provider="modellix"
+          onAfterCheck={async () => {}}
+          onBeforeCheck={async () => true}
+        />,
+      );
+
+      expect(screen.getByRole('button')).toBeEnabled();
+
+      await act(async () => {
+        await userEvent.click(screen.getByRole('button'));
+      });
+
+      expect(fetchPresetTaskResult).toHaveBeenCalledWith(
+        expect.objectContaining({
+          params: expect.objectContaining({
+            model: 'modellix/exact-chat-model',
+            provider: 'modellix',
+          }),
+          trace: expect.objectContaining({
+            topicId: 'modellix/exact-chat-model',
+          }),
+        }),
+      );
+      expect(checkProviderConnectivity).not.toHaveBeenCalled();
+    });
+
+    it('preserves the connection check for other providers with an empty model', async () => {
+      render(
+        <CheckerHarness
+          model=""
+          provider="azure"
+          onAfterCheck={async () => {}}
+          onBeforeCheck={async () => true}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole('button'));
+      expect(fetchPresetTaskResult).toHaveBeenCalledWith(
+        expect.objectContaining({
+          params: expect.objectContaining({ model: '', provider: 'azure' }),
+        }),
+      );
+    });
+  });
+
   describe('credentials check mode', () => {
     const renderCredentialsChecker = (onBeforeCheck = async () => true) => {
       const checkErrorRender = vi.fn(({ error }) => (

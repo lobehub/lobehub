@@ -13,6 +13,7 @@ import { TaskIdentifier } from '@lobechat/builtin-tool-task';
 import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { loadModels } from '@/business/client/model-bank/loadModels';
 import type * as MechaModule from '@/server/modules/Mecha';
 import { createServerAgentToolsEngine } from '@/server/modules/Mecha';
 import { AgentEvalConnectorService } from '@/server/services/agentEvalConnector';
@@ -498,6 +499,21 @@ describe('discoverTools — turn-scoped builtins', () => {
     expect(lastEngineOptions().isBotConversation).toBe(true);
     expect(lastEngineOptions().manifestContext.botPlatform.id).toBe('discord');
   });
+
+  it.each([
+    ['origin', { vision: true }],
+    ['modellix', undefined],
+  ])(
+    'resolves absent provider abilities using only shareable %s cards',
+    async (source, expected) => {
+      vi.mocked(loadModels).mockResolvedValueOnce([
+        { id: 'test-model', providerId: source, abilities: { vision: true } },
+        { id: 'test-model', providerId: 'test-provider' },
+      ] as Awaited<ReturnType<typeof loadModels>>);
+      await run().promise;
+      expect(lastEngineOptions().modelAbilities).toEqual(expected);
+    },
+  );
 
   it('adds multimodal understanding when the model cannot see an attached image', async () => {
     const result = await run({ input: { externalFileTypes: ['image/png'] } }).promise;

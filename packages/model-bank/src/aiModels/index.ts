@@ -1,5 +1,5 @@
 import { getModelKnowledgeCutoff } from '../const/knowledgeCutoff';
-import type { ModelProvider } from '../const/modelProvider';
+import { ModelProvider } from '../const/modelProvider';
 import { type AiFullModelCard, type LobeDefaultAiModelListItem } from '../types/aiModel';
 import { default as ai21 } from './ai21';
 import { default as ai302 } from './ai302';
@@ -47,6 +47,7 @@ import { default as meta } from './meta';
 import { default as minimax } from './minimax';
 import { default as minimaxcodingplan } from './minimaxCodingPlan';
 import { default as mistral } from './mistral';
+import { default as modellix } from './modellix';
 import { default as modelscope } from './modelscope';
 import { default as moonshot } from './moonshot';
 import { default as nebius } from './nebius';
@@ -165,6 +166,7 @@ const staticModelMap: ModelsMap = {
   minimax,
   minimaxcodingplan,
   mistral,
+  modellix,
   modelscope,
   moonshot,
   nebius,
@@ -212,7 +214,11 @@ const staticModelMap: ModelsMap = {
   zhipu,
 };
 
-export const LOBE_DEFAULT_MODEL_LIST = buildDefaultModelList(staticModelMap);
+// Runtimes use this list by bare model ID. Modellix publishes provider-specific rates and inputs.
+const staticModels = buildDefaultModelList(staticModelMap);
+export const LOBE_DEFAULT_MODEL_LIST = staticModels.filter(
+  (model) => model.providerId !== ModelProvider.Modellix,
+);
 
 let effortCardKeys: Set<string> | undefined;
 
@@ -227,9 +233,7 @@ let effortCardKeys: Set<string> | undefined;
 export const providerCardDeclaresEffort = (providerId: string, id: string) => {
   if (providerId === 'lobehub') return true;
   effortCardKeys ??= new Set(
-    LOBE_DEFAULT_MODEL_LIST.filter((m) => !!m.settings?.reasoningEffort).map(
-      (m) => `${m.providerId}/${m.id}`,
-    ),
+    staticModels.filter((m) => !!m.settings?.reasoningEffort).map((m) => `${m.providerId}/${m.id}`),
   );
   return effortCardKeys.has(`${providerId}/${id}`);
 };
@@ -239,7 +243,7 @@ export const loadModels = async (
 ): Promise<LobeDefaultAiModelListItem[]> => {
   const providerLoaders = options?.providerLoaders;
   if (!providerLoaders || Object.keys(providerLoaders).length === 0) {
-    return LOBE_DEFAULT_MODEL_LIST;
+    return staticModels;
   }
 
   const validProviderLoaders = Object.entries(providerLoaders).flatMap(([provider, loader]) =>
@@ -247,7 +251,7 @@ export const loadModels = async (
   );
 
   if (validProviderLoaders.length === 0) {
-    return LOBE_DEFAULT_MODEL_LIST;
+    return staticModels;
   }
 
   const modelMap = { ...staticModelMap };
@@ -309,6 +313,7 @@ export { default as meta } from './meta';
 export { default as minimax } from './minimax';
 export { default as minimaxcodingplan } from './minimaxCodingPlan';
 export { default as mistral } from './mistral';
+export { default as modellix } from './modellix';
 export { default as modelscope } from './modelscope';
 export { default as moonshot } from './moonshot';
 export { default as nebius } from './nebius';

@@ -32,6 +32,7 @@ import type { BuiltinServerRuntimeOutput, SpendOrigin } from '@lobechat/types';
 import { ChatErrorType, RequestTrigger } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { parseDataUri } from '@lobechat/utils/uriParser';
+import { findModelCardForProvider } from 'model-bank/utils';
 
 import { MessageModel } from '@/database/models/message';
 import { toolsEnv } from '@/envs/tools';
@@ -210,10 +211,7 @@ const getModelAbilities = async (model: string, provider: string) => {
   const { loadModels } = await import('@/business/client/model-bank/loadModels');
   const builtinModels = await loadModels();
 
-  return (
-    builtinModels.find((item) => item.id === model && item.providerId === provider) ??
-    builtinModels.find((item) => item.id === model)
-  )?.abilities;
+  return findModelCardForProvider(builtinModels, model, provider)?.abilities;
 };
 
 interface ServerMediaSourceMessage extends MediaSourceMessage {

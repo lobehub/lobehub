@@ -49,6 +49,17 @@ describe('chat helper', () => {
     expect(isCanUseAudio('gemini-3.1-flash-lite-preview', ModelProvider.OpenAI)).toBe(false);
   });
 
+  it('uses a Modellix video capability only for a Modellix selection', () => {
+    const id = 'moonshot/kimi-k3.1-pro';
+    useAiInfraStore.setState({
+      enabledAiModels: [
+        { abilities: { video: true }, id, providerId: 'modellix', type: 'chat' } as EnabledAiModel,
+      ],
+    });
+    expect(isCanUseVideo(id, ModelProvider.Modellix)).toBe(true);
+    expect(isCanUseVideo(id, ModelProvider.LobeHub)).toBe(false);
+  });
+
   it('should resolve exact model knowledge cutoff', () => {
     useAiInfraStore.setState({
       enabledAiModels: [

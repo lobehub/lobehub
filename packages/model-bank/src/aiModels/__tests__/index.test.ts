@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ModelProvider } from '../../const/modelProvider';
 import { resolveReasoningEffortSettings } from '../../types/reasoningEffort';
 import { loadModels, LOBE_DEFAULT_MODEL_LIST } from '../index';
+import { getModellixModelTarget } from '../modellix';
 
 /** The effort default a card runs at, resolved like the runtime does. */
 const resolvedEffortDefault = (providerId: string, id: string) => {
@@ -16,8 +17,33 @@ const resolvedEffortDefault = (providerId: string, id: string) => {
 };
 
 describe('loadModels', () => {
-  it('returns the static model list by default', async () => {
-    await expect(loadModels()).resolves.toBe(LOBE_DEFAULT_MODEL_LIST);
+  it('loads Modellix models and Latest aliases with or without a loader', async () => {
+    expect(getModellixModelTarget('~zai/glm-latest')).toBe('zai/glm-5.4');
+    expect(getModellixModelTarget('~openai/gpt-astra-latest')).toBe('openai/gpt-6.3-astra');
+    const staticModels = await loadModels();
+    const injectedModels = await loadModels({
+      providerLoaders: { [ModelProvider.LobeHub]: async () => [] },
+    });
+    for (const models of [staticModels, injectedModels]) {
+      const cards = models.filter((card) => card.providerId === ModelProvider.Modellix);
+      const ids = new Set(cards.map((card) => card.id));
+      expect(ids.size).toBe(62);
+      expect(cards.filter((card) => card.id.startsWith('~'))).toHaveLength(15);
+      expect(ids.has('modellix-ai/free-llm')).toBe(false);
+      expect(
+        cards.filter((card) => card.pricing?.units.some((unit) => unit.strategy === 'tiered')),
+      ).toHaveLength(22);
+      const alias = cards.find((card) => card.id === '~moonshot/kimi-latest');
+      const target = cards.find((card) => card.id === 'moonshot/kimi-k3.1-pro');
+      expect(alias).toMatchObject({
+        abilities: { video: true },
+        displayName: 'Kimi Latest',
+        pricing: target?.pricing,
+      });
+    }
+    expect(LOBE_DEFAULT_MODEL_LIST.some((card) => card.providerId === ModelProvider.Modellix)).toBe(
+      false,
+    );
   });
 
   it('overrides provider models with injected async loaders', async () => {
@@ -56,7 +82,7 @@ describe('loadModels', () => {
           [ModelProvider.LobeHub]: undefined,
         },
       }),
-    ).resolves.toBe(LOBE_DEFAULT_MODEL_LIST);
+    ).resolves.toBe(await loadModels());
   });
 
   it('propagates injected loader errors without falling back to static models', async () => {

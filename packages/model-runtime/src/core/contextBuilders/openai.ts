@@ -19,6 +19,7 @@ export type ExtendedChatCompletionContentPart = {
 };
 
 export type ConvertMessageContentOptions = {
+  protectMediaUrls?: boolean;
   forceImageBase64?: boolean;
   forceVideoBase64?: boolean;
   model?: string;
@@ -83,6 +84,7 @@ const convertAudioContent = async (
     // magic-byte MIME detection. The OpenAI adapter narrows the result to WAV/MP3 below.
     const converted = await imageUrlToBase64(content.audio_url.url, {
       maxBytes: OPENAI_AUDIO_INPUT_MAX_BYTES,
+      ...(options?.protectMediaUrls && { protectUrl: true }),
     });
     const format = detectOpenAIAudioFormat(converted.base64);
     if (!format) {
@@ -92,6 +94,7 @@ const convertAudioContent = async (
     return { input_audio: { data: converted.base64, format }, type: 'input_audio' };
   }
 
+  if (options?.protectMediaUrls) throw new TypeError('Invalid audio URL');
   throw new TypeError(`Invalid audio URL: ${content.audio_url.url}`);
 };
 
@@ -136,7 +139,9 @@ export const convertMessageContent = async (
       options?.forceImageBase64 || process.env.LLM_VISION_IMAGE_USE_BASE64 === '1';
 
     if (type === 'url' && shouldUseBase64) {
-      const { base64, mimeType } = await imageUrlToBase64(content.image_url.url);
+      const { base64, mimeType } = await (options?.protectMediaUrls
+        ? imageUrlToBase64(content.image_url.url, { protectUrl: true })
+        : imageUrlToBase64(content.image_url.url));
 
       return {
         ...content,
@@ -153,16 +158,22 @@ export const convertMessageContent = async (
 
     if (type === 'url' && shouldUseBase64) {
       try {
-        const { base64, mimeType } = await videoUrlToBase64(content.video_url.url);
+        const { base64, mimeType } = await (options?.protectMediaUrls
+          ? videoUrlToBase64(content.video_url.url, true)
+          : videoUrlToBase64(content.video_url.url));
 
         return {
           ...content,
           video_url: { ...content.video_url, url: `data:${mimeType};base64,${base64}` },
         };
       } catch (error) {
-        console.warn('Failed to convert video to base64:', error);
-        return content;
+        if (!options?.protectMediaUrls) {
+          console.warn('Failed to convert video to base64:', error);
+          return content;
+        }
       }
+      // The download error may contain a private URL. Report only the failed operation.
+      throw new Error('Video input could not be inlined.');
     }
   }
 

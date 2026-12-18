@@ -117,6 +117,15 @@ describe('the model list magpie serves', () => {
     vi.restoreAllMocks();
   });
 
+  it('does not inherit a Modellix-only card by exact or normalized model ID', async () => {
+    const cards = await load([model({ id: 'tencent/hy4' }), model({ id: 'private/hy4' })]);
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      expect(card.contextWindowTokens).not.toBe(1_048_576);
+      expect(card.settings?.reasoningEffort).toBeUndefined();
+    }
+  });
+
   it('keeps the id magpie serves, so a request goes to the model it listed', async () => {
     const cards = await load([
       model({ id: 'workbuddy/kimi-k3-1', display_name: 'Kimi K3.1' }),

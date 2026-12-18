@@ -7,7 +7,7 @@ import * as debugStreamModule from './utils/debugStream';
 
 interface TesstProviderParams {
   bizErrorType?: string;
-  chatDebugEnv: string;
+  chatDebugEnv?: string;
   chatModel: string;
   defaultBaseURL: string;
   invalidErrorType?: string;
@@ -310,6 +310,8 @@ export const testProvider = ({
           });
         });
       }
+
+      if (!chatDebugEnv) return;
 
       describe('DEBUG', () => {
         it(`should call debugStream and return StreamingTextResponse when ${chatDebugEnv} is 1`, async () => {

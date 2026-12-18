@@ -13,6 +13,18 @@ const priced = LOBE_DEFAULT_MODEL_LIST.find(
 )!;
 
 describe('computeMessageCostSplit', () => {
+  it('splits a stored Modellix Latest charge without pricing the same ID for other providers', () => {
+    const usage = { totalInputTokens: 2000, inputCachedTokens: 1000, totalOutputTokens: 1000 };
+    const id = '~openai/gpt-sol-latest';
+    const split = computeMessageCostSplit(usage, 'modellix', id, 0.0242);
+    expect(split.totalCost).toBeCloseTo(0.0242);
+    expect(split.inputCost).toBeCloseTo(0.004, 8);
+    expect(split.cachedInputCost).toBeCloseTo(0.0002, 8);
+    expect(split.outputCost).toBeCloseTo(0.02, 8);
+    expect(computeMessageCostSplit(usage, 'other', id, 0.0242).outputCost).toBe(0);
+    expect(computeMessageCostSplit(usage, 'other', `modellix/${id}`, 0.0242).outputCost).toBe(0);
+  });
+
   it('attributes the whole billed cost to input when pricing is unknown', () => {
     const usage: ModelUsage = { totalInputTokens: 100, totalOutputTokens: 50, totalTokens: 150 };
     const split = computeMessageCostSplit(usage, 'no-such-provider', 'no-such-model', 0.42);

@@ -83,6 +83,7 @@ export const chatViaResponses = async (
 
   const input = await convertOpenAIResponseInputs(inputMessages, {
     forceImageBase64: factory.chatCompletion?.forceImageBase64,
+    protectMediaUrls: factory.chatCompletion?.protectMediaUrls,
     forceVideoBase64: factory.chatCompletion?.forceVideoBase64,
     provider: runtime.id,
     reasoningSignatureScope,

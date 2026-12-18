@@ -1,6 +1,7 @@
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { Avatar, cssVar, Divider, Flexbox, Skeleton, Tag, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
+import { ModelProvider } from 'model-bank/modelProvider';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -22,8 +23,11 @@ const isCodingPlanProvider = (id: string) => id.endsWith('codingplan');
  * duplicate of the OpenAI one right beside it. Name these providers after the
  * plan instead, the way the detail page header does. Doubao Speech borrows the Doubao
  * mark, whose wordmark reads 豆包大模型 (the Ark models), so it is named too.
+ * Modellix has no mapped brand mark in the installed icon set, so show the
+ * avatar plus the visible provider name instead of a generic combine icon.
  */
-const sharesVendorMark = (id: string) => id === 'chatgpt' || id === 'doubaospeech';
+const showsAvatarWithName = (id: string) =>
+  id === 'chatgpt' || id === 'doubaospeech' || id === ModelProvider.Modellix;
 
 interface ProviderCardProps extends AiProviderListItem {
   loading?: boolean;
@@ -70,7 +74,7 @@ const ProviderCard = memo<ProviderCardProps>(
               <Flexbox horizontal align={'center'} justify={'space-between'}>
                 {source === 'builtin' ? (
                   <Flexbox horizontal align={'center'} gap={8}>
-                    {sharesVendorMark(id) ? (
+                    {showsAvatarWithName(id) ? (
                       <Flexbox horizontal align={'center'} gap={12}>
                         <ProviderIcon
                           provider={id}

@@ -16,6 +16,7 @@ import {
   normalizeAiModelType,
   providerCardDeclaresEffort,
 } from 'model-bank';
+import { canUseModelCardFrom } from 'model-bank/utils';
 
 import type { AiModelSelectItem, NewAiModelItem } from '../schemas';
 import { aiModels } from '../schemas';
@@ -563,7 +564,9 @@ export class AiModelModel {
     for (const modelId of modelIds) {
       const defaultModel =
         defaultModelMap.get(`${providerId}:${modelId}`) ??
-        defaultModels.find((model) => model.id === modelId);
+        defaultModels.find(
+          (model) => model.id === modelId && canUseModelCardFrom(providerId, model.providerId),
+        );
       if (defaultModel?.type) types.set(modelId, defaultModel.type);
     }
 

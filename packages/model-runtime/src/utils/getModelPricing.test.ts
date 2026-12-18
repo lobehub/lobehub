@@ -9,6 +9,18 @@ vi.mock('@lobechat/business-model-bank/model-config', () => ({
 const { getModelPricing } = await import('./getModelPricing');
 
 describe('getModelPricing', () => {
+  it('does not exchange same-id prices between Modellix and other providers', async () => {
+    const pricing = {
+      units: [{ name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' }],
+    };
+    const id = 'anthropic/claude-opus-5.5';
+    loadModelsMock.mockResolvedValue([{ id, providerId: 'openrouter', pricing }]);
+    await expect(getModelPricing(id, 'modellix')).resolves.toBeUndefined();
+    await expect(getModelPricing(id, 'another-provider')).resolves.toEqual(pricing);
+    loadModelsMock.mockResolvedValue([{ id, providerId: 'modellix', pricing }]);
+    await expect(getModelPricing(id, 'openrouter')).resolves.toBeUndefined();
+    await expect(getModelPricing(id, 'modellix')).resolves.toEqual(pricing);
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     loadModelsMock.mockResolvedValue([

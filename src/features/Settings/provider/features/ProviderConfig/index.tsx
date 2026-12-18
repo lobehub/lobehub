@@ -30,6 +30,7 @@ import { useDebounceFn } from 'ahooks';
 import { get, set } from 'es-toolkit/compat';
 import { InfoIcon, LockIcon } from 'lucide-react';
 import { AiProviderBaseURLSchema } from 'model-bank/aiProvider';
+import { ModelProvider } from 'model-bank/modelProvider';
 import { type ReactNode } from 'react';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -404,7 +405,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
             ) : (
               <Checker
                 checkMode={checkMode}
-                model={data?.checkModel || checkModel!}
+                model={data?.checkModel || checkModel}
                 provider={id}
                 setError={setCheckError}
                 onAfterCheck={async () => {
@@ -496,7 +497,9 @@ const ProviderConfig = memo<ProviderConfigProps>(
               // OAuth providers sell a subscription plan rather than the vendor
               // platform, so the plan name reads truer than the vendor wordmark
               // the combined logo would render (e.g. ChatGPT vs. OpenAI).
-              (isOAuthProvider ? (
+              // Modellix has no mapped brand mark in the installed icon set, so
+              // show the avatar plus the visible provider name instead.
+              (isOAuthProvider || id === ModelProvider.Modellix ? (
                 <Flexbox horizontal align={'center'} gap={8}>
                   <ProviderIcon
                     provider={id}
