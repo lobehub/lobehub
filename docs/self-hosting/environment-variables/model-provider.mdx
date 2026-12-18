@@ -996,6 +996,22 @@ NewAPI is a multi-provider model aggregation service that supports automatic mod
 - Default: `-`
 - Example: `-all,+claude-opus-4-1-20250805,+claude-opus-4-20250514=claude-opus-4`
 
+## WowRouter
+
+### `WOWROUTER_API_KEY`
+
+- Type: Required
+- Description: This is the API key you applied for in the WowRouter service.
+- Default: -
+- Example: `sk-xxxxxx`
+
+### `WOWROUTER_MODEL_LIST`
+
+- Type: Optional
+- Description: Used to control the WowRouter model list. Use `+` to add a model, `-` to hide a model, and `model_name=display_name` to customize the display name of a model. Separate multiple entries with commas. The definition syntax follows the same rules as other providers' model lists.
+- Default: `-`
+- Example: `-all,+deepseek/deepseek-v4.1-flash-free`
+
 ## Straico
 
 ### `STRAICO_API_KEY`
