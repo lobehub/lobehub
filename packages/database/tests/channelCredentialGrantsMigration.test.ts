@@ -49,18 +49,21 @@ describe('channel_credential_grants migration', () => {
     await client.close();
   });
 
-  it('replays idempotently', async () => {
-    const entry = journal.entries.find(({ tag }) => tag === '0244_channel_credential_grants');
-    const migration = readMigrationFiles({ migrationsFolder }).find(
-      ({ folderMillis }) => folderMillis === entry?.when,
-    );
-    if (!migration) throw new Error('Credential grants migration not found');
-    for (let replay = 0; replay < 2; replay += 1) {
-      await db.transaction(async (tx) => {
-        for (const statement of migration.sql) await tx.execute(statement);
-      });
-    }
-  });
+  it.each(['0244_channel_credential_grants', '0250_channel_credential_grants_live_scope_by_owner'])(
+    'replays %s idempotently',
+    async (tag) => {
+      const entry = journal.entries.find((candidate) => candidate.tag === tag);
+      const migration = readMigrationFiles({ migrationsFolder }).find(
+        ({ folderMillis }) => folderMillis === entry?.when,
+      );
+      if (!migration) throw new Error(`Migration ${tag} not found`);
+      for (let replay = 0; replay < 2; replay += 1) {
+        await db.transaction(async (tx) => {
+          for (const statement of migration.sql) await tx.execute(statement);
+        });
+      }
+    },
+  );
 
   it('enforces the scope shape', async () => {
     await expect(insertGrant({ channel_id: 'channel-1', scope: 'agent' })).rejects.toMatchObject({
@@ -96,6 +99,31 @@ describe('channel_credential_grants migration', () => {
     const once = { channel_id: 'channel-1', scope: 'once' };
     await insertGrant(once);
     await insertGrant(once);
+  });
+
+  it('keeps a grant to another person and each workspace apart', async () => {
+    await client.exec(`
+      INSERT INTO users (id) VALUES ('other-requester');
+      INSERT INTO workspaces (id, name, slug, primary_owner_id)
+        VALUES ('ws-1', 'One', 'ws-1', 'grantor'), ('ws-2', 'Two', 'ws-2', 'grantor');
+    `);
+    const own = { key: 'NPM_TOKEN', requester_id: 'grantor', scope: 'agent' };
+    // The grantor's own allow in one workspace, then in another, and in the personal space.
+    await insertGrant({ ...own, workspace_id: 'ws-1' });
+    await insertGrant({ ...own, workspace_id: 'ws-2' });
+    await insertGrant(own);
+    // A grant of the same key to someone else is not their own allow.
+    await insertGrant({ ...own, requester_id: 'requester', workspace_id: 'ws-1' });
+    await insertGrant({ ...own, requester_id: 'other-requester', workspace_id: 'ws-1' });
+
+    // Still one live grant per person, workspace and scope.
+    await expect(insertGrant({ ...own, workspace_id: 'ws-1' })).rejects.toMatchObject({
+      code: '23505',
+    });
+    await expect(insertGrant(own)).rejects.toMatchObject({ code: '23505' });
+    await expect(
+      insertGrant({ ...own, requester_id: 'requester', workspace_id: 'ws-1' }),
+    ).rejects.toMatchObject({ code: '23505' });
   });
 
   it('goes away with the thread it covers', async () => {

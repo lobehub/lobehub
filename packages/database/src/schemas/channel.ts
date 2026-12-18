@@ -461,10 +461,14 @@ export const channelCredentialGrants = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    // One live grant per scope; granting the same scope again replaces or extends it.
+    // One live grant per scope; granting the same scope again replaces or extends it. A grant
+    // to someone else and the grantor's own allow are separate grants, and a person's own allow
+    // names the credential of one workspace, so each workspace holds its own.
     uniqueIndex('channel_credential_grants_live_scope_unique')
       .on(
         t.grantorId,
+        sql`coalesce(${t.requesterId}, '')`,
+        sql`coalesce(${t.workspaceId}, '')`,
         t.agentId,
         t.key,
         t.scope,
