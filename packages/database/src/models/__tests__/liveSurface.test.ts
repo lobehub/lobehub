@@ -161,13 +161,13 @@ describe('LiveSurfaceModel', () => {
       .set({ latestOkRunId: run.id, latestRunId: run.id })
       .where(eq(liveSurfaces.id, surface.id));
 
-    expect(await model.getSnapshot(surface.id)).toEqual({
-      latestOkDataModel: { count: 1 },
-      latestOkRun: run,
-      latestRun: run,
-      runs: [run],
-      surface,
-    });
+    const pointed = await model.getSnapshot(surface.id);
+    expect(pointed?.latestOkDataModel).toEqual({ count: 1 });
+    expect(pointed?.latestRun).toEqual(run);
+    expect(pointed?.latestOkRun).toEqual(run);
+    expect(pointed?.runs).toEqual([run]);
+    expect(pointed?.surface.latestRunId).toBe(run.id);
+    expect(pointed?.surface.latestOkRunId).toBe(run.id);
   });
 
   it('still finds the pointed runs when the run list is limited', async () => {
