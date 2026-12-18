@@ -630,6 +630,10 @@ describe('RecentModel', () => {
         expect(sidebar[0].routeGroupId).toBe('sidebar-group');
         const drawer = await recentModel.queryRecent(50, 'sidebar');
         expect(drawer.map((row) => row.id)).toEqual(['group-chat', 'page', 'chat', 'legacy']);
+
+        // The home sidebar's chats-only feed: the same chat rules, no pages.
+        const chats = await recentModel.queryRecent(50, 'sidebarTopic');
+        expect(chats.map((row) => row.id)).toEqual(['group-chat', 'chat', 'legacy']);
       });
 
       it('orders all three types by updatedAt desc and applies the limit', async () => {

@@ -5,7 +5,8 @@ import { lambdaClient } from '@/libs/trpc/client';
 class RecentService {
   getAll = (
     limit?: number,
-    types?: RecentItem['type'][] | 'sidebar',
+    /** `sidebar`: chats and pages; `sidebarTopic`: the same chats without pages. */
+    types?: RecentItem['type'][] | 'sidebar' | 'sidebarTopic',
     withTopicPreview?: boolean,
     mineOnly?: boolean,
     /** Drop topics owned by a private agent/group — the team tab's feed. */

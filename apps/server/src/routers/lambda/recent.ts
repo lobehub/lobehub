@@ -32,7 +32,11 @@ export const recentRouter = router({
            */
           sharedOnly: z.boolean().optional(),
           types: z
-            .union([z.literal('sidebar'), z.array(z.enum(['topic', 'document', 'task']))])
+            .union([
+              z.literal('sidebar'),
+              z.literal('sidebarTopic'),
+              z.array(z.enum(['topic', 'document', 'task'])),
+            ])
             .optional(),
           withTopicPreview: z.boolean().optional(),
         })

@@ -326,6 +326,7 @@
   "sidebar.collapseAll": "折叠所有分组",
   "sidebar.expandAll": "展开所有分组",
   "sidebar.title": "话题",
+  "standalone.notFound": "该话题不存在，或你没有访问权限",
   "taskManager.agent": "任务助手",
   "taskManager.agentSelector.makePrivateConfirm.hint": "该助理为私人助理，指派前任务及其子任务会先设为私人，已指派的成员会被移除。",
   "taskManager.agentSelector.makePrivateConfirm.ok": "设为私人并指派",

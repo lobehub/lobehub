@@ -44,7 +44,6 @@ export enum GroupKey {
 
 const ACCORDION_KEYS = new Set<string>([
   GroupKey.Favorites,
-  GroupKey.Recents,
   GroupKey.Project,
   GroupKey.Agent,
   GroupKey.Channels,
@@ -58,7 +57,6 @@ const accordionComponents: Record<string, (key: string) => ReactElement> = {
   [GroupKey.Agent]: (key) => <Agent itemKey={key} key={key} />,
   [GroupKey.Favorites]: (key) => <Favorites itemKey={key} key={key} />,
   [GroupKey.Project]: (key) => <Projects itemKey={key} key={key} />,
-  [GroupKey.Recents]: (key) => <Recents itemKey={key} key={key} />,
 };
 
 const mergeSidebarExpandedKeys = (
@@ -252,6 +250,10 @@ const Body = memo(() => {
         // but take their place in the section order like the others.
         flushAccordion();
         sectionGroup.push(<Channels itemKey={key} key={key} />);
+      } else if (key === GroupKey.Recents) {
+        // Recent is always open, so it sits outside the shared, collapsible accordion.
+        flushAccordion();
+        sectionGroup.push(<Recents itemKey={key} key={key} />);
       } else if (ACCORDION_KEYS.has(key)) {
         const comp = accordionComponents[key]?.(key);
         if (comp) accGroup.push({ element: comp, key });

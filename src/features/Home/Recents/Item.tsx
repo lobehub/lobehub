@@ -8,13 +8,19 @@ import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDispla
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { usePrefetchAgent } from '@/hooks/usePrefetchAgent';
 import { usePrefetchPage } from '@/hooks/usePrefetchPage';
+import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
 
 import { useRecentItemDropdownMenu } from './useDropdownMenu';
 
 /** Same size as the Favorites row icons above. */
 const ICON_SIZE = 16;
 
-const RecentListItem = memo<RecentItem>((item) => {
+interface RecentListItemProps extends RecentItem {
+  /** The row's conversation is the one open on the right. */
+  active?: boolean;
+}
+
+const RecentListItem = memo<RecentListItemProps>(({ active, ...item }) => {
   const { title, type, agentId, id } = item;
   const { t } = useTranslation('common');
   const agentMeta = useAgentDisplayMeta(type === 'topic' ? agentId : undefined, {
@@ -24,8 +30,12 @@ const RecentListItem = memo<RecentItem>((item) => {
   const prefetchPage = usePrefetchPage();
 
   const handleMouseEnter = useCallback(() => {
-    if (type === 'document') prefetchPage(id);
-    else if (agentId) prefetchAgent(agentId);
+    if (type === 'document') {
+      prefetchPage(id);
+      return;
+    }
+    if (agentId) prefetchAgent(agentId);
+    if (type === 'topic') void preloadRegisteredRoute('topic');
   }, [type, agentId, id, prefetchAgent, prefetchPage]);
 
   const { dropdownMenu } = useRecentItemDropdownMenu(item);
@@ -41,6 +51,7 @@ const RecentListItem = memo<RecentItem>((item) => {
   return (
     <Flexbox style={{ position: 'relative' }}>
       <NavItem
+        active={active}
         contextMenuItems={dropdownMenu}
         title={title}
         actions={

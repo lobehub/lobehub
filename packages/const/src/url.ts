@@ -88,6 +88,12 @@ export const AGENT_SHARE_VISITORS_URL = (agentId: string) => urlJoin('/agent', a
 export const AGENT_SHARE_VISITOR_TOPIC_URL = (agentId: string, topicId: string) =>
   urlJoin('/agent', agentId, 'visitor', topicId);
 
+/**
+ * A topic opened on its own, beside the Home sidebar (e.g. from Recent). The page resolves the
+ * topic's agent; a group topic redirects to its group chat.
+ */
+export const TOPIC_URL = (topicId: string) => urlJoin('/topic', topicId);
+
 export const AGENT_PROFILE_URL = (agentId: string) => `/agent/${agentId}/profile`;
 
 export const GROUP_CHAT_URL = (groupId: string) => `/group/${groupId}`;

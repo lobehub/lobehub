@@ -70,7 +70,7 @@ const fetchRecentList = ({ limit, types = 'sidebar', view }: RecentListParams) =
       return recentService.getAll(limit, ['topic'], true, mineOnly, sharedOnly);
     }
     default: {
-      return recentService.getAll(limit, 'sidebar', false, mineOnly, sharedOnly);
+      return recentService.getAll(limit, 'sidebarTopic', false, mineOnly, sharedOnly);
     }
   }
 };

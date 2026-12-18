@@ -106,8 +106,20 @@ afterEach(() => {
 describe('recents replica', () => {
   it('uses the same sidebar feed for the overflow probe and the drawer', async () => {
     await load([], []);
-    expect(recentService.getAll).toHaveBeenCalledWith(11, 'sidebar', false, undefined, undefined);
-    expect(recentService.getAll).toHaveBeenCalledWith(50, 'sidebar', false, undefined, undefined);
+    expect(recentService.getAll).toHaveBeenCalledWith(
+      11,
+      'sidebarTopic',
+      false,
+      undefined,
+      undefined,
+    );
+    expect(recentService.getAll).toHaveBeenCalledWith(
+      50,
+      'sidebarTopic',
+      false,
+      undefined,
+      undefined,
+    );
   });
 
   it('paints the persisted rows before the network answers', async () => {

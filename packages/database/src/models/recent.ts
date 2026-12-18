@@ -19,6 +19,9 @@ import { notTrashed } from '../utils/softDelete';
 import { CHANNEL_TOPIC_TRIGGER } from '../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../utils/workspace';
 
+/** Feeds with the sidebar's interactive-chat rules; `sidebarTopic` leaves pages out. */
+export type RecentSidebarFeed = 'sidebar' | 'sidebarTopic';
+
 export interface RecentDbItem {
   description?: string | null;
   id: string;
@@ -99,7 +102,11 @@ export class RecentModel {
 
   queryRecent = async (
     limit: number = 10,
-    types?: RecentDbItem['type'][] | 'sidebar',
+    /**
+     * `sidebar`: interactive chats and pages; `sidebarTopic`: the same chats
+     * without pages (the home sidebar's Recent section).
+     */
+    types?: RecentDbItem['type'][] | RecentSidebarFeed,
     withTopicPreview?: boolean,
     mineOnly?: boolean,
     /**
@@ -116,13 +123,17 @@ export class RecentModel {
     const scope = { userId: this.userId, workspaceId: this.workspaceId };
     // Keep a chat reachable while it runs or has unread replies. Home and the tray
     // leave those conversations to Inbox.
-    const sidebar = types === 'sidebar';
+    const sidebar = types === 'sidebar' || types === 'sidebarTopic';
     const excludedTopicStatuses = sidebar
       ? TOPIC_ARCHIVED_STATUSES
       : excludeArchived
         ? [...TOPIC_INBOX_STATUSES, ...TOPIC_ARCHIVED_STATUSES]
         : TOPIC_INBOX_STATUSES;
-    const requestedTypes = types && new Set(sidebar ? ['topic', 'document'] : types);
+    const requestedTypes =
+      types &&
+      new Set(
+        types === 'sidebar' ? ['topic', 'document'] : types === 'sidebarTopic' ? ['topic'] : types,
+      );
 
     // `tasks` uses `createdByUserId` instead of `userId`, so apply the
     // workspace-aware predicate inline.
