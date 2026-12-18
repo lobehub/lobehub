@@ -550,6 +550,12 @@ export interface BuiltinServerRuntimeOutput {
   /** Structured unavailable-device context preserved through the runtime error envelope. */
   errorData?: DeviceUnavailableErrorData;
   state?: any;
+  /**
+   * Whether to stop the current agent execution loop after this tool result instead
+   * of scheduling a follow-up LLM step (e.g. terminal account/workspace billing or
+   * freeze errors that render their own recovery card).
+   */
+  stop?: boolean;
   success: boolean;
   /**
    * The tool message this call already created for itself (e.g. a background

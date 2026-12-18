@@ -162,5 +162,10 @@ export interface GenerationBatch {
   model: string;
   prompt: string;
   provider: string;
+  /**
+   * Original requested model id when routed dynamically (e.g. a virtual routing id),
+   * read from the async task metadata so regeneration preserves the original intent.
+   */
+  requestedModelId?: string;
   width?: number | null;
 }

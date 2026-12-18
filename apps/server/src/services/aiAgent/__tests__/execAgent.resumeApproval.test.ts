@@ -165,6 +165,7 @@ vi.mock('@/server/services/agentRuntime', () => ({
     return {
       acceptsArtboardWorks: vi.fn().mockResolvedValue(false),
       acceptsFileWorks: vi.fn().mockResolvedValue(false),
+      acceptsImageToolErrorCard: vi.fn().mockResolvedValue(false),
       acceptsMemberRuntimeEnd: vi.fn().mockResolvedValue(false),
       getLlmExecutor: vi.fn().mockResolvedValue(undefined),
       getOperationEditingGroupId: vi.fn().mockResolvedValue(undefined),

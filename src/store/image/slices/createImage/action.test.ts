@@ -480,6 +480,42 @@ describe('CreateImageAction', () => {
       expect(mockRefreshGenerationBatches).toHaveBeenCalled();
     });
 
+    it('should preserve requestedModelId when recreating a dynamically routed batch', async () => {
+      const mockRemoveGenerationBatch = vi.fn().mockResolvedValue(undefined);
+      const mockRefreshGenerationBatches = vi.fn().mockResolvedValue(undefined);
+
+      const { result } = renderHook(() => useImageStore());
+      const existingBatch = result.current.generationBatchesMap['active-topic-id']?.[0];
+      if (!existingBatch) throw new Error('Expected test batch');
+
+      act(() => {
+        useImageStore.setState({
+          generationBatchesMap: {
+            'active-topic-id': [
+              {
+                ...existingBatch,
+                requestedModelId: 'virtual-auto',
+              },
+            ],
+          },
+          refreshGenerationBatches: mockRefreshGenerationBatches,
+          removeGenerationBatch: mockRemoveGenerationBatch,
+        });
+      });
+
+      await act(async () => {
+        await result.current.recreateImage('batch-id');
+      });
+
+      expect(mockImageService.createImage).toHaveBeenCalledWith({
+        generationTopicId: 'active-topic-id',
+        imageNum: existingBatch.generations.length,
+        model: 'virtual-auto',
+        params: { prompt: 'batch prompt' },
+        provider: 'batch-provider',
+      });
+    });
+
     it('should throw error when no active topic', async () => {
       const { result } = renderHook(() => useImageStore());
 

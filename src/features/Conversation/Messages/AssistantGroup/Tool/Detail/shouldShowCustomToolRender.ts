@@ -37,19 +37,17 @@ const isFailedCrawlWithResults = ({
   result.state.results.length > 0;
 
 /**
- * A failed `generateImage` call that already produced generation task records
- * keeps its custom render so structured generation errors (such as plan/tier
- * access cards or per-tile failure details) are shown instead of raw plaintext.
+ * Failed image-generation calls keep their custom render so task-level error
+ * states (such as plan/tier access cards, quota recovery cards, or pre-task
+ * structured error alerts) render instead of dumping raw tool arguments and text.
  */
-const isFailedImageGenerationWithTasks = ({
+const isFailedImageGenerationCall = ({
   apiName,
   identifier,
-  result,
-}: Omit<CustomToolRenderInput, 'showCustomToolRender'>): boolean =>
+}: Pick<CustomToolRenderInput, 'apiName' | 'identifier'>): boolean =>
   identifier === ImageGenerationIdentifier &&
-  apiName === ImageGenerationApiName.generateImage &&
-  Array.isArray(result.state?.generations) &&
-  result.state.generations.length > 0;
+  (apiName === ImageGenerationApiName.generateImage ||
+    apiName === ImageGenerationApiName.getImageGenerationStatus);
 
 /**
  * Errored results fall back to the generic error view, except tools whose
@@ -67,6 +65,6 @@ export const shouldShowCustomToolRender = ({
   return (
     isFailedSubAgentWithThread({ apiName, identifier, result }) ||
     isFailedCrawlWithResults({ apiName, identifier, result }) ||
-    isFailedImageGenerationWithTasks({ apiName, identifier, result })
+    isFailedImageGenerationCall({ apiName, identifier })
   );
 };

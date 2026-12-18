@@ -1,5 +1,8 @@
 // @vitest-environment node
-import { resolveBusinessModelMapping } from '@lobechat/business-model-runtime';
+import {
+  buildMappedBusinessModelFields,
+  resolveBusinessModelMapping,
+} from '@lobechat/business-model-runtime';
 import { AsyncTaskStatus } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -363,5 +366,64 @@ describe('imageRouter.createImage — model mapping failure reconciles billing',
       'generations/composite.png',
       'generations/composite_thumb.webp',
     ]);
+  });
+
+  it('prefers persisted task requestedModelId over model alias mapping at async settlement', async () => {
+    asyncTaskModelMock.findById.mockResolvedValue({
+      metadata: { requestedModelId: 'virtual-model' },
+    });
+    vi.mocked(resolveBusinessModelMapping).mockResolvedValue({
+      requestedModelId: 'alias-model',
+      resolvedModelId: 'target-model',
+    });
+    vi.mocked(buildMappedBusinessModelFields).mockImplementation(
+      ({ provider, requestedModelId, resolvedModelId }) => ({
+        modelId: resolvedModelId,
+        providerId: provider,
+        ...(requestedModelId ? { requestedModelId } : {}),
+      }),
+    );
+    vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
+      createImage: vi.fn().mockResolvedValue({
+        imageUrl: 'https://example.com/out.png',
+        modelUsage: { cost: 0.02 },
+      }),
+    } as any);
+    generationServiceMock.transformImageForGeneration.mockResolvedValue({
+      image: { extension: 'png', hash: 'h', height: 512, mime: 'image/png', size: 10, width: 512 },
+      thumbnailImage: {
+        extension: 'webp',
+        hash: 'ht',
+        height: 512,
+        mime: 'image/webp',
+        size: 5,
+        width: 512,
+      },
+    });
+    generationServiceMock.uploadImageForGeneration.mockResolvedValue({
+      imageUrl: 'generations/out.png',
+      thumbnailImageUrl: 'generations/out_thumb.webp',
+    });
+
+    const caller = imageRouter.createCaller(mockCtx);
+    const result = await caller.createImage(
+      createInput({
+        model: 'alias-model',
+        provider: 'lobehub',
+        workspaceId: 'ws-1',
+      }),
+    );
+
+    expect(result).toMatchObject({ success: true });
+    expect(chargeAfterGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          modelId: 'target-model',
+          providerId: 'lobehub',
+          requestedModelId: 'virtual-model',
+        }),
+        workspaceId: 'ws-1',
+      }),
+    );
   });
 });

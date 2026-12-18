@@ -44,6 +44,33 @@ describe('shouldShowCustomToolRender', () => {
     );
   });
 
+  it('keeps the custom renderer for failed generateImage and getImageGenerationStatus calls', () => {
+    expect(
+      shouldShowCustomToolRender({
+        apiName: ImageGenerationApiName.generateImage,
+        identifier: ImageGenerationIdentifier,
+        result: { error: { message: 'Image failed' } },
+        showCustomToolRender: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowCustomToolRender({
+        apiName: ImageGenerationApiName.getImageGenerationStatus,
+        identifier: ImageGenerationIdentifier,
+        result: { error: { message: 'Status failed' } },
+        showCustomToolRender: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowCustomToolRender({
+        apiName: ImageGenerationApiName.listImageModels,
+        identifier: ImageGenerationIdentifier,
+        result: { error: { message: 'List failed' } },
+        showCustomToolRender: true,
+      }),
+    ).toBe(false);
+  });
+
   it('keeps generic error rendering for other tools', () => {
     expect(
       shouldShowCustomToolRender({
@@ -79,7 +106,7 @@ describe('shouldShowCustomToolRender', () => {
         },
         showCustomToolRender: true,
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('respects the caller setting and ordinary success results', () => {
