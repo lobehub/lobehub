@@ -12,10 +12,30 @@ const BASE_URL = process.env.BROWSERLESS_URL ?? 'https://chrome.browserless.io';
 // Allowed file types: html, css, js, json, xml, webmanifest, txt, md
 const REJECT_REQUEST_PATTERN =
   '.*\\.(?!(html|css|js|json|xml|webmanifest|txt|md)(\\?|#|$))[\\w-]+(?:[\\?#].*)?$';
+const REJECT_REQUEST_REGEX = new RegExp(REJECT_REQUEST_PATTERN);
 const BROWSERLESS_TOKEN = process.env.BROWSERLESS_TOKEN;
 
 const BROWSERLESS_BLOCK_ADS = process.env.BROWSERLESS_BLOCK_ADS === '1';
 const BROWSERLESS_STEALTH_MODE = process.env.BROWSERLESS_STEALTH_MODE === '1';
+
+/**
+ * Browserless applies `rejectRequestPattern` to every request, including the page navigation
+ * itself, so a page URL that looks like a file (`.htm`, `.shtml`, `/tag/v2.1.349`) would be
+ * aborted before it loads. Only send the pattern when it cannot match the page URL.
+ */
+const canRejectSubresources = (url: string) => {
+  let href = url;
+  try {
+    // Match the URL the browser requests: normalized (`https://a.com` -> `https://a.com/`), no hash
+    const parsed = new URL(url);
+    parsed.hash = '';
+    href = parsed.href;
+  } catch {
+    // keep the raw URL
+  }
+
+  return !REJECT_REQUEST_REGEX.test(href);
+};
 
 export const browserless: CrawlImpl = async (url, { filterOptions }) => {
   if (!process.env.BROWSERLESS_URL && !process.env.BROWSERLESS_TOKEN) {
@@ -24,7 +44,7 @@ export const browserless: CrawlImpl = async (url, { filterOptions }) => {
 
   const input = {
     gotoOptions: { waitUntil: 'networkidle2' },
-    rejectRequestPattern: [REJECT_REQUEST_PATTERN],
+    ...(canRejectSubresources(url) && { rejectRequestPattern: [REJECT_REQUEST_PATTERN] }),
     url,
   };
 
