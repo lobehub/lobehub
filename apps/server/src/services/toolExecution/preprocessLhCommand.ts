@@ -90,17 +90,38 @@ export const isDirectLhInvocation = (command: string): boolean =>
  * scope and the run id travel. A device owner who is not a member of that
  * workspace now gets an explicit error rather than a silent personal-scope
  * write.
+ *
+ * The run's identity travels too — `LOBEHUB_TOPIC_ID`, `LOBEHUB_AGENT_ID`,
+ * `LOBEHUB_DEVICE_ID`, `LOBEHUB_MODEL`, `LOBEHUB_PROVIDER` — so a tool the
+ * command starts can tell it was started by this conversation's agent: e.g.
+ * Artideck records the topic and agent to wake later with `lh agent run`, and
+ * the model as the author. Each is set only when the run has it.
  */
 export const buildDeviceLhEnv = ({
+  agentId,
+  deviceId,
+  model,
   operationId,
+  provider,
+  topicId,
   workspaceId,
 }: {
+  agentId?: string;
+  deviceId?: string;
+  model?: string;
   operationId?: string;
+  provider?: string;
+  topicId?: string;
   workspaceId?: string;
 }): Record<string, string> | undefined => {
   const env: Record<string, string> = {
     ...(workspaceId && { LOBEHUB_WORKSPACE_ID: workspaceId }),
     ...(operationId && { LOBEHUB_OPERATION_ID: operationId }),
+    ...(topicId && { LOBEHUB_TOPIC_ID: topicId }),
+    ...(agentId && { LOBEHUB_AGENT_ID: agentId }),
+    ...(deviceId && { LOBEHUB_DEVICE_ID: deviceId }),
+    ...(model && { LOBEHUB_MODEL: model }),
+    ...(provider && { LOBEHUB_PROVIDER: provider }),
   };
 
   return Object.keys(env).length > 0 ? env : undefined;

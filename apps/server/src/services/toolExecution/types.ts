@@ -371,6 +371,11 @@ export interface ToolExecutionContext {
   /** Source user message ID used by Agent Signal procedure suppression. */
   messageId?: string;
   /**
+   * Model driving this run (`state.modelRuntimeConfig.model`). Device commands
+   * export it as `LOBEHUB_MODEL`.
+   */
+  model?: string;
+  /**
    * Sink for a Work-registration intent produced as a side-effect inside a tool
    * runtime (e.g. the agentDocuments runtime, whose registration is decoupled
    * from the returned tool result). The builtin executor installs this collector
@@ -395,6 +400,11 @@ export interface ToolExecutionContext {
     name: string;
     source?: 'device' | 'project';
   }[];
+  /**
+   * Provider of {@link model} (`state.modelRuntimeConfig.provider`). Device
+   * commands export it as `LOBEHUB_PROVIDER`.
+   */
+  provider?: string;
   /** Root AI runtime operation ID used to aggregate artifacts produced by one run. */
   rootOperationId?: string;
   /**

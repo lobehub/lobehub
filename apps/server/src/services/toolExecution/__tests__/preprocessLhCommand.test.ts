@@ -452,6 +452,35 @@ describe('buildDeviceLhEnv', () => {
     });
   });
 
+  it('names the conversation, agent, device and model the command runs for', () => {
+    expect(
+      buildDeviceLhEnv({
+        agentId: 'agt-1',
+        deviceId: 'dev-1',
+        model: 'claude-sonnet-5-5',
+        operationId: 'op-1',
+        provider: 'anthropic',
+        topicId: 'tpc-1',
+        workspaceId: 'ws-1',
+      }),
+    ).toEqual({
+      LOBEHUB_AGENT_ID: 'agt-1',
+      LOBEHUB_DEVICE_ID: 'dev-1',
+      LOBEHUB_MODEL: 'claude-sonnet-5-5',
+      LOBEHUB_OPERATION_ID: 'op-1',
+      LOBEHUB_PROVIDER: 'anthropic',
+      LOBEHUB_TOPIC_ID: 'tpc-1',
+      LOBEHUB_WORKSPACE_ID: 'ws-1',
+    });
+  });
+
+  it('omits each run identity the run does not have', () => {
+    expect(buildDeviceLhEnv({ deviceId: 'dev-1', topicId: 'tpc-1' })).toEqual({
+      LOBEHUB_DEVICE_ID: 'dev-1',
+      LOBEHUB_TOPIC_ID: 'tpc-1',
+    });
+  });
+
   // Regression: this used to be gated on `isLhCommand(command)`, so an `lh`
   // the command reached indirectly got no scope and silently fell back to the
   // device credentials' personal tenancy. The device merges env into the
