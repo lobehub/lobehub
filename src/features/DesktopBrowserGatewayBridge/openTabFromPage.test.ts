@@ -13,7 +13,7 @@ vi.mock('@/services/electron/browserSidebar', () => ({
   electronBrowserSidebarService: { listPages, navigate },
 }));
 vi.mock('@/services/electron/browserWebviewRegistry', () => ({
-  browserWebviewRegistry: { release: vi.fn() },
+  browserWebviewRegistry: { ensure: async () => undefined, release: vi.fn() },
 }));
 vi.mock('@/store/chat', () => ({ useChatStore: { getState: () => chatState } }));
 vi.mock('@/store/global', () => ({

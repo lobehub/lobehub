@@ -409,6 +409,8 @@ class BrowserExecutor extends BaseExecutor<typeof BrowserApiEnum> {
       return target;
     }
 
+    // A tab a page just opened is handed over before its guest registers.
+    await tabs.waitForTabRegistered(baseSessionId, requested);
     const open = await tabs.listBrowserTabs(baseSessionId);
     if (!open.some((tab) => tab.tabId === requested)) {
       if (!tabId) {

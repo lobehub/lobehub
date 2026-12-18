@@ -103,12 +103,13 @@ export const listBrowserTabs = async (baseSessionId: string) => {
 };
 
 /**
- * Tabs minted but not registered in main yet. A guest registers only once its
- * `navigate` has created it, so a burst of opens (a page calling `window.open`
- * in a loop, parallel agent calls) would otherwise all read the same page list
- * and each pass the limit.
+ * Tabs minted but not registered in main yet, with the promise of their
+ * registration. A guest registers only once it has been created, so a burst of
+ * opens (a page calling `window.open` in a loop, parallel agent calls) would
+ * otherwise all read the same page list and each pass the limit, and a tab just
+ * handed to the agent would look closed to its next call.
  */
-const creatingTabs = new Map<string, Set<string>>();
+const creatingTabs = new Map<string, Map<string, Promise<void>>>();
 
 /**
  * Mint a tab when the conversation has room for it, counting the tabs still
@@ -117,26 +118,42 @@ const creatingTabs = new Map<string, Set<string>>();
  */
 const reserveTab = async (baseSessionId: string): Promise<{ count: number; tabId?: string }> => {
   const listed = await listBrowserTabs(baseSessionId);
-  const creating = creatingTabs.get(baseSessionId) ?? new Set<string>();
-  const count = new Set([...listed.map((tab) => tab.tabId), ...creating]).size;
+  const creating = creatingTabs.get(baseSessionId) ?? new Map<string, Promise<void>>();
+  const count = new Set([...listed.map((tab) => tab.tabId), ...creating.keys()]).size;
   if (count >= MAX_BROWSER_TABS_PER_CONVERSATION) return { count };
 
   const tabId = nanoid();
-  creating.add(tabId);
+  // Registered by `loadInTab`, which runs right after.
+  creating.set(tabId, Promise.resolve());
   creatingTabs.set(baseSessionId, creating);
   queueSidebarChange(baseSessionId, tabId, 'open');
   return { count: count + 1, tabId };
 };
 
+/**
+ * Settles once a tab still being created has registered in main (or failed
+ * to); right away for any other tab.
+ */
+export const waitForTabRegistered = async (baseSessionId: string, tabId: string) => {
+  await creatingTabs.get(baseSessionId)?.get(tabId);
+};
+
 /** Load a reserved tab; once `navigate` settles its guest is registered (or gone). */
-const loadInTab = (baseSessionId: string, tabId: string, url: string) =>
-  electronBrowserSidebarService
-    .navigate({ sessionId: browserTabSessionId(baseSessionId, tabId), url })
-    .finally(() => {
-      const creating = creatingTabs.get(baseSessionId);
-      creating?.delete(tabId);
-      if (creating?.size === 0) creatingTabs.delete(baseSessionId);
-    });
+const loadInTab = (baseSessionId: string, tabId: string, url: string) => {
+  const sessionId = browserTabSessionId(baseSessionId, tabId);
+  // The guest registers in main when `ensure` resolves, well before the page loads.
+  const registered = browserWebviewRegistry.ensure(sessionId).then(
+    () => undefined,
+    () => undefined,
+  );
+  creatingTabs.get(baseSessionId)?.set(tabId, registered);
+
+  return electronBrowserSidebarService.navigate({ sessionId, url }).finally(() => {
+    const creating = creatingTabs.get(baseSessionId);
+    creating?.delete(tabId);
+    if (creating?.size === 0) creatingTabs.delete(baseSessionId);
+  });
+};
 
 /**
  * Open `url` in a new tab. Its guest is created on demand by `navigate`.

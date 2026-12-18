@@ -19,7 +19,7 @@ vi.mock('@/services/electron/browserSidebar', () => ({
   electronBrowserSidebarService: { listPages, navigate },
 }));
 vi.mock('@/services/electron/browserWebviewRegistry', () => ({
-  browserWebviewRegistry: { release },
+  browserWebviewRegistry: { ensure: async () => undefined, release },
 }));
 
 const BASE = 'topic:tpc_1';

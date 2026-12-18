@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { click, getState, listPages, navigate, release, snapshot } = vi.hoisted(() => ({
+const { click, ensure, getState, listPages, navigate, release, snapshot } = vi.hoisted(() => ({
   click: vi.fn(),
+  ensure: vi.fn(),
   getState: vi.fn(),
   listPages: vi.fn(),
   navigate: vi.fn(),
@@ -16,7 +17,7 @@ vi.mock('@/services/electron/browserSidebar', () => ({
   electronBrowserSidebarService: { getState, listPages, navigate },
 }));
 vi.mock('@/services/electron/browserWebviewRegistry', () => ({
-  browserWebviewRegistry: { release },
+  browserWebviewRegistry: { ensure, release },
 }));
 
 vi.mock('@/store/agent', () => ({ useAgentStore: { getState: () => ({}) } }));
@@ -35,6 +36,10 @@ beforeEach(async () => {
   vi.clearAllMocks();
   openPages = [page(BASE, 'https://a.example', 'A')];
   listPages.mockImplementation(async () => openPages);
+  // A guest is listed by main once `ensure` has created and registered it.
+  ensure.mockImplementation(async (sessionId: string) => {
+    if (!openPages.some((p) => p.sessionId === sessionId)) openPages.push(page(sessionId, ''));
+  });
   navigate.mockImplementation(async ({ sessionId, url }) => {
     if (!openPages.some((p) => p.sessionId === sessionId)) openPages.push(page(sessionId, url));
     return { success: true };
@@ -185,6 +190,39 @@ describe('browserExecutor tabs', () => {
     const tabId = (result.state as { tabId: string }).tabId;
     expect(result.content).toContain(`opened a new tab ${tabId}, which is now your current tab`);
     await browserExecutor.snapshot({}, ctx);
+    expect(snapshot).toHaveBeenLastCalledWith({ sessionId: `${BASE}:tab:${tabId}` });
+  });
+
+  it('waits for a popup tab to register instead of reporting it closed', async () => {
+    const { handleOpenTabRequest } = await import('@/services/electron/browserTabs');
+    // The new guest takes a while to initialize and register in main.
+    ensure.mockImplementation(
+      (sessionId: string) =>
+        new Promise<void>((resolve) =>
+          setTimeout(() => {
+            openPages.push(page(sessionId, 'https://b.example'));
+            resolve();
+          }, 30),
+        ),
+    );
+    navigate.mockImplementation(async ({ sessionId }) => {
+      await ensure(sessionId);
+      return { success: true };
+    });
+    click.mockImplementation(async () => {
+      void handleOpenTabRequest(
+        { openerSessionId: BASE, url: 'https://b.example' },
+        { getActiveBaseSessionId: () => undefined },
+      );
+      return { success: true, title: 'A', url: 'https://a.example' };
+    });
+    const { browserExecutor } = await import('./index');
+
+    const clicked = await browserExecutor.click({ ref: 'e1' }, ctx);
+    const tabId = (clicked.state as { tabId: string }).tabId;
+    const result = await browserExecutor.snapshot({}, ctx);
+
+    expect(result.success).toBe(true);
     expect(snapshot).toHaveBeenLastCalledWith({ sessionId: `${BASE}:tab:${tabId}` });
   });
 

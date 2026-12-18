@@ -5,7 +5,9 @@ import { handleOpenTabRequest, openBrowserTab, useBrowserTabSyncStore } from './
 const { listPages, navigate } = vi.hoisted(() => ({ listPages: vi.fn(), navigate: vi.fn() }));
 
 vi.mock('./browserSidebar', () => ({ electronBrowserSidebarService: { listPages, navigate } }));
-vi.mock('./browserWebviewRegistry', () => ({ browserWebviewRegistry: { release: vi.fn() } }));
+vi.mock('./browserWebviewRegistry', () => ({
+  browserWebviewRegistry: { ensure: async () => undefined, release: vi.fn() },
+}));
 
 const BASE = 'topic:tpc_1';
 
