@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 
-import { MANAGED_DEVICE_JWT_PURPOSE } from '@lobechat/types';
+import { AGENT_GATEWAY_OBSERVE_JWT_PURPOSE, MANAGED_DEVICE_JWT_PURPOSE } from '@lobechat/types';
 import { decodeJwt, decodeProtectedHeader, SignJWT } from 'jose';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -86,6 +86,18 @@ describe('validateOIDCJWT token purposes', () => {
       workspaceId: 'workspace-1',
     });
     await expect(validateOIDCJWT(execToken)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
+  it('signs an agent gateway observe token and rejects it as a login', async () => {
+    const { validateOIDCJWT } = await import('./jwt');
+    const { signAgentGatewayObserveToken } = await import('@/libs/trpc/utils/internalJwt');
+    const token = await signAgentGatewayObserveToken('user-1');
+    const claims = decodeJwt(token);
+
+    expect(decodeProtectedHeader(token)).toEqual({ alg: 'RS256', kid });
+    expect(claims).toMatchObject({ purpose: AGENT_GATEWAY_OBSERVE_JWT_PURPOSE, sub: 'user-1' });
+    expect(claims.exp! - claims.iat!).toBe(300);
+    await expect(validateOIDCJWT(token)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   });
 
   it('still accepts an OIDC access token', async () => {
