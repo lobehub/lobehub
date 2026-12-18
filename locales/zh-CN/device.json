@@ -91,6 +91,7 @@
   "streaming.ended.connection_lost": "连接已断开",
   "streaming.ended.disconnected_on_host": "Mac 那边断开了连接",
   "streaming.ended.host_exited": "串流意外停止",
+  "streaming.ended.host_start_failed": "这台 Mac 无法启动远程查看，请更新 LobeHub 后重试。",
   "streaming.ended.not_personal": "只能查看你自己的设备",
   "streaming.ended.peer_closed": "Mac 结束了这次查看",
   "streaming.ended.relay_unavailable": "这两台 Mac 无法直接连接，而你当前的套餐不包含中继连接。请让两台 Mac 连到同一网络后再试。",
