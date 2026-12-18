@@ -228,7 +228,7 @@ describe('ViewerClient source selection', () => {
   });
 });
 
-describe('ViewerClient screen unlock', () => {
+describe('ViewerClient lock screen and cursor', () => {
   let host: MessagePort;
   let sent: Array<{ password?: string; type: string }>;
   let client: ViewerClient;
@@ -277,6 +277,30 @@ describe('ViewerClient screen unlock', () => {
     await expect(outcome).resolves.toBe('still_locked');
     await expect(again).resolves.toBe('still_locked');
     expect(client.getSnapshot().unlocking).toBe(false);
+  });
+
+  it("keeps each cursor image it was sent and shows the streamed Mac's current one", async () => {
+    const arrow = { height: 22, hotX: 12, hotY: 11, sourceWidth: 1512, width: 23 };
+    await fromHost({ ...arrow, id: 'arrow', png: 'QVJST1c=', type: 'cursor' });
+    await fromHost({
+      height: 32,
+      hotX: 12,
+      hotY: 8,
+      id: 'hand',
+      png: 'SEFORA==',
+      sourceWidth: 1512,
+      type: 'cursor',
+      width: 32,
+    });
+    await fromHost({ ...arrow, id: 'arrow', sourceWidth: 800, type: 'cursor' });
+    expect(client.getSnapshot().cursor).toEqual({
+      ...arrow,
+      sourceWidth: 800,
+      url: 'data:image/png;base64,QVJST1c=',
+    });
+
+    await fromHost({ ...arrow, id: 'never-sent', type: 'cursor' });
+    expect(client.getSnapshot().cursor?.url).toBe('data:image/png;base64,QVJST1c=');
   });
 
   it('settles a pending unlock when the session ends', async () => {

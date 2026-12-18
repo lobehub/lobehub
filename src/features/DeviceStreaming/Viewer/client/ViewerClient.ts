@@ -15,6 +15,7 @@ import {
 import { AudioPlayer, type AudioSummary } from './audioPlayer';
 import { readLocalClipboard, writeLocalClipboard } from './localClipboard';
 import { attachPointerInput } from './pointerInput';
+import type { RemoteCursor } from './remoteCursor';
 import { TapProbe } from './tapProbe';
 import {
   connectionFromPeerState,
@@ -65,6 +66,7 @@ export interface ViewerSnapshot {
   connection: ViewerConnection;
   /** The person at the Mac is being asked to allow the desktop. */
   consentPending: boolean;
+  cursor?: RemoteCursor;
   endReason?: StreamEndReason;
   /** The publisher's last error about the chosen source; cleared when a source is streamed. */
   error?: { code: StreamErrorCode; message: string };
@@ -113,6 +115,7 @@ export class ViewerClient {
     stats: { decodeMs: 0, fps: 0, hostToViewerMs: 0, probe: '' },
     unlocking: false,
   };
+  private readonly cursorImages = new Map<string, string>();
   private pendingUnlock?: Promise<UnlockOutcome>;
   private settleUnlock?: (outcome: UnlockOutcome) => void;
   private readonly listeners = new Set<() => void>();
@@ -386,6 +389,13 @@ export class ViewerClient {
       }
       case 'consent': {
         this.set({ consentPending: message.state === 'pending' });
+        break;
+      }
+      case 'cursor': {
+        const { id, png, type: _type, ...shape } = message;
+        if (png) this.cursorImages.set(id, `data:image/png;base64,${png}`);
+        const url = this.cursorImages.get(id);
+        if (url) this.set({ cursor: { ...shape, url } });
         break;
       }
       case 'screen-lock': {

@@ -4,6 +4,7 @@
       "target_name": "lobehub_mac_stream",
       "sources": [
         "native/addon.mm",
+        "native/Cursor.mm",
         "native/DisplayInput.mm",
         "native/DisplaySource.mm",
         "native/OpusEncoder.mm",

@@ -10,6 +10,7 @@ import SourcePicker from './SourcePicker';
 import StageOverlay from './StageOverlay';
 import StatsPanel from './StatsPanel';
 import UnlockPanel from './UnlockPanel';
+import { useRemoteCursor } from './useRemoteCursor';
 import ViewerActions from './ViewerActions';
 import WindowPicker from './WindowPicker';
 
@@ -61,6 +62,7 @@ const StreamViewer = memo<StreamViewerProps>(
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
     useEffect(() => viewer.attachCanvas(canvasRef.current!), [viewer]);
+    useRemoteCursor(canvasRef, snapshot);
 
     // Back to the picture after picking a source, so typing reaches the stream again. The picker's
     // popup returns focus to its trigger once its close animation ends, so focus that lands on the

@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 
+#import "Cursor.h"
 #import "DisplayInput.h"
 #import "DisplaySource.h"
 #import "WindowList.h"
@@ -620,6 +621,23 @@ Napi::Value TapKeyJs(const Napi::CallbackInfo &info) {
   return info.Env().Undefined();
 }
 
+// currentCursor(knownHash?): { hash, hotX, hotY, width, height, png? } in points; png only when the
+// shape differs from knownHash. null when no cursor can be read.
+Napi::Value CurrentCursorJs(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  std::string known = info.Length() > 0 && info[0].IsString() ? info[0].As<Napi::String>().Utf8Value() : "";
+  CursorShape shape;
+  if (!ReadCurrentCursor(known, &shape)) return env.Null();
+  Napi::Object out = Napi::Object::New(env);
+  out.Set("hash", shape.hash);
+  out.Set("hotX", shape.hotX);
+  out.Set("hotY", shape.hotY);
+  out.Set("width", shape.width);
+  out.Set("height", shape.height);
+  if (!shape.png.empty()) out.Set("png", Napi::Buffer<uint8_t>::Copy(env, shape.png.data(), shape.png.size()));
+  return out;
+}
+
 Napi::Value LockScreenJs(const Napi::CallbackInfo &info) {
   return Napi::Boolean::New(info.Env(), LockScreen());
 }
@@ -644,6 +662,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("typeText", Napi::Function::New(env, TypeTextJs));
   exports.Set("tapKey", Napi::Function::New(env, TapKeyJs));
   exports.Set("lockScreen", Napi::Function::New(env, LockScreenJs));
+  exports.Set("currentCursor", Napi::Function::New(env, CurrentCursorJs));
   return exports;
 }
 

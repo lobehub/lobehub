@@ -88,6 +88,17 @@ const controlSchema = z.discriminatedUnion('type', [
   }),
   z.object({ credential: z.string().max(128), type: z.literal('unattended-credential') }),
   z.object({ locked: z.boolean(), type: z.literal('screen-lock') }),
+  // Size, hotspot and sourceWidth in points of what is streamed; png only the first time an id is sent.
+  z.object({
+    height: z.number().positive().max(512),
+    hotX: z.number().min(0).max(512),
+    hotY: z.number().min(0).max(512),
+    id: z.string().min(1).max(64),
+    png: z.string().max(262_144).optional(),
+    sourceWidth: z.number().positive().max(65_536),
+    type: z.literal('cursor'),
+    width: z.number().positive().max(512),
+  }),
   z.object({
     outcome: z.enum(['unlocked', 'still_locked', 'not_allowed']),
     type: z.literal('unlock-result'),

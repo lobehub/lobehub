@@ -183,6 +183,21 @@ export function typeText(text: string): void;
 /** Presses and releases one key by its macOS virtual key code (kVK_*). Needs Accessibility. */
 export function tapKey(keyCode: number): void;
 
+export interface CursorShape {
+  /** Identifies the shape: same pixels, hotspot and size give the same hash. */
+  hash: string;
+  /** Size and hotspot in points. */
+  height: number;
+  hotX: number;
+  hotY: number;
+  /** Present only when the shape differs from the hash passed in; at the cursor's best resolution. */
+  png?: Buffer;
+  width: number;
+}
+
+/** The cursor the Mac shows now, whichever app set it; null when none can be read. */
+export function currentCursor(knownHash?: string): CursorShape | null;
+
 /** Locks the screen at once; false when the system offers no way to. */
 export function lockScreen(): boolean;
 
