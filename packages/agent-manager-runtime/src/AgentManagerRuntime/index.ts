@@ -104,7 +104,6 @@ export class AgentManagerRuntime {
 
       const config = {
         avatar: params.avatar,
-        backgroundColor: params.backgroundColor,
         description: params.description,
         model: params.model,
         openingMessage: params.openingMessage,

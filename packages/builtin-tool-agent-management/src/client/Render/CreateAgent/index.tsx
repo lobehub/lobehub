@@ -45,8 +45,7 @@ const styles = stylex.create({
 export const CreateAgentRender = memo<BuiltinRenderProps<CreateAgentParams, CreateAgentState>>(
   ({ args, pluginState }) => {
     const navigate = useNavigate();
-    const { title, description, systemRole, plugins, model, provider, avatar, backgroundColor } =
-      args || {};
+    const { title, description, systemRole, plugins, model, provider, avatar } = args || {};
 
     const handleNavigateToAgent = useCallback(() => {
       const targetId = pluginState?.agentId;
@@ -64,13 +63,7 @@ export const CreateAgentRender = memo<BuiltinRenderProps<CreateAgentParams, Crea
           gap={12}
           onClick={handleNavigateToAgent}
         >
-          <Avatar
-            avatar={avatar || '🤖'}
-            background={backgroundColor}
-            shape={'square'}
-            size={36}
-            title={title || undefined}
-          />
+          <Avatar avatar={avatar || '🤖'} shape={'square'} size={36} title={title || undefined} />
           <Flexbox flex={1} gap={2}>
             <span {...stylex.props(styles.agentTitle)}>{title}</span>
             {description && <span {...stylex.props(styles.agentDescription)}>{description}</span>}
