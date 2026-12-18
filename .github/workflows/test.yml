@@ -382,7 +382,7 @@ jobs:
       - name: Show failed app tests in the shard summary
         if: failure() && steps.vitest.outcome == 'failure'
         continue-on-error: true
-        uses: Mattbusel/throng/actions/test-summary@4ae09e50481dde7dd7f94cbde965cc2d1c4ee25a
+        uses: Mattbusel/throng/actions/test-summary@5fc62f88f474d9072680c1f35a4ecf9566f3611a
         with:
           report: .vitest-app.json
           token: ''
@@ -637,7 +637,7 @@ jobs:
       - name: Show failed server tests in the shard summary
         if: failure() && steps.vitest.outcome == 'failure'
         continue-on-error: true
-        uses: Mattbusel/throng/actions/test-summary@4ae09e50481dde7dd7f94cbde965cc2d1c4ee25a
+        uses: Mattbusel/throng/actions/test-summary@5fc62f88f474d9072680c1f35a4ecf9566f3611a
         with:
           report: .vitest-server.json
           token: ''
