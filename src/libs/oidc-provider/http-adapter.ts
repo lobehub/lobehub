@@ -308,15 +308,14 @@ export const createContextForInteractionDetails = async (
     log('No cookies found to set in header');
   }
 
-  // 3. Create mock NextRequest
+  // 3. Create a mock request
   // Note: IP, geo, ua and other fields here may be required by certain oidc-provider features.
   // If related issues arise, they may need to be extracted from real request headers (e.g., 'x-forwarded-for', 'user-agent')
   const interactionUrl = urlJoin(baseUrl, `/oauth/consent/${uid}`);
   log('Creating interaction URL: %s', interactionUrl);
 
-  const mockNextRequest = {
+  const mockRequest = {
     cookies: {
-      // Simulate NextRequestCookies interface
       get: (name: string) => cookieStore.get(name),
       getAll: () => [...cookieStore].map(([name, value]) => ({ name, value })),
       has: (name: string) => cookieStore.has(name),
@@ -330,11 +329,11 @@ export const createContextForInteractionDetails = async (
     ua: undefined,
     url: new URL(interactionUrl),
   } as unknown as RouteRequest;
-  log('Mock NextRequest created for url: %s', mockNextRequest.url);
+  log('Mock request created for url: %s', mockRequest.url);
 
   // 4. Use createNodeRequest to create a mock Node.js IncomingMessage
   // pathPrefix is set to '/' because our URL is already in the path format expected by the Provider: /interaction/:uid
-  const req: IncomingMessage = await createNodeRequest(mockNextRequest);
+  const req: IncomingMessage = await createNodeRequest(mockRequest);
   // @ts-ignore - Attach parsed cookies to the mock Node.js request
   req.cookies = realCookies;
   log('Node.js IncomingMessage created, attached real cookies');

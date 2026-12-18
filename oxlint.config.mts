@@ -28,9 +28,19 @@ const baseRestrictedImportOptions = {
         'The root entry re-exports every icon (~3,450 modules), which Vitest and the Vite dev server load one by one. Import each icon from "@icons-pack/react-simple-icons/icons/<Name>".',
       name: '@icons-pack/react-simple-icons',
     },
+    {
+      message:
+        'Next.js is gone from this app; the server runs on Hono. Use Request / Response and the helpers in apps/server.',
+      name: 'next',
+    },
   ],
   patterns: [
     ...(uiRestrictedImportOptions.patterns ?? []),
+    {
+      regex: '^next/',
+      message:
+        'Next.js is gone from this app; the server runs on Hono. Use Request / Response and the helpers in apps/server.',
+    },
     {
       regex: '^@modelcontextprotocol/(?:sdk)(/|$)',
       message:
