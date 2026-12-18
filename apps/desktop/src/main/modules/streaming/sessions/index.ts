@@ -205,6 +205,7 @@ export class StreamingRuntime {
         viewers: this.unattendedViewers,
       }),
       createHost: forkStreamHost,
+      log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
       onPublishingChanged: (sessions) => presence.update(sessions),
       viewerCredentials: {

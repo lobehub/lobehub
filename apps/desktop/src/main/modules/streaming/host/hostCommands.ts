@@ -32,6 +32,7 @@ export type HostEvent =
   | { credential?: string; requestId: number; type: 'consent-request'; viewerName: string }
   /** Publisher role: who is watching and what, for the streaming indicator. */
   | { source?: PublishingSource; type: 'publishing'; viewerName: string }
+  | { type: 'local-network-blocked' }
   /** Viewer role: the publisher allowed this device unattended access; keep the credential. */
   | { credential: string; type: 'unattended-credential' }
   /** Synthesized by the main process when the utility process exits (crash or `stop`). */
