@@ -114,8 +114,12 @@ export default {
   'streaming.ended.host_exited': 'Streaming stopped unexpectedly',
   'streaming.ended.host_start_failed':
     "Remote view couldn't start on this Mac. Update LobeHub and try again.",
+  'streaming.ended.local_network_denied':
+    "LobeHub isn't allowed to reach your local network. Turn it on in System Settings → Privacy & Security → Local Network, then try again.",
   'streaming.ended.not_personal': 'Only your own devices can be viewed',
   'streaming.ended.peer_closed': 'The Mac ended the session',
+  'streaming.ended.peer_local_network_denied':
+    "LobeHub on the Mac you're viewing isn't allowed to reach the local network. Turn it on there in System Settings → Privacy & Security → Local Network, then try again.",
   'streaming.ended.relay_unavailable':
     "These two Macs can't connect directly, and relayed connections aren't included in your plan. Put both on the same network and try again.",
   'streaming.ended.replaced': 'A newer session replaced this one',
