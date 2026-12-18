@@ -42,6 +42,7 @@ const ownedSkills = vi.hoisted(() => ({
 const deleteOwnedSkillMock = vi.hoisted(() => vi.fn());
 const openOwnedSkillModalMock = vi.hoisted(() => vi.fn());
 const openPromoteModalMock = vi.hoisted(() => vi.fn());
+const createAgentSkillModalMock = vi.hoisted(() => vi.fn());
 const userSkillInventory = vi.hoisted(() => ({
   canManage: true,
   // Creator / workspace owner of the agent: may promote its own skills.
@@ -145,7 +146,8 @@ vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
 vi.mock('@/features/SkillsList', async () => {
   const { filterSkillItems } = await import('@/features/SkillsList/filterSkillItems');
   const { default: SkillsSearchBar } = await import('@/features/SkillsList/SkillsSearchBar');
-  const { default: ActualSkillsList } = await import('@/features/SkillsList/SkillsList');
+  const { default: ActualSkillsList, SkillRowActions } =
+    await import('@/features/SkillsList/SkillsList');
   const SkillsList = (props: ComponentProps<typeof ActualSkillsList>) => (
     <div data-testid="skills-list">
       <ActualSkillsList {...props} />
@@ -164,12 +166,17 @@ vi.mock('@/features/SkillsList', async () => {
   const useProjectSkills = (...args: unknown[]) => useProjectSkillsMock(...args);
   return {
     filterSkillItems,
+    SkillRowActions,
     SkillSection,
     SkillsList,
     SkillsSearchBar,
     useProjectSkills,
   };
 });
+
+vi.mock('@/features/AgentSkillModal', () => ({
+  createAgentSkillModal: createAgentSkillModalMock,
+}));
 
 vi.mock('./useCanManageUserSkills', () => ({
   useCanManageUserSkills: () => userSkillInventory.canManage,
@@ -344,6 +351,7 @@ describe('AgentDocumentsGroup', () => {
       raw: undefined,
     });
     modalConfirm.mockReset();
+    createAgentSkillModalMock.mockReset();
     showContextMenuMock.mockClear();
     removeDocumentViews.mockClear();
     messageError.mockReset();
@@ -581,6 +589,47 @@ describe('AgentDocumentsGroup', () => {
     expect(removeDocumentViews).not.toHaveBeenCalled();
   });
 
+  it('previews a document skill in the modal from its row button without selecting it', () => {
+    documentListMock.mockReturnValue(skillDocumentListState());
+    render(<AgentDocumentsGroup />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'agentOwnedSkill.action.preview' }));
+    expect(createAgentSkillModalMock).toHaveBeenCalledExactlyOnceWith({
+      agentDocumentId: skillBundleRow.id,
+      agentId: 'agent-1',
+      title: skillBundleRow.title,
+    });
+    expect(editorMock.dispatchCommand).not.toHaveBeenCalled();
+  });
+
+  it('deletes a document skill from its row button only after confirmation', async () => {
+    documentListMock.mockReturnValue(skillDocumentListState());
+    render(<AgentDocumentsGroup />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'delete' }));
+    expect(removeDocumentMock).not.toHaveBeenCalled();
+    expect(editorMock.dispatchCommand).not.toHaveBeenCalled();
+
+    await modalConfirm.mock.calls[0][0].onOk();
+    expect(removeDocumentMock).toHaveBeenCalledExactlyOnceWith({
+      agentId: 'agent-1',
+      documentId: skillBundleRow.documentId,
+      id: skillBundleRow.id,
+      withChildren: true,
+    });
+  });
+
+  it('keeps the preview button but hides delete from a read-only viewer', () => {
+    documentListMock.mockReturnValue(skillDocumentListState());
+    userSkillInventory.canManage = false;
+    render(<AgentDocumentsGroup />);
+
+    expect(
+      screen.getByRole('button', { name: 'agentOwnedSkill.action.preview' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'delete' })).not.toBeInTheDocument();
+  });
+
   it('does not offer skill deletion to a read-only viewer', () => {
     documentListMock.mockReturnValue(skillDocumentListState());
     userSkillInventory.canManage = false;
@@ -674,17 +723,22 @@ describe('AgentDocumentsGroup', () => {
     expect(navigateMock).not.toHaveBeenCalled();
   });
 
-  it('shows no management actions or file counts on hover or right-click', () => {
+  it('shows only the preview and delete actions, without file counts, on hover or right-click', () => {
     documentListMock.mockReturnValue(skillDocumentListState());
 
     render(<AgentDocumentsGroup />);
 
     const list = screen.getByTestId('skills-list');
-    const row = within(list).getByRole('button', { name: 'YouTube Comment Retrieval Workflow' });
+    const row = within(list).getByRole('button', { name: /^YouTube Comment Retrieval Workflow/ });
     fireEvent.mouseEnter(row);
     fireEvent.contextMenu(row);
 
-    expect(within(list).getAllByRole('button')).toHaveLength(1);
+    expect(
+      within(list)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label'))
+        .filter(Boolean),
+    ).toEqual(['agentOwnedSkill.action.preview', 'delete']);
     expect(within(list).queryByText('1')).not.toBeInTheDocument();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(editorMock.dispatchCommand).not.toHaveBeenCalled();
@@ -713,7 +767,7 @@ describe('AgentDocumentsGroup', () => {
 
     render(<AgentDocumentsGroup />);
 
-    const row = screen.getByRole('button', { name: 'YouTube Comment Retrieval Workflow' });
+    const row = screen.getByRole('button', { name: /^YouTube Comment Retrieval Workflow/ });
     fireEvent.keyDown(row, { key: 'Enter' });
     expect(editorMock.dispatchCommand).toHaveBeenCalledOnce();
     expect(screen.queryByText('SKILL.md')).not.toBeInTheDocument();

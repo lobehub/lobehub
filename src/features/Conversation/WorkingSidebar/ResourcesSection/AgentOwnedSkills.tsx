@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useAgentOwnedSkillMenu } from '@/features/AgentOwnedSkillModal/useAgentOwnedSkillMenu';
 import { startSkillDrag } from '@/features/ChatInput/InputEditor/ActionTag/skillDragData';
-import type { SkillListItem } from '@/features/SkillsList';
+import { type SkillListItem, SkillRowActions } from '@/features/SkillsList';
 import type { AgentOwnedSkillListItem } from '@/services/skill';
 import {
   agentOwnedSkillActions,
@@ -91,8 +91,7 @@ export const useAgentOwnedSkillRows = ({ agentId, canManage }: AgentOwnedSkillRo
               {`v${version}`}
             </Text>
           ) : null}
-          {/* lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps button clicks off the row */}
-          <span style={{ display: 'inline-flex' }} onClick={(event) => event.stopPropagation()}>
+          <SkillRowActions>
             <ActionIcon
               aria-label={t('agentOwnedSkill.action.preview')}
               icon={EyeIcon}
@@ -108,7 +107,7 @@ export const useAgentOwnedSkillRows = ({ agentId, canManage }: AgentOwnedSkillRo
                 title={t('agentOwnedSkill.action.more')}
               />
             </DropdownMenu>
-          </span>
+          </SkillRowActions>
         </Flexbox>
       );
     },
