@@ -20,8 +20,9 @@ interface RecentListItemProps extends RecentItem {
 const RecentListItem = memo<RecentListItemProps>(({ active, ...item }) => {
   const { title, type, agentId, id } = item;
   const { t } = useTranslation('common');
-  // Without a leading icon, start the title where the section label starts.
-  const titleInset = useNavItemMetrics().sectionTriggerPaddingInline.split(' ')[0];
+  // No icon, but keep its column: titles line up with the icon rows above.
+  const metrics = useNavItemMetrics();
+  const titleInset = metrics.paddingInline + metrics.iconBox + metrics.gap;
   const prefetchAgent = usePrefetchAgent();
   const prefetchPage = usePrefetchPage();
 
