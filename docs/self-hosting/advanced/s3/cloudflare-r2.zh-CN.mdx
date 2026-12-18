@@ -100,6 +100,23 @@ tags:
   配置后点击保存即可。
 </Steps>
 
+## 通过自定义域名访问文件
+
+如果希望浏览器和模型服务商从你自己的域名读取文件，而不是 `r2.cloudflarestorage.com` 的预签名 URL：
+
+1. 在存储桶设置的 **Public access → Custom Domains** 中绑定一个域名，例如 `files.example.com`。之后每个对象都可以通过 `https://files.example.com/<key>` 访问。
+2. 保留上文的跨域规则：它同样作用于自定义域名，`AllowedOrigins` 需要包含你的应用域名。
+3. 在环境变量中加入以下配置并重启：
+
+   ```shell
+   S3_PUBLIC_DOMAIN=https://files.example.com
+   S3_SET_ACL=1
+   ```
+
+   R2 没有对象级 ACL，不会处理 `S3_SET_ACL=1` 附带的 `public-read` 请求头，文件是否公开由自定义域名决定。对 LobeHub 而言，`S3_SET_ACL=1` 是启用 `S3_PUBLIC_DOMAIN` 的开关。
+
+验证方式：打开一张图片附件，`https://<你的应用域名>/f/<文件 id>` 应返回 `302`，且 `Location` 为 `https://files.example.com/files/...`。下载仍使用 R2 的预签名 URL，以保留原始文件名。
+
 ## 环境变量一览
 
 <Callout type={'warning'}>URL 的`https://`不可缺失，须保持 URL 的完整性</Callout>
