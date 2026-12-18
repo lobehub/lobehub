@@ -1298,6 +1298,7 @@ CREATE TABLE "channel_jobs" (
 	"status" text DEFAULT 'queued' NOT NULL,
 	"blocked_reason" text,
 	"blocked_code" text,
+	"blocked_topic_id" text,
 	"claimed_at" timestamp with time zone,
 	"topic_id" text,
 	"operation_id" text,
@@ -5219,6 +5220,8 @@ ALTER TABLE "channel_credential_grants" ADD CONSTRAINT "channel_credential_grant
 
 ALTER TABLE "channel_jobs" ADD CONSTRAINT "channel_jobs_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels"("id") ON DELETE cascade ON UPDATE no action;
 
+ALTER TABLE "channel_jobs" ADD CONSTRAINT "channel_jobs_blocked_topic_id_topics_id_fk" FOREIGN KEY ("blocked_topic_id") REFERENCES "public"."topics"("id") ON DELETE set null ON UPDATE no action;
+
 ALTER TABLE "channel_jobs" ADD CONSTRAINT "channel_jobs_topic_id_topics_id_fk" FOREIGN KEY ("topic_id") REFERENCES "public"."topics"("id") ON DELETE set null ON UPDATE no action;
 
 ALTER TABLE "channel_jobs" ADD CONSTRAINT "channel_jobs_operation_id_agent_operations_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."agent_operations"("id") ON DELETE set null ON UPDATE no action;
@@ -7158,6 +7161,8 @@ CREATE INDEX "channel_jobs_channel_status_idx" ON "channel_jobs" USING btree ("c
 CREATE INDEX "channel_jobs_continuation_idx" ON "channel_jobs" USING btree ("member_id","requester_member_id","thread_id","claimed_at");
 
 CREATE INDEX "channel_jobs_topic_idx" ON "channel_jobs" USING btree ("topic_id","published_message_id");
+
+CREATE INDEX "channel_jobs_blocked_topic_idx" ON "channel_jobs" USING btree ("blocked_topic_id") WHERE "channel_jobs"."blocked_topic_id" IS NOT NULL;
 
 CREATE INDEX "channel_jobs_member_queue_idx" ON "channel_jobs" USING btree ("member_id","status","created_at");
 
