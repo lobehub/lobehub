@@ -6,6 +6,7 @@ import {
   filterCreds,
   groupCredsByType,
   isCredFilterActive,
+  sortCredsByUpdatedDesc,
 } from './credFilter';
 
 const creds = [
@@ -106,5 +107,20 @@ describe('groupCredsByType', () => {
     ];
     expect(groupCredsByType(envOnly)).toHaveLength(1);
     expect(groupCredsByType(envOnly)[0].items).toHaveLength(2);
+  });
+});
+
+describe('sortCredsByUpdatedDesc', () => {
+  it('orders by updatedAt descending, falling back to createdAt and breaking ties by id descending', () => {
+    const input = [
+      { createdAt: '2026-01-01T00:00:00.000Z', id: 1, updatedAt: '2026-01-01T00:00:00.000Z' },
+      { createdAt: '2026-01-01T00:00:00.000Z', id: 2, updatedAt: '2026-01-03T00:00:00.000Z' },
+      { createdAt: '2026-01-02T00:00:00.000Z', id: 5, updatedAt: '' },
+      { createdAt: '2026-01-02T00:00:00.000Z', id: 3, updatedAt: '2026-01-02T00:00:00.000Z' },
+    ];
+
+    expect(sortCredsByUpdatedDesc(input).map((c) => c.id)).toEqual([2, 5, 3, 1]);
+    // Does not mutate input
+    expect(input.map((c) => c.id)).toEqual([1, 2, 5, 3]);
   });
 });

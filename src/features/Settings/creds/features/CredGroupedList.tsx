@@ -7,7 +7,7 @@ import * as stylex from '@stylexjs/stylex';
 import type { FC, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { groupCredsByType } from './credFilter';
+import { groupCredsByType, sortCredsByUpdatedDesc } from './credFilter';
 
 const styles = stylex.create({
   count: {
@@ -72,10 +72,11 @@ export const CredGroupedList: FC<CredGroupedListProps> = ({
     );
   }
 
-  const groups = groupCredsByType(creds);
+  const sortedCreds = sortCredsByUpdatedDesc(creds);
+  const groups = groupCredsByType(sortedCreds);
 
   if (groups.length <= 1 && !showSingleGroupHeader) {
-    return <Flexbox gap={0}>{creds.map(renderItem)}</Flexbox>;
+    return <Flexbox gap={0}>{sortedCreds.map(renderItem)}</Flexbox>;
   }
 
   return (
