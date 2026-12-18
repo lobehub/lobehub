@@ -191,6 +191,10 @@ class DeviceService {
     return lambdaClient.device.installAppUpdate.mutate(input);
   }
 
+  restartApp(input: Parameters<DeviceClient['restartApp']['mutate']>[0]) {
+    return lambdaClient.device.restartApp.mutate(input);
+  }
+
   /** Read CLI maintenance state without checking the release registry. */
   getCliUpdateState(input: Parameters<DeviceClient['getCliUpdateState']['query']>[0]) {
     return lambdaClient.device.getCliUpdateState.query(input);

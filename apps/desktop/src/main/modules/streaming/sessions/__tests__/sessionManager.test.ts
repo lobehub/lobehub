@@ -48,12 +48,14 @@ describe('StreamingSessionManager', () => {
   let hosts: FakeHost[];
   let manager: StreamingSessionManager;
   let ended: Array<{ reason: string; sessionId: string }>;
+  let localNetworkDenied: Array<'publisher' | 'viewer'>;
 
   beforeEach(() => {
     vi.useFakeTimers();
     gateway = new FakeGateway();
     hosts = [];
     ended = [];
+    localNetworkDenied = [];
     manager = new StreamingSessionManager({
       createHost: () => {
         const host = new FakeHost();
@@ -61,6 +63,7 @@ describe('StreamingSessionManager', () => {
         return host;
       },
       onEnded: (sessionId, reason) => ended.push({ reason, sessionId }),
+      onLocalNetworkDenied: (role) => localNetworkDenied.push(role),
     });
     manager.attachGateway(gateway);
   });
@@ -172,6 +175,7 @@ describe('StreamingSessionManager', () => {
       vi.advanceTimersByTime(1);
       expect(ended).toEqual([{ reason: 'local_network_denied', sessionId }]);
       expect(gateway.sent.at(-1)).toEqual({ kind: 'close', sessionId, targetDeviceId: 'mac' });
+      expect(localNetworkDenied).toEqual(['viewer']);
     });
 
     it('keeps a session the local network blocked when it still connects another way', () => {
@@ -240,6 +244,7 @@ describe('StreamingSessionManager', () => {
           targetDeviceId: 'laptop',
         },
       ]);
+      expect(localNetworkDenied).toEqual(['publisher']);
     });
 
     it('starts a publisher host for an incoming open and answers through the gateway', () => {
