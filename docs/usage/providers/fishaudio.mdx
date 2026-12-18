@@ -1,7 +1,7 @@
 ---
 title: Using Fish Audio API Key in LobeHub
 description: >-
-  Configure a Fish Audio API key in LobeHub and generate expressive speech with Fish Audio S2.1 Pro and Drama 3.
+  Configure a Fish Audio API key in LobeHub and generate expressive speech with Fish Audio S3 Pro and Drama 3.
 tags:
   - Fish Audio
   - Text to Speech
@@ -29,7 +29,7 @@ tags:
 
   ### Step 3: Choose models
 
-  The **Model List** shows the Fish Audio speech models under the **TTS** tab. Fish Audio S2.1 Pro and Drama 3 are enabled by default; S2 Pro and the deprecated S1 can be turned on in the same list.
+  The **Model List** shows the Fish Audio speech models under the **TTS** tab. Fish Audio S3 Pro, S2.1 Pro and Drama 3 are enabled by default; S2 Pro and the deprecated S1 can be turned on in the same list.
 
   Fish Audio has no chat model, so the provider page shows no **Check** button. Verify the key by generating speech as described below.
 
@@ -43,14 +43,14 @@ tags:
 Speech synthesis runs through the LobeHub text-to-speech API, which the LobeHub CLI (`lh`) and the OpenAI-compatible `POST /api/v1/audio/speech` endpoint both use:
 
 ```bash
-lh generate tts "Hello from LobeHub" -m fishaudio/s2.1-pro -o hello.mp3
+lh generate tts "Hello from LobeHub" -m fishaudio/s3-pro -o hello.mp3
 ```
 
 - **Voice** — when no voice is given, Fish Audio's own default voice is used. Pass `--voice <reference_id>` to use another voice: the 32-character id in the voice page URL `fish.audio/m/<reference_id>`.
 - **Length** — each request is limited to 4,096 characters, because the audio is returned in a single response. Split longer text into several requests.
 - **Format** — `mp3` (default) or `opus`.
 - **Speed** — `0.5` to `2`.
-- **Instructions** — S2.1 Pro, S2 Pro and Drama 3 take a delivery direction of up to 200 characters, for example `--instructions "whisper, nervous"`. It is placed in front of the text as a `[direction]` and billed with it. S1 does not accept instructions.
+- **Instructions** — S3 Pro, S2.1 Pro, S2 Pro and Drama 3 take a delivery direction of up to 200 characters, for example `--instructions "whisper, nervous"`. It is placed in front of the text as a `[direction]` and billed with it. S1 does not accept instructions.
 
 <Callout type={'warning'}>
   LobeHub does not bundle any voices from the Fish Audio community library, which contains many unlicensed character and real-person clones. Only use voices you cloned yourself or are licensed to use.
