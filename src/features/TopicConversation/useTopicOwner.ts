@@ -8,7 +8,7 @@ import { useHomeStore } from '@/store/home';
 
 import { resolveTopicOwner, type TopicOwner, type TopicOwnerRow } from './resolveTopicOwner';
 
-const findRecentTopic = (
+export const findRecentTopic = (
   recentListMap: Record<string, RecentItem[]>,
   topicId: string,
 ): RecentItem | undefined => {
@@ -54,4 +54,20 @@ export const useTopicOwner = (topicId: string | undefined): TopicOwnerResult => 
     owner,
     revalidate: detailSync.revalidate,
   };
+};
+
+/**
+ * The agent a standalone topic renders, read from whatever is already loaded (the topic detail or a
+ * Recent row). Undefined for group topics, unknown topics, or no `topicId`.
+ */
+export const useStandaloneTopicAgentId = (topicId: string | undefined): string | undefined => {
+  const detail = useChatStore((s) =>
+    topicId ? (s.topicDetailMap[topicId] as TopicOwnerRow | undefined) : undefined,
+  );
+  const recent = useHomeStore((s) =>
+    topicId ? findRecentTopic(s.recentListMap, topicId) : undefined,
+  );
+  const owner = resolveTopicOwner(detail, recent);
+
+  return owner?.kind === 'agent' ? owner.agentId : undefined;
 };
