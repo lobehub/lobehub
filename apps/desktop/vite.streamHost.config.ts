@@ -4,7 +4,10 @@ import { defineConfig, type UserConfig } from 'vite';
 
 import { viteOsPlatformResolve } from '../../plugins/vite/osPlatformResolve';
 import { getNativeExternalDependencies } from './native-deps.config.mjs';
+<<<<<<< HEAD
 import { SHELL_NODE_MODULES_BANNER } from './src/main/modules/streaming/host/shellModules';
+=======
+>>>>>>> origin/main
 import {
   loadDesktopEnv,
   MAIN_NODE_TARGET,
@@ -39,7 +42,11 @@ export default defineConfig(async ({ mode }) => {
       reportCompressedSize: false,
       rolldownOptions: {
         external: [...nodeExternals, ...getNativeExternalDependencies()],
+<<<<<<< HEAD
         output: { banner: SHELL_NODE_MODULES_BANNER, codeSplitting: false },
+=======
+        output: { codeSplitting: false },
+>>>>>>> origin/main
       },
       sourcemap: isDev ? 'inline' : false,
       target: MAIN_NODE_TARGET,

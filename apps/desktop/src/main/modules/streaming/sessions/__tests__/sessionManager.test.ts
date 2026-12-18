@@ -48,14 +48,20 @@ describe('StreamingSessionManager', () => {
   let hosts: FakeHost[];
   let manager: StreamingSessionManager;
   let ended: Array<{ reason: string; sessionId: string }>;
+<<<<<<< HEAD
   let localNetworkDenied: Array<'publisher' | 'viewer'>;
+=======
+>>>>>>> origin/main
 
   beforeEach(() => {
     vi.useFakeTimers();
     gateway = new FakeGateway();
     hosts = [];
     ended = [];
+<<<<<<< HEAD
     localNetworkDenied = [];
+=======
+>>>>>>> origin/main
     manager = new StreamingSessionManager({
       createHost: () => {
         const host = new FakeHost();
@@ -63,7 +69,10 @@ describe('StreamingSessionManager', () => {
         return host;
       },
       onEnded: (sessionId, reason) => ended.push({ reason, sessionId }),
+<<<<<<< HEAD
       onLocalNetworkDenied: (role) => localNetworkDenied.push(role),
+=======
+>>>>>>> origin/main
     });
     manager.attachGateway(gateway);
   });
@@ -165,6 +174,7 @@ describe('StreamingSessionManager', () => {
       expect(ended).toEqual([{ reason: 'connection_failed', sessionId }]);
     });
 
+<<<<<<< HEAD
     it('ends early and blames this Mac when it cannot reach the local network', () => {
       const { sessionId } = manager.openViewer('mac');
       gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
@@ -202,6 +212,8 @@ describe('StreamingSessionManager', () => {
       expect(ended).toEqual([{ reason: 'local_network_denied', sessionId }]);
     });
 
+=======
+>>>>>>> origin/main
     it('keeps a session that connected in time, however long it then runs', () => {
       const { sessionId } = manager.openViewer('mac');
       gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
@@ -225,6 +237,7 @@ describe('StreamingSessionManager', () => {
   });
 
   describe('as the publisher', () => {
+<<<<<<< HEAD
     it('tells the viewer when this Mac cannot reach the local network', () => {
       gateway.deliver({
         fromDeviceId: 'laptop',
@@ -247,6 +260,8 @@ describe('StreamingSessionManager', () => {
       expect(localNetworkDenied).toEqual(['publisher']);
     });
 
+=======
+>>>>>>> origin/main
     it('starts a publisher host for an incoming open and answers through the gateway', () => {
       gateway.deliver({
         fromDeviceId: 'laptop',

@@ -244,8 +244,12 @@ export class ViewerClient {
     port.onmessage = ({ data }: MessageEvent<HostToViewerMessage>) => this.onHostMessage(data);
     // A host process that dies cannot post `ended`; its end of the port closing is all that is left.
     port.addEventListener('close', () => {
+<<<<<<< HEAD
       if (this.port !== port || this.snapshot.connection === 'ended') return;
       this.end(this.snapshot.connection === 'connecting' ? 'host_start_failed' : 'host_exited');
+=======
+      if (this.port === port && this.snapshot.connection !== 'ended') this.end('host_exited');
+>>>>>>> origin/main
     });
     void this.sendHello();
   };

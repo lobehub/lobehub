@@ -14,7 +14,10 @@ let clipboardNotice: (notice: ClipboardNotice, detail?: string) => void = () => 
 export const readViewerParams = () => {
   const params = new URLSearchParams(location.search);
   return {
+<<<<<<< HEAD
     deviceId: params.get('device') ?? undefined,
+=======
+>>>>>>> origin/main
     /** The streamed device's name. */
     name: params.get('name') ?? '',
     preferredUdid: params.get('udid') ?? undefined,

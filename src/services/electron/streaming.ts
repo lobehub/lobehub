@@ -32,6 +32,7 @@ class ElectronStreamingService {
     return this.ipc.streaming.fitViewerWindow(params);
   }
 
+<<<<<<< HEAD
   restartApp() {
     return this.ipc.streaming.restartApp();
   }
@@ -40,6 +41,8 @@ class ElectronStreamingService {
     return this.ipc.streaming.openLocalNetworkSettings();
   }
 
+=======
+>>>>>>> origin/main
   /** Viewer devices allowed to stream this Mac's desktop without asking, newest first. */
   listUnattendedViewers(): Promise<UnattendedViewer[]> {
     return this.ipc.streaming.listUnattendedViewers();

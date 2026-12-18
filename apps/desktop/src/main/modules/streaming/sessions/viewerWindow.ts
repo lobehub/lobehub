@@ -29,7 +29,10 @@ export const fitViewerWindow = (webContentsId: number, source: SourceSize, chrom
  */
 export const openViewerWindow = (options: {
   browsers: ViewerWindowOpener;
+<<<<<<< HEAD
   deviceId?: string;
+=======
+>>>>>>> origin/main
   host: HostHandle;
   /** Hands every key to the stream while the window is focused. */
   keyboard?: ViewerKeyboard;
@@ -47,7 +50,10 @@ export const openViewerWindow = (options: {
   options.onPortAttached?.();
 
   const query = new URLSearchParams({ name: options.title, viewer: os.hostname() });
+<<<<<<< HEAD
   if (options.deviceId) query.set('device', options.deviceId);
+=======
+>>>>>>> origin/main
   if (options.udid) query.set('udid', options.udid);
   if (options.probe) query.set('probe', '1');
   const { browser } = options.browsers.createMultiInstanceWindow(
