@@ -42,6 +42,10 @@ export enum AsyncTaskErrorType {
 
   InvalidProviderAPIKey = 'InvalidProviderAPIKey',
   /**
+   * Model is not included in the current personal or workspace plan
+   */
+  ModelAccessRestricted = 'ModelAccessRestricted',
+  /**
    * Model not found on server
    */
   ModelNotFound = 'ModelNotFound',
@@ -76,6 +80,10 @@ export enum AsyncTaskErrorType {
    * until manually unfrozen by an admin.
    */
   WorkspaceFrozenByRiskControl = 'WorkspaceFrozenByRiskControl',
+  /**
+   * Model tier exceeds the workspace member policy ceiling
+   */
+  WorkspaceModelRestricted = 'WorkspaceModelRestricted',
   /* ↑ cloud slot ↑ */
 }
 
