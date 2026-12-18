@@ -4,7 +4,7 @@ import type { ModelProviderCard } from '../types';
 const MinimaxCodingPlan: ModelProviderCard = {
   chatModels: [],
   // The plan's text model is now M3.1 Flash; the M2 line was retired upstream.
-  checkModel: 'MiniMax-M3.1-Flash',
+  checkModel: 'DeepSeek-Flash',
   description:
     'MiniMax Token Plan provides access to MiniMax models including M4 and M3.1 Flash for coding tasks via a fixed-fee subscription.',
   disableBrowserRequest: true,
