@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -37,7 +38,7 @@ const MODEL_CONFIG = [
 const FAKE_RUNTIME = `
 const fs = require('node:fs');
 const [, , profileFlag, profile] = process.argv;
-const log = (frame) => fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ argv: [profileFlag, profile], frame }) + '\\n');
+const log = (frame) => fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ argv: [profileFlag, profile], frame, jwtFile: process.env.LOBEHUB_JWT_FILE, jwtFileContent: process.env.LOBEHUB_JWT_FILE && fs.existsSync(process.env.LOBEHUB_JWT_FILE) ? fs.readFileSync(process.env.LOBEHUB_JWT_FILE, 'utf8') : undefined }) + '\\n');
 const send = (frame) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...frame }) + '\\n');
 const config = JSON.parse(process.env.FAKE_CONFIG);
 let pendingPrompt;
@@ -118,7 +119,15 @@ const requestsOf = async (logPath: string) =>
   (await readFile(logPath, 'utf8'))
     .trim()
     .split('\n')
-    .map((line) => JSON.parse(line) as { argv: string[]; frame: any });
+    .map(
+      (line) =>
+        JSON.parse(line) as {
+          argv: string[];
+          frame: any;
+          jwtFile?: string;
+          jwtFileContent?: string;
+        },
+    );
 
 const methodsOf = async (logPath: string) =>
   (await requestsOf(logPath)).map(({ frame }) => frame.method);
@@ -346,5 +355,17 @@ describe('spawnDshAcpSession', () => {
 
     expect(await collect(handle)).toEqual([]);
     expect(handle.sessionId).toBeUndefined();
+  });
+
+  it('gives the harness a per-run JWT file when LOBEHUB_JWT is set and cleans it up after the turn', async () => {
+    const { handle, logPath } = await start({ env: { LOBEHUB_JWT: 'dsh-op-jwt' } });
+
+    await collect(handle);
+
+    const requests = await requestsOf(logPath);
+    const jwtPath = requests[0].jwtFile;
+    expect(jwtPath).toBeDefined();
+    expect(requests[0].jwtFileContent).toBe('dsh-op-jwt');
+    expect(existsSync(path.dirname(jwtPath!))).toBe(false);
   });
 });

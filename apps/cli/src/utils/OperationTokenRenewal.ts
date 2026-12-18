@@ -1,5 +1,6 @@
-import { refreshCodexJwtFiles } from '@lobechat/heterogeneous-agents/spawn';
+import { refreshRunJwtFiles } from '@lobechat/heterogeneous-agents/spawn';
 
+import { JWT_FILE_ENV } from '../auth/envJwt';
 import { log } from './logger';
 
 /** Renew this long before expiry, so a slow or failed attempt still has room to retry. */
@@ -37,8 +38,8 @@ const readOperationTokenExpiry = (jwt: string): number | undefined => {
  * it expires every ingest is rejected — heartbeats included — so the lease stops
  * renewing and the server reclaims the operation as abandoned while the agent is
  * still working. Renewing writes the new token back to `LOBEHUB_JWT`, which the
- * tRPC clients read on every request, and into any Codex JWT file the agent's
- * nested `lh` commands read.
+ * tRPC clients read on every request, and into every active heterogeneous run's
+ * JWT file so nested `lh` commands in running agent shells see the fresh token.
  *
  * Only a `hetero-operation` token is renewed. A desktop run authenticates with
  * its own session token, which has its own refresh flow.
@@ -69,8 +70,9 @@ export const createOperationTokenRenewal = ({
       const { jwt } = await renew(operationId);
       if (stopped) return;
       process.env.LOBEHUB_JWT = jwt;
-      // A Codex agent's shell reads the token from a file, not this env.
-      await refreshCodexJwtFiles(jwt);
+      // Running agent processes cannot see updates to our `process.env`; their
+      // nested `lh` commands read the renewed token from the per-run JWT file.
+      await refreshRunJwtFiles(jwt);
       scheduleFromCurrentToken();
     } catch (error) {
       const code = (error as { data?: { code?: string } } | null)?.data?.code;
@@ -85,6 +87,15 @@ export const createOperationTokenRenewal = ({
   };
 
   const active = scheduleFromCurrentToken();
+
+  // If the operation token arrived via a non-empty inherited `LOBEHUB_JWT_FILE`
+  // (already hydrated into `LOBEHUB_JWT` at startup), drop that inherited pointer
+  // so spawned agents receive a per-run file tracked by `refreshRunJwtFiles`.
+  // Preserve an explicit empty string (`LOBEHUB_JWT_FILE=''`), which opts out of
+  // per-run JWT files.
+  if (active && process.env[JWT_FILE_ENV]?.trim()) {
+    delete process.env[JWT_FILE_ENV];
+  }
 
   return {
     /** Whether this run holds a token that gets renewed at all. */

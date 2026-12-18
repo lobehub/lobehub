@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 
 /**
- * Path of a file holding the run's JWT. Codex runs its shell commands with an
- * env built from the user's `[shell_environment_policy]`, which can drop
- * `LOBEHUB_JWT` (`inherit = "core"`). `spawnAgent` therefore hands Codex's
- * shell this path (a per-run 0600 file) instead of the token itself, which
- * would be visible in Codex's argv.
+ * Path of a file holding the run's JWT. Every spawned heterogeneous agent
+ * receives a per-run 0600 file path here so `OperationTokenRenewal` can
+ * atomically rewrite the token in place for long runs (and Codex's
+ * `[shell_environment_policy]` forwards the path instead of placing a secret
+ * in argv).
  */
 export const JWT_FILE_ENV = 'LOBEHUB_JWT_FILE';
 
@@ -15,9 +15,8 @@ export const JWT_FILE_ENV = 'LOBEHUB_JWT_FILE';
  * the same credential.
  *
  * - A readable, non-empty file wins over an inherited non-empty `LOBEHUB_JWT`.
- *   Under Codex's default `inherit = "all"` the shell gets both, and only the
- *   file is rewritten when the operation token renews, so the env copy goes
- *   stale.
+ *   Agent shells inherit both, and only the file is rewritten when the
+ *   operation token renews, so the env copy goes stale.
  * - A `LOBEHUB_JWT` that is defined but empty (`LOBEHUB_JWT= lh …`) is an
  *   explicit opt-out: the file is ignored, so clearing the variable still means
  *   "use this machine's login" (older `lh` guides taught agents to do so).

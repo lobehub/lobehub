@@ -1,7 +1,10 @@
-import { rmSync } from 'node:fs';
-import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import {
+  createRunJwtFile,
+  LOBEHUB_JWT_FILE_ENV,
+  refreshRunJwtFiles,
+} from '../../spawn/runJwtFile';
+
+export { LOBEHUB_JWT_FILE_ENV } from '../../spawn/runJwtFile';
 
 /**
  * Codex does not hand its own process env to the commands it runs: every shell
@@ -26,14 +29,6 @@ export const CODEX_LOBEHUB_CONTEXT_ENV_KEYS = [
   'LOBEHUB_TOPIC_ID',
   'LOBEHUB_WORKSPACE_ID',
 ] as const;
-
-/**
- * Points the CLI at a 0600 file holding the run's JWT. The token itself never
- * goes into Codex argv (readable by any local user through `ps`); only this
- * path does. The `lh` CLI prefers it over an inherited `LOBEHUB_JWT` (only the
- * file follows token renewals) unless `LOBEHUB_JWT` is set empty.
- */
-export const LOBEHUB_JWT_FILE_ENV = 'LOBEHUB_JWT_FILE';
 
 const CODEX_SHELL_ENV_SET_PREFIX = 'shell_environment_policy.set.';
 
@@ -80,70 +75,21 @@ export interface CodexJwtFile {
   path: string;
 }
 
-/** JWT files of runs still in progress, keyed by path, so a renewed token can reach them. */
-const liveJwtFiles = new Set<string>();
-
 /**
- * Rewrite every live Codex JWT file with a renewed token. The Codex process and
- * the `lh` commands it runs cannot see the host's `process.env`, so without this
- * a run outliving its operation token keeps handing nested commands the expired
- * one. Each file is replaced atomically, so a concurrent read never sees half a
- * token. Never throws: a file removed mid-write just drops out.
+ * Rewrite every live per-run JWT file with a renewed token.
+ * Alias of {@link refreshRunJwtFiles} kept for compatibility.
  */
-export const refreshCodexJwtFiles = async (jwt: string): Promise<void> => {
-  await Promise.all(
-    [...liveJwtFiles].map(async (filePath) => {
-      const tmpPath = `${filePath}.${process.pid}.tmp`;
-      try {
-        await writeFile(tmpPath, jwt, { encoding: 'utf8', mode: 0o600 });
-        await rename(tmpPath, filePath);
-      } catch {
-        await rm(tmpPath, { force: true }).catch(() => {});
-      }
-    }),
-  );
-};
+export const refreshCodexJwtFiles = (jwt: string): Promise<void> => refreshRunJwtFiles(jwt);
 
 /**
- * Write the run's JWT to a per-run file only the current user can read: a
- * fresh `mkdtemp` directory (created 0700) holding a 0600 file. The caller
- * must call `cleanup` when the run ends; a synchronous `exit` hook covers the
- * host process dying first (SIGKILL aside).
+ * Write a Codex run's JWT to a private 0600 file and return the matching
+ * `-c shell_environment_policy.set.LOBEHUB_JWT_FILE=...` args.
  */
 export const createCodexJwtFile = async (jwt: string): Promise<CodexJwtFile> => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'lobehub-codex-'));
-  const filePath = path.join(dir, 'jwt');
-  let removed = false;
-  const removeSync = () => {
-    if (removed) return;
-    removed = true;
-    liveJwtFiles.delete(filePath);
-    try {
-      rmSync(dir, { force: true, recursive: true });
-    } catch {
-      // best-effort
-    }
-  };
-  process.once('exit', removeSync);
-
-  try {
-    await writeFile(filePath, jwt, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
-  } catch (error) {
-    process.off('exit', removeSync);
-    removeSync();
-    throw error;
-  }
-
-  liveJwtFiles.add(filePath);
+  const file = await createRunJwtFile(jwt);
   return {
-    args: buildCodexShellEnvSetArgs(LOBEHUB_JWT_FILE_ENV, filePath),
-    cleanup: async () => {
-      process.off('exit', removeSync);
-      if (removed) return;
-      removed = true;
-      liveJwtFiles.delete(filePath);
-      await rm(dir, { force: true, recursive: true }).catch(() => {});
-    },
-    path: filePath,
+    args: buildCodexShellEnvSetArgs(LOBEHUB_JWT_FILE_ENV, file.path),
+    cleanup: file.cleanup,
+    path: file.path,
   };
 };

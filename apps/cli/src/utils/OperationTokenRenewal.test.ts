@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
 
-import { createCodexJwtFile } from '@lobechat/heterogeneous-agents/spawn';
+import { createRunJwtFile, prepareRunJwtEnv } from '@lobechat/heterogeneous-agents/spawn';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { hydrateJwtFromFile } from '../auth/envJwt';
 import { createOperationTokenRenewal } from './OperationTokenRenewal';
 
 vi.mock('./logger', () => ({ log: { warn: vi.fn() } }));
@@ -16,6 +17,7 @@ const operationToken = (expiresAt: number) =>
   token({ exp: Math.floor(expiresAt / 1000), purpose: 'hetero-operation' });
 
 const originalJwt = process.env.LOBEHUB_JWT;
+const originalJwtFile = process.env.LOBEHUB_JWT_FILE;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -26,6 +28,8 @@ afterEach(() => {
   vi.useRealTimers();
   if (originalJwt === undefined) delete process.env.LOBEHUB_JWT;
   else process.env.LOBEHUB_JWT = originalJwt;
+  if (originalJwtFile === undefined) delete process.env.LOBEHUB_JWT_FILE;
+  else process.env.LOBEHUB_JWT_FILE = originalJwtFile;
 });
 
 /**
@@ -60,10 +64,11 @@ describe('createOperationTokenRenewal', () => {
     renewal.stop();
   });
 
-  it('hands the renewed token to a running Codex agent through its JWT file', async () => {
-    process.env.LOBEHUB_JWT = operationToken(NOW + 4 * HOUR);
+  it('hands the renewed token to any running heterogeneous agent through its JWT file', async () => {
+    const initial = operationToken(NOW + 4 * HOUR);
+    process.env.LOBEHUB_JWT = initial;
     const next = operationToken(NOW + 7 * HOUR);
-    const jwtFile = await createCodexJwtFile(process.env.LOBEHUB_JWT);
+    const jwtFile = await createRunJwtFile(initial);
     const renew = vi.fn().mockResolvedValueOnce({ jwt: next });
 
     const renewal = createOperationTokenRenewal({ operationId: 'op-1', renew });
@@ -72,6 +77,15 @@ describe('createOperationTokenRenewal', () => {
       expect(renew).toHaveBeenCalledWith('op-1');
       // The rewrite is real file I/O that fake timers do not settle.
       await vi.waitFor(async () => expect(await readFile(jwtFile.path, 'utf8')).toBe(next));
+
+      // A nested `lh` inside a long-running agent shell inherits both the stale
+      // spawned LOBEHUB_JWT and LOBEHUB_JWT_FILE; hydration must pick up the renewal.
+      const nestedCliEnv: NodeJS.ProcessEnv = {
+        LOBEHUB_JWT: initial,
+        LOBEHUB_JWT_FILE: jwtFile.path,
+      };
+      hydrateJwtFromFile(nestedCliEnv);
+      expect(nestedCliEnv.LOBEHUB_JWT).toBe(next);
     } finally {
       renewal.stop();
       await jwtFile.cleanup();
@@ -142,5 +156,49 @@ describe('createOperationTokenRenewal', () => {
     await vi.advanceTimersByTimeAsync(10 * HOUR);
 
     expect(renew).not.toHaveBeenCalled();
+  });
+
+  it('clears a non-empty inherited LOBEHUB_JWT_FILE so spawned runs get renewable per-run files', () => {
+    process.env.LOBEHUB_JWT = operationToken(NOW + 4 * HOUR);
+    process.env.LOBEHUB_JWT_FILE = '/tmp/inherited-ancestor-jwt';
+    const renew = vi.fn();
+
+    const renewal = createOperationTokenRenewal({ operationId: 'op-1', renew });
+    try {
+      expect(renewal.active).toBe(true);
+      expect(process.env.LOBEHUB_JWT_FILE).toBeUndefined();
+    } finally {
+      renewal.stop();
+    }
+  });
+
+  it('preserves an explicit empty LOBEHUB_JWT_FILE opt-out when renewal is active', async () => {
+    process.env.LOBEHUB_JWT = operationToken(NOW + 4 * HOUR);
+    process.env.LOBEHUB_JWT_FILE = '';
+    const renew = vi.fn();
+
+    const renewal = createOperationTokenRenewal({ operationId: 'op-1', renew });
+    let prepared: Awaited<ReturnType<typeof prepareRunJwtEnv>> | undefined;
+    try {
+      expect(renewal.active).toBe(true);
+      expect(process.env.LOBEHUB_JWT_FILE).toBe('');
+      prepared = await prepareRunJwtEnv(process.env);
+      expect(prepared.jwtFile).toBeUndefined();
+      expect(prepared.jwtFilePath).toBeUndefined();
+      expect(prepared.env.LOBEHUB_JWT_FILE).toBe('');
+    } finally {
+      renewal.stop();
+      await prepared?.jwtFile?.cleanup();
+    }
+  });
+
+  it('leaves an inherited LOBEHUB_JWT_FILE untouched when renewal is inactive', () => {
+    process.env.LOBEHUB_JWT = token({ exp: Math.floor((NOW + HOUR) / 1000), sub: 'user-1' });
+    process.env.LOBEHUB_JWT_FILE = '/tmp/desktop-session-jwt';
+    const renew = vi.fn();
+
+    const renewal = createOperationTokenRenewal({ operationId: 'op-1', renew });
+    expect(renewal.active).toBe(false);
+    expect(process.env.LOBEHUB_JWT_FILE).toBe('/tmp/desktop-session-jwt');
   });
 });
