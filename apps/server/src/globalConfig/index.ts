@@ -150,6 +150,18 @@ export const getServerAiProviderConfig = async (provider: ModelProvider) => {
   };
 };
 
+const knownModelProviders = new Set<string>(Object.values(ModelProvider));
+
+/**
+ * Env-parsed models for one provider (`*_MODEL_LIST`), or that provider's
+ * bundled cards when the variable is unset. Ids outside {@link ModelProvider}
+ * have no server list.
+ */
+export const readProviderServerModelList = async (provider: string) => {
+  if (!knownModelProviders.has(provider)) return undefined;
+  return (await getServerAiProviderConfig(provider as ModelProvider)).serverModelLists;
+};
+
 /**
  * The model an unset file embedding slot runs, for Service Model to show. An
  * invalid `DEFAULT_FILES_CONFIG` still fails where embedding runs, as before;
