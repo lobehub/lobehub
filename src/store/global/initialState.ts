@@ -171,10 +171,17 @@ export type TaskViewMode = 'kanban' | 'list';
 /** Display mode of the Scheduled tasks tab: its month calendar or its table. */
 export type ScheduledTaskViewMode = 'calendar' | 'list';
 
+/** How the skill page's sidebar sections its skills: by owning agent, by that agent's creator, or not at all. */
+export type AgentSkillSidebarGroupBy = 'agent' | 'none' | 'user';
+
 /** How topics inside one byProject sidebar group are sectioned. */
 export type ProjectTopicSubGroupMode = 'none' | 'byDevice' | 'byTime' | 'byStatus';
 
-export const DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS = ['favorites', 'recents', 'agent'];
+/** Page sizes the sidebar's Projects section offers; the first is the default. */
+export const SIDEBAR_PROJECT_PAGE_SIZES = [5, 10, 20] as const;
+export const DEFAULT_SIDEBAR_PROJECT_PAGE_SIZE = SIDEBAR_PROJECT_PAGE_SIZES[0];
+
+export const DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS = ['favorites', 'recents', 'project', 'agent'];
 
 /** How the agent document tree orders sibling rows. */
 export interface AgentDocumentSort {
@@ -267,6 +274,11 @@ export interface SystemStatus {
    * number of agents (defaultList) to display
    */
   agentPageSize?: number;
+  /**
+   * Grouping of the skill page's sidebar. "by user" only exists in a
+   * workspace; personal mode falls back to by agent.
+   */
+  agentSkillSidebarGroupBy?: AgentSkillSidebarGroupBy;
   /**
    * Sidebar groups folded in the task assignee picker, keyed by group id.
    * Nested booleans so the lodash `merge` in `updateSystemStatus` replaces
@@ -481,7 +493,12 @@ export interface SystemStatus {
    * Display mode of the Scheduled tasks tab, kept apart from the ordinary
    * list's: only recurring tasks have a time to place on a calendar.
    */
-  scheduledTaskViewMode?: ScheduledTaskViewMode;
+  /**
+   * The scheduled tab's view. Renamed from `scheduledTaskViewMode` when the
+   * default moved from the calendar to the list: the whole status is persisted,
+   * so the old field still holds the old default for everyone who never picked.
+   */
+  scheduledTaskView?: ScheduledTaskViewMode;
   /**
    * Visibility of the Agent profile right-side Agent Builder panel.
    * Independent from `showRightPanel` so builder creation flows do not affect chat pages.
@@ -534,6 +551,11 @@ export interface SystemStatus {
    */
   sidebarExpandedKeys?: string[];
   sidebarItems?: string[];
+  /**
+   * How many projects the home sidebar's Projects section shows before folding
+   * the rest behind "Show all".
+   */
+  sidebarProjectPageSize?: number;
   /**
    * Legacy accordion-only ordering (recents/agent) from the pre-rework sidebar.
    * @deprecated Kept for one-time migration into `sidebarItems`.
@@ -729,7 +751,7 @@ export const INITIAL_STATUS = {
   agentPageSize: 5,
   privateAgentPageSize: 5,
   chatInputHeight: 64,
-  recentPageSize: 5,
+  recentPageSize: 10,
   taskListViewOptions: {
     groupBy: 'status',
     nestedSubTasks: true,
@@ -740,7 +762,8 @@ export const INITIAL_STATUS = {
     subGroupBy: 'none',
   },
   taskListViewMode: 'list' as const,
-  scheduledTaskViewMode: 'calendar' as const,
+  scheduledTaskView: 'list' as const,
+  agentSkillSidebarGroupBy: 'agent' as const,
   taskKanbanHiddenColumns: ['done', 'canceled'],
   taskKanbanHiddenPanelCollapsed: false,
   disabledModelProvidersSortType: 'default',
@@ -797,6 +820,7 @@ export const INITIAL_STATUS = {
   showVideoPanel: true,
   showVideoTopicPanel: true,
   sidebarExpandedKeys: [...DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS],
+  sidebarProjectPageSize: DEFAULT_SIDEBAR_PROJECT_PAGE_SIZE,
   systemRoleExpandedMap: {},
   terminalPanelHeight: 320,
   tokenDisplayFormatShort: true,
@@ -863,6 +887,10 @@ export const createInitialSystemStatus = (): SystemStatus => {
       typeof persistedStatus.leftPanelWidth === 'number'
         ? persistedStatus.leftPanelWidth
         : INITIAL_STATUS.leftPanelWidth,
+    recentPageSize:
+      typeof persistedStatus.recentPageSize === 'number'
+        ? persistedStatus.recentPageSize
+        : INITIAL_STATUS.recentPageSize,
     showHomePortrait:
       typeof persistedStatus.showHomePortrait === 'boolean'
         ? persistedStatus.showHomePortrait

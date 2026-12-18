@@ -1,4 +1,4 @@
-import { AsyncTaskStatus } from '@lobechat/types';
+import { AsyncTaskErrorType, AsyncTaskStatus } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ImageGenerationRuntimeService } from './index';
@@ -118,8 +118,49 @@ describe('ImageGenerationExecutionRuntime', () => {
     expect(result.content).toContain('"1536x1024"');
   });
 
-  it('selects the first enabled image model when provider and model are omitted', async () => {
-    const service = createService();
+  it('returns parameters for a model card without a prompt entry', async () => {
+    const parameters = { size: { default: '1024x1024', enum: ['1024x1024'] } };
+    const service = createService({
+      listImageModels: vi.fn().mockResolvedValue({
+        providers: [
+          {
+            id: DEFAULT_IMAGE_GENERATION_PROVIDER,
+            models: [{ id: DEFAULT_IMAGE_GENERATION_MODEL, parameters }],
+          },
+        ],
+        totalModels: 1,
+      }),
+    });
+    const runtime = new ImageGenerationExecutionRuntime(service);
+
+    const result = await runtime.getImageModelParameters({
+      model: DEFAULT_IMAGE_GENERATION_MODEL,
+      provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.state).toMatchObject({ defaultValues: { size: '1024x1024' }, parameters });
+  });
+
+  it('delegates omitted model and provider to createImage and uses batch resolution', async () => {
+    const service = createService({
+      createImage: vi.fn().mockResolvedValue({
+        data: {
+          batch: {
+            id: 'batch-1',
+            model: 'routed-image-model',
+            provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
+          },
+          generations: [
+            {
+              asyncTaskId: 'task-1',
+              id: 'generation-1',
+            },
+          ],
+        },
+        success: true,
+      }),
+    });
     const runtime = new ImageGenerationExecutionRuntime(service);
 
     const result = await runtime.generateImage({ prompt: 'A compact workbench UI' });
@@ -133,11 +174,11 @@ describe('ImageGenerationExecutionRuntime', () => {
     expect(service.createImage).toHaveBeenCalledWith({
       generationTopicId: 'topic-1',
       imageNum: 1,
-      model: DEFAULT_IMAGE_GENERATION_MODEL,
+      model: undefined,
       params: {
         prompt: 'A compact workbench UI',
       },
-      provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
+      provider: undefined,
     });
     expect(service.getGenerationStatus).toHaveBeenCalledWith({
       asyncTaskId: 'task-1',
@@ -155,6 +196,8 @@ describe('ImageGenerationExecutionRuntime', () => {
           status: AsyncTaskStatus.Success,
         },
       ],
+      model: 'routed-image-model',
+      provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
     });
     expect(result.content).toContain('https://cdn.example.com/image.png');
     expect(result.content).not.toContain('imageUrl=https://cdn.example.com/image.png');
@@ -162,7 +205,7 @@ describe('ImageGenerationExecutionRuntime', () => {
     expect(result.content).toContain('![Generated image 1](https://cdn.example.com/image.png)');
   });
 
-  it('selects the first enabled model from an explicitly requested provider', async () => {
+  it('delegates an explicitly requested provider without model to createImage', async () => {
     const service = createService();
     const runtime = new ImageGenerationExecutionRuntime(service);
 
@@ -178,7 +221,7 @@ describe('ImageGenerationExecutionRuntime', () => {
     });
     expect(service.createImage).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: DEFAULT_IMAGE_GENERATION_MODEL,
+        model: undefined,
         provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
       }),
     );
@@ -210,6 +253,47 @@ describe('ImageGenerationExecutionRuntime', () => {
         provider: 'provider-2',
       }),
     );
+  });
+
+  it('passes through a server-routed virtual model without requiring a concrete card match', async () => {
+    const service = createService({
+      isServerRoutedModel: ({ model, provider }) =>
+        model === 'virtual-auto' && (!provider || provider === DEFAULT_IMAGE_GENERATION_PROVIDER),
+    });
+    const runtime = new ImageGenerationExecutionRuntime(service);
+
+    const omittedProviderResult = await runtime.generateImage({
+      model: 'virtual-auto',
+      prompt: 'A studio product shot',
+    });
+    expect(omittedProviderResult.success).toBe(true);
+    expect(service.createImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'virtual-auto',
+        provider: undefined,
+      }),
+    );
+
+    const explicitProviderResult = await runtime.generateImage({
+      model: 'virtual-auto',
+      prompt: 'A studio product shot',
+      provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
+    });
+    expect(explicitProviderResult.success).toBe(true);
+    expect(service.createImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'virtual-auto',
+        provider: DEFAULT_IMAGE_GENERATION_PROVIDER,
+      }),
+    );
+
+    const otherProviderResult = await runtime.generateImage({
+      model: 'virtual-auto',
+      prompt: 'A studio product shot',
+      provider: 'other-provider',
+    });
+    expect(otherProviderResult.success).toBe(false);
+    expect(otherProviderResult.error?.type).toBe('ImageModelNotFound');
   });
 
   it('rejects an unavailable explicit provider and model before creating a topic', async () => {
@@ -353,13 +437,44 @@ describe('ImageGenerationExecutionRuntime', () => {
     ).rejects.toThrow('Image generation wait was aborted');
   });
 
-  it('returns the persisted async-task error after a generation is rejected', async () => {
+  it('returns the persisted async-task error and stops execution on terminal account/workspace errors', async () => {
+    for (const errorName of [
+      AsyncTaskErrorType.FreePlanLimit,
+      AsyncTaskErrorType.SubscriptionPlanLimit,
+      AsyncTaskErrorType.WorkspaceFrozenByAdmin,
+      AsyncTaskErrorType.WorkspaceFrozenByRiskControl,
+    ]) {
+      const service = createService({
+        getGenerationStatus: vi.fn().mockResolvedValue({
+          asyncTaskId: 'task-1',
+          error: {
+            body: { detail: 'Insufficient budget to perform this operation' },
+            name: errorName,
+          },
+          generation: null,
+          generationId: 'generation-1',
+          status: AsyncTaskStatus.Error,
+        }),
+      });
+      const runtime = new ImageGenerationExecutionRuntime(service);
+
+      const result = await runtime.generateImage({ prompt: 'A compact workbench UI' });
+
+      expect(result.success).toBe(false);
+      expect(result.stop).toBe(true);
+      expect(result.error?.type).toBe('ImageGenerationFailed');
+      expect(result.content).toContain('finished with errors');
+      expect(result.content).toContain('Insufficient budget to perform this operation');
+    }
+  });
+
+  it('does not stop execution on non-account generation errors so the assistant can respond', async () => {
     const service = createService({
       getGenerationStatus: vi.fn().mockResolvedValue({
         asyncTaskId: 'task-1',
         error: {
-          body: { detail: 'Insufficient budget to perform this operation' },
-          name: 'SubscriptionPlanLimit',
+          body: { detail: 'Upstream model timeout' },
+          name: AsyncTaskErrorType.ServerError,
         },
         generation: null,
         generationId: 'generation-1',
@@ -371,9 +486,67 @@ describe('ImageGenerationExecutionRuntime', () => {
     const result = await runtime.generateImage({ prompt: 'A compact workbench UI' });
 
     expect(result.success).toBe(false);
+    expect(result.stop).toBeUndefined();
     expect(result.error?.type).toBe('ImageGenerationFailed');
-    expect(result.content).toContain('finished with errors');
-    expect(result.content).toContain('Insufficient budget to perform this operation');
+  });
+
+  it('stops execution in getImageGenerationStatus on terminal account errors', async () => {
+    const runtime = new ImageGenerationExecutionRuntime(
+      createService({
+        getGenerationStatus: vi.fn().mockResolvedValue({
+          asyncTaskId: 'task-1',
+          error: {
+            body: { detail: 'Insufficient budget' },
+            name: AsyncTaskErrorType.SubscriptionPlanLimit,
+          },
+          generation: null,
+          generationId: 'generation-1',
+          status: AsyncTaskStatus.Error,
+        }),
+      }),
+    );
+
+    const result = await runtime.getImageGenerationStatus({
+      asyncTaskId: 'task-1',
+      generationId: 'generation-1',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.stop).toBe(true);
+  });
+
+  it('keeps running on terminal account errors when stopOnTerminalAccountError is false (older clients)', async () => {
+    for (const errorType of [
+      AsyncTaskErrorType.SubscriptionPlanLimit,
+      AsyncTaskErrorType.WorkspaceFrozenByAdmin,
+    ]) {
+      const runtime = new ImageGenerationExecutionRuntime(
+        createService({
+          getGenerationStatus: vi.fn().mockResolvedValue({
+            asyncTaskId: 'task-1',
+            error: {
+              body: { detail: 'Account blocked' },
+              name: errorType,
+            },
+            generation: null,
+            generationId: 'generation-1',
+            status: AsyncTaskStatus.Error,
+          }),
+          stopOnTerminalAccountError: false,
+        }),
+      );
+
+      const generateResult = await runtime.generateImage({ prompt: 'A compact workbench UI' });
+      expect(generateResult.success).toBe(false);
+      expect(generateResult.stop).toBeUndefined();
+
+      const statusResult = await runtime.getImageGenerationStatus({
+        asyncTaskId: 'task-1',
+        generationId: 'generation-1',
+      });
+      expect(statusResult.success).toBe(false);
+      expect(statusResult.stop).toBeUndefined();
+    }
   });
 
   it('rejects invalid image counts before creating tasks', async () => {
@@ -421,5 +594,41 @@ describe('ImageGenerationExecutionRuntime', () => {
 
     expect(result.success).toBe(true);
     expect(result.content).toContain('https://cdn.example.com/image.png');
+  });
+
+  it('lists decomposition layers so the agent can reuse them', async () => {
+    const layeredStatus = {
+      ...successStatus,
+      generation: {
+        ...successStatus.generation,
+        asset: {
+          ...successStatus.generation.asset,
+          layers: [
+            {
+              thumbnailUrl: 'https://cdn.example.com/l0_t.webp',
+              url: 'https://cdn.example.com/l0.jpg',
+            },
+            {
+              thumbnailUrl: 'https://cdn.example.com/l1_t.webp',
+              url: 'https://cdn.example.com/l1.png',
+            },
+          ],
+        },
+      },
+    };
+    const runtime = new ImageGenerationExecutionRuntime(
+      createService({ getGenerationStatus: vi.fn().mockResolvedValue(layeredStatus) }),
+    );
+
+    const status = await runtime.getImageGenerationStatus({
+      asyncTaskId: 'task-1',
+      generationId: 'generation-1',
+    });
+    const completed = await runtime.generateImage({ prompt: 'Split the poster' });
+
+    for (const content of [status.content, completed.content]) {
+      expect(content).toContain('layer 0: https://cdn.example.com/l0.jpg');
+      expect(content).toContain('layer 1: https://cdn.example.com/l1.png');
+    }
   });
 });

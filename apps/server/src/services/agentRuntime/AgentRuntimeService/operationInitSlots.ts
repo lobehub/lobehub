@@ -43,12 +43,15 @@ export const buildPreInitState = (
   {
     artboardWorksAccepted,
     fileWorksAccepted,
+    imageToolErrorCardAccepted,
     llmExecutor,
     rootAgentId,
   }: {
     /** The client's `file` Works declaration, inherited by a group member. */
     fileWorksAccepted?: boolean;
     artboardWorksAccepted?: boolean;
+    /** The client's `image_tool_error_card` declaration, inherited by a group member. */
+    imageToolErrorCardAccepted?: boolean;
     llmExecutor?: NonNullable<AgentState['host']>['llmExecutor'];
     /** See `AgentRunLineage.rootAgentId`; resolved from the parent by `createOperation`. */
     rootAgentId?: string;
@@ -78,6 +81,7 @@ export const buildPreInitState = (
     queueRetries,
     queueRetryDelay,
     runtimePrompt,
+    shareGrantChatConfig,
     stream,
     timeLimitMs,
     toolChoice,
@@ -95,6 +99,7 @@ export const buildPreInitState = (
     host: {
       ...(artboardWorksAccepted === true && { acceptsArtboardWorks: true }),
       ...(fileWorksAccepted === true && { acceptsFileWorks: true }),
+      ...(imageToolErrorCardAccepted === true && { acceptsImageToolErrorCard: true }),
       ...(params.clientProtocol === 2 && { clientProtocol: 2 as const }),
       ...(params.includeFinalState === true && { includeFinalState: true }),
       ...(llmExecutor && { llmExecutor }),
@@ -197,6 +202,7 @@ export const buildPreInitState = (
       enableExpertise,
       eval: evalContext,
       ...(runtimePrompt && { runtimePrompt }),
+      ...(agentShareVisitor && shareGrantChatConfig && { shareGrantChatConfig }),
       userTimezone,
     },
   } as Partial<AgentState>;

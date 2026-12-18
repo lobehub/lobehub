@@ -104,10 +104,6 @@ export const GroupAgentBuilderManifest: BuiltinToolManifest = {
             description: "An emoji or image URL for the group's avatar.",
             type: 'string',
           },
-          backgroundColor: {
-            description: 'Background color for the group avatar (hex color code).',
-            type: 'string',
-          },
           description: {
             description: 'A brief description of the group.',
             type: 'string',
@@ -133,10 +129,6 @@ export const GroupAgentBuilderManifest: BuiltinToolManifest = {
             properties: {
               avatar: {
                 description: "An emoji or image URL for the supervisor agent's avatar.",
-                type: 'string',
-              },
-              backgroundColor: {
-                description: 'Background color for the supervisor avatar (hex color code).',
                 type: 'string',
               },
               description: {
@@ -436,10 +428,6 @@ export const GroupAgentBuilderManifest: BuiltinToolManifest = {
             properties: {
               avatar: {
                 description: "An emoji or image URL for the group's avatar.",
-                type: 'string',
-              },
-              backgroundColor: {
-                description: 'Background color for the group avatar (hex color code).',
                 type: 'string',
               },
               description: {

@@ -8,6 +8,7 @@ import { getOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { authEnv } from '@/envs/auth';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
+import { canRestartAuthorization } from '@/libs/oidc-provider/restartAuthorization';
 import { describeReviewTarget } from '@/server/services/acceptanceReview/reviewTarget';
 import { OIDCService } from '@/server/services/oidc';
 import type { OidcInteractionDetailsResponse, OidcInteractionErrorResponse } from '@/types/oidc';
@@ -66,15 +67,19 @@ async function interaction(request: NextRequest, props: { params: Promise<{ uid:
         : undefined;
     const clientAccess =
       details.prompt.name === 'consent' ? await clientAccessOf(clientId) : undefined;
+    const signInConfirmed =
+      details.prompt.name === 'consent' && Boolean(details.lastSubmission?.login);
 
     return NextResponse.json<OidcInteractionDetailsResponse>({
       acceptanceReview,
+      canSwitchAccount: canRestartAuthorization(details),
       clientAccess,
       clientId,
       clientMetadata,
       prompt: details.prompt.name,
       redirectUri: details.params.redirect_uri as string,
       scopes,
+      signInConfirmed,
       uid,
     });
   } catch (error) {

@@ -96,6 +96,7 @@ export class AgentRuntimeCoordinator {
   async createAgentOperation(
     operationId: string,
     data: {
+      acceptsImageToolErrorCard?: boolean;
       acceptsMemberRuntimeEnd?: boolean;
       mirrorToOperationId?: string;
       modelRuntimeConfig?: any;
@@ -197,20 +198,18 @@ export class AgentRuntimeCoordinator {
    */
   async saveAgentState(operationId: string, state: AgentState): Promise<void> {
     try {
-      // Only the status is compared, so read it without the state blob. A
-      // state saved without `stepCount` still takes the step index from the
+      // A state saved without `stepCount` still takes the step index from the
       // previous blob; that rare case is the only one that downloads it.
-      const previousStatus = await this.stateManager.loadAgentStatus(operationId);
       const previousStepCount =
         state.stepCount === undefined
           ? (await this.stateManager.loadAgentState(operationId))?.stepCount
           : undefined;
 
       // Save state
-      await this.stateManager.saveAgentState(operationId, state);
+      const { previousStatus } = await this.stateManager.saveAgentState(operationId, state);
 
       // Send a terminal event once the operation first enters a terminal state.
-      if (hasEnteredStreamEndState(previousStatus ?? undefined, state.status)) {
+      if (hasEnteredStreamEndState(previousStatus, state.status)) {
         const stepIndex = state.stepCount ?? previousStepCount ?? 0;
         const messagePatchMode = this.resolveMessagePatchMode(state);
         if (!hasVisibleOutputEndPublished(state)) {
@@ -237,14 +236,11 @@ export class AgentRuntimeCoordinator {
    */
   async saveStepResult(operationId: string, stepResult: StepResult): Promise<void> {
     try {
-      // Only the previous status is needed to detect the terminal transition.
-      const previousStatus = await this.stateManager.loadAgentStatus(operationId);
-
       // Save step result
-      await this.stateManager.saveStepResult(operationId, stepResult);
+      const { previousStatus } = await this.stateManager.saveStepResult(operationId, stepResult);
 
       // This ensures agent_runtime_end is sent after all step events.
-      if (hasEnteredStreamEndState(previousStatus ?? undefined, stepResult.newState.status)) {
+      if (hasEnteredStreamEndState(previousStatus, stepResult.newState.status)) {
         // Example: call_llm step 3 can early-publish visible_output_end, then
         // finish step 4 enters done. Keep terminal stepIndex for end payloads,
         // but suppress visible_output_end once the operation marker exists.
@@ -300,6 +296,20 @@ export class AgentRuntimeCoordinator {
    */
   async isInterrupted(operationId: string): Promise<boolean> {
     return this.stateManager.isInterrupted(operationId);
+  }
+
+  /**
+   * Whether the run was stopped, by the sentinel or by its persisted status.
+   */
+  async isStopped(operationId: string): Promise<boolean> {
+    return this.stateManager.isStopped(operationId);
+  }
+
+  /**
+   * Whether a step is executing for the operation right now (its step lock is held).
+   */
+  async isStepLockHeld(operationId: string): Promise<boolean> {
+    return this.stateManager.isStepLockHeld(operationId);
   }
 
   /**

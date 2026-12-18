@@ -56,10 +56,6 @@ export interface CreateAgentParams {
    */
   avatar?: string;
   /**
-   * Background color for the agent card
-   */
-  backgroundColor?: string;
-  /**
    * Agent description
    */
   description?: string;

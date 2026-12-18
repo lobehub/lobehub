@@ -122,6 +122,17 @@ const getMenuItem = (
   key: string,
 ) => items.find((item) => item && 'key' in item && item.key === key);
 
+const clickMenuItem = (
+  item: ReturnType<typeof getMenuItem>,
+  domEvent: { stopPropagation: ReturnType<typeof vi.fn> },
+) => {
+  expect(item).toBeDefined();
+  expect(item && 'onClick' in item && typeof item.onClick === 'function').toBe(true);
+  if (item && 'onClick' in item && typeof item.onClick === 'function') {
+    (item.onClick as unknown as (info: { domEvent: typeof domEvent }) => void)({ domEvent });
+  }
+};
+
 describe('Page list item dropdown menu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -148,7 +159,7 @@ describe('Page list item dropdown menu', () => {
     const rename = getMenuItem(result.current(), 'rename');
 
     const domEvent = { stopPropagation: vi.fn() };
-    (rename?.onClick as unknown as (info: { domEvent: typeof domEvent }) => void)({ domEvent });
+    clickMenuItem(rename, domEvent);
 
     expect(domEvent.stopPropagation).toHaveBeenCalledTimes(1);
     expect(toggleEditing).toHaveBeenCalledWith(true);
@@ -163,7 +174,7 @@ describe('Page list item dropdown menu', () => {
       const domEvent = { stopPropagation: vi.fn() };
       const item = getMenuItem(result.current(), key);
 
-      (item?.onClick as unknown as (info: { domEvent: typeof domEvent }) => void)({ domEvent });
+      clickMenuItem(item, domEvent);
 
       expect(domEvent.stopPropagation).toHaveBeenCalledTimes(1);
     }
@@ -183,7 +194,7 @@ describe('Page list item dropdown menu', () => {
     const move = getMenuItem(result.current(), 'move');
     const domEvent = { stopPropagation: vi.fn() };
 
-    (move?.onClick as unknown as (info: { domEvent: typeof domEvent }) => void)({ domEvent });
+    clickMenuItem(move, domEvent);
 
     expect(domEvent.stopPropagation).toHaveBeenCalledTimes(1);
     expect(transfer).toHaveBeenCalledTimes(1);
@@ -307,7 +318,7 @@ describe('Page list item dropdown menu', () => {
     const favorite = getMenuItem(result.current(), 'toggleFavorite');
     const domEvent = { stopPropagation: vi.fn() };
 
-    (favorite?.onClick as unknown as (info: { domEvent: typeof domEvent }) => void)({ domEvent });
+    clickMenuItem(favorite, domEvent);
 
     expect(domEvent.stopPropagation).toHaveBeenCalledTimes(1);
     expect(toggle).toHaveBeenCalledTimes(1);

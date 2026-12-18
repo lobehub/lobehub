@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+
+import { parseControlMessage, parseInputMessage, parseStatsReport } from '../protocol';
+
+describe('parseControlMessage', () => {
+  it('accepts a viewer hello and a source selection', () => {
+    expect(
+      parseControlMessage(
+        JSON.stringify({
+          decoders: { h264: true, hevc: false },
+          protocol: 1,
+          type: 'hello',
+          viewerName: 'MacBook',
+        }),
+      ),
+    ).toMatchObject({ type: 'hello', viewerName: 'MacBook' });
+    expect(
+      parseControlMessage(
+        JSON.stringify({ source: { kind: 'simulator', udid: 'ABC' }, type: 'select' }),
+      ),
+    ).toEqual({ source: { kind: 'simulator', udid: 'ABC' }, type: 'select' });
+  });
+
+  it('accepts a window selection, a window listing request and its answer', () => {
+    expect(
+      parseControlMessage(
+        JSON.stringify({ source: { kind: 'window', windowId: 42 }, type: 'select' }),
+      ),
+    ).toEqual({ source: { kind: 'window', windowId: 42 }, type: 'select' });
+    expect(parseControlMessage(JSON.stringify({ type: 'list-windows' }))).toEqual({
+      type: 'list-windows',
+    });
+    expect(
+      parseControlMessage(
+        JSON.stringify({ type: 'windows', windows: [{ app: 'Safari', id: 7, title: 'Docs' }] }),
+      ),
+    ).toEqual({ type: 'windows', windows: [{ app: 'Safari', id: 7, title: 'Docs' }] });
+  });
+
+  it("accepts the publisher's encoder report, with or without a known path", () => {
+    expect(
+      parseControlMessage(JSON.stringify({ bitrate: 40_000_000, link: 'lan', type: 'encoder' })),
+    ).toEqual({ bitrate: 40_000_000, link: 'lan', type: 'encoder' });
+    expect(parseControlMessage(JSON.stringify({ bitrate: 1, type: 'encoder' }))).toEqual({
+      bitrate: 1,
+      type: 'encoder',
+    });
+    expect(
+      parseControlMessage(JSON.stringify({ bitrate: 1, link: 'wifi', type: 'encoder' })),
+    ).toBeUndefined();
+  });
+
+  it('rejects a window without a positive integer id', () => {
+    for (const windowId of [0, -1, 1.5, '7']) {
+      expect(
+        parseControlMessage(
+          JSON.stringify({ source: { kind: 'window', windowId }, type: 'select' }),
+        ),
+      ).toBeUndefined();
+    }
+  });
+
+  it('rejects malformed JSON, unknown types and missing fields', () => {
+    expect(parseControlMessage('{')).toBeUndefined();
+    expect(parseControlMessage(JSON.stringify({ type: 'format-disk' }))).toBeUndefined();
+    expect(
+      parseControlMessage(JSON.stringify({ source: { kind: 'simulator' }, type: 'select' })),
+    ).toBeUndefined();
+  });
+});
+
+describe('parseInputMessage', () => {
+  it('accepts touches with one or two normalized points', () => {
+    expect(
+      parseInputMessage(
+        JSON.stringify({ phase: 'down', points: [{ x: 0.5, y: 0.25 }], s: 3, t: 'touch' }),
+      ),
+    ).toEqual({ phase: 'down', points: [{ x: 0.5, y: 0.25 }], s: 3, t: 'touch' });
+  });
+
+  it('rejects coordinates outside the screen and extra fingers', () => {
+    expect(
+      parseInputMessage(
+        JSON.stringify({ phase: 'down', points: [{ x: 1.5, y: 0 }], s: 1, t: 'touch' }),
+      ),
+    ).toBeUndefined();
+    const threeFingers = [0.1, 0.2, 0.3].map((x) => ({ x, y: 0.5 }));
+    expect(
+      parseInputMessage(JSON.stringify({ phase: 'move', points: threeFingers, s: 1, t: 'touch' })),
+    ).toBeUndefined();
+  });
+
+  it('accepts keys by KeyboardEvent.code and hardware buttons by name only', () => {
+    expect(
+      parseInputMessage(JSON.stringify({ code: 'KeyA', phase: 'down', s: 2, t: 'key' })),
+    ).toMatchObject({ code: 'KeyA' });
+    expect(
+      parseInputMessage(JSON.stringify({ name: 'home', phase: 'up', s: 2, t: 'button' })),
+    ).toMatchObject({ name: 'home' });
+    expect(
+      parseInputMessage(JSON.stringify({ name: 'reboot', phase: 'up', s: 2, t: 'button' })),
+    ).toBeUndefined();
+  });
+});
+
+describe('parseStatsReport', () => {
+  it('accepts a receiver report and rejects negative counters', () => {
+    const report = {
+      delayGradientMs: 1.5,
+      intervalMs: 100,
+      lost: 2,
+      receivedBytes: 90_000,
+      receivedPackets: 80,
+      t: 'rx',
+    };
+    expect(parseStatsReport(JSON.stringify(report))).toEqual(report);
+    expect(parseStatsReport(JSON.stringify({ ...report, lost: -1 }))).toBeUndefined();
+  });
+});

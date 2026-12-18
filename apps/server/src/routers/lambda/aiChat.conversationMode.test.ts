@@ -61,7 +61,7 @@ const input = () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  resolveMode.mockResolvedValue('chat');
+  resolveMode.mockResolvedValue('agent');
   createTopic.mockResolvedValue({ id: 'new-topic' });
   getMessages.mockResolvedValue({ messages: [] });
   savePair.mockImplementation(async ({ userMessage }) => ({
@@ -78,12 +78,6 @@ describe('local execution conversation mode contract', () => {
     ).rejects.toThrow('USE denied');
     expect(resolveMode).not.toHaveBeenCalled();
   });
-  it('returns a conflict when another first send wins the database transaction', async () => {
-    savePair.mockRejectedValue(
-      Object.assign(new Error('Conversation mode is locked'), { status: 409 }),
-    );
-    await expect(caller().sendMessageInServer(input())).rejects.toMatchObject({ code: 'CONFLICT' });
-  });
   it('does not let a client pre-lock an empty topic through its metadata', async () => {
     await caller().sendMessageInServer({
       ...input(),
@@ -92,21 +86,10 @@ describe('local execution conversation mode contract', () => {
     });
     expect(createTopic.mock.calls[0][0].metadata).toEqual({ boundDeviceId: 'device' });
   });
-  it("starts a legacy sender's topic in the agent's default mode", async () => {
+  it('normalizes a legacy enableAgentMode=false agent to agent mode', async () => {
     const { conversationMode: _mode, ...legacy } = input();
     agentPolicy.mockResolvedValue({ chatConfig: { enableAgentMode: false }, userId: 'mode-user' });
     resolveMode.mockImplementation(async (_topicId: string, fallback: string) => fallback);
-
-    const result = await caller().sendMessageInServer({ ...legacy, agentId: 'agent-1' });
-
-    expect(result.conversationMode).toBe('chat');
-    expect(savePair.mock.calls[0][0].userMessage.metadata.conversationMode).toBe('chat');
-  });
-
-  it("continues a legacy sender in the topic's locked mode", async () => {
-    const { conversationMode: _mode, ...legacy } = input();
-    agentPolicy.mockResolvedValue({ chatConfig: { enableAgentMode: false }, userId: 'mode-user' });
-    resolveMode.mockResolvedValue('agent');
 
     const result = await caller().sendMessageInServer({ ...legacy, agentId: 'agent-1' });
 
@@ -114,16 +97,9 @@ describe('local execution conversation mode contract', () => {
     expect(savePair.mock.calls[0][0].userMessage.metadata.conversationMode).toBe('agent');
   });
 
-  it('rejects a stale conflicting mode before committing a message', async () => {
-    await expect(
-      caller().sendMessageInServer({ ...input(), conversationMode: 'agent' }),
-    ).rejects.toMatchObject({ code: 'CONFLICT' });
-    expect(savePair).not.toHaveBeenCalled();
-  });
-
-  it('returns the committed mode with the saved turn', async () => {
+  it('normalizes a legacy client sending conversationMode=chat to agent mode without conflict', async () => {
     const result = await caller().sendMessageInServer(input());
-    expect(result.conversationMode).toBe('chat');
-    expect(savePair.mock.calls[0][0].userMessage.metadata.conversationMode).toBe('chat');
+    expect(result.conversationMode).toBe('agent');
+    expect(savePair.mock.calls[0][0].userMessage.metadata.conversationMode).toBe('agent');
   });
 });

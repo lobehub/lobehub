@@ -339,6 +339,8 @@ export class GatewayHttpClient {
     assistantMessageId: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    builtinTools?: AgentRunRequestMessage['builtinTools'];
+    callerTools?: AgentRunRequestMessage['callerTools'];
     claudeAccountRouting?: AgentRunRequestMessage['claudeAccountRouting'];
     claudeCodeEntrypoint?: string;
     codexAccountRouting?: AgentRunRequestMessage['codexAccountRouting'];
@@ -366,6 +368,7 @@ export class GatewayHttpClient {
      * it travels only in the request body, which no failure path here echoes.
      */
     runCredential?: AgentRunCredential;
+    runtimePrompt?: AgentRunRequestMessage['runtimePrompt'];
     systemContext?: string;
     /** See `AgentRunRequestMessage.systemPrompt`. */
     systemPrompt?: string;

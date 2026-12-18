@@ -435,6 +435,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         'user-123',
         'openai',
         'ws-1',
+        expect.any(Function),
       );
     });
 
@@ -556,7 +557,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
               manifests: [
                 expect.objectContaining({
                   api: [expect.objectContaining({ name: 'read' })],
-                  systemRole: undefined,
+                  systemRole: expect.stringContaining('Not available in this run: `write`.'),
                 }),
               ],
               tools: ['workspace'],
@@ -3566,13 +3567,11 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         state: {},
         success: false,
       });
-      const loadAgentState = vi.fn(async () => ({
-        status: mockToolExecutionService.executeTool.mock.calls.length ? 'interrupted' : 'running',
-      }));
-      const executors = createRuntimeExecutors({
-        ...ctx,
-        loadAgentState,
+      const loadAgentState = vi.fn(async () => {
+        const isInterrupted = mockToolExecutionService.executeTool.mock.calls.length > 0;
+        return createMockState({ status: isInterrupted ? 'interrupted' : 'running' });
       });
+      const executors = createRuntimeExecutors({ ...ctx, loadAgentState });
       const state = createMockState();
       const instruction = {
         payload: {

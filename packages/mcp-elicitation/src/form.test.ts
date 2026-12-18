@@ -55,7 +55,7 @@ describe('official elicitation form subset', () => {
       [],
     );
   });
-  it.each([
+  it.each<Record<string, string | number | boolean | string[]>>([
     { name: 'a' },
     { name: '123456789' },
     { count: 0 },
@@ -115,7 +115,12 @@ describe('URL elicitation trust boundary', () => {
   it.each(['https://example.com/complete?request=1', 'http://localhost:4000/complete'])(
     'accepts %s without fetching it',
     (url) => {
-      const input = { mode: 'url' as const, message: 'Complete setup', url };
+      const input = {
+        elicitationId: 'elicit-1',
+        mode: 'url' as const,
+        message: 'Complete setup',
+        url,
+      };
       expect(() => validateMcpElicitationRequest(input)).not.toThrow();
       expect(validateMcpElicitationResponse(input, { action: 'accept' })).toEqual([]);
       expect(
@@ -129,7 +134,14 @@ describe('URL elicitation trust boundary', () => {
     'http://example.com/',
     'https://user:pass@example.com',
   ])('rejects unsafe target %s', (url) => {
-    expect(() => validateMcpElicitationRequest({ mode: 'url', message: 'Setup', url })).toThrow();
+    expect(() =>
+      validateMcpElicitationRequest({
+        elicitationId: 'elicit-1',
+        mode: 'url',
+        message: 'Setup',
+        url,
+      }),
+    ).toThrow();
   });
 });
 

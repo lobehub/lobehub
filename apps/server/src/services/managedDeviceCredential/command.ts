@@ -13,7 +13,7 @@ import type { ManagedCredentialCommandInput } from '@/server/services/redis/mana
 
 import { findApprovedCredential } from './approval';
 import { resolveManagedCredentialEnv } from './market';
-import { credentialScope } from './policy';
+import { credentialSource } from './source';
 
 export const findManagedCredentialOperation = async (
   db: LobeChatDatabase,
@@ -95,12 +95,32 @@ export const redeemManagedCredentialCommand = async (
     if (!grant || !operation) return null;
     const deadline = Math.min(grant.expiresAt, principal.expiresAt);
     if (Date.now() >= deadline) return null;
-    const { command, credentialId, cwd, key, sandbox, sandboxNetwork, userId, workspaceId } = grant;
+    const {
+      command,
+      credentialId,
+      cwd,
+      key,
+      operationId,
+      sandbox,
+      sandboxNetwork,
+      userId,
+      workspaceId,
+    } = grant;
+    // Asked again for every command, so a vault that stopped resolving mid-run stops here.
+    const source = await credentialSource(operation.metadata, {
+      key,
+      operationId,
+      record: false,
+      userId,
+      workspaceId,
+    });
+    if (!source || (source.credentialId !== undefined && source.credentialId !== credentialId))
+      return null;
     const env = await resolveManagedCredentialEnv({
-      ...credentialScope(operation.metadata, key),
+      ...(source.includePrivate && { includePrivate: true }),
       credentialId,
       key,
-      userId,
+      userId: source.userId,
       workspaceId,
     });
     if (!env || !Object.keys(env).length || Date.now() >= deadline) return null;

@@ -4,6 +4,8 @@ import {
   selectUserInterventionConfig,
 } from '@lobechat/agent-runtime';
 import { LobeActivatorIdentifier } from '@lobechat/builtin-tool-activator';
+import { builtinTools } from '@lobechat/builtin-tools';
+import { ChannelIdentifier } from '@lobechat/const';
 import {
   buildStepSkillDelta,
   buildStepToolDelta,
@@ -72,6 +74,35 @@ const collectAlwaysInterventionToolNames = (resolved: ResolvedToolSet): Set<stri
   return names;
 };
 
+/**
+ * Swap in a tool's own instructions for what an unattended run kept of it, where the tool provides
+ * them (`resolveRestrictedManifest` with `unattended`): `lobe-creds` sends the model to the
+ * Channel's credential card instead of the secure form, or, with no Channel, to say what is
+ * missing. Tools without such instructions keep ToolResolver's: the full text plus the APIs this
+ * run does not offer.
+ */
+const applyUnattendedInstructions = (resolved: ResolvedToolSet): ResolvedToolSet => {
+  const channelApis = resolved.promptManifestMap[ChannelIdentifier]?.api.map(({ name }) => name);
+  let promptManifestMap = resolved.promptManifestMap;
+  for (const [identifier, manifest] of Object.entries(resolved.promptManifestMap)) {
+    if (manifest.api.length === resolved.manifestMap[identifier]?.api.length) continue;
+    const restricted = builtinTools
+      .find((tool) => tool.identifier === identifier)
+      ?.resolveRestrictedManifest?.({
+        allowedApiNames: manifest.api.map(({ name }) => name),
+        channelApis: channelApis ?? [],
+        restriction: 'unattended',
+      });
+    if (!restricted?.systemRole) continue;
+    if (promptManifestMap === resolved.promptManifestMap)
+      promptManifestMap = { ...promptManifestMap };
+    promptManifestMap[identifier] = { ...manifest, systemRole: restricted.systemRole };
+  }
+  return promptManifestMap === resolved.promptManifestMap
+    ? resolved
+    : { ...resolved, promptManifestMap };
+};
+
 const cannotWaitForHuman = (state: AgentState): boolean => {
   const intervention = selectUserInterventionConfig(state);
   return intervention?.approvalMode === 'headless' || !!intervention?.unattended;
@@ -116,11 +147,13 @@ export const resolveServerCallLlmTooling = (
   if (cannotWaitForHuman(state)) {
     const humanOnly = collectAlwaysInterventionToolNames(resolved);
     if (resolved.tools.some((tool) => humanOnly.has(tool.function.name))) {
-      resolved = toolResolver.resolve(
-        operationToolSet,
-        stepDelta,
-        state.activatedStepTools ?? [],
-        resolved.tools.map((tool) => tool.function.name).filter((name) => !humanOnly.has(name)),
+      resolved = applyUnattendedInstructions(
+        toolResolver.resolve(
+          operationToolSet,
+          stepDelta,
+          state.activatedStepTools ?? [],
+          resolved.tools.map((tool) => tool.function.name).filter((name) => !humanOnly.has(name)),
+        ),
       );
     }
   }

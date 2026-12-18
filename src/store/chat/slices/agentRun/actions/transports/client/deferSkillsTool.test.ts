@@ -86,6 +86,7 @@ describe('deferClientSkillsTool', () => {
 
     const shellTools = [
       skillsTool(SkillsApiName.runCommand),
+      skillsTool(SkillsApiName.getCommandOutput),
       skillsTool(SkillsApiName.exportFile),
       ...authoringApis.map(skillsTool),
     ];
@@ -98,6 +99,9 @@ describe('deferClientSkillsTool', () => {
     )!;
     expect(promptManifest.api.map((api) => api.name)).toEqual([
       SkillsApiName.runCommand,
+
+      SkillsApiName.getCommandOutput,
+
       SkillsApiName.exportFile,
       ...authoringApis,
     ]);
@@ -180,6 +184,7 @@ describe('deferClientSkillsTool', () => {
 
       expect(skillsToolNames(resumed.agentConfig.tools)).toEqual([
         skillsTool(SkillsApiName.runCommand),
+        skillsTool(SkillsApiName.getCommandOutput),
         skillsTool(SkillsApiName.exportFile),
         ...authoringApis.map(skillsTool),
       ]);

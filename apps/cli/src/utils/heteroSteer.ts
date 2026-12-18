@@ -1,4 +1,5 @@
 // Built-in control commands register themselves when the steer loop loads.
+import './heteroCancelSteer';
 import './heteroCollaborationMode';
 import './heteroPermissionMode';
 import './heteroStopTask';
@@ -10,6 +11,7 @@ import type {
   ClaudeCodeControlRequestHandle,
 } from '@lobechat/heterogeneous-agents/spawn';
 import type { CodexCollaborationMode } from '@lobechat/types';
+import { delay } from 'es-toolkit';
 
 import {
   dispatchHeteroControl,
@@ -101,10 +103,15 @@ const REPORT_ATTEMPTS = 3;
 /** How long the end of a run waits for control handlers still running. */
 const CONTROL_SETTLE_MS = 10_000;
 
-/** The server predates steer delivery, or refuses it for this run: stop asking. */
+/**
+ * The server predates steer delivery, refuses it for this run, or the run has
+ * already ended on the server (`CONFLICT`): stop asking.
+ */
 const isPermanentRefusal = (error: unknown) => {
   const code = (error as { data?: { code?: string } } | undefined)?.data?.code;
-  return code === 'NOT_FOUND' || code === 'FORBIDDEN' || code === 'BAD_REQUEST';
+  return (
+    code === 'NOT_FOUND' || code === 'FORBIDDEN' || code === 'BAD_REQUEST' || code === 'CONFLICT'
+  );
 };
 
 const isUserMessageReplay = (event: { data?: any; type: string }) =>
@@ -197,7 +204,7 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
           log.debug('Reporting control %s failed: %s', control.id, String(error));
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+        await delay(RETRY_MS);
       }
     }
   };
@@ -254,7 +261,7 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
           log.debug('Steer delivery unavailable for this run: %s', String(error));
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+        await delay(RETRY_MS);
         continue;
       }
       if (!message) continue;

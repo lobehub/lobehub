@@ -67,7 +67,7 @@ export interface WorkspaceInstructions {
    */
   path?: string;
   /** Source file the instructions were read from. */
-  source: 'AGENTS.md' | 'CLAUDE.md';
+  source: 'AGENTS.md' | 'AGENTS.override.md' | 'CLAUDE.md';
 }
 
 /**
@@ -254,6 +254,12 @@ export interface DeviceRunningSummary {
  * with this key set.
  */
 export const DEVICE_TERMINAL_METADATA_KEY = 'terminal';
+
+/**
+ * `metadata` key a macOS desktop client reports when it can publish its main display and
+ * Simulators to another desktop of the same account (device streaming).
+ */
+export const DEVICE_STREAMING_METADATA_KEY = 'streaming';
 
 export interface DeviceListItem {
   architecture?: string | null;
@@ -966,6 +972,8 @@ export interface DeviceListeningPort {
   cwd?: string;
   /** The listening process runs inside the requested project directory. */
   inProject: boolean;
+  // Absent from devices that predate topic detection.
+  inTopic?: boolean;
   /** Which loopback address reaches it — `ipv6` means `::1` only. */
   loopback: 'both' | 'ipv4' | 'ipv6';
   pid?: number;

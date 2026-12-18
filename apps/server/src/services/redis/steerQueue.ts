@@ -58,6 +58,19 @@ export class SteerQueueWriteUnknownError extends Error {
 }
 
 /**
+ * There was no Redis client (its circuit is open after a failed command, or
+ * Redis is off), so this call sent no command: nothing was taken, written or
+ * renewed. Unlike a command that failed after it was sent, the outcome is not
+ * in doubt; a caller that only polls can wait and try again.
+ */
+export class SteerQueueUnavailableError extends Error {
+  constructor(action: string) {
+    super(`Redis is unavailable to ${action}`);
+    this.name = 'SteerQueueUnavailableError';
+  }
+}
+
+/**
  * Entries waiting on the surface but bound to no run — returned after a failed
  * delivery or reclaimed from a lapsed batch. The next run that drains the
  * surface takes them.
@@ -495,7 +508,7 @@ export const steerQueue = {
     { joinOnly = true }: { joinOnly?: boolean } = {},
   ): Promise<T[]> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to drain queued follow-ups');
+    if (!redis) throw new SteerQueueUnavailableError('drain queued follow-ups');
 
     return parseEntries<T>(
       await redis.eval<unknown>(
@@ -525,7 +538,7 @@ export const steerQueue = {
    */
   async settle(scope: SteerQueueScope, drainId: string, returnIds: string[] = []): Promise<void> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to settle queued follow-ups');
+    if (!redis) throw new SteerQueueUnavailableError('settle queued follow-ups');
 
     await redis.eval(
       SETTLE_SCRIPT,
@@ -547,7 +560,7 @@ export const steerQueue = {
    */
   async renew(scope: SteerQueueScope, drainId: string): Promise<boolean> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to renew queued follow-ups');
+    if (!redis) throw new SteerQueueUnavailableError('renew queued follow-ups');
 
     const renewed = await redis.eval<unknown>(
       RENEW_SCRIPT,
@@ -566,7 +579,7 @@ export const steerQueue = {
    */
   async putHeteroDelivery(operationId: string, messageId: string, delivery: unknown) {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to record a delivered follow-up');
+    if (!redis) throw new SteerQueueUnavailableError('record a delivered follow-up');
 
     const key = RedisKeys.agentSteer.heteroDeliveries(operationId);
     await redis.hset(key, messageId, JSON.stringify(delivery));
@@ -576,7 +589,7 @@ export const steerQueue = {
   /** The deliveries a heterogeneous run still holds, by user message id. */
   async listHeteroDeliveries<T>(operationId: string): Promise<Record<string, T>> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to read delivered follow-ups');
+    if (!redis) throw new SteerQueueUnavailableError('read delivered follow-ups');
 
     const raw = (await redis.hgetall(RedisKeys.agentSteer.heteroDeliveries(operationId))) ?? {};
     return Object.fromEntries(
@@ -587,7 +600,7 @@ export const steerQueue = {
   /** Drops a delivery record once it is settled. */
   async removeHeteroDelivery(operationId: string, messageId: string): Promise<void> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to settle a delivered follow-up');
+    if (!redis) throw new SteerQueueUnavailableError('settle a delivered follow-up');
 
     await redis.hdel(RedisKeys.agentSteer.heteroDeliveries(operationId), messageId);
   },
@@ -603,7 +616,7 @@ export const steerQueue = {
     scope: SteerQueueScope,
   ): Promise<{ operationIds: string[]; total: number }> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to read queued follow-ups');
+    if (!redis) throw new SteerQueueUnavailableError('read queued follow-ups');
 
     const raw = await redis.eval<unknown>(LIST_SCRIPT, 1, keyOf(scope));
     const items = Array.isArray(raw)
@@ -630,7 +643,7 @@ export const steerQueue = {
    */
   async seal(operationId: string): Promise<void> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to seal a run');
+    if (!redis) throw new SteerQueueUnavailableError('seal a run');
 
     await redis.set(RedisKeys.agentSteer.sealedRun(operationId), '1', {
       px: QUEUE_TTL_SECONDS * 1000,
@@ -640,7 +653,7 @@ export const steerQueue = {
   /** Undoes {@link steerQueue.seal}: the run reads its queue again. */
   async unseal(operationId: string): Promise<void> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to unseal a run');
+    if (!redis) throw new SteerQueueUnavailableError('unseal a run');
 
     await redis.del(RedisKeys.agentSteer.sealedRun(operationId));
   },
@@ -713,7 +726,7 @@ export const steerQueue = {
     scope: SteerQueueScope,
   ): Promise<{ delivering: T[]; waiting: T[] }> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to read queued follow-ups');
+    if (!redis) throw new SteerQueueUnavailableError('read queued follow-ups');
 
     const raw = await redis.eval<unknown>(
       SNAPSHOT_SCRIPT,

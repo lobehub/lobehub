@@ -28,6 +28,8 @@ import { resolveHeteroSpawnCwd } from '@lobechat/heterogeneous-agents/workingDir
 import type {
   AgentRunCredential,
   CodexCollaborationMode,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -48,6 +50,8 @@ export interface SpawnHeteroAgentRunParams {
   /** Resolved `lh hetero exec` wrapper args. */
   args?: string[];
   assistantMessageId?: string;
+  builtinTools?: HeteroBuiltinTools;
+  callerTools?: HeteroCallerTool[];
   /** Claude Code account the server routed this run to. */
   claudeAccountRouting?: ClaudeCodeAccountRouting;
   claudeCodeEntrypoint?: string;
@@ -76,6 +80,8 @@ export interface SpawnHeteroAgentRunParams {
    * its env alone, and is never logged or saved to the task registry.
    */
   runCredential?: AgentRunCredential;
+  /** See `AgentRunRequestMessage.runtimePrompt`. */
+  runtimePrompt?: 'none';
   serverUrl: string;
   systemContext?: string;
   /**
@@ -137,8 +143,7 @@ export function spawnHeteroAgentRun(
         logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${credential.reason}`);
         return { reason: credential.reason, status: 'rejected' as const };
       }
-      const source =
-        params.runCredential && params.agentType === 'claude-code' ? 'run' : 'installed';
+      const source = params.runCredential?.provider === params.agentType ? 'run' : 'installed';
       logger?.info?.(
         `hetero exec uses the ${source} ${params.agentType} credential (op=${params.operationId})`,
       );
@@ -232,6 +237,8 @@ function startHeteroAgentRun(
   // the desktop path. `lh hetero exec` coerces both shapes via
   // coerceJsonPrompt.
   const stdinPayload = buildHeteroExecStdinPayload({
+    builtinTools: params.builtinTools,
+    callerTools: params.callerTools,
     collaborationMode: params.collaborationMode,
     denyToolPermissions: params.denyToolPermissions,
     imageList,
@@ -239,6 +246,7 @@ function startHeteroAgentRun(
     permissionMode: params.permissionMode,
     prompt,
     resumeFallbackSystemContext,
+    runtimePrompt: params.runtimePrompt,
     systemContext,
     systemPrompt: params.systemPrompt,
   });

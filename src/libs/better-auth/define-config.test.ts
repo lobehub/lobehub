@@ -1,10 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
   const authHandler = vi.fn(async () => new Response(null));
 
   return {
     appEnv: { APP_URL: 'https://example.com' },
+    authEnv: {
+      AUTH_DISABLE_EMAIL_PASSWORD: false,
+      AUTH_EMAIL_VERIFICATION: true,
+      AUTH_ENABLE_MAGIC_LINK: false,
+      AUTH_SECRET: 'test-secret',
+      AUTH_SSO_PROVIDERS: '',
+      AUTH_TRUSTED_SSO_PROVIDERS: undefined as string | undefined,
+    },
     authHandler,
     betterAuth: vi.fn((options) => ({ ...options, handler: authHandler })),
     clearMismatchedOIDCSession: vi.fn(),
@@ -82,13 +90,7 @@ vi.mock('@/envs/app', () => ({
 }));
 
 vi.mock('@/envs/auth', () => ({
-  authEnv: {
-    AUTH_DISABLE_EMAIL_PASSWORD: false,
-    AUTH_EMAIL_VERIFICATION: true,
-    AUTH_ENABLE_MAGIC_LINK: false,
-    AUTH_SECRET: 'test-secret',
-    AUTH_SSO_PROVIDERS: '',
-  },
+  authEnv: mocks.authEnv,
 }));
 
 vi.mock('@/libs/better-auth/email-templates', () => ({
@@ -108,16 +110,15 @@ vi.mock('@/libs/better-auth/sso', () => ({
     genericOAuthProviders: [],
     socialProviders: {},
   })),
+  resolveSSOProviderId: vi.fn((provider: string) =>
+    provider === 'microsoft-entra-id' ? 'microsoft' : provider,
+  ),
 }));
 
 vi.mock('@/libs/better-auth/utils/config', () => ({
   createSecondaryStorage: vi.fn(() => ({ id: 'secondary-storage' })),
   getPasskeyOrigins: vi.fn(() => ['https://example.com']),
   getTrustedOrigins: vi.fn(() => ['https://example.com']),
-}));
-
-vi.mock('@/libs/better-auth/utils/server', () => ({
-  parseSSOProviders: vi.fn(() => []),
 }));
 
 vi.mock('@/libs/oidc-provider/session-cleanup', () => ({
@@ -142,10 +143,20 @@ const createResponseWithCookie = (cookie: string) => {
 describe('defineConfig', () => {
   const originalEnv = process.env;
 
+  // The first import transforms the whole auth module graph, which can exceed the default
+  // per-test timeout when other suites run in parallel; warm it once up front.
+  beforeAll(async () => {
+    await import('./define-config');
+  }, 30_000);
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();
     mocks.appEnv.APP_URL = 'https://example.com';
+    mocks.authEnv.AUTH_SSO_PROVIDERS = '';
+    mocks.authEnv.AUTH_TRUSTED_SSO_PROVIDERS = undefined;
+    mocks.authEnv.AUTH_DISABLE_EMAIL_PASSWORD = false;
+    mocks.authEnv.AUTH_ENABLE_MAGIC_LINK = false;
     process.env = { ...originalEnv, NODE_ENV: 'test' };
     delete process.env.HTTP_PROXY;
     delete process.env.http_proxy;
@@ -169,6 +180,42 @@ describe('defineConfig', () => {
     expect(options.experimental).toBeUndefined();
   });
 
+  describe('account linking', () => {
+    it('does not trust any enabled SSO provider by default', async () => {
+      mocks.authEnv.AUTH_SSO_PROVIDERS = 'google,github,keycloak';
+      const { defineConfig } = await import('./define-config');
+
+      defineConfig({ plugins: [] });
+
+      const options = mocks.betterAuth.mock.calls[0][0];
+      expect(options.account.accountLinking).toEqual(
+        expect.objectContaining({ enabled: true, trustedProviders: [] }),
+      );
+    });
+
+    it('trusts only the enabled providers the operator opts in', async () => {
+      mocks.authEnv.AUTH_SSO_PROVIDERS = 'google,github,keycloak';
+      mocks.authEnv.AUTH_TRUSTED_SSO_PROVIDERS = 'github,okta';
+      const { defineConfig } = await import('./define-config');
+
+      defineConfig({ plugins: [] });
+
+      const options = mocks.betterAuth.mock.calls[0][0];
+      expect(options.account.accountLinking.trustedProviders).toEqual(['github']);
+    });
+
+    it('matches provider aliases by the provider ID Better Auth registers', async () => {
+      mocks.authEnv.AUTH_SSO_PROVIDERS = 'microsoft-entra-id,google';
+      mocks.authEnv.AUTH_TRUSTED_SSO_PROVIDERS = 'microsoft';
+      const { defineConfig } = await import('./define-config');
+
+      defineConfig({ plugins: [] });
+
+      const options = mocks.betterAuth.mock.calls[0][0];
+      expect(options.account.accountLinking.trustedProviders).toEqual(['microsoft']);
+    });
+  });
+
   it('should configure passkeys with the approved origins', async () => {
     const { defineConfig } = await import('./define-config');
 
@@ -181,6 +228,37 @@ describe('defineConfig', () => {
         rpName: 'LobeHub',
       }),
     );
+  });
+
+  describe('email sign-in methods', () => {
+    const pluginIds = async () => {
+      const { defineConfig } = await import('./define-config');
+      defineConfig({ plugins: [] });
+      const [options] = mocks.betterAuth.mock.lastCall!;
+      return options.plugins.map((plugin: { id: string }) => plugin.id);
+    };
+
+    it('offers email OTP, and magic link when enabled, alongside email and password', async () => {
+      mocks.authEnv.AUTH_ENABLE_MAGIC_LINK = true;
+
+      expect(await pluginIds()).toEqual(expect.arrayContaining(['email-otp', 'magic-link']));
+    });
+
+    it('leaves magic link off unless enabled', async () => {
+      expect(await pluginIds()).not.toContain('magic-link');
+    });
+
+    it('turns off email OTP and magic link when only SSO sign-in is allowed', async () => {
+      mocks.authEnv.AUTH_DISABLE_EMAIL_PASSWORD = true;
+      mocks.authEnv.AUTH_ENABLE_MAGIC_LINK = true;
+
+      const ids = await pluginIds();
+
+      expect(ids).not.toContain('email-otp');
+      expect(ids).not.toContain('magic-link');
+      // Account-level rules still apply to SSO sign-ups
+      expect(ids).toContain('email-whitelist');
+    });
   });
 
   it('should revoke existing sessions after password reset by default', async () => {

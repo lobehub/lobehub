@@ -107,6 +107,7 @@ const InterventionBar = memo<InterventionBarProps>(({ interventions }) => {
         />
       )}
       <InterventionContent
+        showsConversation
         actionsPortalTarget={actionsPortalTarget}
         intervention={activeIntervention}
         key={activeIntervention.toolCallId}

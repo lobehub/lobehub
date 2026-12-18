@@ -125,6 +125,39 @@ describe('Channel request prompt', () => {
     expect(CHANNEL_INSTRUCTIONS).toContain('`for_user`');
   });
 
+  it('names the conversation the person asked in, so a reply to the post is passed on there', () => {
+    const self = { id: 'agent', name: 'Codex', type: 'agent' } as const;
+    const prompt = buildChannelPrompt(manifest, [message('current', 'Agreed', caller)], {
+      boundary: 'b0',
+      context: [
+        {
+          ...message('mine', 'Ada asked me to check with you.', self),
+          postedFor: {
+            name: 'Ada',
+            origin: { channelId: 'chn_team', threadId: 'cht_topic' },
+            userId: 'user-ada',
+          },
+        },
+        {
+          ...message('main', 'Ada asked this on the main timeline.', self),
+          postedFor: {
+            name: 'Ada',
+            origin: { channelId: 'chn_team', threadId: null },
+            userId: 'user-ada',
+          },
+        },
+      ],
+    });
+
+    expect(prompt).toContain(
+      '<channel_message from="Codex" type="agent" self="true" for="Ada" for_user="user-ada" for_channel="chn_team" for_thread="cht_topic" boundary="b0">',
+    );
+    expect(prompt).toContain(
+      '<channel_message from="Codex" type="agent" self="true" for="Ada" for_user="user-ada" for_channel="chn_team" boundary="b0">',
+    );
+    expect(CHANNEL_INSTRUCTIONS).toContain('postMessage with that channelId and threadId');
+  });
+
   it('names the conversation with another Agent behind its own report, to read it by', () => {
     const self = { id: 'agent', name: 'Codex', type: 'agent' } as const;
     const receipt = {
@@ -150,7 +183,7 @@ describe('Channel request prompt', () => {
         cutoffSequence: 1,
         messages: [{ ...report, contentLength: 27, truncated: false }],
         nextBeforeSequence: null,
-      }).messages[0],
+      }).messages?.[0],
     ).toMatchObject({ exchange: 'chn_pair' });
   });
 
@@ -342,7 +375,7 @@ describe('Channel request prompt', () => {
         cutoffSequence: 1,
         messages: [{ ...relayed, contentLength: 18, truncated: false }],
         nextBeforeSequence: null,
-      }).messages[0],
+      }).messages?.[0],
     ).toMatchObject({ via: 'Project Agent' });
   });
 
@@ -366,7 +399,7 @@ describe('Channel request prompt', () => {
         cutoffSequence: 1,
         messages: [{ ...spoken, contentLength: 21, truncated: false }],
         nextBeforeSequence: null,
-      }).messages[0],
+      }).messages?.[0],
     ).toMatchObject({ voice: '12s' });
   });
 
@@ -511,6 +544,42 @@ describe('Channel request prompt', () => {
       prompt.match(new RegExp(`<channel_request [^>]*boundary="${boundary}"`, 'g')),
     ).toHaveLength(1);
   });
+
+  it('includes pinned main-timeline messages before history, bounded and without count/limit attributes', () => {
+    const prompt = buildChannelPrompt(
+      manifest,
+      [message('current', 'What is the window?', caller)],
+      {
+        boundary: 'b0',
+        pinnedMessages: [
+          {
+            author: { name: 'Mia', type: 'user' },
+            content: 'Release window is Thursday 20:00.',
+            messageId: 'pin-1',
+            pinnedBy: { name: 'Release Bot', type: 'agent' },
+            sequence: 1,
+          },
+          {
+            author: { name: 'Release Bot', type: 'agent' },
+            content: 'x'.repeat(900),
+            messageId: 'pin-2',
+            pinnedBy: { name: 'Mia', type: 'user' },
+            sequence: 5,
+          },
+        ],
+      },
+    );
+
+    expect(prompt).toContain(
+      '<channel_pin from="Mia" id="pin-1" pinned_by="Release Bot" type="user" boundary="b0">\nRelease window is Thursday 20:00.\n</channel_pin boundary="b0">',
+    );
+    expect(prompt).toContain(
+      '<channel_pin from="Release Bot" id="pin-2" pinned_by="Mia" truncated="true" type="agent" boundary="b0">',
+    );
+    expect(prompt).not.toContain('limit=');
+    expect(prompt).not.toContain('count=');
+    expect(prompt.indexOf('pin-1')).toBeLessThan(prompt.indexOf('<channel_request'));
+  });
 });
 
 describe('channel instructions per runtime', () => {
@@ -524,8 +593,10 @@ describe('channel instructions per runtime', () => {
       'lh channel post',
       '--channel <channelId>',
       '--user <userId>',
-      'lh channel create-thread',
-      'lh channel threads',
+      'lh channel thread create',
+      'lh channel thread list',
+      'lh channel thread rename',
+      'lh channel thread archive',
       'lh card render',
       'lh file upload',
       'lh connector request',

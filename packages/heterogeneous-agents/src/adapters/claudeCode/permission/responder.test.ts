@@ -10,6 +10,9 @@ import {
   attachClaudeCodePermissionResponder,
   buildSetPermissionModeRequest,
   denyToolPermissions,
+  guardPromptlessModeSwitches,
+  PROMPTLESS_MODE_SWITCH_REFUSAL,
+  setClaudeCodePermissionMode,
   UNATTENDED_PERMISSION_DENIAL_NOTE,
 } from './responder';
 
@@ -161,6 +164,24 @@ describe('denyToolPermissions', () => {
       updatedPermissions: [{ destination: 'session', mode: 'default', type: 'setMode' }],
     });
   });
+
+  it('reads an "auto mode" answer as "ask before each edit" too', async () => {
+    const { bridge, live, written } = setup({ unattended: true });
+    live.observe(
+      line({
+        ...canUseTool,
+        request: { ...canUseTool.request, input: { plan: 'Clean up' }, tool_name: 'ExitPlanMode' },
+      }),
+    );
+    await flush();
+
+    bridge.resolve('cc-permission-req-7', { result: { q: 'approve_auto' } });
+    await flush();
+    expect(written.at(-1).response.response).toMatchObject({
+      behavior: 'allow',
+      updatedPermissions: [{ destination: 'session', mode: 'default', type: 'setMode' }],
+    });
+  });
 });
 
 describe('buildSetPermissionModeRequest', () => {
@@ -189,6 +210,42 @@ describe('buildSetPermissionModeRequest', () => {
         request: { mode: 'acceptEdits', subtype: 'set_permission_mode' },
       },
     ]);
+  });
+});
+
+describe('guardPromptlessModeSwitches', () => {
+  it('refuses a switch to a mode that asks when the run launched in bypass, writing nothing', async () => {
+    const { live, written } = setup();
+    guardPromptlessModeSwitches(live, 'bypassPermissions');
+
+    await expect(
+      setClaudeCodePermissionMode((request) => live.sendControlRequest(request), 'default'),
+    ).rejects.toThrow(PROMPTLESS_MODE_SWITCH_REFUSAL);
+    // As root the pick reads from the host metadata (bypass is sent as acceptEdits).
+    expect(() => live.sendControlRequest(buildSetPermissionModeRequest('plan', true))).toThrow(
+      PROMPTLESS_MODE_SWITCH_REFUSAL,
+    );
+    expect(written).toEqual([]);
+  });
+
+  it('lets a bypass launch stay in bypass, and leaves other requests alone', () => {
+    const { live, written } = setup();
+    guardPromptlessModeSwitches(live, 'bypassPermissions');
+
+    live.sendControlRequest(buildSetPermissionModeRequest('bypassPermissions', true));
+    live.sendControlRequest({ subtype: 'interrupt' });
+    expect(written.map((entry) => entry.request.subtype)).toEqual([
+      'set_permission_mode',
+      'interrupt',
+    ]);
+  });
+
+  it('guards nothing when the run launched in a mode that asks', () => {
+    const { live, written } = setup();
+    guardPromptlessModeSwitches(live, 'default');
+
+    live.sendControlRequest(buildSetPermissionModeRequest('plan', false));
+    expect(written).toHaveLength(1);
   });
 });
 

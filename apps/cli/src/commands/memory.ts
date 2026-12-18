@@ -7,7 +7,7 @@ import { log } from '../utils/logger';
 
 // ── Memory Categories ───────────────────────────────────────
 
-const CATEGORIES = ['identity', 'activity', 'context', 'experience', 'preference'] as const;
+const CATEGORIES = ['identity', 'activity', 'context', 'preference'] as const;
 type Category = (typeof CATEGORIES)[number];
 
 function capitalize(s: string): string {
@@ -58,7 +58,6 @@ export function registerMemoryCommand(program: Command) {
             item.description ||
             item.narrative ||
             item.title ||
-            item.situation ||
             item.conclusionDirectives ||
             item.content ||
             '';
@@ -120,9 +119,6 @@ export function registerMemoryCommand(program: Command) {
     .option('--notes <text>', 'Notes (for activity)')
     .option('--status <status>', 'Status (for activity/context)')
     .option('--title <title>', 'Title (for context)')
-    .option('--situation <text>', 'Situation (for experience)')
-    .option('--action <text>', 'Action (for experience)')
-    .option('--key-learning <text>', 'Key learning (for experience)')
     .option('--directives <text>', 'Conclusion directives (for preference)')
     .option('--suggestions <text>', 'Suggestions (for preference)')
     .option('--labels <labels...>', 'Extracted labels')
@@ -278,9 +274,6 @@ async function fetchCategory(client: any, category: Category): Promise<any[]> {
     case 'context': {
       return router.getContexts.query();
     }
-    case 'experience': {
-      return router.getExperiences.query();
-    }
     case 'preference': {
       return router.getPreferences.query();
     }
@@ -312,12 +305,6 @@ function buildCategoryInput(category: Category, options: Record<string, any>): R
       if (options.title) input.title = options.title;
       if (options.description) input.description = options.description;
       if (options.status) input.currentStatus = options.status;
-      break;
-    }
-    case 'experience': {
-      if (options.situation) input.situation = options.situation;
-      if (options.action) input.action = options.action;
-      if (options.keyLearning) input.keyLearning = options.keyLearning;
       break;
     }
     case 'preference': {

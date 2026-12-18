@@ -12,6 +12,19 @@ import { z } from 'zod';
 import { execAgentClientIdsSchema } from '@/server/routers/lambda/_helpers/execAgentClientIds';
 import { MAX_CLIENT_OPERATION_SNAPSHOT } from '@/server/services/agentRuntime/foregroundOperation';
 
+/**
+ * What a client says initiated its run, persisted to `agent_operations.trigger`.
+ * The bot and webhook triggers are reserved for server-side ingress.
+ */
+export const ClientRequestTriggerSchema = z
+  .string()
+  .refine((value) => value !== RequestTrigger.Bot, {
+    message: 'The bot trigger is reserved for authenticated server-side bot ingress',
+  })
+  .refine((value) => value !== RequestTrigger.Webhook, {
+    message: 'The webhook trigger is reserved for server-side webhook ingress',
+  });
+
 /** A client's declaration that it can run relayed LLM attempts (`agent_llm_relay`). */
 export const LlmExecutorSchema = z.object({
   capabilities: z.array(z.string()).max(16),
@@ -125,6 +138,20 @@ export const validateResumePayload = (
     }
   }
 };
+
+/** Most `extensions` entries one request may carry. */
+export const MAX_EXEC_AGENT_EXTENSIONS = 16;
+
+/**
+ * Deployment-specific parameters of a new conversation (`lh topic send --new
+ * --ext key=value`), read by the deployment's `resolveExecAgentExtensions`.
+ * The open-source build ignores them.
+ */
+export const ExecAgentExtensionsSchema = z
+  .record(z.string().min(1).max(64), z.string().max(1024))
+  .refine((entries) => Object.keys(entries).length <= MAX_EXEC_AGENT_EXTENSIONS, {
+    message: `At most ${MAX_EXEC_AGENT_EXTENSIONS} extensions are allowed`,
+  });
 
 /**
  * Fields of an execAgent request. Exported without the refinements so a queued
@@ -344,15 +371,7 @@ export const ExecAgentFieldsSchema = z.object({
    * named after the prompt.
    */
   title: z.string().max(255).optional(),
-  trigger: z
-    .string()
-    .refine((value) => value !== RequestTrigger.Bot, {
-      message: 'The bot trigger is reserved for authenticated server-side bot ingress',
-    })
-    .refine((value) => value !== RequestTrigger.Webhook, {
-      message: 'The webhook trigger is reserved for server-side webhook ingress',
-    })
-    .optional(),
+  trigger: ClientRequestTriggerSchema.optional(),
   /**
    * The operation the launching agent's run belongs to, when another agent
    * started this run (agent → agent: a sibling agent calling `lh agent run`).
@@ -370,6 +389,12 @@ export const ExecAgentFieldsSchema = z.object({
    * under it. Needs `use` on that topic.
    */
   openedByTopicId: z.string().optional(),
+  /**
+   * Deployment-specific parameters of the NEW topic this run opens; see
+   * {@link ExecAgentExtensionsSchema}. Ignored when the run continues an
+   * existing topic.
+   */
+  extensions: ExecAgentExtensionsSchema.optional(),
   /**
    * User intervention configuration for tool approvals.
    * Pass `{ approvalMode: 'headless' }` from headless clients (CLI, cron, bots)

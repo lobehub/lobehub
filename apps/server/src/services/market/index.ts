@@ -1,9 +1,11 @@
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import { CacheRevalidate, CacheTag } from '@lobechat/types';
+import { GITHUB_PUBLISHER_PROVIDER_ID } from '@lobechat/types/discover/mcpPublish';
 import {
   type MarketSDK,
   type OrgRef,
   orgRefToPathSegment,
+  type PublishPluginParams,
   type RunBuildInToolsContext,
 } from '@lobehub/market-sdk';
 import debug from 'debug';
@@ -536,6 +538,103 @@ export class MarketService {
    */
   async createPluginEvent(params: any) {
     return this.market.plugins.createEvent(params);
+  }
+
+  // ============================== MCP Owner Management Methods ==============================
+
+  /**
+   * List MCP plugins owned by the authenticated user
+   */
+  async listOwnPlugins() {
+    log('listOwnPlugins');
+
+    return this.market.userPublish.listPlugins();
+  }
+
+  /**
+   * Claim ownership of an existing MCP plugin by identifier
+   */
+  async claimPlugin(identifier: string, options?: { repositoryUrl?: string }) {
+    log('claimPlugin: %s, options: %O', identifier, options);
+
+    return this.market.userPublish.claimAssetByIdentifier(identifier, 'plugin', options);
+  }
+
+  /**
+   * Publish an owner-declared MCP plugin and start repository enrichment
+   */
+  async publishPlugin(params: PublishPluginParams) {
+    log('publishPlugin: %s@%s (%s)', params.identifier, params.version, params.gitUrl);
+
+    return this.market.userPublish.publishPlugin(params);
+  }
+
+  /**
+   * Publish a new version or merge metadata updates into an owned MCP plugin
+   */
+  async publishPluginVersion(
+    identifier: string,
+    data: Parameters<MarketSDK['userPublish']['publishPluginVersion']>[1],
+  ) {
+    log('publishPluginVersion: %s@%s', identifier, data.version);
+
+    return this.market.userPublish.publishPluginVersion(identifier, data);
+  }
+
+  /**
+   * Update the listing status of an owned MCP plugin (publish / unpublish)
+   */
+  async updatePluginStatus(identifier: string, status: 'published' | 'unpublished') {
+    log('updatePluginStatus: %s -> %s', identifier, status);
+
+    return this.market.userPublish.updatePluginStatus(identifier, status);
+  }
+
+  /**
+   * Permanently delete an owned MCP plugin
+   */
+  async deletePlugin(identifier: string) {
+    log('deletePlugin: %s', identifier);
+
+    return this.market.userPublish.deletePlugin(identifier);
+  }
+
+  /**
+   * Start isolated GitHub OAuth connection flow for Market publisher verification
+   */
+  async authorizeGithubConnect(params?: Parameters<MarketSDK['connect']['authorize']>[1]) {
+    log('authorizeGithubConnect: %O', params);
+
+    return params
+      ? this.market.connect.authorize(GITHUB_PUBLISHER_PROVIDER_ID, params)
+      : this.market.connect.authorize(GITHUB_PUBLISHER_PROVIDER_ID);
+  }
+
+  /**
+   * Check isolated GitHub publisher OAuth connection token health for the authenticated user
+   */
+  async getGithubConnectHealth() {
+    log('getGithubConnectHealth');
+
+    return this.market.connect.getHealth(GITHUB_PUBLISHER_PROVIDER_ID);
+  }
+
+  /**
+   * Check isolated GitHub publisher OAuth connection status for the authenticated user
+   */
+  async getGithubConnectStatus() {
+    log('getGithubConnectStatus');
+
+    return this.market.connect.getStatus(GITHUB_PUBLISHER_PROVIDER_ID);
+  }
+
+  /**
+   * Revoke isolated GitHub publisher OAuth connection for the authenticated user
+   */
+  async revokeGithubConnect() {
+    log('revokeGithubConnect');
+
+    return this.market.connect.revoke(GITHUB_PUBLISHER_PROVIDER_ID);
   }
 
   // ============================== Agent Methods ==============================

@@ -756,7 +756,6 @@
   "builtins.lobe-user-memory.apiName.updateIdentityMemory": "Identiteitsgeheugen bijwerken",
   "builtins.lobe-user-memory.inspector.noResults": "Geen resultaten",
   "builtins.lobe-user-memory.render.contexts": "Contexten",
-  "builtins.lobe-user-memory.render.experiences": "Ervaringen",
   "builtins.lobe-user-memory.render.preferences": "Voorkeuren",
   "builtins.lobe-user-memory.title": "Geheugen",
   "builtins.lobe-video-generation.apiName.generateVideo": "Video genereren",

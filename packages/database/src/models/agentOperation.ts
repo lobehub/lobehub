@@ -63,7 +63,8 @@ export interface RecordOperationStartParams {
    * (`metadata.agentSignal`) at tool-call time.
    */
   metadata?: Record<string, unknown>;
-  model?: string;
+  /** `null` clears a reservation's model; omit to keep it. */
+  model?: string | null;
   modelRuntimeConfig?: Record<string, unknown>;
   operationId: string;
   parentOperationId?: string | null;

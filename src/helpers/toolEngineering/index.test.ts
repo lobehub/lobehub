@@ -476,7 +476,7 @@ describe('toolEngineering', () => {
       expect(result.enabledToolIds).not.toContain('lobe-image-generation');
     });
 
-    it('should enable image generation in chat mode when the tool is pinned', () => {
+    it('defers pinned image generation to the activator when legacy enableAgentMode=false normalizes to agent mode', () => {
       mockCurrentChatConfig = { enableAgentMode: false };
       mockCurrentAgentPlugins = ['lobe-image-generation'];
       mockImageOutputSupport = false;
@@ -487,12 +487,12 @@ describe('toolEngineering', () => {
       });
 
       const result = toolsEngine.generateToolsDetailed({
-        toolIds: ['lobe-image-generation'],
+        toolIds: [],
         model: 'claude-sonnet',
         provider: 'anthropic',
       });
 
-      expect(result.enabledToolIds).toContain('lobe-image-generation');
+      expect(result.enabledToolIds).not.toContain('lobe-image-generation');
     });
 
     it('should not enable image generation in chat mode when model has native image output', () => {
@@ -533,7 +533,7 @@ describe('toolEngineering', () => {
       expect(result.enabledToolIds).not.toContain('lobe-image-generation');
     });
 
-    it('should enable video generation in chat mode when the tool is pinned', () => {
+    it('defers pinned video generation to the activator when legacy enableAgentMode=false normalizes to agent mode', () => {
       mockCurrentChatConfig = { enableAgentMode: false };
       mockCurrentAgentPlugins = ['lobe-video-generation'];
 
@@ -543,12 +543,12 @@ describe('toolEngineering', () => {
       });
 
       const result = toolsEngine.generateToolsDetailed({
-        toolIds: ['lobe-video-generation'],
+        toolIds: [],
         model: 'claude-sonnet',
         provider: 'anthropic',
       });
 
-      expect(result.enabledToolIds).toContain('lobe-video-generation');
+      expect(result.enabledToolIds).not.toContain('lobe-video-generation');
     });
 
     it('should not enable video generation in chat mode when model cannot call tools', () => {

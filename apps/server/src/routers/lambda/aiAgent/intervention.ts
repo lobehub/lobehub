@@ -23,11 +23,20 @@ import {
   ResolveAgentInterventionSchema,
 } from '@/server/routers/lambda/_schema/agentIntervention';
 
-import { assertCanUseAgentRunConversation, assertCanUseOperationAgent } from './guards';
+import {
+  assertCanControlOperation,
+  assertCanUseAgentRunConversation,
+  assertCanUseOperationAgent,
+} from './guards';
 import type { AgentInterventionDispatchContext } from './interventionDispatch';
 import { dispatchClaimedAgentIntervention } from './interventionDispatch';
 import { aiAgentBaseProcedure, aiAgentWriteProcedure } from './procedures';
-import { acceptsArtboardWorksOf, acceptsFileWorksOf, acceptsMemberRuntimeEndOf } from './utils';
+import {
+  acceptsArtboardWorksOf,
+  acceptsFileWorksOf,
+  acceptsImageToolErrorCardOf,
+  acceptsMemberRuntimeEndOf,
+} from './utils';
 
 const log = debug('lobe-server:ai-agent-router');
 
@@ -75,14 +84,23 @@ export const stopPendingApprovalBatch = async (
   input: StopPendingApprovalInput,
 ) => {
   // Same ownership gate the approval resume uses: every target must belong
-  // to the caller before anything is written.
-  await assertCanUseAgentRunConversation({
-    db: ctx.serverDB,
-    messageIds: input.toolMessageIds,
-    topicId: input.topicId,
-    userId: ctx.userId,
-    workspaceId: ctx.workspaceId,
-  });
+  // to the caller before anything is written — the operation included, since
+  // the fallback below stops it by id alone.
+  await Promise.all([
+    assertCanUseAgentRunConversation({
+      db: ctx.serverDB,
+      messageIds: input.toolMessageIds,
+      topicId: input.topicId,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+    }),
+    assertCanControlOperation({
+      db: ctx.serverDB,
+      operationId: input.operationId,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+    }),
+  ]);
 
   const stopPlugins = await pMap(
     input.toolMessageIds,
@@ -250,6 +268,7 @@ export const interventionRouter = router({
       const dispatch = await dispatchClaimedAgentIntervention(resolution, ctx, {
         acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
         acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
+        acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(input.streamFeatures),
         acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
       });
       return {
@@ -314,6 +333,13 @@ export const interventionRouter = router({
 
       log(`Processing ${action} for operation ${operationId}`);
 
+      await assertCanControlOperation({
+        db: ctx.serverDB,
+        operationId,
+        requireKnownOperation: true,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
       await assertCanUseOperationAgent({
         db: ctx.serverDB,
         operationId,

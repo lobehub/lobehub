@@ -7,6 +7,7 @@ import type {
   ChatTopicWebhookContext,
   ExecAgentParams,
   ExternalOriginMetadata,
+  HeteroBuiltinTools,
   LobeAgentChatConfig,
   LobeAgentConfig,
   MessageMetadata,
@@ -112,6 +113,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    */
   acceptsFileWorks?: boolean;
   /**
+   * The calling client renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card`), derived from
+   * `aiAgent.execAgent`'s `streamFeatures`.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * The calling client handles `member_runtime_end`, derived from the
    * `streamFeatures` it declared on `aiAgent.execAgent`. See
    * `OperationCreationParams.acceptsMemberRuntimeEnd`.
@@ -157,6 +164,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * message as `metadata.botSender` so the UI shows them instead of the owner.
    */
   botSender?: BotSenderMetadata;
+  /**
+   * External agent runtimes (Claude Code, Codex): whether the agent keeps its own
+   * built-in tools next to `functionTools`. Unset: `none` when `functionTools`
+   * are given, else `default`.
+   */
+  builtinTools?: HeteroBuiltinTools;
   /**
    * chatConfig overrides (thinking / reasoning-effort extend params) merged over
    * the executing agent's own chatConfig, skipping nulled keys. Internal-only:
@@ -219,6 +232,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
     /** External URL — fetched if no buffer provided */
     url?: string;
   }>;
+  /**
+   * This start stopped the run the topic had, which may still be saving its last text. Set by
+   * `runWithTopicStart`.
+   */
+  followsStoppedRun?: boolean;
   /** Client-side function tools from Response API — injected into LLM with source='client' */
   functionTools?: Array<{ description?: string; name: string; parameters?: Record<string, any> }>;
   /** External lifecycle hooks (auto-adapt to local/production mode) */
@@ -352,6 +370,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * downstream (connectors, installed plugins) keep it to the caller's own tools.
    */
   selectedToolIds?: string[];
+  /**
+   * When the user sent this turn, when that was before the run started (a
+   * queued follow-up). Server-set only; the run's start time otherwise.
+   */
+  sentAt?: Date;
   /**
    * Shared-agent visitor gate. Set ONLY by the shareChat router after the
    * share access check — never client-passable. Restricts tools/memory/files at

@@ -37,10 +37,15 @@ minimumReleaseAgeExclude:
   - '@auv-js/cli@0.0.25'
   - '@auv-js/sdk@0.0.25'
   - '@lobehub/*'
-  - '@boxide/protocol-rbep@0.1.1'
-  - '@boxide/remote-exec@0.1.1'
-  - '@boxide/remote-fs@0.1.1'
-  - 'boxide-js@0.1.1'
+  - '@boxide/protocol-rbep@0.1.11'
+  - '@boxide/remote-exec@0.1.11'
+  - '@boxide/remote-fs@0.1.11'
+  - '@boxide/remote-fs-darwin-arm64@0.1.11'
+  - '@boxide/remote-fs-darwin-x64@0.1.11'
+  - '@boxide/remote-fs-linux-arm64-gnu@0.1.11'
+  - '@boxide/remote-fs-linux-x64-gnu@0.1.11'
+  - '@boxide/remote-fs-win32-x64-msvc@0.1.11'
+  - 'boxide@0.1.11'
   - virtua@0.53.5
   - local-replica
   - '@better-auth/core@1.7.16'
@@ -71,7 +76,6 @@ allowBuilds:
   electron-sparkle-updater: false
   es5-ext: false
   esbuild: false
-  ffmpeg-static: true
   protobufjs: false
   sharp: false
   unrs-resolver: false
@@ -102,6 +106,10 @@ overrides:
   # paragraph. The CJK extension is written against the 2.2 attention API and keeps it.
   mdast-util-to-markdown: 2.1.2
   'mdast-util-to-markdown-cjk-friendly>mdast-util-to-markdown': ^2.2.0
+  # 2.3.5 pulls mdast-util-to-markdown-cjk-friendly 1.0.3, which turned
+  # mdast-util-to-markdown into a peer: the override above no longer reaches it,
+  # it binds to the root 2.1.2 and throws "Expected a handler with the attention API".
+  remark-cjk-friendly: 2.3.4
   # Keep the coupled core/autolink patches applied without a root lockfile.
   micromark: 4.0.3
   micromark-extension-gfm-autolink-literal: 2.1.0

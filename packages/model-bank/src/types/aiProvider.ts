@@ -279,10 +279,14 @@ export interface AiProviderConfig {
 
 export const AiProviderBaseURLSchema = z.url({ protocol: /^https?$/ });
 
-/** Provider vaults support scalar secrets and string-valued custom header maps. */
+/**
+ * Provider vaults support scalar secrets and string-valued custom header maps.
+ * `null` is accepted as "clear this field": the form can emit it for an emptied
+ * input, and the database model drops null keys instead of storing them.
+ */
 const AiProviderKeyVaultValueSchema = z
   .union([z.string(), z.record(z.string(), z.string())])
-  .optional();
+  .nullish();
 
 const AiProviderKeyVaultsSchema = z
   .record(z.string(), AiProviderKeyVaultValueSchema)

@@ -23,7 +23,6 @@ import {
   MemoryContextSchema,
   MemoryEntryIdParamSchema,
   MemoryEntryPathParamSchema,
-  MemoryExperienceSchema,
   MemoryIdentitySchema,
   MemoryPersonaSchema,
   MemoryPersonaVersionSchema,
@@ -32,7 +31,6 @@ import {
 import {
   CreateMemoryActivitySchema,
   CreateMemoryContextSchema,
-  CreateMemoryExperienceSchema,
   CreateMemoryIdentitySchema,
   CreateMemoryPreferenceSchema,
   MemoryExtractionTaskIdParamSchema,
@@ -44,7 +42,6 @@ import {
   StartMemoryExtractionSchema,
   UpdateMemoryActivitySchema,
   UpdateMemoryContextSchema,
-  UpdateMemoryExperienceSchema,
   UpdateMemoryIdentitySchema,
   UpdateMemoryPreferenceSchema,
 } from '../types/memory-write.type';
@@ -206,13 +203,6 @@ const WRITABLE_LAYERS = [
     entry: MemoryActivitySchema,
     name: 'Activity',
     update: UpdateMemoryActivitySchema,
-  },
-  {
-    category: 'experiences',
-    create: CreateMemoryExperienceSchema,
-    entry: MemoryExperienceSchema,
-    name: 'Experience',
-    update: UpdateMemoryExperienceSchema,
   },
 ] as const satisfies readonly ({ category: WritableMemoryCategory; name: string } & Record<
   string,

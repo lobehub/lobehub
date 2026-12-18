@@ -362,7 +362,27 @@ export interface TaskContext {
   lifecycle?: TaskLifecycleAudit;
   origin?: TaskOriginContext;
   scheduler?: TaskSchedulerContext;
+  skip?: {
+    /** The running operation of an automation task that judged its tick had
+     * nothing to do. When that operation finishes cleanly the lifecycle settles
+     * its run as `skipped` instead of `completed`: no success notification, no
+     * brief, no Channel post, and it does not count against `maxExecutions`. */
+    requestedByOperationId?: string;
+  };
 }
+
+/** Run (`task_topics.status`) a clean automation tick lands as when its agent
+ *  reported there was nothing to do this time. */
+export const TASK_RUN_SKIPPED_STATUS = 'skipped';
+
+/**
+ * Whether a successful scheduled run notifies the owner, from
+ * `config.schedule.notifyOnSuccess`. Missing = on; failure notifications are
+ * not affected by this switch.
+ */
+export const readScheduleNotifyOnSuccess = (config: unknown): boolean =>
+  (config as { schedule?: { notifyOnSuccess?: unknown } } | null | undefined)?.schedule
+    ?.notifyOnSuccess !== false;
 
 // ── Task list item (shared between router response and client) ──
 
@@ -437,7 +457,7 @@ export interface TaskRecentRun {
   completedAt: Date | null;
   createdAt: Date;
   seq: number;
-  /** `task_topics.status`: 'running', 'completed', 'failed', 'timeout', 'canceled', … */
+  /** `task_topics.status`: 'running', 'completed', 'skipped', 'failed', 'timeout', 'canceled', … */
   status: string;
   topicId: string | null;
   /** Null for runs recorded before the trigger was tracked. */
@@ -639,7 +659,7 @@ export interface TaskDetailActivity {
   briefType?: string;
   /**
    * Topic-only: ISO timestamp when the topic run terminated (any of
-   * completed / failed / canceled / timeout). Pair with `time` (start) to
+   * completed / skipped / failed / canceled / timeout). Pair with `time` (start) to
    * compute elapsed duration.
    */
   completedAt?: string;
@@ -778,6 +798,11 @@ export interface TaskDetailData {
   projectId?: string | null;
   schedule?: {
     maxExecutions?: number | null;
+    /**
+     * `config.schedule.notifyOnSuccess`: whether a successful scheduled run notifies the
+     * owner. Failures always notify. Missing in config = on.
+     */
+    notifyOnSuccess?: boolean;
     pattern?: string | null;
     timezone?: string | null;
   };

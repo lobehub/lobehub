@@ -3,9 +3,10 @@ import type {
   LocalRuntimeHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
 import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
+import { isToolCallIdTooLongMessage } from '@lobechat/utils/toolCallIdIssue';
 
 import type { TrpcClient } from '../api/client';
-import type { IngestAck, IngestSink } from './BatchIngester';
+import { type IngestAck, type IngestSink, IngestTerminalError } from './BatchIngester';
 import { CoalescingBatchIngester } from './CoalescingBatchIngester';
 import { log } from './logger';
 import { MaskingBatchIngester, SecretMasker } from './secretMasker';
@@ -90,6 +91,12 @@ export class TrpcIngestSink implements IngestSink {
       return await this.send(sendable);
     } catch (error) {
       const code = (error as { data?: { code?: string } } | null)?.data?.code;
+      // The server could not store a tool call whose id is too long to index.
+      // Resending the batch fails the same way forever, so end the run with the
+      // server's explanation instead of retrying.
+      if (code === 'BAD_REQUEST' && isToolCallIdTooLongMessage((error as Error)?.message)) {
+        throw new IngestTerminalError((error as Error).message);
+      }
       const hasTasks = sendable.some((event) => event.type === 'background_task');
       if (code !== 'BAD_REQUEST' || !hasTasks) throw error;
       this.sendBackgroundTasks = false;

@@ -39,6 +39,7 @@ import { resolveContext } from '@/server/routers/lambda/_helpers/resolveContext'
 import { toRuntimeErrorCause } from '@/server/routers/lambda/_helpers/runtimeErrorCause';
 import { resolveAgentReference } from '@/server/services/agent/resolveReference';
 import { agentDefaultConversationMode } from '@/server/services/aiAgent/pipeline/agentDefaultConversationMode';
+import { resolveUserSentAt } from '@/server/services/aiAgent/sentAt';
 import { AiChatService } from '@/server/services/aiChat';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 import { FileService } from '@/server/services/file';
@@ -84,6 +85,9 @@ const getRuntimeErrorType = (error: unknown): number | string | undefined => {
 
 const getTRPCErrorCodeFromStatus = (status: number): TRPCErrorCode => {
   const code = getStatusKeyFromCode(status as TRPCStatusCode) as TRPCErrorCode;
+  // A gateway status (an upstream's 502 / 504) is not ours to answer: the edge
+  // in front of the app replaces those with its own page and drops the message.
+  if (code === 'BAD_GATEWAY' || code === 'GATEWAY_TIMEOUT') return 'INTERNAL_SERVER_ERROR';
   if (code !== 'INTERNAL_SERVER_ERROR') return code;
 
   return status >= 400 && status < 500 ? 'BAD_REQUEST' : 'INTERNAL_SERVER_ERROR';
@@ -317,6 +321,9 @@ export const aiChatRouter = router({
         preloadCount: input.preloadMessages?.length ?? 0,
       });
       log('sendMessageInServer called for agentId: %s', input.agentId);
+      // When the user sent this message, stamped on its row; the sender's
+      // timezone is read while the topic and thread are set up.
+      const sentAtPromise = resolveUserSentAt(ctx.serverDB, ctx.userId);
       log(
         'topicId: %s, newTopic: %O, newThread: %O',
         input.topicId,
@@ -395,24 +402,17 @@ export const aiChatRouter = router({
         }
       }
 
-      const requestedMode = input.conversationMode;
       const conversationMode = await new TopicModel(
         ctx.serverDB,
         ctx.userId,
         ctx.workspaceId ?? undefined,
       ).resolveConversationMode(
         topicId,
-        requestedMode ??
-          (await agentDefaultConversationMode(
-            { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
-            input.agentId,
-          )),
+        await agentDefaultConversationMode(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+          input.agentId,
+        ),
       );
-      if (requestedMode && conversationMode !== requestedMode)
-        throw new TRPCError({
-          code: 'CONFLICT',
-          message: 'Conversation mode is locked. Reload the conversation before sending.',
-        });
 
       // create thread if there should be a new thread
       if (input.newThread) {
@@ -549,6 +549,7 @@ export const aiChatRouter = router({
                 : undefined),
             }
           : undefined;
+      const sentAt = await sentAtPromise;
 
       const createMessagePairPromise = runTimedStage(
         timingContext,
@@ -560,7 +561,7 @@ export const aiChatRouter = router({
             editorData: input.newUserMessage.editorData,
             files: input.newUserMessage.files,
             groupId: input.groupId,
-            metadata: { ...userMessageMetadata, conversationMode },
+            metadata: { ...userMessageMetadata, conversationMode, sentAt },
             parentId,
             role: 'user',
             sessionId,

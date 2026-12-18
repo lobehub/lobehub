@@ -8,6 +8,8 @@ import type {
   ChannelListThreadsParams,
   ChannelReadMessageParams,
   ChannelReadMessagesParams,
+  ChannelRenamedThread,
+  ChannelRenameThreadParams,
   ChannelSendMessageParams,
   ChannelSentMessage,
   ChannelThreadPage,
@@ -97,10 +99,36 @@ export interface ChannelCliApi {
     ChannelRequestCredentialParams & WithRequestKey,
     ChannelCredentialRequestResult
   >;
+  /**
+   * Posts a card asking the run's requester for a secret one of their devices types once. The
+   * value never reaches the server or the Agent; the Agent later gets a handle. Absent on a server
+   * without the device secret channel.
+   */
+  requestDeviceSecret?: Mutation<
+    {
+      deviceId: string;
+      label: string;
+      reason?: string;
+      target: 'secure-field' | 'terminal';
+      terminalId?: string;
+    } & WithRequestKey,
+    { expiresAt: number; messageId: string; requestId: string }
+  >;
   sendMessage: Mutation<ChannelSendMessageParams & WithRequestKey, ChannelSentMessage>;
+  /**
+   * Renames a Thread in the run's Channel (the Thread the run is answering in when `threadId` is
+   * omitted). Not `renameThread`, the person's procedure that takes `channelId` directly. Absent
+   * on a server that predates it.
+   */
+  setThreadTitle?: Mutation<ChannelRenameThreadParams, ChannelRenamedThread>;
   /**
    * Opens a Thread with a request the Agent answers there in a run of its own. Not
    * `createThread`, the person's procedure that opens an empty Thread under a typed name.
    */
   startThread: Mutation<ChannelCreateThreadParams & WithRequestKey, ChannelCreatedThread>;
+  /** Has the device type a secret it holds, by handle. Absent without the secret channel. */
+  typeDeviceSecret?: Mutation<
+    { deviceId: string; handle: string; terminalId?: string },
+    { message: string; ok: boolean }
+  >;
 }

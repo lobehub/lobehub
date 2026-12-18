@@ -10,7 +10,8 @@ import type { ToolExecutionContext } from '@/server/services/toolExecution/types
 import { credentialReference, findApprovedCredential } from './approval';
 import { findManagedCredentialOperation, issueManagedCredentialCommand } from './command';
 import { lookupManagedCredential } from './market';
-import { coveredByApprovalPolicy, credentialScope } from './policy';
+import { coveredByApprovalPolicy } from './policy';
+import { credentialSource } from './source';
 
 const fail = (message: string) => ({
   content: message,
@@ -67,13 +68,19 @@ export async function checkDeviceCredential(ctx: ToolExecutionContext, args: { k
     const selected = await target(ctx);
     if (!selected) return fail(unsupported);
     const { deviceId, userId, workspaceId } = selected.address;
-    const cred = await lookupManagedCredential(
+    const missing = 'No eligible environment credential was found in this space.';
+    const source = await credentialSource(selected.operation.metadata, {
+      key: args.key,
+      operationId: selected.operationId,
+      record: false,
       userId,
       workspaceId,
-      args.key,
-      credentialScope(selected.operation.metadata, args.key),
-    );
-    if (!cred) return fail('No eligible environment credential was found in this space.');
+    });
+    if (!source) return fail(missing);
+    const cred = await lookupManagedCredential(source.userId, workspaceId, args.key, source);
+    // A vault pinned to one credential resolves to that credential and no other.
+    if (!cred || (source.credentialId !== undefined && cred.id !== source.credentialId))
+      return fail(missing);
     const ref = {
       credentialId: cred.id,
       deviceId,
@@ -122,13 +129,23 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
       // the selected computer and space right now.
       if (ref.deviceId !== address.deviceId || ref.workspaceId !== (address.workspaceId ?? null))
         return fail(denied);
+      const source = await credentialSource(operation.metadata, {
+        key: ref.key,
+        operationId,
+        record: true,
+        userId: address.userId,
+        workspaceId: address.workspaceId,
+      });
+      if (!source) return fail(denied);
       const cred = await lookupManagedCredential(
-        address.userId,
+        source.userId,
         address.workspaceId,
         ref.key,
-        credentialScope(operation.metadata, ref.key),
+        source,
       );
       if (cred?.id !== ref.credentialId) return fail(denied);
+      // A vault pinned to one credential resolves to that credential and no other.
+      if (source.credentialId !== undefined && cred.id !== source.credentialId) return fail(denied);
       const recorded = await new AgentOperationModel(
         db,
         address.userId,

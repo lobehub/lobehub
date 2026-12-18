@@ -6,7 +6,7 @@ import {
   type ClaudeCodePermissionOptionId,
 } from '@lobechat/heterogeneous-agents/claudeCodePermission/shared';
 import type { BuiltinInterventionProps } from '@lobechat/types';
-import { Button, Flexbox, Highlighter, Icon, Markdown, Text, TextArea } from '@lobehub/ui';
+import { Button, Flexbox, Highlighter, Icon, Text, TextArea } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CircleAlert, ClipboardList, ShieldQuestion } from 'lucide-react';
@@ -16,28 +16,19 @@ import { useTranslation } from 'react-i18next';
 
 import { useChatStore } from '@/store/chat';
 
+import PlanView from '../../Render/PermissionRequest/PlanView';
 import { useSubmissionReconcile } from '../useSubmissionReconcile';
 
 const styles = stylex.create({
   detail: { fontSize: '12px', lineHeight: 1.5, color: cssVar.colorTextSecondary },
   header: { fontSize: '14px' },
-  plan: {
-    overflowY: 'auto',
-    maxHeight: '360px',
-    paddingBlock: '8px',
-    paddingInline: '12px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadius,
-  },
   title: { fontSize: '14px', fontWeight: 500, lineHeight: 1.5, color: cssVar.colorText },
 });
 
 /** The option the user is most likely to want, drawn as the one primary button. */
 const PRIMARY: Partial<Record<ClaudeCodePermissionOptionId, true>> = {
   allow: true,
-  approve_accept_edits: true,
+  approve_auto: true,
 };
 
 /** Options that answer "no", which carry the note to Claude. */
@@ -57,14 +48,16 @@ const previewOf = (input: Record<string, unknown> | undefined) => {
 
 /**
  * Claude Code asking before it acts (permission modes): a tool it wants to run, entering plan mode, or the plan it wants
- * approved. The buttons are Claude Code's own options; a denial or "keep
+ * approved. Beside the conversation the plan is already in Claude's reply (the
+ * card's streaming view), so the ask holds only the decision; a host without
+ * the conversation (the global approval card) still shows the plan here. The buttons are Claude Code's own options; a denial or "keep
  * planning" carries the note the user typed, so Claude knows what to do
  * instead. Never times out: Claude Code waits until the user answers or stops
  * the run.
  */
 const PermissionRequestIntervention = memo<
   BuiltinInterventionProps<ClaudeCodePermissionInterventionArgs>
->(({ actionsPortalTarget, args, disabled, messageId, onInteractionAction }) => {
+>(({ actionsPortalTarget, args, disabled, messageId, onInteractionAction, showsConversation }) => {
   const { t } = useTranslation('tool');
   // A submitted answer whose producer ACK was missed is re-read, not left stuck.
   useSubmissionReconcile(messageId);
@@ -189,10 +182,8 @@ const PermissionRequestIntervention = memo<
         </div>
       )}
 
-      {detail.kind === 'exitPlan' && detail.plan && (
-        <div {...stylex.props(styles.plan)}>
-          <Markdown variant={'chat'}>{detail.plan}</Markdown>
-        </div>
+      {detail.kind === 'exitPlan' && detail.plan && !showsConversation && (
+        <PlanView plan={detail.plan} />
       )}
       {detail.allowedPrompts && (
         <Flexbox gap={4}>

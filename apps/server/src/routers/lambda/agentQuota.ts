@@ -1,36 +1,28 @@
-import {
-  ACCOUNT_POOL_PROVIDERS,
-  type AccountPoolListItem,
-  type AccountPoolStatus,
-  type QuotaAgentAvailability,
-  type QuotaDeviceAccount,
-} from '@lobechat/types';
+import type { QuotaAgentAvailability, QuotaDeviceAccount } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import {
-  cloudWorkspaceAuth,
-  requireWorkspaceRoleWhenScoped,
-} from '@/business/server/trpc-middlewares/workspaceAuth';
-import { AgentAccountPoolModel } from '@/database/models/agentAccountPool';
+import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import {
   AgentAccountBindingModel,
   AgentProviderAccountModel,
   AgentQuotaWindowModel,
 } from '@/database/models/agentQuota';
 import { DeviceModel } from '@/database/models/device';
-import type { LobeChatDatabase } from '@/database/type';
-import { authedProcedure, router } from '@/libs/trpc/lambda';
+import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AccountNotSignedInOnDeviceError, AgentQuotaService } from '@/server/services/agentQuota';
-import { AgentAccountPoolService } from '@/server/services/agentQuota/accountPool';
-import { getAccountPoolFeatures } from '@/server/services/agentQuota/poolFeatures';
 import { resolveDeviceRowId } from '@/server/services/agentQuota/resolveDeviceRowId';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
+import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
 import { assertWorkspaceDeviceVisible } from './deviceWorkspaceGuard';
 
-const quotaProcedure = authedProcedure.use(serverDatabase).use(async (opts) => {
+/**
+ * Workspace scope only after membership is confirmed: the models below are built
+ * from `ctx.workspaceId`, so the workspace check has to run before them.
+ */
+const quotaProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   const workspaceId = ctx.workspaceId ?? undefined;
   return opts.next({
@@ -46,40 +38,6 @@ const quotaProcedure = authedProcedure.use(serverDatabase).use(async (opts) => {
 
 const providerSchema = z.enum(['claude-code', 'codex', 'kimi-code']);
 
-/**
- * Account pools are shared workspace capacity: every member reads them and
- * binds agents to them, only workspace admins (owners included) change them.
- * Personal-scope pools are their owner's.
- */
-const poolAdminProcedure = quotaProcedure
-  .use(cloudWorkspaceAuth)
-  .use(requireWorkspaceRoleWhenScoped('admin'))
-  .use(async ({ ctx, next }) => {
-    await requirePoolsEnabled(ctx);
-    return next();
-  });
-
-/** Pools are a gated feature: a scope without it gets no pool data and cannot change any. */
-const requirePoolsEnabled = async (ctx: { userId: string; workspaceId?: string | null }) => {
-  const features = await getAccountPoolFeatures(ctx.userId, ctx.workspaceId);
-  if (!features.enabled)
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'Account pools are not enabled' });
-  return features;
-};
-
-const poolNameSchema = z.string().trim().min(1).max(255);
-
-/** Built per call: only the pool procedures need them. */
-const poolModelOf = (ctx: {
-  serverDB: LobeChatDatabase;
-  userId: string;
-  workspaceId?: string | null;
-}) => new AgentAccountPoolModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);
-
-const requirePool = <T>(row: T | null | undefined, message = 'Account pool not found'): T => {
-  if (!row) throw new TRPCError({ code: 'NOT_FOUND', message });
-  return row;
-};
 /** `devices.id` of a device the client names by its gateway id; see `resolveDeviceRowId`. */
 const deviceRowIdOf = (
   ctx: { deviceModel: DeviceModel; workspaceId?: string | null },
@@ -126,7 +84,6 @@ const readingSchema = z.object({
 export const agentQuotaRouter = router({
   /** Refresh on the execution device and publish its sample to the account quota layer. */
   refreshCodexQuota: quotaProcedure
-    .use(cloudWorkspaceAuth)
     .input(
       z.object({
         command: z.string().optional(),
@@ -177,7 +134,6 @@ export const agentQuotaRouter = router({
 
   /** Refresh on the execution device and publish its sample to the account quota layer. */
   refreshKimiCodeQuota: quotaProcedure
-    .use(cloudWorkspaceAuth)
     .input(
       z.object({
         deviceId: z.string(),
@@ -310,7 +266,13 @@ export const agentQuotaRouter = router({
 
   deleteAccount: quotaProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(async ({ ctx, input }) => ctx.accountModel.delete(input.id)),
+    .mutation(async ({ ctx, input }) => {
+      const account = await ctx.accountModel.findById(input.id);
+      if (!account) throw new TRPCError({ code: 'NOT_FOUND', message: 'Account not found' });
+      // A shared account is someone's subscription: only they or a workspace admin remove it.
+      assertWorkspaceRowManageable(ctx, account.userId, 'account', { allowAdmin: true });
+      return ctx.accountModel.delete(input.id);
+    }),
 
   listAccounts: quotaProcedure.query(async ({ ctx }) => ctx.accountModel.list()),
 
@@ -505,110 +467,6 @@ export const agentQuotaRouter = router({
         provider: input.provider,
       }),
     ),
-
-  // ── Account pools ──────────────────────────────────────────────────────────
-
-  /** The scope's pools, each with its members and the agents bound to it. */
-  listPools: quotaProcedure.query(async ({ ctx }): Promise<AccountPoolListItem[]> => {
-    // A scope without pools sees none, so a stale client has nothing to show.
-    if (!(await getAccountPoolFeatures(ctx.userId, ctx.workspaceId)).enabled) return [];
-    const model = poolModelOf(ctx);
-    const pools = await model.list();
-    const bindings = await model.listBindings(pools.map((pool) => pool.id));
-    return pools.map((pool) => ({
-      ...pool,
-      bindings: bindings[pool.id] ?? { agents: [], hiddenCount: 0 },
-    }));
-  }),
-
-  /** A pool's accounts in scheduling order, where each is signed in and what is next. */
-  /** Account pool features open to the caller's scope. */
-  getPoolFeatures: quotaProcedure.query(async ({ ctx }) =>
-    getAccountPoolFeatures(ctx.userId, ctx.workspaceId),
-  ),
-
-  getPoolStatus: quotaProcedure
-    .input(z.object({ modelScope: z.string().optional(), poolId: z.string().uuid() }))
-    .query(async ({ ctx, input }): Promise<AccountPoolStatus> => {
-      await requirePoolsEnabled(ctx);
-      return requirePool(
-        await new AgentAccountPoolService(
-          ctx.serverDB,
-          ctx.userId,
-          ctx.workspaceId ?? undefined,
-        ).getStatus(input.poolId, { modelScope: input.modelScope }),
-      );
-    }),
-
-  createPool: poolAdminProcedure
-    .input(
-      z.object({
-        description: z.string().max(2000).nullish(),
-        name: poolNameSchema,
-        provider: z.enum(ACCOUNT_POOL_PROVIDERS).default('claude-code'),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => poolModelOf(ctx).create(input)),
-
-  updatePool: poolAdminProcedure
-    .input(
-      z.object({
-        description: z.string().max(2000).nullish(),
-        id: z.string().uuid(),
-        name: poolNameSchema.optional(),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      const { id, ...value } = input;
-      return requirePool(await poolModelOf(ctx).update(id, value));
-    }),
-
-  deletePool: poolAdminProcedure
-    .input(z.object({ id: z.string().uuid() }))
-    .mutation(async ({ ctx, input }) => {
-      requirePool(await poolModelOf(ctx).delete(input.id));
-    }),
-
-  /** Add an account to a pool, or change its priority / paused state. */
-  setPoolMember: poolAdminProcedure
-    .input(
-      z.object({
-        accountId: z.string().uuid(),
-        paused: z.boolean().optional(),
-        poolId: z.string().uuid(),
-        priority: z.number().int().min(0).max(1000).optional(),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      const { accountId, poolId, ...value } = input;
-      return requirePool(
-        await poolModelOf(ctx).setMember(poolId, accountId, value),
-        // The model refuses a pool or account outside the scope, a private
-        // account, or one of another provider, without saying which.
-        'Account pool or shared account not found',
-      );
-    }),
-
-  /** Set a pool's priority order: the accounts named take priorities 0, 1, 2… in order. */
-  reorderPoolMembers: poolAdminProcedure
-    .input(
-      z.object({
-        accountIds: z.array(z.string().uuid()).max(1000),
-        poolId: z.string().uuid(),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      const { reorder } = await requirePoolsEnabled(ctx);
-      if (!reorder)
-        throw new TRPCError({ code: 'FORBIDDEN', message: 'Pool reordering is not enabled' });
-      return requirePool(await poolModelOf(ctx).reorderMembers(input.poolId, input.accountIds));
-    }),
-
-  removePoolMember: poolAdminProcedure
-    .input(z.object({ accountId: z.string().uuid(), poolId: z.string().uuid() }))
-    .mutation(async ({ ctx, input }) => {
-      await poolModelOf(ctx).removeMember(input.poolId, input.accountId);
-    }),
 
   selectAccountForAgent: quotaProcedure
     .input(

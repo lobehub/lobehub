@@ -239,7 +239,8 @@ export function defineConfig() {
     // Make only the consent view public (GET page), not other oauth paths
     '/oauth/consent/(.*)',
     // Custom connector OAuth callback — hit via a cross-site redirect from the
-    // provider, carries its own code+state, so it must not be session-gated.
+    // provider. The route checks the account itself (browser session, or the
+    // desktop app's access token), so it must not be redirected to sign-in here.
     '/oauth/connector/callback',
     // Client ID Metadata Document — fetched by the provider's authorization server.
     '/oauth/connector/client-metadata.json',
@@ -258,6 +259,9 @@ export function defineConfig() {
     '/oidc/.well-known/openid-configuration',
     '/oidc/jwks',
     '/oidc/me',
+    // RFC 7591 registration: a partner's server posts here with an initial access
+    // token the provider checks; it never carries a browser session.
+    '/oidc/reg',
     // The review popup's last page: a code or a refusal for the opener, never a session read.
     '/oidc/acceptance/callback',
     // Interaction details for the consent/login page — must be reachable

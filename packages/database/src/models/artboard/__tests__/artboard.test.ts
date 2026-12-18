@@ -269,6 +269,17 @@ describe('ArtboardModel', () => {
   });
 
   describe('setTask and delete', () => {
+    it('links a task only while the board has none', async () => {
+      const board = await personal.create({ title: 'Loose' });
+
+      expect(await personal.setTaskIfUnset(board.id, 'task_art_1')).toMatchObject({
+        taskId: 'task_art_1',
+      });
+      expect(await personal.setTaskIfUnset(board.id, 'task_art_2')).toBeUndefined();
+
+      expect((await personal.findById(board.id))?.taskId).toBe('task_art_1');
+    });
+
     it('attaches a task without bumping the revision', async () => {
       const board = await personal.create({ title: 'Loose' });
 

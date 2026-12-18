@@ -41,7 +41,12 @@ describe('stampServerDefaultHeterogeneousReport', () => {
   });
 
   it('leaves events without a model or provider untouched', () => {
-    expect(stampServerDefaultHeterogeneousReport({ text: 'hi' }, 'gpt-5.4')).toBeUndefined();
+    expect(
+      stampServerDefaultHeterogeneousReport(
+        { text: 'hi' } as { model?: unknown; provider?: unknown; text: string },
+        'gpt-5.4',
+      ),
+    ).toBeUndefined();
     expect(stampServerDefaultHeterogeneousReport(undefined, 'gpt-5.4')).toBeUndefined();
     expect(
       stampServerDefaultHeterogeneousReport({ model: 'gpt-5.4', provider: 'lobehub' }, 'gpt-5.4'),

@@ -465,6 +465,15 @@ export type ILobeAgentRuntimeErrorType =
   (typeof AgentRuntimeErrorType)[keyof typeof AgentRuntimeErrorType];
 
 /**
+ * True when this error is the platform ending a run that stopped making progress
+ * (`Operation abandoned: <reason>`). Such a run is over: nothing it asked for is
+ * still being waited on, so a card it left `pending` can no longer be answered.
+ */
+export const isAbandonedRunError = (error: unknown): boolean =>
+  (error as { type?: unknown } | null | undefined)?.type ===
+  AgentRuntimeErrorType.OperationInactivityTimeout;
+
+/**
  * Device capability (in `supportedAgentRuntimes`) of a client that honors an
  * agent run's `denyToolPermissions`: its `lh` answers Claude Code's tool
  * permission requests with a deny instead of raising cards. An older client
@@ -472,3 +481,40 @@ export type ILobeAgentRuntimeErrorType =
  * visitor's Claude Code run only goes to a connection that advertises it.
  */
 export const DENY_TOOL_PERMISSIONS_RUNTIME = 'deny-tool-permissions-v1';
+
+/**
+ * Device capability of a client whose `lh hetero exec` mounts a run's caller
+ * tools (`POST /runs` `tools`) on its `lobe_cc` MCP server. A run that carries
+ * caller tools only goes to a connection that advertises it: an older client
+ * would run the agent without them.
+ */
+export const HETERO_CALLER_TOOLS_RUNTIME = 'hetero-caller-tools-v1';
+
+export type HeteroBuiltinTools = 'default' | 'none';
+
+export interface HeteroCallerTool {
+  description?: string;
+  name: string;
+  parameters?: Record<string, unknown>;
+}
+
+export const isHeteroBuiltinTools = (value: unknown): value is HeteroBuiltinTools =>
+  value === 'default' || value === 'none';
+
+export const toHeteroCallerTools = (value: unknown): HeteroCallerTool[] => {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): HeteroCallerTool[] => {
+    if (!item || typeof item !== 'object') return [];
+    const { description, name, parameters } = item as Record<string, unknown>;
+    if (typeof name !== 'string' || !name) return [];
+    return [
+      {
+        ...(typeof description === 'string' && { description }),
+        name,
+        ...(parameters && typeof parameters === 'object' && !Array.isArray(parameters)
+          ? { parameters: parameters as Record<string, unknown> }
+          : {}),
+      },
+    ];
+  });
+};

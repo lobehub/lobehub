@@ -42,6 +42,7 @@ export const CLAUDE_CODE_PERMISSION_OPTION = {
   allow: 'allow',
   allowSession: 'allow_session',
   approveAcceptEdits: 'approve_accept_edits',
+  approveAuto: 'approve_auto',
   approveBypass: 'approve_bypass',
   approveDefault: 'approve_default',
   deny: 'deny',
@@ -91,7 +92,8 @@ const OPTION_LABELS: Record<ClaudeCodePermissionOptionId, string> = {
   allow: 'Allow',
   allow_session: 'Always allow in this session',
   approve_accept_edits: 'Approve and auto-accept edits',
-  approve_bypass: "Approve and don't ask again",
+  approve_auto: 'Approve and use auto mode',
+  approve_bypass: 'Approve and bypass permissions',
   approve_default: 'Approve and ask before each edit',
   deny: 'Deny',
   keep_planning: 'Keep planning',
@@ -185,9 +187,10 @@ const optionsFor = (
 ): ClaudeCodePermissionOptionId[] => {
   const o = CLAUDE_CODE_PERMISSION_OPTION;
   if (kind === 'exitPlan') {
-    // "Don't ask again" is `bypassPermissions`, which root cannot run.
+    // "Bypass permissions" is `bypassPermissions`, which root cannot run.
     return [
       ...(isRoot ? [] : [o.approveBypass]),
+      o.approveAuto,
       o.approveAcceptEdits,
       o.approveDefault,
       o.keepPlanning,
@@ -313,6 +316,9 @@ export const resolveClaudeCodePermissionDecision = (
     }
     case o.approveBypass: {
       return allow([setMode('bypassPermissions')]);
+    }
+    case o.approveAuto: {
+      return allow([setMode('auto')]);
     }
     case o.approveAcceptEdits: {
       return allow([setMode('acceptEdits')]);

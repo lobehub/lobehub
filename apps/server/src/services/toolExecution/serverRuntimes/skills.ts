@@ -76,6 +76,13 @@ const withoutReplay = <T extends { error?: unknown; success: boolean }>(result: 
  * whose archive download itself failed (e.g. `504 Gateway Timeout` from the
  * CDN) has finished, and must not be told the work is still continuing.
  */
+/** The longest a sandbox command is waited on, as `lobe-local-system.runCommand` caps it. */
+const MAX_SANDBOX_COMMAND_WAIT_MS = 600_000;
+
+/** A model-chosen wait, kept to a positive whole number of milliseconds within the cap. */
+const sandboxCommandWait = (timeout: number) =>
+  Math.min(Math.max(Math.round(Number(timeout)) || 60_000, 1000), MAX_SANDBOX_COMMAND_WAIT_MS);
+
 const isPrepareTimeout = (error?: string) =>
   !!error &&
   (/"error"\s*:\s*"TIMEOUT"/.test(error) ||
@@ -358,10 +365,72 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     return this.resourceService.readResource(skill.resources, path);
   };
 
-  runCommand = async (options: { command: string }): Promise<CommandResult> =>
+  runCommand = async (options: { command: string; timeout?: number }): Promise<CommandResult> =>
     withoutReplay(await this.runCommandInSandbox(options));
 
-  private runCommandInSandbox = async (options: { command: string }): Promise<CommandResult> => {
+  /**
+   * Poll a sandbox `runCommand` / `execScript` that outlived its wait window. Without
+   * this, an assistant that has only this tool (no dedicated cloud-sandbox tool)
+   * could never read the late output or exit code of a long command.
+   */
+  getCommandOutput = async (options: { commandId: string }): Promise<CommandResult> => {
+    if (this.device) {
+      return {
+        output: '',
+        stderr:
+          'getCommandOutput reads cloud sandbox commands and is unavailable while a local device is routed. Use lobe-local-system getCommandOutput for commands running on the device.',
+        success: false,
+      };
+    }
+
+    if (!this.topicId) {
+      throw new Error('topicId is required for getCommandOutput');
+    }
+
+    try {
+      const sandboxService = createSandboxService({
+        fileService: this.fileService,
+        marketService: this.marketService,
+        sandboxCwd: this.sandboxCwd,
+        sandboxInitialization: this.sandboxInitialization,
+        sandboxInstanceId: this.sandboxInstanceId,
+        sandboxMode: this.sandboxMode,
+        sandboxSpecification: this.sandboxSpecification,
+        sandboxWorkingDir: this.sandboxWorkingDir,
+        serverDB: this.serverDB,
+        topicId: this.topicId,
+        userId: this.userId,
+      });
+      const response = await (this.wrapSandbox?.(sandboxService) ?? sandboxService).callTool(
+        'getCommandOutput',
+        { commandId: options.commandId },
+      );
+
+      log('getCommandOutput response: %O', response);
+
+      const result = normalizeSandboxCommandResult(response);
+      return {
+        ...result,
+        executionEnv: 'sandbox',
+        // Still running: the poll answers with output only, so keep the handle it was read by.
+        ...(result.exitCode === undefined && result.success && { shellId: options.commandId }),
+      };
+    } catch (error) {
+      log('Error reading command output: %O', error);
+      return {
+        error: { message: (error as Error).message },
+        executionEnv: 'sandbox',
+        output: '',
+        stderr: (error as Error).message || 'Reading command output failed',
+        success: false,
+      };
+    }
+  };
+
+  private runCommandInSandbox = async (options: {
+    command: string;
+    timeout?: number;
+  }): Promise<CommandResult> => {
     // The device manifest hides this sandbox API (`DEVICE_HIDDEN_API_NAMES` in
     // `resolveManifest`), but the builtin executor dispatches any method that
     // exists on this runtime regardless of the manifest — enforce the same
@@ -409,7 +478,10 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       });
       const response = await (this.wrapSandbox?.(sandboxService) ?? sandboxService).callTool(
         'runCommand',
-        { command: lhResult.command },
+        {
+          command: lhResult.command,
+          ...(options.timeout !== undefined && { timeout: sandboxCommandWait(options.timeout) }),
+        },
       );
 
       log('runCommand response: %O', response);

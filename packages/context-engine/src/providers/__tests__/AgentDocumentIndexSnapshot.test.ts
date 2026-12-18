@@ -20,7 +20,7 @@ const NOTES_ID = '32e12975-7db2-4818-8415-9b5c3d383f05';
 const PLAN_ID = '9c1f0d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f';
 const TTL = 5 * 60 * 1000;
 
-const progressiveDoc = (doc: Partial<AgentContextDocument> & { id: string }) =>
+const progressiveDoc = (doc: Partial<AgentContextDocument>) =>
   ({
     filename: `${doc.id}.md`,
     loadPosition: 'before-first-user',
@@ -52,7 +52,7 @@ const at = (minute: number, second = 0) =>
   `2026-11-14T10:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}.000Z`;
 
 const user = (id: string, createdAt: string, content = id): UIChatMessage =>
-  ({ content, createdAt, id, role: 'user', updatedAt: createdAt }) as UIChatMessage;
+  ({ content, createdAt, id, role: 'user', updatedAt: createdAt }) as unknown as UIChatMessage;
 const assistant = (id: string, createdAt: string): UIChatMessage =>
   ({
     content: `reply ${id}`,
@@ -60,7 +60,7 @@ const assistant = (id: string, createdAt: string): UIChatMessage =>
     id,
     role: 'assistant',
     updatedAt: createdAt,
-  }) as UIChatMessage;
+  }) as unknown as UIChatMessage;
 
 /** What the server host does per step: resolve the snapshot, then run the engine on it. */
 const runTurn = async (
@@ -80,7 +80,6 @@ const runTurn = async (
   const result = await new MessagesEngine({
     agentDocumentChanges: agentDocumentChangesByMessage(snapshot),
     agentDocuments: agentDocumentsFromSnapshot(docs, snapshot),
-    enableSystemDate: false,
     ...history,
     messages,
     model: 'claude-sonnet-5-5',
@@ -111,7 +110,6 @@ describe('agent-document index snapshot', () => {
     // Rendered from the live documents, turn 2 rewrites the index at the front.
     const live = await new MessagesEngine({
       agentDocuments: [report(14_100, at(0, 20)), notes(), plan()],
-      enableSystemDate: false,
       messages: turn2,
       model: 'claude-sonnet-5-5',
       provider: 'anthropic',

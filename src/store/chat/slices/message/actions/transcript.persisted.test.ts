@@ -80,7 +80,13 @@ describe('quietly persisted client rows', () => {
   it('keeps a pending local user bubble until the same ID comes back from the server', () => {
     seedRows(context, [previousReply]);
     const chat = useChatStore.getState();
-    const sent = { ...created, content: 'Follow-up', role: 'user' as const };
+    const sent = {
+      content: 'Follow-up',
+      createdAt: created.createdAt,
+      id: created.id,
+      role: 'user' as const,
+      updatedAt: created.updatedAt,
+    };
     chat.internal_createClientMessage(
       sent.id,
       { ...sent, metadata: { scope: LOCAL_MESSAGE_SCOPE, steer: true } },

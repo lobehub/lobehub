@@ -8,6 +8,7 @@ import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceA
 import { extractMarkdownH1Title } from '@/database/models/agentDocuments/filename';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { FileModel } from '@/database/models/file';
+import { AgentSkillDeletionRepository } from '@/database/repositories/agentSkillDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { resolveMarketUserContext, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
@@ -34,7 +35,7 @@ const skillImportErrorToTRPCCode = (
   | 'CONFLICT'
   | 'BAD_REQUEST'
   | 'NOT_FOUND'
-  | 'BAD_GATEWAY'
+  | 'INTERNAL_SERVER_ERROR'
   | 'FORBIDDEN'
   | 'PRECONDITION_FAILED' => {
   switch (code) {
@@ -57,7 +58,7 @@ const skillImportErrorToTRPCCode = (
     }
 
     case 'DOWNLOAD_FAILED': {
-      return 'BAD_GATEWAY';
+      return 'INTERNAL_SERVER_ERROR';
     }
 
     default: {
@@ -80,8 +81,8 @@ const skillRegistryErrorToTRPCCode = (
   code: SkillRegistryError['code'],
 ): 'BAD_REQUEST' | 'CONFLICT' | 'FORBIDDEN' | 'NOT_FOUND' => {
   switch (code) {
-    // In a workspace, only the agent's creator or a workspace owner may
-    // change (or promote) the agent's own skills.
+    // In a workspace, changing (or promoting) the agent's own skills takes
+    // edit access to the agent.
     case 'FORBIDDEN': {
       return 'FORBIDDEN';
     }
@@ -202,8 +203,8 @@ const skillWriteProcedure = skillProcedure
 
 // An agent's own skills (`owner_agent_id` set) live in the registry, outside
 // the library the procedures above read. The RBAC gate on writes only admits
-// the role; SkillRegistryService additionally requires the caller to manage
-// the agent itself (its creator or a workspace owner) and throws FORBIDDEN.
+// the role; SkillRegistryService additionally requires edit access to the
+// agent itself and throws FORBIDDEN.
 const agentOwnedSkillProcedure = skillProcedure.use(async (opts) => {
   const { ctx } = opts;
   return opts.next({
@@ -269,10 +270,34 @@ export const agentSkillsRouter = router({
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
       const target = await ctx.skillModel.findById(input.id);
-      // Missing row → keep the delete idempotent, nothing to authorize.
-      if (!target) return;
+      if (!target) {
+        // The library reader never sees an agent's own skills; delete one
+        // through the registry, which checks the caller manages that agent.
+        // Neither kind → `success: false`, so callers stop reporting a delete
+        // that removed nothing.
+        const registry = new SkillRegistryService(
+          ctx.serverDB,
+          ctx.userId,
+          ctx.workspaceId ?? undefined,
+        );
+        const owned = await registry.locateAgentSkill(input.id).catch((error: unknown) => {
+          if (error instanceof SkillRegistryError && error.code === 'NOT_FOUND') return undefined;
+          return handleSkillRegistryError(error);
+        });
+        if (!owned) return { success: false };
+        try {
+          await registry.deleteAgentSkill(owned.agentId, owned.id);
+          return { success: true };
+        } catch (error) {
+          return handleSkillRegistryError(error);
+        }
+      }
       assertWorkspaceRowManageable(ctx, target.userId, 'skill');
-      return ctx.skillModel.delete(input.id);
+      return new AgentSkillDeletionRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).deleteSkill(input.id);
     }),
 
   ensureFromMarket: skillWriteProcedure
@@ -316,6 +341,29 @@ export const agentSkillsRouter = router({
       }
     }),
 
+  /** Deletes one of an agent's own skills, with its version history. */
+  deleteAgentOwned: agentOwnedSkillWriteProcedure
+    .input(z.object({ agentId: z.string(), id: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        await ctx.skillRegistryService.deleteAgentSkill(input.agentId, input.id);
+        return { success: true };
+      } catch (error) {
+        return handleSkillRegistryError(error);
+      }
+    }),
+
+  /** Which agent owns a skill, for links that carry only the skill id (`/skills/:id`). */
+  locateAgentOwned: agentOwnedSkillProcedure
+    .input(z.object({ id: z.string() }))
+    .query(async ({ ctx, input }) => {
+      try {
+        return await ctx.skillRegistryService.locateAgentSkill(input.id);
+      } catch (error) {
+        return handleSkillRegistryError(error);
+      }
+    }),
+
   /** The skills one agent owns, metadata only. */
   listAgentOwned: agentOwnedSkillProcedure
     .input(z.object({ agentId: z.string() }))
@@ -335,6 +383,18 @@ export const agentSkillsRouter = router({
         return handleSkillRegistryError(error);
       }
     }),
+
+  /**
+   * Every agent-owned skill the caller can see, across agents, with the agent
+   * that owns each: the skill page's sidebar lists them grouped by agent.
+   */
+  listAllAgentOwned: agentOwnedSkillProcedure.query(async ({ ctx }) => {
+    try {
+      return await ctx.skillRegistryService.listAllAgentSkills();
+    } catch (error) {
+      return handleSkillRegistryError(error);
+    }
+  }),
 
   /**
    * Moves an agent's own skill into the library; the agent keeps it through a

@@ -17,6 +17,7 @@ import {
   type PageRoomClient,
   PageRoomConflictError,
   type PageRoomState,
+  PageRoomTooLargeError,
 } from './roomClient';
 import { emptyEditorData } from './seed';
 import {
@@ -28,6 +29,23 @@ import {
 
 const log = debug('lobe-server:page-collab:room');
 
+/**
+ * The largest room a body write still loads. The agent gateway refuses an update
+ * that takes a room past `ROOM_SIZE_CAP` (3 MiB), and loading a room this size
+ * into the headless editor, then exporting, aligning and diffing the whole page,
+ * blocks the event loop for seconds, only for the gateway to refuse the result.
+ * This is the gateway's own near-full line (`ROOM_NEAR_FULL`, 2.5 MiB): the gateway
+ * counts up to 512 KiB of not-yet-compacted log on top of the state read here, so
+ * past it even a small edit may already be over the cap. A small edit that would
+ * still have fit is refused too; the page already shows itself as near full.
+ */
+export const ROOM_BODY_WRITE_MAX_BYTES = 2.5 * 1024 * 1024;
+
+export interface OpenLiveSessionOptions {
+  /** Refuses a room too full to take a body before loading it into the editor. */
+  writesBody?: boolean;
+}
+
 export interface RoomPageSession extends PageSession {
   /** Stores the room's current state as a version, edited or not. */
   persistAs: (saveSource: DocumentHistorySaveSource) => Promise<void>;
@@ -38,6 +56,8 @@ export interface RoomPageSession extends PageSession {
   projectAsRead: () => Promise<void>;
   /** The room's server-write sequence when read; absent from a gateway without conditional writes. */
   readonly serverWriteSeq?: number;
+  /** Size of the room state this session read, in bytes. */
+  readonly stateBytes: number;
   /** The Yjs state vector of the room as this session read it. */
   readonly stateVector: Uint8Array;
 }
@@ -77,12 +97,24 @@ export class RoomPageSessions implements PageSessions {
    * bootstrapped seeds itself from the stored page later, so a write to the
    * stored page loses nothing and needs no room.
    */
-  async openLiveSession(documentId: string): Promise<RoomPageSession | undefined> {
+  async openLiveSession(
+    documentId: string,
+    { writesBody }: OpenLiveSessionOptions = {},
+  ): Promise<RoomPageSession | undefined> {
     const room = createPageRoomClient();
     if (!room) return;
 
     const state = await room.getState(documentId);
-    return state.bootstrapped ? this.sessionOf(documentId, room, state) : undefined;
+    if (!state.bootstrapped) return;
+    if (writesBody && state.update.byteLength >= ROOM_BODY_WRITE_MAX_BYTES) {
+      console.warn(
+        '[page-collab] room %s holds %d bytes; refused a body write before loading it',
+        documentId,
+        state.update.byteLength,
+      );
+      throw new PageRoomTooLargeError();
+    }
+    return this.sessionOf(documentId, room, state);
   }
 
   private async sessionOf(
@@ -135,6 +167,7 @@ export class RoomPageSessions implements PageSessions {
         await persistPageState(this.db, documentId, state.update, { saveSource: 'autosave' });
       },
       serverWriteSeq: state.serverWriteSeq,
+      stateBytes: state.update.byteLength,
       setTitle: (next) => fork.doc.getMap(PAGE_META_KEY).set('title', next),
       // Only a conditional write reads it.
       get stateVector() {

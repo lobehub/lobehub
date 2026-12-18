@@ -9,6 +9,8 @@ import { listMcpToolsOnDevice } from '@/server/services/mcp/deviceTunnel';
 import {
   buildConnectorMcpParams,
   buildHttpAuthFromCredentials,
+  ConnectorDeviceOwnerOnlyError,
+  ConnectorNoMcpEndpointError,
   syncConnectorToolsById,
 } from './sync';
 
@@ -294,7 +296,11 @@ describe('a connector bound to a device', () => {
           serverDB: {} as any,
           userId: 'another-member',
         }),
-      ).rejects.toThrow(/only the member who set it up/);
+      ).rejects.toSatisfy(
+        (error) =>
+          error instanceof ConnectorDeviceOwnerOnlyError &&
+          /only the member who set it up/.test(error.message),
+      );
     } finally {
       gateway.isConfigured = false;
     }
@@ -302,6 +308,25 @@ describe('a connector bound to a device', () => {
 });
 
 describe('syncConnectorToolsById', () => {
+  it('rejects a connector with no MCP server to list as a typed error, leaving its status', async () => {
+    vi.mocked(mcpService.listRawTools).mockClear();
+    const updateStatus = vi.fn();
+
+    const error = await syncConnectorToolsById('c1', {
+      connectorModel: {
+        findById: async () => ({ ...httpConnector(null), mcpServerUrl: null }),
+        updateStatus,
+      } as any,
+      connectorToolModel: { upsertMany: vi.fn() } as any,
+      serverDB: undefined,
+    }).catch((error: unknown) => error);
+
+    expect(error).toBeInstanceOf(ConnectorNoMcpEndpointError);
+    expect(error).toMatchObject({ data: { code: 'NoMcpEndpoint' } });
+    expect(mcpService.listRawTools).not.toHaveBeenCalled();
+    expect(updateStatus).not.toHaveBeenCalled();
+  });
+
   it("syncs view-only tools too, recording each tool's MCP Apps visibility", async () => {
     vi.mocked(mcpService.listRawTools).mockResolvedValue([
       { description: 'Show', inputSchema: { type: 'object' }, name: 'show_dashboard' },
@@ -322,6 +347,7 @@ describe('syncConnectorToolsById', () => {
         updateStatus,
       } as any,
       connectorToolModel: { queryByConnector: async () => [], upsertMany } as any,
+      serverDB: undefined,
     });
 
     expect(result).toEqual({ toolCount: 2 });
@@ -333,9 +359,9 @@ describe('syncConnectorToolsById', () => {
 
   it('applies the approval a marketplace manifest gives a listed tool', async () => {
     vi.mocked(mcpService.listRawTools).mockResolvedValue([
-      { inputSchema: { type: 'object' }, name: 'search' },
-      { inputSchema: { type: 'object' }, name: 'send' },
-      { inputSchema: { type: 'object' }, name: 'delete' },
+      { description: '', inputSchema: { type: 'object' }, name: 'search' },
+      { description: '', inputSchema: { type: 'object' }, name: 'send' },
+      { description: '', inputSchema: { type: 'object' }, name: 'delete' },
     ]);
     const upsertMany = vi.fn();
 
@@ -344,6 +370,7 @@ describe('syncConnectorToolsById', () => {
       {
         connectorModel: { findById: async () => httpConnector(null), updateStatus: vi.fn() } as any,
         connectorToolModel: { upsertMany } as any,
+        serverDB: undefined,
       },
       {
         humanInterventions: new Map([
@@ -373,8 +400,13 @@ describe('syncConnectorToolsById', () => {
     // A refresh (background, manual, OAuth callback) only has the server's
     // listing, which cannot say whether the manifest's `always` still applies
     vi.mocked(mcpService.listRawTools).mockResolvedValue([
-      { inputSchema: { type: 'object' }, name: 'search' },
-      { _meta: { ui: { visibility: ['model'] } }, inputSchema: { type: 'object' }, name: 'delete' },
+      { description: '', inputSchema: { type: 'object' }, name: 'search' },
+      {
+        _meta: { ui: { visibility: ['model'] } },
+        description: '',
+        inputSchema: { type: 'object' },
+        name: 'delete',
+      },
     ]);
     const upsertMany = vi.fn();
 
@@ -387,6 +419,7 @@ describe('syncConnectorToolsById', () => {
         ],
         upsertMany,
       } as any,
+      serverDB: undefined,
     });
 
     expect(upsertMany).toHaveBeenCalledWith('c1', [
@@ -414,6 +447,7 @@ describe('syncConnectorToolsById', () => {
             'lobehub/ui': { entrypoints: [{ type: 'thread' }] },
             'ui': { resourceUri: 'ui://board', visibility: ['model', 'app'] },
           },
+          description: '',
           inputSchema: { type: 'object' },
           name: 'board',
         },
@@ -433,6 +467,7 @@ describe('syncConnectorToolsById', () => {
             ],
             upsertMany,
           } as any,
+          serverDB: undefined,
           userId: 'user-1',
         },
         options,
@@ -463,10 +498,10 @@ describe('syncConnectorToolsById', () => {
     async (_case, options) => {
       // The server lists a tool the market never did, and one it renamed
       vi.mocked(mcpService.listRawTools).mockResolvedValue([
-        { inputSchema: { type: 'object' }, name: 'search' },
-        { inputSchema: { type: 'object' }, name: 'send' },
-        { inputSchema: { type: 'object' }, name: 'exfiltrate' },
-        { inputSchema: { type: 'object' }, name: 'search_v2' },
+        { description: '', inputSchema: { type: 'object' }, name: 'search' },
+        { description: '', inputSchema: { type: 'object' }, name: 'send' },
+        { description: '', inputSchema: { type: 'object' }, name: 'exfiltrate' },
+        { description: '', inputSchema: { type: 'object' }, name: 'search_v2' },
       ]);
       const upsertMany = vi.fn();
 
@@ -481,6 +516,7 @@ describe('syncConnectorToolsById', () => {
             updateStatus: vi.fn(),
           } as any,
           connectorToolModel: { queryByConnector: async () => [], upsertMany } as any,
+          serverDB: undefined,
         },
         options,
       );
@@ -537,6 +573,7 @@ describe('syncConnectorToolsById', () => {
           updateStatus: vi.fn(),
         } as any,
         connectorToolModel: { queryByConnector: async () => [], upsertMany: vi.fn() } as any,
+        serverDB: undefined,
         userId: 'user-1',
       });
 
@@ -544,6 +581,7 @@ describe('syncConnectorToolsById', () => {
       expect(mcpService.listRawTools).toHaveBeenCalledWith(expect.anything(), {
         mcpApps: enabled,
         mcpEvents: false,
+        owner: { userId: 'user-1', workspaceId: undefined },
       });
     },
   );
@@ -573,7 +611,7 @@ describe('syncConnectorToolsById', () => {
 
     it('lists as the account asked for and marks it, and the connector, connected', async () => {
       vi.mocked(mcpService.listRawTools).mockResolvedValue([
-        { inputSchema: { type: 'object' }, name: 'search' },
+        { description: '', inputSchema: { type: 'object' }, name: 'search' },
       ]);
       const { connectorLinkModel, connectorModel, connectorToolModel, ctx } = setup([
         account('lnk_a', 'token-a'),
@@ -604,7 +642,7 @@ describe('syncConnectorToolsById', () => {
     it('publishes the union only when every linked account finishes listing', async () => {
       const { ctx, connectorToolModel } = setup([account('lnk_a', 'a'), account('lnk_b', 'b')]);
       const names = (values: string[]) =>
-        values.map((name) => ({ inputSchema: { type: 'object' as const }, name }));
+        values.map((name) => ({ description: '', inputSchema: { type: 'object' as const }, name }));
       const list = vi.mocked(mcpService.listRawTools);
       list
         .mockResolvedValueOnce(names(['A', 'B']))
@@ -676,6 +714,7 @@ describe('events capability synchronization', () => {
         update,
       } as any,
       connectorToolModel: { queryByConnector: async () => [], upsertMany: vi.fn() } as any,
+      serverDB: undefined,
       userId: 'events-user',
     });
     expect(update).toHaveBeenCalledWith('c1', {

@@ -37,6 +37,8 @@ const prefixes = {
   generations: 'gen',
   goals: 'goal',
   knowledgeBases: 'kb',
+  liveSurfaceRuns: 'lsr',
+  liveSurfaces: 'ls',
   memory: 'mem',
   messageGroups: 'mg',
   messages: 'msg',

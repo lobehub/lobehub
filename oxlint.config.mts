@@ -847,6 +847,7 @@ export default defineConfig(
       'src/business/client/hooks/useBusinessSignup.tsx',
       'src/business/client/hooks/useRenderBusinessBatchItem.tsx',
       'src/business/client/hooks/useRenderBusinessChatErrorMessageExtra.tsx',
+      'src/business/client/hooks/useRenderBusinessImageToolError.tsx',
       'src/business/client/hooks/useRenderBusinessVideoBatchItem.tsx',
     ],
     rules: { '@eslint-react/no-unnecessary-use-prefix': 'off' },

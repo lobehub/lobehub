@@ -19,6 +19,7 @@ import {
   UploadFileSchema,
 } from '@/types/files';
 
+import { assertKnowledgeBaseBrowsable } from '../_helpers/knowledgeBaseAccess';
 import { fileProcedure, resolveAccessibleParentDocument } from './procedures';
 
 const isStoredObjectAvailable = async (fileService: FileService, url: string): Promise<boolean> => {
@@ -117,6 +118,17 @@ export const uploadRouter = router({
           message: 'Upload pathname belongs to another session',
         });
       }
+      // A storage key becomes a file of this caller only through its own upload
+      // session, or through content dedup: the hash it names already maps to that
+      // key in `global_files` (the `checkFileHash` hand-off). Any other key is
+      // somebody else's object, or none at all.
+      const isKnownContent = !!input.hash && isExist && existingFile.url === input.url;
+      if (!latestUpload && !isKnownContent) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'No upload session found for this file',
+        });
+      }
 
       const parentDocument = input.parentId
         ? await resolveAccessibleParentDocument(ctx, input.parentId)
@@ -130,6 +142,13 @@ export const uploadRouter = router({
         if (!knowledgeBase) {
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Knowledge base not found' });
         }
+        // Filing into a library is the same act as `addFilesToKnowledgeBase`,
+        // so it needs the same access to the library's contents.
+        await assertKnowledgeBaseBrowsable(ctx, input.knowledgeBaseId, {
+          userId: knowledgeBase.userId,
+          visibility: knowledgeBase.visibility ?? null,
+          workspaceId: knowledgeBase.workspaceId ?? null,
+        });
         knowledgeBaseVisibility = knowledgeBase.visibility;
       }
 
@@ -198,6 +217,16 @@ export const uploadRouter = router({
 
         // The same global object can be referenced by multiple logical files.
         // A non-identical request is the normal dedup path, not a stale retry.
+        // Filing the settled object again must keep the hash it was settled under:
+        // removing a file releases its object once no other file shares its hash, so a
+        // row under any other hash could drop an object files deduplicated onto still use.
+        const keepsSettledHash = !!input.hash && settledFile?.fileHash === input.hash;
+        if (!keepsSettledHash && !isKnownContent) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: 'This upload was recorded with different content',
+          });
+        }
       } else if (latestUpload && latestUpload.status !== 'active') {
         throw new TRPCError({ code: 'CONFLICT', message: 'Upload session is no longer active' });
       }
@@ -230,7 +259,7 @@ export const uploadRouter = router({
           const { contentLength } = await ctx.fileService.getFileMetadata(input.url);
           if (contentLength >= 1) actualSize = contentLength;
         } catch {
-          // Compatibility path for clients that uploaded before reservations were introduced.
+          // A deduplicated or already settled object keeps the size the caller sent.
         }
       }
 

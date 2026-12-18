@@ -1,3 +1,5 @@
+import type { HeterogeneousRateLimitInfo } from '../types';
+
 /**
  * Quota wording shared by CLI-wrapped agents.
  *
@@ -115,4 +117,45 @@ export const classifyCliQuotaMessage = (
   )?.[1];
 
   return { kind, ...(rateLimitType ? { rateLimitType } : {}) };
+};
+
+/**
+ * A quota rejection that names its reset as an ISO timestamp (`resets
+ * 2026-12-21T07:23:20Z`), as gateways in front of the API do where CC sends
+ * no structured `rate_limit_info`. Epoch seconds, like `rate_limit_info`'s
+ * `resetsAt`; `undefined` for any other wording.
+ */
+const CLI_QUOTA_ISO_RESET_PATTERN =
+  /\bresets?\s+(?:at\s+)?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))/i;
+
+export const parseCliQuotaIsoResetAt = (message: string | undefined): number | undefined => {
+  const match = message ? CLI_QUOTA_ISO_RESET_PATTERN.exec(message) : null;
+  if (!match) return;
+  const at = Date.parse(match[1]);
+  return Number.isNaN(at) ? undefined : Math.floor(at / 1000);
+};
+
+/**
+ * A user-quota rejection's taxonomy kind and window: the CLI's structured
+ * `rate_limit_info` when it sent one, otherwise the window and reset read out
+ * of the sentence (an API-key login behind a gateway gets no structured
+ * event). A credit limit never resets, so it gets no window from the text.
+ */
+export const classifyCliQuotaRejection = (
+  message: string,
+  rateLimitInfo?: HeterogeneousRateLimitInfo,
+): { kind: 'credit_limit' | 'usage_limit'; rateLimitInfo?: HeterogeneousRateLimitInfo } => {
+  const quota = classifyCliQuotaMessage(message);
+  const kind = quota?.kind ?? 'usage_limit';
+  if (rateLimitInfo || kind !== 'usage_limit') return { kind, rateLimitInfo };
+  const resetsAt = parseCliQuotaIsoResetAt(message);
+  if (!resetsAt) return { kind };
+  return {
+    kind,
+    rateLimitInfo: {
+      ...(quota?.rateLimitType ? { rateLimitType: quota.rateLimitType } : {}),
+      resetsAt,
+      status: 'rejected',
+    },
+  };
 };

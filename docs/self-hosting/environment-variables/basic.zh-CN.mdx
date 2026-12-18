@@ -159,6 +159,13 @@ LobeHub 在部署时提供了一些额外的配置项，你可以使用环境变
 - 默认值：-
 - 示例：`https://device-gateway.example.com` 或 `http://your_server_ip:8788`
 
+### `LOBEHUB_URL`
+
+- 类型：可选
+- 描述：文件链接（`/f/:id`）使用的公开地址。如果另有一个域名同样指向本应用，并且它的 `/f/:id` 直接返回文件本身（例如前面套了一层会缓存文件的 CDN），就设置这个变量。不设置时文件链接使用 `APP_URL`，它的 `/f/:id` 会 302 跳到签名后的存储地址，有些模型服务商拉取图片时不跟随这个跳转。
+- 默认值：`APP_URL`
+- 示例：`https://lobehub.example.com`
+
 ### `PROXY_URL`
 
 - 类型：可选
@@ -303,6 +310,17 @@ MULTIMODAL_UNDERSTANDING_IMAGE_FORMATS=png,jpeg,webp
 - 范围：`1-20`
 
 此环境变量允许管理员为其部署自定义默认图片生成数量。值必须在 1 到 20 之间。如果未设置，默认为 2。用户仍可在个人设置中调整此值。
+
+## AI 视频
+
+### `FFMPEG_PATH`
+
+- 类型：可选
+- 描述：处理生成视频（读取尺寸和帧数、截取封面）所用的 ffmpeg 可执行文件路径。未设置时从 `PATH` 中查找 `ffmpeg`。
+- 默认值：`ffmpeg`（Docker 镜像中为 `/usr/local/bin/ffmpeg`）
+- 示例：`/usr/bin/ffmpeg`
+
+Docker 镜像自带 ffmpeg 并已设置此变量。自行运行服务端的其他部署方式需要自行安装 ffmpeg。Vercel 部署无法运行 ffmpeg，视频生成会失败并提示改用 Docker 部署。
 
 ## 插件服务
 

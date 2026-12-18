@@ -2,6 +2,7 @@ import { type NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
 import { MarketService } from '@/server/services/market';
+import { toPublicFollowList } from '@/server/services/market/followList';
 
 type RouteContext = {
   params: Promise<{
@@ -134,13 +135,13 @@ export const GET = async (req: NextRequest, context: RouteContext) => {
       case 'following': {
         const userId = Number(segments[1]);
         const result = await market.follows.getFollowing(userId, paginationParams);
-        return NextResponse.json(result);
+        return NextResponse.json(toPublicFollowList(result));
       }
 
       case 'followers': {
         const userId = Number(segments[1]);
         const result = await market.follows.getFollowers(userId, paginationParams);
-        return NextResponse.json(result);
+        return NextResponse.json(toPublicFollowList(result));
       }
 
       case 'follow-counts': {

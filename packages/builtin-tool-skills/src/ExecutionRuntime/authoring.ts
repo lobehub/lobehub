@@ -30,6 +30,8 @@ export interface AgentSkillDetail extends AgentSkillSummary {
 export interface AgentSkillWriteResult extends AgentSkillSummary {
   /** Paths of the files beside `SKILL.md`. */
   files: string[];
+  /** The skill's own page (`/skills/:id`), when the app origin is known. */
+  url?: string;
 }
 
 /**
@@ -56,7 +58,7 @@ export interface SkillAuthoringContext {
 const ERROR_HINTS: Record<AgentSkillErrorCode, string> = {
   AGENT_NOT_FOUND: 'Skills can only be written for the agent of this conversation.',
   FORBIDDEN:
-    "Only the agent's creator or a workspace owner can change its skills; tell the user instead of retrying.",
+    "The user has no edit access to this agent, so its skills can't be changed; tell the user instead of retrying.",
   INVALID: 'Fix the arguments and call again.',
   NAME_TAKEN:
     'Read it with getSkill and change it with updateSkill instead of creating a near-duplicate, or pick a different name if it is really a different skill.',
@@ -77,6 +79,10 @@ const escapeAttr = (value: string) =>
 
 const describeFiles = (files: string[]) =>
   files.length > 0 ? ['SKILL.md', ...files].join(', ') : 'SKILL.md only';
+
+/** Lets the agent hand the user a link that opens the skill, not just its name. */
+const describeLink = (url?: string) =>
+  url ? ` Its page is ${url}; include this link when you tell the user about the skill.` : '';
 
 /**
  * Runs the skills tool's authoring APIs (`listSkills` / `getSkill` /
@@ -225,21 +231,29 @@ export class SkillAuthoringRuntime {
     const agentId = this.resolveAgentId(context);
     if (!agentId) return this.noAgentResult();
 
+    const note = args.note?.trim();
+    if (!note)
+      return this.invalidResult(
+        'Pass note: one line on why this version exists (required; it is what the version history shows).',
+      );
+
     try {
       const skill = await this.service.createSkill({
         ...args,
         agentId,
+        note,
         origin: this.origin(agentId, context),
       });
       const state: AgentSkillWriteState = {
         files: skill.files,
         id: skill.id,
         name: skill.name,
+        ...(skill.url ? { url: skill.url } : {}),
         version: skill.version,
       };
 
       return {
-        content: `Created skill "${skill.name}" (version ${skill.version}, id: ${skill.id}) with ${describeFiles(skill.files)}.`,
+        content: `Created skill "${skill.name}" (version ${skill.version}, id: ${skill.id}) with ${describeFiles(skill.files)}.${describeLink(skill.url)}`,
         state,
         success: true,
       };
@@ -257,21 +271,29 @@ export class SkillAuthoringRuntime {
     if (!this.hasTarget(args ?? {}))
       return this.invalidResult('Pass the name or id of the skill to update.');
 
+    const note = args.note?.trim();
+    if (!note)
+      return this.invalidResult(
+        'Pass note: one line on why this version exists (required; it is what the version history shows).',
+      );
+
     try {
       const skill = await this.service.updateSkill({
         ...args,
         agentId,
+        note,
         origin: this.origin(agentId, context),
       });
       const state: AgentSkillWriteState = {
         files: skill.files,
         id: skill.id,
         name: skill.name,
+        ...(skill.url ? { url: skill.url } : {}),
         version: skill.version,
       };
 
       return {
-        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.`,
+        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.${describeLink(skill.url)}`,
         state,
         success: true,
       };

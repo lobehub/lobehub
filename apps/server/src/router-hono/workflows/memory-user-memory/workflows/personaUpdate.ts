@@ -3,6 +3,10 @@ import { z } from 'zod';
 
 import { getServerDB } from '@/database/server';
 import {
+  describeError,
+  isModelAccessRefusal,
+} from '@/server/services/memory/userMemory/extract/errors';
+import {
   buildUserPersonaJobInput,
   UserPersonaService,
 } from '@/server/services/memory/userMemory/persona/service';
@@ -47,6 +51,7 @@ export const personaUpdateHandler = async (context: WorkflowContext) => {
 
   const service = new UserPersonaService(db);
   let processedUsers = 0;
+  let skippedUsers = 0;
 
   for (const userId of userIds) {
     const hourlyCancellationStepName = `memory:pipelines:persona:update-writing:users:${userId}:cancel-check:hourly`;
@@ -68,22 +73,41 @@ export const personaUpdateHandler = async (context: WorkflowContext) => {
     });
     if (!guard.result) return guard.response;
 
-    await runStep(context, stepName, async () => {
+    const stepResult = await runStep(context, stepName, async () => {
       const jobInput = await buildUserPersonaJobInput(db, userId);
-      const result = await service.composeWriting({ ...jobInput, userId });
-      return {
-        diffId: result.diff?.id,
-        documentId: result.document.id,
-        userId,
-        version: result.document.version,
-      };
+      try {
+        const result = await service.composeWriting({ ...jobInput, userId });
+        return {
+          diffId: result.diff?.id,
+          documentId: result.document.id,
+          userId,
+          version: result.document.version,
+        };
+      } catch (error) {
+        // NOTICE: The persona writer model comes from the user's own setting
+        // (`systemAgent.userMemoryPersonaWriter`) or the server default, and LobeHub refuses it
+        // when the user's plan cannot use it (e.g. a Free user on a Pro-tier model). That refusal
+        // is deterministic: throwing would answer 500 and make QStash retry the step for nothing,
+        // and fail every other user in this batch with it. Record the user as skipped instead.
+        // Anything else (timeouts, upstream 5xx) is rethrown and stays retryable.
+        if (!isModelAccessRefusal(error)) throw error;
+
+        const reason = describeError(error);
+        console.warn(`[memory-user-memory:persona] skipped user ${userId}: ${reason}`);
+        return { reason, skipped: true as const, userId };
+      }
     });
+    if ('skipped' in stepResult) {
+      skippedUsers += 1;
+      continue;
+    }
     processedUsers += 1;
   }
 
   return {
     message: 'User persona processed via workflow.',
     processedUsers,
+    ...(skippedUsers > 0 ? { skippedUsers } : {}),
   };
 };
 

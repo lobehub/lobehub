@@ -1,7 +1,12 @@
 /**
  * @vitest-environment happy-dom
  */
-import { type IEditor, type ISlashMenuOption, type ISlashService } from '@lobehub/editor';
+import {
+  type IEditor,
+  type ISlashMenuOption,
+  type ISlashService,
+  type SlashOptions,
+} from '@lobehub/editor';
 import { genServiceId, moment } from '@lobehub/editor';
 import { type EditorProps, useEditor } from '@lobehub/editor/react';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
@@ -854,8 +859,12 @@ describe('InternalEditor', () => {
   });
 
   describe('mention menu', () => {
+    interface SlashServiceWithLookup extends ISlashService {
+      getSlashOptions: (trigger: string) => SlashOptions | undefined;
+    }
+
     // The package exports the service type but not its id; ids are keyed by name.
-    const SLASH_SERVICE_ID = genServiceId<ISlashService>('SlashService');
+    const SLASH_SERVICE_ID = genServiceId<SlashServiceWithLookup>('SlashService');
     const member: ISlashMenuOption = { key: 'member-lin', label: 'Lin' };
     const mentionOptionWith = (items: ISlashMenuOption[]): EditorProps['mentionOption'] => ({
       items,

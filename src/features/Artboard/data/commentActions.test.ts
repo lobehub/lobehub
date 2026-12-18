@@ -41,7 +41,7 @@ const model = buildBoardModel(
     id: 'art_1',
     phase: 'discuss',
   } as unknown as ArtboardItem,
-  {},
+  null,
 );
 
 describe('commentTargetAt', () => {

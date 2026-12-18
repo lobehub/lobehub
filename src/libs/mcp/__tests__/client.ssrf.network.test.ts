@@ -16,6 +16,8 @@ const PRIVATE_HOST = 'mcp.intranet.example';
 /** Resolves to a public address; the socket is then pointed at the local fixture. */
 const PUBLIC_HOST = 'mcp.public.example';
 const PUBLIC_IP = '93.184.215.14';
+/** Resolves to the cloud metadata address. */
+const METADATA_HOST = 'metadata.attacker.example';
 
 type LookupCallback = (
   err: NodeJS.ErrnoException | null,
@@ -104,6 +106,7 @@ describe('MCPClient HTTP SSRF boundary', () => {
     dnsAnswers = new Map([
       [PRIVATE_HOST, ['127.0.0.1']],
       [PUBLIC_HOST, [PUBLIC_IP]],
+      [METADATA_HOST, ['169.254.169.254']],
     ]);
 
     mockNetwork((hostname) => {
@@ -194,6 +197,21 @@ describe('MCPClient HTTP SSRF boundary', () => {
     );
   });
 
+  it.each([
+    ['a host name that resolves to the cloud metadata address', `http://${METADATA_HOST}/mcp`],
+    ['the cloud metadata address', 'http://169.254.169.254/latest/mcp'],
+    ['an IPv4-mapped metadata address', 'http://[::ffff:169.254.169.254]/latest/mcp'],
+    ['a NAT64 metadata address', 'http://[64:ff9b::a9fe:a9fe]/latest/mcp'],
+    ['an IPv6 link-local address', 'http://[fe80::1]/mcp'],
+  ])('still refuses %s when SSRF_ALLOW_PRIVATE_IP_ADDRESS is set', async (_, url) => {
+    vi.stubEnv('SSRF_ALLOW_PRIVATE_IP_ADDRESS', '1');
+    const error = await expectSSRFBlocked(clientFor(url).initialize());
+    // The private-address switch does not cover link-local, so the hint must name the allow list.
+    expect(error.message).toContain(
+      'a link-local address (169.254.0.0/16, fe80::/10) is allowed only through SSRF_ALLOW_IP_ADDRESS_LIST',
+    );
+  });
+
   it('reaches an address listed in SSRF_ALLOW_IP_ADDRESS_LIST', async () => {
     vi.stubEnv('SSRF_ALLOW_IP_ADDRESS_LIST', '127.0.0.1');
     const client = clientFor(`${servers.url}/legacy`);
@@ -221,10 +239,13 @@ describe('MCPClient HTTP SSRF boundary on redirects', () => {
   let port: number;
   let requests: string[];
   let lookups: string[];
+  /** What the host resolves to after its first lookup. */
+  let reboundAddress: string;
 
   beforeEach(async () => {
     requests = [];
     lookups = [];
+    reboundAddress = '127.0.0.1';
     server = createServer((req, res) => {
       requests.push(req.url!);
       if (req.url === '/to-metadata') {
@@ -239,8 +260,8 @@ describe('MCPClient HTTP SSRF boundary on redirects', () => {
 
     mockNetwork((hostname) => {
       if (hostname !== PUBLIC_HOST) return;
-      // The first connection resolves publicly, every later one to loopback.
-      const address = lookups.length === 0 ? PUBLIC_IP : '127.0.0.1';
+      // The first connection resolves publicly, every later one to `reboundAddress`.
+      const address = lookups.length === 0 ? PUBLIC_IP : reboundAddress;
       lookups.push(address);
       return address;
     });
@@ -283,5 +304,23 @@ describe('MCPClient HTTP SSRF boundary on redirects', () => {
 
     await expect(client.initialize()).rejects.toThrow();
     expect(requests).toEqual(['/to-metadata']);
+  });
+
+  it('refuses a redirect whose host now resolves to the metadata address when SSRF_ALLOW_PRIVATE_IP_ADDRESS is set', async () => {
+    vi.stubEnv('SSRF_ALLOW_PRIVATE_IP_ADDRESS', '1');
+    reboundAddress = '169.254.169.254';
+    const client = new MCPClient({
+      name: 'ssrf-redirect-test',
+      type: 'http',
+      url: `http://${PUBLIC_HOST}:${port}/start`,
+    });
+
+    const error: any = await client.initialize().then(
+      () => undefined,
+      (e) => e,
+    );
+    expect(error?.data?.type).toBe('SSRF_BLOCKED');
+    expect(requests).toEqual(['/start']);
+    expect(lookups).toEqual([PUBLIC_IP, '169.254.169.254']);
   });
 });

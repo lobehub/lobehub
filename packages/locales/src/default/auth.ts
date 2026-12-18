@@ -36,9 +36,14 @@ export default {
   'apikey.form.fields.expiresAt.presets.custom': 'Custom date',
   'apikey.form.fields.name.label': 'Name',
   'apikey.form.fields.name.placeholder': 'Please enter API key name',
+  'apikey.form.fields.scopes.deviceOperate': 'Operate devices & sandboxes',
+  'apikey.form.fields.scopes.deviceOperateDescription':
+    'Run commands, write files and change git state on your devices and cloud sandboxes through the REST API (/api/v1). Full access does not include this — tick it on purpose.',
+  'apikey.form.fields.scopes.deviceOperateWarning':
+    'High risk: anyone holding this key can do on your machines whatever you could do from a terminal there — read secrets, delete files, install software. Grant it only to automation you trust, set an expiry, and revoke the key when it is no longer needed. In a workspace, every operation is recorded in its audit log.',
   'apikey.form.fields.scopes.fullAccess': 'Full access',
   'apikey.form.fields.scopes.fullAccessDescription':
-    'This key can do everything your account can do',
+    'This key can do everything your account can do; operating devices and sandboxes through the REST API (/api/v1) needs the permission below',
   'apikey.form.fields.scopes.label': 'Scope',
   'apikey.form.fields.scopes.required': 'Select at least one scope',
   'apikey.form.submit': 'Create',
@@ -67,19 +72,34 @@ export default {
     'Only workspace admins can create API keys. Contact a workspace admin if you need one.',
   'apikey.list.restrictedEmpty.title': 'API key creation is restricted',
   'apikey.list.title': 'API key list',
+  'apikey.scopes.artifactPublish': 'Publish HTML pages',
+  'apikey.scopes.groups.artifact': 'Artifacts',
+  'apikey.scopes.groups.dashboard': 'Dashboards',
+  'apikey.scopes.groups.project': 'Projects',
+  'apikey.scopes.groups.widget': 'Widgets',
+  'apikey.scopes.publish': 'Publish',
+  'apikey.scopes.widgetPublish': 'Run and publish',
   'apikey.scopes.agentCredential': 'Write account credentials',
   'apikey.scopes.agentTransfer': 'Transfer agents',
   'apikey.scopes.count': '{{count}} scopes',
+  'apikey.scopes.deviceOperate': 'Operate',
+  'apikey.scopes.deviceOperateTag': 'Operates devices',
   'apikey.scopes.fullAccess': 'Full access',
   'apikey.scopes.grantJoin': ': ',
   'apikey.scopes.groups.agent': 'Agents',
+  'apikey.scopes.groups.bot': 'Bots',
   'apikey.scopes.groups.chat': 'Chat',
+  'apikey.scopes.groups.device': 'Devices & sandboxes',
+  'apikey.scopes.groups.document': 'Documents',
   'apikey.scopes.groups.file': 'Files',
   'apikey.scopes.groups.generation': 'Generation',
   'apikey.scopes.groups.knowledge': 'Knowledge',
   'apikey.scopes.groups.mcp': 'MCP & connectors',
   'apikey.scopes.groups.model': 'Models',
+  'apikey.scopes.groups.oauthApp': 'OAuth apps',
   'apikey.scopes.groups.run': 'Agent runs',
+  'apikey.scopes.groups.trash': 'Trash',
+  'apikey.scopes.groups.share': 'Share links',
   'apikey.scopes.groups.usage': 'Usage',
   'apikey.scopes.groups.user': 'User',
   'apikey.scopes.groups.workspace': 'Workspace',
@@ -170,10 +190,14 @@ export default {
     "Didn't get the email? Check your spam folder, or resend it.",
   'betterAuth.signin.emailSent.magicLinkDescription':
     'We sent a sign-in link to {{email}}. Open it to finish signing in.',
+  'betterAuth.signin.emailSent.magicLinkDescriptionForUsername':
+    'We sent a sign-in link to the email address of {{username}}. Open it to finish signing in.',
   'betterAuth.signin.emailSent.resend': 'Resend email',
   'betterAuth.signin.emailSent.resent': 'Email resent — please check your inbox',
   'betterAuth.signin.emailSent.resetPasswordDescription':
     'We sent a password reset link to {{email}}. Open it to set a new password.',
+  'betterAuth.signin.emailSent.resetPasswordDescriptionForUsername':
+    'We sent a password reset link to the email address of {{username}}. Open it to set a new password.',
   'betterAuth.signin.emailSent.title': 'Check your inbox',
   'betterAuth.signin.emailStep.title': 'Sign in',
   'betterAuth.signin.error': 'Sign in failed, please check your email and password',
@@ -227,6 +251,8 @@ export default {
   'betterAuth.verifyEmail.checkSpam':
     "If you don't receive the email, please check your spam folder",
   'betterAuth.verifyEmail.description': 'A verification email has been sent to {{email}}',
+  'betterAuth.verifyEmail.descriptionForUsername':
+    'A verification email has been sent to the email address of {{username}}',
   'betterAuth.verifyEmail.resend.button': 'Resend verification email',
   'betterAuth.verifyEmail.resend.failed':
     'Could not resend the verification email. Try again in a minute, and check your spam folder for the earlier one.',
@@ -360,6 +386,17 @@ export default {
   'oauthApp.redirectUris.limitReached': 'Reached the limit of {{count}} redirect URIs',
   'oauthApp.redirectUris.remove': 'Remove',
   'oauthApp.redirectUris.title': 'Redirect URIs',
+  'oauthApp.registration.action': 'Registration token',
+  'oauthApp.registration.approval':
+    'Apps registered with it stay disabled until you enable them on this page.',
+  'oauthApp.registration.copy': 'Copy token',
+  'oauthApp.registration.dismiss': "I've saved it",
+  'oauthApp.registration.failed': "The registration token couldn't be created. Try again.",
+  'oauthApp.registration.onceWarning':
+    'This token is shown only once. It registers a single app owned by you and expires at {{expiresAt}}.',
+  'oauthApp.registration.title': 'Dynamic registration token',
+  'oauthApp.registration.usage':
+    "Send the app's metadata to {{endpoint}} with the header Authorization: Bearer <token>.",
   'oauthApp.secret.copy': 'Copy secret',
   'oauthApp.secret.dismiss': "I've saved it",
   'oauthApp.secret.generate': 'Generate secret',
@@ -418,6 +455,8 @@ export default {
   'profile.emailInUseHint':
     '{{email}} is already used by another account. Enter a different email, or if that account is also yours, sign in to it and change its email first, then come back and try again.',
   'profile.emailInvalid': 'Please enter a valid email address',
+  'profile.emailNotAllowed':
+    "This email isn't allowed on this site. Use an address your administrator permits.",
   'profile.emailPlaceholder': 'new-email@example.com',
   'profile.fullName': 'Fullname',
   'profile.interests': 'Interests',

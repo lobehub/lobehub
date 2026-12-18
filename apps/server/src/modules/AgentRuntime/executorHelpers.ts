@@ -68,6 +68,7 @@ export const archiveRuntimeToolResult = async (
   result: ToolExecutionResultResponse,
   {
     agentId,
+    apiName,
     canReadArchive,
     identifier,
     limit,
@@ -78,6 +79,7 @@ export const archiveRuntimeToolResult = async (
     workspaceId,
   }: {
     agentId?: string | null;
+    apiName: string;
     canReadArchive?: boolean;
     identifier?: string;
     limit?: number;
@@ -90,6 +92,7 @@ export const archiveRuntimeToolResult = async (
 ): Promise<ToolExecutionResultResponse> => {
   const archive = await archiveToolResultIfNeeded({
     agentId,
+    apiName,
     canReadArchive,
     content: result.content,
     identifier,
@@ -353,6 +356,9 @@ export const buildServerVirtualSubAgentRunner = (
       const result = (await execVirtualSubAgent({
         agentId: targetAgentId ?? agentId,
         background,
+        // The child works for the same IM sender as its parent, so it keeps the
+        // parent's bot conversation context (device policy, message tools).
+        botContext: state.principal?.actor?.bot,
         chatConfig: subAgentChatConfig,
         deviceId: targetAgentId ? undefined : parentDeviceId,
         ...(parentEval && { eval: parentEval }),
@@ -604,6 +610,8 @@ export const buildServerAgentMemberRunner = (
             const result = await execGroupMember({
               agentId: member.agentId,
               anchorMessageId,
+              // Members act for the supervisor's IM sender, like a sub-agent.
+              botContext: state.principal?.actor?.bot,
               disableTools,
               expectedMembers,
               groupId,

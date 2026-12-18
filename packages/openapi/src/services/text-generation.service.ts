@@ -1,4 +1,6 @@
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from '@lobechat/business-const';
+import { TRACING_SCENARIOS } from '@lobechat/const';
+import { computePromptHash } from '@lobechat/llm-generation-tracing';
 import type { GenerateObjectPayload } from '@lobechat/model-runtime';
 import {
   applyModelExtendParams,
@@ -11,6 +13,8 @@ import type { ReasoningEffortLevel } from 'model-bank/aiModel';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { AiGenerationService } from '@/server/services/aiGeneration';
+import { getLLMGenerationTracingService } from '@/server/services/llmGenerationTracing';
+import { after } from '@/server/utils/scheduleAfterResponse';
 
 import { BaseService } from '../common/base.service';
 import { ApiException, codeForStatus } from '../common/errors';
@@ -33,10 +37,15 @@ export interface ObjectTarget extends ModelTarget {
   reasoning: Pick<GenerateObjectPayload, 'reasoning_effort' | 'thinking'>;
 }
 
+export interface GenerationProvenance {
+  apiKeyId?: string;
+  oauthClientId?: string;
+}
+
 /**
  * Runtime statuses that describe the caller's request (budget, quota, input),
  * kept as they are. Others — provider auth, outages and the runtime's own 4xx
- * codes such as 471 — are the provider's problem and answer 502.
+ * codes such as 471 — are the provider's problem and answer 500 `upstream_error`.
  */
 const CALLER_STATUSES = new Set([400, 402, 413, 422, 429]);
 
@@ -57,16 +66,21 @@ const pickString = (value: unknown) =>
 /**
  * A model-runtime failure (`{ errorType, error }`) or a raw provider error as an
  * API error: budget / quota / input refusals keep their status (402 / 429 /
- * 400…), anything else answers 502 with the provider's reason.
+ * 400…), anything else answers 500 `upstream_error` with the provider's reason.
  */
+interface RuntimeFailure {
+  error?: { message?: unknown };
+  errorType?: unknown;
+  message?: unknown;
+  status?: unknown;
+}
+
+const reasonOf = (failure: RuntimeFailure | undefined) =>
+  pickString(failure?.error?.message) ?? pickString(failure?.message);
+
 const toApiError = (error: unknown): unknown => {
   if (error instanceof ApiException || !error || typeof error !== 'object') return error;
-  const record = error as {
-    error?: { message?: unknown };
-    errorType?: unknown;
-    message?: unknown;
-    status?: unknown;
-  };
+  const record = error as RuntimeFailure;
   const errorType = record.errorType;
   const status =
     typeof errorType === 'number'
@@ -78,12 +92,11 @@ const toApiError = (error: unknown): unknown => {
           : undefined;
   if (status === undefined && errorType === undefined) return error;
 
-  const reason =
-    pickString(record.error?.message) ?? pickString(record.message) ?? String(errorType ?? status);
+  const reason = reasonOf(record) ?? String(errorType ?? status);
   const label = typeof errorType === 'string' ? `${errorType}: ${reason}` : reason;
   if (status && CALLER_STATUSES.has(status))
     return new ApiException(status as 400, codeForStatus(status), label);
-  return new ApiException(502, 'upstream_error', `Model provider error (${label})`);
+  return new ApiException(500, 'upstream_error', `Model provider error (${label})`);
 };
 
 /**
@@ -92,8 +105,68 @@ const toApiError = (error: unknown): unknown => {
  * attributed to the public API; nothing is stored as a conversation.
  */
 export class TextGenerationRestService extends BaseService {
-  constructor(db: LobeChatDatabase, userId: string | null, workspaceId?: string) {
+  private readonly provenance: GenerationProvenance;
+
+  constructor(
+    db: LobeChatDatabase,
+    userId: string | null,
+    workspaceId?: string,
+    provenance: GenerationProvenance = {},
+  ) {
     super(db, userId, workspaceId);
+    this.provenance = provenance;
+  }
+
+  private tracingMetadata(input: Pick<TextGenerationRequest, 'metadata'>) {
+    const { apiKeyId, oauthClientId } = this.provenance;
+    return {
+      ...(apiKeyId ? { apiKeyId } : {}),
+      ...(oauthClientId ? { clientId: oauthClientId } : {}),
+      ...(input.metadata ? { client: input.metadata } : {}),
+    };
+  }
+
+  private traceText(
+    input: TextGenerationRequest,
+    { model, provider }: ModelTarget,
+    latencyMs: number,
+    outcome:
+      { error: unknown } | { result: Awaited<ReturnType<AiGenerationService['generateText']>> },
+  ) {
+    try {
+      const tracing = getLLMGenerationTracingService();
+      if (!this.userId || !tracing.isEnabled()) return;
+
+      const systemPrompt = input.system ?? '';
+      const failure = 'error' in outcome ? (outcome.error as RuntimeFailure) : undefined;
+      const usage = 'result' in outcome ? outcome.result.usage : undefined;
+      const record = {
+        costUsd: usage?.cost ?? null,
+        errorCode: failure ? (pickString(failure?.errorType) ?? 'upstream_error') : null,
+        errorDetail: failure ? (reasonOf(failure) ?? null) : null,
+        inputTokens: usage?.totalInputTokens ?? null,
+        latencyMs,
+        metadata: this.tracingMetadata(input),
+        model,
+        outputTokens: usage?.totalOutputTokens ?? null,
+        payload: {
+          input: TextGenerationRestService.messagesOf(input),
+          output: 'result' in outcome ? outcome.result.text : undefined,
+          systemPrompt,
+        },
+        promptHash: computePromptHash(systemPrompt, undefined),
+        promptVersion: 'v0',
+        provider,
+        scenario: TRACING_SCENARIOS.ApiTextGenerate,
+        success: !failure,
+        trigger: RequestTrigger.Api,
+        userId: this.userId,
+        workspaceId: this.workspaceId ?? null,
+      };
+      after(() => tracing.record(record));
+    } catch (error) {
+      console.error('[TextGenerationRestService] generation tracing failed:', error);
+    }
   }
 
   private get ai() {
@@ -162,8 +235,10 @@ export class TextGenerationRestService extends BaseService {
 
   async generateText(input: TextGenerationRequest, target?: ModelTarget): Promise<TextGeneration> {
     const { model, provider } = target ?? (await this.resolveModel(input));
+    const startedAt = Date.now();
+    let result: Awaited<ReturnType<AiGenerationService['generateText']>>;
     try {
-      const result = await this.ai.generateText(
+      result = await this.ai.generateText(
         {
           maxTokens: input.maxTokens,
           messages: TextGenerationRestService.messagesOf(input),
@@ -173,17 +248,19 @@ export class TextGenerationRestService extends BaseService {
         },
         { metadata: { trigger: RequestTrigger.Api } },
       );
-      return {
-        finishReason: result.finishReason ?? null,
-        model,
-        provider,
-        reasoning: result.reasoning ?? null,
-        text: result.text,
-        usage: toUsage(result.usage),
-      };
     } catch (error) {
+      this.traceText(input, { model, provider }, Date.now() - startedAt, { error });
       throw toApiError(error);
     }
+    this.traceText(input, { model, provider }, Date.now() - startedAt, { result });
+    return {
+      finishReason: result.finishReason ?? null,
+      model,
+      provider,
+      reasoning: result.reasoning ?? null,
+      text: result.text,
+      usage: toUsage(result.usage),
+    };
   }
 
   async generateObject(
@@ -211,6 +288,11 @@ export class TextGenerationRestService extends BaseService {
           metadata: { trigger: RequestTrigger.Api },
           onUsage: (reported) => {
             usage = reported;
+          },
+          tracing: {
+            metadata: this.tracingMetadata(input),
+            scenario: TRACING_SCENARIOS.ApiObjectsGenerate,
+            schemaName: input.schemaName,
           },
         },
       );

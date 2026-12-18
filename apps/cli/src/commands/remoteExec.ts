@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 
 import { resolveToken } from '../auth/resolveToken';
 import { runRemoteDeviceExec } from '../device/execRelay';
+import { resolveExecToken } from '../device/execToken';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import { log } from '../utils/logger';
 
@@ -78,6 +79,20 @@ export async function executeRemoteDeviceCommand(params: {
     return;
   }
 
+  // A workspace exec needs a token the server binds to this device after
+  // checking the caller may operate it (see `resolveExecToken`).
+  let execToken: string;
+  try {
+    execToken = await resolveExecToken(auth, {
+      deviceId: params.deviceId,
+      workspaceId: params.workspaceId,
+    });
+  } catch (err) {
+    log.error(`Could not get an exec token for this device: ${(err as Error).message}`);
+    process.exit(1);
+    return;
+  }
+
   try {
     const code = await runRemoteDeviceExec({
       argv: params.argv,
@@ -86,7 +101,7 @@ export async function executeRemoteDeviceCommand(params: {
       env: params.env,
       gatewayUrl: gw.endpoint.url,
       onConnected: params.onConnected,
-      token: auth.token,
+      token: execToken,
       tty: params.tty,
       workspaceId: params.workspaceId,
     });

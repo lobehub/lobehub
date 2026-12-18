@@ -1,4 +1,5 @@
 import { getModelParameters, getModelPricing } from '@lobechat/model-runtime';
+import { IMAGE_TASK_LAYERS } from 'model-bank/imageParameters';
 
 /**
  * Fill model-card parameter defaults into `generationParams` for parameters
@@ -86,6 +87,65 @@ export function validateNoUrlsInConfig(obj: any, path: string = ''): void {
 }
 
 /**
+ * Core semantic parameters (reference images and specialized task directives) that must never be
+ * silently stripped when a request is dynamically routed to a target model. If the routed model's
+ * schema still does not support one of these after reference normalization, the request must fail
+ * loudly with BAD_REQUEST rather than generating an unrelated image.
+ */
+export const NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS = new Set([
+  'imageTask',
+  'imageUrl',
+  'imageUrls',
+  'layerCount',
+]);
+
+/**
+ * Losslessly adapts single-image vs multi-image reference fields to match the routed model's
+ * declared parameter schema (`imageUrl` <-> `imageUrls`) before unsupported-param validation.
+ *
+ * Multi-image inputs (`imageUrls.length > 1`) targeting a single-image-only schema are left
+ * untouched so validation rejects them instead of dropping extra reference images.
+ */
+export const normalizeDynamicImageReferenceParams = <T extends Record<string, unknown>>(
+  params: T,
+  parametersSchema: Record<string, unknown>,
+): T => {
+  const supportsImageUrl = 'imageUrl' in parametersSchema;
+  const supportsImageUrls = 'imageUrls' in parametersSchema;
+
+  if (supportsImageUrls && !supportsImageUrl && 'imageUrl' in params) {
+    const { imageUrl, ...rest } = params;
+    const trimmed = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+    if (!trimmed) return rest as unknown as T;
+
+    const existing = Array.isArray(rest.imageUrls)
+      ? rest.imageUrls
+          .filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
+          .map((url) => url.trim())
+      : [];
+    const merged = existing.includes(trimmed) ? existing : [trimmed, ...existing];
+    return { ...rest, imageUrls: merged } as unknown as T;
+  }
+
+  if (supportsImageUrl && !supportsImageUrls && 'imageUrls' in params) {
+    const { imageUrls, ...rest } = params;
+    if (!Array.isArray(imageUrls)) return params;
+
+    const normalized = imageUrls
+      .filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
+      .map((url) => url.trim());
+    if (normalized.length === 0) return rest as unknown as T;
+
+    const existingUrl = typeof rest.imageUrl === 'string' ? rest.imageUrl.trim() : '';
+    if (normalized.length === 1 && (!existingUrl || existingUrl === normalized[0])) {
+      return { ...rest, imageUrl: normalized[0] } as unknown as T;
+    }
+  }
+
+  return params;
+};
+
+/**
  * Keys of `params` that the model's declared parameter schema does not accept.
  *
  * Upstream image APIs reject unknown fields outright (gpt-image returns `400 Unknown parameter:
@@ -104,6 +164,56 @@ export const findUnsupportedImageParams = (
         key !== 'prompt' && value !== undefined && value !== null && !(key in parametersSchema),
     )
     .map(([key]) => key);
+
+/**
+ * Why an `imageTask` request cannot run, or `undefined` when it can.
+ *
+ * The image page enforces these rules, but CLI, OpenAPI and agent-tool callers build params by
+ * hand, and a layer decomposition is slow and billed per returned layer, so reject it before
+ * anything is queued or charged:
+ * - the value must be one the model declares;
+ * - `layers` decomposes an existing image, so it needs a reference image;
+ * - `layers` returns up to 7 images per request, so one request per batch.
+ */
+export const findImageTaskViolation = (
+  params: Record<string, unknown>,
+  imageNum: number,
+  parametersSchema: Record<string, unknown>,
+): string | undefined => {
+  const imageTask = params.imageTask;
+  if (imageTask === undefined || imageTask === null) return;
+
+  const declared = (parametersSchema.imageTask as { enum?: unknown[] } | undefined)?.enum;
+  if (Array.isArray(declared) && !declared.includes(imageTask)) {
+    return `Unsupported imageTask: ${String(imageTask)}. Supported: ${declared.join(', ')}`;
+  }
+
+  if (imageTask !== IMAGE_TASK_LAYERS) return;
+
+  const imageUrls = params.imageUrls;
+  const hasReference =
+    (typeof params.imageUrl === 'string' && params.imageUrl.length > 0) ||
+    (Array.isArray(imageUrls) && imageUrls.length > 0);
+  if (!hasReference) return 'imageTask "layers" requires a reference image (imageUrls).';
+  if (imageNum !== 1)
+    return 'imageTask "layers" supports only one image per request (imageNum: 1).';
+
+  // The requested count sizes the budget hold, so an out-of-range one must not reach the model
+  const layerCount = params.layerCount;
+  if (layerCount === undefined || layerCount === null) return;
+  const range = parametersSchema.layerCount as { max?: number; min?: number } | undefined;
+  if (
+    !range ||
+    typeof layerCount !== 'number' ||
+    !Number.isInteger(layerCount) ||
+    (range.min !== undefined && layerCount < range.min) ||
+    (range.max !== undefined && layerCount > range.max)
+  ) {
+    return range
+      ? `layerCount must be an integer from ${range.min} to ${range.max}, or null to let the model decide.`
+      : 'This model does not support layerCount.';
+  }
+};
 
 /**
  * A lookup-priced parameter whose value has no entry in the model's price table.

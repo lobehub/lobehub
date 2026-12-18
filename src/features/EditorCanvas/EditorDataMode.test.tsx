@@ -9,6 +9,10 @@ const internalEditorSpy = vi.hoisted(() => ({
   onInit: null as null | ((editor: IEditor) => void),
 }));
 
+const resetInternalEditorSpy = () => {
+  internalEditorSpy.onInit = null;
+};
+
 vi.mock('./InternalEditor', () => ({
   default: (props: { onInit: (editor: IEditor) => void }) => {
     internalEditorSpy.onInit = props.onInit;
@@ -35,7 +39,7 @@ describe('EditorDataMode.loadEditorContent empty-parse shell tolerance', () => {
 
     const setDocumentSpy = vi.mocked(mockEditor.setDocument);
     setDocumentSpy.mockClear();
-    internalEditorSpy.onInit = null;
+    resetInternalEditorSpy();
     const { default: Component } = mod;
     render(
       <Component
@@ -69,7 +73,7 @@ describe('EditorDataMode.loadEditorContent empty-parse shell tolerance', () => {
 
     const setDocumentSpy = vi.mocked(mockEditor.setDocument);
     setDocumentSpy.mockClear();
-    internalEditorSpy.onInit = null;
+    resetInternalEditorSpy();
     const { default: Component } = mod;
     render(
       <Component

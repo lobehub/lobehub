@@ -2,7 +2,11 @@ import type { ChatCitationItem, ModelPerformance, ModelUsage } from '@lobechat/t
 import type { Pricing } from 'model-bank';
 
 import { getUpstreamQuotaCode } from '../../errors/upstreamQuota';
-import type { ChatStreamCallbacks, UsageMissingDiagnostics } from '../../types';
+import type {
+  ChatStreamCallbacks,
+  ProviderSafetyRating,
+  UsageMissingDiagnostics,
+} from '../../types';
 import { AgentRuntimeErrorType } from '../../types/error';
 import { safeParseJSON } from '../../utils/safeParseJSON';
 import type { SignatureScope } from '../../utils/signatureScope';
@@ -10,6 +14,7 @@ import { nanoid } from '../../utils/uuid';
 import type { ComputeChatCostOptions } from '../usageConverters/utils/computeChatCost';
 import type { ModelStreamEvent } from './events';
 import { createStreamCallbackDispatcher } from './events';
+import type { StreamStage } from './fuse';
 
 export type ChatPayloadForTransformStream = {
   apiMode?: UsageMissingDiagnostics['apiMode'];
@@ -45,6 +50,11 @@ export interface StreamContext {
    * This array accumulates all citation items received during the streaming response.
    */
   returnedCitationArray?: ChatCitationItem[];
+  /**
+   * Highest-risk safety ratings reported by the upstream provider during the stream.
+   * Server-side only: never streamed to clients or persisted on messages.
+   */
+  safetyRatings?: ProviderSafetyRating[];
   /**
    * O series models need a condition to separate part
    */
@@ -426,11 +436,11 @@ const isUpstreamDisconnect = (errorData: { causeMessage?: unknown; message?: unk
   (typeof errorData.causeMessage === 'string' &&
     SOCKET_DISCONNECT_PATTERN.test(errorData.causeMessage));
 
-export const createFirstErrorHandleTransformer = (
+export const firstErrorStage = (
   errorHandler?: (errorJson: any) => any,
   provider?: string,
-) => {
-  return new TransformStream({
+): StreamStage => {
+  return {
     transform(chunk, controller) {
       if (chunk === ABORT_CHUNK) {
         controller.enqueue(chunk);
@@ -455,8 +465,11 @@ export const createFirstErrorHandleTransformer = (
         controller.enqueue(chunk);
       }
     },
-  });
+  };
 };
+
+export const createFirstErrorHandleTransformer = (...args: Parameters<typeof firstErrorStage>) =>
+  new TransformStream(firstErrorStage(...args));
 
 /**
  * create a transformer to remove SSE format data
@@ -522,14 +535,14 @@ const hasEffectiveOutput = (chunk: StreamProtocolChunk): boolean => {
  * Create a middleware to calculate the token generate speed
  * @requires createSSEEncoder
  */
-export const createTokenSpeedCalculator = (
+export const tokenSpeedStage = (
   transformer: (chunk: any, stack: StreamContext) => StreamProtocolChunk | StreamProtocolChunk[],
   {
     inputStartAt,
     streamStack,
     enableStreaming = true, // Select TPS calculation method (pass false for non-streaming)
   }: { enableStreaming?: boolean; inputStartAt?: number; streamStack?: StreamContext } = {},
-) => {
+): StreamStage => {
   let outputStartAt: number | undefined;
   let outputEndAt: number | undefined;
 
@@ -567,7 +580,7 @@ export const createTokenSpeedCalculator = (
     return result;
   };
 
-  return new TransformStream({
+  return {
     transform(chunk, controller) {
       if (chunk === ABORT_CHUNK) {
         controller.enqueue({
@@ -585,5 +598,8 @@ export const createTokenSpeedCalculator = (
         if (processed) processed.forEach((p) => controller.enqueue(p));
       });
     },
-  });
+  };
 };
+
+export const createTokenSpeedCalculator = (...args: Parameters<typeof tokenSpeedStage>) =>
+  new TransformStream(tokenSpeedStage(...args));
