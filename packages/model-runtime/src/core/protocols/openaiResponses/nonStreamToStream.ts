@@ -31,7 +31,8 @@ export const transformResponseAPIToStream = (data: OpenAI.Responses.Response) =>
               break;
             }
             case 'reasoning': {
-              if (output.encrypted_content) {
+              const hasSummaryText = output.summary?.some(({ text }) => !!text);
+              if (output.encrypted_content || hasSummaryText) {
                 controller.enqueue({
                   item: output,
                   output_index: outputIndex,
@@ -60,11 +61,17 @@ export const transformResponseAPIToStream = (data: OpenAI.Responses.Response) =>
         });
       }
 
-      // Always send response.completed event
+      const terminalType =
+        data.status === 'failed'
+          ? 'response.failed'
+          : data.status === 'incomplete'
+            ? 'response.incomplete'
+            : 'response.completed';
+
       controller.enqueue({
         response: data,
         sequence_number: 999,
-        type: 'response.completed',
+        type: terminalType,
       } as OpenAI.Responses.ResponseStreamEvent);
 
       controller.close();

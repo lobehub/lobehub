@@ -1,8 +1,10 @@
 // @vitest-environment node
 import type OpenAI from 'openai';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { readStreamChunk } from '../../streams/utils';
 import { transformResponseAPIToStream } from './nonStreamToStream';
+import { OpenAIResponsesStream } from './stream';
 
 const createInputOnlyUsage = () => ({
   total_tokens: 5,
@@ -362,6 +364,186 @@ describe('nonStreamToStream', () => {
           type: 'response.completed',
         },
       ]);
+    });
+
+    it('should emit response.failed and surface ProviderBizError for status=failed responses', async () => {
+      const mockResponse = {
+        error: { code: 'rate_limit_exceeded', message: 'Rate limit reached for requests' },
+        id: 'resp_failed',
+        output: [],
+        status: 'failed',
+        usage: createInputOnlyUsage(),
+      } as unknown as OpenAI.Responses.Response;
+
+      const stream = transformResponseAPIToStream(mockResponse);
+      const reader = stream.getReader();
+      const events: OpenAI.Responses.ResponseStreamEvent[] = [];
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        events.push(value);
+      }
+
+      expect(events).toEqual([
+        {
+          response: mockResponse,
+          sequence_number: 999,
+          type: 'response.failed',
+        },
+      ]);
+
+      const onError = vi.fn();
+      const onFinal = vi.fn();
+      const protocolStream = OpenAIResponsesStream(transformResponseAPIToStream(mockResponse), {
+        callbacks: { onError, onFinal },
+        enableStreaming: false,
+      });
+
+      const chunks = await readStreamChunk(protocolStream);
+
+      expect(chunks.some((chunk) => chunk.includes('event: error'))).toBe(true);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onFinal).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: expect.objectContaining({
+            message: 'Rate limit reached for requests',
+            type: 'ProviderBizError',
+          }),
+          usage: expect.objectContaining({ totalInputTokens: 5, totalTokens: 5 }),
+        }),
+      );
+    });
+
+    it('should emit response.incomplete and surface finishReason for status=incomplete responses', async () => {
+      const mockResponse = {
+        id: 'resp_incomplete',
+        incomplete_details: { reason: 'max_output_tokens' },
+        output: [
+          {
+            content: [{ text: 'Partial answer', type: 'output_text' }],
+            id: 'msg_1',
+            role: 'assistant',
+            status: 'incomplete',
+            type: 'message',
+          },
+        ],
+        status: 'incomplete',
+        usage: {
+          input_tokens: 10,
+          input_tokens_details: { audio_tokens: 0, cache_read_tokens: 0 },
+          output_tokens: 100,
+          output_tokens_details: { audio_tokens: 0, reasoning_tokens: 0 },
+          total_tokens: 110,
+        },
+      } as unknown as OpenAI.Responses.Response;
+
+      const stream = transformResponseAPIToStream(mockResponse);
+      const reader = stream.getReader();
+      const events: OpenAI.Responses.ResponseStreamEvent[] = [];
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        events.push(value);
+      }
+
+      expect(events).toEqual([
+        {
+          delta: 'Partial answer',
+          type: 'response.output_text.delta',
+        },
+        {
+          response: mockResponse,
+          sequence_number: 999,
+          type: 'response.incomplete',
+        },
+      ]);
+
+      const onFinal = vi.fn();
+      const protocolStream = OpenAIResponsesStream(transformResponseAPIToStream(mockResponse), {
+        callbacks: { onFinal },
+        enableStreaming: false,
+      });
+
+      const chunks = await readStreamChunk(protocolStream);
+
+      expect(chunks.some((chunk) => chunk.includes('event: stop'))).toBe(true);
+      expect(onFinal).toHaveBeenCalledWith(
+        expect.objectContaining({
+          finishReason: 'length',
+          text: 'Partial answer',
+          usage: expect.objectContaining({ totalOutputTokens: 100, totalTokens: 110 }),
+        }),
+      );
+    });
+
+    it('should preserve reasoning summary items without encrypted_content', async () => {
+      const reasoning = {
+        id: 'rs_summary_only',
+        summary: [{ text: 'Analyze the input first.', type: 'summary_text' }],
+        type: 'reasoning',
+      };
+      const mockResponse = {
+        id: 'resp_reasoning_summary',
+        output: [
+          reasoning,
+          {
+            content: [{ text: 'Final answer.', type: 'output_text' }],
+            id: 'msg_1',
+            role: 'assistant',
+            status: 'completed',
+            type: 'message',
+          },
+        ],
+        status: 'completed',
+      } as unknown as OpenAI.Responses.Response;
+
+      const stream = transformResponseAPIToStream(mockResponse);
+      const reader = stream.getReader();
+      const events: OpenAI.Responses.ResponseStreamEvent[] = [];
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        events.push(value);
+      }
+
+      expect(events).toEqual([
+        {
+          item: reasoning,
+          output_index: 0,
+          sequence_number: 0,
+          type: 'response.output_item.done',
+        },
+        {
+          delta: 'Final answer.',
+          type: 'response.output_text.delta',
+        },
+        {
+          response: mockResponse,
+          sequence_number: 999,
+          type: 'response.completed',
+        },
+      ]);
+
+      const onFinal = vi.fn();
+      const protocolStream = OpenAIResponsesStream(transformResponseAPIToStream(mockResponse), {
+        callbacks: { onFinal },
+        enableStreaming: false,
+      });
+
+      await readStreamChunk(protocolStream);
+
+      expect(onFinal).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reasoning: expect.objectContaining({
+            content: 'Analyze the input first.',
+          }),
+          text: 'Final answer.',
+          thinking: 'Analyze the input first.',
+        }),
+      );
     });
   });
 });
