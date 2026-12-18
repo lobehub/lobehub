@@ -8,7 +8,6 @@ import { startMcpRecoveryWorker } from './recoveryWorker';
  * itself. Vercel and the durable queue mode recover through their queue instead.
  */
 const runsLocalMcpRecovery = () =>
-  process.env.NEXT_RUNTIME === 'nodejs' &&
   !!process.env.DATABASE_URL &&
   !process.env.VERCEL_ENV &&
   process.env.AGENT_RUNTIME_MODE !== 'queue';
