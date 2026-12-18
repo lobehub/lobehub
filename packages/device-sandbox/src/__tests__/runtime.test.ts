@@ -153,6 +153,28 @@ describe('SrtSandboxRuntime policy switching', () => {
     }
   });
 
+  // Without the separator there is no overlay to join; splicing at -1 would put
+  // the marker inside the user's command line instead.
+  it('leaves a Windows argv without the `--` separator unchanged', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    mockWrap.mockResolvedValue({ argv: ['srt-win.exe', 'exec', 'bash.exe', '-c', 'x'], env: {} });
+    try {
+      const plan = await runtime.createLaunchPlan(
+        {
+          command: { args: ['-c', 'x'], cmd: 'bash.exe' },
+          cwd: '/project-a',
+          policy: policyFor('/project-a'),
+        },
+        capability,
+      );
+
+      expect([plan.cmd, ...plan.args]).toEqual(['srt-win.exe', 'exec', 'bash.exe', '-c', 'x']);
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+
   it('refuses to swap the policy out from under a running command', async () => {
     // The fence a live command is running inside must not be replaced.
     await launch('/project-a'); // deliberately not released

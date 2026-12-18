@@ -102,10 +102,13 @@ export class SrtSandboxRuntime {
 
     // srt-win starts the child from the sandbox user's fresh profile env plus
     // the `--env` overlay ahead of its `--` separator; the broker's spawn env
-    // never reaches the child, so on Windows the marker joins that overlay.
+    // never reaches the child, so on Windows the marker joins that overlay. No
+    // separator means no overlay to join: the marker is left out rather than
+    // spliced into the user's command line.
     const argv = [...wrapped.argv];
-    if (process.platform === 'win32') {
-      argv.splice(argv.indexOf('--'), 0, '--env', `${SANDBOX_MARKER_KEY}=${SANDBOX_MARKER_VALUE}`);
+    const separator = argv.indexOf('--');
+    if (process.platform === 'win32' && separator !== -1) {
+      argv.splice(separator, 0, '--env', `${SANDBOX_MARKER_KEY}=${SANDBOX_MARKER_VALUE}`);
     }
 
     this.activeCommands += 1;
