@@ -539,6 +539,10 @@ export class DeviceGateway {
     return clientUpdate.installAppUpdate(this.clientGetter, ...args);
   }
 
+  restartApp(...args: DeviceRpcArgs<typeof clientUpdate.restartApp>) {
+    return clientUpdate.restartApp(this.clientGetter, ...args);
+  }
+
   createTerminalSession(...args: DeviceRpcArgs<typeof terminal.createTerminalSession>) {
     return terminal.createTerminalSession(this.clientGetter, ...args);
   }

@@ -50,6 +50,7 @@ const PortalStream = memo<PortalStreamProps>(({ deviceId, deviceName, viewer }) 
     <StreamViewer
       simulatorsOnly
       close={{ label: t('streaming.ended.closePortal'), onClose: clearPortalStack }}
+      deviceId={deviceId}
       name={deviceName}
       snapshot={snapshot}
       viewer={viewer}

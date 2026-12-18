@@ -60,6 +60,7 @@ export interface StreamingSessionDeps {
   log?: (message: string) => void;
   now?: () => number;
   onEnded?: (sessionId: string, reason: string) => void;
+  onLocalNetworkDenied?: (role: Session['role']) => void;
   /** Publisher role: the connected viewers changed, for the streaming indicator. */
   onPublishingChanged?: (sessions: PublishingSessionInfo[]) => void;
   /** Viewer role: unattended credentials issued by the publishers, per publisher device. */
@@ -344,5 +345,6 @@ export class StreamingSessionManager {
       });
     session.host.send({ reason, type: 'stop' });
     this.deps.onEnded?.(session.id, reason);
+    if (reason === 'local_network_denied') this.deps.onLocalNetworkDenied?.(session.role);
   }
 }

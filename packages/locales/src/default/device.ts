@@ -115,11 +115,11 @@ export default {
   'streaming.ended.host_start_failed':
     "Remote view couldn't start on this Mac. Update LobeHub and try again.",
   'streaming.ended.local_network_denied':
-    "LobeHub isn't allowed to reach your local network. Turn it on in System Settings → Privacy & Security → Local Network, then try again.",
+    "LobeHub can't reach your local network. If it's already on in System Settings → Privacy & Security → Local Network, restart LobeHub. Otherwise, turn it on there first.",
   'streaming.ended.not_personal': 'Only your own devices can be viewed',
   'streaming.ended.peer_closed': 'The Mac ended the session',
   'streaming.ended.peer_local_network_denied':
-    "LobeHub on the Mac you're viewing isn't allowed to reach the local network. Turn it on there in System Settings → Privacy & Security → Local Network, then try again.",
+    "LobeHub on {{name}} can't reach the local network. Restart LobeHub on that Mac. If that doesn't help, turn it on there in System Settings → Privacy & Security → Local Network.",
   'streaming.ended.relay_unavailable':
     "These two Macs can't connect directly, and relayed connections aren't included in your plan. Put both on the same network and try again.",
   'streaming.ended.replaced': 'A newer session replaced this one',
@@ -147,6 +147,21 @@ export default {
   'streaming.keys.title': 'Device buttons',
   'streaming.keys.volumeDown': 'Volume down',
   'streaming.keys.volumeUp': 'Volume up',
+  'streaming.localNetwork.openSettings': 'Open System Settings',
+  'streaming.localNetwork.restart': 'Restart LobeHub',
+  'streaming.localNetwork.restartConfirm.content':
+    'LobeHub quits and opens again. Agent runs, terminals and remote views running in it stop.',
+  'streaming.localNetwork.restartConfirm.ok': 'Restart',
+  'streaming.localNetwork.restartConfirm.title': 'Restart LobeHub?',
+  'streaming.localNetwork.restartPeer': 'Restart LobeHub on {{name}}',
+  'streaming.localNetwork.restartPeerConfirm.content':
+    'LobeHub on {{name}} quits and opens again. Agent runs, terminals and remote views running in it stop.',
+  'streaming.localNetwork.restartPeerConfirm.title': 'Restart LobeHub on {{name}}?',
+  'streaming.localNetwork.restartPeerFailed': "Couldn't restart LobeHub on {{name}}: {{message}}",
+  'streaming.localNetwork.restartPeerSent':
+    'LobeHub on {{name}} is restarting. Try again in a moment.',
+  'streaming.localNetwork.restartPeerUnsupported':
+    'LobeHub on {{name}} is too old to restart from here. Restart it on that Mac.',
   'streaming.openFailed': 'Could not open remote view: {{message}}',
   'streaming.portal.openInWindow': 'Open in a window (desktop included)',
   'streaming.portal.title': '{{name}} · Simulator',
