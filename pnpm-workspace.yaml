@@ -71,7 +71,6 @@ allowBuilds:
   '@google/genai': true
   '@lobehub/editor': true
   '@sentry/cli': true
-  '@vercel/speed-insights': true
   core-js: false
   electron-sparkle-updater: false
   es5-ext: false

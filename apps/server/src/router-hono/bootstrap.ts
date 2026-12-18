@@ -22,7 +22,7 @@ export const bootstrapServer = async (
 
   // Hosted deployments reconcile bot connections from a cron job; restarting them in every
   // replica would redo that work on each rollout.
-  const isHosted = !!(env.VERCEL_ENV || env.DEPLOY_PLATFORM);
+  const isHosted = !!env.DEPLOY_PLATFORM;
   if (env.DATABASE_URL && !isHosted && (!isDev || env.ENABLE_BOT_IN_DEV === '1')) {
     runInBackground('starting the bot gateway', async () => {
       const { GatewayService } = await import('@/server/services/gateway');
@@ -31,7 +31,7 @@ export const bootstrapServer = async (
   }
 
   // The in-process job driver forgets its running set on restart.
-  if (env.DATABASE_URL && !env.VERCEL_ENV) {
+  if (env.DATABASE_URL) {
     runInBackground('resuming agent-transfer jobs', async () => {
       const [{ getServerDB }, { resumePendingAgentTransferJobs }] = await Promise.all([
         import('@lobechat/database'),

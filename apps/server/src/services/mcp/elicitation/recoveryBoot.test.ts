@@ -19,7 +19,6 @@ describe('starting MCP recovery with the Agent runtime', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv('DATABASE_URL', 'postgres://local');
-    vi.stubEnv('VERCEL_ENV', '');
     vi.stubEnv('AGENT_RUNTIME_MODE', '');
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -35,7 +34,6 @@ describe('starting MCP recovery with the Agent runtime', () => {
   });
 
   it.each([
-    ['on Vercel', { VERCEL_ENV: 'production' }],
     ['in queue mode', { AGENT_RUNTIME_MODE: 'queue' }],
     ['without a database', { DATABASE_URL: '' }],
   ])('leaves recovery to the queue %s', async (_, env) => {

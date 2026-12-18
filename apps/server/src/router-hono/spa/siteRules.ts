@@ -17,7 +17,6 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
 const IMMUTABLE_EVERYWHERE = {
   'Cache-Control': IMMUTABLE,
   'CDN-Cache-Control': IMMUTABLE,
-  'Vercel-CDN-Cache-Control': IMMUTABLE,
 };
 const IMMUTABLE_BROWSER_AND_CDN = { 'Cache-Control': IMMUTABLE, 'CDN-Cache-Control': IMMUTABLE };
 const IMAGE = '(png|jpe?g|gif|svg|ico|webp)';

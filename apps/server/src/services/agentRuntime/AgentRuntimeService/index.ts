@@ -2,7 +2,6 @@ import type { Agent, GeneralAgentConfig } from '@lobechat/agent-runtime';
 import { selectOperationToolSet } from '@lobechat/agent-runtime';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import type { LobeAgentConfig } from '@lobechat/types';
-import debug from 'debug';
 import urlJoin from 'url-join';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -121,12 +120,6 @@ import type {
   MethodArgs,
 } from './types';
 import { createStepLockOwner } from './utils';
-
-if (process.env.VERCEL) {
-  // Route debug output to stdout (`console.info`) instead of stderr, which
-  // Vercel would otherwise surface as error-level logs.
-  debug.log = console.info.bind(console);
-}
 
 export { createEvalToolGateHook, EVAL_TOOL_BLOCKED_ERROR } from './evalToolGateHook';
 export type { AgentRuntimeDelegate, AgentRuntimeServiceOptions } from './types';

@@ -108,21 +108,21 @@ app.get('/finalize-abandoned', (c) =>
   }),
 );
 
-// GET /api/agent/gateway — Vercel cron entry point (Bearer CRON_SECRET)
+// GET /api/agent/gateway — cron entry point (Bearer CRON_SECRET)
 app.get(
   '/gateway',
   bearerSecretAuth(() => process.env.CRON_SECRET),
   gatewayCron,
 );
 
-// GET /api/agent/reap-operations — Vercel cron entry point (Bearer CRON_SECRET)
+// GET /api/agent/reap-operations — cron entry point (Bearer CRON_SECRET)
 app.get(
   '/reap-operations',
   bearerSecretAuth(() => process.env.CRON_SECRET),
   reapOperations,
 );
 
-// POST /api/agent/gateway/start — non-Vercel ensureRunning (Bearer KEY_VAULTS_SECRET)
+// POST /api/agent/gateway/start — ensureRunning (Bearer KEY_VAULTS_SECRET)
 app.post(
   '/gateway/start',
   bearerSecretAuth(() => {
