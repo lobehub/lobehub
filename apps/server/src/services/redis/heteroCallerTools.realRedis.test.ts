@@ -13,7 +13,8 @@ const url = process.env.HETERO_CALLER_TOOLS_REAL_REDIS_URL;
 const prefix = `hetero-caller-tools-test-${Date.now()}:`;
 const clients = vi.hoisted(() => ({ redis: null as unknown }));
 
-vi.mock('./client', () => ({ getRedisServiceClient: async () => clients.redis }));
+vi.mock('@/envs/redis', () => ({ getRedisConfig: () => ({ enabled: true }) }));
+vi.mock('./client', () => ({ getPatientRedisServiceClient: async () => clients.redis }));
 
 const { heteroCallerTools } = await import('./heteroCallerTools');
 

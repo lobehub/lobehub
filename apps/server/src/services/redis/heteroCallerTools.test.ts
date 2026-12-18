@@ -8,11 +8,21 @@ import {
 } from './heteroCallerTools';
 
 const hashes = new Map<string, Map<string, string>>();
-const redis = vi.hoisted(() => ({ client: null as any, scope: undefined as string | undefined }));
+const redis = vi.hoisted(() => ({
+  circuitOpen: false,
+  client: null as any,
+  configured: true,
+  scope: undefined as string | undefined,
+}));
+vi.mock('@/envs/redis', () => ({ getRedisConfig: () => ({ enabled: redis.configured }) }));
 vi.mock('./client', () => ({
-  getRedisServiceClient: async (scope: string) => {
+  getPatientRedisServiceClient: async (scope: string) => {
     redis.scope = scope;
     return redis.client;
+  },
+  getRedisServiceClient: async (scope: string) => {
+    redis.scope = scope;
+    return redis.circuitOpen ? null : redis.client;
   },
 }));
 
@@ -55,6 +65,8 @@ beforeEach(() => {
   hashes.clear();
   vi.clearAllMocks();
   redis.client = memoryClient;
+  redis.circuitOpen = false;
+  redis.configured = true;
 });
 
 const call = (id: string, createdAt: number) => ({
@@ -113,16 +125,40 @@ describe('redisService.heteroCallerTools', () => {
     expect(await heteroCallerTools.take('op-1', ['b'])).toEqual(['b']);
   });
 
+  it('keeps serving pending calls while the send-path Redis circuit is open', async () => {
+    await heteroCallerTools.add('op-1', call('a', 1));
+    redis.circuitOpen = true;
+
+    expect(await heteroCallerTools.available()).toBe(true);
+    expect(await heteroCallerTools.list('op-1')).toEqual([call('a', 1)]);
+    expect(await heteroCallerTools.take('op-1', ['a'])).toEqual(['a']);
+  });
+
   it('fails loudly instead of reading as an empty run when Redis is away', async () => {
     await heteroCallerTools.add('op-1', call('a', 1));
     await heteroCallerTools.clear('op-1');
     expect(await heteroCallerTools.list('op-1')).toEqual([]);
 
     redis.client = null;
+    await expect(heteroCallerTools.add('op-1', call('a', 1))).rejects.toThrow(
+      'Caller tool calls could not reach Redis',
+    );
+    await expect(heteroCallerTools.list('op-1')).rejects.toThrow(
+      'Caller tool calls could not reach Redis',
+    );
+    await expect(heteroCallerTools.take('op-1', ['a'])).rejects.toThrow(
+      'Caller tool calls could not reach Redis',
+    );
+  });
+
+  it('tells a server without Redis apart from one that cannot reach it', async () => {
+    redis.configured = false;
+    redis.client = null;
+
     expect(await heteroCallerTools.available()).toBe(false);
-    await expect(heteroCallerTools.add('op-1', call('a', 1))).rejects.toThrow(/Redis/);
-    await expect(heteroCallerTools.list('op-1')).rejects.toThrow(/Redis/);
-    await expect(heteroCallerTools.take('op-1', ['a'])).rejects.toThrow(/Redis/);
+    await expect(heteroCallerTools.list('op-1')).rejects.toThrow(
+      'Caller tool calls need Redis, which is not configured',
+    );
   });
 
   it('surfaces a failed write so the ingest batch is retried', async () => {
