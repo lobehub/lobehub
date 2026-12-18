@@ -1,0 +1,152 @@
+import { ICON_SIZE } from '@lobechat/const/iconSize';
+import { ActionIcon, DropdownMenu, Flexbox, Icon, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import {
+  ActivityIcon,
+  ClipboardCopyIcon,
+  ClipboardIcon,
+  ClipboardPasteIcon,
+  HouseIcon,
+  LockIcon,
+  SmartphoneIcon,
+  Volume1Icon,
+  Volume2Icon,
+  VolumeXIcon,
+} from 'lucide-react';
+import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { electronStylish } from '@/styles/electron';
+
+import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
+import { isDesktopValue } from './client/viewerState';
+
+const ACTION_SIZE = { blockSize: 28, size: ICON_SIZE.md };
+
+const styles = stylex.create({
+  dot: { flex: 'none', width: '8px', height: '8px', marginInline: '6px', borderRadius: '50%' },
+});
+
+const dotTone = stylex.create({
+  connected: { backgroundColor: cssVar.colorSuccess },
+  connecting: { backgroundColor: cssVar.colorWarning },
+  ended: { backgroundColor: cssVar.colorTextQuaternary },
+  reconnecting: { backgroundColor: cssVar.colorWarning },
+});
+
+interface ViewerActionsProps {
+  onToggleStats: () => void;
+  snapshot: ViewerSnapshot;
+  statsOpen: boolean;
+  viewer: ViewerClient;
+}
+
+/** The title bar's controls right of the source picker. */
+const ViewerActions = memo<ViewerActionsProps>(({ onToggleStats, snapshot, statsOpen, viewer }) => {
+  const { t } = useTranslation('device');
+  const { clipboardBusy, connection, sound, streaming } = snapshot;
+  const live = connection !== 'ended' && streaming !== undefined;
+  const simulator = live && !isDesktopValue(streaming);
+
+  return (
+    <Flexbox horizontal align={'center'} className={electronStylish.nodrag} gap={2}>
+      <ActionIcon
+        active={sound}
+        aria-label={t(sound ? 'streaming.sound.on' : 'streaming.sound.off')}
+        aria-pressed={sound}
+        disabled={!live}
+        icon={sound ? Volume2Icon : VolumeXIcon}
+        size={ACTION_SIZE}
+        title={t(sound ? 'streaming.sound.on' : 'streaming.sound.off')}
+        tooltipProps={{ placement: 'bottom' }}
+        onClick={() => viewer.setSound(!sound)}
+      />
+      <DropdownMenu
+        placement={'bottomRight'}
+        items={[
+          {
+            icon: <Icon icon={ClipboardPasteIcon} />,
+            key: 'send',
+            label: t('streaming.clipboard.send'),
+            onClick: () => void viewer.sendClipboard(),
+          },
+          {
+            icon: <Icon icon={ClipboardCopyIcon} />,
+            key: 'fetch',
+            label: t('streaming.clipboard.fetch'),
+            onClick: () => viewer.fetchClipboard(),
+          },
+        ]}
+      >
+        <ActionIcon
+          disabled={!live || clipboardBusy !== undefined}
+          icon={ClipboardIcon}
+          loading={clipboardBusy !== undefined}
+          size={ACTION_SIZE}
+          title={t('streaming.clipboard.title')}
+          tooltipProps={{ placement: 'bottom' }}
+        />
+      </DropdownMenu>
+      {simulator && (
+        <DropdownMenu
+          placement={'bottomRight'}
+          items={[
+            {
+              icon: <Icon icon={HouseIcon} />,
+              key: 'home',
+              label: t('streaming.keys.home'),
+              onClick: () => viewer.pressButton('home'),
+            },
+            {
+              icon: <Icon icon={LockIcon} />,
+              key: 'lock',
+              label: t('streaming.keys.lock'),
+              onClick: () => viewer.pressButton('lock'),
+            },
+            {
+              icon: <Icon icon={Volume2Icon} />,
+              key: 'volumeUp',
+              label: t('streaming.keys.volumeUp'),
+              onClick: () => viewer.pressButton('volumeUp'),
+            },
+            {
+              icon: <Icon icon={Volume1Icon} />,
+              key: 'volumeDown',
+              label: t('streaming.keys.volumeDown'),
+              onClick: () => viewer.pressButton('volumeDown'),
+            },
+          ]}
+        >
+          <ActionIcon
+            icon={SmartphoneIcon}
+            size={ACTION_SIZE}
+            title={t('streaming.keys.title')}
+            tooltipProps={{ placement: 'bottom' }}
+          />
+        </DropdownMenu>
+      )}
+      <ActionIcon
+        active={statsOpen}
+        aria-label={t(statsOpen ? 'streaming.stats.hide' : 'streaming.stats.show')}
+        aria-pressed={statsOpen}
+        icon={ActivityIcon}
+        size={ACTION_SIZE}
+        title={t(statsOpen ? 'streaming.stats.hide' : 'streaming.stats.show')}
+        tooltipProps={{ placement: 'bottom' }}
+        onClick={onToggleStats}
+      />
+      <Tooltip placement={'bottom'} title={t(`streaming.connection.${connection}`)}>
+        <span
+          aria-label={t(`streaming.connection.${connection}`)}
+          role={'status'}
+          {...stylex.props(styles.dot, dotTone[connection])}
+        />
+      </Tooltip>
+    </Flexbox>
+  );
+});
+
+ViewerActions.displayName = 'StreamViewerActions';
+
+export default ViewerActions;

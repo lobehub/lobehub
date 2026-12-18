@@ -31,6 +31,7 @@
     "./src/spa/entry.desktop.tsx",
     "./src/spa/entry.mobile.tsx",
     "./src/spa/entry.popup.tsx",
+    "./src/spa/entry.stream.tsx",
     "./src/spa/entry.web.tsx"
   ],
   "workspaces": [

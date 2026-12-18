@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type { GenerationConfig } from '@lobechat/types';
-import { AsyncTaskStatus } from '@lobechat/types';
+import { AsyncTaskStatus, AsyncTaskType } from '@lobechat/types';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,7 +8,14 @@ import type { FileService } from '@/server/services/file';
 
 import { getTestDB } from '../../core/getTestDB';
 import type { NewGenerationBatch } from '../../schemas';
-import { generationBatches, generations, generationTopics, users, workspaces } from '../../schemas';
+import {
+  asyncTasks,
+  generationBatches,
+  generations,
+  generationTopics,
+  users,
+  workspaces,
+} from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import type { GenerationModel } from '../generation';
 import { GenerationBatchModel } from '../generationBatch';
@@ -876,6 +883,36 @@ describe('GenerationBatchModel', () => {
       await generationBatchModel.queryGenerationBatchesByTopicIdWithGenerations(testTopic.id);
 
       expect(mockTransformGeneration).toHaveBeenCalledTimes(2);
+    });
+
+    it('surfaces requestedModelId from async task metadata on transformed batches', async () => {
+      const [createdBatch] = await serverDB
+        .insert(generationBatches)
+        .values({ ...testBatch, userId })
+        .returning();
+      const [createdTask] = await serverDB
+        .insert(asyncTasks)
+        .values({
+          metadata: { requestedModelId: 'virtual-auto' },
+          status: AsyncTaskStatus.Success,
+          type: AsyncTaskType.ImageGeneration,
+          userId,
+        })
+        .returning();
+
+      await serverDB.insert(generations).values({
+        ...testGeneration,
+        asyncTaskId: createdTask.id,
+        generationBatchId: createdBatch.id,
+        id: 'gen-routed',
+      });
+
+      const batches = await generationBatchModel.queryGenerationBatchesByTopicIdWithGenerations(
+        testTopic.id,
+      );
+
+      expect(batches).toHaveLength(1);
+      expect(batches[0].requestedModelId).toBe('virtual-auto');
     });
 
     it('should handle FileService errors gracefully', async () => {

@@ -251,7 +251,6 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
               ? {}
               : { agencyConfig: { executionTarget: 'auto' as const } }),
             avatar: params.avatar,
-            backgroundColor: params.backgroundColor,
             description: params.description,
             model: params.model,
             openingMessage: params.openingMessage,

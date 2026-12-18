@@ -96,15 +96,9 @@ export const List: FC<ListProps> = ({
   );
 
   const chatEnabledList = useEnabledChatModels();
-  // Only the chat rows render a disabled state; generation rows (custom `ModelItemComponent`)
-  // would make such a model selectable, so they keep hiding it.
   const isHiddenInPanel = useMemo(
-    () =>
-      resolvePanelHiddenPredicate(
-        isModelHidden,
-        ModelItemComponent ? undefined : getModelDisabledReason,
-      ),
-    [ModelItemComponent, getModelDisabledReason, isModelHidden],
+    () => resolvePanelHiddenPredicate(isModelHidden, getModelDisabledReason),
+    [getModelDisabledReason, isModelHidden],
   );
   const enabledList = useMemo(
     () => filterHiddenModels(enabledListProp ?? chatEnabledList, isHiddenInPanel),
@@ -304,11 +298,16 @@ export const List: FC<ListProps> = ({
                     ModelItemComponent={ModelItemComponent}
                     activeKey={activeKey}
                     enabledList={enabledList}
+                    getDisabledReason={getModelDisabledReason}
+                    getRestrictedLabel={getRestrictedLabel}
+                    isModelRestricted={isModelRestricted}
                     item={item}
                     key={key}
                     pricingMode={pricingMode}
+                    onBeforeModelSelect={onBeforeModelSelect}
                     onClose={handleClose}
                     onModelChange={handleModelChange}
+                    onRestrictedModelClick={onRestrictedModelClick}
                   />
                 ) : (
                   <ListItemRenderer

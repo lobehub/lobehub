@@ -239,6 +239,13 @@ export interface StepResult {
 
 export interface AgentOperationMetadata {
   /**
+   * The client that started this operation renders structured recovery cards
+   * inside failed image-generation tool results (`image_tool_error_card`).
+   * Stored in the small metadata hash so continuations and member runs can read
+   * it without loading the full `agent_runtime_state` blob.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * The client that started this operation handles `member_runtime_end`. Only
    * then does the Gateway stream notifier rename a mirrored group member's
    * terminal on this operation's channel; a client released before the rename
@@ -278,6 +285,7 @@ export interface AgentOperationMetadata {
 
 /** Every field of the metadata hash that `getOperationMetadata` returns. */
 const METADATA_FIELDS = [
+  'acceptsImageToolErrorCard',
   'acceptsMemberRuntimeEnd',
   'createdAt',
   'lastActiveAt',
@@ -802,6 +810,7 @@ export class AgentStateManager {
       ) as Record<(typeof METADATA_FIELDS)[number], string | undefined>;
 
       return {
+        acceptsImageToolErrorCard: metadata.acceptsImageToolErrorCard === 'true' || undefined,
         acceptsMemberRuntimeEnd: metadata.acceptsMemberRuntimeEnd === 'true' || undefined,
         createdAt: metadata.createdAt as string,
         lastActiveAt: metadata.lastActiveAt as string,
@@ -831,6 +840,7 @@ export class AgentStateManager {
   async createOperationMetadata(
     operationId: string,
     data: {
+      acceptsImageToolErrorCard?: boolean;
       acceptsMemberRuntimeEnd?: boolean;
       mirrorToOperationId?: string;
       modelRuntimeConfig?: any;
@@ -843,6 +853,7 @@ export class AgentStateManager {
 
     try {
       const metadata: AgentOperationMetadata = {
+        acceptsImageToolErrorCard: data.acceptsImageToolErrorCard,
         acceptsMemberRuntimeEnd: data.acceptsMemberRuntimeEnd,
         createdAt: new Date().toISOString(),
         lastActiveAt: new Date().toISOString(),
@@ -870,6 +881,7 @@ export class AgentStateManager {
       if (metadata.workspaceId) redisData.workspaceId = metadata.workspaceId;
       if (metadata.mirrorToOperationId)
         redisData.mirrorToOperationId = metadata.mirrorToOperationId;
+      if (metadata.acceptsImageToolErrorCard) redisData.acceptsImageToolErrorCard = 'true';
       if (metadata.acceptsMemberRuntimeEnd) redisData.acceptsMemberRuntimeEnd = 'true';
       if (metadata.modelRuntimeConfig)
         redisData.modelRuntimeConfig = JSON.stringify(metadata.modelRuntimeConfig);

@@ -52,8 +52,8 @@ type ResolvedSkill =
 
 /**
  * Returns the reason when an error means the caller may not change the agent's
- * skills (the registry allows writes only to the agent's creator or a
- * workspace owner), so background callers can skip the write instead of failing.
+ * skills (the registry allows writes only to members with edit access to the
+ * agent), so background callers can skip the write instead of failing.
  */
 export const getSkillWriteForbiddenReason = (error: unknown): string | undefined =>
   error instanceof SkillRegistryError && error.code === 'FORBIDDEN' ? error.message : undefined;

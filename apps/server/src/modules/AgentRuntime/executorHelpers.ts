@@ -68,6 +68,7 @@ export const archiveRuntimeToolResult = async (
   result: ToolExecutionResultResponse,
   {
     agentId,
+    apiName,
     canReadArchive,
     identifier,
     limit,
@@ -78,6 +79,7 @@ export const archiveRuntimeToolResult = async (
     workspaceId,
   }: {
     agentId?: string | null;
+    apiName: string;
     canReadArchive?: boolean;
     identifier?: string;
     limit?: number;
@@ -90,6 +92,7 @@ export const archiveRuntimeToolResult = async (
 ): Promise<ToolExecutionResultResponse> => {
   const archive = await archiveToolResultIfNeeded({
     agentId,
+    apiName,
     canReadArchive,
     content: result.content,
     identifier,

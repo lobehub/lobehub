@@ -213,6 +213,13 @@ export interface AgentRunHostEnvelope {
    */
   acceptsFileWorks?: boolean;
   /**
+   * The client that started this run renders structured recovery cards inside
+   * failed image-generation tool results (`image_tool_error_card`), so server
+   * image tools may stop execution on terminal account/workspace errors without
+   * stranding older clients that rely on a follow-up step for recovery UI.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * Wire protocol the client that started this run asked for. `2` means that
    * client reconciles its message list from `message_patch` revisions, so the
    * host may stop pushing whole `uiMessages` snapshots with the step and

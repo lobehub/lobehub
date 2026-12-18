@@ -1,9 +1,10 @@
 import type { RecentItem } from '@lobechat/types';
-import { ActionIcon, cssVar, DropdownMenu, Flexbox, Icon } from '@lobehub/ui';
-import { FileTextIcon, HashIcon, MoreHorizontalIcon } from 'lucide-react';
+import { ActionIcon, cssVar, DropdownMenu, Flexbox, Icon, Tooltip } from '@lobehub/ui';
+import { FileTextIcon, MessageCircleTextIcon, MoreHorizontalIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { usePrefetchAgent } from '@/hooks/usePrefetchAgent';
 import { usePrefetchPage } from '@/hooks/usePrefetchPage';
@@ -16,6 +17,9 @@ const ICON_SIZE = 16;
 const RecentListItem = memo<RecentItem>((item) => {
   const { title, type, agentId, id } = item;
   const { t } = useTranslation('common');
+  const agentMeta = useAgentDisplayMeta(type === 'topic' ? agentId : undefined, {
+    fallbackToDefault: false,
+  });
   const prefetchAgent = usePrefetchAgent();
   const prefetchPage = usePrefetchPage();
 
@@ -25,6 +29,14 @@ const RecentListItem = memo<RecentItem>((item) => {
   }, [type, agentId, id, prefetchAgent, prefetchPage]);
 
   const { dropdownMenu } = useRecentItemDropdownMenu(item);
+
+  const iconNode = (
+    <Icon
+      icon={type === 'topic' ? MessageCircleTextIcon : FileTextIcon}
+      size={ICON_SIZE}
+      style={{ color: cssVar.colorTextDescription }}
+    />
+  );
 
   return (
     <Flexbox style={{ position: 'relative' }}>
@@ -42,11 +54,13 @@ const RecentListItem = memo<RecentItem>((item) => {
           </DropdownMenu>
         }
         icon={
-          <Icon
-            icon={type === 'topic' ? HashIcon : FileTextIcon}
-            size={ICON_SIZE}
-            style={{ color: cssVar.colorTextDescription }}
-          />
+          type === 'topic' && agentMeta?.title ? (
+            <Tooltip title={agentMeta.title}>
+              <span style={{ display: 'inline-flex' }}>{iconNode}</span>
+            </Tooltip>
+          ) : (
+            iconNode
+          )
         }
         onMouseEnter={handleMouseEnter}
       />

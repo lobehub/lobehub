@@ -8,8 +8,8 @@ import {
   type TextWindow,
 } from '@lobechat/prompts/textWindow';
 import {
-  ARCHIVE_BYPASS_IDENTIFIERS,
   DEFAULT_TOOL_RESULT_MAX_LENGTH,
+  shouldBypassToolResultArchive,
   sliceToolResult,
 } from '@lobechat/prompts/toolResult';
 import debug from 'debug';
@@ -41,6 +41,7 @@ export interface ToolResultArchiveOutcome {
 
 interface ArchiveToolResultParams {
   agentId?: string | null;
+  apiName?: string;
   /**
    * Whether the run can call `lobe-agent-documents` readDocument, the only way to page an archive.
    * When false, nothing is persisted and the model gets the truncated window with a notice that
@@ -115,6 +116,7 @@ const buildArchivedContent = (
 
 export const archiveToolResultIfNeeded = async ({
   agentId,
+  apiName,
   canReadArchive = true,
   content,
   identifier,
@@ -125,7 +127,7 @@ export const archiveToolResultIfNeeded = async ({
   userId,
   workspaceId,
 }: ArchiveToolResultParams): Promise<ToolResultArchiveOutcome> => {
-  if (identifier && ARCHIVE_BYPASS_IDENTIFIERS.has(identifier)) {
+  if (shouldBypassToolResultArchive(identifier, apiName)) {
     return { archived: false, content };
   }
 

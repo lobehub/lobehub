@@ -54,13 +54,25 @@ interface AssistantMessageDbLike {
   tools?: ChatToolPayload[] | null;
 }
 
+interface OperationStateLoadResult {
+  /** Identifies the assistant whose DB projection was restored during this load. */
+  rehydratedAssistantId?: string;
+  state: OperationState;
+}
+
+interface OperationStateLoadOptions {
+  allowMissingRunningOperation?: boolean;
+  refreshSpine?: boolean;
+}
+
 export async function loadOrCreateState(
   deps: HeterogeneousPersistenceHandlerDeps,
   operationId: string,
   topicId: string,
   seedAssistantMessageId?: string,
-  allowMissingRunningOperation = false,
-): Promise<OperationState> {
+  options: OperationStateLoadOptions = {},
+): Promise<OperationStateLoadResult> {
+  const { allowMissingRunningOperation = false, refreshSpine = true } = options;
   let state = operationStates.get(operationId);
   // A cached state must never be reused for another topic.
   if (state && state.topicId !== topicId) {
@@ -110,7 +122,7 @@ export async function loadOrCreateState(
   // Cached accumulators do not grant write ownership. A steer can replace the
   // topic's operation without advancing this producer's step index, so every
   // batch must pass the same ownership/liveness check as a cold replica.
-  if (state) return state;
+  if (state) return { state };
 
   // Prefer the assistantMessageId forwarded in the ingest payload (sandbox path).
   // The orchestrator already has it in-memory and passes it through env → CLI → tRPC,
@@ -193,7 +205,7 @@ export async function loadOrCreateState(
     topicId,
   };
   await refreshToolMessageIndex(deps, state);
-  await refreshMainStateFromDb(deps, state);
+  await refreshMainStateFromDb(deps, state, refreshSpine);
   operationStates.set(operationId, state);
   log(
     'created state for operation %s on topic %s msgId=%s tools=%d restored(content=%d tools=%d)',
@@ -204,7 +216,7 @@ export async function loadOrCreateState(
     state.main.accContent.length,
     state.main.toolState.payloads.length,
   );
-  return state;
+  return { rehydratedAssistantId: state.main.currentAssistantId, state };
 }
 
 function createEmptyMainToolState(): MainAgentTurnToolState {
@@ -266,8 +278,8 @@ export async function refreshToolMessageIndex(
   deps: HeterogeneousPersistenceHandlerDeps,
   state: OperationState,
 ): Promise<void> {
-  // Runs once per event batch over the whole topic: read only the index
-  // columns, not every tool's arguments and state.
+  // Tool-facing, terminal and cold-replica paths scan the whole topic: read
+  // only the index columns, not every tool's arguments and state.
   const toolPlugins = await deps.messageModel.listToolCallIndexByTopic(state.topicId, {
     interventionStateKey: HETEROGENEOUS_INTERVENTION_STATE_KEY,
   });
@@ -366,6 +378,7 @@ export async function refreshToolMessageIndex(
 export async function refreshMainStateFromDb(
   deps: HeterogeneousPersistenceHandlerDeps,
   state: OperationState,
+  refreshSpine = true,
 ): Promise<void> {
   const currentMsg = await deps.messageModel.findById(state.main.currentAssistantId);
   const snapshot = toAssistantSnapshot(currentMsg);
@@ -427,12 +440,16 @@ export async function refreshMainStateFromDb(
   // latest row would attach the new reply to the old branch. Reading stamped
   // steps still recovers progress on cold replicas whose pointer is stale.
   // Before the first stamped step, keep the run's seeded/current spine.
-  const spineId = await deps.messageModel.getLatestSpineMessageId({
-    operationId: state.operationId,
-    threadId: state.threadId ?? null,
-    topicId: state.topicId,
-  });
-  if (spineId) state.main.lastSpineMessageId = spineId;
+  // Pure content/metadata batches do not consume the chain parent, so their
+  // callers defer this topic scan until a new step, signal or steer needs it.
+  if (refreshSpine) {
+    const spineId = await deps.messageModel.getLatestSpineMessageId({
+      operationId: state.operationId,
+      threadId: state.threadId ?? null,
+      topicId: state.topicId,
+    });
+    if (spineId) state.main.lastSpineMessageId = spineId;
+  }
 }
 
 /** Spine assistants walked back from the tip; a run's tools sit a hop or two behind it. */
@@ -605,7 +622,8 @@ function adoptPersistedTurnText(
 export async function syncAssistantPointerForAdvancedStep(
   deps: HeterogeneousPersistenceHandlerDeps,
   state: OperationState,
-): Promise<void> {
+  refreshSpine = true,
+): Promise<string | undefined> {
   const topic = await deps.topicModel.findById(state.topicId);
   const marker = topic?.metadata?.runningOperation;
   const running =
@@ -638,7 +656,7 @@ export async function syncAssistantPointerForAdvancedStep(
     !authoritativeAssistantMessageId ||
     authoritativeAssistantMessageId === state.main.currentAssistantId
   ) {
-    return;
+    return undefined;
   }
 
   state.main = {
@@ -652,11 +670,12 @@ export async function syncAssistantPointerForAdvancedStep(
     turnMetadata: {},
   };
   await refreshToolMessageIndex(deps, state);
-  await refreshMainStateFromDb(deps, state);
+  await refreshMainStateFromDb(deps, state, refreshSpine);
 
   log(
     'synced warm state op=%s to assistant=%s after step advance',
     state.operationId,
     authoritativeAssistantMessageId,
   );
+  return authoritativeAssistantMessageId;
 }

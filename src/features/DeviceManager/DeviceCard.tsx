@@ -21,6 +21,7 @@ import {
   EyeOffIcon,
   GlobeIcon,
   MoreVerticalIcon,
+  ScreenShareIcon,
   Share2Icon,
   Trash2Icon,
   TriangleAlertIcon,
@@ -31,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 import PrivateLockIcon from '@/components/PrivateLockIcon';
 import UserAvatar from '@/components/UserAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
+import { useRemoteView } from '@/features/DeviceStreaming/useRemoteView';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { deviceService } from '@/services/device';
 import { useUserStore } from '@/store/user';
@@ -169,6 +171,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
   const { data, error } = useDeviceMetricSeries(device.deviceId, device.scope, !!inViewport);
   const { t } = useTranslation('setting');
   const { t: tCommon } = useTranslation('common');
+  const { t: tDevice } = useTranslation('device');
   const canEdit = useCanEditDevice()(device);
   const currentUserId = useUserStore(userProfileSelectors.userId);
 
@@ -272,6 +275,18 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
           key: 'share',
           label: t('devices.share.menu'),
           onClick: () => openShareDeviceModal(device),
+        },
+      ]
+    : [];
+
+  const remoteView = useRemoteView(device);
+  const remoteViewItems = remoteView.visible
+    ? [
+        {
+          icon: <Icon icon={ScreenShareIcon} />,
+          key: 'remoteView',
+          label: tDevice('streaming.remoteView'),
+          onClick: () => void remoteView.open(),
         },
       ]
     : [];
@@ -391,6 +406,7 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
               <DropdownMenu
                 placement={'bottomRight'}
                 items={[
+                  ...remoteViewItems,
                   ...visibilityItems,
                   ...shareItems,
                   {
