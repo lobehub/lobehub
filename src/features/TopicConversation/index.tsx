@@ -37,7 +37,7 @@ const AgentTopicConversation = memo<{ agentId: string; topicId: string }>(
 
     return (
       <RenderProfiler region={'conversation'}>
-        <ConversationWorkspace floatingHeader header={<ChatHeader />}>
+        <ConversationWorkspace floatingHeader header={<ChatHeader showAgentAvatar />}>
           {ready ? (
             <>
               <ChatHydration getTopicPath={getTopicPath} />
