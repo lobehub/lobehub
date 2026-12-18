@@ -44,7 +44,7 @@ const isFailedCrawlWithResults = ({
 const isFailedImageGenerationCall = ({
   apiName,
   identifier,
-}: Omit<CustomToolRenderInput, 'showCustomToolRender'>): boolean =>
+}: Pick<CustomToolRenderInput, 'apiName' | 'identifier'>): boolean =>
   identifier === ImageGenerationIdentifier &&
   (apiName === ImageGenerationApiName.generateImage ||
     apiName === ImageGenerationApiName.getImageGenerationStatus);
