@@ -323,8 +323,8 @@ describe('skillsRuntime skill authoring', () => {
     expect(result.content).toContain('Call getSkill again');
   });
 
-  it("surfaces FORBIDDEN when the caller cannot change another member's agent", async () => {
-    const message = "Only the agent's creator or a workspace owner can change this agent's skills.";
+  it('surfaces FORBIDDEN when the caller has no edit access to the agent', async () => {
+    const message = "You don't have edit access to this agent, so you can't change its skills.";
     registry.updateAgentSkill.mockRejectedValue(
       Object.assign(new Error(message), { code: 'FORBIDDEN' }),
     );
@@ -338,7 +338,7 @@ describe('skillsRuntime skill authoring', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toEqual({ message, type: 'FORBIDDEN' });
-    expect(result.content).toContain('can change its skills; tell the user instead of retrying');
+    expect(result.content).toContain("skills can't be changed; tell the user instead of retrying");
   });
 
   it('refuses a create without a note, without touching the registry', async () => {

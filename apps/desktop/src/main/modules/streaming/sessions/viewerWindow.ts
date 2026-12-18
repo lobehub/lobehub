@@ -1,0 +1,95 @@
+import os from 'node:os';
+
+import { STREAM_VIEWER_PORT_CHANNEL } from '@lobechat/electron-client-ipc/streaming';
+import { MessageChannelMain, screen } from 'electron';
+
+import type { BrowserManager } from '@/core/browser/BrowserManager';
+
+import type { HostHandle } from './sessionManager';
+import type { ViewerKeyboard } from './viewerKeyboard';
+import { fitViewerBounds } from './viewerWindowFit';
+
+export type ViewerWindowOpener = Pick<BrowserManager, 'createMultiInstanceWindow'>;
+
+type SourceSize = { height: number; width: number };
+
+const viewerFitters = new Map<number, (source: SourceSize, chromeHeight: number) => void>();
+
+/**
+ * Resizes the viewer window whose page is `webContentsId` to show a source of `source` pixels
+ * whole, until the user resizes that window by hand.
+ */
+export const fitViewerWindow = (webContentsId: number, source: SourceSize, chromeHeight: number) =>
+  viewerFitters.get(webContentsId)?.(source, chromeHeight);
+
+/**
+ * Opens a viewer window (the `/stream` entry) and joins it to `host` with a
+ * MessagePort: the host gets one end at once, the window's preload the other once the page has
+ * loaded, and keeps it until the page asks.
+ */
+export const openViewerWindow = (options: {
+  browsers: ViewerWindowOpener;
+  host: HostHandle;
+  /** Hands every key to the stream while the window is focused. */
+  keyboard?: ViewerKeyboard;
+  onClosed: () => void;
+  /** Runs after the host holds its port end, so a host role started here can reach the window. */
+  onPortAttached?: () => void;
+  probe?: boolean;
+  /** The streamed device's name, for the window title. */
+  title: string;
+  /** Simulator to select once the publisher lists its sources. */
+  udid?: string;
+}) => {
+  const { port1, port2 } = new MessageChannelMain();
+  options.host.send({ type: 'attach-viewer' }, [port1]);
+  options.onPortAttached?.();
+
+  const query = new URLSearchParams({ name: options.title, viewer: os.hostname() });
+  if (options.udid) query.set('udid', options.udid);
+  if (options.probe) query.set('probe', '1');
+  const { browser } = options.browsers.createMultiInstanceWindow(
+    'streamViewer',
+    `/stream?${query}`,
+  );
+  const window = browser.browserWindow;
+  const contentsId = window.webContents.id;
+  // setBounds does not emit will-resize, so this only records a drag by the user.
+  let resizedByUser = false;
+  window.on('will-resize', () => {
+    resizedByUser = true;
+  });
+  viewerFitters.set(contentsId, (source, chromeHeight) => {
+    if (resizedByUser || window.isDestroyed() || window.isFullScreen() || window.isMaximized())
+      return;
+    const current = window.getBounds();
+    const [minWidth] = window.getMinimumSize();
+    window.setBounds(
+      fitViewerBounds({
+        chromeHeight,
+        current,
+        minWidth,
+        source,
+        workArea: screen.getDisplayMatching(current).workArea,
+      }),
+      true,
+    );
+  });
+  const windowId = window.id;
+  const { keyboard } = options;
+  if (keyboard) {
+    window.on('focus', () => keyboard.claim(windowId));
+    window.on('blur', () => keyboard.release(windowId));
+  }
+  window.once('closed', () => {
+    keyboard?.release(windowId);
+    viewerFitters.delete(contentsId);
+    options.onClosed();
+  });
+  window.webContents.once('did-finish-load', () => {
+    window.webContents.postMessage(STREAM_VIEWER_PORT_CHANNEL, null, [port2]);
+  });
+  browser.show();
+  if (keyboard && window.isFocused()) keyboard.claim(windowId);
+  return window;
+};

@@ -436,6 +436,7 @@ const config = {
       ],
       NSAppleEventsUsageDescription:
         'Application needs to control System Settings to help you grant Full Disk Access automatically.',
+      NSAudioCaptureUsageDescription: `${brandName} records the sound of an iOS Simulator you stream to your other devices.`,
       NSCameraUsageDescription: "Application requests access to the device's camera.",
       NSDocumentsFolderUsageDescription:
         "Application requests access to the user's Documents folder.",

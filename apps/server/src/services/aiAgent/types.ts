@@ -113,6 +113,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    */
   acceptsFileWorks?: boolean;
   /**
+   * The calling client renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card`), derived from
+   * `aiAgent.execAgent`'s `streamFeatures`.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * The calling client handles `member_runtime_end`, derived from the
    * `streamFeatures` it declared on `aiAgent.execAgent`. See
    * `OperationCreationParams.acceptsMemberRuntimeEnd`.

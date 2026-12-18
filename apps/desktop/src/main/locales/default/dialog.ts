@@ -43,6 +43,13 @@ const dialog = {
     'Quick Composer needs Screen Recording permission before it can capture screenshots.',
   'screenCaptureAccess.openSettings': 'Open Settings',
   'screenCaptureAccess.title': 'Screen Recording Permission Required',
+  'streamingConsent.allow': 'Allow',
+  'streamingConsent.always': 'Always Allow This Device',
+  'streamingConsent.deny': 'Deny',
+  'streamingConsent.detail':
+    'They will see everything on your main display and can use your mouse and keyboard. Without an answer within 30 seconds, the request is declined. You can remove always-allowed devices in Settings.',
+  'streamingConsent.message': '{{viewer}} wants to view and control this Mac’s screen',
+  'streamingConsent.title': 'Screen Streaming Request',
   'update.downloadAndInstall': 'Download and Install',
   'update.downloadComplete': 'Download Complete',
   'update.downloadCompleteMessage': 'Update downloaded. Install now?',

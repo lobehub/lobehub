@@ -228,6 +228,24 @@ describe('SPAGlobalProvider', () => {
     expect(await screen.findByTestId('dev-dock')).toBeInTheDocument();
   });
 
+  it('does not mount DevDock in popup windows', async () => {
+    window.history.pushState({}, '', '/popup/stream');
+    try {
+      render(
+        <DevDockLayout>
+          <div data-testid="spa-route-content" />
+        </DevDockLayout>,
+      );
+
+      // Lazy DevDock resolves asynchronously; let it settle before asserting it never mounted.
+      await screen.findByTestId('spa-route-content');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.queryByTestId('dev-dock')).toBeNull();
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+  });
+
   it('does not mount DevDock in production without an unlock', () => {
     vi.stubEnv('PROD', true);
     canAccessDevDock.mockReturnValue(true);

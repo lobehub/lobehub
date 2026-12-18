@@ -1,0 +1,514 @@
+import { performance } from 'node:perf_hooks';
+
+import type {
+  ControlMessage,
+  InputMessage,
+  StreamLink,
+  StreamSource,
+} from '@lobechat/electron-client-ipc/streaming';
+import {
+  type EncodedAudioPacket,
+  type EncodedVideoFrame,
+  focusWindow,
+  listWindows,
+  mainDisplay,
+  openDisplayInput,
+  openDisplayStream,
+  openProcessAudio,
+  openSimulatorInput,
+  openSimulatorStream,
+  openWindowStream,
+  type ProcessAudio,
+  requestDisplayPermissions,
+  type VideoStream,
+  type VideoStreamEvent,
+  windowFrame,
+} from '@lobechat/electron-mac-stream';
+
+import { macClipboard, simulatorClipboard } from '../clipboard/backends';
+import { ClipboardServer } from '../clipboard/endpoints';
+import { AimdController } from '../congestion/aimd';
+import { fitDisplaySize, openPrivacySettings } from '../sources/display';
+import {
+  bootSimulator,
+  findSimulatorRootPid,
+  listSimulators,
+  type SimulatorEntry,
+} from '../sources/simulators';
+import { type ActiveSource, SourceError, SourceManager } from '../sources/sourceManager';
+import { fitWindowSize, toWindowEntries, windowResized } from '../sources/windows';
+import type { IceServerInput } from '../transport/iceServers';
+import { PublisherSession } from '../transport/publisherSession';
+import type { SignalingChannel } from '../transport/signaling';
+import { bitrateProfile, pacingFor } from './bitrate';
+import { applyDisplayInput } from './displayInputBridge';
+import type { PublishingSource } from './hostCommands';
+import { applySimulatorInput } from './simulatorInputBridge';
+import { windowInput } from './windowInput';
+
+const ENCODER_REPORT_MS = 1000;
+
+interface OpenedSource {
+  applyInput?: (message: InputMessage) => void;
+  closeInput: () => void;
+  /** A window's app and title, for the streaming indicator. */
+  name?: string;
+  stopWatching?: () => void;
+  stream: VideoStream;
+}
+
+/** How often a streamed window is checked for a new size, which reopens its capture. */
+const WINDOW_RESIZE_CHECK_MS = 1000;
+
+/** Encode latencies kept between two stats drains: well over one second of frames. */
+const MAX_ENCODE_SAMPLES = 600;
+
+export interface ConsentAnswer {
+  /** A credential to hand the viewer: its user allowed it from now on. */
+  credential?: string;
+  granted: boolean;
+}
+
+export interface PublisherCounters {
+  /** Opus packets handed to the transport. */
+  audioSent: number;
+  captured: number;
+  keyframeRequests: number;
+  sent: number;
+}
+
+/**
+ * The publishing end's application logic on top of the transport: answers the viewer's hello with
+ * the sources it can stream, opens the selected one (capture, encoding, input) through the source
+ * manager, feeds receiver reports into rate control and keyframe requests into the encoder. Sound
+ * follows the viewer's switch; until it uses it, the desktop has sound and a Simulator has none
+ * (its process tap asks the Mac's user for a permission the first time).
+ */
+export class PublisherController {
+  readonly counters: PublisherCounters = {
+    audioSent: 0,
+    captured: 0,
+    keyframeRequests: 0,
+    sent: 0,
+  };
+  readonly encodeLatencies: number[] = [];
+
+  private readonly session: PublisherSession;
+  private readonly sources: SourceManager;
+  private aimd = new AimdController(bitrateProfile('simulator', undefined));
+  private link?: StreamLink;
+  private lastEncoderReportMs = -Infinity;
+  private hello?: Extract<ControlMessage, { type: 'hello' }>;
+  private stream?: VideoStream;
+  private applyInput?: (message: InputMessage) => void;
+  /** The person at the Mac allowed the desktop in this session; switching back does not ask again. */
+  private desktopAllowed = false;
+  /** The source being streamed. */
+  private current?: StreamSource;
+  /** The viewer's sound switch, once it has used it. */
+  private audioChoice?: boolean;
+  private simulatorAudio?: ProcessAudio;
+  /** Identifies the tap being opened, so a stale one is dropped when the source moved on. */
+  private audioToken?: object;
+  /** Only ever the clipboard of what is streamed: the desktop's is reachable once it was allowed. */
+  private readonly clipboard = new ClipboardServer({
+    backend: () =>
+      this.current?.kind === 'display' || this.current?.kind === 'window'
+        ? macClipboard
+        : this.current?.kind === 'simulator'
+          ? simulatorClipboard(this.current.udid)
+          : undefined,
+    send: (wire) => this.session.sendClipboard(wire),
+  });
+
+  constructor(
+    private readonly options: {
+      /** Xcode's location; only a Simulator source needs it. */
+      developerDir: () => string;
+      iceServers: IceServerInput[];
+      onPeerState?: (state: string) => void;
+      /** Who is watching what, for the streaming indicator on this Mac. */
+      onPublishing?: (viewerName: string, source: PublishingSource | undefined) => void;
+      /** Asks whether this viewer may see the desktop, presenting its unattended credential. */
+      requestConsent: (
+        viewerName: string,
+        credential: string | undefined,
+      ) => Promise<ConsentAnswer>;
+      signaling: SignalingChannel;
+    },
+  ) {
+    this.session = new PublisherSession({
+      iceServers: options.iceServers,
+      onClipboard: (raw) => void this.clipboard.onMessage(raw),
+      onControl: (message) => this.onControl(message),
+      onInput: (message) => this.applyInput?.(message),
+      onKeyframeRequest: () => {
+        this.counters.keyframeRequests++;
+        this.stream?.requestKeyframe();
+      },
+      onStateChange: options.onPeerState,
+      onStats: (report) => {
+        this.stream?.setBitrate(this.aimd.update(report, performance.now()));
+        this.reportEncoder();
+      },
+      signaling: options.signaling,
+    });
+    this.sources = new SourceManager({
+      authorize: (source) => this.authorize(source),
+      boot: bootSimulator,
+      display: () => ({ available: true }),
+      listSimulators,
+      open: (source, simulator) => this.open(source, simulator),
+      sendControl: (message) => this.session.sendControl(message),
+    });
+  }
+
+  get bitrate() {
+    return this.aimd.current;
+  }
+
+  /** Stats from the native encoder, merged into the latency panel. */
+  get encoderStats() {
+    return this.stream?.stats() ?? { encoderDropped: 0, queueDropped: 0 };
+  }
+
+  close() {
+    this.sources.close();
+    this.session.close();
+  }
+
+  private reportEncoder() {
+    const now = performance.now();
+    if (!this.stream || now - this.lastEncoderReportMs < ENCODER_REPORT_MS) return;
+    this.lastEncoderReportMs = now;
+    this.session.sendControl({ bitrate: this.aimd.current, link: this.link, type: 'encoder' });
+  }
+
+  private onControl(message: ControlMessage) {
+    if (message.type === 'hello') {
+      this.hello = message;
+      this.options.onPublishing?.(message.viewerName, undefined);
+      void this.sources.sendSources();
+    } else if (message.type === 'select') {
+      void this.sources.select(message.source);
+    } else if (message.type === 'list-windows') {
+      this.sendWindows();
+    } else if (message.type === 'audio') {
+      this.audioChoice = message.enabled;
+      this.applyAudio();
+    }
+  }
+
+  private audioEnabled() {
+    return this.current !== undefined && (this.audioChoice ?? this.current.kind !== 'simulator');
+  }
+
+  /** Window titles are the desktop's content: they are listed only once the desktop is allowed. */
+  private sendWindows() {
+    if (!this.desktopAllowed) {
+      this.session.sendControl({ type: 'windows', windows: [] });
+      return;
+    }
+    try {
+      this.session.sendControl({ type: 'windows', windows: toWindowEntries(listWindows()) });
+    } catch (error) {
+      this.session.sendControl({ type: 'windows', windows: [] });
+      this.sendError('windows_unavailable', (error as Error).message);
+    }
+  }
+
+  private sendAudio(packet: EncodedAudioPacket) {
+    if (this.session.sendAudio(packet)) this.counters.audioSent++;
+  }
+
+  /**
+   * Brings capture in line with the switch for the current source and tells the viewer. The
+   * desktop's sound is captured with its picture and only gated here; a Simulator's needs a tap.
+   */
+  private applyAudio() {
+    const source = this.current;
+    if (!source) return;
+    const enabled = this.audioEnabled();
+    this.stopSimulatorAudio();
+    if (enabled && source.kind === 'simulator') void this.startSimulatorAudio(source.udid);
+    this.session.sendControl({ enabled, type: 'audio' });
+  }
+
+  private async startSimulatorAudio(udid: string) {
+    const token = {};
+    this.audioToken = token;
+    try {
+      const rootPid = await findSimulatorRootPid(udid);
+      if (this.audioToken !== token) return;
+      this.simulatorAudio = openProcessAudio(
+        { rootPid },
+        {
+          onEvent: (event) => {
+            if (event.type === 'audio-error') this.sendError('audio_unavailable', event.message);
+          },
+          onPacket: (packet) => this.sendAudio(packet),
+        },
+      );
+    } catch (error) {
+      if (this.audioToken === token) this.sendError('audio_unavailable', (error as Error).message);
+    }
+  }
+
+  private stopSimulatorAudio() {
+    this.audioToken = undefined;
+    this.simulatorAudio?.close();
+    this.simulatorAudio = undefined;
+  }
+
+  private sendError(code: string, message: string) {
+    this.session.sendControl({ code, message, type: 'error' });
+  }
+
+  /**
+   * Simulators are the developer's own test devices and need no consent. The desktop and its
+   * windows do, once per session; the viewer sees it pending and the answer, and keeps any
+   * credential issued.
+   */
+  private async authorize(source: StreamSource) {
+    if (source.kind === 'simulator' || this.desktopAllowed) return true;
+    this.session.sendControl({ state: 'pending', type: 'consent' });
+    const answer = await this.options
+      .requestConsent(this.hello?.viewerName ?? '', this.hello?.unattendedCredential)
+      .catch(() => ({ granted: false }) as ConsentAnswer);
+    this.session.sendControl({ state: answer.granted ? 'granted' : 'denied', type: 'consent' });
+    if (answer.credential) {
+      this.session.sendControl({ credential: answer.credential, type: 'unattended-credential' });
+    }
+    this.desktopAllowed = answer.granted;
+    return answer.granted;
+  }
+
+  /**
+   * Starts capture, encoding and input for `source`. A new encoder session opens with parameter
+   * sets and an IDR, and the first frame's `selected` tells the viewer to reconfigure its decoder.
+   */
+  private open(source: StreamSource, simulator?: SimulatorEntry): ActiveSource {
+    const codec = this.hello?.decoders.hevc ? 'hevc' : 'h264';
+    this.session.useCodec(codec === 'hevc' ? 'h265' : 'h264');
+    this.link = this.session.link;
+    this.session.setPacing(pacingFor(this.link));
+    this.aimd = new AimdController(
+      bitrateProfile(source.kind === 'simulator' ? 'simulator' : 'display', this.link),
+    );
+    let size: { height: number; width: number } | undefined;
+    const handlers = {
+      onEvent: (event: VideoStreamEvent) => {
+        if (event.type !== 'stopped') return;
+        // A closed window hands the viewer back the whole desktop, which it was allowed to see.
+        if (this.current?.kind === 'window') {
+          void this.sources.select({ kind: 'display' });
+          return;
+        }
+        // Input and the clipboard go with the picture: nothing reaches a Mac the viewer cannot see.
+        // Deferred, so the capture is not closed from inside its own callback.
+        setImmediate(() => this.sources.release(active));
+        this.sendError('source_stopped', event.message);
+      },
+      onFrame: (frame: EncodedVideoFrame) => {
+        this.counters.captured++;
+        // Drained by the loopback stats; a remote viewer never drains them, so they stay bounded.
+        if (this.encodeLatencies.length < MAX_ENCODE_SAMPLES)
+          this.encodeLatencies.push((frame.encodedUs - frame.captureUs) / 1000);
+        if (size?.width !== frame.width || size.height !== frame.height) {
+          size = { height: frame.height, width: frame.width };
+          this.session.sendControl({ codec, ...size, source, type: 'selected' });
+        }
+        if (this.session.sendVideo(frame)) this.counters.sent++;
+      },
+    };
+
+    const opened =
+      source.kind === 'display'
+        ? this.openDisplay(codec, handlers)
+        : source.kind === 'window'
+          ? this.openWindow(source.windowId, codec, handlers)
+          : this.openSimulator(source.udid, codec, handlers);
+    this.stream = opened.stream;
+    this.applyInput = opened.applyInput;
+    this.current = source;
+    this.applyAudio();
+    const viewerName = this.hello?.viewerName ?? '';
+    this.options.onPublishing?.(
+      viewerName,
+      source.kind === 'display'
+        ? source
+        : source.kind === 'window'
+          ? { kind: 'window', name: opened.name ?? '' }
+          : { kind: 'simulator', name: simulator?.name ?? source.udid },
+    );
+    const active: ActiveSource = {
+      close: () => {
+        opened.stopWatching?.();
+        opened.stream.close();
+        opened.closeInput();
+        if (this.stream === opened.stream) {
+          this.stopSimulatorAudio();
+          this.current = undefined;
+          this.stream = undefined;
+          this.applyInput = undefined;
+          this.options.onPublishing?.(viewerName, undefined);
+        }
+      },
+    };
+    return active;
+  }
+
+  private openSimulator(
+    udid: string,
+    codec: 'h264' | 'hevc',
+    handlers: Parameters<typeof openSimulatorStream>[1],
+  ): OpenedSource {
+    const developerDir = this.options.developerDir();
+    const input = openSimulatorInput(
+      { developerDir, udid },
+      {
+        onEvent: (event) => {
+          if (event.type === 'hid-error') this.sendError('input_unavailable', event.message);
+        },
+      },
+    );
+    try {
+      const stream = openSimulatorStream(
+        {
+          bitrate: this.aimd.current,
+          codec,
+          developerDir,
+          lowLatency: true,
+          udid,
+        },
+        handlers,
+      );
+      return {
+        applyInput: (message: InputMessage) => applySimulatorInput(input, message),
+        closeInput: () => input.close(),
+        stream,
+      };
+    } catch (error) {
+      input.close();
+      throw error;
+    }
+  }
+
+  /**
+   * Missing Screen Recording fails the selection; missing Accessibility leaves it view-only. Either
+   * way it is requested, which lists LobeHub in System Settings (an app that never asked is not
+   * listed there, so the user would have nothing to turn on), and the matching pane opens on this
+   * Mac for whoever sits at it.
+   */
+  private requireScreenRecording() {
+    const permissions = requestDisplayPermissions();
+    if (!permissions.screenRecording) {
+      openPrivacySettings('ScreenCapture');
+      throw new SourceError(
+        'screen_recording_denied',
+        'LobeHub is not allowed to record the screen of the streamed Mac. Allow it under Privacy & Security → Screen Recording there.',
+      );
+    }
+    return permissions;
+  }
+
+  private viewOnly() {
+    openPrivacySettings('Accessibility');
+    this.sendError(
+      'input_unavailable',
+      'View only: LobeHub is not allowed to control the streamed Mac. Allow it under Privacy & Security → Accessibility there.',
+    );
+  }
+
+  /**
+   * One window of the desktop, brought to the front so typed keys reach it. Its capture is
+   * reopened when it changes size; when it closes, the stream falls back to the whole desktop.
+   */
+  private openWindow(
+    windowId: number,
+    codec: 'h264' | 'hevc',
+    handlers: Parameters<typeof openWindowStream>[1],
+  ): OpenedSource {
+    const permissions = this.requireScreenRecording();
+    const frame = windowFrame(windowId);
+    if (!frame) {
+      throw new SourceError(
+        'source_unavailable',
+        'The window is no longer open on the streamed Mac.',
+      );
+    }
+    const display = mainDisplay();
+    const entry = listWindows().find((window) => window.id === windowId);
+    const name = entry ? [entry.app, entry.title].filter(Boolean).join(' — ') : '';
+    const stream = openWindowStream(
+      {
+        bitrate: this.aimd.current,
+        codec,
+        frameRate: 60,
+        windowId,
+        ...fitWindowSize(frame, display, this.hello?.viewport),
+      },
+      {
+        ...handlers,
+        onAudio: (packet) => {
+          if (this.audioEnabled()) this.sendAudio(packet);
+        },
+      },
+    );
+    focusWindow(windowId);
+    let captured = frame;
+    const resizeCheck = setInterval(() => {
+      const next = windowFrame(windowId);
+      if (!next || !windowResized(captured, next)) return;
+      captured = next;
+      void this.sources.select({ kind: 'window', windowId });
+    }, WINDOW_RESIZE_CHECK_MS);
+    const stopWatching = () => clearInterval(resizeCheck);
+    if (!permissions.accessibility) {
+      this.viewOnly();
+      return { closeInput: () => {}, name, stopWatching, stream };
+    }
+    const input = windowInput(openDisplayInput({ coordinates: 'global' }), {
+      focus: () => focusWindow(windowId),
+      frame: () => windowFrame(windowId),
+    });
+    return {
+      applyInput: (message: InputMessage) => applyDisplayInput(input, message),
+      closeInput: () => input.close(),
+      name,
+      stopWatching,
+      stream,
+    };
+  }
+
+  private openDisplay(
+    codec: 'h264' | 'hevc',
+    handlers: Parameters<typeof openDisplayStream>[1],
+  ): OpenedSource {
+    const permissions = this.requireScreenRecording();
+    const stream = openDisplayStream(
+      {
+        bitrate: this.aimd.current,
+        codec,
+        frameRate: 60,
+        ...fitDisplaySize(mainDisplay(), this.hello?.viewport),
+      },
+      {
+        ...handlers,
+        onAudio: (packet) => {
+          if (this.audioEnabled()) this.sendAudio(packet);
+        },
+      },
+    );
+    if (!permissions.accessibility) {
+      this.viewOnly();
+      return { closeInput: () => {}, stream };
+    }
+    const input = openDisplayInput();
+    return {
+      applyInput: (message: InputMessage) => applyDisplayInput(input, message),
+      closeInput: () => input.close(),
+      stream,
+    };
+  }
+}

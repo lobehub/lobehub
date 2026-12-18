@@ -301,15 +301,13 @@ export class MessagePageQueries extends MessageScope {
     const [
       messageGroupNodes,
       { documentsMap, relatedFileList },
-      chunksList,
-      messageQueriesList,
+      { chunksList, messageQueriesList },
       threadData,
       worksByMessageId,
     ] = await Promise.all([
       messageGroupNodesPromise,
       this.relations.queryMessageFileRelations(messageIds, postProcessUrl, timing),
-      this.relations.queryMessageChunkRelations(messageIds, timing),
-      this.relations.queryMessageQueryRelations(messageIds, timing),
+      this.relations.queryMessageKnowledgeRelations(messageIds, timing),
       this.relations.queryMessageThreadRelations(taskMessageIds, timing),
       skipWorks
         ? ({} as Record<string, WorkSummaryItem[]>)

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/App';
 
 import GatewayConnectionService from '../gatewayConnectionSrv';
+import { setStreamingServer } from '../gatewayDeviceSessions';
 import { resolveFreshPersonalToken } from '../gatewayTokenFreshness';
 
 const { getShellInfoMock, execFileMock } = vi.hoisted(() => ({
@@ -201,6 +202,22 @@ describe('GatewayConnectionService system_info_request', () => {
 
     listeners.connected();
     expect(handler).toHaveBeenCalledWith({ deviceId: 'ws-device-1', workspaceId: 'ws-1' });
+  });
+
+  /** @example Device streaming runs only between personal devices, never over a workspace share. */
+  it('binds streaming to the personal connection only', () => {
+    const server = vi.fn();
+    setStreamingServer(server);
+    const createSessionClient = () => ({ getGatewayUrl: () => 'https://gw', on: vi.fn() });
+    const personal = createSessionClient();
+    const share = createSessionClient();
+
+    service['setupClientEvents'](personal as any);
+    service['setupClientEvents'](share as any, { workspaceId: 'ws-1' });
+
+    expect(server).toHaveBeenCalledTimes(1);
+    expect(server).toHaveBeenCalledWith(personal);
+    setStreamingServer(undefined);
   });
 
   /** @example Updating or removing Codex changes the capability after reconnecting. */

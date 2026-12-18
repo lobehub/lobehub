@@ -143,3 +143,15 @@ export const updateToolCallBudget = (state: AgentState, toolsCalling: ChatToolPa
 
 export const hasIgnoredToolCallBudget = (overBudgetRounds: number) =>
   overBudgetRounds > TOOL_CALL_BUDGET_FEEDBACK_LIMIT;
+
+/**
+ * Reset per-reply repeat and `maxCallsPerOperation` budget counters when a
+ * steered follow-up message joins a running operation, so the new user prompt
+ * gets a fresh budget instead of inheriting what the previous prompt consumed.
+ */
+export const resetToolCallRepeatGuardOnSteer = (
+  guard: AgentState['toolCallRepeatGuard'],
+): AgentState['toolCallRepeatGuard'] => {
+  if (!guard) return undefined;
+  return guard.stoppedByRepeatLimit ? { counts: {}, stoppedByRepeatLimit: true } : undefined;
+};

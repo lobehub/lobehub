@@ -241,6 +241,14 @@ export async function acceptsArtboardWorks(
   }
 }
 
+export async function acceptsImageToolErrorCard(
+  deps: OperationControlDeps,
+  operationId: string,
+): Promise<boolean> {
+  const metadata = await deps.coordinator.getOperationMetadata(operationId).catch(() => null);
+  return metadata?.acceptsImageToolErrorCard === true;
+}
+
 /**
  * Whether the client that started this operation declared it handles
  * `member_runtime_end`. An unknown or expired operation reads as `false`, so
