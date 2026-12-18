@@ -432,6 +432,70 @@ describe('splitAssistantGroupFinalAnswer', () => {
       processSegments: [],
     });
   });
+
+  it('keeps answer text that shared a block with tools visible when a short tail follows', () => {
+    const longAnswer = 'Research done — here is your plan. ' + 'Verified detail. '.repeat(20);
+    const { segments } = partitionAssistantGroupBlocks(
+      [
+        block('a1', 'Checking sources.', { tools: [tool('call1')] }),
+        block('a2', 'Now crawling.', { tools: [tool('call2')] }),
+        block('a3', longAnswer, { tools: [tool('call3'), tool('call4')] }),
+        block('a4', 'Both noted — ready when you want me to continue.'),
+      ],
+      { isGenerating: false },
+    );
+
+    const { finalSegments, processSegments } = splitAssistantGroupFinalAnswer(segments);
+    const visible = finalSegments
+      .filter((segment): segment is AssistantGroupAnswerSegment => segment.kind === 'answer')
+      .map((segment) => segment.block.content)
+      .join('\n');
+
+    expect(visible.includes('Research done')).toBe(true);
+    expect(
+      finalSegments.map((segment) => (segment.kind === 'answer' ? segment.block.id : segment.kind)),
+    ).toEqual(['a3', 'a4']);
+    expect(processSegments.some((segment) => segment.kind === 'workflow')).toBe(true);
+    expect(
+      resolveAssistantGroupFinalContent({
+        children: [
+          block('a1', 'Checking sources.', { tools: [tool('call1')] }),
+          block('a2', 'Now crawling.', { tools: [tool('call2')] }),
+          block('a3', longAnswer, { tools: [tool('call3'), tool('call4')] }),
+          block('a4', 'Both noted — ready when you want me to continue.'),
+        ],
+        content: '',
+        createdAt: 0,
+        id: 'assistant-group',
+        role: 'assistantGroup',
+        updatedAt: 0,
+      }),
+    ).toBe(longAnswer);
+  });
+
+  it('keeps a short latest answer when no tool projection separates it from an earlier answer', () => {
+    const children = [
+      block('b1', 'The deployment is safe. All checks passed.'),
+      block('b2', 'Correction: do not deploy.'),
+    ];
+
+    const { segments } = partitionAssistantGroupBlocks(children, { isGenerating: false });
+    const { finalSegments } = splitAssistantGroupFinalAnswer(segments);
+
+    expect(
+      finalSegments.map((segment) => (segment.kind === 'answer' ? segment.block.id : segment.kind)),
+    ).toEqual(['b1', 'b2']);
+    expect(
+      resolveAssistantGroupFinalContent({
+        children,
+        content: '',
+        createdAt: 0,
+        id: 'assistant-group',
+        role: 'assistantGroup',
+        updatedAt: 0,
+      }),
+    ).toBe('Correction: do not deploy.');
+  });
 });
 
 describe('resolveAssistantGroupFinalContent', () => {
