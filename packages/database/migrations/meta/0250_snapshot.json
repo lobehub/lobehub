@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "12a84811-0adc-474f-af5d-fca78b056b45",
+  "id": "3c066a19-3957-4338-a251-d746503cab68",
   "policies": {},
   "prevId": "5c97c19b-6628-4510-a8a2-b6f0eba26374",
   "roles": {},
@@ -15589,7 +15589,7 @@
               "nulls": "last"
             },
             {
-              "expression": "coalesce(\"requester_id\", '')",
+              "expression": "coalesce(\"requester_id\" = \"grantor_id\", false)",
               "asc": true,
               "isExpression": true,
               "nulls": "last"

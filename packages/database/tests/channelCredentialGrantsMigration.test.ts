@@ -101,7 +101,7 @@ describe('channel_credential_grants migration', () => {
     await insertGrant(once);
   });
 
-  it('keeps a grant to another person and each workspace apart', async () => {
+  it('keeps the grantor’s own allow apart from grants to others, per workspace', async () => {
     await client.exec(`
       INSERT INTO users (id) VALUES ('other-requester');
       INSERT INTO workspaces (id, name, slug, primary_owner_id)
@@ -113,17 +113,25 @@ describe('channel_credential_grants migration', () => {
     await insertGrant({ ...own, workspace_id: 'ws-2' });
     await insertGrant(own);
     // A grant of the same key to someone else is not their own allow.
-    await insertGrant({ ...own, requester_id: 'requester', workspace_id: 'ws-1' });
-    await insertGrant({ ...own, requester_id: 'other-requester', workspace_id: 'ws-1' });
+    const toOther = { ...own, requester_id: 'requester', workspace_id: 'ws-1' };
+    await insertGrant(toOther);
 
-    // Still one live grant per person, workspace and scope.
+    // Still one live own allow per workspace, and one live grant to others per scope.
     await expect(insertGrant({ ...own, workspace_id: 'ws-1' })).rejects.toMatchObject({
       code: '23505',
     });
     await expect(insertGrant(own)).rejects.toMatchObject({ code: '23505' });
     await expect(
-      insertGrant({ ...own, requester_id: 'requester', workspace_id: 'ws-1' }),
+      insertGrant({ ...toOther, requester_id: 'other-requester' }),
     ).rejects.toMatchObject({ code: '23505' });
+
+    // Deleting a requester clears it on their grants without making two live ones clash.
+    await insertGrant({ ...toOther, requester_id: 'other-requester', workspace_id: 'ws-2' });
+    await client.query("DELETE FROM users WHERE id = 'other-requester'");
+    const { rows } = await client.query(
+      "SELECT requester_id FROM channel_credential_grants WHERE key = 'NPM_TOKEN' AND workspace_id = 'ws-2' AND requester_id IS DISTINCT FROM grantor_id",
+    );
+    expect(rows).toEqual([{ requester_id: null }]);
   });
 
   it('goes away with the thread it covers', async () => {
