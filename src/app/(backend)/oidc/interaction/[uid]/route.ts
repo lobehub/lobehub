@@ -8,6 +8,7 @@ import { getOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { authEnv } from '@/envs/auth';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
+import { isInteractionSessionGone } from '@/libs/oidc-provider/interactionSession';
 import { canRestartAuthorization } from '@/libs/oidc-provider/restartAuthorization';
 import { describeReviewTarget } from '@/server/services/acceptanceReview/reviewTarget';
 import { OIDCService } from '@/server/services/oidc';
@@ -83,9 +84,10 @@ async function interaction(request: NextRequest, props: { params: Promise<{ uid:
       uid,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : undefined;
-
-    if (errorMessage?.includes('interaction session not found')) {
+    // An expired or foreign link (e.g. a crawler replaying an old consent URL): the consent page
+    // shows its "session expired" state for a 400.
+    if (isInteractionSessionGone(error)) {
+      log('Interaction %s can no longer be resumed', uid);
       return NextResponse.json<OidcInteractionErrorResponse>(
         { error: 'session_invalid' },
         { status: 400 },
