@@ -240,6 +240,8 @@ export interface CreateSkillInput {
 }
 
 export interface ImportZipInput {
+  /** Replace the installed skill that has the package's name. Without it that import is a conflict. */
+  overwrite?: boolean;
   zipFileId: string;
 }
 

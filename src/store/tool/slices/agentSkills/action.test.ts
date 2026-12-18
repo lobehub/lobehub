@@ -160,6 +160,31 @@ describe('agentSkills replicas', () => {
     expect(useToolStore.getState().gitHubUpdateMap.all[item.id]).toEqual({ status: 'current' });
   });
 
+  it('reloads a loaded detail when an import replaces that skill in place', async () => {
+    const item = skill('db-1');
+    const latest = { ...item, content: 'Replaced instructions' };
+    const resources = [{ name: 'new.md', path: 'new.md', type: 'file' as const }];
+    useToolStore.setState({ agentSkillDetailMap: { [item.id]: detailOf(item) } });
+    vi.mocked(agentSkillService.list).mockResolvedValue({ data: [item], total: 1 });
+    vi.mocked(agentSkillService.getById).mockResolvedValue(latest);
+    vi.mocked(agentSkillService.listResources).mockResolvedValue(resources);
+    vi.mocked(agentSkillService.importFromZip).mockResolvedValue({
+      skill: latest,
+      status: 'updated',
+    });
+
+    await act(async () => {
+      await useToolStore
+        .getState()
+        .importAgentSkillFromZip({ overwrite: true, zipFileId: 'file-1' });
+    });
+
+    expect(useToolStore.getState().agentSkillDetailMap[item.id]).toEqual({
+      skillDetail: latest,
+      resourceTree: resources,
+    });
+  });
+
   it('paints a skill detail page (skill + resource tree) from the persisted copy', async () => {
     await agentSkillDetailResource.storage!.set(
       { queryKey: 'db-1', scope },
