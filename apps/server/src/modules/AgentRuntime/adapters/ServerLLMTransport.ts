@@ -880,6 +880,7 @@ export class ServerLLMTransport implements LLMTransport {
       // (`fitLlmRelayDeadlines`) and keep their partials themselves.
       enforceInvocationDeadline: options.enforceInvocationDeadline,
       events: input.events,
+      executionModel: input.context.executionModel,
       maxAttempts: input.maxAttempts,
       messageCount: chatPayload.messages.length,
       model: input.model,

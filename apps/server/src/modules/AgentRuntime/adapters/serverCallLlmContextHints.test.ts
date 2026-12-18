@@ -29,9 +29,16 @@ const topicReasoningConfig = () => ({
 const loadModelsMock = vi.hoisted(() => vi.fn());
 const findByIdAndProviderMock = vi.hoisted(() => vi.fn());
 const getModelReasoningConfigMock = vi.hoisted(() => vi.fn());
+const resolveExecutionModelIdMock = vi.hoisted(() =>
+  vi.fn(async ({ model }: { model: string }) => model),
+);
 
 vi.mock('@/business/client/model-bank/loadModels', () => ({
   loadModels: loadModelsMock,
+}));
+
+vi.mock('@/business/server/resolveExecutionModel', () => ({
+  resolveExecutionModelId: resolveExecutionModelIdMock,
 }));
 
 vi.mock('@/database/models/aiModel', () => ({
@@ -114,6 +121,7 @@ beforeEach(() => {
   findByIdAndProviderMock.mockResolvedValue(undefined);
   getModelReasoningConfigMock.mockResolvedValue(undefined);
   findTopicByIdMock.mockResolvedValue(undefined);
+  resolveExecutionModelIdMock.mockImplementation(async ({ model }: { model: string }) => model);
 });
 
 describe('resolveServerCallLlmContextHints - user media capabilities', () => {
@@ -796,5 +804,227 @@ describe('resolveServerCallLlmContextHints - frozen operation facts', () => {
     });
 
     expect(loadModelsMock).toHaveBeenCalled();
+  });
+});
+
+describe('resolveServerCallLlmContextHints - remapped execution model', () => {
+  it('resolves replay policy and default reasoning effort from the concrete execution model while keeping requested identity', async () => {
+    loadModelsMock.mockResolvedValue([
+      {
+        abilities: { functionCall: true, vision: true },
+        displayName: 'Virtual Router',
+        id: 'virtual-model',
+        providerId: 'lobehub',
+      },
+      {
+        abilities: { functionCall: true, reasoning: true, vision: true },
+        displayName: 'DeepSeek V4 Flash',
+        id: 'deepseek-v4-flash',
+        providerId: 'lobehub',
+        settings: {
+          reasoningEffort: {
+            controlsThinking: true,
+            default: 'high',
+            levels: ['none', 'low', 'high', 'max'],
+          },
+        },
+      },
+    ]);
+    // Regression: a virtual model resolved only in the transport hook used to lose
+    // assistant reasoning on multi-step tool loops and skip the target model's default effort.
+    resolveExecutionModelIdMock.mockResolvedValue('deepseek-v4-flash');
+    getModelReasoningConfigMock.mockResolvedValue({ reasoningEffort: 'none' });
+
+    const messages = [
+      { content: 'Check the file', id: 'u1', role: 'user' },
+      {
+        content: '',
+        id: 'a1',
+        reasoning: { content: 'Inspecting workspace before calling tool' },
+        role: 'assistant',
+        tools: [{ apiName: 'readFile', arguments: '{}', id: 'tc1', identifier: 'fs' }],
+      },
+      { content: 'file body', id: 't1', role: 'tool', tool_call_id: 'tc1' },
+    ] as unknown as UIChatMessage[];
+
+    const hints = await resolveServerCallLlmContextHints({
+      ctx: {
+        ...createCtx(),
+        modelRuntimeConfig: {
+          model: 'virtual-model',
+          modelFacts: {
+            cards: [
+              {
+                displayName: 'Virtual Router',
+                id: 'virtual-model',
+                providerId: 'lobehub',
+              },
+            ],
+            model: 'virtual-model',
+            provider: 'lobehub',
+          },
+          provider: 'lobehub',
+        },
+      },
+      llmPayload: { messages } as unknown as CallLLMPayload,
+      model: 'virtual-model',
+      provider: 'lobehub',
+      topicId: 'topic-1',
+      trigger: 'chat',
+      world: { agent: { chatConfig: {} } },
+    });
+
+    expect(hints.executionModel).toBe('deepseek-v4-flash');
+    expect(hints.shouldReplayAssistantReasoning).toBe(true);
+    expect(hints.preserveThinkingForPayload).toBe(true);
+    expect(hints.messagesForContext[1].reasoning).toEqual({
+      content: 'Inspecting workspace before calling tool',
+    });
+    expect(hints.resolvedExtendParams).toEqual({
+      reasoning_effort: 'high',
+      thinking: { type: 'enabled' },
+    });
+    // Keep requested model metadata so system prompt identity does not expose the concrete target.
+    expect(hints.modelDisplayName).toBe('Virtual Router');
+    expect(hints.modelKnowledgeCutoff).toBeUndefined();
+    expect(hints.capabilities.isCanUseVision('virtual-model', 'lobehub')).toBe(true);
+    expect(hints.capabilities.isCanUseFC('virtual-model', 'lobehub')).toBe(true);
+    // Unrelated per-model user overrides for the hidden target must not be queried or applied.
+    expect(getModelReasoningConfigMock).not.toHaveBeenCalled();
+  });
+
+  it('passes only the visible history window to execution model resolution when historyCount is enabled', async () => {
+    const messages = [
+      {
+        content: 'Old trimmed image message',
+        id: 'u-old',
+        imageList: [{ alt: 'old.png', id: 'img-old', url: 'https://example.com/old.png' }],
+        role: 'user',
+      },
+      { content: 'Old reply', id: 'a-old', role: 'assistant' },
+      { content: 'Current question', id: 'u-now', role: 'user' },
+    ] as unknown as UIChatMessage[];
+
+    await resolveServerCallLlmContextHints({
+      ctx: createCtx(),
+      llmPayload: { messages } as unknown as CallLLMPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      world: { agent: { chatConfig: { enableHistoryCount: true, historyCount: 1 } } },
+    });
+
+    expect(resolveExecutionModelIdMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          expect.objectContaining({ id: 'a-old' }),
+          expect.objectContaining({ id: 'u-now' }),
+        ],
+      }),
+    );
+  });
+
+  it('preserves user custom displayName and canonical card fallback for a remapped model', async () => {
+    loadModelsMock.mockResolvedValue([
+      {
+        abilities: { functionCall: true },
+        displayName: 'Canonical Alias',
+        id: 'alias-model',
+        knowledgeCutoff: '2026-03',
+        providerId: 'openai',
+      },
+      {
+        abilities: { functionCall: true, reasoning: true },
+        displayName: 'DeepSeek V4 Flash',
+        id: 'deepseek-v4-flash',
+        providerId: 'lobehub',
+        settings: {
+          reasoningEffort: {
+            controlsThinking: true,
+            default: 'high',
+            levels: ['none', 'low', 'high', 'max'],
+          },
+        },
+      },
+    ]);
+    resolveExecutionModelIdMock.mockResolvedValue('deepseek-v4-flash');
+    findByIdAndProviderMock.mockResolvedValue({ displayName: 'My Custom Alias' });
+
+    const hints = await resolveServerCallLlmContextHints({
+      ctx: createCtx(),
+      llmPayload,
+      model: 'alias-model',
+      provider: 'lobehub',
+      world: { agent: { chatConfig: {} } },
+    });
+
+    expect(hints.modelDisplayName).toBe('My Custom Alias');
+    expect(hints.modelKnowledgeCutoff).toBe('2026-03');
+  });
+
+  it('loads builtin models for requested identity when frozen snapshot matched executionModel instead of requested model', async () => {
+    loadModelsMock.mockResolvedValue([
+      {
+        abilities: { functionCall: true },
+        displayName: 'Alias Card',
+        id: 'alias-model',
+        providerId: 'lobehub',
+      },
+    ]);
+    resolveExecutionModelIdMock.mockResolvedValue('deepseek-v4-flash');
+
+    const hints = await resolveServerCallLlmContextHints({
+      ctx: {
+        ...createCtx(),
+        modelRuntimeConfig: {
+          model: 'deepseek-v4-flash',
+          modelFacts: {
+            cards: [
+              {
+                displayName: 'DeepSeek V4 Flash',
+                id: 'deepseek-v4-flash',
+                providerId: 'lobehub',
+                reasoningEffort: {
+                  controlsThinking: true,
+                  default: 'high',
+                  levels: ['none', 'low', 'high', 'max'],
+                },
+              },
+            ],
+            model: 'deepseek-v4-flash',
+            provider: 'lobehub',
+          },
+          provider: 'lobehub',
+        },
+      },
+      llmPayload,
+      model: 'alias-model',
+      provider: 'lobehub',
+      world: { agent: { chatConfig: {} } },
+    });
+
+    expect(hints.executionModel).toBe('deepseek-v4-flash');
+    expect(hints.modelDisplayName).toBe('Alias Card');
+    expect(hints.shouldReplayAssistantReasoning).toBe(true);
+  });
+
+  it('falls back to the requested model when execution model resolution fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    resolveExecutionModelIdMock.mockRejectedValue(new Error('route lookup down'));
+
+    try {
+      const hints = await resolveServerCallLlmContextHints({
+        ctx: createCtx(),
+        llmPayload,
+        model: 'gpt-4',
+        provider: 'openai',
+        world: { agent: { chatConfig: {} } },
+      });
+
+      expect(hints.executionModel).toBeUndefined();
+      expect(hints.resolvedExtendParams).toEqual({ reasoning_effort: 'medium' });
+      expect(errorSpy).toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
