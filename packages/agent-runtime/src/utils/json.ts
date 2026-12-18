@@ -6,15 +6,18 @@ export interface JsonSafeObject {
 }
 
 export const safeJsonStringify = (value: unknown): string => {
-  const seen = new WeakSet<object>();
+  // Only ancestors of the current value form a cycle. The same object used
+  // in two sibling branches is shared, not circular, and must serialize twice.
+  const ancestors: object[] = [];
 
   try {
     return (
-      JSON.stringify(value, (_key, item) => {
+      JSON.stringify(value, function (_key, item) {
         if (typeof item === 'bigint') return item.toString();
         if (typeof item === 'object' && item !== null) {
-          if (seen.has(item as object)) return '[Circular]';
-          seen.add(item as object);
+          while (ancestors.length > 0 && ancestors.at(-1) !== this) ancestors.pop();
+          if (ancestors.includes(item as object)) return '[Circular]';
+          ancestors.push(item as object);
         }
         return item;
       }) ?? 'null'
