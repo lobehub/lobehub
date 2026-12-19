@@ -117,3 +117,75 @@ describe('editLocalFile — concurrent edits to the same file', () => {
     expect((await stat(target)).mode & 0o777).toBe(0o755);
   });
 });
+
+// Editing one file through its symlink path and its real path in the same batch:
+// path.resolve gives the two spellings different lock keys, so both edits read
+// the same snapshot and whichever rename lands second erases the other's change
+// while both report success. The lock must key on the physical file.
+describe('editLocalFile — concurrent edits via symlink and real path', () => {
+  let dir: string;
+  let realFile: string;
+  let linkPath: string;
+  const base =
+    Array.from({ length: 2000 }, (_, i) => `第${i}行「中文正文」 anchor_${i}_end`).join('\n') +
+    '\n';
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'edit-symlink-'));
+    realFile = path.join(dir, 'real.md');
+    await writeFile(realFile, base, 'utf8');
+    linkPath = path.join(dir, 'link.md');
+    await symlink(realFile, linkPath);
+  });
+
+  afterEach(async () => {
+    await rm(dir, { force: true, recursive: true });
+  });
+
+  it('applies every edit that reports success regardless of the path spelling used', async () => {
+    for (let trial = 0; trial < 10; trial++) {
+      await writeFile(realFile, base, 'utf8');
+
+      const results = await Promise.all([
+        editLocalFile({
+          file_path: linkPath,
+          new_string: 'anchor_600_end<E0>',
+          old_string: 'anchor_600_end',
+        }),
+        editLocalFile({
+          file_path: realFile,
+          new_string: 'anchor_1300_end<E1>',
+          old_string: 'anchor_1300_end',
+        }),
+      ]);
+      const onDisk = await readFile(realFile, 'utf8');
+
+      expect(results.map((r) => r.success)).toEqual([true, true]);
+      expect(onDisk).toContain('<E0>');
+      expect(onDisk).toContain('<E1>');
+    }
+  }, 30_000);
+
+  it('serializes a write through the symlink with an edit through the real path', async () => {
+    for (let trial = 0; trial < 10; trial++) {
+      await writeFile(realFile, base, 'utf8');
+
+      const [write, edit] = await Promise.all([
+        writeLocalFile({
+          content: base.replace('anchor_5_end', 'anchor_5_end<W/>'),
+          path: linkPath,
+        }),
+        editLocalFile({
+          file_path: realFile,
+          new_string: 'anchor_1900_end<E/>',
+          old_string: 'anchor_1900_end',
+        }),
+      ]);
+      const onDisk = await readFile(realFile, 'utf8');
+
+      expect([write.success, edit.success]).toEqual([true, true]);
+      expect(onDisk).toContain('<W/>');
+      expect(onDisk).toContain('<E/>');
+    }
+  }, 30_000);
+});
