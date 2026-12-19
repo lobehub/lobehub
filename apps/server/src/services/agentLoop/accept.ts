@@ -23,6 +23,7 @@ import { resolveRunStartingModel } from '../aiAgent/pipeline/topicModelPin';
 import { setupTurn, type TurnSetupInput } from '../aiAgent/pipeline/turnSetup';
 import type { RunFacts } from '../aiAgent/runFacts';
 import { resolveSentAt } from '../aiAgent/sentAt';
+import { assertAgentRelayHop } from '../aiAgent/sourceAttribution';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { withAdmission } from './admission';
 import { verifyFiles } from './attachments';
@@ -31,6 +32,7 @@ import { deliver, enqueue, scheduleWatch } from './delivery';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { writeOutcome } from './outcome';
 import { buildPlan, reserveBranch, storePlan } from './plan';
+import { resolveRelay } from './sender';
 import { encode, type LoopState, loopState, scopeKey, sha256 } from './state';
 import { withLockedTurn, writeState } from './transaction';
 
@@ -147,6 +149,9 @@ export async function acceptLoopTurn(
       params.selectedSkillIds,
       params.deviceId,
       appContext?.threadId,
+      ...(params.sourceOperationId === undefined
+        ? []
+        : [{ sourceOperationId: params.sourceOperationId }]),
       ...(params.historyRev === undefined ? [] : [params.historyRev]),
     ]),
   );
@@ -222,6 +227,16 @@ export async function acceptLoopTurn(
         const hostContext = await sealHostHooks(operationId, params.hooks);
 
         const db = tx as unknown as LobeChatDatabase;
+        const agentSender = agentShare
+          ? undefined
+          : (params.agentSender ??
+            (await resolveRelay(
+              db,
+              { userId, workspaceId },
+              resolvedAgentId,
+              params.sourceOperationId,
+            )));
+        assertAgentRelayHop(agentSender);
         const options = agentShare ? { includeShareVisitor: true } : undefined;
         const topicModel = new TopicModel(db, userId, workspaceId, undefined, options);
         if (appContext?.topicId) {
@@ -288,6 +303,7 @@ export async function acceptLoopTurn(
           {
             agentConfig,
             agentSlug: input.agentSlug,
+            agentSender,
             botContext: params.botContext,
             botSender: params.botSender,
             cronJobId: params.cronJobId,

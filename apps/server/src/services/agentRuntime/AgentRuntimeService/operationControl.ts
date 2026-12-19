@@ -3,6 +3,8 @@ import { getLlmCallCount, isParkedStatus } from '@lobechat/agent-runtime';
 import type { FollowUpBehavior } from '@lobechat/types';
 import debug from 'debug';
 
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { loopOperationStatus } from '@/server/services/agentLoop/operationStatus';
 import {
   createFollowUpModeResolver,
   headEntryFollowUpMode,
@@ -558,6 +560,16 @@ export async function getOperationStatus(
 
   try {
     log('Getting operation status for %s', operationId);
+    if (operationId.startsWith('op_go_')) {
+      const deployment = readLoopDeployment();
+      if (!deployment) return null;
+      return await loopOperationStatus(
+        deps.serverDB,
+        deployment,
+        { userId: deps.userId, workspaceId: deps.workspaceId },
+        operationId,
+      );
+    }
 
     // Get current state and metadata
     const [currentState, operationMetadata] = await Promise.all([

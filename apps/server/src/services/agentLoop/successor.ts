@@ -1,4 +1,5 @@
 import { create } from '@bufbuild/protobuf';
+import type { AgentSenderMetadata } from '@lobechat/types';
 import { and, eq, isNull, lt, sql } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
@@ -35,7 +36,12 @@ import { assertStillAuthorized, readPlanBundle, withLockedTurn, writeState } fro
 
 /** Follow-ups and decisions arriving after the seal never change its revision.
  * Their durable command is also the unique cause for the next turn. */
-export async function queueSuccessor(turn: LockedTurn, input: Command, digest: string) {
+export async function queueSuccessor(
+  turn: LockedTurn,
+  input: Command,
+  digest: string,
+  agentSender?: AgentSenderMetadata,
+) {
   const { db, row, state } = turn;
   if (state.phase !== 'committed' || !state.branchId) fenced();
   const seq = state.acceptedSeq + 1;
@@ -45,6 +51,7 @@ export async function queueSuccessor(turn: LockedTurn, input: Command, digest: s
     .insert(agentLoopInbox)
     .values({
       command: encode(CommandSchema, input),
+      agentSender,
       commandId: input.commandId,
       digest,
       kind: input.kind,
@@ -126,6 +133,7 @@ export async function startSuccessor(
         const [entry] = await tx
           .select({
             command: agentLoopInbox.command,
+            agentSender: agentLoopInbox.agentSender,
             digest: agentLoopInbox.digest,
             id: agentLoopInbox.id,
             successor: agentLoopInbox.successorTurnId,
@@ -228,6 +236,7 @@ export async function startSuccessor(
               parentId: sourceMessageId,
               role: 'user',
               content: command.text,
+              metadata: entry.agentSender ? { agentSender: entry.agentSender } : undefined,
               createdAt: startedAt,
             })
             .returning({ id: messages.id });

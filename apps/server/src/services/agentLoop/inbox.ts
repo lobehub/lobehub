@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import type { LoopCommandInput, LoopCommandResult } from '@lobechat/types';
+import type { AgentSenderMetadata, LoopCommandInput, LoopCommandResult } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 
 import { agentLoopInbox, agentLoopWaits } from '@/database/schemas';
@@ -15,6 +15,7 @@ import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 import { deliver, enqueue } from './delivery';
 import { writeOutcome } from './outcome';
 import { switchRoute } from './plan';
+import { resolveRelay } from './sender';
 import { attemptIdFor, encode, fenced, type LockedTurn, reused, scopeKey, sha256 } from './state';
 import { queueSuccessor } from './successor';
 import { assertStillAuthorized, readPlan, withLockedTurn, writeState } from './transaction';
@@ -42,7 +43,12 @@ export async function replay(
   return { acceptedSeq: entry.seq, duplicate: true, turnId: entry.successorTurnId ?? row.id };
 }
 
-export async function appendCommand(turn: LockedTurn, input: Command, digest: string) {
+export async function appendCommand(
+  turn: LockedTurn,
+  input: Command,
+  digest: string,
+  agentSender?: AgentSenderMetadata,
+) {
   const { db, row, state } = turn;
   if (state.phase === 'committed') fenced();
   const seq = state.acceptedSeq + 1;
@@ -52,6 +58,7 @@ export async function appendCommand(turn: LockedTurn, input: Command, digest: st
     .insert(agentLoopInbox)
     .values({
       command: encode(CommandSchema, input),
+      agentSender,
       commandId: input.commandId,
       digest,
       kind: input.kind,
@@ -131,6 +138,12 @@ export async function submitCommand(turn: LockedTurn, input: LoopCommandInput, a
   if (input.kind === 'switch') {
     await switchRoute(turn, await readPlan(turn), input.model, input.provider);
   }
+  const sourceOperationId = input.kind === 'followUp' ? input.sourceOperationId : undefined;
+  if (sourceOperationId && (actorId !== row.userId || state.agentShare || !row.agentId)) fenced();
+  const sender =
+    sourceOperationId && row.agentId
+      ? await resolveRelay(turn.db, row, row.agentId, sourceOperationId)
+      : undefined;
   const command = create(CommandSchema, {
     actorId,
     commandId: input.commandId,
@@ -142,8 +155,8 @@ export async function submitCommand(turn: LockedTurn, input: LoopCommandInput, a
     ...(input.kind === 'switch' && { model: input.model, provider: input.provider }),
   });
   return state.phase === 'committed'
-    ? queueSuccessor(turn, command, digest)
-    : appendCommand(turn, command, digest);
+    ? queueSuccessor(turn, command, digest, sender)
+    : appendCommand(turn, command, digest, sender);
 }
 
 export function scheduleCommand(

@@ -27,6 +27,7 @@ import {
   agentLoopAttempts,
   agentLoopBranches,
   agentLoopHistory,
+  agentLoopInbox,
   agentLoopOutbox,
   agentLoopPlanChanges,
   agentLoopPlans,
@@ -47,14 +48,11 @@ import {
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ParkRequestSchema, SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import {
-  AcquireRequestSchema,
   CommitRequestSchema,
   ModelResultSchema,
   RecoveryDeltaSchema,
   StreamModelRequestSchema,
-  TokenUsageSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
-import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import {
   assertLegacyMessageTargets,
   assertLegacyTopic,
@@ -66,16 +64,16 @@ import { acceptLoopTurn } from './accept';
 import { claim, decide, makeReceipt, record, register, verifyGrant } from './actions';
 import { lockAction } from './actionState';
 import { drainAdmissions } from './admission';
-import { finalizeAttempt } from './attempts';
 import { negotiate } from './capabilities';
 import { deliverCompletion, openHostHooks } from './hostHooks';
 import { submitCommand } from './inbox';
 import { payloadFor } from './modelInput';
-import { storePlan } from './plan';
+import { loopOperationStatus } from './operationStatus';
 import { PlanChanged } from './sources';
 import { sha256 } from './state';
 import { startSuccessor } from './successor';
-import { readPlan, withLockedTurn, writeState } from './transaction';
+import { withLockedTurn, writeState } from './transaction';
+import { acquireRequest, createTurnFixture } from './turnFixture';
 import { TurnStore } from './turnStore';
 import { authorizeProjection, pendingActions, snapshot } from './views';
 import { issueVisitorTicket } from './visitor';
@@ -339,26 +337,6 @@ describe('admission through the original turn setup', () => {
   });
 });
 
-const acquireRequest = (turnId: string, generation = 1n) =>
-  create(AcquireRequestSchema, {
-    turnId,
-    generation,
-    claimId: 'claim-' + generation,
-    workerId: 'worker',
-    capabilities: [
-      'turn.v1',
-      'sync.v1',
-      'park.v1',
-      'view.v1',
-      'switch.v1',
-      'context.v1',
-      'trace.v1',
-      'tools.v1',
-      'actions.v1',
-      'visitor.v1',
-    ],
-  });
-
 describe('share projection', () => {
   it('keeps the visitor audience separate from billing, checks the live link and revokes on every boundary', async () => {
     await new UserPersonaModel(db, userId).upsertPersona({ persona: 'owner only' });
@@ -431,83 +409,7 @@ describe('share projection', () => {
   });
 });
 
-async function fixture(tool = false, options?: Parameters<typeof send>[0], waitInTurn = true) {
-  const { operationId: turnId } = await send(options);
-  if (tool)
-    await withLockedTurn(db, deployment, turnId, async (turn) => {
-      const plan = await readPlan(turn);
-      plan.tools.push(
-        create(ToolDefinitionSchema, {
-          name: 'read',
-          executor: 'browser',
-          target: 'reader',
-          approvalRequired: true,
-          version: 1n,
-          namespace: 'reader',
-          apiName: 'read',
-          schemaJson: '{"type":"object"}',
-          waitInTurn,
-          timeoutMs: 60000n,
-        }),
-      );
-      await storePlan(turn.db, turnId, turn.state.branchId!, plan);
-    });
-  const acquired = await store.acquire(acquireRequest(turnId));
-  const request = create(StreamModelRequestSchema, {
-    turnId,
-    epoch: 1n,
-    attemptId: 'model-1',
-    messages: acquired.messages,
-    model: acquired.model,
-    provider: acquired.provider,
-    plan: acquired.plan,
-    planDigest: 'digest1',
-    requestKey: 'request1',
-    runNo: 1,
-  });
-  const dispatch = async (input = request) => {
-    await store.dispatch(input);
-    await finalizeAttempt(
-      db,
-      input,
-      'completed',
-      create(TokenUsageSchema, { inputTokens: 2n, outputTokens: 3n, totalTokens: 5n }),
-    );
-  };
-  const command = (id: string, kind: 'steer' | 'followUp' = 'steer') =>
-    withLockedTurn(db, deployment, turnId, (turn) =>
-      submitCommand(turn, { commandId: id, kind, text: id }, userId),
-    );
-  const commit = (seq: bigint, epoch = 1n) => {
-    const result = create(ModelResultSchema, {
-      attemptId: 'model-1',
-      outputText: 'answer',
-      finishReason: 'stop',
-      causeId: 'command',
-      runs: [
-        {
-          runNo: 1,
-          attemptId: 'model-1',
-          provider: acquired.provider,
-          model: acquired.model,
-          response: { id: 'response', role: 'assistant', content: 'answer' },
-        },
-      ],
-    });
-    return store.commit(
-      create(CommitRequestSchema, {
-        turnId,
-        epoch,
-        historyRev: acquired.historyRev,
-        seenSeq: seq,
-        commitId: 'commit',
-        digest: Buffer.from(sha256(toBinary(ModelResultSchema, result)), 'hex'),
-        delta: { case: 'result', value: result },
-      }),
-    );
-  };
-  return { turnId, acquired, request, dispatch, command, commit };
-}
+const fixture = createTurnFixture({ db, userId, store, deployment, send });
 
 describe('coordinated multi-run turn', () => {
   it('loads authorized instructions, keeps source versions, and fences a removed instruction before any dispatch', async () => {
@@ -599,6 +501,15 @@ describe('coordinated multi-run turn', () => {
       { id: userMessageId, content: 'user input', role: 'user' },
     ]);
     expect(acquired.plan?.materials[0].text).toEqual('role');
+    const status = () => loopOperationStatus(db, deployment, { userId }, turnId);
+    expect(await status()).toMatchObject({
+      isActive: true,
+      isCompleted: false,
+      currentState: { status: 'running' },
+    });
+    await expect(
+      loopOperationStatus(db, deployment, { userId: 'not-an-owner' }, turnId),
+    ).rejects.toThrow();
     await expect(store.dispatch({ ...request, provider: 'other' })).rejects.toMatchObject({
       code: Code.FailedPrecondition,
     });
@@ -627,6 +538,11 @@ describe('coordinated multi-run turn', () => {
     expect(synced.commands).toMatchObject([{ kind: 'steer', text: 'steer', seq: 2n }]);
     const receipt = await commit(2n);
     expect(receipt.committedRevision).toBe(2n);
+    expect(await status()).toMatchObject({
+      isActive: false,
+      isCompleted: true,
+      currentState: { status: 'done', stepCount: 1, usage: { llm: { tokens: { total: 5 } } } },
+    });
     expect(await commit(2n)).toEqual(receipt);
     expect(
       await db.select().from(agentLoopAttempts).where(eq(agentLoopAttempts.turnId, turnId)),
@@ -876,6 +792,58 @@ describe('coordinated multi-run turn', () => {
       llmCalls: 2,
       toolCalls: 1,
     });
+  });
+
+  it('freezes a verified relay while it is live, without putting the source id in worker commands', async () => {
+    const sourceAgentId = 'agt_from';
+    const sourceTopicId = 'tpc_from';
+    const sourceOperationId = 'op_live_sender';
+    await db.insert(agents).values({ id: sourceAgentId, userId, title: 'Sender' });
+    await db.insert(topics).values({ id: sourceTopicId, userId, agentId: sourceAgentId });
+    await db.insert(agentOperations).values({
+      id: sourceOperationId,
+      userId,
+      agentId: sourceAgentId,
+      topicId: sourceTopicId,
+      status: 'idle',
+    });
+    const { turnId, dispatch, commit } = await fixture(false, {
+      trigger: RequestTrigger.Cli,
+      sourceOperationId,
+    });
+    const [first] = await db
+      .select({ metadata: messages.metadata })
+      .from(messages)
+      .where(eq(messages.id, userMessageId));
+    expect(first.metadata?.agentSender).toMatchObject({ agentId: sourceAgentId, hop: 1 });
+    const follow = () =>
+      withLockedTurn(db, deployment, turnId, (turn) =>
+        submitCommand(
+          turn,
+          { commandId: 'queued', kind: 'followUp', text: 'new input', sourceOperationId },
+          userId,
+        ),
+      );
+    await dispatch();
+    await follow();
+    await db
+      .update(agentOperations)
+      .set({ status: 'done' })
+      .where(eq(agentOperations.id, sourceOperationId));
+    expect((await follow()).result.duplicate).toBe(true);
+    const [entry] = await db
+      .select({ sender: agentLoopInbox.agentSender, command: agentLoopInbox.command })
+      .from(agentLoopInbox)
+      .where(eq(agentLoopInbox.commandId, 'queued'));
+    expect(entry.sender).toEqual(first.metadata?.agentSender);
+    expect(Buffer.from(entry.command, 'base64').toString()).not.toContain(sourceOperationId);
+    await commit(2n);
+    await startSuccessor(db, deployment, turnId, 2);
+    const [queued] = await db
+      .select({ metadata: messages.metadata })
+      .from(messages)
+      .where(eq(messages.content, 'new input'));
+    expect(queued.metadata?.agentSender).toEqual(entry.sender);
   });
 
   it('deduplicates follow-ups and admits one independent successor after the seal', async () => {

@@ -1,0 +1,138 @@
+import { create, toBinary } from '@bufbuild/protobuf';
+
+import type { LobeChatDatabase } from '@/database/type';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import {
+  AcquireRequestSchema,
+  CommitRequestSchema,
+  ModelResultSchema,
+  StreamModelRequestSchema,
+  TokenUsageSchema,
+} from '@/server/modules/AgentLoop/proto/loop_pb';
+import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+
+import type { acceptLoopTurn } from './accept';
+import { finalizeAttempt } from './attempts';
+import { submitCommand } from './inbox';
+import { storePlan } from './plan';
+import { sha256 } from './state';
+import { readPlan, withLockedTurn } from './transaction';
+import type { TurnStore } from './turnStore';
+
+export const acquireRequest = (turnId: string, generation = 1n) =>
+  create(AcquireRequestSchema, {
+    turnId,
+    generation,
+    claimId: 'claim-' + generation,
+    workerId: 'worker',
+    capabilities: [
+      'turn.v1',
+      'sync.v1',
+      'park.v1',
+      'view.v1',
+      'switch.v1',
+      'context.v1',
+      'trace.v1',
+      'tools.v1',
+      'actions.v1',
+      'visitor.v1',
+    ],
+  });
+
+export function createTurnFixture({
+  db,
+  userId,
+  store,
+  deployment,
+  send,
+}: {
+  db: LobeChatDatabase;
+  userId: string;
+  store: TurnStore;
+  deployment: LoopDeployment;
+  send: (
+    override?: Partial<Parameters<typeof acceptLoopTurn>[1]>,
+  ) => ReturnType<typeof acceptLoopTurn>;
+}) {
+  return async function fixture(
+    tool = false,
+    options?: Parameters<typeof send>[0],
+    waitInTurn = true,
+  ) {
+    const { operationId: turnId } = await send(options);
+    if (tool)
+      await withLockedTurn(db, deployment, turnId, async (turn) => {
+        const plan = await readPlan(turn);
+        plan.tools.push(
+          create(ToolDefinitionSchema, {
+            name: 'read',
+            executor: 'browser',
+            target: 'reader',
+            approvalRequired: true,
+            version: 1n,
+            namespace: 'reader',
+            apiName: 'read',
+            schemaJson: '{"type":"object"}',
+            waitInTurn,
+            timeoutMs: 60000n,
+          }),
+        );
+        await storePlan(turn.db, turnId, turn.state.branchId!, plan);
+      });
+    const acquired = await store.acquire(acquireRequest(turnId));
+    const request = create(StreamModelRequestSchema, {
+      turnId,
+      epoch: 1n,
+      attemptId: 'model-1',
+      messages: acquired.messages,
+      model: acquired.model,
+      provider: acquired.provider,
+      plan: acquired.plan,
+      planDigest: 'digest1',
+      requestKey: 'request1',
+      runNo: 1,
+    });
+    const dispatch = async (input = request) => {
+      await store.dispatch(input);
+      await finalizeAttempt(
+        db,
+        input,
+        'completed',
+        create(TokenUsageSchema, { inputTokens: 2n, outputTokens: 3n, totalTokens: 5n }),
+      );
+    };
+    const command = (id: string, kind: 'steer' | 'followUp' = 'steer') =>
+      withLockedTurn(db, deployment, turnId, (turn) =>
+        submitCommand(turn, { commandId: id, kind, text: id }, userId),
+      );
+    const commit = (seq: bigint, epoch = 1n) => {
+      const result = create(ModelResultSchema, {
+        attemptId: 'model-1',
+        outputText: 'answer',
+        finishReason: 'stop',
+        causeId: 'command',
+        runs: [
+          {
+            runNo: 1,
+            attemptId: 'model-1',
+            provider: acquired.provider,
+            model: acquired.model,
+            response: { id: 'response', role: 'assistant', content: 'answer' },
+          },
+        ],
+      });
+      return store.commit(
+        create(CommitRequestSchema, {
+          turnId,
+          epoch,
+          historyRev: acquired.historyRev,
+          seenSeq: seq,
+          commitId: 'commit',
+          digest: Buffer.from(sha256(toBinary(ModelResultSchema, result)), 'hex'),
+          delta: { case: 'result', value: result },
+        }),
+      );
+    };
+    return { turnId, acquired, request, dispatch, command, commit };
+  };
+}
