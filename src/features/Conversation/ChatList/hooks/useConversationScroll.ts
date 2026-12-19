@@ -68,6 +68,30 @@ const getMessageHeight = (messageId: string | null) => {
   return getMessageElement(messageId)?.getBoundingClientRect().height || 0;
 };
 
+/**
+ * Index of the last row of the reply that follows the user row at `userIndex`:
+ * every consecutive non-user row after it belongs to the same turn. `null`
+ * when the reply has no row yet.
+ */
+const findReplyEndIndex = (
+  dataSource: string[],
+  displayMessages: Pick<UIChatMessage, 'id' | 'role'>[],
+  userIndex: number,
+): number | null => {
+  if (userIndex < 0) return null;
+
+  const roleById = new Map(displayMessages.map((message) => [message.id, message.role]));
+  let endIndex: number | null = null;
+
+  for (let index = userIndex + 1; index < dataSource.length; index++) {
+    const role = roleById.get(dataSource[index]);
+    if (!role || role === 'user') break;
+    endIndex = index;
+  }
+
+  return endIndex;
+};
+
 const getRenderableTailSignature = (message: UIChatMessage | undefined) => {
   if (!message) return '';
 
@@ -170,10 +194,14 @@ const useSpacerHeight = ({
     const userIndex = userMessageIndex;
     const assistantIndex = assistantMessageIndex;
 
+    const replyIds =
+      userIndex !== null && assistantIndex !== null && assistantIndex > userIndex
+        ? dataSource.slice(userIndex + 1, assistantIndex + 1).filter(Boolean)
+        : [];
+
     return {
-      assistantId:
-        assistantIndex !== null && assistantIndex >= 0 ? dataSource[assistantIndex] || null : null,
       assistantIndex,
+      replyIds,
       userId: userIndex !== null && userIndex >= 0 ? dataSource[userIndex] || null : null,
       userIndex,
     };
@@ -202,7 +230,7 @@ const useSpacerHeight = ({
 
   const updateSpacerHeight = useCallback(() => {
     clearRemoveTimer();
-    const { assistantId, assistantIndex, userId, userIndex } = getTrackedMessages();
+    const { assistantIndex, replyIds, userId, userIndex } = getTrackedMessages();
     const viewportHeight = getViewportSize?.() || window.innerHeight;
 
     let nextHeight: number;
@@ -216,7 +244,7 @@ const useSpacerHeight = ({
       const userHeight = getMessageHeight(userId);
       if (!userHeight) return;
 
-      const assistantHeight = getMessageHeight(assistantId);
+      const assistantHeight = replyIds.reduce((sum, id) => sum + getMessageHeight(id), 0);
 
       nextHeight = calculateConversationSpacerHeight(viewportHeight, userHeight, assistantHeight);
     }
@@ -238,13 +266,13 @@ const useSpacerHeight = ({
     scheduleSpacerUnmount,
   ]);
 
-  // Observe tracked message heights; keep spacer in sync while assistant grows.
+  // Observe tracked message heights; keep spacer in sync while the reply grows.
   useEffect(() => {
-    const { assistantId, userId } = getTrackedMessages();
+    const { replyIds, userId } = getTrackedMessages();
 
     cleanupMessagesObserver();
 
-    if (!assistantId || !userId || typeof ResizeObserver === 'undefined') return;
+    if (replyIds.length === 0 || !userId || typeof ResizeObserver === 'undefined') return;
 
     const observer = new ResizeObserver(() => {
       requestAnimationFrame(() => {
@@ -254,11 +282,10 @@ const useSpacerHeight = ({
 
     messagesObserverRef.current = observer;
 
-    const userEl = getMessageElement(userId);
-    const assistantEl = getMessageElement(assistantId);
-
-    if (userEl) observer.observe(userEl);
-    if (assistantEl) observer.observe(assistantEl);
+    for (const id of [userId, ...replyIds]) {
+      const element = getMessageElement(id);
+      if (element) observer.observe(element);
+    }
 
     requestAnimationFrame(() => {
       updateSpacerHeight();
@@ -485,16 +512,17 @@ export const useConversationScroll = ({
   isAIGeneratingRef.current = isAIGenerating;
 
   // Pin the user by ID so paging cannot move the turn. Its visible response
-  // is the next row and can be replaced by regeneration; do not retain the
-  // old response ID or cross into the next user turn while a reply is absent.
+  // starts at the next row and can be replaced by regeneration; do not retain
+  // the old response ID or cross into the next user turn while a reply is absent.
   const [userMessageId, setUserMessageId] = useState<string | null>(null);
   const userIndex = userMessageId === null ? -1 : dataSource.indexOf(userMessageId);
-  const nextMessageId = userIndex < 0 ? undefined : dataSource[userIndex + 1];
-  const nextMessage = nextMessageId
-    ? displayMessages.find((message) => message.id === nextMessageId)
-    : undefined;
   const userMessageIndex = userIndex < 0 ? null : userIndex;
-  const assistantMessageIndex = nextMessage && nextMessage.role !== 'user' ? userIndex + 1 : null;
+  // The reply may span several rows (e.g. a second assistant message after the
+  // first one finished); the spacer must reserve room below the last of them.
+  const assistantMessageIndex = useMemo(
+    () => findReplyEndIndex(dataSource, displayMessages, userIndex),
+    [dataSource, displayMessages, userIndex],
+  );
   const lastId = dataSource.at(-1);
   const prevLengthRef = useRef(dataSource.length);
   const prevLastIdRef = useRef<string | undefined>(lastId);
