@@ -12,7 +12,7 @@ import {
   evidenceFor,
   UnsupportedFeature,
 } from './modelEvidence';
-import { expandPrefix, payloadFor, rememberPrefix } from './modelInput';
+import { evidencePrefix, expandPrefix, payloadFor, rememberPrefix } from './modelInput';
 import { capabilitiesFor } from './modelRoute';
 
 const fixture = () => {
@@ -108,6 +108,105 @@ describe('frozen provider requests', () => {
         },
       ),
     ).toEqual(['text', 'tools', 'reasoning', 'image', 'audio', 'video', 'files', 'signatures']);
+  });
+
+  it('projects only the suffix while sending the complete authorized input to the model', async () => {
+    const { input, owner, db } = fixture();
+    input.turnId = 'prefix-evidence';
+    input.systemRole = 'system';
+    input.messages[0].content = 'past'.repeat(64 * 1024);
+    owner.plan.tracePolicy = 'full';
+    rememberPrefix(input, owner);
+    for (let index = 0; index < 4; index++) {
+      const delta = create(StreamModelRequestSchema, {
+        turnId: input.turnId,
+        epoch: input.epoch,
+        provider: input.provider,
+        model: input.model,
+        systemRole: input.systemRole,
+        plan: input.plan,
+        acceptEvidenceDelta: true,
+        retainPrefix: 1 + index,
+        baseDigest: input.planDigest,
+        planDigest: `next-` + index,
+        messages: [{ role: 'assistant', content: 'more' }],
+      });
+      const full = expandPrefix(delta)!;
+      const prefix = evidencePrefix(full, owner);
+      expect(prefix).toEqual({ count: index + 2, digest: input.planDigest });
+      const payload = await payloadFor(db, owner, full);
+      expect(payload.messages).toHaveLength(index + 3);
+      expect(payload.messages[1].content).toHaveLength(256 * 1024);
+      const evidence = evidenceFor({
+        called: true,
+        output: true,
+        trace: true,
+        digest: delta.planDigest,
+        diagnostics: {
+          providerRequest: {
+            apiMode: 'sdk',
+            sentAt: 1234,
+            payload: {
+              toJSON() {
+                throw new Error('re-encoded SDK payload');
+              },
+            },
+          },
+        },
+        payload,
+        prefix,
+      });
+      expect(evidence).toMatchObject({
+        messageBaseDigest: input.planDigest,
+        retainedMessages: index + 2,
+      });
+      expect(JSON.parse(evidence.requestJson)).toMatchObject({
+        model: 'a',
+        messages: [{ role: 'assistant', content: 'more' }],
+      });
+      expect(evidence.requestJson.length).toBeLessThan(1024);
+      expect(JSON.parse(evidence.mappingJson)).toMatchObject({
+        retainedRoles: index + 2,
+        roles: ['assistant'],
+        encodedBytesKnown: false,
+      });
+      for (const mismatch of [
+        { acceptEvidenceDelta: false },
+        { systemRole: 'other' },
+        { provider: 'other' },
+        { model: 'other' },
+      ]) {
+        expect(evidencePrefix(expandPrefix({ ...delta, ...mismatch })!, owner)).toBeUndefined();
+      }
+      owner.plan.tracePolicy = 'off';
+      expect(evidencePrefix(full, owner)).toBeUndefined();
+      owner.plan.tracePolicy = 'full';
+      rememberPrefix(full, owner);
+      input.planDigest = delta.planDigest;
+    }
+  });
+
+  it('never inherits a partial prefix or material that must be resolved again', () => {
+    const { input, owner } = fixture();
+    owner.plan.tracePolicy = 'full';
+    input.turnId = 'dynamic-input';
+    input.messages.push(
+      create(StreamModelRequestSchema, {
+        messages: [{ role: 'user', parts: [{ kind: 'image', attachmentRef: 'file' }] }],
+      }).messages[0],
+    );
+    rememberPrefix(input, owner);
+    for (const retainPrefix of [1, 2]) {
+      const next = expandPrefix({
+        ...input,
+        acceptEvidenceDelta: true,
+        retainPrefix,
+        baseDigest: 'old',
+        planDigest: 'new',
+        messages: [],
+      })!;
+      expect(evidencePrefix(next, owner)).toBeUndefined();
+    }
   });
 
   it('rejects stale or oversized prefixes and isolates turn and epoch caches', () => {

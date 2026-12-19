@@ -57,7 +57,6 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
   assertEpoch(state, input.epoch);
   if (row.status !== 'idle' || !row.topicId || !row.agentId || state.stopRequested) fenced();
   await assertStillAuthorized(turn);
-  const digest = sha256(toBinary(StreamModelRequestSchema, input));
   const plan = state.branchId ? await readCurrentPlan(turn) : undefined;
   if (plan) {
     const { route, versions, budget } = plan;
@@ -99,7 +98,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
       .onConflictDoNothing()
       .returning({ id: agentLoopAttempts.id });
     if (!attempt) reused();
-  } else if (state.inputDigest !== digest) fenced();
+  } else if (state.inputDigest !== sha256(toBinary(StreamModelRequestSchema, input))) fenced();
   await writeState(turn, { ...state, attemptId: input.attemptId, phase: 'dispatched' });
   return {
     agentId: row.agentId,

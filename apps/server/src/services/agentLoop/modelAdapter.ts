@@ -19,7 +19,7 @@ import {
 import { finalizeAttempt } from './attempts';
 import { notifyStep } from './hostHooks';
 import { type AttemptBoundary, classifyFailure, evidenceFor } from './modelEvidence';
-import { expandPrefix, payloadFor, rememberPrefix } from './modelInput';
+import { evidencePrefix, expandPrefix, payloadFor, rememberPrefix } from './modelInput';
 import { PlanChanged } from './sources';
 import type { TurnStore } from './turnStore';
 
@@ -265,7 +265,7 @@ export async function* streamModel(
         frame.evidence?.upstreamId,
       );
       finished = true;
-      if (!frame.errorMessage) rememberPrefix(input);
+      if (!frame.errorMessage) rememberPrefix(input, owner);
     }
     await writer.write(
       create(StreamModelResponseSchema, { ...frame, attemptId: input.attemptId, seq: ++seq }),
@@ -282,6 +282,7 @@ export async function* streamModel(
     diagnostics: {},
     digest: input.planDigest,
     output: false,
+    prefix: evidencePrefix(input, owner),
     route: owner.plan?.route?.routeRef,
     trace: owner.plan?.tracePolicy === 'full',
   };

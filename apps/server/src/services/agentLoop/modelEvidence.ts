@@ -17,6 +17,7 @@ export interface AttemptBoundary {
   digest: string;
   output: boolean;
   payload?: ChatStreamPayload;
+  prefix?: { count: number; digest: string };
   protocol?: string;
   route?: string;
   startedAt?: number;
@@ -88,10 +89,10 @@ export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
 // Keep the model-runtime payload projection independent of transport options.
 // In particular no provider headers, URLs, attachment bytes or billing facts
 // belong in trace storage. Native diagnostics contribute timing and size only.
-function projection(payload: ChatStreamPayload) {
+function projection(payload: ChatStreamPayload, messages: ChatStreamPayload['messages']) {
   return JSON.stringify({
     ...payload,
-    messages: payload.messages.map((message) => ({
+    messages: messages.map((message) => ({
       ...message,
       content:
         typeof message.content === 'string'
@@ -110,27 +111,39 @@ export function evidenceFor(
   const { providerRequest, providerResponse } = boundary.diagnostics;
   const payload = boundary.payload;
   const native = providerRequest?.payload;
-  let encodedBytes = 0;
-  if (native !== undefined || payload) {
-    try {
-      const body = native ?? payload;
-      encodedBytes = Buffer.byteLength(typeof body === 'string' ? body : JSON.stringify(body));
-    } catch {
-      /* Binary/stream payloads do not necessarily have a JSON size. */
-    }
-  }
+  // An SDK object is not necessarily the transmitted body. Serializing it
+  // again duplicates the entire prompt and reports a misleading byte count.
+  const encodedBytes =
+    typeof native === 'string'
+      ? Buffer.byteLength(native)
+      : ArrayBuffer.isView(native) || native instanceof ArrayBuffer
+        ? native.byteLength
+        : undefined;
+  const prefix =
+    boundary.trace &&
+    payload &&
+    boundary.prefix?.count &&
+    boundary.prefix.count <= payload.messages.length
+      ? boundary.prefix
+      : undefined;
+  const messages =
+    boundary.trace && payload ? payload.messages.slice(prefix?.count ?? 0) : undefined;
   return create(RequestEvidenceSchema, {
     digest: boundary.digest,
     disposition: error?.disposition ?? 'sent',
     errorClass: error?.errorClass,
     dispatchedAtMs: BigInt(Math.trunc(providerRequest?.sentAt ?? boundary.startedAt ?? 0)),
-    encodedBytes: BigInt(encodedBytes),
+    encodedBytes: BigInt(encodedBytes ?? 0),
     upstreamId: providerResponse?.requestId ?? '',
     protocol: providerRequest?.apiMode ?? boundary.protocol ?? '',
-    requestJson: boundary.trace && payload ? projection(payload) : '',
+    messageBaseDigest: prefix?.digest,
+    retainedMessages: prefix?.count,
+    requestJson: payload && messages ? projection(payload, messages) : '',
     mappingJson: JSON.stringify({
       route: boundary.route,
-      roles: payload?.messages.map((item) => item.role),
+      roles: messages?.map((item) => item.role),
+      retainedRoles: prefix?.count,
+      encodedBytesKnown: encodedBytes !== undefined,
       native: !!providerRequest,
       status: providerResponse?.status,
     }),

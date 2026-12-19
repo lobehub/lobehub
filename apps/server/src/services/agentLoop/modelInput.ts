@@ -1,4 +1,4 @@
-import { toBinary } from '@bufbuild/protobuf';
+import { create, toBinary } from '@bufbuild/protobuf';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
 
 import type { LobeChatDatabase } from '@/database/type';
@@ -15,15 +15,25 @@ import { invalid, revoked } from './state';
 import type { TurnStore } from './turnStore';
 
 type Owner = Awaited<ReturnType<TurnStore['dispatch']>>;
-type CacheEntry = { bytes: number; digest: string; expires: number; messages: ModelMessage[] };
+type CacheEntry = {
+  bytes: number;
+  digest: string;
+  expires: number;
+  messages: ModelMessage[];
+  projection?: { route: string; system: string };
+  size: number;
+};
 const cache = new Map<string, CacheEntry>();
+// Bind a hit to the exact immutable input before any asynchronous database
+// checks. A later cache eviction must not change the meaning of this request.
+const expandedFrom = new WeakMap<StreamModelRequest, CacheEntry>();
 const cap = 64 * 1024 * 1024;
 let retained = 0;
 const cacheKey = (request: StreamModelRequest) => [request.turnId, request.epoch].join(':');
 
 function evict(key: string) {
   const item = cache.get(key);
-  if (item) retained -= item.bytes;
+  if (item) retained -= item.size;
   cache.delete(key);
 }
 
@@ -40,23 +50,64 @@ export function expandPrefix(request: StreamModelRequest) {
     if (prior && prior.expires <= Date.now()) evict(key);
     return;
   }
-  return {
+  const expanded = {
     ...request,
     messages: [...prior.messages.slice(0, request.retainPrefix), ...request.messages],
   };
+  if (request.retainPrefix === prior.messages.length) expandedFrom.set(expanded, prior);
+  return expanded;
+}
+
+function renderRoute(input: StreamModelRequest, owner: Owner) {
+  const route = owner.plan?.route;
+  return JSON.stringify([input.model, input.provider, route?.routeRef, route?.capabilities]);
+}
+
+/** Only omit an exact prior projection. Input history and rendered messages
+ * use different offsets when a system message is prepended. Authorization,
+ * attachment availability and provider rendering are rechecked independently. */
+export function evidencePrefix(input: StreamModelRequest, owner: Owner) {
+  if (!input.acceptEvidenceDelta || owner.plan?.tracePolicy !== 'full') return;
+  const hit = expandedFrom.get(input);
+  if (
+    !hit?.projection ||
+    hit.digest !== input.baseDigest ||
+    hit.projection.system !== input.systemRole ||
+    hit.projection.route !== renderRoute(input, owner)
+  )
+    return;
+  return { digest: hit.digest, count: input.retainPrefix + Number(!!input.systemRole) };
 }
 
 /** The cache is an optimization only. A miss is answered before reserving a
  * billable attempt, and every hit still passes through the database fence. */
-export function rememberPrefix(request: StreamModelRequest) {
+export function rememberPrefix(request: StreamModelRequest, owner?: Owner) {
   if (!request.planDigest) return;
-  const bytes = toBinary(StreamModelRequestSchema, request).length;
+  const prior = expandedFrom.get(request);
+  const added = prior ? request.messages.slice(request.retainPrefix) : request.messages;
+  const bytes =
+    (prior?.bytes ?? 0) +
+    toBinary(StreamModelRequestSchema, create(StreamModelRequestSchema, { messages: added }))
+      .length;
+  // Referenced material may have been removed or changed independently of
+  // the message list. Re-project it instead of inheriting stale evidence.
+  const projection =
+    owner?.plan?.tracePolicy === 'full' &&
+    (!prior || prior.projection) &&
+    !added.some((item) => item.parts.some(attachmentId))
+      ? { route: renderRoute(request, owner), system: request.systemRole }
+      : undefined;
+  if (!request.messages.length) return;
+  const size =
+    256 +
+    bytes +
+    (projection ? Buffer.byteLength(projection.system) + Buffer.byteLength(projection.route) : 0);
   const key = cacheKey(request);
   evict(key);
-  if (bytes > cap) return;
+  if (size > cap) return;
   const now = Date.now();
   for (const [id, item] of cache) {
-    if (retained + bytes <= cap && item.expires > now) break;
+    if (retained + size <= cap && cache.size < 4096 && item.expires > now) break;
     evict(id);
   }
   cache.set(key, {
@@ -64,8 +115,10 @@ export function rememberPrefix(request: StreamModelRequest) {
     digest: request.planDigest,
     expires: now + 120000,
     messages: request.messages,
+    projection,
+    size,
   });
-  retained += bytes;
+  retained += size;
 }
 
 function attachmentId(part: ModelMessage['parts'][number]) {
