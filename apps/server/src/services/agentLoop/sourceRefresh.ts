@@ -1,0 +1,196 @@
+import { clone } from '@bufbuild/protobuf';
+import { and, eq, inArray } from 'drizzle-orm';
+
+import { AgentShareModel } from '@/database/models/agentShare';
+import { ConnectorModel } from '@/database/models/connector';
+import { ConnectorToolModel } from '@/database/models/connectorTool';
+import { MessageModel } from '@/database/models/message';
+import { PluginModel } from '@/database/models/plugin';
+import { agentLoopActions, messages } from '@/database/schemas';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
+import { type Plan, PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+
+import { AgentService } from '../agent';
+import { AgentDocumentsService } from '../agentDocuments';
+import { resolveRunAgentConfig } from '../aiAgent/pipeline/resolveRunAgentConfig';
+import { createRunFacts } from '../aiAgent/runFacts';
+import { applyShareGateToAgentConfig } from '../aiAgent/shareGate';
+import type { InternalExecAgentParams } from '../aiAgent/types';
+import { ComposioService } from '../composio';
+import { MarketService } from '../market';
+import { expireAction } from './actions';
+import { type PlanDeps, projectSources, storePlan } from './plan';
+import { type HostSources, recordPlanChange, version } from './sources';
+import { decode, type LockedTurn, revoked } from './state';
+import { readPlanBundle } from './transaction';
+
+/** The original user, workspace, branch and visitor are fenced before each
+ * refresh. Recreate short-lived service objects and credentials from that
+ * scope. The serialized source descriptor contains only selection IDs. */
+async function reproject(
+  turn: LockedTurn,
+  deployment: LoopDeployment,
+  plan: Plan,
+  sources: HostSources,
+) {
+  const { db, row, state } = turn;
+  const { agentId, topicId, userId } = row;
+  const workspaceId = row.workspaceId ?? undefined;
+  if (!topicId || !agentId || !plan.route) revoked();
+  let shareGate: InternalExecAgentParams['shareGate'];
+  if (state.agentShare) {
+    const { shareId, visitorUserId } = state.agentShare;
+    const share = await AgentShareModel.findByShareIdWithAccessCheck(db, shareId, visitorUserId);
+    if (share.visibility !== 'link' || share.agentId !== agentId || share.ownerId !== userId)
+      revoked();
+    shareGate = { ...state.agentShare, shareConfig: share.shareConfig, canUseDevice: false };
+  }
+  const scope = { db, userId, workspaceId };
+  const runFacts = createRunFacts(scope);
+  const { agentConfig, agentSlug, resolvedAgentId, autoSkillIds, disabledPluginIds } =
+    await resolveRunAgentConfig(
+      {
+        ...scope,
+        includeShareVisitor: !!shareGate,
+        runFacts,
+        resolveAgentConfigOrThrow: async (id) =>
+          (await new AgentService(db, userId, workspaceId).getAgentConfig(id, runFacts)) ??
+          revoked(),
+      },
+      {
+        identifier: agentId,
+        appContext: { topicId, threadId: row.threadId ?? undefined },
+        shareVisitorUserId: shareGate?.visitorUserId,
+        throwIfExecutionAborted: async () => {},
+      },
+    );
+  if (resolvedAgentId !== agentId) revoked();
+  if (shareGate) applyShareGateToAgentConfig(agentConfig);
+  const deps: PlanDeps = {
+    ...scope,
+    agentDocumentsService: new AgentDocumentsService(db, userId, workspaceId),
+    composioService: new ComposioService(scope),
+    connectorModel: new ConnectorModel(db, userId, workspaceId),
+    connectorToolModel: new ConnectorToolModel(db, userId, workspaceId, { agentRun: true }),
+    getMarketService: async () => {
+      const market = (await runFacts.userSettings())?.market;
+      const accessToken =
+        market &&
+        typeof market === 'object' &&
+        'accessToken' in market &&
+        typeof market.accessToken === 'string'
+          ? market.accessToken
+          : undefined;
+      return new MarketService({ accessToken, userInfo: { userId } });
+    },
+    messageModel: new MessageModel(db, userId, workspaceId, undefined, {
+      includeShareVisitor: !!shareGate,
+    }),
+    pluginModel: new PluginModel(db, userId, workspaceId),
+  };
+  const userMessageId = row.appContext?.sourceMessageId;
+  const [source] = userMessageId
+    ? await db
+        .select({ content: messages.content })
+        .from(messages)
+        .where(and(eq(messages.id, userMessageId), eq(messages.topicId, topicId)))
+    : [];
+  return projectSources(
+    deps,
+    {
+      agentId,
+      appContext: { topicId, threadId: row.threadId ?? undefined },
+      additionalPluginIds: sources.additionalPluginIds,
+      disableLocalSystem: sources.disableLocalSystem,
+      disableTools: sources.disableTools,
+      exclusivePluginIds: sources.exclusivePluginIds,
+      fileIds: sources.fileIds,
+      localDeviceId: sources.localDeviceId,
+      requireDevice: sources.requireDevice,
+      selectedSkillIds: sources.selectedSkillIds,
+      selectedToolIds: sources.selectedToolIds,
+      trigger: state.trigger,
+      prompt: source?.content ?? '',
+      shareGate,
+      instructions: plan.materials.find((item) => item.id === 'request')?.text,
+    },
+    {
+      agentConfig,
+      agentSlug,
+      resolvedAgentId,
+      runFacts,
+      autoSkillIds,
+      disabledPluginIds,
+      inheritedSkillIds: sources.inheritedSkillIds,
+      operationTaskId: sources.taskId,
+      throwIfExecutionAborted: async () => {},
+    },
+    {
+      topicId,
+      userMessageId,
+      assistantMessageId: state.assistantMessageId,
+      model: plan.route.model,
+      provider: plan.route.provider,
+      requestTriggerMetadata: { trigger: state.trigger },
+      canUseDevice: sources.canUseDevice && !shareGate,
+      deviceAccessReason: sources.deviceAccessReason,
+      isFixedDeviceTarget: sources.isFixedDeviceTarget,
+      effectiveRequestedDeviceId: sources.deviceId,
+    },
+    deployment,
+  );
+}
+
+async function expireChangedGrants(turn: LockedTurn, plan: Plan) {
+  const pending = await turn.db
+    .select({ id: agentLoopActions.id, proposal: agentLoopActions.proposal })
+    .from(agentLoopActions)
+    .where(
+      and(
+        eq(agentLoopActions.ownerTurn, turn.row.id),
+        inArray(agentLoopActions.status, ['pending', 'approved']),
+      ),
+    );
+  const stale = pending.flatMap((row) => {
+    const proposal = decode(ProposalSchema, row.proposal);
+    return plan.tools.some(
+      (tool) =>
+        tool.name === proposal.call?.name &&
+        tool.target === proposal.target &&
+        tool.version === proposal.definitionVersion,
+    )
+      ? []
+      : [row.id];
+  });
+  if (stale.length) await expireAction(turn, stale, true);
+}
+
+export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) {
+  const { plan: previous, sources, snapshot, changed } = await readPlanBundle(turn);
+  if (!changed || !sources) return previous;
+  const { db, row, state } = turn;
+  if (!state.branchId || !previous.versions || !previous.route) revoked();
+  const { materials, tools } = await reproject(turn, deployment, previous, sources);
+  const plan = clone(PlanSchema, previous);
+  plan.tools = tools;
+  plan.materials = materials;
+  const features = previous.features.filter(
+    (f) => !['tools.v1', 'actions.v1', 'device.v1'].includes(f),
+  );
+  if (tools.length) features.push('actions.v1', 'tools.v1');
+  if (tools.some((tool) => tool.executor === 'device')) features.push('device.v1');
+  plan.features = features;
+  plan.versions = {
+    ...previous.versions,
+    tools: version(tools),
+    instructions: version(materials),
+    policy: version(snapshot),
+    capabilities: version([features, previous.route.capabilities]),
+  };
+  sources.snapshot = snapshot;
+  await recordPlanChange(db, row.id, plan, sources, state.acceptedSeq, previous);
+  await storePlan(db, row.id, state.branchId, plan, undefined, sources);
+  if (plan.versions.tools !== previous.versions.tools) await expireChangedGrants(turn, plan);
+  return plan;
+}

@@ -9,7 +9,11 @@ import type {
   UIChatMessage,
   UserInterventionConfig,
 } from '@lobechat/types';
-import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
+import {
+  agentShareFileAccessScope,
+  ordinaryFileAccessScope,
+  RequestTrigger,
+} from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
@@ -389,7 +393,11 @@ export const execAgentTurn = async (
     : undefined;
   const selected =
     !existingTopic &&
-    (params.interactiveStart || !!shareGate || !!params.loopSource) &&
+    (params.interactiveStart ||
+      params.batchStart ||
+      params.trigger === RequestTrigger.Cli ||
+      !!shareGate ||
+      !!params.loopSource) &&
     agentConfig.chatConfig?.newTopicHarness === 'go-v1';
   if (existingTopic?.metadata?.harness === 'go-v1' || selected) {
     return acceptLoopTurn(

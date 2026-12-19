@@ -90,10 +90,16 @@ export async function acceptLoopTurn(
       ? 'share:' + sha256(JSON.stringify([agentShare, params.commandId]))
       : params.commandId;
   const deployment = requireLoopDeployment(input.deployment);
+  const cli = !agentShare && !loopSource && params.trigger === RequestTrigger.Cli;
+  const batch =
+    params.batchStart === true &&
+    !agentShare &&
+    !loopSource &&
+    params.trigger === RequestTrigger.Chat;
   if (
     !commandId ||
     (!loopSource && !params.clientCapabilities?.includes('go-v1')) ||
-    (!params.interactiveStart && !agentShare && !loopSource) ||
+    (!params.interactiveStart && !agentShare && !loopSource && !cli && !batch) ||
     (loopSource && (!loopSource.sourceId || agentShare)) ||
     params.autoStart === false ||
     (agentShare && agentShare.agentId !== resolvedAgentId) ||
@@ -108,6 +114,7 @@ export async function acceptLoopTurn(
     (params.historyRev !== undefined &&
       (!Number.isSafeInteger(params.historyRev) || params.historyRev < 0)) ||
     (!loopSource &&
+      !cli &&
       params.trigger !== (agentShare ? RequestTrigger.AgentShare : RequestTrigger.Chat)) ||
     (appContext?.taskId && !input.operationTaskId) ||
     (params.files?.length && loopSource?.kind !== 'bot') ||
@@ -337,7 +344,7 @@ export async function acceptLoopTurn(
           appContext?.threadId,
           params.historyRev,
         );
-        const plan = await buildPlan(
+        const { plan, sources } = await buildPlan(
           { ...deps, db },
           params,
           input,
@@ -394,7 +401,7 @@ export async function acceptLoopTurn(
             userId,
           })
           .returning({ createdAt: agentOperations.createdAt });
-        await storePlan(db, operationId, branch.id, plan, hostContext);
+        await storePlan(db, operationId, branch.id, plan, hostContext, sources);
         const [admitted] = await db
           .insert(agentLoopInbox)
           .values({

@@ -17,6 +17,7 @@ import { resolveServerModel } from '@/server/modules/ModelRuntime';
 
 import { shouldUseAgentS3Tracing } from '../agentRuntime/snapshotStore';
 import type { ExecAgentTurnDeps } from '../aiAgent/pipeline/execTurn';
+import { collectSelectedSkillIds } from '../aiAgent/pipeline/operationSkillSet';
 import { resolveRunSettings } from '../aiAgent/pipeline/runSettings';
 import type { ToolDiscoveryResult } from '../aiAgent/pipeline/toolDiscovery';
 import { discoverTools } from '../aiAgent/pipeline/toolDiscovery';
@@ -24,11 +25,59 @@ import type { TurnSetupResult } from '../aiAgent/pipeline/turnSetup';
 import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import type { Acceptance } from './accept';
+import { buildMaterials, scopedDocuments } from './materials';
 import { routeFacts } from './modelRoute';
+import {
+  canonical,
+  type HostSources,
+  hostSources,
+  recordPlanChange,
+  sourceClock,
+  version,
+} from './sources';
 import { encode, type LockedTurn, revoked, scopeKey, sha256 } from './state';
 
-export const version = (value: unknown) =>
-  BigInt('0x' + sha256(JSON.stringify(value) ?? '').slice(0, 12)) || 1n;
+export { version } from './sources';
+export type PlanDeps = Pick<
+  ExecAgentTurnDeps,
+  | 'agentDocumentsService'
+  | 'composioService'
+  | 'connectorModel'
+  | 'connectorToolModel'
+  | 'db'
+  | 'getMarketService'
+  | 'messageModel'
+  | 'pluginModel'
+  | 'userId'
+  | 'workspaceId'
+>;
+export type PlanTurn = Pick<
+  TurnSetupResult,
+  | 'assistantMessageId'
+  | 'canUseDevice'
+  | 'deviceAccessReason'
+  | 'effectiveRequestedDeviceId'
+  | 'isFixedDeviceTarget'
+  | 'model'
+  | 'priorMessages'
+  | 'provider'
+  | 'topicBoundDeviceId'
+  | 'topicId'
+  | 'userMessageId'
+> & {
+  requestTriggerMetadata: Pick<TurnSetupResult['requestTriggerMetadata'], 'trigger'>;
+};
+export type PlanInput = Pick<
+  Acceptance,
+  | 'agentSlug'
+  | 'agentConfig'
+  | 'resolvedAgentId'
+  | 'runFacts'
+  | 'disabledPluginIds'
+  | 'autoSkillIds'
+  | 'operationTaskId'
+  | 'throwIfExecutionAborted'
+> & { inheritedSkillIds?: string[] };
 export const leaseMs = 15 * 60_000;
 export const protocol = 'lobehub.loop.v1';
 export const baseFeatures = ['turn.v1', 'sync.v1', 'park.v1', 'view.v1', 'switch.v1', 'context.v1'];
@@ -108,37 +157,37 @@ export function projectTools(
       typeof api?.humanIntervention === 'object' ||
       (!readOnly && api?.humanIntervention !== 'never');
     const target = device ? deviceId! : identifier;
-    const schemaJson = JSON.stringify(fn.parameters ?? { type: 'object', properties: {} });
+    const schemaJson = canonical(fn.parameters ?? { type: 'object', properties: {} });
     claimed.add(fn.name);
-    return [
-      create(ToolDefinitionSchema, {
-        apiName,
-        approvalRequired,
-        description: fn.description ?? '',
-        executor,
-        name: fn.name,
-        namespace: identifier,
-        readOnly,
-        schemaJson,
-        scopes: [source ?? 'builtin', binding.type],
-        target,
-        timeoutMs: 120000n,
-        version: version([fn.name, schemaJson, target, executor, approvalRequired]),
-        waitInTurn: device || executor === 'browser',
-      }),
-    ];
+    const definition = {
+      apiName,
+      approvalRequired,
+      description: fn.description ?? '',
+      executor,
+      name: fn.name,
+      namespace: identifier,
+      readOnly,
+      schemaJson,
+      scopes: [source ?? 'builtin', binding.type],
+      target,
+      timeoutMs: 120000n,
+      waitInTurn: device || executor === 'browser',
+    };
+    return [create(ToolDefinitionSchema, { ...definition, version: version(definition) })];
   });
 }
 
-async function discover(
-  deps: ExecAgentTurnDeps,
+export async function projectSources(
+  inputDeps: PlanDeps,
   params: InternalExecAgentParams,
-  input: Acceptance,
-  turn: TurnSetupResult,
+  input: PlanInput,
+  turn: PlanTurn,
   deployment: LoopDeployment,
 ) {
-  if (params.disableTools || input.agentConfig.chatConfig?.toolMode === 'chat') return [];
-
+  const deps = {
+    ...inputDeps,
+    agentDocumentsService: scopedDocuments(inputDeps, params, input, turn.topicId),
+  };
   const { agentConfig, runFacts, resolvedAgentId, disabledPluginIds = [] } = input;
   const settings = await resolveRunSettings({
     agentConfig,
@@ -146,6 +195,10 @@ async function discover(
     shareGate: params.shareGate,
     workspaceId: deps.workspaceId,
   });
+  if (params.disableTools || agentConfig.chatConfig?.toolMode === 'chat') {
+    const materials = await buildMaterials(deps, params, input, turn, settings);
+    return { tools: [], materials };
+  }
   const result = await discoverTools(
     {
       ...deps,
@@ -213,7 +266,7 @@ async function discover(
   );
   // A visitor cannot exercise a creator's browser, credentials or private
   // execution environment. Only granted, automatic, read-only builtins run.
-  return params.shareGate
+  const tools = params.shareGate
     ? projected.filter(
         (tool) =>
           tool.executor === 'adapter' &&
@@ -222,6 +275,8 @@ async function discover(
           tool.scopes[1] === 'builtin',
       )
     : projected;
+  const materials = await buildMaterials(deps, params, input, turn, settings, result);
+  return { tools, materials };
 }
 
 export async function reserveBranch(
@@ -277,7 +332,39 @@ export async function buildPlan(
   generation: number,
   causeId: string,
 ) {
-  const tools = await discover(deps, params, input, turn, deployment);
+  const [stored] = await deps.db
+    .select({
+      clock: sourceClock(
+        deps.userId,
+        input.resolvedAgentId,
+        deps.workspaceId,
+        params.shareGate?.shareId,
+      ),
+    })
+    .from(agents)
+    .where(eq(agents.id, input.resolvedAgentId));
+  if (!stored) revoked();
+  const sources = hostSources.parse({
+    additionalPluginIds: params.additionalPluginIds,
+    canUseDevice: turn.canUseDevice,
+    deviceAccessReason: turn.deviceAccessReason,
+    deviceId: turn.effectiveRequestedDeviceId ?? turn.topicBoundDeviceId ?? undefined,
+    disableLocalSystem: params.disableLocalSystem,
+    disableTools: !!params.disableTools,
+    exclusivePluginIds: params.exclusivePluginIds,
+    fileIds: params.fileIds,
+    inheritedSkillIds: collectSelectedSkillIds(turn.priorMessages ?? []),
+    isFixedDeviceTarget: turn.isFixedDeviceTarget,
+    localDeviceId: params.localDeviceId,
+    requireDevice: params.requireDevice,
+    revision: '',
+    selectedSkillIds: params.selectedSkillIds,
+    selectedToolIds: params.selectedToolIds,
+    snapshot: sha256(stored.clock),
+    taskId: input.operationTaskId,
+    version: 1,
+  });
+  const { tools, materials } = await projectSources(deps, params, input, turn, deployment);
   const { agentConfig } = input;
   const { temperature, top_p, frequency_penalty, presence_penalty, max_tokens } =
     agentConfig.params ?? {};
@@ -296,13 +383,7 @@ export async function buildPlan(
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
     ...(tracePolicy === 'full' ? ['trace.v1'] : []),
   ];
-  const role = [agentConfig.systemRole, params.instructions].filter(Boolean).join('\n\n');
-  const [stored] = await deps.db
-    .select({ updatedAt: agents.updatedAt })
-    .from(agents)
-    .where(eq(agents.id, input.resolvedAgentId));
-  if (!stored) revoked();
-  return create(PlanSchema, {
+  const plan = create(PlanSchema, {
     budget: {
       maxRuns: params.maxSteps ?? 500,
       maxParallel: 4,
@@ -314,31 +395,21 @@ export async function buildPlan(
     features,
     generation: BigInt(generation),
     groupId: params.appContext?.groupId ?? undefined,
-    materials: role
-      ? [
-          {
-            id: 'system',
-            kind: 'system',
-            text: role,
-            origin: 'agent',
-            required: true,
-            version: version(role),
-          },
-        ]
-      : [],
+    materials,
     route,
     threadId: params.appContext?.threadId ?? undefined,
     tools,
     tracePolicy,
     versions: {
-      policy: BigInt(stored.updatedAt.getTime()),
-      tools: version(tools.map((item) => item.version.toString())),
-      instructions: version(role),
+      policy: version(sources.snapshot),
+      tools: version(tools),
+      instructions: version(materials),
       capabilities: version([features, route.capabilities]),
       authorization: version(route.authorizationRef),
       route: version(route.routeRef),
     },
   });
+  return { plan, sources };
 }
 
 export async function storePlan(
@@ -347,7 +418,9 @@ export async function storePlan(
   branchId: string,
   plan: Plan,
   hostContext?: string,
+  sources?: HostSources,
 ) {
+  if (sources && !sources.revision) await recordPlanChange(db, turnId, plan, sources, 1);
   const encoded = encode(PlanSchema, plan);
   await db
     .insert(agentLoopPlans)
@@ -358,10 +431,11 @@ export async function storePlan(
       plan: encoded,
       digest: sha256(encoded),
       hostContext,
+      hostSources: sources,
     })
     .onConflictDoUpdate({
       target: agentLoopPlans.turnId,
-      set: { plan: encoded, digest: sha256(encoded) },
+      set: { plan: encoded, digest: sha256(encoded), hostSources: sources, updatedAt: new Date() },
     });
 }
 

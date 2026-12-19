@@ -64,6 +64,7 @@ export function sourceClock(
   return sql<string>`jsonb_build_array(
     (select xmin::text from agents where id=${agentId}),
     (select xmin::text from user_settings where id=${userId}),
+    (select xmin::text from workspace_user_settings where workspace_id=${workspaceId ?? null} and user_id=${userId}),
     (select xmin::text from agent_shares where id=${shareId ?? null}),
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_memory_persona_documents where user_id=${userId}),
     (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(d.xmin::text::bigint)) from agent_documents a
@@ -74,6 +75,7 @@ export function sourceClock(
       join files f on f.id=a.file_id left join documents d on d.file_id=f.id where a.agent_id=${agentId}),
     (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(s.xmin::text::bigint)) from agent_skill_bindings a
       join agent_skills s on s.id=a.skill_id where a.agent_id=${agentId}),
+    (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from agent_skills where ${tools}),
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_connectors where ${tools}),
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_connector_tools where ${tools}),
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_installed_plugins where user_id=${userId})

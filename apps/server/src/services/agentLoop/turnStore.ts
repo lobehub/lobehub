@@ -38,6 +38,7 @@ import { scheduleWatch } from './delivery';
 import { loadSpine } from './history';
 import { writeOutcome } from './outcome';
 import { leaseMs } from './plan';
+import { refreshPlan } from './sourceRefresh';
 import {
   assertEpoch,
   assertRevision,
@@ -52,13 +53,7 @@ import {
   reused,
   sha256,
 } from './state';
-import {
-  assertStillAuthorized,
-  readCommands,
-  readPlan,
-  withLockedTurn,
-  writeState,
-} from './transaction';
+import { assertStillAuthorized, readCommands, withLockedTurn, writeState } from './transaction';
 
 export const abandonmentMs = 60 * 60 * 1000;
 const slotRenewalMs = 75_000;
@@ -103,7 +98,8 @@ export class TurnStore {
     const { claimId, generation, turnId, workerId } = request;
     if (!claimId || !workerId || claimId.length > 128 || workerId.length > 128) invalid();
     return this.locked(turnId, async (turn) => {
-      const { row, state } = turn;
+      const { row } = turn;
+      let { state } = turn;
       if (state.phase === 'committed')
         return create(AcquireResponseSchema, { settled: true, turnId });
       if (
@@ -126,7 +122,8 @@ export class TurnStore {
       )
         fenced();
       await assertStillAuthorized(turn);
-      const plan = state.branchId ? await readPlan(turn) : undefined;
+      const plan = state.branchId ? await refreshPlan(turn, this.deployment) : undefined;
+      state = turn.state;
       if (plan && plan.features.some((key) => !request.capabilities.includes(key))) {
         throw new ConnectError('UNSUPPORTED_PLAN', Code.FailedPrecondition);
       }
@@ -205,7 +202,8 @@ export class TurnStore {
 
   async sync(request: SyncRequest) {
     return this.locked(request.turnId, async (turn) => {
-      const { row, state } = turn;
+      const { row } = turn;
+      let { state } = turn;
       assertEpoch(state, request.epoch);
       if (request.workerId !== state.workerId || !state.branchId) fenced();
       if (request.historyRev !== BigInt(state.historyRev)) conflict(state, 'HISTORY_CHANGED');
@@ -222,7 +220,9 @@ export class TurnStore {
         response.revoked = true;
         return response;
       }
-      const plan = await readPlan(turn);
+      const plan = await refreshPlan(turn, this.deployment);
+      state = turn.state;
+      response.acceptedSeq = BigInt(state.acceptedSeq);
       if (!plan.versions) fenced();
       if (
         !request.versions ||

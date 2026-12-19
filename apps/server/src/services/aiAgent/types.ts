@@ -155,6 +155,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * continuation has been scheduled. Never client-passable.
    */
   approvalSourceOperationId?: string;
+  /** Internal origin of an authorized task from the batch route. Never set by a client. */
+  batchStart?: true;
   /** Bot context for topic metadata (platform, applicationId, platformThreadId) */
   botContext?: ChatTopicBotContext;
   /** Bot platform context for injecting platform capabilities (e.g. markdown support) */

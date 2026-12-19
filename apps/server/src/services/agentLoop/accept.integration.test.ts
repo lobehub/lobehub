@@ -1,5 +1,6 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
+import { PolicyLoad } from '@lobechat/agent-templates';
 import { DEFAULT_AGENT_CONFIG } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
@@ -18,13 +19,16 @@ import {
   settleAgentRunFee,
 } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { TopicModel } from '@/database/models/topic';
+import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import {
   agentLoopAdmissions,
   agentLoopAttempts,
   agentLoopBranches,
   agentLoopHistory,
   agentLoopOutbox,
+  agentLoopPlanChanges,
   agentLoopPlans,
   agentLoopReceipts,
   agentOperations,
@@ -68,6 +72,7 @@ import { deliverCompletion, openHostHooks } from './hostHooks';
 import { submitCommand } from './inbox';
 import { payloadFor } from './modelInput';
 import { storePlan } from './plan';
+import { PlanChanged } from './sources';
 import { sha256 } from './state';
 import { startSuccessor } from './successor';
 import { readPlan, withLockedTurn, writeState } from './transaction';
@@ -356,6 +361,7 @@ const acquireRequest = (turnId: string, generation = 1n) =>
 
 describe('share projection', () => {
   it('keeps the visitor audience separate from billing, checks the live link and revokes on every boundary', async () => {
+    await new UserPersonaModel(db, userId).upsertPersona({ persona: 'owner only' });
     const visitorUserId = 'visitor-for-loop';
     await db.insert(users).values({ id: visitorUserId });
     try {
@@ -397,6 +403,7 @@ describe('share projection', () => {
       old.capabilities = old.capabilities.filter((value) => value !== 'visitor.v1');
       await expect(store.acquire(old)).rejects.toMatchObject({ code: Code.FailedPrecondition });
       const admitted = await store.acquire(acquireRequest(operationId));
+      expect(admitted.plan?.materials.map((item) => item.text)).not.toContain('owner only');
       expect(admitted).toMatchObject({ userId, viewerUserId: visitorUserId, viewScope: 'visitor' });
       await db
         .update(agentShares)
@@ -503,6 +510,89 @@ async function fixture(tool = false, options?: Parameters<typeof send>[0], waitI
 }
 
 describe('coordinated multi-run turn', () => {
+  it('loads authorized instructions, keeps source versions, and fences a removed instruction before any dispatch', async () => {
+    const docs = new AgentDocumentModel(db, userId);
+    const doc = await docs.create(agentId, 'IDENTITY.md', 'private identity', {
+      policyLoad: PolicyLoad.ALWAYS,
+      templateId: 'claw',
+    });
+    await docs.create(agentId, 'hidden.md', 'hidden content', { policyLoad: PolicyLoad.DISABLED });
+    await new UserPersonaModel(db, userId).upsertPersona({ persona: 'personal context' });
+    const { turnId, acquired, request } = await fixture(false, {
+      instructions: 'extra instruction',
+    });
+    const materials = acquired.plan!.materials;
+    expect(materials.map((item) => [item.kind, item.text])).toEqual(
+      expect.arrayContaining([
+        ['system', 'role'],
+        ['instruction', 'extra instruction'],
+        ['identity', 'private identity'],
+        ['memory', 'personal context'],
+      ]),
+    );
+    expect(materials.map((item) => item.text)).not.toContain('hidden content');
+    await docs.delete(doc.id);
+    await db.update(agents).set({ systemRole: 'updated role' }).where(eq(agents.id, agentId));
+    await expect(store.dispatch(request)).rejects.toBeInstanceOf(PlanChanged);
+    expect(
+      await db
+        .select({ id: agentLoopAttempts.id })
+        .from(agentLoopAttempts)
+        .where(eq(agentLoopAttempts.turnId, turnId)),
+    ).toHaveLength(0);
+    const sync = (versions = acquired.plan?.versions) =>
+      store.sync(
+        create(SyncRequestSchema, {
+          turnId,
+          epoch: 1n,
+          lastApplied: 1n,
+          historyRev: 1n,
+          workerId: 'worker',
+          versions,
+        }),
+      );
+    const fresh = await sync();
+    expect(fresh.invalidateFrom).toBe('policy');
+    expect(fresh.plan?.materials.map((item) => item.text)).not.toContain('private identity');
+    expect(fresh.plan?.materials.map((item) => item.text)).toContain('extra instruction');
+    expect(fresh.plan?.materials.find((item) => item.kind === 'system')?.text).toContain(
+      'updated role',
+    );
+    expect((await sync(fresh.plan?.versions)).plan).toBeUndefined();
+    const changes = await db
+      .select({
+        revision: agentLoopPlanChanges.revision,
+        previous: agentLoopPlanChanges.previousRevision,
+        changes: agentLoopPlanChanges.changes,
+      })
+      .from(agentLoopPlanChanges)
+      .where(eq(agentLoopPlanChanges.turnId, turnId));
+    expect(changes).toHaveLength(2);
+    const initial = changes.find((row) => !row.previous)!;
+    const next = changes.find((row) => row.previous === initial.revision);
+    expect(next?.changes).toContainEqual(
+      expect.objectContaining({ key: 'document:' + doc.documentId, op: 'remove' }),
+    );
+    expect(JSON.stringify(changes)).not.toContain('private identity');
+    await expect(store.dispatch(request)).rejects.toBeInstanceOf(PlanChanged);
+    await store.dispatch({ ...request, plan: fresh.plan });
+  });
+
+  it.each([
+    { trigger: RequestTrigger.Cli },
+    { trigger: RequestTrigger.Chat, batchStart: true as const },
+  ])('admits non-preempting $trigger commands on their native trigger', async (options) => {
+    const result = await send({ ...options, interactiveStart: false });
+    const [row] = await db
+      .select({ trigger: agentOperations.trigger })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, result.operationId));
+    expect(row.trigger).toBe(options.trigger);
+    await expect(
+      send({ ...options, interactiveStart: false, commandId: 'another', appContext: { topicId } }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
   it('returns ordered input, checks fixed routes and seals once at the accepted sequence', async () => {
     const { turnId, acquired, request, dispatch, commit, command } = await fixture();
     expect(acquired.messages).toMatchObject([
@@ -515,6 +605,9 @@ describe('coordinated multi-run turn', () => {
     await dispatch();
     await expect(store.dispatch(request)).rejects.toMatchObject({ code: Code.AlreadyExists });
     await expect(store.dispatch({ ...request, attemptId: 'another' })).rejects.toMatchObject({
+      code: Code.AlreadyExists,
+    });
+    await expect(store.dispatch({ ...request, requestKey: 'another' })).rejects.toMatchObject({
       code: Code.AlreadyExists,
     });
     expect((await command('steer')).result.acceptedSeq).toEqual(2);

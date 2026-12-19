@@ -31,7 +31,7 @@ import {
   scopeKey,
   sha256,
 } from './state';
-import { assertStillAuthorized, readPlan, withLockedTurn, writeState } from './transaction';
+import { assertStillAuthorized, readPlanBundle, withLockedTurn, writeState } from './transaction';
 
 /** Follow-ups and decisions arriving after the seal never change its revision.
  * Their durable command is also the unique cause for the next turn. */
@@ -171,7 +171,7 @@ export async function startSuccessor(
         if (entry.digest !== source.digest || source.command !== entry.command) fenced();
         const generation = branch.generation + 1;
         const historyRev = branch.rev + 1;
-        const plan = await readPlan(turn);
+        const { plan, sources } = await readPlanBundle(turn);
         plan.causeId = causeId;
         plan.generation = BigInt(generation);
         if (plan.budget) plan.budget.deadlineMs = BigInt(Date.now() + 24 * 60 * 60 * 1000);
@@ -282,7 +282,14 @@ export async function startSuccessor(
           userId: row.userId,
           workspaceId: row.workspaceId,
         });
-        await storePlan(tx, turnId, state.branchId, plan);
+        await storePlan(
+          tx,
+          turnId,
+          state.branchId,
+          plan,
+          undefined,
+          sources && { ...sources, revision: '' },
+        );
         await tx
           .update(agentLoopBranches)
           .set({ activeTurnId: turnId, generation, historyRev, updatedAt: startedAt })
