@@ -83,6 +83,17 @@ export const RESEARCH_SERVERS: OfficialMcpServerType[] = [
   },
   {
     auth: 'none',
+    author: 'Health Vietnam',
+    category: 'research',
+    description:
+      'Search evidence-based medical guides, WHO-APAC calculator methods, and multilingual health topics via read-only MCP',
+    icon: favicon('healthvietnam.com'),
+    identifier: 'healthvietnam',
+    label: 'Health Vietnam',
+    url: 'https://healthvietnam.com/mcp',
+  },
+  {
+    auth: 'none',
     author: 'Parallel',
     category: 'research',
     description: 'Search and extract web content with Parallel',
