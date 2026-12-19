@@ -4339,6 +4339,7 @@ export type TaskRunStarted = {
     autoStarted: boolean;
     createdAt: string;
     createdThreadId?: string;
+    engine?: 'legacy' | 'go-v1';
     error?: string;
     errorData?: {
         code: 'DEVICE_NOT_FOUND';
@@ -4365,6 +4366,7 @@ export type TaskRunStarted = {
     timestamp: string;
     token?: string;
     topicId: string;
+    turnId?: string;
     userMessageId: string;
 };
 

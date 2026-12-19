@@ -13581,6 +13581,11 @@ components:
           format: date-time
         createdThreadId:
           type: string
+        engine:
+          type: string
+          enum:
+            - legacy
+            - go-v1
         error:
           type: string
         errorData:
@@ -13641,6 +13646,9 @@ components:
           type: string
         topicId:
           type: string
+        turnId:
+          type: string
+          minLength: 1
         userMessageId:
           type: string
       required:
