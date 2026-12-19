@@ -82,8 +82,17 @@ domain reads its keys from; `RedisKeyScopeNamespace` maps every scope to the nam
 the client's key prefix under `REDIS_PREFIX`. A domain therefore names the scope it uses
 (`sendPathCache`, `agentSignal`, ...) and can never write a scope's keys under another scope's
 prefix. The send-path domains keep `sendPathCache`, preserving deployed cache/claim compatibility;
-`agentSignal` maps to `agent-signal`. Each scope has its own cooldown, so one domain's Redis
-failures do not switch off another's. Add a separate connection only for a
+`agentSignal` maps to `agent-signal`. Each scope has its own circuit, so one domain's Redis
+failures do not switch off another's. A circuit opens on a run of failed commands (by default 5
+within 10s with no success in between; a reply error counts as an answer), not on one: a single
+1s timeout is as often this process's event loop stalling as Redis being out. It stays open 5s,
+then half-opens — the first success closes it, the first failure reopens it for twice as long, up
+to 30s — and each open logs one `redis.circuit_open` warn line (scope, command, duration, error,
+count), never key data. `RedisCircuitPolicy` in `client.ts` documents the defaults and takes
+per-scope overrides. A read with a safe answer without Redis (`[]`, `0`, unknown) uses
+`getRedisServiceReadClient(scope)`: the 4s patient connection, `null` while the circuit is open.
+A read whose caller must not take "no Redis" for "empty" uses `getPatientRedisServiceClient(scope)`,
+which reads through an open circuit. Add a separate connection only for a
 transport requirement such as pub/sub or blocking commands, or for another Redis instance:
 `getInternalRedisClient()` is the `INTERNAL_REDIS_URL` connection, with no scope prefix; its one domain, `edgeConfig`, keeps its own cooldown. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
 The service composes this infrastructure through domain methods.
