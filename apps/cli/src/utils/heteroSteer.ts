@@ -9,6 +9,7 @@ import type {
   AgentPromptInput,
   ClaudeCodeControlRequest,
   ClaudeCodeControlRequestHandle,
+  SpawnAgentHandle,
 } from '@lobechat/heterogeneous-agents/spawn';
 import type { CodexCollaborationMode } from '@lobechat/types';
 import { delay } from 'es-toolkit';
@@ -95,6 +96,7 @@ interface SteerableHandle {
   ) => ClaudeCodeControlRequestHandle | undefined;
   sendUserMessage?: (prompt: AgentPromptInput, options?: { uuid?: string }) => Promise<boolean>;
   setCollaborationMode?: (mode: CodexCollaborationMode) => Promise<void>;
+  steerCapabilities?: SpawnAgentHandle['steerCapabilities'];
   supportsSteerImageAttachments?: true;
 }
 
@@ -123,15 +125,13 @@ const isMainStreamStart = (event: { data?: any; type: string }) =>
   event.type === 'stream_start' && !event.data?.subagent;
 
 /**
- * Stream a Claude Code, native Codex or Antigravity run's events while typing the
- * follow-ups the user queues behind it into the live session (steer), instead
- * of leaving them for the next turn.
+ * Stream events while delivering queued follow-ups into the running session.
  *
  * Polls `aiAgent.waitHeteroSteer` for as long as the run streams and its
  * session takes input; a message the session refuses goes back with
  * `aiAgent.returnHeteroSteer`. The agent reports every message it picks up
- * (Claude Code replays it, Codex echoes its client id, Antigravity ends the
- * prompt it interrupts):
+ * (Claude Code replays it, Codex echoes its client id, Devin reports a flushed
+ * prompt at the next step, Antigravity ends the preceding prompt):
  * the replay of a delivery is forwarded for the server to write the message
  * into the conversation; any other replay (the run's own prompt) is dropped.
  * Once the server answered, the next main `stream_start` carries `liveSteer`
@@ -156,7 +156,8 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
     yield* handle.events;
     return;
   }
-  if (!send) {
+  const capabilities = handle.steerCapabilities && (await handle.steerCapabilities);
+  if (!send || capabilities === false) {
     // The session takes no input: say so once, so the client knows this run's
     // queue waits for its end (or, as the user chose, restarts it) instead of
     // waiting for a live steer that never comes.
@@ -241,7 +242,7 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
             ...(acceptsControl && { acceptsControl: true }),
             ...(handle.supportsSteerImageAttachments && { acceptsImageAttachments: true }),
             // The session takes image blocks, so pasted images come along.
-            acceptsImages: true,
+            acceptsImages: capabilities?.acceptsImages ?? true,
             // The first poll answers at once, so the run is marked steerable early.
             ...(!answered && { blockMs: 1 }),
             ...(waitingForUser() && { holdSteer: true }),
