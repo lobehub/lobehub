@@ -54,14 +54,24 @@ describe('application generation chains', () => {
   it('keeps Agent Signal satisfaction messages, schema, and version together', () => {
     const { messages } = chainAgentSignalAnalyzeIntentFeedbackSatisfaction({
       message: 'This works better.',
+      priorTurn: { fault: 'tool', reply: 'Here is the revised table.' },
       serializedContext: 'topic=review',
     });
 
-    expect(AGENT_SIGNAL_FEEDBACK_SATISFACTION_PROMPT_VERSION).toBe('v1');
+    expect(AGENT_SIGNAL_FEEDBACK_SATISFACTION_PROMPT_VERSION).toBe('v2');
+    expect(messages[1].content).toContain('previousReply="Here is the revised table."');
+    expect(messages[1].content).toContain('platformFault="tool"');
     expect(AGENT_SIGNAL_FEEDBACK_SATISFACTION_JSON_SCHEMA.name).toBe(
       'agent_signal_feedback_satisfaction',
     );
     expect(messages[1].content).toContain('This works better.');
+  });
+
+  it('passes null prior-turn fields when the judged reply is unknown', () => {
+    const { messages } = chainAgentSignalAnalyzeIntentFeedbackSatisfaction({ message: 'ok' });
+
+    expect(messages[1].content).toContain('previousReply=null');
+    expect(messages[1].content).toContain('platformFault=null');
   });
 
   it('keeps Agent Signal domain-routing messages, schema, and version together', () => {

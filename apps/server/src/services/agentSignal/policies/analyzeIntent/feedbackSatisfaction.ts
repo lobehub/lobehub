@@ -18,6 +18,11 @@ import type { AgentSignalBudgetDecision } from '../../budget';
 import { classifySatisfaction, transitionToSignals } from '../../processors';
 import { defineSourceHandler } from '../../runtime/middleware';
 import type { ClassifierDiagnosticsService, SatisfactionClassifierService } from '../../services';
+import {
+  type JudgedTurn,
+  resolveJudgedTurn,
+  saveJudgedTurnFeedback,
+} from '../../services/judgedTurn';
 import type { AgentSignalFeedbackSatisfactionStagePayload } from '../types';
 
 const log = debug('lobe-server:agent-signal:feedback-satisfaction:agent');
@@ -39,7 +44,26 @@ const FeedbackSatisfactionStagePayloadSchema = z.object({
  */
 export interface JudgeFeedbackSatisfactionParams {
   message: string;
+  /** The assistant reply the message responds to, and whether that turn failed. */
+  priorTurn?: { fault: JudgedTurn['fault']; reply: string };
   serializedContext?: string;
+}
+
+/**
+ * Where the judge reads the judged turn from and writes its result to.
+ *
+ * The default reads the message's parent chain and writes `operation_analyses`; tests and
+ * store-isolated runs inject their own.
+ */
+export interface FeedbackSatisfactionTurnStore {
+  /** Resolves the turn a user message responds to; `null` when there is none. */
+  resolve: (userMessageId: string) => Promise<JudgedTurn | null>;
+  /** Records the judgement on the judged turn's operation. */
+  save: (input: {
+    payload: AgentSignalFeedbackSatisfactionStagePayload;
+    triggerMessageId: string;
+    turn: JudgedTurn & { operationId: string };
+  }) => Promise<void>;
 }
 
 /**
@@ -88,6 +112,12 @@ export interface CreateFeedbackSatisfactionJudgePolicyOptions {
   judge?: FeedbackSatisfactionJudge;
   model?: string;
   provider?: string;
+  /**
+   * Reads the judged turn and stores the result.
+   *
+   * @default Built from `db` / `userId` / `workspaceId`; absent without them.
+   */
+  turnStore?: FeedbackSatisfactionTurnStore;
   userId?: string;
   workspaceId?: string;
 }
@@ -175,6 +205,19 @@ export class FeedbackSatisfactionJudgeAgentService implements FeedbackSatisfacti
   }
 }
 
+const resolveTurnStore = (
+  options: CreateFeedbackSatisfactionJudgePolicyOptions,
+): FeedbackSatisfactionTurnStore | undefined => {
+  if (options.turnStore) return options.turnStore;
+  if (!options.db || !options.userId) return;
+
+  const scope = { db: options.db, userId: options.userId, workspaceId: options.workspaceId };
+  return {
+    resolve: (userMessageId) => resolveJudgedTurn(scope, userMessageId),
+    save: (input) => saveJudgedTurnFeedback(scope, input),
+  };
+};
+
 const resolveJudge = (
   options: CreateFeedbackSatisfactionJudgePolicyOptions = {},
 ): FeedbackSatisfactionJudge => {
@@ -199,6 +242,32 @@ const resolveJudge = (
   );
 };
 
+/** A failed read only costs the judge its context; the judgement still runs. */
+const readTurn = async (
+  turnStore: FeedbackSatisfactionTurnStore | undefined,
+  userMessageId: string | undefined,
+) => {
+  if (!turnStore || !userMessageId) return null;
+  try {
+    return await turnStore.resolve(userMessageId);
+  } catch (error) {
+    log('resolve judged turn failed for %s: %O', userMessageId, error);
+    return null;
+  }
+};
+
+/** Storing the judgement is a side record; a failure must not drop the feedback signal. */
+const writeFeedback = async (
+  turnStore: FeedbackSatisfactionTurnStore,
+  input: Parameters<FeedbackSatisfactionTurnStore['save']>[0],
+) => {
+  try {
+    await turnStore.save(input);
+  } catch (error) {
+    log('save operation feedback failed for %s: %O', input.turn.operationId, error);
+  }
+};
+
 /**
  * Creates the source handler for the feedback satisfaction judge.
  *
@@ -218,14 +287,23 @@ export const createFeedbackSatisfactionJudgeProcessor = (
   options: CreateFeedbackSatisfactionJudgePolicyOptions = {},
 ) => {
   const judge = resolveJudge(options);
+  const turnStore = resolveTurnStore(options);
 
   return defineSourceHandler(
     AGENT_SIGNAL_SOURCE_TYPES.agentUserMessage,
     `${AGENT_SIGNAL_SOURCE_TYPES.agentUserMessage}:feedback-satisfaction-judge`,
     async (source, ctx): Promise<RuntimeProcessorResult | void> => {
+      const triggerMessageId = source.payload.messageId;
+      let turn: JudgedTurn | null = null;
       const classifier: SatisfactionClassifierService = {
+        // Resolved here, not up front: classify only runs after the free skips (first message,
+        // daily budget), so a skipped message costs no parent-chain read.
         async classify(input) {
-          const payload = await judge.judgeSatisfaction(input);
+          turn = await readTurn(turnStore, triggerMessageId);
+          const payload = await judge.judgeSatisfaction({
+            ...input,
+            ...(turn && { priorTurn: { fault: turn.fault, reply: turn.reply } }),
+          });
 
           return FeedbackSatisfactionStagePayloadSchema.parse(payload);
         },
@@ -237,6 +315,15 @@ export const createFeedbackSatisfactionJudgeProcessor = (
       });
 
       if (result.type === 'continue') {
+        const judged = turn as JudgedTurn | null;
+        if (turnStore && judged?.operationId && triggerMessageId) {
+          await writeFeedback(turnStore, {
+            payload: result.value.payload,
+            triggerMessageId,
+            turn: { ...judged, operationId: judged.operationId },
+          });
+        }
+
         return transitionToSignals(result.value).result;
       }
 

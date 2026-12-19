@@ -1,0 +1,231 @@
+import type {
+  OperationAnalysisReview,
+  OperationAnalysisReviewSource,
+  OperationClassificationResult,
+  OperationFeedback,
+} from '@lobechat/types';
+import { and, eq, sql } from 'drizzle-orm';
+
+import { operationAnalyses, type OperationAnalysisItem } from '../schemas';
+import type { LobeChatDatabase } from '../type';
+
+/** The operation an analysis belongs to, with the scope copied onto the row. */
+export interface OperationAnalysisTarget {
+  agentId?: string | null;
+  /** Root operation of the turn. */
+  operationId: string;
+  topicId?: string | null;
+}
+
+export interface SaveOperationFeedbackParams extends OperationAnalysisTarget {
+  feedback: OperationFeedback;
+}
+
+export interface SaveOperationClassificationParams extends OperationAnalysisTarget {
+  result: OperationClassificationResult;
+}
+
+/** One message of the turn a user message responds to, nearest first. */
+export interface JudgedTurnMessage {
+  content: string | null;
+  /** The message itself carries an error (provider failure on an assistant row). */
+  hasError: boolean;
+  id: string;
+  /** `metadata.operationId`: the operation that produced the message, when stamped. */
+  operationId: string | null;
+  /** The tool call behind a tool row failed (plugin error or `toolResultSuccess: false`). */
+  pluginFailed: boolean;
+  role: string;
+}
+
+/** Messages walked back from one user message before the walk gives up. */
+export const MAX_JUDGED_TURN_MESSAGES = 60;
+
+export interface SetOperationAnalysisReviewParams {
+  operationId: string;
+  /** `null` removes this source's review. */
+  review: OperationAnalysisReview | null;
+  source: OperationAnalysisReviewSource;
+}
+
+/**
+ * Per-operation analyses owned by one user, scoped to a workspace when given.
+ *
+ * Classification and feedback are written by different steps at different times, so each save
+ * upserts only its own columns and keeps the other half of the row intact.
+ */
+export class OperationAnalysisModel {
+  constructor(
+    private readonly db: LobeChatDatabase,
+    private readonly userId: string,
+    private readonly workspaceId?: string,
+  ) {}
+
+  /**
+   * Records how the user received the turn. A later judgement of the same operation (the user
+   * edited and resent their message) replaces the earlier one.
+   */
+  saveFeedback = async ({ feedback, ...target }: SaveOperationFeedbackParams) => {
+    return this.upsert(target, {
+      confidence: feedback.confidence,
+      evidence: feedback.evidence,
+      fault: feedback.fault,
+      feedbackVersion: feedback.feedbackVersion,
+      reason: feedback.reason,
+      result: feedback.result,
+      targetMessageId: feedback.targetMessageId,
+      triggerMessageId: feedback.triggerMessageId,
+    });
+  };
+
+  /** Records what the turn was about. A new taxonomy version replaces the earlier values. */
+  saveClassification = async ({ result, ...target }: SaveOperationClassificationParams) => {
+    return this.upsert(target, {
+      category: result.category,
+      intent: result.intent ?? null,
+      labels: result.labels ?? null,
+      // Feedback has no metadata of its own yet, so classification provenance owns the column.
+      metadata: result.metadata ?? null,
+      model: result.model,
+      provider: result.provider,
+      secondaryCategory: result.secondaryCategory ?? null,
+      taxonomyVersion: result.taxonomyVersion,
+    });
+  };
+
+  findByOperationId = async (operationId: string): Promise<OperationAnalysisItem | undefined> => {
+    const [row] = await this.db
+      .select()
+      .from(operationAnalyses)
+      .where(and(eq(operationAnalyses.operationId, operationId), this.ownership()))
+      .limit(1);
+
+    return row;
+  };
+
+  /**
+   * The previous turn a user message responds to: the messages on its parent chain back to (not
+   * including) the previous user message, nearest first. Empty when the message is not this
+   * owner's or has no parent. Depth-capped so a malformed parent chain cannot recurse forever.
+   */
+  readJudgedTurn = async (userMessageId: string): Promise<JudgedTurnMessage[]> => {
+    const workspaceScope = this.workspaceId
+      ? sql`m.workspace_id = ${this.workspaceId}`
+      : sql`m.workspace_id IS NULL`;
+
+    const result = await this.db.execute(sql`
+      WITH RECURSIVE turn (id, parent_id, role, depth) AS (
+        SELECT m.id, m.parent_id, m.role, 1
+        FROM messages m
+        WHERE m.id = (
+          SELECT u.parent_id FROM messages u
+          WHERE u.id = ${userMessageId} AND u.user_id = ${this.userId}
+        )
+          AND m.user_id = ${this.userId}
+          AND ${workspaceScope}
+          AND m.role <> 'user'
+        UNION ALL
+        SELECT m.id, m.parent_id, m.role, turn.depth + 1
+        FROM messages m
+        JOIN turn ON m.id = turn.parent_id
+        WHERE turn.depth < ${MAX_JUDGED_TURN_MESSAGES}
+          AND m.user_id = ${this.userId}
+          AND m.role <> 'user'
+      )
+      SELECT
+        m.id,
+        m.role,
+        m.content,
+        (m.error IS NOT NULL) AS has_error,
+        m.metadata ->> 'operationId' AS operation_id,
+        (
+          (m.metadata ->> 'toolResultSuccess') = 'false'
+          OR EXISTS (
+            SELECT 1 FROM message_plugins p WHERE p.id = m.id AND p.error IS NOT NULL
+          )
+        ) AS plugin_failed
+      FROM turn
+      JOIN messages m ON m.id = turn.id
+      ORDER BY turn.depth ASC
+    `);
+
+    const rows = (
+      Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? [])
+    ) as {
+      content: string | null;
+      has_error: boolean;
+      id: string;
+      operation_id: string | null;
+      plugin_failed: boolean;
+      role: string;
+    }[];
+
+    return rows.map((row) => ({
+      content: row.content,
+      hasError: Boolean(row.has_error),
+      id: row.id,
+      operationId: row.operation_id,
+      pluginFailed: Boolean(row.plugin_failed),
+      role: row.role,
+    }));
+  };
+
+  /**
+   * Writes or clears one source's calibration check. Reviews survive re-analysis, since each one
+   * carries the values it judged. Leaves `updatedAt` alone: a review is not a re-analysis.
+   */
+  static setReview = async (
+    db: LobeChatDatabase,
+    { operationId, review, source }: SetOperationAnalysisReviewParams,
+  ): Promise<OperationAnalysisItem | null> => {
+    const next = review
+      ? sql`coalesce(${operationAnalyses.review}, '{}'::jsonb) || jsonb_build_object(${source}::text, ${JSON.stringify(review)}::jsonb)`
+      : sql`nullif(${operationAnalyses.review} - ${source}::text, '{}'::jsonb)`;
+
+    const [row] = await db
+      .update(operationAnalyses)
+      .set({ review: next, updatedAt: sql`${operationAnalyses.updatedAt}` })
+      .where(eq(operationAnalyses.operationId, operationId))
+      .returning();
+
+    return row ?? null;
+  };
+
+  private ownership = () =>
+    and(
+      eq(operationAnalyses.userId, this.userId),
+      this.workspaceId
+        ? eq(operationAnalyses.workspaceId, this.workspaceId)
+        : sql`${operationAnalyses.workspaceId} IS NULL`,
+    );
+
+  private upsert = async (
+    { agentId, operationId, topicId }: OperationAnalysisTarget,
+    values: Partial<typeof operationAnalyses.$inferInsert>,
+  ) => {
+    const scope = {
+      ...(agentId !== undefined && { agentId }),
+      ...(topicId !== undefined && { topicId }),
+    };
+
+    const [row] = await this.db
+      .insert(operationAnalyses)
+      .values({
+        ...scope,
+        ...values,
+        operationId,
+        userId: this.userId,
+        workspaceId: this.workspaceId ?? null,
+      })
+      .onConflictDoUpdate({
+        // `review` is left out on purpose; only `setReview` writes it.
+        set: { ...scope, ...values, updatedAt: new Date() },
+        // Never touch another owner's row, whatever operation id the caller passed.
+        setWhere: this.ownership(),
+        target: operationAnalyses.operationId,
+      })
+      .returning();
+
+    return row;
+  };
+}
