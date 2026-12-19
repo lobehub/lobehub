@@ -74,6 +74,10 @@ const resolveErrorCode = (error: unknown): AgentSkillErrorCode | undefined => {
     : undefined;
 };
 
+/** A string argument with something in it; models sometimes omit or mistype required ones. */
+const isFilled = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0;
+
 const escapeAttr = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
@@ -137,7 +141,7 @@ export class SkillAuthoringRuntime {
   }
 
   private hasTarget(target: AgentSkillTarget) {
-    return Boolean(target.id?.trim() || target.name?.trim());
+    return isFilled(target.id) || isFilled(target.name);
   }
 
   listSkills = async (
@@ -231,7 +235,15 @@ export class SkillAuthoringRuntime {
     const agentId = this.resolveAgentId(context);
     if (!agentId) return this.noAgentResult();
 
-    const note = args.note?.trim();
+    const missing = (['name', 'description', 'body'] as const).filter(
+      (key) => !isFilled(args?.[key]),
+    );
+    if (missing.length > 0)
+      return this.invalidResult(
+        `Pass ${missing.join(', ')}: createSkill needs name, description and body (the SKILL.md instructions) in the same call.`,
+      );
+
+    const note = isFilled(args.note) ? args.note.trim() : undefined;
     if (!note)
       return this.invalidResult(
         'Pass note: one line on why this version exists (required; it is what the version history shows).',
@@ -271,7 +283,7 @@ export class SkillAuthoringRuntime {
     if (!this.hasTarget(args ?? {}))
       return this.invalidResult('Pass the name or id of the skill to update.');
 
-    const note = args.note?.trim();
+    const note = isFilled(args.note) ? args.note.trim() : undefined;
     if (!note)
       return this.invalidResult(
         'Pass note: one line on why this version exists (required; it is what the version history shows).',
