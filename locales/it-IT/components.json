@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "L'archivio vettoriale è pieno, quindi non è stato possibile creare l'embedding di questo file. Passa a un piano superiore o elimina i file che non ti servono più per liberare spazio, poi riprova.",
   "FileParsingStatus.chunks.embeddingStatus.success": "Tutti i segmenti di testo attuali sono stati incorporati",
   "FileParsingStatus.chunks.embeddings": "Embedding",
+  "FileParsingStatus.chunks.status.empty": "0 segmenti",
+  "FileParsingStatus.chunks.status.emptyResult": "Elaborazione terminata ma non è stato trovato alcun testo da suddividere in segmenti, quindi non è possibile eseguire ricerche in questo file. Potrebbe trattarsi di un file scansionato o composto solo da immagini. Convertilo in testo e caricalo di nuovo oppure riprova.",
   "FileParsingStatus.chunks.status.error": "Segmentazione non riuscita",
   "FileParsingStatus.chunks.status.errorResult": "Segmentazione non riuscita, controlla e riprova. Dettagli errore:",
   "FileParsingStatus.chunks.status.processing": "Segmentazione in corso",

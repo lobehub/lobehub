@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "벡터 저장 공간이 가득 차서 이 파일이 임베드되지 않았습니다. 플랜을 업그레이드하거나 더 이상 필요하지 않은 파일을 삭제하여 공간을 확보한 후 다시 시도하세요.",
   "FileParsingStatus.chunks.embeddingStatus.success": "모든 텍스트 블록이 벡터화되었습니다.",
   "FileParsingStatus.chunks.embeddings": "벡터화",
+  "FileParsingStatus.chunks.status.empty": "텍스트 블록 0개",
+  "FileParsingStatus.chunks.status.emptyResult": "파싱이 완료되었지만 분할할 텍스트를 찾지 못해 이 파일은 검색할 수 없습니다. 스캔본이거나 이미지만 있는 파일일 수 있습니다. 텍스트로 변환하여 다시 업로드하거나 재시도해 주세요.",
   "FileParsingStatus.chunks.status.error": "분할 실패",
   "FileParsingStatus.chunks.status.errorResult": "분할에 실패했습니다. 확인 후 다시 시도하세요. 실패 원인:",
   "FileParsingStatus.chunks.status.processing": "분할 중",

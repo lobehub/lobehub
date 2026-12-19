@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "O armazenamento vetorial está cheio, então este arquivo não foi vetorizado. Faça upgrade do seu plano ou exclua arquivos que você não precisa mais para liberar espaço e tente novamente.",
   "FileParsingStatus.chunks.embeddingStatus.success": "Todos os trechos de texto atuais foram incorporados",
   "FileParsingStatus.chunks.embeddings": "Incorporação",
+  "FileParsingStatus.chunks.status.empty": "0 trechos",
+  "FileParsingStatus.chunks.status.emptyResult": "A análise foi concluída, mas nenhum texto foi encontrado para dividir em trechos, portanto este arquivo não pode ser pesquisado. Pode ser um arquivo digitalizado ou somente com imagens. Converta-o em texto e envie novamente, ou tente outra vez.",
   "FileParsingStatus.chunks.status.error": "Falha na divisão",
   "FileParsingStatus.chunks.status.errorResult": "Falha na divisão, verifique e tente novamente. Detalhes do erro:",
   "FileParsingStatus.chunks.status.processing": "Dividindo",

@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "Bộ nhớ vector đã đầy nên tệp này chưa được nhúng. Hãy nâng cấp gói của bạn hoặc xóa những tệp không còn cần thiết để giải phóng dung lượng, rồi thử lại.",
   "FileParsingStatus.chunks.embeddingStatus.success": "Tất cả các đoạn văn bản hiện tại đã được nhúng",
   "FileParsingStatus.chunks.embeddings": "Nhúng",
+  "FileParsingStatus.chunks.status.empty": "0 đoạn",
+  "FileParsingStatus.chunks.status.emptyResult": "Phân tích đã hoàn tất nhưng không tìm thấy văn bản nào để chia thành các đoạn, vì vậy không thể tìm kiếm tệp này. Đây có thể là tệp được quét hoặc chỉ chứa hình ảnh. Hãy chuyển tệp thành văn bản và tải lên lại, hoặc thử lại.",
   "FileParsingStatus.chunks.status.error": "Phân đoạn thất bại",
   "FileParsingStatus.chunks.status.errorResult": "Phân đoạn thất bại, vui lòng kiểm tra và thử lại. Chi tiết lỗi:",
   "FileParsingStatus.chunks.status.processing": "Đang phân đoạn",

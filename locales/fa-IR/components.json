@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "فضای ذخیره‌سازی برداری پر است، بنابراین این فایل جاسازی نشد. طرح خود را ارتقا دهید یا فایل‌هایی را که دیگر به آن‌ها نیاز ندارید حذف کنید تا فضا آزاد شود، سپس دوباره تلاش کنید.",
   "FileParsingStatus.chunks.embeddingStatus.success": "تمام بخش‌های متنی فعلی با موفقیت جاسازی شدند",
   "FileParsingStatus.chunks.embeddings": "جاسازی",
+  "FileParsingStatus.chunks.status.empty": "0 بخش",
+  "FileParsingStatus.chunks.status.emptyResult": "تجزیه به پایان رسید اما متنی برای تقسیم به بخش‌ها یافت نشد، بنابراین این فایل قابل جستجو نیست. ممکن است این یک فایل اسکن‌شده یا صرفاً تصویری باشد. آن را به متن تبدیل کرده و دوباره بارگذاری کنید، یا دوباره تلاش کنید.",
   "FileParsingStatus.chunks.status.error": "تقسیم‌بندی ناموفق بود",
   "FileParsingStatus.chunks.status.errorResult": "تقسیم‌بندی ناموفق بود، لطفاً بررسی کرده و دوباره تلاش کنید. جزئیات خطا:",
   "FileParsingStatus.chunks.status.processing": "در حال تقسیم‌بندی",

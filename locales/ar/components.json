@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "مساحة تخزين المتجهات ممتلئة، لذلك لم يتم إنشاء تضمين لهذا الملف. قم بترقية خطتك أو احذف الملفات التي لم تعد بحاجة إليها لتحرير مساحة، ثم أعد المحاولة.",
   "FileParsingStatus.chunks.embeddingStatus.success": "تم تضمين جميع أجزاء النص الحالية",
   "FileParsingStatus.chunks.embeddings": "التضمين",
+  "FileParsingStatus.chunks.status.empty": "0 أجزاء",
+  "FileParsingStatus.chunks.status.emptyResult": "انتهى التحليل ولكن لم يُعثر على نص لتقسيمه إلى أجزاء، لذا لا يمكن البحث في هذا الملف. قد يكون ملفًا ممسوحًا ضوئيًا أو يحتوي على صور فقط. حوّله إلى نص وحمّله مرة أخرى، أو أعد المحاولة.",
   "FileParsingStatus.chunks.status.error": "فشل في التجزئة",
   "FileParsingStatus.chunks.status.errorResult": "فشل في التجزئة، يرجى التحقق والمحاولة مرة أخرى. تفاصيل الخطأ:",
   "FileParsingStatus.chunks.status.processing": "جارٍ التجزئة",

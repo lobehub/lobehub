@@ -238,6 +238,7 @@
   "rename": "Renomear canal",
   "renameFailed": "Não foi possível renomear o canal. Tente novamente.",
   "renameForbidden": "Somente o proprietário do canal ou um administrador pode renomear este canal.",
+  "renameThread": "Renomear tópico",
   "reply.action": "Responder",
   "reply.attachment": "Anexo",
   "reply.cancel": "Cancelar resposta",

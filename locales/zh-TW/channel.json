@@ -238,6 +238,7 @@
   "rename": "重新命名頻道",
   "renameFailed": "無法重新命名頻道。請再試一次。",
   "renameForbidden": "只有頻道擁有者或管理員可以重新命名此頻道。",
+  "renameThread": "重新命名主題",
   "reply.action": "回覆",
   "reply.attachment": "附件",
   "reply.cancel": "取消回覆",

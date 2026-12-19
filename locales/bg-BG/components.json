@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "Векторното хранилище е пълно, затова този файл не беше вграден. Надградете плана си или изтрийте файлове, които вече не са ви нужни, за да освободите място, и опитайте отново.",
   "FileParsingStatus.chunks.embeddingStatus.success": "Всички текущи текстови части са вградени",
   "FileParsingStatus.chunks.embeddings": "Вграждане",
+  "FileParsingStatus.chunks.status.empty": "0 части",
+  "FileParsingStatus.chunks.status.emptyResult": "Анализът приключи, но не беше открит текст за разделяне на части, така че този файл не може да се търси. Възможно е да е сканиран или файл само с изображения. Преобразувайте го в текст и го качете отново или опитайте повторно.",
   "FileParsingStatus.chunks.status.error": "Грешка при разделяне",
   "FileParsingStatus.chunks.status.errorResult": "Разделянето не бе успешно, моля, проверете и опитайте отново. Подробности за грешката:",
   "FileParsingStatus.chunks.status.processing": "Разделяне",

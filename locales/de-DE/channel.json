@@ -238,6 +238,7 @@
   "rename": "Kanal umbenennen",
   "renameFailed": "Der Kanal konnte nicht umbenannt werden. Versuchen Sie es erneut.",
   "renameForbidden": "Nur der Kanalbesitzer oder ein Administrator kann diesen Kanal umbenennen.",
+  "renameThread": "Thread umbenennen",
   "reply.action": "Antworten",
   "reply.attachment": "Anhang",
   "reply.cancel": "Antwort abbrechen",

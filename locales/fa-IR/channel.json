@@ -238,6 +238,7 @@
   "rename": "تغییر نام کانال",
   "renameFailed": "نام کانال تغییر نکرد. دوباره تلاش کنید.",
   "renameForbidden": "فقط مالک کانال یا مدیر می‌تواند نام این کانال را تغییر دهد.",
+  "renameThread": "تغییر نام موضوع",
   "reply.action": "پاسخ",
   "reply.attachment": "پیوست",
   "reply.cancel": "لغو پاسخ",

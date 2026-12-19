@@ -238,6 +238,7 @@
   "rename": "Renombrar canal",
   "renameFailed": "No se pudo renombrar el canal. Inténtalo de nuevo.",
   "renameForbidden": "Solo el propietario del canal o un administrador puede renombrar este canal.",
+  "renameThread": "Renombrar hilo",
   "reply.action": "Responder",
   "reply.attachment": "Adjunto",
   "reply.cancel": "Cancelar respuesta",

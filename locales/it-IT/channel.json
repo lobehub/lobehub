@@ -238,6 +238,7 @@
   "rename": "Rinomina canale",
   "renameFailed": "Impossibile rinominare il canale. Riprova.",
   "renameForbidden": "Solo il proprietario del canale o un amministratore può rinominare questo canale.",
+  "renameThread": "Rinomina thread",
   "reply.action": "Rispondi",
   "reply.attachment": "Allegato",
   "reply.cancel": "Annulla risposta",

@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "De vectoropslag is vol, dus dit bestand is niet geëmbed. Upgrade je abonnement of verwijder bestanden die je niet meer nodig hebt om ruimte vrij te maken en probeer het daarna opnieuw.",
   "FileParsingStatus.chunks.embeddingStatus.success": "Alle huidige tekstfragmenten zijn voorzien van embedding",
   "FileParsingStatus.chunks.embeddings": "Embedding",
+  "FileParsingStatus.chunks.status.empty": "0 fragmenten",
+  "FileParsingStatus.chunks.status.emptyResult": "Parsen voltooid, maar er is geen tekst gevonden om in fragmenten te splitsen, dus dit bestand kan niet worden doorzocht. Het is mogelijk een gescand bestand of een bestand dat alleen afbeeldingen bevat. Converteer het naar tekst en upload het opnieuw, of probeer het opnieuw.",
   "FileParsingStatus.chunks.status.error": "Verdeling mislukt",
   "FileParsingStatus.chunks.status.errorResult": "Verdeling mislukt, controleer en probeer opnieuw. Foutdetails:",
   "FileParsingStatus.chunks.status.processing": "Bezig met verdelen",
