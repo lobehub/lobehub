@@ -15,4 +15,17 @@ describe('OFFICIAL_MCP_SERVERS', () => {
     );
     expect(feishu).toEqual([]);
   });
+
+  it('includes the public battle.training remote MCP server', () => {
+    const server = OFFICIAL_MCP_SERVERS.find(
+      (server) => server.identifier === 'battle-training',
+    );
+
+    expect(server).toMatchObject({
+      auth: 'none',
+      category: 'other',
+      label: 'battle.training',
+      url: 'https://api.battle.training/mcp',
+    });
+  });
 });
