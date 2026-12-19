@@ -19,6 +19,7 @@ const stateSchema = z.object({
   finishReason: z.string().optional(),
   historyCount: z.number().optional(),
   inputDigest: z.string().optional(),
+  modelDeployment: z.string().optional(),
   needsReconciliation: z.boolean().optional(),
   pending: z.boolean(),
   phase: z.enum(['queued', 'claimed', 'dispatched', 'committed']),

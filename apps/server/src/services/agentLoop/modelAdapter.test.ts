@@ -44,6 +44,26 @@ beforeEach(() => {
 });
 
 describe('provider stream bridge', () => {
+  it.each(['azure', 'spark', 'volcengine', 'openai'])(
+    'keeps deployment mapping scoped to %s',
+    async (provider) => {
+      chat.mockImplementation(async (_request, { callback }) => {
+        await callback?.onCompletion?.({ text: 'answer', finishReason: 'stop' });
+      });
+      const mapped = {
+        dispatch: vi.fn(async () => ({ ...owner, modelDeployment: 'private-alias' })),
+      } as unknown as TurnStore;
+      await Array.fromAsync(
+        streamModel(db, mapped, { ...input, provider }, new AbortController().signal),
+      );
+      expect(chat).toHaveBeenCalledOnce();
+      const payload = chat.mock.calls[0][0];
+      expect(payload.model).toBe('model');
+      if (provider === 'openai') expect(payload).not.toHaveProperty('deploymentName');
+      else expect(payload.deploymentName).toBe('private-alias');
+    },
+  );
+
   it('reuses the scoped runtime and emits exactly one ordered terminal usage frame', async () => {
     chat.mockImplementation(async (_request, { callback }) => {
       await callback?.onThinking?.('thought');

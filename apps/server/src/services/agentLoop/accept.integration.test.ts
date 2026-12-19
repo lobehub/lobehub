@@ -7,7 +7,7 @@ import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency'
 import { holdAgentRunFee, rebindAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
 import { TopicModel } from '@/database/models/topic';
-import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
+import { agentOperations, agents, aiModels, messages, topics, users } from '@/database/schemas';
 import {
   assertLegacyMessageTargets,
   assertLegacyTopic,
@@ -15,6 +15,7 @@ import {
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { acceptLoopTurn } from './accept';
+import { loopState } from './state';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
   acquireAgentRunSlot: vi.fn(async () => ({ acquired: true })),
@@ -34,7 +35,10 @@ const agentId = 'loop-accept-agent';
 const topicId = 'tpc_loop_accept';
 const userMessageId = 'msg_loop_user';
 const assistantMessageId = 'msg_loop_assistant';
-const send = (override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {}) =>
+const send = (
+  override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {},
+  selected = { model: 'model', provider: 'provider' },
+) =>
   acceptLoopTurn(
     { db, userId } as Parameters<typeof acceptLoopTurn>[0],
     {
@@ -55,8 +59,7 @@ const send = (override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {}) =>
         userId,
         visibility: 'private',
         workspaceId: null,
-        model: 'model',
-        provider: 'provider',
+        ...selected,
         chatConfig: {},
         systemRole: 'role',
       },
@@ -97,6 +100,24 @@ afterEach(async () => {
 });
 
 describe('admission through the original turn setup', () => {
+  it('freezes a deployment override at admission without changing the logical billing model', async () => {
+    const config = { deploymentName: 'east-deployment' };
+    await db.insert(aiModels).values({ id: 'logical', providerId: 'azure', config, userId });
+    const request = { model: 'logical', provider: 'azure' };
+    const turn = await send({}, request);
+    await db
+      .update(aiModels)
+      .set({ config: { deploymentName: 'west-deployment' } })
+      .where(eq(aiModels.userId, userId));
+    expect(await send({}, request)).toEqual(turn);
+    const [row] = await db
+      .select({ metadata: agentOperations.metadata, model: agentOperations.model })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, turn.operationId));
+    expect(row.model).toBe('logical');
+    expect(loopState(row, 'test')?.modelDeployment).toBe('east-deployment');
+  });
+
   it('returns the same operation IDs on replay and claims only one fee and run slot', async () => {
     const first = await send();
     expect(first).toMatchObject({

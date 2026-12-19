@@ -27,6 +27,7 @@ import { setupTurn, type TurnSetupInput } from '../aiAgent/pipeline/turnSetup';
 import type { RunFacts } from '../aiAgent/runFacts';
 import { resolveSentAt } from '../aiAgent/sentAt';
 import type { InternalExecAgentParams } from '../aiAgent/types';
+import { resolveModelDeployment } from './modelDeployment';
 import { wakeTurn } from './outbox';
 import { type LoopState, loopState, sha256 } from './state';
 
@@ -192,6 +193,13 @@ export async function acceptLoopTurn(
         topicId: appContext?.topicId,
       },
     );
+    if (!starting.model || !starting.provider) unsupported();
+    const modelDeployment = await resolveModelDeployment(
+      db,
+      userId,
+      starting.provider,
+      starting.model,
+    );
     await claimRunSlot(runSlot, {
       policy: resolveRunSlotPolicy(params, { agentConfig }),
       userId,
@@ -246,6 +254,7 @@ export async function acceptLoopTurn(
       assistantMessageId: turn.assistantMessageId,
       commandDigest,
       deploymentId: deployment.LOOP_DEPLOYMENT_ID,
+      modelDeployment,
       historyCount: agentConfig.chatConfig?.enableHistoryCount
         ? agentConfig.chatConfig.historyCount
         : undefined,

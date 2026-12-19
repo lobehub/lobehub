@@ -18,6 +18,7 @@ import {
   resolveProviderResponseApiMode,
 } from '@/server/modules/ModelRuntime';
 
+import { deploymentOptions } from './modelDeployment';
 import type { TurnStore } from './turnStore';
 
 function counter(value?: number) {
@@ -72,7 +73,13 @@ async function callModel(
   let streamedReasoning = false;
   signal.throwIfAborted();
   const response = await runtime.chat(
-    { apiMode, messages, model, stream: true },
+    {
+      apiMode,
+      messages,
+      model,
+      stream: true,
+      ...deploymentOptions(provider, owner.modelDeployment),
+    },
     {
       callback: {
         onCompletion: async (data) => {

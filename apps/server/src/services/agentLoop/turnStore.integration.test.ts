@@ -136,6 +136,22 @@ afterEach(async () => {
 });
 
 describe('durable single-model turn', () => {
+  it.each([0, 1, 2])(
+    'retains the current prompt in addition to %i prior messages',
+    async (historyCount) => {
+      const { metadata } = await operation();
+      const state = loopState({ metadata }, 'loop-test')!;
+      await db
+        .update(agentOperations)
+        .set({ metadata: { ...metadata, loop: { ...state, historyCount } } })
+        .where(eq(agentOperations.id, 'turn'));
+      const result = await store.acquire(acquire);
+      expect(result.messages.map((m) => m.content)).toEqual(
+        ['question', 'answer', 'more'].slice(-1 - historyCount),
+      );
+    },
+  );
+
   it.each([false, true])(
     'settles an authorized pre-dispatch stop once (claimed = %s)',
     async (claimed) => {

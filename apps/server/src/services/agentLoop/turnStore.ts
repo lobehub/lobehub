@@ -1,5 +1,6 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
+import { resolveHistoryCount } from '@lobechat/mecha';
 import { type AgentTurnHead, type ModelUsage, ModelUsageSchema } from '@lobechat/types';
 import { and, eq, isNull } from 'drizzle-orm';
 
@@ -83,7 +84,7 @@ async function loadSpine({ db, row, state }: LockedTurn) {
   let current = byId.get(head);
   if (current?.role !== 'user') fenced();
   const history: { content: string; role: string }[] = [];
-  const limit = state.historyCount === undefined ? Infinity : Math.max(1, state.historyCount + 1);
+  const limit = Math.max(1, resolveHistoryCount(state.historyCount) ?? Infinity);
   while (current && history.length < limit) {
     if (current.role !== 'user' && current.role !== 'assistant') fenced();
     history.push({ content: current.content ?? '', role: current.role });
@@ -321,6 +322,7 @@ export class TurnStore {
       await writeState(turn, { ...state, attemptId: input.attemptId, phase: 'dispatched' });
       return {
         agentId: row.agentId,
+        modelDeployment: state.modelDeployment,
         operationId: row.id,
         topicId: row.topicId,
         userId: row.userId,
