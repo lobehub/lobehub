@@ -15,6 +15,7 @@
     "./hotkeys": "./src/hotkeys.ts",
     "./iconSize": "./src/iconSize.ts",
     "./imageRef": "./src/imageRef.ts",
+    "./largeAllocation": "./src/largeAllocation.ts",
     "./mcpApp": "./src/mcpApp.ts",
     "./mediaRef": "./src/mediaRef.ts",
     "./plugin": "./src/plugin.ts",

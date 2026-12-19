@@ -12,6 +12,7 @@ import {
   type SnapshotSummary,
   type StepSnapshot,
 } from '@lobechat/agent-tracing';
+import { reportLargeAllocation } from '@lobechat/const/largeAllocation';
 import debug from 'debug';
 import pMap from 'p-map';
 
@@ -89,7 +90,10 @@ export class S3SnapshotStore implements ISnapshotStore {
   }
 
   private async encodeSnapshot(value: unknown): Promise<Buffer> {
-    return compressZstd(Buffer.from(timeCpu('trace.stringify', () => JSON.stringify(value))));
+    const json = Buffer.from(timeCpu('trace.stringify', () => JSON.stringify(value)));
+    // A long run's trace is one JSON string plus its bytes; log it when large.
+    reportLargeAllocation({ bytes: json.byteLength, op: 'agentTracing.encodeSnapshot' });
+    return compressZstd(json);
   }
 
   /** Compressed bytes of a partial's head or chunk, timed as the step's S3 read. */
@@ -103,6 +107,7 @@ export class S3SnapshotStore implements ISnapshotStore {
 
   private async decodeSnapshot<T>(bytes: Uint8Array): Promise<T> {
     const buf = await decompressZstd(Buffer.from(bytes));
+    reportLargeAllocation({ bytes: buf.byteLength, op: 'agentTracing.decodeSnapshot' });
     return timeCpu('trace.parse', () => JSON.parse(buf.toString('utf8')) as T);
   }
 
@@ -235,6 +240,7 @@ export class S3SnapshotStore implements ISnapshotStore {
     encoded: Uint8Array,
     options?: { signal?: AbortSignal },
   ): Promise<void> {
+    reportLargeAllocation({ bytes: encoded.byteLength, op: 'agentTracing.savePartialChunk' });
     const compressed = await compressZstd(Buffer.from(encoded));
     await timeIo(
       's3',
@@ -260,6 +266,12 @@ export class S3SnapshotStore implements ISnapshotStore {
     const { chunks: _chunks, ...whole } = partial;
     // Compression runs on the libuv pool; only serialization blocks the loop,
     // and a caller that already holds the JSON skips it.
+    if (options?.encoded) {
+      reportLargeAllocation({
+        bytes: options.encoded.byteLength,
+        op: 'agentTracing.savePartial',
+      });
+    }
     const compressed = options?.encoded
       ? await compressZstd(options.encoded)
       : await this.encodeSnapshot(options?.sealed ? partial : whole);
