@@ -78,7 +78,13 @@ const DataImporter = memo<DataImporterProps>(({ children, onFinishImport }) => {
 
       if (!result.success) {
         setHasConfigError(true);
-        toast.error({ description: result.error, title: t('importModal.error.invalidConfig') });
+        toast.error({
+          description:
+            result.reason === 'unsupportedFormat'
+              ? t('importModal.error.unsupportedFormat')
+              : result.error,
+          title: t('importModal.error.invalidConfig'),
+        });
         return;
       }
 
