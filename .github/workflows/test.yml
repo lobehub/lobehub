@@ -369,14 +369,23 @@ jobs:
       # commit's first parent) and skips coverage. Shards split by the recorded
       # durations when there are any (tests/ci/shardByDuration.ts).
       - name: Run tests
+        id: vitest
         env:
           MODE: ${{ needs.scope.outputs.mode }}
           VITEST_SHARD_DURATIONS: ${{ needs.scope.outputs.durations == 'true' && '.vitest-durations/durations.json' || '' }}
           VITEST_DURATIONS_OUT: .vitest-durations/app-${{ matrix.shard }}.json
         run: |
-          args=(--silent='passed-only' --reporter=default --reporter=./tests/ci/durationReporter.ts --project app --shard=${{ matrix.shard }}/3)
+          args=(--silent='passed-only' --reporter=default --reporter=./tests/ci/durationReporter.ts --reporter=json --outputFile.json=.vitest-app.json --project app --shard=${{ matrix.shard }}/3)
           if [ "$MODE" = "full" ]; then args+=(--coverage); else args+=(--changed=HEAD^1 --passWithNoTests); fi
           bunx vitest "${args[@]}"
+
+      - name: Show failed app tests in the shard summary
+        if: failure() && steps.vitest.outcome == 'failure'
+        continue-on-error: true
+        uses: Mattbusel/throng/actions/test-summary@5fc62f88f474d9072680c1f35a4ecf9566f3611a
+        with:
+          report: .vitest-app.json
+          token: ''
 
       # Codecov scores a flag on whatever uploads it has, so a shard uploading
       # alone reports a fraction of the coverage as a drop. Hand the report to
@@ -615,14 +624,23 @@ jobs:
 
       # See Test App: coverage on full runs, `--changed` on PRs in affected mode.
       - name: Test Server
+        id: vitest
         env:
           MODE: ${{ needs.scope.outputs.mode }}
           VITEST_SHARD_DURATIONS: ${{ needs.scope.outputs.durations == 'true' && '.vitest-durations/durations.json' || '' }}
           VITEST_DURATIONS_OUT: .vitest-durations/server-${{ matrix.shard }}.json
         run: |
-          args=(--silent='passed-only' --reporter=default --reporter=./tests/ci/durationReporter.ts --project server --shard=${{ matrix.shard }}/3)
+          args=(--silent='passed-only' --reporter=default --reporter=./tests/ci/durationReporter.ts --reporter=json --outputFile.json=.vitest-server.json --project server --shard=${{ matrix.shard }}/3)
           if [ "$MODE" = "full" ]; then args+=(--coverage --coverage.reportsDirectory=./apps/server/coverage); else args+=(--changed=HEAD^1 --passWithNoTests); fi
           bunx vitest "${args[@]}"
+
+      - name: Show failed server tests in the shard summary
+        if: failure() && steps.vitest.outcome == 'failure'
+        continue-on-error: true
+        uses: Mattbusel/throng/actions/test-summary@5fc62f88f474d9072680c1f35a4ecf9566f3611a
+        with:
+          report: .vitest-server.json
+          token: ''
 
       # See the App shard above: uploaded together by `upload-sharded-coverage`.
       - name: Save Server Coverage shard
