@@ -59,16 +59,15 @@ const unchanged = (skill: SkillItem, parsed: ParsedZipSkill) =>
 
 const log = debug('lobe-chat:service:skill-importer');
 
-/** GitHub and package failures reach the client as import errors, not as a 500. */
+/**
+ * GitHub failures reach the client as import errors. An unreadable package
+ * (`SkillParseError`, `SkillManifestError`) passes through unchanged: the
+ * router maps it to a 4xx, while `DOWNLOAD_FAILED` stays a 500.
+ */
 const asImportError = (error: unknown): never => {
   if (error instanceof GitHubNotFoundError) throw new SkillImportError(error.message, 'NOT_FOUND');
   if (error instanceof GitHubParseError) throw new SkillImportError(error.message, 'INVALID_URL');
-  if (
-    error instanceof GitHubError ||
-    error instanceof SkillParseError ||
-    error instanceof SkillManifestError
-  )
-    throw new SkillImportError(error.message, 'DOWNLOAD_FAILED');
+  if (error instanceof GitHubError) throw new SkillImportError(error.message, 'DOWNLOAD_FAILED');
   throw error;
 };
 
@@ -771,7 +770,12 @@ export class SkillImporter {
         log('importFromUrl: parsed SKILL.md, manifest=%o', manifest);
       }
     } catch (error) {
-      if (error instanceof SkillImportError || error instanceof SkillManifestError) throw error;
+      if (
+        error instanceof SkillImportError ||
+        error instanceof SkillManifestError ||
+        error instanceof SkillParseError
+      )
+        throw error;
       log('importFromUrl: fetch error: %O', error);
       log('importFromUrl: error type: %s', error?.constructor?.name);
       log('importFromUrl: error message: %s', (error as Error).message);
