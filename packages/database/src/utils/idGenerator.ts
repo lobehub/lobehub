@@ -1,40 +1,14 @@
-// generate('1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', 16); //=> "4f90d13a42"
-import { customAlphabet } from 'nanoid/non-secure';
+import { customAlphabet } from 'nanoid';
+import { customAlphabet as nonSecureAlphabet } from 'nanoid/non-secure';
 import { generate } from 'random-words';
 
 const ID_ALPHABET = '1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
-export const createNanoId = (size = 8) => customAlphabet(ID_ALPHABET, size);
+export const createNanoId = (size = 8) => nonSecureAlphabet(ID_ALPHABET, size);
 
-/**
- * Largest multiple of the alphabet size that fits in a byte (62 * 4 = 248).
- * Bytes at or above it are dropped so `byte % 62` stays uniform.
- */
-const SECURE_BYTE_LIMIT = Math.floor(256 / ID_ALPHABET.length) * ID_ALPHABET.length;
-
-/**
- * Same alphabet as `createNanoId`, but drawn from the platform CSPRNG
- * (`crypto.getRandomValues`) with rejection sampling, so the output is
- * unpredictable and unbiased. Use it for ids that double as access secrets.
- */
-export const createSecureNanoId = (size: number) => () => {
-  let id = '';
-
-  while (id.length < size) {
-    // ~3% of bytes are rejected; over-draw a little so one call almost always suffices.
-    // `getRandomValues` caps a single call at 65536 bytes.
-    const want = Math.min(Math.ceil((size - id.length) * 1.1) + 1, 65_536);
-    const bytes = crypto.getRandomValues(new Uint8Array(want));
-
-    for (const byte of bytes) {
-      if (byte >= SECURE_BYTE_LIMIT) continue;
-      id += ID_ALPHABET[byte % ID_ALPHABET.length];
-      if (id.length === size) break;
-    }
-  }
-
-  return id;
-};
+// Nano ID sizes its random byte pool from the default length. Pass custom lengths
+// at call time so even large requests stay within the Web Crypto quota.
+const secureNanoId = customAlphabet(ID_ALPHABET);
 
 const prefixes = {
   connectorLinks: 'lnk',
@@ -111,7 +85,10 @@ export const idGenerator = (namespace: keyof typeof prefixes, size?: number) => 
 
   const secureMinSize = SECURE_ID_MIN_SIZES[namespace];
   if (secureMinSize !== undefined) {
-    return `${prefix}_${createSecureNanoId(Math.max(size ?? secureMinSize, secureMinSize))()}`;
+    const length = Math.max(size ?? secureMinSize, secureMinSize);
+    if (!Number.isSafeInteger(length)) throw new RangeError('Invalid secure ID length');
+
+    return `${prefix}_${secureNanoId(length)}`;
   }
 
   return `${prefix}_${createNanoId(size ?? 12)()}`;
