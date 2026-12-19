@@ -305,4 +305,31 @@ describe('ClientMessageTransport', () => {
       { operationId: 'operation-1' },
     );
   });
+
+  it('resolves a parent nested in an assistant group inside a compression group', async () => {
+    const store = createStore();
+    (store.dbMessagesMap as any)['message-key'] = [
+      {
+        id: 'summary',
+        role: 'compressedGroup',
+        compressedMessages: [
+          {
+            id: 'assistant-1',
+            role: 'assistantGroup',
+            children: [{ id: 'assistant-1' }, { id: 'assistant-2' }],
+          },
+        ],
+        compressedOmittedIds: ['omitted-1'],
+      },
+    ];
+
+    const transport = new ClientMessageTransport(() => store, 'message-key', 'operation-1');
+
+    // The third step of a compressed run parents to a row nested in a group.
+    await expect(transport.findById('assistant-2')).resolves.toMatchObject({ id: 'assistant-2' });
+    // Older members are not hydrated but stay addressable.
+    await expect(transport.findById('omitted-1')).resolves.toMatchObject({ id: 'omitted-1' });
+    // A genuinely missing parent still reads as missing.
+    await expect(transport.findById('nope')).resolves.toBeUndefined();
+  });
 });
