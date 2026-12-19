@@ -184,8 +184,13 @@ describe('workspace settings useCategory', () => {
 
     // Admin-or-higher reads the billing numbers; the pages keep the
     // money-moving controls behind the narrower manage_subscription gate.
-    expect(itemKeys).toContain(WorkspaceSettingsTabs.Credits);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Billing);
+    // The balance lives on Usage, like personal settings.
+    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Credits);
+    const usage = result.current
+      .flatMap((group) => group.items)
+      .find((item) => item.key === WorkspaceSettingsTabs.Usage);
+    expect(usage?.mergedTabs).toEqual([WorkspaceSettingsTabs.Credits]);
 
     const connectionGroup = withConnection.current.find(
       (group) => group.key === WorkspaceSettingsGroupKey.Connection,
@@ -288,6 +293,11 @@ describe('workspace settings useCategory', () => {
     expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Billing);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Plans);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Usage);
+    const usage = renderHook(() => useWorkspaceSettingCategory(), { wrapper })
+      .result.current.flatMap((group) => group.items)
+      .find((item) => item.key === WorkspaceSettingsTabs.Usage);
+    // Members see plain usage: the balance is not theirs to read.
+    expect(usage?.mergedTabs).toBeUndefined();
   });
 
   it('lists Coding Plans right after Plans only where the business slot supplies it, for every role', () => {
@@ -302,7 +312,6 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.Plans,
       WorkspaceSettingsTabs.CodingPlans,
       WorkspaceSettingsTabs.Usage,
-      WorkspaceSettingsTabs.Credits,
       WorkspaceSettingsTabs.Budget,
       WorkspaceSettingsTabs.Billing,
     ]);

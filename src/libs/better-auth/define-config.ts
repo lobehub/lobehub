@@ -96,7 +96,7 @@ const getPasskeyRpID = (): string | undefined => {
 
 /**
  * Browsers silently drop a cookie whose `Domain` the current host is not a member of.
- * Applying a production domain on a preview deployment (`*.vercel.app`) or localhost would
+ * Applying a production domain on a preview deployment or localhost would
  * therefore erase every auth cookie instead of widening it, so fall back to host-only there.
  */
 const resolveCookieDomain = (cookieDomain?: string): string | undefined => {

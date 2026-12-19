@@ -234,7 +234,7 @@ const CATEGORY_RULES: Record<OrphanCategory, CategoryRule> = {
   },
   agentShare: {
     // Provenance without a share id names no share to check.
-    ambiguous: () => sql`(${files.metadata} -> 'agentShare' ->> 'shareId') IS NULL`,
+    ambiguous: () => sql`COALESCE(${files.metadata} -> 'agentShare' ->> 'shareId', '') = ''`,
     candidate: (db) => and(sql`${files.metadata} ? 'agentShare'`, missingShare(db)),
   },
   generation: {

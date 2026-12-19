@@ -25,15 +25,3 @@ export const groupChannelRunTopicsByChannel = (
   // Topics were sorted before grouping, so groups are already in order of their newest topic.
   return [...groups.values()];
 };
-
-const CHANNEL_RUN_TOPIC_ROUTE = /^(?:\/[^/]+)?\/agent\/[^/]+\/channel-topic\/([^/]+)\/?$/;
-
-const stripDevProxy = (pathname: string) =>
-  pathname.replace(/^\/_dangerous_local_dev_proxy(?=\/)/, '');
-
-/**
- * The Channel run topic a URL opens, if any. Anchored on the Agent subroute, with an optional
- * workspace slug; the sidebar then lists Channel run topics instead of the Agent's own topics.
- */
-export const getChannelRunTopicIdFromPath = (pathname: string): string | undefined =>
-  CHANNEL_RUN_TOPIC_ROUTE.exec(stripDevProxy(pathname))?.[1];

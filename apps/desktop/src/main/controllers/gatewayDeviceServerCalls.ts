@@ -85,18 +85,44 @@ export const requestWorktreeCleanupDrain = async (
   if (!response.ok) throw new Error(`Worktree cleanup drain failed: HTTP ${response.status}`);
 };
 
-/** Call an authed lambda mutation (`router.procedure`), in a workspace when given. */
-export const postLambdaMutation = async (
+const fetchLambdaMutation = async (
   procedure: string,
   input: unknown,
   { serverUrl, token }: ServerAuth,
   workspaceId?: string,
-): Promise<void> => {
+  timeoutMs = 15_000,
+): Promise<Response> => {
   const response = await fetch(`${serverUrl}/trpc/lambda/${procedure}`, {
     body: JSON.stringify({ json: input }),
     headers: authedHeaders(token, workspaceId),
     method: 'POST',
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`${procedure} failed: HTTP ${response.status}`);
+  return response;
+};
+
+/** Call an authed lambda mutation (`router.procedure`), in a workspace when given. */
+export const postLambdaMutation = async (
+  procedure: string,
+  input: unknown,
+  auth: ServerAuth,
+  workspaceId?: string,
+): Promise<void> => {
+  await fetchLambdaMutation(procedure, input, auth, workspaceId);
+};
+
+/**
+ * {@link postLambdaMutation}, answering with the procedure's result. Allows
+ * 30s: a device-run stop waits up to 10s on the device's own confirmation.
+ */
+export const callLambdaMutation = async <T>(
+  procedure: string,
+  input: unknown,
+  auth: ServerAuth,
+  workspaceId?: string,
+): Promise<T | undefined> => {
+  const response = await fetchLambdaMutation(procedure, input, auth, workspaceId, 30_000);
+  const payload = (await response.json()) as { result?: { data?: { json?: T } } };
+  return payload.result?.data?.json;
 };

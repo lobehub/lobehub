@@ -1,0 +1,311 @@
+import { STREAM_VIEWER_PORT_CHANNEL } from '@lobechat/electron-client-ipc/streaming';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ViewerClient } from './ViewerClient';
+import { DISPLAY_SOURCE } from './viewerState';
+
+const SIM = { kind: 'simulator', udid: 'A' } as const;
+
+describe('ViewerClient source selection', () => {
+  let host: MessagePort;
+  let sent: Array<{ input?: unknown; source?: unknown; type: string }>;
+  let client: ViewerClient;
+  let sourceSizes: Array<{ height: number; width: number }>;
+
+  beforeEach(async () => {
+    vi.stubGlobal('VideoDecoder', { isConfigSupported: async () => ({ supported: false }) });
+    const channel = new MessageChannel();
+    host = channel.port1;
+    sent = [];
+    host.onmessage = ({ data }) => sent.push(data);
+    sourceSizes = [];
+    client = new ViewerClient({
+      onClipboardNotice: () => {},
+      onSourceSize: (size) => sourceSizes.push(size),
+      probe: false,
+      viewerName: 'laptop',
+    });
+    client.connect();
+    window.dispatchEvent(
+      new MessageEvent('message', { data: STREAM_VIEWER_PORT_CHANNEL, ports: [channel.port2] }),
+    );
+    await vi.waitFor(() => expect(sent.some((message) => message.type === 'hello')).toBe(true));
+  });
+
+  afterEach(() => {
+    host.close();
+    vi.unstubAllGlobals();
+  });
+
+  const fromHost = async (message: unknown) => {
+    host.postMessage({ message, type: 'control' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const selects = () => sent.filter((message) => message.type === 'select');
+
+  it('lets any source be chosen after one failed to open in place of the previous', async () => {
+    await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
+    client.selectSource(DISPLAY_SOURCE);
+    await fromHost({ code: 'screen_recording_denied', message: 'denied', type: 'error' });
+
+    // The Mac closed the Simulator before the desktop failed: nothing streams, nothing is chosen.
+    expect(client.getSnapshot()).toMatchObject({
+      error: { code: 'screen_recording_denied' },
+      selected: undefined,
+      streaming: undefined,
+    });
+    client.selectSource(DISPLAY_SOURCE);
+    client.selectSource('A');
+    await vi.waitFor(() => expect(selects()).toHaveLength(3));
+    expect(
+      selects()
+        .slice(1)
+        .map((message) => message.source),
+    ).toEqual([{ kind: 'display' }, SIM]);
+  });
+
+  it('goes back to the source still streaming when viewing the desktop is refused', async () => {
+    await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
+    client.selectSource(DISPLAY_SOURCE);
+    await fromHost({ code: 'consent_denied', message: 'refused', type: 'error' });
+    expect(client.getSnapshot()).toMatchObject({ selected: 'A', streaming: 'A' });
+    client.selectSource(DISPLAY_SOURCE);
+    await vi.waitFor(() => expect(selects()).toHaveLength(2));
+  });
+
+  it('keeps the warning that controls are off once the first frame of that source arrives', async () => {
+    client.selectSource(DISPLAY_SOURCE);
+    await fromHost({ code: 'input_unavailable', message: 'no accessibility', type: 'error' });
+    await fromHost({
+      codec: 'hevc',
+      height: 2160,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 3840,
+    });
+    expect(client.getSnapshot()).toMatchObject({
+      error: { code: 'input_unavailable' },
+      streaming: DISPLAY_SOURCE,
+    });
+  });
+
+  it('lets a source the Mac stopped be chosen again', async () => {
+    client.selectSource(DISPLAY_SOURCE);
+    await fromHost({
+      codec: 'hevc',
+      height: 2160,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 3840,
+    });
+    await fromHost({ code: 'source_stopped', message: 'capture stopped', type: 'error' });
+    expect(client.getSnapshot()).toMatchObject({ selected: undefined, streaming: undefined });
+    client.selectSource(DISPLAY_SOURCE);
+    await vi.waitFor(() => expect(selects()).toHaveLength(2));
+  });
+
+  it('says the viewer could not start when its stream host dies before connecting', async () => {
+    host.close();
+    await vi.waitFor(() =>
+      expect(client.getSnapshot()).toMatchObject({
+        connection: 'ended',
+        endReason: 'host_start_failed',
+      }),
+    );
+  });
+
+  it('ends the session when the stream host goes away without saying so', async () => {
+    await fromHost({ displays: [], simulators: [], type: 'sources' });
+    host.close();
+    await vi.waitFor(() =>
+      expect(client.getSnapshot()).toMatchObject({ connection: 'ended', endReason: 'host_exited' }),
+    );
+  });
+
+  it('keeps the reason the host gave when its port closes afterwards', async () => {
+    host.postMessage({ reason: 'peer_closed', type: 'ended' });
+    await vi.waitFor(() => expect(client.getSnapshot().connection).toBe('ended'));
+    host.close();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(client.getSnapshot().endReason).toBe('peer_closed');
+  });
+
+  it('asks for a fresh keyframe when a new source starts, in case its first frame came first', async () => {
+    const keyframes = () => sent.filter((message) => message.type === 'keyframe').length;
+    const before = keyframes();
+    await fromHost({
+      codec: 'hevc',
+      height: 2160,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 3840,
+    });
+    expect(keyframes()).toBe(before + 1);
+    await fromHost({
+      codec: 'hevc',
+      height: 1080,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 1920,
+    });
+    expect(keyframes()).toBe(before + 1);
+  });
+
+  it('reports the size of each source the publisher starts streaming', async () => {
+    await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
+    client.selectSource(DISPLAY_SOURCE);
+    await fromHost({
+      codec: 'hevc',
+      height: 2160,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 3840,
+    });
+    expect(sourceSizes).toEqual([
+      { height: 2622, width: 1206 },
+      { height: 2160, width: 3840 },
+    ]);
+  });
+
+  it('presses ⌘ again once the Mac falls back to the desktop, whose input starts with nothing held', async () => {
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+    const detach = client.attachCanvas(canvas);
+    const keys = () => sent.filter((message) => message.type === 'input').map(({ input }) => input);
+    const press = (code: string) =>
+      canvas.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code, metaKey: true }));
+
+    await fromHost({
+      codec: 'hevc',
+      height: 900,
+      source: { kind: 'window', windowId: 7 },
+      type: 'selected',
+      width: 1440,
+    });
+    press('KeyW');
+    await fromHost({
+      codec: 'hevc',
+      height: 2160,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 3840,
+    });
+    press('KeyQ');
+    await vi.waitFor(() =>
+      expect(keys().at(-1)).toEqual({ code: 'KeyQ', phase: 'down', t: 'key' }),
+    );
+    expect(keys().at(-2)).toEqual({ code: 'MetaLeft', phase: 'down', t: 'key' });
+    detach();
+    canvas.remove();
+  });
+
+  it('asks for the desktop windows and keeps the answer, streaming a picked one', async () => {
+    client.listWindows();
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ type: 'list-windows' }));
+    const windows = [{ app: 'Safari', id: 7, title: 'Docs' }];
+    await fromHost({ type: 'windows', windows });
+    expect(client.getSnapshot().windows).toEqual(windows);
+
+    client.selectSource('window:7');
+    await vi.waitFor(() =>
+      expect(selects().at(-1)).toEqual({ source: { kind: 'window', windowId: 7 }, type: 'select' }),
+    );
+  });
+
+  it('stops talking to the host once disposed', async () => {
+    client.dispose();
+    const before = sent.length;
+    client.selectSource(DISPLAY_SOURCE);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toHaveLength(before);
+    expect(client.getSnapshot().connection).toBe('ended');
+  });
+
+  it('keeps a source that opened view-only selected', async () => {
+    client.selectSource(DISPLAY_SOURCE);
+    await fromHost({ code: 'input_unavailable', message: 'view only', type: 'error' });
+    expect(client.getSnapshot().selected).toBe(DISPLAY_SOURCE);
+  });
+});
+
+describe('ViewerClient lock screen and cursor', () => {
+  let host: MessagePort;
+  let sent: Array<{ password?: string; type: string }>;
+  let client: ViewerClient;
+
+  beforeEach(async () => {
+    vi.stubGlobal('VideoDecoder', { isConfigSupported: async () => ({ supported: false }) });
+    const channel = new MessageChannel();
+    host = channel.port1;
+    sent = [];
+    host.onmessage = ({ data }) => sent.push(data);
+    client = new ViewerClient({ onClipboardNotice: () => {}, probe: false, viewerName: 'laptop' });
+    client.connect();
+    window.dispatchEvent(
+      new MessageEvent('message', { data: STREAM_VIEWER_PORT_CHANNEL, ports: [channel.port2] }),
+    );
+    await vi.waitFor(() => expect(sent.some((message) => message.type === 'hello')).toBe(true));
+  });
+
+  afterEach(() => {
+    host.close();
+    vi.unstubAllGlobals();
+  });
+
+  const fromHost = async (message: unknown) => {
+    host.postMessage({ message, type: 'control' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const unlocks = () => sent.filter((message) => message.type === 'unlock');
+
+  it('follows the lock screen of the streamed Mac', async () => {
+    expect(client.getSnapshot().screenLocked).toBe(false);
+    await fromHost({ locked: true, type: 'screen-lock' });
+    expect(client.getSnapshot().screenLocked).toBe(true);
+    await fromHost({ locked: false, type: 'screen-lock' });
+    expect(client.getSnapshot().screenLocked).toBe(false);
+  });
+
+  it('sends the password once and resolves with what the Mac answered', async () => {
+    await fromHost({ locked: true, type: 'screen-lock' });
+    const outcome = client.unlock('secret');
+    const again = client.unlock('secret');
+    expect(client.getSnapshot().unlocking).toBe(true);
+    await vi.waitFor(() => expect(unlocks()).toEqual([{ password: 'secret', type: 'unlock' }]));
+
+    await fromHost({ outcome: 'still_locked', type: 'unlock-result' });
+    await expect(outcome).resolves.toBe('still_locked');
+    await expect(again).resolves.toBe('still_locked');
+    expect(client.getSnapshot().unlocking).toBe(false);
+  });
+
+  it("keeps each cursor image it was sent and shows the streamed Mac's current one", async () => {
+    const arrow = { height: 22, hotX: 12, hotY: 11, sourceWidth: 1512, width: 23 };
+    await fromHost({ ...arrow, id: 'arrow', png: 'QVJST1c=', type: 'cursor' });
+    await fromHost({
+      height: 32,
+      hotX: 12,
+      hotY: 8,
+      id: 'hand',
+      png: 'SEFORA==',
+      sourceWidth: 1512,
+      type: 'cursor',
+      width: 32,
+    });
+    await fromHost({ ...arrow, id: 'arrow', sourceWidth: 800, type: 'cursor' });
+    expect(client.getSnapshot().cursor).toEqual({
+      ...arrow,
+      sourceWidth: 800,
+      url: 'data:image/png;base64,QVJST1c=',
+    });
+
+    await fromHost({ ...arrow, id: 'never-sent', type: 'cursor' });
+    expect(client.getSnapshot().cursor?.url).toBe('data:image/png;base64,QVJST1c=');
+  });
+
+  it('settles a pending unlock when the session ends', async () => {
+    const outcome = client.unlock('secret');
+    host.postMessage({ reason: 'peer_closed', type: 'ended' });
+    await expect(outcome).resolves.toBe('ended');
+  });
+});

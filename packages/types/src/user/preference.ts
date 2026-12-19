@@ -307,6 +307,7 @@ export const UserLabSchema = z.object({
    * running there can be opened from this UI
    */
   enableDeviceTunnel: z.boolean().optional(),
+  enableDeviceStreaming: z.boolean().optional(),
 });
 
 export type UserLab = z.infer<typeof UserLabSchema>;

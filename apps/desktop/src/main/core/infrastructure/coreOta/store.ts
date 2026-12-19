@@ -42,7 +42,7 @@ type StageResult = {
   fallbackFull: boolean;
 };
 
-const ENTRY_HTMLS = ['index.html', 'overlay.html', 'popup.html'].map(
+const ENTRY_HTMLS = ['index.html', 'overlay.html', 'popup.html', 'stream.html'].map(
   (name) => `apps/desktop/${name}`,
 );
 const FULL_FALLBACK_THRESHOLD = 400;

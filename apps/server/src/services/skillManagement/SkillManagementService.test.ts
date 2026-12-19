@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
+import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import {
   agentDocuments,
   agents,
@@ -57,14 +58,13 @@ beforeEach(async () => {
   });
   // Files beside SKILL.md — including the seeded learnings ledger — are stored by
   // content hash; keep their content inline so reads do not need S3 either.
-  vi.spyOn(skillRegistryStorage, 'storeFiles').mockImplementation(
-    async (_owner, _zipHash, files) =>
-      Object.fromEntries(
-        [...files.entries()].map(([path, buffer]) => [
-          path,
-          { content: buffer.toString('utf8'), fileHash: `hash-${path}`, size: buffer.length },
-        ]),
-      ),
+  vi.spyOn(skillRegistryStorage, 'storeFiles').mockImplementation(async (_owner, _zipHash, files) =>
+    Object.fromEntries(
+      [...files.entries()].map(([path, buffer]) => [
+        path,
+        { content: buffer.toString('utf8'), fileHash: `hash-${path}`, size: buffer.length },
+      ]),
+    ),
   );
 });
 
@@ -431,7 +431,7 @@ describe('SkillManagementService', () => {
     const memberId = 'skill-management-service-member';
     const wsAgent = 'skill-management-service-ws-agent';
 
-    it('refuses registry writes from a member who cannot manage the agent', async () => {
+    it('refuses registry writes from a member without edit access to the agent', async () => {
       await serverDB.insert(users).values({ id: memberId }).onConflictDoNothing();
       const [ws] = await serverDB
         .insert(workspaces)
@@ -444,6 +444,13 @@ describe('SkillManagementService', () => {
       await serverDB
         .insert(agents)
         .values({ id: wsAgent, userId, visibility: 'public', workspaceId: ws.id });
+      // Shared for use only: members may run the agent but not configure it.
+      await new ResourcePermissionModel(serverDB, ws.id).setAccessLevel(
+        'agent',
+        wsAgent,
+        'use',
+        userId,
+      );
 
       const error = await new SkillManagementService(serverDB, memberId, ws.id)
         .createSkill({
@@ -457,7 +464,7 @@ describe('SkillManagementService', () => {
         .catch((caught: unknown) => caught);
 
       expect(error).toMatchObject({ code: 'FORBIDDEN' });
-      expect(getSkillWriteForbiddenReason(error)).toContain("agent's creator");
+      expect(getSkillWriteForbiddenReason(error)).toContain('edit access');
       expect(getSkillWriteForbiddenReason(new Error('other'))).toBeUndefined();
       expect(
         await serverDB.select().from(agentDocuments).where(eq(agentDocuments.agentId, wsAgent)),

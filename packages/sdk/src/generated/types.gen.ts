@@ -4835,6 +4835,7 @@ export type UserPreference = {
         enableGoals?: boolean;
         enableTopicAcceptance?: boolean;
         enableDeviceTunnel?: boolean;
+        enableDeviceStreaming?: boolean;
     };
     lastWorkspaceId?: string | null;
     projectTopicGroupMode?: 'byTime' | 'byProject' | 'flat' | 'byStatus' | 'byAgent' | 'byDevice';
@@ -29476,6 +29477,7 @@ export type PatchApiV1UsersMeSettingsData = {
                 enableGoals?: boolean;
                 enableTopicAcceptance?: boolean;
                 enableDeviceTunnel?: boolean;
+                enableDeviceStreaming?: boolean;
             };
             lastWorkspaceId?: string | null;
             projectTopicGroupMode?: 'byTime' | 'byProject' | 'flat' | 'byStatus' | 'byAgent' | 'byDevice';

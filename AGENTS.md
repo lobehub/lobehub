@@ -4,8 +4,8 @@ Guidelines for using AI coding agents in this opensource LobeHub repository.
 
 ## Tech Stack
 
-- Next.js 16 + React 19 + TypeScript
-- SPA inside Next.js with `react-router-dom`
+- Hono server + React 19 + TypeScript
+- Vite SPA with `react-router-dom`, served by the Hono server
 - `@lobehub/ui` components and StyleX for new SPA styles (see the `react` skill)
 - react-i18next for i18n; zustand for state management
 - SWR for data fetching; TRPC for type-safe backend
@@ -24,9 +24,9 @@ The `acceptance` skill is generated from the default branch of [lobehub/acceptan
 
 For the full repository map or help locating a code layer, read the `project-overview` skill.
 
-- `apps/server/src`: backend runtime, routers, and services, imported through `@/server/*`. `src/app/(backend)` contains Next.js route shells only; do not put backend business logic there.
+- `apps/server/src`: backend runtime, routers, and services, imported through `@/server/*`. `apps/server/src/router-hono` is the Hono app; `apps/server/src/routeHandlers` holds the file-routed handlers it mounts.
 - Server business code reaches Redis through domain methods in `apps/server/src/services/redis` (`redisService.deviceSystemInfo`, `skillTools`, `workspaceRescan`). The service aggregates domains and owns connections, keys, TTL and consistency policy. `apps/server/src/modules/Redis` is only the client/provider layer, not the business service. Add missing business methods to the service and missing transport primitives to the client. Generic cache/claim helpers stay internal to the service boundary. Oxlint prevents new direct client access; its explicit legacy migration list only shrinks.
-- `src/app`: Next.js HTML/auth shells. Web shell helpers belong under `src/libs` or the relevant app segment, not `src/server`.
+- `src/libs/spaHtml`: the SPA HTML shells the server renders. Web shell helpers belong under `src/libs`, not `src/server`.
 - `src/spa`: SPA entry points and React Router configuration. `src/routes` holds thin page segments that compose `src/features`; business UI and logic belong in features by domain.
 - `src/services` and `src/store`: client API services and Zustand state. Keep fetch/cache guidance in `data-fetching-architecture` and store conventions in `zustand`.
 - `apps/desktop`, `apps/cli`: Electron and CLI applications. `packages` holds shared code, including `database`, `agent-runtime`, `env`, and `locales`.
@@ -42,14 +42,14 @@ Before changing SPA routes, read the `spa-routes` skill. Register common Web/Ele
 # SPA dev mode (frontend only, proxies API to localhost:3010)
 bun run dev:spa
 
-# Full-stack dev (Next.js + Vite SPA concurrently)
+# Full-stack dev (Hono server + Vite SPA concurrently)
 bun run dev
 
 # Standalone Hono backend service
 pnpm --filter @lobechat/server dev
 ```
 
-The file-parse worker is a prebuilt file the server starts by absolute path. `bun run dev`, `dev:next` and `dev:bun` build it before starting (`bun run build:file-parse-worker`). The standalone Hono `pnpm --filter @lobechat/server dev` does not build it and runs with `apps/server` as the working directory, so build it from the repo root first and point `FILE_PARSE_WORKER_PATH` at the absolute path of `<repo root>/dist/file-parse-worker/fileParseWorker.mjs` (for example `FILE_PARSE_WORKER_PATH="$(git rev-parse --show-toplevel)/dist/file-parse-worker/fileParseWorker.mjs"`). Known baseline limitation: that Hono `dev` script calls `vite-node`, which is not declared as a dependency, and it was not verified against a real server.
+The file-parse worker is a prebuilt file the server starts by absolute path. `bun run dev` builds it before starting (`bun run build:file-parse-worker`); the standalone `pnpm --filter @lobechat/server dev` does not, so build it from the repo root first. Both run the server from the repo root, where it finds `public/` and `dist/file-parse-worker/`.
 
 After `dev:spa` starts, the terminal prints a **Debug Proxy** URL:
 

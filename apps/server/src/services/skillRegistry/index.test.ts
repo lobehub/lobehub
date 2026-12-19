@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentSkillModel } from '@/database/models/agentSkill';
+import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import {
   agents,
   agentSkills,
@@ -324,37 +325,92 @@ describe('SkillRegistryService', () => {
         name: `skill-by-${actor}`,
       });
 
-    it('lets only the agent’s creator or a workspace owner write its skills', async () => {
+    const asMember = (workspaceId: string) =>
+      new SkillRegistryService(serverDB, memberId, workspaceId);
+
+    it('lets a member with edit access to the agent write its skills', async () => {
       const workspaceId = await setup('member');
 
-      await expect(create(memberId, workspaceId)).rejects.toMatchObject({ code: 'FORBIDDEN' });
-      const skill = await create(userId, workspaceId);
+      // A shared agent defaults to `edit` for members, as its other settings do.
+      const skill = await create(memberId, workspaceId);
       await expect(
-        new SkillRegistryService(serverDB, memberId, workspaceId).updateAgentSkill({
+        asMember(workspaceId).updateAgentSkill({
+          agentId: ownerAgent,
+          body: 'v2',
+          target: { id: skill.id },
+        }),
+      ).resolves.toMatchObject({ latestVersion: 2 });
+      await expect(
+        asMember(workspaceId).rollbackAgentSkill({
+          agentId: ownerAgent,
+          baseVersion: 2,
+          skillId: skill.id,
+          toVersion: 1,
+        }),
+      ).resolves.toMatchObject({ latestVersion: 3 });
+
+      // The skill stays the agent's: its creator keeps maintaining it.
+      await expect(
+        new SkillRegistryService(serverDB, userId, workspaceId).updateAgentSkill({
+          agentId: ownerAgent,
+          body: 'v4',
+          target: { id: skill.id },
+        }),
+      ).resolves.toMatchObject({ latestVersion: 4 });
+      await expect(
+        asMember(workspaceId).deleteAgentSkill(ownerAgent, skill.id),
+      ).resolves.toBeTruthy();
+    });
+
+    it('refuses writes from a member the agent is shared with for use only', async () => {
+      const workspaceId = await setup('member');
+      const skill = await create(userId, workspaceId);
+      await new ResourcePermissionModel(serverDB, workspaceId).setAccessLevel(
+        'agent',
+        ownerAgent,
+        'use',
+        userId,
+      );
+
+      await expect(create(memberId, workspaceId)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(
+        asMember(workspaceId).updateAgentSkill({
           agentId: ownerAgent,
           body: 'hijack',
           target: { id: skill.id },
         }),
       ).rejects.toMatchObject({ code: 'FORBIDDEN' });
       await expect(
-        new SkillRegistryService(serverDB, memberId, workspaceId).promoteAgentSkill(
-          ownerAgent,
-          skill.id,
-          'public',
-        ),
-      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
-      await expect(
-        new SkillRegistryService(serverDB, memberId, workspaceId).deleteAgentSkill(
-          ownerAgent,
-          skill.id,
-        ),
+        asMember(workspaceId).deleteAgentSkill(ownerAgent, skill.id),
       ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
       // Reading follows the agent's (public) visibility.
-      const read = await new SkillRegistryService(serverDB, memberId, workspaceId).listAgentSkills(
-        ownerAgent,
-      );
+      const read = await asMember(workspaceId).listAgentSkills(ownerAgent);
       expect(read.map((s) => s.id)).toEqual([skill.id]);
+    });
+
+    it('lets a member with edit access promote a skill into the library', async () => {
+      const workspaceId = await setup('member');
+      const skill = await create(userId, workspaceId);
+
+      await expect(
+        asMember(workspaceId).promoteAgentSkill(ownerAgent, skill.id, 'public'),
+      ).resolves.toMatchObject({ id: skill.id });
+    });
+
+    it('refuses promoting from a member the agent is shared with for use only', async () => {
+      const workspaceId = await setup('member');
+      const skill = await create(userId, workspaceId);
+      await new ResourcePermissionModel(serverDB, workspaceId).setAccessLevel(
+        'agent',
+        ownerAgent,
+        'use',
+        userId,
+      );
+
+      await expect(
+        asMember(workspaceId).promoteAgentSkill(ownerAgent, skill.id, 'public'),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     });
 
     it('lets a workspace owner write another member’s agent skills', async () => {

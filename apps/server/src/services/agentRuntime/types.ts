@@ -510,6 +510,13 @@ export interface OperationCreationParams {
    */
   acceptsFileWorks?: boolean;
   /**
+   * The client starting this run renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card` stream feature).
+   * Stored on `state.host.acceptsImageToolErrorCard`; a group member run
+   * inherits its supervisor's declaration when it declares none.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * The client starting this run handles `member_runtime_end` (declared via
    * `aiAgent.execAgent`'s `streamFeatures`). Persisted on the op's metadata so
    * the Gateway stream notifier renames the group member terminals it mirrors

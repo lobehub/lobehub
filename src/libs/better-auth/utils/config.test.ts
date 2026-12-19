@@ -103,8 +103,6 @@ describe('getTrustedOrigins', () => {
     mocks.authEnv.AUTH_ADDITIONAL_TRUSTED_ORIGINS = undefined;
     mocks.authEnv.AUTH_TRUSTED_ORIGINS = undefined;
     process.env = { ...originalEnv };
-    delete process.env.VERCEL_BRANCH_URL;
-    delete process.env.VERCEL_URL;
   });
 
   afterEach(() => {

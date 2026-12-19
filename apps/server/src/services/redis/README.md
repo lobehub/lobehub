@@ -14,7 +14,7 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   callers may request a freshness bound through the existing gateway API.
 - `edgeConfig.read`: Edge Config items in the private-network Redis at `INTERNAL_REDIS_URL`, one
   `edge-config:<item>` key of JSON per item (no `REDIS_PREFIX`), read with one MGET. A missing
-  key or invalid JSON reads as not set; a failed read throws, like Vercel Edge Config, and the
+  key or invalid JSON reads as not set; a failed read throws, and the
   store is skipped for five seconds after it. Server code reads it through `EdgeConfig` from
   `@/server/services/edgeConfig`.
 - `ephemeralSandbox`: per user and topic, when the conversation's temporary cloud sandbox was last

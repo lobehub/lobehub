@@ -325,7 +325,6 @@ export const groupAgentBuilderRuntime: ServerRuntimeRegistration = {
           const { group, supervisorAgentId } = await agentGroupRepo.createGroupWithSupervisor(
             {
               avatar: params.avatar,
-              backgroundColor: params.backgroundColor,
               config: agentGroupService.normalizeGroupConfig(
                 Object.keys(groupConfig).length > 0 ? groupConfig : null,
               ),
@@ -337,7 +336,6 @@ export const groupAgentBuilderRuntime: ServerRuntimeRegistration = {
             params.supervisor
               ? {
                   avatar: params.supervisor.avatar,
-                  backgroundColor: params.supervisor.backgroundColor,
                   description: params.supervisor.description,
                   model: params.supervisor.model,
                   params: params.supervisor.params,

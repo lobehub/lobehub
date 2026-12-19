@@ -10,7 +10,7 @@ vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.lobehub.com' } })
 vi.mock('@/envs/auth', () => ({ authEnv: auth }));
 
 const { GET: getProtectedResourceMetadata } =
-  await import('@/app/(backend)/.well-known/oauth-protected-resource/api/v1/route');
+  await import('@/server/routeHandlers/well-known/oauth-protected-resource/api/v1/route');
 
 describe('GET /.well-known/oauth-protected-resource/api/v1', () => {
   it('describes the /api/v1 resource and its issuer (RFC 9728)', async () => {

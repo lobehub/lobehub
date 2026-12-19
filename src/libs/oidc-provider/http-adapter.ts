@@ -2,12 +2,12 @@ import { type IncomingMessage, type ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 
 import debug from 'debug';
-import { cookies } from 'next/headers';
-import { type NextRequest } from 'next/server';
 import urlJoin from 'url-join';
 
 import { appEnv } from '@/envs/app';
 import { OIDC_DISCOVERY_PATH } from '@/libs/oidc-provider/routes';
+import { requestCookies } from '@/server/utils/requestScope';
+import type { RouteRequest } from '@/server/utils/routeRequest';
 
 import { setRequestIssuer } from './grantIssuer';
 import { legacyOidcIssuerUrl, oidcIssuerOrigin } from './issuer';
@@ -76,7 +76,7 @@ const legacyDiscoveryOrigin = (providerPath: string, headers: Record<string, str
   return requestedHost(headers) === legacy.host.toLowerCase() ? legacy.origin : undefined;
 };
 
-export const createNodeRequest = async (req: NextRequest): Promise<IncomingMessage> => {
+export const createNodeRequest = async (req: RouteRequest): Promise<IncomingMessage> => {
   // Build URL object
   const url = new URL(req.url);
 
@@ -133,6 +133,15 @@ export const createNodeRequest = async (req: NextRequest): Promise<IncomingMessa
 /**
  * Response collector interface for capturing OIDC Provider responses
  */
+// A comma-joined Set-Cookie value is one cookie to a browser, so every cookie gets its own header.
+export const toFetchHeaders = (headers: Record<string, string | string[]>): Headers => {
+  const result = new Headers();
+  for (const [name, value] of Object.entries(headers)) {
+    for (const item of Array.isArray(value) ? value : [value]) result.append(name, String(item));
+  }
+  return result;
+};
+
 export interface ResponseCollector {
   nodeResponse: ServerResponse;
   readonly responseBody: string | Buffer;
@@ -271,11 +280,8 @@ export const createContextForInteractionDetails = async (
   const protocol = parsedUrl.protocol.replace(':', '');
 
   // 1. Get real cookies
-  const cookieStore = await cookies();
-  const realCookies: Record<string, string> = {};
-  cookieStore.getAll().forEach((cookie) => {
-    realCookies[cookie.name] = cookie.value;
-  });
+  const cookieStore = requestCookies();
+  const realCookies = Object.fromEntries(cookieStore);
   log('Real cookies found: %o', Object.keys(realCookies));
 
   // Specifically check for interaction session cookie
@@ -302,17 +308,16 @@ export const createContextForInteractionDetails = async (
     log('No cookies found to set in header');
   }
 
-  // 3. Create mock NextRequest
+  // 3. Create a mock request
   // Note: IP, geo, ua and other fields here may be required by certain oidc-provider features.
   // If related issues arise, they may need to be extracted from real request headers (e.g., 'x-forwarded-for', 'user-agent')
   const interactionUrl = urlJoin(baseUrl, `/oauth/consent/${uid}`);
   log('Creating interaction URL: %s', interactionUrl);
 
-  const mockNextRequest = {
+  const mockRequest = {
     cookies: {
-      // Simulate NextRequestCookies interface
-      get: (name: string) => cookieStore.get(name)?.value,
-      getAll: () => cookieStore.getAll(),
+      get: (name: string) => cookieStore.get(name),
+      getAll: () => [...cookieStore].map(([name, value]) => ({ name, value })),
       has: (name: string) => cookieStore.has(name),
     },
     geo: {},
@@ -323,12 +328,12 @@ export const createContextForInteractionDetails = async (
     page: { name: undefined, params: undefined },
     ua: undefined,
     url: new URL(interactionUrl),
-  } as unknown as NextRequest;
-  log('Mock NextRequest created for url: %s', mockNextRequest.url);
+  } as unknown as RouteRequest;
+  log('Mock request created for url: %s', mockRequest.url);
 
   // 4. Use createNodeRequest to create a mock Node.js IncomingMessage
   // pathPrefix is set to '/' because our URL is already in the path format expected by the Provider: /interaction/:uid
-  const req: IncomingMessage = await createNodeRequest(mockNextRequest);
+  const req: IncomingMessage = await createNodeRequest(mockRequest);
   // @ts-ignore - Attach parsed cookies to the mock Node.js request
   req.cookies = realCookies;
   log('Node.js IncomingMessage created, attached real cookies');

@@ -1,7 +1,7 @@
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import { CacheRevalidate, CacheTag } from '@lobechat/types';
-import { GITHUB_PUBLISHER_PROVIDER_ID } from '@lobechat/types/discover/mcpPublish';
 import {
+  GITHUB_PUBLISHER_PROVIDER_ID,
   type publishPluginInputSchema,
   type publishPluginVersionInputSchema,
 } from '@lobechat/types/discover/mcpPublish';
@@ -13,7 +13,6 @@ import {
   type RunBuildInToolsContext,
 } from '@lobehub/market-sdk';
 import debug from 'debug';
-import { type NextRequest } from 'next/server';
 import pMap from 'p-map';
 import { type z } from 'zod';
 
@@ -25,12 +24,14 @@ import {
   type SandboxStorageClient,
 } from '@/server/services/sandbox/storageFiles';
 import { getToolAccessDeniedError } from '@/server/services/toolExecution/errorClassification';
+import type { RouteRequest } from '@/server/utils/routeRequest';
 
 import { getMarketPublicBaseUrl, getMarketServerBaseUrl } from './baseUrl';
 import {
   listSkillToolsWithLiveFallback,
   type SkillToolsClient,
 } from './listSkillToolsWithLiveFallback';
+import { refreshOwnedPlugin, type RefreshPluginResult } from './refreshPlugin';
 import { createMarketSDK, resolveMarketSDKBaseUrl } from './sdk';
 
 const log = debug('lobe-server:market-service');
@@ -64,7 +65,7 @@ const LOBEHUB_SKILL_PROVIDER_LABELS: Record<string, string> = {
 /**
  * Extract access token from Authorization header
  */
-export function extractAccessToken(req: NextRequest): string | undefined {
+export function extractAccessToken(req: RouteRequest): string | undefined {
   const authHeader = req.headers.get('authorization');
   if (authHeader?.startsWith('Bearer ')) {
     return authHeader.slice(7);
@@ -224,7 +225,7 @@ export class MarketService {
    * Create MarketService from Next.js request (server-side only)
    * Extracts accessToken from Authorization header and trustedClientToken from session
    */
-  static async createFromRequest(req: NextRequest): Promise<MarketService> {
+  static async createFromRequest(req: RouteRequest): Promise<MarketService> {
     const accessToken = extractAccessToken(req);
     const trustedClientToken = await getTrustedClientTokenForSession();
 
@@ -553,7 +554,28 @@ export class MarketService {
   async listOwnPlugins() {
     log('listOwnPlugins');
 
-    return this.market.userPublish.listPlugins();
+    return this.market.userPublish.listPlugins() as Promise<{
+      data: Array<
+        Awaited<ReturnType<MarketSDK['userPublish']['listPlugins']>>['data'][number] & {
+          enrichment?: {
+            error?: string | null;
+            reason?: string | null;
+            status: 'degraded' | 'failed' | 'processing' | 'skipped' | 'succeeded';
+            updatedAt: string;
+            workflowRunId?: string;
+          } | null;
+          hasReadme?: boolean;
+          license?: string | null;
+          metadataRefresh?: {
+            error?: string | null;
+            reason?: string | null;
+            status: 'failed' | 'succeeded';
+            updatedAt: string;
+          } | null;
+          repositoryUrl?: string | null;
+        }
+      >;
+    }>;
   }
 
   /**
@@ -611,6 +633,15 @@ export class MarketService {
     log('deletePlugin: %s', identifier);
 
     return this.market.userPublish.deletePlugin(identifier);
+  }
+
+  /**
+   * Refresh README and repository metadata (language, license, stars) for an owned plugin
+   */
+  async refreshPlugin(identifier: string): Promise<RefreshPluginResult> {
+    log('refreshPlugin: %s', identifier);
+
+    return refreshOwnedPlugin(identifier, this.oauthProxyHeaders);
   }
 
   /**

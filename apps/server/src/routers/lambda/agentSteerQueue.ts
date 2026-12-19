@@ -17,6 +17,7 @@ import { assertCanUseAgentRunConversation } from './aiAgent/guards';
 import {
   acceptsArtboardWorksOf,
   acceptsFileWorksOf,
+  acceptsImageToolErrorCardOf,
   acceptsMemberRuntimeEndOf,
 } from './aiAgent/utils';
 
@@ -157,6 +158,7 @@ export const agentSteerQueueRouter = router({
           ...foldLegacyUserMessageFields(request),
           acceptsArtboardWorks: acceptsArtboardWorksOf(streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(streamFeatures),
+          acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(streamFeatures),
           // A follow-up continues the conversation it was typed into; it never
           // branches or creates one.

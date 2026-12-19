@@ -1,8 +1,11 @@
+import { getRedisConfig } from '@/envs/redis';
 import { RedisKeys } from '@/server/modules/Redis';
 
-import { getRedisServiceClient } from './client';
+import { getPatientRedisServiceClient } from './client';
 
-const getClient = () => getRedisServiceClient('agentRun');
+// Pending calls live only here, with nothing to fall back to, so they must not sit behind
+// the send-path client's circuit: one slow command there fails every read for 30 s.
+const getClient = () => getPatientRedisServiceClient('agentRun');
 
 // Matches the run's stream retention: past it nothing can deliver a result anyway.
 const KEY_TTL_SECONDS = 2 * 60 * 60;
@@ -52,8 +55,11 @@ const keysOf = (operationId: string) =>
   ] as const;
 
 const requireClient = async () => {
+  if (!getRedisConfig().enabled) {
+    throw new Error('Caller tool calls need Redis, which is not configured');
+  }
   const redis = await getClient();
-  if (!redis) throw new Error('Caller tool calls need Redis, which is not configured');
+  if (!redis) throw new Error('Caller tool calls could not reach Redis');
   return redis;
 };
 
@@ -71,7 +77,7 @@ export const heteroCallerTools = {
   },
 
   async available(): Promise<boolean> {
-    return !!(await getClient().catch(() => null));
+    return getRedisConfig().enabled;
   },
 
   async clear(operationId: string): Promise<void> {
