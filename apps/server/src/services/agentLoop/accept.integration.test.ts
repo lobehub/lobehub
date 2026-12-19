@@ -30,6 +30,8 @@ import {
   agentOperations,
   agents,
   agentShares,
+  documents,
+  files,
   messagePlugins,
   messages,
   topics,
@@ -64,6 +66,7 @@ import { finalizeAttempt } from './attempts';
 import { negotiate } from './capabilities';
 import { deliverCompletion, openHostHooks } from './hostHooks';
 import { submitCommand } from './inbox';
+import { payloadFor } from './modelInput';
 import { storePlan } from './plan';
 import { sha256 } from './state';
 import { startSuccessor } from './successor';
@@ -726,6 +729,54 @@ describe('coordinated multi-run turn', () => {
         .from(messages)
         .where(eq(messages.id, acquired.assistantMessageId)),
     ).toMatchObject([{ metadata: { operationId: next.turnId } }]);
+  });
+});
+
+describe('scoped attachment inputs', () => {
+  it('blocks an unknown attachment before creating any messages', async () => {
+    await expect(send({ fileIds: ['file_missing'] })).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    expect(
+      await db.select({ id: messages.id }).from(messages).where(eq(messages.userId, userId)),
+    ).toEqual([]);
+  });
+
+  it('selects the authorized parse, omits storage URLs and checks it again after worker projection', async () => {
+    const fileId = 'file_loop_text';
+    const url = 'private-file-key';
+    await db
+      .insert(files)
+      .values({ id: fileId, fileType: 'text/plain', name: 'notes.txt', size: 12, url, userId });
+    await db.insert(documents).values({
+      id: 'doc_loop_excerpt',
+      content: 'allowed text',
+      fileId,
+      fileType: 'custom/document',
+      sourceType: 'file',
+      source: url,
+      totalCharCount: 12,
+      totalLineCount: 1,
+      userId,
+    });
+    const { acquired, request } = await fixture(false, { fileIds: [fileId] });
+    const part = acquired.messages[0]?.parts[0];
+    expect(part).toMatchObject({
+      id: fileId,
+      kind: 'excerpt',
+      required: true,
+      text: expect.stringContaining('allowed text'),
+    });
+    expect(part.text).not.toContain(url);
+    const owner = await store.dispatch(request);
+    part.attachmentRef = '';
+    part.kind = 'text';
+    const rendered = await payloadFor(db, owner, request);
+    expect(JSON.stringify(rendered.messages)).toContain('allowed text');
+    await db.update(files).set({ isDeleted: true }).where(eq(files.id, fileId));
+    await expect(payloadFor(db, owner, request)).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
   });
 });
 

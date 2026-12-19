@@ -25,6 +25,7 @@ import type { RunFacts } from '../aiAgent/runFacts';
 import { resolveSentAt } from '../aiAgent/sentAt';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { withAdmission } from './admission';
+import { verifyFiles } from './attachments';
 import { negotiate, requireFeatures } from './capabilities';
 import { deliver, enqueue, scheduleWatch } from './delivery';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
@@ -262,6 +263,7 @@ export async function acceptLoopTurn(
             );
           if (!parent) unsupported();
         }
+        await verifyFiles(db, { userId, workspaceId, agentShare }, params.fileIds);
         const turn = await setupTurn(
           {
             afterCommit: (work) => afterCommit.push(work),

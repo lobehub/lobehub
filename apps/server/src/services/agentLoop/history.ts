@@ -1,20 +1,8 @@
 import { create } from '@bufbuild/protobuf';
-import {
-  agentShareFileAccessScope,
-  type ChatToolPayload,
-  type ModelUsage,
-  ordinaryFileAccessScope,
-} from '@lobechat/types';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { type ChatToolPayload, type ModelUsage } from '@lobechat/types';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import {
-  agentLoopHistory,
-  files,
-  messagePlugins,
-  messages,
-  messagesFiles,
-} from '@/database/schemas';
-import { fileMatchesAccessScope } from '@/database/utils/fileVisibility';
+import { agentLoopHistory, messagePlugins, messages } from '@/database/schemas';
 import { notTrashed } from '@/database/utils/softDelete';
 import {
   type ModelMessage,
@@ -22,12 +10,9 @@ import {
   type ModelResult,
   type RunRecord,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
-import {
-  MaterialSchema,
-  type Plan,
-  ToolCallSchema,
-} from '@/server/modules/AgentLoop/proto/plan_pb';
+import { type Plan, ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { attachmentMaterial, readAttachments } from './attachments';
 import { parseUsage, type summarizeAttempts } from './attempts';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
 
@@ -127,46 +112,16 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
     if (!current) fenced();
   }
   if (extended && history.length) {
-    const attached = await db
-      .select({
-        id: files.id,
-        name: files.name,
-        mime: files.fileType,
-        messageId: messagesFiles.messageId,
-      })
-      .from(messagesFiles)
-      .innerJoin(files, eq(files.id, messagesFiles.fileId))
-      .where(
-        and(
-          inArray(
-            messagesFiles.messageId,
-            history.map((item) => item.id),
-          ),
-          row.workspaceId
-            ? eq(files.workspaceId, row.workspaceId)
-            : and(eq(files.userId, row.userId), isNull(files.workspaceId)),
-          notTrashed(files.isDeleted),
-          fileMatchesAccessScope(
-            files.metadata,
-            state.agentShare
-              ? agentShareFileAccessScope(state.agentShare)
-              : ordinaryFileAccessScope,
-          ),
-        ),
-      );
+    const attached = await readAttachments(
+      db,
+      { ...row, topicId: row.topicId, agentShare: state.agentShare },
+      history.map((item) => item.id),
+    );
     const byMessage = new Map(history.map((item) => [item.id, item]));
-    for (const file of attached)
-      byMessage.get(file.messageId)?.parts.push(
-        create(MaterialSchema, {
-          id: file.id,
-          attachmentRef: file.id,
-          kind: 'file',
-          mediaType: file.mime,
-          origin: 'attachment',
-          required: file.messageId === head,
-          text: file.name,
-        }),
-      );
+    for (const file of attached) {
+      const material = attachmentMaterial(file, file.messageId === head);
+      if (material) byMessage.get(file.messageId)?.parts.push(material);
+    }
   }
   return history.reverse();
 }

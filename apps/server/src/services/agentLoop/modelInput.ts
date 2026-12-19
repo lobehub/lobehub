@@ -1,12 +1,7 @@
 import { toBinary } from '@bufbuild/protobuf';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
-import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
 
-import { files, messages, messagesFiles } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { fileMatchesAccessScope } from '@/database/utils/fileVisibility';
-import { notTrashed } from '@/database/utils/softDelete';
 import {
   type ModelMessage,
   type StreamModelRequest,
@@ -14,8 +9,9 @@ import {
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { FileService } from '@/server/services/file';
 
+import { attachmentMaterial, readAttachments } from './attachments';
 import { UnsupportedFeature } from './modelEvidence';
-import { invalid } from './state';
+import { invalid, revoked } from './state';
 import type { TurnStore } from './turnStore';
 
 type Owner = Awaited<ReturnType<TurnStore['dispatch']>>;
@@ -72,48 +68,34 @@ export function rememberPrefix(request: StreamModelRequest) {
   retained += bytes;
 }
 
+function attachmentId(part: ModelMessage['parts'][number]) {
+  return (
+    part.attachmentRef ||
+    (part.origin.startsWith('attachment:') && part.kind === 'text' ? part.id : '')
+  );
+}
+
 async function attachments(db: LobeChatDatabase, owner: Owner, input: StreamModelRequest) {
-  const ids = input.messages.flatMap((item) =>
-    item.parts.map((part) => part.attachmentRef).filter(Boolean),
+  const ids = input.messages.flatMap((item) => item.parts.map(attachmentId).filter(Boolean));
+  const attached = new Map<string, { mime: string; url: string; text?: string; version: bigint }>();
+  if (!ids.length) return attached;
+  const rows = await readAttachments(
+    db,
+    owner,
+    input.messages.map(({ id }) => id),
+    ids,
   );
-  if (!ids.length) return new Map<string, { url: string; mime: string; name: string }>();
-  const rows = await db
-    .select({ id: files.id, mime: files.fileType, url: files.url, name: files.name })
-    .from(files)
-    .innerJoin(messagesFiles, eq(files.id, messagesFiles.fileId))
-    .innerJoin(messages, eq(messages.id, messagesFiles.messageId))
-    .where(
-      and(
-        eq(messages.topicId, owner.topicId),
-        inArray(files.id, ids),
-        notTrashed(messages.isDeleted),
-        notTrashed(files.isDeleted),
-        fileMatchesAccessScope(
-          files.metadata,
-          owner.agentShare ? agentShareFileAccessScope(owner.agentShare) : ordinaryFileAccessScope,
-        ),
-        owner.workspaceId
-          ? and(
-              eq(files.workspaceId, owner.workspaceId),
-              eq(messages.workspaceId, owner.workspaceId),
-            )
-          : and(
-              eq(files.userId, owner.userId),
-              isNull(files.workspaceId),
-              eq(messages.userId, owner.userId),
-              isNull(messages.workspaceId),
-            ),
-      ),
-    );
-  const service = new FileService(db, owner.userId, owner.workspaceId);
-  return new Map(
-    await Promise.all(
-      rows.map(
-        async (item) =>
-          [item.id, { ...item, url: await service.getFullFileUrl(item.url) }] as const,
-      ),
-    ),
-  );
+  for (const row of rows) {
+    const material = attachmentMaterial(row, false);
+    if (material && row.url && row.mime)
+      attached.set(row.messageId + ':' + material.id, {
+        mime: row.mime,
+        url: row.url,
+        text: material.kind === 'excerpt' ? material.text : undefined,
+        version: material.version,
+      });
+  }
+  return attached;
 }
 
 export async function payloadFor(
@@ -170,45 +152,30 @@ export async function payloadFor(
     if (item.parts.length) {
       message.content = content ? [{ type: 'text', text: content }] : [];
       for (const part of item.parts) {
-        if (!part.attachmentRef) {
+        const reference = attachmentId(part);
+        if (!reference) {
           if (part.text) message.content.push({ type: 'text', text: part.text });
           continue;
         }
-        const file = attached.get(part.attachmentRef);
-        if (!file) {
-          if (part.required) invalid();
+        const file = attached.get(item.id + ':' + reference);
+        if (!file || (part.version && part.version !== file.version)) {
+          if (part.required) revoked();
           continue;
         }
         const media = file.mime.split('/')[0];
-        if (['image', 'video', 'audio'].includes(media) && !supports(media)) {
-          if (part.required) throw new UnsupportedFeature();
-          message.content.push({
-            type: 'text',
-            text: '[Attached ' + media + ': ' + file.name + ']',
-          });
+        if (!['image', 'video', 'audio'].includes(media) || !supports(media)) {
+          if (file.text !== undefined && (part.kind === 'excerpt' || part.kind === 'text')) {
+            message.content.push({ type: 'text', text: file.text });
+          } else if (part.required) throw new UnsupportedFeature();
           continue;
         }
-        if (file.mime.startsWith('image/'))
-          message.content.push({ type: 'image_url', image_url: { url: file.url } });
-        else if (file.mime.startsWith('video/'))
-          message.content.push({ type: 'video_url', video_url: { url: file.url } });
-        else if (file.mime.startsWith('audio/'))
-          message.content.push({
-            type: 'audio_url',
-            audio_url: { url: file.url, mimeType: file.mime },
-          });
-        else
-          message.content.push({
-            type: 'text',
-            text:
-              '[Attached file ' +
-              file.name +
-              ' (' +
-              file.mime +
-              '), ID ' +
-              part.attachmentRef +
-              ']',
-          });
+        // Only sign a scoped binary after checking the active route's abilities.
+        const url = await new FileService(db, owner.userId, owner.workspaceId).getFullFileUrl(
+          file.url,
+        );
+        if (media === 'image') message.content.push({ type: 'image_url', image_url: { url } });
+        else if (media === 'video') message.content.push({ type: 'video_url', video_url: { url } });
+        else message.content.push({ type: 'audio_url', audio_url: { url, mimeType: file.mime } });
       }
     }
     payload.messages.push(message);
