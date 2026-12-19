@@ -470,7 +470,7 @@ export const TaskManifest: BuiltinToolManifest = {
           },
           notifyOnSuccess: {
             description:
-              'Whether the user is notified each time a scheduled run of this task succeeds (default true). Pass false when the user does not want a ping for every successful run; failed runs always notify regardless.',
+              'Whether the user is notified each time a scheduled run of this task succeeds. Default: true, unless the task has a channelDelivery, then false (the run answer already posts to the Channel). Pass false when the user does not want a ping for every successful run; pass true to keep it; failed runs always notify regardless.',
             type: 'boolean',
           },
           schedulePattern: {
