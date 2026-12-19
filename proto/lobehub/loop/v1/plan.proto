@@ -27,6 +27,11 @@ message Route {
   string tokenizer = 8;
   string protocol = 9;
   string options_json = 10;
+  optional uint64 input_limit = 11;
+  uint64 safety_margin = 12;
+  bool independent_windows = 13;
+  optional uint64 compression_threshold = 14;
+  bool window_estimated = 15;
 }
 
 message Budget {
