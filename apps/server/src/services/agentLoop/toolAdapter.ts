@@ -23,7 +23,7 @@ import { resolveEffectiveShareToolGrants } from '../aiAgent/shareGate/grants';
 import { makeReceipt, receive, verifyGrant } from './actions';
 import { lockAction } from './actionState';
 import { assertEpoch, decode, encode, fenced, reused, revoked } from './state';
-import { assertStillAuthorized, readPlan, withLockedTurn } from './transaction';
+import { assertStillAuthorized, readCurrentPlan, withLockedTurn } from './transaction';
 
 async function begin(db: LobeChatDatabase, config: LoopDeployment, request: InvokeToolRequest) {
   return withLockedTurn(db, config, request.turnId, async (turn) => {
@@ -43,7 +43,7 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
       !row.topicId
     )
       fenced();
-    const plan = await readPlan(turn);
+    const plan = await readCurrentPlan(turn);
     const tool = plan.tools.find((item) => item.name === proposal.call?.name);
     if (
       !tool ||

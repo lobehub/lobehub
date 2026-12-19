@@ -13,6 +13,7 @@ import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 
 import { streamModel } from './modelAdapter';
 import { createLoopHandlers } from './rpc';
+import { PlanChanged } from './sources';
 import { TurnStore } from './turnStore';
 
 const chat = vi.hoisted(() =>
@@ -102,6 +103,27 @@ describe('provider stream bridge', () => {
       },
     ]);
     expect(frames.every((frame) => frame.attemptId === 'attempt-claim')).toBe(true);
+  });
+
+  it('reports source drift before dispatch and never repairs a lost authorization', async () => {
+    vi.mocked(store.dispatch).mockRejectedValueOnce(new PlanChanged());
+    const frames = await Array.fromAsync(
+      streamModel(db, store, input, new AbortController().signal),
+    );
+    expect(frames).toMatchObject([
+      {
+        seq: 1n,
+        complete: true,
+        finishReason: 'error',
+        evidence: { errorClass: 'plan_changed', disposition: 'not_sent' },
+      },
+    ]);
+    vi.mocked(store.dispatch).mockRejectedValueOnce(new Error('unauthorized'));
+    await expect(
+      Array.fromAsync(streamModel(db, store, input, new AbortController().signal)),
+    ).rejects.toThrow('unauthorized');
+    expect(initModelRuntimeFromDB).not.toHaveBeenCalled();
+    expect(chat).not.toHaveBeenCalled();
   });
 
   it('does not expose a provider exception or issue a second call', async () => {

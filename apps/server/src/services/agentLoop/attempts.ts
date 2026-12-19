@@ -11,8 +11,9 @@ import {
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { PlanChanged } from './sources';
 import { assertEpoch, encode, fenced, invalid, type LockedTurn, reused, sha256 } from './state';
-import { assertStillAuthorized, readPlan, writeState } from './transaction';
+import { assertStillAuthorized, readCurrentPlan, writeState } from './transaction';
 
 export function parseUsage(raw?: TokenUsage): ModelUsage | undefined {
   if (!raw) return;
@@ -57,7 +58,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
   if (row.status !== 'idle' || !row.topicId || !row.agentId || state.stopRequested) fenced();
   await assertStillAuthorized(turn);
   const digest = sha256(toBinary(StreamModelRequestSchema, input));
-  const plan = state.branchId ? await readPlan(turn) : undefined;
+  const plan = state.branchId ? await readCurrentPlan(turn) : undefined;
   if (plan) {
     const { route, versions, budget } = plan;
     if (
@@ -74,13 +75,14 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
     if (
       !versions ||
       !input.plan?.versions ||
-      encode(VersionsSchema, versions) !== encode(VersionsSchema, input.plan.versions) ||
       !route ||
       input.provider !== route.provider ||
       input.model !== route.model ||
       (budget?.deadlineMs && budget.deadlineMs <= BigInt(Date.now()))
     )
       fenced();
+    if (encode(VersionsSchema, versions) !== encode(VersionsSchema, input.plan.versions))
+      throw new PlanChanged();
     const [attempt] = await db
       .insert(agentLoopAttempts)
       .values({

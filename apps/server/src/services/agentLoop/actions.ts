@@ -39,7 +39,7 @@ import {
   sha256,
 } from './state';
 import { queueSuccessor } from './successor';
-import { assertStillAuthorized, readPlan, withLockedTurn } from './transaction';
+import { assertStillAuthorized, readCurrentPlan, withLockedTurn } from './transaction';
 
 function parseArgs(value: string, schema: string) {
   try {
@@ -108,7 +108,7 @@ export async function register(turn: LockedTurn, request: RegisterRequest) {
   }
   if (state.stopRequested) fenced();
   await assertStillAuthorized(turn);
-  const plan = await readPlan(turn);
+  const plan = await readCurrentPlan(turn);
   if (
     !versions ||
     !plan.versions ||
@@ -178,7 +178,7 @@ export async function claim(
   if (!request.claimId || request.claimId.length > 512) invalid();
   const stored = await lockAction(turn, request.actionId);
   const proposal = decode(ProposalSchema, stored.proposal);
-  const plan = await readPlan(turn);
+  const plan = await readCurrentPlan(turn);
   const definition = plan.tools.find((item) => item.name === proposal.call?.name);
   if (
     !definition ||

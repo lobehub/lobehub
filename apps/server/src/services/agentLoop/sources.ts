@@ -1,0 +1,150 @@
+import { Code, ConnectError } from '@connectrpc/connect';
+import { sql } from 'drizzle-orm';
+import { z } from 'zod';
+
+import { agentLoopPlanChanges } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
+
+import { sha256 } from './state';
+
+const ids = z.array(z.string()).optional();
+export const hostSources = z.object({
+  additionalPluginIds: ids,
+  canUseDevice: z.boolean(),
+  deviceAccessReason: z.enum([
+    'first-party',
+    'bot-owner',
+    'bot-personal-platform',
+    'bot-trusted',
+    'bot-channel-granted',
+    'bot-channel-restricted',
+    'bot-external-sender',
+    'bot-owner-not-configured',
+    'share-visitor',
+    'share-visitor-granted',
+  ]),
+  inheritedSkillIds: ids,
+  requireDevice: z.boolean().optional(),
+  deviceId: z.string().optional(),
+  disableLocalSystem: z.boolean().optional(),
+  disableTools: z.boolean(),
+  exclusivePluginIds: ids,
+  fileIds: ids,
+  isFixedDeviceTarget: z.boolean(),
+  localDeviceId: z.string().optional(),
+  revision: z.string(),
+  selectedSkillIds: ids,
+  selectedToolIds: ids,
+  snapshot: z.string(),
+  taskId: z.string().optional(),
+  version: z.literal(1),
+});
+export type HostSources = z.infer<typeof hostSources>;
+
+export class PlanChanged extends ConnectError {
+  constructor() {
+    super('The authorized input plan changed.', Code.FailedPrecondition);
+  }
+}
+
+/** Read only row-version counters under the operation's indexed scopes. An
+ * update, deletion or binding replacement invalidates the frozen inputs. A
+ * refresh reads the actual records through their existing access services.
+ * No credentials, message text or document bodies enter this projection. */
+export function sourceClock(
+  userId: string,
+  agentId: string,
+  workspaceId?: string | null,
+  shareId?: string,
+) {
+  const tools = workspaceId
+    ? sql`workspace_id=${workspaceId}`
+    : sql`user_id=${userId} and workspace_id is null`;
+  return sql<string>`jsonb_build_array(
+    (select xmin::text from agents where id=${agentId}),
+    (select xmin::text from user_settings where id=${userId}),
+    (select xmin::text from agent_shares where id=${shareId ?? null}),
+    (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_memory_persona_documents where user_id=${userId}),
+    (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(d.xmin::text::bigint)) from agent_documents a
+      join documents d on d.id=a.document_id where a.agent_id=${agentId}),
+    (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(k.xmin::text::bigint)) from agents_knowledge_bases a
+      join knowledge_bases k on k.id=a.knowledge_base_id where a.agent_id=${agentId}),
+    (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(f.xmin::text::bigint),sum(d.xmin::text::bigint)) from agents_files a
+      join files f on f.id=a.file_id left join documents d on d.file_id=f.id where a.agent_id=${agentId}),
+    (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(s.xmin::text::bigint)) from agent_skill_bindings a
+      join agent_skills s on s.id=a.skill_id where a.agent_id=${agentId}),
+    (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_connectors where ${tools}),
+    (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_connector_tools where ${tools}),
+    (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_installed_plugins where user_id=${userId})
+  )::text`;
+}
+
+/** Canonicalize object keys only. Arrays encode protocol and prompt order. */
+export function canonical(value: unknown): string {
+  return (
+    JSON.stringify(value, (_, item) => {
+      if (typeof item === 'bigint') return item.toString();
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+      return Object.fromEntries(
+        Object.keys(item)
+          .sort()
+          .map((key) => [key, item[key]]),
+      );
+    }) ?? ''
+  );
+}
+
+export const version = (value: unknown) =>
+  BigInt('0x' + sha256(canonical(value)).slice(0, 12)) || 1n;
+
+type Change = {
+  source: 'tool' | 'material';
+  op: 'add' | 'remove' | 'replace';
+  key: string;
+  version: string;
+};
+
+function definitions(source: Change['source'], plan?: Plan) {
+  const result = new Map<string, string>();
+  if (!plan) return result;
+  if (source === 'tool') {
+    for (const tool of plan.tools)
+      result.set(canonical([tool.target, tool.namespace, tool.apiName]), tool.version.toString());
+  } else {
+    for (const item of plan.materials) result.set(item.id, item.version.toString());
+  }
+  return result;
+}
+
+export async function recordPlanChange(
+  db: LobeChatDatabase,
+  turnId: string,
+  plan: Plan,
+  sources: HostSources,
+  anchor: number,
+  previous?: Plan,
+) {
+  const changes: Change[] = [];
+  for (const source of ['tool', 'material'] as const) {
+    const before = definitions(source, previous);
+    const after = definitions(source, plan);
+    for (const [key, hash] of before)
+      if (!after.has(key)) changes.push({ key, source, op: 'remove', version: hash });
+    for (const [key, hash] of after) {
+      if (before.get(key) === hash) continue;
+      changes.push({ key, source, op: before.has(key) ? 'replace' : 'add', version: hash });
+    }
+  }
+  const previousRevision = sources.revision || undefined;
+  const policyVersion = String(plan.versions?.policy ?? 0n);
+  sources.revision = sha256(canonical({ previousRevision, anchor, policyVersion, changes }));
+  await db.insert(agentLoopPlanChanges).values({
+    turnId,
+    anchor,
+    revision: sources.revision,
+    previousRevision,
+    policyVersion,
+    changes,
+  });
+}

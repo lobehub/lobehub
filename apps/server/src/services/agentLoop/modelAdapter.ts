@@ -20,6 +20,7 @@ import { finalizeAttempt } from './attempts';
 import { notifyStep } from './hostHooks';
 import { type AttemptBoundary, classifyFailure, evidenceFor } from './modelEvidence';
 import { expandPrefix, payloadFor, rememberPrefix } from './modelInput';
+import { PlanChanged } from './sources';
 import type { TurnStore } from './turnStore';
 
 function counter(value?: number) {
@@ -230,7 +231,21 @@ export async function* streamModel(
     return;
   }
   input = expanded;
-  const owner = await store.dispatch(input);
+  let owner: Awaited<ReturnType<TurnStore['dispatch']>>;
+  try {
+    owner = await store.dispatch(input);
+  } catch (error) {
+    if (!(error instanceof PlanChanged)) throw error;
+    yield create(StreamModelResponseSchema, {
+      attemptId: input.attemptId,
+      complete: true,
+      seq: 1n,
+      finishReason: 'error',
+      errorMessage: 'The authorized input plan changed.',
+      evidence: { digest: input.planDigest, errorClass: 'plan_changed', disposition: 'not_sent' },
+    });
+    return;
+  }
   const bridge = new TransformStream<StreamModelResponse, StreamModelResponse>();
   const reader = bridge.readable.getReader();
   const writer = bridge.writable.getWriter();

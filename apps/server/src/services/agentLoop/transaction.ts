@@ -16,6 +16,7 @@ import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
+import { hostSources, PlanChanged, sourceClock } from './sources';
 import {
   decode,
   invalid,
@@ -93,6 +94,37 @@ export async function readPlan({ db, row }: LockedTurn) {
   if (!stored || sha256(stored.plan) !== stored.digest)
     throw new ConnectError('Plan unavailable', Code.FailedPrecondition);
   return decode(PlanSchema, stored.plan);
+}
+
+/** The stamp and persisted inputs share one statement snapshot. Only a dirty
+ * stamp requires reconstructing the discovery context. */
+export async function readPlanBundle({ db, row, state }: LockedTurn) {
+  if (!row.agentId) revoked();
+  const [stored] = await db
+    .select({
+      plan: agentLoopPlans.plan,
+      digest: agentLoopPlans.digest,
+      sources: agentLoopPlans.hostSources,
+      clock: sourceClock(row.userId, row.agentId, row.workspaceId, state.agentShare?.shareId),
+    })
+    .from(agentLoopPlans)
+    .where(eq(agentLoopPlans.turnId, row.id));
+  if (!stored || sha256(stored.plan) !== stored.digest)
+    throw new ConnectError('Plan unavailable', Code.FailedPrecondition);
+  const sources = stored.sources ? hostSources.parse(stored.sources) : undefined;
+  const snapshot = sha256(stored.clock);
+  return {
+    plan: decode(PlanSchema, stored.plan),
+    sources,
+    snapshot,
+    changed: !!sources && sources.snapshot !== snapshot,
+  };
+}
+
+export async function readCurrentPlan(turn: LockedTurn) {
+  const { changed, plan } = await readPlanBundle(turn);
+  if (changed) throw new PlanChanged();
+  return plan;
 }
 
 export async function readCommands({ db, row }: LockedTurn, lastApplied: bigint) {
