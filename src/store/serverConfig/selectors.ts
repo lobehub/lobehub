@@ -3,6 +3,7 @@ import { type ServerConfigStore } from './store';
 export const featureFlagsSelectors = (s: ServerConfigStore) => s.featureFlags;
 
 const EMPTY_PROVIDERS: string[] = [];
+const EMPTY_FILE_URL_PREFIXES: string[] = [];
 
 export const serverConfigSelectors = {
   agentIdentityProviders: (s: ServerConfigStore) =>
@@ -35,6 +36,8 @@ export const serverConfigSelectors = {
   enableUploadFileToServer: (s: ServerConfigStore) => s.serverConfig.enableUploadFileToServer,
   enableMultimodalUnderstanding: (s: ServerConfigStore) =>
     s.serverConfig.enableMultimodalUnderstanding || false,
+  fileUrlPrefixes: (s: ServerConfigStore) =>
+    s.serverConfig.fileUrlPrefixes ?? EMPTY_FILE_URL_PREFIXES,
   enabledTelemetryChat: (s: ServerConfigStore) => s.serverConfig.telemetry.langfuse || false,
   isMobile: (s: ServerConfigStore) => s.isMobile || false,
   oAuthSSOProviders: (s: ServerConfigStore) => s.serverConfig.oAuthSSOProviders,

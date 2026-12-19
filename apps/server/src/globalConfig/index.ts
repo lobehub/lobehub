@@ -26,6 +26,7 @@ import { getSandboxDeployment } from '@/server/services/sandbox/deployment';
 import { type GlobalServerConfig } from '@/types/serverConfig';
 import { cleanObject } from '@/utils/object';
 
+import { getFileUrlPrefixes } from './fileUrlPrefixes';
 import {
   genServerAiProvidersConfig,
   type ProviderSpecificConfig,
@@ -202,6 +203,7 @@ export const getServerGlobalConfig = async () => {
     enablePageCollab: enableGatewayMode && isLegacyPageCollabEnabled(),
     enableUploadFileToServer: !!fileEnv.S3_SECRET_ACCESS_KEY,
     enableWorkspacePageCollab: enableGatewayMode && isWorkspacePageCollabEnabled(),
+    fileUrlPrefixes: getFileUrlPrefixes(),
     enableMultimodalUnderstanding: !!(
       toolsEnv.MULTIMODAL_UNDERSTANDING_PROVIDER && toolsEnv.MULTIMODAL_UNDERSTANDING_MODEL
     ),

@@ -5058,6 +5058,9 @@ export default {
   'shareModal.downloadFailedRetry': "Couldn't download the PDF. Check your network and try again.",
   'shareModal.generation.updateFailedRetry':
     "Couldn't update the share link. Check your network and try again.",
+  'markdown.externalMedia.loadAria': 'Load media from {{host}}',
+  'markdown.externalMedia.loadImage': 'Load image',
+  'markdown.externalMedia.loadVideo': 'Load video',
   'starterAgents.add': 'Add {{count}}',
   'starterAgents.dismiss': 'Dismiss',
   'starterAgents.failed': "Couldn't add some of them. Try again.",
