@@ -36,6 +36,22 @@ describe('LobeStepfunAI - custom features', () => {
   });
 
   describe('handlePayload', () => {
+    it.each(['low', 'medium', 'high', 'xhigh', 'max'] as const)(
+      'should send %s as reasoning_effort for Step 5',
+      async (effort) => {
+        await instance.chat({
+          messages: [{ content: 'Hello', role: 'user' }],
+          model: 'step-5',
+          reasoning_effort: effort,
+        });
+
+        expect(instance['client'].chat.completions.create).toHaveBeenCalledWith(
+          expect.objectContaining({ model: 'step-5', reasoning_effort: effort }),
+          expect.anything(),
+        );
+      },
+    );
+
     it('should add web_search tool when enabledSearch is true', async () => {
       await instance.chat({
         enabledSearch: true,
