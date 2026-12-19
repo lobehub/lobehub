@@ -25,6 +25,7 @@ import {
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { checkParents, validateGroup } from './actionDependencies';
 import { asAction, lockAction, type StoredAction } from './actionState';
 import { appendCommand, replay, scheduleCommand } from './inbox';
 import {
@@ -85,6 +86,7 @@ export async function register(turn: LockedTurn, request: RegisterRequest) {
   assertEpoch(state, epoch);
   if (!proposals.length || proposals.length > 256 || !registrationId || registrationId.length > 512)
     invalid();
+  validateGroup(proposals);
   const digest = sha256(toBinary(RegisterRequestSchema, request));
   const prior = await db
     .select()
@@ -217,6 +219,7 @@ export async function claim(
     stored.deadline <= now
   )
     fenced();
+  await checkParents(db, stored, proposal);
   const [updated] = await db
     .update(agentLoopActions)
     .set({

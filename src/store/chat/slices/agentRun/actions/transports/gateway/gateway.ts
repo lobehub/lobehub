@@ -845,13 +845,17 @@ export class GatewayActionImpl {
       throw abortSignal.reason ?? new DOMException('Aborted', 'AbortError');
     }
 
-    // The share-authorized mirror receives only visitor input. The host resolves tools and devices.
-    const agentShareId = executionContext.agentShareId;
-
+    const { agentShareId } = executionContext;
+    const revision = branchPrecondition(
+      this.#get().dbMessagesMap?.[messageMapKey(messageContext)],
+      executionContext,
+      clientIds?.userMessageParentId,
+    );
     const startRequest = precreatedResult
       ? undefined
       : agentShareId
         ? shareChatService.execAgentTask({
+            ...revision,
             clientCapabilities: ['go-v1'],
             commandId: clientIds?.userMessageId ?? nanoid(),
             clientIds,
@@ -876,11 +880,7 @@ export class GatewayActionImpl {
               newTopicProject: isCreateNewTopic ? { projectId, projectWorkingDirectoryId } : {},
             }),
             ...desktopDeviceHints,
-            ...branchPrecondition(
-              this.#get().dbMessagesMap?.[messageMapKey(messageContext)],
-              executionContext,
-              clientIds?.userMessageParentId,
-            ),
+            ...revision,
             clientOperations,
             fileIds,
             replacesOperationId,

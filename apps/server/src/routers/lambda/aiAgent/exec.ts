@@ -547,7 +547,18 @@ export const execRouter = router({
 
     log('execAgents: %d tasks, parallel=%s', tasks.length, parallel);
 
-    type TaskResult = {
+    type TaskResult = Partial<
+      Pick<
+        ExecAgentResult,
+        | 'engine'
+        | 'generation'
+        | 'historyRev'
+        | 'turnId'
+        | 'topicId'
+        | 'assistantMessageId'
+        | 'userMessageId'
+      >
+    > & {
       autoStarted?: boolean;
       error?: string;
       operationId?: string;
@@ -597,6 +608,11 @@ export const execRouter = router({
           acceptsFileWorks: acceptsFileWorksOf(task.streamFeatures),
           acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(task.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(task.streamFeatures),
+          // Preserve the per-task identity. A batch may contain independent engines.
+          batchStart: true,
+          ...(task.commandId && { commandId: task.commandId }),
+          ...(task.clientCapabilities && { clientCapabilities: task.clientCapabilities }),
+          ...(task.clientIds && !parentMessageId && { clientIds: task.clientIds }),
           clientProtocol: task.clientProtocol,
           includeFinalState: task.includeFinalState,
           llmExecutor: task.llmExecutor,
@@ -626,6 +642,15 @@ export const execRouter = router({
         return {
           autoStarted: result.autoStarted,
           operationId: result.operationId,
+          ...(result.engine === 'go-v1' && {
+            engine: result.engine,
+            generation: result.generation,
+            historyRev: result.historyRev,
+            turnId: result.turnId,
+            topicId: result.topicId,
+            assistantMessageId: result.assistantMessageId,
+            userMessageId: result.userMessageId,
+          }),
           success: true,
           taskIndex,
         };
