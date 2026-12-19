@@ -1,5 +1,6 @@
 import type { WakeAuthor, WakeSignal } from '@/server/services/conversationWake/types';
 
+import { readTelegramReplyAuthor } from '../platforms/telegram/replyTarget';
 import { parseDiscordMentions, resolveChannelKeys } from './platformFacts';
 
 /** The part of a chat-sdk `Message` the wake pipeline reads. */
@@ -55,12 +56,27 @@ interface DiscordRawAuthor {
   username?: unknown;
 }
 
-/** Who wrote the message a Discord reply points at; the gateway inlines it as `referenced_message`. */
+/**
+ * Who wrote the message a reply points at: Discord inlines `referenced_message`
+ * and Telegram inlines `reply_to_message` (excluding forum topic root anchors).
+ */
 const readReplyTo = (
   platform: string,
   raw: unknown,
 ): Pick<WakeSignal, 'replyToAuthorId' | 'replyToAuthorName'> => {
-  if (platform !== 'discord' || typeof raw !== 'object' || raw === null) return {};
+  if (typeof raw !== 'object' || raw === null) return {};
+
+  if (platform === 'telegram') {
+    const replyAuthor = readTelegramReplyAuthor(raw);
+    if (!replyAuthor) return {};
+
+    return {
+      replyToAuthorId: replyAuthor.authorId,
+      ...(replyAuthor.authorName ? { replyToAuthorName: replyAuthor.authorName } : {}),
+    };
+  }
+
+  if (platform !== 'discord') return {};
   const author = (raw as { referenced_message?: { author?: DiscordRawAuthor } | null })
     .referenced_message?.author;
   if (typeof author?.id !== 'string' || !author.id) return {};
