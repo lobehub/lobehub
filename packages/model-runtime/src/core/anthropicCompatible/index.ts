@@ -1,4 +1,5 @@
 import Anthropic, { type ClientOptions } from '@anthropic-ai/sdk';
+import { APIError } from '@anthropic-ai/sdk/core/error';
 import type { Stream } from '@anthropic-ai/sdk/streaming';
 import { CURRENT_VERSION } from '@lobechat/const';
 import type { ChatModelCard } from '@lobechat/types';
@@ -35,6 +36,7 @@ import {
   buildDefaultAnthropicPayload,
   resolveDefaultAnthropicPricingOptions,
 } from '../protocols/anthropicMessages/payload';
+import { recordProviderRejection } from '../providerDiagnostics';
 import { type ComputeChatCostOptions } from '../usageConverters/utils/computeChatCost';
 import type { AnthropicCompatibleRuntimeContext } from './context';
 
@@ -446,6 +448,8 @@ export const createAnthropicCompatibleRuntime = <T extends Record<string, any> =
       try {
         return await chatViaMessages(this.context, factory, payload, options);
       } catch (error) {
+        if (error instanceof APIError)
+          recordProviderRejection(options?.diagnostics?.providerResponse, error);
         throw this.handleError(error);
       }
     }

@@ -182,7 +182,11 @@ export const createRouterRuntime = ({
               if (routeTasks) routeTasks.track(Promise.resolve(task));
               else return task;
             },
-            { deferCallbacks: true, holdReasoning },
+            {
+              deferCallbacks: true,
+              holdReasoning,
+              publishFailureDiagnostics: this._options.maxRetries === 0,
+            },
           );
           const durationMs = Date.now() - attempt.startedAt;
           run.reportAttempt(attempt, { completionPending: true, durationMs, success: true });

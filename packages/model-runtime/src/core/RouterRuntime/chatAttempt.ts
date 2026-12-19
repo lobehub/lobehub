@@ -88,6 +88,7 @@ export const observeChatAttempt = async (
   onFinished: (result: RouteAttemptFinished) => Promise<void> | void,
   observerOptions?: {
     deferCallbacks?: boolean;
+    publishFailureDiagnostics?: boolean;
     /**
      * Image-output models stream thinking text and interim thought images long before the
      * final image. Treat that reasoning as provisional so an upstream failure before the
@@ -469,6 +470,7 @@ export const observeChatAttempt = async (
   } catch (error) {
     durationMs = Date.now() - attempt.startedAt;
     const result = await finish(options?.signal?.aborted ? 'cancelled' : 'failed', error);
+    if (observerOptions?.publishFailureDiagnostics) publishAttemptDiagnostics();
     if (observerOptions?.deferCallbacks) discard();
     else await commit();
     throw result.error ?? error;

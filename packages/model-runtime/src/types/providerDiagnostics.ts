@@ -35,6 +35,7 @@ export interface ProviderResponseDiagnostics {
   droppedRawEventCount?: number;
   endpoint?: string;
   error?: {
+    code?: string;
     message?: string;
     name?: string;
   };

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ChatMethodOptions, OnFinishData } from '../../types';
 import type { LobeRuntimeAI } from '../BaseAI';
+import { initializeProviderDiagnostics } from '../providerDiagnostics';
 import { createRouterRuntime } from './createRuntime';
 
 const encoder = new TextEncoder();
@@ -80,6 +81,30 @@ const createRuntimeWith = (
 };
 
 describe('RouterRuntime same-option chat retry', () => {
+  it('publishes the one rejected HTTP attempt when replay is owned by the caller', async () => {
+    const { calls, channels, runtime } = createRuntimeWith(
+      (_, options) => {
+        const diagnosis = initializeProviderDiagnostics({
+          diagnostics: options?.diagnostics,
+          apiMode: 'openai',
+          payload: {},
+          sentAt: Date.now(),
+        });
+        if (diagnosis) diagnosis.status = 400;
+        throw new Error('Rejected');
+      },
+      { shouldRetryChatAttempt: () => true, shouldFallbackChatAttempt: () => true },
+      0,
+    );
+    const diagnostics = {};
+    await expect(
+      runtime.chat({ messages: [], model: 'gemini' }, { diagnostics }),
+    ).rejects.toBeDefined();
+    expect(calls()).toBe(1);
+    expect(channels).toEqual(['channel-a']);
+    expect(diagnostics).toMatchObject({ providerResponse: { status: 400 } });
+  });
+
   it('respects a caller-owned dispatch across same-channel and alternate-channel fallback', async () => {
     const { calls, channels, runtime } = createRuntimeWith(
       (_, options) => createChatResponse(options, { ...malformedFinal, usage: { cost: 0 } }),

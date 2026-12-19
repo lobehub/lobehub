@@ -36,7 +36,7 @@ export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
     value.httpStatus,
     detail.status,
   ].find((v): v is number => typeof v === 'number');
-  const code = [value.errorType, value.code, value.type, detail.code].find(
+  const code = [response?.error?.code, value.errorType, value.code, value.type, detail.code].find(
     (v): v is string => typeof v === 'string',
   );
   const message = [
@@ -63,10 +63,10 @@ export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
     errorClass = 'unsupported_feature';
   else if (
     code === 'context_length_exceeded' ||
-    refined === AgentRuntimeErrorType.ExceededContextWindow ||
-    status === 413
+    refined === AgentRuntimeErrorType.ExceededContextWindow
   )
     errorClass = 'context_length_exceeded';
+  else if (status === 413) errorClass = 'request_too_large';
   else if (
     status === 429 ||
     code === 'rate_limit_exceeded' ||

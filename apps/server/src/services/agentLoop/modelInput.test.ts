@@ -165,6 +165,13 @@ describe('provider boundary evidence', () => {
       errorClass: 'rate_limited',
     });
     expect(classifyFailure({ ...sent, output: true }, { status: 429 }).disposition).toBe('unknown');
+    expect(
+      classifyFailure(sent, { status: '400', code: 'context_length_exceeded' }).disposition,
+    ).toBe('unknown');
+    expect(classifyFailure(sent, new Error('HTTP 400 context_length_exceeded')).disposition).toBe(
+      'unknown',
+    );
+    expect(classifyFailure(sent, { status: 413 }).errorClass).toBe('request_too_large');
     expect(classifyFailure(sent, new Error('network error')).disposition).toBe('unknown');
   });
   it('keeps provider diagnostics private even in a full trace', () => {

@@ -5,8 +5,12 @@ import { createServer } from 'node:http';
 import { ModelRuntime } from '@lobechat/model-runtime';
 import { describe, expect, it } from 'vitest';
 
+import { type AttemptBoundary, classifyFailure, evidenceFor } from './modelEvidence';
+
 describe('durable model dispatch', () => {
   it.each([
+    ['openai', 'gpt-4o', 400],
+    ['openai', 'gpt-5', 400],
     ['openai', 'gpt-4o', 429],
     ['openai', 'gpt-4o', 0],
     ['anthropic', 'claude-sonnet-4', 429],
@@ -25,7 +29,16 @@ describe('durable model dispatch', () => {
         }
         res.writeHead(status, { 'content-type': 'application/json', 'retry-after-ms': '1' });
         res.end(
-          JSON.stringify({ error: { message: 'limited', code: 429, type: 'rate_limit_error' } }),
+          JSON.stringify({
+            error:
+              status === 400
+                ? {
+                    message: 'Request rejected',
+                    code: 'context_length_exceeded',
+                    type: 'invalid_request_error',
+                  }
+                : { message: 'limited', code: 429, type: 'rate_limit_error' },
+          }),
         );
       });
       local.listen(0, '127.0.0.1');
@@ -39,14 +52,38 @@ describe('durable model dispatch', () => {
           baseURL,
           maxRetries: 0,
         });
-        await expect(
-          runtime.chat!({
+        const boundary: AttemptBoundary = {
+          called: true,
+          output: false,
+          digest: 'fixture',
+          diagnostics: {},
+          trace: false,
+        };
+        const failure = await runtime.chat!(
+          {
             model,
             stream: true,
             messages: [{ role: 'user', content: 'local fixture' }],
-          }),
-        ).rejects.toBeDefined();
+          },
+          { diagnostics: boundary.diagnostics },
+        ).then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        expect(failure).toBeDefined();
         expect(requests).toBe(1);
+        const result = classifyFailure(boundary, failure);
+        if (provider !== 'google') {
+          expect(result.disposition).toBe(status ? 'rejected' : 'unknown');
+          expect(JSON.parse(evidenceFor(boundary, result).mappingJson).status).toBe(
+            status || undefined,
+          );
+          if (status === 400) expect(result.errorClass).toBe('context_length_exceeded');
+          if (status === 429) expect(result.errorClass).toBe('rate_limited');
+          expect(classifyFailure({ ...boundary, output: true }, failure).disposition).toBe(
+            'unknown',
+          );
+        }
       } finally {
         local.closeAllConnections();
         local.close();
