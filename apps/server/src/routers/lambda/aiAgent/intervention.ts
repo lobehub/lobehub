@@ -13,7 +13,10 @@ import {
 } from '@/business/server/agent-run/agentInterventionReview';
 import type { MessageModel } from '@/database/models/message';
 import { router } from '@/libs/trpc/lambda';
-import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
+import {
+  mapAgentInterventionStateTRPCError,
+  mapAgentInterventionTRPCError,
+} from '@/server/routers/lambda/_helpers/agentInterventionError';
 import { assertCanViewMessageTargets } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { toClientExecAgentResult } from '@/server/routers/lambda/_helpers/groupMemberContinuationResult';
 import {
@@ -142,12 +145,18 @@ export const stopPendingApprovalBatch = async (
     }
   }
 
-  return ctx.aiAgentService.stopPendingApproval({
-    batchId: input.batchId,
-    operationId: input.operationId,
-    toolMessageIds: input.toolMessageIds,
-    topicId: input.topicId,
-  });
+  // A refused stop (the run moved on, a stale or hand-built batch) describes
+  // the request, not a server fault: map it instead of letting it become a 500.
+  return ctx.aiAgentService
+    .stopPendingApproval({
+      batchId: input.batchId,
+      operationId: input.operationId,
+      toolMessageIds: input.toolMessageIds,
+      topicId: input.topicId,
+    })
+    .catch((error: unknown) => {
+      throw mapAgentInterventionStateTRPCError(error);
+    });
 };
 
 export const interventionRouter = router({
