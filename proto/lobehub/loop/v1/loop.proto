@@ -86,6 +86,10 @@ message AcquireResponse {
   bool settled = 16;
   Plan plan = 17;
   Recovery recovery = 18;
+  // Share turns are delivered only to their signed, operation-scoped viewer.
+  // user_id remains the execution identity and is never derived from this field.
+  optional string viewer_user_id = 19;
+  string view_scope = 20;
 }
 
 message StreamModelRequest {
