@@ -627,6 +627,7 @@ const InputEditor = memo<{
       />
       <Editor
         pasteAsPlainText
+        autoFocus={!mobile}
         className={className}
         content={initialContent}
         editable={canCreateContent && canUseResource}
