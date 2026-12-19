@@ -4348,8 +4348,10 @@ export type TaskRunStarted = {
         scope: 'personal' | 'workspace';
         workspaceId?: string;
     };
+    generation?: number;
     groupMemberContinuation?: boolean;
     heteroType?: string | null;
+    historyRev?: number;
     memberOperationId?: string;
     message: string;
     messageId?: string;
@@ -4834,6 +4836,7 @@ export type UserPreference = {
         enableTaskVerify?: boolean;
         enableEvalCapture?: boolean;
         enableTopicBugReport?: boolean;
+        showHarnessSettings?: boolean;
         enableGoals?: boolean;
         enableTopicAcceptance?: boolean;
         enableDeviceTunnel?: boolean;
@@ -29408,6 +29411,7 @@ export type PatchApiV1UsersMeSettingsData = {
                 enableTaskVerify?: boolean;
                 enableEvalCapture?: boolean;
                 enableTopicBugReport?: boolean;
+                showHarnessSettings?: boolean;
                 enableGoals?: boolean;
                 enableTopicAcceptance?: boolean;
                 enableDeviceTunnel?: boolean;
