@@ -1,0 +1,130 @@
+syntax = "proto3";
+
+package lobehub.loop.v1;
+
+option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
+
+// Private service traffic only. The caller authenticates the transport; user
+// identity is obtained from the claimed turn, never from the wake-up request.
+service DispatchService {
+  rpc Wake(WakeRequest) returns (WakeResponse);
+}
+
+service TurnService {
+  rpc Acquire(AcquireRequest) returns (AcquireResponse);
+  rpc Commit(CommitRequest) returns (CommitResponse);
+}
+
+service AdapterService {
+  rpc StreamModel(StreamModelRequest) returns (stream StreamModelResponse);
+}
+
+message WakeRequest {
+  string event_id = 1;
+  string turn_id = 2;
+  uint64 generation = 3;
+  uint64 accepted_seq = 4;
+  string kind = 5;
+}
+
+message WakeResponse {
+  // Highest durably queued input, not confirmation of execution.
+  uint64 accepted_seq = 1;
+}
+
+message AcquireRequest {
+  string turn_id = 1;
+  string claim_id = 2;
+  string worker_id = 3;
+  uint64 generation = 4;
+}
+
+message ModelMessage {
+  string role = 1;
+  string content = 2;
+}
+
+message AcquireResponse {
+  string turn_id = 1;
+  string operation_id = 2;
+  string user_id = 3;
+  string agent_id = 4;
+  string topic_id = 5;
+  string user_message_id = 6;
+  string assistant_message_id = 7;
+  uint64 epoch = 8;
+  uint64 history_rev = 9;
+  uint64 accepted_seq = 10;
+  string model = 11;
+  string provider = 12;
+  string system_role = 13;
+  repeated ModelMessage messages = 14;
+  optional string workspace_id = 15;
+  // A duplicate wake of a terminal turn must never start another attempt.
+  bool settled = 16;
+}
+
+message StreamModelRequest {
+  string turn_id = 1;
+  uint64 epoch = 2;
+  string attempt_id = 3;
+  string model = 4;
+  string provider = 5;
+  repeated ModelMessage messages = 6;
+  string system_role = 7;
+}
+
+message TokenUsage {
+  optional uint64 input_tokens = 1;
+  optional uint64 output_tokens = 2;
+  optional uint64 total_tokens = 3;
+  // Provider-specific usage counters. No credentials, headers or raw prompts.
+  optional string usage_json = 4;
+}
+
+message StreamModelResponse {
+  // Contiguous, starting at 1. An EOF without a terminal frame is an error.
+  uint64 seq = 1;
+  string attempt_id = 2;
+  string text_delta = 3;
+  string reasoning_delta = 4;
+  string error_message = 5;
+  bool complete = 6;
+  string finish_reason = 7;
+  TokenUsage usage = 8;
+}
+
+message ModelResult {
+  string attempt_id = 1;
+  string output_text = 2;
+  string reasoning = 3;
+  string error_message = 4;
+  string finish_reason = 5;
+  TokenUsage usage = 6;
+}
+
+message CommitRequest {
+  string turn_id = 1;
+  string commit_id = 2;
+  uint64 epoch = 3;
+  uint64 history_rev = 4;
+  uint64 seen_seq = 5;
+  // SHA-256 of the encoded delta. A retry must repeat the same ID and bytes.
+  bytes digest = 6;
+  oneof delta {
+    bytes inline_delta = 7;
+    string delta_ref = 8;
+    ModelResult result = 9;
+  }
+}
+
+message CommitResponse {
+  uint64 committed_revision = 1;
+  string final_event_id = 2;
+}
+
+message ConflictDetail {
+  string reason = 1;
+  uint64 accepted_seq = 2;
+  uint64 history_rev = 3;
+}
