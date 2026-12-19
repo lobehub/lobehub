@@ -1,12 +1,12 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { type ModelUsage, ModelUsageSchema } from '@lobechat/types';
+import { type AgentTurnHead, type ModelUsage, ModelUsageSchema } from '@lobechat/types';
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { TopicModel } from '@/database/models/topic';
-import { type AgentOperationItem, agentOperations, messages } from '@/database/schemas';
+import { agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
@@ -27,7 +27,7 @@ export const abandonmentMs = 60 * 60 * 1000;
 
 type LockedTurn = {
   db: LobeChatDatabase;
-  row: AgentOperationItem;
+  row: AgentTurnHead;
   state: LoopState;
 };
 
@@ -190,7 +190,21 @@ export class TurnStore {
     if (!turnId || turnId.length > 256) invalid();
     return this.db.transaction(async (tx) => {
       const [row] = await tx
-        .select()
+        .select({
+          agentId: agentOperations.agentId,
+          appContext: agentOperations.appContext,
+          createdAt: agentOperations.createdAt,
+          id: agentOperations.id,
+          metadata: agentOperations.metadata,
+          model: agentOperations.model,
+          processingTimeMs: agentOperations.processingTimeMs,
+          provider: agentOperations.provider,
+          startedAt: agentOperations.startedAt,
+          status: agentOperations.status,
+          topicId: agentOperations.topicId,
+          updatedAt: agentOperations.updatedAt,
+          userId: agentOperations.userId,
+        })
         .from(agentOperations)
         .where(eq(agentOperations.id, turnId))
         .for('update');

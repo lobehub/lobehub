@@ -1,7 +1,11 @@
 import { TRPCError } from '@trpc/server';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { SignJWT } from 'jose';
 import { z } from 'zod';
 
 import { isLoopDeploymentAllowed } from '@/business/server/agent-run/loopDeployment';
+import { getServerDB } from '@/database/core/db-adaptor';
+import { agents } from '@/database/schemas';
 
 const endpoint = z
   .url({ abort: true, protocol: /^https?$/ })
@@ -62,11 +66,6 @@ export function requireLoopUser(userId: string, deployment = readLoopDeployment(
 export async function getLoopClientConfig(userId?: string, deployment = readLoopDeployment()) {
   if (!userId || !deployment?.LOOP_ENABLED_USERS.includes(userId)) return {};
 
-  const [{ getServerDB }, { agents }, { eq, and, inArray, isNull }] = await Promise.all([
-    import('@/database/core/db-adaptor'),
-    import('@/database/schemas'),
-    import('drizzle-orm'),
-  ]);
   const db = await getServerDB();
   const available = await db
     .select({ id: agents.id })
@@ -86,7 +85,6 @@ export async function getLoopClientConfig(userId?: string, deployment = readLoop
 
 export async function issueLoopGatewayTicket(userId: string, deployment?: LoopDeployment) {
   const config = requireLoopUser(userId, deployment);
-  const { SignJWT } = await import('jose');
   return new SignJWT({})
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject(userId)

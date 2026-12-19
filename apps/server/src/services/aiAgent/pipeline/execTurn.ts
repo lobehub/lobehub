@@ -28,6 +28,7 @@ import { appEnv } from '@/envs/app';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { acceptLoopTurn } from '@/server/services/agentLoop/accept';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import { scheduleAgentSpaceMigration } from '@/server/services/agentSpace';
@@ -394,7 +395,6 @@ export const execAgentTurn = async (
     deployment?.LOOP_ENABLED_USERS.includes(deps.userId) &&
     deployment.LOOP_ENABLED_AGENTS.includes(resolvedAgentId);
   if (existingTopic?.metadata?.harness === 'go-v1' || selected) {
-    const { acceptLoopTurn } = await import('@/server/services/agentLoop/accept');
     return acceptLoopTurn(deps, params, {
       agentConfig,
       agentSlug,
