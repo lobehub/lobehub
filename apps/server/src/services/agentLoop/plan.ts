@@ -21,6 +21,7 @@ import { resolveRunSettings } from '../aiAgent/pipeline/runSettings';
 import type { ToolDiscoveryResult } from '../aiAgent/pipeline/toolDiscovery';
 import { discoverTools } from '../aiAgent/pipeline/toolDiscovery';
 import type { TurnSetupResult } from '../aiAgent/pipeline/turnSetup';
+import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import type { Acceptance } from './accept';
 import { encode, type LockedTurn, revoked, scopeKey, sha256 } from './state';
@@ -146,6 +147,7 @@ async function discover(
   const settings = await resolveRunSettings({
     agentConfig,
     runFacts,
+    shareGate: params.shareGate,
     workspaceId: deps.workspaceId,
   });
   const result = await discoverTools(
@@ -167,6 +169,7 @@ async function discover(
       provider: turn.provider,
       resolvedAgentId,
       runFacts,
+      shareGate: params.shareGate,
       topicId: turn.topicId,
       trigger: params.trigger,
       userMessageId: turn.userMessageId,
@@ -192,11 +195,35 @@ async function discover(
       topicBoundDeviceId: turn.topicBoundDeviceId,
     },
   );
-  return projectTools(
+  if (params.shareGate) {
+    applyShareGateToToolSet(
+      {
+        activatableToolIds: [],
+        enabledToolIds: result.toolsResult.enabledToolIds,
+        executorMap: result.toolExecutorMap,
+        manifestMap: result.toolManifestMap,
+        sourceMap: result.toolSourceMap,
+        tools: result.tools,
+      },
+      params.shareGate,
+    );
+  }
+  const projected = projectTools(
     result,
     deployment,
     turn.effectiveRequestedDeviceId ?? turn.topicBoundDeviceId ?? result.activeDeviceId,
   );
+  // A visitor cannot exercise a creator's browser, credentials or private
+  // execution environment. Only granted, automatic, read-only builtins run.
+  return params.shareGate
+    ? projected.filter(
+        (tool) =>
+          tool.executor === 'adapter' &&
+          tool.readOnly &&
+          !tool.approvalRequired &&
+          tool.scopes[1] === 'builtin',
+      )
+    : projected;
 }
 
 export async function reserveBranch(
@@ -260,6 +287,7 @@ export async function buildPlan(
   const tracePolicy = shouldUseAgentS3Tracing() ? 'full' : 'off';
   const features = [
     ...baseFeatures,
+    ...(params.shareGate ? ['visitor.v1'] : []),
     ...(tools.length ? ['actions.v1', 'tools.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
     ...(tracePolicy === 'full' ? ['trace.v1'] : []),

@@ -1,9 +1,11 @@
 import { toBinary } from '@bufbuild/protobuf';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
+import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { files, messages, messagesFiles } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { fileMatchesAccessScope } from '@/database/utils/fileVisibility';
 import { notTrashed } from '@/database/utils/softDelete';
 import {
   type ModelMessage,
@@ -85,6 +87,10 @@ async function attachments(db: LobeChatDatabase, owner: Owner, input: StreamMode
         inArray(files.id, ids),
         notTrashed(messages.isDeleted),
         notTrashed(files.isDeleted),
+        fileMatchesAccessScope(
+          files.metadata,
+          owner.agentShare ? agentShareFileAccessScope(owner.agentShare) : ordinaryFileAccessScope,
+        ),
         owner.workspaceId
           ? and(
               eq(files.workspaceId, owner.workspaceId),

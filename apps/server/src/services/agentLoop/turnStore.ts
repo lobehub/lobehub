@@ -182,6 +182,8 @@ export class TurnStore {
         turnId,
         userId: row.userId,
         userMessageId: row.appContext?.sourceMessageId,
+        viewerUserId: state.agentShare?.visitorUserId,
+        viewScope: state.agentShare ? 'visitor' : 'owner',
         workspaceId: row.workspaceId ?? undefined,
       });
     });

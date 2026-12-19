@@ -78,14 +78,25 @@ export async function acceptLoopTurn(
 ): Promise<ExecAgentResult> {
   const { userId, workspaceId } = deps;
   const { agentConfig, resolvedAgentId, runFacts, runFee, runSlot } = input;
-  const { appContext, commandId } = params;
+  const { appContext, shareGate } = params;
+  const agentShare = shareGate && {
+    agentId: shareGate.agentId,
+    shareId: shareGate.shareId,
+    visitorUserId: shareGate.visitorUserId,
+  };
+  // A visitor must never reserve (or replay) a command owned by the creator
+  // or a different visitor, even when both supply the same optimistic id.
+  const commandId =
+    agentShare && params.commandId
+      ? 'share:' + sha256(JSON.stringify([agentShare, params.commandId]))
+      : params.commandId;
   const deployment = requireLoopDeployment(input.deployment);
   if (
     !commandId ||
     !params.clientCapabilities?.includes('go-v1') ||
-    !params.interactiveStart ||
+    (!params.interactiveStart && !agentShare) ||
     params.autoStart === false ||
-    params.shareGate ||
+    (agentShare && agentShare.agentId !== resolvedAgentId) ||
     params.hooks ||
     params.onOperationCreated ||
     params.suppressUserMessage ||
@@ -93,7 +104,7 @@ export async function acceptLoopTurn(
     params.resumeApprovals?.length ||
     params.resumeToolResult ||
     params.steer ||
-    params.trigger !== RequestTrigger.Chat ||
+    params.trigger !== (agentShare ? RequestTrigger.AgentShare : RequestTrigger.Chat) ||
     appContext?.taskId ||
     params.files?.length ||
     agentConfig.agencyConfig?.heterogeneousProvider ||
@@ -107,6 +118,7 @@ export async function acceptLoopTurn(
   const commandDigest = sha256(
     JSON.stringify([
       resolvedAgentId,
+      agentShare,
       appContext?.topicId,
       params.prompt,
       params.model,
@@ -175,7 +187,8 @@ export async function acceptLoopTurn(
     if (!owner) unsupported();
 
     const db = tx as unknown as LobeChatDatabase;
-    const topicModel = new TopicModel(db, userId, workspaceId);
+    const options = agentShare ? { includeShareVisitor: true } : undefined;
+    const topicModel = new TopicModel(db, userId, workspaceId, undefined, options);
     if (appContext?.topicId) {
       const [bound] = await tx
         .select({ metadata: topics.metadata })
@@ -188,7 +201,7 @@ export async function acceptLoopTurn(
               ? eq(topics.workspaceId, workspaceId)
               : and(eq(topics.userId, userId), isNull(topics.workspaceId)),
             eq(topics.agentId, resolvedAgentId),
-            isNull(topics.senderId),
+            agentShare ? eq(topics.senderId, agentShare.visitorUserId) : isNull(topics.senderId),
           ),
         )
         .for('update');
@@ -213,6 +226,7 @@ export async function acceptLoopTurn(
       userId,
     });
     await claimRunFee(runFee, {
+      agentShare,
       hold: shouldHoldRunFee(params, { workspaceId }),
       model: starting.model,
       provider: starting.provider,
@@ -240,7 +254,7 @@ export async function acceptLoopTurn(
       {
         afterCommit: (work) => afterCommit.push(work),
         db,
-        messageModel: new MessageModel(db, userId, workspaceId),
+        messageModel: new MessageModel(db, userId, workspaceId, undefined, options),
         workspaceId,
         runFacts,
         topicModel,
@@ -268,7 +282,11 @@ export async function acceptLoopTurn(
         reusedTopic: starting.topic,
         runFromHistory: !!params.parentMessageId,
         resume: params.resume,
-        sentAt: resolveSentAt(() => runFacts.userSettings(), params.sentAt ?? new Date()),
+        sentAt: resolveSentAt(
+          () => runFacts.userSettings(agentShare?.visitorUserId),
+          params.sentAt ?? new Date(),
+        ),
+        shareGate,
         throwIfExecutionAborted: input.throwIfExecutionAborted,
         title: params.title,
         trigger: params.trigger,
@@ -297,6 +315,8 @@ export async function acceptLoopTurn(
     );
     const startedAt = new Date();
     const state: LoopState = {
+      agentShare,
+      trigger: turn.requestTriggerMetadata.trigger,
       branchId: branch.id,
       causeId: commandId,
       generation: branch.generation,
@@ -351,7 +371,7 @@ export async function acceptLoopTurn(
             seq: 1n,
             commandId,
             kind: 'start',
-            actorId: userId,
+            actorId: agentShare?.visitorUserId ?? userId,
             messageId: userMessageId,
             acceptedAtMs: BigInt(startedAt.getTime()),
           }),

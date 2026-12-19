@@ -389,23 +389,27 @@ export const execAgentTurn = async (
     : undefined;
   const selected =
     !existingTopic &&
-    params.interactiveStart &&
+    (params.interactiveStart || !!shareGate) &&
     agentConfig.chatConfig?.newTopicHarness === 'go-v1';
   if (existingTopic?.metadata?.harness === 'go-v1' || selected) {
-    return acceptLoopTurn(deps, params, {
-      agentConfig,
-      agentSlug,
-      assistantAgentId,
-      conversationAgentId,
-      deployment: readLoopDeployment(),
-      autoSkillIds,
-      disabledPluginIds,
-      resolvedAgentId,
-      runFacts,
-      runFee,
-      runSlot,
-      throwIfExecutionAborted,
-    });
+    return acceptLoopTurn(
+      deps,
+      { ...params, shareGate },
+      {
+        agentConfig,
+        agentSlug,
+        assistantAgentId,
+        conversationAgentId,
+        deployment: readLoopDeployment(),
+        autoSkillIds,
+        disabledPluginIds,
+        resolvedAgentId,
+        runFacts,
+        runFee,
+        runSlot,
+        throwIfExecutionAborted,
+      },
+    );
   }
 
   // Before the turn writes any row: a refused send leaves nothing behind.

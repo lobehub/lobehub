@@ -6,6 +6,7 @@ import {
   agentLoopPlans,
   agentOperations,
   agents,
+  agentShares,
   topics,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -109,7 +110,7 @@ export async function readCommands({ db, row }: LockedTurn, lastApplied: bigint)
   return inbox.map(({ command }) => decode(CommandSchema, command));
 }
 
-export async function assertStillAuthorized({ db, row }: LockedTurn) {
+export async function assertStillAuthorized({ db, row, state }: LockedTurn) {
   if (!row.agentId || !row.topicId) revoked();
   const [binding] = await db
     .select({ id: topics.id })
@@ -119,6 +120,9 @@ export async function assertStillAuthorized({ db, row }: LockedTurn) {
       and(
         eq(topics.id, row.topicId),
         eq(agents.id, row.agentId),
+        state.agentShare
+          ? eq(topics.senderId, state.agentShare.visitorUserId)
+          : isNull(topics.senderId),
         notTrashed(agents.isDeleted),
         notTrashed(topics.isDeleted),
         row.workspaceId
@@ -132,6 +136,20 @@ export async function assertStillAuthorized({ db, row }: LockedTurn) {
       ),
     );
   if (!binding) revoked();
+  if (state.agentShare) {
+    if (state.agentShare.agentId !== row.agentId) revoked();
+    const [share] = await db
+      .select({ id: agentShares.id })
+      .from(agentShares)
+      .where(
+        and(
+          eq(agentShares.id, state.agentShare.shareId),
+          eq(agentShares.agentId, row.agentId),
+          eq(agentShares.visibility, 'link'),
+        ),
+      );
+    if (!share) revoked();
+  }
   if (!row.workspaceId) return;
   try {
     await assertCanUseWorkspaceAgent({

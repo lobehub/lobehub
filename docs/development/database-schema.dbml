@@ -1008,6 +1008,7 @@ table agent_loop_plans {
   branch_id uuid [not null]
   cause_id text [not null]
   plan text [not null]
+  host_context text
   digest text [not null]
   accessed_at "timestamp with time zone" [not null, default: `now()`]
   created_at "timestamp with time zone" [not null, default: `now()`]

@@ -438,6 +438,10 @@ export const isRunningOperationAlive = async (
   }
 
   if (!LIVE_OPERATION_STATUSES.has(operation.status)) return false;
+  // The Go turn has a durable lease, a separate parked deadline, and a
+  // deployment-local watchdog. The wall age of the op is not its liveness.
+  if (runningOperation.engine === 'go-v1' && runningOperation.operationId.startsWith('op_go_'))
+    return true;
   if (UNBOUNDED_OPERATION_STATUSES.has(operation.status)) return true;
 
   // Claims `running`/`idle`, but a killed process never writes a terminal

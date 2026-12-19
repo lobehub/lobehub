@@ -35,7 +35,8 @@ export async function replay(
       and(eq(agentLoopInbox.scopeKey, scopeKey(row)), eq(agentLoopInbox.commandId, commandId)),
     );
   if (!entry) return;
-  if (entry.turnId !== row.id || entry.digest !== digest) reused();
+  if ((entry.turnId !== row.id && entry.successorTurnId !== row.id) || entry.digest !== digest)
+    reused();
   return { acceptedSeq: entry.seq, duplicate: true, turnId: entry.successorTurnId ?? row.id };
 }
 
@@ -123,9 +124,22 @@ export function scheduleCommand(
   if (eventId) afterUnscoped(() => deliver(db, deployment, eventId));
 }
 
-export async function stopLoopTurn(db: LobeChatDatabase, turnId: string, actorId: string) {
+export async function stopLoopTurn(
+  db: LobeChatDatabase,
+  turnId: string,
+  actorId: string,
+  visitor?: { shareId: string; topicId: string },
+) {
   const deployment = requireLoopDeployment();
   const accepted = await withLockedTurn(db, deployment, turnId, async (turn) => {
+    if (
+      visitor
+        ? turn.state.agentShare?.shareId !== visitor.shareId ||
+          turn.state.agentShare.visitorUserId !== actorId ||
+          turn.row.topicId !== visitor.topicId
+        : !!turn.state.agentShare
+    )
+      fenced();
     if (turn.state.phase === 'committed' || turn.state.stopRequested) return;
     return submitCommand(turn, { commandId: 'stop:' + turnId, kind: 'stop' }, actorId);
   });

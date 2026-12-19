@@ -51,6 +51,8 @@ export const agentLoopPlans = pgTable(
     /** The event that opened this run (a send, decision, result or queued follow-up). */
     causeId: text('cause_id').notNull(),
     plan: text('plan').notNull(),
+    /** Authenticated encryption under the host vault key. Never sent to workers. */
+    hostContext: text('host_context'),
     digest: text('digest').notNull(),
     ...timestamps,
   },
@@ -242,6 +244,7 @@ export const agentLoopOutbox = pgTable(
         | 'final'
         | 'expire'
         | 'settle'
+        | 'hook'
         | 'followUp'
         | 'watch'
       >()

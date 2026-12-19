@@ -110,11 +110,13 @@ export async function writeOutcome(
   }
   if (row.topicId) {
     finished.tailMessageId = await persistHistory(turn, result, plan, evidence, error);
-    await new TopicModel(db, row.userId, row.workspaceId ?? undefined).settleRunningOperation(
-      row.topicId,
-      row.id,
-      'unread',
-    );
+    await new TopicModel(
+      db,
+      row.userId,
+      row.workspaceId ?? undefined,
+      undefined,
+      state.agentShare ? { includeShareVisitor: true } : undefined,
+    ).settleRunningOperation(row.topicId, row.id, 'unread');
   }
   await db
     .update(agentOperations)

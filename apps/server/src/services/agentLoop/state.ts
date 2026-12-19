@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { type DescMessage, fromBinary, type MessageShape, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { AgentTurnHead } from '@lobechat/types';
+import { type AgentTurnHead, RequestTrigger } from '@lobechat/types';
 import { z } from 'zod';
 
 import type { LobeChatDatabase } from '@/database/type';
@@ -33,6 +33,14 @@ const stateSchema = z.object({
   pending: z.boolean(),
   pendingCount: z.number().nonnegative().default(0),
   phase: z.enum(['queued', 'claimed', 'dispatched', 'parked', 'committed']),
+  agentShare: z
+    .object({
+      agentId: z.string().min(1),
+      shareId: z.string().min(1),
+      visitorUserId: z.string().min(1),
+    })
+    .optional(),
+  trigger: z.enum(RequestTrigger).optional(),
   sealedSeq: z.number().optional(),
   stopRequested: z.boolean().optional(),
   tailMessageId: z.string().optional(),

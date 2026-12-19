@@ -3,6 +3,7 @@ import { Code } from '@connectrpc/connect';
 import { DEFAULT_AGENT_CONFIG } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
+import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
@@ -16,6 +17,7 @@ import {
   agentLoopReceipts,
   agentOperations,
   agents,
+  agentShares,
   messagePlugins,
   messages,
   topics,
@@ -51,6 +53,8 @@ import { sha256 } from './state';
 import { startSuccessor } from './successor';
 import { readPlan, withLockedTurn } from './transaction';
 import { TurnStore } from './turnStore';
+import { authorizeProjection } from './views';
+import { issueVisitorTicket } from './visitor';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
   acquireAgentRunSlot: vi.fn(async () => ({ acquired: true })),
@@ -221,8 +225,79 @@ const acquireRequest = (turnId: string, generation = 1n) =>
       'trace.v1',
       'tools.v1',
       'actions.v1',
+      'visitor.v1',
     ],
   });
+
+describe('share projection', () => {
+  it('keeps the visitor audience separate from billing, checks the live link and revokes on every boundary', async () => {
+    const visitorUserId = 'visitor-for-loop';
+    await db.insert(users).values({ id: visitorUserId });
+    try {
+      const [share] = await db
+        .insert(agentShares)
+        .values({ agentId, visibility: 'link' })
+        .returning({ shareId: agentShares.id });
+      const ids = { agentId, ...share, visitorUserId };
+      const turn = await send({
+        interactiveStart: false,
+        trigger: RequestTrigger.AgentShare,
+        shareGate: { ...ids, canUseDevice: false, shareConfig: {} },
+      });
+      const { operationId } = turn;
+      const [topic] = await db
+        .select({ senderId: topics.senderId })
+        .from(topics)
+        .where(eq(topics.id, topicId));
+      expect(topic.senderId).toBe(visitorUserId);
+      expect(holdAgentRunFee).toHaveBeenCalledWith(
+        expect.objectContaining({ userId, agentShare: ids }),
+      );
+      const ticket = await issueVisitorTicket(db, { ...ids, operationId, topicId }, deployment);
+      const { payload } = await jwtVerify(
+        ticket.token,
+        new TextEncoder().encode(deployment.LOOP_GATEWAY_JWT_SECRET),
+        { audience: 'urn:lobehub:loop:gateway', issuer: 'urn:lobehub:loop' },
+      );
+      expect(payload).toMatchObject({ sub: visitorUserId, operationId, scope: 'visitor' });
+      await expect(
+        issueVisitorTicket(db, { ...ids, operationId, topicId, visitorUserId: userId }, deployment),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      await expect(
+        withLockedTurn(db, deployment, operationId, (locked) =>
+          authorizeProjection(locked, { userId }),
+        ),
+      ).rejects.toMatchObject({ code: Code.PermissionDenied });
+      const old = acquireRequest(operationId);
+      old.capabilities = old.capabilities.filter((value) => value !== 'visitor.v1');
+      await expect(store.acquire(old)).rejects.toMatchObject({ code: Code.FailedPrecondition });
+      const admitted = await store.acquire(acquireRequest(operationId));
+      expect(admitted).toMatchObject({ userId, viewerUserId: visitorUserId, viewScope: 'visitor' });
+      await db
+        .update(agentShares)
+        .set({ visibility: 'private' })
+        .where(eq(agentShares.id, share.shareId));
+      await expect(
+        issueVisitorTicket(db, { ...ids, operationId, topicId }, deployment),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      await expect(store.acquire(acquireRequest(operationId))).rejects.toMatchObject({
+        code: Code.PermissionDenied,
+      });
+      expect(
+        await store.sync(
+          create(SyncRequestSchema, {
+            turnId: operationId,
+            epoch: admitted.epoch,
+            historyRev: admitted.historyRev,
+            workerId: 'worker',
+          }),
+        ),
+      ).toMatchObject({ revoked: true });
+    } finally {
+      await db.delete(users).where(eq(users.id, visitorUserId));
+    }
+  });
+});
 
 async function fixture(tool = false) {
   const { operationId: turnId } = await send();

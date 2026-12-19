@@ -1771,6 +1771,13 @@
       "when": 1797717626758,
       "tag": "0252_agent_loop_trace_updated",
       "breakpoints": true
+    },
+    {
+      "idx": 253,
+      "version": "7",
+      "when": 1797718505448,
+      "tag": "0253_agent_loop_host_context",
+      "breakpoints": true
     }
   ],
   "version": "6"

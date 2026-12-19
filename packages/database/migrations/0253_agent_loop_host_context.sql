@@ -1,0 +1,1 @@
+ALTER TABLE "agent_loop_plans" ADD COLUMN IF NOT EXISTS "host_context" text;

@@ -20,6 +20,7 @@ export type OutboxEvent = {
     | 'final'
     | 'expire'
     | 'settle'
+    | 'hook'
     | 'followUp'
     | 'watch';
 };
@@ -113,7 +114,13 @@ export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, 
         isNull(agentLoopOutbox.ackAt),
       ),
     );
-  if (!event || event.kind === 'watch' || event.kind === 'settle' || event.kind === 'followUp')
+  if (
+    !event ||
+    event.kind === 'hook' ||
+    event.kind === 'watch' ||
+    event.kind === 'settle' ||
+    event.kind === 'followUp'
+  )
     return;
   const client = createClient(DispatchService, connect(deployment));
   try {

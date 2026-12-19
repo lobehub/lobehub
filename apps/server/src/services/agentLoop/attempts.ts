@@ -101,6 +101,8 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
   await writeState(turn, { ...state, attemptId: input.attemptId, phase: 'dispatched' });
   return {
     agentId: row.agentId,
+    agentShare: state.agentShare,
+    trigger: state.trigger,
     operationId: row.id,
     topicId: row.topicId,
     userId: row.userId,

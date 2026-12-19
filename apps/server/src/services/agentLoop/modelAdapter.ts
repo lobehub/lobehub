@@ -140,7 +140,8 @@ async function callModel(
         billingAgentId: agentId,
         operationId,
         topicId,
-        trigger: RequestTrigger.Chat,
+        trigger: owner.trigger ?? RequestTrigger.Chat,
+        ...(owner.agentShare && { agentShare: owner.agentShare }),
         ...(owner.plan &&
           loopAttemptMetadata({
             attemptId: input.attemptId,

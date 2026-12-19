@@ -1,7 +1,9 @@
 import { create } from '@bufbuild/protobuf';
+import { isShareToolApiGranted } from '@lobechat/const';
 import { eq } from 'drizzle-orm';
 
 import { AgentModel } from '@/database/models/agent';
+import { AgentShareModel } from '@/database/models/agentShare';
 import { UserModel } from '@/database/models/user';
 import { agentLoopActions } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -17,6 +19,7 @@ import { mcpService } from '@/server/services/mcp';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
 
+import { resolveEffectiveShareToolGrants } from '../aiAgent/shareGate/grants';
 import { makeReceipt, receive, verifyGrant } from './actions';
 import { lockAction } from './actionState';
 import { assertEpoch, decode, encode, fenced, reused, revoked } from './state';
@@ -56,6 +59,34 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
     )
       revoked();
     await assertStillAuthorized(turn);
+    let agentShareVisitor;
+    if (state.agentShare) {
+      const { shareId, visitorUserId } = state.agentShare;
+      const share = await AgentShareModel.findByShareIdWithAccessCheck(tx, shareId, visitorUserId);
+      if (
+        share.visibility !== 'link' ||
+        share.agentId !== row.agentId ||
+        share.ownerId !== row.userId ||
+        tool.executor !== 'adapter' ||
+        !tool.readOnly ||
+        tool.approvalRequired ||
+        tool.scopes[1] !== 'builtin' ||
+        !isShareToolApiGranted(
+          resolveEffectiveShareToolGrants(share.shareConfig),
+          tool.namespace,
+          tool.apiName,
+        )
+      )
+        revoked();
+      agentShareVisitor = {
+        ...state.agentShare,
+        allowReadMemory: share.shareConfig.allowReadMemory,
+        canUseDevice: false,
+        knowledgeBaseIds: [],
+        toolGrants: share.shareConfig.toolGrants,
+        skillGrants: share.shareConfig.skillGrants,
+      };
+    }
     await tx
       .update(agentLoopActions)
       .set({ dispatchedAt: new Date() })
@@ -66,6 +97,7 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
       tool,
       run: {
         agentId: row.agentId,
+        agentShareVisitor,
         billingAgentId: row.agentId,
         groupId: row.chatGroupId ?? undefined,
         messageId: state.assistantMessageId,

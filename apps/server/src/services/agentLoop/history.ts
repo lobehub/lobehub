@@ -1,5 +1,10 @@
 import { create } from '@bufbuild/protobuf';
-import type { ChatToolPayload, ModelUsage } from '@lobechat/types';
+import {
+  agentShareFileAccessScope,
+  type ChatToolPayload,
+  type ModelUsage,
+  ordinaryFileAccessScope,
+} from '@lobechat/types';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import {
@@ -9,6 +14,7 @@ import {
   messages,
   messagesFiles,
 } from '@/database/schemas';
+import { fileMatchesAccessScope } from '@/database/utils/fileVisibility';
 import { notTrashed } from '@/database/utils/softDelete';
 import {
   type ModelMessage,
@@ -129,6 +135,12 @@ export async function loadSpine(turn: LockedTurn, plan?: Plan) {
             ? eq(files.workspaceId, row.workspaceId)
             : and(eq(files.userId, row.userId), isNull(files.workspaceId)),
           notTrashed(files.isDeleted),
+          fileMatchesAccessScope(
+            files.metadata,
+            state.agentShare
+              ? agentShareFileAccessScope(state.agentShare)
+              : ordinaryFileAccessScope,
+          ),
         ),
       );
     const byMessage = new Map(history.map((item) => [item.id, item]));

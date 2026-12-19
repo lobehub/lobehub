@@ -19,6 +19,9 @@ import { assertStillAuthorized } from './transaction';
  * A workspace observer does not inherit access to private runtime material. */
 export async function authorizeProjection(turn: LockedTurn, caller: Scope, write = false) {
   const { row, db } = turn;
+  // Visitor operations use the share entry point. The creator and workspace
+  // members have no implicit right to observe or control a visitor's run.
+  if (turn.state.agentShare) revoked();
   if ((caller.workspaceId ?? null) !== row.workspaceId) revoked();
   const input = { db, operationId: row.id, userId: caller.userId, workspaceId: caller.workspaceId };
   if (write) await assertCanControlOperation({ ...input, requireKnownOperation: true });
