@@ -7,6 +7,7 @@ import {
   type StreamModelRequest,
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
+import type { ProjectionCursor } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { FileService } from '@/server/services/file';
 
 import { attachmentMaterial, readAttachments } from './attachments';
@@ -21,7 +22,7 @@ type CacheEntry = {
   digest: string;
   expires: number;
   messages: ModelMessage[];
-  projection?: { route: string; system: string };
+  projection?: { projectionDigest?: string; route: string; system: string };
   size: number;
 };
 const cache = new Map<string, CacheEntry>();
@@ -73,16 +74,28 @@ export function evidencePrefix(input: StreamModelRequest, owner: Owner) {
   if (
     !hit?.projection ||
     hit.digest !== input.baseDigest ||
+    (input.evidenceBase &&
+      (input.evidenceBase.requestDigest !== hit.digest ||
+        input.evidenceBase.count !== input.retainPrefix + Number(!!input.systemRole) ||
+        input.evidenceBase.projectionDigest !== hit.projection.projectionDigest)) ||
     hit.projection.system !== input.systemRole ||
     hit.projection.route !== renderRoute(input, owner)
   )
     return;
-  return { digest: hit.digest, count: input.retainPrefix + Number(!!input.systemRole) };
+  return {
+    digest: hit.digest,
+    count: input.retainPrefix + Number(!!input.systemRole),
+    projectionDigest: hit.projection.projectionDigest,
+  };
 }
 
 /** The cache is an optimization only. A miss is answered before reserving a
  * billable attempt, and every hit still passes through the database fence. */
-export function rememberPrefix(request: StreamModelRequest, owner?: Owner) {
+export function rememberPrefix(
+  request: StreamModelRequest,
+  owner?: Owner,
+  cursor?: ProjectionCursor,
+) {
   if (!request.planDigest) return;
   const prior = expandedFrom.get(request);
   const added = prior ? request.messages.slice(request.retainPrefix) : request.messages;
@@ -96,7 +109,15 @@ export function rememberPrefix(request: StreamModelRequest, owner?: Owner) {
     owner?.plan?.tracePolicy === 'full' &&
     (!prior || prior.projection) &&
     !added.some((item) => item.parts.some(attachmentId))
-      ? { route: renderRoute(request, owner), system: request.systemRole }
+      ? {
+          route: renderRoute(request, owner),
+          system: request.systemRole,
+          projectionDigest:
+            cursor?.requestDigest === request.planDigest &&
+            cursor.count === request.messages.length + Number(!!request.systemRole)
+              ? cursor.projectionDigest
+              : undefined,
+        }
       : undefined;
   if (!request.messages.length) return;
   const size =

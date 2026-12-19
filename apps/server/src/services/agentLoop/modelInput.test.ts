@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { StreamModelRequestSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
-import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { PlanSchema, ProjectionCursorSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import {
   type AttemptBoundary,
@@ -133,7 +133,19 @@ describe('frozen provider requests', () => {
       });
       const full = expandPrefix(delta)!;
       const prefix = evidencePrefix(full, owner);
-      expect(prefix).toEqual({ count: index + 2, digest: input.planDigest });
+      expect(prefix).toMatchObject({ count: index + 2, digest: input.planDigest });
+      if (index > 0) expect(prefix?.projectionDigest).toHaveLength(64);
+      const stale = expandPrefix(
+        create(StreamModelRequestSchema, {
+          ...delta,
+          evidenceBase: create(ProjectionCursorSchema, {
+            count: index + 2,
+            requestDigest: 'different',
+            projectionDigest: 'stale',
+          }),
+        }),
+      )!;
+      expect(evidencePrefix(stale, owner)).toBeUndefined();
       const payload = await payloadFor(db, owner, full);
       expect(payload.messages).toHaveLength(index + 3);
       expect(payload.messages[1].content).toHaveLength(256 * 1024);
@@ -181,7 +193,7 @@ describe('frozen provider requests', () => {
       owner.plan.tracePolicy = 'off';
       expect(evidencePrefix(full, owner)).toBeUndefined();
       owner.plan.tracePolicy = 'full';
-      rememberPrefix(full, owner);
+      rememberPrefix(full, owner, evidence.projectionCursor);
       input.planDigest = delta.planDigest;
     }
   });
@@ -249,6 +261,79 @@ describe('provider boundary evidence', () => {
     output: false,
     trace: true,
   };
+  it('verifies the rendered prefix after a handoff and falls back on changed input', () => {
+    const payload: NonNullable<AttemptBoundary['payload']> = {
+      model: 'a',
+      messages: [
+        { role: 'system', content: 'instruction' },
+        { role: 'user', content: 'question' },
+      ],
+    };
+    const first = evidenceFor({ ...start, payload, route: 'r' });
+    const base = first.projectionCursor!;
+    expect(base).toMatchObject({ count: 2, requestDigest: 'digest' });
+    const appended = {
+      ...payload,
+      messages: [...payload.messages, { role: 'assistant' as const, content: 'answer' }],
+    };
+    const handoff = { ...start, base, digest: 'next', payload: appended, route: 'r' };
+    const second = evidenceFor(handoff);
+    expect(second).toMatchObject({ messageBaseDigest: first.digest, retainedMessages: 2 });
+    expect(JSON.parse(second.requestJson).messages).toEqual(appended.messages.slice(2));
+    expect(JSON.parse(second.mappingJson)).toMatchObject({
+      roles: ['assistant'],
+      retainedRoles: 2,
+    });
+    expect(second.projectionCursor).toEqual(
+      evidenceFor({ ...handoff, base: undefined }).projectionCursor,
+    );
+    expect(second.projectionCursor).toEqual(
+      evidenceFor({
+        ...handoff,
+        prefix: { count: 2, digest: first.digest, projectionDigest: base.projectionDigest },
+      }).projectionCursor,
+    );
+    for (const entry of [
+      { route: 'different' },
+      { base: { ...base, count: 3 } },
+      { base: { ...base, requestDigest: '' } },
+      { base: { ...base, projectionDigest: 'bad' } },
+      { payload: { ...appended, model: 'different' } },
+      { payload: { ...appended, messages: appended.messages.toReversed() } },
+    ]) {
+      const full = evidenceFor({ ...handoff, ...entry });
+      expect(full).toMatchObject({ messageBaseDigest: '', retainedMessages: 0 });
+      expect(JSON.parse(full.requestJson).messages).toHaveLength(3);
+    }
+    const minimal = evidenceFor({ ...handoff, trace: false });
+    expect(minimal.requestJson).toBe('');
+    expect(minimal.projectionCursor).toBeUndefined();
+    expect(minimal.messageBaseDigest).toBe('');
+  });
+
+  it('does not revive removed attachments or retain signed URLs in projection cursors', () => {
+    const secret = 'ephemeral-example';
+    const attached = (url: string): NonNullable<AttemptBoundary['payload']> => ({
+      model: 'a',
+      messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url } }] }],
+    });
+    const first = evidenceFor({ ...start, payload: attached(secret) });
+    const base = first.projectionCursor;
+    const renewed = evidenceFor({ ...start, base, payload: attached('new-url') });
+    expect(renewed.retainedMessages).toBe(1);
+    for (const row of [first, renewed]) {
+      expect(
+        row.requestJson + row.mappingJson + JSON.stringify(row.projectionCursor),
+      ).not.toContain(secret);
+    }
+    const removed = evidenceFor({
+      ...start,
+      base,
+      payload: { model: 'a', messages: [{ role: 'user', content: [] }] },
+    });
+    expect(removed.retainedMessages).toBe(0);
+    expect(JSON.parse(removed.requestJson).messages).toEqual([{ role: 'user', content: [] }]);
+  });
   it('permits repairs only before send or on an explicit rejection', () => {
     expect(classifyFailure(start, new UnsupportedFeature())).toEqual({
       disposition: 'not_sent',

@@ -265,7 +265,7 @@ export async function* streamModel(
         frame.evidence?.upstreamId,
       );
       finished = true;
-      if (!frame.errorMessage) rememberPrefix(input, owner);
+      if (!frame.errorMessage) rememberPrefix(input, owner, frame.evidence?.projectionCursor);
     }
     await writer.write(
       create(StreamModelResponseSchema, { ...frame, attemptId: input.attemptId, seq: ++seq }),
@@ -278,6 +278,10 @@ export async function* streamModel(
   };
   cancellation.addEventListener('abort', cancel, { once: true });
   const boundary: AttemptBoundary = {
+    base:
+      input.acceptEvidenceDelta && owner.plan?.tracePolicy === 'full'
+        ? input.evidenceBase
+        : undefined,
     called: false,
     diagnostics: {},
     digest: input.planDigest,

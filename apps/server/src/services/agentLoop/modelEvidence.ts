@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { create } from '@bufbuild/protobuf';
 import {
   type ChatStreamPayload,
@@ -7,17 +9,21 @@ import {
 import { AgentRuntimeErrorType } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 
-import { RequestEvidenceSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import {
+  type ProjectionCursor,
+  RequestEvidenceSchema,
+} from '@/server/modules/AgentLoop/proto/plan_pb';
 
 export class UnsupportedFeature extends Error {}
 
 export interface AttemptBoundary {
+  base?: ProjectionCursor;
   called: boolean;
   diagnostics: ModelRuntimeDiagnostics;
   digest: string;
   output: boolean;
   payload?: ChatStreamPayload;
-  prefix?: { count: number; digest: string };
+  prefix?: { count: number; digest: string; projectionDigest?: string };
   protocol?: string;
   route?: string;
   startedAt?: number;
@@ -89,19 +95,54 @@ export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
 // Keep the model-runtime payload projection independent of transport options.
 // In particular no provider headers, URLs, attachment bytes or billing facts
 // belong in trace storage. Native diagnostics contribute timing and size only.
-function projection(payload: ChatStreamPayload, messages: ChatStreamPayload['messages']) {
-  return JSON.stringify({
-    ...payload,
-    messages: messages.map((message) => ({
-      ...message,
-      content:
-        typeof message.content === 'string'
-          ? message.content
-          : message.content.map((part) =>
-              part.type === 'text' ? part : { type: part.type, ref: 'attachment' },
-            ),
-    })),
-  });
+function sanitize(message: ChatStreamPayload['messages'][number]) {
+  return {
+    ...message,
+    content:
+      typeof message.content === 'string'
+        ? message.content
+        : message.content.map((part) =>
+            part.type === 'text' ? part : { type: part.type, ref: 'attachment' },
+          ),
+  };
+}
+
+// This cursor only describes the sanitized evidence. A cold adapter receives
+// and authorizes the entire provider input even if this projection matches.
+// Hash the rendered messages, since the same source can produce a different
+// projection after a route change or the removal of an attachment.
+function projection(boundary: AttemptBoundary, payload: ChatStreamPayload) {
+  const { base, prefix, digest } = boundary;
+  const { messages } = payload;
+  const hit = prefix?.count && prefix.count <= messages.length ? prefix : undefined;
+  let retained = hit?.count ?? 0;
+  let prior = hit?.digest;
+  let hash =
+    hit?.projectionDigest ??
+    createHash('sha256')
+      .update(JSON.stringify(['loop.evidence.v1', boundary.route, payload.model]))
+      .digest('hex');
+  const suffix = [];
+  for (let i = hit?.projectionDigest ? retained : 0; i < messages.length; i++) {
+    const message = sanitize(messages[i]);
+    hash = createHash('sha256').update(hash).update(JSON.stringify(message)).digest('hex');
+    if (i >= retained) suffix.push(message);
+    if (!hit && base?.requestDigest && i + 1 === base.count && hash === base.projectionDigest) {
+      prior = base.requestDigest;
+      retained = base.count;
+      suffix.length = 0;
+    }
+  }
+  return {
+    messageBaseDigest: prior,
+    retainedMessages: retained,
+    projectionCursor:
+      digest && messages.length
+        ? { count: messages.length, projectionDigest: hash, requestDigest: digest }
+        : undefined,
+    requestJson: JSON.stringify({ ...payload, messages: suffix }),
+    roles: suffix.map((item) => item.role),
+  };
 }
 
 export function evidenceFor(
@@ -119,15 +160,7 @@ export function evidenceFor(
       : ArrayBuffer.isView(native) || native instanceof ArrayBuffer
         ? native.byteLength
         : undefined;
-  const prefix =
-    boundary.trace &&
-    payload &&
-    boundary.prefix?.count &&
-    boundary.prefix.count <= payload.messages.length
-      ? boundary.prefix
-      : undefined;
-  const messages =
-    boundary.trace && payload ? payload.messages.slice(prefix?.count ?? 0) : undefined;
+  const rendered = boundary.trace && payload ? projection(boundary, payload) : undefined;
   return create(RequestEvidenceSchema, {
     digest: boundary.digest,
     disposition: error?.disposition ?? 'sent',
@@ -136,13 +169,14 @@ export function evidenceFor(
     encodedBytes: BigInt(encodedBytes ?? 0),
     upstreamId: providerResponse?.requestId ?? '',
     protocol: providerRequest?.apiMode ?? boundary.protocol ?? '',
-    messageBaseDigest: prefix?.digest,
-    retainedMessages: prefix?.count,
-    requestJson: payload && messages ? projection(payload, messages) : '',
+    messageBaseDigest: rendered?.messageBaseDigest,
+    retainedMessages: rendered?.retainedMessages,
+    projectionCursor: rendered?.projectionCursor,
+    requestJson: rendered?.requestJson ?? '',
     mappingJson: JSON.stringify({
       route: boundary.route,
-      roles: messages?.map((item) => item.role),
-      retainedRoles: prefix?.count,
+      roles: rendered?.roles,
+      retainedRoles: rendered?.retainedMessages || undefined,
       encodedBytesKnown: encodedBytes !== undefined,
       native: !!providerRequest,
       status: providerResponse?.status,
