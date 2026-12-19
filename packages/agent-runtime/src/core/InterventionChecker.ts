@@ -1,4 +1,4 @@
-import  {
+import {
   type ArgumentMatcher,
   type HumanInterventionPolicy,
   type HumanInterventionRule,
@@ -22,6 +22,68 @@ export interface SecurityCheckResult {
    */
   reason?: string;
 }
+
+/**
+ * Flat argument names that carry a file-system path, across every built-in
+ * tool surface. A `path` matcher is evaluated against all of them so that a
+ * tool passing the path under an alternate name cannot slip past the
+ * sensitive-file rules (#23690).
+ */
+const PATH_PARAM_NAMES = [
+  'path',
+  'file_path',
+  'directory',
+  'oldPath',
+  'newPath',
+  'source',
+  'destination',
+] as const;
+
+/** Names of nested entries inside the `items` / `operations` array args. */
+const NESTED_PATH_NAMES = ['oldPath', 'newPath', 'source', 'destination', 'path'] as const;
+
+/**
+ * Collect every path-like value from the tool arguments so a `path` security
+ * matcher can be tested against all of them, no matter which parameter name a
+ * tool used to pass it.
+ *
+ * Sources covered:
+ * - flat string params: `path`, `file_path`, `directory`, `oldPath`, `newPath`,
+ *   `source`, `destination`
+ * - string arrays: `paths[]`
+ * - object arrays: `items[].{oldPath,newPath,...}`, `operations[].{source,destination,...}`
+ */
+const collectPathCandidates = (toolArgs: Record<string, any>): string[] => {
+  const candidates: string[] = [];
+
+  const pushCandidate = (value: unknown) => {
+    if (typeof value !== 'string') return;
+    candidates.push(value);
+    // Windows paths use backslashes; the rule patterns are written with
+    // forward slashes, so also match the normalized form.
+    const normalized = value.replaceAll('\\', '/');
+    if (normalized !== value) candidates.push(normalized);
+  };
+
+  for (const name of PATH_PARAM_NAMES) {
+    pushCandidate(toolArgs[name]);
+  }
+
+  if (Array.isArray(toolArgs.paths)) {
+    for (const entry of toolArgs.paths) pushCandidate(entry);
+  }
+
+  for (const listName of ['items', 'operations']) {
+    const list = toolArgs[listName];
+    if (!Array.isArray(list)) continue;
+    for (const entry of list) {
+      if (typeof entry !== 'object' || entry === null) continue;
+      for (const name of NESTED_PATH_NAMES) pushCandidate((entry as Record<string, unknown>)[name]);
+    }
+  }
+
+  return candidates;
+};
 
 /**
  * Intervention Checker
@@ -109,6 +171,17 @@ export class InterventionChecker {
 
     // All matchers must match (AND logic)
     for (const [paramName, matcher] of Object.entries(rule.match)) {
+      // A `path` matcher targets the file-system path of the operation,
+      // which any tool may pass under an alternate parameter name
+      // (#23690) - evaluate it against every path-like value.
+      if (paramName === 'path') {
+        const candidates = collectPathCandidates(toolArgs);
+        if (!candidates.some((candidate) => this.matchesArgument(matcher, candidate))) {
+          return false;
+        }
+        continue;
+      }
+
       const paramValue = toolArgs[paramName];
 
       // Parameter not present in args - rule doesn't match
