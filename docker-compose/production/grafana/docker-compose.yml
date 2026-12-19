@@ -20,7 +20,7 @@ services:
     image: paradedb/paradedb:latest-pg17
     container_name: lobe-postgres
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     volumes:
       - './data:/var/lib/postgresql/data'
     environment:
@@ -174,8 +174,9 @@ services:
 
     environment:
       - 'AUTH_SSO_PROVIDERS=casdoor'
-      - 'KEY_VAULTS_SECRET=Kix2wcUONd4CX51E/ZPAd36BqM4wzJgKjPtz2sGztqQ='
-      - 'AUTH_SECRET=NX2kaPE923dt6BL2U8e9oSre5RfoT7hg'
+      - 'KEY_VAULTS_SECRET=${KEY_VAULTS_SECRET:-Kix2wcUONd4CX51E/ZPAd36BqM4wzJgKjPtz2sGztqQ=}'
+      - 'KEY_VAULTS_FALLBACK_SECRET=${KEY_VAULTS_FALLBACK_SECRET-Kix2wcUONd4CX51E/ZPAd36BqM4wzJgKjPtz2sGztqQ=}'
+      - 'AUTH_SECRET=${AUTH_SECRET:-NX2kaPE923dt6BL2U8e9oSre5RfoT7hg}'
       - 'DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgresql:5432/${LOBE_DB_NAME}'
       - 'S3_BUCKET=${MINIO_LOBE_BUCKET}'
       - 'S3_ENABLE_PATH_STYLE=1'
