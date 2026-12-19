@@ -4,14 +4,24 @@ import {
   buildAgentSkillIdentifier,
   EMPTY_ARRAY,
 } from '@lobechat/const';
-import { ActionIcon, Center, confirmModal, Empty, Flexbox, Spin, Text, toast } from '@lobehub/ui';
+import {
+  ActionIcon,
+  Center,
+  confirmModal,
+  Empty,
+  Flexbox,
+  Icon,
+  Spin,
+  Text,
+  toast,
+} from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import type { LucideIcon } from 'lucide-react';
-import { EyeIcon, FileTextIcon, GlobeIcon, Trash2Icon } from 'lucide-react';
+import { FileTextIcon, GlobeIcon, Trash2Icon } from 'lucide-react';
 import type { CSSProperties, DragEvent, MouseEvent } from 'react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -654,24 +664,22 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       (item: SkillListItem) => {
         if (isOwned(item)) return renderOwnedSkillExtra(item);
         return (
-          <SkillRowActions>
-            <ActionIcon
-              aria-label={t('agentOwnedSkill.action.preview')}
-              icon={EyeIcon}
-              size={'small'}
-              title={t('agentOwnedSkill.action.preview')}
-              onClick={() => previewAgentSkill(item)}
-            />
-            {canManageUserSkills && (
-              <ActionIcon
-                aria-label={t('delete', { ns: 'common' })}
-                icon={Trash2Icon}
-                size={'small'}
-                title={t('delete', { ns: 'common' })}
-                onClick={() => confirmDeleteAgentSkill(item)}
-              />
-            )}
-          </SkillRowActions>
+          <SkillRowActions
+            menuItems={
+              canManageUserSkills
+                ? [
+                    {
+                      danger: true,
+                      icon: <Icon icon={Trash2Icon} />,
+                      key: 'delete',
+                      label: t('delete', { ns: 'common' }),
+                      onClick: () => confirmDeleteAgentSkill(item),
+                    },
+                  ]
+                : undefined
+            }
+            onPreview={() => previewAgentSkill(item)}
+          />
         );
       },
       [
