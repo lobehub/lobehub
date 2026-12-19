@@ -146,6 +146,10 @@ message StreamModelRequest {
   string base_digest = 11;
   uint32 retain_prefix = 12;
   string plan_digest = 13;
+  // This caller has the full sanitized projection for base_digest. The
+  // adapter can omit exactly that prefix from evidence, never from its
+  // request to the model. Unset retains full evidence for old callers.
+  bool accept_evidence_delta = 14;
 }
 
 message TokenUsage {

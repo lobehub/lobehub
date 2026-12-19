@@ -114,4 +114,9 @@ message RequestEvidence {
   string upstream_id = 8;
   string disposition = 9;
   string error_class = 10;
+  // When set, request_json.messages and mapping_json.roles contain only
+  // the suffix. The retained count includes a system message, if present.
+  // All other input parameters are complete. No digest means a full list.
+  string message_base_digest = 11;
+  uint32 retained_messages = 12;
 }
