@@ -63,6 +63,20 @@ export class CliMaintenance {
     }
   }
 
+  /**
+   * Takes the maintenance gate for a CLI handover when nothing holds it and no request is in
+   * flight, so later requests are told to retry after the reconnect.
+   */
+  tryLock(): boolean {
+    if (this.locked || this.activeRequests > 0) return false;
+    this.locked = true;
+    return true;
+  }
+
+  unlock() {
+    this.locked = false;
+  }
+
   private async readOperation(
     file = this.statePath,
   ): Promise<DeviceCliUpdateOperation | undefined> {
