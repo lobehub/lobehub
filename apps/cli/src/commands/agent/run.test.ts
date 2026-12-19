@@ -43,6 +43,8 @@ describe('lh agent run', () => {
 
     // Without it the server mirrors a member's terminal as `agent_runtime_end`,
     // which the Gateway treats as this session's end and closes the socket.
+    expect(input.clientCapabilities).toEqual(['go-v1']);
+    expect(input.commandId).toEqual(expect.any(String));
     expect(input.streamFeatures).toEqual(['member_runtime_end']);
   });
 
@@ -59,6 +61,29 @@ describe('lh agent run', () => {
 
     expect(mockExecAgent).toHaveBeenCalledTimes(2);
     expect(mockExecAgent.mock.calls[1][0]).not.toHaveProperty('streamFeatures');
+  });
+
+  it('keeps only the extensions an old server understands when it rejects unknown fields', async () => {
+    mockExecAgent.mockRejectedValueOnce(
+      Object.assign(new Error('unrecognized_keys: ["clientCapabilities","commandId"]'), {
+        data: { code: 'BAD_REQUEST' },
+      }),
+    );
+    await runAgent('--agent-id', 'agt-1', '--prompt', 'Hello');
+    expect(mockExecAgent).toHaveBeenCalledTimes(2);
+    expect(mockExecAgent.mock.calls[1][0]).toMatchObject({
+      streamFeatures: ['member_runtime_end'],
+    });
+    expect(mockExecAgent.mock.calls[1][0]).not.toHaveProperty('commandId');
+    expect(mockExecAgent.mock.calls[1][0]).not.toHaveProperty('clientCapabilities');
+  });
+
+  it('does not repeat an accepted command when the connection drops', async () => {
+    mockExecAgent.mockRejectedValueOnce(new Error('response lost'));
+    await expect(runAgent('--agent-id', 'agt-1', '--prompt', 'Hello')).rejects.toThrow(
+      'response lost',
+    );
+    expect(mockExecAgent).toHaveBeenCalledTimes(1);
   });
 
   it('enables each --tool for the run, as an @-mention in chat does', async () => {

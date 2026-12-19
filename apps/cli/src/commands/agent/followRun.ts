@@ -13,6 +13,7 @@ import { supportsGatewayProtocolV2 } from './gatewayProtocol';
 
 interface FollowAgentRunOptions {
   json?: boolean;
+  jsonl?: boolean;
   /** See `streamAgentEvents`; omit for runs where long silence is healthy. */
   onStall?: () => Promise<AgentRunOutcome | undefined>;
   verbose?: boolean;

@@ -2,11 +2,16 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { isManagedCloudDevice, type ManagedDevicePhase } from '@lobechat/types';
+import {
+  type ChatTopicMetadata,
+  isManagedCloudDevice,
+  type ManagedDevicePhase,
+} from '@lobechat/types';
 import { generateEntityId } from '@lobechat/utils/entityId';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
+import { queueLoopFollowUp, startCliTurn } from '../../api/agentLoop';
 import type { TrpcClient } from '../../api/client';
 import { getTrpcClient } from '../../api/client';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
@@ -71,6 +76,7 @@ export const sendToConversation = async (
   const topic = (await client.topic.getTopicDetail.query({ id: topicId })) as {
     agentId?: null | string;
     groupId?: null | string;
+    metadata?: ChatTopicMetadata | null;
   } | null;
   if (!topic) throw new Error(`Topic ${topicId} not found in this workspace.`);
   if (topic.groupId) {
@@ -97,23 +103,49 @@ export const sendToConversation = async (
   // then the message goes back to the queue. One entry id across attempts, so a
   // retried append is stored at most once.
   const entryId = randomUUID();
+  const loop = topic.metadata?.harness === 'go-v1';
   let started: { error?: string; operationId?: string; success?: boolean } | undefined;
   for (let attempt = 0; attempt < MAX_DELIVERY_ATTEMPTS && !started; attempt += 1) {
-    const queued = await client.agentSteerQueue.append.mutate({ id: entryId, request } as any);
-    if (queued.queued) {
-      return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
-    }
-    if (queued.reason !== 'idle') {
-      throw new Error(
-        queued.reason === 'full'
-          ? `Topic ${topicId} already has too many messages waiting behind its running turn; try again after it finishes.`
-          : `Could not queue the message behind the running turn of ${topicId}; try again.`,
+    if (loop) {
+      const current =
+        attempt === 0 ? topic : await client.topic.getTopicDetail.query({ id: topicId });
+      if (current?.agentId !== topic.agentId || current.metadata?.harness !== 'go-v1') {
+        throw new Error(`Topic ${topicId} changed while sending. Refresh the conversation.`);
+      }
+      const active = current.metadata.runningOperation;
+      const running = [active, ...(active?.childOperations ?? [])].find(
+        (turn) => turn && (turn.threadId ?? null) === (threadId ?? null),
       );
+      if (running) {
+        if (running.engine !== 'go-v1')
+          throw new Error(`Wait for the current turn of ${topicId} to finish before sending.`);
+        const queued = await queueLoopFollowUp(running.turnId ?? running.operationId, {
+          commandId: entryId,
+          generation: running.generation,
+          kind: 'followUp',
+          sourceOperationId,
+          text: content,
+        });
+        if (queued) return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
+        continue;
+      }
+    } else {
+      const queued = await client.agentSteerQueue.append.mutate({ id: entryId, request } as any);
+      if (queued.queued) {
+        return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
+      }
+      if (queued.reason !== 'idle') {
+        throw new Error(
+          queued.reason === 'full'
+            ? `Topic ${topicId} already has too many messages waiting behind its running turn; try again after it finishes.`
+            : `Could not queue the message behind the running turn of ${topicId}; try again.`,
+        );
+      }
     }
-
     try {
       started = (await client.aiAgent.execAgent.mutate({
         ...request,
+        ...(loop && { clientCapabilities: ['go-v1'], commandId: entryId }),
         supersedeLiveRun: false,
       } as any)) as typeof started;
     } catch (error) {
@@ -397,7 +429,7 @@ export const sendToNewConversation = async (
     };
   }
 
-  const started = (await client.aiAgent.execAgent.mutate(request as any)) as {
+  const started = (await startCliTurn(client, request)) as {
     error?: string;
     operationId?: string;
     success?: boolean;

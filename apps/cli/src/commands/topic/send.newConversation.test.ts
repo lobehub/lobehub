@@ -85,6 +85,8 @@ describe('sending into a new conversation', () => {
 
     expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith({
       agentId: 'agt-self',
+      clientCapabilities: ['go-v1'],
+      commandId: expect.any(String),
       // Opened from inside a conversation: it becomes the new topic's parent.
       openedByTopicId: 'tpc-here',
       prompt: 'Draft the release notes',
