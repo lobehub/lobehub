@@ -293,6 +293,16 @@ export const SALES_SERVERS: OfficialMcpServerType[] = [
   },
   {
     auth: 'oauth',
+    author: 'traxy',
+    category: 'sales',
+    description: 'AI GTM engine for B2B teams: ICP prospecting, lead enrichment, and LinkedIn and email outbound via traxy',
+    icon: favicon('traxy.ai'),
+    identifier: 'traxy',
+    label: 'traxy',
+    url: 'https://api.traxy.ai/api/v1/mcp',
+  },
+  {
+    auth: 'oauth',
     author: 'Typefully',
     category: 'sales',
     description: 'Draft and schedule social posts in Typefully',
