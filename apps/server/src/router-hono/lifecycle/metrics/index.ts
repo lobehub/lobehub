@@ -21,6 +21,7 @@ import { afterTaskStats } from '../../../utils/requestScope';
 import { describeActiveAgentPhases, installAgentLoopMetrics } from './agentLoop';
 import { createEventLoopStalls, DEFAULT_STALL_THRESHOLD_MS } from './eventLoopStalls';
 import { createHttpRequestMetrics } from './httpRequests';
+import { installLoopBrowserMetrics } from './loopBrowser';
 import { createRouteClassifier, createTrpcProcedureReader } from './routeLabel';
 import { type StallStackWatchdog, startStallStackWatchdog } from './stallStackWatchdog';
 
@@ -75,6 +76,7 @@ export const createServerMetrics = ({
   });
   stalls.start();
   const uninstallAgentLoopMetrics = installAgentLoopMetrics(registers);
+  const uninstallLoopBrowserMetrics = installLoopBrowserMetrics(registers);
   let stackWatchdog: StallStackWatchdog | undefined;
   if (stallStackCaptureMs > 0) {
     try {
@@ -185,6 +187,7 @@ export const createServerMetrics = ({
     stop() {
       stalls.stop();
       uninstallAgentLoopMetrics();
+      uninstallLoopBrowserMetrics();
       void stackWatchdog?.stop();
       registry.clear();
     },
