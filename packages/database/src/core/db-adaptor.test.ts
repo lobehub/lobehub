@@ -30,8 +30,8 @@ describe('db-adaptor', () => {
 
     const { serverDB } = await import('./server-db');
 
-    expect(serverDB.dialect).toBeDefined();
-    expect(serverDB.session).toBeDefined();
+    expect(serverDB).toHaveProperty('dialect', expect.anything());
+    expect(serverDB).toHaveProperty('session', expect.anything());
     expect('query' in serverDB).toBe(true);
     expect(Object.keys(serverDB)).toContain('dialect');
     expect(Object.getPrototypeOf(serverDB)?.constructor?.name).toBe('NodePgDatabase');
