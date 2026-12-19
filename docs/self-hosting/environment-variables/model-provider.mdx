@@ -1012,6 +1012,29 @@ NewAPI is a multi-provider model aggregation service that supports automatic mod
 - Default: `-`
 - Example: `-all,+straico-model-1,+straico-model-2=straico-special`
 
+## Synap402
+
+### `SYNAP402_API_KEY`
+
+- Type: Required
+- Description: This is the API key you created on the Synap402 [API keys page](https://synap402.com/account.html#keys).
+- Default: -
+- Example: `sk-pool-xxxxxx...xxxxxx`
+
+### `SYNAP402_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the OpenAI-compatible API base URL.
+- Default: `https://synap402.com/v1`
+- Example: `https://your-proxy.example.com/v1`
+
+### `SYNAP402_MODEL_LIST`
+
+- Type: Optional
+- Description: Used to control the Synap402 model list. Use `+` to add a model, `-` to hide a model, and `model_name=display_name` to customize the display name of a model. Separate multiple entries with commas. The definition syntax follows the same rules as other providers' model lists.
+- Default: `-`
+- Example: `-all,+qwen3-coder-30b,+gpt-oss-20b=GPT OSS 20B`
+
 ## Unsloth
 
 Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/docs/usage/providers/unsloth) for browser authentication and desktop CORS limitations.
