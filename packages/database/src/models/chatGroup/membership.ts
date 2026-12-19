@@ -1,3 +1,4 @@
+import { INBOX_SESSION_ID } from '@lobechat/const';
 import { TRPCError } from '@trpc/server';
 import { and, eq, inArray, ne } from 'drizzle-orm';
 
@@ -108,24 +109,36 @@ export const addAgentsToGroup = async (
     // product does, since the member picker filters virtual agents
     // (`buildQueryAgentsWhere`), leaving this enforced by a query rather
     // than by the write until now.
-    // Builtins (Inbox, the agent builders) are provisioned per user and are
-    // `virtual` like a group's own members, so the membership rules would
-    // classify one as group-OWNED the moment it joined a roster — and
-    // `removeAgentsFromGroup` deletes owned members. Letting someone add
-    // their Inbox to a group and then leave the group would delete the
-    // Inbox. They are nobody's group member; refuse at the door.
-    const builtinAgentId = agentIds.find((id) => {
+    //
+    // The inbox (Lobe AI) is provisioned per user and is `virtual` like a
+    // group's own members, so without the carve-out below the membership
+    // rules would classify it as group-OWNED the moment it joined a roster.
+    // But `resolveGroupMembershipType` forces a reserved builtin slug to
+    // `referenced`, so removal, group delete and transfer all leave the
+    // inbox alone — the original blanket refusal protected nothing a real
+    // lifecycle path would have broken. It may therefore join a group, and
+    // (being `referenced`) more than one: the "exactly one group" invariant
+    // below must not fire on it.
+    //
+    // Every OTHER reserved builtin (the agent builders, task agent, ...) is
+    // product infrastructure that nothing may roster — those keep the door
+    // shut.
+    const nonInboxBuiltinId = agentIds.find((id) => {
       const slug = visibleById.get(id)?.slug;
-      return !!slug && RESERVED_BUILTIN_AGENT_SLUGS.includes(slug);
+      return !!slug && RESERVED_BUILTIN_AGENT_SLUGS.includes(slug) && slug !== INBOX_SESSION_ID;
     });
-    if (builtinAgentId) {
+    if (nonInboxBuiltinId) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: 'A builtin agent cannot join a chat group',
       });
     }
 
-    const virtualAgentIds = agentIds.filter((id) => visibleById.get(id)?.virtual);
+    // The inbox is `referenced`, never group-owned, so it does not carry the
+    // "exactly one group" invariant and may sit on several rosters.
+    const virtualAgentIds = agentIds.filter(
+      (id) => visibleById.get(id)?.virtual && visibleById.get(id)?.slug !== INBOX_SESSION_ID,
+    );
     if (virtualAgentIds.length > 0) {
       const [poached] = await ctx.db
         .select({ agentId: chatGroupsAgents.agentId })
