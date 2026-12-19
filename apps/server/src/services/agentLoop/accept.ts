@@ -265,6 +265,7 @@ export async function acceptLoopTurn(
         const turn = await setupTurn(
           {
             afterCommit: (work) => afterCommit.push(work),
+            operationId,
             db,
             messageModel: new MessageModel(db, userId, workspaceId, undefined, options),
             workspaceId,

@@ -62,6 +62,8 @@ export interface TurnSetupDeps {
   afterCommit?: (work: () => void) => void;
   db: LobeChatDatabase;
   messageModel: MessageModel;
+  /** An atomic admission already knows its operation before creating the placeholder. */
+  operationId?: string;
   /** The turn's shared facts; the signal enqueue reuses its preference read. */
   runFacts?: RunFacts;
   topicModel: TopicModel;
@@ -966,7 +968,9 @@ export const setupTurn = async (
             // Stamp groupId so the assistant turn is visible in the group read path
             // (MessageModel.query filters group chats by messages.groupId).
             groupId: appContext?.groupId ?? undefined,
-            metadata: orchestrationMetadata,
+            metadata: deps.operationId
+              ? { ...orchestrationMetadata, operationId: deps.operationId }
+              : orchestrationMetadata,
             model: isHeteroAgent ? undefined : model,
             // Chain onto the user turn we just persisted; `parentMessageId` is the
             // anchor only on a resume, where no user message is created. A batch

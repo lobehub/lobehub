@@ -29,11 +29,12 @@ import { scheduleCommand, submitCommand } from './inbox';
 import { contextQuery, previewContext } from './previewContext';
 import { revoked } from './state';
 import { readPlan, readTurn, withLockedTurn } from './transaction';
-import { authorizeProjection, snapshot } from './views';
+import { authorizeProjection, pendingActions, snapshot } from './views';
 
 const id = z.string().min(1).max(512);
 const write = aiAgentBaseProcedure.use(withScopedPermission('message:create'));
 const deviceId = z.string().min(1).max(128);
+export const pendingQuery = z.object({ topicId: id, threadId: id.optional() });
 export const ticket = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('device'), deviceId }),
   z.object({
@@ -47,6 +48,9 @@ export const ticket = z.discriminatedUnion('kind', [
 /** REST is a compact JSON facade. The same authentication, workspace,
  * API-key scope and RBAC middleware as the main application runs here. */
 export const loopApi = router({
+  pendingActions: aiAgentBaseProcedure
+    .input(pendingQuery)
+    .query(({ ctx, input }) => pendingActions(ctx.serverDB, requireLoopDeployment(), ctx, input)),
   previewContext: aiAgentBaseProcedure
     .input(contextQuery)
     .query(({ ctx, input }) => previewContext(ctx.serverDB, requireLoopDeployment(), ctx, input)),

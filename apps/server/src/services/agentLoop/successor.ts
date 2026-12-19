@@ -238,6 +238,7 @@ export async function startSuccessor(
           .values({
             ...scope,
             role: 'assistant',
+            metadata: { operationId: turnId },
             parentId: sourceMessageId,
             content: '...',
             createdAt: new Date(startedAt.getTime() + 1),

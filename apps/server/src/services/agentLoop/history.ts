@@ -298,7 +298,7 @@ export async function persistHistory(
           ...values,
           ...(state.branchId && {
             metadata: sql`COALESCE(${messages.metadata},'{}'::jsonb) ||
-        ${JSON.stringify({ loopRoute: message.routeRef || plan?.route?.routeRef })}::jsonb`,
+        ${JSON.stringify({ loopRoute: message.routeRef || plan?.route?.routeRef, operationId: row.id })}::jsonb`,
           }),
         })
         .where(where);
@@ -309,7 +309,10 @@ export async function persistHistory(
         ...values,
         id,
         role,
-        metadata: { loopRoute: message.routeRef || plan?.route?.routeRef },
+        metadata: {
+          loopRoute: message.routeRef || plan?.route?.routeRef,
+          ...(role !== 'user' && { operationId: row.id }),
+        },
       };
       if (first) {
         // A user steer can precede the original placeholder. The FK must

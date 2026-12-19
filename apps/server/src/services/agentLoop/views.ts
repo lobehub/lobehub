@@ -1,7 +1,8 @@
 import { loopContextSchema, type LoopViewSnapshot, loopViewSnapshotSchema } from '@lobechat/types';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 
-import { agentLoopInbox, messages } from '@/database/schemas';
+import { agentLoopActions, agentLoopInbox, agentOperations, messages } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { assertOperationVisibleToCaller } from '@/server/routers/lambda/_helpers/operationReadGuard';
@@ -13,7 +14,7 @@ import {
 import { loadActions, projectAction } from './actionState';
 import { viewService } from './delivery';
 import { type LockedTurn, revoked, type Scope } from './state';
-import { assertStillAuthorized } from './transaction';
+import { assertStillAuthorized, readTurn } from './transaction';
 
 /** Membership is checked for the caller and the owner of the operation.
  * A workspace observer does not inherit access to private runtime material. */
@@ -29,6 +30,44 @@ export async function authorizeProjection(turn: LockedTurn, caller: Scope, write
   await assertCanUseAgentRunConversation({ ...input, topicId: row.topicId });
   await assertStillAuthorized(turn);
   return row.userId === caller.userId ? 'owner' : 'workspace';
+}
+
+/** Non-blocking approvals can outlive both the original turn and the next
+ * foreground send. Resolve the current owner before exposing any arguments. */
+export async function pendingActions(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  caller: Scope,
+  { topicId, threadId }: { topicId: string; threadId?: string },
+) {
+  const owners = await db
+    .selectDistinct({ operationId: agentLoopActions.ownerTurn })
+    .from(agentLoopActions)
+    .innerJoin(agentOperations, eq(agentLoopActions.ownerTurn, agentOperations.id))
+    .where(
+      and(
+        eq(agentOperations.topicId, topicId),
+        threadId ? eq(agentOperations.threadId, threadId) : isNull(agentOperations.threadId),
+        eq(agentOperations.userId, caller.userId),
+        caller.workspaceId
+          ? eq(agentOperations.workspaceId, caller.workspaceId)
+          : isNull(agentOperations.workspaceId),
+        sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${deployment.LOOP_DEPLOYMENT_ID}`,
+        sql`${agentOperations.metadata}->'loop'->'agentShare' is null`,
+        eq(agentLoopActions.status, 'pending'),
+        gt(agentLoopActions.deadline, new Date()),
+      ),
+    );
+  const items = [];
+  for (const { operationId } of owners) {
+    const turn = await readTurn(db, deployment, operationId);
+    if ((await authorizeProjection(turn, caller)) !== 'owner') revoked();
+    for (const action of await loadActions(turn, true)) {
+      if (action.status === 'pending' && Number(action.proposal?.deadlineMs) > Date.now())
+        items.push({ operationId, action: projectAction(action) });
+    }
+  }
+  return { items };
 }
 
 function context(raw?: string) {
@@ -69,7 +108,17 @@ export async function snapshot(
     const queued = await db
       .select({ successor: agentLoopInbox.successorTurnId })
       .from(agentLoopInbox)
-      .where(and(eq(agentLoopInbox.turnId, row.id), eq(agentLoopInbox.kind, 'followUp')))
+      .where(
+        and(
+          eq(agentLoopInbox.turnId, row.id),
+          or(
+            eq(agentLoopInbox.kind, 'followUp'),
+            // A decision or receipt arriving after the commit also opens an
+            // independent successor. Pre-seal actions belong to this turn.
+            state.sealedSeq !== undefined ? gt(agentLoopInbox.seq, state.sealedSeq) : undefined,
+          ),
+        ),
+      )
       .orderBy(agentLoopInbox.seq);
     base.pendingFollowUp = queued.some(({ successor }) => !successor);
     base.successorTurnId = queued.findLast(({ successor }) => !!successor)?.successor ?? undefined;

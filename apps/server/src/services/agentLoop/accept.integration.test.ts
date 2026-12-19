@@ -69,7 +69,7 @@ import { sha256 } from './state';
 import { startSuccessor } from './successor';
 import { readPlan, withLockedTurn, writeState } from './transaction';
 import { TurnStore } from './turnStore';
-import { authorizeProjection, snapshot } from './views';
+import { authorizeProjection, pendingActions, snapshot } from './views';
 import { issueVisitorTicket } from './visitor';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
@@ -193,6 +193,12 @@ describe('admission through the original turn setup', () => {
       userMessageId,
     });
     expect(await send()).toEqual(first);
+    expect(
+      await db
+        .select({ metadata: messages.metadata })
+        .from(messages)
+        .where(eq(messages.id, assistantMessageId)),
+    ).toMatchObject([{ metadata: { operationId: first.operationId } }]);
     await expect(send({ prompt: 'different' })).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(acquireAgentRunSlot).toHaveBeenCalledTimes(1);
     expect(holdAgentRunFee).toHaveBeenCalledTimes(1);
@@ -355,7 +361,7 @@ describe('share projection', () => {
   });
 });
 
-async function fixture(tool = false, options?: Parameters<typeof send>[0]) {
+async function fixture(tool = false, options?: Parameters<typeof send>[0], waitInTurn = true) {
   const { operationId: turnId } = await send(options);
   if (tool)
     await withLockedTurn(db, deployment, turnId, async (turn) => {
@@ -370,7 +376,7 @@ async function fixture(tool = false, options?: Parameters<typeof send>[0]) {
           namespace: 'reader',
           apiName: 'read',
           schemaJson: '{"type":"object"}',
-          waitInTurn: true,
+          waitInTurn,
           timeoutMs: 60000n,
         }),
       );
@@ -478,8 +484,8 @@ describe('coordinated multi-run turn', () => {
     expect(branch).toMatchObject({ activeTurnId: null, historyRev: 2 });
   });
 
-  it('parks, restores with a new epoch, binds the grant and accepts a result once', async () => {
-    const { turnId, acquired, dispatch } = await fixture(true);
+  async function registerBrowserAction(waitInTurn = true) {
+    const { turnId, acquired, dispatch, commit } = await fixture(true, undefined, waitInTurn);
     await dispatch();
     const actionId = 'browser-action',
       argsDigest = Buffer.from(sha256('{}'), 'hex');
@@ -510,6 +516,57 @@ describe('coordinated multi-run turn', () => {
     expect(
       await withLockedTurn(db, deployment, turnId, (turn) => register(turn, registration)),
     ).toEqual(registered);
+
+    return { turnId, acquired, commit, actionId, argsDigest, dispatch };
+  }
+
+  it('keeps non-blocking approval cards on the owner branch and follows a late decision', async () => {
+    const { turnId, actionId, commit } = await registerBrowserAction(false);
+    await commit(1n);
+    const pending = () => pendingActions(db, deployment, { userId }, { topicId });
+    expect(await pending()).toMatchObject({
+      items: [{ operationId: turnId, action: { actionId, status: 'pending' } }],
+    });
+    expect(await pendingActions(db, deployment, { userId: 'other' }, { topicId })).toEqual({
+      items: [],
+    });
+    expect(
+      await pendingActions(db, deployment, { userId }, { topicId, threadId: 'other' }),
+    ).toEqual({ items: [] });
+    expect(
+      await pendingActions(
+        db,
+        { ...deployment, LOOP_DEPLOYMENT_ID: 'other' },
+        { userId },
+        { topicId },
+      ),
+    ).toEqual({ items: [] });
+    const approval = () =>
+      withLockedTurn(db, deployment, turnId, (turn) =>
+        decide(
+          turn,
+          actionId,
+          { version: 1, commandId: 'late-approval', decision: 'approve' },
+          userId,
+        ),
+      );
+    const reconnect = () =>
+      withLockedTurn(db, deployment, turnId, (turn) => snapshot(turn, deployment, { userId }));
+    expect((await approval()).result).toMatchObject({ acceptedSeq: 2, duplicate: false });
+    expect(await pending()).toEqual({ items: [] });
+    expect(await reconnect()).toMatchObject({ pendingFollowUp: true });
+    expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
+    const next = (await approval()).result;
+    expect(next.turnId).not.toEqual(turnId);
+    expect(await reconnect()).toMatchObject({
+      pendingFollowUp: false,
+      successorTurnId: next.turnId,
+    });
+    expect(holdAgentRunFee).toHaveBeenCalledTimes(1);
+  });
+
+  it('parks, restores with a new epoch, binds the grant and accepts a result once', async () => {
+    const { turnId, actionId, argsDigest, acquired, dispatch } = await registerBrowserAction();
     const checkpoint = toBinary(
       RecoveryDeltaSchema,
       create(RecoveryDeltaSchema, { historyRev: 1n }),
@@ -663,6 +720,12 @@ describe('coordinated multi-run turn', () => {
     const acquired = await store.acquire(acquireRequest(next.turnId, 2n));
     expect(acquired.messages.map((item) => item.content)).toEqual(['user input', 'answer', 'next']);
     expect(acquired.plan?.causeId).toBe('next');
+    expect(
+      await db
+        .select({ metadata: messages.metadata })
+        .from(messages)
+        .where(eq(messages.id, acquired.assistantMessageId)),
+    ).toMatchObject([{ metadata: { operationId: next.turnId } }]);
   });
 });
 

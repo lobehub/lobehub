@@ -13,7 +13,7 @@ import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { makeReceipt, record } from '@/server/services/agentLoop/actions';
 import { asAction, lockAction } from '@/server/services/agentLoop/actionState';
-import { loopApi, ticket } from '@/server/services/agentLoop/api';
+import { loopApi, pendingQuery, ticket } from '@/server/services/agentLoop/api';
 import { appendCommand, replay, scheduleCommand } from '@/server/services/agentLoop/inbox';
 import { contextQuery } from '@/server/services/agentLoop/previewContext';
 import { fenced, revoked, sha256 } from '@/server/services/agentLoop/state';
@@ -179,6 +179,9 @@ async function caller(c: Context) {
   return loopApi.createCaller(await createLambdaContext(c.req.raw));
 }
 
+app.get('/actions', async (c) =>
+  c.json(await (await caller(c)).pendingActions(pendingQuery.parse(c.req.query()))),
+);
 app.get('/views/:operationId', async (c) =>
   c.json(await (await caller(c)).view(c.req.param('operationId'))),
 );
