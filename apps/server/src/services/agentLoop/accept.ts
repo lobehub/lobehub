@@ -25,6 +25,7 @@ import type { RunFacts } from '../aiAgent/runFacts';
 import { resolveSentAt } from '../aiAgent/sentAt';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { withAdmission } from './admission';
+import { negotiate, requireFeatures } from './capabilities';
 import { deliver, enqueue, scheduleWatch } from './delivery';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { writeOutcome } from './outcome';
@@ -153,8 +154,10 @@ export async function acceptLoopTurn(
       turnId: operationId,
       userId,
     },
-    (grant) =>
-      deps.db.transaction(async (tx) => {
+    async (grant) => {
+      const supported = grant.fresh ? await negotiate(deployment) : undefined;
+      if (supported && agentShare) requireFeatures(supported, ['visitor.v1']);
+      return deps.db.transaction(async (tx) => {
         // Serialize only this user's command, including its first insert. A retry
         // observes the existing receipt before touching concurrency or fee holds.
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${operationId}, 0))`);
@@ -336,6 +339,7 @@ export async function acceptLoopTurn(
           branch.generation,
           commandId,
         );
+        if (supported) requireFeatures(supported, plan.features);
         const startedAt = new Date();
         const state: LoopState = {
           slotMode,
@@ -444,7 +448,8 @@ export async function acceptLoopTurn(
           historyRev: branch.historyRev,
           eventId,
         };
-      }),
+      });
+    },
   );
   runSlot.handedOff = true;
   runFee.handedOff = true;

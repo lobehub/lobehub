@@ -61,6 +61,7 @@ import { claim, decide, makeReceipt, record, register, verifyGrant } from './act
 import { lockAction } from './actionState';
 import { drainAdmissions } from './admission';
 import { finalizeAttempt } from './attempts';
+import { negotiate } from './capabilities';
 import { deliverCompletion, openHostHooks } from './hostHooks';
 import { submitCommand } from './inbox';
 import { storePlan } from './plan';
@@ -68,7 +69,7 @@ import { sha256 } from './state';
 import { startSuccessor } from './successor';
 import { readPlan, withLockedTurn, writeState } from './transaction';
 import { TurnStore } from './turnStore';
-import { authorizeProjection } from './views';
+import { authorizeProjection, snapshot } from './views';
 import { issueVisitorTicket } from './visitor';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
@@ -76,6 +77,19 @@ vi.mock('@/business/server/agent-run/runConcurrency', () => ({
   rebindAgentRunSlot: vi.fn(),
   releaseAgentRunSlot: vi.fn(),
   renewAgentRunSlot: vi.fn(),
+}));
+vi.mock('./capabilities', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  negotiate: vi.fn(async () => [
+    'turn.v1',
+    'sync.v1',
+    'park.v1',
+    'view.v1',
+    'switch.v1',
+    'context.v1',
+    'trace.v1',
+    'visitor.v1',
+  ]),
 }));
 vi.mock('@/business/server/agent-run/runFee', () => ({
   holdAgentRunFee: vi.fn(),
@@ -159,6 +173,16 @@ afterEach(async () => {
 });
 
 describe('admission through the original turn setup', () => {
+  it('joins a concurrent retry while worker capabilities are being checked', async () => {
+    vi.mocked(negotiate).mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 75));
+      return ['turn.v1', 'sync.v1', 'park.v1', 'view.v1', 'switch.v1', 'context.v1', 'trace.v1'];
+    });
+    const [first, duplicate] = await Promise.all([send(), send()]);
+    expect(first).toEqual(duplicate);
+    expect(negotiate).toHaveBeenCalledTimes(1);
+    expect(holdAgentRunFee).toHaveBeenCalledTimes(1);
+  });
   it('returns the same operation IDs on replay and claims only one fee and run slot', async () => {
     const first = await send();
     expect(first).toMatchObject({
@@ -621,6 +645,9 @@ describe('coordinated multi-run turn', () => {
     await dispatch();
     await command('next', 'followUp');
     await commit(2n);
+    const reconnect = () =>
+      withLockedTurn(db, deployment, turnId, (turn) => snapshot(turn, deployment, { userId }));
+    expect(await reconnect()).toMatchObject({ pendingFollowUp: true });
     expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
     expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
     expect(holdAgentRunFee).toHaveBeenCalledTimes(2);
@@ -629,6 +656,10 @@ describe('coordinated multi-run turn', () => {
     );
     const next = (await command('next', 'followUp')).result;
     expect(next.turnId).not.toEqual(turnId);
+    expect(await reconnect()).toMatchObject({
+      pendingFollowUp: false,
+      successorTurnId: next.turnId,
+    });
     const acquired = await store.acquire(acquireRequest(next.turnId, 2n));
     expect(acquired.messages.map((item) => item.content)).toEqual(['user input', 'answer', 'next']);
     expect(acquired.plan?.causeId).toBe('next');

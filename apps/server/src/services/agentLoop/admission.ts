@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import type { AgentShareVisitorIds } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
@@ -22,6 +23,7 @@ type Admission = {
 };
 type Ticket = Pick<Admission, 'deploymentId' | 'turnId'> & { holderId: string };
 type Grant = {
+  fresh: boolean;
   reserve: (
     tx: LobeChatDatabase,
     model?: string,
@@ -71,9 +73,24 @@ async function prepare(db: LobeChatDatabase, input: Admission) {
       ),
     })
     .returning({ turnId: grants.turnId });
-  return prepared
-    ? { turnId: input.turnId, deploymentId: input.deploymentId, holderId }
-    : undefined;
+  if (prepared) return { turnId: input.turnId, deploymentId: input.deploymentId, holderId };
+  // A concurrent retry can reach this point while the first process checks
+  // worker capabilities, before it takes the topic lock. Wait outside the
+  // transaction for its receipt, never acquiring a second reservation.
+  for (const backoff of [20, 40, 80, 160, 320, 640, 1280, 1600]) {
+    const [prior] = await db
+      .select({ phase: grants.phase, digest: grants.digest })
+      .from(grants)
+      .where(
+        and(
+          eq(grants.turnId, input.turnId),
+          eq(grants.deploymentId, input.deploymentId),
+          eq(grants.userId, input.userId),
+        ),
+      );
+    if (!prior || prior.digest !== input.digest || prior.phase !== 'preparing') break;
+    await delay(backoff);
+  }
 }
 
 /** A failed Bind can lose its acknowledgement after the external rename.
@@ -164,6 +181,7 @@ export async function withAdmission<T>(
   let bound = false;
   const { turnId, userId } = input;
   const grant: Grant = {
+    fresh: !!ticket,
     reserve: async (tx, model, provider, agentShare) => {
       if (!ticket || contacted) unavailable();
       const [locked] = await tx

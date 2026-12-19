@@ -87,6 +87,8 @@ export const loopViewSnapshotSchema = z.object({
   messageId: z.string(),
   operationId: id,
   pendingActions: z.array(loopActionSchema),
+  pendingFollowUp: z.boolean().optional(),
+  successorTurnId: id.optional(),
   status: id,
   text: z.string(),
   turnId: id,

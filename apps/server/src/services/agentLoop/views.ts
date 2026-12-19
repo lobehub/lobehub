@@ -1,7 +1,7 @@
 import { loopContextSchema, type LoopViewSnapshot, loopViewSnapshotSchema } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 
-import { messages } from '@/database/schemas';
+import { agentLoopInbox, messages } from '@/database/schemas';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { assertOperationVisibleToCaller } from '@/server/routers/lambda/_helpers/operationReadGuard';
@@ -63,6 +63,17 @@ export async function snapshot(
     pendingActions,
     ...(scope === 'owner' && { context: context(state.contextJson), attemptId: state.attemptId }),
   };
+  // Browser recovery can race successor admission. Commands are distinct
+  // from tool actions, and only the owner may follow this private queue.
+  if (scope === 'owner') {
+    const queued = await db
+      .select({ successor: agentLoopInbox.successorTurnId })
+      .from(agentLoopInbox)
+      .where(and(eq(agentLoopInbox.turnId, row.id), eq(agentLoopInbox.kind, 'followUp')))
+      .orderBy(agentLoopInbox.seq);
+    base.pendingFollowUp = queued.some(({ successor }) => !successor);
+    base.successorTurnId = queued.findLast(({ successor }) => !!successor)?.successor ?? undefined;
+  }
   if (state.phase === 'committed') {
     if (row.topicId) {
       const [tail] = await db
