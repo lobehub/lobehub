@@ -3,18 +3,23 @@ import { resolveContextEngineSteps } from './contextEngine';
 
 /** Only generation controls may be copied into a replay. Routing, headers,
  * credentials and debugging fields are never forwarded to another model. */
-const generationKeys = [
+export const MODEL_GENERATION_KEYS = [
   'effort',
   'frequency_penalty',
   'max_tokens',
+  'max_completion_tokens',
+  'parallel_tool_calls',
   'presence_penalty',
   'reasoning',
   'reasoning_effort',
+  'response_format',
+  'seed',
   'stop',
   'temperature',
   'thinking',
   'thinkingBudget',
   'thinkingLevel',
+  'tool_choice',
   'top_k',
   'top_p',
 ] as const;
@@ -51,7 +56,7 @@ export function modelPayloadAt(steps: readonly StepSnapshot[], stepIndex: number
     const complete =
       !!step.loop && step.stepType === 'call_llm' && engines.get(step)?.input !== undefined;
     const params: Record<string, unknown> = {};
-    for (const key of generationKeys) {
+    for (const key of MODEL_GENERATION_KEYS) {
       const source = complete || runtime[key] === undefined ? input : runtime;
       if (source[key] !== undefined) params[key] = source[key];
     }

@@ -1,15 +1,17 @@
 import { TRPCError } from '@trpc/server';
-import { and, asc, eq, gt, gte, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, lte, sql } from 'drizzle-orm';
 
 import {
   agentLoopTraceArchives as archives,
   agentLoopTraceSteps as steps,
   agentLoopTraceVersions as versions,
+  agentOperations,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { FileS3 } from '@/server/modules/S3';
 
-import { readSegment, selectStep, type TraceObjects } from './codec';
+import { archiveRoot, readSegment, selectStep, type TraceObjects } from './codec';
+import { frozenSteps } from './resolve';
 
 export type TraceQuery = {
   operationId: string;
@@ -22,18 +24,23 @@ function missing(): never {
 
 // The router verifies conversation ownership first, on every request. A
 // version pins a range, never permissions or the retention deadline.
-export async function publication(db: LobeChatDatabase, input: TraceQuery) {
+async function publicationRecord(db: LobeChatDatabase, input: TraceQuery) {
   const [row] = await db
     .select({
       covered: versions.coveredSeq,
       state: versions.state,
+      userId: agentOperations.userId,
       version: versions.revision,
+      workspaceId: agentOperations.workspaceId,
     })
     .from(archives)
     .innerJoin(versions, eq(versions.operationId, archives.operationId))
+    .innerJoin(agentOperations, eq(archives.operationId, agentOperations.id))
     .where(
       and(
         eq(archives.operationId, input.operationId),
+        sql`${agentOperations.metadata}->'loop'->>'tracePolicy' = 'full'`,
+        sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${archives.deploymentId}`,
         gt(archives.expiresAt, new Date()),
         input.version === undefined
           ? eq(versions.revision, archives.revision)
@@ -41,7 +48,12 @@ export async function publication(db: LobeChatDatabase, input: TraceQuery) {
       ),
     );
   if (!row) missing();
-  return row;
+  const { userId, workspaceId, ...version } = row;
+  return { root: archiveRoot(JSON.stringify([workspaceId, userId]), input.operationId), version };
+}
+
+export async function publication(db: LobeChatDatabase, input: TraceQuery) {
+  return (await publicationRecord(db, input)).version;
 }
 
 export async function traceIndex(
@@ -85,25 +97,18 @@ export async function traceStep(
   input: TraceQuery & { stepIndex: number; compareTo?: number },
   objects?: TraceObjects,
 ) {
-  const version = await publication(db, input);
-  const storage = objects ?? new FileS3();
-  const cache = new Map<string, Promise<Buffer>>();
-  const load = async (index: number) => {
-    if (index < 0 || index >= version.covered) missing();
-    const [entry] = await db
-      .select()
-      .from(steps)
-      .where(and(eq(steps.operationId, input.operationId), eq(steps.seq, index + 1)));
-    if (!entry) missing();
-    let data = cache.get(entry.objectKey);
-    if (!data) {
-      data = readSegment(storage, entry.objectKey);
-      cache.set(entry.objectKey, data);
-    }
-    return selectStep(entry, await data);
-  };
-  const step = await load(input.stepIndex);
-  const comparison = input.compareTo === undefined ? undefined : await load(input.compareTo);
+  const { version, root } = await publicationRecord(db, input);
+  const indices = [input.stepIndex];
+  if (input.compareTo !== undefined) indices.push(input.compareTo);
+  if (indices.some((index) => !Number.isInteger(index) || index < 0 || index >= version.covered))
+    missing();
+  const [step, comparison] = await frozenSteps(
+    db,
+    objects ?? new FileS3(),
+    input.operationId,
+    root,
+    indices.map((index) => index + 1),
+  );
   return { ...version, comparison, operationId: input.operationId, step };
 }
 
@@ -112,6 +117,7 @@ export async function* streamSteps(
   storage: TraceObjects,
   operationId: string,
   covered: number,
+  root: string,
 ) {
   let cached: { bytes: Buffer; key: string } | undefined;
   let next = 1;
@@ -126,7 +132,7 @@ export async function* streamSteps(
     for (const entry of page) {
       if (entry.seq !== next++) missing();
       if (!cached || entry.objectKey !== cached.key) {
-        cached = { bytes: await readSegment(storage, entry.objectKey), key: entry.objectKey };
+        cached = { bytes: await readSegment(storage, entry.objectKey, root), key: entry.objectKey };
       }
       yield selectStep(entry, cached.bytes);
     }

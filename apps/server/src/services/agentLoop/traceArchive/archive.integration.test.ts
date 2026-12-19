@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentLoopTraceArchives, agentOperations } from '@/database/schemas';
+import { agentLoopTraceArchives, agentLoopTraceSteps, agentOperations } from '@/database/schemas';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { TraceBatchSchema, TraceSealSchema } from '@/server/modules/AgentLoop/proto/trace_pb';
 import { FileS3 } from '@/server/modules/S3';
@@ -115,6 +115,147 @@ afterEach(async () => {
 });
 
 describe('immutable trace publication', () => {
+  it('resolves a 500-call prefix once per segment and keeps the export incremental', async () => {
+    await db
+      .update(agentOperations)
+      .set({ metadata: { loop: { ...loop, traceSeq: 500 } } })
+      .where(eq(agentOperations.id, operationId));
+    for (let first = 1; first <= 500; first += 50) {
+      const steps = Array.from({ length: 50 }, (_, index) => {
+        const seq = first + index;
+        const message = `m-${seq}`;
+        const node = `list-${seq}`;
+        return makeStep(seq, {
+          contextEngine: {
+            inputRefs: { temperature: 'p-zero' },
+            outputRef: node,
+            pool: {
+              ...(seq === 1 && { 'p-zero': 0 }),
+              [message]: { role: 'user', content: `private-message-${seq}` },
+              [node]: { ...(seq > 1 && { base: `list-${seq - 1}` }), refs: [message] },
+            },
+          },
+        });
+      });
+      await appendTrace(
+        db,
+        deployment,
+        bucket,
+        create(TraceBatchSchema, { ...identity, batchId: `long-${first}`, schema, steps }),
+      );
+    }
+    expect((await sealTrace(db, deployment, { ...seal, expectedSeq: 500n })).state).toBe('ready');
+    const [index] = await db
+      .select({ pool: agentLoopTraceSteps.poolIndex })
+      .from(agentLoopTraceSteps)
+      .where(eq(agentLoopTraceSteps.operationId, operationId))
+      .limit(1);
+    expect(JSON.stringify(index)).not.toMatch(/private-message|temperature|p-zero|list-/);
+    objects.getFileByteArray.mockClear();
+    const { step } = await traceStep(db, { operationId, stepIndex: 499 }, bucket);
+    expect(step.contextEngine?.output).toHaveLength(500);
+    expect(step.contextEngine?.output).toMatchObject(
+      Array.from({ length: 500 }, (_, i) => ({ content: `private-message-${i + 1}` })),
+    );
+    expect(objects.getFileByteArray).toHaveBeenCalledTimes(10);
+    const key = await exportTrace(db, await readOperation(), bucket);
+    const file = JSON.parse(zstdDecompressSync(memory.get(key)!).toString());
+    expect(file.steps[499].context.payload).toEqual({ temperature: 0 });
+    expect(file.steps[499].contextEngine).not.toHaveProperty('output');
+    expect(Object.keys(file.steps[499].contextEngine.pool)).toHaveLength(2);
+  });
+  it('refuses a revoked trace policy or a different tenant prefix before fetching storage', async () => {
+    await appendTrace(db, deployment, bucket, batch(1));
+    objects.getFileByteArray.mockClear();
+    await db
+      .update(agentLoopTraceSteps)
+      .set({ objectKey: `agent-traces/v1/unrelated/${'a'.repeat(64)}.zst` })
+      .where(eq(agentLoopTraceSteps.operationId, operationId));
+    await expect(traceStep(db, { operationId, stepIndex: 0 }, bucket)).rejects.toThrow(
+      'Invalid trace segment',
+    );
+    await db
+      .update(agentOperations)
+      .set({ metadata: { loop: { ...loop, tracePolicy: 'off' } } })
+      .where(eq(agentOperations.id, operationId));
+    await expect(traceStep(db, { operationId, stepIndex: 0 }, bucket)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(objects.getFileByteArray).not.toHaveBeenCalled();
+  });
+  it('restores the selected frozen call across segments without reading the discarded history', async () => {
+    const tools = [{ function: { name: 'read' }, type: 'function' }];
+    const message = { content: 'ordered', role: 'user' };
+    const reply = { content: 'reply', role: 'assistant' };
+    const write = (seq: number, contextEngine: object) =>
+      appendTrace(db, deployment, bucket, {
+        ...batch(seq),
+        steps: create(TraceBatchSchema, {
+          steps: [
+            makeStep(seq, {
+              context: { phase: 'call_llm', payload: { model: 'fixture' } },
+              contextEngine,
+            }),
+          ],
+        }).steps,
+      });
+    await write(1, {
+      inputRefs: { tools: 'p-1' },
+      outputRef: 'list-1',
+      pool: { 'list-1': { refs: ['m-1'] }, 'm-1': { content: 'obsolete' }, 'p-1': tools },
+    });
+    await write(3, {
+      inputRefs: { temperature: 'p-t' },
+      outputRef: 'list-3',
+      pool: { 'list-3': { base: 'list-2', refs: ['m-3'] }, 'm-3': reply },
+    });
+    await sealTrace(db, deployment, seal);
+    const ready = await write(2, {
+      inputRefs: { temperature: 'p-t', tools: 'p-1' },
+      outputRef: 'list-2',
+      pool: { 'list-2': { refs: ['m-2'] }, 'm-2': message, 'p-t': 0 },
+    });
+    expect(ready.state).toBe('ready');
+    objects.getFileByteArray.mockClear();
+    const selected = await traceStep(db, { operationId, stepIndex: 2 }, bucket);
+    expect(selected.step.contextEngine).toEqual({
+      input: { temperature: 0 },
+      output: [message, reply],
+    });
+    expect(selected.step.context?.payload).toMatchObject({ temperature: 0, model: 'fixture' });
+    expect(objects.getFileByteArray).toHaveBeenCalledTimes(2);
+    expect(objects.uploadStream).not.toHaveBeenCalled();
+    objects.getFileByteArray.mockClear();
+    const pair = await traceStep(db, { operationId, stepIndex: 1, compareTo: 2 }, bucket);
+    expect(pair.step.context?.payload).toMatchObject({ temperature: 0, tools });
+    expect(pair.comparison).toEqual(selected.step);
+    expect(objects.getFileByteArray).toHaveBeenCalledTimes(3);
+    const key = await exportTrace(db, await readOperation(), bucket);
+    const file = JSON.parse(zstdDecompressSync(memory.get(key)!).toString());
+    expect(file.steps[0].context.payload.tools).toEqual(tools);
+    expect(file.steps[1].context.payload).toEqual({ temperature: 0, model: 'fixture' });
+    expect(file.steps[2].context.payload).toMatchObject({ temperature: 0, tools: [] });
+    expect(file.steps[2].contextEngine.pool['list-3']).toEqual({ base: 'list-2', refs: ['m-3'] });
+  });
+
+  it('marks a broken reference incomplete instead of exporting a seemingly valid snapshot', async () => {
+    const broken = create(TraceBatchSchema, {
+      ...identity,
+      batchId: 'broken',
+      schema,
+      steps: [
+        makeStep(1, {
+          contextEngine: { outputRef: 'list', pool: { list: { refs: ['missing'] } } },
+        }),
+        makeStep(2),
+        makeStep(3),
+      ],
+    });
+    await appendTrace(db, deployment, bucket, broken);
+    expect((await sealTrace(db, deployment, seal)).state).toBe('incomplete');
+    await expect(exportTrace(db, await readOperation(), bucket)).rejects.toThrow();
+    expect(objects.uploadStream).not.toHaveBeenCalled();
+  });
   it('fills gaps without changing a previously published range and exports the legacy shape', async () => {
     const first = await appendTrace(db, deployment, bucket, batch(1, 3));
     expect(first).toMatchObject({ acceptedSeq: 3n, coveredSeq: 1n, state: 'recording' });

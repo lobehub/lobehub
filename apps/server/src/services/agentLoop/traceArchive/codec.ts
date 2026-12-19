@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { zstdCompress, zstdDecompress } from 'node:zlib';
 
@@ -10,12 +9,14 @@ import { z } from 'zod';
 import type { TraceBatch } from '@/server/modules/AgentLoop/proto/trace_pb';
 import type { FileS3 } from '@/server/modules/S3';
 
+import { contextSchema, digest, indexContext } from './pool';
+
+export { digest } from './pool';
+
 const compress = promisify(zstdCompress);
 const decompress = promisify(zstdDecompress);
 const maxSegment = 8 * 1024 * 1024;
 export const schema = 'loop.trace.v1';
-export const digest = (bytes: Uint8Array | string) =>
-  createHash('sha256').update(bytes).digest('hex');
 
 export type TraceObjects = Pick<
   FileS3,
@@ -28,6 +29,7 @@ export type Step = StepSnapshot & {
 
 const stepSchema = z.looseObject({
   completedAt: z.number().int().nonnegative(),
+  contextEngine: contextSchema.optional(),
   executionTimeMs: z.number().nonnegative(),
   loop: z.looseObject({
     actionId: z.string().optional(),
@@ -117,6 +119,12 @@ export function encodeBatch(batch: TraceBatch, tenant: string) {
       (parsed.loop.actionId ?? '') !== item.actionId
     )
       invalid();
+    let poolIndex;
+    try {
+      poolIndex = indexContext(parsed.contextEngine);
+    } catch {
+      invalid('Invalid context references');
+    }
     const entry = {
       actionId: item.actionId || null,
       attemptId: item.attemptId || null,
@@ -125,6 +133,7 @@ export function encodeBatch(batch: TraceBatch, tenant: string) {
       epoch: sequence(batch.epoch),
       objectOffset: offset,
       operationId: batch.operationId,
+      poolIndex,
       runNo: item.runNo,
       seq,
       sizeBytes: bytes.byteLength,
@@ -138,11 +147,16 @@ export function encodeBatch(batch: TraceBatch, tenant: string) {
     batch.steps.map((step) => step.payload),
     offset,
   );
-  const objectKey = `agent-traces/v1/${digest(tenant)}/${digest(batch.operationId)}/${digest(bytes)}.zst`;
+  const objectKey = `${archiveRoot(tenant, batch.operationId)}${digest(bytes)}.zst`;
   return { bytes, entries: entries.map((entry) => ({ ...entry, objectKey })), objectKey };
 }
 
-export async function readSegment(objects: TraceObjects, key: string) {
+export const archiveRoot = (tenant: string, operationId: string) =>
+  `agent-traces/v1/${digest(tenant)}/${digest(operationId)}/`;
+
+export async function readSegment(objects: TraceObjects, key: string, root?: string) {
+  if (root && (!key.startsWith(root) || !/^[a-f0-9]{64}\.zst$/.test(key.slice(root.length))))
+    throw new Error('Invalid trace segment');
   const compressed = await objects.getFileByteArray(key, { maxBytes: maxSegment + 65_536 });
   const segment = await decompress(compressed, { maxOutputLength: maxSegment });
   if (!key.endsWith(`/${digest(segment)}.zst`)) throw new Error('Archive digest mismatch');
@@ -158,8 +172,17 @@ export async function storeSegment(objects: TraceObjects, segment: ReturnType<ty
   await readSegment(objects, segment.objectKey);
 }
 
-export function selectStep(entry: AgentTraceSegmentEntry, data: Buffer) {
+export function selectStep(entry: AgentTraceSegmentEntry & { seq?: number }, data: Buffer) {
+  if (
+    entry.objectOffset < 0 ||
+    entry.sizeBytes <= 0 ||
+    entry.objectOffset + entry.sizeBytes > data.length
+  )
+    throw new Error('Invalid trace step bounds');
   const bytes = data.subarray(entry.objectOffset, entry.objectOffset + entry.sizeBytes);
   if (digest(bytes) !== entry.digest) throw new Error('Trace step digest mismatch');
-  return decodeStep(bytes);
+  const step = decodeStep(bytes);
+  if (entry.seq !== undefined && step.stepIndex !== entry.seq - 1)
+    throw new Error('Trace step index mismatch');
+  return step;
 }

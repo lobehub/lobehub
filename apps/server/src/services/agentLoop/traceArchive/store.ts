@@ -19,6 +19,8 @@ import {
 
 import { loopState } from '../state';
 import { encodeBatch, invalid, sequence, storeSegment, type TraceObjects } from './codec';
+import { PoolIntegrityError } from './pool';
+import { readPool } from './resolve';
 
 type Request = TraceBatch | TraceSeal;
 type Segment = ReturnType<typeof encodeBatch>;
@@ -178,6 +180,14 @@ async function publish(
       missingReason = request.incomplete ? request.reason.slice(0, 128) || 'incomplete' : null;
     }
 
+    if (!missingReason && expectedSeq === coveredSeq) {
+      try {
+        await readPool(connection, operationId, coveredSeq);
+      } catch (error) {
+        if (!(error instanceof PoolIntegrityError)) throw error;
+        missingReason = 'incomplete context references';
+      }
+    }
     const status = missingReason
       ? 'incomplete'
       : expectedSeq === null

@@ -12,8 +12,10 @@ import {
 import type { LobeChatDatabase } from '@/database/type';
 import { FileS3 } from '@/server/modules/S3';
 
-import { digest, type TraceObjects } from './codec';
+import { archiveRoot, type TraceObjects } from './codec';
+import { legacyCalls } from './pool';
 import { publication, streamSteps } from './read';
+import { readPool } from './resolve';
 
 // Serialize a compatibility file one step at a time. The object stream never
 // passes through tRPC and a long run cannot pin every decompressed segment.
@@ -41,8 +43,10 @@ async function* legacyBytes(
     userId: op.userId,
   };
   yield Buffer.from(JSON.stringify(metadata).slice(0, -1) + ',"steps":[');
-  for await (const step of streamSteps(db, objects, op.id, version.covered)) {
-    yield Buffer.from((step.stepIndex ? ',' : '') + JSON.stringify(step));
+  const restore = legacyCalls();
+  const root = archiveRoot(JSON.stringify([op.workspaceId, op.userId]), op.id);
+  for await (const step of streamSteps(db, objects, op.id, version.covered, root)) {
+    yield Buffer.from((step.stepIndex ? ',' : '') + JSON.stringify(restore(step)));
   }
   yield Buffer.from(']}');
 }
@@ -57,8 +61,9 @@ export async function exportTrace(
   if (!version.covered || !['ready', 'recording'].includes(version.state)) {
     throw new Error('No continuous trace export available');
   }
-  const tenant = digest(JSON.stringify([op.workspaceId, op.userId]));
-  const key = `agent-traces/v1/${tenant}/${digest(op.id)}/snapshot-${version.version}.json.zst`;
+  if (version.state === 'recording') await readPool(db, op.id, version.covered);
+  const root = archiveRoot(JSON.stringify([op.workspaceId, op.userId]), op.id);
+  const key = `${root}snapshot-${version.version}.json.zst`;
   if (op.traceS3Key === key) return key;
   const source = Readable.from(legacyBytes(db, objects, op, version));
   const compressed = createZstdCompress();
