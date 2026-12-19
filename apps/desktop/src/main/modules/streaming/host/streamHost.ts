@@ -9,10 +9,15 @@ import type {
   ViewerToHostMessage,
 } from '@lobechat/electron-client-ipc/streaming';
 import type { MessagePortMain } from 'electron';
+<<<<<<< HEAD
 import nodeDataChannel from 'node-datachannel';
 
 import type { IceServerInput } from '../transport/iceServers';
 import { createLocalNetworkWatch } from '../transport/localNetwork';
+=======
+
+import type { IceServerInput } from '../transport/iceServers';
+>>>>>>> origin/main
 import {
   createLoopbackSignaling,
   type SignalingChannel,
@@ -30,12 +35,15 @@ const signalListeners = new Set<(message: SignalMessage) => void>();
 
 const emit = (event: HostEvent) => process.parentPort.postMessage(event);
 
+<<<<<<< HEAD
 const localNetwork = createLocalNetworkWatch(() => {
   console.warn('[streamHost] macOS refused local network traffic (EHOSTUNREACH)');
   emit({ type: 'local-network-blocked' });
 });
 nodeDataChannel.initLogger('Warning', localNetwork.onLog);
 
+=======
+>>>>>>> origin/main
 /** Signaling through the main process, which relays it over Device Gateway. */
 const parentSignaling: SignalingChannel = {
   onMessage: (listener) => {
@@ -170,7 +178,10 @@ process.parentPort.on('message', (event) => {
       }
       case 'start': {
         stop();
+<<<<<<< HEAD
         localNetwork.reset();
+=======
+>>>>>>> origin/main
         if (command.role === 'publisher') {
           startPublisher(parentSignaling, command.iceServers, requestConsentFromMain);
         } else {

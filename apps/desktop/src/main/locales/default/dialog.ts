@@ -50,6 +50,7 @@ const dialog = {
     'They will see everything on your main display and can use your mouse and keyboard. Without an answer within 30 seconds, the request is declined. You can remove always-allowed devices in Settings.',
   'streamingConsent.message': '{{viewer}} wants to view and control this Mac’s screen',
   'streamingConsent.title': 'Screen Streaming Request',
+<<<<<<< HEAD
   'streamingLocalNetwork.body':
     'LobeHub on this Mac can’t reach the local network. Click to fix it.',
   'streamingLocalNetwork.detail':
@@ -59,6 +60,8 @@ const dialog = {
   'streamingLocalNetwork.openSettings': 'Open System Settings',
   'streamingLocalNetwork.restart': 'Restart LobeHub',
   'streamingLocalNetwork.title': 'Remote view couldn’t connect',
+=======
+>>>>>>> origin/main
   'update.downloadAndInstall': 'Download and Install',
   'update.downloadComplete': 'Download Complete',
   'update.downloadCompleteMessage': 'Update downloaded. Install now?',

@@ -104,6 +104,7 @@ describe('ViewerClient source selection', () => {
     await vi.waitFor(() => expect(selects()).toHaveLength(2));
   });
 
+<<<<<<< HEAD
   it('says the viewer could not start when its stream host dies before connecting', async () => {
     host.close();
     await vi.waitFor(() =>
@@ -116,6 +117,9 @@ describe('ViewerClient source selection', () => {
 
   it('ends the session when the stream host goes away without saying so', async () => {
     await fromHost({ displays: [], simulators: [], type: 'sources' });
+=======
+  it('ends the session when the stream host goes away without saying so', async () => {
+>>>>>>> origin/main
     host.close();
     await vi.waitFor(() =>
       expect(client.getSnapshot()).toMatchObject({ connection: 'ended', endReason: 'host_exited' }),
@@ -140,7 +144,11 @@ describe('ViewerClient source selection', () => {
       type: 'selected',
       width: 3840,
     });
+<<<<<<< HEAD
     expect(keyframes()).toBe(before + 1);
+=======
+    await vi.waitFor(() => expect(keyframes()).toBe(before + 1));
+>>>>>>> origin/main
     await fromHost({
       codec: 'hevc',
       height: 1080,
@@ -148,6 +156,11 @@ describe('ViewerClient source selection', () => {
       type: 'selected',
       width: 1920,
     });
+<<<<<<< HEAD
+=======
+    await vi.waitFor(() => expect(sourceSizes).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+>>>>>>> origin/main
     expect(keyframes()).toBe(before + 1);
   });
 

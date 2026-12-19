@@ -32,8 +32,11 @@ interface Session {
   disconnectTimer?: NodeJS.Timeout;
   host: HostHandle;
   id: string;
+<<<<<<< HEAD
   localNetworkBlocked?: boolean;
   localNetworkTimer?: NodeJS.Timeout;
+=======
+>>>>>>> origin/main
   /** The other device's id, as stamped by the gateway. */
   peer: string;
   /** Signals that arrived before the host was started. */
@@ -57,10 +60,15 @@ export interface StreamingSessionDeps {
     credential: string | undefined,
   ) => Promise<DesktopConsentResult>;
   createHost: () => HostHandle;
+<<<<<<< HEAD
   log?: (message: string) => void;
   now?: () => number;
   onEnded?: (sessionId: string, reason: string) => void;
   onLocalNetworkDenied?: (role: Session['role']) => void;
+=======
+  now?: () => number;
+  onEnded?: (sessionId: string, reason: string) => void;
+>>>>>>> origin/main
   /** Publisher role: the connected viewers changed, for the streaming indicator. */
   onPublishingChanged?: (sessions: PublishingSessionInfo[]) => void;
   /** Viewer role: unattended credentials issued by the publishers, per publisher device. */
@@ -79,10 +87,13 @@ const DISCONNECT_GRACE_MS = 10_000;
  */
 const CONNECT_TIMEOUT_MS = 30_000;
 
+<<<<<<< HEAD
 // A session macOS keeps off the local network may still connect through a reflexive or relayed
 // candidate; past this it ends with what to allow instead of waiting out the connect timeout.
 const LOCAL_NETWORK_GRACE_MS = 5000;
 
+=======
+>>>>>>> origin/main
 /**
  * Runs streaming sessions in the main process: relays signaling between Device Gateway and each
  * session's stream host, holds early signals until the host is started, and ends a session when the
@@ -107,7 +118,10 @@ export class StreamingSessionManager {
     if (!this.gateway) throw new Error('Device Gateway is not connected');
     const session = this.create(randomUUID(), 'viewer', targetDeviceId);
     this.gateway.sendStreamSignal({ kind: 'open', sessionId: session.id, targetDeviceId });
+<<<<<<< HEAD
     this.log(session, 'opened');
+=======
+>>>>>>> origin/main
     return { host: session.host, sessionId: session.id };
   }
 
@@ -162,7 +176,10 @@ export class StreamingSessionManager {
       }
       const publisher = this.create(message.sessionId, 'publisher', message.fromDeviceId);
       publisher.relayUnavailable = message.relayUnavailable;
+<<<<<<< HEAD
       this.log(publisher, `opened by ${message.fromDeviceId}, ${this.describeIce(message)}`);
+=======
+>>>>>>> origin/main
       this.start(publisher, message.iceServers ?? []);
       return;
     }
@@ -173,7 +190,10 @@ export class StreamingSessionManager {
       case 'ice_servers': {
         if (session.role === 'viewer' && !session.started) {
           session.relayUnavailable = message.relayUnavailable;
+<<<<<<< HEAD
           this.log(session, this.describeIce(message));
+=======
+>>>>>>> origin/main
           this.start(session, message.iceServers ?? []);
         }
         return;
@@ -187,7 +207,10 @@ export class StreamingSessionManager {
           typeof payload.reason === 'string'
             ? payload.reason
             : 'rejected';
+<<<<<<< HEAD
         this.log(session, `rejected: ${reason}`);
+=======
+>>>>>>> origin/main
         this.end(session, reason, false);
         return;
       }
@@ -235,6 +258,7 @@ export class StreamingSessionManager {
           this.deps.viewerCredentials?.save(session.peer, event.credential);
         return;
       }
+<<<<<<< HEAD
       case 'local-network-blocked': {
         if (!session.connectTimer || session.localNetworkBlocked) return;
         session.localNetworkBlocked = true;
@@ -247,14 +271,20 @@ export class StreamingSessionManager {
       }
     }
     this.log(session, `peer ${event.state}`);
+=======
+    }
+>>>>>>> origin/main
     clearTimeout(session.disconnectTimer);
     session.disconnectTimer = undefined;
     if (event.state === 'connected') {
       clearTimeout(session.connectTimer);
       session.connectTimer = undefined;
+<<<<<<< HEAD
       clearTimeout(session.localNetworkTimer);
       session.localNetworkTimer = undefined;
       session.localNetworkBlocked = false;
+=======
+>>>>>>> origin/main
     } else if (event.state === 'disconnected') {
       session.disconnectTimer = setTimeout(
         () => this.end(session, 'connection_lost', true),
@@ -272,6 +302,7 @@ export class StreamingSessionManager {
   }
 
   private failedToConnect(session: Session, reason: string) {
+<<<<<<< HEAD
     if (session.localNetworkBlocked) return 'local_network_denied';
     return session.relayUnavailable ? 'relay_unavailable' : reason;
   }
@@ -300,6 +331,11 @@ export class StreamingSessionManager {
     this.deps.log?.(`stream session ${session.id} (${session.role}): ${message}`);
   }
 
+=======
+    return session.relayUnavailable ? 'relay_unavailable' : reason;
+  }
+
+>>>>>>> origin/main
   private async answerConsent(
     session: Session,
     request: Extract<HostEvent, { type: 'consent-request' }>,
@@ -336,7 +372,10 @@ export class StreamingSessionManager {
     if (session.viewerName !== undefined) this.publishingChanged();
     clearTimeout(session.connectTimer);
     clearTimeout(session.disconnectTimer);
+<<<<<<< HEAD
     clearTimeout(session.localNetworkTimer);
+=======
+>>>>>>> origin/main
     if (notifyPeer)
       this.gateway?.sendStreamSignal({
         kind: 'close',
@@ -345,6 +384,9 @@ export class StreamingSessionManager {
       });
     session.host.send({ reason, type: 'stop' });
     this.deps.onEnded?.(session.id, reason);
+<<<<<<< HEAD
     if (reason === 'local_network_denied') this.deps.onLocalNetworkDenied?.(session.role);
+=======
+>>>>>>> origin/main
   }
 }

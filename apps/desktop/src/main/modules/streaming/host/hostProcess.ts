@@ -1,19 +1,27 @@
 import path from 'node:path';
 
+<<<<<<< HEAD
 import { app, utilityProcess } from 'electron';
+=======
+import { utilityProcess } from 'electron';
+>>>>>>> origin/main
 
 import { mainDir } from '@/const/dir';
 import { createLogger } from '@/utils/logger';
 
 import type { HostHandle } from '../sessions/sessionManager';
 import type { HostEvent } from './hostCommands';
+<<<<<<< HEAD
 import { SHELL_NODE_MODULES_ENV } from './shellModules';
+=======
+>>>>>>> origin/main
 
 const logger = createLogger('streaming:host');
 
 /** Forks one stream host utility process (built separately to dist/streamHost). */
 export const forkStreamHost = (): HostHandle => {
   const child = utilityProcess.fork(path.join(mainDir, '../streamHost/streamHost.js'), [], {
+<<<<<<< HEAD
     env: app.isPackaged
       ? { ...process.env, [SHELL_NODE_MODULES_ENV]: path.join(app.getAppPath(), 'node_modules') }
       : process.env,
@@ -23,6 +31,11 @@ export const forkStreamHost = (): HostHandle => {
   });
   child.stdout?.on('data', (chunk) => logger.info(String(chunk).trimEnd()));
   child.stderr?.on('data', (chunk) => logger.warn(String(chunk).trimEnd()));
+=======
+    serviceName: 'LobeHub Stream Host',
+    stdio: 'inherit',
+  });
+>>>>>>> origin/main
   let exited = false;
   child.once('exit', (code) => {
     exited = true;

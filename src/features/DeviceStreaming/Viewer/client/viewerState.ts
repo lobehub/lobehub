@@ -78,11 +78,16 @@ const END_REASONS = [
   'connection_lost',
   'disconnected_on_host',
   'host_exited',
+<<<<<<< HEAD
   'host_start_failed',
   'local_network_denied',
   'not_personal',
   'peer_closed',
   'peer_local_network_denied',
+=======
+  'not_personal',
+  'peer_closed',
+>>>>>>> origin/main
   'relay_unavailable',
   'replaced',
   'self',

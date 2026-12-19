@@ -1,25 +1,34 @@
+<<<<<<< HEAD
 import { confirmModal, toast } from '@lobehub/ui';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { deviceService } from '@/services/device';
 import { electronStreamingService } from '@/services/electron/streaming';
+=======
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+>>>>>>> origin/main
 
 import type { ViewerSnapshot } from './client/ViewerClient';
 import StageOverlay from './StageOverlay';
 
+<<<<<<< HEAD
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   confirmModal: vi.fn(),
   toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() },
 }));
 
+=======
+>>>>>>> origin/main
 const ended = {
   connection: 'ended',
   endReason: 'peer_closed',
   hasPicture: false,
 } as ViewerSnapshot;
 
+<<<<<<< HEAD
 const endedBy = (endReason: string) => ({ ...ended, endReason }) as ViewerSnapshot;
 
 const confirmLast = async () => {
@@ -37,6 +46,9 @@ describe('StageOverlay', () => {
     vi.mocked(toast.info).mockClear();
   });
 
+=======
+describe('StageOverlay', () => {
+>>>>>>> origin/main
   it('leaves closing an ended session to its host, which may be a Portal in the app window', () => {
     const onClose = vi.fn();
     const close = vi.spyOn(window, 'close').mockImplementation(() => {});
@@ -46,6 +58,7 @@ describe('StageOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(close).not.toHaveBeenCalled();
+<<<<<<< HEAD
   });
 
   it('offers to restart LobeHub or open Local Network settings when this Mac is blocked', async () => {
@@ -125,5 +138,8 @@ describe('StageOverlay', () => {
     expect(
       screen.queryByRole('button', { name: 'streaming.localNetwork.restartPeer' }),
     ).not.toBeInTheDocument();
+=======
+    close.mockRestore();
+>>>>>>> origin/main
   });
 });

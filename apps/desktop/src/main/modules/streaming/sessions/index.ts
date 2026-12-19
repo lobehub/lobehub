@@ -16,7 +16,10 @@ import {
 
 import type { App } from '@/core/App';
 import { createLogger } from '@/utils/logger';
+<<<<<<< HEAD
 import { relaunchApp } from '@/utils/relaunchApp';
+=======
+>>>>>>> origin/main
 
 import {
   askDesktopConsent,
@@ -27,7 +30,10 @@ import { type PresenceTray, PublishingPresence } from '../consent/publishingPres
 import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
+<<<<<<< HEAD
 import { createLocalNetworkNotice } from './localNetworkRecovery';
+=======
+>>>>>>> origin/main
 import { PortalViewers } from './portalViewers';
 import { StreamingSessionManager } from './sessionManager';
 import { createViewerKeyboard, type ViewerKeyboard } from './viewerKeyboard';
@@ -200,11 +206,14 @@ export class StreamingRuntime {
       },
     });
 
+<<<<<<< HEAD
     const notifyLocalNetworkDenied = createLocalNetworkNotice({
       relaunch: () => relaunchApp(app),
       t: dialogT,
     });
 
+=======
+>>>>>>> origin/main
     this.sessions = new StreamingSessionManager({
       authorizeDesktop: createDesktopAuthorizer({
         ask: (viewerName) =>
@@ -212,11 +221,15 @@ export class StreamingRuntime {
         viewers: this.unattendedViewers,
       }),
       createHost: forkStreamHost,
+<<<<<<< HEAD
       log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
       onLocalNetworkDenied: (role) => {
         if (role === 'publisher') notifyLocalNetworkDenied();
       },
+=======
+      onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
+>>>>>>> origin/main
       onPublishingChanged: (sessions) => presence.update(sessions),
       viewerCredentials: {
         get: (publisherDeviceId) => viewerCredentials.get(publisherDeviceId),
@@ -280,7 +293,10 @@ export class StreamingRuntime {
     const { host, sessionId } = this.sessions.openViewer(options.deviceId);
     openViewerWindow({
       browsers: this.app.browserManager,
+<<<<<<< HEAD
       deviceId: options.deviceId,
+=======
+>>>>>>> origin/main
       host,
       keyboard: this.viewerKeyboard,
       onClosed: () => this.sessions.close(sessionId, 'viewer_closed'),

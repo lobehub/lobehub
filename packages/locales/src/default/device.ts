@@ -112,6 +112,7 @@ export default {
   'streaming.ended.connection_lost': 'The connection was lost',
   'streaming.ended.disconnected_on_host': 'Disconnected on the Mac',
   'streaming.ended.host_exited': 'Streaming stopped unexpectedly',
+<<<<<<< HEAD
   'streaming.ended.host_start_failed':
     "Remote view couldn't start on this Mac. Update LobeHub and try again.",
   'streaming.ended.local_network_denied':
@@ -120,6 +121,10 @@ export default {
   'streaming.ended.peer_closed': 'The Mac ended the session',
   'streaming.ended.peer_local_network_denied':
     "LobeHub on {{name}} can't reach the local network. Restart LobeHub on that Mac. If that doesn't help, turn it on there in System Settings → Privacy & Security → Local Network.",
+=======
+  'streaming.ended.not_personal': 'Only your own devices can be viewed',
+  'streaming.ended.peer_closed': 'The Mac ended the session',
+>>>>>>> origin/main
   'streaming.ended.relay_unavailable':
     "These two Macs can't connect directly, and relayed connections aren't included in your plan. Put both on the same network and try again.",
   'streaming.ended.replaced': 'A newer session replaced this one',
@@ -147,6 +152,7 @@ export default {
   'streaming.keys.title': 'Device buttons',
   'streaming.keys.volumeDown': 'Volume down',
   'streaming.keys.volumeUp': 'Volume up',
+<<<<<<< HEAD
   'streaming.localNetwork.openSettings': 'Open System Settings',
   'streaming.localNetwork.restart': 'Restart LobeHub',
   'streaming.localNetwork.restartConfirm.content':
@@ -162,6 +168,8 @@ export default {
     'LobeHub on {{name}} is restarting. Try again in a moment.',
   'streaming.localNetwork.restartPeerUnsupported':
     'LobeHub on {{name}} is too old to restart from here. Restart it on that Mac.',
+=======
+>>>>>>> origin/main
   'streaming.openFailed': 'Could not open remote view: {{message}}',
   'streaming.portal.openInWindow': 'Open in a window (desktop included)',
   'streaming.portal.title': '{{name}} · Simulator',

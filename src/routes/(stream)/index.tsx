@@ -15,7 +15,11 @@ import { removeStaticLoadingScreen } from '@/spa/loadingScreen';
 const StreamViewerPage = () => {
   const { t } = useTranslation('device');
   const { snapshot, viewer } = useViewerClient();
+<<<<<<< HEAD
   const [{ deviceId, name, probe }] = useState(readViewerParams);
+=======
+  const [{ name, probe }] = useState(readViewerParams);
+>>>>>>> origin/main
 
   useEffect(() => {
     if (name) document.title = name;
@@ -26,7 +30,10 @@ const StreamViewerPage = () => {
   return (
     <StreamViewer
       close={{ label: t('streaming.ended.close'), onClose: () => window.close() }}
+<<<<<<< HEAD
       deviceId={deviceId}
+=======
+>>>>>>> origin/main
       name={name}
       probe={probe}
       snapshot={snapshot}

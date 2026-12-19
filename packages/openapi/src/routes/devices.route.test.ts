@@ -19,7 +19,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
 }));
 
 const { getTestDB } = await import('@/database/core/getTestDB');
-const { apiKeys, devices, users, workspaceAuditLogs, workspaceMembers, workspaces } =
+const { apiKeys, deviceExecGrants, devices, users, workspaceAuditLogs, workspaceMembers, workspaces } =
   await import('@/database/schemas');
 const { hashApiKey } = await import('@lobechat/utils/server');
 const { HTTPException } = await import('hono/http-exception');
@@ -131,6 +131,7 @@ const commandState = (stdout: string, exitCode = 0) => ({
 
 beforeEach(async () => {
   await serverDB.delete(workspaceAuditLogs);
+  await serverDB.delete(deviceExecGrants);
   await serverDB.delete(devices);
   await serverDB.delete(apiKeys);
   await serverDB.delete(workspaceMembers);
@@ -962,8 +963,26 @@ describe('workspace devices', () => {
     expect(gateway.executeToolCall).not.toHaveBeenCalled();
   });
 
-  it('lets a member operate a public device but not see another member’s private one', async () => {
+  it('lets a member run commands on a public device only with an exec grant, and not see another member’s private one', async () => {
     gateway.executeToolCall.mockResolvedValue(commandState('ok'));
+
+    // Operating a public device is open to members, but running a command needs
+    // an exec grant (the same gate the app applies when minting an exec token).
+    const refused = await call(`/devices/${DEVICE.wsPublic}/commands`, {
+      body: { command: 'ls' },
+      key: KEYS.wsMember,
+      method: 'POST',
+      workspaceId: WORKSPACE,
+    });
+    expect(refused.status).toBe(403);
+    expect(gateway.executeToolCall).not.toHaveBeenCalled();
+
+    await serverDB.insert(deviceExecGrants).values({
+      deviceId: DEVICE.wsPublic,
+      grantedBy: OWNER,
+      granteeId: MEMBER,
+      workspaceId: WORKSPACE,
+    });
 
     const visible = await call(`/devices/${DEVICE.wsPublic}/commands`, {
       body: { command: 'ls' },
