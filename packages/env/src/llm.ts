@@ -91,6 +91,9 @@ export const getLLMConfig = () => {
       ENABLED_FIREWORKSAI: z.boolean(),
       FIREWORKSAI_API_KEY: z.string().optional(),
 
+      ENABLED_BULLMODEL: z.boolean(),
+      BULLMODEL_API_KEY: z.string().optional(),
+
       ENABLED_AWS_BEDROCK: z.boolean(),
       AWS_REGION: z.string().optional(),
       AWS_ACCESS_KEY_ID: z.string().optional(),
@@ -372,6 +375,9 @@ export const getLLMConfig = () => {
 
       ENABLED_ZEROONE: !!process.env.ZEROONE_API_KEY,
       ZEROONE_API_KEY: process.env.ZEROONE_API_KEY,
+
+      ENABLED_BULLMODEL: !!process.env.BULLMODEL_API_KEY,
+      BULLMODEL_API_KEY: process.env.BULLMODEL_API_KEY,
 
       ENABLED_AWS_BEDROCK: process.env.ENABLED_AWS_BEDROCK === '1',
       AWS_REGION: process.env.AWS_REGION,
