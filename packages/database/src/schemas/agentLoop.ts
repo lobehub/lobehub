@@ -1,0 +1,263 @@
+import type { ModelUsage } from '@lobechat/types';
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+import { createdAt, timestamps, timestamptz } from './_helpers';
+import { agentOperations } from './agentOperations';
+import { messages } from './message';
+import { topics } from './topic';
+
+const turnReference = (name = 'turn_id') =>
+  text(name)
+    .notNull()
+    .references(() => agentOperations.id, { onDelete: 'cascade' });
+
+/** A topic's selected spine. Operation ownership and accepted sequence stay on agent_operations. */
+export const agentLoopBranches = pgTable(
+  'agent_loop_branches',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    topicId: text('topic_id')
+      .notNull()
+      .references(() => topics.id, { onDelete: 'cascade' }),
+    /** The authenticated personal or workspace principal, never a client-provided scope. */
+    scopeKey: text('scope_key').notNull(),
+    branch: text('branch').notNull(),
+    activeTurnId: text('active_turn_id'),
+    generation: integer('generation').notNull().default(0),
+    historyRev: integer('history_rev').notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('agent_loop_branch_key').on(t.topicId, t.scopeKey, t.branch)],
+);
+
+/** A frozen, credential-free Plan protobuf. Ordinary model attempts do not rewrite it. */
+export const agentLoopPlans = pgTable(
+  'agent_loop_plans',
+  {
+    turnId: turnReference().primaryKey(),
+    branchId: uuid('branch_id')
+      .notNull()
+      .references(() => agentLoopBranches.id, { onDelete: 'cascade' }),
+    /** The event that opened this run (a send, decision, result or queued follow-up). */
+    causeId: text('cause_id').notNull(),
+    plan: text('plan').notNull(),
+    digest: text('digest').notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('agent_loop_plan_cause').on(t.branchId, t.causeId)],
+);
+
+/** Durable commands. Sequence and idempotency key have independent uniqueness constraints. */
+export const agentLoopInbox = pgTable(
+  'agent_loop_inbox',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    turnId: turnReference(),
+    scopeKey: text('scope_key').notNull(),
+    commandId: text('command_id').notNull(),
+    seq: integer('seq').notNull(),
+    kind: text('kind').notNull(),
+    digest: text('digest').notNull(),
+    /** Encoded Command, omitting the original prompt already present in messages. */
+    command: text('command').notNull(),
+    successorTurnId: text('successor_turn_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('agent_loop_inbox_command').on(t.scopeKey, t.commandId),
+    uniqueIndex('agent_loop_inbox_seq').on(t.turnId, t.seq),
+  ],
+);
+
+/** Park decisions survive retry and process loss, even after a later command has resumed the turn. */
+export const agentLoopWaits = pgTable(
+  'agent_loop_waits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    turnId: turnReference(),
+    parkId: text('park_id').notNull(),
+    deploymentId: text('deployment_id').notNull(),
+    digest: text('digest').notNull(),
+    epoch: integer('epoch').notNull(),
+    seenSeq: integer('seen_seq').notNull(),
+    /** Snapshot plus ordered changes encoded as Recovery. No live execution credentials. */
+    recovery: text('recovery').notNull(),
+    waitFor: jsonb('wait_for').$type<string[]>().notNull(),
+    deadline: timestamptz('deadline').notNull(),
+    active: boolean('active').notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('agent_loop_wait_decision').on(t.turnId, t.parkId),
+    uniqueIndex('agent_loop_wait_active')
+      .on(t.turnId)
+      .where(sql`${t.active}`),
+    index('agent_loop_wait_due')
+      .on(t.deploymentId, t.deadline)
+      .where(sql`${t.active}`),
+  ],
+);
+
+export type LoopActionStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'claimed'
+  | 'completed'
+  | 'cancelled'
+  | 'expired'
+  | 'failed'
+  | 'unknown';
+
+/** Tool identity outlives the proposing operation. Only a verified claim activates a dispatch. */
+export const agentLoopActions = pgTable(
+  'agent_loop_actions',
+  {
+    id: text('id').primaryKey(),
+    originTurn: turnReference('origin_turn'),
+    ownerTurn: turnReference('owner_turn'),
+    registrationId: text('registration_id').notNull(),
+    registrationDigest: text('registration_digest').notNull(),
+    /** Encoded Proposal, fixed before first exposure to an executor. */
+    proposal: text('proposal').notNull(),
+    dispatchId: text('dispatch_id').notNull(),
+    executor: text('executor').notNull(),
+    waitInTurn: boolean('wait_in_turn').notNull(),
+    status: text('status').$type<LoopActionStatus>().notNull(),
+    version: integer('version').notNull(),
+    deadline: timestamptz('deadline').notNull(),
+    claimId: text('claim_id'),
+    claimDigest: text('claim_digest'),
+    claimedEpoch: integer('claimed_epoch'),
+    expiresAt: timestamptz('expires_at'),
+    /** Set atomically before the first possibly irreversible external call. */
+    dispatchedAt: timestamptz('dispatched_at'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('agent_loop_action_dispatch').on(t.dispatchId),
+    index('agent_loop_action_origin').on(t.originTurn, t.registrationId),
+    index('agent_loop_action_owner').on(t.ownerTurn, t.status),
+    index('agent_loop_action_expiry')
+      .on(t.deadline)
+      .where(sql`${t.status} in ('pending','approved','claimed')`),
+  ],
+);
+
+/** An append-only terminal result. The dispatch and the provider's receipt ID are independent fences. */
+export const agentLoopReceipts = pgTable(
+  'agent_loop_receipts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    actionId: text('action_id')
+      .notNull()
+      .references(() => agentLoopActions.id, { onDelete: 'cascade' }),
+    dispatchId: text('dispatch_id').notNull(),
+    receiptId: text('receipt_id').notNull(),
+    digest: text('digest').notNull(),
+    /** A Receipt protobuf, including the scoped result and evidence reference. */
+    receipt: text('receipt').notNull(),
+    acceptedSeq: integer('accepted_seq').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('agent_loop_receipt_dispatch').on(t.dispatchId),
+    uniqueIndex('agent_loop_receipt_action_key').on(t.actionId, t.receiptId),
+  ],
+);
+
+/** Strict accounting mode. A compact attempt fence is durable before the provider is contacted. */
+export const agentLoopAttempts = pgTable(
+  'agent_loop_attempts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    turnId: turnReference(),
+    attemptId: text('attempt_id').notNull(),
+    requestKey: text('request_key').notNull(),
+    epoch: integer('epoch').notNull(),
+    runNo: integer('run_no').notNull(),
+    model: text('model').notNull(),
+    provider: text('provider').notNull(),
+    /** Digest of the model input, never a request with authorization headers. */
+    digest: text('digest').notNull(),
+    status: text('status').$type<'dispatched' | 'completed' | 'failed' | 'unknown'>().notNull(),
+    evidenceVersion: integer('evidence_version').notNull().default(1),
+    usage: jsonb('usage').$type<ModelUsage>(),
+    upstreamId: text('upstream_id'),
+    completedAt: timestamptz('completed_at'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('agent_loop_attempt_key').on(t.turnId, t.attemptId),
+    uniqueIndex('agent_loop_attempt_request').on(t.turnId, t.requestKey),
+    index('agent_loop_attempt_pending')
+      .on(t.status, t.createdAt)
+      .where(sql`${t.status} in ('dispatched','unknown')`),
+  ],
+);
+
+/** Maps logical worker message IDs onto the existing message and message_plugins graph. */
+export const agentLoopHistory = pgTable(
+  'agent_loop_history',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    turnId: turnReference(),
+    logicalId: text('logical_id').notNull(),
+    messageId: text('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    runNo: integer('run_no').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('agent_loop_history_logical').on(t.turnId, t.logicalId),
+    index('agent_loop_history_message').on(t.messageId),
+  ],
+);
+
+/** Scheduled effects are admitted with their source change, then delivered at least once. */
+export const agentLoopOutbox = pgTable(
+  'agent_loop_outbox',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    turnId: turnReference(),
+    deploymentId: text('deployment_id').notNull(),
+    eventId: text('event_id').notNull(),
+    kind: text('kind')
+      .$type<
+        | 'start'
+        | 'command'
+        | 'receipt'
+        | 'resume'
+        | 'final'
+        | 'expire'
+        | 'settle'
+        | 'followUp'
+        | 'watch'
+      >()
+      .notNull(),
+    generation: integer('generation').notNull(),
+    acceptedSeq: integer('accepted_seq').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    nextAt: timestamptz('next_at').notNull().defaultNow(),
+    ackAt: timestamptz('ack_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('agent_loop_outbox_event').on(t.deploymentId, t.eventId),
+    index('agent_loop_outbox_turn').on(t.turnId),
+    index('agent_loop_outbox_due')
+      .on(t.deploymentId, t.nextAt)
+      .where(sql`${t.ackAt} is null`),
+  ],
+);

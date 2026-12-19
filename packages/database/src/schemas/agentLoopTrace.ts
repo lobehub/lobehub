@@ -29,6 +29,7 @@ export const agentLoopTraceArchives = pgTable(
   },
   (t) => [
     index('agent_loop_trace_archives_expiry_idx').on(t.expiresAt),
+    index('agent_loop_trace_archives_updated_idx').on(t.deploymentId, t.updatedAt, t.operationId),
     index('agent_loop_trace_archives_retry_idx').on(t.deploymentId, t.retryAt),
   ],
 );
