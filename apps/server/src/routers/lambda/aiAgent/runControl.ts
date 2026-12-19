@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
+import { stopLoopTurn } from '@/server/services/agentLoop/inbox';
 import { findOwnLiveRuns } from '@/server/services/aiAgent/steerQueue/liveRuns';
 import { parkStoppedTaskRun } from '@/server/services/taskLifecycle/reconcileInterrupted';
 
@@ -130,6 +131,11 @@ export const runControlRouter = router({
         );
         let stopped = 0;
         for (const runId of runIds) {
+          if (runId.startsWith('op_go_')) {
+            await stopLoopTurn(ctx.serverDB, runId, ctx.userId);
+            stopped += 1;
+            continue;
+          }
           const result = await ctx.aiAgentService.interruptTask({ operationId: runId, topicId });
           if (result.success) stopped += 1;
           if (isConfirmedStop(result)) await parkStoppedRun(ctx, runId, topicId);
@@ -164,6 +170,8 @@ export const runControlRouter = router({
         });
       }
 
+      if (controlledOperationId?.startsWith('op_go_'))
+        return stopLoopTurn(ctx.serverDB, controlledOperationId, ctx.userId);
       try {
         const result = await ctx.aiAgentService.interruptTask({ operationId, threadId, topicId });
         // A thread stop ends a sub-agent run, never the Task's own run.

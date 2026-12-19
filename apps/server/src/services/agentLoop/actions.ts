@@ -1,0 +1,434 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+import { create, toBinary } from '@bufbuild/protobuf';
+import type { LoopActionDecision } from '@lobechat/types';
+import Ajv from 'ajv';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+
+import { DeviceModel } from '@/database/models/device';
+import { agentLoopActions, agentLoopReceipts } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import {
+  type ClaimRequest,
+  ClaimRequestSchema,
+  ClaimResponseSchema,
+  ProposalSchema,
+  type Receipt,
+  ReceiptSchema,
+  type RecordReceiptRequest,
+  RecordReceiptResponseSchema,
+  type RegisterRequest,
+  RegisterRequestSchema,
+  RegisterResponseSchema,
+} from '@/server/modules/AgentLoop/proto/action_pb';
+import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+
+import { asAction, lockAction, type StoredAction } from './actionState';
+import { appendCommand, replay, scheduleCommand } from './inbox';
+import {
+  assertEpoch,
+  decode,
+  encode,
+  fenced,
+  invalid,
+  type LockedTurn,
+  reused,
+  revoked,
+  sha256,
+} from './state';
+import { queueSuccessor } from './successor';
+import { assertStillAuthorized, readPlan, withLockedTurn } from './transaction';
+
+function parseArgs(value: string, schema: string) {
+  try {
+    const args = JSON.parse(value);
+    if (
+      !args ||
+      typeof args !== 'object' ||
+      Array.isArray(args) ||
+      !new Ajv({ strict: false, validateFormats: false }).validate(JSON.parse(schema), args)
+    )
+      invalid();
+  } catch {
+    invalid();
+  }
+}
+
+export function grantFor(config: LoopDeployment, action: StoredAction) {
+  return createHmac('sha256', config.LOOP_SERVICE_TOKEN)
+    .update(
+      JSON.stringify([
+        'lobehub.loop.v1.action',
+        config.LOOP_DEPLOYMENT_ID,
+        action.ownerTurn,
+        action.id,
+        action.claimDigest,
+        action.claimedEpoch,
+        action.dispatchId,
+        action.expiresAt?.getTime(),
+      ]),
+    )
+    .digest('base64url');
+}
+export function verifyGrant(config: LoopDeployment, action: StoredAction, grant: string) {
+  const expected = Buffer.from(grantFor(config, action)),
+    actual = Buffer.from(grant);
+  if (!action.claimId || actual.length !== expected.length || !timingSafeEqual(actual, expected))
+    revoked();
+}
+
+export async function register(turn: LockedTurn, request: RegisterRequest) {
+  const { db, row, state } = turn;
+  const { epoch, proposals, registrationId, versions } = request;
+  assertEpoch(state, epoch);
+  if (!proposals.length || proposals.length > 256 || !registrationId || registrationId.length > 512)
+    invalid();
+  const digest = sha256(toBinary(RegisterRequestSchema, request));
+  const prior = await db
+    .select()
+    .from(agentLoopActions)
+    .where(
+      and(
+        eq(agentLoopActions.originTurn, row.id),
+        eq(agentLoopActions.registrationId, registrationId),
+      ),
+    );
+  if (prior.length) {
+    const existing = new Map(prior.map((item) => [item.id, item]));
+    if (
+      prior.length !== proposals.length ||
+      prior.some((item) => item.registrationDigest !== digest)
+    )
+      reused();
+    return create(RegisterResponseSchema, {
+      actions: proposals.map((p) => asAction(existing.get(p.actionId)!)),
+    });
+  }
+  if (state.stopRequested) fenced();
+  await assertStillAuthorized(turn);
+  const plan = await readPlan(turn);
+  if (
+    !versions ||
+    !plan.versions ||
+    encode(VersionsSchema, versions) !== encode(VersionsSchema, plan.versions)
+  )
+    fenced();
+  const values = proposals.map((proposal) => {
+    const { actionId, call, definitionVersion, dispatchId, deadlineMs } = proposal;
+    if (
+      !actionId ||
+      actionId.length > 512 ||
+      !dispatchId ||
+      dispatchId.length > 512 ||
+      !call?.id ||
+      proposal.originTurn !== row.id ||
+      proposal.ownerTurn !== row.id ||
+      deadlineMs <= BigInt(Date.now()) ||
+      deadlineMs > BigInt(Number.MAX_SAFE_INTEGER) ||
+      sha256(call.argumentsJson) !== Buffer.from(proposal.argsDigest).toString('hex')
+    )
+      invalid();
+    const tool = plan.tools.find((item) => item.name === call.name);
+    if (!tool || tool.target !== proposal.target || tool.version !== definitionVersion) revoked();
+    parseArgs(call.argumentsJson, tool.schemaJson);
+    return {
+      deadline: new Date(Number(deadlineMs)),
+      dispatchId,
+      executor: tool.executor,
+      id: actionId,
+      originTurn: row.id,
+      ownerTurn: row.id,
+      proposal: encode(ProposalSchema, proposal),
+      registrationDigest: digest,
+      registrationId,
+      status: tool.approvalRequired ? ('pending' as const) : ('approved' as const),
+      version: 1,
+      waitInTurn: tool.waitInTurn,
+    };
+  });
+  const inserted = await db
+    .insert(agentLoopActions)
+    .values(values)
+    .onConflictDoNothing()
+    .returning();
+  if (inserted.length !== proposals.length) reused();
+  const index = new Map(inserted.map((item) => [item.id, item]));
+  return create(RegisterResponseSchema, {
+    actions: values.map((item) => asAction(index.get(item.id)!)),
+  });
+}
+
+export async function claim(
+  turn: LockedTurn,
+  config: LoopDeployment,
+  request: ClaimRequest,
+  browser = false,
+) {
+  const { db, row, state } = turn;
+  if (browser) {
+    if (state.phase === 'committed' || state.phase === 'queued' || request.executor !== 'browser')
+      fenced();
+  } else {
+    assertEpoch(state, request.epoch);
+    if (request.executor === 'browser') revoked();
+  }
+  if (state.stopRequested) fenced();
+  if (!request.claimId || request.claimId.length > 512) invalid();
+  const stored = await lockAction(turn, request.actionId);
+  const proposal = decode(ProposalSchema, stored.proposal);
+  const plan = await readPlan(turn);
+  const definition = plan.tools.find((item) => item.name === proposal.call?.name);
+  if (
+    !definition ||
+    definition.version !== proposal.definitionVersion ||
+    request.executor !== stored.executor ||
+    request.target !== proposal.target ||
+    !Buffer.from(proposal.argsDigest).equals(request.argsDigest)
+  )
+    revoked();
+  await assertStillAuthorized(turn);
+  if (stored.executor === 'device') {
+    const device = new DeviceModel(db, row.userId, row.workspaceId ?? undefined);
+    const visible = row.workspaceId
+      ? await device.findWorkspaceDeviceById(proposal.target)
+      : await device.findByDeviceId(proposal.target);
+    if (!visible || !config.LOOP_DEVICE_RECEIPT_TOKEN || !config.LOOP_DEVICE_GATEWAY_URL) revoked();
+  }
+  const claimDigest = sha256(toBinary(ClaimRequestSchema, request));
+  const response = (action: StoredAction, duplicate: boolean) =>
+    create(ClaimResponseSchema, {
+      action: asAction(action),
+      alreadyDispatched: duplicate && !!action.dispatchedAt,
+      dispatchId: stored.dispatchId,
+      expiresAtMs: BigInt(action.expiresAt!.getTime()),
+      grant: grantFor(config, action),
+    });
+  const now = new Date();
+  if (stored.claimId) {
+    if (stored.claimId !== request.claimId || stored.claimDigest !== claimDigest) reused();
+    if (!stored.expiresAt || stored.expiresAt <= now) fenced();
+    return response(stored, true);
+  }
+  if (
+    stored.status !== 'approved' ||
+    request.version !== BigInt(stored.version) ||
+    stored.deadline <= now
+  )
+    fenced();
+  const [updated] = await db
+    .update(agentLoopActions)
+    .set({
+      claimedEpoch: state.epoch,
+      claimId: request.claimId,
+      claimDigest,
+      status: 'claimed',
+      updatedAt: now,
+      dispatchedAt: ['device', 'browser'].includes(stored.executor) ? now : null,
+      expiresAt: new Date(
+        Math.min(
+          stored.deadline.getTime(),
+          Date.now() + Math.max(60_000, Number(definition.timeoutMs)),
+        ),
+      ),
+      version: stored.version + 1,
+    })
+    .where(eq(agentLoopActions.id, stored.id))
+    .returning();
+  return response(updated, false);
+}
+
+export async function decide(
+  turn: LockedTurn,
+  actionId: string,
+  input: LoopActionDecision,
+  actorId: string,
+) {
+  const { db, state } = turn;
+  const digest = sha256(JSON.stringify([actionId, input, actorId]));
+  const prior = await replay(turn, input.commandId, digest);
+  if (prior) return { eventId: undefined, result: prior };
+  if (state.stopRequested) fenced();
+  await assertStillAuthorized(turn);
+  const action = await lockAction(turn, actionId);
+  if (
+    action.status !== 'pending' ||
+    action.version !== input.version ||
+    action.deadline <= new Date()
+  )
+    fenced();
+  const [updated] = await db
+    .update(agentLoopActions)
+    .set({
+      status: input.decision === 'approve' ? 'approved' : 'rejected',
+      version: action.version + 1,
+      updatedAt: new Date(),
+    })
+    .where(eq(agentLoopActions.id, actionId))
+    .returning();
+  const command = create(CommandSchema, {
+    action: asAction(updated),
+    actorId,
+    commandId: input.commandId,
+    kind: 'decision',
+    text: input.text,
+  });
+  return state.phase === 'committed'
+    ? queueSuccessor(turn, command, digest)
+    : appendCommand(turn, command, digest);
+}
+
+export function makeReceipt(
+  actionId: string,
+  dispatchId: string,
+  receiptId: string,
+  status: string,
+  resultJson: string,
+  startedAtMs: number,
+  finishedAtMs: number,
+) {
+  return create(ReceiptSchema, {
+    actionId,
+    dispatchId,
+    receiptId,
+    status,
+    resultJson,
+    resultDigest: Buffer.from(sha256(resultJson), 'hex'),
+    startedAtMs: BigInt(startedAtMs),
+    finishedAtMs: BigInt(finishedAtMs),
+  });
+}
+
+export async function record(turn: LockedTurn, stored: StoredAction, receipt: Receipt) {
+  const { db, row, state } = turn;
+  const { resultJson, status, receiptId, dispatchId } = receipt;
+  if (
+    dispatchId !== stored.dispatchId ||
+    stored.id !== receipt.actionId ||
+    !receiptId ||
+    receiptId.length > 512 ||
+    (status !== 'completed' &&
+      status !== 'failed' &&
+      status !== 'cancelled' &&
+      status !== 'unknown') ||
+    Buffer.from(receipt.resultDigest).toString('hex') !== sha256(resultJson)
+  )
+    invalid();
+  let canonical = resultJson;
+  try {
+    const value = JSON.parse(resultJson);
+    if (stored.executor === 'device') {
+      // The direct reply and gateway callback can serialize the same fields
+      // in different orders and observe different network timings.
+      if (!value || typeof value.success !== 'boolean') invalid();
+      canonical = JSON.stringify(
+        [value.success, value.content, value.error, value.state],
+        (_key, item) =>
+          item && typeof item === 'object' && !Array.isArray(item)
+            ? Object.fromEntries(
+                Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+              )
+            : item,
+      );
+    }
+  } catch {
+    invalid();
+  }
+  const digest = sha256(JSON.stringify([dispatchId, stored.id, status, canonical]));
+  const [prior] = await db
+    .select({ seq: agentLoopReceipts.acceptedSeq, digest: agentLoopReceipts.digest })
+    .from(agentLoopReceipts)
+    .where(eq(agentLoopReceipts.dispatchId, dispatchId));
+  if (prior) {
+    if (prior.digest !== digest) reused();
+    return {
+      response: create(RecordReceiptResponseSchema, {
+        acceptedSeq: BigInt(prior.seq),
+        duplicate: true,
+        ownerTurn: row.id,
+        version: BigInt(stored.version),
+      }),
+    };
+  }
+  if (stored.status !== 'claimed' || !stored.dispatchedAt) fenced();
+  const encoded = encode(ReceiptSchema, receipt);
+  const [updated] = await db
+    .update(agentLoopActions)
+    .set({
+      status,
+      version: stored.version + 1,
+      updatedAt: new Date(),
+    })
+    .where(eq(agentLoopActions.id, stored.id))
+    .returning();
+  const command = create(CommandSchema, {
+    action: asAction(updated, encoded),
+    commandId: 'receipt:' + dispatchId,
+    kind: 'receipt',
+  });
+  const queued =
+    state.phase === 'committed'
+      ? await queueSuccessor(turn, command, digest)
+      : await appendCommand(turn, command, digest);
+  await db.insert(agentLoopReceipts).values({
+    acceptedSeq: queued.result.acceptedSeq,
+    actionId: stored.id,
+    digest,
+    dispatchId,
+    receiptId,
+    receipt: encoded,
+  });
+  return {
+    eventId: queued.eventId,
+    response: create(RecordReceiptResponseSchema, {
+      acceptedSeq: BigInt(queued.result.acceptedSeq),
+      ownerTurn: row.id,
+      version: BigInt(updated.version),
+    }),
+  };
+}
+
+export async function receive(
+  db: LobeChatDatabase,
+  config: LoopDeployment,
+  input: RecordReceiptRequest,
+) {
+  const result = await withLockedTurn(db, config, input.turnId, async (turn) => {
+    const stored = await lockAction(turn, input.actionId);
+    if (!input.receipt || input.epoch !== BigInt(stored.claimedEpoch ?? -1)) fenced();
+    verifyGrant(config, stored, input.grant);
+    return record(turn, stored, input.receipt);
+  });
+  scheduleCommand(db, config, result.eventId);
+  return result.response;
+}
+
+export async function expireAction(turn: LockedTurn, ids: string[], parkDeadline = false) {
+  const { db, row, state } = turn;
+  const expired = await db
+    .update(agentLoopActions)
+    .set({
+      status: sql`CASE WHEN ${agentLoopActions.status}='claimed' THEN 'unknown' ELSE 'expired' END`,
+      updatedAt: new Date(),
+      version: sql`${agentLoopActions.version}+1`,
+    })
+    .where(
+      and(
+        eq(agentLoopActions.ownerTurn, row.id),
+        inArray(agentLoopActions.id, ids),
+        inArray(agentLoopActions.status, ['pending', 'approved', 'claimed']),
+        parkDeadline ? undefined : sql`${agentLoopActions.deadline} <= now()`,
+      ),
+    )
+    .returning();
+  if (state.phase === 'committed') return;
+  for (const action of expired) {
+    const command = create(CommandSchema, {
+      action: asAction(action),
+      commandId: 'expire:' + action.id,
+      kind: 'expire',
+    });
+    await appendCommand(turn, command, sha256(command.commandId));
+  }
+}

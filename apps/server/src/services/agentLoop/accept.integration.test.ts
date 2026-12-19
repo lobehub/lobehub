@@ -1,3 +1,5 @@
+import { create, toBinary } from '@bufbuild/protobuf';
+import { Code } from '@connectrpc/connect';
 import { DEFAULT_AGENT_CONFIG } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
@@ -7,7 +9,32 @@ import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency'
 import { holdAgentRunFee, rebindAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
 import { TopicModel } from '@/database/models/topic';
-import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
+import {
+  agentLoopAttempts,
+  agentLoopBranches,
+  agentLoopHistory,
+  agentLoopReceipts,
+  agentOperations,
+  agents,
+  messagePlugins,
+  messages,
+  topics,
+  users,
+} from '@/database/schemas';
+import {
+  ClaimRequestSchema,
+  RegisterRequestSchema,
+} from '@/server/modules/AgentLoop/proto/action_pb';
+import { ParkRequestSchema, SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import {
+  AcquireRequestSchema,
+  CommitRequestSchema,
+  ModelResultSchema,
+  RecoveryDeltaSchema,
+  StreamModelRequestSchema,
+  TokenUsageSchema,
+} from '@/server/modules/AgentLoop/proto/loop_pb';
+import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import {
   assertLegacyMessageTargets,
   assertLegacyTopic,
@@ -15,18 +42,29 @@ import {
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { acceptLoopTurn } from './accept';
+import { claim, decide, makeReceipt, record, register, verifyGrant } from './actions';
+import { lockAction } from './actionState';
+import { finalizeAttempt } from './attempts';
+import { submitCommand } from './inbox';
+import { storePlan } from './plan';
+import { sha256 } from './state';
+import { startSuccessor } from './successor';
+import { readPlan, withLockedTurn } from './transaction';
+import { TurnStore } from './turnStore';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
   acquireAgentRunSlot: vi.fn(async () => ({ acquired: true })),
   rebindAgentRunSlot: vi.fn(),
+  releaseAgentRunSlot: vi.fn(),
+  renewAgentRunSlot: vi.fn(),
 }));
 vi.mock('@/business/server/agent-run/runFee', () => ({
   holdAgentRunFee: vi.fn(),
   rebindAgentRunFee: vi.fn(),
+  settleAgentRunFee: vi.fn(),
 }));
 vi.mock('@/server/services/agentSignal', () => ({ enqueueAgentSignalSourceEvent: vi.fn() }));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));
-vi.mock('./outbox', () => ({ wakeTurn: vi.fn() }));
 
 const db = await getTestDB();
 const userId = 'loop-accept-user';
@@ -34,6 +72,16 @@ const agentId = 'loop-accept-agent';
 const topicId = 'tpc_loop_accept';
 const userMessageId = 'msg_loop_user';
 const assistantMessageId = 'msg_loop_assistant';
+const deployment = {
+  LOOP_DEPLOYMENT_ID: 'test',
+  LOOP_ENABLED_AGENTS: [agentId],
+  LOOP_ENABLED_USERS: [userId],
+  LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
+  LOOP_GATEWAY_URL: 'http://localhost:10001',
+  LOOP_SERVICE_TOKEN: 's'.repeat(32),
+  LOOP_WORKER_URL: 'http://localhost:10002',
+};
+const store = new TurnStore(db, deployment);
 const send = (override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {}) =>
   acceptLoopTurn(
     { db, userId } as Parameters<typeof acceptLoopTurn>[0],
@@ -42,6 +90,7 @@ const send = (override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {}) =>
       clientCapabilities: ['go-v1'],
       clientIds: { assistantMessageId, topicId, userMessageId },
       commandId: 'command',
+      disableTools: true,
       interactiveStart: true,
       prompt: 'user input',
       trigger: RequestTrigger.Chat,
@@ -62,15 +111,7 @@ const send = (override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {}) =>
       },
       assistantAgentId: agentId,
       conversationAgentId: agentId,
-      deployment: {
-        LOOP_DEPLOYMENT_ID: 'test',
-        LOOP_ENABLED_AGENTS: [agentId],
-        LOOP_ENABLED_USERS: [userId],
-        LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
-        LOOP_GATEWAY_URL: 'http://localhost:10001',
-        LOOP_SERVICE_TOKEN: 's'.repeat(32),
-        LOOP_WORKER_URL: 'http://localhost:10002',
-      },
+      deployment,
       resolvedAgentId: agentId,
       runFacts: {
         deviceSystemInfo: vi.fn(),
@@ -153,7 +194,7 @@ describe('admission through the original turn setup', () => {
     await expect(send({ clientCapabilities: [] })).rejects.toMatchObject({
       code: 'PRECONDITION_FAILED',
     });
-    await expect(send({ fileIds: ['file'] })).rejects.toMatchObject({
+    await expect(send({ steer: true })).rejects.toMatchObject({
       code: 'PRECONDITION_FAILED',
     });
     await db.insert(topics).values({ agentId, id: topicId, userId });
@@ -161,5 +202,324 @@ describe('admission through the original turn setup', () => {
       code: 'PRECONDITION_FAILED',
     });
     expect(holdAgentRunFee).not.toHaveBeenCalled();
+  });
+});
+
+const acquireRequest = (turnId: string, generation = 1n) =>
+  create(AcquireRequestSchema, {
+    turnId,
+    generation,
+    claimId: 'claim-' + generation,
+    workerId: 'worker',
+    capabilities: [
+      'turn.v1',
+      'sync.v1',
+      'park.v1',
+      'view.v1',
+      'switch.v1',
+      'context.v1',
+      'trace.v1',
+      'tools.v1',
+      'actions.v1',
+    ],
+  });
+
+async function fixture(tool = false) {
+  const { operationId: turnId } = await send();
+  if (tool)
+    await withLockedTurn(db, deployment, turnId, async (turn) => {
+      const plan = await readPlan(turn);
+      plan.tools.push(
+        create(ToolDefinitionSchema, {
+          name: 'read',
+          executor: 'browser',
+          target: 'reader',
+          approvalRequired: true,
+          version: 1n,
+          namespace: 'reader',
+          apiName: 'read',
+          schemaJson: '{"type":"object"}',
+          waitInTurn: true,
+          timeoutMs: 60000n,
+        }),
+      );
+      await storePlan(turn.db, turnId, turn.state.branchId!, plan);
+    });
+  const acquired = await store.acquire(acquireRequest(turnId));
+  const request = create(StreamModelRequestSchema, {
+    turnId,
+    epoch: 1n,
+    attemptId: 'model-1',
+    messages: acquired.messages,
+    model: acquired.model,
+    provider: acquired.provider,
+    plan: acquired.plan,
+    planDigest: 'digest1',
+    requestKey: 'request1',
+    runNo: 1,
+  });
+  const dispatch = async (input = request) => {
+    await store.dispatch(input);
+    await finalizeAttempt(
+      db,
+      input,
+      'completed',
+      create(TokenUsageSchema, { inputTokens: 2n, outputTokens: 3n, totalTokens: 5n }),
+    );
+  };
+  const command = (id: string, kind: 'steer' | 'followUp' = 'steer') =>
+    withLockedTurn(db, deployment, turnId, (turn) =>
+      submitCommand(turn, { commandId: id, kind, text: id }, userId),
+    );
+  const commit = (seq: bigint, epoch = 1n) => {
+    const result = create(ModelResultSchema, {
+      attemptId: 'model-1',
+      outputText: 'answer',
+      finishReason: 'stop',
+      causeId: 'command',
+      runs: [
+        {
+          runNo: 1,
+          attemptId: 'model-1',
+          provider: acquired.provider,
+          model: acquired.model,
+          response: { id: 'response', role: 'assistant', content: 'answer' },
+        },
+      ],
+    });
+    return store.commit(
+      create(CommitRequestSchema, {
+        turnId,
+        epoch,
+        historyRev: acquired.historyRev,
+        seenSeq: seq,
+        commitId: 'commit',
+        digest: Buffer.from(sha256(toBinary(ModelResultSchema, result)), 'hex'),
+        delta: { case: 'result', value: result },
+      }),
+    );
+  };
+  return { turnId, acquired, request, dispatch, command, commit };
+}
+
+describe('coordinated multi-run turn', () => {
+  it('returns ordered input, checks fixed routes and seals once at the accepted sequence', async () => {
+    const { turnId, acquired, request, dispatch, commit, command } = await fixture();
+    expect(acquired.messages).toMatchObject([
+      { id: userMessageId, content: 'user input', role: 'user' },
+    ]);
+    expect(acquired.plan?.materials[0].text).toEqual('role');
+    await expect(store.dispatch({ ...request, provider: 'other' })).rejects.toMatchObject({
+      code: Code.FailedPrecondition,
+    });
+    await dispatch();
+    await expect(store.dispatch(request)).rejects.toMatchObject({ code: Code.AlreadyExists });
+    await expect(store.dispatch({ ...request, attemptId: 'another' })).rejects.toMatchObject({
+      code: Code.AlreadyExists,
+    });
+    expect((await command('steer')).result.acceptedSeq).toEqual(2);
+    expect((await command('steer')).result.duplicate).toBe(true);
+    await expect(commit(1n)).rejects.toMatchObject({ code: Code.Aborted });
+    const synced = await store.sync(
+      create(SyncRequestSchema, {
+        turnId,
+        epoch: 1n,
+        lastApplied: 1n,
+        historyRev: 1n,
+        workerId: 'worker',
+        versions: acquired.plan?.versions,
+      }),
+    );
+    expect(synced.plan).toBeUndefined();
+    expect(synced.commands).toMatchObject([{ kind: 'steer', text: 'steer', seq: 2n }]);
+    const receipt = await commit(2n);
+    expect(receipt.committedRevision).toBe(2n);
+    expect(await commit(2n)).toEqual(receipt);
+    expect(
+      await db.select().from(agentLoopAttempts).where(eq(agentLoopAttempts.turnId, turnId)),
+    ).toHaveLength(1);
+    const [op] = await db.select().from(agentOperations).where(eq(agentOperations.id, turnId));
+    expect(op).toMatchObject({ totalTokens: 5, llmCalls: 1, status: 'done' });
+    const [branch] = await db
+      .select()
+      .from(agentLoopBranches)
+      .where(eq(agentLoopBranches.topicId, topicId));
+    expect(branch).toMatchObject({ activeTurnId: null, historyRev: 2 });
+  });
+
+  it('parks, restores with a new epoch, binds the grant and accepts a result once', async () => {
+    const { turnId, acquired, dispatch } = await fixture(true);
+    await dispatch();
+    const actionId = 'browser-action',
+      argsDigest = Buffer.from(sha256('{}'), 'hex');
+    const registration = create(RegisterRequestSchema, {
+      turnId,
+      epoch: 1n,
+      registrationId: 'reg',
+      versions: acquired.plan?.versions,
+      proposals: [
+        {
+          actionId,
+          originTurn: turnId,
+          ownerTurn: turnId,
+          target: 'reader',
+          runNo: 1,
+          deadlineMs: BigInt(Date.now() + 120000),
+          definitionVersion: 1n,
+          dispatchId: 'dispatch',
+          argsDigest,
+          call: { id: 'call', name: 'read', argumentsJson: '{}' },
+        },
+      ],
+    });
+    const registered = await withLockedTurn(db, deployment, turnId, (turn) =>
+      register(turn, registration),
+    );
+    expect(registered.actions[0].status).toEqual('pending');
+    expect(
+      await withLockedTurn(db, deployment, turnId, (turn) => register(turn, registration)),
+    ).toEqual(registered);
+    const checkpoint = toBinary(
+      RecoveryDeltaSchema,
+      create(RecoveryDeltaSchema, { historyRev: 1n }),
+    );
+    const park = create(ParkRequestSchema, {
+      turnId,
+      epoch: 1n,
+      historyRev: 1n,
+      seenSeq: 1n,
+      parkId: 'park',
+      waitFor: [actionId],
+      deadlineMs: BigInt(Date.now() + 120000),
+      recovery: {
+        checkpoint,
+        digest: Buffer.from(sha256(checkpoint), 'hex'),
+        lastApplied: 1n,
+        nextRun: 2,
+      },
+    });
+    await store.park(park);
+    const decision = () =>
+      withLockedTurn(db, deployment, turnId, (turn) =>
+        decide(turn, actionId, { version: 1, commandId: 'approve', decision: 'approve' }, userId),
+      );
+    expect((await decision()).result).toMatchObject({ acceptedSeq: 2, duplicate: false });
+    expect((await decision()).result).toMatchObject({ acceptedSeq: 2, duplicate: true });
+    expect((await store.park(park)).parked).toBe(true);
+    await expect(store.acquire(acquireRequest(turnId))).rejects.toMatchObject({
+      code: Code.FailedPrecondition,
+    });
+    const resumed = await store.acquire(acquireRequest(turnId, 2n));
+    expect(resumed.epoch).toBe(2n);
+    expect(resumed.recovery?.commands).toMatchObject([{ kind: 'decision', seq: 2n }]);
+    const claimInput = create(ClaimRequestSchema, {
+      turnId,
+      epoch: 2n,
+      claimId: 'claim-tool',
+      actionId,
+      version: 2n,
+      executor: 'browser',
+      target: 'reader',
+      argsDigest,
+    });
+    const claimBrowser = () =>
+      withLockedTurn(db, deployment, turnId, (turn) => claim(turn, deployment, claimInput, true));
+    const grant = await claimBrowser();
+    expect(grant.alreadyDispatched).toBe(false);
+    expect((await claimBrowser()).alreadyDispatched).toBe(true);
+    const result = () =>
+      withLockedTurn(db, deployment, turnId, async (turn) => {
+        const stored = await lockAction(turn, actionId);
+        expect(() => verifyGrant(deployment, stored, 'incorrect')).toThrow();
+        verifyGrant(deployment, stored, grant.grant);
+        return record(
+          turn,
+          stored,
+          makeReceipt(actionId, 'dispatch', 'browser', 'completed', '{"content":"read"}', 1, 2),
+        );
+      });
+    expect((await result()).response).toMatchObject({ acceptedSeq: 3n, duplicate: false });
+    expect((await result()).response.duplicate).toBe(true);
+    expect(
+      await db.select().from(agentLoopReceipts).where(eq(agentLoopReceipts.actionId, actionId)),
+    ).toHaveLength(1);
+    const model = create(StreamModelRequestSchema, {
+      turnId,
+      epoch: 2n,
+      attemptId: 'model-2',
+      model: acquired.model,
+      provider: acquired.provider,
+      plan: resumed.plan,
+      runNo: 2,
+      requestKey: 'request2',
+      planDigest: 'digest2',
+    });
+    await dispatch(model);
+    const output = create(ModelResultSchema, {
+      attemptId: 'model-2',
+      outputText: 'answer',
+      finishReason: 'stop',
+      runs: [
+        {
+          runNo: 1,
+          attemptId: 'model-1',
+          model: model.model,
+          provider: model.provider,
+          response: {
+            role: 'assistant',
+            id: 'response-1',
+            toolCalls: [{ id: 'call', name: 'read', argumentsJson: '{}' }],
+          },
+        },
+        {
+          runNo: 2,
+          attemptId: 'model-2',
+          model: model.model,
+          provider: model.provider,
+          inputs: [{ role: 'tool', toolCallId: 'call', content: 'read', id: 'tool-1' }],
+          response: { role: 'assistant', id: 'response-2', content: 'answer' },
+        },
+      ],
+    });
+    await store.commit(
+      create(CommitRequestSchema, {
+        turnId,
+        epoch: 2n,
+        historyRev: 1n,
+        seenSeq: 3n,
+        commitId: 'commit',
+        digest: Buffer.from(sha256(toBinary(ModelResultSchema, output)), 'hex'),
+        delta: { case: 'result', value: output },
+      }),
+    );
+    const history = await db
+      .select()
+      .from(agentLoopHistory)
+      .where(eq(agentLoopHistory.turnId, turnId));
+    expect(history).toHaveLength(3);
+    expect(
+      await db.select().from(messagePlugins).where(eq(messagePlugins.toolCallId, 'call')),
+    ).toMatchObject([{ identifier: 'reader', apiName: 'read' }]);
+    expect(
+      (await db.select().from(agentOperations).where(eq(agentOperations.id, turnId)))[0],
+    ).toMatchObject({
+      totalTokens: 10,
+      llmCalls: 2,
+      toolCalls: 1,
+    });
+  });
+
+  it('deduplicates follow-ups and admits one independent successor after the seal', async () => {
+    const { turnId, dispatch, commit, command } = await fixture();
+    await dispatch();
+    await command('next', 'followUp');
+    await commit(2n);
+    expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
+    expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
+    const next = (await command('next', 'followUp')).result;
+    expect(next.turnId).not.toEqual(turnId);
+    const acquired = await store.acquire(acquireRequest(next.turnId, 2n));
+    expect(acquired.messages.map((item) => item.content)).toEqual(['user input', 'answer', 'next']);
+    expect(acquired.plan?.causeId).toBe('next');
   });
 });

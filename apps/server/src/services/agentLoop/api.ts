@@ -1,0 +1,183 @@
+import { create } from '@bufbuild/protobuf';
+import {
+  loopActionClaimInputSchema,
+  loopActionClaimResultSchema,
+  loopActionDecisionSchema,
+  loopCommandInputSchema,
+  loopReceiptInputSchema,
+  loopReceiptResultSchema,
+} from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
+import { SignJWT } from 'jose';
+import { z } from 'zod';
+
+import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
+import { router } from '@/libs/trpc/lambda';
+import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { ClaimRequestSchema } from '@/server/modules/AgentLoop/proto/action_pb';
+import { aiAgentBaseProcedure } from '@/server/routers/lambda/aiAgent/procedures';
+import {
+  assertDeviceExecAllowed,
+  assertDeviceOperable,
+} from '@/server/routers/lambda/device/guards';
+import { deviceProcedure } from '@/server/routers/lambda/device/procedures';
+
+import { claim, decide, makeReceipt, record, verifyGrant } from './actions';
+import { actionOwner, lockAction } from './actionState';
+import { scheduleCommand, submitCommand } from './inbox';
+import { revoked } from './state';
+import { readPlan, readTurn, withLockedTurn } from './transaction';
+import { authorizeProjection, snapshot } from './views';
+
+const id = z.string().min(1).max(512);
+const write = aiAgentBaseProcedure.use(withScopedPermission('message:create'));
+const deviceId = z.string().min(1).max(128);
+export const ticket = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('device'), deviceId }),
+  z.object({
+    kind: z.literal('terminal'),
+    deviceId,
+    terminalId: id,
+    access: z.enum(['read', 'write']),
+  }),
+]);
+
+/** REST is a compact JSON facade. The same authentication, workspace,
+ * API-key scope and RBAC middleware as the main application runs here. */
+export const loopApi = router({
+  view: aiAgentBaseProcedure.input(id).query(async ({ ctx, input }) => {
+    const config = requireLoopDeployment();
+    const turn = await readTurn(ctx.serverDB, config, input);
+    return snapshot(turn, config, ctx);
+  }),
+  command: write
+    .input(z.object({ turnId: id, body: loopCommandInputSchema }))
+    .mutation(async ({ ctx, input }) => {
+      const config = requireLoopDeployment();
+      const accepted = await withLockedTurn(ctx.serverDB, config, input.turnId, async (turn) => {
+        await authorizeProjection(turn, ctx, true);
+        return submitCommand(turn, input.body, ctx.userId);
+      });
+      scheduleCommand(ctx.serverDB, config, accepted.eventId);
+      return accepted.result;
+    }),
+  decision: write
+    .input(z.object({ actionId: id, body: loopActionDecisionSchema }))
+    .mutation(async ({ ctx, input }) => {
+      const config = requireLoopDeployment();
+      const owner = await actionOwner(ctx.serverDB, input.actionId);
+      const accepted = await withLockedTurn(ctx.serverDB, config, owner, async (turn) => {
+        if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
+        return decide(turn, input.actionId, input.body, ctx.userId);
+      });
+      scheduleCommand(ctx.serverDB, config, accepted.eventId);
+      return accepted.result;
+    }),
+  claim: write
+    .input(z.object({ actionId: id, body: loopActionClaimInputSchema }))
+    .mutation(async ({ ctx, input }) => {
+      const config = requireLoopDeployment();
+      const owner = await actionOwner(ctx.serverDB, input.actionId);
+      const result = await withLockedTurn(ctx.serverDB, config, owner, async (turn) => {
+        if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
+        const { claimId, argsDigest, target, version } = input.body;
+        const accepted = await claim(
+          turn,
+          config,
+          create(ClaimRequestSchema, {
+            turnId: owner,
+            epoch: BigInt(turn.state.epoch),
+            actionId: input.actionId,
+            executor: 'browser',
+            claimId,
+            argsDigest: Buffer.from(argsDigest, 'hex'),
+            target,
+            version: BigInt(version),
+          }),
+          true,
+        );
+        const definition = (await readPlan(turn)).tools.find(
+          (t) => t.name === accepted.action?.proposal?.call?.name,
+        );
+        const call = accepted.action?.proposal?.call;
+        if (!call || !definition) revoked();
+        return {
+          ...accepted,
+          browserTool: accepted.alreadyDispatched
+            ? undefined
+            : {
+                apiName: definition.apiName,
+                identifier: definition.namespace,
+                arguments: call.argumentsJson,
+                callId: call.id,
+                agentId: turn.row.agentId,
+                topicId: turn.row.topicId,
+                assistantMessageId: turn.state.assistantMessageId,
+              },
+        };
+      });
+      return loopActionClaimResultSchema.parse({
+        ...result,
+        expiresAtMs: Number(result.expiresAtMs),
+      });
+    }),
+  receipt: write
+    .input(z.object({ actionId: id, body: loopReceiptInputSchema }))
+    .mutation(async ({ ctx, input }) => {
+      const config = requireLoopDeployment();
+      const owner = await actionOwner(ctx.serverDB, input.actionId);
+      const result = await withLockedTurn(ctx.serverDB, config, owner, async (turn) => {
+        if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
+        const stored = await lockAction(turn, input.actionId);
+        if (stored.executor !== 'browser') revoked();
+        const body = input.body;
+        verifyGrant(config, stored, body.grant);
+        return record(
+          turn,
+          stored,
+          makeReceipt(
+            input.actionId,
+            body.dispatchId,
+            body.receiptId,
+            body.status,
+            body.resultJson,
+            body.startedAtMs,
+            body.finishedAtMs,
+          ),
+        );
+      });
+      scheduleCommand(ctx.serverDB, config, result.eventId);
+      const { response } = result;
+      return loopReceiptResultSchema.parse({
+        ...response,
+        version: Number(response.version),
+        acceptedSeq: Number(response.acceptedSeq),
+      });
+    }),
+  ticket: deviceProcedure.input(ticket).mutation(async ({ ctx, input }) => {
+    const config = requireLoopDeployment();
+    if (!config.LOOP_DEVICE_GATEWAY_URL || !config.LOOP_DEVICE_RECEIPT_TOKEN)
+      throw new TRPCError({ code: 'PRECONDITION_FAILED' });
+    const device = ctx.workspaceId
+      ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
+      : await ctx.deviceModel.findByDeviceId(input.deviceId);
+    if (!device) throw new TRPCError({ code: 'NOT_FOUND' });
+    if (input.kind === 'device' && device.userId !== ctx.userId) revoked();
+    await assertDeviceOperable(ctx, input.deviceId, 'connect a device');
+    if (input.kind === 'terminal') await assertDeviceExecAllowed(ctx, input.deviceId);
+    const expiresAt = Math.floor(Date.now() / 1000) + 300;
+    const token = await new SignJWT({
+      deviceId: input.deviceId,
+      workspaceId: ctx.workspaceId,
+      ...(input.kind === 'terminal' && { access: input.access, terminalId: input.terminalId }),
+    })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setSubject(ctx.userId)
+      .setIssuer('urn:lobehub:loop')
+      .setAudience('urn:lobehub:loop:' + input.kind)
+      .setIssuedAt()
+      .setExpirationTime(expiresAt)
+      .sign(new TextEncoder().encode(config.LOOP_GATEWAY_JWT_SECRET));
+    return { token, gatewayUrl: config.LOOP_DEVICE_GATEWAY_URL, expiresAtMs: expiresAt * 1000 };
+  }),
+});

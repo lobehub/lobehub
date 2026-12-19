@@ -1,86 +1,150 @@
-import { createClient } from '@connectrpc/connect';
-import { createConnectTransport } from '@connectrpc/connect-node';
-import { and, asc, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 
 import { getServerDB } from '@/database/core/db-adaptor';
-import { agentOperations } from '@/database/schemas';
+import {
+  agentLoopActions,
+  agentLoopOutbox,
+  agentLoopWaits,
+  agentOperations,
+} from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { type LoopDeployment, readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { DispatchService } from '@/server/modules/AgentLoop/proto/loop_pb';
 
+import { expireAction } from './actions';
+import { acknowledge, deliver, enqueue, scheduleWatch } from './delivery';
 import { loopState } from './state';
-import { abandonmentMs, TurnStore } from './turnStore';
+import { startSuccessor } from './successor';
+import { drainLoopTraces } from './trace';
+import { withLockedTurn } from './transaction';
+import { TurnStore } from './turnStore';
 
-const intervalMs = 15_000;
+const intervalMs = 5000;
 
-export async function wakeTurn(turnId: string, deployment: LoopDeployment) {
-  const client = createClient(
-    DispatchService,
-    createConnectTransport({
-      baseUrl: deployment.LOOP_WORKER_URL,
-      defaultTimeoutMs: 5000,
-      httpVersion: '1.1',
-      interceptors: [
-        (next) => async (request) => {
-          request.header.set('Authorization', 'Bearer ' + deployment.LOOP_SERVICE_TOKEN);
-          return next(request);
-        },
-      ],
-      readMaxBytes: 4096,
-      useBinaryFormat: true,
-    }),
-  );
-  try {
-    const receipt = await client.wake({
-      acceptedSeq: 1n,
-      eventId: turnId + ':1',
-      generation: 1n,
-      kind: 'start',
-      turnId,
+/** Claim a bounded batch with a short retry lease. No database lock spans a
+ * network call. Expired claims are retried with their original event IDs. */
+async function claimBatch(db: LobeChatDatabase, deploymentId: string) {
+  return db.transaction(async (tx) => {
+    const now = new Date();
+    const batch = await tx
+      .select({
+        id: agentLoopOutbox.id,
+        kind: agentLoopOutbox.kind,
+        eventId: agentLoopOutbox.eventId,
+        turnId: agentLoopOutbox.turnId,
+        generation: agentLoopOutbox.generation,
+        acceptedSeq: agentLoopOutbox.acceptedSeq,
+      })
+      .from(agentLoopOutbox)
+      .where(
+        and(
+          eq(agentLoopOutbox.deploymentId, deploymentId),
+          isNull(agentLoopOutbox.ackAt),
+          lte(agentLoopOutbox.nextAt, now),
+        ),
+      )
+      .orderBy(asc(agentLoopOutbox.nextAt))
+      .limit(32)
+      .for('update', { skipLocked: true });
+    if (batch.length)
+      await tx
+        .update(agentLoopOutbox)
+        .set({
+          attempts: sql`${agentLoopOutbox.attempts}+1`,
+          nextAt: sql`now() + interval '1 second' * least(120, 10 * power(2, least(${agentLoopOutbox.attempts},4)))`,
+        })
+        .where(
+          inArray(
+            agentLoopOutbox.id,
+            batch.map((item) => item.id),
+          ),
+        );
+    return batch;
+  });
+}
+
+async function drainExpired(db: LobeChatDatabase, deployment: LoopDeployment) {
+  const now = new Date();
+  const waits = await db
+    .select({
+      turnId: agentLoopWaits.turnId,
+      ids: agentLoopWaits.waitFor,
+      epoch: agentLoopWaits.epoch,
+    })
+    .from(agentLoopWaits)
+    .where(
+      and(
+        eq(agentLoopWaits.deploymentId, deployment.LOOP_DEPLOYMENT_ID),
+        eq(agentLoopWaits.active, true),
+        lte(agentLoopWaits.deadline, now),
+      ),
+    )
+    .orderBy(agentLoopWaits.deadline)
+    .limit(32);
+  for (const item of waits)
+    await withLockedTurn(db, deployment, item.turnId, async (turn) => {
+      if (turn.state.phase === 'parked' && turn.state.epoch === item.epoch)
+        await expireAction(turn, item.ids, true);
     });
-    if (receipt.acceptedSeq === 1n) return;
-  } catch {
-    // A lost receipt is indistinguishable from a lost request. The worker
-    // deduplicates on (turnId, generation). The state changes only at Acquire.
-  }
-  console.warn('[AgentLoop] Wake not acknowledged, retry scheduled', { turnId });
+  const actions = await db
+    .select({ turnId: agentLoopActions.ownerTurn, id: agentLoopActions.id })
+    .from(agentLoopActions)
+    .innerJoin(agentOperations, eq(agentLoopActions.ownerTurn, agentOperations.id))
+    .where(
+      and(
+        inArray(agentLoopActions.status, ['pending', 'approved', 'claimed']),
+        lte(agentLoopActions.deadline, now),
+        sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${deployment.LOOP_DEPLOYMENT_ID}`,
+      ),
+    )
+    .orderBy(agentLoopActions.deadline)
+    .limit(32);
+  for (const { turnId, id } of actions)
+    await withLockedTurn(db, deployment, turnId, (turn) => expireAction(turn, [id]));
 }
 
 export async function drainOutbox(db: LobeChatDatabase, deployment: LoopDeployment) {
-  const pending = JSON.stringify({
-    loop: { deploymentId: deployment.LOOP_DEPLOYMENT_ID, pending: true },
-  });
-  const cutoff = new Date(Date.now() - abandonmentMs);
-  const batch = await db
-    .select({
-      id: agentOperations.id,
-      metadata: agentOperations.metadata,
-      updatedAt: agentOperations.updatedAt,
-    })
+  const store = new TurnStore(db, deployment);
+  const batch = await claimBatch(db, deployment.LOOP_DEPLOYMENT_ID);
+  for (const event of batch) {
+    try {
+      if (event.kind === 'settle') await store.settle(event.turnId);
+      else if (event.kind === 'followUp') {
+        if (!(await startSuccessor(db, deployment, event.turnId, event.acceptedSeq))) continue;
+      } else if (event.kind === 'watch') {
+        if (!(await store.expire(event.turnId, event.generation))) continue;
+      } else {
+        await deliver(db, deployment, event.eventId);
+        continue;
+      }
+      await acknowledge(db, event);
+    } catch {
+      console.warn('[AgentLoop] Recovery deferred', { eventId: event.eventId });
+    }
+  }
+  await drainExpired(db, deployment);
+  await drainLoopTraces(db, deployment);
+}
+
+/** One-time compatibility path for turns admitted by the first worker
+ * protocol. Steady state uses only the indexed outbox and expiry tables. */
+async function adoptPending(db: LobeChatDatabase, deployment: LoopDeployment) {
+  const rows = await db
+    .select({ id: agentOperations.id, metadata: agentOperations.metadata })
     .from(agentOperations)
     .where(
       and(
-        sql`${agentOperations.metadata} @> ${pending}::jsonb`,
-        lt(agentOperations.updatedAt, new Date(Date.now() - intervalMs)),
-        or(
-          lt(agentOperations.updatedAt, cutoff),
-          sql`${agentOperations.metadata}->'loop'->>'phase' in ('queued','committed')`,
-        ),
+        sql`${agentOperations.id} LIKE 'op\\_go\\_%'`,
+        sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${deployment.LOOP_DEPLOYMENT_ID}`,
+        sql`${agentOperations.metadata}->'loop'->>'pending' = 'true'`,
+        sql`${agentOperations.metadata}->'loop'->>'branchId' IS NULL`,
       ),
-    )
-    .orderBy(asc(agentOperations.updatedAt))
-    .limit(32);
-  const store = new TurnStore(db, deployment);
-  for (const row of batch) {
+    );
+  for (const row of rows) {
     const state = loopState(row, deployment.LOOP_DEPLOYMENT_ID);
     if (!state) continue;
-    try {
-      if (state.phase === 'committed') await store.settle(row.id);
-      else if (row.updatedAt < cutoff) await store.expire(row.id);
-      else if (state.phase === 'queued') await wakeTurn(row.id, deployment);
-    } catch {
-      console.warn('[AgentLoop] Recovery deferred', { turnId: row.id });
-    }
+    if (state.phase === 'committed') await enqueue(db, row.id, state, 'settle');
+    else if (state.phase === 'queued') await enqueue(db, row.id, state, 'start');
+    else await scheduleWatch(db, row.id, state);
   }
 }
 
@@ -91,8 +155,13 @@ export async function startLoopOutbox(env: Record<string, string | undefined>) {
   const db = await getServerDB();
   if (started) return;
   started = true;
+  let adopted = false;
   const run = async () => {
     try {
+      if (!adopted) {
+        await adoptPending(db, deployment);
+        adopted = true;
+      }
       await drainOutbox(db, deployment);
     } catch {
       console.warn('[AgentLoop] Recovery unavailable, retry scheduled');

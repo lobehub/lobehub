@@ -38,10 +38,11 @@ describe('Go deployment policy', () => {
     const deployment = readLoopDeployment(env)!;
     expect(deployment.LOOP_ENABLED_AGENTS).toEqual(['a', 'b']);
     expect(deployment.LOOP_GATEWAY_URL).toBe('http://localhost:8001');
-    expect(await getLoopClientConfig('bob', deployment)).toEqual({});
-    await expect(issueLoopGatewayTicket('bob', deployment)).rejects.toMatchObject({
-      code: 'FORBIDDEN',
+    expect(await getLoopClientConfig('bob', deployment)).toEqual({
+      goAgentGatewayAgentIds: [],
+      goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL,
     });
+    expect(await getLoopClientConfig(undefined, deployment)).toEqual({});
     const ticket = await issueLoopGatewayTicket('alice', deployment);
     const { payload } = await jwtVerify(
       ticket,

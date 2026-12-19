@@ -22,8 +22,14 @@ vi.mock('@/server/modules/ModelRuntime', () => ({
   initModelRuntimeFromDB: vi.fn(async () => ({ chat })),
   resolveProviderResponseApiMode: vi.fn(async () => 'chatCompletion'),
 }));
-vi.mock('@lobechat/model-runtime', () => ({ consumeStreamUntilDone: vi.fn() }));
-vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn() }));
+vi.mock('@lobechat/model-runtime', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  consumeStreamUntilDone: vi.fn(),
+}));
+vi.mock('@/database/core/db-adaptor', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getServerDB: vi.fn(),
+}));
 
 const db = {} as LobeChatDatabase;
 const input = create(StreamModelRequestSchema, {

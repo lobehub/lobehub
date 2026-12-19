@@ -1,0 +1,194 @@
+import { create } from '@bufbuild/protobuf';
+import { eq } from 'drizzle-orm';
+
+import { AgentModel } from '@/database/models/agent';
+import { UserModel } from '@/database/models/user';
+import { agentLoopActions } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import {
+  type InvokeToolRequest,
+  InvokeToolResponseSchema,
+  ProposalSchema,
+} from '@/server/modules/AgentLoop/proto/action_pb';
+import { ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { HeteroToolBridge } from '@/server/services/heteroToolBridge';
+import { mcpService } from '@/server/services/mcp';
+import { ToolExecutionService } from '@/server/services/toolExecution';
+import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
+
+import { makeReceipt, receive, verifyGrant } from './actions';
+import { lockAction } from './actionState';
+import { assertEpoch, decode, encode, fenced, reused, revoked } from './state';
+import { assertStillAuthorized, readPlan, withLockedTurn } from './transaction';
+
+async function begin(db: LobeChatDatabase, config: LoopDeployment, request: InvokeToolRequest) {
+  return withLockedTurn(db, config, request.turnId, async (turn) => {
+    const { db: tx, row, state } = turn;
+    assertEpoch(state, request.epoch);
+    const stored = await lockAction(turn, request.actionId);
+    verifyGrant(config, stored, request.grant);
+    if (stored.dispatchedAt) reused();
+    const proposal = decode(ProposalSchema, stored.proposal);
+    if (
+      stored.status !== 'claimed' ||
+      stored.claimedEpoch !== state.epoch ||
+      state.stopRequested ||
+      !stored.expiresAt ||
+      stored.expiresAt <= new Date() ||
+      !row.agentId ||
+      !row.topicId
+    )
+      fenced();
+    const plan = await readPlan(turn);
+    const tool = plan.tools.find((item) => item.name === proposal.call?.name);
+    if (
+      !tool ||
+      tool.executor === 'device' ||
+      tool.executor === 'browser' ||
+      tool.executor !== stored.executor ||
+      tool.version !== request.definitionVersion ||
+      request.target !== tool.target ||
+      stored.dispatchId !== request.dispatchId ||
+      !request.call ||
+      !proposal.call ||
+      encode(ToolCallSchema, request.call) !== encode(ToolCallSchema, proposal.call)
+    )
+      revoked();
+    await assertStillAuthorized(turn);
+    await tx
+      .update(agentLoopActions)
+      .set({ dispatchedAt: new Date() })
+      .where(eq(agentLoopActions.id, stored.id));
+    return {
+      call: proposal.call,
+      deadline: stored.expiresAt.getTime(),
+      tool,
+      run: {
+        agentId: row.agentId,
+        billingAgentId: row.agentId,
+        groupId: row.chatGroupId ?? undefined,
+        messageId: state.assistantMessageId,
+        operationId: row.id,
+        threadId: row.threadId ?? undefined,
+        topicId: row.topicId,
+        userId: row.userId,
+        workspaceId: row.workspaceId ?? undefined,
+      },
+    };
+  });
+}
+
+async function execute(
+  db: LobeChatDatabase,
+  input: Awaited<ReturnType<typeof begin>>,
+  signal: AbortSignal,
+) {
+  const { run, tool, call } = input;
+  signal.throwIfAborted();
+  if (tool.executor === 'mcp' || tool.executor === 'plugin') {
+    // Re-resolve scoped connector credentials in the host. Neither the Plan
+    // nor the worker receives a private MCP endpoint, access token or headers.
+    const settings = await new UserModel(db, run.userId).getUserSettings();
+    const market = settings?.market;
+    const marketAccessToken =
+      market &&
+      typeof market === 'object' &&
+      'accessToken' in market &&
+      typeof market.accessToken === 'string'
+        ? market.accessToken
+        : undefined;
+    const bridge = new HeteroToolBridge(db, run, { marketAccessToken });
+    return bridge.exec({
+      identifier: tool.namespace,
+      api: tool.apiName,
+      arguments: JSON.parse(call.argumentsJson),
+    });
+  }
+  const model = new AgentModel(db, run.userId, run.workspaceId);
+  const policy = await model.getAgentToolPolicy(run.agentId);
+  const service = new ToolExecutionService({
+    builtinToolsExecutor: new BuiltinToolsExecutor(db, run.userId),
+    mcpService,
+  });
+  const result = await service.executeTool(
+    {
+      apiName: tool.apiName,
+      arguments: call.argumentsJson,
+      id: call.id,
+      identifier: tool.namespace,
+      source: 'builtin',
+      type: 'builtin',
+    },
+    {
+      ...run,
+      abortSignal: signal,
+      agentVisibility: await model.getAgentVisibility(run.agentId),
+      assistantMessageId: run.messageId,
+      memoryToolPermission: policy?.chatConfig?.memory?.toolPermission,
+      serverDB: db,
+      toolManifestMap: {},
+    },
+  );
+  return {
+    success: result.success,
+    content: result.content,
+    state: result.state,
+    stop: result.stop,
+  };
+}
+
+export async function* invokeTool(
+  db: LobeChatDatabase,
+  config: LoopDeployment,
+  request: InvokeToolRequest,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const input = await begin(db, config, request);
+  const { actionId, dispatchId } = request;
+  const started = Date.now();
+  const timeout = AbortSignal.timeout(Math.max(1, Math.min(input.deadline - started, 2147483647)));
+  const controller = AbortSignal.any([signal, timeout]);
+  const finished = (async () => {
+    let receipt;
+    try {
+      const result = await execute(db, input, controller);
+      receipt = makeReceipt(
+        actionId,
+        dispatchId,
+        'tool:' + dispatchId,
+        result.success ? 'completed' : 'failed',
+        JSON.stringify(result),
+        started,
+        Date.now(),
+      );
+    } catch {
+      receipt = makeReceipt(
+        actionId,
+        dispatchId,
+        'tool:' + dispatchId,
+        'unknown',
+        JSON.stringify({ success: false, content: 'Tool result unavailable.' }),
+        started,
+        Date.now(),
+      );
+    }
+    await receive(db, config, {
+      ...request,
+      $typeName: 'lobehub.loop.v1.RecordReceiptRequest',
+      receipt,
+    });
+    return receipt;
+  })();
+  // Persist even if the caller disconnects while a side effect is in flight.
+  void finished.catch(() => {});
+  yield create(InvokeToolResponseSchema, { accepted: true, dispatchId, seq: 1n });
+  yield create(InvokeToolResponseSchema, {
+    accepted: true,
+    complete: true,
+    dispatchId,
+    receipt: await finished,
+    seq: 2n,
+  });
+}

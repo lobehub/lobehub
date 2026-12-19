@@ -7,6 +7,12 @@ vi.mock('@/database/core/db-adaptor', () => ({
   }),
 }));
 
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: class {
+    getAgentToolPolicy = vi.fn();
+  },
+}));
+
 const mockTopicBatchCreate = vi.fn();
 const mockTopicCreate = vi.fn();
 vi.mock('@/database/repositories/topic', () => ({

@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { SignJWT } from 'jose';
 import { z } from 'zod';
 
@@ -30,6 +30,9 @@ const secret = z.string().refine((s) => Buffer.byteLength(s) >= 32 && s.trim() =
 
 const deploymentSchema = z
   .object({
+    LOOP_ADMIN_TOKEN: secret.optional(),
+    LOOP_DEVICE_GATEWAY_URL: endpoint.optional(),
+    LOOP_DEVICE_RECEIPT_TOKEN: secret.optional(),
     LOOP_DEPLOYMENT_ID: z.string().regex(/^[\w-]{1,80}$/),
     LOOP_ENABLED_AGENTS: allowlist,
     LOOP_ENABLED_USERS: allowlist,
@@ -38,7 +41,15 @@ const deploymentSchema = z
     LOOP_SERVICE_TOKEN: secret,
     LOOP_WORKER_URL: endpoint,
   })
-  .refine((env) => env.LOOP_GATEWAY_JWT_SECRET !== env.LOOP_SERVICE_TOKEN);
+  .refine((env) => {
+    const secrets = [
+      env.LOOP_GATEWAY_JWT_SECRET,
+      env.LOOP_SERVICE_TOKEN,
+      env.LOOP_DEVICE_RECEIPT_TOKEN,
+      env.LOOP_ADMIN_TOKEN,
+    ].filter(Boolean);
+    return new Set(secrets).size === secrets.length;
+  });
 
 export type LoopDeployment = z.infer<typeof deploymentSchema>;
 
@@ -62,30 +73,50 @@ export function requireLoopUser(userId: string, deployment = readLoopDeployment(
   return deployment;
 }
 
+export function requireLoopConfiguration(userId: string, agentId: string) {
+  const deployment = requireLoopUser(userId);
+  if (!deployment.LOOP_ENABLED_AGENTS.includes(agentId)) {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message: 'This agent is not enabled for Go execution.',
+    });
+  }
+}
+
+/** A persisted topic is owned by its selected engine across Lab and user changes. */
+export function requireLoopDeployment(deployment = readLoopDeployment()) {
+  if (!deployment)
+    throw new TRPCError({
+      code: 'PRECONDITION_FAILED',
+      message: 'This conversation requires the Go agent gateway.',
+    });
+  return deployment;
+}
+
 /** Never send the deployment object or the complete allowlists to the browser. */
 export async function getLoopClientConfig(userId?: string, deployment = readLoopDeployment()) {
-  if (!userId || !deployment?.LOOP_ENABLED_USERS.includes(userId)) return {};
+  if (!userId || !deployment) return {};
+  if (!deployment.LOOP_ENABLED_USERS.includes(userId))
+    return { goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL, goAgentGatewayAgentIds: [] };
 
   const db = await getServerDB();
   const available = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(
-      and(
-        eq(agents.userId, userId),
-        isNull(agents.workspaceId),
-        inArray(agents.id, deployment.LOOP_ENABLED_AGENTS),
-      ),
-    );
+    .where(and(eq(agents.userId, userId), inArray(agents.id, deployment.LOOP_ENABLED_AGENTS)));
   return {
     goAgentGatewayAgentIds: available.map(({ id }) => id),
     goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL,
   };
 }
 
-export async function issueLoopGatewayTicket(userId: string, deployment?: LoopDeployment) {
-  const config = requireLoopUser(userId, deployment);
-  return new SignJWT({})
+export async function issueLoopGatewayTicket(
+  userId: string,
+  deployment?: LoopDeployment,
+  projection?: { operationId: string; scope: string },
+) {
+  const config = requireLoopDeployment(deployment);
+  return new SignJWT(projection ?? {})
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject(userId)
     .setIssuer('urn:lobehub:loop')

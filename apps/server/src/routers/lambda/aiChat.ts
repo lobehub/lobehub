@@ -267,7 +267,7 @@ export const aiChatRouter = router({
 
       // create topic if there should be a new topic
       if (input.newTopic) {
-        assertLegacyNewTopic(ctx.userId, input.agentId, ctx.workspaceId);
+        await assertLegacyNewTopic(ctx.agentModel, input.agentId);
         log('creating new topic with title: %s', input.newTopic.title);
         const { projectId } = input.newTopic;
         if (

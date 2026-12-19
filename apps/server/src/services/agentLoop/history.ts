@@ -1,0 +1,321 @@
+import { create } from '@bufbuild/protobuf';
+import type { ChatToolPayload, ModelUsage } from '@lobechat/types';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+
+import {
+  agentLoopHistory,
+  files,
+  messagePlugins,
+  messages,
+  messagesFiles,
+} from '@/database/schemas';
+import { notTrashed } from '@/database/utils/softDelete';
+import {
+  type ModelMessage,
+  ModelMessageSchema,
+  type ModelResult,
+  type RunRecord,
+} from '@/server/modules/AgentLoop/proto/loop_pb';
+import {
+  MaterialSchema,
+  type Plan,
+  ToolCallSchema,
+} from '@/server/modules/AgentLoop/proto/plan_pb';
+
+import { parseUsage, type summarizeAttempts } from './attempts';
+import { fenced, invalid, type LockedTurn, sha256 } from './state';
+
+const scope = ({ row }: LockedTurn) =>
+  row.workspaceId
+    ? eq(messages.workspaceId, row.workspaceId)
+    : and(eq(messages.userId, row.userId), isNull(messages.workspaceId));
+
+/** Walk the chosen parent chain in the database. In particular, sibling
+ * regenerations and other workspace topics never enter the model request. */
+export async function loadSpine(turn: LockedTurn, plan?: Plan) {
+  const { db, row, state } = turn;
+  const head = row.appContext?.sourceMessageId;
+  if (!row.topicId || !head) fenced();
+  const limit = state.historyCount === undefined ? 2147483647 : Math.max(1, state.historyCount + 1);
+  const where = and(scope(turn), eq(messages.topicId, row.topicId), notTrashed(messages.isDeleted));
+  const chain = sql`WITH RECURSIVE chain(id,parent_id,depth,path) AS (
+    SELECT id,parent_id,1,ARRAY[id] FROM ${messages} WHERE ${where} AND id=${head}
+    UNION ALL
+    SELECT messages.id,messages.parent_id,chain.depth+1,chain.path||messages.id
+      FROM ${messages} JOIN chain ON messages.id=chain.parent_id
+      WHERE ${where} AND chain.depth<${limit} AND NOT messages.id=ANY(chain.path)
+  ) SELECT id FROM chain`;
+  const rows = await db
+    .select({
+      content: messages.content,
+      id: messages.id,
+      metadata: messages.metadata,
+      parentId: messages.parentId,
+      provider: messages.provider,
+      reasoning: messages.reasoning,
+      role: messages.role,
+      toolCallId: messagePlugins.toolCallId,
+      tools: messages.tools,
+    })
+    .from(messages)
+    .leftJoin(messagePlugins, eq(messages.id, messagePlugins.id))
+    .where(and(where, sql`${messages.id} IN (${chain})`));
+  const byId = new Map(rows.map((item) => [item.id, item]));
+  let current = byId.get(head);
+  if (!current || (!state.branchId && current.role !== 'user')) fenced();
+  const history: ModelMessage[] = [];
+  while (current && history.length < limit) {
+    const { id, role, parentId, reasoning, metadata, provider } = current;
+    if (!['user', 'assistant', 'tool', 'system'].includes(role)) fenced();
+    const tools = Array.isArray(current.tools) ? (current.tools as ChatToolPayload[]) : [];
+    const routeRef =
+      metadata &&
+      typeof metadata === 'object' &&
+      'loopRoute' in metadata &&
+      typeof metadata.loopRoute === 'string'
+        ? metadata.loopRoute
+        : '';
+    const scoped =
+      !!plan?.route && plan.route.routeRef === routeRef && provider === plan.route.provider;
+    history.push(
+      create(ModelMessageSchema, {
+        role,
+        content: current.content ?? '',
+        ...(state.branchId && {
+          id,
+          parentId: parentId ?? '',
+          provider: provider ?? '',
+          routeRef,
+          reasoning: reasoning?.content,
+          signature: scoped ? reasoning?.signature : undefined,
+          toolCallId: current.toolCallId ?? '',
+          toolCalls: tools.map((tool, index) =>
+            create(ToolCallSchema, {
+              id: tool.id,
+              index,
+              argumentsJson: tool.arguments,
+              signature: scoped ? tool.thoughtSignature : undefined,
+              name:
+                plan?.tools.find(
+                  (t) => t.namespace === tool.identifier && t.apiName === tool.apiName,
+                )?.name ?? [tool.identifier, tool.apiName].join('____'),
+            }),
+          ),
+        }),
+      }),
+    );
+    byId.delete(id);
+    if (!parentId || history.length >= limit) break;
+    current = byId.get(parentId);
+    if (!current) fenced();
+  }
+  if (state.branchId && history.length) {
+    const attached = await db
+      .select({
+        id: files.id,
+        name: files.name,
+        mime: files.fileType,
+        messageId: messagesFiles.messageId,
+      })
+      .from(messagesFiles)
+      .innerJoin(files, eq(files.id, messagesFiles.fileId))
+      .where(
+        and(
+          inArray(
+            messagesFiles.messageId,
+            history.map((item) => item.id),
+          ),
+          row.workspaceId
+            ? eq(files.workspaceId, row.workspaceId)
+            : and(eq(files.userId, row.userId), isNull(files.workspaceId)),
+          notTrashed(files.isDeleted),
+        ),
+      );
+    const byMessage = new Map(history.map((item) => [item.id, item]));
+    for (const file of attached)
+      byMessage.get(file.messageId)?.parts.push(
+        create(MaterialSchema, {
+          id: file.id,
+          attachmentRef: file.id,
+          kind: 'file',
+          mediaType: file.mime,
+          origin: 'attachment',
+          required: file.messageId === head,
+          text: file.name,
+        }),
+      );
+  }
+  return history.reverse();
+}
+
+type UsageEvidence = Awaited<ReturnType<typeof summarizeAttempts>>;
+type Write = { message: ModelMessage; run?: RunRecord; runNo: number; usage?: ModelUsage };
+
+function records(result: ModelResult, evidence: UsageEvidence | undefined): Write[] {
+  const writes: Write[] = [];
+  let last = 0;
+  for (const run of result.runs) {
+    if (run.runNo <= last) invalid();
+    last = run.runNo;
+    const attempt = evidence?.attempts.get(run.attemptId);
+    if (
+      attempt &&
+      (attempt.model !== run.model ||
+        attempt.provider !== run.provider ||
+        attempt.runNo !== run.runNo)
+    )
+      fenced();
+    for (const message of run.inputs) {
+      if (!['tool', 'user'].includes(message.role)) invalid();
+      writes.push({ message, runNo: run.runNo });
+    }
+    if (!run.response) continue;
+    if (run.response.role !== 'assistant') invalid();
+    writes.push({
+      message: run.response,
+      run,
+      runNo: run.runNo,
+      usage: attempt?.usage ?? parseUsage(run.usage),
+    });
+  }
+  if (!writes.some((item) => item.run))
+    writes.push({
+      message: create(ModelMessageSchema, {
+        content: result.outputText,
+        reasoning: result.reasoning,
+        role: 'assistant',
+      }),
+      runNo: Math.max(1, last),
+      usage: evidence?.usage ?? parseUsage(result.usage),
+    });
+  return writes;
+}
+
+/** Keep database IDs under host control. The first response owns the original
+ * optimistic ID. Other logical IDs map to real messages in the same transaction. */
+export async function persistHistory(
+  turn: LockedTurn,
+  result: ModelResult,
+  plan: Plan | undefined,
+  evidence: UsageEvidence | undefined,
+  error: unknown,
+) {
+  const { db, row, state } = turn;
+  const source = row.appContext?.sourceMessageId;
+  if (!source || !row.topicId) return;
+  const where = and(
+    eq(messages.id, state.assistantMessageId),
+    eq(messages.topicId, row.topicId),
+    scope(turn),
+    eq(messages.role, 'assistant'),
+    eq(messages.parentId, source),
+    notTrashed(messages.isDeleted),
+  );
+  const [placeholder] = await db
+    .select({ createdAt: messages.createdAt })
+    .from(messages)
+    .where(where)
+    .for('update');
+  if (!placeholder) return;
+  const writes = records(result, evidence);
+  const links: (typeof agentLoopHistory.$inferInsert)[] = [];
+  const plugins: (typeof messagePlugins.$inferInsert)[] = [];
+  const inserts: (typeof messages.$inferInsert)[] = [];
+  const calls = new Map<string, ChatToolPayload>();
+  const base = {
+    agentId: row.agentId,
+    groupId: row.chatGroupId,
+    threadId: row.threadId,
+    topicId: row.topicId,
+    userId: row.userId,
+    workspaceId: row.workspaceId,
+  };
+  let parentId = source;
+  let first = true;
+  const lastAssistant = writes.findLastIndex((item) => item.message.role === 'assistant');
+  for (const [index, { message, run, runNo, usage }] of writes.entries()) {
+    const { role, content, reasoning } = message;
+    const logicalId = message.id || [role, runNo, index].join(':');
+    const placeholderRow = role === 'assistant' && first;
+    const id = placeholderRow
+      ? state.assistantMessageId
+      : 'msg_' + sha256(JSON.stringify([row.id, logicalId])).slice(0, 18);
+    const tools = message.toolCalls.map((call) => {
+      const definition = plan?.tools.find((item) => item.name === call.name);
+      const tool: ChatToolPayload = {
+        id: call.id,
+        apiName: definition?.apiName ?? call.name,
+        arguments: call.argumentsJson,
+        identifier: definition?.namespace ?? call.name,
+        type: 'default',
+        thoughtSignature: call.signature || undefined,
+      };
+      calls.set(tool.id, tool);
+      return tool;
+    });
+    const values = {
+      content,
+      createdAt: new Date(placeholder.createdAt.getTime() + index),
+      error: index === lastAssistant ? error : null,
+      model: role === 'assistant' ? run?.model || row.model : null,
+      parentId,
+      provider: role === 'assistant' ? run?.provider || row.provider : null,
+      reasoning:
+        reasoning || message.signature
+          ? { content: reasoning, signature: message.signature || undefined }
+          : null,
+      tools: tools.length ? tools : null,
+      updatedAt: new Date(),
+      usage,
+    };
+    if (placeholderRow) {
+      await db
+        .update(messages)
+        .set({
+          ...values,
+          ...(state.branchId && {
+            metadata: sql`COALESCE(${messages.metadata},'{}'::jsonb) ||
+        ${JSON.stringify({ loopRoute: message.routeRef || plan?.route?.routeRef })}::jsonb`,
+          }),
+        })
+        .where(where);
+      first = false;
+    } else {
+      const item = {
+        ...base,
+        ...values,
+        id,
+        role,
+        metadata: { loopRoute: message.routeRef || plan?.route?.routeRef },
+      };
+      if (first) {
+        // A user steer can precede the original placeholder. The FK must
+        // already exist before the placeholder's parent can be switched.
+        await db.insert(messages).values(item);
+      } else inserts.push(item);
+    }
+    if (role === 'tool') {
+      const call = calls.get(message.toolCallId);
+      plugins.push({
+        id,
+        userId: row.userId,
+        workspaceId: row.workspaceId,
+        toolCallId: message.toolCallId,
+        identifier: call?.identifier,
+        apiName: call?.apiName,
+        arguments: call?.arguments,
+        type: call?.type,
+      });
+    }
+    if (state.branchId) links.push({ logicalId, messageId: id, runNo, turnId: row.id });
+    parentId = id;
+  }
+  // Bound the number of SQL bind variables for long runs.
+  for (let i = 0; i < inserts.length; i += 500)
+    await db.insert(messages).values(inserts.slice(i, i + 500));
+  for (let i = 0; i < plugins.length; i += 500)
+    await db.insert(messagePlugins).values(plugins.slice(i, i + 500));
+  for (let i = 0; i < links.length; i += 500)
+    await db.insert(agentLoopHistory).values(links.slice(i, i + 500));
+  return parentId;
+}

@@ -1,0 +1,151 @@
+import { loopContextSchema } from '@lobechat/types';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+
+import { TopicModel } from '@/database/models/topic';
+import {
+  agentLoopActions,
+  agentLoopBranches,
+  agentLoopWaits,
+  agentOperations,
+} from '@/database/schemas';
+import type { ModelResult } from '@/server/modules/AgentLoop/proto/loop_pb';
+
+import { parseUsage, summarizeAttempts } from './attempts';
+import { enqueue } from './delivery';
+import { persistHistory } from './history';
+import { conflict, invalid, type LockedTurn, type LoopState } from './state';
+import { scheduleFollowUps } from './successor';
+import { readPlan } from './transaction';
+
+export async function writeOutcome(
+  turn: LockedTurn,
+  result: ModelResult,
+  receipt: { commitDigest: string; commitId: string },
+) {
+  const { db, row, state } = turn;
+  const evidence = state.branchId ? await summarizeAttempts(turn) : undefined;
+  const usage = evidence ? evidence.usage : parseUsage(result.usage);
+  const failed = !!result.errorMessage || ['error', 'interrupted'].includes(result.finishReason);
+  const stopped = !!state.stopRequested || ['stopped', 'cancelled'].includes(result.finishReason);
+  const status = stopped ? 'interrupted' : failed ? 'error' : 'done';
+  const error =
+    failed && !stopped
+      ? {
+          message:
+            result.finishReason === 'interrupted'
+              ? 'Model execution was interrupted.'
+              : 'Model request failed.',
+          type: 'ServerAgentRuntimeError',
+        }
+      : null;
+  const now = new Date();
+  let contextJson: string | undefined;
+  if (result.contextJson) {
+    if (result.contextJson.length > 64 * 1024) invalid();
+    try {
+      contextJson = JSON.stringify(loopContextSchema.parse(JSON.parse(result.contextJson)));
+    } catch {
+      invalid();
+    }
+  }
+  if (result.traceSeq > BigInt(Number.MAX_SAFE_INTEGER)) invalid();
+  const finished: LoopState = {
+    ...state,
+    ...receipt,
+    attemptId: result.attemptId || state.attemptId,
+    contextJson,
+    finishReason: result.finishReason,
+    historyRev: state.historyRev + 1,
+    leaseUntilMs: undefined,
+    needsReconciliation:
+      evidence?.needsReconciliation ??
+      (result.finishReason === 'interrupted' && state.phase === 'dispatched'),
+    phase: 'committed',
+    sealedSeq: state.acceptedSeq,
+    systemRole: undefined,
+    traceSeq: Math.max(state.traceSeq, Number(result.traceSeq)),
+  };
+  const plan = state.branchId && row.topicId ? await readPlan(turn) : undefined;
+  if (state.branchId && row.topicId) {
+    const [branch] = await db
+      .update(agentLoopBranches)
+      .set({
+        activeTurnId: null,
+        generation: state.generation,
+        historyRev: finished.historyRev,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(agentLoopBranches.id, state.branchId),
+          eq(agentLoopBranches.activeTurnId, row.id),
+          eq(agentLoopBranches.historyRev, state.historyRev),
+        ),
+      )
+      .returning({ id: agentLoopBranches.id });
+    if (!branch) conflict(state, 'HISTORY_CHANGED');
+    await db
+      .update(agentLoopWaits)
+      .set({ active: false })
+      .where(and(eq(agentLoopWaits.turnId, row.id), eq(agentLoopWaits.active, true)));
+    const pending = and(
+      eq(agentLoopActions.ownerTurn, row.id),
+      inArray(agentLoopActions.status, ['pending', 'approved', 'claimed']),
+    );
+    if (stopped || failed) {
+      await db
+        .update(agentLoopActions)
+        .set({
+          status: sql`CASE WHEN ${agentLoopActions.status}='claimed' THEN 'unknown' ELSE 'cancelled' END`,
+          version: sql`${agentLoopActions.version}+1`,
+          updatedAt: now,
+        })
+        .where(pending);
+    }
+    const [count] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(agentLoopActions)
+      .where(pending);
+    finished.pendingCount = count.n;
+  }
+  if (row.topicId) {
+    finished.tailMessageId = await persistHistory(turn, result, plan, evidence, error);
+    await new TopicModel(db, row.userId, row.workspaceId ?? undefined).settleRunningOperation(
+      row.topicId,
+      row.id,
+      'unread',
+    );
+  }
+  await db
+    .update(agentOperations)
+    .set({
+      completedAt: now,
+      completionReason: status,
+      error,
+      llmCalls: evidence?.attempts.size ?? (state.phase === 'dispatched' ? 1 : 0),
+      metadata: { ...row.metadata, loop: finished },
+      model: plan?.route?.model ?? row.model,
+      provider: plan?.route?.provider ?? row.provider,
+      processingTimeMs: Math.min(
+        2147483647,
+        Math.max(0, now.getTime() - (row.startedAt ?? row.createdAt).getTime()),
+      ),
+      status,
+      stepCount: Math.max(1, result.runs.length),
+      toolCalls: result.runs.reduce((n, run) => n + (run.response?.toolCalls.length ?? 0), 0),
+      totalCost: usage?.cost,
+      totalInputTokens: usage?.totalInputTokens,
+      totalOutputTokens: usage?.totalOutputTokens,
+      totalTokens: usage?.totalTokens,
+      updatedAt: now,
+      usage: usage && { ...usage },
+    })
+    .where(eq(agentOperations.id, row.id));
+  if (state.branchId) {
+    await scheduleFollowUps({ ...turn, state: finished });
+    await enqueue(db, row.id, finished, 'final');
+  }
+  await enqueue(db, row.id, finished, 'settle');
+  turn.state = finished;
+  return finished;
+}

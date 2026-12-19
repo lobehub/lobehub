@@ -17,7 +17,12 @@ vi.mock('@/server/routers/lambda/_helpers/resolveContext', () => ({
     sessionId: input.sessionId ?? null,
   })),
 }));
-vi.mock('@/database/models/agent');
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: class {
+    getAgentToolPolicy = vi.fn();
+    touchUpdatedAt = vi.fn(async () => undefined);
+  },
+}));
 vi.mock('@/database/models/message');
 vi.mock('@/database/models/thread');
 vi.mock('@/database/models/topic', () => ({

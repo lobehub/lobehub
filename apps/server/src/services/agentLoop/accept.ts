@@ -1,12 +1,18 @@
+import { create } from '@bufbuild/protobuf';
 import { type ExecAgentResult, RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
-import { agentOperations, agents, topics } from '@/database/schemas';
+import { agentLoopInbox, agentOperations, agents, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { type LoopDeployment, requireLoopUser } from '@/server/modules/AgentLoop/configuration';
+import { notTrashed } from '@/database/utils/softDelete';
+import {
+  type LoopDeployment,
+  requireLoopDeployment,
+} from '@/server/modules/AgentLoop/configuration';
+import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { ExecAgentTurnDeps } from '../aiAgent/pipeline/execTurn';
@@ -27,10 +33,11 @@ import { setupTurn, type TurnSetupInput } from '../aiAgent/pipeline/turnSetup';
 import type { RunFacts } from '../aiAgent/runFacts';
 import { resolveSentAt } from '../aiAgent/sentAt';
 import type { InternalExecAgentParams } from '../aiAgent/types';
-import { wakeTurn } from './outbox';
-import { type LoopState, loopState, sha256 } from './state';
+import { deliver, enqueue } from './delivery';
+import { buildPlan, reserveBranch, storePlan } from './plan';
+import { encode, type LoopState, loopState, scopeKey, sha256 } from './state';
 
-type Acceptance = Pick<
+export type Acceptance = Pick<
   TurnSetupInput,
   | 'agentConfig'
   | 'agentSlug'
@@ -39,6 +46,8 @@ type Acceptance = Pick<
   | 'resolvedAgentId'
   | 'throwIfExecutionAborted'
 > & {
+  autoSkillIds?: string[];
+  disabledPluginIds?: string[];
   deployment?: LoopDeployment;
   runFacts: RunFacts;
   runFee: RunFeeClaim;
@@ -60,7 +69,6 @@ function conflict(): never {
 }
 
 /**
- * Only the ordinary composer text path is enabled in the initial deployment.
  * Unsupported requests on a bound topic must not leak onto the legacy queue.
  */
 export async function acceptLoopTurn(
@@ -68,50 +76,34 @@ export async function acceptLoopTurn(
   params: InternalExecAgentParams,
   input: Acceptance,
 ): Promise<ExecAgentResult> {
-  const { userId } = deps;
+  const { userId, workspaceId } = deps;
   const { agentConfig, resolvedAgentId, runFacts, runFee, runSlot } = input;
   const { appContext, commandId } = params;
-  const deployment = requireLoopUser(userId, input.deployment);
+  const deployment = requireLoopDeployment(input.deployment);
   if (
     !commandId ||
     !params.clientCapabilities?.includes('go-v1') ||
     !params.interactiveStart ||
     params.autoStart === false ||
-    !deployment.LOOP_ENABLED_AGENTS.includes(resolvedAgentId) ||
-    deps.workspaceId ||
     params.shareGate ||
     params.hooks ||
     params.onOperationCreated ||
-    params.parentOperationId ||
-    params.parentMessageId ||
-    params.sourceOperationId ||
     params.suppressUserMessage ||
-    params.resume ||
     params.resumeApproval ||
     params.resumeApprovals?.length ||
     params.resumeToolResult ||
     params.steer ||
     params.trigger !== RequestTrigger.Chat ||
-    appContext?.threadId ||
-    appContext?.groupId ||
-    appContext?.newThread ||
     appContext?.taskId ||
-    appContext?.isSubAgent ||
-    params.existingMessageIds?.length ||
-    params.mentionedAgents?.length ||
-    params.fileIds?.length ||
     params.files?.length ||
-    params.selectedToolIds?.length ||
-    params.selectedSkillIds?.length ||
-    params.requireDevice ||
-    params.additionalContexts?.length ||
     agentConfig.agencyConfig?.heterogeneousProvider ||
     input.conversationAgentId !== resolvedAgentId ||
     input.assistantAgentId !== resolvedAgentId
   )
     unsupported();
 
-  const operationId = 'op_go_' + sha256(JSON.stringify([userId, commandId])).slice(0, 32);
+  const operationId =
+    'op_go_' + sha256(JSON.stringify([scopeKey(deps), userId, commandId])).slice(0, 32);
   const commandDigest = sha256(
     JSON.stringify([
       resolvedAgentId,
@@ -122,6 +114,12 @@ export async function acceptLoopTurn(
       params.clientIds,
       params.userMessage,
       params.title,
+      params.parentMessageId,
+      params.fileIds,
+      params.selectedToolIds,
+      params.selectedSkillIds,
+      params.deviceId,
+      appContext?.threadId,
     ]),
   );
   const afterCommit: (() => void)[] = [];
@@ -130,7 +128,14 @@ export async function acceptLoopTurn(
     // observes the existing receipt before touching concurrency or fee holds.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${operationId}, 0))`);
     const [existing] = await tx
-      .select()
+      .select({
+        metadata: agentOperations.metadata,
+        userId: agentOperations.userId,
+        createdAt: agentOperations.createdAt,
+        topicId: agentOperations.topicId,
+        agentId: agentOperations.agentId,
+        appContext: agentOperations.appContext,
+      })
       .from(agentOperations)
       .where(eq(agentOperations.id, operationId));
     if (existing) {
@@ -149,7 +154,9 @@ export async function acceptLoopTurn(
         createdAt: existing.createdAt,
         topicId: existing.topicId,
         userMessageId: existing.appContext.sourceMessageId,
-        wake: state.phase === 'queued',
+        generation: state.generation,
+        historyRev: state.historyRev,
+        eventId: undefined,
       };
     }
 
@@ -157,12 +164,18 @@ export async function acceptLoopTurn(
       .select({ id: agents.id })
       .from(agents)
       .where(
-        and(eq(agents.id, resolvedAgentId), eq(agents.userId, userId), isNull(agents.workspaceId)),
+        and(
+          eq(agents.id, resolvedAgentId),
+          notTrashed(agents.isDeleted),
+          workspaceId
+            ? eq(agents.workspaceId, workspaceId)
+            : and(eq(agents.userId, userId), isNull(agents.workspaceId)),
+        ),
       );
     if (!owner) unsupported();
 
     const db = tx as unknown as LobeChatDatabase;
-    const topicModel = new TopicModel(db, userId);
+    const topicModel = new TopicModel(db, userId, workspaceId);
     if (appContext?.topicId) {
       const [bound] = await tx
         .select({ metadata: topics.metadata })
@@ -170,9 +183,12 @@ export async function acceptLoopTurn(
         .where(
           and(
             eq(topics.id, appContext.topicId),
-            eq(topics.userId, userId),
+            notTrashed(topics.isDeleted),
+            workspaceId
+              ? eq(topics.workspaceId, workspaceId)
+              : and(eq(topics.userId, userId), isNull(topics.workspaceId)),
             eq(topics.agentId, resolvedAgentId),
-            isNull(topics.workspaceId),
+            isNull(topics.senderId),
           ),
         )
         .for('update');
@@ -190,21 +206,42 @@ export async function acceptLoopTurn(
       },
     );
     await claimRunSlot(runSlot, {
-      policy: resolveRunSlotPolicy(params, { agentConfig }),
+      policy: resolveRunSlotPolicy(
+        { ...params, parentMessageId: undefined },
+        { agentConfig, workspaceId },
+      ),
       userId,
     });
     await claimRunFee(runFee, {
-      hold: shouldHoldRunFee(params, {}),
+      hold: shouldHoldRunFee(params, { workspaceId }),
       model: starting.model,
       provider: starting.provider,
       userId,
     });
 
+    if (params.parentMessageId) {
+      if (!appContext?.topicId) unsupported();
+      const [parent] = await tx
+        .select({ id: messages.id })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.id, params.parentMessageId),
+            notTrashed(messages.isDeleted),
+            eq(messages.topicId, appContext.topicId),
+            workspaceId
+              ? eq(messages.workspaceId, workspaceId)
+              : and(eq(messages.userId, userId), isNull(messages.workspaceId)),
+          ),
+        );
+      if (!parent) unsupported();
+    }
     const turn = await setupTurn(
       {
         afterCommit: (work) => afterCommit.push(work),
         db,
-        messageModel: new MessageModel(db, userId),
+        messageModel: new MessageModel(db, userId, workspaceId),
+        workspaceId,
         runFacts,
         topicModel,
         userId,
@@ -215,13 +252,22 @@ export async function acceptLoopTurn(
         appContext,
         assistantAgentId: input.assistantAgentId,
         clientIds: params.clientIds,
+        attachedFileIds: params.fileIds,
+        createdThreadId: params.createdThreadId,
+        parentMessageId: params.parentMessageId,
+        requestedDeviceId: params.deviceId,
+        requireDevice: params.requireDevice,
+        selectedSkillIds: params.selectedSkillIds,
+        selectedToolIds: params.selectedToolIds,
+        sourceDeviceId: params.sourceDeviceId,
         conversationAgentId: input.conversationAgentId,
         modelOverride: params.model,
         prompt: params.prompt,
         providerOverride: params.provider,
         resolvedAgentId,
         reusedTopic: starting.topic,
-        runFromHistory: false,
+        runFromHistory: !!params.parentMessageId,
+        resume: params.resume,
         sentAt: resolveSentAt(() => runFacts.userSettings(), params.sentAt ?? new Date()),
         throwIfExecutionAborted: input.throwIfExecutionAborted,
         title: params.title,
@@ -229,8 +275,9 @@ export async function acceptLoopTurn(
         userMessage: params.userMessage,
       },
     );
+    const userMessageId = turn.userMessageId ?? params.parentMessageId;
     if (
-      !turn.userMessageId ||
+      !userMessageId ||
       !turn.model ||
       !turn.provider ||
       turn.isHeteroAgent ||
@@ -238,8 +285,27 @@ export async function acceptLoopTurn(
       turn.provider !== starting.provider
     )
       unsupported();
+    const branch = await reserveBranch(db, deps, turn.topicId, operationId, appContext?.threadId);
+    const plan = await buildPlan(
+      { ...deps, db },
+      params,
+      input,
+      turn,
+      deployment,
+      branch.generation,
+      commandId,
+    );
     const startedAt = new Date();
     const state: LoopState = {
+      branchId: branch.id,
+      causeId: commandId,
+      generation: branch.generation,
+      historyRev: branch.historyRev,
+      epoch: 0,
+      acceptedSeq: 1,
+      pendingCount: 0,
+      traceSeq: 0,
+      tracePolicy: plan.tracePolicy === 'full' ? 'full' : 'off',
       assistantMessageId: turn.assistantMessageId,
       commandDigest,
       deploymentId: deployment.LOOP_DEPLOYMENT_ID,
@@ -248,13 +314,15 @@ export async function acceptLoopTurn(
         : undefined,
       pending: true,
       phase: 'queued',
-      systemRole: agentConfig.systemRole ?? undefined,
     };
     const [operation] = await tx
       .insert(agentOperations)
       .values({
         agentId: resolvedAgentId,
-        appContext: { scope: appContext?.scope, sourceMessageId: turn.userMessageId },
+        appContext: { scope: appContext?.scope, sourceMessageId: userMessageId },
+        threadId: appContext?.threadId,
+        chatGroupId: appContext?.groupId,
+        workspaceId,
         id: operationId,
         metadata: { loop: state },
         model: turn.model,
@@ -267,6 +335,32 @@ export async function acceptLoopTurn(
         userId,
       })
       .returning({ createdAt: agentOperations.createdAt });
+    await storePlan(db, operationId, branch.id, plan);
+    const [admitted] = await db
+      .insert(agentLoopInbox)
+      .values({
+        turnId: operationId,
+        scopeKey: scopeKey(deps),
+        commandId,
+        seq: 1,
+        kind: 'start',
+        digest: commandDigest,
+        command: encode(
+          CommandSchema,
+          create(CommandSchema, {
+            seq: 1n,
+            commandId,
+            kind: 'start',
+            actorId: userId,
+            messageId: userMessageId,
+            acceptedAtMs: BigInt(startedAt.getTime()),
+          }),
+        ),
+      })
+      .onConflictDoNothing()
+      .returning({ id: agentLoopInbox.id });
+    if (!admitted) conflict();
+    const eventId = await enqueue(db, operationId, state, 'start');
     const [saved] = await topicModel.updateMetadata(
       turn.topicId,
       {
@@ -274,6 +368,8 @@ export async function acceptLoopTurn(
         runningOperation: {
           assistantMessageId: turn.assistantMessageId,
           engine: 'go-v1',
+          generation: branch.generation,
+          turnId: operationId,
           heteroType: null,
           operationId,
           scope: appContext?.scope ?? undefined,
@@ -289,13 +385,15 @@ export async function acceptLoopTurn(
       assistantMessageId: turn.assistantMessageId,
       createdAt: operation.createdAt,
       topicId: turn.topicId,
-      userMessageId: turn.userMessageId,
-      wake: true,
+      userMessageId,
+      generation: branch.generation,
+      historyRev: branch.historyRev,
+      eventId,
     };
   });
   runSlot.handedOff = true;
   runFee.handedOff = true;
-  if (accepted.wake) afterUnscoped(() => wakeTurn(operationId, deployment));
+  if (accepted.eventId) afterUnscoped(() => deliver(deps.db, deployment, accepted.eventId!));
   for (const work of afterCommit) afterUnscoped(work);
   return {
     agentId: resolvedAgentId,
@@ -303,6 +401,8 @@ export async function acceptLoopTurn(
     autoStarted: true,
     createdAt: accepted.createdAt.toISOString(),
     engine: 'go-v1',
+    generation: accepted.generation,
+    historyRev: accepted.historyRev,
     heteroType: null,
     message: 'Operation accepted',
     operationId,

@@ -387,20 +387,19 @@ export const execAgentTurn = async (
   const existingTopic = requestedTopicId
     ? await runFacts.topic(requestedTopicId, () => deps.topicModel.findById(requestedTopicId))
     : undefined;
-  const deployment = readLoopDeployment();
   const selected =
     !existingTopic &&
     params.interactiveStart &&
-    !deps.workspaceId &&
-    deployment?.LOOP_ENABLED_USERS.includes(deps.userId) &&
-    deployment.LOOP_ENABLED_AGENTS.includes(resolvedAgentId);
+    agentConfig.chatConfig?.newTopicHarness === 'go-v1';
   if (existingTopic?.metadata?.harness === 'go-v1' || selected) {
     return acceptLoopTurn(deps, params, {
       agentConfig,
       agentSlug,
       assistantAgentId,
       conversationAgentId,
-      deployment,
+      deployment: readLoopDeployment(),
+      autoSkillIds,
+      disabledPluginIds,
       resolvedAgentId,
       runFacts,
       runFee,

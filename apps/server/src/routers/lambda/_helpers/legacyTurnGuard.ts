@@ -1,9 +1,9 @@
 import type { ChatTopicMetadata } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
+import type { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 function requiresGateway(): never {
   throw new TRPCError({
@@ -16,16 +16,13 @@ export function assertLegacyTopic(metadata?: ChatTopicMetadata | null) {
   if (metadata?.harness === 'go-v1') requiresGateway();
 }
 
-export function assertLegacyNewTopic(
-  userId: string,
+export async function assertLegacyNewTopic(
+  agentModel: Pick<AgentModel, 'getAgentToolPolicy'>,
   agentId?: string | null,
-  workspaceId?: string | null,
 ) {
-  if (!agentId || workspaceId) return;
-  const deployment = readLoopDeployment();
   if (
-    deployment?.LOOP_ENABLED_USERS.includes(userId) &&
-    deployment.LOOP_ENABLED_AGENTS.includes(agentId)
+    agentId &&
+    (await agentModel.getAgentToolPolicy(agentId))?.chatConfig?.newTopicHarness === 'go-v1'
   )
     requiresGateway();
 }

@@ -4,8 +4,13 @@ import { z } from 'zod';
 import { router } from '@/libs/trpc/lambda';
 import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
-import { issueLoopGatewayTicket } from '@/server/modules/AgentLoop/configuration';
+import {
+  issueLoopGatewayTicket,
+  requireLoopDeployment,
+} from '@/server/modules/AgentLoop/configuration';
 import { isOperationOwnedByAnotherUser } from '@/server/routers/lambda/_helpers/operationReadGuard';
+import { readTurn } from '@/server/services/agentLoop/transaction';
+import { authorizeProjection } from '@/server/services/agentLoop/views';
 
 import { LlmExecutorSchema } from './execSchemas';
 import { aiAgentProcedure, aiAgentWriteProcedure } from './procedures';
@@ -53,8 +58,27 @@ export const gatewayRelayRouter = router({
    * non-API-key auth, so a scoped key must never be able to mint one.
    */
   issueGatewayUserToken: aiAgentProcedure
-    .input(z.object({ engine: z.enum(['legacy', 'go-v1']) }).optional())
+    .input(
+      z
+        .object({
+          engine: z.enum(['legacy', 'go-v1']),
+          operationId: z.string().max(256).optional(),
+        })
+        .optional(),
+    )
     .query(async ({ ctx, input }) => {
+      if (input?.engine === 'go-v1' && input.operationId) {
+        const deployment = requireLoopDeployment();
+        const turn = await readTurn(ctx.serverDB, deployment, input.operationId);
+        const scope = await authorizeProjection(turn, ctx);
+        return {
+          token: await issueLoopGatewayTicket(
+            ctx.userId,
+            deployment,
+            scope === 'workspace' ? { operationId: turn.row.id, scope } : undefined,
+          ),
+        };
+      }
       const token =
         input?.engine === 'go-v1'
           ? await issueLoopGatewayTicket(ctx.userId)
@@ -93,6 +117,22 @@ export const gatewayRelayRouter = router({
         throw error;
       }
 
+      if (runningOperation.engine === 'go-v1') {
+        const deployment = requireLoopDeployment();
+        const operationId = runningOperation.operationId;
+        const turn = await readTurn(ctx.serverDB, deployment, operationId);
+        const scope = await authorizeProjection(turn, ctx);
+        return {
+          engine: 'go-v1' as const,
+          operationId,
+          scope,
+          token: await issueLoopGatewayTicket(
+            ctx.userId,
+            deployment,
+            scope === 'workspace' ? { operationId, scope } : undefined,
+          ),
+        };
+      }
       // A workspace member can read a teammate's topic, but the gateway only
       // streams an operation to the user who started it (it compares the
       // token's `sub` with the registered owner). A caller-signed token would
@@ -113,9 +153,6 @@ export const gatewayRelayRouter = router({
         });
       }
 
-      if (runningOperation.engine === 'go-v1') {
-        return { engine: 'go-v1' as const, token: await issueLoopGatewayTicket(ctx.userId) };
-      }
       return { token: await signUserJWT(ctx.userId) };
     }),
 });

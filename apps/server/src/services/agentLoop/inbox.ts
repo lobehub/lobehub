@@ -1,0 +1,134 @@
+import { create } from '@bufbuild/protobuf';
+import type { LoopCommandInput, LoopCommandResult } from '@lobechat/types';
+import { and, eq } from 'drizzle-orm';
+
+import { agentLoopInbox, agentLoopWaits } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import {
+  type LoopDeployment,
+  requireLoopDeployment,
+} from '@/server/modules/AgentLoop/configuration';
+import { type Command, CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
+
+import { deliver, enqueue } from './delivery';
+import { switchRoute } from './plan';
+import { encode, fenced, type LockedTurn, reused, scopeKey, sha256 } from './state';
+import { queueSuccessor } from './successor';
+import { assertStillAuthorized, readPlan, withLockedTurn, writeState } from './transaction';
+
+export async function replay(
+  turn: LockedTurn,
+  commandId: string,
+  digest: string,
+): Promise<LoopCommandResult | undefined> {
+  const { db, row } = turn;
+  const [entry] = await db
+    .select({
+      digest: agentLoopInbox.digest,
+      seq: agentLoopInbox.seq,
+      turnId: agentLoopInbox.turnId,
+      successorTurnId: agentLoopInbox.successorTurnId,
+    })
+    .from(agentLoopInbox)
+    .where(
+      and(eq(agentLoopInbox.scopeKey, scopeKey(row)), eq(agentLoopInbox.commandId, commandId)),
+    );
+  if (!entry) return;
+  if (entry.turnId !== row.id || entry.digest !== digest) reused();
+  return { acceptedSeq: entry.seq, duplicate: true, turnId: entry.successorTurnId ?? row.id };
+}
+
+export async function appendCommand(turn: LockedTurn, input: Command, digest: string) {
+  const { db, row, state } = turn;
+  if (state.phase === 'committed') fenced();
+  const seq = state.acceptedSeq + 1;
+  input.seq = BigInt(seq);
+  input.acceptedAtMs = BigInt(Date.now());
+  const [entry] = await db
+    .insert(agentLoopInbox)
+    .values({
+      command: encode(CommandSchema, input),
+      commandId: input.commandId,
+      digest,
+      kind: input.kind,
+      scopeKey: scopeKey(row),
+      seq,
+      turnId: row.id,
+    })
+    .onConflictDoNothing()
+    .returning({ id: agentLoopInbox.id });
+  if (!entry) reused();
+  const parked = state.phase === 'parked';
+  if (parked)
+    await db
+      .update(agentLoopWaits)
+      .set({ active: false })
+      .where(and(eq(agentLoopWaits.turnId, row.id), eq(agentLoopWaits.active, true)));
+  const next = {
+    ...state,
+    acceptedSeq: seq,
+    stopRequested: state.stopRequested || input.kind === 'stop',
+    ...(parked && {
+      phase: 'queued' as const,
+      claimId: undefined,
+      workerId: undefined,
+      leaseUntilMs: undefined,
+      generation: state.generation + 1,
+    }),
+  };
+  await writeState(turn, next);
+  const kind = parked
+    ? 'resume'
+    : input.kind === 'receipt'
+      ? 'receipt'
+      : input.kind === 'expire'
+        ? 'expire'
+        : 'command';
+  const eventId = await enqueue(db, row.id, next, kind);
+  return { eventId, result: { acceptedSeq: seq, duplicate: false, turnId: row.id } };
+}
+
+export async function submitCommand(turn: LockedTurn, input: LoopCommandInput, actorId: string) {
+  const { row, state } = turn;
+  const digest = sha256(JSON.stringify([input, actorId]));
+  const prior = await replay(turn, input.commandId, digest);
+  if (prior) return { eventId: undefined, result: prior };
+  await assertStillAuthorized(turn);
+  if (input.generation !== undefined && input.generation !== state.generation) fenced();
+  if (state.stopRequested || (state.phase === 'committed' && input.kind !== 'followUp')) fenced();
+  if (input.kind === 'switch') {
+    await switchRoute(turn, await readPlan(turn), input.model, input.provider);
+  }
+  const command = create(CommandSchema, {
+    actorId,
+    commandId: input.commandId,
+    kind: input.kind,
+    ...('text' in input && {
+      text: input.text,
+      messageId: 'msg_' + sha256(JSON.stringify([row.id, input.commandId])).slice(0, 18),
+    }),
+    ...(input.kind === 'switch' && { model: input.model, provider: input.provider }),
+  });
+  return state.phase === 'committed'
+    ? queueSuccessor(turn, command, digest)
+    : appendCommand(turn, command, digest);
+}
+
+export function scheduleCommand(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  eventId?: string,
+) {
+  if (eventId) afterUnscoped(() => deliver(db, deployment, eventId));
+}
+
+export async function stopLoopTurn(db: LobeChatDatabase, turnId: string, actorId: string) {
+  const deployment = requireLoopDeployment();
+  const accepted = await withLockedTurn(db, deployment, turnId, async (turn) => {
+    if (turn.state.phase === 'committed' || turn.state.stopRequested) return;
+    return submitCommand(turn, { commandId: 'stop:' + turnId, kind: 'stop' }, actorId);
+  });
+  scheduleCommand(db, deployment, accepted?.eventId);
+  return { success: true, operationId: turnId };
+}

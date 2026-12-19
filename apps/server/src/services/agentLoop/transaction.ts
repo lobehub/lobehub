@@ -1,0 +1,147 @@
+import { Code, ConnectError } from '@connectrpc/connect';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+
+import {
+  agentLoopInbox,
+  agentLoopPlans,
+  agentOperations,
+  agents,
+  topics,
+} from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import { notTrashed } from '@/database/utils/softDelete';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+
+import {
+  decode,
+  invalid,
+  type LockedTurn,
+  type LoopState,
+  loopState,
+  revoked,
+  sha256,
+} from './state';
+
+export async function readTurn(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  turnId: string,
+  lock = false,
+): Promise<LockedTurn> {
+  if (!turnId || turnId.length > 256) invalid();
+  const query = db
+    .select({
+      agentId: agentOperations.agentId,
+      appContext: agentOperations.appContext,
+      chatGroupId: agentOperations.chatGroupId,
+      createdAt: agentOperations.createdAt,
+      id: agentOperations.id,
+      metadata: agentOperations.metadata,
+      model: agentOperations.model,
+      processingTimeMs: agentOperations.processingTimeMs,
+      provider: agentOperations.provider,
+      startedAt: agentOperations.startedAt,
+      status: agentOperations.status,
+      threadId: agentOperations.threadId,
+      topicId: agentOperations.topicId,
+      updatedAt: agentOperations.updatedAt,
+      userId: agentOperations.userId,
+      workspaceId: agentOperations.workspaceId,
+    })
+    .from(agentOperations)
+    .where(
+      and(
+        eq(agentOperations.id, turnId),
+        sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${deployment.LOOP_DEPLOYMENT_ID}`,
+      ),
+    );
+  const [row] = await (lock ? query.for('update') : query);
+  const state = row && loopState(row, deployment.LOOP_DEPLOYMENT_ID);
+  if (!state) throw new ConnectError('Turn not found', Code.NotFound);
+  return { db, row, state };
+}
+
+export function withLockedTurn<T>(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  turnId: string,
+  callback: (turn: LockedTurn) => Promise<T>,
+) {
+  return db.transaction(async (tx) =>
+    callback(await readTurn(tx as unknown as LobeChatDatabase, deployment, turnId, true)),
+  );
+}
+
+export async function writeState(turn: LockedTurn, state: LoopState) {
+  const { db, row } = turn;
+  await db
+    .update(agentOperations)
+    .set({ metadata: { ...row.metadata, loop: state }, updatedAt: new Date() })
+    .where(eq(agentOperations.id, row.id));
+  turn.state = state;
+}
+
+export async function readPlan({ db, row }: LockedTurn) {
+  const [stored] = await db
+    .select({ plan: agentLoopPlans.plan, digest: agentLoopPlans.digest })
+    .from(agentLoopPlans)
+    .where(eq(agentLoopPlans.turnId, row.id));
+  if (!stored || sha256(stored.plan) !== stored.digest)
+    throw new ConnectError('Plan unavailable', Code.FailedPrecondition);
+  return decode(PlanSchema, stored.plan);
+}
+
+export async function readCommands({ db, row }: LockedTurn, lastApplied: bigint) {
+  if (lastApplied > BigInt(Number.MAX_SAFE_INTEGER)) invalid();
+  const inbox = await db
+    .select({ command: agentLoopInbox.command })
+    .from(agentLoopInbox)
+    .where(
+      and(
+        eq(agentLoopInbox.turnId, row.id),
+        gt(agentLoopInbox.seq, Math.max(1, Number(lastApplied))),
+      ),
+    )
+    .orderBy(agentLoopInbox.seq);
+  return inbox.map(({ command }) => decode(CommandSchema, command));
+}
+
+export async function assertStillAuthorized({ db, row }: LockedTurn) {
+  if (!row.agentId || !row.topicId) revoked();
+  const [binding] = await db
+    .select({ id: topics.id })
+    .from(topics)
+    .innerJoin(agents, eq(agents.id, topics.agentId))
+    .where(
+      and(
+        eq(topics.id, row.topicId),
+        eq(agents.id, row.agentId),
+        notTrashed(agents.isDeleted),
+        notTrashed(topics.isDeleted),
+        row.workspaceId
+          ? and(eq(agents.workspaceId, row.workspaceId), eq(topics.workspaceId, row.workspaceId))
+          : and(
+              eq(agents.userId, row.userId),
+              eq(topics.userId, row.userId),
+              isNull(agents.workspaceId),
+              isNull(topics.workspaceId),
+            ),
+      ),
+    );
+  if (!binding) revoked();
+  if (!row.workspaceId) return;
+  try {
+    await assertCanUseWorkspaceAgent({
+      db,
+      userId: row.userId,
+      workspaceId: row.workspaceId,
+      groupId: row.chatGroupId,
+      agentId: row.agentId,
+    });
+  } catch {
+    revoked();
+  }
+}

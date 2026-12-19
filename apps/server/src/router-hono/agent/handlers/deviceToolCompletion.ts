@@ -10,8 +10,12 @@ import { resolveOperationOwner } from './resolveOperationOwner';
 const log = debug('lobe-server:agent:device-tool-completion');
 
 const DeviceToolCompletionBodySchema = z.object({
+  engine: z.literal('legacy').optional(),
   deviceId: z.string().min(1),
-  operationId: z.string().min(1),
+  operationId: z
+    .string()
+    .min(1)
+    .refine((value) => !value.startsWith('op_go_')),
   result: z.object({
     content: z.string().nullable().optional(),
     error: z.unknown().optional(),

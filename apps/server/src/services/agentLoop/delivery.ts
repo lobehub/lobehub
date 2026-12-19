@@ -1,0 +1,134 @@
+import { createClient } from '@connectrpc/connect';
+import { createConnectTransport } from '@connectrpc/connect-node';
+import { and, eq, isNull } from 'drizzle-orm';
+
+import { agentLoopOutbox } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { ViewService } from '@/server/modules/AgentLoop/proto/control_pb';
+import { DispatchService } from '@/server/modules/AgentLoop/proto/loop_pb';
+
+import { finalEventId, type LoopState } from './state';
+
+export type OutboxEvent = {
+  id: string;
+  kind:
+    | 'start'
+    | 'command'
+    | 'receipt'
+    | 'resume'
+    | 'final'
+    | 'expire'
+    | 'settle'
+    | 'followUp'
+    | 'watch';
+};
+
+function connect(deployment: LoopDeployment) {
+  return createConnectTransport({
+    baseUrl: deployment.LOOP_WORKER_URL,
+    defaultTimeoutMs: 5000,
+    httpVersion: '1.1',
+    interceptors: [
+      (next) => async (request) => {
+        request.header.set('Authorization', 'Bearer ' + deployment.LOOP_SERVICE_TOKEN);
+        return next(request);
+      },
+    ],
+    readMaxBytes: 8 * 1024 * 1024,
+    useBinaryFormat: true,
+  });
+}
+
+export function viewService(deployment: LoopDeployment) {
+  return createClient(ViewService, connect(deployment));
+}
+
+export async function enqueue(
+  db: LobeChatDatabase,
+  turnId: string,
+  state: LoopState,
+  kind: OutboxEvent['kind'],
+  seq = state.acceptedSeq,
+) {
+  const eventId =
+    kind === 'final' ? finalEventId(turnId) : [turnId, kind, state.generation, seq].join(':');
+  await db
+    .insert(agentLoopOutbox)
+    .values({
+      acceptedSeq: seq,
+      deploymentId: state.deploymentId,
+      eventId,
+      generation: state.generation,
+      kind,
+      turnId,
+    })
+    .onConflictDoNothing();
+  if (kind === 'start' || kind === 'resume') await scheduleWatch(db, turnId, state);
+  return eventId;
+}
+
+export async function scheduleWatch(db: LobeChatDatabase, turnId: string, state: LoopState) {
+  const nextAt = new Date(state.leaseUntilMs ?? Date.now() + 60 * 60_000);
+  await db
+    .insert(agentLoopOutbox)
+    .values({
+      turnId,
+      kind: 'watch',
+      nextAt,
+      deploymentId: state.deploymentId,
+      generation: state.generation,
+      acceptedSeq: state.acceptedSeq,
+      eventId: turnId + ':watch:' + state.generation,
+    })
+    .onConflictDoUpdate({
+      target: [agentLoopOutbox.deploymentId, agentLoopOutbox.eventId],
+      set: { nextAt },
+    });
+}
+
+export async function acknowledge(db: LobeChatDatabase, event: OutboxEvent) {
+  await db
+    .update(agentLoopOutbox)
+    .set({ ackAt: new Date() })
+    .where(eq(agentLoopOutbox.id, event.id));
+}
+
+/** An acknowledged wake confirms durable queueing. Only Acquire may move the epoch. */
+export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, eventId: string) {
+  const [event] = await db
+    .select({
+      id: agentLoopOutbox.id,
+      turnId: agentLoopOutbox.turnId,
+      eventId: agentLoopOutbox.eventId,
+      kind: agentLoopOutbox.kind,
+      acceptedSeq: agentLoopOutbox.acceptedSeq,
+      generation: agentLoopOutbox.generation,
+    })
+    .from(agentLoopOutbox)
+    .where(
+      and(
+        eq(agentLoopOutbox.deploymentId, deployment.LOOP_DEPLOYMENT_ID),
+        eq(agentLoopOutbox.eventId, eventId),
+        isNull(agentLoopOutbox.ackAt),
+      ),
+    );
+  if (!event || event.kind === 'watch' || event.kind === 'settle' || event.kind === 'followUp')
+    return;
+  const client = createClient(DispatchService, connect(deployment));
+  try {
+    const receipt = await client.wake({
+      acceptedSeq: BigInt(event.acceptedSeq),
+      turnId: event.turnId,
+      eventId: event.eventId,
+      generation: BigInt(event.generation),
+      kind: event.kind,
+      routeVersion: 1n,
+      finalEventId: event.kind === 'final' ? event.eventId : undefined,
+    });
+    if (receipt.acceptedSeq >= BigInt(event.acceptedSeq)) return acknowledge(db, event);
+  } catch {
+    // The durable outbox will retry without changing the event identity.
+  }
+  console.warn('[AgentLoop] Wake deferred', { eventId });
+}

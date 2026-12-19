@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 
 import { registerChannelRoutes } from '@/business/server/channel/honoRoutes';
 
+import { loopDeviceReceipt } from '../agentLoopApi';
 import { noStore } from '../middlewares/noStore';
 import { agentAccountDigestFlush } from './handlers/agentAccountDigestFlush';
 import { agentAccountWebhook, agentAccountWebhookBodyLimit } from './handlers/agentAccountWebhook';
@@ -82,7 +83,12 @@ app.post('/tool-result', serviceTokenAuth(), toolResult);
 
 // POST /api/agent/device-tool-completion — device gateway relays the final
 // result of a device command that a parked operation is waiting on
-app.post('/device-tool-completion', deviceGatewayServiceAuth(), deviceToolCompletion);
+app.post(
+  '/device-tool-completion',
+  loopDeviceReceipt,
+  deviceGatewayServiceAuth(),
+  deviceToolCompletion,
+);
 
 // POST /api/agent/shell-expire — deadline for a parked shell command (QStash)
 app.post('/shell-expire', qstashAuth(), shellExpire);

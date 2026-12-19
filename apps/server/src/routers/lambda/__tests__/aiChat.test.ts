@@ -978,7 +978,7 @@ describe('aiChatRouter', () => {
         return { getMessagesAndTopics: mockGet } as any;
       });
       vi.mocked(AgentModel).mockImplementation(function () {
-        return { touchUpdatedAt: mockTouchUpdatedAt } as any;
+        return { getAgentToolPolicy: vi.fn(), touchUpdatedAt: mockTouchUpdatedAt } as any;
       });
 
       const caller = aiChatRouter.createCaller(mockCtx as any);
@@ -1013,7 +1013,7 @@ describe('aiChatRouter', () => {
         return { getMessagesAndTopics: mockGet } as any;
       });
       vi.mocked(AgentModel).mockImplementation(function () {
-        return { touchUpdatedAt: mockTouchUpdatedAt } as any;
+        return { getAgentToolPolicy: vi.fn(), touchUpdatedAt: mockTouchUpdatedAt } as any;
       });
 
       const caller = aiChatRouter.createCaller(mockCtx as any);
@@ -1049,7 +1049,7 @@ describe('aiChatRouter', () => {
           return { getMessagesAndTopics: mockGet } as any;
         });
         vi.mocked(AgentModel).mockImplementation(function () {
-          return { touchUpdatedAt: mockTouchUpdatedAt } as any;
+          return { getAgentToolPolicy: vi.fn(), touchUpdatedAt: mockTouchUpdatedAt } as any;
         });
 
         const caller = aiChatRouter.createCaller(mockCtx as any);
@@ -1091,7 +1091,7 @@ describe('aiChatRouter', () => {
         return { getMessagesAndTopics: mockGet } as any;
       });
       vi.mocked(AgentModel).mockImplementation(function () {
-        return { touchUpdatedAt: mockTouchUpdatedAt } as any;
+        return { getAgentToolPolicy: vi.fn(), touchUpdatedAt: mockTouchUpdatedAt } as any;
       });
 
       const caller = aiChatRouter.createCaller(mockCtx as any);
@@ -1127,7 +1127,7 @@ describe('aiChatRouter', () => {
         return { getMessagesAndTopics: mockGet } as any;
       });
       vi.mocked(AgentModel).mockImplementation(function () {
-        return { touchUpdatedAt: mockTouchUpdatedAt } as any;
+        return { getAgentToolPolicy: vi.fn(), touchUpdatedAt: mockTouchUpdatedAt } as any;
       });
 
       const caller = aiChatRouter.createCaller(mockCtx as any);
@@ -1158,7 +1158,7 @@ describe('aiChatRouter', () => {
         return { getMessagesAndTopics: mockGet } as any;
       });
       vi.mocked(AgentModel).mockImplementation(function () {
-        return { touchUpdatedAt: mockTouchUpdatedAt } as any;
+        return { getAgentToolPolicy: vi.fn(), touchUpdatedAt: mockTouchUpdatedAt } as any;
       });
 
       const caller = aiChatRouter.createCaller(mockCtx as any);

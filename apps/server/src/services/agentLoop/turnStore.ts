@@ -1,185 +1,89 @@
-import { create, toBinary } from '@bufbuild/protobuf';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { type AgentTurnHead, type ModelUsage, ModelUsageSchema } from '@lobechat/types';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 
-import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
+import {
+  acquireAgentRunSlot,
+  releaseAgentRunSlot,
+  renewAgentRunSlot,
+} from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
-import { TopicModel } from '@/database/models/topic';
-import { agentOperations, messages } from '@/database/schemas';
+import { agentLoopActions, agentLoopWaits } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import {
+  type ParkRequest,
+  ParkRequestSchema,
+  ParkResponseSchema,
+  RecoverySchema,
+  type SyncRequest,
+  SyncResponseSchema,
+} from '@/server/modules/AgentLoop/proto/control_pb';
 import {
   type AcquireRequest,
   AcquireResponseSchema,
   type CommitRequest,
   CommitResponseSchema,
-  type ModelResult,
   ModelResultSchema,
+  RecoveryDeltaSchema,
   type StreamModelRequest,
   StreamModelRequestSchema,
-  type TokenUsage,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { attemptIdFor, finalEventId, type LoopState, loopState, sha256 } from './state';
+import { loadActions } from './actionState';
+import { reserveAttempt } from './attempts';
+import { scheduleWatch } from './delivery';
+import { loadSpine } from './history';
+import { writeOutcome } from './outcome';
+import { leaseMs } from './plan';
+import {
+  assertEpoch,
+  assertRevision,
+  attemptIdFor,
+  conflict,
+  decode,
+  encode,
+  fenced,
+  finalEventId,
+  invalid,
+  type LockedTurn,
+  reused,
+  sha256,
+} from './state';
+import {
+  assertStillAuthorized,
+  readCommands,
+  readPlan,
+  withLockedTurn,
+  writeState,
+} from './transaction';
 
 export const abandonmentMs = 60 * 60 * 1000;
 
-type LockedTurn = {
-  db: LobeChatDatabase;
-  row: AgentTurnHead;
-  state: LoopState;
-};
-
-function invalid(): never {
-  throw new ConnectError('Invalid turn request', Code.InvalidArgument);
+async function loadRecovery(turn: LockedTurn) {
+  const { db, row, state } = turn;
+  const [checkpoint] = await db
+    .select({ value: agentLoopWaits.recovery })
+    .from(agentLoopWaits)
+    .where(eq(agentLoopWaits.turnId, row.id))
+    .orderBy(desc(agentLoopWaits.epoch))
+    .limit(1);
+  const actions = await loadActions(turn);
+  if (!checkpoint && !actions.length && state.acceptedSeq === 1) return;
+  const recovery = checkpoint
+    ? decode(RecoverySchema, checkpoint.value)
+    : create(RecoverySchema, {
+        causeId: state.causeId,
+        lastApplied: 1n,
+        nextRun: 1,
+      });
+  recovery.actions = actions;
+  recovery.commands = await readCommands(turn, recovery.lastApplied);
+  return recovery;
 }
 
-function fenced(): never {
-  throw new ConnectError('Stale turn owner or revision', Code.FailedPrecondition);
-}
-
-function parseUsage(raw?: TokenUsage): ModelUsage | undefined {
-  if (!raw) return;
-  let usage: ModelUsage;
-  try {
-    usage = ModelUsageSchema.parse(raw.usageJson ? JSON.parse(raw.usageJson) : {});
-  } catch {
-    invalid();
-  }
-  for (const [name, value] of [
-    ['totalInputTokens', raw.inputTokens],
-    ['totalOutputTokens', raw.outputTokens],
-    ['totalTokens', raw.totalTokens],
-  ] as const) {
-    if (value === undefined) continue;
-    if (value > BigInt(Number.MAX_SAFE_INTEGER)) invalid();
-    usage[name] = Number(value);
-  }
-  return usage;
-}
-
-/** The worker receives the selected spine only, never sibling regenerations. */
-async function loadSpine({ db, row, state }: LockedTurn) {
-  const head = row.appContext?.sourceMessageId;
-  if (!row.topicId || !head) fenced();
-  const rows = await db
-    .select({
-      content: messages.content,
-      id: messages.id,
-      parentId: messages.parentId,
-      role: messages.role,
-    })
-    .from(messages)
-    .where(
-      and(
-        eq(messages.topicId, row.topicId),
-        eq(messages.userId, row.userId),
-        isNull(messages.workspaceId),
-        isNull(messages.threadId),
-      ),
-    );
-  const byId = new Map(rows.map((message) => [message.id, message]));
-  let current = byId.get(head);
-  if (current?.role !== 'user') fenced();
-  const history: { content: string; role: string }[] = [];
-  const limit = state.historyCount === undefined ? Infinity : Math.max(1, state.historyCount + 1);
-  while (current && history.length < limit) {
-    if (current.role !== 'user' && current.role !== 'assistant') fenced();
-    history.push({ content: current.content ?? '', role: current.role });
-    byId.delete(current.id);
-    if (!current.parentId) break;
-    current = byId.get(current.parentId);
-    // Fail closed if the branch is cyclic or leaves this user's topic.
-    if (!current) fenced();
-  }
-  return history.reverse();
-}
-
-async function writeState({ db, row }: LockedTurn, state: LoopState) {
-  await db
-    .update(agentOperations)
-    .set({ metadata: { ...row.metadata, loop: state }, updatedAt: new Date() })
-    .where(eq(agentOperations.id, row.id));
-}
-
-async function writeOutcome(
-  { db, row, state }: LockedTurn,
-  result: ModelResult,
-  receipt: { commitDigest: string; commitId: string },
-) {
-  const usage = parseUsage(result.usage);
-  const failed = !!result.errorMessage || ['error', 'interrupted'].includes(result.finishReason);
-  const status = failed ? 'error' : 'done';
-  const error = failed
-    ? {
-        message:
-          result.finishReason === 'interrupted'
-            ? 'Model execution was interrupted.'
-            : 'Model request failed.',
-        type: 'ServerAgentRuntimeError',
-      }
-    : null;
-  const now = new Date();
-  const finished: LoopState = {
-    ...state,
-    ...receipt,
-    attemptId: result.attemptId,
-    finishReason: result.finishReason,
-    needsReconciliation: result.finishReason === 'interrupted' && state.phase === 'dispatched',
-    phase: 'committed',
-    systemRole: undefined,
-  };
-
-  // Deleted conversations stay deleted. No message ID supplied by the worker
-  // is ever used for a write, even on retries or after a user edits history.
-  if (row.topicId && row.appContext?.sourceMessageId) {
-    await db
-      .update(messages)
-      .set({
-        content: result.outputText,
-        error,
-        reasoning: result.reasoning ? { content: result.reasoning } : null,
-        updatedAt: now,
-        usage,
-      })
-      .where(
-        and(
-          eq(messages.id, state.assistantMessageId),
-          eq(messages.role, 'assistant'),
-          eq(messages.topicId, row.topicId),
-          eq(messages.userId, row.userId),
-          eq(messages.parentId, row.appContext.sourceMessageId),
-          isNull(messages.workspaceId),
-        ),
-      );
-    await new TopicModel(db, row.userId).settleRunningOperation(row.topicId, row.id, 'unread');
-  }
-  await db
-    .update(agentOperations)
-    .set({
-      completedAt: now,
-      completionReason: status,
-      error,
-      llmCalls: state.phase === 'dispatched' ? 1 : 0,
-      metadata: { ...row.metadata, loop: finished },
-      processingTimeMs: Math.min(
-        2_147_483_647,
-        Math.max(0, now.getTime() - (row.startedAt ?? row.createdAt).getTime()),
-      ),
-      status,
-      stepCount: 1,
-      totalCost: usage?.cost,
-      totalInputTokens: usage?.totalInputTokens,
-      totalOutputTokens: usage?.totalOutputTokens,
-      totalTokens: usage?.totalTokens,
-      updatedAt: now,
-      usage: usage && { ...usage },
-    })
-    .where(eq(agentOperations.id, row.id));
-}
-
-/** One lock per operation. No network call to a model holds a transaction. */
+/** One lock per operation. No provider or external tool runs inside this transaction. */
 export class TurnStore {
   constructor(
     private db: LobeChatDatabase,
@@ -187,110 +91,221 @@ export class TurnStore {
   ) {}
 
   private locked<T>(turnId: string, callback: (turn: LockedTurn) => Promise<T>) {
-    if (!turnId || turnId.length > 256) invalid();
-    return this.db.transaction(async (tx) => {
-      const [row] = await tx
-        .select({
-          agentId: agentOperations.agentId,
-          appContext: agentOperations.appContext,
-          createdAt: agentOperations.createdAt,
-          id: agentOperations.id,
-          metadata: agentOperations.metadata,
-          model: agentOperations.model,
-          processingTimeMs: agentOperations.processingTimeMs,
-          provider: agentOperations.provider,
-          startedAt: agentOperations.startedAt,
-          status: agentOperations.status,
-          topicId: agentOperations.topicId,
-          updatedAt: agentOperations.updatedAt,
-          userId: agentOperations.userId,
-        })
-        .from(agentOperations)
-        .where(eq(agentOperations.id, turnId))
-        .for('update');
-      const state = row && loopState(row, this.deployment.LOOP_DEPLOYMENT_ID);
-      if (!state) throw new ConnectError('Turn not found', Code.NotFound);
-      return callback({ db: tx as unknown as LobeChatDatabase, row, state });
-    });
+    return withLockedTurn(this.db, this.deployment, turnId, callback);
   }
 
   async acquire(request: AcquireRequest) {
     const { claimId, generation, turnId, workerId } = request;
     if (!claimId || !workerId || claimId.length > 128 || workerId.length > 128) invalid();
-    if (generation !== 1n) fenced();
     return this.locked(turnId, async (turn) => {
       const { row, state } = turn;
       if (state.phase === 'committed')
         return create(AcquireResponseSchema, { settled: true, turnId });
-      if (row.status !== 'idle' || !row.topicId || !row.agentId || !row.model || !row.provider)
-        fenced();
       if (
-        state.phase === 'dispatched' ||
-        (state.phase === 'claimed' && (state.claimId !== claimId || state.workerId !== workerId))
+        generation !== BigInt(state.generation) ||
+        row.status !== 'idle' ||
+        !row.topicId ||
+        !row.agentId ||
+        !row.model ||
+        !row.provider
       )
         fenced();
-
+      const fresh = state.phase === 'queued';
+      if (
+        !fresh &&
+        (state.phase !== 'claimed' ||
+          state.claimId !== claimId ||
+          state.workerId !== workerId ||
+          (state.leaseUntilMs && state.leaseUntilMs <= Date.now()))
+      )
+        fenced();
+      await assertStillAuthorized(turn);
+      const plan = state.branchId ? await readPlan(turn) : undefined;
+      if (plan && plan.features.some((key) => !request.capabilities.includes(key))) {
+        throw new ConnectError('UNSUPPORTED_PLAN', Code.FailedPrecondition);
+      }
+      const epoch = fresh ? state.epoch + 1 : state.epoch;
+      const systemRole =
+        plan?.materials
+          .filter((item) => item.kind === 'system')
+          .map((item) => item.text)
+          .join('\n\n') ?? state.systemRole;
       const input = create(StreamModelRequestSchema, {
         attemptId: attemptIdFor(claimId),
-        epoch: 1n,
-        messages: await loadSpine(turn),
-        model: row.model,
-        provider: row.provider,
-        systemRole: state.systemRole,
+        epoch: BigInt(epoch),
+        messages: await loadSpine(turn, plan),
+        model: plan?.route?.model ?? row.model,
+        provider: plan?.route?.provider ?? row.provider,
+        systemRole,
         turnId,
       });
       const inputDigest = sha256(toBinary(StreamModelRequestSchema, input));
-      if (state.inputDigest && state.inputDigest !== inputDigest) fenced();
-      if (state.phase === 'queued')
+      if (!fresh && state.inputDigest && state.inputDigest !== inputDigest) fenced();
+      const leaseUntilMs = fresh ? Date.now() + leaseMs : state.leaseUntilMs;
+      if (plan) {
+        plan.leaseUntilMs = BigInt(leaseUntilMs ?? 0);
+        plan.generation = generation;
+      }
+      const recovery = plan ? await loadRecovery(turn) : undefined;
+      if (fresh) {
+        if (plan && state.epoch > 0 && !row.workspaceId)
+          await acquireAgentRunSlot({
+            enforce: false,
+            holderId: row.id,
+            userId: row.userId,
+          });
         await writeState(turn, {
           ...state,
           claimId,
+          epoch,
           inputDigest,
+          leaseUntilMs,
           phase: 'claimed',
           workerId,
         });
+        await scheduleWatch(turn.db, row.id, turn.state);
+      }
       return create(AcquireResponseSchema, {
-        acceptedSeq: 1n,
+        acceptedSeq: BigInt(state.acceptedSeq),
         agentId: row.agentId,
         assistantMessageId: state.assistantMessageId,
-        epoch: 1n,
-        historyRev: 1n,
+        epoch: input.epoch,
+        historyRev: BigInt(state.historyRev),
         messages: input.messages,
-        model: row.model,
+        model: input.model,
         operationId: row.id,
-        provider: row.provider,
-        systemRole: state.systemRole,
+        plan,
+        provider: input.provider,
+        recovery,
+        systemRole,
         topicId: row.topicId,
         turnId,
         userId: row.userId,
         userMessageId: row.appContext?.sourceMessageId,
+        workspaceId: row.workspaceId ?? undefined,
       });
     });
   }
 
-  /** Persist the attempt fence before opening a billable provider request. */
-  async dispatch(input: StreamModelRequest) {
-    return this.locked(input.turnId, async (turn) => {
+  async sync(request: SyncRequest) {
+    return this.locked(request.turnId, async (turn) => {
       const { row, state } = turn;
-      if (state.phase === 'dispatched' || state.phase === 'committed') {
-        throw new ConnectError('Attempt already dispatched', Code.AlreadyExists);
+      assertEpoch(state, request.epoch);
+      if (request.workerId !== state.workerId || !state.branchId) fenced();
+      if (request.historyRev !== BigInt(state.historyRev)) conflict(state, 'HISTORY_CHANGED');
+      if (request.lastApplied > BigInt(state.acceptedSeq)) invalid();
+      const response = create(SyncResponseSchema, {
+        acceptedSeq: BigInt(state.acceptedSeq),
+        historyRev: BigInt(state.historyRev),
+        leaseUntilMs: BigInt(state.leaseUntilMs ?? 0),
+      });
+      try {
+        await assertStillAuthorized(turn);
+      } catch (error) {
+        if (!(error instanceof ConnectError) || error.code !== Code.PermissionDenied) throw error;
+        response.revoked = true;
+        return response;
       }
+      const plan = await readPlan(turn);
+      if (!plan.versions) fenced();
       if (
-        state.phase !== 'claimed' ||
-        row.status !== 'idle' ||
-        !row.topicId ||
-        !row.agentId ||
-        state.inputDigest !== sha256(toBinary(StreamModelRequestSchema, input))
-      )
-        fenced();
-      await writeState(turn, { ...state, attemptId: input.attemptId, phase: 'dispatched' });
-      return {
-        agentId: row.agentId,
-        operationId: row.id,
-        topicId: row.topicId,
-        userId: row.userId,
-      };
+        !request.versions ||
+        encode(VersionsSchema, request.versions) !== encode(VersionsSchema, plan.versions)
+      ) {
+        response.plan = plan;
+        response.invalidateFrom =
+          request.versions?.route !== plan.versions.route ? 'route' : 'policy';
+      }
+      if (request.lastApplied < BigInt(state.acceptedSeq))
+        response.commands = await readCommands(turn, request.lastApplied);
+      if ((state.leaseUntilMs ?? 0) < Date.now() + leaseMs / 2) {
+        const leaseUntilMs = Date.now() + leaseMs;
+        if (!row.workspaceId) await renewAgentRunSlot(row.userId, row.id);
+        await writeState(turn, { ...state, leaseUntilMs });
+        await scheduleWatch(turn.db, row.id, turn.state);
+        response.leaseUntilMs = BigInt(leaseUntilMs);
+      }
+      if (response.plan) {
+        response.plan.leaseUntilMs = response.leaseUntilMs;
+        response.plan.generation = BigInt(state.generation);
+      }
+      return response;
     });
+  }
+
+  async park(request: ParkRequest) {
+    const { parkId, turnId, recovery, deadlineMs, epoch, seenSeq, historyRev, waitFor } = request;
+    if (
+      !parkId ||
+      parkId.length > 512 ||
+      !recovery ||
+      !recovery.checkpoint.length ||
+      !waitFor.length ||
+      deadlineMs > BigInt(Number.MAX_SAFE_INTEGER) ||
+      deadlineMs <= 0 ||
+      recovery.lastApplied !== seenSeq ||
+      recovery.traceSeq > BigInt(Number.MAX_SAFE_INTEGER) ||
+      sha256(recovery.checkpoint) !== Buffer.from(recovery.digest).toString('hex')
+    )
+      invalid();
+    let checkpoint;
+    try {
+      checkpoint = fromBinary(RecoveryDeltaSchema, recovery.checkpoint);
+    } catch {
+      invalid();
+    }
+    if (checkpoint.historyRev !== historyRev) invalid();
+    const digest = sha256(toBinary(ParkRequestSchema, request));
+    return this.locked(turnId, async (turn) => {
+      const { row, state, db } = turn;
+      const [prior] = await db
+        .select({ digest: agentLoopWaits.digest })
+        .from(agentLoopWaits)
+        .where(and(eq(agentLoopWaits.turnId, turnId), eq(agentLoopWaits.parkId, parkId)));
+      if (prior) {
+        if (prior.digest !== digest) reused();
+        return create(ParkResponseSchema, { acceptedSeq: seenSeq, parked: true });
+      }
+      assertEpoch(state, epoch);
+      assertRevision(state, historyRev, seenSeq);
+      if (state.stopRequested || !state.branchId) fenced();
+      const waiting = await db
+        .select({ id: agentLoopActions.id })
+        .from(agentLoopActions)
+        .where(
+          and(
+            eq(agentLoopActions.ownerTurn, turnId),
+            inArray(agentLoopActions.id, waitFor),
+            inArray(agentLoopActions.status, ['pending', 'approved', 'claimed']),
+          ),
+        );
+      if (waiting.length !== waitFor.length) fenced();
+      await db.insert(agentLoopWaits).values({
+        active: true,
+        deadline: new Date(Number(deadlineMs)),
+        deploymentId: state.deploymentId,
+        digest,
+        epoch: state.epoch,
+        parkId,
+        recovery: encode(RecoverySchema, recovery),
+        seenSeq: state.acceptedSeq,
+        turnId,
+        waitFor,
+      });
+      await writeState(turn, {
+        ...state,
+        phase: 'parked',
+        leaseUntilMs: undefined,
+        pendingCount: waiting.length,
+        traceSeq: Math.max(state.traceSeq, Number(recovery.traceSeq)),
+      });
+      await releaseAgentRunSlot(row.userId, row.id);
+      return create(ParkResponseSchema, { acceptedSeq: seenSeq, parked: true });
+    });
+  }
+
+  async dispatch(input: StreamModelRequest) {
+    return this.locked(input.turnId, (turn) => reserveAttempt(turn, input));
   }
 
   async commit(request: CommitRequest) {
@@ -299,44 +314,49 @@ export class TurnStore {
     const result = delta.value;
     const commitDigest = sha256(toBinary(ModelResultSchema, result));
     if (commitDigest !== Buffer.from(request.digest).toString('hex')) invalid();
-    if (epoch !== 1n || historyRev !== 1n || seenSeq !== 1n) fenced();
-    await this.locked(turnId, async (turn) => {
+    const committed = await this.locked(turnId, async (turn) => {
       const { row, state } = turn;
       if (state.phase === 'committed') {
-        if (state.commitId !== commitId || state.commitDigest !== commitDigest) fenced();
-        return;
-      }
-      if (
-        row.status !== 'idle' ||
-        !state.claimId ||
-        result.attemptId !== attemptIdFor(state.claimId)
-      )
-        fenced();
-      // The worker journals its attempt before transport. After a crash its
-      // interruption can arrive even if the model adapter saw no request.
-      if (
-        state.phase !== 'dispatched' &&
-        !(
-          state.phase === 'claimed' &&
-          result.finishReason === 'interrupted' &&
-          result.errorMessage &&
-          !result.outputText &&
-          !result.reasoning &&
-          !result.usage
+        if (
+          state.commitId !== commitId ||
+          state.commitDigest !== commitDigest ||
+          epoch !== BigInt(state.epoch) ||
+          historyRev + 1n !== BigInt(state.historyRev) ||
+          seenSeq !== BigInt(state.sealedSeq ?? 0)
         )
-      )
-        fenced();
-      await writeOutcome(turn, result, { commitDigest, commitId });
+          fenced();
+        return state;
+      }
+      assertEpoch(state, epoch);
+      assertRevision(state, historyRev, seenSeq);
+      if (row.status !== 'idle' || !state.claimId) fenced();
+      if (!state.branchId) {
+        if (result.attemptId !== attemptIdFor(state.claimId)) fenced();
+        // A journaled interruption can arrive before the adapter saw an attempt.
+        if (
+          state.phase !== 'dispatched' &&
+          !(
+            state.phase === 'claimed' &&
+            result.finishReason === 'interrupted' &&
+            result.errorMessage &&
+            !result.outputText &&
+            !result.reasoning &&
+            !result.usage
+          )
+        )
+          fenced();
+      } else if (result.causeId && result.causeId !== state.causeId) fenced();
+      return writeOutcome(turn, result, { commitDigest, commitId });
     });
     await this.settle(turnId);
     return create(CommitResponseSchema, {
-      committedRevision: 2n,
+      committedRevision: BigInt(committed.historyRev),
       finalEventId: finalEventId(turnId),
+      pendingCount: BigInt(committed.pendingCount),
+      epoch: BigInt(committed.epoch),
     });
   }
 
-  /** Both business operations are idempotent by operation ID. On failure the
-   * outbox remains pending, so a lost worker receipt cannot strand a hold. */
   async settle(turnId: string) {
     await this.locked(turnId, async (turn) => {
       const { row, state } = turn;
@@ -352,11 +372,17 @@ export class TurnStore {
     });
   }
 
-  async expire(turnId: string) {
-    await this.locked(turnId, async (turn) => {
+  async expire(turnId: string, generation?: number) {
+    const done = await this.locked(turnId, async (turn) => {
       const { row, state } = turn;
-      if (state.phase === 'committed' || row.updatedAt.getTime() > Date.now() - abandonmentMs)
-        return;
+      if (
+        state.phase === 'committed' ||
+        state.phase === 'parked' ||
+        (generation && state.generation !== generation)
+      )
+        return true;
+      if ((state.leaseUntilMs ?? row.updatedAt.getTime() + abandonmentMs) > Date.now())
+        return false;
       const result = create(ModelResultSchema, {
         attemptId: state.attemptId,
         errorMessage: 'Turn expired',
@@ -366,7 +392,9 @@ export class TurnStore {
         commitDigest: sha256(toBinary(ModelResultSchema, result)),
         commitId: 'expired',
       });
+      return true;
     });
-    await this.settle(turnId);
+    if (done) await this.settle(turnId);
+    return done;
   }
 }

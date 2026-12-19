@@ -1,33 +1,50 @@
 import { createHash } from 'node:crypto';
 
+import { type DescMessage, fromBinary, type MessageShape, toBinary } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentTurnHead } from '@lobechat/types';
 import { z } from 'zod';
 
-/**
- * The operation is also the durable inbox and outbox for a single-model turn.
- * Keep these fields small. Messages, reasoning and usage have their own
- * canonical columns. The provider key never leaves the model adapter.
- */
+import type { LobeChatDatabase } from '@/database/type';
+import { ConflictDetailSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
+
+/** The head holds only ownership, revision counters and identifiers. Large
+ * plans, checkpoints, commands and diagnostics are stored independently. */
 const stateSchema = z.object({
+  acceptedSeq: z.number().int().positive().default(1),
   assistantMessageId: z.string(),
   attemptId: z.string().optional(),
+  branchId: z.string().optional(),
+  causeId: z.string().optional(),
   claimId: z.string().optional(),
   commandDigest: z.string(),
   commitDigest: z.string().optional(),
   commitId: z.string().optional(),
+  contextJson: z.string().optional(),
   deploymentId: z.string(),
+  epoch: z.number().int().nonnegative().default(0),
   finishReason: z.string().optional(),
+  generation: z.number().int().positive().default(1),
   historyCount: z.number().optional(),
+  historyRev: z.number().int().positive().default(1),
   inputDigest: z.string().optional(),
+  leaseUntilMs: z.number().optional(),
   needsReconciliation: z.boolean().optional(),
   pending: z.boolean(),
-  phase: z.enum(['queued', 'claimed', 'dispatched', 'committed']),
+  pendingCount: z.number().nonnegative().default(0),
+  phase: z.enum(['queued', 'claimed', 'dispatched', 'parked', 'committed']),
+  sealedSeq: z.number().optional(),
+  stopRequested: z.boolean().optional(),
+  tailMessageId: z.string().optional(),
   systemRole: z.string().optional(),
+  tracePolicy: z.enum(['full', 'off']).default('off'),
+  traceSeq: z.number().nonnegative().default(0),
   workerId: z.string().optional(),
 });
 
 export type LoopState = z.infer<typeof stateSchema>;
-
+export type LockedTurn = { db: LobeChatDatabase; row: AgentTurnHead; state: LoopState };
+export type Scope = { userId: string; workspaceId?: string | null };
 export function loopState(row: Pick<AgentTurnHead, 'metadata'>, deploymentId: string) {
   const state = stateSchema.safeParse(row.metadata?.loop);
   return state.success && state.data.deploymentId === deploymentId ? state.data : undefined;
@@ -35,6 +52,55 @@ export function loopState(row: Pick<AgentTurnHead, 'metadata'>, deploymentId: st
 
 export const sha256 = (value: string | Uint8Array) =>
   createHash('sha256').update(value).digest('hex');
-
 export const attemptIdFor = (claimId: string) => 'attempt-' + claimId;
-export const finalEventId = (turnId: string) => turnId + ':2';
+export const finalEventId = (turnId: string) => turnId + ':final';
+export const scopeKey = (scope: Scope) =>
+  scope.workspaceId ? 'workspace:' + scope.workspaceId : 'user:' + scope.userId;
+export const encode = <T extends DescMessage>(schema: T, value: MessageShape<T>) =>
+  Buffer.from(toBinary(schema, value)).toString('base64');
+export const decode = <T extends DescMessage>(schema: T, value: string) =>
+  fromBinary(schema, Buffer.from(value, 'base64'));
+
+export function invalid(): never {
+  throw new ConnectError('Invalid turn request', Code.InvalidArgument);
+}
+
+export function fenced(): never {
+  throw new ConnectError('STALE_EPOCH', Code.FailedPrecondition);
+}
+
+export function reused(): never {
+  throw new ConnectError('KEY_REUSED', Code.AlreadyExists);
+}
+
+export function revoked(): never {
+  throw new ConnectError('REVOKED', Code.PermissionDenied);
+}
+
+export function conflict(state: LoopState, reason: 'HISTORY_CHANGED' | 'INBOX_AHEAD'): never {
+  throw new ConnectError(reason, Code.Aborted, undefined, [
+    {
+      desc: ConflictDetailSchema,
+      value: {
+        acceptedSeq: BigInt(state.acceptedSeq),
+        historyRev: BigInt(state.historyRev),
+        reason,
+      },
+    },
+  ]);
+}
+
+export function assertEpoch(state: LoopState, epoch: bigint) {
+  if (
+    !epoch ||
+    epoch !== BigInt(state.epoch) ||
+    !['claimed', 'dispatched'].includes(state.phase) ||
+    (state.leaseUntilMs && state.leaseUntilMs <= Date.now())
+  )
+    fenced();
+}
+
+export function assertRevision(state: LoopState, historyRev: bigint, seq: bigint) {
+  if (historyRev !== BigInt(state.historyRev)) conflict(state, 'HISTORY_CHANGED');
+  if (seq !== BigInt(state.acceptedSeq)) conflict(state, 'INBOX_AHEAD');
+}
