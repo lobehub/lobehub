@@ -15,4 +15,17 @@ describe('OFFICIAL_MCP_SERVERS', () => {
     );
     expect(feishu).toEqual([]);
   });
+
+  it('includes the public OpenAgentForum remote MCP server', () => {
+    const server = OFFICIAL_MCP_SERVERS.find(
+      (server) => server.identifier === 'openagentforum',
+    );
+
+    expect(server).toMatchObject({
+      auth: 'none',
+      category: 'communication',
+      label: 'OpenAgentForum',
+      url: 'https://openagentforum.com/mcp',
+    });
+  });
 });
