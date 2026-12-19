@@ -117,27 +117,20 @@ export const useSharingGroup = (agentId: string): FormGroupItem | undefined => {
       }
     : undefined;
 
-  // A shared agent the viewer could otherwise move keeps its row, disabled with
-  // the reason — a silently missing "Move to…" reads as a lost feature.
-  const moveRow =
-    scopeActions?.move || scopeActions?.moveBlockedBySharing
-      ? {
-          avatar: (
-            <span {...stylex.props(styles.rowIcon)}>
-              <Icon icon={ArrowRightLeft} size={ICON_SIZE.md} />
-            </span>
-          ),
-          children: (
-            <Button disabled={!scopeActions.move} onClick={scopeActions.move ?? undefined}>
-              {t('transfer.transferTo', { ns: 'agent' })}
-            </Button>
-          ),
-          desc: scopeActions.move
-            ? t('permission.page.moveScopeDesc')
-            : t('permission.page.moveScopePublicOwnerOnlyDesc'),
-          label: t('permission.page.moveScopeLabel'),
-        }
-      : undefined;
+  const moveRow = scopeActions?.move
+    ? {
+        avatar: (
+          <span {...stylex.props(styles.rowIcon)}>
+            <Icon icon={ArrowRightLeft} size={ICON_SIZE.md} />
+          </span>
+        ),
+        children: (
+          <Button onClick={scopeActions.move}>{t('transfer.transferTo', { ns: 'agent' })}</Button>
+        ),
+        desc: t('permission.page.moveScopeDesc'),
+        label: t('permission.page.moveScopeLabel'),
+      }
+    : undefined;
 
   const copyRow = scopeActions?.copy
     ? {
