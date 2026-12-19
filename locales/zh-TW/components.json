@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "向量儲存空間已滿，因此該檔案未被嵌入。請升級你的方案或刪除你不再需要的檔案以釋放空間，然後重試。",
   "FileParsingStatus.chunks.embeddingStatus.success": "當前文本塊均已向量化",
   "FileParsingStatus.chunks.embeddings": "向量化",
+  "FileParsingStatus.chunks.status.empty": "0 個分塊",
+  "FileParsingStatus.chunks.status.emptyResult": "解析完成，但未找到可拆分為分塊的文字，因此無法搜尋此檔案。這可能是掃描檔案或純圖片檔案。請將其轉換為文字後重新上傳，或重試。",
   "FileParsingStatus.chunks.status.error": "分塊失敗",
   "FileParsingStatus.chunks.status.errorResult": "分塊失敗，請檢查後重試。失敗原因：",
   "FileParsingStatus.chunks.status.processing": "分塊中",

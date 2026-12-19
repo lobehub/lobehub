@@ -238,6 +238,7 @@
   "rename": "チャンネル名を変更",
   "renameFailed": "チャンネル名を変更できませんでした。もう一度お試しください。",
   "renameForbidden": "チャンネルのオーナーまたは管理者のみがこのチャンネル名を変更できます。",
+  "renameThread": "スレッド名を変更",
   "reply.action": "返信",
   "reply.attachment": "添付ファイル",
   "reply.cancel": "返信をキャンセル",

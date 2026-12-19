@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "Vektör depolama dolu olduğundan bu dosya gömülmedi. Planınızı yükseltin veya artık ihtiyacınız olmayan dosyaları silerek yer açın, ardından tekrar deneyin.",
   "FileParsingStatus.chunks.embeddingStatus.success": "Tüm mevcut metin parçaları başarıyla gömüldü",
   "FileParsingStatus.chunks.embeddings": "Gömme",
+  "FileParsingStatus.chunks.status.empty": "0 parça",
+  "FileParsingStatus.chunks.status.emptyResult": "Ayrıştırma tamamlandı ancak parçalara bölünecek metin bulunamadı, bu nedenle bu dosyada arama yapılamaz. Taranmış veya yalnızca görsel içeren bir dosya olabilir. Metne dönüştürüp yeniden yükleyin veya tekrar deneyin.",
   "FileParsingStatus.chunks.status.error": "Parçalama başarısız",
   "FileParsingStatus.chunks.status.errorResult": "Parçalama başarısız oldu, lütfen kontrol edip tekrar deneyin. Hata detayı:",
   "FileParsingStatus.chunks.status.processing": "Parçalanıyor",

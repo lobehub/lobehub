@@ -238,6 +238,7 @@
   "rename": "Kanalı yeniden adlandır",
   "renameFailed": "Kanal yeniden adlandırılamadı. Tekrar deneyin.",
   "renameForbidden": "Sadece kanal sahibi veya bir yönetici bu kanalı yeniden adlandırabilir.",
+  "renameThread": "Konuyu yeniden adlandır",
   "reply.action": "Yanıtla",
   "reply.attachment": "Ek",
   "reply.cancel": "Yanıtı iptal et",

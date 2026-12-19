@@ -238,6 +238,7 @@
   "rename": "Đổi tên kênh",
   "renameFailed": "Không thể đổi tên kênh. Thử lại.",
   "renameForbidden": "Chỉ chủ sở hữu kênh hoặc quản trị viên mới có thể đổi tên kênh này.",
+  "renameThread": "Đổi tên chuỗi",
   "reply.action": "Trả lời",
   "reply.attachment": "Tệp đính kèm",
   "reply.cancel": "Hủy trả lời",

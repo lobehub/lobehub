@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "Векторное хранилище заполнено, поэтому этот файл не был векторизован. Обновите план или удалите ненужные файлы, чтобы освободить место, и повторите попытку.",
   "FileParsingStatus.chunks.embeddingStatus.success": "Все текущие текстовые фрагменты успешно встроены",
   "FileParsingStatus.chunks.embeddings": "Встраивание",
+  "FileParsingStatus.chunks.status.empty": "0 фрагментов",
+  "FileParsingStatus.chunks.status.emptyResult": "Сегментация завершена, но текст для разделения на фрагменты не найден, поэтому поиск по этому файлу невозможен. Возможно, это отсканированный файл или файл только с изображениями. Преобразуйте его в текст и загрузите снова или повторите попытку.",
   "FileParsingStatus.chunks.status.error": "Ошибка сегментации",
   "FileParsingStatus.chunks.status.errorResult": "Сегментация не удалась, пожалуйста, проверьте и повторите попытку. Подробности ошибки:",
   "FileParsingStatus.chunks.status.processing": "Сегментация",

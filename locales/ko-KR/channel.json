@@ -238,6 +238,7 @@
   "rename": "채널 이름 변경",
   "renameFailed": "채널 이름을 변경할 수 없습니다. 다시 시도하세요.",
   "renameForbidden": "채널 소유자나 관리자만 이 채널의 이름을 변경할 수 있습니다.",
+  "renameThread": "스레드 이름 변경",
   "reply.action": "답장",
   "reply.attachment": "첨부 파일",
   "reply.cancel": "답장 취소",

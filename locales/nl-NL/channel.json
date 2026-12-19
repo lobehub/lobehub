@@ -238,6 +238,7 @@
   "rename": "Kanaal hernoemen",
   "renameFailed": "Kon het kanaal niet hernoemen. Probeer het opnieuw.",
   "renameForbidden": "Alleen de kanaaleigenaar of een beheerder kan dit kanaal hernoemen.",
+  "renameThread": "Thread hernoemen",
   "reply.action": "Antwoorden",
   "reply.attachment": "Bijlage",
   "reply.cancel": "Antwoord annuleren",

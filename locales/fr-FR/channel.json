@@ -238,6 +238,7 @@
   "rename": "Renommer le canal",
   "renameFailed": "Impossible de renommer le canal. Réessayez.",
   "renameForbidden": "Seul le propriétaire du canal ou un administrateur peut renommer ce canal.",
+  "renameThread": "Renommer le fil",
   "reply.action": "Répondre",
   "reply.attachment": "Pièce jointe",
   "reply.cancel": "Annuler la réponse",

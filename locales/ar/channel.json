@@ -238,6 +238,7 @@
   "rename": "إعادة تسمية القناة",
   "renameFailed": "تعذر إعادة تسمية القناة. حاول مرة أخرى.",
   "renameForbidden": "فقط مالك القناة أو المسؤول يمكنه إعادة تسمية هذه القناة.",
+  "renameThread": "إعادة تسمية الموضوع",
   "reply.action": "رد",
   "reply.attachment": "مرفق",
   "reply.cancel": "إلغاء الرد",

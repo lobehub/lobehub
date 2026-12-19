@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "ベクトルストレージが満杯のため、このファイルは埋め込みされませんでした。プランをアップグレードするか、不要なファイルを削除して空き容量を確保してから、再試行してください。",
   "FileParsingStatus.chunks.embeddingStatus.success": "現在のテキストブロックはすべてベクトル化されています",
   "FileParsingStatus.chunks.embeddings": "ベクトル化",
+  "FileParsingStatus.chunks.status.empty": "0 テキストブロック",
+  "FileParsingStatus.chunks.status.emptyResult": "解析は完了しましたが、テキストブロックに分割できるテキストが見つからなかったため、このファイルは検索できません。スキャンしたファイルまたは画像のみのファイルである可能性があります。テキストに変換して再アップロードするか、再試行してください。",
   "FileParsingStatus.chunks.status.error": "分割に失敗しました",
   "FileParsingStatus.chunks.status.errorResult": "分割に失敗しました。再試行する前に確認してください。失敗の理由：",
   "FileParsingStatus.chunks.status.processing": "分割中",

@@ -113,6 +113,8 @@
   "FileParsingStatus.chunks.embeddingStatus.quotaExceededResult": "Der Vektorspeicher ist voll, daher wurde diese Datei nicht eingebettet. Führen Sie ein Upgrade Ihres Plans durch oder löschen Sie nicht mehr benötigte Dateien, um Speicherplatz freizugeben, und versuchen Sie es dann erneut.",
   "FileParsingStatus.chunks.embeddingStatus.success": "Alle aktuellen Textsegmente wurden eingebettet",
   "FileParsingStatus.chunks.embeddings": "Einbettung",
+  "FileParsingStatus.chunks.status.empty": "0 Segmente",
+  "FileParsingStatus.chunks.status.emptyResult": "Die Analyse ist abgeschlossen, es wurde jedoch kein Text gefunden, der in Segmente aufgeteilt werden kann, daher kann diese Datei nicht durchsucht werden. Möglicherweise handelt es sich um eine gescannte Datei oder eine reine Bilddatei. Konvertieren Sie sie in Text und laden Sie sie erneut hoch, oder versuchen Sie es noch einmal.",
   "FileParsingStatus.chunks.status.error": "Segmentierung fehlgeschlagen",
   "FileParsingStatus.chunks.status.errorResult": "Segmentierung fehlgeschlagen, bitte überprüfen und erneut versuchen. Fehlerdetails:",
   "FileParsingStatus.chunks.status.processing": "Segmentierung",

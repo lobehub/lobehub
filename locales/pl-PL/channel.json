@@ -238,6 +238,7 @@
   "rename": "Zmień nazwę kanału",
   "renameFailed": "Nie udało się zmienić nazwy kanału. Spróbuj ponownie.",
   "renameForbidden": "Tylko właściciel kanału lub administrator może zmienić nazwę tego kanału.",
+  "renameThread": "Zmień nazwę wątku",
   "reply.action": "Odpowiedz",
   "reply.attachment": "Załącznik",
   "reply.cancel": "Anuluj odpowiedź",
