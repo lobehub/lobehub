@@ -67,6 +67,8 @@ export class UserAuthActionImpl {
     // concurrent session event before Better Auth confirms this sign-out.
     const signingOutUserId = this.#get().user?.id;
 
+    const redirectTarget = options?.redirectTo || '/signin';
+
     // Clear the OIDC Provider session for the current browser *before*
     // destroying the better-auth session. This prevents a stale OIDC session
     // from silently issuing tokens for the old account after the user signs
@@ -79,6 +81,15 @@ export class UserAuthActionImpl {
 
     const { signOut } = await import('@/libs/better-auth/auth-client');
     await signOut({
+      // Pass the post-logout destination so Better Auth turns it into
+      // `post_logout_redirect_uri` on the provider's `end_session_endpoint`.
+      // Without it, providers such as Casdoor answer their logout URL with a
+      // bare JSON page and the browser is stranded outside of LobeHub.
+      // Pass the post-logout destination so Better Auth turns it into
+      // `post_logout_redirect_uri` on the provider's `end_session_endpoint`.
+      // Without it, providers such as Casdoor answer their logout URL with a
+      // bare JSON page and the browser is stranded outside of LobeHub.
+      callbackURL: redirectTarget,
       fetchOptions: {
         onSuccess: () => {
           // Drop the persisted active scope so the next boot doesn't hydrate the
@@ -87,7 +98,7 @@ export class UserAuthActionImpl {
           clearUserDisplaySnapshot(signingOutUserId);
           // Use window.location.href to trigger a full page reload
           // This ensures all client-side state (React, Zustand, cache) is cleared
-          window.location.href = options?.redirectTo || '/signin';
+          window.location.href = redirectTarget;
         },
       },
     });

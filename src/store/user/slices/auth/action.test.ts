@@ -54,6 +54,21 @@ describe('createAuthSlice', () => {
   });
 
   describe('logout', () => {
+    it('passes a post-logout callbackURL so providers redirect back to LobeHub', async () => {
+      // Regression: without `callbackURL` Better Auth omits
+      // `post_logout_redirect_uri` from the provider's `end_session_endpoint`,
+      // leaving the browser stranded on Casdoor's JSON logout response.
+      const { result } = renderHook(() => useUserStore());
+
+      await act(async () => {
+        await result.current.logout();
+      });
+
+      expect(mockBetterAuthClient.signOut).toHaveBeenCalledWith(
+        expect.objectContaining({ callbackURL: '/signin' }),
+      );
+    });
+
     it('clears the captured user snapshot after successful sign-out', async () => {
       writeUserDisplaySnapshot('user-a', { avatar: 'avatar-a' });
       writeUserDisplaySnapshot('user-b', { avatar: 'avatar-b' });
