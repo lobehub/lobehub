@@ -31,17 +31,47 @@ export const loopActionSchema = z.object({
 export type LoopAction = z.infer<typeof loopActionSchema>;
 
 export const loopContextSchema = z.object({
+  adjustment: z.number().int().optional(),
+  attemptId: id.optional(),
+  budget: seq.optional(),
+  compression: z.string().optional(),
+  disposition: z.string().optional(),
   estimated: z.boolean(),
+  estimator: z.string().optional(),
+  evidenceVersion: seq.optional(),
   input: seq,
+  media: seq.optional(),
   model: id,
+  overage: seq.optional(),
+  pendingActions: seq.optional(),
   provider: id,
+  rawInput: seq.optional(),
   remaining: z.number().int(),
   reserved: seq,
+  sampledAt: seq.optional(),
   sections: z.array(z.object({ estimated: z.boolean(), id, label: z.string(), tokens: seq })),
+  speed: z
+    .object({
+      firstTokenMs: seq.optional(),
+      tokensPerSecond: z.number().nonnegative().optional(),
+      source: z.string(),
+    })
+    .optional(),
+  unknown: z.array(z.string()).optional(),
   usage: z.record(z.string(), z.unknown()).optional(),
   window: seq,
 });
 export type LoopContext = z.infer<typeof loopContextSchema>;
+
+export const loopContextSummarySchema = z.object({
+  generation: seq,
+  historyRev: seq,
+  last: loopContextSchema.optional(),
+  operationId: id,
+  preview: loopContextSchema,
+  turnId: id,
+});
+export type LoopContextSummary = z.infer<typeof loopContextSummarySchema>;
 
 const viewVersions = {
   epoch: seq,

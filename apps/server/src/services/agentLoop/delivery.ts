@@ -6,7 +6,7 @@ import { agentLoopOutbox } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ViewService } from '@/server/modules/AgentLoop/proto/control_pb';
-import { DispatchService } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { ContextService, DispatchService } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { finalEventId, type LoopState } from './state';
 
@@ -43,6 +43,10 @@ function connect(deployment: LoopDeployment) {
 
 export function viewService(deployment: LoopDeployment) {
   return createClient(ViewService, connect(deployment));
+}
+
+export function contextService(deployment: LoopDeployment) {
+  return createClient(ContextService, connect(deployment));
 }
 
 export async function enqueue(

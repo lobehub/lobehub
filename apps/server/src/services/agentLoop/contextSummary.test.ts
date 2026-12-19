@@ -1,0 +1,157 @@
+import { create } from '@bufbuild/protobuf';
+import { Code } from '@connectrpc/connect';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { ContextEstimateSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
+
+import { contextSummary, publicEstimate } from './contextSummary';
+import type { LockedTurn } from './state';
+
+const deps = vi.hoisted(() => ({
+  authorizeProjection: vi.fn(),
+  loadActions: vi.fn(),
+  loadSpine: vi.fn(),
+  preview: vi.fn(),
+  getSnapshot: vi.fn(),
+  readPlan: vi.fn(),
+  readTurn: vi.fn(),
+}));
+vi.mock('./views', () => ({ authorizeProjection: deps.authorizeProjection }));
+vi.mock('./actionState', () => ({ loadActions: deps.loadActions }));
+vi.mock('./transaction', () => ({ readPlan: deps.readPlan, readTurn: deps.readTurn }));
+vi.mock('./history', () => ({ loadSpine: deps.loadSpine }));
+vi.mock('./delivery', () => ({
+  contextService: () => ({ preview: deps.preview }),
+  viewService: () => ({ getSnapshot: deps.getSnapshot }),
+}));
+
+const deployment = {} as LoopDeployment;
+const caller = { userId: 'owner' };
+const plan = { route: { model: 'model', provider: 'provider' } };
+const contextJson = (disposition: string) =>
+  JSON.stringify({
+    disposition,
+    attemptId: 'first',
+    model: 'prior',
+    provider: 'provider',
+    input: 10,
+    reserved: 5,
+    window: 50,
+    estimated: false,
+    sections: [],
+    remaining: 35,
+    secret: 'private metadata',
+  });
+const estimate = create(ContextEstimateSchema, {
+  operationId: 'op',
+  generation: 1n,
+  historyRev: 2n,
+  ...plan.route,
+  input: 35n,
+  window: 40n,
+  budget: 30n,
+  reserved: 10n,
+  media: 1n,
+  unknown: ['media_tokens'],
+  pendingActions: 1,
+  sections: [{ id: 'message', label: 'Messages', estimated: true, tokens: 35n }],
+});
+function fixture(phase = 'committed') {
+  const turn = {
+    db: {},
+    row: { id: 'op', userId: caller.userId },
+    state: {
+      generation: 1,
+      historyRev: 2,
+      acceptedSeq: 7,
+      epoch: 4,
+      phase,
+      tailMessageId: 'answer',
+      contextJson: contextJson('sent'),
+    },
+  } as unknown as LockedTurn;
+  deps.readTurn.mockResolvedValue(turn);
+  return turn;
+}
+describe('read-only context preview', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    deps.authorizeProjection.mockResolvedValue('owner');
+    deps.readPlan.mockResolvedValue(plan);
+    deps.loadActions.mockResolvedValue([{ id: 'private action' }]);
+    deps.loadSpine.mockResolvedValue([{ content: 'private message' }]);
+    deps.preview.mockResolvedValue(estimate);
+    deps.getSnapshot.mockResolvedValue(undefined);
+  });
+  it('includes a committed tail and separates the prior attempt from a negative budget', async () => {
+    const turn = fixture();
+    const result = await contextSummary(turn, deployment, caller);
+    expect(deps.loadSpine).toHaveBeenCalledWith(turn, plan, 'answer');
+    expect(deps.getSnapshot).not.toHaveBeenCalled();
+    expect(deps.preview).toHaveBeenCalledTimes(1);
+    expect(result.last).toMatchObject({ input: 10, attemptId: 'first', model: 'prior' });
+    expect(result.preview).toMatchObject({
+      estimated: true,
+      input: 35,
+      overage: 5,
+      remaining: -5,
+      media: 1,
+      unknown: ['media_tokens'],
+      pendingActions: 1,
+    });
+    expect(JSON.stringify(result)).not.toContain('private');
+  });
+  it.each(['prepared', 'unknown', 'not_sent'])(
+    'does not report %s as a confirmed provider call',
+    async (disposition) => {
+      const turn = fixture('running');
+      delete turn.state.contextJson;
+      deps.getSnapshot.mockResolvedValue({
+        scope: 'owner',
+        operationId: 'op',
+        epoch: 4n,
+        historyRev: 2n,
+        generation: 1n,
+        contextJson: contextJson(disposition),
+      });
+      expect((await contextSummary(turn, deployment, caller)).last).toBeUndefined();
+      expect(deps.preview).toHaveBeenCalledWith(
+        expect.objectContaining({ unknown: ['uncommitted_tail'] }),
+      );
+    },
+  );
+  it('rejects non-owner access before loading any source', async () => {
+    deps.authorizeProjection.mockResolvedValue('workspace');
+    await expect(contextSummary(fixture(), deployment, caller)).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    expect(deps.loadSpine).not.toHaveBeenCalled();
+    expect(deps.preview).not.toHaveBeenCalled();
+  });
+  it('rechecks access after RPC', async () => {
+    deps.authorizeProjection.mockResolvedValueOnce('owner').mockResolvedValueOnce('workspace');
+    await expect(contextSummary(fixture(), deployment, caller)).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+  });
+  it.each(['epoch', 'historyRev', 'generation', 'acceptedSeq'])(
+    'invalidates a changed %s',
+    async (key) => {
+      const turn = fixture();
+      deps.readTurn.mockResolvedValue({ ...turn, state: { ...turn.state, [key]: 9 } });
+      await expect(contextSummary(turn, deployment, caller)).rejects.toMatchObject({
+        code: Code.Aborted,
+      });
+    },
+  );
+  it('rejects stale routes and cannot round an unsafe counter', async () => {
+    deps.preview.mockResolvedValue({ ...estimate, model: 'other' });
+    await expect(contextSummary(fixture(), deployment, caller)).rejects.toMatchObject({
+      code: Code.FailedPrecondition,
+    });
+    expect(() => publicEstimate({ ...estimate, input: 2n ** 54n })).toThrow(
+      'Invalid context count',
+    );
+  });
+});

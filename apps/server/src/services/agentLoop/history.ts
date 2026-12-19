@@ -38,9 +38,9 @@ const scope = ({ row }: LockedTurn) =>
 
 /** Walk the chosen parent chain in the database. In particular, sibling
  * regenerations and other workspace topics never enter the model request. */
-export async function loadSpine(turn: LockedTurn, plan?: Plan) {
+export async function loadSpine(turn: LockedTurn, plan?: Plan, selectedHead?: string) {
   const { db, row, state } = turn;
-  const head = row.appContext?.sourceMessageId;
+  const head = selectedHead ?? row.appContext?.sourceMessageId;
   if (!row.topicId || !head) fenced();
   const limit = state.historyCount === undefined ? 2147483647 : Math.max(1, state.historyCount + 1);
   const where = and(scope(turn), eq(messages.topicId, row.topicId), notTrashed(messages.isDeleted));

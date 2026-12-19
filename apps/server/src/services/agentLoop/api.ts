@@ -24,6 +24,7 @@ import { deviceProcedure } from '@/server/routers/lambda/device/procedures';
 
 import { claim, decide, makeReceipt, record, verifyGrant } from './actions';
 import { actionOwner, lockAction } from './actionState';
+import { contextSummary } from './contextSummary';
 import { scheduleCommand, submitCommand } from './inbox';
 import { revoked } from './state';
 import { readPlan, readTurn, withLockedTurn } from './transaction';
@@ -45,6 +46,11 @@ export const ticket = z.discriminatedUnion('kind', [
 /** REST is a compact JSON facade. The same authentication, workspace,
  * API-key scope and RBAC middleware as the main application runs here. */
 export const loopApi = router({
+  contextSummary: aiAgentBaseProcedure.input(id).query(async ({ ctx, input }) => {
+    const config = requireLoopDeployment();
+    const turn = await readTurn(ctx.serverDB, config, input);
+    return contextSummary(turn, config, ctx);
+  }),
   view: aiAgentBaseProcedure.input(id).query(async ({ ctx, input }) => {
     const config = requireLoopDeployment();
     const turn = await readTurn(ctx.serverDB, config, input);

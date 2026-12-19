@@ -181,6 +181,9 @@ async function caller(c: Context) {
 app.get('/views/:operationId', async (c) =>
   c.json(await (await caller(c)).view(c.req.param('operationId'))),
 );
+app.get('/context/:operationId', async (c) =>
+  c.json(await (await caller(c)).contextSummary(c.req.param('operationId'))),
+);
 app.post('/turns/:turnId/commands', async (c) =>
   c.json(
     await (
