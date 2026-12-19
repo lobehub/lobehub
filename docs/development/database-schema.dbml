@@ -974,6 +974,41 @@ table agent_loop_branches {
   }
 }
 
+table agent_loop_external_events {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  turn_id text [not null]
+  source_seq integer [not null]
+  event_key text [not null]
+  digest text [not null]
+  event_type text [not null]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (turn_id, source_seq) [name: 'agent_loop_external_seq', unique]
+    (turn_id, event_key) [name: 'agent_loop_external_event', unique]
+  }
+}
+
+table agent_loop_external_sessions {
+  turn_id text [pk, not null]
+  session_id uuid [not null]
+  device_id text [not null]
+  dispatch_id text
+  producer_id uuid
+  committed_seq integer [not null, default: 0]
+  last_step_index integer [not null, default: 0]
+  assistant_id text [not null]
+  tail_id text [not null]
+  finish_reason text
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    session_id [name: 'agent_loop_external_session', unique]
+  }
+}
+
 table agent_loop_history {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   turn_id text [not null]

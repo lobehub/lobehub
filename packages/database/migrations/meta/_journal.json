@@ -1799,6 +1799,13 @@
       "when": 1797722661904,
       "tag": "0256_agent_loop_references",
       "breakpoints": true
+    },
+    {
+      "idx": 257,
+      "version": "7",
+      "when": 1797724503307,
+      "tag": "0257_agent_loop_external",
+      "breakpoints": true
     }
   ],
   "version": "6"

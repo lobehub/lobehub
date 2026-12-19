@@ -21,6 +21,45 @@ const turnReference = (name = 'turn_id') =>
     .notNull()
     .references(() => agentOperations.id, { onDelete: 'cascade' });
 
+/** A device may claim a delegated run once. Stream cursors and event identities
+ * stay outside the operation row, including when trace recording is disabled. */
+export const agentLoopExternalSessions = pgTable(
+  'agent_loop_external_sessions',
+  {
+    turnId: turnReference().primaryKey(),
+    sessionId: uuid('session_id').notNull(),
+    deviceId: text('device_id').notNull(),
+    dispatchId: text('dispatch_id'),
+    producerId: uuid('producer_id'),
+    committedSeq: integer('committed_seq').notNull().default(0),
+    lastStepIndex: integer('last_step_index').notNull().default(0),
+    assistantId: text('assistant_id').notNull(),
+    tailId: text('tail_id').notNull(),
+    finishReason: text('finish_reason').$type<'stop' | 'error' | 'interrupted'>(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('agent_loop_external_session').on(t.sessionId)],
+);
+
+/** ACK is committed atomically with the normal message/tool projections.
+ * The journal stores identities and digests, never a copy of the transcript. */
+export const agentLoopExternalEvents = pgTable(
+  'agent_loop_external_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    turnId: turnReference(),
+    sourceSeq: integer('source_seq').notNull(),
+    eventKey: text('event_key').notNull(),
+    digest: text('digest').notNull(),
+    eventType: text('event_type').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('agent_loop_external_seq').on(t.turnId, t.sourceSeq),
+    uniqueIndex('agent_loop_external_event').on(t.turnId, t.eventKey),
+  ],
+);
+
 /** A topic's selected spine. Operation ownership and accepted sequence stay on agent_operations. */
 export const agentLoopBranches = pgTable(
   'agent_loop_branches',
