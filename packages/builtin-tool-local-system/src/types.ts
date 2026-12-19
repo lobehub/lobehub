@@ -14,6 +14,9 @@ export type {
 
 export const LocalSystemIdentifier = 'lobe-local-system';
 
+/** Registry key of the write/edit/move approval audit (see `dynamicInterventionAudits`). */
+export const WRITE_PATH_SCOPE_AUDIT = 'writePathScopeAudit';
+
 export const LocalSystemApiName = {
   editFile: 'editFile',
   getCommandOutput: 'getCommandOutput',

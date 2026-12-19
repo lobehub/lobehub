@@ -414,7 +414,7 @@ class ProjectFileService {
           ...(topicId && { topicId }),
           workingDirectory,
         })
-      : localFileService.moveLocalFiles({ items });
+      : localFileService.moveLocalFiles({ items, userInitiated: true });
   }
 
   /** Rename a single file/folder in a project working directory. */
@@ -471,7 +471,7 @@ class ProjectFileService {
           ...(topicId && { topicId }),
           workingDirectory,
         })
-      : localFileService.writeFile({ content, path });
+      : localFileService.writeFile({ content, path, userInitiated: true });
   }
 
   /**

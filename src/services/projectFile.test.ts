@@ -25,6 +25,7 @@ const mockSandboxStorageService = vi.hoisted(() => ({
 }));
 
 const mockLocalFileService = vi.hoisted(() => ({
+  writeFile: vi.fn(),
   copyAssetForPublish: vi.fn(),
   copyLocalFiles: vi.fn(),
   createLocalDirectory: vi.fn(),
@@ -436,6 +437,27 @@ describe('projectFileService', () => {
         workingDirectory: '/repo',
       });
       expect(mockLocalFileService.copyLocalFiles).toHaveBeenCalledWith({ items });
+    });
+
+    it('marks a local Files-tree move as made by the user', async () => {
+      const items = [{ newPath: '/repo/packages/pkg', oldPath: '/repo/pkg' }];
+
+      await projectFileService.moveProjectFiles({ ...LOCAL, items });
+
+      expect(mockLocalFileService.moveLocalFiles).toHaveBeenCalledWith({
+        items,
+        userInitiated: true,
+      });
+    });
+
+    it('marks a local editor save as made by the user', async () => {
+      await projectFileService.writeProjectFile({ ...LOCAL, content: 'x', path: '/repo/a.ts' });
+
+      expect(mockLocalFileService.writeFile).toHaveBeenCalledWith({
+        content: 'x',
+        path: '/repo/a.ts',
+        userInitiated: true,
+      });
     });
 
     it('trashes through the device RPC or local IPC', async () => {

@@ -5,7 +5,11 @@ import {
 } from '@lobechat/builtin-tool-agent-email';
 import { CLOUD_SANDBOX_DELETE_AUDIT, deleteFilesAudit } from '@lobechat/builtin-tool-cloud-sandbox';
 import { createDryRunAudit, DASHBOARD_DRY_RUN_AUDIT } from '@lobechat/builtin-tool-dashboard';
-import { pathScopeAudit } from '@lobechat/builtin-tool-local-system';
+import {
+  pathScopeAudit,
+  WRITE_PATH_SCOPE_AUDIT,
+  writePathScopeAudit,
+} from '@lobechat/builtin-tool-local-system';
 import { type DynamicInterventionResolver } from '@lobechat/types';
 
 export const dynamicInterventionAudits: Record<string, DynamicInterventionResolver> = {
@@ -19,4 +23,5 @@ export const dynamicInterventionAudits: Record<string, DynamicInterventionResolv
   // anything that is not a dependency, cache or build output.
   [CLOUD_SANDBOX_DELETE_AUDIT]: deleteFilesAudit,
   pathScopeAudit,
+  [WRITE_PATH_SCOPE_AUDIT]: writePathScopeAudit,
 };

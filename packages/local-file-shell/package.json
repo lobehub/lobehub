@@ -5,6 +5,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./auto-run-paths": "./src/autoRun/paths.ts",
     "./content-search": "./src/contentSearch/index.ts",
     "./file": "./src/file/index.ts",
     "./file-search": "./src/fileSearch/index.ts",

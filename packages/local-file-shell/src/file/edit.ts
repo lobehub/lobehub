@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 
 import { createPatch } from 'diff';
 
+import { hiddenAutoRunError } from '../autoRun';
 import type { EditFileParams, EditFileResult } from '../types';
 import { verifyWrittenContent, withFileLock, writeFileAtomic } from './atomicWrite';
 import { resolveAgainstCwd } from './expandTilde';
@@ -85,9 +86,12 @@ const findOccurrenceLines = (content: string, search: string, cap: number): numb
 
 const applyEdit = async (
   filePath: string,
-  { old_string, new_string, replace_all = false }: EditFileParams,
+  { cwd, old_string, new_string, replace_all = false }: EditFileParams,
 ): Promise<EditFileResult> => {
   try {
+    const autoRunError = await hiddenAutoRunError(filePath, cwd);
+    if (autoRunError) return { error: autoRunError, replacements: 0, success: false };
+
     const content = await readFile(filePath, 'utf8');
 
     // Resolve the search/replace strings against the file's actual line endings.

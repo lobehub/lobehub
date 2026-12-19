@@ -1,7 +1,7 @@
 import { type BuiltinToolManifest } from '@lobechat/types';
 
 import { systemPrompt } from './systemRole';
-import { LocalSystemApiName, LocalSystemIdentifier } from './types';
+import { LocalSystemApiName, LocalSystemIdentifier, WRITE_PATH_SCOPE_AUDIT } from './types';
 
 /**
  * Every runtime that can execute this tool — the desktop IPC path, a routed
@@ -138,7 +138,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
         dynamic: {
           default: 'never',
           policy: 'required',
-          type: 'pathScopeAudit',
+          type: WRITE_PATH_SCOPE_AUDIT,
         },
       },
       name: LocalSystemApiName.moveFiles,
@@ -176,7 +176,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
         dynamic: {
           default: 'never',
           policy: 'required',
-          type: 'pathScopeAudit',
+          type: WRITE_PATH_SCOPE_AUDIT,
         },
       },
       name: LocalSystemApiName.writeFile,
@@ -206,7 +206,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
         dynamic: {
           default: 'never',
           policy: 'required',
-          type: 'pathScopeAudit',
+          type: WRITE_PATH_SCOPE_AUDIT,
         },
       },
       name: LocalSystemApiName.editFile,

@@ -432,6 +432,7 @@ export const executeDeviceRpc = async (
     case 'moveLocalFiles': {
       const { workspaceRoot, ...rest } = params as WorkspaceScoped<{
         items: { newPath: string; oldPath: string }[];
+        userInitiated?: boolean;
       }>;
       await guardLegacyMutation(
         workspaceRoot,
@@ -453,6 +454,7 @@ export const executeDeviceRpc = async (
       const { workspaceRoot, ...rest } = params as WorkspaceScoped<{
         content: string;
         path: string;
+        userInitiated?: boolean;
       }>;
       await guardLegacyMutation(workspaceRoot, [rest.path]);
       return writeLocalFile(rest);

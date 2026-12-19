@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { access, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 
+import { movedAutoRunError } from '../autoRun';
 import type { MoveFileResultItem, MoveFilesParams } from '../types';
 import { isTakenByAnotherEntry } from './existingEntry';
 import { resolveAgainstCwd } from './expandTilde';
@@ -9,6 +10,7 @@ import { resolveAgainstCwd } from './expandTilde';
 export async function moveLocalFiles({
   items,
   cwd,
+  userInitiated,
 }: MoveFilesParams): Promise<MoveFileResultItem[]> {
   const results: MoveFileResultItem[] = [];
 
@@ -57,6 +59,17 @@ export async function moveLocalFiles({
       // `fs.rename` replaces an existing file on POSIX; refuse instead.
       if (await isTakenByAnotherEntry(sourcePath, newPath)) {
         resultItem.error = `An item already exists at the target path: ${newPath}.`;
+        results.push(resultItem);
+        continue;
+      }
+
+      // Only a move that would go ahead needs this check, and only one an
+      // agent asked for (see `userInitiated`).
+      const autoRunError = userInitiated
+        ? undefined
+        : await movedAutoRunError(sourcePath, newPath, cwd);
+      if (autoRunError) {
+        resultItem.error = autoRunError;
         results.push(resultItem);
         continue;
       }

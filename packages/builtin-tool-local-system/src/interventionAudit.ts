@@ -1,3 +1,4 @@
+import { isAutoRunPath } from '@lobechat/local-file-shell/auto-run-paths';
 import {
   isHomeRelativePath,
   normalizePathForScope,
@@ -113,3 +114,57 @@ export const createPathScopeAudit = (
 };
 
 export const pathScopeAudit = createPathScopeAudit();
+
+/**
+ * Whether a write lands where a later, unrelated command will execute it. A
+ * change there is effectively a command the user never saw, so it is shown
+ * for approval even inside the working directory. Symlinks are not visible
+ * here; the file tools refuse to reach such a location through one.
+ */
+const writesAutoRunLocation = (
+  targetPath: string,
+  workingDirectory: string | undefined,
+  resolveAgainstScope: string | undefined,
+): boolean => {
+  const resolvedPath = resolvePathWithScope(targetPath, resolveAgainstScope) ?? targetPath;
+  let normalizedPath = normalizePathForScope(resolvedPath);
+
+  // Only the part below the working directory counts (see `isAutoRunPath`).
+  if (workingDirectory) {
+    const normalizedWorkingDir = normalizePathForScope(workingDirectory);
+    if (normalizedPath.startsWith(normalizedWorkingDir + '/')) {
+      normalizedPath = normalizedPath.slice(normalizedWorkingDir.length);
+    }
+  }
+
+  return isAutoRunPath(normalizedPath);
+};
+
+/**
+ * Path audit for calls that change files (write, edit, move). On top of the
+ * working-directory fence it asks before touching files that run as code on
+ * their own, wherever they are.
+ */
+export const createWritePathScopeAudit = (
+  options: PathScopeAuditOptions = {},
+): DynamicInterventionResolver => {
+  const scopeAudit = createPathScopeAudit(options);
+
+  return async (toolArgs, metadata) => {
+    const workingDirectory = metadata?.workingDirectory as string | undefined;
+    const toolScope = toolArgs.scope as string | undefined;
+    const effectiveScope = resolvePathWithScope(toolScope, workingDirectory) ?? workingDirectory;
+
+    if (
+      extractPaths(toolArgs).some((currentPath) =>
+        writesAutoRunLocation(currentPath, workingDirectory, effectiveScope),
+      )
+    ) {
+      return true;
+    }
+
+    return scopeAudit(toolArgs, metadata);
+  };
+};
+
+export const writePathScopeAudit = createWritePathScopeAudit();

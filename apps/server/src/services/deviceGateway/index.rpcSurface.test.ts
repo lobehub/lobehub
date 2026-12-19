@@ -478,7 +478,11 @@ const cases: RpcCase[] = [
     name: 'moveProjectFiles',
     payload: {
       method: 'moveLocalFiles',
-      params: { items: [{ newPath: '/p/b.ts', oldPath: '/p/a.ts' }], workspaceRoot: '/p' },
+      params: {
+        items: [{ newPath: '/p/b.ts', oldPath: '/p/a.ts' }],
+        userInitiated: true,
+        workspaceRoot: '/p',
+      },
     },
   },
   {
@@ -500,7 +504,7 @@ const cases: RpcCase[] = [
     name: 'writeProjectFile',
     payload: {
       method: 'writeLocalFile',
-      params: { content: 'x', path: '/p/a.ts', workspaceRoot: '/p' },
+      params: { content: 'x', path: '/p/a.ts', userInitiated: true, workspaceRoot: '/p' },
     },
   },
   {

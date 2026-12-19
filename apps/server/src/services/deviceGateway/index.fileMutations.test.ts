@@ -48,7 +48,13 @@ describe('DeviceGateway', () => {
           { deviceId: 'dev-1', timeout: 30_000, userId: 'user-1' },
           {
             method: 'writeLocalFile',
-            params: { content: 'next', path: '/proj/src/App.tsx', workspaceRoot: '/proj' },
+            // The editor's own save: the device skips the agent-call guard.
+            params: {
+              content: 'next',
+              path: '/proj/src/App.tsx',
+              userInitiated: true,
+              workspaceRoot: '/proj',
+            },
           },
         );
       });
@@ -620,6 +626,8 @@ describe('DeviceGateway', () => {
             method: 'moveLocalFiles',
             params: {
               items: [{ newPath: '/proj/b.ts', oldPath: '/proj/a.ts' }],
+              // The Files tree's own move: the device skips the agent-call guard.
+              userInitiated: true,
               workspaceRoot: '/proj',
             },
           },
