@@ -41,11 +41,11 @@ export class InspectError extends Error {
   }
 }
 
-const findStep = (snapshot: ExecutionSnapshot, stepIndex: number): StepSnapshot => {
-  const step = snapshot.steps.find((s) => s.stepIndex === stepIndex);
+const findStep = (steps: StepSnapshot[], stepIndex: number): StepSnapshot => {
+  const step = steps.find((s) => s.stepIndex === stepIndex);
   if (!step) {
     throw new InspectError(
-      `Step ${stepIndex} not found. Available: ${snapshot.steps.map((s) => s.stepIndex).join(', ')}`,
+      `Step ${stepIndex} not found. Available: ${steps.map((s) => s.stepIndex).join(', ')}`,
     );
   }
   return step;
@@ -85,87 +85,106 @@ export function inspectSnapshot(snapshot: ExecutionSnapshot, opts: InspectOption
     return opts.json ? json(analyzeAgentSignal(snapshot)) : renderAgentSignal(snapshot);
   }
 
-  const stepIndex = opts.step === undefined ? undefined : Number.parseInt(opts.step, 10);
+  const selection = inspectStepQuery(opts);
+  if (!selection) return opts.json ? json(snapshot) : renderSnapshot(snapshot);
+  return inspectSteps(snapshot.steps, opts, selection);
+}
 
-  // -r / --env / -T / -p / -M address a single step and default to the first one.
-  const effectiveStepIndex =
-    stepIndex ??
-    (opts.systemRole || opts.env || opts.payloadTools || opts.payload || opts.memory
-      ? 0
-      : undefined);
+function index(value: string) {
+  const parsed = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(parsed) || parsed > 2_147_483_647)
+    throw new InspectError('Expected a non-negative step index.');
+  return parsed;
+}
 
+/** A single-step view needs only these steps of a single publication. */
+export function inspectStepQuery(opts: InspectOptions) {
+  if (opts.agentSignal) return;
   if (opts.diff !== undefined && !opts.systemRole && !opts.env) {
     throw new InspectError('--diff requires -r or --env.');
   }
+  const step =
+    opts.step ??
+    (opts.systemRole || opts.env || opts.payloadTools || opts.payload || opts.memory
+      ? '0'
+      : undefined);
+  if (step === undefined) return;
+  return {
+    stepIndex: index(step),
+    compareTo: opts.diff === undefined ? undefined : index(opts.diff),
+  };
+}
 
-  if (opts.diff !== undefined && effectiveStepIndex !== undefined) {
-    const diffStepIndex = Number.parseInt(opts.diff, 10);
-    const stepA = findStep(snapshot, effectiveStepIndex);
-    const stepB = findStep(snapshot, diffStepIndex);
+/** Takes a resolved step, or the two resolved steps of a comparison.
+ * No operation summary is needed for these views. */
+export function inspectSteps(
+  steps: StepSnapshot[],
+  opts: InspectOptions,
+  selection: NonNullable<ReturnType<typeof inspectStepQuery>>,
+): string {
+  const { stepIndex, compareTo: diffStepIndex } = selection;
+  if (diffStepIndex !== undefined) {
+    const stepA = findStep(steps, stepIndex);
+    const stepB = findStep(steps, diffStepIndex);
     const read = (step: StepSnapshot) =>
-      opts.systemRole ? getSystemRole(step, snapshot.steps) : getEnvContent(step, snapshot.steps);
+      opts.systemRole ? getSystemRole(step, steps) : getEnvContent(step, steps);
 
     return renderDiff(read(stepA) ?? '', read(stepB) ?? '', {
-      labelA: `Step ${effectiveStepIndex}`,
+      labelA: `Step ${stepIndex}`,
       labelB: `Step ${diffStepIndex}`,
       title: opts.systemRole ? 'System Role' : 'Environment Context',
     });
   }
 
-  if ((opts.systemRole || opts.env) && effectiveStepIndex !== undefined) {
-    const step = findStep(snapshot, effectiveStepIndex);
+  if (opts.systemRole || opts.env) {
+    const step = findStep(steps, stepIndex);
     if (opts.json) {
-      if (opts.systemRole) return json(getSystemRole(step, snapshot.steps));
-      const ceEvent = resolveCeSnapshot(step, snapshot.steps) as any;
+      if (opts.systemRole) return json(getSystemRole(step, steps));
+      const ceEvent = resolveCeSnapshot(step, steps) as any;
       return json((ceEvent?.output as any[])?.find((m: any) => m.role === 'user'));
     }
-    return opts.systemRole
-      ? renderSystemRole(step, snapshot.steps)
-      : renderEnvContext(step, snapshot.steps);
+    return opts.systemRole ? renderSystemRole(step, steps) : renderEnvContext(step, steps);
   }
 
-  if (opts.payloadTools && effectiveStepIndex !== undefined) {
-    const step = findStep(snapshot, effectiveStepIndex);
+  if (opts.payloadTools) {
+    const step = findStep(steps, stepIndex);
     if (opts.json) {
-      const ceEvent = resolveCeSnapshot(step, snapshot.steps) as any;
+      const ceEvent = resolveCeSnapshot(step, steps) as any;
       return json({
-        payloadTools: modelPayloadAt(snapshot.steps, step.stepIndex).tools,
+        payloadTools: modelPayloadAt(steps, step.stepIndex).tools,
         toolsConfig: ceEvent?.input?.toolsConfig,
       });
     }
-    return renderPayloadTools(step, snapshot.steps);
+    return renderPayloadTools(step, steps);
   }
 
-  if (opts.payload && effectiveStepIndex !== undefined) {
-    const step = findStep(snapshot, effectiveStepIndex);
-    if (opts.json) return json((resolveCeSnapshot(step, snapshot.steps) as any)?.input);
-    return renderPayload(step, snapshot.steps);
+  if (opts.payload) {
+    const step = findStep(steps, stepIndex);
+    if (opts.json) return json((resolveCeSnapshot(step, steps) as any)?.input);
+    return renderPayload(step, steps);
   }
 
-  if (opts.memory && effectiveStepIndex !== undefined) {
-    const step = findStep(snapshot, effectiveStepIndex);
+  if (opts.memory) {
+    const step = findStep(steps, stepIndex);
     if (opts.json) {
-      return json((resolveCeSnapshot(step, snapshot.steps) as any)?.input?.userMemory);
+      return json((resolveCeSnapshot(step, steps) as any)?.input?.userMemory);
     }
-    return renderMemory(step, snapshot.steps);
+    return renderMemory(step, steps);
   }
 
   if (opts.json) {
-    if (stepIndex === undefined) return json(snapshot);
     // A step is read on its own, so give it the resolved CE rather than the
     // stored refs / omitted fields that only make sense against other steps.
-    const step = findStep(snapshot, stepIndex);
+    const step = findStep(steps, stepIndex);
     if (step.contextEngine === undefined) return json(step);
     return json({
       ...step,
-      context: resolvedContext(step, snapshot.steps),
-      contextEngine: resolveCeSnapshot(step, snapshot.steps),
+      context: resolvedContext(step, steps),
+      contextEngine: resolveCeSnapshot(step, steps),
     });
   }
 
-  if (stepIndex === undefined) return renderSnapshot(snapshot);
-
-  const step = findStep(snapshot, stepIndex);
+  const step = findStep(steps, stepIndex);
 
   const msgIndex =
     opts.msg === undefined
@@ -176,11 +195,11 @@ export function inspectSnapshot(snapshot: ExecutionSnapshot, opts: InspectOption
 
   if (msgIndex !== undefined) {
     const source: 'input' | 'output' = opts.msgInput === undefined ? 'output' : 'input';
-    return renderMessageDetail(step, msgIndex, source, snapshot.steps);
+    return renderMessageDetail(step, msgIndex, source, steps);
   }
 
   return renderStepDetail(step, {
-    allSteps: snapshot.steps,
+    allSteps: steps,
     context: opts.context,
     events: opts.events,
     messages: opts.messages,

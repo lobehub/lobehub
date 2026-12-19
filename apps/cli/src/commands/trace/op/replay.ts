@@ -19,14 +19,48 @@ import pc from 'picocolors';
 import { cliFetch } from '../../../api/fetch';
 import { getAuthInfo } from '../../../api/http';
 import { log } from '../../../utils/logger';
+import { loadTraceSelection } from './selection';
 import { resolveSnapshotOrExit } from './snapshot';
 import { printTrajectorySummary, TrajectoryStrip } from './trajectoryView';
+
+type ReplaySource = Pick<ExecutionSnapshot, 'model' | 'operationId' | 'provider' | 'steps'>;
+
+async function replaySource(
+  target: string | undefined,
+  stepIndex: number | undefined,
+): Promise<{ full?: ExecutionSnapshot; snapshot: ReplaySource }> {
+  if (target && stepIndex !== undefined) {
+    const steps = await loadTraceSelection(target, { stepIndex });
+    if (steps) {
+      // The model may have changed during the run. A selected call's own
+      // route evidence wins over operation-level defaults.
+      const { loop, context, contextEngine } = steps[0];
+      const field = (key: 'model' | 'provider') => {
+        for (const record of [loop, context?.payload, contextEngine?.input]) {
+          const value = (record as Record<string, unknown> | undefined)?.[key];
+          if (typeof value === 'string' && value) return value;
+        }
+      };
+      return {
+        snapshot: {
+          operationId: target,
+          steps,
+          model: field('model'),
+          provider: field('provider'),
+        },
+      };
+    }
+  }
+  const full = await resolveSnapshotOrExit(target);
+  return { full, snapshot: full };
+}
 
 const DEFAULT_JUDGE_MODEL = 'openai/gpt-4o-mini';
 
 const parseIntOption = (name: string) => (value: string) => {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isFinite(parsed)) throw new InvalidArgumentError(`${name} must be an integer`);
+  const parsed = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(parsed) || parsed > 2_147_483_647)
+    throw new InvalidArgumentError(`${name} must be a non-negative integer`);
   return parsed;
 };
 
@@ -81,7 +115,6 @@ export function registerOpReplayCommand(parent: Command) {
           tools: boolean;
         },
       ) => {
-        const snapshot = await resolveSnapshotOrExit(target);
         const allSteps = Boolean(options.allSteps);
 
         if (allSteps && options.step !== undefined) {
@@ -90,6 +123,7 @@ export function registerOpReplayCommand(parent: Command) {
           return;
         }
 
+        const { snapshot, full } = await replaySource(target, options.step);
         const call = allSteps ? undefined : selectFrozenCall(snapshot, options.step);
 
         if (!allSteps && !call) {
@@ -122,7 +156,7 @@ export function registerOpReplayCommand(parent: Command) {
         const { serverUrl, headers } = await getAuthInfo();
         const connection: ReplayConnection = { fetch: cliFetch, headers, serverUrl };
 
-        if (allSteps) {
+        if (allSteps && full) {
           if (targets.length > 1) {
             log.error('Replaying every call runs one model at a time — pass a single --model.');
             process.exit(1);
@@ -134,7 +168,7 @@ export function registerOpReplayCommand(parent: Command) {
             : new TrajectoryStrip(listReplayableSteps(snapshot).length);
 
           if (!options.json) {
-            printTrajectoryHeader(snapshot, targets[0]);
+            printTrajectoryHeader(full, targets[0]);
             strip?.start();
           }
 
@@ -144,7 +178,7 @@ export function registerOpReplayCommand(parent: Command) {
             maxTokens: options.maxTokens,
             onNode: (node) => strip?.settle(node),
             verdictJudge: judgeModel ? { criteria: options.judge, judgeModel } : undefined,
-            snapshot,
+            snapshot: full,
             target: targets[0],
             temperature: options.temperature,
             withTools: options.tools,
@@ -204,7 +238,7 @@ export function registerOpReplayCommand(parent: Command) {
     );
 }
 
-const originalTarget = (snapshot: ExecutionSnapshot): ModelTarget[] => {
+const originalTarget = (snapshot: ReplaySource): ModelTarget[] => {
   if (!snapshot.model || !snapshot.provider) {
     throw new Error(
       'Snapshot does not record a model/provider — pass targets explicitly with --model provider/model',
@@ -220,10 +254,8 @@ const originalTarget = (snapshot: ExecutionSnapshot): ModelTarget[] => {
 };
 
 /**
- * Traces do not record sampling parameters, so a replay runs at the server's
- * current defaults for them. Say so where the comparison is set up, rather than
- * letting a run that used non-default temperature or reasoning settings read as
- * a clean model-to-model comparison. Disappears once a trace carries them.
+ * Older recordings omit sampling parameters. Tell the caller when the
+ * replay will use the target's defaults.
  */
 const printParamsCaveat = (call?: FrozenCall) => {
   if (call?.params && Object.keys(call.params).length > 0) return;
@@ -239,7 +271,7 @@ const printTrajectoryHeader = (snapshot: ExecutionSnapshot, target: ModelTarget)
   console.log('');
 };
 
-const printHeader = (snapshot: ExecutionSnapshot, call: FrozenCall, targets: ModelTarget[]) => {
+const printHeader = (snapshot: ReplaySource, call: FrozenCall, targets: ModelTarget[]) => {
   console.log(pc.bold('Replaying frozen call'));
   console.log(`  operation  ${snapshot.operationId}`);
   console.log(`  recorded   ${snapshot.provider ?? '?'}/${snapshot.model ?? '?'}`);

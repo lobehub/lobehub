@@ -126,7 +126,7 @@ export function contentText(m: PayloadMessage): string {
  * Resolve the messages array the model saw at each `call_llm` step from the resolved
  * `contextEngine.output`, carrying the last one forward past steps that did not run the CE.
  */
-export function resolvePayloads(snapshot: ExecutionSnapshot): {
+export function resolvePayloads(snapshot: Pick<ExecutionSnapshot, 'steps'>): {
   payloadSource: ContextLintFeatures['payloadSource'];
   payloads: Array<{ messages: PayloadMessage[]; stepIndex: number }>;
 } {

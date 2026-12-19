@@ -1,0 +1,121 @@
+import { Command } from 'commander';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { registerOpInspectCommand } from './inspect';
+import { registerOpReplayCommand } from './replay';
+
+const mocks = vi.hoisted(() => ({ read: vi.fn(), full: vi.fn(), chat: vi.fn() }));
+vi.mock('../../../api/client', () => ({
+  getTrpcClient: async () => ({ agentTrace: { getTraceStep: { query: mocks.read } } }),
+}));
+vi.mock('../../../api/fetch', () => ({ cliFetch: mocks.chat }));
+vi.mock('../../../api/http', () => ({
+  getAuthInfo: async () => ({ headers: {}, serverUrl: 'http://localhost:3010' }),
+}));
+vi.mock('./snapshot', () => ({ resolveSnapshotOrExit: mocks.full }));
+
+const operationId = 'op_go_' + 'c'.repeat(32);
+const tools = [{ type: 'function', function: { name: 'readFile' } }];
+const step = (stepIndex: number) => ({
+  stepIndex,
+  stepType: 'call_llm',
+  loop: { provider: 'openai', model: 'recorded-model' },
+  contextEngine: {
+    input: { tools, temperature: 0 },
+    output: [{ role: 'system', content: 'hello' + stepIndex }],
+  },
+});
+
+const run = async (...args: string[]) => {
+  const program = new Command();
+  registerOpInspectCommand(program);
+  registerOpReplayCommand(program);
+  await program.parseAsync(args, { from: 'user' });
+};
+let output: string[];
+beforeEach(() => {
+  output = [];
+  vi.spyOn(console, 'log').mockImplementation((line) => output.push(line));
+  mocks.read.mockImplementation(async ({ stepIndex, compareTo }) => ({
+    data: {
+      operationId,
+      step: step(stepIndex),
+      comparison: compareTo === undefined ? undefined : step(compareTo),
+    },
+  }));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
+
+describe('selected Go trace steps', () => {
+  it('uses a single authorized read for step zero, including implicit tool lookup', async () => {
+    await run('inspect', operationId, '--payload-tools', '--json');
+    expect(mocks.read).toHaveBeenCalledWith({ operationId, stepIndex: 0, compareTo: undefined });
+    expect(mocks.full).not.toHaveBeenCalled();
+    expect(JSON.parse(output[0])).toEqual({ payloadTools: tools });
+  });
+
+  it('compares both steps in one publication and never requests the archive', async () => {
+    await run('inspect', operationId, '--step', '421', '--diff', '0', '--system-role');
+    expect(mocks.read).toHaveBeenCalledOnce();
+    expect(mocks.read).toHaveBeenCalledWith({ operationId, stepIndex: 421, compareTo: 0 });
+    expect(mocks.full).not.toHaveBeenCalled();
+    expect(output[0]).toContain('hello421');
+    expect(output[0]).toContain('hello0');
+  });
+
+  it.each(['FORBIDDEN', 'NOT_FOUND', 'INTERNAL_SERVER_ERROR'])(
+    'never downloads another version after %s',
+    async (code) => {
+      mocks.read.mockRejectedValueOnce(new Error(code));
+      await expect(run('inspect', operationId, '--step', '2')).rejects.toThrow(code);
+      expect(mocks.full).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects a mismatched publication instead of displaying its step', async () => {
+    mocks.read.mockResolvedValueOnce({ data: { operationId, step: step(2) } });
+    await expect(run('inspect', operationId, '--step', '3')).rejects.toThrow(/Unexpected step/);
+    expect(mocks.full).not.toHaveBeenCalled();
+  });
+
+  it.each(['prior.json', 'op_1_agt_a_tpc_b_c', 'latest'])(
+    'retains existing loading for %s',
+    async (target) => {
+      mocks.full.mockResolvedValueOnce({ steps: [step(0)] });
+      await run('inspect', target, '--step', '0', '--json');
+      expect(mocks.read).not.toHaveBeenCalled();
+      expect(mocks.full).toHaveBeenCalledWith(target);
+    },
+  );
+
+  it('still resolves the complete snapshot for a full export', async () => {
+    mocks.full.mockResolvedValueOnce({ operationId, steps: [step(0)] });
+    await run('inspect', operationId, '--json');
+    expect(mocks.read).not.toHaveBeenCalled();
+    expect(mocks.full).toHaveBeenCalledWith(operationId);
+  });
+
+  it('replays only the selected call with its own model, tools and parameters', async () => {
+    mocks.chat.mockResolvedValueOnce(
+      Response.json({ choices: [{ message: { content: 'done' } }] }),
+    );
+    await run('replay', operationId, '--step', '499', '--json');
+    expect(mocks.read).toHaveBeenCalledWith({ operationId, stepIndex: 499 });
+    expect(mocks.full).not.toHaveBeenCalled();
+    expect(mocks.chat).toHaveBeenCalledOnce();
+    expect(JSON.parse(mocks.chat.mock.calls[0][1].body)).toMatchObject({
+      model: 'recorded-model',
+      tools,
+      temperature: 0,
+      messages: [{ role: 'system', content: 'hello499' }],
+    });
+    expect(JSON.parse(output[0])).toMatchObject({
+      operationId,
+      originalModel: 'recorded-model',
+      stepIndex: 499,
+    });
+  });
+});

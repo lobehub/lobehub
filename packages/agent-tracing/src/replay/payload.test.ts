@@ -253,7 +253,11 @@ describe('parseModelTargets', () => {
 });
 
 describe('buildReplayRequest', () => {
-  const call = { messages: [{ content: 'hi', role: 'user' }], stepIndex: 0, tools: [{ a: 1 }] };
+  const call = {
+    messages: [{ content: 'hi', role: 'user' }],
+    stepIndex: 0,
+    tools: [{ type: 'function', function: { name: 'fixture' } }],
+  };
   const target = { label: 'openai/gpt-5', model: 'gpt-5', provider: 'openai' };
 
   it('carries the frozen messages and tools over verbatim, swapping only the model', () => {

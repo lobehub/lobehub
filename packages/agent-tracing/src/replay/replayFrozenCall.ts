@@ -51,16 +51,28 @@ export const replayFrozenCall = async ({
   temperature,
   withTools = true,
 }: ReplayFrozenCallParams): Promise<ReplayAttempt> => {
-  const request = buildReplayRequest({ call, maxTokens, target, temperature, withTools });
   const startedAt = Date.now();
 
   const fetchImpl = connection.fetch ?? fetch;
   try {
-    const res = await fetchImpl(`${connection.serverUrl}/webapi/chat/${target.provider}`, {
-      body: JSON.stringify(request),
-      headers: connection.headers,
-      method: 'POST',
-    });
+    const request = buildReplayRequest({ call, maxTokens, target, temperature, withTools });
+    if (
+      !target.provider ||
+      target.provider === '.' ||
+      target.provider === '..' ||
+      /[\\/?#]/.test(target.provider)
+    ) {
+      throw new Error('Invalid provider for model replay.');
+    }
+    const res = await fetchImpl(
+      `${connection.serverUrl}/webapi/chat/${encodeURIComponent(target.provider)}`,
+      {
+        body: JSON.stringify(request),
+        headers: connection.headers,
+        method: 'POST',
+        redirect: 'error',
+      },
+    );
 
     if (!res.ok) {
       return {

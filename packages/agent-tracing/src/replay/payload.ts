@@ -1,6 +1,8 @@
 import { resolvePayloads } from '../analysis/contextLint';
 import type { ExecutionSnapshot } from '../types';
-import { modelPayloadAt } from '../utils/modelPayload';
+import { MODEL_GENERATION_KEYS, modelPayloadAt } from '../utils/modelPayload';
+
+type CallSteps = Pick<ExecutionSnapshot, 'steps'>;
 
 /** One `call_llm` step frozen out of a snapshot, ready to be re-issued. */
 export interface FrozenCall {
@@ -27,7 +29,7 @@ export interface ModelTarget {
  * inspect -s <n>`.
  */
 export const selectFrozenCall = (
-  snapshot: ExecutionSnapshot,
+  snapshot: CallSteps,
   stepIndex?: number,
 ): FrozenCall | undefined => {
   const { payloads } = resolvePayloads(snapshot);
@@ -49,17 +51,15 @@ export const selectFrozenCall = (
 
 /** The provider controls used by this call, when the recorder captured them. */
 export const resolveStepParams = (
-  snapshot: ExecutionSnapshot,
+  snapshot: CallSteps,
   stepIndex: number,
 ): Record<string, unknown> | undefined => modelPayloadAt(snapshot.steps, stepIndex).params;
 
-export const resolveStepTools = (
-  snapshot: ExecutionSnapshot,
-  stepIndex: number,
-): unknown[] | undefined => modelPayloadAt(snapshot.steps, stepIndex).tools;
+export const resolveStepTools = (snapshot: CallSteps, stepIndex: number): unknown[] | undefined =>
+  modelPayloadAt(snapshot.steps, stepIndex).tools;
 
 /** List the `call_llm` step indexes a snapshot can replay, for error messages. */
-export const listReplayableSteps = (snapshot: ExecutionSnapshot): number[] =>
+export const listReplayableSteps = (snapshot: CallSteps): number[] =>
   resolvePayloads(snapshot).payloads.map((payload) => payload.stepIndex);
 
 /**
@@ -101,6 +101,28 @@ export interface BuildReplayRequestParams {
   withTools?: boolean;
 }
 
+/** Only inert function declarations belong in a model-only replay. Native
+ * provider tools or execution descriptors could cause real external effects. */
+function replayTool(tool: unknown) {
+  const def = tool as { type?: unknown; function?: Record<string, unknown> } | null;
+  const fn = def?.function;
+  if (def?.type !== 'function' || typeof fn?.name !== 'string' || !fn.name) {
+    throw new Error('Only function declarations can be replayed. Use --no-tools to omit tools.');
+  }
+  const { name, description, parameters, strict } = fn;
+  return {
+    type: 'function',
+    function: {
+      name,
+      ...(typeof description === 'string' && { description }),
+      ...(parameters && typeof parameters === 'object' && !Array.isArray(parameters)
+        ? { parameters }
+        : {}),
+      ...(typeof strict === 'boolean' && { strict }),
+    },
+  };
+}
+
 /**
  * Rebuild the chat request from a frozen call: messages, tools and whatever
  * generation parameters the trace recorded are carried over, then explicit
@@ -117,16 +139,25 @@ export const buildReplayRequest = ({
   withTools = true,
 }: BuildReplayRequestParams): Record<string, unknown> => {
   const request: Record<string, unknown> = {
-    ...call.params,
     messages: call.messages,
     model: target.model,
     responseMode: 'json',
     stream: false,
   };
 
-  if (withTools && call.tools?.length) request.tools = call.tools;
+  const includeTools = withTools && !!call.tools?.length;
+  for (const key of MODEL_GENERATION_KEYS) {
+    if (!includeTools && (key === 'tool_choice' || key === 'parallel_tool_calls')) continue;
+    if (call.params?.[key] !== undefined) request[key] = call.params[key];
+  }
+  if (includeTools) request.tools = call.tools?.map(replayTool);
   if (temperature !== undefined) request.temperature = temperature;
-  if (maxTokens !== undefined) request.max_tokens = maxTokens;
+  if (maxTokens !== undefined) {
+    if (request.max_completion_tokens !== undefined) {
+      delete request.max_tokens;
+      request.max_completion_tokens = maxTokens;
+    } else request.max_tokens = maxTokens;
+  }
 
   return request;
 };

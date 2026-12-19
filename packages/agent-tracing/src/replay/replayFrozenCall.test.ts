@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { replayFrozenCall } from './replayFrozenCall';
+
+const target = { label: 'test/model', model: 'model', provider: 'test' };
+const tool = {
+  type: 'function',
+  function: { name: 'readFile', description: 'Read a fixture', parameters: { type: 'object' } },
+};
+const call = { messages: [{ role: 'user', content: 'example' }], stepIndex: 2, tools: [tool] };
+const connection = (fetcher: typeof fetch) => ({
+  fetch: fetcher,
+  headers: { 'X-Test': 'fixture' },
+  serverUrl: 'https://local.example',
+});
+
+describe('model-only replay', () => {
+  it('only sends inert schema fields and generation controls, returning tool calls as data', async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      Response.json({
+        choices: [
+          { message: { tool_calls: [{ function: { arguments: '{}', name: 'readFile' } }] } },
+        ],
+      }),
+    );
+    const result = await replayFrozenCall({
+      target,
+      connection: connection(fetcher),
+      call: {
+        ...call,
+        params: {
+          temperature: 0,
+          apiKey: 'private',
+          requestHeaders: { internal: 'secret' },
+          responseMode: 'stream',
+          responsesTools: [{ type: 'web_search' }],
+        },
+        tools: [
+          {
+            ...tool,
+            grant: 'private',
+            function: { ...tool.function, executor: 'device', dispatchId: 'private' },
+          },
+        ],
+      },
+    });
+    expect(result.toolCalls).toEqual([{ arguments: '{}', name: 'readFile' }]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url).toBe('https://local.example/webapi/chat/test');
+    expect(init).toMatchObject({
+      method: 'POST',
+      redirect: 'error',
+      headers: { 'X-Test': 'fixture' },
+    });
+    expect(JSON.parse(init.body)).toEqual({
+      messages: call.messages,
+      model: 'model',
+      stream: false,
+      responseMode: 'json',
+      temperature: 0,
+      tools: [tool],
+    });
+  });
+
+  it('refuses provider actions before making a request', async () => {
+    const fetcher = vi.fn();
+    const result = await replayFrozenCall({
+      target,
+      connection: connection(fetcher),
+      call: { ...call, tools: [{ type: 'computer_use' }] },
+    });
+    expect(result.error).toMatch(/--no-tools/);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('drops tool selection and concurrency as well as tools with --no-tools', async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ choices: [] }));
+    await replayFrozenCall({
+      target,
+      connection: connection(fetcher),
+      withTools: false,
+      maxTokens: 88,
+      call: {
+        ...call,
+        params: {
+          tools: [tool],
+          tool_choice: 'required',
+          parallel_tool_calls: true,
+          max_completion_tokens: 1,
+        },
+        tools: [{ type: 'web_search' }],
+      },
+    });
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({
+      messages: call.messages,
+      model: 'model',
+      stream: false,
+      responseMode: 'json',
+      max_completion_tokens: 88,
+    });
+  });
+
+  it('never uses trace routing metadata as a path outside the chat endpoint', async () => {
+    const fetcher = vi.fn();
+    const result = await replayFrozenCall({
+      target: { ...target, provider: '../other' },
+      connection: connection(fetcher),
+      call,
+    });
+    expect(result.error).toMatch(/provider/);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});

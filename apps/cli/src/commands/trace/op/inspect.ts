@@ -1,7 +1,14 @@
-import { InspectError, type InspectOptions, inspectSnapshot } from '@lobechat/agent-tracing';
+import {
+  InspectError,
+  type InspectOptions,
+  inspectSnapshot,
+  inspectStepQuery,
+  inspectSteps,
+} from '@lobechat/agent-tracing';
 import type { Command } from 'commander';
 
 import { log } from '../../../utils/logger';
+import { loadTraceSelection } from './selection';
 import { resolveSnapshotOrExit } from './snapshot';
 
 export function registerOpInspectCommand(parent: Command) {
@@ -26,10 +33,14 @@ export function registerOpInspectCommand(parent: Command) {
     .option('-p, --payload', 'Show context engine input overview')
     .option('-j, --json', 'Output as JSON')
     .action(async (target: string | undefined, opts: InspectOptions) => {
-      const snapshot = await resolveSnapshotOrExit(target);
-
       try {
-        console.log(inspectSnapshot(snapshot, opts));
+        const query = inspectStepQuery(opts);
+        const steps = await loadTraceSelection(target, query);
+        if (steps && query) {
+          console.log(inspectSteps(steps, opts, query));
+          return;
+        }
+        console.log(inspectSnapshot(await resolveSnapshotOrExit(target), opts));
       } catch (error) {
         if (error instanceof InspectError) {
           log.error(error.message);
