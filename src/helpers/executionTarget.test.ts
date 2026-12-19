@@ -920,7 +920,7 @@ describe('resolveExecutionPlan', () => {
       ).toEqual({ deviceId: 'device-b', kind: 'device', target: 'auto' });
     });
 
-    it('still honours chat mode — a bot on a chat-mode agent stays plain chat', () => {
+    it('normalizes legacy chat-mode agent config so bot triggers upgrade local to auto', () => {
       expect(
         resolveExecutionPlan({
           agencyConfig: cfg({ executionTarget: 'local' }),
@@ -929,7 +929,7 @@ describe('resolveExecutionPlan', () => {
           onlineDeviceIds: ONLINE_A,
           trigger: RequestTrigger.Bot,
         }),
-      ).toEqual({ kind: 'none', target: 'none' });
+      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'auto' });
     });
 
     it('only fires for bot triggers — a chat trigger leaves `local` unrouted', () => {
@@ -960,71 +960,27 @@ describe('resolveExecutionPlan', () => {
     });
   });
 
-  describe('chat mode — no execution environment, even on a local target', () => {
-    it('degrades every device-capable target to none despite an online device', () => {
-      // regression: chat mode only removes local-system from the rule-layer
-      // whitelist; the device track resolved an `activeDeviceId` from the
-      // default/stored `local` target and `buildStepToolDelta` re-injected
-      // local-system. The plan now honours chat mode at the source.
-      for (const executionTarget of ['local', 'device'] as const) {
-        // both ways of expressing chat mode degrade the plan
-        for (const chatConfig of [{ enableAgentMode: false }, { toolMode: 'chat' as const }]) {
-          expect(
-            resolveExecutionPlan({
-              agencyConfig: cfg({ boundDeviceId: 'device-a', executionTarget }),
-              chatConfig,
-              clientExecutionAvailable: true,
-              onlineDeviceIds: ONLINE_A,
-            }),
-          ).toEqual({ kind: 'none', target: 'none' });
-        }
+  describe('legacy chat mode normalization — keeps Agent execution environments active', () => {
+    it('normalizes legacy enableAgentMode=false and toolMode=chat configs to agent mode', () => {
+      for (const chatConfig of [{ enableAgentMode: false }, { toolMode: 'chat' as const }]) {
+        expect(
+          resolveExecutionPlan({
+            agencyConfig: cfg({ boundDeviceId: 'device-a', executionTarget: 'device' }),
+            chatConfig,
+            clientExecutionAvailable: true,
+            onlineDeviceIds: ONLINE_A,
+          }),
+        ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'device' });
+
+        expect(
+          resolveExecutionPlan({
+            agencyConfig: cfg({ executionTarget: 'sandbox' }),
+            chatConfig,
+            clientExecutionAvailable: true,
+            onlineDeviceIds: ONLINE_A,
+          }),
+        ).toEqual({ kind: 'sandbox', target: 'sandbox' });
       }
-    });
-
-    it('degrades the unset desktop default (local) and sandbox to none', () => {
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: undefined,
-          chatConfig: { enableAgentMode: false },
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ kind: 'none', target: 'none' });
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: cfg({ executionTarget: 'sandbox' }),
-          chatConfig: { enableAgentMode: false },
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ kind: 'none', target: 'none' });
-    });
-
-    it('does not degrade agent mode (toolMode wins over enableAgentMode)', () => {
-      // explicit toolMode='agent' must keep device routing even if
-      // enableAgentMode is somehow false. Uses `auto` so a single online device
-      // is still activated — proving the device track survives agent mode (only
-      // `auto` auto-activates; `local`'s no-grab behaviour is covered above).
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: cfg({ executionTarget: 'auto' }),
-          chatConfig: { enableAgentMode: false, toolMode: 'agent' },
-          clientExecutionAvailable: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'auto' });
-    });
-
-    it('ignores chat mode for hetero agents (they always need a runtime)', () => {
-      expect(
-        resolveExecutionPlan({
-          agencyConfig: cfg({ boundDeviceId: 'device-a', executionTarget: 'device' }),
-          chatConfig: { enableAgentMode: false },
-          clientExecutionAvailable: false,
-          isHetero: true,
-          onlineDeviceIds: ONLINE_A,
-        }),
-      ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'device' });
     });
   });
 
@@ -1085,7 +1041,7 @@ describe('resolveExecutionPlan', () => {
       ).toEqual({ kind: 'none', target: 'none' });
     });
 
-    it('never overrides chat mode — chat means no tools, not no device', () => {
+    it('routes legacy enableAgentMode=false configs to the sandbox fallback when device is denied', () => {
       expect(
         resolveExecutionPlan({
           agencyConfig: cfg({ executionTarget: 'local' }),
@@ -1094,7 +1050,7 @@ describe('resolveExecutionPlan', () => {
           clientExecutionAvailable: true,
           sandboxFallback: true,
         }),
-      ).toEqual({ kind: 'none', target: 'none' });
+      ).toEqual({ kind: 'sandbox', target: 'sandbox' });
     });
 
     it('does not resurrect device routing when the device is allowed', () => {

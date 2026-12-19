@@ -18,6 +18,7 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { DocumentService } from '@/server/services/document';
 import { resolveDocumentWrite } from '@/server/services/document/editorData';
 import {
+  assertCanCreateInKnowledgeBase,
   assertCanCreateUnderParent,
   createDocumentFromInput,
   updateDocumentFromInput,
@@ -201,6 +202,12 @@ export const documentRouter = router({
       ] as string[];
       for (const parentId of parentIds) {
         await assertCanCreateUnderParent(ctx, parentId);
+      }
+      const knowledgeBaseIds = [
+        ...new Set(processedDocuments.map((doc) => doc.knowledgeBaseId).filter(Boolean)),
+      ] as string[];
+      for (const knowledgeBaseId of knowledgeBaseIds) {
+        await assertCanCreateInKnowledgeBase(ctx, knowledgeBaseId);
       }
 
       const createdDocuments = await ctx.documentService.createDocuments(processedDocuments);

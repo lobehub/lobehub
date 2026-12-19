@@ -4,7 +4,6 @@ import { BrowserWindow, type Session, session as electronSession } from 'electro
 import { isDev } from '@/const/env';
 import { isBackendPath, isSandboxedBackendRequestAllowed } from '@/const/protocol';
 import { getDesktopEnv } from '@/env';
-import { appendVercelCookie } from '@/utils/http-headers';
 import { describeJwtClaims } from '@/utils/jwt-claims';
 import { createLogger } from '@/utils/logger';
 import { netFetch } from '@/utils/net-fetch';
@@ -265,7 +264,6 @@ export class BackendProxyProtocolManager {
     if (token) {
       headers.set('Oidc-Auth', token);
     }
-    appendVercelCookie(headers);
     setDesktopUserAgentHeader(headers);
 
     const requestInit: RequestInit & { duplex?: 'half' } = {

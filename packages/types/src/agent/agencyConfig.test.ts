@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import type { HeterogeneousProviderConfig } from './agencyConfig';
 import {
-  applicableAgentDeviceOverride,
   applyTopicModelToHeterogeneousProvider,
   applyWorkingDirByDevicePatch,
   buildHeteroExecArgs,
@@ -13,7 +12,6 @@ import {
   isServerDefaultHeterogeneousRelayInvocation,
   normalizeHeterogeneousProviderConfig,
   resolveAgencyConfig,
-  resolveAgentAgencyConfig,
   resolveAgentTopicSharePolicy,
   resolveHeterogeneousProviderTopicModel,
   resolveHeterogeneousTopicRuntimeSnapshot,
@@ -1043,108 +1041,6 @@ describe('resolveAgencyConfig', () => {
   });
 });
 
-describe('resolveAgentAgencyConfig', () => {
-  it('applies the fixed member policy to a public Workspace Agent', () => {
-    const shared = {
-      boundDeviceId: 'shared-device',
-      executionTarget: 'device' as const,
-      executionTargetSelectionPolicy: 'fixed' as const,
-    };
-
-    expect(
-      resolveAgentAgencyConfig(
-        shared,
-        { boundDeviceId: 'member-device', executionTarget: 'local' },
-        { visibility: 'public', workspaceId: 'workspace-1' },
-      ),
-    ).toEqual(shared);
-  });
-
-  // A `local` / this-machine pick is per-user even for the owner: the shared
-  // row must never reference a personal device (the server rejects it), so the
-  // owner's pick lives in the same override slot members use and must merge
-  // back at read time — bypassing `fixed`, which constrains members only.
-  it("applies the owner's own override on a private Workspace Agent, stripping the member policy", () => {
-    expect(
-      resolveAgentAgencyConfig(
-        {
-          boundDeviceId: 'shared-device',
-          executionTarget: 'device',
-          executionTargetSelectionPolicy: 'fixed',
-        },
-        { boundDeviceId: 'owner-desktop', executionTarget: 'local' },
-        { visibility: 'private', workspaceId: 'workspace-1' },
-      ),
-    ).toEqual({ boundDeviceId: 'owner-desktop', executionTarget: 'local' });
-  });
-
-  // A public Workspace Agent has ONE device selection, shared by everyone: a
-  // manager's stale personal override must not route their runs elsewhere.
-  it("ignores a manager's personal override on a public Workspace Agent", () => {
-    expect(
-      resolveAgentAgencyConfig(
-        {
-          boundDeviceId: 'shared-device',
-          executionTarget: 'device',
-          executionTargetSelectionPolicy: 'fixed',
-        },
-        { boundDeviceId: 'manager-desktop', executionTarget: 'local' },
-        { canManage: true, visibility: 'public', workspaceId: 'workspace-1' },
-      ),
-    ).toEqual({ boundDeviceId: 'shared-device', executionTarget: 'device' });
-  });
-
-  it("ignores a member's personal override on a public Workspace Agent under the member policy", () => {
-    const shared = {
-      boundDeviceId: 'shared-device',
-      executionTarget: 'device' as const,
-      executionTargetSelectionPolicy: 'member' as const,
-    };
-
-    expect(
-      resolveAgentAgencyConfig(
-        shared,
-        { boundDeviceId: 'japan-node', executionTarget: 'device' },
-        { visibility: 'public', workspaceId: 'workspace-1' },
-      ),
-    ).toEqual(shared);
-  });
-
-  it('treats a Workspace Agent without visibility as public', () => {
-    expect(
-      resolveAgentAgencyConfig(
-        { executionTarget: 'sandbox' },
-        { boundDeviceId: 'member-device', executionTarget: 'device' },
-        { workspaceId: 'workspace-1' },
-      ),
-    ).toEqual({ executionTarget: 'sandbox' });
-  });
-
-  it('keeps the shared config (policy stripped) for an owner without an override', () => {
-    expect(
-      resolveAgentAgencyConfig(
-        {
-          boundDeviceId: 'shared-device',
-          executionTarget: 'device',
-          executionTargetSelectionPolicy: 'fixed',
-        },
-        undefined,
-        { canManage: true, visibility: 'public', workspaceId: 'workspace-1' },
-      ),
-    ).toEqual({ boundDeviceId: 'shared-device', executionTarget: 'device' });
-  });
-
-  it('never applies an override on a personal agent', () => {
-    expect(
-      resolveAgentAgencyConfig(
-        { executionTarget: 'sandbox' },
-        { boundDeviceId: 'stale-device', executionTarget: 'local' },
-        { workspaceId: null },
-      ),
-    ).toEqual({ executionTarget: 'sandbox' });
-  });
-});
-
 describe('resolveAgentTopicSharePolicy', () => {
   it('never restricts a personal agent — there is nobody to restrict', () => {
     expect(
@@ -1339,21 +1235,5 @@ describe('applyTopicModelToHeterogeneousProvider - speed pin', () => {
     );
 
     expect(effective.speed).toBe('fast');
-  });
-});
-
-describe('applicableAgentDeviceOverride', () => {
-  const override = { boundDeviceId: 'd', executionTarget: 'device' as const };
-
-  it('drops the override on a public Workspace Agent', () => {
-    expect(
-      applicableAgentDeviceOverride(override, { visibility: 'public', workspaceId: 'w' }),
-    ).toBeUndefined();
-  });
-
-  it('keeps the override on a private Workspace Agent', () => {
-    expect(
-      applicableAgentDeviceOverride(override, { visibility: 'private', workspaceId: 'w' }),
-    ).toBe(override);
   });
 });

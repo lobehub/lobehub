@@ -98,7 +98,9 @@ describe('useDeviceDirectorySource', () => {
 
   it('says it is waking the device while the device starts', async () => {
     // Never answers, so the device stays asleep for the whole test.
-    vi.mocked(deviceService.wakeManagedDevice).mockReturnValue(new Promise(() => {}));
+    vi.mocked(deviceService.wakeManagedDevice).mockReturnValue(
+      new Promise(() => {}) as unknown as ReturnType<typeof deviceService.wakeManagedDevice>,
+    );
     deviceList.setState({ devices: [sleepingCloud], refresh: () => [sleepingCloud] });
 
     const { result } = renderListing('cloud-1');

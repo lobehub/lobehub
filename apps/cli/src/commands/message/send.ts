@@ -5,6 +5,7 @@ import { resolveWorkspaceRef } from '../../api/workspaceRef';
 import {
   NEW_CONVERSATION_OPTIONS_HELP,
   type NewConversationOptions,
+  parseExtension,
   reportConversationSend,
   sendToConversation,
   sendToNewConversation,
@@ -29,6 +30,11 @@ export function registerMessageSendCommand(message: Command) {
     .option('--worktree', `New conversation only: ${NEW_CONVERSATION_OPTIONS_HELP.worktree}`)
     .option('--base-branch <branch>', NEW_CONVERSATION_OPTIONS_HELP.baseBranch)
     .option('--title <title>', `New conversation only: ${NEW_CONVERSATION_OPTIONS_HELP.title}`)
+    .option(
+      '--ext <key=value>',
+      `New conversation only: ${NEW_CONVERSATION_OPTIONS_HELP.ext}`,
+      parseExtension,
+    )
     .option(
       '--workspace <id|slug>',
       "The workspace to send in (overrides LOBEHUB_WORKSPACE_ID and 'workspace use')",
@@ -62,10 +68,11 @@ written by that agent, and the receiver answers with 'lh message reply'.`,
             options.cwd !== undefined ||
             options.device ||
             options.title ||
-            options.worktree
+            options.worktree ||
+            options.ext
           ) {
             throw new Error(
-              '--agent-id, --device, --cwd, --worktree, --base-branch and --title only apply to a new conversation; drop --topic-id to open one.',
+              '--agent-id, --device, --cwd, --worktree, --base-branch, --title and --ext only apply to a new conversation; drop --topic-id to open one.',
             );
           }
           return sendToConversation(client, { content: options.content, topicId: options.topicId });

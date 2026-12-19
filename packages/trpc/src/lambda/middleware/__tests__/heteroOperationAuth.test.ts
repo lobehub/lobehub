@@ -1,8 +1,8 @@
 import { exportJWK, generateKeyPair } from 'jose';
-import { NextRequest } from 'next/server';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createCallerFactory, heteroAuthedProcedure, router } from '@/libs/trpc/lambda';
+import { createRouteRequest } from '@/server/utils/routeRequest';
 
 import { signHeteroOperationJWT } from '../../../utils/internalJwt';
 import { createLambdaContext } from '../../context';
@@ -78,7 +78,7 @@ describe('heteroOperationAuth middleware', () => {
       userId: 'user-abc',
       workspaceId: 'workspace-123',
     });
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: { 'Oidc-Auth': token },
     });
     const caller = createCaller(await createLambdaContext(request));

@@ -6,6 +6,7 @@ import { useUserStore } from '@/store/user';
 import {
   MAX_AVATAR_SIZE,
   useCreateAgentIdentityForm,
+  type UseCreateAgentIdentityFormOptions,
   useCreateRuntimeMode,
 } from './useCreateAgentIdentityForm';
 
@@ -99,7 +100,7 @@ vi.mock('@/store/agent', () => ({
     }),
 }));
 
-const setup = (options: { groupId?: string; visibility?: 'private' | 'public' } = {}) => {
+const setup = (options: Omit<UseCreateAgentIdentityFormOptions, 'onCreated'> = {}) => {
   const onCreated = vi.fn();
   const view = renderHook(() => useCreateAgentIdentityForm({ ...options, onCreated }));
   return { onCreated, ...view };

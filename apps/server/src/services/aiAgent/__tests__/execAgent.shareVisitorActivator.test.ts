@@ -254,6 +254,7 @@ describe('AiAgentService.execAgent - share-visitor historical activations', () =
       prompt: 'Calculate again',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: { toolGrants: [{ identifier: 'lobe-calculator' }] },
         shareId: 'share-1',
         visitorUserId: 'visitor-1',

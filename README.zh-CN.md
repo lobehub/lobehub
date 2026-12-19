@@ -1,6 +1,6 @@
 <div align="center"><a name="readme-top"></a>
 
-[![][image-banner]][vercel-link]
+[![][image-banner]][cloud-link]
 
 # LobeHub
 
@@ -15,7 +15,7 @@
 
 [![][github-release-shield]][github-release-link]
 [![][docker-release-shield]][docker-release-link]
-[![][vercel-shield]][vercel-link]
+[![][cloud-shield]][cloud-link]
 [![][discord-shield]][discord-link]<br/>
 [![][codecov-shield]][codecov-link]
 [![][github-action-test-shield]][github-action-test-link]
@@ -39,8 +39,7 @@
 <a href="https://trendshift.io/repositories/19224" target="_blank"><img src="https://trendshift.io/api/badge/repositories/19224" alt="lobehub%2Flobehub | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
 [![][github-hello-shield]][github-hello-url]
 
-<a href="https://lobebase.com/?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="./.github/assets/lobebase-dark.svg"><img alt="LobeBase" height="28" src="./.github/assets/lobebase-light.svg"></picture></a><br/>
-<sup>模型能力由 LobeBase 驱动</sup>
+<a href="https://lobebase.com/?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="./.github/assets/lobebase-dark.svg"><img alt="LobeBase" height="28" src="./.github/assets/lobebase-light.svg"></picture></a><br/> <sup>模型能力由 LobeBase 驱动</sup>
 
 </div>
 
@@ -197,7 +196,7 @@
 
 先招一个，需要了再加。
 
-[**试用 LobeHub Cloud**][vercel-link] · [**自己部署**](#-开箱即用)
+[**试用 LobeHub Cloud**][cloud-link] · [**自己部署**](#-开箱即用)
 
 </div>
 
@@ -259,7 +258,7 @@
 | [GitHub 集成](https://lobehub.com/zh/docs/usage/integrations/github)              | 跟踪 Agent 发起的 PR：合并即验收，CI 失败和评审意见回到 Agent              |
 | [市场](https://lobehub.com/zh/docs/usage/community/overview)                      | 社区里的助理、MCP 服务器和技能                                             |
 | [模型服务商](https://lobehub.com/zh/docs/usage/providers)                         | 40 多家服务商、推理平台和本地模型的配置教程                                |
-| [自部署](https://lobehub.com/zh/docs/self-hosting/start)                          | Docker Compose、Vercel 等部署方式                                          |
+| [自部署](https://lobehub.com/zh/docs/self-hosting/start)                          | Docker Compose 等部署方式                                                  |
 | [环境变量](https://lobehub.com/zh/docs/self-hosting/environment-variables)        | 全部配置项，包括模型服务商                                                 |
 | [身份验证](https://lobehub.com/zh/docs/self-hosting/auth)                         | 基于 Better Auth 的登录，支持 Auth0 等 SSO 服务                            |
 | [开发指南](https://lobehub.com/zh/docs/development/start)                         | 技术栈、本地开发环境与贡献规范                                             |
@@ -292,13 +291,11 @@ docker compose up -d
 
 ### `B` 一键部署
 
-在 Vercel 上部署前，需要准备 PostgreSQL 数据库、S3 兼容存储和几个密钥，[📘 在 Vercel 上部署][docs-vercel] 里有每一项的说明。
-
 <div align="center">
 
-|            使用 Vercel 部署             |                      使用 Zeabur 部署                       |                      使用 Sealos 部署                       |                        使用 RepoCloud 部署                        |                           使用阿里云计算巢部署                            |
-| :-------------------------------------: | :---------------------------------------------------------: | :---------------------------------------------------------: | :---------------------------------------------------------------: | :-----------------------------------------------------------------------: |
-| [![][deploy-button-image]][deploy-link] | [![][deploy-on-zeabur-button-image]][deploy-on-zeabur-link] | [![][deploy-on-sealos-button-image]][deploy-on-sealos-link] | [![][deploy-on-repocloud-button-image]][deploy-on-repocloud-link] | [![][deploy-on-alibaba-cloud-button-image]][deploy-on-alibaba-cloud-link] |
+|                      使用 Zeabur 部署                       |                      使用 Sealos 部署                       |                        使用 RepoCloud 部署                        |                           使用阿里云计算巢部署                            |
+| :---------------------------------------------------------: | :---------------------------------------------------------: | :---------------------------------------------------------------: | :-----------------------------------------------------------------------: |
+| [![][deploy-on-zeabur-button-image]][deploy-on-zeabur-link] | [![][deploy-on-sealos-button-image]][deploy-on-sealos-link] | [![][deploy-on-repocloud-button-image]][deploy-on-repocloud-link] | [![][deploy-on-alibaba-cloud-button-image]][deploy-on-alibaba-cloud-link] |
 
 </div>
 
@@ -320,7 +317,7 @@ docker compose up -d
 $ git clone https://github.com/lobehub/lobehub.git
 $ cd lobehub
 $ pnpm install
-$ bun run dev          # 全栈开发（Next.js + Vite SPA）
+$ bun run dev          # 全栈开发（Hono 服务端 + Vite SPA）
 $ bun run dev:spa       # 仅 SPA 前端（端口 9876）
 ```
 
@@ -434,13 +431,13 @@ This project is [LobeHub Community License](./LICENSE) licensed.
 [back-to-top]: https://img.shields.io/badge/-BACK_TO_TOP-151515?style=flat-square
 [blog]: https://lobehub.com/zh/blog
 [changelog]: https://lobehub.com/changelog
+[cloud-link]: https://app.lobehub.com
+[cloud-shield]: https://img.shields.io/badge/cloud-online-55b467?labelColor=black&style=flat-square
 [codecov-link]: https://codecov.io/gh/lobehub/lobehub
 [codecov-shield]: https://img.shields.io/codecov/c/github/lobehub/lobehub?labelColor=black&style=flat-square&logo=codecov&logoColor=white
 [codespaces-link]: https://codespaces.new/lobehub/lobehub
 [codespaces-shield]: https://github.com/codespaces/badge.svg
 [creator-program]: https://lobehub.com/zh/creator
-[deploy-button-image]: https://vercel.com/button
-[deploy-link]: https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Flobehub%2Flobehub&env=APP_URL,DATABASE_URL,KEY_VAULTS_SECRET,AUTH_SECRET,JWKS_KEY&envDescription=Database%2C%20encryption%20and%20sign-in%20variables%20LobeHub%20needs%20on%20Vercel.%20Add%20S3%20storage%20variables%20for%20file%20uploads.&envLink=https%3A%2F%2Flobehub.com%2Fdocs%2Fself-hosting%2Fplatform%2Fvercel&project-name=lobehub&repository-name=lobehub
 [deploy-on-alibaba-cloud-button-image]: https://service-info-public.oss-cn-hangzhou.aliyuncs.com/computenest-en.svg
 [deploy-on-alibaba-cloud-link]: https://computenest.console.aliyun.com/service/instance/create/default?type=user&ServiceName=LobeHub%E7%A4%BE%E5%8C%BA%E7%89%88
 [deploy-on-repocloud-button-image]: https://d16t0pc4846x52.cloudfront.net/deploylobe.svg
@@ -462,7 +459,6 @@ This project is [LobeHub Community License](./LICENSE) licensed.
 [docs-dev-guide]: https://lobehub.com/docs/development/start
 [docs-docker]: https://lobehub.com/zh/docs/self-hosting/platform/docker-compose
 [docs-self-hosting]: https://lobehub.com/zh/docs/self-hosting/start
-[docs-vercel]: https://lobehub.com/zh/docs/self-hosting/platform/vercel
 [eval-sys]: https://github.com/eval-sys
 [fossa-license-link]: https://app.fossa.com/projects/git%2Bgithub.com%2Flobehub%2Flobehub
 [fossa-license-shield]: https://app.fossa.com/api/projects/git%2Bgithub.com%2Flobehub%2Flobehub.svg?type=large
@@ -516,5 +512,3 @@ This project is [LobeHub Community License](./LICENSE) licensed.
 [share-x-shield]: https://img.shields.io/badge/-share%20on%20x-black?labelColor=black&logo=x&logoColor=white&style=flat-square
 [submit-agents-link]: https://github.com/lobehub/lobe-chat-agents
 [submit-agents-shield]: https://img.shields.io/badge/🤖/🏪_submit_agent-%E2%86%92-c4f042?labelColor=black&style=for-the-badge
-[vercel-link]: https://chat-preview.lobehub.com
-[vercel-shield]: https://img.shields.io/badge/vercel-online-55b467?labelColor=black&logo=vercel&style=flat-square

@@ -259,6 +259,8 @@ export interface GatewayMuxClientOptions {
   autoReconnect?: boolean;
   /** Stable id for this tab; the hub tags the connection with it. Random when omitted. */
   clientId?: string;
+  /** Client build version, sent as `clientVersion` on the WebSocket URL for version gating. */
+  clientVersion?: string;
   /**
    * Deadline for one dial, from minting the token to the hub's `ready`
    * (default: none). An attempt that misses it — a `getToken` that never

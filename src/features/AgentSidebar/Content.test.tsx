@@ -16,9 +16,6 @@ vi.mock('./Header', () => ({ default: () => null }));
 vi.mock('@/features/ShareVisitorTopics/SidebarNav', () => ({
   default: () => <div>visitor-nav</div>,
 }));
-vi.mock('@/features/ChannelRunTopics/SidebarNav', () => ({
-  default: () => <div>channel-run-nav</div>,
-}));
 vi.mock('./ProfileNav', () => ({
   default: ({ active }: { active: string }) => <div>profile-nav:{active}</div>,
 }));
@@ -54,16 +51,8 @@ describe('AgentSidebarContent', () => {
     },
   );
 
-  it('lists Channel run topics by Channel while one is open', () => {
-    mocks.pathname = '/agent/agt_1/channel-topic/tpc_1';
-    render(<AgentSidebarContent />);
-
-    expect(screen.getByText('channel-run-nav')).toBeInTheDocument();
-    expect(screen.queryByText('topics')).not.toBeInTheDocument();
-  });
-
-  it('keeps the topic sidebar in the chat', () => {
-    mocks.pathname = '/agent/agt_1';
+  it.each(['/agent/agt_1', '/agent/agt_1/tpc_1'])('keeps the topic sidebar on %s', (pathname) => {
+    mocks.pathname = pathname;
     render(<AgentSidebarContent />);
 
     expect(screen.getByText('topics')).toBeInTheDocument();

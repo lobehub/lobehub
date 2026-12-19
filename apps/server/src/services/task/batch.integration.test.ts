@@ -4,6 +4,7 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import {
   applyTaskReposSelection,
   readTaskExecutionConfig,
+  type TaskActivityLogType,
   toTaskExecutionConfigPatch,
 } from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -39,7 +40,7 @@ const otherUserId = 'task-batch-integration-other';
 // fresh database, which can outlast a hook timeout on a loaded CI shard.
 const db: LobeChatDatabase = await getTestDB();
 
-const activitiesOf = (ids: string[], type: string) =>
+const activitiesOf = (ids: string[], type: TaskActivityLogType) =>
   db
     .select()
     .from(taskActivities)

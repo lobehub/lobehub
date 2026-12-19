@@ -152,6 +152,25 @@ export const knowledgeBaseRouter = router({
       return ctx.knowledgeRepo.reorderItems(input);
     }),
 
+  /**
+   * Re-root the rows `getKnowledgeTreeHealth` reports, so a library broken by a
+   * bad parent link comes back in one call instead of one `lh kb move` per row.
+   */
+  repairKnowledgeTree: knowledgeBaseProcedure
+    .use(withScopedPermission('knowledge_base:update'))
+    .input(z.object({ knowledgeBaseId: z.string() }))
+    .mutation(async ({ input, ctx }) => {
+      const kb = await ctx.knowledgeBaseModel.findById(input.knowledgeBaseId);
+      if (!kb) throw new TRPCError({ code: 'NOT_FOUND', message: 'Knowledge base not found' });
+      await assertKnowledgeBaseBrowsable(ctx, input.knowledgeBaseId, {
+        userId: kb.userId,
+        visibility: kb.visibility ?? null,
+        workspaceId: kb.workspaceId ?? null,
+      });
+
+      return ctx.knowledgeRepo.reRootUnreachableDocuments(input.knowledgeBaseId);
+    }),
+
   createKnowledgeBase: knowledgeBaseProcedure
     .use(withScopedPermission('knowledge_base:create'))
     .input(

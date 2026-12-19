@@ -51,7 +51,7 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
 
 const userId = 'canvas-storage-user';
 const strangerId = 'canvas-storage-stranger';
-const caller = (id = userId) => canvasRouter.createCaller({ serverDB, userId: id });
+const caller = (id = userId) => canvasRouter.createCaller({ userId: id });
 
 beforeEach(async () => {
   objects.clear();

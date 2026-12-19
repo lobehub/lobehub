@@ -1,6 +1,50 @@
+import type { LobeToolManifest } from '@lobechat/context-engine';
 import { describe, expect, it } from 'vitest';
 
-import { assertToolDispatchPolicy, ToolDispatchRefusedError } from './dispatchPolicy';
+import {
+  assertToolDispatchPolicy,
+  getToolCredentialKeys,
+  ToolDispatchRefusedError,
+} from './dispatchPolicy';
+
+describe('per-agent vault access', () => {
+  it.each([
+    ['lobe-creds', 'injectCredsToSandbox', { keys: ['allowed', 'private'] }],
+    ['lobe-creds', 'requestCredsInput', { key: 'private' }],
+    ['lobe-creds', 'checkDeviceCredential', { key: 'private' }],
+    ['lobe-creds', 'authorizeDeviceCredential', { key: 'private' }],
+    ['lobe-local-system', 'runCommand', { command: 'echo ok', credentialKey: 'private' }],
+  ] as const)('checks the live policy for %s.%s', (identifier, apiName, args) => {
+    const credentialKeys = getToolCredentialKeys({
+      apiName,
+      arguments: JSON.stringify(args),
+      identifier,
+    });
+    const dispatch = (disabledCredentialKeys?: string[]) =>
+      assertToolDispatchPolicy({
+        apiName,
+        chatConfig: { disabledCredentialKeys },
+        credentialKeys,
+        identifier,
+      });
+    expect(() => dispatch(['private'])).toThrow('credential is disabled');
+    expect(() => dispatch(['other'])).not.toThrow();
+    expect(() => dispatch()).not.toThrow();
+  });
+
+  it('ignores unrelated key arguments and leaves malformed JSON for argument validation', () => {
+    expect(
+      getToolCredentialKeys({ identifier: 'external', apiName: 'read', arguments: '{"key":"x"}' }),
+    ).toBeUndefined();
+    expect(
+      getToolCredentialKeys({
+        identifier: 'lobe-creds',
+        apiName: 'injectCredsToSandbox',
+        arguments: '{"keys":',
+      }),
+    ).toBeUndefined();
+  });
+});
 
 it('dispatches an opted-in auto tool in a custom tool set', () => {
   expect(() =>
@@ -13,7 +57,7 @@ it('dispatches an opted-in auto tool in a custom tool set', () => {
   ).not.toThrow();
 });
 
-it('rejects a disabled tool after an earlier declaration and keeps chat mode authoritative', () => {
+it('rejects a disabled tool after an earlier declaration and normalizes legacy chat conversationMode to agent', () => {
   expect(() =>
     assertToolDispatchPolicy({
       identifier: 'search',
@@ -29,13 +73,14 @@ it('rejects a disabled tool after an earlier declaration and keeps chat mode aut
       chatConfig: { enableAgentMode: true },
       conversationMode: 'chat',
     }),
-  ).toThrow();
+  ).not.toThrow();
 });
 it('rejects a removed API and permits an eligible current API', () => {
-  const manifest = {
+  const manifest: LobeToolManifest = {
     identifier: 'test',
     api: [{ name: 'current', description: '', parameters: {} }],
-    type: 'builtin' as const,
+    meta: {},
+    type: 'builtin',
   };
   expect(() => assertToolDispatchPolicy({ identifier: 'test', apiName: 'old', manifest })).toThrow(
     /API/i,
@@ -291,10 +336,10 @@ describe('device and execution-environment revalidation', () => {
       refusal(() =>
         assertToolDispatchPolicy({
           ...local,
-          chatConfig: { enableAgentMode: true },
-          conversationMode: 'chat',
+          chatConfig: { toolMode: 'custom' },
+          plugins: [],
         }),
       ).reason,
-    ).toBe('conversation_mode');
+    ).toBe('custom_tool_set');
   });
 });

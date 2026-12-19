@@ -81,8 +81,8 @@ const skillRegistryErrorToTRPCCode = (
   code: SkillRegistryError['code'],
 ): 'BAD_REQUEST' | 'CONFLICT' | 'FORBIDDEN' | 'NOT_FOUND' => {
   switch (code) {
-    // In a workspace, only the agent's creator or a workspace owner may
-    // change (or promote) the agent's own skills.
+    // In a workspace, changing (or promoting) the agent's own skills takes
+    // edit access to the agent.
     case 'FORBIDDEN': {
       return 'FORBIDDEN';
     }
@@ -203,8 +203,8 @@ const skillWriteProcedure = skillProcedure
 
 // An agent's own skills (`owner_agent_id` set) live in the registry, outside
 // the library the procedures above read. The RBAC gate on writes only admits
-// the role; SkillRegistryService additionally requires the caller to manage
-// the agent itself (its creator or a workspace owner) and throws FORBIDDEN.
+// the role; SkillRegistryService additionally requires edit access to the
+// agent itself and throws FORBIDDEN.
 const agentOwnedSkillProcedure = skillProcedure.use(async (opts) => {
   const { ctx } = opts;
   return opts.next({
@@ -270,8 +270,28 @@ export const agentSkillsRouter = router({
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
       const target = await ctx.skillModel.findById(input.id);
-      // Missing row → keep the delete idempotent, nothing to authorize.
-      if (!target) return;
+      if (!target) {
+        // The library reader never sees an agent's own skills; delete one
+        // through the registry, which checks the caller manages that agent.
+        // Neither kind → `success: false`, so callers stop reporting a delete
+        // that removed nothing.
+        const registry = new SkillRegistryService(
+          ctx.serverDB,
+          ctx.userId,
+          ctx.workspaceId ?? undefined,
+        );
+        const owned = await registry.locateAgentSkill(input.id).catch((error: unknown) => {
+          if (error instanceof SkillRegistryError && error.code === 'NOT_FOUND') return undefined;
+          return handleSkillRegistryError(error);
+        });
+        if (!owned) return { success: false };
+        try {
+          await registry.deleteAgentSkill(owned.agentId, owned.id);
+          return { success: true };
+        } catch (error) {
+          return handleSkillRegistryError(error);
+        }
+      }
       assertWorkspaceRowManageable(ctx, target.userId, 'skill');
       return new AgentSkillDeletionRepository(
         ctx.serverDB,
@@ -316,6 +336,18 @@ export const agentSkillsRouter = router({
             version: version.version,
           })),
         };
+      } catch (error) {
+        return handleSkillRegistryError(error);
+      }
+    }),
+
+  /** Deletes one of an agent's own skills, with its version history. */
+  deleteAgentOwned: agentOwnedSkillWriteProcedure
+    .input(z.object({ agentId: z.string(), id: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        await ctx.skillRegistryService.deleteAgentSkill(input.agentId, input.id);
+        return { success: true };
       } catch (error) {
         return handleSkillRegistryError(error);
       }

@@ -1,3 +1,4 @@
+import { isDeviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
 import type { UserCredSummary } from '@lobechat/types';
 import { MarketAPIError, orgRefToPathSegment } from '@lobehub/market-sdk';
 import { TRPCError } from '@trpc/server';
@@ -7,6 +8,7 @@ import { z } from 'zod';
 import { type CredentialChange, onCredentialChanged } from '@/business/server/credentialVault';
 import { withRbacPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { cloudWorkspaceAuth } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { AgentModel } from '@/database/models/agent';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { marketUserInfo, requireMarketAuth, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { MarketService } from '@/server/services/market';
@@ -404,6 +406,7 @@ export const credsRouter = router({
   inject: credsProcedure
     .input(
       z.object({
+        agentId: z.string().min(1).optional(),
         keys: z.array(z.string()),
         sandbox: z.boolean().optional().default(true),
         topicId: z.string(),
@@ -420,6 +423,30 @@ export const credsRouter = router({
           code: 'UNAUTHORIZED',
           message: 'Sign in to inject credentials',
         });
+      }
+
+      if (input.keys.some(isDeviceUnlockCredKey))
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'A device unlock password cannot be injected',
+        });
+
+      // A browser tool can resume after the agent settings changed. Check
+      // the actual injection keys again before creating a sandbox.
+      if (input.agentId) {
+        const policy = await new AgentModel(
+          ctx.serverDB,
+          userId,
+          ctx.workspaceId ?? undefined,
+        ).getAgentToolPolicy(input.agentId);
+        if (
+          !policy ||
+          input.keys.some((key) => policy.chatConfig?.disabledCredentialKeys?.includes(key))
+        )
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: 'Credential unavailable for this agent',
+          });
       }
 
       try {

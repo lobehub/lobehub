@@ -52,7 +52,7 @@ export const agents = pgTable(
 
 ### 数据库迁移
 
-调整完 schema 后需要生成并优化迁移文件，详细步骤请参阅 [数据库迁移指南](https://github.com/lobehub/lobehub/blob/main/.agents/skills/drizzle/references/db-migrations.md)。
+调整完 schema 后需要生成并优化迁移文件，详细步骤请参阅 [数据库迁移指南](https://github.com/lobehub/lobehub/blob/main/.agents/skills/db-migrations/SKILL.md)。
 
 ## 二、更新数据模型
 
@@ -92,17 +92,17 @@ export interface LobeAgentConfig {
 项目按职责分为前端和后端多层，完整的分层如下：
 
 ```plaintext
-+-------------------+--------------------------------------+------------------------------------------------------+
-| Layer             | Location                             | Responsibility                                       |
-+-------------------+--------------------------------------+------------------------------------------------------+
-| Client Service    | src/services/                        | 封装前端可复用的业务逻辑，一般涉及多个后端请求(tRPC)  |
-| WebAPI            | src/app/(backend)/webapi/            | REST API 端点                                         |
-| tRPC Router       | apps/server/src/routers/             | tRPC 入口，校验输入，路由到 service                   |
-| Server Service    | apps/server/src/services/            | 服务端业务逻辑，可访问数据库                          |
-| Server Module     | apps/server/src/modules/             | 服务端模块，不直接访问数据库                          |
-| Repository        | packages/database/src/repositories/  | 封装复杂查询、跨表操作                                |
-| DB Model          | packages/database/src/models/        | 封装单表的 CRUD 操作                                  |
-+-------------------+--------------------------------------+------------------------------------------------------+
++-------------------+---------------------------------------+------------------------------------------------------+
+| Layer             | Location                              | Responsibility                                       |
++-------------------+---------------------------------------+------------------------------------------------------+
+| Client Service    | src/services/                         | 封装前端可复用的业务逻辑，一般涉及多个后端请求(tRPC)  |
+| WebAPI            | apps/server/src/routeHandlers/webapi/ | REST API 端点                                         |
+| tRPC Router       | apps/server/src/routers/              | tRPC 入口，校验输入，路由到 service                   |
+| Server Service    | apps/server/src/services/             | 服务端业务逻辑，可访问数据库                          |
+| Server Module     | apps/server/src/modules/              | 服务端模块，不直接访问数据库                          |
+| Repository        | packages/database/src/repositories/   | 封装复杂查询、跨表操作                                |
+| DB Model          | packages/database/src/models/         | 封装单表的 CRUD 操作                                  |
++-------------------+---------------------------------------+------------------------------------------------------+
 ```
 
 **Client Service** 是前端代码，封装可复用的业务逻辑，通过 tRPC 客户端调用后端。Agent 配置更新的实现见 `src/services/agent.ts`：
@@ -288,7 +288,7 @@ const OpeningQuestions = memo(() => {
 - 通过 `setAgentConfig` action 更新配置
 - 使用 `useTranslation('setting')` 获取 i18n 文案
 
-同时我们需要将用户设置的开场配置展示在 chat 页面。Agent 会话使用 `src/features/AgentHome`（`AgentInfo.tsx` 读 `openingMessage`，`OpeningQuestions.tsx` 渲染问题列表）；群聊有对应欢迎区 `src/routes/(main)/group/features/Conversation/AgentWelcome`。**不要**改 `src/features/Onboarding/Agent/WelcomeMessage.tsx` —— 那只是 onboarding 流程。
+同时我们需要将用户设置的开场配置展示在 chat 页面。Agent 会话使用 `src/features/AgentHome`（`AgentInfo.tsx` 读 `openingMessage`，`OpeningQuestions.tsx` 渲染问题列表）；群聊有对应欢迎区 `src/routes/(main)/group/features/Conversation/AgentWelcome`。
 
 ```typescript
 // src/features/AgentHome/AgentInfo.tsx（简化）

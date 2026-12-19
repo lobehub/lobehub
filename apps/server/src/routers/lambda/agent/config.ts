@@ -47,6 +47,34 @@ const stripAgentPermissionPolicies = (value: Record<string, unknown>) => {
   return { ...value, agencyConfig: safeAgencyConfig };
 };
 
+/**
+ * The profile view drops device ids, but a public Workspace Agent's bound
+ * device is the one target every member runs on and switches in the device
+ * picker, which already lists the workspace's public devices. Without its id
+ * the picker shows "Unknown device" and cannot mark the active row, so put it
+ * back — only when it is a public device of the agent's workspace. Any other
+ * binding (a private or foreign device, a private or personal agent) stays
+ * behind edit access.
+ */
+const withSharedBoundDevice = async <T extends Record<string, any>>(
+  ctx: { serverDB: Parameters<typeof getResourceConfigAccess>[0]['db']; userId: string },
+  config: T,
+  redacted: T,
+): Promise<T> => {
+  const boundDeviceId = config.agencyConfig?.boundDeviceId;
+  if (typeof boundDeviceId !== 'string' || !boundDeviceId) return redacted;
+  if (!isSharedExecutionTargetAgent(config)) return redacted;
+
+  const device = await new DeviceModel(
+    ctx.serverDB,
+    ctx.userId,
+    config.workspaceId,
+  ).findWorkspaceDeviceById(boundDeviceId);
+  if (device?.visibility !== 'public') return redacted;
+
+  return { ...redacted, agencyConfig: { ...redacted.agencyConfig, boundDeviceId } };
+};
+
 const protectAgentConfig = async <T extends Record<string, any>>(
   ctx: {
     serverDB: Parameters<typeof getResourceConfigAccess>[0]['db'];
@@ -71,7 +99,9 @@ const protectAgentConfig = async <T extends Record<string, any>>(
   );
 
   if (access === 'none') return null;
-  return access === 'profile' ? redactAgentConfig(config) : config;
+  return access === 'profile'
+    ? withSharedBoundDevice(ctx, config, redactAgentConfig(config))
+    : config;
 };
 
 export const configRouter = router({

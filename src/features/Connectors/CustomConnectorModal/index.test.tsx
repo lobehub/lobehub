@@ -251,6 +251,7 @@ describe('CustomConnectorModal edit save', () => {
         mcp: { args: ['--port', '1'], command: ' uvx ', env: { API_KEY: 'new' }, type: 'stdio' },
       },
       identifier: 'my-mcp',
+      type: 'customPlugin',
     });
 
     expect(mocks.state.updateConnector).toHaveBeenCalledWith(
@@ -278,6 +279,7 @@ describe('CustomConnectorModal edit save', () => {
     await mocks.devModal!.onSave!({
       customParams: { mcp: { type: 'http', url: 'https://new.example.com' } },
       identifier: 'my-mcp',
+      type: 'customPlugin',
     });
 
     expect(mocks.state.updateConnector).toHaveBeenCalledWith(
@@ -304,6 +306,7 @@ describe('CustomConnectorModal edit save', () => {
       mocks.devModal!.onSave!({
         customParams: { mcp: { command: 'not-a-command', type: 'stdio' } },
         identifier: 'my-mcp',
+        type: 'customPlugin',
       }),
     ).rejects.toBe(failure);
 
@@ -333,8 +336,9 @@ describe('CustomConnectorModal edit save', () => {
           mcp: { auth: { type: 'oauth2' }, type: 'http', url: 'https://new.example.com' },
         },
         identifier: 'my-mcp',
+        type: 'customPlugin',
       },
-      { oauthPopup: popup },
+      { oauthPopup: popup as unknown as Window },
     );
 
     expect(saveOAuthConnectorEdit).toHaveBeenCalledWith(

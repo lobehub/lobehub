@@ -7,7 +7,6 @@ import type { DirectoryListing, DirectorySource } from './directorySource';
 const sourceWith = (listing: Partial<DirectoryListing>): DirectorySource => ({
   createFolder: vi.fn(),
   editablePath: false,
-  rootLabel: 'Drive',
   useListing: () => ({
     directory: { parentPath: null, path: '' },
     entries: [{ name: 'held', path: 'held' }],

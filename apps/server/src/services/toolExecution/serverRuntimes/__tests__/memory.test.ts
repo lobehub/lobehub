@@ -100,7 +100,6 @@ describe('memoryRuntime', () => {
     mocks.searchMemory.mockResolvedValueOnce({
       activities: [],
       contexts: [],
-      experiences: [],
       identities: [],
       preferences: [],
     });
@@ -135,7 +134,6 @@ describe('memoryRuntime', () => {
     const emptyResult = {
       activities: [],
       contexts: [],
-      experiences: [],
       identities: [],
       preferences: [],
     };
@@ -160,13 +158,13 @@ describe('memoryRuntime', () => {
     it('honours an explicit topK.contexts within the explicit-request cap', async () => {
       const topK = await runSearch({ topK: { contexts: 10 } });
 
-      expect(topK).toMatchObject({ contexts: 2, experiences: 0 });
+      expect(topK).toMatchObject({ contexts: 2 });
     });
 
     it('keeps context memories out of searches that do not ask for them', async () => {
       const topK = await runSearch({ layers: ['preference'] });
 
-      expect(topK).toMatchObject({ activities: 3, contexts: 0, experiences: 0, preferences: 3 });
+      expect(topK).toMatchObject({ activities: 3, contexts: 0, preferences: 3 });
     });
   });
 
@@ -178,7 +176,6 @@ describe('memoryRuntime', () => {
     mocks.searchMemory.mockResolvedValueOnce({
       activities: [],
       contexts: [],
-      experiences: [],
       identities: [],
       preferences: [],
     });

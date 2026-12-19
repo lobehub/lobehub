@@ -29,8 +29,17 @@ import { businessResourceFor } from './businessResources';
 import { stampClientLastUsed } from './clientLastUsed';
 import { defaultClaims, defaultClients, defaultScopes } from './config';
 import { getOIDCCookieKeys } from './cookies';
+import { followRequestIssuer } from './grantIssuer';
 import { createInteractionPolicy } from './interaction-policy';
 import { oidcIssuerUrl } from './issuer';
+import {
+  createExtraTokenClaims,
+  createRegistrationFeature,
+  getOpenPlatformFlags,
+  openPlatformClientMetadata,
+  openPlatformScopes,
+  stripOpenPlatformMetadata,
+} from './openPlatform';
 import { defaultAccessTokenTTL } from './userClientTTL';
 
 const logProvider = debug('lobe-oidc:provider');
@@ -121,6 +130,8 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
     ctx.oidc.cookies.set(ctx.oidc.provider.cookieName('session'), session.jti, options);
   };
 
+  const openPlatform = getOpenPlatformFlags();
+
   const configuration: Configuration = {
     // 11. Database adapter
     adapter: DrizzleAdapter.createAdapterFactory(db),
@@ -169,6 +180,12 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
     // Added: ensure ID Token includes claims for all scopes, not just openid scope
     conformIdTokenClaims: false,
 
+    // Owner stamps on dynamically registered clients (see `openPlatform`)
+    extraClientMetadata: openPlatformClientMetadata(),
+
+    // A client_credentials token carries the user/workspace its client acts as
+    extraTokenClaims: createExtraTokenClaims(db),
+
     // 7. Cookie configuration
     cookies: {
       keys: cookieKeys,
@@ -181,7 +198,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
       backchannelLogout: { enabled: true },
       // Off unless the deployment allows specific documents (`@/business/server/oidcResources`).
       clientIdMetadataDocument: clientIdMetadataDocumentFeature(),
-      clientCredentials: { enabled: false },
+      clientCredentials: { enabled: openPlatform.clientCredentials },
       devInteractions: { enabled: false },
       deviceFlow: {
         charset: 'base-20',
@@ -212,6 +229,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
         },
       },
       introspection: { enabled: true },
+      registration: createRegistrationFeature(db, openPlatform),
       resourceIndicators: {
         defaultResource: (ctx, client) => defaultResourceFor(client?.clientId, API_AUDIENCE),
         enabled: true,
@@ -440,7 +458,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
     // arrives as `/oidc/jwks` and the provider answers 404.
     routes: { ...OIDC_ROUTES },
     // 3. Scopes definition
-    scopes: defaultScopes,
+    scopes: [...defaultScopes, ...openPlatformScopes(openPlatform)],
 
     // 8. Token TTL
     ttl: {
@@ -454,6 +472,10 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
 
   const provider = new Provider(baseUrl, configuration);
   provider.proxy = true;
+  // Grants created before an issuer move keep answering with the old issuer.
+  followRequestIssuer(provider);
+
+  provider.use(stripOpenPlatformMetadata as Parameters<typeof provider.use>[0]);
 
   provider.on('server_error', (ctx, err) => {
     logProvider('OIDC Provider Server Error: %O', err); // Use logProvider

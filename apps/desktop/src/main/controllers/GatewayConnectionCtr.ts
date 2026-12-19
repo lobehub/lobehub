@@ -53,6 +53,7 @@ import {
   postDeviceRegistration,
 } from './gatewayDeviceServerCalls';
 import { createGatewayLocalSystemService } from './gatewayLocalSystemService';
+import { GatewayRunSettlement } from './gatewayRunSettlement';
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
 import { ControllerModule, createProtocolHandler, IpcMethod } from './index';
 import LocalFileCtr from './LocalFileCtr';
@@ -146,6 +147,12 @@ export default class GatewayConnectionCtr extends ControllerModule {
   /** In-memory registry for running hetero agent tasks (openclaw / hermes / local-cli dispatch). */
   private readonly platformTasks = new Map<string, PlatformTaskEntry>();
   private readonly platformTaskKillTimers = new Map<number, NodeJS.Timeout>();
+  /** Gateway runs a quit or crash ended unsettled; stopped on the server at reconnect. */
+  private readonly gatewayRuns = new GatewayRunSettlement({
+    getServerAuth: () => this.getServerAuth(),
+    getStorageDir: () => this.app.appStoragePath,
+    platformTasks: this.platformTasks,
+  });
 
   /** Maps topicId → hermes session_id for multi-turn conversation continuity. */
   /** `<type>[:<externalAgentId>]:<sessionKey>` → the session id an external agent printed. */
@@ -220,6 +227,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
     // Wire up agent run handler
     srv.setAgentRunHandler((request) =>
       executeGatewayAgentRun(request, {
+        gatewayRuns: this.gatewayRuns,
         getServerUrl: () => this.remoteServerConfigCtr.getRemoteServerUrl(),
         heterogeneousAgentCtr: this.heterogeneousAgentCtr,
         platformTasks: this.platformTasks,
@@ -241,6 +249,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
         getServerAuth: () => this.getServerAuth(),
         logger,
         heterogeneousAgentCtr: this.heterogeneousAgentCtr,
+        sweepOrphanRuns: () => this.gatewayRuns.sweep(),
       }),
     );
 
@@ -977,6 +986,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
   private async cancelHeteroTask(args: { signal?: string; taskId: string }): Promise<string> {
     const { signal = 'SIGINT', taskId } = args;
+    this.gatewayRuns.stopRequested(taskId);
     const localExec = await this.heterogeneousAgentCtr.cancelLhHeteroExec({
       operationId: taskId,
       signal: signal as HeterogeneousAgentCancellationSignal,
@@ -1065,12 +1075,9 @@ export default class GatewayConnectionCtr extends ControllerModule {
    */
   private async sendNotify(params: AgentNotifyParams): Promise<void> {
     try {
-      const [serverUrl, token] = await Promise.all([
-        this.remoteServerConfigCtr.getRemoteServerUrl(),
-        this.remoteServerConfigCtr.getAccessToken(),
-      ]);
-      if (!serverUrl || !token) return;
-      await postAgentNotify(params, { serverUrl, token });
+      const auth = await this.getServerAuth();
+      if (!auth) return;
+      await postAgentNotify(params, auth);
     } catch {
       // Fire-and-forget: openclaw's own `lh notify` calls are the primary channel.
     }

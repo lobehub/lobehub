@@ -118,6 +118,32 @@ describe('generationRouter', () => {
       expect(result.status).toBe(AsyncTaskStatus.Error);
       expect(result.generation).toBeNull();
       expect(result.error).toEqual(mockError);
+      expect(result.requestedModelId).toBeUndefined();
+    });
+
+    it('should surface persisted requestedModelId from async task metadata', async () => {
+      const mockError = { body: { detail: 'Insufficient budget' }, name: 'FreePlanLimit' };
+      vi.mocked(AsyncTaskModel).mockImplementation(function () {
+        return {
+          checkTimeoutTasks: vi.fn().mockResolvedValue(undefined),
+          findById: vi.fn().mockResolvedValue({
+            error: mockError,
+            id: 'task-1',
+            metadata: { requestedModelId: 'routed-model' },
+            status: AsyncTaskStatus.Error,
+          }),
+        } as any;
+      });
+
+      const caller = generationRouter.createCaller(mockCtx);
+      const result = await caller.getGenerationStatus({
+        asyncTaskId: 'task-1',
+        generationId: 'gen-1',
+      });
+
+      expect(result.status).toBe(AsyncTaskStatus.Error);
+      expect(result.error).toEqual(mockError);
+      expect(result.requestedModelId).toBe('routed-model');
     });
 
     it('should return pending status when task is running', async () => {
@@ -265,6 +291,39 @@ describe('generationRouter', () => {
       expect(result).toEqual(mockDeletedGeneration);
       expect(mockDelete).toHaveBeenCalledWith('gen-1');
       expect(mockDeleteFile).not.toHaveBeenCalled();
+    });
+
+    it('should keep the layer files but delete their thumbnails with the generation', async () => {
+      const mockDeletedGeneration = {
+        asset: {
+          layers: [
+            { fileId: 'file-layer-0', thumbnailUrl: 'layer-0_thumb.webp', url: 'layer-0.jpg' },
+            { fileId: 'file-layer-1', thumbnailUrl: 'layer-1_thumb.webp', url: 'layer-1.png' },
+          ],
+          thumbnailUrl: 'thumb-key',
+          url: 'composite.png',
+        },
+        id: 'gen-1',
+      };
+      const mockDeleteFile = vi.fn().mockResolvedValue(true);
+      const mockDeleteFiles = vi.fn().mockResolvedValue(true);
+
+      vi.mocked(GenerationModel).mockImplementation(function () {
+        return {
+          delete: vi.fn().mockResolvedValue(mockDeletedGeneration),
+          findById: vi.fn().mockResolvedValue({ ...mockDeletedGeneration, userId: 'test-user' }),
+        } as any;
+      });
+      vi.mocked(FileService).mockImplementation(function () {
+        return { deleteFile: mockDeleteFile, deleteFiles: mockDeleteFiles } as any;
+      });
+
+      const caller = generationRouter.createCaller(mockCtx);
+      await caller.deleteGeneration({ generationId: 'gen-1' });
+
+      expect(mockDeleteFile).toHaveBeenCalledWith('thumb-key');
+      // Like the main file, each layer image stays in the file library
+      expect(mockDeleteFiles).toHaveBeenCalledWith(['layer-0_thumb.webp', 'layer-1_thumb.webp']);
     });
 
     it('should handle when generation not found', async () => {

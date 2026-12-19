@@ -1,5 +1,5 @@
 import type { MessageMetadata, MessagePluginItem } from '@lobechat/types';
-import type { SQL } from 'drizzle-orm';
+import type { AnyColumn, SQL } from 'drizzle-orm';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
@@ -200,10 +200,10 @@ export class MessagePluginStore extends MessageScope {
    * `listMessagePluginsByTopic`, without the payloads the index never reads.
    *
    * The heterogeneous persistence handler rebuilds its toolCallId → message id
-   * map and pending-intervention state from this on every event batch, so it
-   * runs once per batch over the whole topic. Full plugin rows there returned
-   * every tool's arguments and state each time (≈3.6 MB per call on busy
-   * topics). This projection keeps only:
+   * map and pending-intervention state from this before tool-facing/terminal
+   * batches and on cold replicas. Full plugin rows there returned every tool's
+   * arguments and state each time (≈3.6 MB per call on busy topics). This
+   * projection keeps only:
    * - `state`: just `interventionStateKey`, absent when the row has none;
    * - `arguments`: only on rows carrying that key, the only rows rebuilt into
    *   intervention requests;
@@ -365,8 +365,12 @@ export class MessagePluginStore extends MessageScope {
    * the window. Accepted for now; the heterogeneous path is exact where it
    * applies. Rows carry `createdAt` so the caller can globally order tool calls
    * merged across an operation tree before folding them.
+   *
+   * `bodyIdentifiers` limits which tools' `content` and `state` are read. Other
+   * rows still come back, without those two fields.
    */
   listMessagePluginsForOperation = async (params: {
+    bodyIdentifiers?: string[];
     completedAt?: Date | null;
     operationId: string;
     startedAt: Date;
@@ -402,6 +406,14 @@ export class MessagePluginStore extends MessageScope {
     //   index, so a user-wide lookup filtered every message the user owns
     //   (1.6M rows, 40s–300s per `heteroFinish` for a heavy user); the topic
     //   index keeps it to the topic's few thousand rows at most.
+    const body = <T extends AnyColumn>(column: T) =>
+      params.bodyIdentifiers
+        ? sql<
+            T['_']['data'] | null
+          >`CASE WHEN ${inArray(messagePlugins.identifier, params.bodyIdentifiers)} THEN ${column} END`.mapWith(
+            column,
+          )
+        : column;
     const projection = {
       apiName: messagePlugins.apiName,
       arguments: messagePlugins.arguments,
@@ -410,13 +422,13 @@ export class MessagePluginStore extends MessageScope {
       // Bash) persist the command's stdout here rather than in a structured
       // `state` field, and the completion-time github Work scan reads the gh
       // CLI's printed entity URL from it.
-      content: messages.content,
+      content: body(messages.content),
       createdAt: messages.createdAt,
       error: messagePlugins.error,
       id: messagePlugins.id,
       identifier: messagePlugins.identifier,
       intervention: messagePlugins.intervention,
-      state: messagePlugins.state,
+      state: body(messagePlugins.state),
       toolCallId: messagePlugins.toolCallId,
       type: messagePlugins.type,
       userId: messagePlugins.userId,

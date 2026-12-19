@@ -14,6 +14,7 @@ import { Github } from '@lobehub/icons';
 import { cssVar, FileTypeIcon as FileTypeBadge } from '@lobehub/ui';
 import type { LucideIcon } from 'lucide-react';
 import {
+  ActivityIcon,
   CircleCheckIcon,
   CircleDotIcon,
   ClipboardListIcon,
@@ -426,6 +427,13 @@ export const WORK_TYPE_DESCRIPTORS: {
       title: item.title,
       workId: item.id,
     }),
+    getTitle: (item) => item.title,
+  },
+  live_report: {
+    getDescription: (item) => item.description?.trim() ?? null,
+    getIcon: () => ActivityIcon,
+    getIdentifier: () => null,
+    getOpenTarget: () => null,
     getTitle: (item) => item.title,
   },
   task: {

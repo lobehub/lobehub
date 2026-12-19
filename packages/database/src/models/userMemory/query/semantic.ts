@@ -2,7 +2,6 @@ import type {
   SearchMemoryParams,
   UserMemoryActivityWithoutVectors,
   UserMemoryContextWithoutVectors,
-  UserMemoryExperienceWithoutVectors,
   UserMemoryIdentityWithoutVectors,
   UserMemoryPreferenceWithoutVectors,
 } from '@lobechat/types';
@@ -13,10 +12,10 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
+import { contextMemoryIds } from '../legacyParents';
 import type { UserMemoryQueryContext } from './context';
 
 export async function searchActivitiesSemantic(
@@ -101,6 +100,7 @@ export async function searchContextsSemantic(
     ctx.buildExactTagFilterCondition(userMemoriesContexts.tags, userMemories.tags, params),
   ].filter((condition): condition is SQL => Boolean(condition));
 
+  const memoryIds = contextMemoryIds(ctx.db);
   const contextCandidates = ctx.db.$with('semantic_context_candidates').as(
     ctx.db
       .select({
@@ -141,13 +141,12 @@ export async function searchContextsSemantic(
         userMemoryIds: userMemoriesContexts.userMemoryIds,
       })
       .from(userMemoriesContexts)
+      .innerJoinLateral(memoryIds, sql`true`)
       .innerJoin(
         userMemories,
         and(
+          eq(userMemories.id, memoryIds.memoryId),
           eq(userMemories.userId, userMemoriesContexts.userId),
-          sql<boolean>`
-            COALESCE(${userMemoriesContexts.userMemoryIds}, '[]'::jsonb) ? (${userMemories.id})::text
-          `,
         ),
       )
       .where(and(...conditions)),
@@ -187,56 +186,6 @@ export async function searchContextsSemantic(
     .limit(limit);
 
   return rowsQuery as Promise<UserMemoryContextWithoutVectors[]>;
-}
-
-export async function searchExperiencesSemantic(
-  ctx: UserMemoryQueryContext,
-  embedding: number[],
-  limit: number,
-  params: SearchMemoryParams,
-) {
-  const conditions = [
-    ctx.memoryWhere(userMemoriesExperiences),
-    ctx.memoryWhere(userMemories),
-    params.categories?.length ? inArray(userMemories.memoryCategory, params.categories) : undefined,
-    params.types?.length ? inArray(userMemoriesExperiences.type, params.types) : undefined,
-    ctx.buildTimeRangeCondition(
-      {
-        capturedAt: userMemoriesExperiences.capturedAt,
-        createdAt: userMemoriesExperiences.createdAt,
-        updatedAt: userMemoriesExperiences.updatedAt,
-      },
-      params.timeRange,
-    ),
-    ctx.buildExactTagFilterCondition(userMemoriesExperiences.tags, userMemories.tags, params),
-  ].filter((condition): condition is SQL => Boolean(condition));
-
-  const rowsQuery = ctx.db
-    .select({
-      accessedAt: userMemoriesExperiences.accessedAt,
-      action: userMemoriesExperiences.action,
-      capturedAt: userMemoriesExperiences.capturedAt,
-      createdAt: userMemoriesExperiences.createdAt,
-      id: userMemoriesExperiences.id,
-      keyLearning: userMemoriesExperiences.keyLearning,
-      metadata: userMemoriesExperiences.metadata,
-      possibleOutcome: userMemoriesExperiences.possibleOutcome,
-      reasoning: userMemoriesExperiences.reasoning,
-      scoreConfidence: userMemoriesExperiences.scoreConfidence,
-      situation: userMemoriesExperiences.situation,
-      tags: userMemoriesExperiences.tags,
-      type: userMemoriesExperiences.type,
-      updatedAt: userMemoriesExperiences.updatedAt,
-      userId: userMemoriesExperiences.userId,
-      userMemoryId: userMemoriesExperiences.userMemoryId,
-    })
-    .from(userMemoriesExperiences)
-    .innerJoin(userMemories, eq(userMemories.id, userMemoriesExperiences.userMemoryId))
-    .where(and(...conditions))
-    .orderBy(desc(sql`1 - (${cosineDistance(userMemoriesExperiences.situationVector, embedding)})`))
-    .limit(limit);
-
-  return rowsQuery as Promise<UserMemoryExperienceWithoutVectors[]>;
 }
 
 export async function searchPreferencesSemantic(

@@ -58,7 +58,7 @@ export interface ToolRuleRequest {
    * never pays a schema for it — the addresses themselves reach the model as
    * context, not through the tool.
    */
-  hasIdentityAccount?: boolean;
+  hasMailAccount?: boolean;
   /**
    * An attached or agent-assigned file is too long to inline and is sent as a preview; the
    * attachments tool is enabled so the model can read the rest with `readAttachment`.

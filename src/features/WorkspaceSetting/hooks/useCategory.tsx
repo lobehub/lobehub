@@ -11,7 +11,6 @@ import {
   ChartColumnBigIcon,
   ChartPieIcon,
   CodeXmlIcon,
-  Coins,
   ContainerIcon,
   CreditCard,
   Database,
@@ -93,6 +92,11 @@ export interface WorkspaceSettingCategoryItem {
   icon: any;
   key: WorkspaceSettingsTabs | PersonalOnlyAccountTab;
   label: string;
+  /**
+   * Tabs whose content this page now holds, so settings search sends their
+   * keywords here (Usage holding the balance for billing viewers).
+   */
+  mergedTabs?: readonly WorkspaceSettingsTabs[];
 }
 
 export interface WorkspaceSettingCategoryGroup {
@@ -243,19 +247,23 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.CodingPlans,
               label: codingPlansTab.label,
             },
-            {
-              icon: ChartPieIcon,
-              key: WorkspaceSettingsTabs.Usage,
-              label: t('tab.usage'),
-            },
-            // Credits / Billing are readable by Admin-or-higher; the pages
-            // themselves keep the money-moving controls (top-up, payment
-            // methods, plan changes) behind the narrower subscription gate.
-            canViewBilling && {
-              icon: Coins,
-              key: WorkspaceSettingsTabs.Credits,
-              label: tSubscription('tab.credits'),
-            },
+            // One entry for usage and balance, like personal settings:
+            // `/:slug/settings/credits` redirects into it. The balance is
+            // readable by Admin-or-higher, so members see plain usage; the
+            // page keeps the money-moving controls (top-up, auto top-up)
+            // behind the narrower subscription gate.
+            canViewBilling
+              ? {
+                  icon: ChartPieIcon,
+                  key: WorkspaceSettingsTabs.Usage,
+                  label: tSubscription('tab.usage'),
+                  mergedTabs: [WorkspaceSettingsTabs.Credits],
+                }
+              : {
+                  icon: ChartPieIcon,
+                  key: WorkspaceSettingsTabs.Usage,
+                  label: t('tab.usage'),
+                },
             // Spend governance (budget pools + member caps) — admin task,
             // same visibility gate as the other money pages.
             canViewBilling && {

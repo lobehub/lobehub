@@ -107,6 +107,8 @@ interface SkillDeviceExecution {
   localSandbox?: boolean;
   /** `context.localSandboxNetwork`; only meaningful with {@link localSandbox}. */
   localSandboxNetwork?: boolean;
+  /** The run's model and provider, exported to the command as `LOBEHUB_MODEL` / `LOBEHUB_PROVIDER`. */
+  model?: string;
   operationId?: string;
   /**
    * Filesystem skills already living on the device (project/device SKILL.md).
@@ -114,6 +116,7 @@ interface SkillDeviceExecution {
    * prepared-archive skills.
    */
   projectSkills?: { location: string; name: string }[];
+  provider?: string;
   /** Lazily resolved workspace principal — see `resolveRunWorkspaceId`. */
   resolveWorkspaceId: () => Promise<string | undefined>;
   /** cwd fallback when no activated skill resolves to a directory. */
@@ -699,7 +702,12 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       // workspace agent routed to the caller's own machine is still editing
       // workspace content.
       const deviceLhEnv = buildDeviceLhEnv({
+        agentId: this.agentId,
+        deviceId: device.deviceId,
+        model: device.model,
         operationId: device.operationId,
+        provider: device.provider,
+        topicId: this.topicId,
         workspaceId: await this.resolveWorkspaceId(),
       });
       const response = await executeAuthorizedDeviceToolCall(
@@ -1084,8 +1092,10 @@ export const skillsRuntime: ServerRuntimeRegistration = {
           executionTimeoutMs: context.executionTimeoutMs,
           localSandbox: context.localSandbox,
           localSandboxNetwork: context.localSandboxNetwork,
+          model: context.model,
           operationId: context.operationId,
           projectSkills: resolvedProjectSkills,
+          provider: context.provider,
           // Same lazy workspace-principal recovery as the local-system runtime,
           // so workspace devices are addressed under the right gateway pool.
           resolveWorkspaceId: resolveDeviceWorkspaceId,

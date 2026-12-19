@@ -43,8 +43,9 @@ export const ENGINE_ICON_MAP: Record<string, string> = {
   'youtube': 'https://icons.duckduckgo.com/ip3/youtube.com.ico',
 };
 
-/** Characters of a crawled page returned to the model; longer pages end with the shared window notice. */
+/** Maximum serialized crawl result, including all pages, XML escaping and paging notices. */
 export const CRAWL_CONTENT_LIMITED_COUNT = 25_000;
+export const CRAWL_MAX_URLS = 12;
 
 /**
  * Largest crawled page saved as a document. Saving parses the page into a headless
