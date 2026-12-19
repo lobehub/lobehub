@@ -461,7 +461,9 @@ class AiAgentService {
   /**
    * Get a fresh JWT token for Gateway WebSocket reconnection.
    */
-  async refreshGatewayToken(topicId: string): Promise<{ engine?: AgentHarness; token: string }> {
+  async refreshGatewayToken(
+    topicId: string,
+  ): Promise<{ engine?: AgentHarness; operationId?: string; scope?: string; token: string }> {
     return await lambdaClient.aiAgent.refreshGatewayToken.query({ topicId });
   }
 
@@ -470,9 +472,15 @@ class AiAgentService {
    * socket per user). Not bound to any operation — the mux client calls this
    * before every connect attempt.
    */
-  async issueGatewayUserToken(engine?: AgentHarness): Promise<{ token: string }> {
+  async issueGatewayUserToken(
+    engine?: AgentHarness,
+    operationId?: string,
+    workspaceId?: string | null,
+  ): Promise<{ token: string }> {
     if (engine === 'go-v1')
-      return await lambdaClient.aiAgent.issueGatewayUserToken.query({ engine });
+      return await (
+        workspaceId === undefined ? lambdaClient : createWorkspaceLambdaClient(workspaceId)
+      ).aiAgent.issueGatewayUserToken.query({ engine, operationId });
     return await lambdaClient.aiAgent.issueGatewayUserToken.query();
   }
 

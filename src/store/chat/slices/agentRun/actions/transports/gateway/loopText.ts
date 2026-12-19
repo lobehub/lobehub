@@ -1,0 +1,81 @@
+import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
+import type { LoopViewSnapshot } from '@lobechat/types';
+
+const encoder = new TextEncoder();
+
+/**
+ * Offsets are bytes of UTF-8 within one provider attempt. The REST read can
+ * overtake a replay batch, or vice versa. Do not append an older prefix twice.
+ */
+export class LoopText {
+  #attempt?: string;
+  #bytes = 0;
+  #seq = 0;
+  #retired = new Set<string>();
+
+  /** Returns false for a missing prefix. A fresh snapshot must fill the gap. */
+  forward(event: AgentStreamEvent, emit: (event: AgentStreamEvent) => void): boolean {
+    const { attemptId, chunkType, content, textOffset } = event.data ?? {};
+    if (typeof attemptId !== 'string' || !attemptId) {
+      emit(event);
+      return true;
+    }
+    if (this.#retired.has(attemptId)) return true;
+    if (event.type === 'stream_start') {
+      if (this.#attempt === attemptId) return true;
+      this.#reset(attemptId);
+    }
+    if (
+      event.type === 'stream_chunk' &&
+      chunkType === 'text' &&
+      typeof content === 'string' &&
+      Number.isSafeInteger(textOffset)
+    ) {
+      if (attemptId !== this.#attempt || textOffset > this.#bytes) return false;
+      const bytes = encoder.encode(content);
+      if (textOffset + bytes.length <= this.#bytes) return true;
+      if (textOffset < this.#bytes) {
+        const suffix = new TextDecoder().decode(bytes.subarray(this.#bytes - textOffset));
+        event = { ...event, data: { ...event.data, content: suffix } };
+      }
+      this.#bytes = textOffset + bytes.length;
+    }
+    emit(event);
+    return true;
+  }
+
+  seed(view: LoopViewSnapshot, emit: (event: AgentStreamEvent) => void) {
+    const { attemptId, messageId, operationId, text } = view;
+    if (!attemptId || !messageId || !text || this.#retired.has(attemptId)) return;
+    const meta = { operationId, stepIndex: 0, timestamp: Date.now() };
+    if (attemptId !== this.#attempt) {
+      this.#reset(attemptId);
+      emit({
+        ...meta,
+        data: { assistantMessage: { id: messageId }, attemptId },
+        type: 'stream_start',
+      });
+    }
+    const bytes = encoder.encode(text).length;
+    if (bytes <= this.#bytes) return;
+    this.#bytes = bytes;
+    emit({
+      ...meta,
+      data: {
+        attemptId,
+        chunkType: 'text',
+        content: text,
+        messageId,
+        snapshotMode: 'replace',
+        snapshotSeq: ++this.#seq,
+      },
+      type: 'stream_chunk',
+    });
+  }
+
+  #reset(attemptId: string) {
+    if (this.#attempt) this.#retired.add(this.#attempt);
+    this.#attempt = attemptId;
+    this.#bytes = 0;
+  }
+}

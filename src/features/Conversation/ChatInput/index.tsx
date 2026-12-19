@@ -48,6 +48,7 @@ import TodoProgress from '../TodoProgress';
 import IdleCacheNotice from './IdleCacheNotice';
 import InputCompletionErrorAlert from './InputCompletionErrorAlert';
 import LinkedGoalTray from './LinkedGoalTray';
+import LoopControls from './LoopControls';
 import OpStatusTray from './OpStatusTray';
 import { isOpStatusVisible } from './OpStatusTray/visibility';
 import QueueTray from './QueueTray';
@@ -491,6 +492,7 @@ const ChatInput = memo<ChatInputProps>(
                 so the whole floating column shares one pair of edges. */}
             {notices}
             <InputCompletionErrorAlert />
+            <LoopControls topicId={context.topicId} />
             {!disableQueue && hasQueuedMessages && <QueueTray />}
             <TodoProgress topAttached={!disableQueue && hasQueuedMessages} />
             <OpStatusTray topAttached={(!disableQueue && hasQueuedMessages) || hasTodos} />

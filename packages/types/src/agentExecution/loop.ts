@@ -73,6 +73,7 @@ export const loopViewEventSchema = z.object({
   kind: z.enum([
     'action.updated',
     'action.progress',
+    'command.applied',
     'context.updated',
     'turn.updated',
     'result.available',
@@ -113,6 +114,18 @@ export const loopActionClaimInputSchema = z.object({
 export type LoopActionClaimInput = z.infer<typeof loopActionClaimInputSchema>;
 export const loopActionClaimResultSchema = z.object({
   alreadyDispatched: z.boolean(),
+  /** Canonical invocation, returned only to the tab that won a browser claim. */
+  browserTool: z
+    .object({
+      agentId: id,
+      apiName: id,
+      arguments: z.string(),
+      assistantMessageId: id,
+      callId: id,
+      identifier: id,
+      topicId: id,
+    })
+    .optional(),
   dispatchId: id,
   expiresAtMs: seq,
   grant: z.string(),

@@ -49,10 +49,9 @@ vi.mock('@/server/services/aiChat', () => ({
   }),
 }));
 
-// Server-only wire types a producer never emits: the v2 message delta and the
-// relayed terminal of a mirrored (group member) operation.
+// Server-only wire types a producer never emits include authorized Go views.
 type HeterogeneousAgentStreamEvent = Omit<AgentStreamEvent, 'type'> & {
-  type: Exclude<AgentStreamEvent['type'], 'member_runtime_end' | 'message_patch'>;
+  type: Exclude<AgentStreamEvent['type'], 'loop_view' | 'member_runtime_end' | 'message_patch'>;
 };
 
 const buildEvent = (
@@ -105,6 +104,19 @@ describe('aiAgentRouter.heteroIngest / heteroFinish', () => {
   };
 
   describe('heteroIngest', () => {
+    it('rejects forged Go view frames on the legacy ingestion route', async () => {
+      const forged = { ...buildEvent('stream_start', 0), type: 'loop_view' };
+      await expect(
+        createCaller().heteroIngest({
+          agentType: 'claude-code',
+          events: [forged as HeterogeneousAgentStreamEvent],
+          operationId: 'op-1',
+          topicId: 'topic-1',
+        }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      expect(mockHeteroIngest).not.toHaveBeenCalled();
+    });
+
     it('delegates the batch to HeterogeneousAgentService and acks', async () => {
       const events = [
         buildEvent('stream_start', 0),

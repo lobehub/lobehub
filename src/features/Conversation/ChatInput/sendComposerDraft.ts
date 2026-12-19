@@ -19,6 +19,7 @@ import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import { type ConversationStore } from '../store';
+import { loopForTopic, sendLoopText } from './loopRun';
 import { sendUploadedTurn } from './sendVoiceMessage';
 import {
   clearSentAttachments,
@@ -163,6 +164,39 @@ export const sendComposerDraft = async (
       });
       if (!scheduled) return;
       if (releaseComposer({ files: true }).sendToOrigin) dropLeftBehindDraft();
+      return;
+    }
+
+    const loop = loopForTopic(chatState, sendContext.topicId);
+    if (loop) {
+      if (
+        currentIsUploading ||
+        currentFileList.length ||
+        currentContextList.length ||
+        needsSendTimeGit(snapshotDraftGit(sendContext, editorData))
+      ) {
+        toast.error(i18next.t('loop.command.textOnly', { ns: 'chat' }));
+        return;
+      }
+      const preference = userGeneralSettingsSelectors.followUpBehavior(useUserStore.getState());
+      const kind =
+        (getSendFollowUpMode(alternate, preference) ?? preference) === 'steer'
+          ? 'steer'
+          : 'followUp';
+      try {
+        if (!(await sendLoopText(loop, kind, message))) {
+          toast.error(i18next.t('loop.command.wait', { ns: 'chat' }));
+          return;
+        }
+        if (releaseComposer({ files: true }).sendToOrigin) dropLeftBehindDraft();
+        toast.success(
+          i18next.t(kind === 'steer' ? 'loop.command.steer' : 'loop.command.followUp', {
+            ns: 'chat',
+          }),
+        );
+      } catch {
+        toast.error(i18next.t('taskDetail.followUpFailed', { ns: 'chat' }));
+      }
       return;
     }
 

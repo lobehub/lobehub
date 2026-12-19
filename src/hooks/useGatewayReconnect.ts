@@ -11,11 +11,13 @@ import { isTrpcErrorCode } from '@/utils/trpcError';
 interface RunningOperation {
   assistantMessageId: string;
   engine?: AgentHarness;
+  generation?: number;
   heteroType?: string | null;
   operationId: string;
   scope?: string;
   startedAt?: string;
   threadId?: string | null;
+  turnId?: string;
 }
 
 /**
@@ -66,6 +68,8 @@ export const useGatewayReconnect = (
         agentShareId,
         assistantMessageId: runningOperation.assistantMessageId,
         engine: runningOperation.engine,
+        generation: runningOperation.generation,
+        turnId: runningOperation.turnId,
         heteroType: runningOperation.heteroType,
         operationId: runningOperation.operationId,
         scope: runningOperation.scope,

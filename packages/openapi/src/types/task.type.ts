@@ -731,8 +731,10 @@ export const TaskRunStartedSchema = z
       })
       .strict()
       .optional(),
+    generation: z.number().int().nonnegative().optional(),
     groupMemberContinuation: z.boolean().optional(),
     heteroType: z.string().nullable().optional(),
+    historyRev: z.number().int().nonnegative().optional(),
     memberOperationId: z.string().optional(),
     message: z.string(),
     messageId: z.string().optional(),

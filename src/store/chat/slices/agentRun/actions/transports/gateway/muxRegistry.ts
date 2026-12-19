@@ -15,6 +15,9 @@ export interface GatewayMuxIdentity {
   engine?: AgentHarness;
   /** Gateway URL base (e.g. https://agent-gateway.lobehub.com). */
   gatewayUrl: string;
+  /** Workspace observers receive a ticket restricted to this operation. */
+  observedOperationId?: string;
+  workspaceId?: string | null;
 }
 
 const registry = new Map<string, GatewayMuxClient>();
@@ -28,8 +31,14 @@ const registry = new Map<string, GatewayMuxClient>();
  */
 const unavailableIdentities = new Set<string>();
 
-const identityKey = ({ agentShareId, engine = 'legacy', gatewayUrl }: GatewayMuxIdentity): string =>
-  JSON.stringify([engine, gatewayUrl, agentShareId]);
+const identityKey = ({
+  agentShareId,
+  engine = 'legacy',
+  gatewayUrl,
+  observedOperationId,
+  workspaceId,
+}: GatewayMuxIdentity): string =>
+  JSON.stringify([engine, gatewayUrl, agentShareId, observedOperationId, workspaceId]);
 
 /**
  * `getToken` is invoked before EVERY dial (initial connect, backoff retry,
@@ -38,7 +47,12 @@ const identityKey = ({ agentShareId, engine = 'legacy', gatewayUrl }: GatewayMux
  * to the share.
  */
 const buildGetToken =
-  ({ agentShareId, engine }: GatewayMuxIdentity): (() => Promise<string>) =>
+  ({
+    agentShareId,
+    engine,
+    observedOperationId,
+    workspaceId,
+  }: GatewayMuxIdentity): (() => Promise<string>) =>
   async () => {
     if (agentShareId) {
       if (engine === 'go-v1') throw new Error('Agent shares cannot use the Go gateway');
@@ -48,7 +62,7 @@ const buildGetToken =
     const { aiAgentService } = await import('@/services/aiAgent');
     const { token } =
       engine === 'go-v1'
-        ? await aiAgentService.issueGatewayUserToken(engine)
+        ? await aiAgentService.issueGatewayUserToken(engine, observedOperationId, workspaceId)
         : await aiAgentService.issueGatewayUserToken();
     return token;
   };

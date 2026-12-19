@@ -1,0 +1,243 @@
+import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
+import type { LoopViewEvent, LoopViewSnapshot } from '@lobechat/types';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { type LoopClient, LoopRequestError } from '@/services/agentLoop';
+
+import { LoopProjection } from './loopProjection';
+import { LoopSubscription } from './loopSubscription';
+import { LoopText } from './loopText';
+
+const base: LoopViewSnapshot = {
+  epoch: 2,
+  generation: 1,
+  historyRev: 7,
+  messageId: 'm',
+  operationId: 'op',
+  pendingActions: [],
+  scope: 'owner',
+  status: 'running',
+  text: '',
+  turnId: 'turn',
+  viewSeq: 4,
+};
+const frame = (overrides: Partial<LoopViewEvent> = {}): LoopViewEvent => ({
+  baseRev: 7,
+  entity: 'turn',
+  entityVersion: 2,
+  epoch: 2,
+  eventId: 'e5',
+  generation: 1,
+  kind: 'turn.updated',
+  payload: { status: 'waiting' },
+  scope: 'owner',
+  turn: 'turn',
+  viewSeq: 5,
+  ...overrides,
+});
+const event = (data: unknown, type: AgentStreamEvent['type'] = 'loop_view'): AgentStreamEvent => ({
+  data,
+  operationId: 'op',
+  stepIndex: 1,
+  timestamp: 1,
+  type,
+});
+const start = (attemptId = 'a') =>
+  event({ attemptId, assistantMessage: { id: 'm' } }, 'stream_start');
+const chunk = (content: string, textOffset: number, attemptId = 'a') =>
+  event({ attemptId, chunkType: 'text', content, textOffset }, 'stream_chunk');
+
+describe('authorized view', () => {
+  it('advances the projection on applied commands without confusing command and view sequence', () => {
+    const state = new LoopProjection(base);
+    const command = { commandId: 'cmd-a', seq: 37, kind: 'steer' };
+    expect(state.apply(frame({ kind: 'command.applied', payload: command }))).toBe(true);
+    expect(state.view).toMatchObject({ lastCommand: command, viewSeq: 5 });
+    expect(state.apply(frame({ eventId: 'e6', entityVersion: 3, viewSeq: 6 }))).toBe(true);
+    expect(state.view.status).toBe('waiting');
+  });
+  it('applies contiguous events, ignoring duplicate identities, versions and older epochs', () => {
+    const state = new LoopProjection(base);
+    expect(state.apply(frame())).toBe(true);
+    expect(state.view.status).toBe('waiting');
+    expect(state.apply(frame({ viewSeq: 6, payload: { status: 'other' }, entityVersion: 3 }))).toBe(
+      true,
+    );
+    expect(
+      state.apply(
+        frame({ viewSeq: 7, payload: { status: 'older' }, eventId: 'e7', entityVersion: 1 }),
+      ),
+    ).toBe(true);
+    expect(state.apply(frame({ viewSeq: 70, epoch: 1 }))).toBe(true);
+    expect(state.view).toMatchObject({ status: 'waiting', viewSeq: 7 });
+  });
+  it.each([
+    { epoch: 3 },
+    { baseRev: 8 },
+    { scope: 'member' },
+    { turn: 'other' },
+    { generation: 3 },
+    { viewSeq: 6 },
+    { payload: {} },
+  ])('does not patch across a gap or mismatched base %j', (override) => {
+    const state = new LoopProjection(base);
+    expect(state.apply(frame(override))).toBe(false);
+    expect(state.view).toBe(base);
+  });
+  it('updates actions and context without mutating the base', () => {
+    const state = new LoopProjection(base);
+    const action = {
+      actionId: 'x',
+      callId: 'c',
+      version: 2,
+      argsDigest: '0'.repeat(64),
+      name: 'tool',
+      arguments: '{}',
+      status: 'pending',
+      executor: 'browser',
+      target: 'tab',
+      deadlineMs: 400,
+    };
+    const context = {
+      provider: 'a',
+      model: 'm',
+      window: 1024,
+      input: 20,
+      reserved: 10,
+      remaining: 994,
+      estimated: true,
+      sections: [],
+    };
+    expect(state.apply(frame({ entity: 'x', kind: 'action.updated', payload: action }))).toBe(true);
+    expect(
+      state.apply(
+        frame({
+          entity: 'x',
+          kind: 'action.progress',
+          payload: { percent: 28 },
+          eventId: 'e6',
+          viewSeq: 6,
+        }),
+      ),
+    ).toBe(true);
+    expect(state.view.progress?.get('x')).toBe('28%');
+    expect(
+      state.apply(
+        frame({
+          entity: 'model',
+          kind: 'context.updated',
+          payload: context,
+          eventId: 'e7',
+          viewSeq: 7,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      state.apply(
+        frame({
+          entity: 'history',
+          kind: 'history.committed',
+          payload: { historyRev: 8, pendingCount: 1 },
+          eventId: 'e8',
+          viewSeq: 8,
+        }),
+      ),
+    ).toBe(true);
+    expect(state.view).toMatchObject({
+      context,
+      historyRev: 8,
+      pendingActions: [action],
+      pendingCount: 1,
+    });
+    expect(base.pendingActions).toEqual([]);
+  });
+});
+
+describe('loop subscription', () => {
+  afterEach(() => vi.useRealTimers());
+  const create = () => {
+    const client = { view: vi.fn<LoopClient['view']>() };
+    const sub = new LoopSubscription('op', 'topic', vi.fn(), client as unknown as LoopClient);
+    return { client, sub };
+  };
+  it('subscribes before reading and replays buffered frames over the authorized snapshot', async () => {
+    const { client, sub } = create();
+    client.view.mockResolvedValueOnce(base);
+    sub.refresh();
+    sub.accept(event(frame()));
+    expect(sub.getSnapshot()).toBeUndefined();
+    await Promise.resolve();
+    expect(sub.getSnapshot()).toMatchObject({ status: 'waiting', viewSeq: 5 });
+    expect(client.view).toHaveBeenCalledTimes(1);
+    sub.dispose();
+  });
+  it('uses a new base on a gap and refuses frames of another scope', async () => {
+    const { client, sub } = create();
+    client.view
+      .mockResolvedValueOnce(base)
+      .mockResolvedValueOnce({ ...base, viewSeq: 9, scope: 'member' });
+    sub.refresh();
+    await Promise.resolve();
+    sub.accept(event(frame({ viewSeq: 10 })));
+    await Promise.resolve();
+    expect(sub.getSnapshot()).toMatchObject({ status: 'running', viewSeq: 9, scope: 'member' });
+    sub.dispose();
+  });
+  it('discards private state on authorization loss or teardown', async () => {
+    const { client, sub } = create();
+    client.view.mockResolvedValueOnce(base).mockRejectedValueOnce(new LoopRequestError(403));
+    sub.refresh();
+    await Promise.resolve();
+    expect(sub.getSnapshot()).toBeDefined();
+    sub.refresh();
+    await Promise.resolve();
+    expect(sub.getSnapshot()).toBeUndefined();
+    client.view.mockResolvedValueOnce(base);
+    sub.refresh();
+    sub.dispose();
+    expect(client.view.mock.calls[2][1]?.aborted).toBe(true);
+    await Promise.resolve();
+    expect(sub.getSnapshot()).toBeUndefined();
+  });
+  it('does not poll an idle or abandoned view', async () => {
+    vi.useFakeTimers();
+    const { client, sub } = create();
+    client.view.mockRejectedValue(new Error('unavailable'));
+    sub.refresh();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(client.view).toHaveBeenCalledTimes(2);
+    sub.dispose();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(client.view).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('stream and snapshot UTF-8 reconciliation', () => {
+  it('clips overlap, deduplicates replayed prefixes and rejects stale attempts', () => {
+    const cursor = new LoopText(),
+      emit = vi.fn();
+    cursor.seed({ ...base, attemptId: 'a', text: '中😀' }, emit);
+    cursor.forward(start(), emit);
+    cursor.forward(chunk('中', 0), emit);
+    cursor.forward(chunk('😀tail', 3), emit);
+    expect(cursor.forward(chunk('later', 17), emit)).toBe(false);
+    cursor.forward(start('b'), emit);
+    cursor.forward(chunk('old', 11), emit);
+    cursor.forward(chunk('next', 0, 'b'), emit);
+    expect(emit.mock.calls.map(([e]) => e.data.content ?? e.type)).toEqual([
+      'stream_start',
+      '中😀',
+      'tail',
+      'stream_start',
+      'next',
+    ]);
+  });
+  it('never replaces streamed text with an older snapshot', () => {
+    const cursor = new LoopText(),
+      emit = vi.fn();
+    cursor.forward(start(), emit);
+    cursor.forward(chunk('complete', 0), emit);
+    cursor.seed({ ...base, attemptId: 'a', text: 'comp' }, emit);
+    expect(emit).toHaveBeenCalledTimes(2);
+  });
+});

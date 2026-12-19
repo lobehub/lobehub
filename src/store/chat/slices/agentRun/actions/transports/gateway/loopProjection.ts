@@ -1,0 +1,132 @@
+import {
+  type LoopAction,
+  loopActionSchema,
+  loopContextSchema,
+  type LoopViewEvent,
+  loopViewEventSchema,
+  type LoopViewSnapshot,
+} from '@lobechat/types';
+import { z } from 'zod';
+
+export type LoopView = LoopViewSnapshot & {
+  lastCommand?: z.infer<typeof applied>;
+  pendingCount?: number;
+  progress?: ReadonlyMap<string, string>;
+};
+
+const history = z.object({
+  historyRev: z.number().int().nonnegative(),
+  pendingCount: z.number().int().nonnegative(),
+});
+const turn = z.object({ status: z.string().min(1) });
+const applied = z.object({
+  commandId: z.string().min(1),
+  kind: z.string().min(1),
+  seq: z.number().int().nonnegative(),
+});
+const progress = z.object({
+  actionId: z.string().optional(),
+  message: z.string().optional(),
+  percent: z.number().optional(),
+});
+
+const updateActions = (actions: LoopAction[], action: LoopAction) => {
+  const existing = actions.find((item) => item.actionId === action.actionId);
+  if (existing && existing.version >= action.version) return actions;
+  return existing
+    ? actions.map((item) => (item === existing ? action : item))
+    : [...actions, action];
+};
+
+/** A projection is valid for exactly one authorized scope and one snapshot. */
+export class LoopProjection {
+  readonly #versions = new Map<string, number>();
+  readonly #seen = new Set<string>();
+  view: LoopView;
+
+  constructor(snapshot: LoopViewSnapshot) {
+    this.view = snapshot;
+  }
+
+  /** A false result asks the caller to replace the base with a fresh snapshot. */
+  apply(event: LoopViewEvent): boolean {
+    const view = this.view;
+    if (event.turn !== view.turnId || event.scope !== view.scope) return false;
+    if (
+      event.generation < view.generation ||
+      (event.generation === view.generation && event.epoch < view.epoch)
+    )
+      return true;
+    if (event.generation !== view.generation || event.epoch !== view.epoch) return false;
+    if (event.viewSeq <= view.viewSeq) return true;
+    if (event.baseRev !== view.historyRev || event.viewSeq !== view.viewSeq + 1) return false;
+
+    const versionKey = event.kind + '/' + event.entity;
+    const duplicate =
+      this.#seen.has(event.eventId) ||
+      (this.#versions.get(versionKey) ?? -1) >= event.entityVersion;
+    if (!duplicate) {
+      const next = this.#patch(event);
+      if (!next) return false;
+      this.#seen.add(event.eventId);
+      if (this.#seen.size > 256) this.#seen.delete(this.#seen.values().next().value!);
+      this.#versions.set(versionKey, event.entityVersion);
+      this.view = { ...view, ...next, viewSeq: event.viewSeq };
+    } else {
+      this.view = { ...view, viewSeq: event.viewSeq };
+    }
+    return true;
+  }
+
+  #patch(event: LoopViewEvent): Partial<LoopView> | undefined {
+    switch (event.kind) {
+      case 'action.updated': {
+        const action = loopActionSchema.safeParse(event.payload);
+        if (!action.success) return;
+        const next = new Map(this.view.progress);
+        next.delete(action.data.actionId);
+        return {
+          pendingActions: updateActions(this.view.pendingActions, action.data),
+          progress: next,
+        };
+      }
+      case 'action.progress': {
+        const info = progress.safeParse(event.payload);
+        if (!info.success) return;
+        const { actionId = event.entity, message, percent } = info.data;
+        const label = message ?? (percent === undefined ? '' : String(percent) + '%');
+        return { progress: new Map(this.view.progress).set(actionId, label) };
+      }
+      case 'context.updated': {
+        const context = loopContextSchema.safeParse(event.payload);
+        return context.success ? { context: context.data } : undefined;
+      }
+      case 'command.applied': {
+        const command = applied.safeParse(event.payload);
+        if (!command.success) return;
+        if (this.view.lastCommand && command.data.seq <= this.view.lastCommand.seq) return {};
+        return {
+          lastCommand: command.data,
+          pendingCount: Math.max(0, (this.view.pendingCount ?? 0) - 1),
+        };
+      }
+      case 'history.committed': {
+        const rev = history.safeParse(event.payload);
+        return rev.success && rev.data.historyRev >= this.view.historyRev ? rev.data : undefined;
+      }
+      case 'turn.updated': {
+        const status = turn.safeParse(event.payload);
+        return status.success ? status.data : undefined;
+      }
+      case 'result.available': {
+        // Fetch the authorized result. The notification is not a tool receipt.
+        return;
+      }
+    }
+  }
+}
+
+export const parseLoopEvent = (raw: unknown): LoopViewEvent | undefined => {
+  const parsed = loopViewEventSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+};
