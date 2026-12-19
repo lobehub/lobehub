@@ -17,6 +17,7 @@ const historyMessage = {
 
 const {
   archiveThread,
+  postAsAgent,
   postMessage,
   startThread,
   detail,
@@ -34,6 +35,7 @@ const {
   output,
 } = vi.hoisted(() => ({
   archiveThread: vi.fn(),
+  postAsAgent: vi.fn(),
   postMessage: vi.fn(),
   startThread: vi.fn(),
   detail: vi.fn(),
@@ -60,6 +62,7 @@ vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     channel: {
       archiveThread: { mutate: archiveThread },
+      postAsAgent: { mutate: postAsAgent },
       postMessage: { mutate: postMessage },
       startThread: { mutate: startThread },
       detail: { query: detail },
@@ -333,6 +336,17 @@ describe('Channel CLI', () => {
     expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ userId: 'owner' }));
   });
 
+  it('never lets a run override its sender or fall back to a login on refusal', async () => {
+    await expect(
+      run(['channel', 'post', '--agent-id', 'other', '--user', 'u', '-c', 'Hi']),
+    ).rejects.toThrow('Omit --agent-id');
+    listChannels.mockRejectedValueOnce(new Error('forbidden'));
+    await expect(run(['channel', 'list'])).rejects.toThrow('forbidden');
+    expect(list).not.toHaveBeenCalled();
+    expect(postAsAgent).not.toHaveBeenCalled();
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
   it('posts a progress update where it is answering, and one that needs action', async () => {
     postMessage.mockResolvedValue({ channelId: 'chn-1', messageId: 'msg-3', threadId: 'cht-1' });
     await run(['channel', 'post', '--progress', '-c', '20/63 done']);
@@ -403,7 +417,59 @@ describe('Channel CLI', () => {
     });
     afterEach(() => vi.unstubAllEnvs());
 
-    it('posts nothing outside an Agent run', async () => {
+    it('requires an explicit sender and destination, and keeps progress inside Channels', async () => {
+      vi.stubEnv('LOBEHUB_AGENT_ID', 'stale');
+      await expect(run(['channel', 'post', '--user', 'u', '-c', 'Hi'])).rejects.toThrow(
+        '--agent-id',
+      );
+      await expect(
+        run(['channel', 'post', '--agent-id', 'a', '--thread', 't', '-c', 'Hi']),
+      ).rejects.toThrow('--channel');
+      await expect(
+        run(['channel', 'post', '--agent-id', 'a', '--progress', '-c', 'Hi']),
+      ).rejects.toThrow('--progress');
+      expect(postAsAgent).not.toHaveBeenCalled();
+    });
+
+    it('posts to a person or Thread with the explicit login-owned Agent', async () => {
+      await run([
+        'channel',
+        'post',
+        '--agent-id',
+        'a',
+        '--user',
+        'u',
+        '-c',
+        'Hi',
+        '--request-key',
+        'one',
+      ]);
+      await run([
+        'channel',
+        'post',
+        '--agent-id',
+        'a',
+        '--channel',
+        'c',
+        '--thread',
+        't',
+        '-c',
+        'Hi',
+      ]);
+      expect(postAsAgent.mock.calls[0][0]).toMatchObject({
+        agentId: 'a',
+        userId: 'u',
+        requestKey: 'one',
+      });
+      expect(postAsAgent.mock.calls[1][0]).toMatchObject({
+        agentId: 'a',
+        channelId: 'c',
+        threadId: 't',
+      });
+      expect(postMessage).not.toHaveBeenCalled();
+    });
+
+    it('posts nothing without a destination outside an Agent run', async () => {
       await expect(run(['channel', 'post', '-c', 'Hi'])).rejects.toThrow(
         'running Agent conversation',
       );

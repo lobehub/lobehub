@@ -20,6 +20,13 @@ describe('heteroOperationCapabilities', () => {
     expect(heteroOperationCapabilities('tell the LobeHub agent')).not.toContain('channel:message');
   });
 
+  it('lets a user Topic turn list and post without granting Channel history or Agent asks', () => {
+    const capabilities = heteroOperationCapabilities('send an update', { userTurn: true });
+    expect(capabilities).toContain('channel:post');
+    expect(capabilities).not.toContain('channel:read');
+    expect(capabilities).not.toContain('channel:message');
+  });
+
   it('grants goal management to a /goal run', () => {
     expect(heteroOperationCapabilities('/goal ship the report')).toContain('goal:manage');
   });
@@ -105,6 +112,7 @@ describe('heteroOperationCapabilities', () => {
     ['a turn another agent or a bot user sent', { agentSent: true, userTurn: true }],
     ['a share visitor run', { shareVisitor: true, userTurn: true }],
   ])('keeps credential cards out of %s', (_, options) => {
+    expect(heteroOperationCapabilities('send an update', options)).not.toContain('channel:post');
     expect(heteroOperationCapabilities('deploy the worker', options)).not.toContain(
       'vault:request',
     );

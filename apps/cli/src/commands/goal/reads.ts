@@ -20,14 +20,14 @@ export const hasOperationToken = () => {
 };
 
 /**
- * The Channel run this process acts for. A run token names its own; a person's own login (Lobot or
+ * The run whose Channel commands this process executes. A run token names its own; a person's own login (Lobot or
  * LobeHub desktop running the run's commands) names it with `LOBEHUB_OPERATION_ID`, which the
- * Channel procedures check is that person's running Channel run.
+ * server checks belongs to that person and supports the requested command.
  */
 export const channelRunOperationId = () =>
   hasOperationToken() ? undefined : process.env.LOBEHUB_OPERATION_ID?.trim() || undefined;
 
-/** Whether this process runs inside a Channel run: with its run token, or a login naming the run. */
+/** Whether to use run-scoped Channel procedures. The server determines which run kind this is. */
 export const inChannelRun = () => hasOperationToken() || !!channelRunOperationId();
 
 /**

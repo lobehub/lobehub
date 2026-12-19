@@ -979,11 +979,11 @@ describe('dispatchHeteroAgent — cloud sandbox', () => {
     const credsGet = vi.fn().mockResolvedValue({ plaintext: { access_token: 'gh-token' } });
     const marketService = { market: { creds: { get: credsGet, list: credsList } } };
     const { deps } = createDeps({ getMarketService: vi.fn().mockResolvedValue(marketService) });
-
-    const result = await dispatchHeteroAgent(deps, sandboxCtx(), createInput('claude-code'));
-
+    const ctx = { ...sandboxCtx(), trigger: 'chat' as const };
+    const result = await dispatchHeteroAgent(deps, ctx, createInput('claude-code'));
+    const grant = { channelPostOperationId: result.operationId };
     expect(credsGet).toHaveBeenCalledWith('cred-1', { decrypt: true });
-    expect(mocks.signUserJWT).toHaveBeenCalledWith('user-1', '4h');
+    expect(mocks.signUserJWT).toHaveBeenCalledWith('user-1', '4h', grant);
     expect(mocks.spawnHeteroSandbox).toHaveBeenCalledWith(
       expect.objectContaining({
         agentType: 'claude-code',

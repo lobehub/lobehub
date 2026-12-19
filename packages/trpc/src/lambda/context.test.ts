@@ -514,6 +514,21 @@ describe('createLambdaContext', () => {
     expect(mockGetSession).not.toHaveBeenCalled();
   });
 
+  it('carries the sandbox Topic posting grant only for the signed sandbox purpose', async () => {
+    for (const purpose of ['cli-sandbox', undefined]) {
+      mockValidateOIDCJWT.mockResolvedValueOnce({
+        payload: { channel_post_operation_id: 'op-topic' },
+        tokenData: { purpose, sub: 'oidc-user' },
+        userId: 'oidc-user',
+      });
+      const request = createRouteRequest('https://example.com/trpc/lambda', {
+        headers: { 'Oidc-Auth': 'oidc-token' },
+      });
+      const context = await createLambdaContext(request);
+      expect(context.oidcAuth?.channel_post_operation_id).toBe(purpose ? 'op-topic' : undefined);
+    }
+  });
+
   it('should carry oidcClientId from the validated OIDC JWT', async () => {
     mockValidateOIDCJWT.mockResolvedValueOnce({
       clientId: 'lca_dev_app_1',

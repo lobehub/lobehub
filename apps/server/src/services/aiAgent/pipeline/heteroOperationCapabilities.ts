@@ -22,6 +22,9 @@ import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
  * (`lh channel list|send`), as the requester, never as the device owner. Only a Channel run gets
  * them: asking another Agent needs a Channel to bring what it concludes back to.
  *
+ * `channel:post` gives a person's own Topic turn the directory and explicit-target text
+ * posts as the running Agent. It grants no Channel history, progress updates or Agent asks.
+ *
  * `acceptance:evidence` lets a Task run file evidence into its own verification
  * round (`lh acceptance run result submit|ingest --operation`). That round is
  * owned by the operation's creator, so on a device logged in as another member
@@ -93,7 +96,7 @@ export const heteroOperationCapabilities = (
     ...(isGoalPrompt(prompt) || directUserTurn ? (['goal:manage'] as const) : []),
     ...(options.taskId ? (['acceptance:evidence'] as const) : []),
     'tools:exec',
-    ...(directUserTurn && !options.agentSent ? (['vault:request'] as const) : []),
+    ...(directUserTurn && !options.agentSent ? (['channel:post', 'vault:request'] as const) : []),
     'work:write',
   ];
 };

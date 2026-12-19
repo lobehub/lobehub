@@ -1,4 +1,6 @@
 import type {
+  ChannelCliPosted,
+  ChannelCliPostParams,
   ChannelDetail,
   ChannelListItem,
   ChannelRenamedThread,
@@ -28,6 +30,10 @@ export interface ChannelUserApi {
     { data: ChannelDetail }
   >;
   list: Query<void, { data: ChannelListItem[] }>;
+  postAsAgent: Mutation<
+    Omit<ChannelCliPostParams, 'progress'> & { agentId: string; requestKey: string },
+    ChannelCliPosted
+  >;
   renameThread: Mutation<
     { channelId: string; threadId: string; title: string },
     { data: ChannelRenamedThread; success: boolean }
