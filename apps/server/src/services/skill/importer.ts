@@ -59,6 +59,9 @@ const unchanged = (skill: SkillItem, parsed: ParsedZipSkill) =>
 
 const log = debug('lobe-chat:service:skill-importer');
 
+/** Every package an import writes is published as a version of its skill. */
+const IMPORT_VERSION = { origin: { kind: 'import' as const } };
+
 /** GitHub and package failures reach the client as import errors, not as a 500. */
 const asImportError = (error: unknown): never => {
   if (error instanceof GitHubNotFoundError) throw new SkillImportError(error.message, 'NOT_FOUND');
@@ -202,16 +205,19 @@ export class SkillImporter {
       log('importFromZip: generated identifier=%s', identifier);
 
       // 6. Create skill record
-      const skill = await this.skillModel.create({
-        content,
-        description: manifest.description,
-        identifier,
-        manifest,
-        name: manifest.name,
-        resources: resourceIds,
-        source: 'user',
-        zipFileHash: zipHash,
-      });
+      const skill = await this.skillModel.create(
+        {
+          content,
+          description: manifest.description,
+          identifier,
+          manifest,
+          name: manifest.name,
+          resources: resourceIds,
+          source: 'user',
+          zipFileHash: zipHash,
+        },
+        IMPORT_VERSION,
+      );
       log('importFromZip: created skill id=%s', skill.id);
       return { skill, status: 'created' };
     } finally {
@@ -538,12 +544,10 @@ export class SkillImporter {
           throw new SkillImportError('The installed skill changed. Find skills again.', 'CONFLICT');
         return { skill, status: unchanged(existing, parsed) ? 'unchanged' : 'updated' };
       }
-      const skill = await model.create({
-        ...data,
-        identifier,
-        source: 'market',
-        upstream: tracking,
-      });
+      const skill = await model.create(
+        { ...data, identifier, source: 'market', upstream: tracking },
+        IMPORT_VERSION,
+      );
       return { skill, status: 'created' };
     });
   }
@@ -898,30 +902,37 @@ export class SkillImporter {
 
       this.assertCanOverwrite(existing);
       log('importFromUrl: skill exists but content changed, updating id=%s', existing.id);
-      const skill = await this.skillModel.update(existing.id, {
-        content: skillContent,
-        description: manifest.description,
-        manifest: fullManifest,
-        name: manifest.name,
-        ...(resourceMap && { resources: resourceMap }),
-        ...(zipFileHash && { zipFileHash }),
-      });
+      const skill = await this.skillModel.update(
+        existing.id,
+        {
+          content: skillContent,
+          description: manifest.description,
+          manifest: fullManifest,
+          name: manifest.name,
+          ...(resourceMap && { resources: resourceMap }),
+          ...(zipFileHash && { zipFileHash }),
+        },
+        IMPORT_VERSION,
+      );
       log('importFromUrl: updated skill id=%s', skill.id);
       return { skill, status: 'updated' };
     }
 
     // 10. Create new skill record
     log('importFromUrl: creating new skill...');
-    const skill = await this.skillModel.create({
-      content: skillContent,
-      description: manifest.description,
-      identifier,
-      manifest: fullManifest,
-      name: manifest.name,
-      ...(resourceMap && { resources: resourceMap }),
-      source: options?.source || 'market', // URL source defaults to market
-      ...(zipFileHash && { zipFileHash }),
-    });
+    const skill = await this.skillModel.create(
+      {
+        content: skillContent,
+        description: manifest.description,
+        identifier,
+        manifest: fullManifest,
+        name: manifest.name,
+        ...(resourceMap && { resources: resourceMap }),
+        source: options?.source || 'market', // URL source defaults to market
+        ...(zipFileHash && { zipFileHash }),
+      },
+      IMPORT_VERSION,
+    );
     log('importFromUrl: created skill id=%s', skill.id);
     return { skill, status: 'created' };
   }
