@@ -3,6 +3,7 @@ import {
   loopActionClaimInputSchema,
   loopActionClaimResultSchema,
   loopActionDecisionSchema,
+  loopBrowserTimingSchema,
   loopCommandInputSchema,
   loopReceiptInputSchema,
   loopReceiptResultSchema,
@@ -24,6 +25,7 @@ import { deviceProcedure } from '@/server/routers/lambda/device/procedures';
 
 import { claim, decide, makeReceipt, record, verifyGrant } from './actions';
 import { actionOwner, lockAction } from './actionState';
+import { recordBrowserTiming } from './browserTiming';
 import { contextSummary } from './contextSummary';
 import { scheduleCommand, submitCommand } from './inbox';
 import { contextQuery, previewContext } from './previewContext';
@@ -64,6 +66,23 @@ export const loopApi = router({
     const turn = await readTurn(ctx.serverDB, config, input);
     return snapshot(turn, config, ctx);
   }),
+  browserTiming: write
+    .input(
+      z.object({
+        operationId: z.string().regex(/^op_go_[\da-f]{32}$/),
+        timing: loopBrowserTimingSchema,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const recorded = await recordBrowserTiming(
+        ctx.serverDB,
+        requireLoopDeployment().LOOP_DEPLOYMENT_ID,
+        ctx,
+        input.operationId,
+        input.timing,
+      );
+      return recorded ? input.timing : null;
+    }),
   command: write
     .input(z.object({ turnId: id, body: loopCommandInputSchema }))
     .mutation(async ({ ctx, input }) => {

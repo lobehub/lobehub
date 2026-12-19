@@ -19,6 +19,7 @@ import { contextQuery } from '@/server/services/agentLoop/previewContext';
 import { fenced, revoked, sha256 } from '@/server/services/agentLoop/state';
 import { withLockedTurn } from '@/server/services/agentLoop/transaction';
 
+import { observeLoopBrowserTiming } from './lifecycle/metrics/loopBrowser';
 import { noStore } from './middlewares/noStore';
 
 function authenticated(c: Context, token?: string) {
@@ -185,6 +186,17 @@ app.get('/actions', async (c) =>
 app.get('/views/:operationId', async (c) =>
   c.json(await (await caller(c)).view(c.req.param('operationId'))),
 );
+app.post('/views/:operationId/timing', bodyLimit({ maxSize: 1024 }), async (c) => {
+  const recorded = await (
+    await caller(c)
+  ).browserTiming({
+    operationId: c.req.param('operationId'),
+    timing: await c.req.json(),
+  });
+  if (recorded) observeLoopBrowserTiming(recorded);
+  // The receipt must not disclose another user's operation or a prior observation.
+  return c.json({ ok: true });
+});
 app.get('/context', async (c) =>
   c.json(await (await caller(c)).previewContext(contextQuery.parse(c.req.query()))),
 );
