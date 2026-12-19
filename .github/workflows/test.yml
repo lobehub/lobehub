@@ -91,7 +91,7 @@ jobs:
       # and handed to every shard, so all shards balance on the same numbers.
       - name: Restore recorded test durations
         id: durations
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .vitest-durations/durations.json
           key: vitest-durations-v1-${{ github.sha }}
@@ -489,7 +489,7 @@ jobs:
         working-directory: apps/desktop
 
       - name: Upload Desktop App Coverage to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./apps/desktop/coverage/lcov.info
@@ -536,7 +536,7 @@ jobs:
       - name: alint · restore cache
         if: ${{ !cancelled() && steps.alint_diff.outcome == 'success' }}
         continue-on-error: true
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .alintcache
           # alint keys each cached result by the rule's own text (>= 0.7.2), so a
@@ -673,7 +673,7 @@ jobs:
 
       - name: Upload App Coverage to Codecov
         if: needs.test-app.result == 'success'
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage-shards/coverage-app-1/lcov.info,./coverage-shards/coverage-app-2/lcov.info,./coverage-shards/coverage-app-3/lcov.info
@@ -690,7 +690,7 @@ jobs:
 
       - name: Upload Server Coverage to Codecov
         if: needs.test-server.result == 'success'
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage-shards/coverage-server-1/lcov.info,./coverage-shards/coverage-server-2/lcov.info,./coverage-shards/coverage-server-3/lcov.info
@@ -722,7 +722,7 @@ jobs:
 
       - name: Publish test durations
         if: steps.durations.outcome == 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .vitest-durations/durations.json
           key: vitest-durations-v1-${{ github.run_id }}
@@ -789,7 +789,7 @@ jobs:
 
       - name: Upload Database coverage to Codecov
         if: needs.scope.outputs.mode == 'full'
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./packages/database/coverage/lcov.info
