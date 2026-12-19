@@ -1790,7 +1790,7 @@ table channel_credential_grants {
   updated_at "timestamp with time zone" [not null, default: `now()`]
 
   indexes {
-    (grantor_id, agent_id, key, scope, channel_id, thread_id) [name: 'channel_credential_grants_live_scope_unique', unique]
+    (grantor_id, requester_id, grantor_id, workspace_id, agent_id, key, scope, channel_id, thread_id) [name: 'channel_credential_grants_live_scope_unique', unique]
     (grantor_id, created_at) [name: 'channel_credential_grants_grantor_created_idx']
     (grantor_id, credential_id) [name: 'channel_credential_grants_grantor_credential_idx']
     (agent_id, key) [name: 'channel_credential_grants_agent_key_idx']

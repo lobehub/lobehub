@@ -49,18 +49,21 @@ describe('channel_credential_grants migration', () => {
     await client.close();
   });
 
-  it('replays idempotently', async () => {
-    const entry = journal.entries.find(({ tag }) => tag === '0244_channel_credential_grants');
-    const migration = readMigrationFiles({ migrationsFolder }).find(
-      ({ folderMillis }) => folderMillis === entry?.when,
-    );
-    if (!migration) throw new Error('Credential grants migration not found');
-    for (let replay = 0; replay < 2; replay += 1) {
-      await db.transaction(async (tx) => {
-        for (const statement of migration.sql) await tx.execute(statement);
-      });
-    }
-  });
+  it.each(['0244_channel_credential_grants', '0250_channel_credential_grants_live_scope_by_owner'])(
+    'replays %s idempotently',
+    async (tag) => {
+      const entry = journal.entries.find((candidate) => candidate.tag === tag);
+      const migration = readMigrationFiles({ migrationsFolder }).find(
+        ({ folderMillis }) => folderMillis === entry?.when,
+      );
+      if (!migration) throw new Error(`Migration ${tag} not found`);
+      for (let replay = 0; replay < 2; replay += 1) {
+        await db.transaction(async (tx) => {
+          for (const statement of migration.sql) await tx.execute(statement);
+        });
+      }
+    },
+  );
 
   it('enforces the scope shape', async () => {
     await expect(insertGrant({ channel_id: 'channel-1', scope: 'agent' })).rejects.toMatchObject({
@@ -96,6 +99,39 @@ describe('channel_credential_grants migration', () => {
     const once = { channel_id: 'channel-1', scope: 'once' };
     await insertGrant(once);
     await insertGrant(once);
+  });
+
+  it('keeps the grantor’s own allow apart from grants to others, per workspace', async () => {
+    await client.exec(`
+      INSERT INTO users (id) VALUES ('other-requester');
+      INSERT INTO workspaces (id, name, slug, primary_owner_id)
+        VALUES ('ws-1', 'One', 'ws-1', 'grantor'), ('ws-2', 'Two', 'ws-2', 'grantor');
+    `);
+    const own = { key: 'NPM_TOKEN', requester_id: 'grantor', scope: 'agent' };
+    // The grantor's own allow in one workspace, then in another, and in the personal space.
+    await insertGrant({ ...own, workspace_id: 'ws-1' });
+    await insertGrant({ ...own, workspace_id: 'ws-2' });
+    await insertGrant(own);
+    // A grant of the same key to someone else is not their own allow.
+    const toOther = { ...own, requester_id: 'requester', workspace_id: 'ws-1' };
+    await insertGrant(toOther);
+
+    // Still one live own allow per workspace, and one live grant to others per scope.
+    await expect(insertGrant({ ...own, workspace_id: 'ws-1' })).rejects.toMatchObject({
+      code: '23505',
+    });
+    await expect(insertGrant(own)).rejects.toMatchObject({ code: '23505' });
+    await expect(
+      insertGrant({ ...toOther, requester_id: 'other-requester' }),
+    ).rejects.toMatchObject({ code: '23505' });
+
+    // Deleting a requester clears it on their grants without making two live ones clash.
+    await insertGrant({ ...toOther, requester_id: 'other-requester', workspace_id: 'ws-2' });
+    await client.query("DELETE FROM users WHERE id = 'other-requester'");
+    const { rows } = await client.query(
+      "SELECT requester_id FROM channel_credential_grants WHERE key = 'NPM_TOKEN' AND workspace_id = 'ws-2' AND requester_id IS DISTINCT FROM grantor_id",
+    );
+    expect(rows).toEqual([{ requester_id: null }]);
   });
 
   it('goes away with the thread it covers', async () => {
