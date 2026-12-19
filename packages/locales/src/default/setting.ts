@@ -1025,6 +1025,7 @@ export default {
   'devices.errors.boundToFixedAgent':
     "This device is set as the fixed run device for one or more workspace agents. Change those agents' run device settings first.",
   'devices.execGrants.add': 'Grant access',
+  'devices.execGrants.approve': 'Approve',
   'devices.execGrants.desc':
     'The enroller, workspace owners and admins can always run commands on this device. Any other member needs a grant, whether they run commands themselves or through their agents.',
   'devices.execGrants.empty': 'No member has been granted access yet.',
@@ -1050,6 +1051,9 @@ export default {
   'devices.execGrants.modal.title': 'Grant command access',
   'devices.execGrants.neverUsed': 'Not used yet',
   'devices.execGrants.noExpiry': 'No expiry',
+  'devices.execGrants.pending': 'Waiting for approval',
+  'devices.execGrants.reject': 'Reject',
+  'devices.execGrants.requestedAt': 'Asked {{time}}',
   'devices.execGrants.revoke': 'Revoke',
   'devices.execGrants.revokeConfirmDesc':
     '{{name}} can no longer run commands on this device. Commands already running are not stopped.',
