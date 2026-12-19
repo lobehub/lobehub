@@ -66,6 +66,7 @@ import QiniuProvider from './qiniu';
 import QwenProvider from './qwen';
 import ReplicateProvider from './replicate';
 import SambaNovaProvider from './sambanova';
+import ScrokroadProvider from './scrokroad';
 import Search1APIProvider from './search1api';
 import SenseNovaProvider from './sensenova';
 import SiliconCloudProvider from './siliconcloud';
@@ -122,6 +123,7 @@ export const LOBE_DEFAULT_MODEL_LIST: ChatModelCard[] = [
   XAIProvider.chatModels,
   JinaProvider.chatModels,
   SambaNovaProvider.chatModels,
+  ScrokroadProvider.chatModels,
   CohereProvider.chatModels,
   V0Provider.chatModels,
   ZeroOneProvider.chatModels,
@@ -204,6 +206,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   SuperGrokProvider,
   JinaProvider,
   SambaNovaProvider,
+  ScrokroadProvider,
   CohereProvider,
   V0Provider,
   WenxinProvider,
@@ -392,6 +395,7 @@ export { default as QiniuProviderCard } from './qiniu';
 export { default as QwenProviderCard } from './qwen';
 export { default as ReplicateProviderCard } from './replicate';
 export { default as SambaNovaProviderCard } from './sambanova';
+export { default as ScrokroadProviderCard } from './scrokroad';
 export { default as Search1APIProviderCard } from './search1api';
 export { default as SenseNovaProviderCard } from './sensenova';
 export { default as SiliconCloudProviderCard } from './siliconcloud';
