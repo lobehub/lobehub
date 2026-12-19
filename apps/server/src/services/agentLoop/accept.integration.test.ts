@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_CONFIG } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -48,8 +49,12 @@ const send = (override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {}) =>
     } as Parameters<typeof acceptLoopTurn>[1],
     {
       agentConfig: {
+        ...DEFAULT_AGENT_CONFIG,
         id: agentId,
+        slug: null,
         userId,
+        visibility: 'private',
+        workspaceId: null,
         model: 'model',
         provider: 'provider',
         chatConfig: {},
@@ -67,11 +72,17 @@ const send = (override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {}) =>
         LOOP_WORKER_URL: 'http://localhost:10002',
       },
       resolvedAgentId: agentId,
-      runFacts: { userSettings: async () => ({}), userPreference: async () => ({}) },
+      runFacts: {
+        deviceSystemInfo: vi.fn(),
+        invalidateTopic: vi.fn(),
+        topic: vi.fn(),
+        userSettings: vi.fn(),
+        userPreference: vi.fn(),
+      },
       runFee: {},
       runSlot: {},
       throwIfExecutionAborted: async () => {},
-    } as Parameters<typeof acceptLoopTurn>[2],
+    },
   );
 
 beforeEach(async () => {
