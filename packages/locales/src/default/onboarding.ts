@@ -1,7 +1,17 @@
 export default {
   'agentPicker.allCategories': 'All',
   'agentPicker.continue': 'Continue',
+  'agentPicker.installError': 'Some agents could not be added. Try again or skip this step.',
+  'agentPicker.retry': 'Retry marketplace',
   'agentPicker.skip': 'Skip for now',
+  'agentPicker.starter.coder.description': 'Explain code, diagnose errors, and plan tests.',
+  'agentPicker.starter.coder.title': 'Coding assistant',
+  'agentPicker.starter.hint':
+    'The marketplace is unavailable. You can still add these built-in agents.',
+  'agentPicker.starter.tutor.description': 'Learn a concept with examples and practice questions.',
+  'agentPicker.starter.tutor.title': 'Study coach',
+  'agentPicker.starter.writer.description': 'Draft and revise text in your own voice.',
+  'agentPicker.starter.writer.title': 'Writing assistant',
   'agentPicker.subtitle': 'Add a few to your agent list now — discover more anytime later.',
   'agentPicker.title': "Let's add a few agents to your list",
   'agentPicker.title2': 'Pick the ones that match how you work',

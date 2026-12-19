@@ -6,8 +6,9 @@ import {
   HTML_DOCUMENT_FILE_TYPE,
 } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
-import { type DocumentItem } from '@lobechat/database/schemas';
+import { type DocumentItem, type FileItem } from '@lobechat/database/schemas';
 import { documents, files } from '@lobechat/database/schemas';
+import type { FileDocument } from '@lobechat/file-loaders';
 import type { DocumentAccessScope, DocumentWriteSource, FileAccessScope } from '@lobechat/types';
 import {
   ordinaryDocumentAccessScope,
@@ -990,23 +991,40 @@ export class DocumentService {
     const logPrefix = `[${file.name}]`;
     log(`${logPrefix} Starting to parse file, path: ${filePath}`);
 
-    let phase: DocumentParsePhase = 'parse';
+    let fileDocument: FileDocument;
     try {
       // Parsed and capped on a worker thread: a heavy file must not hold this one.
-      const fileDocument = await parseFileInWorker(filePath, { fileId, mode: 'file' });
+      fileDocument = await parseFileInWorker(filePath, { fileId, mode: 'file' });
 
       log(`${logPrefix} File parsed successfully %O`, {
         fileType: fileDocument.fileType,
         size: fileDocument.content.length,
       });
+    } catch (error) {
+      throw documentParseFailure(error, fileId, 'parseFile', 'parse');
+    } finally {
+      await cleanup();
+    }
 
+    return this.saveParsedFile({ ...file, id: fileId }, fileDocument, accessScope);
+  }
+
+  private async saveParsedFile(
+    file: Pick<FileItem, 'id' | 'name' | 'parentId' | 'url' | 'visibility'>,
+    fileDocument: Pick<
+      FileDocument,
+      'content' | 'metadata' | 'pages' | 'totalCharCount' | 'totalLineCount'
+    >,
+    accessScope: FileAccessScope = ordinaryFileAccessScope,
+  ): Promise<LobeDocument> {
+    const fileId = file.id;
+    try {
       // Extract title from metadata or use file name (remove extension)
       const title =
         fileDocument.metadata?.title ||
         file.name.replace(/\.(pdf|docx?|md|markdown)$/i, '') ||
         'Untitled';
 
-      phase = 'persist';
       const document = await this.db.transaction(async (tx) => {
         // The existence check above ran before the download and the parse, so
         // another request can have published its own row for this file in the
@@ -1049,14 +1067,13 @@ export class DocumentService {
           title,
           totalCharCount: fileDocument.totalCharCount,
           totalLineCount: fileDocument.totalLineCount,
+          visibility: file.visibility,
         });
       });
 
       return document as LobeDocument;
     } catch (error) {
-      throw documentParseFailure(error, fileId, 'parseFile', phase);
-    } finally {
-      await cleanup();
+      throw documentParseFailure(error, fileId, 'parseFile', 'persist');
     }
   }
 }

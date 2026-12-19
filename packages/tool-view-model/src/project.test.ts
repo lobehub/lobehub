@@ -340,6 +340,43 @@ describe('search-result projectors', () => {
     expect(projected.payloadOmitted).toBe('render');
   });
 
+  it('retains only file and time references for video citations after a reload', () => {
+    const [projected] = projectToolViewModels(
+      [
+        searchMessage('lobe-knowledge-base', 'searchKnowledgeBase', {
+          chunks: [
+            {
+              id: 'c',
+              fileName: 'lesson.ts',
+              fileId: 'file_a',
+              metadata: { startTime: 0, endTime: 29.8 },
+              text: 'Transcript',
+            },
+            {
+              id: 'other',
+              fileName: 'lesson.ts',
+              fileId: 'file_b',
+              text: 'Source code',
+              metadata: { startTime: 0, endTime: 29.8 },
+            },
+            {
+              id: 'hidden',
+              fileId: 'file_a',
+              fileName: 'lesson.ts',
+              metadata: { startTime: 0, endTime: 29.8 },
+            },
+          ],
+          fileResults: [{ fileId: 'file_a', topChunks: [{ id: 'c' }] }],
+        }),
+      ],
+      getToolProjector,
+    );
+    expect(projected.pluginState).toEqual({
+      resultCount: 1,
+      videoCitations: [{ chunkId: 'c', fileId: 'file_a', startTime: 0, endTime: 29.8 }],
+    });
+  });
+
   it('drops all three knowledge-base hit lists and counts the one the chip shows', () => {
     const [projected] = projectToolViewModels(
       [

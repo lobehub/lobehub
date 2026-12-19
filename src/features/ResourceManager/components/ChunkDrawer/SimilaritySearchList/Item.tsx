@@ -4,6 +4,8 @@ import { memo, useMemo } from 'react';
 import { densityVars } from '@/styles/densityVars';
 import { type SemanticSearchChunk } from '@/types/chunk';
 
+import TimestampedText from '../TimestampedText';
+
 const styles = createStaticStyles(({ css, cssVar }) => ({
   container: css`
     padding-block: ${densityVars.contentGap};
@@ -32,7 +34,7 @@ interface ChunkItemProps extends Omit<SemanticSearchChunk, 'index'> {
   index: number;
 }
 
-const SearchItem = memo<ChunkItemProps>(({ text, pageNumber, type, similarity }) => {
+const SearchItem = memo<ChunkItemProps>(({ metadata, text, pageNumber, type, similarity }) => {
   const typeClassName = useMemo(() => {
     switch (type) {
       default: {
@@ -46,11 +48,11 @@ const SearchItem = memo<ChunkItemProps>(({ text, pageNumber, type, similarity })
 
   return (
     <Flexbox className={cx(styles.container, typeClassName)} gap={8}>
-      {text}
+      <TimestampedText metadata={metadata} text={text} />
 
       <Flexbox horizontal align={'center'} distribution={'space-between'}>
         <Tag variant={'filled'}>{similarity.toFixed(2)}</Tag>
-        <Flexbox className={styles.pageNumber}>第 {pageNumber} 页</Flexbox>
+        {pageNumber != null && <Flexbox className={styles.pageNumber}>第 {pageNumber} 页</Flexbox>}
       </Flexbox>
     </Flexbox>
   );

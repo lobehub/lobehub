@@ -4,6 +4,86 @@ import type { DocumentSearchResult, FileSearchResult } from './formatSearchResul
 import { formatSearchResults } from './formatSearchResults';
 
 describe('formatSearchResults', () => {
+  it('limits visual claims to one sampled frame and preserves the citation', () => {
+    const text = '[00:01:04–00:01:05] Visual: Two blue boxes.';
+    const file = {
+      fileId: 'video',
+      fileName: 'clip.ts',
+      relevanceScore: 1,
+      topChunks: [{ similarity: 1, text }],
+    };
+    const result = formatSearchResults([file], 'What color are the boxes?');
+    expect(result).toContain('one sampled frame');
+    expect(result).toContain('Never combine different screens under one citation');
+    expect(result).toContain('exact time range');
+    expect(result).toContain(text);
+    expect(formatSearchResults([{ ...file, fileName: 'notes.txt' }], 'boxes')).not.toContain(
+      'one sampled frame',
+    );
+  });
+
+  it('uses the slide for extension lookups and keeps speech for other questions', () => {
+    const text =
+      '[00:03:15–00:03:41] Misheard spelling\nOCR: [Row] Audio | .wav · [Row] Text | .txt · Supported types';
+    const file = {
+      fileId: 'video',
+      fileName: 'clip.ts',
+      relevanceScore: 1,
+      topChunks: [{ similarity: 1, text }],
+    };
+    for (const query of [
+      'Audio',
+      'Audio file extensions',
+      'Audio 文件后缀有哪些',
+      'Audio 列了哪些格式',
+      'Is .wav an office format?',
+      'Is .wav in the Text category?',
+    ]) {
+      const result = formatSearchResults([file], query);
+      expect(result).toContain('[00:03:15–00:03:41]');
+      expect(result).toContain('[Row] Audio | .wav\n[Row] Text | .txt');
+      expect(result).not.toContain('Misheard spelling');
+    }
+    expect(formatSearchResults([file], 'Why is audio supported?')).toContain('Misheard spelling');
+    expect(formatSearchResults([file], 'Image extensions')).toContain('Misheard spelling');
+    expect(file.topChunks[0].text).toBe(text);
+  });
+
+  it('matches a slide category even when a question separates digits and letters', () => {
+    const file = {
+      fileId: 'video',
+      fileName: 'demo.ts',
+      relevanceScore: 1,
+      topChunks: [
+        {
+          text: '[00:01:00–00:01:30] STag\nOCR: [Row] 3D模型类 | .stl, .obj, .step',
+          similarity: 1,
+        },
+      ],
+    };
+    const prompt = formatSearchResults([file], '课件中 3D 模型类列了哪些格式？');
+    expect(prompt).toContain('.stl, .obj, .step');
+    expect(prompt).not.toContain('STag');
+  });
+
+  it('keeps video table rows separate and directs the model to cite the exact source', () => {
+    const rows = '[Row] Music | .wav, .mp3 · [Row] Sheets | .ods';
+    const text = '[00:03:15–00:03:41] Unpunctuated speech\nOCR: ' + rows;
+    const hit = {
+      fileId: 'video',
+      fileName: 'clip.ts',
+      relevanceScore: 1,
+      topChunks: [{ similarity: 1, text }],
+    };
+    const result = formatSearchResults([hit], 'what is on the slide?');
+    expect(result).toContain('[Row] Music | .wav, .mp3\n[Row] Sheets | .ods');
+    expect(result).toContain('same row');
+    expect(result).toContain('exact time range');
+    expect(formatSearchResults([{ ...hit, fileName: 'note.txt' }], 'news')).not.toContain(
+      'same row',
+    );
+  });
+
   it('should format single file with multiple chunks', () => {
     const fileResults: FileSearchResult[] = [
       {
@@ -239,6 +319,20 @@ describe('formatSearchResults', () => {
     const result = formatSearchResults([], 'attention', documents);
     expect(result).toContain('fileId="file_pdf_xyz"');
     expect(result).toContain('id="docs_pdf_xyz"');
+  });
+
+  it('reports partial retrieval without excluding successful keyword matches', () => {
+    const file = {
+      fileId: 'file_1',
+      fileName: 'test.ts',
+      relevanceScore: 1,
+      topChunks: [{ similarity: 1, text: 'match' }],
+    };
+    const partial = formatSearchResults([file], 'match', [], { vector: 'offline' });
+    expect(partial).not.toContain('only document results');
+    expect(formatSearchResults([file], 'match', [], { keyword: 'offline' })).toContain(
+      'keyword search unavailable',
+    );
   });
 
   it('should annotate when vector search fails but BM25 succeeds', () => {

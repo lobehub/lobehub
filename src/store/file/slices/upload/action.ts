@@ -87,6 +87,15 @@ export const normalizeUploadedFileType = async (
   const { fileTypeFromBlob } = await import('file-type');
   const detectedMimeType = (await fileTypeFromBlob(file))?.mime;
 
+  if (/\.ts$/i.test(file.name) && (!file.type || file.type === 'application/octet-stream')) {
+    const header = new Uint8Array(await file.slice(0, 377).arrayBuffer());
+    if (header[0] === 0x47 && header[188] === 0x47 && header[376] === 0x47)
+      return {
+        detectedMimeType: 'video/mp2t',
+        file: new File([file], file.name, { lastModified: file.lastModified, type: 'video/mp2t' }),
+      };
+  }
+
   if (!detectedMimeType?.startsWith('image/') || detectedMimeType === file.type) {
     return { detectedMimeType, file };
   }

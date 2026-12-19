@@ -135,6 +135,7 @@ describe('knowledgeBaseRuntime searchKnowledgeBase scope', () => {
 
     expect(mocks.semanticSearchForChat).toHaveBeenCalledWith(
       expect.objectContaining({ knowledgeIds: ['kb_product'], query: 'launch checklist' }),
+      { resolveUsableKnowledgeBaseIds: expect.any(Function) },
     );
     expect(result.content).toContain('No relevant files found');
   });
@@ -162,6 +163,7 @@ describe('knowledgeBaseRuntime searchKnowledgeBase scope', () => {
     expect(mocks.getEnabledKnowledgeBaseIdsForTask).not.toHaveBeenCalled();
     expect(mocks.semanticSearchForChat).toHaveBeenCalledWith(
       expect.objectContaining({ knowledgeIds: ['kb_agent', 'kb_project'] }),
+      { resolveUsableKnowledgeBaseIds: expect.any(Function) },
     );
   });
 });
