@@ -259,6 +259,54 @@ describe('admission through the original turn setup', () => {
     );
   });
 
+  it('refuses attached content before reserving a text-only turn', async () => {
+    const selection = { id: 'selection', content: 'explain this text' };
+    const attachments = [
+      {
+        contextSelections: [
+          { ...selection, source: 'message', messageId: 'msg_quoted', senderName: 'Author' },
+        ],
+      },
+      { contextSelections: [{ ...selection, source: 'code', filePath: 'local.ts' }] },
+      { contextSelections: [{ ...selection, source: 'page', pageId: 'page' }] },
+      { pageSelections: [{ ...selection, pageId: 'legacy' }] },
+      {
+        localSystemToolSnapshots: [
+          {
+            apiName: 'readFile',
+            arguments: {},
+            capturedAt: '2026-01-01',
+            content: 'snapshot',
+            identifier: 'lobe-local-system',
+            snapshotId: 'snapshot',
+            success: true,
+            toolCallId: 'tool',
+          },
+        ],
+      },
+    ] satisfies Array<
+      NonNullable<NonNullable<Parameters<typeof acceptLoopTurn>[1]['userMessage']>['metadata']>
+    >;
+    for (const metadata of attachments) {
+      await expect(send({ userMessage: { metadata } })).rejects.toMatchObject({
+        code: 'PRECONDITION_FAILED',
+      });
+    }
+    expect(acquireAgentRunSlot).not.toHaveBeenCalled();
+    expect(holdAgentRunFee).not.toHaveBeenCalled();
+    expect(afterUnscoped).not.toHaveBeenCalled();
+    expect(
+      await db.select({ id: messages.id }).from(messages).where(eq(messages.topicId, topicId)),
+    ).toEqual([]);
+    expect(
+      await send({
+        userMessage: {
+          metadata: { contextSelections: [], pageSelections: [], localSystemToolSnapshots: [] },
+        },
+      }),
+    ).toMatchObject({ engine: 'go-v1' });
+  });
+
   it('refuses missing capabilities, incompatible turns and legacy topics before a fee hold', async () => {
     await expect(send({ clientCapabilities: [] })).rejects.toMatchObject({
       code: 'PRECONDITION_FAILED',

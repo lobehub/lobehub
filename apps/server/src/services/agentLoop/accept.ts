@@ -105,6 +105,9 @@ export async function acceptLoopTurn(
     params.resumeApprovals?.length ||
     params.resumeToolResult ||
     params.steer ||
+    params.userMessage?.metadata?.contextSelections?.length ||
+    params.userMessage?.metadata?.pageSelections?.length ||
+    params.userMessage?.metadata?.localSystemToolSnapshots?.length ||
     (!loopSource &&
       params.trigger !== (agentShare ? RequestTrigger.AgentShare : RequestTrigger.Chat)) ||
     (appContext?.taskId && !input.operationTaskId) ||
