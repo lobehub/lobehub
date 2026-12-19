@@ -377,7 +377,9 @@ export class TaskLifecycleService {
       //    heartbeat ticks stay silent to avoid flooding the inbox. A skipped
       //    tick has nothing to report, and the task can mute success
       //    notifications altogether (`config.schedule.notifyOnSuccess: false`);
-      //    failures still notify either way (the error branch below).
+      //    a task that posts its results to a Channel defaults to muted
+      //    (`readScheduleNotifyOnSuccess`); failures still notify either way
+      //    (the error branch below).
       if (
         currentTask?.automationMode === 'schedule' &&
         params.runTrigger === 'schedule' &&

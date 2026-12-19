@@ -515,7 +515,8 @@ export class TaskConfigSliceActionImpl {
   };
 
   // Whether a successful scheduled run notifies the owner
-  // (`config.schedule.notifyOnSuccess`, missing = on). Failures always notify,
+  // (`config.schedule.notifyOnSuccess`; missing = on unless the task posts its
+  // results to a Channel). Failures always notify,
   // so this only mutes the "completed" ping. Shares the detail write engine with
   // updateSchedule so a toggle never races a schedule edit on the same task.
   updateScheduleNotifyOnSuccess = async (id: string, enabled: boolean): Promise<void> => {
