@@ -1,3 +1,20 @@
+/** Host-owned projection used when an independent worker acquires a turn. */
+export interface AgentTurnHead {
+  agentId: string | null;
+  appContext: { sourceMessageId?: string } | null;
+  createdAt: Date;
+  id: string;
+  metadata: Record<string, unknown> | null;
+  model: string | null;
+  processingTimeMs: number | null;
+  provider: string | null;
+  startedAt: Date | null;
+  status: AgentOperationStatus;
+  topicId: string | null;
+  updatedAt: Date;
+  userId: string;
+}
+
 export type AgentOperationStatus =
   | 'abandoned'
   | 'done'

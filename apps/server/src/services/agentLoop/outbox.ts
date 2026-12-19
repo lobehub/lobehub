@@ -52,7 +52,11 @@ export async function drainOutbox(db: LobeChatDatabase, deployment: LoopDeployme
   });
   const cutoff = new Date(Date.now() - abandonmentMs);
   const batch = await db
-    .select()
+    .select({
+      id: agentOperations.id,
+      metadata: agentOperations.metadata,
+      updatedAt: agentOperations.updatedAt,
+    })
     .from(agentOperations)
     .where(
       and(

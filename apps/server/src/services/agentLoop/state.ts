@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import type { AgentTurnHead } from '@lobechat/types';
 import { z } from 'zod';
-
-import type { AgentOperationItem } from '@/database/schemas';
 
 /**
  * The operation is also the durable inbox and outbox for a single-model turn.
@@ -29,7 +28,7 @@ const stateSchema = z.object({
 
 export type LoopState = z.infer<typeof stateSchema>;
 
-export function loopState(row: AgentOperationItem, deploymentId: string) {
+export function loopState(row: Pick<AgentTurnHead, 'metadata'>, deploymentId: string) {
   const state = stateSchema.safeParse(row.metadata?.loop);
   return state.success && state.data.deploymentId === deploymentId ? state.data : undefined;
 }
