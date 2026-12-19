@@ -1,8 +1,9 @@
 import { MessageSquare } from 'lucide-react';
 import { lazy } from 'react';
 
-import AgentConversationLayoutSkeleton from '@/components/Skeleton/Conversation/AgentLayout';
 import { routeMeta } from '@/spa/router/routeMeta';
+
+import TopicConversationSkeleton from './Skeleton';
 
 const TopicDynamicMeta = lazy(() => import('./TopicDynamicMeta'));
 
@@ -10,6 +11,6 @@ const TopicDynamicMeta = lazy(() => import('./TopicDynamicMeta'));
 export const topicConversationRouteMeta = routeMeta({
   DynamicMeta: TopicDynamicMeta,
   icon: MessageSquare,
-  Skeleton: AgentConversationLayoutSkeleton,
+  Skeleton: TopicConversationSkeleton,
   titleKey: 'navigation.chat',
 });

@@ -10,6 +10,7 @@ import AsyncError from '@/components/AsyncError';
 import { RenderProfiler } from '@/components/RenderProfiler';
 import ConversationSegmentSkeleton from '@/components/Skeleton/Conversation/Segment';
 import { useRegisterArtboardTool } from '@/features/Artboard';
+import { WorkingOverviewDefaultOpenContext } from '@/features/Conversation/WorkingSidebar/overviewDefault';
 import ConversationWorkspace from '@/features/Conversation/Workspace';
 import { useInitAgentConfig } from '@/hooks/useInitAgentConfig';
 import { useAgentIdStoreSync } from '@/routes/(main)/agent/_layout/useAgentIdStoreSync';
@@ -37,22 +38,25 @@ const AgentTopicConversation = memo<{ agentId: string; topicId: string }>(
 
     return (
       <RenderProfiler region={'conversation'}>
-        <ConversationWorkspace floatingHeader header={<ChatHeader showAgentAvatar />}>
-          {ready ? (
-            <>
-              <ChatHydration getTopicPath={getTopicPath} />
-              <Flexbox
-                height={'100%'}
-                style={{ minHeight: 0, overflow: 'hidden', position: 'relative' }}
-                width={'100%'}
-              >
-                <ChatConversation />
-              </Flexbox>
-            </>
-          ) : (
-            <ConversationSegmentSkeleton />
-          )}
-        </ConversationWorkspace>
+        {/* Home already frames this conversation; the overview card waits to be asked for. */}
+        <WorkingOverviewDefaultOpenContext value={false}>
+          <ConversationWorkspace floatingHeader header={<ChatHeader showAgentAvatar />}>
+            {ready ? (
+              <>
+                <ChatHydration getTopicPath={getTopicPath} />
+                <Flexbox
+                  height={'100%'}
+                  style={{ minHeight: 0, overflow: 'hidden', position: 'relative' }}
+                  width={'100%'}
+                >
+                  <ChatConversation />
+                </Flexbox>
+              </>
+            ) : (
+              <ConversationSegmentSkeleton />
+            )}
+          </ConversationWorkspace>
+        </WorkingOverviewDefaultOpenContext>
       </RenderProfiler>
     );
   },
