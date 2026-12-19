@@ -105,6 +105,9 @@ export async function acceptLoopTurn(
     params.selectedSkillIds?.length ||
     params.requireDevice ||
     params.additionalContexts?.length ||
+    params.userMessage?.metadata?.contextSelections?.length ||
+    params.userMessage?.metadata?.pageSelections?.length ||
+    params.userMessage?.metadata?.localSystemToolSnapshots?.length ||
     agentConfig.agencyConfig?.heterogeneousProvider ||
     input.conversationAgentId !== resolvedAgentId ||
     input.assistantAgentId !== resolvedAgentId
