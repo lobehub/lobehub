@@ -1,5 +1,8 @@
 import {
+  buildWatchObservationArgs,
+  COMPLETION_OBSERVATION_TIMEOUT_MS,
   type CompletionReporter,
+  isWatchObservationFinal,
   resolveWatchableShell,
   type ToolCallRequestMessage,
   type ToolCallResponseMessage,
@@ -10,9 +13,6 @@ import {
 import { executeToolCall } from '../../tools';
 
 type WireResult = ToolCallResponseMessage['result'];
-
-/** The longest single local wait for a watched command (the shell's own cap). */
-const COMPLETION_OBSERVATION_TIMEOUT_MS = 600_000;
 
 export interface CompletionReplyOptions {
   getReporter: () => CompletionReporter | null | undefined;
@@ -49,15 +49,14 @@ export const prepareCompletionReply = (
     observe: async () => {
       const output = await executeToolCall(
         'getCommandOutput',
-        JSON.stringify({ shell_id: shellId, timeout: COMPLETION_OBSERVATION_TIMEOUT_MS }),
+        JSON.stringify(buildWatchObservationArgs(shellId, result)),
         COMPLETION_OBSERVATION_TIMEOUT_MS,
         getToolAuth(),
       );
-      const running = (output.state as { running?: unknown } | undefined)?.running === true;
       const final: WireResult = { content: output.content, success: output.success };
       if (output.error !== undefined) final.error = output.error;
       if (output.state !== undefined) final.state = output.state;
-      return { done: output.success === false || !running, result: final };
+      return { done: isWatchObservationFinal(output), result: final };
     },
     operationId: request.operationId,
     toolCallId: request.completion.toolCallId,

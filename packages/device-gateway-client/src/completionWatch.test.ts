@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  buildWatchObservationArgs,
+  COMPLETION_IDLE_TIMEOUT_MS,
+  isWatchObservationFinal,
   resolveWatchableShell,
   watchToolCallCompletion,
   withCompletionWatch,
@@ -41,6 +44,7 @@ describe('resolveWatchableShell', () => {
       { ...request, toolCall: { ...request.toolCall, apiName: 'readFile' } },
       { running: true },
     ],
+    ['it went quiet and may be waiting for input', request, { idle: true, running: true }],
     [
       'it is an MCP call',
       { ...request, toolCall: { ...request.toolCall, type: 'mcp' as const } },
@@ -56,6 +60,36 @@ describe('resolveWatchableShell', () => {
     expect(
       withCompletionWatch({ content: '', state: { commandId: 'sh-1' }, success: true }).state,
     ).toEqual({ commandId: 'sh-1', completionWatch: true });
+  });
+});
+
+describe('buildWatchObservationArgs', () => {
+  it("waits for exit or silence, reading on from the reply's cursor", () => {
+    expect(
+      buildWatchObservationArgs('sh-1', { state: { commandId: 'sh-1', cursor: '120:4' } }),
+    ).toEqual({
+      idle_timeout: COMPLETION_IDLE_TIMEOUT_MS,
+      shell_id: 'sh-1',
+      since: '120:4',
+      timeout: 600_000,
+    });
+  });
+
+  it('reads from the start when the reply carried no cursor', () => {
+    expect(buildWatchObservationArgs('sh-1', { state: { commandId: 'sh-1' } })).not.toHaveProperty(
+      'since',
+    );
+  });
+});
+
+describe('isWatchObservationFinal', () => {
+  it.each([
+    ['the command exited', { state: { exitCode: 0, running: false }, success: true }, true],
+    ['the observation failed', { success: false }, true],
+    ['it went quiet', { state: { idle: true, running: true }, success: true }, true],
+    ['it is still working', { state: { running: true }, success: true }, false],
+  ])('%s → %s', (_label, output, expected) => {
+    expect(isWatchObservationFinal(output)).toBe(expected);
   });
 });
 

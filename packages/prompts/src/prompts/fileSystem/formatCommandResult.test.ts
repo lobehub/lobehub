@@ -263,4 +263,26 @@ describe('formatCommandResult', () => {
     expect(result).toContain('Full stdout saved to: /tmp/lobehub-shell/sh-3/stdout.log');
     expect(result).not.toContain('(no output)');
   });
+
+  it('should flag a quiet command as possibly waiting for input, with its cursor', () => {
+    const result = formatCommandResult({
+      cursor: '18:0',
+      idle: true,
+      running: true,
+      shellId: 'sh-7',
+      stdout: 'Continue? [y/N]',
+      success: true,
+    });
+
+    expect(result).toContain('Command is still running but has printed nothing for a while.');
+    expect(result).toContain('It may be waiting for input');
+    expect(result).toContain('cursor: 18:0');
+    expect(result).toContain('Stdout:\nContinue? [y/N]');
+  });
+
+  it('should keep the bare header for a backend without a cursor', () => {
+    const result = formatCommandResult({ running: true, shellId: 'sh-1', success: true });
+
+    expect(result).toBe('Command is still running after the wait window.\nshell_id: sh-1');
+  });
 });

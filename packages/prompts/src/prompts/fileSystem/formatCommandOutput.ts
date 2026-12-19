@@ -5,6 +5,8 @@ export interface FormatCommandOutputParams {
    * is worse than silence when the tool it is holding cannot do that.
    */
   canWaitLonger?: boolean;
+  /** Read position after this observation, echoed so the next read can pass `since`. */
+  cursor?: string;
   durationMs?: number;
   error?: string;
   exitCode?: number;
@@ -14,6 +16,10 @@ export interface FormatCommandOutputParams {
    * otherwise the same blank result.
    */
   filter?: string;
+  /** The wait ended early: the running command printed nothing for a while. */
+  idle?: boolean;
+  /** The wait ended because new output matched `wait_for`. */
+  matched?: boolean;
   output?: string;
   outputFiles?: CommandOutputFiles;
   /**
@@ -30,6 +36,43 @@ export interface FormatCommandOutputParams {
   stdout?: string;
   success: boolean;
 }
+
+/**
+ * What to do about a command that is still running. Said once, here, so
+ * `runCommand` and `getCommandOutput` give the same advice.
+ *
+ * The order matters: a command stuck on a prompt is the case the caller could
+ * not foresee and that waiting never fixes, so it comes first.
+ */
+export const formatRunningHints = ({
+  canWaitLonger,
+  cursor,
+  idle,
+}: {
+  canWaitLonger?: boolean;
+  cursor?: string;
+  idle?: boolean;
+}): string => {
+  const lines: string[] = [];
+  if (idle) {
+    lines.push(
+      'It may be waiting for input (a y/N confirm, a password, a pager or an editor) — check the last lines of output. If it is, kill it with `killCommand` and re-run it non-interactively (e.g. `--yes`, `CI=1`, `GIT_EDITOR=true`, `| cat`). If it is just quiet, wait for it with getCommandOutput.',
+    );
+  }
+  if (canWaitLonger) {
+    lines.push(
+      'To wait, call getCommandOutput once with a long `timeout` (up to 600000 ms) — it returns as soon as the command exits, or when new output matches `wait_for`. Do not poll with short timeouts; `killCommand` ends the session.',
+    );
+  } else {
+    lines.push('Give it time before checking again; `killCommand` ends the session.');
+  }
+  if (cursor) {
+    lines.push(
+      `cursor: ${cursor} — pass it as \`since\` so the next read returns only output written after this one.`,
+    );
+  }
+  return lines.join('\n');
+};
 
 const formatDuration = (durationMs: number): string => {
   const seconds = Math.max(0, Math.round(durationMs / 1000));
@@ -93,7 +136,10 @@ export const formatCommandOutputFiles = (outputFiles?: CommandOutputFiles): stri
  */
 export const formatCommandOutput = ({
   canWaitLonger,
+  cursor,
   durationMs,
+  idle,
+  matched,
   success,
   exitCode,
   filter,
@@ -113,7 +159,13 @@ export const formatCommandOutput = ({
     // about the command, which is what `running`/`exitCode` are for.
     if (!success) return `Failed: ${error}`;
     if (running) {
-      const lines = ['Command is still running.'];
+      const lines = [
+        idle
+          ? 'Command is still running but has printed nothing for a while.'
+          : matched
+            ? 'Command is still running; new output matched `wait_for`.'
+            : 'Command is still running.',
+      ];
       if (shellId) lines.push(`shell_id: ${shellId}`);
       return lines.join('\n');
     }
@@ -129,13 +181,7 @@ export const formatCommandOutput = ({
 
   const parts: string[] = [header()];
 
-  if (success && running) {
-    parts.push(
-      canWaitLonger
-        ? 'Pass a larger `timeout` (ms) to wait for it within a single call instead of polling repeatedly; `killCommand` ends the session.'
-        : 'Give it time before checking again; `killCommand` ends the session.',
-    );
-  }
+  if (success && running) parts.push(formatRunningHints({ canWaitLonger, cursor, idle }));
 
   if (durationMs !== undefined && Number.isFinite(durationMs)) {
     // The same field means elapsed-so-far while running and total once exited.
