@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { toolFingerprintAt } from '../analysis/contextMap';
 import type { ExecutionSnapshot } from '../types';
 import {
   buildReplayRequest,
@@ -35,6 +36,135 @@ const snapshot = (steps: Partial<ExecutionSnapshot['steps'][number]>[]): Executi
   }) as ExecutionSnapshot;
 
 describe('selectFrozenCall', () => {
+  it('reconstructs the exact tools, messages and generation controls of a pooled Go request', () => {
+    const tools = [{ function: { name: 'search' }, type: 'function' }];
+    const first = { role: 'user', content: 'hello' };
+    const next = { role: 'assistant', content: 'world' };
+    const snap = snapshot([
+      {
+        loop: {},
+        contextEngine: {
+          inputRefs: { tools: 'tools0' },
+          outputRef: 'first',
+          pool: {
+            tools0: tools,
+            first: { refs: ['m1'] },
+            m1: first,
+            temperature: 0,
+          },
+        },
+      },
+      { stepType: 'call_tool' },
+      {
+        loop: {},
+        context: { phase: 'call_llm', payload: { tools: [{ name: 'stale' }], temperature: 1 } },
+        contextEngine: {
+          inputRefs: {
+            tools: 'tools0',
+            temperature: 'temperature',
+            top_p: 'top',
+            reasoning: 'r',
+            headers: 'headers',
+            stream: 'stream',
+          },
+          outputRef: 'second',
+          pool: {
+            top: 0.9,
+            r: { effort: 'high' },
+            headers: { 'X-Secret': 'ignored' },
+            stream: true,
+            m2: next,
+            second: { base: 'first', refs: ['m2'] },
+          },
+        },
+      },
+    ]);
+    const original = JSON.stringify(snap);
+    const call = selectFrozenCall(snap)!;
+    expect(call).toEqual({
+      tools,
+      messages: [first, next],
+      stepIndex: 2,
+      params: { temperature: 0, top_p: 0.9, reasoning: { effort: 'high' } },
+    });
+    const request = buildReplayRequest({
+      call,
+      target: { label: 'p/m', provider: 'p', model: 'm' },
+    });
+    expect(request).toMatchObject({
+      model: 'm',
+      temperature: 0,
+      top_p: 0.9,
+      reasoning: { effort: 'high' },
+      stream: false,
+      tools,
+    });
+    expect(request).not.toHaveProperty('headers');
+    expect(Object.keys(toolFingerprintAt(snap.steps, 2))).toEqual(['search']);
+    expect(JSON.stringify(snap)).toBe(original);
+  });
+
+  it('does not inherit tools or sampling settings after a Go model switch', () => {
+    const tools = [{ function: { name: 'one' }, type: 'function' }];
+    const snap = snapshot([
+      {
+        loop: {},
+        contextEngine: {
+          input: { model: 'a', tools, temperature: 1 },
+          output: [{ role: 'user', content: 'msg' }],
+        },
+      },
+      {
+        loop: {},
+        contextEngine: { input: { model: 'b' }, output: [{ role: 'user', content: 'msg2' }] },
+      },
+    ]);
+    expect(selectFrozenCall(snap, 0)).toMatchObject({ tools, params: { temperature: 1 } });
+    expect(selectFrozenCall(snap, 1)).toEqual({
+      tools: [],
+      params: undefined,
+      messages: [{ role: 'user', content: 'msg2' }],
+      stepIndex: 1,
+    });
+    expect(toolFingerprintAt(snap.steps, 1)).toEqual({});
+  });
+
+  it('restores a standalone step without requiring earlier steps or message refs', () => {
+    const tools = [{ function: { name: 'standalone' }, type: 'function' }];
+    const snap = snapshot([
+      {
+        stepIndex: 31,
+        loop: {},
+        contextEngine: {
+          input: { tools, max_tokens: 123, reasoning_effort: 'medium' },
+          output: [{ role: 'user', content: 'a' }],
+        },
+      },
+    ]);
+    expect(selectFrozenCall(snap, 31)).toMatchObject({
+      tools,
+      params: { max_tokens: 123, reasoning_effort: 'medium' },
+    });
+  });
+
+  it('retains the legacy context payload when recorder fields are absent', () => {
+    const tools = [{ function: { name: 'old' }, type: 'function' }];
+    const snap = snapshot([
+      {
+        context: {
+          phase: 'old',
+          payload: { tools, temperature: 0.4, frequency_penalty: 0, traceId: 'local' },
+        },
+        contextEngine: { input: { model: 'legacy' }, output: [{ role: 'user', content: 'a' }] },
+      },
+    ]);
+    expect(selectFrozenCall(snap)).toMatchObject({
+      tools,
+      params: { temperature: 0.4, frequency_penalty: 0 },
+    });
+    expect(selectFrozenCall(snap)?.params).not.toHaveProperty('traceId');
+  });
+
   it('defaults to the last call_llm step', () => {
     const snap = snapshot([
       { contextEngine: { output: [{ content: 'first', role: 'user' }] } },

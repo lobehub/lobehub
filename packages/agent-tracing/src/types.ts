@@ -99,12 +99,14 @@ export interface StepSnapshot {
   externalRetryCount?: number;
 
   inputTokens?: number;
-
   /**
    * Whether this step triggered context compression.
    * When true, `messagesBaseline` contains the compressed messages as a new baseline.
    */
   isCompressionReset?: boolean;
+
+  /** Per-attempt evidence on a Go model or tool step. */
+  loop?: Record<string, unknown>;
   /**
    * @deprecated Use `messagesBaseline` + `messagesDelta` for incremental format.
    * Kept for backward compatibility with old snapshots.

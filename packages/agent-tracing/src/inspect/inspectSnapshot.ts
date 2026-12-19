@@ -1,4 +1,5 @@
 import type { ExecutionSnapshot, StepSnapshot } from '../types';
+import { modelPayloadAt, resolvedContext } from '../utils/modelPayload';
 import {
   analyzeAgentSignal,
   renderAgentSignal,
@@ -128,7 +129,7 @@ export function inspectSnapshot(snapshot: ExecutionSnapshot, opts: InspectOption
     if (opts.json) {
       const ceEvent = resolveCeSnapshot(step, snapshot.steps) as any;
       return json({
-        payloadTools: (step.context?.payload as any)?.tools,
+        payloadTools: modelPayloadAt(snapshot.steps, step.stepIndex).tools,
         toolsConfig: ceEvent?.input?.toolsConfig,
       });
     }
@@ -155,7 +156,11 @@ export function inspectSnapshot(snapshot: ExecutionSnapshot, opts: InspectOption
     // stored refs / omitted fields that only make sense against other steps.
     const step = findStep(snapshot, stepIndex);
     if (step.contextEngine === undefined) return json(step);
-    return json({ ...step, contextEngine: resolveCeSnapshot(step, snapshot.steps) });
+    return json({
+      ...step,
+      context: resolvedContext(step, snapshot.steps),
+      contextEngine: resolveCeSnapshot(step, snapshot.steps),
+    });
   }
 
   if (stepIndex === undefined) return renderSnapshot(snapshot);

@@ -2,6 +2,7 @@ import { encode } from 'gpt-tokenizer';
 
 import type { ExecutionSnapshot, StepSnapshot } from '../types';
 import { resolveContextEngineSteps } from '../utils/contextEngine';
+import { modelPayloadAt } from '../utils/modelPayload';
 import { analyzeToolResult } from './toolFeedback';
 
 /**
@@ -201,8 +202,8 @@ function distinctToolNames(snapshot: ExecutionSnapshot): Set<string> {
 
 function toolsOfferedCount(snapshot: ExecutionSnapshot): number {
   for (const step of snapshot.steps) {
-    const payload = (step.context?.payload ?? {}) as { tools?: unknown[] };
-    if (Array.isArray(payload.tools)) return payload.tools.length;
+    const { currentTools } = modelPayloadAt(snapshot.steps, step.stepIndex);
+    if (currentTools) return currentTools.length;
     const baseline = step.toolsetBaseline as { tools?: unknown[] } | undefined;
     if (Array.isArray(baseline?.tools)) return baseline.tools.length;
   }

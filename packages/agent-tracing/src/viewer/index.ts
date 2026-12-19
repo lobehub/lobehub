@@ -2,6 +2,7 @@ import { encode } from 'gpt-tokenizer';
 
 import type { ExecutionSnapshot, SnapshotSummary, StepSnapshot } from '../types';
 import { resolveContextEngineSteps } from '../utils/contextEngine';
+import { modelPayloadAt, resolvedContext } from '../utils/modelPayload';
 import { reconstructMessages } from '../utils/reconstruct';
 
 export { analyzeAgentSignal, renderAgentSignal } from './agentSignal';
@@ -556,14 +557,14 @@ export function renderPayloadTools(step: StepSnapshot, allSteps?: StepSnapshot[]
   }
 
   // Section 2: Actual function definitions in LLM payload
-  const payloadTools = (step.context?.payload as any)?.tools as any[] | undefined;
+  const payloadTools = modelPayloadAt(allSteps ?? [step], step.stepIndex).tools;
   if (payloadTools && payloadTools.length > 0) {
     if (lines.length > 0) lines.push('');
     lines.push(bold('LLM Payload Functions') + `  ${dim(`(${payloadTools.length} functions)`)}`);
     lines.push(dim('─'.repeat(60)));
 
     for (const tool of payloadTools) {
-      const fn = tool.function;
+      const fn = (tool as { function?: { name?: string; description?: string } } | null)?.function;
       if (fn) {
         lines.push(
           `  ${fn.name}${fn.description ? dim(` — ${truncate(fn.description, 60)}`) : ''}`,
@@ -597,6 +598,14 @@ export function renderPayload(step: StepSnapshot, allSteps?: StepSnapshot[]): st
   // Model & Provider
   if (input.model) lines.push(`${bold('Model:')} ${cyan(input.model)}`);
   if (input.provider) lines.push(`${bold('Provider:')} ${input.provider}`);
+
+  const payload = modelPayloadAt(allSteps ?? [step], step.stepIndex);
+  if (payload.params)
+    lines.push(`${bold('Generation parameters')}  ${JSON.stringify(payload.params)}`);
+  if (payload.tools)
+    lines.push(
+      `${bold('LLM payload functions')}  ${payload.tools.length}  ${dim('(use -T to view full)')}`,
+    );
 
   // History config
   lines.push(
@@ -1046,10 +1055,11 @@ export function renderStepDetail(
     lines.push(bold('Runtime Context:'));
     lines.push(dim('─'.repeat(60)));
     lines.push(`  phase: ${cyan(step.context.phase)}`);
-    if (step.context.payload) {
+    const payload = resolvedContext(step, options.allSteps ?? [step])?.payload;
+    if (payload) {
       lines.push('');
       lines.push(bold('  Payload:'));
-      const payloadStr = JSON.stringify(step.context.payload, null, 2);
+      const payloadStr = JSON.stringify(payload, null, 2);
       const payloadLines = payloadStr.split('\n');
       for (const line of payloadLines.slice(0, 50)) {
         lines.push(`    ${dim(line)}`);

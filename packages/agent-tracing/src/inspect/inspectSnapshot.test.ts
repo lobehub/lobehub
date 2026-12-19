@@ -85,6 +85,40 @@ describe('inspectSnapshot', () => {
     });
   });
 
+  it('displays model parameters and actual function definitions even when only refs are present', () => {
+    const tools = [
+      { type: 'function', function: { name: 'readFile', description: 'Read a local fixture' } },
+    ];
+    const snap = snapshot([
+      {
+        loop: {},
+        contextEngine: {
+          inputRefs: { tools: 'tools', temperature: 'zero' },
+          outputRef: 'a',
+          pool: { tools, zero: 0, a: { refs: [] } },
+        },
+      },
+      {
+        loop: {},
+        contextEngine: {
+          inputRefs: { tools: 'tools', temperature: 'zero' },
+          outputRef: 'b',
+          pool: { b: { base: 'a', refs: [] } },
+        },
+      },
+    ]);
+    expect(
+      JSON.parse(inspectSnapshot(snap, { json: true, step: '1', payloadTools: true })),
+    ).toEqual({ payloadTools: tools });
+    expect(inspectSnapshot(snap, { step: '1', payloadTools: true })).toContain('readFile');
+    expect(inspectSnapshot(snap, { step: '1', payload: true })).toContain('"temperature":0');
+    expect(JSON.parse(inspectSnapshot(snap, { json: true, step: '1' })).context.payload).toEqual({
+      temperature: 0,
+      tools,
+    });
+    expect(snap.steps[1].context).toBeUndefined();
+  });
+
   it('surfaces the payload tools recorded on the step', () => {
     const tools = [{ function: { name: 'search' }, type: 'function' }];
     const snap = snapshot([{ context: { payload: { tools }, phase: 'x' } }]);
