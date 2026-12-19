@@ -1,0 +1,50 @@
+// @vitest-environment happy-dom
+import { act, renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { useVideoPreview } from './useVideoPreview';
+
+const query = vi.hoisted(() => vi.fn());
+vi.mock('@/libs/trpc/client', () => ({
+  lambdaQuery: { chunk: { getVideoPreview: { useQuery: query } } },
+}));
+
+describe('useVideoPreview', () => {
+  it('polls pending previews, caches only playable URLs and stops polling when ready', () => {
+    query.mockReturnValue({ data: { status: 'pending' } });
+    const { result, rerender } = renderHook(() => useVideoPreview('file'));
+    expect(result.current.pending).toBe(true);
+    const { refetchInterval, staleTime } = query.mock.lastCall![1];
+    const state = (data: unknown) => ({ state: { data } });
+    expect(refetchInterval(state({ status: 'pending' }))).toBeGreaterThan(0);
+    expect(refetchInterval(state('ready'))).toBe(false);
+    expect(staleTime(state(null))).toBe(0);
+    expect(staleTime(state('ready'))).toBeGreaterThan(0);
+    query.mockReturnValue({ data: 'ready' });
+    rerender();
+    expect(result.current.url).toBe('ready');
+  });
+  it('falls back for a missing procedure but does not bypass permission errors', () => {
+    query.mockReturnValue({
+      error: { data: { code: 'NOT_FOUND' }, message: 'No procedure chunk.getVideoPreview' },
+    });
+    const { result, rerender } = renderHook(() => useVideoPreview('file'));
+    expect(result.current).toMatchObject({ failed: false, url: undefined });
+    query.mockReturnValue({ error: { data: { code: 'FORBIDDEN' }, message: 'Denied' } });
+    rerender();
+    expect(result.current.failed).toBe(true);
+  });
+  it('attempts one automatic renewal before showing retry', async () => {
+    const refetch = vi.fn().mockResolvedValue({ data: 'new' });
+    query.mockReturnValue({ data: 'stale', refetch });
+    const { result, rerender } = renderHook(() => useVideoPreview('file'));
+    const player = { currentTime: 92, paused: true };
+    await act(() => result.current.renew(player));
+    query.mockReturnValue({ data: 'new', refetch });
+    rerender();
+    expect(result.current.resume).toMatchObject({ position: 92, paused: true });
+    await act(() => result.current.renew(player));
+    expect(result.current.failed).toBe(true);
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+});

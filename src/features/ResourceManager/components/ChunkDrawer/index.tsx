@@ -1,10 +1,11 @@
 import { cssVar, Drawer, Flexbox } from '@lobehub/ui';
-import { memo } from 'react';
+import { memo, useCallback, useState } from 'react';
 
 import dynamic from '@/libs/next/dynamic';
 import { fileManagerSelectors, useFileStore } from '@/store/file';
 
 import Content from './Content';
+import { VideoSeekContext } from './TimestampedText';
 
 const FileViewer = dynamic(() => import('@/features/FileViewer'), { ssr: false });
 
@@ -19,26 +20,42 @@ const ChunkDrawer = memo(() => {
   ]);
   const file = useFileStore(fileManagerSelectors.getFileByChunkTargetId(fileId));
 
+  const [seek, setSeek] = useState<{ fileId: string; startTime: number }>();
+  const onSeek = useCallback(
+    (startTime: number) => {
+      if (fileId) setSeek({ fileId, startTime });
+    },
+    [fileId],
+  );
+  const isVideo = file?.fileType === 'video/mp2t';
+
   return (
     <Drawer
       open={open}
       title={file?.name}
-      width={736}
+      width={isVideo ? 980 : 736}
       styles={{
         bodyContent: { height: '100%', padding: 0 },
       }}
       onClose={() => {
+        setSeek(undefined);
         closeChunkDrawer();
       }}
     >
       <Flexbox horizontal height={'100%'} style={{ overflow: 'hidden' }}>
         {file && (
           <Flexbox flex={2} style={{ overflow: 'scroll' }}>
-            <FileViewer {...file} id={file.fileId ?? file.id} />
+            <FileViewer
+              {...file}
+              id={file.fileId ?? file.id}
+              videoSeek={seek?.fileId === fileId ? seek : undefined}
+            />
           </Flexbox>
         )}
         <Flexbox flex={1} style={{ borderInlineStart: `1px solid ${cssVar.colorSplit}` }}>
-          <Content />
+          <VideoSeekContext value={isVideo ? onSeek : undefined}>
+            <Content />
+          </VideoSeekContext>
         </Flexbox>
       </Flexbox>
     </Drawer>

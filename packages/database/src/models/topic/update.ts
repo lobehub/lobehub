@@ -124,14 +124,19 @@ export const update = async (
    * behind on terminal statuses: every reader gates on `status = 'running'`,
    * and the next run overwrites it.
    */
-  const metadata =
-    data.metadata !== undefined
-      ? replaceMetadataKeepingOwnedWorktrees(data.metadata, await readMetadata(ctx, id))
-      : data.status === 'running'
-        ? sql`case when ${topics.status} in ('running', 'waitingForHuman') then ${persistedMetadata} else jsonb_set(${persistedMetadata}, '{runStartedAt}', to_jsonb(now())) end`
-        : modelChanged
-          ? persistedMetadata
-          : undefined;
+  let metadata;
+  if (data.metadata !== undefined) {
+    metadata = replaceMetadataKeepingOwnedWorktrees(data.metadata, await readMetadata(ctx, id));
+  } else if (data.status === 'running') {
+    const run = sql`case when ${topics.status} in ('running', 'waitingForHuman') then ${persistedMetadata} else jsonb_set(${persistedMetadata}, '{runStartedAt}', to_jsonb(now())) end`;
+    metadata = options.clientRunId
+      ? sql`jsonb_set(${run}, '{clientRun}', jsonb_build_object('id', ${options.clientRunId}::text, 'heartbeatAt', now()))`
+      : sql`(${run}) - 'clientRun'`;
+  } else if (data.status !== undefined) {
+    metadata = sql`${modelChanged ? persistedMetadata : topics.metadata} - 'clientRun'`;
+  } else if (modelChanged) {
+    metadata = persistedMetadata;
+  }
 
   const updated = await ctx.db
     .update(topics)

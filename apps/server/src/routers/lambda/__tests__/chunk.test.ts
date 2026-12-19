@@ -9,6 +9,7 @@ import { FileModel } from '@/database/models/file';
 import { MessageModel } from '@/database/models/message';
 import { ChunkService } from '@/server/services/chunk';
 import { DocumentService } from '@/server/services/document';
+import { FileService } from '@/server/services/file';
 
 import { chunkRouter } from '../chunk';
 
@@ -27,6 +28,7 @@ vi.mock('@/database/models/file', () => ({ FileModel: vi.fn() }));
 vi.mock('@/database/models/message', () => ({ MessageModel: vi.fn() }));
 vi.mock('@/server/services/chunk', () => ({ ChunkService: vi.fn() }));
 vi.mock('@/server/services/document', () => ({ DocumentService: vi.fn() }));
+vi.mock('@/server/services/file', () => ({ FileService: vi.fn() }));
 vi.mock('@/database/server', () => ({ getServerDB: vi.fn() }));
 
 describe('chunkRouter.getFileContents — ID branching', () => {
@@ -80,6 +82,102 @@ describe('chunkRouter.getFileContents — ID branching', () => {
       messageModel: {},
       searchRepo: {},
     };
+  });
+
+  it('does not issue a preview for an inaccessible video', async () => {
+    const sign = vi.fn();
+    vi.mocked(FileService).mockImplementation(function () {
+      return { createPreSignedUrlForPreview: sign } as any;
+    });
+    const caller = chunkRouter.createCaller(mockCtx);
+    await expect(caller.getVideoPreview({ id: 'missing' })).resolves.toBeNull();
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  it.each(['pending', 'processing'])(
+    'checks the header before reporting a %s preview',
+    async (status) => {
+      fileModelMock.findById.mockResolvedValue({
+        fileType: 'video/mp2t',
+        name: 'lesson.ts',
+        size: 4096,
+        url: 'key.ts',
+        chunkTaskId: 'task',
+      });
+      vi.mocked(AsyncTaskModel).mockImplementation(function () {
+        return {
+          findById: vi.fn().mockResolvedValue({ status, createdAt: new Date() }),
+        } as any;
+      });
+      const video = new Uint8Array(377);
+      video[0] = video[188] = video[376] = 0x47;
+      const read = vi
+        .fn()
+        .mockResolvedValueOnce(Buffer.from('export const x = 1;'.padEnd(377)))
+        .mockResolvedValueOnce(video);
+      vi.mocked(FileService).mockImplementation(function () {
+        return {
+          getFileByteArray: read,
+          getFileMetadata: vi
+            .fn()
+            .mockRejectedValue(Object.assign(new Error('Preview missing'), { name: 'NotFound' })),
+        } as any;
+      });
+      const caller = chunkRouter.createCaller(mockCtx);
+      expect(await caller.getVideoPreview({ id: 'source', includeStatus: true })).toBeNull();
+      expect(await caller.getVideoPreview({ id: 'vid', includeStatus: true })).toEqual({
+        status: 'pending',
+      });
+      expect(await caller.getVideoPreview({ id: 'vid' })).toBeNull();
+      expect(read).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('checks only sync bytes when the file opens before the parse task exists', async () => {
+    fileModelMock.findById.mockResolvedValue({
+      fileType: 'video/mp2t',
+      name: 'lesson.ts',
+      url: 'key.ts',
+      createdAt: new Date(),
+      size: 120000000,
+    });
+    const header = new Uint8Array(377);
+    header[0] = header[188] = header[376] = 0x47;
+    const read = vi.fn().mockResolvedValueOnce(header).mockResolvedValueOnce(new Uint8Array(377));
+    vi.mocked(FileService).mockImplementation(function () {
+      return {
+        getFileByteArray: read,
+        getFileMetadata: vi
+          .fn()
+          .mockRejectedValue(Object.assign(new Error('Missing'), { name: 'NoSuchKey' })),
+      } as any;
+    });
+    const caller = chunkRouter.createCaller(mockCtx);
+    const input = { id: 'vid', includeStatus: true };
+    expect(await caller.getVideoPreview(input)).toEqual({ status: 'pending' });
+    expect(read).toHaveBeenCalledWith('key.ts', 377);
+    expect(await caller.getVideoPreview(input)).toBeNull();
+  });
+
+  it('signs only the private derivative of the current file', async () => {
+    fileModelMock.findById.mockResolvedValue({
+      fileType: 'video/mp2t',
+      name: 'lesson.ts',
+      url: 'key.ts',
+    });
+    const sign = vi.fn().mockResolvedValue('signed');
+    vi.mocked(FileService).mockImplementation(function () {
+      return {
+        createPreSignedUrlForPreview: sign,
+        getFileMetadata: vi.fn().mockResolvedValue({ contentLength: 123 }),
+      } as any;
+    });
+    const caller = chunkRouter.createCaller(mockCtx);
+    expect(await caller.getVideoPreview({ id: 'vid' })).toBe('signed');
+    expect(sign).toHaveBeenCalledWith(
+      expect.stringMatching(/^video-previews\/[a-f0-9]{64}\.mp4$/),
+      3 * 3600,
+    );
   });
 
   it('reads docs_* directly from documents table without touching files', async () => {

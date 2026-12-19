@@ -11,6 +11,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   getTableColumns,
   gt,
   ilike,
@@ -136,15 +137,26 @@ export class DocumentModel {
     this.documentAccessScope = documentAccessScope;
   }
 
-  private ownership = () =>
-    buildWorkspaceWhere(
-      {
-        callerAgentVisibility: this.callerAgentVisibility,
-        userId: this.userId,
-        workspaceId: this.workspaceId,
-      },
-      documents,
+  private ownership = () => {
+    const scope = {
+      callerAgentVisibility: this.callerAgentVisibility,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    };
+    return and(
+      buildWorkspaceWhere(scope, documents),
+      // Older video parse caches could have a broader visibility than their source.
+      or(
+        sql`${documents.metadata}->>'source' IS DISTINCT FROM 'video-transcript'`,
+        exists(
+          this.db
+            .select({ id: files.id })
+            .from(files)
+            .where(and(eq(files.id, documents.fileId), buildWorkspaceWhere(scope, files))),
+        ),
+      ),
     );
+  };
 
   private readScope = () =>
     and(

@@ -34,7 +34,7 @@ import ViewAllAction from './ViewAllAction';
  * Cadence of the candidate-gated stale-run sweep. A run whose terminal frame
  * never landed leaves this tab holding a `running` op, so the topic row spins
  * and counts over a finished topic; this is how long that may last before the
- * row is retired. Only armed while `hasVisiblyRunningTopic` is true.
+ * row is retired. Also covers persisted runs with no local operation.
  */
 const STALE_RUNNING_TOPIC_SWEEP_INTERVAL = 15_000;
 
@@ -55,7 +55,7 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
   const { t } = useTranslation(['topic', 'common']);
   const topicCount = useChatStore((s) => topicSelectors.currentTopicCount(s));
   const cleanupStaleRunningTopics = useChatStore((s) => s.cleanupStaleRunningTopics);
-  const settleAllUnbackedTopicRuns = useChatStore((s) => s.settleAllUnbackedTopicRuns);
+  const hasPersistedRun = useChatStore(topicSelectors.hasPersistedRunningTopic);
   const hasVisiblyRunningTopic = useChatStore(operationSelectors.hasVisiblyRunningTopic);
   // A hidden tab has nothing to repaint, so polling the server for it would buy
   // nothing — and the sweep re-runs on the next visibility change anyway.
@@ -79,7 +79,12 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
   // is hidden, and backed off while a sweep retires nothing, so an ordinary long
   // run is not polled at the leak-hunting cadence.
   useEffect(() => {
-    if (!expanded || documentVisibility === 'hidden' || !hasVisiblyRunningTopic) return;
+    if (
+      !expanded ||
+      documentVisibility === 'hidden' ||
+      !(hasVisiblyRunningTopic || hasPersistedRun)
+    )
+      return;
 
     let cancelled = false;
     let inFlight = false;
@@ -95,7 +100,7 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
 
       inFlight = true;
       try {
-        const settled = await settleAllUnbackedTopicRuns();
+        const settled = await cleanupStaleRunningTopics({ loadedOnly: true });
         // Retiring nothing means the run is alive: back off rather than keep
         // paying the per-topic detail read. Any settlement resets the cadence.
         delay =
@@ -116,7 +121,13 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [documentVisibility, expanded, hasVisiblyRunningTopic, settleAllUnbackedTopicRuns]);
+  }, [
+    cleanupStaleRunningTopics,
+    documentVisibility,
+    expanded,
+    hasPersistedRun,
+    hasVisiblyRunningTopic,
+  ]);
 
   return (
     <AccordionItem value={itemKey}>

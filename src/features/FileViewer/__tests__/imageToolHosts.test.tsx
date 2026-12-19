@@ -1,9 +1,9 @@
 /**
  * @vitest-environment happy-dom
  */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { FileListItem } from '@/types/files';
 
@@ -39,7 +39,18 @@ const file: FileListItem = {
 vi.mock('@/store/file', () => ({
   fileManagerSelectors: { getFileById: () => () => file },
   useFileStore: (selector: (s: unknown) => unknown) =>
-    selector({ useFetchKnowledgeItem: () => ({ data: file }) }),
+    selector({
+      useFetchKnowledgeItem: () => ({
+        data: openCitation.mock.lastCall
+          ? { ...file, fileType: 'video/mp2t', id: 'file_video', name: 'lecture.ts' }
+          : file,
+      }),
+    }),
+}));
+
+const openCitation = vi.hoisted(() => vi.fn());
+vi.mock('@/features/Conversation/hooks/useOpenConversationFilePreview', () => ({
+  useOpenConversationFilePreview: () => openCitation,
 }));
 
 vi.mock('@/store/chat', () => ({
@@ -48,7 +59,7 @@ vi.mock('@/store/chat', () => ({
 }));
 vi.mock('@/store/chat/selectors', () => ({
   chatPortalSelectors: {
-    chunkText: (s: { chunkText?: string }) => s.chunkText,
+    currentFile: () => openCitation.mock.lastCall?.[0] ?? { fileId: 'file_img' },
     previewFileId: (s: { previewFileId?: string }) => s.previewFileId,
     previewFileSource: () => undefined,
   },
@@ -83,5 +94,41 @@ describe('image tool hosts', () => {
 
     expect(screen.getByTestId('image-edit-tools')).toBeInTheDocument();
     expect(viewerProps.at(-1)).toMatchObject({ id: 'docs_img', name: 'sunset.png' });
+  });
+});
+
+describe('conversation file preview', () => {
+  afterEach(() => {
+    openCitation.mockClear();
+  });
+  it('opens the player at the citation and keeps its transcript available', async () => {
+    const { default: ChunkItem } =
+      await import('@/features/Conversation/Messages/components/FileChunks/ChunkItem');
+    const { default: PortalFilePreview } = await import('@/features/Portal/FilePreview/Body');
+    const video = { ...file, fileType: 'video/mp2t', id: 'file_video', name: 'lecture.ts' };
+    const text = '[00:02:02–00:02:25] Example';
+    const chunk = {
+      startTime: 122.7,
+      fileId: video.id,
+      fileType: video.fileType,
+      fileUrl: '/lecture.ts',
+      filename: video.name,
+      id: 'chunk',
+      index: 1,
+      text,
+    };
+    const { rerender } = render(<ChunkItem {...chunk} fileType={'text/plain'} />);
+    expect(screen.queryByText('00:02:02–00:02:25')).toBeNull();
+    rerender(<ChunkItem {...chunk} />);
+    fireEvent.click(screen.getByText('00:02:02–00:02:25'));
+    expect(openCitation).toHaveBeenCalledTimes(1);
+    expect(openCitation).toHaveBeenCalledWith({
+      chunkId: 'chunk',
+      chunkText: text,
+      fileId: video.id,
+      videoSeek: { startTime: 122.7 },
+    });
+    render(<PortalFilePreview />);
+    expect(viewerProps.at(-1)).toMatchObject({ videoSeek: { startTime: 122.7 } });
   });
 });

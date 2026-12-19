@@ -14,6 +14,7 @@ import { isDev } from '@/utils/env';
 
 import { createFileServiceModule } from './impls';
 import type { FileServiceImpl, PreSignedUpload } from './impls/type';
+import { videoPreviewKey } from './videoPreview';
 
 /**
  * The public `/f/:id` link for a file. Built on `LOBEHUB_URL` when set (a host that
@@ -63,6 +64,7 @@ export class FileService {
    * Delete file
    */
   public async deleteFile(key: string) {
+    if (/\.ts$/i.test(key)) return this.deleteFiles([key]);
     return this.impl.deleteFile(key);
   }
 
@@ -97,7 +99,10 @@ export class FileService {
    * Delete files in batch
    */
   public async deleteFiles(keys: string[]) {
-    return this.impl.deleteFiles(keys);
+    // Only remove the private preview when the original object is no longer referenced.
+    return this.impl.deleteFiles(
+      keys.flatMap((key) => (/\.ts$/i.test(key) ? [key, videoPreviewKey(key)] : [key])),
+    );
   }
 
   /**
@@ -124,10 +129,16 @@ export class FileService {
   }
 
   /**
-   * Get file byte array
+   * Read from the internal storage endpoint without buffering the object.
    */
-  public async getFileByteArray(key: string): Promise<Uint8Array> {
-    return this.impl.getFileByteArray(key);
+  async getFileStream(key: string, signal: AbortSignal) {
+    return this.impl.getFileStream(key, signal);
+  }
+
+  public async getFileByteArray(key: string, byteLength?: number): Promise<Uint8Array> {
+    return byteLength === undefined
+      ? this.impl.getFileByteArray(key)
+      : this.impl.getFileByteArray(key, byteLength);
   }
 
   /**

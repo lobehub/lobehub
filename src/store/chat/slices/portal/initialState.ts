@@ -64,6 +64,7 @@ export interface PortalFile {
    * own file store cannot read.
    */
   source?: PortalFileSource;
+  videoSeek?: { startTime: number };
 }
 
 export interface OpenLocalFileParams {

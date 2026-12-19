@@ -2,7 +2,7 @@ import type { SQLWrapper } from 'drizzle-orm';
 import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
-import { DOCUMENT_FOLDER_TYPE, documents, knowledgeBaseFiles } from '../../../schemas';
+import { DOCUMENT_FOLDER_TYPE, documents, files, knowledgeBaseFiles } from '../../../schemas';
 import { notAgentShareDocument } from '../../../utils/documentVisibility';
 import { notAgentShareFileReference } from '../../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../../utils/workspace';
@@ -308,6 +308,10 @@ export async function searchKnowledgeBaseDocuments(
       updatedAt: documents.updatedAt,
     })
     .from(documents)
+    .innerJoin(
+      files,
+      and(eq(files.id, documents.fileId), buildWorkspaceWhere(context.scope, files)),
+    )
     .innerJoin(
       knowledgeBaseFiles,
       and(
