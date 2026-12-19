@@ -1,4 +1,5 @@
 import type {
+  AgentHarness,
   ExecAgentClientIds,
   ExecAgentResult,
   FollowUpBehavior,
@@ -15,8 +16,10 @@ import type {
 } from '@/services/aiAgent';
 
 export interface ShareChatExecParams {
+  clientCapabilities?: AgentHarness[];
   /** Client-minted ids for the rows this run creates (fresh sends only). */
   clientIds?: ExecAgentClientIds;
+  commandId?: string;
   /**
    * Files the visitor uploaded through {@link ShareChatService.createFile} to
    * attach to this turn. The server re-checks each id's share provenance, so
@@ -97,7 +100,7 @@ export interface ShareChatServiceApi {
   execAgentTask: (
     params: ShareChatExecParams,
     options?: { signal?: AbortSignal },
-  ) => Promise<ExecAgentResult>;
+  ) => Promise<ExecAgentResult & { gatewayUrl?: string; scope?: string }>;
   getDocument: (
     shareId: string,
     topicId: string,
@@ -106,8 +109,20 @@ export interface ShareChatServiceApi {
   getMessages: (shareId: string, topicId: string) => Promise<UIChatMessage[]>;
   getTopics: (shareId: string) => Promise<ShareVisitorTopicItem[]>;
   interruptTask: (shareId: string, topicId: string, operationId: string) => Promise<unknown>;
-  issueGatewayUserToken: (shareId: string) => Promise<{ token: string }>;
-  refreshGatewayToken: (shareId: string, topicId: string) => Promise<{ token: string }>;
+  issueGatewayUserToken: (
+    shareId: string,
+    operationId?: string,
+  ) => Promise<{ token: string; gatewayUrl?: string }>;
+  refreshGatewayToken: (
+    shareId: string,
+    topicId: string,
+  ) => Promise<{
+    engine?: AgentHarness;
+    gatewayUrl?: string;
+    operationId?: string;
+    scope?: string;
+    token: string;
+  }>;
   removeFile: (shareId: string, fileId: string) => Promise<void>;
   resolveInterventionBySource: (
     shareId: string,

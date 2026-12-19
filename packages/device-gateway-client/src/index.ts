@@ -29,6 +29,7 @@ export type {
   GatewayHttpClientOptions,
 } from './http';
 export { GatewayHttpClient } from './http';
+export * from './loopTickets';
 export type { DeviceTunnelHostOptions } from './tunnel';
 export { DeviceTunnelHost } from './tunnel';
 export * from './types';

@@ -6,7 +6,20 @@ import { topicService } from '@/services/topic';
 import { topicSelectors } from '@/store/chat/selectors';
 import type { ChatStore } from '@/store/chat/store';
 
+import { pageConversationNeedsGateway } from '../pageConversation';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
+
+/** Share visitors use their authorized mirror. Only the server may reveal their engine and endpoint. */
+export const shouldUseGateway = (
+  get: () => ChatStore,
+  context: ConversationContext,
+  go: boolean,
+  agentId: string,
+) =>
+  go ||
+  !!context.agentShareId ||
+  get().isGatewayModeEnabled(agentId, context.topicId) ||
+  pageConversationNeedsGateway(context);
 
 /** A deep link may name a topic outside the paginated sidebar. Resolve its
  * owner before a local runner (or a direct mention) can write a legacy turn.

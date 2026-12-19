@@ -95,6 +95,23 @@ describe('muxRegistry', () => {
     expect(aiAgentService.issueGatewayUserToken).toHaveBeenCalledWith('go-v1', 'op1', 'w');
   });
 
+  it('isolates visitor tickets by share and operation on the Go gateway', async () => {
+    const identity = { agentShareId: 'share-1', engine: 'go-v1' as const, gatewayUrl: GATEWAY_URL };
+    const mux = getGatewayMux({ ...identity, observedOperationId: 'op-1' });
+    expect(mux).not.toBe(getGatewayMux({ ...identity, observedOperationId: 'op-2' }));
+    expect(mux).not.toBe(
+      getGatewayMux({ ...identity, agentShareId: undefined, observedOperationId: 'op-1' }),
+    );
+    vi.mocked(shareChatService.issueGatewayUserToken).mockResolvedValueOnce({
+      gatewayUrl: GATEWAY_URL,
+      token: 'visitor',
+    });
+    void mux.connect().catch(() => {});
+    await flushMicrotasks();
+    expect(shareChatService.issueGatewayUserToken).toHaveBeenCalledWith('share-1', 'op-1');
+    expect(aiAgentService.issueGatewayUserToken).not.toHaveBeenCalled();
+  });
+
   it('mints a share-scoped token for a share visitor mux', async () => {
     const share = getGatewayMux({ agentShareId: 'share-1', gatewayUrl: GATEWAY_URL });
     void share.connect().catch(() => {});

@@ -19,6 +19,7 @@ import {
 import { handleExecSessionOpen, runRemoteDeviceContext } from '../device/execRelay';
 import { resolveExecToken } from '../device/execToken';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
+import { resolveLoopExec } from '../device/loopExec';
 import {
   clearSessionDevice,
   isDeviceIdOmitted,
@@ -339,6 +340,7 @@ export function registerDeviceCommand(program: Command) {
         deviceId,
         env,
         gateway: options.gateway,
+        ...(options.gatewayEngine && { gatewayEngine: options.gatewayEngine }),
         // Remember only a device that answered, so a mistyped id never sticks.
         onConnected: omitted ? undefined : () => writeSessionDevice(deviceId),
         tty: options.tty,
@@ -436,6 +438,7 @@ export function registerDeviceCommand(program: Command) {
     .option('--listen <host:port>', 'TCP host:port to listen on (e.g. 0.0.0.0:7788 or :7788)')
     .option('--stdio', 'Bridge a single RBEP session directly over stdin/stdout')
     .option('--gateway <url>', 'Device gateway URL override')
+    .option('--gateway-engine <engine>', 'Device gateway engine (legacy or go-v1)')
     .option('--workspace <id|slug>', 'Reach the device through this workspace context')
     .option(
       '--relay-url <url>',
@@ -455,6 +458,7 @@ export function registerDeviceCommand(program: Command) {
         options: {
           clientToken?: string;
           gateway?: string;
+          gatewayEngine?: string;
           listen?: string;
           relayUrl?: string;
           sessionToken?: string;
@@ -526,10 +530,14 @@ export function registerDeviceCommand(program: Command) {
           }
 
           const auth = await resolveToken({});
-          const gw = await resolveCliDeviceGateway({
-            override: options.gateway,
-            serverUrl: auth.serverUrl,
-          });
+          const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
+          const loop = await resolveLoopExec(auth, { ...options, deviceId, workspaceId });
+          const gw = loop
+            ? { ok: true as const, endpoint: { url: loop.gatewayUrl } }
+            : await resolveCliDeviceGateway({
+                override: options.gateway,
+                serverUrl: auth.serverUrl,
+              });
           if (!gw.ok) {
             const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
             log.error(failure.detail);
@@ -538,13 +546,12 @@ export function registerDeviceCommand(program: Command) {
             return;
           }
 
-          const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
           relaySource = {
             deviceId,
             gatewayUrl: gw.endpoint.url,
             // Each bridged session opens with a fresh token: a workspace exec
             // token is bound to this device and lasts only minutes.
-            token: () => resolveExecToken(auth, { deviceId, workspaceId }),
+            token: loop?.getToken ?? (() => resolveExecToken(auth, { deviceId, workspaceId })),
             workspaceId,
           };
         }
@@ -608,13 +615,14 @@ export function registerDeviceCommand(program: Command) {
       'Prefetch remote agent files (AGENTS.md, AGENTS.override.md, CLAUDE.md, SKILL.md) via RBEP openFs without spawning a shell',
     )
     .option('--gateway <url>', 'Override device gateway URL')
+    .option('--gateway-engine <engine>', 'Device gateway engine (legacy or go-v1)')
     .option('--workspace <idOrSlug>', 'Target workspace pool')
     .option('--json', 'Output structured JSON instead of <device_agent_files>')
     .action(
       async (
         deviceId: string,
         targetPath: string | undefined,
-        options: { gateway?: string; json?: boolean; workspace?: string },
+        options: { gateway?: string; gatewayEngine?: string; json?: boolean; workspace?: string },
       ) => {
         const auth = await resolveToken({});
         if (!auth) {
@@ -622,10 +630,14 @@ export function registerDeviceCommand(program: Command) {
           process.exit(1);
           return;
         }
-        const gw = await resolveCliDeviceGateway({
-          override: options.gateway,
-          serverUrl: auth.serverUrl,
-        });
+        const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
+        const loop = await resolveLoopExec(auth, { ...options, deviceId, workspaceId });
+        const gw = loop
+          ? { ok: true as const, endpoint: { url: loop.gatewayUrl } }
+          : await resolveCliDeviceGateway({
+              override: options.gateway,
+              serverUrl: auth.serverUrl,
+            });
         if (!gw.ok) {
           const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
           log.error(failure.detail);
@@ -633,12 +645,11 @@ export function registerDeviceCommand(program: Command) {
           process.exit(1);
           return;
         }
-        const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
         const result = await runRemoteDeviceContext({
           deviceId,
           gatewayUrl: gw.endpoint.url,
           path: targetPath,
-          token: () => resolveExecToken(auth, { deviceId, workspaceId }),
+          token: loop?.getToken ?? (() => resolveExecToken(auth, { deviceId, workspaceId })),
           workspaceId,
         });
         if (options.json) {

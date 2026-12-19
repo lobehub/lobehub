@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as ApiClientModule from '../api/client';
 import { resolveToken } from '../auth/resolveToken';
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { appendLog } from '../daemon/manager';
 import type * as TaskRegistryModule from '../daemon/taskRegistry';
 import type { TaskEntry } from '../daemon/taskRegistry';
-import { cliClientHeaders } from '../constants/clientIdentity';
 import type * as DeviceRegister from '../device/register';
 import type * as SystemInfoModule from '../device/systemInfo';
 import { loadWorkspaceEnrollments, saveDeviceGatewayUrl } from '../settings';
@@ -201,6 +201,7 @@ describe('connect --managed', () => {
         connect: vi.fn().mockResolvedValue(undefined),
         connectionStatus: 'connecting',
         currentDeviceId: opts.deviceId,
+        getGatewayUrl: () => opts.gatewayUrl,
         disconnect: vi.fn(),
         on: vi.fn((event: string, handler: (...args: any[]) => any) => {
           handlers[event] = handler;

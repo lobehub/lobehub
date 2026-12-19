@@ -21,6 +21,7 @@ import type {
   ConversationContext,
   ExecAgentResult,
 } from '@lobechat/types';
+import { nanoid } from 'nanoid';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { usesGoHarness } from '@/helpers/agentHarness';
@@ -69,6 +70,7 @@ import type { ConnectGatewayParams, GatewayConnection } from './gatewayConnectio
 import { createGatewayEventBuffer } from './gatewayEventBuffer';
 import { createGatewayEventHandler } from './gatewayEventHandler';
 import { createGatewayEventRouter } from './gatewayEventRouter';
+import { retireSupersededOperations } from './gatewayHandoff';
 import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
 import {
   interruptGatewayTaskOrThrow,
@@ -387,27 +389,7 @@ export class GatewayActionImpl {
     this.disconnectFromGateway(operationId);
 
     if (localOperationId) {
-      // Reconnect may already own a stream OR still be awaiting its token. Both
-      // lose ownership here. Retire only local operations; never interrupt or
-      // settle the server run that this replacement is about to consume.
-      const operations = Object.values(this.#get().operations ?? {});
-      const retired = new Set(
-        operations
-          .filter(
-            (op) =>
-              op.id !== localOperationId &&
-              op.type === 'execServerAgentRuntime' &&
-              op.metadata.serverOperationId === operationId,
-          )
-          .map((op) => op.id),
-      );
-      const retire = (id: string): void => {
-        if (id === localOperationId) return;
-        for (const child of operations.filter((op) => op.parentOperationId === id))
-          retire(child.id);
-        if (this.#get().operations[id]?.status === 'running') this.#get().completeOperation(id);
-      };
-      retired.forEach(retire);
+      retireSupersededOperations(this.#get, operationId, localOperationId);
     }
 
     let superseded = false;
@@ -418,7 +400,9 @@ export class GatewayActionImpl {
       engine,
       gatewayUrl,
       ...(engine === 'go-v1' && { workspaceId: getActiveWorkspaceId() }),
-      ...(params.observer && { observedOperationId: operationId }),
+      ...((params.observer || (agentShareId && engine === 'go-v1')) && {
+        observedOperationId: operationId,
+      }),
     };
     const go = engine === 'go-v1';
     const useGatewayMux =
@@ -461,7 +445,10 @@ export class GatewayActionImpl {
       });
 
     const eventBuffer = createGatewayEventBuffer((event) => onEvent?.(event));
-    const loop = go ? new LoopSubscription(operationId, topicId, eventBuffer.push) : undefined;
+    const loop =
+      go && !agentShareId
+        ? new LoopSubscription(operationId, topicId, eventBuffer.push)
+        : undefined;
     if (loop) {
       client.on('connected', loop.refresh);
       if (!params.observer)
@@ -558,6 +545,8 @@ export class GatewayActionImpl {
         terminalSucceeded = true;
       }
       resync.observeEvent();
+      if (go && agentShareId && ['loop_view', 'tool_execute', 'llm_execute'].includes(event.type))
+        return;
       if (loop) loop.accept(event);
       else eventBuffer.push(event);
     });
@@ -830,7 +819,7 @@ export class GatewayActionImpl {
     } = params;
 
     const config = getGatewayServerConfig();
-    if (!config?.agentGatewayUrl && !config?.goAgentGatewayUrl) {
+    if (!executionContext.agentShareId && !config?.agentGatewayUrl && !config?.goAgentGatewayUrl) {
       throw new Error('[Gateway] Cannot execute agent: serverConfig.agentGatewayUrl is missing');
     }
 
@@ -879,6 +868,8 @@ export class GatewayActionImpl {
       ? undefined
       : agentShareId
         ? shareChatService.execAgentTask({
+            clientCapabilities: ['go-v1'],
+            commandId: clientIds?.userMessageId ?? nanoid(),
             clientIds,
             fileIds,
             parentMessageId,
@@ -945,7 +936,11 @@ export class GatewayActionImpl {
     } catch (error) {
       console.error('[Gateway] onMessageAccepted callback failed:', error);
     }
-    const agentGatewayUrl = requireOperationGateway(result.engine, agentShareId);
+    const agentGatewayUrl = requireOperationGateway(
+      result.engine,
+      agentShareId,
+      'gatewayUrl' in result ? (result as { gatewayUrl?: string; scope?: string }) : undefined,
+    );
 
     // Keep execution identity separate from the conversation bucket that owns
     // the streamed messages, and pivot `thread_..._new` onto the persisted thread.
@@ -1507,8 +1502,8 @@ export class GatewayActionImpl {
     const { agentShareId, assistantMessageId, heteroType, operationId, topicId, scope, threadId } =
       params;
 
-    const agentGatewayUrl = operationGatewayUrl(getGatewayServerConfig(), params.engine);
-    if (!agentGatewayUrl) return;
+    let agentGatewayUrl = operationGatewayUrl(getGatewayServerConfig(), params.engine);
+    if (!agentGatewayUrl && !(agentShareId && params.engine === 'go-v1')) return;
 
     // Skip reconnect if the gateway action already established (or is establishing)
     // a fresh connection for this operation. This prevents a race on new-topic creation
@@ -1610,12 +1605,16 @@ export class GatewayActionImpl {
     let token: string;
     let observer = false;
     try {
-      ({ token, observer } = await refreshOperationTicket(
+      const ticket = await refreshOperationTicket(
         topicId,
         agentShareId,
         params.engine,
         operationId,
-      ));
+      );
+      observer = ticket.observer;
+      token = ticket.token;
+      agentGatewayUrl = ticket.visitorGateway ?? agentGatewayUrl;
+      if (!agentGatewayUrl) throw new Error('Missing gateway for this operation');
     } catch (error) {
       // A replacement may have taken ownership while this request failed.
       // Its live marker must not be cleared by the discarded reconnect.

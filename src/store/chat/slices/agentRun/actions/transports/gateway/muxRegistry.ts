@@ -52,10 +52,20 @@ const buildGetToken =
     engine,
     observedOperationId,
     workspaceId,
+    gatewayUrl,
   }: GatewayMuxIdentity): (() => Promise<string>) =>
   async () => {
     if (agentShareId) {
-      if (engine === 'go-v1') throw new Error('Agent shares cannot use the Go gateway');
+      if (engine === 'go-v1') {
+        if (!observedOperationId) throw new Error('Missing visitor operation');
+        const ticket = await shareChatService.issueGatewayUserToken(
+          agentShareId,
+          observedOperationId,
+        );
+        if (!ticket.gatewayUrl || ticket.gatewayUrl !== gatewayUrl)
+          throw new Error('Visitor gateway changed');
+        return ticket.token;
+      }
       return (await shareChatService.issueGatewayUserToken(agentShareId)).token;
     }
     // Lazy: aiAgent pulls in the model catalog and the relay.

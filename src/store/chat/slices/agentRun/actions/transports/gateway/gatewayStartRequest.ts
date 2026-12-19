@@ -7,8 +7,16 @@ import { createLoopClient } from '@/services/agentLoop';
 import { aiAgentService } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
 
-export const requireOperationGateway = (engine?: AgentHarness, agentShareId?: string): string => {
-  if (engine === 'go-v1' && agentShareId) throw new Error('Agent shares cannot use the Go gateway');
+export const requireOperationGateway = (
+  engine?: AgentHarness,
+  agentShareId?: string,
+  visitor?: { gatewayUrl?: string; scope?: string },
+): string => {
+  if (engine === 'go-v1' && agentShareId) {
+    if (visitor?.scope !== 'visitor' || !visitor.gatewayUrl)
+      throw new Error('Missing authorized visitor gateway');
+    return visitor.gatewayUrl;
+  }
   const url = operationGatewayUrl(getGatewayServerConfig(), engine);
   if (!url) throw new Error(`[Gateway] No endpoint for ${engine ?? 'legacy'} operation`);
   return url;
@@ -22,17 +30,30 @@ export const refreshOperationTicket = async (
   engine: AgentHarness = 'legacy',
   operationId?: string,
 ) => {
-  const refreshed: { engine?: AgentHarness; token: string; scope?: string; operationId?: string } =
-    agentShareId
-      ? await shareChatService.refreshGatewayToken(agentShareId, topicId)
-      : await aiAgentService.refreshGatewayToken(topicId);
+  const refreshed: {
+    gatewayUrl?: string;
+    engine?: AgentHarness;
+    token: string;
+    scope?: string;
+    operationId?: string;
+  } = agentShareId
+    ? await shareChatService.refreshGatewayToken(agentShareId, topicId)
+    : await aiAgentService.refreshGatewayToken(topicId);
   if ((refreshed.engine ?? 'legacy') !== engine) {
     throw new Error('[Gateway] The running operation changed engines');
   }
   if (operationId && refreshed.operationId && operationId !== refreshed.operationId) {
     throw new Error('[Gateway] A newer operation owns this topic');
   }
-  return { token: refreshed.token, observer: refreshed.scope === 'workspace' };
+  const visitorGateway =
+    agentShareId && engine === 'go-v1'
+      ? requireOperationGateway(engine, agentShareId, refreshed)
+      : undefined;
+  return {
+    token: refreshed.token,
+    observer: refreshed.scope === 'workspace' || !!visitorGateway,
+    visitorGateway,
+  };
 };
 
 /**

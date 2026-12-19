@@ -142,6 +142,7 @@ let mockRunningPid: number | null = null;
 let mockSpawnedPid = 0;
 let mockStatus: any = null;
 vi.mock('../daemon/manager', () => ({
+  isProcessAlive: vi.fn(() => false),
   appendLog: vi.fn(),
   getLogPath: vi.fn().mockReturnValue('/tmp/test-daemon.log'),
   getRunningDaemonPid: vi.fn().mockImplementation(() => mockRunningPid),
@@ -210,6 +211,7 @@ vi.mock('@lobechat/device-gateway-client', async (importOriginal) => ({
         connectCalled = true;
       }),
       currentDeviceId: 'mock-device-id',
+      getGatewayUrl: () => opts.gatewayUrl,
       disconnect: vi.fn(),
       on: vi.fn().mockImplementation((event: string, handler: (...args: any[]) => any) => {
         clientEventHandlers[event] = handler;
@@ -387,6 +389,20 @@ describe('connect command', () => {
   describe('device gateway address', () => {
     const connect = (...args: string[]) =>
       createProgram().parseAsync(['node', 'test', 'connect', ...args]);
+
+    it('uses a ticket for an explicit Go gateway without advertising or saving another endpoint', async () => {
+      vi.mocked(resolveToken).mockResolvedValue({ ...OFFICIAL_AUTH, serverUrl: SELF_HOSTED });
+      vi.mocked(loadDeviceGatewayUrl).mockReturnValue('https://previous.test');
+      createPublicLambdaClientMock.mockClear();
+      vi.mocked(saveDeviceGatewayUrl).mockClear();
+      await connect('--gateway-engine', 'go-v1');
+      expect(clientOptions.issueLoopTicket).toBeTypeOf('function');
+      expect(createPublicLambdaClientMock).not.toHaveBeenCalled();
+      expect(saveDeviceGatewayUrl).not.toHaveBeenCalled();
+      await expect(
+        connect('--gateway-engine', 'go-v1', '--gateway', 'https://old.test'),
+      ).rejects.toThrow('cannot be combined');
+    });
 
     it("connects to the gateway the token's server advertises when none is saved", async () => {
       vi.mocked(resolveToken).mockResolvedValue({ ...OFFICIAL_AUTH, serverUrl: SELF_HOSTED });

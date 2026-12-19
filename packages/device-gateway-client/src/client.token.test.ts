@@ -66,6 +66,48 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
     });
   });
 
+  it('dials only the ticket endpoint and never reuses a previous credential after a denial', async () => {
+    const issueLoopTicket = vi
+      .fn()
+      .mockResolvedValueOnce({
+        expiresAtMs: Date.now() + 60000,
+        gatewayUrl: 'https://go.test/ng',
+        token: 'scoped-token',
+      })
+      .mockRejectedValueOnce(new Error('denied'));
+    const getToken = vi.fn().mockResolvedValue('legacy');
+    const client = new GatewayClient({
+      autoReconnect: false,
+      deviceId: 'device-1',
+      gatewayUrl: 'https://old.test',
+      getToken,
+      issueLoopTicket,
+      token: 'account-secret',
+      tokenType: 'apiKey',
+      workspaceId: 'ws-1',
+    });
+    await client.connect();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(issueLoopTicket).toHaveBeenCalledWith('device-1', 'ws-1');
+    const ws = mockWsInstances[0] as { send: ReturnType<typeof vi.fn>; url: string };
+    const url = new URL(ws.url);
+    expect(url.origin + url.pathname).toBe('wss://go.test/ng/ws');
+    expect(url.searchParams.get('engine')).toBe('go-v1');
+    expect(url.searchParams.get('workspaceId')).toBe('ws-1');
+    expect(url.searchParams.has('userId')).toBe(false);
+    expect(JSON.parse(ws.send.mock.calls[0][0])).toMatchObject({
+      token: 'scoped-token',
+      tokenType: 'jwt',
+      type: 'auth',
+    });
+    client.updateToken('replacement-account-token');
+    await client.reconnect();
+    expect(mockWsInstances).toHaveLength(1);
+    expect(issueLoopTicket).toHaveBeenCalledTimes(2);
+    expect(getToken).not.toHaveBeenCalled();
+    await client.disconnect();
+  });
+
   describe('async getToken', () => {
     const jwtWithOffset = (expOffsetSec: number) =>
       makeJwt({ exp: Math.floor(Date.now() / 1000) + expOffsetSec, sub: 'u1' });

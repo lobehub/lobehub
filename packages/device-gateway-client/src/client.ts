@@ -7,6 +7,7 @@ import { decodeJwt } from 'jose';
 import WebSocket from 'ws';
 
 import { toDeviceGatewayWebSocketUrl } from './endpoint';
+import type { IssueLoopDeviceTicket, LoopDeviceTicket } from './loopTickets';
 import { DeviceTunnelHost } from './tunnel';
 import type {
   AgentRunAckMessage,
@@ -131,6 +132,8 @@ export interface GatewayClientOptions {
    * socket was connected or offline.
    */
   getToken?: () => Promise<string | null | undefined> | string | null | undefined;
+  /** Explicit Go mode. Never dials with the regular personal/workspace credential. */
+  issueLoopTicket?: IssueLoopDeviceTicket;
   logger?: GatewayClientLogger;
   /**
    * Platform reported in the handshake. Defaults to `process.platform`; pass an
@@ -205,6 +208,7 @@ export class GatewayClient extends EventEmitter {
 
   private gatewayUrl: string;
   private getToken?: GatewayClientOptions['getToken'];
+  private issueLoopTicket?: IssueLoopDeviceTicket;
   private platform: string;
   private token: string;
   private tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -219,8 +223,9 @@ export class GatewayClient extends EventEmitter {
 
   constructor(options: GatewayClientOptions) {
     super();
-    this.token = options.token;
-    this.tokenType = options.tokenType;
+    this.issueLoopTicket = options.issueLoopTicket;
+    this.token = this.issueLoopTicket ? '' : options.token;
+    this.tokenType = this.issueLoopTicket ? 'jwt' : options.tokenType;
     this.clientVersion = options.clientVersion;
     this.userAgent = options.userAgent;
     this.gatewayUrl = options.gatewayUrl || DEFAULT_GATEWAY_URL;
@@ -282,6 +287,7 @@ export class GatewayClient extends EventEmitter {
    * Call this after refreshing an expired JWT, then call `reconnect()`.
    */
   updateToken(token: string): void {
+    if (this.issueLoopTicket) return;
     this.token = token;
   }
 
@@ -436,12 +442,16 @@ export class GatewayClient extends EventEmitter {
 
     this.setStatus('connecting');
 
-    if (this.getToken) {
-      let freshToken: string | null | undefined;
+    if (this.issueLoopTicket || this.getToken) {
+      let freshToken: string | LoopDeviceTicket | null | undefined;
       let tokenTimer: ReturnType<typeof setTimeout> | undefined;
       try {
         freshToken = await Promise.race([
-          Promise.resolve(this.getToken()),
+          Promise.resolve(
+            this.issueLoopTicket
+              ? this.issueLoopTicket(this.deviceId, this.workspaceId)
+              : this.getToken?.(),
+          ),
           new Promise<never>((_, reject) => {
             tokenTimer = setTimeout(
               () => reject(new Error(`Token acquisition timeout after ${this.connectTimeoutMs}ms`)),
@@ -459,9 +469,17 @@ export class GatewayClient extends EventEmitter {
 
       if (attemptId !== this.connectAttemptId || this.intentionalDisconnect) return;
 
-      if (freshToken) {
+      if (
+        this.issueLoopTicket &&
+        typeof freshToken === 'object' &&
+        freshToken &&
+        freshToken.expiresAtMs > Date.now()
+      ) {
+        this.token = freshToken.token;
+        this.gatewayUrl = freshToken.gatewayUrl;
+      } else if (!this.issueLoopTicket && typeof freshToken === 'string' && freshToken) {
         this.token = freshToken;
-      } else if (!this.token || isJwtExpired(this.token)) {
+      } else if (this.issueLoopTicket || !this.token || isJwtExpired(this.token)) {
         this.logger.warn(
           'Skipping WebSocket connect: auth token is missing or expired and getToken did not return a fresh token',
         );
@@ -525,6 +543,8 @@ export class GatewayClient extends EventEmitter {
       hostname: os.hostname(),
       platform: this.platform,
     });
+
+    if (this.issueLoopTicket) params.set('engine', 'go-v1');
 
     if (this.channel) {
       params.set('channel', this.channel);

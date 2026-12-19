@@ -126,7 +126,7 @@ import {
   parseSingleAgentMentionDirectRoute,
   processCommands,
 } from '../commandBus';
-import { pageConversationNeedsGateway, preparePageConversation } from '../pageConversation';
+import { preparePageConversation } from '../pageConversation';
 import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../persistedMessages';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
 import { resolveAssistantRunModel } from './assistantRunModel';
@@ -137,7 +137,7 @@ import { findRunningBlockingOp } from './queueBlockingOp';
 import { resolveSendProjectRun, resolveSendRunCwd, type SourceTopicDirectory } from './runCwd';
 import { getSendConversationMode } from './sendConversationMode';
 import { showSendErrorInContext } from './sendErrorNotice';
-import { resolveSendHarness } from './sendHarness';
+import { resolveSendHarness, shouldUseGateway } from './sendHarness';
 import { submitFirstSendWorktree } from './submitFirstSendWorktree';
 
 /**
@@ -476,10 +476,7 @@ export class ConversationLifecycleActionImpl {
     );
     const { workspaceScoped } = topicBinding;
     let { agencyConfig } = topicBinding;
-    const isGatewayMode =
-      go ||
-      this.#get().isGatewayModeEnabled(agentId, context.topicId) ||
-      pageConversationNeedsGateway(context);
+    const isGatewayMode = shouldUseGateway(this.#get, context, go, agentId);
     const pendingDirectory = this.#get().pendingNewTopicDirectory;
     const projectRun = await resolveSendProjectRun({
       agencyConfig,

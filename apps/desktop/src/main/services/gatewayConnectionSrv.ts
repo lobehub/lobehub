@@ -18,7 +18,6 @@ import type {
   ToolCallRequestMessage,
 } from '@lobechat/device-gateway-client';
 import {
-  type DeviceGatewayEndpoint,
   type DeviceGatewayResolutionWithDefault,
   deviceGatewayServerKey,
   resolveDeviceGatewayEndpoint,
@@ -56,6 +55,12 @@ import type {
 import { serveDeviceSessionsOf } from './gatewayDeviceSessions';
 import { discoverDeviceGateway } from './gatewayDiscovery';
 import { runGatewayMcpCall } from './gatewayMcpCall';
+import {
+  describeResolutionFailure,
+  type GatewaySession,
+  isDesktopLoopGateway,
+  loopTicketIssuer,
+} from './gatewaySession';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
 import {
   extractUserIdFromJwt,
@@ -76,38 +81,9 @@ const logger = createLogger('services:GatewayConnectionSrv');
  */
 const RECONNECT_UI_GRACE_MS = 5000;
 
-/**
- * The context a personal connection was opened in. Workspace share connections
- * reuse it, so every socket of one session talks to the same gateway on behalf
- * of the same account; anything resolved for an older session is discarded.
- */
-interface GatewaySession {
-  /** `<serverKey>#<userId>`: scopes persisted workspace enrollments. */
-  accountKey?: string;
-  endpoint: DeviceGatewayEndpoint;
-  serverKey: string;
-  serverUrl: string;
-  userId: string | null;
-}
-
 const CANCELLED: GatewayConnectResult = {
   error: 'Connection attempt was superseded',
   success: false,
-};
-
-const describeResolutionFailure = (
-  resolution: Extract<DeviceGatewayResolutionWithDefault, { ok: false }>,
-): GatewayConnectionError => {
-  switch (resolution.reason) {
-    case 'discovery_failed': {
-      return { code: 'config_unavailable', detail: resolution.detail };
-    }
-    case 'invalid_advertised_url':
-    case 'invalid_manual':
-    case 'invalid_override': {
-      return { code: 'invalid_gateway_url', detail: resolution.detail };
-    }
-  }
 };
 
 /**
@@ -549,8 +525,10 @@ export default class GatewayConnectionService extends ServiceModule {
     }
 
     const userId = extractUserIdFromJwt(token, logger);
-    const endpoint: DeviceGatewayResolutionWithDefault =
-      reuse && reuse.serverKey === serverKey && reuse.userId === userId
+    const loop = isDesktopLoopGateway();
+    const endpoint: DeviceGatewayResolutionWithDefault = loop
+      ? { endpoint: { source: 'server', url: serverKey }, ok: true }
+      : reuse && reuse.serverKey === serverKey && reuse.userId === userId
         ? { endpoint: reuse.endpoint, ok: true }
         : await this.resolveEndpoint(serverUrl);
     if (this.isStale(generation)) return CANCELLED;
@@ -584,6 +562,12 @@ export default class GatewayConnectionService extends ServiceModule {
       if (this.isStale(generation)) return CANCELLED;
     }
     this.session = session;
+    if (loop)
+      session.issueLoopTicket = loopTicketIssuer(
+        session,
+        () => this.isCurrentSession(session),
+        () => ({ logger, tokenProvider: this.tokenProvider, tokenRefresher: this.tokenRefresher }),
+      );
 
     // Resolve the stable, user-scoped device id and register with the server
     // registry before opening the WS, so the device row exists by the time the
@@ -617,6 +601,7 @@ export default class GatewayConnectionService extends ServiceModule {
       connectionId: this.getConnectionId(),
       deviceId: this.getDeviceId(),
       gatewayUrl,
+      issueLoopTicket: session.issueLoopTicket,
       getToken: () =>
         this.isCurrentSession(session)
           ? resolveFreshPersonalToken({
@@ -843,6 +828,7 @@ export default class GatewayConnectionService extends ServiceModule {
       connectionId: this.getConnectionId(),
       deviceId: identity.deviceId,
       gatewayUrl: session.endpoint.url,
+      issueLoopTicket: session.issueLoopTicket,
       getToken: this.workspaceTokens.createGetter({
         getClient: () => client,
         initialToken: token,
@@ -1547,7 +1533,15 @@ export default class GatewayConnectionService extends ServiceModule {
 
     const session = this.session?.serverKey === serverKey ? this.session : null;
     return {
-      endpoint: session ? { ...session.endpoint } : undefined,
+      endpoint: session
+        ? {
+            ...session.endpoint,
+            url:
+              session.issueLoopTicket && this.client
+                ? this.client.getGatewayUrl()
+                : session.endpoint.url,
+          }
+        : undefined,
       manualUrl: this.getSavedGatewayUrl(),
       serverUrl,
     };

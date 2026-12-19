@@ -57,7 +57,9 @@ export const useGatewayReconnect = (
   );
 
   useSWR(
-    runningOperation && topicId && agentGatewayUrl
+    runningOperation &&
+      topicId &&
+      (agentGatewayUrl || (agentShareId && runningOperation.engine === 'go-v1'))
       ? gatewayKeys.reconnect(runningOperation.operationId)
       : null,
     async () => {

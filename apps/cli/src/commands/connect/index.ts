@@ -10,7 +10,11 @@ import {
   pushMetrics,
 } from '@lobechat/device-control';
 import { createTerminalDeps, TerminalSessionManager } from '@lobechat/device-control/terminal';
-import { GatewayClient } from '@lobechat/device-gateway-client';
+import {
+  GatewayClient,
+  type IssueLoopDeviceTicket,
+  requestLoopTicket,
+} from '@lobechat/device-gateway-client';
 import { listHeterogeneousAgentModels } from '@lobechat/heterogeneous-agents/models';
 import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { type Command, Option } from 'commander';
@@ -44,14 +48,7 @@ import { createOrphanRunSweeper } from '../../daemon/orphanRuns';
 import { listTasks } from '../../daemon/taskRegistry';
 import { ActivityReporter } from '../../device/activityHook';
 import { createAgentCredentialDeps } from '../../device/agentCredentials';
-import {
-  describeDeviceGateway,
-  describeDeviceGatewayFailure,
-  rememberGatewayOverride,
-  resolveCliDeviceGateway,
-} from '../../device/gatewayEndpoint';
 import { createLoginReporters } from '../../device/loginReporters';
-import { MANAGED_GATEWAY_ENV } from '../../device/managed';
 import { createManagedCommandDeps } from '../../device/managedCredentialCommand';
 import { interruptManagedRun } from '../../device/managedInterruptRun';
 import { drainManagedWorktreeCleanups } from '../../device/managedWorktreeCleanups';
@@ -65,7 +62,6 @@ import {
   resolveWorkspaceDeviceIdentity,
 } from '../../device/register';
 import { probeNativeRuntimes } from '../../device/systemInfo';
-import { redactUrlCredentials } from '../../doctor/redact';
 import { cliVersion } from '../../pkg';
 import {
   CONNECT_RETRYABLE_EXIT_CODE,
@@ -96,6 +92,7 @@ import { registerConnectExternalCommand } from './external';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
 import { registerConnectHostedCommand } from './hosted';
 import { getManagedFlagConflicts, startManagedDevice } from './managed';
+import { resolveConnectGateway } from './resolveGateway';
 import {
   bindWorkspaceShareAuthLifecycle,
   createMainGatewayTokenGetter,
@@ -117,6 +114,7 @@ interface ConnectOptions {
   /** Serve only external agents (set by `lh connect external`); see `GatewayHandlerContext`. */
   externalOnly?: boolean;
   gateway?: string;
+  gatewayEngine?: string;
   /** Run as a managed cloud device; identity and credentials come from the environment. */
   managed?: boolean;
   manager?: string;
@@ -135,6 +133,7 @@ export function registerConnectCommand(program: Command) {
     .description('Connect to the device gateway and listen for tool calls')
     .option('--token <jwt>', 'JWT access token')
     .option('--gateway <url>', 'Device gateway URL')
+    .option('--gateway-engine <engine>', 'Device gateway engine (legacy or go-v1)')
     .option('--device-id <id>', 'Device ID (auto-generated if not provided)')
     .option('--workspace <id>', 'Enroll as a device of this workspace (workspace members)')
     .option(
@@ -402,28 +401,18 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const unavailableExitCode = options.workspace ? CONNECT_RETRYABLE_EXIT_CODE : undefined;
   let auth = managed ? managed.auth : await resolveToken({ ...options, unavailableExitCode });
 
-  // Resolved once per process, against the server the token belongs to. The
-  // client's own reconnects and every workspace share connection reuse it.
-  const gateway = managed
-    ? ({ endpoint: { source: 'override', url: managed.config.gatewayUrl }, ok: true } as const)
-    : await resolveCliDeviceGateway({
-        override: options.gateway,
-        serverUrl: auth.serverUrl,
-      });
-  if (!gateway.ok) {
-    const { detail, fix } = describeDeviceGatewayFailure(gateway, auth.serverUrl);
-    // Thrown, so a daemon parent reports it as the startup error too.
-    throw new Error(`${detail} ${fix}`);
-  }
-  const resolvedGatewayUrl = gateway.endpoint.url;
-  const gatewayDescription = managed
-    ? `${redactUrlCredentials(resolvedGatewayUrl)} (${MANAGED_GATEWAY_ENV})`
-    : describeDeviceGateway(gateway.endpoint);
-  if (!managed && rememberGatewayOverride(auth.serverUrl, gateway.endpoint)) {
-    info(
-      `Saved ${resolvedGatewayUrl} as the device gateway for ${auth.serverUrl}; later runs use it ahead of the server's own address.`,
-    );
-  }
+  const {
+    description: gatewayDescription,
+    endpoint,
+    loop,
+  } = await resolveConnectGateway({
+    gatewayEngine: options.gatewayEngine,
+    info,
+    managedUrl: managed?.config.gatewayUrl,
+    override: options.gateway,
+    serverUrl: auth.serverUrl,
+  });
+  const resolvedGatewayUrl = endpoint.url;
 
   // Fail before connecting rather than advertise a tool this device cannot run.
   const computerUse = await resolveComputerUseDevice(options.auv).catch((err: Error) => {
@@ -463,7 +452,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // workspace devices (see `refreshConnectToken`).
   let connectToken = auth.token;
   let connectTokenType: 'apiKey' | 'jwt' | 'serviceToken' = auth.tokenType;
-  if (workspaceId) {
+  if (workspaceId && !loop) {
     try {
       const minted = await mintWorkspaceConnectToken(auth, workspaceId);
       connectToken = minted.token;
@@ -483,7 +472,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     const refreshed = await resolveToken({ unavailableExitCode });
     if (!refreshed) return undefined;
     auth = refreshed;
-    if (workspaceId) {
+    if (workspaceId && !loop) {
       const minted = await mintWorkspaceConnectToken(auth, workspaceId);
       connectToken = minted.token;
       return connectToken;
@@ -508,10 +497,18 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     setConnectToken: (next) => {
       connectToken = next;
     },
-    workspaceId,
+    workspaceId: loop ? undefined : workspaceId,
   });
 
+  const issueLoopTicket: IssueLoopDeviceTicket | undefined = loop
+    ? async (id, workspace) => {
+        if (auth.tokenType === 'jwt' && !(await getFreshMainToken()))
+          throw new Error('No current account token for device ticket');
+        return requestLoopTicket(auth, { deviceId: id, kind: 'device' }, workspace);
+      }
+    : undefined;
   const client = new GatewayClient({
+    issueLoopTicket,
     channel,
     clientVersion: cliVersion,
     connectionId: loadOrCreateConnectionId(),
@@ -567,8 +564,8 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       connectionStatus,
       deviceId: client.currentDeviceId,
       ...(options.externalOnly && { mode: 'external' as const }),
-      gatewaySource: gateway.endpoint.source,
-      gatewayUrl: resolvedGatewayUrl,
+      gatewaySource: endpoint.source,
+      gatewayUrl: loop ? client.getGatewayUrl() : resolvedGatewayUrl,
       lastRequestAt,
       pid: process.pid,
       startedAt: startedAt.toISOString(),
@@ -824,6 +821,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     });
 
     const wsClient = new GatewayClient({
+      issueLoopTicket,
       channel,
       clientVersion: cliVersion,
       connectionId: loadOrCreateConnectionId(),
