@@ -12,7 +12,18 @@ const BASE_URL = process.env.BROWSERLESS_URL ?? 'https://chrome.browserless.io';
 // Allowed file types: html, css, js, json, xml, webmanifest, txt, md
 const REJECT_REQUEST_PATTERN =
   '.*\\.(?!(html|css|js|json|xml|webmanifest|txt|md)(\\?|#|$))[\\w-]+(?:[\\?#].*)?$';
-const REJECT_REQUEST_REGEX = new RegExp(REJECT_REQUEST_PATTERN);
+const ALLOWED_EXTENSIONS = new Set([
+  'html',
+  'css',
+  'js',
+  'json',
+  'xml',
+  'webmanifest',
+  'txt',
+  'md',
+]);
+// Each `.ext` run that ends the URL or comes right before `?` / `#`, matched in linear time
+const URL_EXTENSION_REGEX = /\.([\w-]+)(?=[#?]|$)/g;
 const BROWSERLESS_TOKEN = process.env.BROWSERLESS_TOKEN;
 
 const BROWSERLESS_BLOCK_ADS = process.env.BROWSERLESS_BLOCK_ADS === '1';
@@ -34,7 +45,13 @@ const canRejectSubresources = (url: string) => {
     // keep the raw URL
   }
 
-  return !REJECT_REQUEST_REGEX.test(href);
+  // Same result as testing REJECT_REQUEST_PATTERN against a parsed `href`, in linear time
+  // (the pattern itself backtracks quadratically on long URLs)
+  for (const [, extension] of href.matchAll(URL_EXTENSION_REGEX)) {
+    if (!ALLOWED_EXTENSIONS.has(extension)) return false;
+  }
+
+  return true;
 };
 
 export const browserless: CrawlImpl = async (url, { filterOptions }) => {

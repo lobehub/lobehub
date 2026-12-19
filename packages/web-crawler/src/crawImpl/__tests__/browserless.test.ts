@@ -171,6 +171,23 @@ describe('browserless', () => {
     },
   );
 
+  it('should check long page URLs without slow regex backtracking', async () => {
+    process.env.BROWSERLESS_TOKEN = 'test-token';
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: vi.fn().mockResolvedValue('<html><title>Test</title></html>'),
+    });
+    global.fetch = fetchMock;
+
+    // Testing REJECT_REQUEST_PATTERN itself against this URL takes tens of seconds
+    await browserless(`https://example.com/${'a'.repeat(200_000)}`, { filterOptions: {} });
+
+    const requestPayload = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(requestPayload.rejectRequestPattern).toHaveLength(1);
+  });
+
   it('should allow requests to permitted file types', async () => {
     const allowedExtensions = ['html', 'css', 'js', 'json', 'xml', 'webmanifest', 'txt', 'md'];
     const pattern = /.*\.(?!(html|css|js|json|xml|webmanifest|txt|md)(\?|#|$))[\w-]+(?:[?#].*)?$/;
