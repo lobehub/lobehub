@@ -1,6 +1,6 @@
 import isEqual from 'fast-deep-equal';
 
-import VideoTimestampButton from '@/features/FileViewer/VideoTimestampButton';
+import { VideoTimestampButton } from '@/features/FileViewer/VideoTimestampButton';
 
 import { useOpenConversationFilePreview } from '../../../hooks/useOpenConversationFilePreview';
 import { dataSelectors, useConversationStore } from '../../../store';
@@ -31,7 +31,7 @@ const VideoTimestamp = ({ children, id, node }: MarkdownElementProps<{ label: st
   );
 };
 
-export default {
+export const videoTimestampPlugin = {
   Component: VideoTimestamp,
   rehypePlugin: rehypeVideoTimestamp,
   scope: 'assistant',

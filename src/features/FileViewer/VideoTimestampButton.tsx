@@ -12,7 +12,7 @@ interface VideoTimestampButtonProps {
   source: 'answer' | 'citation' | 'library';
 }
 
-const VideoTimestampButton = ({ cue, onSeek, source }: VideoTimestampButtonProps) => {
+export const VideoTimestampButton = ({ cue, onSeek, source }: VideoTimestampButtonProps) => {
   const { analytics } = useAnalytics();
   const { t } = useTranslation('file');
   return (
@@ -34,5 +34,3 @@ const VideoTimestampButton = ({ cue, onSeek, source }: VideoTimestampButtonProps
     </Button>
   );
 };
-
-export default VideoTimestampButton;

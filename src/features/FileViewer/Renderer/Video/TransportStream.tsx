@@ -15,7 +15,7 @@ interface TransportStreamProps {
   url: string | null;
 }
 
-const TransportStream = ({ fileId, fileName, seek, url }: TransportStreamProps) => {
+export const TransportStream = ({ fileId, fileName, seek, url }: TransportStreamProps) => {
   const { t } = useTranslation('file');
   const preview = useVideoPreview(fileId, seek);
   if (preview.isLoading || preview.pending)
@@ -47,5 +47,3 @@ const TransportStream = ({ fileId, fileName, seek, url }: TransportStreamProps) 
     />
   );
 };
-
-export default TransportStream;

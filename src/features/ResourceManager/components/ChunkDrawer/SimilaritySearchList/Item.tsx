@@ -4,7 +4,7 @@ import { memo, useMemo } from 'react';
 import { densityVars } from '@/styles/densityVars';
 import { type SemanticSearchChunk } from '@/types/chunk';
 
-import TimestampedText from '../TimestampedText';
+import { TimestampedText } from '../TimestampedText';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   container: css`

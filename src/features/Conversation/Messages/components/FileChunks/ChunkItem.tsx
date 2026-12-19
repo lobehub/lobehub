@@ -6,7 +6,7 @@ import { memo } from 'react';
 import FileIcon from '@/components/FileIcon';
 import { ICON_SIZE } from '@/const/iconSize';
 import { readVideoTimestamp } from '@/features/FileViewer/videoTimestamp';
-import VideoTimestampButton from '@/features/FileViewer/VideoTimestampButton';
+import { VideoTimestampButton } from '@/features/FileViewer/VideoTimestampButton';
 import { useIsDark } from '@/hooks/useIsDark';
 
 import { useOpenConversationFilePreview } from '../../../hooks/useOpenConversationFilePreview';

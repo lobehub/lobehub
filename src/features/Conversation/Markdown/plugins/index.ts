@@ -20,7 +20,7 @@ import Thinking from './Thinking';
 import Tool from './Tool';
 import { type MarkdownElement } from './type';
 import UserFeedback from './UserFeedback';
-import VideoTimestamp from './VideoTimestamp';
+import { videoTimestampPlugin } from './VideoTimestamp';
 import WebhookEvent from './WebhookEvent';
 
 export type { MarkdownElement } from './type';
@@ -43,7 +43,7 @@ export const markdownElements: MarkdownElement[] = [
   WebhookEvent,
   GoalTurn,
   UserFeedback,
-  VideoTimestamp,
+  videoTimestampPlugin,
   ImageSearchRef,
   LobeAgents,
   LocalFileLink,

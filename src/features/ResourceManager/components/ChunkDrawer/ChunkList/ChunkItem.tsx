@@ -5,7 +5,7 @@ import { useFileStore } from '@/store/file';
 import { densityVars } from '@/styles/densityVars';
 import { type FileChunk } from '@/types/chunk';
 
-import TimestampedText from '../TimestampedText';
+import { TimestampedText } from '../TimestampedText';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   container: css`

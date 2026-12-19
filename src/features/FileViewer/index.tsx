@@ -20,7 +20,7 @@ import MSDocViewer from './Renderer/MSDoc';
 import type { PDFViewerProps } from './Renderer/PDF';
 import { preloadPDFRenderer } from './Renderer/PDF/loader';
 import VideoViewer from './Renderer/Video';
-import TransportStream from './Renderer/Video/TransportStream';
+import { TransportStream } from './Renderer/Video/TransportStream';
 import { type VideoSeek } from './videoTimestamp';
 
 // File type definitions
