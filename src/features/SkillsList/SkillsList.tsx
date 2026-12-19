@@ -154,7 +154,12 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
       background: ${cssVar.colorFillTertiary};
     }
 
-    /* The badge and row actions only show on hover/focus, and stay while the row's menu is open. */
+    /*
+     * The badge and row actions only show on hover or keyboard focus, and stay
+     * while the row's menu is open. Keyboard focus only (:focus-visible): the
+     * menu hands focus back to its trigger on close, which must not pin a row
+     * the pointer has left.
+     */
     @media (hover: hover) {
       & [data-skill-row-reveal] {
         opacity: 0;
@@ -162,7 +167,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
       }
 
       &:hover [data-skill-row-reveal],
-      &:focus-within [data-skill-row-reveal],
+      &:focus-visible [data-skill-row-reveal],
+      &:has(:focus-visible) [data-skill-row-reveal],
       &:has([aria-expanded='true']) [data-skill-row-reveal] {
         opacity: 1;
       }
