@@ -1,0 +1,112 @@
+syntax = "proto3";
+
+package lobehub.loop.v1;
+
+option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
+
+// Stable identifiers for the inputs used by a frozen request. The host owns
+// authorization. Knowing a revision alone never grants access.
+message Versions {
+  uint64 policy = 1;
+  uint64 tools = 2;
+  uint64 instructions = 3;
+  uint64 capabilities = 4;
+  uint64 authorization = 5;
+  uint64 route = 6;
+}
+
+message Route {
+  string provider = 1;
+  string model = 2;
+  string route_ref = 3;
+  string authorization_ref = 4;
+  uint64 context_window = 5;
+  uint64 reserved_output = 6;
+  // Explicitly negotiated keys. A missing key means unsupported.
+  repeated string capabilities = 7;
+  string tokenizer = 8;
+  string protocol = 9;
+  string options_json = 10;
+}
+
+message Budget {
+  uint32 max_runs = 1;
+  uint32 max_parallel = 2;
+  uint64 max_tokens = 3;
+  int64 deadline_ms = 4;
+  string parent_turn = 5;
+  uint32 max_depth = 6;
+  uint32 depth = 7;
+}
+
+message ToolDefinition {
+  string name = 1;
+  string description = 2;
+  string schema_json = 3;
+  // adapter, device, browser, mcp, plugin or child. No arbitrary URLs.
+  string executor = 4;
+  string target = 5;
+  uint64 version = 6;
+  bool read_only = 7;
+  bool approval_required = 8;
+  bool wait_in_turn = 9;
+  int64 timeout_ms = 10;
+  string namespace = 11;
+  string api_name = 12;
+  repeated string scopes = 13;
+}
+
+message ToolCall {
+  string id = 1;
+  string name = 2;
+  string arguments_json = 3;
+  uint32 index = 4;
+  string parent_id = 5;
+  repeated string depends_on = 6;
+  // Opaque and scoped to a specific provider and route.
+  string signature = 7;
+}
+
+message Material {
+  string id = 1;
+  string kind = 2;
+  string text = 3;
+  string attachment_ref = 4;
+  string media_type = 5;
+  uint64 version = 6;
+  string origin = 7;
+  string provider = 8;
+  bool required = 9;
+  optional uint64 tokens = 10;
+  string route_ref = 11;
+}
+
+message Plan {
+  Versions versions = 1;
+  Route route = 2;
+  Budget budget = 3;
+  repeated ToolDefinition tools = 4;
+  repeated Material materials = 5;
+  repeated Route alternatives = 6;
+  repeated string features = 7;
+  string trace_policy = 8;
+  uint64 generation = 9;
+  string cause_id = 10;
+  int64 lease_until_ms = 11;
+  string group_id = 12;
+  string thread_id = 13;
+}
+
+message RequestEvidence {
+  string digest = 1;
+  string protocol = 2;
+  int64 dispatched_at_ms = 3;
+  // Sanitized encoding information, never provider credentials.
+  string mapping_json = 4;
+  uint64 encoded_bytes = 5;
+  string request_ref = 6;
+  string request_json = 7;
+  string upstream_id = 8;
+  string disposition = 9;
+  string error_class = 10;
+}

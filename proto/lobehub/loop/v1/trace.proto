@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package lobehub.loop.v1;
+
+option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
+
+// Batches travel off the execution path and are independently retryable.
+// Acknowledgement requires durable storage, not just a place in a RAM queue.
+service TraceService {
+  rpc Append(TraceBatch) returns (TraceAck);
+  rpc Seal(TraceSeal) returns (TraceAck);
+}
+
+message TraceStep {
+  uint64 seq = 1;
+  uint32 run_no = 2;
+  string type = 3;
+  string attempt_id = 4;
+  string action_id = 5;
+  int64 start_ms = 6;
+  int64 end_ms = 7;
+  // Immutable, sanitized ExecutionSnapshot step delta, schema loop.trace.v1.
+  bytes payload = 8;
+  bytes digest = 9;
+  repeated string dependencies = 10;
+}
+
+message TraceBatch {
+  string operation_id = 1;
+  string turn_id = 2;
+  uint64 epoch = 3;
+  string batch_id = 4;
+  repeated TraceStep steps = 5;
+  string schema = 6;
+}
+
+message TraceSeal {
+  string operation_id = 1;
+  string turn_id = 2;
+  uint64 epoch = 3;
+  uint64 expected_seq = 4;
+  string status = 5;
+  string reason = 6;
+  bool incomplete = 7;
+}
+
+message TraceAck {
+  uint64 covered_seq = 1;
+  string version = 2;
+  string state = 3;
+  uint64 accepted_seq = 4;
+}

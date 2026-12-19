@@ -1,0 +1,119 @@
+syntax = "proto3";
+
+package lobehub.loop.v1;
+
+import "lobehub/loop/v1/action.proto";
+import "lobehub/loop/v1/plan.proto";
+
+option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
+
+// Only the authenticated host may request a projection. Possession of an
+// operation identifier is insufficient. Scope is owner or a policy projection.
+service ViewService {
+  rpc GetSnapshot(SnapshotRequest) returns (SnapshotResponse);
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+}
+
+message Command {
+  uint64 seq = 1;
+  string command_id = 2;
+  // steer, followUp, stop, switch, decision, receipt, invalidate, expire.
+  string kind = 3;
+  string text = 4;
+  string provider = 5;
+  string model = 6;
+  Action action = 7;
+  string message_id = 8;
+  int64 accepted_at_ms = 9;
+  string actor_id = 10;
+}
+
+message SyncRequest {
+  string turn_id = 1;
+  uint64 epoch = 2;
+  uint64 last_applied = 3;
+  Versions versions = 4;
+  uint64 history_rev = 5;
+  string worker_id = 6;
+}
+
+message SyncResponse {
+  uint64 accepted_seq = 1;
+  repeated Command commands = 2;
+  // Present on a version change. No material means no change, not revocation.
+  Plan plan = 3;
+  uint64 history_rev = 4;
+  string invalidate_from = 5;
+  int64 lease_until_ms = 6;
+  bool revoked = 7;
+}
+
+message Recovery {
+  uint32 next_run = 1;
+  uint64 last_applied = 2;
+  uint64 trace_seq = 3;
+  repeated Action actions = 4;
+  // Serialized RecoveryDelta at the negotiated schema version.
+  bytes checkpoint = 5;
+  bytes digest = 6;
+  string checkpoint_ref = 7;
+  string cause_id = 8;
+  repeated Command commands = 9;
+}
+
+message ParkRequest {
+  string turn_id = 1;
+  string park_id = 2;
+  uint64 epoch = 3;
+  uint64 seen_seq = 4;
+  uint64 history_rev = 5;
+  Recovery recovery = 6;
+  repeated string wait_for = 7;
+  int64 deadline_ms = 8;
+  string reason = 9;
+}
+
+message ParkResponse {
+  bool parked = 1;
+  uint64 accepted_seq = 2;
+}
+
+message CapabilitiesRequest {
+  string protocol = 1;
+  repeated string required = 2;
+}
+
+message CapabilitiesResponse {
+  string protocol = 1;
+  repeated string supported = 2;
+  repeated string missing = 3;
+  uint64 version = 4;
+}
+
+message SnapshotRequest {
+  string operation_id = 1;
+  string user_id = 2;
+  string scope = 3;
+  uint64 history_rev = 4;
+  uint64 generation = 5;
+  uint64 epoch = 6;
+  uint64 view_seq = 7;
+  string workspace_id = 8;
+}
+
+message SnapshotResponse {
+  string operation_id = 1;
+  string scope = 2;
+  uint64 history_rev = 3;
+  uint64 generation = 4;
+  uint64 epoch = 5;
+  uint64 view_seq = 6;
+  bool invalidated = 7;
+  string status = 8;
+  string message_id = 9;
+  string text = 10;
+  repeated Action actions = 11;
+  // Same validated projection used for the /context response.
+  string context_json = 12;
+  string attempt_id = 13;
+}

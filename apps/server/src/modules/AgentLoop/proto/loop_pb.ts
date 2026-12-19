@@ -5,13 +5,27 @@ import type { Message } from '@bufbuild/protobuf';
 import type { GenFile, GenMessage, GenService } from '@bufbuild/protobuf/codegenv2';
 import { fileDesc, messageDesc, serviceDesc } from '@bufbuild/protobuf/codegenv2';
 
+import type { Action, InvokeToolRequestSchema, InvokeToolResponseSchema } from './action_pb';
+import { file_lobehub_loop_v1_action } from './action_pb';
+import type {
+  ParkRequestSchema,
+  ParkResponseSchema,
+  Recovery,
+  SyncRequestSchema,
+  SyncResponseSchema,
+} from './control_pb';
+import { file_lobehub_loop_v1_control } from './control_pb';
+import type { Material, Plan, RequestEvidence, ToolCall } from './plan_pb';
+import { file_lobehub_loop_v1_plan } from './plan_pb';
+
 /**
  * Describes the file lobehub/loop/v1/loop.proto.
  */
 export const file_lobehub_loop_v1_loop: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Chpsb2JlaHViL2xvb3AvdjEvbG9vcC5wcm90bxIPbG9iZWh1Yi5sb29wLnYxImgKC1dha2VSZXF1ZXN0EhAKCGV2ZW50X2lkGAEgASgJEg8KB3R1cm5faWQYAiABKAkSEgoKZ2VuZXJhdGlvbhgDIAEoBBIUCgxhY2NlcHRlZF9zZXEYBCABKAQSDAoEa2luZBgFIAEoCSIkCgxXYWtlUmVzcG9uc2USFAoMYWNjZXB0ZWRfc2VxGAEgASgEIloKDkFjcXVpcmVSZXF1ZXN0Eg8KB3R1cm5faWQYASABKAkSEAoIY2xhaW1faWQYAiABKAkSEQoJd29ya2VyX2lkGAMgASgJEhIKCmdlbmVyYXRpb24YBCABKAQiLQoMTW9kZWxNZXNzYWdlEgwKBHJvbGUYASABKAkSDwoHY29udGVudBgCIAEoCSKCAwoPQWNxdWlyZVJlc3BvbnNlEg8KB3R1cm5faWQYASABKAkSFAoMb3BlcmF0aW9uX2lkGAIgASgJEg8KB3VzZXJfaWQYAyABKAkSEAoIYWdlbnRfaWQYBCABKAkSEAoIdG9waWNfaWQYBSABKAkSFwoPdXNlcl9tZXNzYWdlX2lkGAYgASgJEhwKFGFzc2lzdGFudF9tZXNzYWdlX2lkGAcgASgJEg0KBWVwb2NoGAggASgEEhMKC2hpc3RvcnlfcmV2GAkgASgEEhQKDGFjY2VwdGVkX3NlcRgKIAEoBBINCgVtb2RlbBgLIAEoCRIQCghwcm92aWRlchgMIAEoCRITCgtzeXN0ZW1fcm9sZRgNIAEoCRIvCghtZXNzYWdlcxgOIAMoCzIdLmxvYmVodWIubG9vcC52MS5Nb2RlbE1lc3NhZ2USGQoMd29ya3NwYWNlX2lkGA8gASgJSACIAQESDwoHc2V0dGxlZBgQIAEoCEIPCg1fd29ya3NwYWNlX2lkIq8BChJTdHJlYW1Nb2RlbFJlcXVlc3QSDwoHdHVybl9pZBgBIAEoCRINCgVlcG9jaBgCIAEoBBISCgphdHRlbXB0X2lkGAMgASgJEg0KBW1vZGVsGAQgASgJEhAKCHByb3ZpZGVyGAUgASgJEi8KCG1lc3NhZ2VzGAYgAygLMh0ubG9iZWh1Yi5sb29wLnYxLk1vZGVsTWVzc2FnZRITCgtzeXN0ZW1fcm9sZRgHIAEoCSK6AQoKVG9rZW5Vc2FnZRIZCgxpbnB1dF90b2tlbnMYASABKARIAIgBARIaCg1vdXRwdXRfdG9rZW5zGAIgASgESAGIAQESGQoMdG90YWxfdG9rZW5zGAMgASgESAKIAQESFwoKdXNhZ2VfanNvbhgEIAEoCUgDiAEBQg8KDV9pbnB1dF90b2tlbnNCEAoOX291dHB1dF90b2tlbnNCDwoNX3RvdGFsX3Rva2Vuc0INCgtfdXNhZ2VfanNvbiLPAQoTU3RyZWFtTW9kZWxSZXNwb25zZRILCgNzZXEYASABKAQSEgoKYXR0ZW1wdF9pZBgCIAEoCRISCgp0ZXh0X2RlbHRhGAMgASgJEhcKD3JlYXNvbmluZ19kZWx0YRgEIAEoCRIVCg1lcnJvcl9tZXNzYWdlGAUgASgJEhAKCGNvbXBsZXRlGAYgASgIEhUKDWZpbmlzaF9yZWFzb24YByABKAkSKgoFdXNhZ2UYCCABKAsyGy5sb2JlaHViLmxvb3AudjEuVG9rZW5Vc2FnZSKjAQoLTW9kZWxSZXN1bHQSEgoKYXR0ZW1wdF9pZBgBIAEoCRITCgtvdXRwdXRfdGV4dBgCIAEoCRIRCglyZWFzb25pbmcYAyABKAkSFQoNZXJyb3JfbWVzc2FnZRgEIAEoCRIVCg1maW5pc2hfcmVhc29uGAUgASgJEioKBXVzYWdlGAYgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRva2VuVXNhZ2Ui3wEKDUNvbW1pdFJlcXVlc3QSDwoHdHVybl9pZBgBIAEoCRIRCgljb21taXRfaWQYAiABKAkSDQoFZXBvY2gYAyABKAQSEwoLaGlzdG9yeV9yZXYYBCABKAQSEAoIc2Vlbl9zZXEYBSABKAQSDgoGZGlnZXN0GAYgASgMEhYKDGlubGluZV9kZWx0YRgHIAEoDEgAEhMKCWRlbHRhX3JlZhgIIAEoCUgAEi4KBnJlc3VsdBgJIAEoCzIcLmxvYmVodWIubG9vcC52MS5Nb2RlbFJlc3VsdEgAQgcKBWRlbHRhIkQKDkNvbW1pdFJlc3BvbnNlEhoKEmNvbW1pdHRlZF9yZXZpc2lvbhgBIAEoBBIWCg5maW5hbF9ldmVudF9pZBgCIAEoCSJLCg5Db25mbGljdERldGFpbBIOCgZyZWFzb24YASABKAkSFAoMYWNjZXB0ZWRfc2VxGAIgASgEEhMKC2hpc3RvcnlfcmV2GAMgASgEMlYKD0Rpc3BhdGNoU2VydmljZRJDCgRXYWtlEhwubG9iZWh1Yi5sb29wLnYxLldha2VSZXF1ZXN0Gh0ubG9iZWh1Yi5sb29wLnYxLldha2VSZXNwb25zZTKmAQoLVHVyblNlcnZpY2USTAoHQWNxdWlyZRIfLmxvYmVodWIubG9vcC52MS5BY3F1aXJlUmVxdWVzdBogLmxvYmVodWIubG9vcC52MS5BY3F1aXJlUmVzcG9uc2USSQoGQ29tbWl0Eh4ubG9iZWh1Yi5sb29wLnYxLkNvbW1pdFJlcXVlc3QaHy5sb2JlaHViLmxvb3AudjEuQ29tbWl0UmVzcG9uc2UybAoOQWRhcHRlclNlcnZpY2USWgoLU3RyZWFtTW9kZWwSIy5sb2JlaHViLmxvb3AudjEuU3RyZWFtTW9kZWxSZXF1ZXN0GiQubG9iZWh1Yi5sb29wLnYxLlN0cmVhbU1vZGVsUmVzcG9uc2UwAUI6WjhnaXRodWIuY29tL2xvYmVodWIvbG9iZWh1Yi1nby9nZW4vbG9iZWh1Yi9sb29wL3YxO2xvb3B2MWIGcHJvdG8z',
+    'Chpsb2JlaHViL2xvb3AvdjEvbG9vcC5wcm90bxIPbG9iZWh1Yi5sb29wLnYxIq4BCgtXYWtlUmVxdWVzdBIQCghldmVudF9pZBgBIAEoCRIPCgd0dXJuX2lkGAIgASgJEhIKCmdlbmVyYXRpb24YAyABKAQSFAoMYWNjZXB0ZWRfc2VxGAQgASgEEgwKBGtpbmQYBSABKAkSFQoNd29ya3NwYWNlX2tleRgGIAEoCRIWCg5maW5hbF9ldmVudF9pZBgHIAEoCRIVCg1yb3V0ZV92ZXJzaW9uGAggASgEIiQKDFdha2VSZXNwb25zZRIUCgxhY2NlcHRlZF9zZXEYASABKAQicAoOQWNxdWlyZVJlcXVlc3QSDwoHdHVybl9pZBgBIAEoCRIQCghjbGFpbV9pZBgCIAEoCRIRCgl3b3JrZXJfaWQYAyABKAkSEgoKZ2VuZXJhdGlvbhgEIAEoBBIUCgxjYXBhYmlsaXRpZXMYBSADKAkipQIKDE1vZGVsTWVzc2FnZRIMCgRyb2xlGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSCgoCaWQYAyABKAkSEQoJcGFyZW50X2lkGAQgASgJEi0KCnRvb2xfY2FsbHMYBSADKAsyGS5sb2JlaHViLmxvb3AudjEuVG9vbENhbGwSFAoMdG9vbF9jYWxsX2lkGAYgASgJEgwKBG5hbWUYByABKAkSKAoFcGFydHMYCCADKAsyGS5sb2JlaHViLmxvb3AudjEuTWF0ZXJpYWwSEQoJcmVhc29uaW5nGAkgASgJEhEKCXNpZ25hdHVyZRgKIAEoCRIQCghwcm92aWRlchgLIAEoCRIRCglyb3V0ZV9yZWYYDCABKAkSDwoHdmVyc2lvbhgNIAEoCSLUAwoPQWNxdWlyZVJlc3BvbnNlEg8KB3R1cm5faWQYASABKAkSFAoMb3BlcmF0aW9uX2lkGAIgASgJEg8KB3VzZXJfaWQYAyABKAkSEAoIYWdlbnRfaWQYBCABKAkSEAoIdG9waWNfaWQYBSABKAkSFwoPdXNlcl9tZXNzYWdlX2lkGAYgASgJEhwKFGFzc2lzdGFudF9tZXNzYWdlX2lkGAcgASgJEg0KBWVwb2NoGAggASgEEhMKC2hpc3RvcnlfcmV2GAkgASgEEhQKDGFjY2VwdGVkX3NlcRgKIAEoBBINCgVtb2RlbBgLIAEoCRIQCghwcm92aWRlchgMIAEoCRITCgtzeXN0ZW1fcm9sZRgNIAEoCRIvCghtZXNzYWdlcxgOIAMoCzIdLmxvYmVodWIubG9vcC52MS5Nb2RlbE1lc3NhZ2USGQoMd29ya3NwYWNlX2lkGA8gASgJSACIAQESDwoHc2V0dGxlZBgQIAEoCBIjCgRwbGFuGBEgASgLMhUubG9iZWh1Yi5sb29wLnYxLlBsYW4SKwoIcmVjb3ZlcnkYEiABKAsyGS5sb2JlaHViLmxvb3AudjEuUmVjb3ZlcnlCDwoNX3dvcmtzcGFjZV9pZCK6AgoSU3RyZWFtTW9kZWxSZXF1ZXN0Eg8KB3R1cm5faWQYASABKAkSDQoFZXBvY2gYAiABKAQSEgoKYXR0ZW1wdF9pZBgDIAEoCRINCgVtb2RlbBgEIAEoCRIQCghwcm92aWRlchgFIAEoCRIvCghtZXNzYWdlcxgGIAMoCzIdLmxvYmVodWIubG9vcC52MS5Nb2RlbE1lc3NhZ2USEwoLc3lzdGVtX3JvbGUYByABKAkSIwoEcGxhbhgIIAEoCzIVLmxvYmVodWIubG9vcC52MS5QbGFuEg4KBnJ1bl9ubxgJIAEoDRITCgtyZXF1ZXN0X2tleRgKIAEoCRITCgtiYXNlX2RpZ2VzdBgLIAEoCRIVCg1yZXRhaW5fcHJlZml4GAwgASgNEhMKC3BsYW5fZGlnZXN0GA0gASgJIpQDCgpUb2tlblVzYWdlEhkKDGlucHV0X3Rva2VucxgBIAEoBEgAiAEBEhoKDW91dHB1dF90b2tlbnMYAiABKARIAYgBARIZCgx0b3RhbF90b2tlbnMYAyABKARIAogBARIXCgp1c2FnZV9qc29uGAQgASgJSAOIAQESFwoKY2FjaGVfcmVhZBgFIAEoBEgEiAEBEhgKC2NhY2hlX3dyaXRlGAYgASgESAWIAQESHQoQcmVhc29uaW5nX3Rva2VucxgHIAEoBEgGiAEBEg4KBnNvdXJjZRgIIAEoCRIYChBldmlkZW5jZV92ZXJzaW9uGAkgASgEEhgKC2Nvc3RfbWljcm9zGAogASgESAeIAQFCDwoNX2lucHV0X3Rva2Vuc0IQCg5fb3V0cHV0X3Rva2Vuc0IPCg1fdG90YWxfdG9rZW5zQg0KC191c2FnZV9qc29uQg0KC19jYWNoZV9yZWFkQg4KDF9jYWNoZV93cml0ZUITChFfcmVhc29uaW5nX3Rva2Vuc0IOCgxfY29zdF9taWNyb3Mi5AIKE1N0cmVhbU1vZGVsUmVzcG9uc2USCwoDc2VxGAEgASgEEhIKCmF0dGVtcHRfaWQYAiABKAkSEgoKdGV4dF9kZWx0YRgDIAEoCRIXCg9yZWFzb25pbmdfZGVsdGEYBCABKAkSFQoNZXJyb3JfbWVzc2FnZRgFIAEoCRIQCghjb21wbGV0ZRgGIAEoCBIVCg1maW5pc2hfcmVhc29uGAcgASgJEioKBXVzYWdlGAggASgLMhsubG9iZWh1Yi5sb29wLnYxLlRva2VuVXNhZ2USLQoKdG9vbF9jYWxscxgJIAMoCzIZLmxvYmVodWIubG9vcC52MS5Ub29sQ2FsbBIyCghldmlkZW5jZRgKIAEoCzIgLmxvYmVodWIubG9vcC52MS5SZXF1ZXN0RXZpZGVuY2USGwoTcmVhc29uaW5nX3NpZ25hdHVyZRgLIAEoCRITCgtyZXNwb25zZV9pZBgMIAEoCSKyAgoLTW9kZWxSZXN1bHQSEgoKYXR0ZW1wdF9pZBgBIAEoCRITCgtvdXRwdXRfdGV4dBgCIAEoCRIRCglyZWFzb25pbmcYAyABKAkSFQoNZXJyb3JfbWVzc2FnZRgEIAEoCRIVCg1maW5pc2hfcmVhc29uGAUgASgJEioKBXVzYWdlGAYgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRva2VuVXNhZ2USKAoEcnVucxgHIAMoCzIaLmxvYmVodWIubG9vcC52MS5SdW5SZWNvcmQSKAoHYWN0aW9ucxgIIAMoCzIXLmxvYmVodWIubG9vcC52MS5BY3Rpb24SEQoJdHJhY2Vfc2VxGAkgASgEEhQKDGNvbnRleHRfanNvbhgKIAEoCRIQCghjYXVzZV9pZBgLIAEoCSLfAQoNQ29tbWl0UmVxdWVzdBIPCgd0dXJuX2lkGAEgASgJEhEKCWNvbW1pdF9pZBgCIAEoCRINCgVlcG9jaBgDIAEoBBITCgtoaXN0b3J5X3JldhgEIAEoBBIQCghzZWVuX3NlcRgFIAEoBBIOCgZkaWdlc3QYBiABKAwSFgoMaW5saW5lX2RlbHRhGAcgASgMSAASEwoJZGVsdGFfcmVmGAggASgJSAASLgoGcmVzdWx0GAkgASgLMhwubG9iZWh1Yi5sb29wLnYxLk1vZGVsUmVzdWx0SABCBwoFZGVsdGEiagoOQ29tbWl0UmVzcG9uc2USGgoSY29tbWl0dGVkX3JldmlzaW9uGAEgASgEEhYKDmZpbmFsX2V2ZW50X2lkGAIgASgJEhUKDXBlbmRpbmdfY291bnQYAyABKAQSDQoFZXBvY2gYBCABKAQiSwoOQ29uZmxpY3REZXRhaWwSDgoGcmVhc29uGAEgASgJEhQKDGFjY2VwdGVkX3NlcRgCIAEoBBITCgtoaXN0b3J5X3JldhgDIAEoBCLwAgoJUnVuUmVjb3JkEg4KBnJ1bl9ubxgBIAEoDRISCgphdHRlbXB0X2lkGAIgASgJEhAKCHByb3ZpZGVyGAMgASgJEg0KBW1vZGVsGAQgASgJEi8KCHJlc3BvbnNlGAUgASgLMh0ubG9iZWh1Yi5sb29wLnYxLk1vZGVsTWVzc2FnZRIqCgV1c2FnZRgGIAEoCzIbLmxvYmVodWIubG9vcC52MS5Ub2tlblVzYWdlEhUKDWZpbmlzaF9yZWFzb24YByABKAkSEgoKYWN0aW9uX2lkcxgIIAMoCRIVCg1zdGFydGVkX2F0X21zGAkgASgDEhYKDmZpbmlzaGVkX2F0X21zGAogASgDEhMKC2Vycm9yX2NsYXNzGAsgASgJEhMKC3JlcXVlc3Rfa2V5GAwgASgJEg4KBmRpZ2VzdBgNIAEoCRItCgZpbnB1dHMYDiADKAsyHS5sb2JlaHViLmxvb3AudjEuTW9kZWxNZXNzYWdlItsBCg1SZWNvdmVyeURlbHRhEigKBHJ1bnMYASADKAsyGi5sb2JlaHViLmxvb3AudjEuUnVuUmVjb3JkEi4KB3BlbmRpbmcYAiADKAsyHS5sb2JlaHViLmxvb3AudjEuTW9kZWxNZXNzYWdlEhAKCHByb3ZpZGVyGAMgASgJEg0KBW1vZGVsGAQgASgJEhMKC25leHRfaW50ZW50GAUgASgJEhMKC2hpc3RvcnlfcmV2GAYgASgEEhMKC3VzZWRfdG9rZW5zGAcgASgEEhAKCHZpZXdfc2VxGAggASgEMlYKD0Rpc3BhdGNoU2VydmljZRJDCgRXYWtlEhwubG9iZWh1Yi5sb29wLnYxLldha2VSZXF1ZXN0Gh0ubG9iZWh1Yi5sb29wLnYxLldha2VSZXNwb25zZTKwAgoLVHVyblNlcnZpY2USTAoHQWNxdWlyZRIfLmxvYmVodWIubG9vcC52MS5BY3F1aXJlUmVxdWVzdBogLmxvYmVodWIubG9vcC52MS5BY3F1aXJlUmVzcG9uc2USQwoEU3luYxIcLmxvYmVodWIubG9vcC52MS5TeW5jUmVxdWVzdBodLmxvYmVodWIubG9vcC52MS5TeW5jUmVzcG9uc2USQwoEUGFyaxIcLmxvYmVodWIubG9vcC52MS5QYXJrUmVxdWVzdBodLmxvYmVodWIubG9vcC52MS5QYXJrUmVzcG9uc2USSQoGQ29tbWl0Eh4ubG9iZWh1Yi5sb29wLnYxLkNvbW1pdFJlcXVlc3QaHy5sb2JlaHViLmxvb3AudjEuQ29tbWl0UmVzcG9uc2UyxQEKDkFkYXB0ZXJTZXJ2aWNlElcKCkludm9rZVRvb2wSIi5sb2JlaHViLmxvb3AudjEuSW52b2tlVG9vbFJlcXVlc3QaIy5sb2JlaHViLmxvb3AudjEuSW52b2tlVG9vbFJlc3BvbnNlMAESWgoLU3RyZWFtTW9kZWwSIy5sb2JlaHViLmxvb3AudjEuU3RyZWFtTW9kZWxSZXF1ZXN0GiQubG9iZWh1Yi5sb29wLnYxLlN0cmVhbU1vZGVsUmVzcG9uc2UwAUI6WjhnaXRodWIuY29tL2xvYmVodWIvbG9iZWh1Yi1nby9nZW4vbG9iZWh1Yi9sb29wL3YxO2xvb3B2MWIGcHJvdG8z',
+    [file_lobehub_loop_v1_action, file_lobehub_loop_v1_control, file_lobehub_loop_v1_plan],
   );
 
 /**
@@ -42,6 +56,21 @@ export type WakeRequest = Message<'lobehub.loop.v1.WakeRequest'> & {
    * @generated from field: string kind = 5;
    */
   kind: string;
+
+  /**
+   * @generated from field: string workspace_key = 6;
+   */
+  workspaceKey: string;
+
+  /**
+   * @generated from field: string final_event_id = 7;
+   */
+  finalEventId: string;
+
+  /**
+   * @generated from field: uint64 route_version = 8;
+   */
+  routeVersion: bigint;
 };
 
 /**
@@ -95,6 +124,11 @@ export type AcquireRequest = Message<'lobehub.loop.v1.AcquireRequest'> & {
    * @generated from field: uint64 generation = 4;
    */
   generation: bigint;
+
+  /**
+   * @generated from field: repeated string capabilities = 5;
+   */
+  capabilities: string[];
 };
 
 /**
@@ -118,6 +152,61 @@ export type ModelMessage = Message<'lobehub.loop.v1.ModelMessage'> & {
    * @generated from field: string content = 2;
    */
   content: string;
+
+  /**
+   * @generated from field: string id = 3;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string parent_id = 4;
+   */
+  parentId: string;
+
+  /**
+   * @generated from field: repeated lobehub.loop.v1.ToolCall tool_calls = 5;
+   */
+  toolCalls: ToolCall[];
+
+  /**
+   * @generated from field: string tool_call_id = 6;
+   */
+  toolCallId: string;
+
+  /**
+   * @generated from field: string name = 7;
+   */
+  name: string;
+
+  /**
+   * @generated from field: repeated lobehub.loop.v1.Material parts = 8;
+   */
+  parts: Material[];
+
+  /**
+   * @generated from field: string reasoning = 9;
+   */
+  reasoning: string;
+
+  /**
+   * @generated from field: string signature = 10;
+   */
+  signature: string;
+
+  /**
+   * @generated from field: string provider = 11;
+   */
+  provider: string;
+
+  /**
+   * @generated from field: string route_ref = 12;
+   */
+  routeRef: string;
+
+  /**
+   * @generated from field: string version = 13;
+   */
+  version: string;
 };
 
 /**
@@ -213,6 +302,16 @@ export type AcquireResponse = Message<'lobehub.loop.v1.AcquireResponse'> & {
    * @generated from field: bool settled = 16;
    */
   settled: boolean;
+
+  /**
+   * @generated from field: lobehub.loop.v1.Plan plan = 17;
+   */
+  plan?: Plan | undefined;
+
+  /**
+   * @generated from field: lobehub.loop.v1.Recovery recovery = 18;
+   */
+  recovery?: Recovery | undefined;
 };
 
 /**
@@ -261,6 +360,36 @@ export type StreamModelRequest = Message<'lobehub.loop.v1.StreamModelRequest'> &
    * @generated from field: string system_role = 7;
    */
   systemRole: string;
+
+  /**
+   * @generated from field: lobehub.loop.v1.Plan plan = 8;
+   */
+  plan?: Plan | undefined;
+
+  /**
+   * @generated from field: uint32 run_no = 9;
+   */
+  runNo: number;
+
+  /**
+   * @generated from field: string request_key = 10;
+   */
+  requestKey: string;
+
+  /**
+   * @generated from field: string base_digest = 11;
+   */
+  baseDigest: string;
+
+  /**
+   * @generated from field: uint32 retain_prefix = 12;
+   */
+  retainPrefix: number;
+
+  /**
+   * @generated from field: string plan_digest = 13;
+   */
+  planDigest: string;
 };
 
 /**
@@ -296,6 +425,36 @@ export type TokenUsage = Message<'lobehub.loop.v1.TokenUsage'> & {
    * @generated from field: optional string usage_json = 4;
    */
   usageJson?: string | undefined;
+
+  /**
+   * @generated from field: optional uint64 cache_read = 5;
+   */
+  cacheRead?: bigint | undefined;
+
+  /**
+   * @generated from field: optional uint64 cache_write = 6;
+   */
+  cacheWrite?: bigint | undefined;
+
+  /**
+   * @generated from field: optional uint64 reasoning_tokens = 7;
+   */
+  reasoningTokens?: bigint | undefined;
+
+  /**
+   * @generated from field: string source = 8;
+   */
+  source: string;
+
+  /**
+   * @generated from field: uint64 evidence_version = 9;
+   */
+  evidenceVersion: bigint;
+
+  /**
+   * @generated from field: optional uint64 cost_micros = 10;
+   */
+  costMicros?: bigint | undefined;
 };
 
 /**
@@ -351,6 +510,26 @@ export type StreamModelResponse = Message<'lobehub.loop.v1.StreamModelResponse'>
    * @generated from field: lobehub.loop.v1.TokenUsage usage = 8;
    */
   usage?: TokenUsage | undefined;
+
+  /**
+   * @generated from field: repeated lobehub.loop.v1.ToolCall tool_calls = 9;
+   */
+  toolCalls: ToolCall[];
+
+  /**
+   * @generated from field: lobehub.loop.v1.RequestEvidence evidence = 10;
+   */
+  evidence?: RequestEvidence | undefined;
+
+  /**
+   * @generated from field: string reasoning_signature = 11;
+   */
+  reasoningSignature: string;
+
+  /**
+   * @generated from field: string response_id = 12;
+   */
+  responseId: string;
 };
 
 /**
@@ -394,6 +573,31 @@ export type ModelResult = Message<'lobehub.loop.v1.ModelResult'> & {
    * @generated from field: lobehub.loop.v1.TokenUsage usage = 6;
    */
   usage?: TokenUsage | undefined;
+
+  /**
+   * @generated from field: repeated lobehub.loop.v1.RunRecord runs = 7;
+   */
+  runs: RunRecord[];
+
+  /**
+   * @generated from field: repeated lobehub.loop.v1.Action actions = 8;
+   */
+  actions: Action[];
+
+  /**
+   * @generated from field: uint64 trace_seq = 9;
+   */
+  traceSeq: bigint;
+
+  /**
+   * @generated from field: string context_json = 10;
+   */
+  contextJson: string;
+
+  /**
+   * @generated from field: string cause_id = 11;
+   */
+  causeId: string;
 };
 
 /**
@@ -489,6 +693,16 @@ export type CommitResponse = Message<'lobehub.loop.v1.CommitResponse'> & {
    * @generated from field: string final_event_id = 2;
    */
   finalEventId: string;
+
+  /**
+   * @generated from field: uint64 pending_count = 3;
+   */
+  pendingCount: bigint;
+
+  /**
+   * @generated from field: uint64 epoch = 4;
+   */
+  epoch: bigint;
 };
 
 /**
@@ -528,6 +742,142 @@ export const ConflictDetailSchema: GenMessage<ConflictDetail> =
   messageDesc(file_lobehub_loop_v1_loop, 11);
 
 /**
+ * @generated from message lobehub.loop.v1.RunRecord
+ */
+export type RunRecord = Message<'lobehub.loop.v1.RunRecord'> & {
+  /**
+   * @generated from field: uint32 run_no = 1;
+   */
+  runNo: number;
+
+  /**
+   * @generated from field: string attempt_id = 2;
+   */
+  attemptId: string;
+
+  /**
+   * @generated from field: string provider = 3;
+   */
+  provider: string;
+
+  /**
+   * @generated from field: string model = 4;
+   */
+  model: string;
+
+  /**
+   * @generated from field: lobehub.loop.v1.ModelMessage response = 5;
+   */
+  response?: ModelMessage | undefined;
+
+  /**
+   * @generated from field: lobehub.loop.v1.TokenUsage usage = 6;
+   */
+  usage?: TokenUsage | undefined;
+
+  /**
+   * @generated from field: string finish_reason = 7;
+   */
+  finishReason: string;
+
+  /**
+   * @generated from field: repeated string action_ids = 8;
+   */
+  actionIds: string[];
+
+  /**
+   * @generated from field: int64 started_at_ms = 9;
+   */
+  startedAtMs: bigint;
+
+  /**
+   * @generated from field: int64 finished_at_ms = 10;
+   */
+  finishedAtMs: bigint;
+
+  /**
+   * @generated from field: string error_class = 11;
+   */
+  errorClass: string;
+
+  /**
+   * @generated from field: string request_key = 12;
+   */
+  requestKey: string;
+
+  /**
+   * @generated from field: string digest = 13;
+   */
+  digest: string;
+
+  /**
+   * @generated from field: repeated lobehub.loop.v1.ModelMessage inputs = 14;
+   */
+  inputs: ModelMessage[];
+};
+
+/**
+ * Describes the message lobehub.loop.v1.RunRecord.
+ * Use `create(RunRecordSchema)` to create a new message.
+ */
+export const RunRecordSchema: GenMessage<RunRecord> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_loop, 12);
+
+/**
+ * @generated from message lobehub.loop.v1.RecoveryDelta
+ */
+export type RecoveryDelta = Message<'lobehub.loop.v1.RecoveryDelta'> & {
+  /**
+   * @generated from field: repeated lobehub.loop.v1.RunRecord runs = 1;
+   */
+  runs: RunRecord[];
+
+  /**
+   * @generated from field: repeated lobehub.loop.v1.ModelMessage pending = 2;
+   */
+  pending: ModelMessage[];
+
+  /**
+   * @generated from field: string provider = 3;
+   */
+  provider: string;
+
+  /**
+   * @generated from field: string model = 4;
+   */
+  model: string;
+
+  /**
+   * @generated from field: string next_intent = 5;
+   */
+  nextIntent: string;
+
+  /**
+   * @generated from field: uint64 history_rev = 6;
+   */
+  historyRev: bigint;
+
+  /**
+   * @generated from field: uint64 used_tokens = 7;
+   */
+  usedTokens: bigint;
+
+  /**
+   * @generated from field: uint64 view_seq = 8;
+   */
+  viewSeq: bigint;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.RecoveryDelta.
+ * Use `create(RecoveryDeltaSchema)` to create a new message.
+ */
+export const RecoveryDeltaSchema: GenMessage<RecoveryDelta> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_loop, 13);
+
+/**
  * Private service traffic only. The caller authenticates the transport; user
  * identity is obtained from the claimed turn, never from the wake-up request.
  *
@@ -557,6 +907,22 @@ export const TurnService: GenService<{
     output: typeof AcquireResponseSchema;
   };
   /**
+   * @generated from rpc lobehub.loop.v1.TurnService.Sync
+   */
+  sync: {
+    methodKind: 'unary';
+    input: typeof SyncRequestSchema;
+    output: typeof SyncResponseSchema;
+  };
+  /**
+   * @generated from rpc lobehub.loop.v1.TurnService.Park
+   */
+  park: {
+    methodKind: 'unary';
+    input: typeof ParkRequestSchema;
+    output: typeof ParkResponseSchema;
+  };
+  /**
    * @generated from rpc lobehub.loop.v1.TurnService.Commit
    */
   commit: {
@@ -570,6 +936,14 @@ export const TurnService: GenService<{
  * @generated from service lobehub.loop.v1.AdapterService
  */
 export const AdapterService: GenService<{
+  /**
+   * @generated from rpc lobehub.loop.v1.AdapterService.InvokeTool
+   */
+  invokeTool: {
+    methodKind: 'server_streaming';
+    input: typeof InvokeToolRequestSchema;
+    output: typeof InvokeToolResponseSchema;
+  };
   /**
    * @generated from rpc lobehub.loop.v1.AdapterService.StreamModel
    */

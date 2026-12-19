@@ -2,6 +2,10 @@ syntax = "proto3";
 
 package lobehub.loop.v1;
 
+import "lobehub/loop/v1/action.proto";
+import "lobehub/loop/v1/control.proto";
+import "lobehub/loop/v1/plan.proto";
+
 option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
 
 // Private service traffic only. The caller authenticates the transport; user
@@ -12,10 +16,13 @@ service DispatchService {
 
 service TurnService {
   rpc Acquire(AcquireRequest) returns (AcquireResponse);
+  rpc Sync(SyncRequest) returns (SyncResponse);
+  rpc Park(ParkRequest) returns (ParkResponse);
   rpc Commit(CommitRequest) returns (CommitResponse);
 }
 
 service AdapterService {
+  rpc InvokeTool(InvokeToolRequest) returns (stream InvokeToolResponse);
   rpc StreamModel(StreamModelRequest) returns (stream StreamModelResponse);
 }
 
@@ -25,6 +32,9 @@ message WakeRequest {
   uint64 generation = 3;
   uint64 accepted_seq = 4;
   string kind = 5;
+  string workspace_key = 6;
+  string final_event_id = 7;
+  uint64 route_version = 8;
 }
 
 message WakeResponse {
@@ -37,11 +47,23 @@ message AcquireRequest {
   string claim_id = 2;
   string worker_id = 3;
   uint64 generation = 4;
+  repeated string capabilities = 5;
 }
 
 message ModelMessage {
   string role = 1;
   string content = 2;
+  string id = 3;
+  string parent_id = 4;
+  repeated ToolCall tool_calls = 5;
+  string tool_call_id = 6;
+  string name = 7;
+  repeated Material parts = 8;
+  string reasoning = 9;
+  string signature = 10;
+  string provider = 11;
+  string route_ref = 12;
+  string version = 13;
 }
 
 message AcquireResponse {
@@ -62,6 +84,8 @@ message AcquireResponse {
   optional string workspace_id = 15;
   // A duplicate wake of a terminal turn must never start another attempt.
   bool settled = 16;
+  Plan plan = 17;
+  Recovery recovery = 18;
 }
 
 message StreamModelRequest {
@@ -72,6 +96,12 @@ message StreamModelRequest {
   string provider = 5;
   repeated ModelMessage messages = 6;
   string system_role = 7;
+  Plan plan = 8;
+  uint32 run_no = 9;
+  string request_key = 10;
+  string base_digest = 11;
+  uint32 retain_prefix = 12;
+  string plan_digest = 13;
 }
 
 message TokenUsage {
@@ -80,6 +110,12 @@ message TokenUsage {
   optional uint64 total_tokens = 3;
   // Provider-specific usage counters. No credentials, headers or raw prompts.
   optional string usage_json = 4;
+  optional uint64 cache_read = 5;
+  optional uint64 cache_write = 6;
+  optional uint64 reasoning_tokens = 7;
+  string source = 8;
+  uint64 evidence_version = 9;
+  optional uint64 cost_micros = 10;
 }
 
 message StreamModelResponse {
@@ -92,6 +128,10 @@ message StreamModelResponse {
   bool complete = 6;
   string finish_reason = 7;
   TokenUsage usage = 8;
+  repeated ToolCall tool_calls = 9;
+  RequestEvidence evidence = 10;
+  string reasoning_signature = 11;
+  string response_id = 12;
 }
 
 message ModelResult {
@@ -101,6 +141,11 @@ message ModelResult {
   string error_message = 4;
   string finish_reason = 5;
   TokenUsage usage = 6;
+  repeated RunRecord runs = 7;
+  repeated Action actions = 8;
+  uint64 trace_seq = 9;
+  string context_json = 10;
+  string cause_id = 11;
 }
 
 message CommitRequest {
@@ -121,10 +166,40 @@ message CommitRequest {
 message CommitResponse {
   uint64 committed_revision = 1;
   string final_event_id = 2;
+  uint64 pending_count = 3;
+  uint64 epoch = 4;
 }
 
 message ConflictDetail {
   string reason = 1;
   uint64 accepted_seq = 2;
   uint64 history_rev = 3;
+}
+
+message RunRecord {
+  uint32 run_no = 1;
+  string attempt_id = 2;
+  string provider = 3;
+  string model = 4;
+  ModelMessage response = 5;
+  TokenUsage usage = 6;
+  string finish_reason = 7;
+  repeated string action_ids = 8;
+  int64 started_at_ms = 9;
+  int64 finished_at_ms = 10;
+  string error_class = 11;
+  string request_key = 12;
+  string digest = 13;
+  repeated ModelMessage inputs = 14;
+}
+
+message RecoveryDelta {
+  repeated RunRecord runs = 1;
+  repeated ModelMessage pending = 2;
+  string provider = 3;
+  string model = 4;
+  string next_intent = 5;
+  uint64 history_rev = 6;
+  uint64 used_tokens = 7;
+  uint64 view_seq = 8;
 }
