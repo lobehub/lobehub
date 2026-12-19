@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { zstdDecompressSync } from 'node:zlib';
 
 import { create } from '@bufbuild/protobuf';
@@ -13,7 +14,9 @@ import { FileS3 } from '@/server/modules/S3';
 
 import { digest, schema, type TraceObjects } from './codec';
 import { drainArchives, exportTrace } from './export';
-import { traceIndex, traceStep } from './read';
+import { publication, traceIndex, traceStep } from './read';
+import { scheduleArchiveCheck } from './reconcile';
+import { readPool } from './resolve';
 import { appendTrace, sealTrace } from './store';
 
 const db = await getTestDB();
@@ -26,7 +29,7 @@ const deployment: LoopDeployment = {
   LOOP_SERVICE_TOKEN: 's'.repeat(32),
   LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
 };
-const operationId = 'op_go_archive_unit';
+const operationId = 'op_go_archive_unit_' + randomUUID();
 const identity = { epoch: 2n, operationId, turnId: operationId };
 const makeStep = (seq: number, override: object = {}) => {
   const startedAt = seq * 100;
@@ -64,6 +67,12 @@ const batch = (...seq: number[]) =>
 const seal = create(TraceSealSchema, { ...identity, expectedSeq: 3n, status: 'done' });
 const memory = new Map<string, Uint8Array>();
 const objects = {
+  listFileKeys: vi.fn(async (prefix: string, limit: number) =>
+    [...memory.keys()]
+      .filter((key) => key.startsWith(prefix))
+      .sort()
+      .slice(0, limit),
+  ),
   deleteFile: vi.fn(async (key: string) => {
     memory.delete(key);
   }),
@@ -82,6 +91,55 @@ const objects = {
   }),
 };
 const bucket = objects as unknown as TraceObjects;
+// Local diagnostic only. Keep storage in memory so this isolates PostgreSQL,
+// index validation, zstd and JSON costs from object-service latency.
+async function profileSteps() {
+  const select = vi.spyOn(db, 'select');
+  try {
+    for (const depth of [1, 100, 200, 300, 400, 500]) {
+      const timings = { index: [] as number[], read: [] as number[] };
+      let indexQueries = 0,
+        reads = 0,
+        objectsRead = 0;
+      for (let repeat = 0; repeat < 21; repeat++) {
+        select.mockClear();
+        const start = performance.now();
+        const pool = await readPool(db, operationId, depth);
+        expect(pool.plan({ outputRef: `list-${depth}` }).messages?.length).toBe(depth);
+        const middle = performance.now();
+        indexQueries = select.mock.calls.length;
+        select.mockClear();
+        objects.getFileByteArray.mockClear();
+        const { step } = await traceStep(db, { operationId, stepIndex: depth - 1 }, bucket);
+        const end = performance.now();
+        expect(step.contextEngine?.output).toHaveLength(depth);
+        reads = select.mock.calls.length;
+        objectsRead = objects.getFileByteArray.mock.calls.length;
+        if (repeat) {
+          timings.index.push(middle - start);
+          timings.read.push(end - middle);
+        }
+      }
+      const percentiles = (ms: number[]) => {
+        const sorted = [...ms].sort((a, b) => a - b);
+        return { p50: +sorted[9].toFixed(2), p95: +sorted[18].toFixed(2) };
+      };
+      console.info(
+        'trace-read-local',
+        JSON.stringify({
+          depth,
+          indexQueries,
+          reads,
+          objectsRead,
+          indexMs: percentiles(timings.index),
+          readMs: percentiles(timings.read),
+        }),
+      );
+    }
+  } finally {
+    select.mockRestore();
+  }
+}
 const readOperation = async () =>
   (await db.select().from(agentOperations).where(eq(agentOperations.id, operationId)))[0];
 const loop = {
@@ -115,55 +173,215 @@ afterEach(async () => {
 });
 
 describe('immutable trace publication', () => {
-  it('resolves a 500-call prefix once per segment and keeps the export incremental', async () => {
+  const check = (id = deployment.LOOP_DEPLOYMENT_ID) => scheduleArchiveCheck(db, id, operationId);
+  const drain = () => drainArchives(db, deployment.LOOP_DEPLOYMENT_ID, bucket);
+  const elapse = async () => {
     await db
       .update(agentOperations)
-      .set({ metadata: { loop: { ...loop, traceSeq: 500 } } })
+      .set({ completedAt: new Date(Date.now() - 180_000) })
       .where(eq(agentOperations.id, operationId));
-    for (let first = 1; first <= 500; first += 50) {
-      const steps = Array.from({ length: 50 }, (_, index) => {
-        const seq = first + index;
-        const message = `m-${seq}`;
-        const node = `list-${seq}`;
-        return makeStep(seq, {
-          contextEngine: {
-            inputRefs: { temperature: 'p-zero' },
-            outputRef: node,
-            pool: {
-              ...(seq === 1 && { 'p-zero': 0 }),
-              [message]: { role: 'user', content: `private-message-${seq}` },
-              [node]: { ...(seq > 1 && { base: `list-${seq - 1}` }), refs: [message] },
-            },
-          },
-        });
-      });
-      await appendTrace(
-        db,
-        deployment,
-        bucket,
-        create(TraceBatchSchema, { ...identity, batchId: `long-${first}`, schema, steps }),
-      );
-    }
-    expect((await sealTrace(db, deployment, { ...seal, expectedSeq: 500n })).state).toBe('ready');
-    const [index] = await db
-      .select({ pool: agentLoopTraceSteps.poolIndex })
-      .from(agentLoopTraceSteps)
-      .where(eq(agentLoopTraceSteps.operationId, operationId))
-      .limit(1);
-    expect(JSON.stringify(index)).not.toMatch(/private-message|temperature|p-zero|list-/);
-    objects.getFileByteArray.mockClear();
-    const { step } = await traceStep(db, { operationId, stepIndex: 499 }, bucket);
-    expect(step.contextEngine?.output).toHaveLength(500);
-    expect(step.contextEngine?.output).toMatchObject(
-      Array.from({ length: 500 }, (_, i) => ({ content: `private-message-${i + 1}` })),
-    );
-    expect(objects.getFileByteArray).toHaveBeenCalledTimes(10);
-    const key = await exportTrace(db, await readOperation(), bucket);
-    const file = JSON.parse(zstdDecompressSync(memory.get(key)!).toString());
-    expect(file.steps[499].context.payload).toEqual({ temperature: 0 });
-    expect(file.steps[499].contextEngine).not.toHaveProperty('output');
-    expect(Object.keys(file.steps[499].contextEngine.pool)).toHaveLength(2);
+    await db
+      .update(agentLoopTraceArchives)
+      .set({ retryAt: new Date(1) })
+      .where(eq(agentLoopTraceArchives.operationId, operationId));
+    await drain();
+  };
+  it('finds a fully lost producer through settlement and allows a complete late seal until expiry', async () => {
+    await check('other');
+    await expect(publication(db, { operationId })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await check();
+    await check();
+    await drain();
+    expect(await publication(db, { operationId })).toMatchObject({
+      covered: 0,
+      state: 'recording',
+      version: 1,
+    });
+    await elapse();
+    const incomplete = await publication(db, { operationId });
+    expect(incomplete).toMatchObject({ covered: 0, state: 'incomplete', version: 2 });
+    await check();
+    expect(await publication(db, { operationId })).toEqual(incomplete);
+    expect((await appendTrace(db, deployment, bucket, batch(1, 2, 3))).state).toBe('incomplete');
+    expect((await sealTrace(db, deployment, seal)).state).toBe('ready');
+    expect(await publication(db, { operationId, version: incomplete.version })).toEqual(incomplete);
+    await drain();
+    expect((await readOperation()).traceS3Key).toMatch(/snapshot-4\.json\.zst$/);
+    await check();
+    await drain();
+    expect(objects.uploadStream).toHaveBeenCalledTimes(1);
   });
+  it('detects holes after an early seal without scanning objects and recovers on late batch arrival', async () => {
+    await appendTrace(db, deployment, bucket, batch(1, 3));
+    await sealTrace(db, deployment, seal);
+    objects.getFileByteArray.mockClear();
+    await elapse();
+    expect(objects.getFileByteArray).not.toHaveBeenCalled();
+    const gap = await publication(db, { operationId });
+    expect(gap).toMatchObject({ covered: 1, state: 'incomplete' });
+    expect((await sealTrace(db, deployment, seal)).version).toBe(String(gap.version));
+    expect((await appendTrace(db, deployment, bucket, batch(2))).state).toBe('ready');
+    await expect(sealTrace(db, deployment, { ...seal, incomplete: true })).rejects.toMatchObject({
+      code: Code.AlreadyExists,
+    });
+    await drain();
+    expect(objects.uploadStream).toHaveBeenCalledTimes(1);
+  });
+  it('rejects an old proposed range, then accepts the correct seal after Commit', async () => {
+    await db
+      .update(agentOperations)
+      .set({ completedAt: null, metadata: { loop: { ...loop, phase: 'dispatched' } } })
+      .where(eq(agentOperations.id, operationId));
+    await appendTrace(db, deployment, bucket, batch(1, 2));
+    await sealTrace(db, deployment, { ...seal, expectedSeq: 2n });
+    await db
+      .update(agentOperations)
+      .set({ completedAt: new Date(), metadata: { loop } })
+      .where(eq(agentOperations.id, operationId));
+    await check();
+    expect(await publication(db, { operationId })).toMatchObject({
+      covered: 2,
+      state: 'incomplete',
+    });
+    await appendTrace(db, deployment, bucket, batch(3));
+    expect((await sealTrace(db, deployment, seal)).state).toBe('ready');
+    await drain();
+    expect(objects.uploadStream).toHaveBeenCalledTimes(1);
+  });
+  it('schedules a snapshot even when the worker sealed before the operation committed', async () => {
+    await db
+      .update(agentOperations)
+      .set({ completedAt: null, metadata: { loop: { ...loop, phase: 'dispatched' } } })
+      .where(eq(agentOperations.id, operationId));
+    await appendTrace(db, deployment, bucket, batch(1, 2, 3));
+    await sealTrace(db, deployment, seal);
+    await drain();
+    expect(objects.uploadStream).not.toHaveBeenCalled();
+    await db
+      .update(agentOperations)
+      .set({ completedAt: new Date(), metadata: { loop } })
+      .where(eq(agentOperations.id, operationId));
+    await check();
+    await drain();
+    expect(objects.uploadStream).toHaveBeenCalledTimes(1);
+  });
+  it('does not allocate an archive for excluded or expired turns, including late retries', async () => {
+    await db
+      .update(agentOperations)
+      .set({ metadata: { loop: { ...loop, tracePolicy: 'off' } } })
+      .where(eq(agentOperations.id, operationId));
+    await check();
+    await expect(publication(db, { operationId })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await db
+      .update(agentOperations)
+      .set({ createdAt: new Date(1), metadata: { loop } })
+      .where(eq(agentOperations.id, operationId));
+    await check();
+    await expect(publication(db, { operationId })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(appendTrace(db, deployment, bucket, batch(1))).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    expect(objects.uploadBuffer).not.toHaveBeenCalled();
+  });
+  it('reclaims partial exports and unindexed uploads only inside an expired owned prefix', async () => {
+    await appendTrace(db, deployment, bucket, batch(1));
+    const key = await exportTrace(db, await readOperation(), bucket);
+    const prefix = key.slice(0, key.lastIndexOf('/') + 1);
+    const orphan = prefix + 'a'.repeat(64) + '.zst';
+    const unrelated = prefix + 'another-op/' + 'b'.repeat(64) + '.zst';
+    const neighbor = prefix.slice(0, -1) + '-other/snapshot-1.json.zst';
+    for (const extra of [orphan, unrelated, neighbor]) memory.set(extra, Buffer.from('fixture'));
+    await appendTrace(db, deployment, bucket, batch(2, 3));
+    await sealTrace(db, deployment, seal);
+    const final = await exportTrace(db, await readOperation(), bucket);
+    expect(final).not.toEqual(key);
+    await drainArchives(db, deployment.LOOP_DEPLOYMENT_ID, bucket);
+    expect(objects.deleteFile).not.toHaveBeenCalled();
+    await db
+      .update(agentLoopTraceArchives)
+      .set({ expiresAt: new Date(1) })
+      .where(eq(agentLoopTraceArchives.operationId, operationId));
+    await drainArchives(db, 'other-deployment', bucket);
+    expect(objects.deleteFile).not.toHaveBeenCalled();
+    objects.deleteFile.mockRejectedValueOnce(new Error('retry cleanup'));
+    await drainArchives(db, deployment.LOOP_DEPLOYMENT_ID, bucket);
+    expect((await readOperation()).traceS3Key).toBeNull();
+    await drainArchives(db, deployment.LOOP_DEPLOYMENT_ID, bucket);
+    expect([...memory.keys()].sort()).toEqual([unrelated, neighbor].sort());
+    expect(objects.listFileKeys).toHaveBeenCalledWith(prefix, 65);
+  });
+  it('does not publish or return an export when retention expires during upload', async () => {
+    await appendTrace(db, deployment, bucket, batch(1, 2, 3));
+    await sealTrace(db, deployment, seal);
+    const upload = objects.uploadStream.getMockImplementation()!;
+    objects.uploadStream.mockImplementationOnce(async (key, stream) => {
+      await upload(key, stream);
+      await db
+        .update(agentLoopTraceArchives)
+        .set({ expiresAt: new Date(1) })
+        .where(eq(agentLoopTraceArchives.operationId, operationId));
+    });
+    await expect(exportTrace(db, await readOperation(), bucket)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect((await readOperation()).traceS3Key).toBeNull();
+    await drainArchives(db, deployment.LOOP_DEPLOYMENT_ID, bucket);
+    expect(memory.size).toBe(0);
+  });
+  it(
+    'resolves a 500-call prefix once per segment and keeps the export incremental',
+    { timeout: 60_000 },
+    async () => {
+      await db
+        .update(agentOperations)
+        .set({ metadata: { loop: { ...loop, traceSeq: 500 } } })
+        .where(eq(agentOperations.id, operationId));
+      for (let first = 1; first <= 500; first += 50) {
+        const steps = Array.from({ length: 50 }, (_, index) => {
+          const seq = first + index;
+          const message = `m-${seq}`;
+          const node = `list-${seq}`;
+          return makeStep(seq, {
+            contextEngine: {
+              inputRefs: { temperature: 'p-zero' },
+              outputRef: node,
+              pool: {
+                ...(seq === 1 && { 'p-zero': 0 }),
+                [message]: { role: 'user', content: `private-message-${seq}` },
+                [node]: { ...(seq > 1 && { base: `list-${seq - 1}` }), refs: [message] },
+              },
+            },
+          });
+        });
+        await appendTrace(
+          db,
+          deployment,
+          bucket,
+          create(TraceBatchSchema, { ...identity, batchId: `long-${first}`, schema, steps }),
+        );
+      }
+      expect((await sealTrace(db, deployment, { ...seal, expectedSeq: 500n })).state).toBe('ready');
+      const [index] = await db
+        .select({ pool: agentLoopTraceSteps.poolIndex })
+        .from(agentLoopTraceSteps)
+        .where(eq(agentLoopTraceSteps.operationId, operationId))
+        .limit(1);
+      expect(JSON.stringify(index)).not.toMatch(/private-message|temperature|p-zero|list-/);
+      objects.getFileByteArray.mockClear();
+      const { step } = await traceStep(db, { operationId, stepIndex: 499 }, bucket);
+      expect(step.contextEngine?.output).toHaveLength(500);
+      expect(step.contextEngine?.output).toMatchObject(
+        Array.from({ length: 500 }, (_, i) => ({ content: `private-message-${i + 1}` })),
+      );
+      expect(objects.getFileByteArray).toHaveBeenCalledTimes(10);
+      const key = await exportTrace(db, await readOperation(), bucket);
+      const file = JSON.parse(zstdDecompressSync(memory.get(key)!).toString());
+      expect(file.steps[499].context.payload).toEqual({ temperature: 0 });
+      expect(file.steps[499].contextEngine).not.toHaveProperty('output');
+      expect(Object.keys(file.steps[499].contextEngine.pool)).toHaveLength(2);
+      if (process.env.LOOP_TEST_TRACE_PROFILE === '1') await profileSteps();
+    },
+  );
   it('refuses a revoked trace policy or a different tenant prefix before fetching storage', async () => {
     await appendTrace(db, deployment, bucket, batch(1));
     objects.getFileByteArray.mockClear();

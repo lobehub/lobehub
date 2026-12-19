@@ -24,10 +24,15 @@ function missing(): never {
 
 // The router verifies conversation ownership first, on every request. A
 // version pins a range, never permissions or the retention deadline.
-async function publicationRecord(db: LobeChatDatabase, input: TraceQuery) {
+export async function publicationRecord(
+  db: LobeChatDatabase,
+  input: TraceQuery,
+  expectedRoot?: string,
+) {
   const [row] = await db
     .select({
       covered: versions.coveredSeq,
+      expiresAt: archives.expiresAt,
       state: versions.state,
       userId: agentOperations.userId,
       version: versions.revision,
@@ -48,8 +53,10 @@ async function publicationRecord(db: LobeChatDatabase, input: TraceQuery) {
       ),
     );
   if (!row) missing();
-  const { userId, workspaceId, ...version } = row;
-  return { root: archiveRoot(JSON.stringify([workspaceId, userId]), input.operationId), version };
+  const { userId, workspaceId, expiresAt, ...version } = row;
+  const root = archiveRoot(JSON.stringify([workspaceId, userId]), input.operationId);
+  if (expectedRoot && expectedRoot !== root) missing();
+  return { expiresAt, root, version };
 }
 
 export async function publication(db: LobeChatDatabase, input: TraceQuery) {
@@ -109,6 +116,7 @@ export async function traceStep(
     root,
     indices.map((index) => index + 1),
   );
+  await publicationRecord(db, { operationId: input.operationId, version: version.version }, root);
   return { ...version, comparison, operationId: input.operationId, step };
 }
 

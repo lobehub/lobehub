@@ -20,15 +20,13 @@ import {
 import { loopState } from '../state';
 import { encodeBatch, invalid, sequence, storeSegment, type TraceObjects } from './codec';
 import { PoolIntegrityError } from './pool';
+import { checkAfter, missingSteps, retentionDays } from './reconcile';
 import { readPool } from './resolve';
 
 type Request = TraceBatch | TraceSeal;
 type Segment = ReturnType<typeof encodeBatch>;
 
-export const retentionDays = () => {
-  const days = Number(process.env.LOOP_TRACE_RETENTION_DAYS);
-  return Number.isSafeInteger(days) && days > 0 && days <= 3650 ? days : 30;
-};
+export { retentionDays } from './reconcile';
 
 function denied(): never {
   throw new ConnectError('Trace recording unavailable', Code.PermissionDenied);
@@ -105,7 +103,7 @@ async function publish(
   const { operationId } = request;
   return db.transaction(async (tx) => {
     const connection = tx as unknown as LobeChatDatabase;
-    const { epoch, expiresAt, state } = await owner(connection, deployment, request, true);
+    const { epoch, expiresAt, state, row } = await owner(connection, deployment, request, true);
     await tx
       .insert(archives)
       .values({
@@ -153,6 +151,8 @@ async function publish(
       await tx.insert(steps).values(added);
       receivedSeq = Math.max(end, receivedSeq);
       coveredSeq = await covered(connection, operationId, coveredSeq);
+      if (cause && missingReason === missingSteps && coveredSeq === expectedSeq)
+        missingReason = null;
     } else if ('expectedSeq' in request) {
       const end = sequence(request.expectedSeq);
       if (
@@ -174,10 +174,21 @@ async function publish(
         ].includes(request.status)
       )
         invalid();
-      if (expectedSeq === end && !request.incomplete && !missingReason) return ack(archive);
+      const reason = request.incomplete
+        ? `producer: ${request.reason.slice(0, 118) || 'incomplete'}`
+        : null;
+      if (
+        cause &&
+        expectedSeq === end &&
+        (reason === missingReason ||
+          (!request.incomplete &&
+            (missingReason === missingSteps || missingReason === 'incomplete context references')))
+      )
+        return ack(archive);
+      if (archive.state === 'ready' && request.incomplete) conflict();
       expectedSeq = end;
       cause = request.status;
-      missingReason = request.incomplete ? request.reason.slice(0, 128) || 'incomplete' : null;
+      missingReason = reason;
     }
 
     if (!missingReason && expectedSeq === coveredSeq) {
@@ -206,7 +217,14 @@ async function publish(
         missingReason,
         receivedSeq,
         revision,
-        retryAt: status === 'ready' && state.phase === 'committed' ? new Date() : null,
+        retryAt:
+          state.phase !== 'committed' || !row.completedAt || status === 'incomplete'
+            ? null
+            : status === 'ready'
+              ? coveredSeq > 0
+                ? new Date()
+                : null
+              : checkAfter(row.completedAt),
         state: status,
         updatedAt: new Date(),
       })

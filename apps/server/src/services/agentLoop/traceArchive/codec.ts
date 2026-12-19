@@ -20,7 +20,7 @@ export const schema = 'loop.trace.v1';
 
 export type TraceObjects = Pick<
   FileS3,
-  'deleteFile' | 'getFileByteArray' | 'uploadBuffer' | 'uploadStream'
+  'deleteFile' | 'getFileByteArray' | 'listFileKeys' | 'uploadBuffer' | 'uploadStream'
 >;
 
 export type Step = StepSnapshot & {

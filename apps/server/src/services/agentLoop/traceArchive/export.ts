@@ -2,19 +2,17 @@ import { Readable } from 'node:stream';
 import { createZstdCompress } from 'node:zlib';
 
 import type { AgentTraceArchive, AgentTraceOperation } from '@lobechat/types';
-import { and, asc, eq, gt, isNotNull, lt, lte, or } from 'drizzle-orm';
+import { TRPCError } from '@trpc/server';
+import { and, asc, eq, gt, lte, sql } from 'drizzle-orm';
 
-import {
-  agentLoopTraceArchives as archives,
-  agentLoopTraceSteps as steps,
-  agentOperations,
-} from '@/database/schemas';
+import { agentLoopTraceArchives as archives, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { FileS3 } from '@/server/modules/S3';
 
 import { archiveRoot, type TraceObjects } from './codec';
 import { legacyCalls } from './pool';
-import { publication, streamSteps } from './read';
+import { type publication, publicationRecord, streamSteps } from './read';
+import { scheduleArchiveCheck } from './reconcile';
 import { readPool } from './resolve';
 
 // Serialize a compatibility file one step at a time. The object stream never
@@ -57,12 +55,16 @@ export async function exportTrace(
   objects: TraceObjects,
   revision?: number,
 ) {
-  const version = await publication(db, { operationId: op.id, version: revision });
+  const root = archiveRoot(JSON.stringify([op.workspaceId, op.userId]), op.id);
+  const { version, expiresAt } = await publicationRecord(
+    db,
+    { operationId: op.id, version: revision },
+    root,
+  );
   if (!version.covered || !['ready', 'recording'].includes(version.state)) {
     throw new Error('No continuous trace export available');
   }
   if (version.state === 'recording') await readPool(db, op.id, version.covered);
-  const root = archiveRoot(JSON.stringify([op.workspaceId, op.userId]), op.id);
   const key = `${root}snapshot-${version.version}.json.zst`;
   if (op.traceS3Key === key) return key;
   const source = Readable.from(legacyBytes(db, objects, op, version));
@@ -74,53 +76,94 @@ export async function exportTrace(
     source.destroy();
     compressed.destroy();
   }
-  // A requested partial export never supersedes a final snapshot.
-  if (version.state === 'ready' && op.completedAt) {
-    await db.transaction(async (tx) => {
-      const [published] = await tx
-        .update(archives)
-        .set({ exportKey: key, retryAt: null, updatedAt: new Date() })
-        .where(
-          and(
-            eq(archives.operationId, op.id),
-            eq(archives.revision, version.version),
-            gt(archives.expiresAt, new Date()),
-          ),
-        )
-        .returning({ id: archives.operationId });
-      if (published)
-        await tx
-          .update(agentOperations)
-          .set({ traceS3Key: key })
-          .where(eq(agentOperations.id, op.id));
-    });
+  // A previously authorized upload may finish after the retention sweep.
+  // The key is derived from the confirmed owner and immutable revision.
+  if (expiresAt.getTime() <= Date.now()) {
+    await objects.deleteFile(key);
+    throw new TRPCError({ code: 'NOT_FOUND' });
   }
+  // Use the same operation -> archive lock order as ingestion. A requested
+  // partial export never supersedes a final snapshot.
+  await db.transaction(async (tx) => {
+    await tx
+      .select({ id: agentOperations.id })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, op.id))
+      .for('update');
+    await publicationRecord(
+      tx as unknown as LobeChatDatabase,
+      { operationId: op.id, version: version.version },
+      root,
+    );
+    if (version.state !== 'ready' || !op.completedAt) return;
+    const [published] = await tx
+      .update(archives)
+      .set({ exportKey: key, retryAt: null, updatedAt: new Date() })
+      .where(
+        and(
+          eq(archives.operationId, op.id),
+          eq(archives.revision, version.version),
+          gt(archives.expiresAt, new Date()),
+        ),
+      )
+      .returning({ id: archives.operationId });
+    if (!published) throw new TRPCError({ code: 'NOT_FOUND' });
+    await tx.update(agentOperations).set({ traceS3Key: key }).where(eq(agentOperations.id, op.id));
+  });
   return key;
 }
 
 async function expire(db: LobeChatDatabase, objects: TraceObjects, archive: AgentTraceArchive) {
   const id = archive.operationId;
-  await db.transaction(async (tx) => {
-    await tx
+  const now = new Date();
+  const expired = and(
+    eq(archives.operationId, id),
+    eq(archives.deploymentId, archive.deploymentId),
+    lte(archives.expiresAt, now),
+  );
+  const root = await db.transaction(async (tx) => {
+    const [op] = await tx
+      .select({
+        traceS3Key: agentOperations.traceS3Key,
+        userId: agentOperations.userId,
+        workspaceId: agentOperations.workspaceId,
+      })
+      .from(agentOperations)
+      .where(
+        and(
+          eq(agentOperations.id, id),
+          sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${archive.deploymentId}`,
+        ),
+      )
+      .for('update');
+    if (!op) return;
+    const [retired] = await tx
       .update(archives)
-      .set({ state: 'expired', retryAt: null, updatedAt: new Date() })
-      .where(eq(archives.operationId, id));
-    await tx.update(agentOperations).set({ traceS3Key: null }).where(eq(agentOperations.id, id));
+      .set({ state: 'expired', retryAt: null, updatedAt: now })
+      .where(expired)
+      .returning({ key: archives.exportKey });
+    if (!retired) return;
+    const prefix = archiveRoot(JSON.stringify([op.workspaceId, op.userId]), id);
+    if (op.traceS3Key && op.traceS3Key === retired.key && op.traceS3Key.startsWith(prefix))
+      await tx.update(agentOperations).set({ traceS3Key: null }).where(eq(agentOperations.id, id));
+    return prefix;
   });
-  // Keep the index until deletion is acknowledged. If deletion fails, the
-  // archive remains unreadable and a later pass can reclaim the same keys.
-  const rows = await db
-    .selectDistinct({ key: steps.objectKey })
-    .from(steps)
-    .where(eq(steps.operationId, id))
-    .limit(64);
-  for (const { key } of rows) {
-    await objects.deleteFile(key);
-    await db.delete(steps).where(and(eq(steps.operationId, id), eq(steps.objectKey, key)));
-  }
-  if (rows.length === 64) return;
-  if (archive.exportKey) await objects.deleteFile(archive.exportKey);
-  await db.delete(archives).where(eq(archives.operationId, id));
+  if (!root) return;
+  // A partial export and a PUT interrupted before index publication have
+  // no row in the step index. Sweep one page under the confirmed owner only.
+  // Keep the expired archive until all deletes have been acknowledged.
+  const keys = await objects.listFileKeys(root, 65);
+  const owned = keys
+    .filter(
+      (key) =>
+        key.startsWith(root) &&
+        /^(?:[a-f0-9]{64}|snapshot-[1-9]\d*\.json)\.zst$/.test(key.slice(root.length)),
+    )
+    .slice(0, 64);
+  for (let i = 0; i < owned.length; i += 4)
+    await Promise.all(owned.slice(i, i + 4).map((key) => objects.deleteFile(key)));
+  if (keys.length < 65)
+    await db.delete(archives).where(and(expired, eq(archives.state, 'expired')));
 }
 
 export async function drainArchives(
@@ -129,21 +172,24 @@ export async function drainArchives(
   objects?: TraceObjects,
 ) {
   const now = new Date();
-  const rows = await db
-    .select()
-    .from(archives)
-    .where(
-      and(
-        eq(archives.deploymentId, deploymentId),
-        or(
-          lte(archives.expiresAt, now),
-          and(isNotNull(archives.retryAt), lte(archives.retryAt, now)),
-        ),
-      ),
-    )
-    .orderBy(asc(archives.retryAt), asc(archives.expiresAt))
-    .limit(8);
-  for (const archive of rows) {
+  const deployment = eq(archives.deploymentId, deploymentId);
+  // Independent index walks prevent a backlog of missing exports from
+  // starving expiration, and vice versa.
+  const [due, retired] = await Promise.all([
+    db
+      .select()
+      .from(archives)
+      .where(and(deployment, lte(archives.retryAt, now), gt(archives.expiresAt, now)))
+      .orderBy(asc(archives.retryAt))
+      .limit(8),
+    db
+      .select()
+      .from(archives)
+      .where(and(deployment, lte(archives.expiresAt, now)))
+      .orderBy(asc(archives.expiresAt))
+      .limit(8),
+  ]);
+  for (const archive of [...due, ...retired]) {
     try {
       if (archive.expiresAt <= now) {
         await expire(db, objects ?? new FileS3(), archive);
@@ -155,12 +201,19 @@ export async function drainArchives(
         .where(
           and(
             eq(archives.operationId, archive.operationId),
-            eq(archives.state, 'ready'),
-            lt(archives.retryAt, new Date()),
+            eq(archives.state, archive.state),
+            deployment,
+            eq(archives.revision, archive.revision),
+            lte(archives.retryAt, new Date()),
+            gt(archives.expiresAt, new Date()),
           ),
         )
         .returning({ operationId: archives.operationId });
       if (!claimed) continue;
+      if (archive.state !== 'ready') {
+        await scheduleArchiveCheck(db, deploymentId, archive.operationId);
+        continue;
+      }
       const [op] = await db
         .select()
         .from(agentOperations)
