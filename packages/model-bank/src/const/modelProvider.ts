@@ -78,6 +78,7 @@ export enum ModelProvider {
   TypeSafe = 'typesafe',
   Unsloth = 'unsloth',
   Upstage = 'upstage',
+  Uttapen = 'uttapen',
   V0 = 'v0',
   VercelAIGateway = 'vercelaigateway',
   VertexAI = 'vertexai',
