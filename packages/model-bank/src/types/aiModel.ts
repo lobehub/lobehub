@@ -442,6 +442,7 @@ export type ExtendParamsType =
   | 'enableReasoning'
   | 'preserveThinking'
   | 'enableAdaptiveThinking'
+  | 'contextCachingTTL'
   | 'disableContextCaching'
   | 'reasoningMode'
   | 'textVerbosity'
@@ -487,6 +488,7 @@ export const ExtendParamsTypeSchema = z.enum([
   'enableReasoning',
   'preserveThinking',
   'enableAdaptiveThinking',
+  'contextCachingTTL',
   'disableContextCaching',
   'reasoningMode',
   'textVerbosity',
