@@ -106,7 +106,8 @@ jobs:
           if [ -n "$overlay_ref" ]; then
             remote="https://x-access-token:${OVERLAY_TOKEN}@github.com/${OVERLAY_REPOSITORY}.git"
             set +e
-            git ls-remote --exit-code "$remote" "refs/heads/${overlay_ref}" >/dev/null 2>&1
+            # Use the overlay token without the checkout action’s repository-scoped auth header.
+            git -c http.https://github.com/.extraheader= ls-remote --exit-code "$remote" "refs/heads/${overlay_ref}" >/dev/null 2>&1
             status=$?
             set -e
             if [ "$status" -eq 0 ]; then
