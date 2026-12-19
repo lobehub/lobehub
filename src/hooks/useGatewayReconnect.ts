@@ -1,6 +1,8 @@
+import type { AgentHarness } from '@lobechat/types';
 import { useParams } from 'react-router';
 import useSWR from 'swr';
 
+import { operationGatewayUrl } from '@/helpers/gatewayMode';
 import { gatewayKeys } from '@/libs/swr/keys';
 import { useChatStore } from '@/store/chat';
 import { useServerConfigStore } from '@/store/serverConfig';
@@ -8,6 +10,7 @@ import { isTrpcErrorCode } from '@/utils/trpcError';
 
 interface RunningOperation {
   assistantMessageId: string;
+  engine?: AgentHarness;
   heteroType?: string | null;
   operationId: string;
   scope?: string;
@@ -47,7 +50,9 @@ export const useGatewayReconnect = (
   agentShareId?: string,
 ) => {
   const { workspaceSlug } = useParams<'workspaceSlug'>();
-  const agentGatewayUrl = useServerConfigStore((s) => s.serverConfig.agentGatewayUrl);
+  const agentGatewayUrl = useServerConfigStore((s) =>
+    operationGatewayUrl(s.serverConfig, runningOperation?.engine),
+  );
 
   useSWR(
     runningOperation && topicId && agentGatewayUrl
@@ -60,6 +65,7 @@ export const useGatewayReconnect = (
         agentId,
         agentShareId,
         assistantMessageId: runningOperation.assistantMessageId,
+        engine: runningOperation.engine,
         heteroType: runningOperation.heteroType,
         operationId: runningOperation.operationId,
         scope: runningOperation.scope,

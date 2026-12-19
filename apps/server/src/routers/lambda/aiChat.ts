@@ -42,6 +42,8 @@ import { AiGenerationService } from '@/server/services/aiGeneration';
 import { FileService } from '@/server/services/file';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 
+import { assertLegacyNewTopic, assertLegacyTopic } from './_helpers/legacyTurnGuard';
+
 const log = debug('lobe-lambda-router:ai-chat');
 
 const PG_UNIQUE_VIOLATION = '23505';
@@ -104,7 +106,7 @@ export const aiChatRouter = router({
         ctx.serverDB,
         ctx.userId,
         ctx.workspaceId ?? undefined,
-      ).resolveConversationMode(input.topicId, input.fallback);
+      ).resolveConversationMode(input.topicId, input.fallback, assertLegacyTopic);
     }),
   /**
    * Asks a decision model (e.g. `lobehub/jev-1.14.0`) typed questions about one state and returns
@@ -265,6 +267,7 @@ export const aiChatRouter = router({
 
       // create topic if there should be a new topic
       if (input.newTopic) {
+        assertLegacyNewTopic(ctx.userId, input.agentId, ctx.workspaceId);
         log('creating new topic with title: %s', input.newTopic.title);
         const { projectId } = input.newTopic;
         if (
@@ -336,6 +339,7 @@ export const aiChatRouter = router({
           { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
           input.agentId,
         ),
+        assertLegacyTopic,
       );
 
       // create thread if there should be a new thread

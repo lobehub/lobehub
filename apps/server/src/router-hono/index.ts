@@ -7,6 +7,7 @@ import { honoExtensions } from '@/server/router-hono/extensions';
 import { requestScope } from '../utils/requestScope';
 import acceptanceReview from './acceptance-review';
 import agent from './agent';
+import { agentLoop } from './agentLoop';
 import composio from './composio';
 import device from './device';
 import devtools from './devtools';
@@ -41,6 +42,8 @@ export const routeModuleLoaders = Object.assign(
 
 export const routeTemplates = [
   '/health',
+  '/lobehub.loop.v1.TurnService/[...route]',
+  '/lobehub.loop.v1.AdapterService/[...route]',
   '/api/agent/[[...route]]',
   '/api/acceptance-review/[...route]',
   '/api/composio/[...route]',
@@ -66,6 +69,9 @@ app.get('/health', (c) =>
     service: '@lobechat/server',
   }),
 );
+
+app.post('/lobehub.loop.v1.TurnService/*', agentLoop);
+app.post('/lobehub.loop.v1.AdapterService/*', agentLoop);
 
 // File routes come before the mounted apps so the hosted build can claim paths under them.
 app.use('/oidc/*', oidcSignInGate());

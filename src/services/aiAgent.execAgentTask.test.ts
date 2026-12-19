@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { aiAgentService } from './aiAgent';
 
-const mocks = vi.hoisted(() => ({ execAgent: vi.fn(), llmExecutor: vi.fn() }));
+const mocks = vi.hoisted(() => ({ config: vi.fn(), execAgent: vi.fn(), llmExecutor: vi.fn() }));
 const { flags } = vi.hoisted(() => ({
   flags: { includeArtboardWorks: false, includeFileWorks: true },
 }));
 
 vi.mock('./workTypeOptIn', () => ({ workTypeOptIn: () => flags }));
+vi.mock('@/helpers/gatewayMode', () => ({ getGatewayServerConfig: mocks.config }));
 
 vi.mock('@/services/llmRelay', () => ({ buildLlmExecutorDeclaration: mocks.llmExecutor }));
 
@@ -18,7 +19,29 @@ vi.mock('@/libs/trpc/client', () => ({
 describe('aiAgentService.execAgentTask', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.config.mockReset();
     flags.includeArtboardWorks = false;
+  });
+
+  it('keeps the message command identity when delivery of the first attempt is unknown', async () => {
+    mocks.config.mockReturnValue({ goAgentGatewayUrl: 'https://go.example' });
+    mocks.execAgent
+      .mockRejectedValueOnce(new Error('response lost'))
+      .mockResolvedValueOnce({ success: true });
+    const params = {
+      agentId: 'agent-1',
+      clientIds: { assistantMessageId: 'ast-1', topicId: 'topic-1', userMessageId: 'user-msg-1' },
+      prompt: 'hi',
+    };
+
+    await expect(aiAgentService.execAgentTask(params)).rejects.toThrow('response lost');
+    await aiAgentService.execAgentTask(params);
+
+    expect(mocks.execAgent).toHaveBeenCalledTimes(2);
+    for (const [input] of mocks.execAgent.mock.calls) {
+      expect(input).toMatchObject({ clientCapabilities: ['go-v1'], commandId: 'user-msg-1' });
+      expect(input).not.toHaveProperty('engine');
+    }
   });
 
   // The server renames a mirrored group member terminal to `member_runtime_end`

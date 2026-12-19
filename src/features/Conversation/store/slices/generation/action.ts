@@ -209,7 +209,7 @@ const regenerateUserMessageFromSource = async (
       boundDeviceId: agencyConfig?.boundDeviceId,
       executionTarget: agencyConfig?.executionTarget,
       heterogeneousProvider,
-      isGatewayMode: chatStore.isGatewayModeEnabled(context.agentId),
+      isGatewayMode: chatStore.isGatewayModeEnabled(context.agentId, context.topicId),
       isWorkspaceAgent,
       workspaceScoped,
     });
@@ -705,7 +705,7 @@ export const generationSlice: StateCreator<
       boundDeviceId: agencyConfig?.boundDeviceId,
       executionTarget: agencyConfig?.executionTarget,
       heterogeneousProvider: agencyConfig?.heterogeneousProvider,
-      isGatewayMode: chatStore.isGatewayModeEnabled(context.agentId),
+      isGatewayMode: chatStore.isGatewayModeEnabled(context.agentId, context.topicId),
       isWorkspaceAgent,
       workspaceScoped,
     });

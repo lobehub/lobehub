@@ -127,7 +127,10 @@ export const sendComposerDraft = async (
       ? topicSelectors.getTopicById(sendContext.topicId)(chatState)
       : undefined;
     try {
-      await checkProjectExecution(topic, chatState.isGatewayModeEnabled(sendContext.agentId));
+      await checkProjectExecution(
+        topic,
+        chatState.isGatewayModeEnabled(sendContext.agentId, sendContext.topicId),
+      );
     } catch (error) {
       console.error('Project execution preflight failed', error);
       toast.error(error instanceof Error ? error.message : String(error));

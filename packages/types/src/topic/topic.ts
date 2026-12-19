@@ -2,6 +2,7 @@ import type { AiModelReasoningConfig } from 'model-bank';
 import { AiModelReasoningConfigWriteSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
+import type { AgentHarness } from '../agent/chatConfig';
 import type { HeterogeneousRuntimeConfigField } from '../agent/heterogeneousRuntimeConfig';
 import type {
   HeterogeneousReasoningEffort,
@@ -271,6 +272,8 @@ export interface ChatTopicMetadata {
   evalHistoryTailMessageId?: string;
   /** Immutable initial Memory hashes keyed by run/topic/thread attempt ID, including empty fixtures. */
   evalMemoryFixtures?: Record<string, string>;
+  /** Owner of future sends. A topic may move from legacy to go-v1 only. */
+  harness?: AgentHarness;
   /**
    * Scoped pointer to the currently active assistant message for a running
    * heterogeneous agent operation. Includes `operationId` so cold-start
@@ -490,6 +493,7 @@ export interface ChatTopicMetadata {
       deviceId?: string;
       deviceUserId?: string;
       deviceWorkspaceId?: string;
+      engine?: AgentHarness;
       heteroType?: string | null;
       hooks?: SerializedAgentHook[];
       operationId: string;
@@ -503,6 +507,8 @@ export interface ChatTopicMetadata {
     deviceUserId?: string;
     /** Workspace principal used for a workspace-enrolled device. */
     deviceWorkspaceId?: string;
+    /** Owner of this operation, even after the topic's harness changes. */
+    engine?: AgentHarness;
     /** Notify-based platform type used to select the cancellation protocol. */
     heteroType?: string | null;
     /**

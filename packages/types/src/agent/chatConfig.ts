@@ -29,6 +29,9 @@ export interface AgentSelfIterationChatConfig {
   };
 }
 
+/** Execution owner of a topic. Missing values predate harness selection. */
+export type AgentHarness = 'go-v1' | 'legacy';
+
 export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIterationChatConfig {
   /**
    * Disable context caching
@@ -110,6 +113,8 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   imageResolution2?: '512' | '1K' | '2K' | '4K';
   inputTemplate?: string;
+  /** Copied to a new topic at creation. Changing this never re-routes existing topics. */
+  newTopicHarness?: AgentHarness;
 
   /**
    * Whether to preserve and pass historical thinking content to the model

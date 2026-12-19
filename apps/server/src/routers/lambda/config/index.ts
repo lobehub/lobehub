@@ -5,6 +5,7 @@ import { businessConfigEndpoints } from '@/business/server/lambda-routers/config
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import { getServerDefaultAgentConfig, getServerGlobalConfig } from '@/server/globalConfig';
+import { getLoopClientConfig } from '@/server/modules/AgentLoop/configuration';
 import { EdgeConfig } from '@/server/services/edgeConfig';
 import {
   type GlobalBillboard,
@@ -63,18 +64,20 @@ export const configRouter = router({
   getGlobalConfig: publicProcedure.query(async ({ ctx }): Promise<GlobalRuntimeConfig> => {
     log('[GlobalConfig] Starting global config retrieval for user:', ctx.userId || 'anonymous');
 
-    const [serverConfig, serverFeatureFlags, billboard, businessDevDockAccess] = await Promise.all([
-      getServerGlobalConfig(),
-      getServerFeatureFlagsStateFromRuntimeConfig(ctx.userId || undefined),
-      getActiveBillboard(),
-      getDevDockAccess(ctx.userId || undefined),
-    ]);
+    const [serverConfig, serverFeatureFlags, billboard, businessDevDockAccess, loopConfig] =
+      await Promise.all([
+        getServerGlobalConfig(),
+        getServerFeatureFlagsStateFromRuntimeConfig(ctx.userId || undefined),
+        getActiveBillboard(),
+        getDevDockAccess(ctx.userId || undefined),
+        getLoopClientConfig(ctx.userId || undefined),
+      ]);
 
     log('[GlobalConfig] Server config retrieved');
 
     return {
       billboard,
-      serverConfig,
+      serverConfig: { ...serverConfig, ...loopConfig },
       serverFeatureFlags: {
         ...serverFeatureFlags,
         enableDevDock: serverFeatureFlags.enableDevDock || businessDevDockAccess,

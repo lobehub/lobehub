@@ -25,7 +25,9 @@ export const useFetchActiveTopicDetail = () => {
       !topicSelectors.currentTopics(s)?.some((topic) => topic.id === s.activeTopicId),
     s.useFetchTopicDetail,
   ]);
-  const gatewayEnabled = useServerConfigStore((s) => !!s.serverConfig.agentGatewayUrl);
+  const gatewayEnabled = useServerConfigStore(
+    (s) => !!(s.serverConfig.agentGatewayUrl || s.serverConfig.goAgentGatewayUrl),
+  );
   const idle = useChatStore(
     (s) =>
       !!s.activeTopicId &&

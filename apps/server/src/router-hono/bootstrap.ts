@@ -30,6 +30,13 @@ export const bootstrapServer = async (
     });
   }
 
+  if (env.DATABASE_URL && env.LOOP_DEPLOYMENT_ID) {
+    runInBackground('recovering pending agent turns', async () => {
+      const { startLoopOutbox } = await import('@/server/services/agentLoop/outbox');
+      await startLoopOutbox(env);
+    });
+  }
+
   // The in-process job driver forgets its running set on restart.
   if (env.DATABASE_URL) {
     runInBackground('resuming agent-transfer jobs', async () => {

@@ -146,7 +146,8 @@ export const settleRunningOperation = async (
         .limit(1);
       if (
         operationRow &&
-        CLIENT_UNSETTLEABLE_OPERATION_STATUSES.has(operationRow.status as AgentOperationStatus)
+        (CLIENT_UNSETTLEABLE_OPERATION_STATUSES.has(operationRow.status as AgentOperationStatus) ||
+          (runningOperation.engine === 'go-v1' && operationRow.status === 'idle'))
       ) {
         return {
           activeOperationId: runningOperation.operationId,
