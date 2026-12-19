@@ -2,7 +2,6 @@ import type { Agent, GeneralAgentConfig } from '@lobechat/agent-runtime';
 import { selectOperationToolSet } from '@lobechat/agent-runtime';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import type { LobeAgentConfig } from '@lobechat/types';
-import debug from 'debug';
 import urlJoin from 'url-join';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -79,6 +78,7 @@ import {
 import {
   acceptsArtboardWorks,
   acceptsFileWorks,
+  acceptsImageToolErrorCard,
   acceptsMemberRuntimeEnd,
   controlCompletedToolResult,
   getOperationEditingGroupId,
@@ -121,12 +121,6 @@ import type {
   MethodArgs,
 } from './types';
 import { createStepLockOwner } from './utils';
-
-if (process.env.VERCEL) {
-  // Route debug output to stdout (`console.info`) instead of stderr, which
-  // Vercel would otherwise surface as error-level logs.
-  debug.log = console.info.bind(console);
-}
 
 export { createEvalToolGateHook, EVAL_TOOL_BLOCKED_ERROR } from './evalToolGateHook';
 export type { AgentRuntimeDelegate, AgentRuntimeServiceOptions } from './types';
@@ -360,6 +354,7 @@ export class AgentRuntimeService {
       },
       acceptsArtboardWorks: (...args) => self.acceptsArtboardWorks(...args),
       acceptsFileWorks: (...args) => self.acceptsFileWorks(...args),
+      acceptsImageToolErrorCard: (...args) => self.acceptsImageToolErrorCard(...args),
       acceptsMemberRuntimeEnd: (...args) => self.acceptsMemberRuntimeEnd(...args),
       allPendingToolsFulfilled: (...args) => self.allPendingToolsFulfilled(...args),
       buildShareAbortResult: (...args) => self.buildShareAbortResult(...args),
@@ -453,6 +448,10 @@ export class AgentRuntimeService {
 
   acceptsFileWorks(...args: MethodArgs<typeof acceptsFileWorks>) {
     return acceptsFileWorks(this.context, ...args);
+  }
+
+  acceptsImageToolErrorCard(...args: MethodArgs<typeof acceptsImageToolErrorCard>) {
+    return acceptsImageToolErrorCard(this.context, ...args);
   }
 
   acceptsMemberRuntimeEnd(...args: MethodArgs<typeof acceptsMemberRuntimeEnd>) {

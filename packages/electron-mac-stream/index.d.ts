@@ -168,6 +168,39 @@ export function requestDisplayPermissions(): DisplayPermissions;
 
 export function mainDisplay(): MainDisplay;
 
+/** Whether the console session shows the lock screen. */
+export function screenLocked(): boolean;
+
+/**
+ * Acts as a person touching the Mac: wakes the display and, on the lock screen, brings up the
+ * password field so typed keys reach it.
+ */
+export function declareUserActivity(): boolean;
+
+/** Types characters as keyboard events, independent of the Mac's keyboard layout. Needs Accessibility. */
+export function typeText(text: string): void;
+
+/** Presses and releases one key by its macOS virtual key code (kVK_*). Needs Accessibility. */
+export function tapKey(keyCode: number): void;
+
+export interface CursorShape {
+  /** Identifies the shape: same pixels, hotspot and size give the same hash. */
+  hash: string;
+  /** Size and hotspot in points. */
+  height: number;
+  hotX: number;
+  hotY: number;
+  /** Present only when the shape differs from the hash passed in; at the cursor's best resolution. */
+  png?: Buffer;
+  width: number;
+}
+
+/** The cursor the Mac shows now, whichever app set it; null when none can be read. */
+export function currentCursor(knownHash?: string): CursorShape | null;
+
+/** Locks the screen at once; false when the system offers no way to. */
+export function lockScreen(): boolean;
+
 /** Points are 0..1 of the main display, or global points on any display with `global`. */
 export function openDisplayInput(options?: {
   coordinates?: 'global' | 'main-display';

@@ -7,10 +7,14 @@ import type {
   StreamSource,
 } from '@lobechat/electron-client-ipc/streaming';
 import {
+  currentCursor,
+  declareUserActivity,
+  displayPermissions,
   type EncodedAudioPacket,
   type EncodedVideoFrame,
   focusWindow,
   listWindows,
+  lockScreen,
   mainDisplay,
   openDisplayInput,
   openDisplayStream,
@@ -20,6 +24,9 @@ import {
   openWindowStream,
   type ProcessAudio,
   requestDisplayPermissions,
+  screenLocked,
+  tapKey,
+  typeText,
   type VideoStream,
   type VideoStreamEvent,
   windowFrame,
@@ -41,8 +48,10 @@ import type { IceServerInput } from '../transport/iceServers';
 import { PublisherSession } from '../transport/publisherSession';
 import type { SignalingChannel } from '../transport/signaling';
 import { bitrateProfile, pacingFor } from './bitrate';
+import { CursorWatch } from './cursorWatch';
 import { applyDisplayInput } from './displayInputBridge';
 import type { PublishingSource } from './hostCommands';
+import { ScreenLockGuard } from './screenLock';
 import { applySimulatorInput } from './simulatorInputBridge';
 import { windowInput } from './windowInput';
 
@@ -53,6 +62,8 @@ interface OpenedSource {
   closeInput: () => void;
   /** A window's app and title, for the streaming indicator. */
   name?: string;
+  /** Width in points of the desktop or window captured, which the viewer scales the cursor by. */
+  sourceWidth?: number;
   stopWatching?: () => void;
   stream: VideoStream;
 }
@@ -110,6 +121,19 @@ export class PublisherController {
   private simulatorAudio?: ProcessAudio;
   /** Identifies the tap being opened, so a stale one is dropped when the source moved on. */
   private audioToken?: object;
+  private readonly cursor = new CursorWatch(currentCursor, (message) =>
+    this.session.sendControl(message),
+  );
+  private readonly screenLock = new ScreenLockGuard(
+    {
+      declareUserActivity,
+      isLocked: screenLocked,
+      lock: lockScreen,
+      tapKey,
+      typeText,
+    },
+    (message) => this.session.sendControl(message),
+  );
   /** Only ever the clipboard of what is streamed: the desktop's is reachable once it was allowed. */
   private readonly clipboard = new ClipboardServer({
     backend: () =>
@@ -173,6 +197,8 @@ export class PublisherController {
   }
 
   close() {
+    this.cursor.stop();
+    this.screenLock.close();
     this.sources.close();
     this.session.close();
   }
@@ -196,7 +222,19 @@ export class PublisherController {
     } else if (message.type === 'audio') {
       this.audioChoice = message.enabled;
       this.applyAudio();
+    } else if (message.type === 'unlock') {
+      this.unlockScreen(message.password);
     }
+  }
+
+  // The password is the desktop's key: it is typed only for a viewer already shown the desktop.
+  private unlockScreen(password: string) {
+    const desktop = this.current?.kind === 'display' || this.current?.kind === 'window';
+    if (!this.desktopAllowed || !desktop || !displayPermissions().accessibility) {
+      this.session.sendControl({ outcome: 'not_allowed', type: 'unlock-result' });
+      return;
+    }
+    void this.screenLock.unlock(password);
   }
 
   private audioEnabled() {
@@ -331,6 +369,9 @@ export class PublisherController {
     this.stream = opened.stream;
     this.applyInput = opened.applyInput;
     this.current = source;
+    if (source.kind !== 'simulator') this.screenLock.watch();
+    if (opened.sourceWidth) this.cursor.watch(opened.sourceWidth);
+    else this.cursor.stop();
     this.applyAudio();
     const viewerName = this.hello?.viewerName ?? '';
     this.options.onPublishing?.(
@@ -347,6 +388,7 @@ export class PublisherController {
         opened.stream.close();
         opened.closeInput();
         if (this.stream === opened.stream) {
+          this.cursor.stop();
           this.stopSimulatorAudio();
           this.current = undefined;
           this.stream = undefined;
@@ -466,7 +508,7 @@ export class PublisherController {
     const stopWatching = () => clearInterval(resizeCheck);
     if (!permissions.accessibility) {
       this.viewOnly();
-      return { closeInput: () => {}, name, stopWatching, stream };
+      return { closeInput: () => {}, name, sourceWidth: frame.width, stopWatching, stream };
     }
     const input = windowInput(openDisplayInput({ coordinates: 'global' }), {
       focus: () => focusWindow(windowId),
@@ -476,6 +518,7 @@ export class PublisherController {
       applyInput: (message: InputMessage) => applyDisplayInput(input, message),
       closeInput: () => input.close(),
       name,
+      sourceWidth: frame.width,
       stopWatching,
       stream,
     };
@@ -486,12 +529,13 @@ export class PublisherController {
     handlers: Parameters<typeof openDisplayStream>[1],
   ): OpenedSource {
     const permissions = this.requireScreenRecording();
+    const display = mainDisplay();
     const stream = openDisplayStream(
       {
         bitrate: this.aimd.current,
         codec,
         frameRate: 60,
-        ...fitDisplaySize(mainDisplay(), this.hello?.viewport),
+        ...fitDisplaySize(display, this.hello?.viewport),
       },
       {
         ...handlers,
@@ -502,12 +546,13 @@ export class PublisherController {
     );
     if (!permissions.accessibility) {
       this.viewOnly();
-      return { closeInput: () => {}, stream };
+      return { closeInput: () => {}, sourceWidth: display.width, stream };
     }
     const input = openDisplayInput();
     return {
       applyInput: (message: InputMessage) => applyDisplayInput(input, message),
       closeInput: () => input.close(),
+      sourceWidth: display.width,
       stream,
     };
   }

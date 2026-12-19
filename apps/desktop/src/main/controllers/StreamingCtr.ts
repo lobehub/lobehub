@@ -2,9 +2,11 @@ import { app } from 'electron';
 
 import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
 import { StreamingRuntime } from '@/modules/streaming/sessions';
+import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetworkRecovery';
 import { fitViewerWindow } from '@/modules/streaming/sessions/viewerWindow';
 import { setStreamingServer } from '@/services/gatewayDeviceSessions';
 import { getIpcContext } from '@/utils/ipc';
+import { relaunchApp } from '@/utils/relaunchApp';
 
 import { ControllerModule, IpcMethod } from './index';
 
@@ -65,6 +67,20 @@ export default class StreamingCtr extends ControllerModule {
     const sender = getIpcContext()?.sender;
     if (!sender || !(width > 0) || !(height > 0) || !(chromeHeight >= 0)) return;
     fitViewerWindow(sender.id, { height, width }, chromeHeight);
+  }
+
+  /**
+   * A process running when macOS first decided on Local Network access can stay refused after the
+   * user allowed it; only a new process picks the decision up.
+   */
+  @IpcMethod()
+  async restartApp() {
+    relaunchApp(this.app);
+  }
+
+  @IpcMethod()
+  async openLocalNetworkSettings() {
+    await openLocalNetworkSettings();
   }
 
   /** Viewer devices allowed to stream this Mac's desktop without asking, newest first. */

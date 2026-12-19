@@ -647,7 +647,7 @@ describe('videoRouter', () => {
     it('fails the task before the provider generates a video the deployment cannot process', async () => {
       const { mockUpdate } = setupMocks();
       mockAssertFfmpegAvailable.mockRejectedValue(
-        new Error('Vercel deployments do not include it. Deploy LobeHub with Docker'),
+        new Error('Install ffmpeg on PATH or set FFMPEG_PATH, or deploy LobeHub with Docker'),
       );
 
       const caller = videoRouter.createCaller(mockCtx);
@@ -660,7 +660,7 @@ describe('videoRouter', () => {
         expect.objectContaining({
           error: expect.objectContaining({
             body: expect.objectContaining({
-              detail: expect.stringContaining('Deploy LobeHub with Docker'),
+              detail: expect.stringContaining('deploy LobeHub with Docker'),
             }),
           }),
           status: AsyncTaskStatus.Error,

@@ -1,29 +1,11 @@
 import { createEnv } from '@t3-oss/env-core';
 import { z } from 'zod';
 
-const isInVercel = process.env.VERCEL === '1';
-
-// Vercel URL fallback order (by stability):
-// 1. VERCEL_PROJECT_PRODUCTION_URL - project level, most stable
-// 2. VERCEL_URL - deployment level, changes every deployment
-// 3. VERCEL_BRANCH_URL - branch level, stable across deployments on same branch
-const getVercelUrl = () => {
-  if (process.env.VERCEL_ENV === 'production' && process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
-  }
-  if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`;
-  }
-  return `https://${process.env.VERCEL_BRANCH_URL}`;
-};
-
 const APP_URL =
   process.env.APP_URL ||
-  (isInVercel
-    ? getVercelUrl()
-    : process.env.NODE_ENV === 'development'
-      ? `http://localhost:${process.env.PORT || 3010}`
-      : `http://localhost:${process.env.PORT || 3210}`);
+  (process.env.NODE_ENV === 'development'
+    ? `http://localhost:${process.env.PORT || 3010}`
+    : `http://localhost:${process.env.PORT || 3210}`);
 
 // INTERNAL_APP_URL is used for server-to-server calls to bypass CDN/proxy
 // Falls back to APP_URL if not set
@@ -58,8 +40,6 @@ export const getAppConfig = () => {
       LOBEHUB_URL: z.string().url().optional(),
       VIDEO_GENERATION_PREFER_WEBHOOK: z.boolean().optional(),
       WEBHOOK_PROXY_URL: z.string().url().optional(),
-      VERCEL_EDGE_CONFIG: z.string().optional(),
-      MIDDLEWARE_REWRITE_THROUGH_LOCAL: z.boolean().optional(),
 
       CDN_USE_GLOBAL: z.boolean().optional(),
       CUSTOM_FONT_FAMILY: z.string().optional(),
@@ -143,14 +123,11 @@ export const getAppConfig = () => {
 
       PLUGIN_SETTINGS: process.env.PLUGIN_SETTINGS,
 
-      VERCEL_EDGE_CONFIG: process.env.VERCEL_EDGE_CONFIG,
-
       APP_URL,
       INTERNAL_APP_URL,
       LOBEHUB_URL,
       VIDEO_GENERATION_PREFER_WEBHOOK: process.env.VIDEO_GENERATION_PREFER_WEBHOOK === '1',
       WEBHOOK_PROXY_URL: process.env.WEBHOOK_PROXY_URL,
-      MIDDLEWARE_REWRITE_THROUGH_LOCAL: process.env.MIDDLEWARE_REWRITE_THROUGH_LOCAL === '1',
 
       CUSTOM_FONT_FAMILY: process.env.CUSTOM_FONT_FAMILY,
       CUSTOM_FONT_URL: process.env.CUSTOM_FONT_URL,

@@ -35,6 +35,7 @@ export type CreateOperationDeps = Pick<
   AgentRuntimeServiceContext,
   | 'acceptsArtboardWorks'
   | 'acceptsFileWorks'
+  | 'acceptsImageToolErrorCard'
   | 'agentOperationModel'
   | 'baseURL'
   | 'completionLifecycle'
@@ -55,6 +56,7 @@ export async function createOperation(
   const {
     acceptsArtboardWorks,
     acceptsFileWorks,
+    acceptsImageToolErrorCard,
     acceptsMemberRuntimeEnd,
     operationId,
     initialContext,
@@ -247,6 +249,12 @@ export async function createOperation(
         ? await deps.acceptsArtboardWorks(parentOperationId)
         : undefined);
 
+    const imageToolErrorCardAccepted =
+      acceptsImageToolErrorCard ??
+      (parentOperationId && appContext?.orchestrationRole === 'member'
+        ? await deps.acceptsImageToolErrorCard(parentOperationId)
+        : undefined);
+
     // A child inherits its parent's root so the whole run tree is attributed
     // to the agent the user started (see `AgentRunLineage.rootAgentId`).
     // `parentOperationId` can come from the client, so the root is taken only
@@ -287,6 +295,7 @@ export async function createOperation(
     const preInitState = buildPreInitState(params, {
       artboardWorksAccepted,
       fileWorksAccepted,
+      imageToolErrorCardAccepted,
       llmExecutor,
       rootAgentId,
     });
@@ -308,6 +317,7 @@ export async function createOperation(
       deps.coordinator.createAgentOperation(
         operationId,
         {
+          acceptsImageToolErrorCard: imageToolErrorCardAccepted,
           acceptsMemberRuntimeEnd,
           mirrorToOperationId,
           modelRuntimeConfig: withoutFrozenModelFacts(modelRuntimeConfig),

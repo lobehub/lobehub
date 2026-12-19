@@ -131,6 +131,10 @@ export class ViewerBridge {
         this.session.requestKeyframe();
         break;
       }
+      case 'unlock': {
+        this.session.sendControl({ password: message.password, type: 'unlock' });
+        break;
+      }
     }
   }
 

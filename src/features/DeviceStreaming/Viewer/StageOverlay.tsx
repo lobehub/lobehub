@@ -7,6 +7,7 @@ import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { ViewerSnapshot } from './client/ViewerClient';
+import LocalNetworkActions, { LOCAL_NETWORK_END_REASONS } from './LocalNetworkActions';
 
 const styles = stylex.create({
   banner: {
@@ -61,6 +62,7 @@ const Waiting = ({ overPicture, text }: { overPicture?: boolean; text: string })
 
 interface StageOverlayProps {
   closeLabel: string;
+  deviceId?: string;
   deviceName: string;
   onClose: () => void;
   snapshot: ViewerSnapshot;
@@ -71,82 +73,89 @@ interface StageOverlayProps {
  * booting a Simulator, waiting for the Mac to allow the desktop, choosing a source, the session's
  * end. Errors about the chosen source sit in a banner above whatever is still streaming.
  */
-const StageOverlay = memo<StageOverlayProps>(({ closeLabel, deviceName, onClose, snapshot }) => {
-  const { t } = useTranslation('device');
-  const { boot, connection, consentPending, endReason, error, hasPicture, selected, sources } =
-    snapshot;
+const StageOverlay = memo<StageOverlayProps>(
+  ({ closeLabel, deviceId, deviceName, onClose, snapshot }) => {
+    const { t } = useTranslation('device');
+    const { boot, connection, consentPending, endReason, error, hasPicture, selected, sources } =
+      snapshot;
 
-  const banner = (connection === 'reconnecting' || error) && connection !== 'ended' && (
-    <div {...stylex.props(styles.banner)}>
-      {connection === 'reconnecting' ? (
-        <Alert showIcon title={t('streaming.status.reconnecting')} type={'warning'} />
-      ) : (
-        error && (
-          <Alert
-            showIcon
-            description={error.code === 'unknown' ? error.message : undefined}
-            title={t(`streaming.error.${error.code}`)}
-            type={error.code === 'input_unavailable' ? 'warning' : 'error'}
+    const banner = (connection === 'reconnecting' || error) && connection !== 'ended' && (
+      <div {...stylex.props(styles.banner)}>
+        {connection === 'reconnecting' ? (
+          <Alert showIcon title={t('streaming.status.reconnecting')} type={'warning'} />
+        ) : (
+          error && (
+            <Alert
+              showIcon
+              description={error.code === 'unknown' ? error.message : undefined}
+              title={t(`streaming.error.${error.code}`)}
+              type={error.code === 'input_unavailable' ? 'warning' : 'error'}
+            />
+          )
+        )}
+      </div>
+    );
+
+    let center: ReactNode = null;
+    if (connection === 'ended') {
+      center = (
+        <Centered>
+          <Icon
+            icon={MonitorOffIcon}
+            size={ICON_DISPLAY_SIZE.xs}
+            style={{ color: cssVar.colorTextTertiary }}
           />
-        )
-      )}
-    </div>
-  );
-
-  let center: ReactNode = null;
-  if (connection === 'ended') {
-    center = (
-      <Centered>
-        <Icon
-          icon={MonitorOffIcon}
-          size={ICON_DISPLAY_SIZE.xs}
-          style={{ color: cssVar.colorTextTertiary }}
-        />
-        <Flexbox gap={4}>
-          <Text weight={600}>{t('streaming.ended.title')}</Text>
-          <Text className={stylex.props(styles.message).className} type={'secondary'}>
-            {t(`streaming.ended.${endReason ?? 'unknown'}`)}
-          </Text>
-        </Flexbox>
-        <Button onClick={onClose}>{closeLabel}</Button>
-      </Centered>
-    );
-  } else if (!sources) {
-    center = <Waiting text={t('streaming.status.connecting', { name: deviceName })} />;
-  } else if (boot?.state === 'booting') {
-    const name = sources.simulators.find((simulator) => simulator.udid === boot.udid)?.name;
-    center = (
-      <Waiting
-        overPicture={hasPicture}
-        text={t('streaming.status.booting', { name: name ?? boot.udid })}
-      />
-    );
-  } else if (consentPending) {
-    center = <Waiting overPicture={hasPicture} text={t('streaming.status.consentPending')} />;
-  } else if (!selected) {
-    center = (
-      <Centered>
-        <Flexbox gap={4}>
-          <Text type={'secondary'}>{t('streaming.status.chooseSource')}</Text>
-          {sources.simulatorsUnavailableReason && (
-            <Text fontSize={12} type={'secondary'}>
-              {sources.simulatorsUnavailableReason}
+          <Flexbox gap={4}>
+            <Text weight={600}>{t('streaming.ended.title')}</Text>
+            <Text className={stylex.props(styles.message).className} type={'secondary'}>
+              {t(`streaming.ended.${endReason ?? 'unknown'}`, { name: deviceName })}
             </Text>
-          )}
-        </Flexbox>
-      </Centered>
-    );
-  } else if (!hasPicture && !error) {
-    center = <Waiting text={t('streaming.status.waitingPicture')} />;
-  }
+          </Flexbox>
+          <Flexbox horizontal gap={8} justify={'center'} wrap={'wrap'}>
+            {endReason && LOCAL_NETWORK_END_REASONS.has(endReason) && (
+              <LocalNetworkActions deviceId={deviceId} deviceName={deviceName} reason={endReason} />
+            )}
+            <Button onClick={onClose}>{closeLabel}</Button>
+          </Flexbox>
+        </Centered>
+      );
+    } else if (!sources) {
+      center = <Waiting text={t('streaming.status.connecting', { name: deviceName })} />;
+    } else if (boot?.state === 'booting') {
+      const name = sources.simulators.find((simulator) => simulator.udid === boot.udid)?.name;
+      center = (
+        <Waiting
+          overPicture={hasPicture}
+          text={t('streaming.status.booting', { name: name ?? boot.udid })}
+        />
+      );
+    } else if (consentPending) {
+      center = <Waiting overPicture={hasPicture} text={t('streaming.status.consentPending')} />;
+    } else if (!selected) {
+      center = (
+        <Centered>
+          <Flexbox gap={4}>
+            <Text type={'secondary'}>{t('streaming.status.chooseSource')}</Text>
+            {sources.simulatorsUnavailableReason && (
+              <Text fontSize={12} type={'secondary'}>
+                {sources.simulatorsUnavailableReason}
+              </Text>
+            )}
+          </Flexbox>
+        </Centered>
+      );
+    } else if (!hasPicture && !error) {
+      center = <Waiting text={t('streaming.status.waitingPicture')} />;
+    }
 
-  return (
-    <>
-      {center}
-      {banner}
-    </>
-  );
-});
+    return (
+      <>
+        {center}
+        {banner}
+      </>
+    );
+  },
+);
 
 StageOverlay.displayName = 'StreamStageOverlay';
 

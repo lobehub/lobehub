@@ -16,6 +16,7 @@ import {
 
 import type { App } from '@/core/App';
 import { createLogger } from '@/utils/logger';
+import { relaunchApp } from '@/utils/relaunchApp';
 
 import {
   askDesktopConsent,
@@ -26,6 +27,7 @@ import { type PresenceTray, PublishingPresence } from '../consent/publishingPres
 import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
+import { createLocalNetworkNotice } from './localNetworkRecovery';
 import { PortalViewers } from './portalViewers';
 import { StreamingSessionManager } from './sessionManager';
 import { createViewerKeyboard, type ViewerKeyboard } from './viewerKeyboard';
@@ -198,6 +200,11 @@ export class StreamingRuntime {
       },
     });
 
+    const notifyLocalNetworkDenied = createLocalNetworkNotice({
+      relaunch: () => relaunchApp(app),
+      t: dialogT,
+    });
+
     this.sessions = new StreamingSessionManager({
       authorizeDesktop: createDesktopAuthorizer({
         ask: (viewerName) =>
@@ -205,7 +212,11 @@ export class StreamingRuntime {
         viewers: this.unattendedViewers,
       }),
       createHost: forkStreamHost,
+      log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
+      onLocalNetworkDenied: (role) => {
+        if (role === 'publisher') notifyLocalNetworkDenied();
+      },
       onPublishingChanged: (sessions) => presence.update(sessions),
       viewerCredentials: {
         get: (publisherDeviceId) => viewerCredentials.get(publisherDeviceId),
@@ -269,6 +280,7 @@ export class StreamingRuntime {
     const { host, sessionId } = this.sessions.openViewer(options.deviceId);
     openViewerWindow({
       browsers: this.app.browserManager,
+      deviceId: options.deviceId,
       host,
       keyboard: this.viewerKeyboard,
       onClosed: () => this.sessions.close(sessionId, 'viewer_closed'),

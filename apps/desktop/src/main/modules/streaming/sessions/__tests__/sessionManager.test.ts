@@ -48,12 +48,14 @@ describe('StreamingSessionManager', () => {
   let hosts: FakeHost[];
   let manager: StreamingSessionManager;
   let ended: Array<{ reason: string; sessionId: string }>;
+  let localNetworkDenied: Array<'publisher' | 'viewer'>;
 
   beforeEach(() => {
     vi.useFakeTimers();
     gateway = new FakeGateway();
     hosts = [];
     ended = [];
+    localNetworkDenied = [];
     manager = new StreamingSessionManager({
       createHost: () => {
         const host = new FakeHost();
@@ -61,6 +63,7 @@ describe('StreamingSessionManager', () => {
         return host;
       },
       onEnded: (sessionId, reason) => ended.push({ reason, sessionId }),
+      onLocalNetworkDenied: (role) => localNetworkDenied.push(role),
     });
     manager.attachGateway(gateway);
   });
@@ -162,6 +165,43 @@ describe('StreamingSessionManager', () => {
       expect(ended).toEqual([{ reason: 'connection_failed', sessionId }]);
     });
 
+    it('ends early and blames this Mac when it cannot reach the local network', () => {
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
+      hosts[0].emit({ type: 'local-network-blocked' });
+
+      vi.advanceTimersByTime(4999);
+      expect(ended).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(ended).toEqual([{ reason: 'local_network_denied', sessionId }]);
+      expect(gateway.sent.at(-1)).toEqual({ kind: 'close', sessionId, targetDeviceId: 'mac' });
+      expect(localNetworkDenied).toEqual(['viewer']);
+    });
+
+    it('keeps a session the local network blocked when it still connects another way', () => {
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
+      hosts[0].emit({ type: 'local-network-blocked' });
+      vi.advanceTimersByTime(2000);
+      hosts[0].emit({ state: 'connected', type: 'peer-state' });
+      vi.advanceTimersByTime(60_000);
+      expect(ended).toEqual([]);
+    });
+
+    it('blames the local network before the missing relay', () => {
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        iceServers: ICE,
+        kind: 'ice_servers',
+        relayUnavailable: true,
+        sessionId,
+      });
+      hosts[0].emit({ type: 'local-network-blocked' });
+      hosts[0].emit({ state: 'failed', type: 'peer-state' });
+      expect(ended).toEqual([{ reason: 'local_network_denied', sessionId }]);
+    });
+
     it('keeps a session that connected in time, however long it then runs', () => {
       const { sessionId } = manager.openViewer('mac');
       gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
@@ -185,6 +225,28 @@ describe('StreamingSessionManager', () => {
   });
 
   describe('as the publisher', () => {
+    it('tells the viewer when this Mac cannot reach the local network', () => {
+      gateway.deliver({
+        fromDeviceId: 'laptop',
+        iceServers: ICE,
+        kind: 'open',
+        sessionId: 'session-1',
+      });
+      hosts[0].emit({ type: 'local-network-blocked' });
+      vi.advanceTimersByTime(5000);
+
+      expect(ended).toEqual([{ reason: 'local_network_denied', sessionId: 'session-1' }]);
+      expect(gateway.sent).toEqual([
+        {
+          kind: 'reject',
+          payload: { reason: 'peer_local_network_denied' },
+          sessionId: 'session-1',
+          targetDeviceId: 'laptop',
+        },
+      ]);
+      expect(localNetworkDenied).toEqual(['publisher']);
+    });
+
     it('starts a publisher host for an incoming open and answers through the gateway', () => {
       gateway.deliver({
         fromDeviceId: 'laptop',

@@ -9,6 +9,8 @@ import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
 import SourcePicker from './SourcePicker';
 import StageOverlay from './StageOverlay';
 import StatsPanel from './StatsPanel';
+import UnlockPanel from './UnlockPanel';
+import { useRemoteCursor } from './useRemoteCursor';
 import ViewerActions from './ViewerActions';
 import WindowPicker from './WindowPicker';
 
@@ -37,6 +39,7 @@ const styles = stylex.create({
 interface StreamViewerProps {
   /** Ends the view for its host: the viewer window closes, a Portal dismisses itself. */
   close: { label: string; onClose: () => void };
+  deviceId?: string;
   /** The streamed device's name, for the stage's messages. */
   name: string;
   probe?: boolean;
@@ -54,11 +57,12 @@ interface StreamViewerProps {
  * buttons, stream stats and the connection state.
  */
 const StreamViewer = memo<StreamViewerProps>(
-  ({ close, name, probe = false, renderTitleBar, simulatorsOnly, snapshot, viewer }) => {
+  ({ close, deviceId, name, probe = false, renderTitleBar, simulatorsOnly, snapshot, viewer }) => {
     const [statsOpen, setStatsOpen] = useState(probe);
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
     useEffect(() => viewer.attachCanvas(canvasRef.current!), [viewer]);
+    useRemoteCursor(canvasRef, snapshot);
 
     // Back to the picture after picking a source, so typing reaches the stream again. The picker's
     // popup returns focus to its trigger once its close animation ends, so focus that lands on the
@@ -118,10 +122,12 @@ const StreamViewer = memo<StreamViewerProps>(
           />
           <StageOverlay
             closeLabel={close.label}
+            deviceId={deviceId}
             deviceName={name}
             snapshot={snapshot}
             onClose={close.onClose}
           />
+          <UnlockPanel deviceId={deviceId} deviceName={name} snapshot={snapshot} viewer={viewer} />
           {statsOpen && <StatsPanel stats={snapshot.stats} />}
         </div>
       </Flexbox>

@@ -112,8 +112,14 @@ export default {
   'streaming.ended.connection_lost': 'The connection was lost',
   'streaming.ended.disconnected_on_host': 'Disconnected on the Mac',
   'streaming.ended.host_exited': 'Streaming stopped unexpectedly',
+  'streaming.ended.host_start_failed':
+    "Remote view couldn't start on this Mac. Update LobeHub and try again.",
+  'streaming.ended.local_network_denied':
+    "LobeHub can't reach your local network. If it's already on in System Settings → Privacy & Security → Local Network, restart LobeHub. Otherwise, turn it on there first.",
   'streaming.ended.not_personal': 'Only your own devices can be viewed',
   'streaming.ended.peer_closed': 'The Mac ended the session',
+  'streaming.ended.peer_local_network_denied':
+    "LobeHub on {{name}} can't reach the local network. Restart LobeHub on that Mac. If that doesn't help, turn it on there in System Settings → Privacy & Security → Local Network.",
   'streaming.ended.relay_unavailable':
     "These two Macs can't connect directly, and relayed connections aren't included in your plan. Put both on the same network and try again.",
   'streaming.ended.replaced': 'A newer session replaced this one',
@@ -141,6 +147,21 @@ export default {
   'streaming.keys.title': 'Device buttons',
   'streaming.keys.volumeDown': 'Volume down',
   'streaming.keys.volumeUp': 'Volume up',
+  'streaming.localNetwork.openSettings': 'Open System Settings',
+  'streaming.localNetwork.restart': 'Restart LobeHub',
+  'streaming.localNetwork.restartConfirm.content':
+    'LobeHub quits and opens again. Agent runs, terminals and remote views running in it stop.',
+  'streaming.localNetwork.restartConfirm.ok': 'Restart',
+  'streaming.localNetwork.restartConfirm.title': 'Restart LobeHub?',
+  'streaming.localNetwork.restartPeer': 'Restart LobeHub on {{name}}',
+  'streaming.localNetwork.restartPeerConfirm.content':
+    'LobeHub on {{name}} quits and opens again. Agent runs, terminals and remote views running in it stop.',
+  'streaming.localNetwork.restartPeerConfirm.title': 'Restart LobeHub on {{name}}?',
+  'streaming.localNetwork.restartPeerFailed': "Couldn't restart LobeHub on {{name}}: {{message}}",
+  'streaming.localNetwork.restartPeerSent':
+    'LobeHub on {{name}} is restarting. Try again in a moment.',
+  'streaming.localNetwork.restartPeerUnsupported':
+    'LobeHub on {{name}} is too old to restart from here. Restart it on that Mac.',
   'streaming.openFailed': 'Could not open remote view: {{message}}',
   'streaming.portal.openInWindow': 'Open in a window (desktop included)',
   'streaming.portal.title': '{{name}} · Simulator',
@@ -176,6 +197,19 @@ export default {
   'streaming.unattended.revoke': 'Revoke',
   'streaming.unattended.revoked': 'Revoked. {{name}} will be asked next time.',
   'streaming.unattended.title': 'Devices that view this Mac without asking',
+  'streaming.unlock.notAllowed':
+    'This Mac can’t be unlocked from here. Allow viewing its desktop, and allow LobeHub under Privacy & Security → Accessibility on that Mac.',
+  'streaming.unlock.placeholder': 'Login password of {{name}}',
+  'streaming.unlock.remember': 'Remember in Vault',
+  'streaming.unlock.saveFailed': 'Unlocked, but the password couldn’t be saved to Vault',
+  'streaming.unlock.saved': 'Password saved to Vault',
+  'streaming.unlock.stillLocked': 'The Mac is still locked. Check the password and try again.',
+  'streaming.unlock.submit': 'Unlock',
+  'streaming.unlock.title': '{{name}} is locked',
+  'streaming.unlock.usingVault': 'Unlocking with the password saved in Vault…',
+  'streaming.unlock.vaultName': 'Mac login password · {{name}}',
+  'streaming.unlock.vaultStale':
+    'The password saved in Vault no longer unlocks this Mac. Enter it again.',
   'streaming.window.desktop': 'Whole desktop',
   'streaming.window.empty': 'No windows on screen',
   'streaming.window.loading': 'Listing windows…',

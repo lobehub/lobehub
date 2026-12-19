@@ -21,6 +21,7 @@ import {
   resolveComputerUseHelperVersion,
   verifyComputerUseHelper,
 } from './scripts/computerUseHelper.mjs';
+import { uniquifyAppExecutableUuids } from './scripts/machoUuid.mjs';
 import { notarizeMacApp } from './scripts/notarizeMacApp.mjs';
 import { packBuiltinCore } from './scripts/packBuiltinCore.mjs';
 import { toSparkleBuildVersion } from './scripts/sparkleBuildVersion.mjs';
@@ -280,6 +281,18 @@ const config = {
 
     const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
     const resourcesPath = path.join(appPath, 'Contents', 'Resources');
+
+    const uuidChanges = await uniquifyAppExecutableUuids(
+      appPath,
+      `${appId}@${packageJSON.version}`,
+    );
+    for (const { changes, file } of uuidChanges) {
+      console.info(`🔑 ${file}: ${changes.map(({ from, to }) => `${from} → ${to}`).join(', ')}`);
+      // Unsigned builds are not re-signed later, and the edit broke Electron's linker signature.
+      if (!hasAppleCertificate) {
+        execSync(`codesign --force --sign - "${path.join(appPath, file)}"`, { stdio: 'inherit' });
+      }
+    }
 
     // The Mac App Store sandbox cannot register the helper's LaunchAgent.
     if (context.electronPlatformName === 'darwin') {

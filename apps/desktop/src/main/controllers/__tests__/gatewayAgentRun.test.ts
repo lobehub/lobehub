@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { executeGatewayAgentRun, type GatewayAgentRunDeps } from '../gatewayAgentRun';
@@ -53,6 +55,33 @@ describe('executeGatewayAgentRun', () => {
     expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
       expect.objectContaining({ runtimePrompt: 'none' }),
     );
+  });
+
+  it('records the spawned wrapper and reports its exit for settlement', async () => {
+    const child = Object.assign(new EventEmitter(), { pid: 4242 });
+    const gatewayRuns = { exited: vi.fn(), spawned: vi.fn() };
+    const deps = {
+      ...createDeps({
+        spawnLhHeteroExec: vi.fn(async ({ onChildSpawned }) => {
+          onChildSpawned?.(child as never);
+          return { status: 'accepted' as const };
+        }),
+      }),
+      gatewayRuns,
+    };
+
+    await executeGatewayAgentRun(request({ agentType: 'codex', workspaceId: 'ws-1' }), deps);
+    expect(gatewayRuns.spawned).toHaveBeenCalledWith({
+      agentType: 'codex',
+      operationId: 'op-1',
+      pid: 4242,
+      topicId: 'topic-1',
+      workspaceId: 'ws-1',
+    });
+
+    child.emit('exit', 143, null);
+    expect(deps.platformTasks.has('op-1')).toBe(false);
+    expect(gatewayRuns.exited).toHaveBeenCalledWith('op-1', 4242, 143, null);
   });
 
   it('passes the Claude Code launch source opt-out to the embedded CLI', async () => {
