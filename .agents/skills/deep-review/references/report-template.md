@@ -71,7 +71,7 @@ Before sending, confirm every item; fix and re-render if any is missing:
 
 **Scope**: {e.g. `feat/user-batch-delete` vs local `main`, 8 files +240/-37, incl. submodule lobehub}
 **Background**: {1-2 sentence core of the step-0 scope summary}
-**Execution**: {N} dimension reviewers ({list}) + {M} verifiers{ + global consolidation when run}; pruned: {dimension — one-line reason, or "none"}
+**Execution**: {N} group reviewers ({group: dimensions, ...}) + {M} verifiers{ + global consolidation when run}; pruned: {dimension — one-line reason, or "none"}
 
 ## TL;DR
 
