@@ -13,10 +13,8 @@ import {
   users,
 } from '@/database/schemas';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import {
-  ContextEstimateSchema,
-  type PreviewRequest,
-} from '@/server/modules/AgentLoop/proto/loop_pb';
+import type { PreviewRequest } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { ContextEstimateSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { contextQuery, previewContext } from './previewContext';
 

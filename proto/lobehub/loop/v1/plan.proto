@@ -102,6 +102,14 @@ message Plan {
   string thread_id = 13;
 }
 
+// An opaque content address of an ordered, sanitized adapter projection.
+// It is a trace hint, never a source of model input or authorization.
+message ProjectionCursor {
+  string request_digest = 1;
+  uint32 count = 2;
+  string projection_digest = 3;
+}
+
 message RequestEvidence {
   string digest = 1;
   string protocol = 2;
@@ -119,4 +127,30 @@ message RequestEvidence {
   // All other input parameters are complete. No digest means a full list.
   string message_base_digest = 11;
   uint32 retained_messages = 12;
+  ProjectionCursor projection_cursor = 13;
+}
+
+message ContextSection {
+  string id = 1;
+  string label = 2;
+  uint64 tokens = 3;
+  bool estimated = 4;
+}
+
+message ContextEstimate {
+  string operation_id = 1;
+  uint64 history_rev = 2;
+  uint64 generation = 3;
+  string model = 4;
+  string provider = 5;
+  uint64 window = 6;
+  uint64 reserved = 7;
+  uint64 input = 8;
+  uint64 budget = 9;
+  uint64 media = 10;
+  repeated string unknown = 11;
+  repeated ContextSection sections = 12;
+  string estimator = 13;
+  string compression = 14;
+  uint32 pending_actions = 15;
 }

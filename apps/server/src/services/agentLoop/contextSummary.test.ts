@@ -3,7 +3,7 @@ import { Code } from '@connectrpc/connect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { ContextEstimateSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { ContextEstimateSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { contextSummary, publicEstimate } from './contextSummary';
 import type { LockedTurn } from './state';

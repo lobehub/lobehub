@@ -2,7 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { loopContextSchema, loopContextSummarySchema } from '@lobechat/types';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import type { ContextEstimate } from '@/server/modules/AgentLoop/proto/loop_pb';
+import type { ContextEstimate } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { loadActions } from './actionState';
 import { contextService, viewService } from './delivery';
