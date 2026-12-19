@@ -20,6 +20,7 @@ import { PluginModel } from '@/database/models/plugin';
 import { UserModel } from '@/database/models/user';
 import { agentOperations, ConnectorToolPermission } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import type { McpDispatch } from '@/libs/mcp/catalog';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withRequestConnectorCallers } from '@/server/routers/lambda/_helpers/connectorCallContext';
@@ -302,10 +303,12 @@ export class HeteroToolBridge {
   };
 
   exec = async (input: {
+    dispatch?: McpDispatch;
     api: string;
     arguments?: Record<string, unknown>;
     identifier: string;
   }): Promise<HeteroToolExecResult> => {
+    input.dispatch?.signal.throwIfAborted();
     const args = input.arguments ?? {};
     const builtin = builtinTools.find((tool) => tool.identifier === input.identifier);
     if (builtin) return this.execBuiltin(builtin.manifest as LobeToolManifest, input.api, args);
@@ -327,10 +330,17 @@ export class HeteroToolBridge {
 
     // Apps connected without an MCP endpoint run where native runs send them.
     if (connector.execution !== 'mcp') {
-      return this.runThroughExecutor(connector.manifest!, input.api, args, connector.execution);
+      return this.runThroughExecutor(
+        connector.manifest!,
+        input.api,
+        args,
+        connector.execution,
+        input.dispatch,
+      );
     }
 
     const ctx = await this.connectorContext();
+    input.dispatch?.signal.throwIfAborted();
     try {
       const result = (await callConnectorToolById(
         {
@@ -340,10 +350,11 @@ export class HeteroToolBridge {
           toolName: input.api,
           topicId: this.run.topicId,
         },
-        ctx,
+        input.dispatch ? { ...ctx, dispatch: input.dispatch } : ctx,
       )) as { content?: unknown; error?: { message?: string; type?: string }; success?: boolean };
       return toExecResult(result);
     } catch (error) {
+      if (input.dispatch) throw error;
       const message = (error as Error)?.message ?? String(error);
       return { content: message, error: { message }, success: false };
     }
@@ -387,6 +398,7 @@ export class HeteroToolBridge {
     apiName: string,
     args: Record<string, unknown>,
     source: Exclude<CatalogExecution, 'mcp'>,
+    dispatch?: McpDispatch,
   ): Promise<HeteroToolExecResult> => {
     const service = new ToolExecutionService({
       builtinToolsExecutor: new BuiltinToolsExecutor(this.db, this.run.userId),
@@ -396,6 +408,7 @@ export class HeteroToolBridge {
       this.getAgentVisibility(),
       this.getToolSettings(),
     ]);
+    dispatch?.signal.throwIfAborted();
     const result = await service.executeTool(
       {
         apiName,
@@ -406,6 +419,7 @@ export class HeteroToolBridge {
         type: 'builtin',
       } as any,
       {
+        ...(dispatch && { abortSignal: dispatch.signal }),
         agentId: this.run.agentId,
         // Unresolvable reads as `null`, as native dispatch passes it.
         agentVisibility,

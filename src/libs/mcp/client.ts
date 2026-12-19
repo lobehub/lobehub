@@ -28,6 +28,7 @@ import {
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import debug from 'debug';
 
+import { collectCatalog, maxCatalogPages } from './catalog';
 import { getEventsCapability } from './events/capability';
 import { createMcpEventError } from './events/errors';
 import { nameHeaderFetch } from './events/nameHeaderFetch';
@@ -237,6 +238,7 @@ export class MCPClient {
   private modelHiddenTools?: Set<string>;
   /** When the last `getToolUiResourceUri` listing failed, while no listing has succeeded */
   private uiResourceListFailedAt?: number;
+  private catalogGeneration = 0;
 
   constructor(
     params: MCPClientParams,
@@ -263,6 +265,7 @@ export class MCPClient {
         versionNegotiation: { mode: params.type === 'http' ? 'auto' : 'legacy' },
         // Elicitation is hosted explicitly; sampling and roots remain disabled.
         inputRequired: { autoFulfill: false },
+        listMaxPages: maxCatalogPages,
       },
     );
     // A server whose tools changed (a view's visibility, its `ui://` resource)
@@ -355,11 +358,16 @@ export class MCPClient {
     }
   }
 
-  async initialize(options: { onProgress?: (progress: Progress) => void } = {}) {
+  async initialize(
+    options: { onProgress?: (progress: Progress) => void; signal?: AbortSignal } = {},
+  ) {
     log('Initializing MCP connection...');
 
     try {
-      await this.mcp.connect(this.transport, { onprogress: options.onProgress });
+      await this.mcp.connect(this.transport, {
+        onprogress: options.onProgress,
+        ...(options.signal && { signal: options.signal }),
+      });
       log('MCP connection initialized.');
     } catch (e) {
       console.error('MCP connection failed:', getMCPErrorLogMetadata(e));
@@ -545,9 +553,17 @@ export class MCPClient {
   async listTools({ refreshCatalog = false } = {}) {
     try {
       log('Listing tools...');
-      const { tools } = refreshCatalog
-        ? await this.mcp.listTools(undefined, { cacheMode: 'refresh' })
-        : await this.mcp.listTools();
+      const generation = ++this.catalogGeneration;
+      const tools = await collectCatalog(async (cursor) => {
+        const page = cursor
+          ? await this.mcp.listTools({ cursor })
+          : refreshCatalog
+            ? await this.mcp.listTools(undefined, { cacheMode: 'refresh' })
+            : await this.mcp.listTools();
+        return { items: page.tools, nextCursor: page.nextCursor };
+      });
+      if (this.catalogGeneration !== generation)
+        throw new Error('MCP catalog changed during discovery');
       this.toolUiMeta = this.mcpApps
         ? new Map(tools.map((tool) => [tool.name, resolveMcpUiToolMeta(tool._meta)]))
         : undefined;
@@ -592,7 +608,12 @@ export class MCPClient {
   async listResources() {
     try {
       log('Listing resources...');
-      const { resources } = await this.mcp.listResources();
+      const resources = await collectCatalog(async (cursor) => {
+        const page = cursor
+          ? await this.mcp.listResources({ cursor })
+          : await this.mcp.listResources();
+        return { items: page.resources, nextCursor: page.nextCursor };
+      });
       log('Listed %d MCP resource(s)', resources.length);
       return resources as McpResource[];
     } catch (e) {
@@ -611,7 +632,10 @@ export class MCPClient {
   async listPrompts() {
     try {
       log('Listing prompts...');
-      const { prompts } = await this.mcp.listPrompts();
+      const prompts = await collectCatalog(async (cursor) => {
+        const page = cursor ? await this.mcp.listPrompts({ cursor }) : await this.mcp.listPrompts();
+        return { items: page.prompts, nextCursor: page.nextCursor };
+      });
       log('Listed %d MCP prompt(s)', prompts.length);
       return prompts as McpPrompt[];
     } catch (e) {
@@ -695,6 +719,7 @@ export class MCPClient {
   }
 
   private forgetToolListing() {
+    this.catalogGeneration++;
     this.uiResourceUris = undefined;
     this.toolUiMeta = undefined;
     this.appVisibleTools = undefined;
@@ -746,6 +771,7 @@ export class MCPClient {
       host?: McpElicitationHost;
       continuation?: McpElicitationContinuation;
       signal?: AbortSignal;
+      onProgress?: (progress: Progress) => void;
       interactive?: boolean;
       timeoutMs?: number;
     } = {},
@@ -766,6 +792,7 @@ export class MCPClient {
                 {
                   timeout: options.timeoutMs ?? MCP_TOOL_TIMEOUT,
                   signal: options.signal,
+                  ...(options.onProgress && { onprogress: options.onProgress }),
                 },
                 options.host,
                 options.continuation,

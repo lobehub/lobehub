@@ -40,6 +40,7 @@ import {
   type StdioMCPParams,
 } from '@/libs/mcp';
 import { MCPClient } from '@/libs/mcp';
+import type { McpDispatch } from '@/libs/mcp/catalog';
 import type { McpSubscribeEventParams, McpUnsubscribeEventParams } from '@/libs/mcp/events/schema';
 import { isToolVisibleToModel } from '@/libs/mcp/mcpApp';
 import {
@@ -55,6 +56,7 @@ import {
   toMcpResultState,
 } from './contentProcessor';
 import { mcpSystemDepsCheckService } from './deps';
+import { acceptsModelCall, publicToolResult } from './durable';
 
 const log = debug('lobe-mcp:service');
 
@@ -392,6 +394,7 @@ export class MCPService {
 
   // callTool now accepts an object with clientParams, toolName, argsStr, and processContentBlocks
   async callTool(options: {
+    dispatch?: McpDispatch;
     argsStr: any;
     elicitation?: {
       host?: McpElicitationHost;
@@ -433,6 +436,24 @@ export class MCPService {
 
     const run = async (client: MCPClient) => {
       log('Calling MCP tool: %s', toolName);
+
+      if (options.dispatch) {
+        options.dispatch.signal.throwIfAborted();
+        const catalog = await client.listTools({ refreshCatalog: true });
+        if (!acceptsModelCall(catalog, toolName, args)) {
+          return { content: 'MCP tool unavailable or arguments no longer valid.', success: false };
+        }
+        options.dispatch.signal.throwIfAborted();
+        const raw = await client.callTool(toolName, args, options.dispatch);
+        const result = publicToolResult(raw);
+        const processed = await MCPService.processToolCallResult(result, processContentBlocksFn);
+        if (result.structuredContent !== undefined) {
+          const structured = JSON.stringify(result.structuredContent);
+          if (processed.content !== structured)
+            processed.content = [processed.content, structured].filter(Boolean).join('\n');
+        }
+        return processed;
+      }
 
       if (
         fromEntrypoint &&
@@ -535,6 +556,24 @@ export class MCPService {
       }
     };
 
+    if (options.dispatch) {
+      // This grant already owns a durable dispatch. Do not reuse a previous
+      // principal's session or reconnect/replay a possibly executed tool.
+      if (clientParams.type !== 'http' || !options.owner.userId || fromApp || fromEntrypoint) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'This operation requires a direct authenticated MCP HTTP endpoint.',
+        });
+      }
+      options.dispatch.signal.throwIfAborted();
+      const client = new MCPClient(clientParams, { mcpApps });
+      try {
+        await client.initialize({ signal: options.dispatch.signal });
+        return await run(client);
+      } finally {
+        await client.disconnect().catch(() => {});
+      }
+    }
     return this.withSessionRetry(clientParams, `calling tool "${toolName}"`, run, {
       mcpApps,
       owner: options.owner,

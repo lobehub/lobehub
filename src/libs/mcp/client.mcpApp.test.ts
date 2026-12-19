@@ -236,3 +236,28 @@ describe('MCPClient legacy UI feature gate', () => {
     },
   );
 });
+
+describe('catalog revisions', () => {
+  it('includes a tool on a later page and rejects stale responses after invalidation', async () => {
+    const client = new MCPClient(params, { mcpApps: true });
+    listTools
+      .mockResolvedValueOnce({ tools: [{ name: 'one' }], nextCursor: 'after' })
+      .mockResolvedValueOnce({ tools: [{ name: 'two' }] });
+    expect((await client.listTools()).map((item) => item.name)).toEqual(['one', 'two']);
+    expect(listTools).toHaveBeenLastCalledWith({ cursor: 'after' });
+    let complete!: (response: unknown) => void;
+    listTools.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    const stale = client.listTools();
+    notificationHandlers.get('notifications/tools/list_changed')!();
+    complete({ tools: [{ name: 'removed' }] });
+    await expect(stale).rejects.toThrow('catalog changed');
+    listTools.mockResolvedValueOnce({ tools: [{ name: 'new' }] });
+    expect(await client.isToolCallableByApp('removed')).toBe(false);
+    expect(await client.isToolCallableByApp('new')).toBe(true);
+  });
+});

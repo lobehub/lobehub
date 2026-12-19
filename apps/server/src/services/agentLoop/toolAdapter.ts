@@ -23,6 +23,7 @@ import { resolveEffectiveShareToolGrants } from '../aiAgent/shareGate/grants';
 import { makeReceipt, receive, verifyGrant } from './actions';
 import { lockAction } from './actionState';
 import { assertEpoch, decode, encode, fenced, reused, revoked } from './state';
+import { ToolProgress } from './toolProgress';
 import { assertStillAuthorized, readCurrentPlan, withLockedTurn } from './transaction';
 
 async function begin(db: LobeChatDatabase, config: LoopDeployment, request: InvokeToolRequest) {
@@ -115,6 +116,7 @@ async function execute(
   db: LobeChatDatabase,
   input: Awaited<ReturnType<typeof begin>>,
   signal: AbortSignal,
+  progress: ToolProgress,
 ) {
   const { run, tool, call } = input;
   signal.throwIfAborted();
@@ -132,6 +134,7 @@ async function execute(
         : undefined;
     const bridge = new HeteroToolBridge(db, run, { marketAccessToken });
     return bridge.exec({
+      dispatch: { signal, onProgress: progress.report },
       identifier: tool.namespace,
       api: tool.apiName,
       arguments: JSON.parse(call.argumentsJson),
@@ -182,10 +185,11 @@ export async function* invokeTool(
   const started = Date.now();
   const timeout = AbortSignal.timeout(Math.max(1, Math.min(input.deadline - started, 2147483647)));
   const controller = AbortSignal.any([signal, timeout]);
+  const progress = new ToolProgress();
   const finished = (async () => {
     let receipt;
     try {
-      const result = await execute(db, input, controller);
+      const result = await execute(db, input, controller, progress);
       receipt = makeReceipt(
         actionId,
         dispatchId,
@@ -214,13 +218,24 @@ export async function* invokeTool(
     return receipt;
   })();
   // Persist even if the caller disconnects while a side effect is in flight.
-  void finished.catch(() => {});
+  void finished.then(
+    () => progress.close(),
+    () => progress.close(),
+  );
+  let seq = 1n;
   yield create(InvokeToolResponseSchema, { accepted: true, dispatchId, seq: 1n });
+  for await (const update of progress.read())
+    yield create(InvokeToolResponseSchema, {
+      accepted: true,
+      dispatchId,
+      seq: ++seq,
+      progress: update,
+    });
   yield create(InvokeToolResponseSchema, {
     accepted: true,
     complete: true,
     dispatchId,
     receipt: await finished,
-    seq: 2n,
+    seq: ++seq,
   });
 }

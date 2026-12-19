@@ -1,0 +1,35 @@
+import type { Progress } from '@modelcontextprotocol/client';
+
+/** A caller that persists its own dispatch must see the result of exactly one
+ * invocation, including an indeterminate connection loss. */
+export interface McpDispatch {
+  onProgress?: (progress: Progress) => void;
+  signal: AbortSignal;
+}
+
+export const maxCatalogPages = 64;
+const maxCatalogBytes = 4 * 1024 * 1024;
+
+/** The current SDK aggregates no-cursor calls internally, with listMaxPages
+ * enforced there. Some compatible/older clients expose individual pages.
+ * Publish only the complete bounded catalog in either case. */
+export async function collectCatalog<T>(
+  fetch: (cursor?: string) => Promise<{ items: T[]; nextCursor?: string }>,
+): Promise<T[]> {
+  const seen = new Set<string>();
+  const items: T[] = [];
+  let cursor: string | undefined;
+  let bytes = 0;
+  for (let page = 0; page < maxCatalogPages; page++) {
+    const result = await fetch(cursor);
+    bytes += Buffer.byteLength(JSON.stringify(result));
+    if (bytes > maxCatalogBytes) throw new Error('MCP catalog exceeds the byte limit');
+    for (const item of result.items) items.push(item);
+    cursor = result.nextCursor;
+    if (cursor === undefined) return items;
+    if (!cursor || seen.has(cursor))
+      throw new Error('MCP catalog returned a repeated or invalid cursor');
+    seen.add(cursor);
+  }
+  throw new Error('MCP catalog exceeded the page limit');
+}

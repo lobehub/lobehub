@@ -19,6 +19,7 @@ import type { AgentModel } from '@/database/models/agent';
 import type { DecryptedConnector } from '@/database/models/connector';
 import type { PluginModel } from '@/database/models/plugin';
 import { ConnectorMcpConnectionType, ConnectorToolPermission } from '@/database/schemas';
+import type { McpDispatch } from '@/libs/mcp/catalog';
 import { signMcpDeviceGrant } from '@/libs/trpc/utils/internalJwt';
 import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 import { deviceGateway } from '@/server/services/deviceGateway';
@@ -108,6 +109,8 @@ export type ConnectorToolCallReporter = (report: ConnectorToolCallReport) => voi
 export interface ConnectorExecContext extends ConnectorToolSyncContext {
   /** Visibility-aware: decides whether the caller may act as the given agent. */
   agentModel: Pick<AgentModel, 'existsById' | 'getAgentConfigById'>;
+  /** Set by the authenticated execution host, never by connector arguments. */
+  dispatch?: McpDispatch;
   /**
    * The caller's legacy plugin rows, which stand in for an unmarked marketplace
    * install made before installs used connectors. None: no such row counts.
@@ -478,6 +481,7 @@ export const callConnectorToolById = async (
     );
   }
 
+  ctx.dispatch?.signal.throwIfAborted();
   // Keep the tool list fresh through normal use: if it hasn't been synced in a
   // while, refresh it from the upstream MCP server in the background so the user
   // never has to open the connector page and click Refresh by hand. HTTP-only,
@@ -524,6 +528,11 @@ export const callConnectorToolById = async (
       deviceGatewayConfigured: deviceGateway.isConfigured,
     })
   ) {
+    if (ctx.dispatch)
+      throw new ConnectorToolCallError(
+        'FORBIDDEN',
+        'A device connector requires its authorized device dispatch.',
+      );
     // A connector bound to a device runs there: the caller's client may be on
     // another machine (the web, or a desktop that isn't the bound one). A
     // view's call runs where its result came from: the binding, or the device
@@ -701,6 +710,7 @@ const runConnectorTool = async (
             timeoutMs: Math.max(1, deadline - Date.now()),
           },
         }),
+      ...(ctx.dispatch && { dispatch: ctx.dispatch }),
       argsStr: account.argsStr,
       clientParams: buildConnectorMcpParams(account.fresh),
       fromApp: params.fromApp,
