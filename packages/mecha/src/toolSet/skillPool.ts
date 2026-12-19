@@ -1,4 +1,5 @@
 import { type OperationSkillSet, SkillEngine, type SkillMeta } from '@lobechat/context-engine';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import debug from 'debug';
 
 import { type BuiltinSkillEnvironment, isBuiltinSkillEnabled } from './builtinSkillGate';
@@ -72,12 +73,21 @@ export const assembleSkillPool = (
   options: AssembleSkillPoolOptions = {},
 ): OperationSkillSet => {
   const enabledPluginIds = new Set(options.enabledPluginIds ?? []);
-  const turnSkillIds = new Set(options.turnSkillIds ?? []);
+  // Ids are compared in their canonical form on both sides: a Market skill row
+  // keyed by its download URL is the same skill as the agent's `<slug>` entry
+  // (and the reverse), without migrating either (#18708).
+  const canonicalSet = (ids: Iterable<string>) =>
+    new Set([...ids].map((id) => normalizeBuiltinToolIdentifier(id)));
+  const has = (ids: ReadonlySet<string>, skill: SkillMeta) =>
+    ids.has(normalizeBuiltinToolIdentifier(skill.identifier));
   // Profile-managed skills are opt-in. A legacy pin and explicit auto both
   // make a skill discoverable, even on agents with the old manual setting.
-  const on = new Set([...enabledPluginIds, ...turnSkillIds, ...(options.autoSkillIds ?? [])]);
-  const offered = (skills: readonly SkillMeta[] = []) =>
-    skills.filter((skill) => on.has(skill.identifier));
+  const on = canonicalSet([
+    ...enabledPluginIds,
+    ...(options.turnSkillIds ?? []),
+    ...(options.autoSkillIds ?? []),
+  ]);
+  const offered = (skills: readonly SkillMeta[] = []) => skills.filter((skill) => has(on, skill));
 
   // Manual mode exposes only what the user (or turn) opted into. Project / device
   // skills come from the working directory and stay visible either way.
@@ -91,17 +101,16 @@ export const assembleSkillPool = (
     ...offered(sources.db),
     ...selectable(sources.agentSkills),
     ...(sources.builtin ?? []).filter(
-      (skill) =>
-        on.has(skill.identifier) || options.implicitBuiltinSkillIds?.includes(skill.identifier),
+      (skill) => has(on, skill) || options.implicitBuiltinSkillIds?.includes(skill.identifier),
     ),
   ];
-  const disabled = new Set(options.disabledIds ?? []);
-  const shareAllowed = options.shareAllowedIds ? new Set(options.shareAllowedIds) : undefined;
+  const disabled = canonicalSet(options.disabledIds ?? []);
+  const shareAllowed = options.shareAllowedIds ? canonicalSet(options.shareAllowedIds) : undefined;
   const seenNames = new Set<string>();
 
   const skills = ordered.filter((skill) => {
-    if (disabled.has(skill.identifier)) return false;
-    if (shareAllowed && !shareAllowed.has(skill.identifier)) return false;
+    if (has(disabled, skill)) return false;
+    if (shareAllowed && !has(shareAllowed, skill)) return false;
     // Agent-document skills carry their prefix in `name`, so they can only
     // collide with each other; dedupe by name keeps one shape for the engine.
     if (seenNames.has(skill.name)) return false;

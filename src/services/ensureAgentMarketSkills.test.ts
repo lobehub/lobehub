@@ -151,6 +151,30 @@ describe('ensureAgentMarketSkills', () => {
     expect(ensureFromMarket).toHaveBeenCalledWith(['installed-market', 'fresh-skill']);
   });
 
+  // #18708: a Market skill installed under its download-URL identifier is the
+  // agent's slug entry, and the server finds a URL-form entry only as stored.
+  describe('a Market skill keyed by its download URL', () => {
+    const slug = 'openclaw-skills-homebrew';
+    const urlId = `url.market.lobehub.com.api.v1.skills.${slug}.download`;
+
+    it('resolves a slug entry against the URL-keyed install, and the reverse', async () => {
+      mockCatalog([{ identifier: urlId, source: 'market' }]);
+      expect(await ensureAgentMarketSkills([slug])).toEqual([]);
+
+      mockCatalog([{ identifier: slug, source: 'market' }]);
+      expect(await ensureAgentMarketSkills([urlId])).toEqual([]);
+      expect(ensureFromMarket).not.toHaveBeenCalled();
+    });
+
+    it('asks the server about a URL-form entry as stored, once per skill', async () => {
+      mockCatalog([], 'storage');
+
+      await ensureAgentMarketSkills([[urlId], [{ identifier: slug, mode: 'disabled' }]]);
+
+      expect(ensureFromMarket).toHaveBeenCalledWith([urlId]);
+    });
+  });
+
   it('sends nothing when every identifier is already resolved locally', async () => {
     expect(await ensureAgentMarketSkills([builtinToolId, connectorId])).toEqual([]);
     expect(ensureFromMarket).not.toHaveBeenCalled();

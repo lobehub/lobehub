@@ -9,6 +9,7 @@ import {
   FILESYSTEM_SKILL_SELECTION_PREFIX,
   getActivePluginIds,
   getConnectorMode,
+  normalizeBuiltinToolIdentifier,
 } from '@lobechat/types';
 import debug from 'debug';
 
@@ -412,7 +413,12 @@ export const buildOperationSkillSet = async (
     // injection) and, under `manual` mode, dropped from the pool entirely. Add
     // back exactly the ids that are both genuinely pinned on the agent AND
     // allowed by this share's skill grants; nothing else widens.
-    const shareEnabledSkillIds = shareAllowedSkillIds?.filter((id) => pinnedSkillIds.has(id)) ?? [];
+    // `pinnedSkillIds` is canonical: a Market skill keyed by its download URL
+    // is pinned as `<slug>` (#18708).
+    const shareEnabledSkillIds =
+      shareAllowedSkillIds?.filter((id) =>
+        pinnedSkillIds.has(normalizeBuiltinToolIdentifier(id)),
+      ) ?? [];
 
     const connectorSkills = await connectorSkillsPromise;
 

@@ -208,6 +208,25 @@ describe('resolveUnresolvedPluginIds', () => {
   it('lists nothing when every entry resolves', () => {
     expect(resolveUnresolvedPluginIds(baseInput({ plugins: ['web-search'] }))).toEqual([]);
   });
+
+  // #18708: a Market skill installed under its download-URL identifier is the
+  // agent's slug entry, so it must not be sent to the server as unresolved.
+  it('resolves a Market skill whichever side keys it by its download URL', () => {
+    const slug = 'openclaw-skills-homebrew';
+    const urlId = `url.market.lobehub.com.api.v1.skills.${slug}.download`;
+
+    for (const [stored, installed] of [
+      [slug, urlId],
+      [urlId, slug],
+    ]) {
+      const input = baseInput({
+        plugins: ['web-search', stored],
+        validIdentifiers: new Set(['web-search', installed]),
+      });
+      expect(resolveUnresolvedPluginIds(input)).toEqual([]);
+      expect(resolveStalePluginCleanup(input, notSkill(slug))).toBeNull();
+    }
+  });
 });
 
 describe('useStalePluginAutoResolve', () => {

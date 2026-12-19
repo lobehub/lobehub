@@ -293,3 +293,52 @@ describe('renamed builtin tool identifiers', () => {
     ).toEqual([]);
   });
 });
+
+describe('Market skills keyed by their download URL (#18708)', () => {
+  const slug = 'openclaw-skills-homebrew';
+  const urlId = `url.market.lobehub.com.api.v1.skills.${slug}.download`;
+
+  it('reads the download-URL identifier as the Market slug, on any market host', () => {
+    expect(normalizeBuiltinToolIdentifier(urlId)).toBe(slug);
+    expect(
+      normalizeBuiltinToolIdentifier(`url.localhost:3001.api.v1.skills.${slug}.download`),
+    ).toBe(slug);
+    expect(normalizeBuiltinToolIdentifier(slug)).toBe(slug);
+  });
+
+  it('leaves other URL imports alone, so they cannot collide with a Market slug', () => {
+    for (const id of [
+      'url.example.com.skills.foo',
+      'url.example.com.api.v1.skills.foo',
+      'url.example.com.api.v1.skills.foo.download.zip',
+      'url.raw.githubusercontent.com.acme.repo.main.SKILL',
+      'url.example.com.api.v1.skills..download',
+    ]) {
+      expect(normalizeBuiltinToolIdentifier(id)).toBe(id);
+    }
+  });
+
+  it('matches an agent entry to the installed skill whichever side holds the URL form', () => {
+    expect(getLibrarySkillMode([slug], urlId)).toBe('auto');
+    expect(getLibrarySkillMode([urlId], slug)).toBe('auto');
+    expect(getLibrarySkillMode([{ identifier: urlId, mode: 'disabled' }], slug)).toBe('disabled');
+    expect(getOptedInPluginIds([urlId])).toEqual([slug]);
+    expect(getDisabledPluginIds([{ identifier: urlId, mode: 'disabled' }])).toEqual([slug]);
+  });
+
+  it('writes a touched entry back under the slug and leaves untouched ones as stored', () => {
+    expect(upsertPluginMode([urlId, 'other'], slug, 'disabled')).toEqual([
+      { identifier: slug, mode: 'disabled' },
+      'other',
+    ]);
+    expect(upsertPluginMode([slug], urlId, 'auto', 'disabled')).toEqual([
+      { identifier: slug, mode: 'auto' },
+    ]);
+    expect(
+      upsertPluginMode([{ identifier: urlId, mode: 'auto' }], urlId, 'disabled', 'disabled'),
+    ).toEqual([]);
+    expect(upsertPluginMode(undefined, urlId, 'auto', 'disabled')).toEqual([
+      { identifier: slug, mode: 'auto' },
+    ]);
+  });
+});

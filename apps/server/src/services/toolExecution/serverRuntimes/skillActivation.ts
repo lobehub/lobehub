@@ -6,7 +6,7 @@ import {
   SkillsExecutionRuntime,
 } from '@lobechat/builtin-tool-skills/executionRuntime';
 import { resolveShareAllowedSkillIds } from '@lobechat/const';
-import type { BuiltinSkill } from '@lobechat/types';
+import { type BuiltinSkill, normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import debug from 'debug';
 
 import { AgentSkillModel } from '@/database/models/agentSkill';
@@ -119,7 +119,9 @@ export const resolveSkillActivationResources = async (
    * fall-through where a refused DB lookup would otherwise match a later branch.
    */
   const isSkillReachable = (identifier: string) =>
-    !disabledSkillIds.has(identifier) && (isSkillGranted?.(identifier) ?? true);
+    // `disabledSkillIds` holds canonical ids (`getDisabledPluginIds`).
+    !disabledSkillIds.has(normalizeBuiltinToolIdentifier(identifier)) &&
+    (isSkillGranted?.(identifier) ?? true);
 
   /** Library (DB & builtin) skills additionally require opt-in per agent. */
   const isLibrarySkillReachable = (identifier: string) =>

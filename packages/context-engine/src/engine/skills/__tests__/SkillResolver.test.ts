@@ -187,4 +187,34 @@ describe('SkillResolver', () => {
       expect(pptx?.content).toBe('mounted skill content');
     });
   });
+
+  it('activates a pinned Market skill whichever side keys it by its download URL (#18708)', () => {
+    const slug = 'openclaw-skills-homebrew';
+    const urlId = `url.market.lobehub.com.api.v1.skills.${slug}.download`;
+
+    for (const [pinned, installed] of [
+      [slug, urlId],
+      [urlId, slug],
+    ]) {
+      const resolved = resolver.resolve(
+        {
+          enabledPluginIds: [pinned],
+          skills: [
+            { content: 'homebrew guide', description: '', identifier: installed, name: 'h' },
+          ],
+        },
+        emptyDelta,
+      );
+
+      expect(resolved.enabledSkills).toEqual([
+        {
+          activated: true,
+          content: 'homebrew guide',
+          description: '',
+          identifier: installed,
+          name: 'h',
+        },
+      ]);
+    }
+  });
 });

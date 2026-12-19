@@ -13,7 +13,7 @@ import {
 import {
   getBuiltinOverrides,
   getDisabledPluginIds,
-  getOptedInPluginIds,
+  normalizeBuiltinToolIdentifier,
   parsePluginEntry,
   resolveToolMode,
   setBuiltinPluginMode,
@@ -70,6 +70,11 @@ import { connectorSelectors } from '@/store/tool/slices/connector';
 import { type ItemDetail } from './ItemDetailPanel';
 import PluginTag from './PluginTag';
 import PopoverContent from './PopoverContent';
+import {
+  createCatalogIdResolver,
+  getProfileEnabledToolIds,
+  hasProfileToolId,
+} from './profileToolIdentifier';
 import { getVisibleProfileToolIds } from './profileToolVisibility';
 import { buildSkillSourceMap, resolveUserSkillSource } from './skillSource';
 import { selectProfileToolCatalogsSynced, useStalePluginAutoResolve } from './staleProfilePlugins';
@@ -225,15 +230,25 @@ const AgentTool = memo<AgentToolProps>(
         implicitSkills,
       ],
     );
+    // Canonical ids, like `enabledIds`: a Market skill the catalog keys by its
+    // download URL is the agent's `<slug>` entry, and the reverse (#18708).
     const disabledToolIds = useMemo(
-      () => new Set([...getDisabledPluginIds(config?.plugins), ...legacyDisabledBuiltins]),
+      () =>
+        new Set(
+          [...getDisabledPluginIds(config?.plugins), ...legacyDisabledBuiltins].map((id) =>
+            normalizeBuiltinToolIdentifier(id),
+          ),
+        ),
       [config?.plugins, legacyDisabledBuiltins],
     );
-    const enabledIds = useMemo(() => {
-      const ids = new Set([...implicitToolIds, ...getOptedInPluginIds(config?.plugins)]);
-      for (const id of disabledToolIds) ids.delete(id);
-      return ids;
-    }, [implicitToolIds, config?.plugins, disabledToolIds]);
+    const enabledIds = useMemo(
+      () => getProfileEnabledToolIds(implicitToolIds, config?.plugins, disabledToolIds),
+      [implicitToolIds, config?.plugins, disabledToolIds],
+    );
+    const isToolDisabled = useCallback(
+      (identifier: string) => hasProfileToolId(disabledToolIds, identifier),
+      [disabledToolIds],
+    );
 
     const nonProfileConfigurableBuiltinToolIds = useToolStore(
       builtinToolSelectors.nonProfileConfigurableBuiltinToolIds,
@@ -317,18 +332,25 @@ const AgentTool = memo<AgentToolProps>(
       for (const s of userAgentSkills) ids.add(s.identifier);
       return ids;
     }, [installedBuiltinSkills, marketAgentSkills, userAgentSkills]);
+    // A config id resolves to the identifier its skill is listed under, so its
+    // row finds the skill's meta, icon and source.
+    const toCatalogId = useMemo(
+      () => createCatalogIdResolver(allSkillIdentifiers),
+      [allSkillIdentifiers],
+    );
 
     // Toggle a plugin - use byId action
     const togglePlugin = useCallback(
       async (pluginId: string, state?: boolean) => {
         if (!canEdit) return;
         if (!effectiveAgentId) return;
-        const hasPlugin = enabledIds.has(pluginId);
+        const hasPlugin = hasProfileToolId(enabledIds, pluginId);
         const shouldEnable = state !== undefined ? state : !hasPlugin;
         // Taking an item out must also work on one that is switched off: it is not pinned, but
         // it still has an entry to remove.
         const hasEntry = (config?.plugins ?? []).some(
-          (entry) => parsePluginEntry(entry).identifier === pluginId,
+          (entry) =>
+            parsePluginEntry(entry).identifier === normalizeBuiltinToolIdentifier(pluginId),
         );
         if (shouldEnable ? hasPlugin : !hasEntry && !hasPlugin) return;
 
@@ -362,7 +384,7 @@ const AgentTool = memo<AgentToolProps>(
 
     // Check if a profile-managed tool is on for this agent.
     const isToolEnabled = useCallback(
-      (identifier: string) => enabledIds.has(identifier),
+      (identifier: string) => hasProfileToolId(enabledIds, identifier),
       [enabledIds],
     );
 
@@ -987,7 +1009,7 @@ const AgentTool = memo<AgentToolProps>(
     // managed entries remain untouched in config for compatibility with other
     // flows, but do not inflate this section's count or render misleading chips.
     const allEnabledTools = useMemo(() => {
-      const visible = getVisibleProfileToolIds([...enabledIds], {
+      const visible = getVisibleProfileToolIds([...new Set([...enabledIds].map(toCatalogId))], {
         agentConnectorIdentifiers,
         nonConfigurableBuiltinToolIdentifiers: nonProfileConfigurableBuiltinToolIdentifiers,
       });
@@ -995,6 +1017,7 @@ const AgentTool = memo<AgentToolProps>(
       return visible.filter((id) => allSkillIdentifiers.has(id) === (kind === 'skills'));
     }, [
       enabledIds,
+      toCatalogId,
       agentConnectorIdentifiers,
       nonProfileConfigurableBuiltinToolIdentifiers,
       kind,
@@ -1007,7 +1030,11 @@ const AgentTool = memo<AgentToolProps>(
     const listedTools = useMemo(() => {
       const entries = (config?.plugins ?? []).map((entry) => parsePluginEntry(entry));
       const visible = getVisibleProfileToolIds(
-        [...new Set([...implicitToolIds, ...entries.map((entry) => entry.identifier)])],
+        [
+          ...new Set(
+            [...implicitToolIds, ...entries.map((entry) => entry.identifier)].map(toCatalogId),
+          ),
+        ],
         {
           agentConnectorIdentifiers,
           nonConfigurableBuiltinToolIdentifiers: nonProfileConfigurableBuiltinToolIdentifiers,
@@ -1019,6 +1046,7 @@ const AgentTool = memo<AgentToolProps>(
     }, [
       implicitToolIds,
       config?.plugins,
+      toCatalogId,
       agentConnectorIdentifiers,
       nonProfileConfigurableBuiltinToolIdentifiers,
       kind,
@@ -1116,7 +1144,7 @@ const AgentTool = memo<AgentToolProps>(
       return (
         <ToolListGroup
           {...group}
-          activeCount={listedTools.filter((id) => !disabledToolIds.has(id)).length}
+          activeCount={listedTools.filter((id) => !isToolDisabled(id)).length}
           addControl={addControl}
           emptyText={t(
             kind === 'skills'
@@ -1126,7 +1154,7 @@ const AgentTool = memo<AgentToolProps>(
           rows={listedTools.map((pluginId) => (
             <PluginTag
               disabled={!canEdit}
-              enabled={!disabledToolIds.has(pluginId)}
+              enabled={!isToolDisabled(pluginId)}
               isSkill={kind === 'skills'}
               key={pluginId}
               pluginId={pluginId}

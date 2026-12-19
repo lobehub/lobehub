@@ -358,5 +358,47 @@ describe('readonly skill providers', () => {
       );
       expect(skillResourceService.readResource).not.toHaveBeenCalled();
     });
+
+    // #18708: the library keys this Market skill by its download URL while the
+    // agent turned it on as its slug.
+    it('mounts a URL-keyed Market skill the agent turned on as its slug', async () => {
+      const slug = 'openclaw-skills-homebrew';
+      const urlId = `url.market.lobehub.com.api.v1.skills.${slug}.download`;
+      agentModel.getAgentConfigById.mockResolvedValue({ plugins: [slug] });
+      skillModel.findAll.mockResolvedValue({
+        data: [{ id: 'skill-1', identifier: urlId, name: 'Homebrew' }],
+        total: 1,
+      });
+      skillModel.findByIdentifier.mockResolvedValue({
+        content: '# Homebrew',
+        id: 'skill-1',
+        identifier: urlId,
+        name: 'Homebrew',
+      });
+
+      const provider = new ProviderSkillsInstalledActive({
+        agentModel,
+        skillModel,
+        skillResourceService,
+      });
+      const listed = await provider.list({
+        agentId: 'agent-1',
+        path: './lobe/skills/installed/active/skills',
+        resolvedPath: { namespace: 'installed-active', relativePath: '' },
+      });
+      const read = await provider.get({
+        agentId: 'agent-1',
+        path: `./lobe/skills/installed/active/skills/${urlId}/SKILL.md`,
+        resolvedPath: {
+          filePath: 'SKILL.md',
+          namespace: 'installed-active',
+          relativePath: `${urlId}/SKILL.md`,
+          skillName: urlId,
+        },
+      });
+
+      expect(listed).toEqual([expect.objectContaining({ name: urlId, type: 'directory' })]);
+      expect(read.content).toBe('# Homebrew');
+    });
   });
 });

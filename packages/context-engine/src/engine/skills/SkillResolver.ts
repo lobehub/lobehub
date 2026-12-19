@@ -1,3 +1,4 @@
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import debug from 'debug';
 
 import type { SkillMeta } from '../../providers/SkillContextProvider';
@@ -32,7 +33,12 @@ export class SkillResolver {
     stepDelta: StepSkillDelta,
     accumulatedActivations: ActivatedStepSkill[] = [],
   ): ResolvedSkillSet {
-    const enabledPluginIds = new Set(operationSkillSet.enabledPluginIds);
+    // Canonical ids on both sides: a Market skill keyed by its download URL
+    // (`url.<host>.api.v1.skills.<slug>.download`) is pinned as `<slug>`, or
+    // the reverse, and is the same skill either way (#18708).
+    const enabledPluginIds = new Set(
+      operationSkillSet.enabledPluginIds.map((id) => normalizeBuiltinToolIdentifier(id)),
+    );
 
     // Collect all step-level activations (accumulated + current delta)
     const stepActivatedMap = new Map<string, { content?: string }>();
@@ -47,7 +53,9 @@ export class SkillResolver {
 
     // Resolve each skill
     const enabledSkills: SkillMeta[] = operationSkillSet.skills.map((skill) => {
-      const isOperationActivated = enabledPluginIds.has(skill.identifier);
+      const isOperationActivated = enabledPluginIds.has(
+        normalizeBuiltinToolIdentifier(skill.identifier),
+      );
       const stepActivation = stepActivatedMap.get(skill.identifier);
       const isStepActivated = !!stepActivation;
       // Step delta content overrides original content if provided
