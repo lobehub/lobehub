@@ -4,6 +4,7 @@
   "framework": null,
   "functions": {
     "api/index.mjs": {
+      "installCommand": "",
       "maxDuration": 300
     }
   },
