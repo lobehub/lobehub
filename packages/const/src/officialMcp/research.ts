@@ -82,6 +82,16 @@ export const RESEARCH_SERVERS: OfficialMcpServerType[] = [
     url: 'https://mcp.api.harmonic.ai',
   },
   {
+    auth: 'oauth',
+    author: 'IPRwise',
+    category: 'research',
+    description: 'Query global trademark, patent, WIPO, EPO and USPTO IP records in IPRwise',
+    icon: favicon('iprwise.com'),
+    identifier: 'iprwise',
+    label: 'IPRwise',
+    url: 'https://www.iprwise.com/mcp',
+  },
+  {
     auth: 'none',
     author: 'Parallel',
     category: 'research',
