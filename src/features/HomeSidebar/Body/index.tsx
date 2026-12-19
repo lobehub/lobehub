@@ -2,7 +2,7 @@
 
 import type { DropdownItem } from '@lobehub/ui';
 import { AccordionRoot, ActionIcon, DropdownMenu, Flexbox, Icon } from '@lobehub/ui';
-import { EyeOffIcon, MoreHorizontalIcon, SlidersHorizontalIcon } from 'lucide-react';
+import { CircleEllipsisIcon, MoreHorizontalIcon, SlidersHorizontalIcon } from 'lucide-react';
 import type { Key, ReactElement } from 'react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,6 +27,8 @@ import Agent from './Agent';
 import Channels from './Channels';
 import { openCustomizeSidebarModal } from './CustomizeSidebarModal';
 import Favorites from './Favorites';
+import MoreNavItem, { isNavItemActive } from './MoreNavItem';
+import Projects from './Projects';
 import { useSyncWorkspaceSidebarPreference } from './useSyncWorkspaceSidebarPreference';
 
 export enum GroupKey {
@@ -42,7 +44,7 @@ export enum GroupKey {
 
 const ACCORDION_KEYS = new Set<string>([
   GroupKey.Favorites,
-  GroupKey.Recents,
+  GroupKey.Project,
   GroupKey.Agent,
   GroupKey.Channels,
 ]);
@@ -54,7 +56,7 @@ const HEADER_KEYS = new Set<string>(['home', 'search']);
 const accordionComponents: Record<string, (key: string) => ReactElement> = {
   [GroupKey.Agent]: (key) => <Agent itemKey={key} key={key} />,
   [GroupKey.Favorites]: (key) => <Favorites itemKey={key} key={key} />,
-  [GroupKey.Recents]: (key) => <Recents itemKey={key} key={key} />,
+  [GroupKey.Project]: (key) => <Projects itemKey={key} key={key} />,
 };
 
 const mergeSidebarExpandedKeys = (
@@ -108,11 +110,11 @@ const Body = memo(() => {
     (key: string): DropdownItem[] => {
       const items: NativeContextMenuItem[] = [
         {
-          icon: <Icon icon={EyeOffIcon} />,
-          key: 'hideSection',
-          label: t('navPanel.hideSection'),
+          icon: <Icon icon={CircleEllipsisIcon} />,
+          key: 'moveToMore',
+          label: t('navPanel.moveToMore'),
           onClick: () => hideSection(key),
-          sfSymbol: 'eye.slash',
+          sfSymbol: 'ellipsis.circle',
         },
         { type: 'divider' as const },
         {
@@ -151,6 +153,17 @@ const Body = memo(() => {
     [sidebarItems, isVisible],
   );
 
+  // Hidden nav links stay reachable from the "More" row instead of disappearing.
+  const moreItems = useMemo(
+    () =>
+      sidebarItems.flatMap((key) => {
+        if (HEADER_KEYS.has(key) || isVisible(key)) return [];
+        const navItem = navLinkItems.get(key);
+        return navItem && !navItem.hidden && navItem.url ? [navItem] : [];
+      }),
+    [sidebarItems, isVisible, navLinkItems],
+  );
+
   const renderNavLink = useCallback(
     (key: string) => {
       const navItem = navLinkItems.get(key);
@@ -166,6 +179,7 @@ const Body = memo(() => {
           }}
         >
           <NavItem
+            active={isNavItemActive(navItem, tab)}
             contextMenuItems={getContextMenuItems(key)}
             icon={navItem.icon}
             title={navItem.title}
@@ -173,9 +187,6 @@ const Body = memo(() => {
               <DropdownMenu items={getContextMenuItems(key)}>
                 <ActionIcon icon={MoreHorizontalIcon} size={'small'} style={{ flex: 'none' }} />
               </DropdownMenu>
-            }
-            active={
-              tab === (navItem.activeTab ?? key) || navItem.additionalActiveTabs?.includes(tab)
             }
           />
         </WorkspaceLink>
@@ -204,6 +215,8 @@ const Body = memo(() => {
     const elements: ReactElement[] = [];
     let accGroup: { element: ReactElement; key: string }[] = [];
     let sectionGroup: ReactElement[] = [];
+    // "More" follows the last visible nav link (or leads the list when none is visible).
+    let moreIndex = 0;
 
     const flushAccordion = () => {
       if (accGroup.length > 0) {
@@ -237,6 +250,10 @@ const Body = memo(() => {
         // but take their place in the section order like the others.
         flushAccordion();
         sectionGroup.push(<Channels itemKey={key} key={key} />);
+      } else if (key === GroupKey.Recents) {
+        // Recent is always open, so it sits outside the shared, collapsible accordion.
+        flushAccordion();
+        sectionGroup.push(<Recents itemKey={key} key={key} />);
       } else if (ACCORDION_KEYS.has(key)) {
         const comp = accordionComponents[key]?.(key);
         if (comp) accGroup.push({ element: comp, key });
@@ -245,13 +262,28 @@ const Body = memo(() => {
         if (link) {
           flushSections();
           elements.push(link);
+          moreIndex = elements.length;
         }
       }
     }
     flushSections();
 
+    elements.splice(
+      moreIndex,
+      0,
+      <MoreNavItem items={moreItems} key={'more'} tab={tab} onNavigate={navigate} />,
+    );
+
     return elements;
-  }, [visibleKeys, renderNavLink, sidebarExpandedKeys, handleAccordionExpandedChange]);
+  }, [
+    visibleKeys,
+    renderNavLink,
+    sidebarExpandedKeys,
+    handleAccordionExpandedChange,
+    moreItems,
+    tab,
+    navigate,
+  ]);
 
   return (
     <Flexbox gap={1} paddingInline={panelPaddingInline}>

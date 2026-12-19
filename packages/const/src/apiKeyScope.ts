@@ -70,6 +70,45 @@ export const API_KEY_SCOPES = [
    */
   'generation:read',
   'generation:write',
+  /**
+   * Projects on the public REST API (`/api/v1/projects`): the project itself,
+   * its member agents, linked knowledge bases, works and completion review.
+   * The tRPC `project` namespace keeps requiring `agent:*`.
+   */
+  'project:read',
+  'project:write',
+  /**
+   * Widgets on the public REST API (`/api/v1/widgets`). `widget:write` covers
+   * the widget and its drafts; running a script — a dry run, a manual run, a
+   * refresh schedule — or publishing a version is `widget:publish`, its own
+   * tier: those execute the script in the sandbox with the owner's connector
+   * credentials, so editing a widget must not imply running it.
+   */
+  'widget:read',
+  'widget:write',
+  'widget:publish',
+  /**
+   * Dashboards on the public REST API (`/api/v1/dashboards`): boards and widget
+   * layout. Reading a board shows the cards on it — each widget's latest output
+   * — as the app does; editing or running those widgets stays `widget:*`.
+   */
+  'dashboard:read',
+  'dashboard:write',
+  /**
+   * Publishing an HTML artifact to a public URL (`POST /api/v1/artifacts`).
+   * Its own REST tier with no read twin: it puts content in front of anyone
+   * with the link. The tRPC `market` namespace keeps its `agent:*` rule.
+   */
+  'artifact:publish',
+  /**
+   * Documents / Pages and topic notebooks on the public REST API
+   * (`/api/v1/documents`, `/api/v1/notebooks`), including the pages that live
+   * inside a knowledge base. It does not reach the knowledge-base resources
+   * themselves (libraries, their files, chunks, retrieval) — those stay behind
+   * `knowledge:*`. The tRPC document namespaces keep requiring `knowledge:*`.
+   */
+  'document:read',
+  'document:write',
   'mcp:read',
   'mcp:write',
   /**
@@ -79,6 +118,30 @@ export const API_KEY_SCOPES = [
    * not imply "may run their tools". Approval-gated tools stay refused.
    */
   'tool:invoke',
+  /**
+   * OAuth applications on the public REST API (`/api/v1/oauth-apps`): list and
+   * read them, and — with write — create, edit, enable/disable, delete and
+   * rotate their client secret. Writes inside a workspace also need the
+   * issuer's admin role. The tRPC `oauthApp` namespace stays blocked.
+   */
+  'oauth_app:read',
+  'oauth_app:write',
+  /**
+   * The recycle bin on the public REST API (`/api/v1/trash`): list and count
+   * deleted items, and — with write — restore, purge or empty them. Purging is
+   * permanent and reaches every resource type, so it is its own domain rather
+   * than riding on each resource's write scope. The tRPC `trash` namespace
+   * stays blocked.
+   */
+  'trash:read',
+  'trash:write',
+  /**
+   * Public share links (topics, pages, agents, artifacts). Turning one on puts
+   * content in front of anyone holding the URL, so it is its own tier: a key
+   * that may edit a topic must not by that alone be able to publish it.
+   */
+  'share:read',
+  'share:write',
   'usage:read',
   'workspace:read',
   'workspace:write',
@@ -92,6 +155,27 @@ export const API_KEY_SCOPES = [
    */
   'run:read',
   'run:write',
+  /**
+   * Remote devices and cloud sandboxes the issuer can reach: their list,
+   * status and metrics, project files, and git state. Reading only.
+   */
+  'device:read',
+  /**
+   * Operating those devices and sandboxes: running commands, writing files,
+   * changing git state, creating sandboxes. A key that holds it can do on the
+   * machine whatever its owner could from a terminal, so it is an
+   * {@link API_KEY_EXPLICIT_SCOPES explicit} scope — never implied by full
+   * access, never held by a key issued before it existed.
+   */
+  'device:operate',
+  /**
+   * Agent bots over the public REST API (`/api/v1/bots`): reading the bots
+   * wired to agents in the space (credentials always masked), and managing
+   * them — create, update, delete, enable / disable, test the connection, and
+   * send a message as the bot.
+   */
+  'bot:read',
+  'bot:write',
 ] as const;
 
 /**
@@ -102,11 +186,14 @@ export const API_KEY_SCOPES = [
  * - `acceptance:*` — the acceptance and verify surfaces
  * - `artboard:*` — project artboards (boards, flows, choices and their comments)
  * - `bot:message` — sending and reading through the user's connected bots
- * - `device:read` — listing the user's devices, to pick one for a run
+ * - `device:exec` — minting the per-device ticket `lh device exec` opens a
+ *   workspace device's remote shell with
+ * - `device:wake` — starting one of the user's sleeping cloud devices
  * - `emoji:write` — the user's own custom emojis
  * - `trace:read` — reading agent run traces
  *
- * All of them are for a device run's caller token (`HETERO_CALLER_SCOPES`).
+ * All of them are for a device run's caller token (`HETERO_CALLER_SCOPES`),
+ * which also carries the issuable `device:read` to pick a device for a run.
  */
 export const INTERNAL_API_KEY_SCOPES = [
   'acceptance:read',
@@ -114,7 +201,8 @@ export const INTERNAL_API_KEY_SCOPES = [
   'artboard:read',
   'artboard:write',
   'bot:message',
-  'device:read',
+  'device:exec',
+  'device:wake',
   'emoji:write',
   'trace:read',
 ] as const;
@@ -126,10 +214,12 @@ export type ApiKeyScope =
  * The scopes of a device run's `caller:act` token, which acts as the user who
  * started the run (`oidcAuth`). Limited to the work an agent does through `lh`
  * — tasks, documents, files, acceptance, artboards, bot messages, custom
- * emojis, picking a device and reading traces — so the run cannot reach the account's
- * high-risk surfaces: workspace ownership and lifecycle, billing, member and
- * role management, API keys, OAuth apps and account deletion all stay closed,
- * as for any restricted key. Widen it per namespace when an agent needs more.
+ * emojis, picking a device, waking a sleeping cloud device, running commands on
+ * a workspace device the user may operate and reading traces —
+ * so the run cannot reach the account's high-risk surfaces: workspace ownership
+ * and lifecycle, billing, member and role management, API keys, OAuth apps and
+ * account deletion all stay closed, as for any restricted key. Widen it per
+ * namespace when an agent needs more.
  */
 export const HETERO_CALLER_SCOPES: readonly ApiKeyScope[] = [
   'acceptance:write',
@@ -137,7 +227,9 @@ export const HETERO_CALLER_SCOPES: readonly ApiKeyScope[] = [
   'artboard:write',
   'bot:message',
   'chat:write',
+  'device:exec',
   'device:read',
+  'device:wake',
   'emoji:write',
   'file:write',
   'knowledge:write',
@@ -148,6 +240,42 @@ export const HETERO_CALLER_SCOPES: readonly ApiKeyScope[] = [
 ];
 
 const API_KEY_SCOPE_SET: ReadonlySet<string> = new Set(API_KEY_SCOPES);
+
+/**
+ * Scopes a key only holds when they are listed on it by name. Full access
+ * (`NULL` or `['*']`) does not imply them on the public REST API, so no key
+ * issued before one was added gains it, and the creator has to tick it on
+ * purpose. A full-access key that also holds one is stored as `['*', '<scope>']`.
+ *
+ * Every scope gate (`hasApiKeyScope` and the REST middlewares) consults this
+ * list, so a scope added here is enforced even for full-access credentials.
+ *
+ * Boundary: the app's own tRPC surface is unchanged — `device` and
+ * `sandboxStorage` stay blocked for restricted keys and reachable for
+ * full-access ones, which is how `lh` signed in with a key drives devices.
+ * Requiring the explicit scope there too is a separate decision.
+ */
+export const API_KEY_EXPLICIT_SCOPES = ['device:operate'] as const satisfies readonly ApiKeyScope[];
+
+const API_KEY_EXPLICIT_SCOPE_SET: ReadonlySet<string> = new Set<string>(API_KEY_EXPLICIT_SCOPES);
+
+export const isExplicitApiKeyScope = (scope: string): boolean =>
+  API_KEY_EXPLICIT_SCOPE_SET.has(scope);
+
+/**
+ * The scope list to store for a key: full access collapses to `['*']`, but
+ * keeps the explicit scopes ticked beside it, since `*` does not carry them.
+ */
+export const normalizeApiKeyScopes = <T extends string>(
+  scopes: T[] | null | undefined,
+): T[] | null | undefined => {
+  if (!scopes?.includes(API_KEY_FULL_ACCESS_SCOPE as T)) return scopes;
+
+  return [
+    API_KEY_FULL_ACCESS_SCOPE as T,
+    ...scopes.filter((scope) => isExplicitApiKeyScope(scope)),
+  ];
+};
 
 export const isValidApiKeyScope = (scope: string): scope is ApiKeyScope =>
   API_KEY_SCOPE_SET.has(scope);
@@ -170,6 +298,20 @@ export const resolveAgentInboxAgentId = (scopes?: string[] | null): string | und
 };
 
 /**
+ * The explicit scopes in `requested` that the issuing API key does not hold
+ * itself. A key — even a full-access one — must not mint or widen a key past
+ * those: full access never carried them, so handing one out would be an
+ * escalation. `issuerScopes` is the calling key's own list.
+ */
+export const explicitScopesBeyondIssuer = (
+  requested: readonly string[] | null | undefined,
+  issuerScopes: readonly string[] | null | undefined,
+): string[] =>
+  (requested ?? []).filter(
+    (scope) => isExplicitApiKeyScope(scope) && !issuerScopes?.includes(scope),
+  );
+
+/**
  * `NULL` (legacy key) and `['*']` both mean full access.
  */
 export const isFullAccessApiKey = (scopes?: string[] | null): boolean =>
@@ -177,12 +319,14 @@ export const isFullAccessApiKey = (scopes?: string[] | null): boolean =>
 
 /**
  * Does this scope list satisfy `required`? `x:write` implies `x:read` so a
- * write-capable key never has to double-select the read box.
+ * write-capable key never has to double-select the read box. An explicit
+ * scope is satisfied only by naming it — full access does not count.
  */
 export const hasApiKeyScope = (
   scopes: string[] | null | undefined,
   required: ApiKeyScope,
 ): boolean => {
+  if (isExplicitApiKeyScope(required)) return !!scopes?.includes(required);
   if (isFullAccessApiKey(scopes)) return true;
   if (scopes!.includes(required)) return true;
 
@@ -368,7 +512,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // so a restricted key cannot reshape what a widget run is attached to
   dashboard: rw('agent:read', null),
   // device reads include other devices' files, git state and terminals, so
-  // the namespace stays closed; only `device.listDevices` is granted below
+  // the namespace stays closed; only `device.listDevices`,
+  // `device.wakeManagedDevice` and `device.mintDeviceExecToken` are granted below
   device: rw(null, null),
   deviceMetric: 'blocked',
   document: rw('knowledge:read', 'knowledge:write'),
@@ -411,6 +556,9 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   linear: 'blocked',
   // Public posts only; nothing of the user's.
   linkPreview: 'open',
+  // live surface runs execute scripts in a sandbox, so restricted keys may read
+  // surfaces and run snapshots but not mutate or trigger refreshes
+  liveSurface: rw('agent:read', null),
   llmGenerationTracing: 'blocked',
   market: rw('agent:read', 'agent:write'),
   // tool execution inside a chat run
@@ -484,6 +632,10 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   userMemory: rw('user:read', 'user:write'),
   // the user's own skill library — same scope as the agent skills it sits beside
   userSkill: rw('agent:read', 'agent:write'),
+  // credential cards in a conversation: a run posts one with its own operation token
+  // (`requestCredential`, outside this guard), and only the person's own browser or LobeHub app
+  // session answers it, so no API key, and no run's `caller:act` token, ever reaches it
+  vault: 'blocked',
   // an acceptance's verification runs and evidence
   verify: rw('acceptance:read', 'acceptance:write'),
   video: { any: 'model:invoke' },
@@ -592,7 +744,6 @@ export const TRPC_PROCEDURE_EXTRA_SCOPES: Record<string, ApiKeyScope[]> = {
   // Market tool-execution surface (mounted on the tools router): external
   // tool calls burn quota / cause side effects; file export writes files
   'market.callCloudMcpEndpoint': ['model:invoke'],
-  'market.connectCallTool': ['model:invoke'],
   'market.exportAndUploadFile': ['file:write'],
   // executes a server-side MCP tool call with caller-supplied endpoint/args —
   // a model-only key must not trigger arbitrary tool side effects
@@ -644,6 +795,18 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
   // picking a device for `lh agent run --device`; `device:read` is internal,
   // so restricted keys stay blocked
   'device.listDevices': 'device:read',
+  // `lh device wake`, so a run can start a sleeping cloud device before
+  // `lh device exec`; the procedure still checks the user may operate it.
+  // `device:wake` is internal, so restricted keys stay blocked
+  'device.wakeManagedDevice': 'device:wake',
+  // `lh device exec` / `lh agent exec` / `lh device bridge` on a workspace
+  // device: the ticket the device gateway opens a remote shell with. The
+  // procedure still checks the user may operate that device
+  // (`assertDeviceOperable`: their own enrollment, a workspace owner, or a
+  // public device for a non-viewer) and binds the ticket to the user, not to
+  // the machine the run is on. `device:exec` is internal, so restricted keys
+  // stay blocked
+  'device.mintDeviceExecToken': 'device:exec',
   // a member's workspace title and responsibilities — the procedure still
   // requires self or Admin, while invite / remove / role changes stay closed
   'workspaceMember.updateProfile': 'workspace:write',
@@ -669,6 +832,15 @@ export const TRPC_BLOCKED_PATH_PREFIXES: string[] = [
   'market.creds.',
   // marketplace OIDC auth flows carry tokens
   'market.oidc.',
+  // LobeHub Skill connections: run provider tools on the user's linked
+  // third-party accounts, and authorize / refresh / revoke those links —
+  // connector management, same class as `market.creds.` and composio
+  'market.connect',
+  // Market MCP publisher & GitHub-binding management: authorizes/revokes the
+  // user's personal GitHub OAuth connection and publishes/unpublishes/deletes
+  // public Marketplace listings — account-level publisher authority, never
+  // granted to restricted API keys or device agent runs (`caller:act`).
+  'market.mcp.',
   // the GitHub picker reads the user's connected GitHub account (private
   // repositories and branches) through their OAuth grant — connector data
   // outside the agent domain the rest of `environment` belongs to
@@ -711,4 +883,37 @@ export const requiredApiKeyScopeForTrpc = (
   ] as ApiKeyScope[];
 
   return scopes.length > 0 ? { scopes } : { open: true };
+};
+
+// ---------------------------------------------------------------------------
+// OAuth projection: API key scope → OAuth scope
+// ---------------------------------------------------------------------------
+
+/**
+ * The API key scopes an OAuth client may request, spelled exactly as the key
+ * scopes (`agent:read`, `model:invoke`, …) so one catalog governs both
+ * credentials. Full access (`*`) is not an OAuth scope: a third-party app always
+ * names what it needs, and the user sees each capability on the consent page.
+ */
+export const OAUTH_API_SCOPES = API_KEY_SCOPES.filter(
+  (scope): scope is Exclude<(typeof API_KEY_SCOPES)[number], typeof API_KEY_FULL_ACCESS_SCOPE> =>
+    scope !== API_KEY_FULL_ACCESS_SCOPE,
+);
+
+export type OAuthApiScope = (typeof OAUTH_API_SCOPES)[number];
+
+const OAUTH_API_SCOPE_SET: ReadonlySet<string> = new Set(OAUTH_API_SCOPES);
+
+export const isOAuthApiScope = (scope: string): scope is OAuthApiScope =>
+  OAUTH_API_SCOPE_SET.has(scope);
+
+/**
+ * Picks the API capability scopes out of an OAuth `scope` value (space
+ * separated, as carried by an access token). OIDC scopes such as `openid` or
+ * `offline_access` are not capabilities and are dropped.
+ */
+export const apiScopesFromOAuthScope = (scope?: string | null): OAuthApiScope[] => {
+  if (!scope) return [];
+
+  return [...new Set(scope.split(' ').filter(isOAuthApiScope))];
 };

@@ -124,6 +124,34 @@ describe('useTaskItemContextMenu', () => {
     ).toBe(false);
   });
 
+  describe('status submenu', () => {
+    const findPausedLabel = (automationMode: string | null) => {
+      const { result } = renderHook(() =>
+        useTaskItemContextMenu({
+          automationMode,
+          id: 'task_1',
+          identifier: 'T-1',
+          priority: 0,
+          status: 'paused',
+        }),
+      );
+      const statusItem = result.current.items.find(
+        (item) => item && typeof item === 'object' && 'key' in item && item.key === 'status',
+      ) as { children: { key: string; label: string }[] };
+
+      return statusItem.children.find((item) => item.key === 'status-paused')?.label;
+    };
+
+    it('labels paused as pending review for a one-off task', () => {
+      expect(findPausedLabel(null)).toBe('Pending review');
+    });
+
+    it('labels paused as paused for a scheduled task', () => {
+      expect(findPausedLabel('schedule')).toBe('Paused');
+      expect(findPausedLabel('heartbeat')).toBe('Paused');
+    });
+  });
+
   describe('archive action', () => {
     const findArchiveItem = (archivedAt?: Date | null) => {
       const { result } = renderHook(() =>

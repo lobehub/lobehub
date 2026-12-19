@@ -141,7 +141,7 @@ describe('lh artboard skill init', () => {
 
     const skill = await readFile(skillPath('SKILL.md'), 'utf8');
     const create = skill.indexOf('lh artboard create');
-    const write = skill.indexOf('lh artboard files write <id> <path> --from <file>');
+    const write = skill.indexOf('lh artboard file write <id> <path> --from <file>');
     expect(create).toBeGreaterThan(-1);
     expect(write).toBeGreaterThan(create);
     expect(skill).toMatch(/not written yet/i);
@@ -153,10 +153,10 @@ describe('lh artboard skill init', () => {
     await run('--dir', directory);
 
     const skill = await readFile(skillPath('SKILL.md'), 'utf8');
-    expect(skill).toContain('lh artboard comments <id>');
-    expect(skill).toContain('lh artboard reply <commentId>');
-    expect(skill).toContain('lh artboard resolve <commentId>');
-    expect(skill).toContain('lh artboard ask <id>');
+    expect(skill).toContain('lh artboard comment list <id>');
+    expect(skill).toContain('lh artboard comment reply <commentId>');
+    expect(skill).toContain('lh artboard comment resolve <commentId>');
+    expect(skill).toContain('lh artboard comment ask <id>');
   });
 
   it('does not tie a board to an existing file', async () => {
@@ -215,9 +215,9 @@ describe('lh artboard skill init', () => {
     const skill = await readFile(skillPath('SKILL.md'), 'utf8');
     expect(skill).toContain('lh man artboard');
     expect(skill).toContain('lh artboard ops');
-    expect(skill).toContain('lh artboard files write');
+    expect(skill).toContain('lh artboard file write');
     expect(skill).not.toMatch(
-      /lh artboard (?!create|update|read|list|ops|push|publish|unpublish|delete|files (?:list|read|write|rm)\b|comments|reply|resolve|ask|--help|skill)[a-z]/,
+      /lh artboard (?!create|edit|read|list|ops|push|publish|unpublish|delete|file (?:list|read|write|delete)\b|comment (?:list|reply|resolve|ask)\b|--help|skill)[a-z]/,
     );
     expect(skill).not.toMatch(/listArtboardComments|replyArtboardComment|askArtboardQuestion/);
   });

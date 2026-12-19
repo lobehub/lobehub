@@ -10,7 +10,8 @@ import TopicItem from './index';
 import type * as MetaCardData from './metaCardData';
 
 const scopedTopicMock = vi.hoisted(() => ({
-  value: undefined as { agentId: string; agentAvatar: string; agentName: string } | undefined,
+  value: undefined as
+    { agentId: string; agentAvatar?: string | null; agentName: string } | undefined,
 }));
 const useTopicNavigationMock = vi.hoisted(() => vi.fn());
 const prefetchMessagesMock = vi.hoisted(() => vi.fn());
@@ -194,7 +195,7 @@ vi.mock('@/store/chat/selectors', () => ({
 }));
 vi.mock('@/store/electron', () => {
   const state = () => ({ ...electronTabMocks, activeTabId: undefined, tabs: [] });
-  const useElectronStore = (selector: (state: ReturnType<typeof state>) => unknown) =>
+  const useElectronStore = (selector: (s: ReturnType<typeof state>) => unknown) =>
     selector(state());
   useElectronStore.getState = state;
   return { useElectronStore };
@@ -426,6 +427,51 @@ describe('TopicItem active state', () => {
     );
 
     expect(screen.getByText('02:37')).toBeInTheDocument();
+  });
+
+  // ROOT CAUSE:
+  //
+  // The persisted `running` status is written by the client that starts or
+  // follows a run. A run started by the CLI (`lh topic send --new --device`)
+  // left the topic `active` with only the server's run marker, so the row
+  // showed no spinner until the user opened the topic and this tab attached.
+  //
+  // Before: only `status === 'running'` (or a local operation) drew the ring.
+  // After: an `active` row with a marker and a server-verified run start does too.
+  it('shows a run started elsewhere that only carries the server run marker', () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 0, 1, 0, 1, 5);
+    vi.setSystemTime(now);
+    runningStartTimeMock.value = undefined;
+
+    render(
+      <TopicItem
+        id="tpc_test"
+        metadata={{ runningOperation: { assistantMessageId: 'msg', operationId: 'op' } }}
+        runStartedAt={new Date(now - 65_000).toISOString()}
+        status="active"
+        title="Topic"
+      />,
+    );
+
+    expect(screen.getByTestId('ring-loading')).toBeInTheDocument();
+    expect(screen.getByText('01:05')).toBeInTheDocument();
+  });
+
+  it('does not trust a run marker the server found no live run behind', () => {
+    runningStartTimeMock.value = undefined;
+
+    render(
+      <TopicItem
+        id="tpc_test"
+        metadata={{ runningOperation: { assistantMessageId: 'msg', operationId: 'op' } }}
+        runStartedAt={null}
+        status="active"
+        title="Topic"
+      />,
+    );
+
+    expect(screen.queryByTestId('ring-loading')).not.toBeInTheDocument();
   });
 
   it('prefers the local operation start over the server runStartedAt', () => {

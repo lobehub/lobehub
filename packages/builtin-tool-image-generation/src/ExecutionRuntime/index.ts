@@ -1,5 +1,6 @@
 import {
   type AsyncTaskError,
+  AsyncTaskErrorType,
   AsyncTaskStatus,
   type BuiltinServerRuntimeOutput,
 } from '@lobechat/types';
@@ -45,10 +46,23 @@ export interface ImageGenerationRuntimeService {
   getGenerationStatus: (
     params: GetImageGenerationStatusParams,
   ) => Promise<GetImageGenerationStatusState>;
+  /**
+   * Returns true when `(provider, model)` names a server-routed virtual image model that the
+   * backend resolves dynamically on `createImage` rather than matching a concrete enabled card.
+   */
+  isServerRoutedModel?: (params: { model: string; provider?: string }) => boolean;
   listImageModels: (
     params: Required<Pick<ListImageModelsParams, 'limit'>> &
       Pick<ListImageModelsParams, 'provider'>,
   ) => Promise<ListImageModelsState>;
+  /**
+   * Whether terminal account/workspace failures should return `stop: true` so
+   * the runtime ends without a follow-up LLM step. Defaults to `true` for
+   * client-side execution; server runtimes gate this on the caller's
+   * `image_tool_error_card` stream feature so older released clients keep their
+   * follow-up recovery card.
+   */
+  stopOnTerminalAccountError?: boolean;
 }
 
 const clampInteger = (value: number | undefined, fallback: number, max: number) => {
@@ -129,6 +143,35 @@ const getAssetUrl = (state: GetImageGenerationStatusState) => {
 const getTaskAssetUrl = (task: GeneratedImageTask) =>
   task.asset?.url || task.asset?.thumbnailUrl || task.asset?.originalUrl;
 
+/**
+ * Layer URLs of a layer decomposition, bottom (background) to top, so the agent can reuse
+ * individual layers; the main image URL is their composite.
+ */
+const formatLayerLines = (asset: GeneratedImageTask['asset'], label: string) => {
+  const layers = asset && 'layers' in asset ? asset.layers : undefined;
+  if (!layers?.length) return [];
+
+  return [
+    `${label} layers, bottom (background) to top:`,
+    ...layers.map((layer, index) => `  - layer ${index}: ${layer.url}`),
+  ];
+};
+
+/**
+ * Account- and workspace-level billing/freeze errors that no follow-up LLM turn can resolve.
+ * Stopping the agent loop right after the tool renders its recovery card prevents a second
+ * LLM step from failing with the same billing/freeze error and stacking a duplicate card.
+ */
+const TERMINAL_IMAGE_ACCOUNT_ERROR_TYPES = new Set<string>([
+  AsyncTaskErrorType.FreePlanLimit,
+  AsyncTaskErrorType.SubscriptionPlanLimit,
+  AsyncTaskErrorType.WorkspaceFrozenByAdmin,
+  AsyncTaskErrorType.WorkspaceFrozenByRiskControl,
+]);
+
+const isTerminalAccountError = (error: AsyncTaskError | null | undefined): boolean =>
+  Boolean(error?.name && TERMINAL_IMAGE_ACCOUNT_ERROR_TYPES.has(error.name));
+
 const isTerminalStatus = (status: AsyncTaskStatus) =>
   status === AsyncTaskStatus.Success || status === AsyncTaskStatus.Error;
 
@@ -176,9 +219,13 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 const formatStatusContent = (state: GetImageGenerationStatusState) => {
   if (state.status === 'success') {
     const url = getAssetUrl(state);
-    return url
-      ? `Image generation ${state.generationId} succeeded.\nImage URL: ${url}`
-      : `Image generation ${state.generationId} succeeded.`;
+    return [
+      `Image generation ${state.generationId} succeeded.`,
+      url ? `Image URL: ${url}` : undefined,
+      ...formatLayerLines(state.generation?.asset, 'Image'),
+    ]
+      .filter((line): line is string => Boolean(line))
+      .join('\n');
   }
 
   if (state.status === 'error') {
@@ -230,6 +277,9 @@ const formatCompletedContent = (state: GenerateImageState) =>
     state.batchId ? `Batch ID: ${state.batchId}` : undefined,
     'Images:',
     ...formatGenerationLines(state.generations, { includeImageUrl: false }),
+    ...state.generations.flatMap((item, index) =>
+      formatLayerLines(item.asset, `Image ${index + 1}`),
+    ),
     'Markdown image tags for the final response. Copy them exactly; do not rewrite the URLs:',
     ...formatMarkdownImageLines(state.generations),
   ]
@@ -350,7 +400,13 @@ export class ImageGenerationExecutionRuntime {
         model,
         parameters: modelItem.parameters,
         provider,
-        ...(modelItem.parameters && { defaultValues: extractDefaultValues(modelItem.parameters) }),
+        ...(modelItem.parameters && {
+          // Custom model cards may omit `prompt`, which the defaults schema requires.
+          defaultValues: extractDefaultValues({
+            ...modelItem.parameters,
+            prompt: modelItem.parameters.prompt ?? { default: '' },
+          }),
+        }),
       };
 
       return {
@@ -367,7 +423,12 @@ export class ImageGenerationExecutionRuntime {
   private async resolveImageModel(
     provider?: string,
     model?: string,
-  ): Promise<{ model: string; provider: string }> {
+  ): Promise<{
+    fallbackModel: string;
+    fallbackProvider: string;
+    model?: string;
+    provider?: string;
+  }> {
     const state = await this.service.listImageModels({
       limit: MAX_PARAMETER_LOOKUP_LIMIT,
       provider,
@@ -380,11 +441,42 @@ export class ImageGenerationExecutionRuntime {
           item.models.some((candidate) => candidate.id === model),
       );
 
-      if (matchedProvider) return { model, provider: matchedProvider.id };
+      if (matchedProvider) {
+        return {
+          fallbackModel: model,
+          fallbackProvider: matchedProvider.id,
+          model,
+          provider: matchedProvider.id,
+        };
+      }
+
+      if (this.service.isServerRoutedModel?.({ model, provider })) {
+        const targetProvider = provider
+          ? state.providers.find((item) => item.id === provider)
+          : state.providers.find((item) => item.models.length > 0);
+        const firstModel = targetProvider?.models[0];
+        if (targetProvider && firstModel) {
+          return {
+            fallbackModel: firstModel.id,
+            fallbackProvider: targetProvider.id,
+            model,
+            provider,
+          };
+        }
+      }
     } else {
       for (const providerItem of state.providers) {
         const firstModel = providerItem.models[0];
-        if (firstModel) return { model: firstModel.id, provider: providerItem.id };
+        if (firstModel) {
+          // Defer default model selection to the server (`imageRouter.createImage`)
+          // while preserving the first enabled model as fallback display metadata.
+          return {
+            fallbackModel: firstModel.id,
+            fallbackProvider: providerItem.id,
+            model,
+            provider,
+          };
+        }
       }
     }
 
@@ -455,15 +547,28 @@ export class ImageGenerationExecutionRuntime {
       );
     }
 
-    let selection: { model: string; provider: string };
+    let selection: {
+      fallbackModel: string;
+      fallbackProvider: string;
+      model?: string;
+      provider?: string;
+    };
     try {
-      selection = await this.resolveImageModel(args.provider?.trim(), args.model?.trim());
+      selection = await this.resolveImageModel(
+        args.provider?.trim() || undefined,
+        args.model?.trim() || undefined,
+      );
     } catch (error) {
       const message = formatErrorMessage(error, 'Failed to resolve an image generation model');
       return errorOutput('ImageModelNotFound', message);
     }
 
-    const { model, provider } = selection;
+    const {
+      fallbackModel,
+      fallbackProvider,
+      model: requestedModel,
+      provider: requestedProvider,
+    } = selection;
     const waitUntilComplete = args.waitUntilComplete !== false;
     const referenceUrls = normalizeReferenceUrls(args);
     const params = {
@@ -480,16 +585,20 @@ export class ImageGenerationExecutionRuntime {
       const result = await this.service.createImage({
         generationTopicId,
         imageNum,
-        model,
+        model: requestedModel,
         params,
-        provider,
+        provider: requestedProvider,
       });
+
+      const resolvedModel = result.data?.batch?.model ?? requestedModel ?? fallbackModel;
+      const resolvedProvider =
+        result.data?.batch?.provider ?? requestedProvider ?? fallbackProvider;
 
       if (!result.success || !result.data?.generations?.length) {
         return errorOutput('GenerateImageFailed', 'Image generation did not return task ids.', {
           generationTopicId,
-          model,
-          provider,
+          model: resolvedModel,
+          provider: resolvedProvider,
         });
       }
 
@@ -499,8 +608,8 @@ export class ImageGenerationExecutionRuntime {
           'Image generation did not return generation or async task ids.',
           {
             generationTopicId,
-            model,
-            provider,
+            model: resolvedModel,
+            provider: resolvedProvider,
           },
         );
       }
@@ -515,9 +624,9 @@ export class ImageGenerationExecutionRuntime {
         generationTopicId,
         generations,
         imageNum,
-        model,
+        model: resolvedModel,
         prompt,
-        provider,
+        provider: resolvedProvider,
         waitUntilComplete,
       };
 
@@ -565,10 +674,16 @@ export class ImageGenerationExecutionRuntime {
 
       if (waitResult.generations.some((item) => item.status === AsyncTaskStatus.Error)) {
         const message = 'One or more image generations failed.';
+        const stop =
+          (this.service.stopOnTerminalAccountError ?? true) &&
+          waitResult.generations.some(
+            (item) => item.status === AsyncTaskStatus.Error && isTerminalAccountError(item.error),
+          );
         return {
           content: formatFailedContent(waitedState),
           error: { message, type: 'ImageGenerationFailed' },
           state: waitedState,
+          ...(stop && { stop: true }),
           success: false,
         };
       }
@@ -582,7 +697,10 @@ export class ImageGenerationExecutionRuntime {
       if (context.signal?.aborted) throw error;
 
       const message = formatErrorMessage(error, 'Failed to start image generation');
-      return errorOutput('GenerateImageFailed', message, { model, provider });
+      return errorOutput('GenerateImageFailed', message, {
+        model: requestedModel ?? fallbackModel,
+        provider: requestedProvider ?? fallbackProvider,
+      });
     }
   }
 
@@ -601,10 +719,13 @@ export class ImageGenerationExecutionRuntime {
       const content = formatStatusContent(state);
 
       if (state.status === 'error') {
+        const stop =
+          (this.service.stopOnTerminalAccountError ?? true) && isTerminalAccountError(state.error);
         return {
           content,
           error: { message: asyncTaskErrorMessage(state.error), type: 'ImageGenerationFailed' },
           state,
+          ...(stop && { stop: true }),
           success: false,
         };
       }

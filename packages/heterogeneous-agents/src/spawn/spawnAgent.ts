@@ -18,6 +18,8 @@ import {
 import {
   askThroughBridge,
   attachClaudeCodePermissionResponder,
+  denyToolPermissions,
+  guardPromptlessModeSwitches,
   isRunningAsRoot,
   PermissionModeReporter,
   resolveClaudeCodePermissionMode,
@@ -72,6 +74,12 @@ export interface SpawnAgentOptions {
   commandVersion?: string;
   /** Working directory for the spawned child. Defaults to `process.cwd()`. */
   cwd?: string;
+  /**
+   * (Claude Code, with `permissionMode` prompts) Deny every tool permission
+   * request with a reason instead of raising a card: nobody may approve for
+   * the run, as in a share visitor's run on the agent owner's machine.
+   */
+  denyToolPermissions?: boolean;
   /** Create a dedicated Unix process group. Disable beneath a detached wrapper. */
   detached?: boolean;
   /** Extra environment variables merged on top of `process.env`. */
@@ -99,6 +107,8 @@ export interface SpawnAgentOptions {
    * then reported once at process exit instead of at every `result`.
    */
   liveInput?: boolean;
+  /** `false`: a run answering a LobeHub conversation gets no `lh` guide skill. */
+  lobeHubCli?: boolean;
   /**
    * Optional tee for the child's RAW stdout bytes, invoked synchronously for
    * every chunk BEFORE the adapter sees it. The pipeline still consumes stdout
@@ -371,7 +381,9 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
   // other conversation is not answering it.
   const runtime = getHarnessRuntime(options.agentType);
   const lobeHubCli =
-    runtime.prepareConversationInput && options.env?.LOBEHUB_TOPIC_ID
+    runtime.prepareConversationInput &&
+    options.env?.LOBEHUB_TOPIC_ID &&
+    options.lobeHubCli !== false
       ? await runtime.prepareConversationInput(options.prompt, {
           extraArgs: options.extraArgs ?? [],
           resumed: Boolean(options.resumeSessionId),
@@ -564,11 +576,14 @@ const spawnCliAgent = async (
     void exit.then(removeJwtFile, removeJwtFile);
   }
 
+  // A bypass pick launches without prompts (`buildClaudeCodePermissionArgs`).
+  if (claudeLive) guardPromptlessModeSwitches(claudeLive, permissionMode);
   if (claudeLive && permissionMode && permissionPrompts && options.askUserBridge) {
     const bridge = options.askUserBridge;
     const isRoot = isRunningAsRoot();
+    const ask = askThroughBridge(bridge);
     attachClaudeCodePermissionResponder(claudeLive, {
-      ask: askThroughBridge(bridge),
+      ask: options.denyToolPermissions ? denyToolPermissions(ask) : ask,
       cancel: (toolCallId) => bridge.cancel(toolCallId, 'session_ended'),
       isRoot,
     });

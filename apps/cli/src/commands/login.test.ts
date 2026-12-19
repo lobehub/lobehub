@@ -83,8 +83,8 @@ describe('login command', () => {
         expires_in: 600,
         interval: 1,
         user_code: 'USER-CODE',
-        verification_uri: 'https://app.lobehub.com/verify',
-        verification_uri_complete: 'https://app.lobehub.com/verify?code=USER-CODE',
+        verification_uri: 'https://api.lobehub.com/verify',
+        verification_uri_complete: 'https://api.lobehub.com/verify?code=USER-CODE',
         ...overrides,
       }),
       ok: true,
@@ -150,7 +150,7 @@ describe('login command', () => {
         refreshToken: 'refresh-tok',
       }),
     );
-    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://app.lobehub.com' });
+    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://api.lobehub.com' });
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Login successful'));
   });
 
@@ -161,9 +161,9 @@ describe('login command', () => {
     const program = createProgram();
     await runLogin(program);
 
-    expect(getUserIdFromApiKey).toHaveBeenCalledWith('sk-lh-env-test', 'https://app.lobehub.com');
+    expect(getUserIdFromApiKey).toHaveBeenCalledWith('sk-lh-env-test', 'https://api.lobehub.com');
     expect(saveCredentials).not.toHaveBeenCalled();
-    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://app.lobehub.com' });
+    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://api.lobehub.com' });
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Login successful'));
   });
 
@@ -226,7 +226,7 @@ describe('login command', () => {
 
     expect(saveSettings).toHaveBeenCalledWith({
       gatewayUrl: 'https://gateway.example.com',
-      serverUrl: 'https://app.lobehub.com',
+      serverUrl: 'https://api.lobehub.com',
     });
   });
 
@@ -244,7 +244,7 @@ describe('login command', () => {
 
     expect(saveSettings).toHaveBeenCalledWith({
       gatewayUrl: 'https://gateway.example.com',
-      serverUrl: 'https://app.lobehub.com',
+      serverUrl: 'https://api.lobehub.com',
     });
   });
 
@@ -277,7 +277,7 @@ describe('login command', () => {
     await runLoginAndAdvanceTimers(program, ['--server', 'https://new.example.com/']);
 
     expect(saveSettings).toHaveBeenCalledWith({
-      deviceGatewayUrls: { 'https://app.lobehub.com': 'http://localhost:8788' },
+      deviceGatewayUrls: { 'https://api.lobehub.com': 'http://localhost:8788' },
       serverUrl: 'https://new.example.com',
     });
   });
@@ -418,7 +418,7 @@ describe('login command', () => {
 
       expect(fetch).toHaveBeenCalledTimes(1);
       const [url, init] = vi.mocked(fetch).mock.calls[0]!;
-      expect(url).toBe('https://app.lobehub.com/oidc/token');
+      expect(url).toBe('https://api.lobehub.com/oidc/token');
       const body = new URLSearchParams(String((init as RequestInit).body));
       expect(body.get('device_code')).toBe('pair-code-123');
       expect(body.get('grant_type')).toBe('urn:ietf:params:oauth:grant-type:device_code');

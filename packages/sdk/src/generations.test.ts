@@ -85,7 +85,7 @@ describe('generations.wait', () => {
       .catch((error_: unknown) => error_);
 
     expect(error).toBeInstanceOf(GenerationWaitTimeoutError);
-    expect((error as GenerationWaitTimeoutError).generation.status).toBe('processing');
+    expect((error as GenerationWaitTimeoutError).generation?.status).toBe('processing');
   });
 
   it('bounds a slow status request by the wait timeout', async () => {

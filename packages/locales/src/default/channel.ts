@@ -283,6 +283,7 @@ export default {
   'archiveSuccess': 'Channel archived',
   'archiveThread': 'Archive thread',
   'archiveThreadSuccess': 'Thread archived',
+  'renameThread': 'Rename thread',
   'archived': 'Archived',
   'archivedGroup': 'Archived · {{count}}',
   'archivedNotice':
@@ -397,6 +398,7 @@ export default {
   // A person's card page, opened from their personal QR code or invite link.
   'userCard.action.accept': 'Accept',
   'userCard.action.add': 'Add to contacts',
+  'userCard.action.copyLink': 'Copy link',
   'userCard.action.decline': 'Decline',
   'userCard.action.message': 'Message',
   'userCard.action.requestSent': 'Request sent',
@@ -407,6 +409,8 @@ export default {
   'userCard.badge.mobileInvite': '${{reward}} credit on first Lobot sign-in · auto-add contact',
   'userCard.card.downloadFallback': 'New to Lobot? Download the app',
   'userCard.card.openInLobot': 'Open in Lobot',
+  'userCard.copyLinkFailed': "Couldn't copy link. Copy it from the address bar.",
+  'userCard.copyLinkSuccess': 'Link copied',
   'userCard.cta.downloadAndClaim': 'Download Lobot & claim ${{reward}}',
   'userCard.cta.openInstalled': 'Already installed? Open in Lobot',
   'userCard.cta.platformMeta.linux': 'For Linux',
@@ -415,8 +419,12 @@ export default {
   'userCard.hero.inviteTitle': '{{name}} invited you to join Lobot',
   'userCard.hero.subtitle':
     'Come chat with me here, and bring our AI agents into the conversation too.',
+  'userCard.homeLabel': 'Lobot home',
   'userCard.lobotNotOpened':
     "Lobot didn't open. In WeChat, open this page in your browser first; otherwise install Lobot.",
+  'userCard.lobotNotOpenedDescription':
+    'In WeChat, open this page in your browser first; otherwise install Lobot.',
+  'userCard.lobotNotOpenedTitle': "Lobot didn't open",
   'userCard.mobile.openInLobot': 'Already installed? Open in Lobot',
   'userCard.mobile.sectionTitle': 'Or scan on your phone to get the mobile app',
   'userCard.mobile.subtitle': 'Chat with me on Lobot — solo or with an AI agent',
@@ -432,7 +440,12 @@ export default {
   'userCard.platform.ios.qrLabel': 'QR code to install Lobot on iPhone via TestFlight',
   'userCard.platform.ios.title': 'iPhone',
   'userCard.requestReceived': 'Wants to add you as a contact',
+  'userCard.requestSentHint': 'Waiting for them to accept.',
   'userCard.self': 'This is you',
+  'userCard.toast.accepted': 'Contact added',
+  'userCard.toast.declined': 'Request declined',
+  'userCard.toast.inviteCodeCopied': 'Invite code copied',
+  'userCard.toast.requestSent': 'Contact request sent',
   'userCard.unavailable.description': 'Contacts are not available for your account yet.',
   'userCard.unavailable.title': 'Contacts unavailable',
   'userCard.unnamed': 'LobeHub user',

@@ -244,6 +244,7 @@ const WorkTypeSchema = unionEnum<WorkType>()([
   'file',
   'collection',
   'goal_report',
+  'live_report',
   'task',
 ]);
 const WorkResourceTypeSchema = unionEnum<WorkResourceType>()([
@@ -258,6 +259,7 @@ const WorkResourceTypeSchema = unionEnum<WorkResourceType>()([
   'file',
   'collection',
   'goal_report',
+  'live_report',
   'task',
 ]);
 const AcceptanceStatusSchema = unionEnum<AcceptanceStatus>()([
@@ -372,6 +374,9 @@ export const GoalConfigSchema = z
       .optional(),
     supervisorState: coordinatorStateSchema(
       'Supervisor topic and incident ledger; read it typed from `GET /goals/{id}/supervision`.',
+    ).optional(),
+    sweepBackoff: coordinatorStateSchema(
+      'Coordinator-owned: how long the stalled-goal sweep leaves an idle goal alone.',
     ).optional(),
     /** The agent that runs the goal's Tasks when it is not the goal agent. */
     taskAgentId: z.string().optional(),

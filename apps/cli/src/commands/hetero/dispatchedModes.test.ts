@@ -15,4 +15,19 @@ describe('dispatchedModeSpawnOptions', () => {
     expect(dispatchedModeSpawnOptions('claude-code', resolved)).toEqual(resolved);
     expect(dispatchedModeSpawnOptions('codex', resolved)).toEqual({});
   });
+
+  it('denies permission requests for Claude Code only', () => {
+    const resolved = { denyToolPermissions: true };
+    expect(dispatchedModeSpawnOptions('claude-code', resolved)).toEqual(resolved);
+    expect(dispatchedModeSpawnOptions('codex', resolved)).toEqual({});
+  });
+
+  it('loads no lh guide skill on a runtimePrompt none run, whatever the agent', () => {
+    for (const agentType of ['claude-code', 'codex', 'pi']) {
+      expect(dispatchedModeSpawnOptions(agentType, { runtimePrompt: 'none' })).toEqual({
+        lobeHubCli: false,
+      });
+      expect(dispatchedModeSpawnOptions(agentType, {})).toEqual({});
+    }
+  });
 });

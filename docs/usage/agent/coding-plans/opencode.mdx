@@ -1,0 +1,102 @@
+---
+title: Use Coding Plan in OpenCode
+description: Configure OpenCode to use both Claude (Anthropic Messages) and Codex (OpenAI Responses) models with a single LobeHub Coding Plan API key.
+tags:
+  - LobeHub
+  - Coding Plans
+  - OpenCode
+  - API Key
+---
+
+# Use Coding Plan in OpenCode
+
+**OpenCode** supports custom AI SDK providers, letting you use **both** your LobeHub Coding Plan's **Claude Code** allowance (via `@ai-sdk/anthropic`) and **Codex** allowance (via `@ai-sdk/openai` Responses API) with the same `lhcp_...` API key.
+
+## Prerequisites
+
+1. An active LobeHub Coding Plan with an API key (`lhcp_...`). See [Unified API Key Access](/docs/usage/agent/coding-plans/api-key).
+2. **OpenCode** installed locally.
+
+## Step 1: Export your API key
+
+<Tabs items={['macOS / Linux Shell', 'Windows PowerShell']}>
+  <Tab>
+    Add the key to `~/.zshrc` (or `~/.bashrc`) and reload:
+
+    ```bash
+    export LOBEHUB_CODING_PLAN_KEY="lhcp_your_api_key"
+    source ~/.zshrc
+    ```
+  </Tab>
+
+  <Tab>
+    Save the user environment variable in PowerShell and open a new terminal:
+
+    ```powershell
+    [System.Environment]::SetEnvironmentVariable("LOBEHUB_CODING_PLAN_KEY", "lhcp_your_api_key", "User")
+    ```
+  </Tab>
+</Tabs>
+
+## Step 2: Configure `opencode.json`
+
+Create or edit `~/.config/opencode/opencode.json` (global) or `opencode.json` in your project root:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "lobehub-claude": {
+      "npm": "@ai-sdk/anthropic",
+      "name": "LobeHub Coding Plan (Claude)",
+      "options": {
+        "baseURL": "https://api.lobehub.com/coding/v1",
+        "apiKey": "{env:LOBEHUB_CODING_PLAN_KEY}"
+      },
+      "models": {
+        "claude-sonnet-4-6": {
+          "name": "Claude Sonnet 4.6"
+        },
+        "claude-opus-4-6": {
+          "name": "Claude Opus 4.6"
+        }
+      }
+    },
+    "lobehub-codex": {
+      "npm": "@ai-sdk/openai",
+      "name": "LobeHub Coding Plan (Codex)",
+      "options": {
+        "baseURL": "https://api.lobehub.com/coding/v1",
+        "apiKey": "{env:LOBEHUB_CODING_PLAN_KEY}"
+      },
+      "models": {
+        "gpt-5.3-codex": {
+          "name": "GPT-5.3 Codex"
+        }
+      }
+    }
+  },
+  "model": "lobehub-claude/claude-sonnet-4-6"
+}
+```
+
+<Callout type={'warning'}>
+  - **Why both providers use `/v1` in OpenCode**: Unlike Claude Code, `@ai-sdk/anthropic` appends `/messages` directly to `baseURL` (expecting `.../v1`), and `@ai-sdk/openai` appends `/responses` to `baseURL`. Therefore, both use `https://api.lobehub.com/coding/v1` in OpenCode.
+  - **Do not use `@ai-sdk/openai-compatible`**: That adapter calls `/v1/chat/completions`, which is not supported by the coding plan proxy and returns `404`.
+</Callout>
+
+## Step 3: Start & switch models
+
+Start OpenCode in your project directory:
+
+```bash
+opencode
+```
+
+Run `/models` inside the TUI to switch between your configured `lobehub-claude` and `lobehub-codex` models at any time.
+
+## Troubleshooting
+
+- **`404 CODING_PLAN_ENDPOINT_NOT_FOUND`**: Confirm `baseURL` is `https://api.lobehub.com/coding/v1` and that you used `@ai-sdk/anthropic` / `@ai-sdk/openai` rather than `@ai-sdk/openai-compatible`.
+- **Model not found (`404 UPSTREAM_MODEL_UNAVAILABLE`)**: Double-check the model ID under `models` matches a valid Anthropic or OpenAI model ID.
+- **Empty key / `401`**: Verify `LOBEHUB_CODING_PLAN_KEY` is exported in the same shell session before running `opencode`.

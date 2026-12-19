@@ -20,6 +20,12 @@ export interface UserSystemAgentConfig {
   asr: SystemAgentItem;
   /** Decision model selecting which Channel members should respond to an unmentioned message. */
   channelRouting: SystemAgentItem;
+  /**
+   * Model that rewrites the conversation history into a summary when context
+   * compression finds the prompt cache cold. A warm cache keeps the run's own
+   * model, which reuses the cached prefix instead. Follows the Flash tier.
+   */
+  contextCompression: SystemAgentItem;
   /** Model used to draft expertise domains and extract reusable experience from conversations. */
   expertise: SystemAgentItem;
   /**

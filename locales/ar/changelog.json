@@ -10,5 +10,15 @@
   "readDetails": "اقرأ التفاصيل",
   "title": "سجل التغييرات",
   "versionDetails": "تفاصيل الإصدار",
-  "welcomeBack": "مرحبًا بعودتك!"
+  "welcomeBack": "مرحبًا بعودتك!",
+  "whatsNew.compactDensity.desc": "أصبحت القوائم والقوائم المنسدلة واللوحات تستخدم تباعدًا أضيق، مما يتيح عرض المزيد على الشاشة. يمكنك العودة في أي وقت من الإعدادات › المظهر.",
+  "whatsNew.compactDensity.setting": "واجهة مدمجة",
+  "whatsNew.compactDensity.settingHint": "أوقفه للعودة إلى التباعد الأوسع",
+  "whatsNew.compactDensity.title": "واجهة مدمجة أكثر افتراضيًا",
+  "whatsNew.done": "فهمت",
+  "whatsNew.eyebrow": "ما الجديد",
+  "whatsNew.eyebrowStep": "ما الجديد · {{current}} / {{total}}",
+  "whatsNew.next": "التالي",
+  "whatsNew.prev": "رجوع",
+  "whatsNew.skip": "تخطي"
 }

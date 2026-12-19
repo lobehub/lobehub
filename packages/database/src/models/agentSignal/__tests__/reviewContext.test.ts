@@ -381,7 +381,7 @@ describe('AgentSignalReviewContextModel', () => {
       ]);
     });
 
-    it('excludes agent-share visitor and Channel run topics from the activity window', async () => {
+    it('excludes agent-share visitor topics but keeps Channel run topics in the activity window', async () => {
       const visitorTopicId = 'agent-signal-review-context-visitor-topic';
       const channelTopicId = 'agent-signal-review-context-channel-topic';
 
@@ -403,7 +403,7 @@ describe('AgentSignalReviewContextModel', () => {
           title: 'Visitor topic',
           userId,
         },
-        // Channel run topic: carries other members' Channel content.
+        // Channel run topic: the Agent's own work in a Channel, reviewed like any topic.
         { agentId, id: channelTopicId, title: 'Channel run', trigger: 'channel', userId },
       ]);
       await serverDB.insert(messages).values([
@@ -445,7 +445,13 @@ describe('AgentSignalReviewContextModel', () => {
         windowStart: new Date('2026-05-03T00:00:00.000Z'),
       });
 
-      expect(result).toEqual([expect.objectContaining({ topicId })]);
+      expect(result).toHaveLength(2);
+      expect(result).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ topicId }),
+          expect.objectContaining({ topicId: channelTopicId }),
+        ]),
+      );
     });
   });
 

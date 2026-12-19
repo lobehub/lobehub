@@ -55,7 +55,7 @@ class DevDockBoundary extends Component<PropsWithChildren, { failed: boolean }> 
 }
 
 export const DevDockLayout = memo<PropsWithChildren>(({ children }) => {
-  const mounted = useDevDockMounted() && !window.location.pathname.startsWith('/popup/processes');
+  const mounted = useDevDockMounted() && !window.location.pathname.startsWith('/popup');
 
   return (
     <>

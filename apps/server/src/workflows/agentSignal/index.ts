@@ -39,6 +39,17 @@ const getWorkflowUrl = (path: string): string => {
   return new URL(path, baseUrl).toString();
 };
 
+/** Delivery options for one Agent Signal workflow trigger. */
+export interface AgentSignalWorkflowTriggerOptions {
+  /**
+   * Seconds QStash holds the run before delivering it. Ignored by the local runtime, which has no
+   * durable scheduler.
+   *
+   * @default 0
+   */
+  delaySeconds?: number;
+}
+
 /**
  * Agent Signal workflow trigger helper.
  *
@@ -54,7 +65,10 @@ const getWorkflowUrl = (path: string): string => {
  * - Local mode returns a synthetic `workflowRunId` and executes in-process without durability
  */
 export class AgentSignalWorkflow {
-  static async triggerRun(payload: AgentSignalWorkflowRunPayload) {
+  static async triggerRun(
+    payload: AgentSignalWorkflowRunPayload,
+    options: AgentSignalWorkflowTriggerOptions = {},
+  ) {
     const traceHeaders = new Headers();
 
     // NOTICE:
@@ -86,6 +100,7 @@ export class AgentSignalWorkflow {
 
     return workflowClient.trigger({
       body: payload,
+      ...(options.delaySeconds ? { delay: options.delaySeconds } : {}),
       // NOTICE:
       // Upstash QStash flow control keys reject `:` and other scope-key delimiters used by
       // AgentSignal. We normalize only the flow-control segment so runtime scope keys can

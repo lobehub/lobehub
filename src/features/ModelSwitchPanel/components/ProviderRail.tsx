@@ -81,7 +81,8 @@ const styles = stylex.create({
     paddingBlock: densityTokens['--lobe-density-space-xs'],
     borderInlineEndWidth: 1,
     borderInlineEndStyle: 'solid',
-    borderInlineEndColor: cssVar.colorBorderSecondary,
+    // Same divider as the footer: colorBorderSecondary vanishes against the dark popup
+    borderInlineEndColor: cssVar.colorSplit,
   },
 });
 

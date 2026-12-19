@@ -56,6 +56,13 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorError,
     backgroundImage: 'none',
   },
+  badgeDot: {
+    insetBlockEnd: '-1px',
+    insetInlineEnd: '-1px',
+    minWidth: '8px',
+    height: '8px',
+    paddingInline: 0,
+  },
   runningBadge: {
     pointerEvents: 'none',
     position: 'absolute',
@@ -119,7 +126,7 @@ const AgentItemBody = memo<AgentItemBodyProps>(
     // the sidebar list item, so it stays accurate across agents whose topics
     // aren't loaded into the chat store on this client.
     const unreadCount = item.unreadCount ?? 0;
-    const { t } = useTranslation('chat');
+    const { t } = useTranslation(['chat', 'topic']);
     const { openCreateGroupModal } = useAgentModal();
     const openAgentInNewWindow = useGlobalStore((s) => s.openAgentInNewWindow);
 
@@ -226,8 +233,14 @@ const AgentItemBody = memo<AgentItemBodyProps>(
               <span {...stylex.props(styles.runningBadge)}>
                 <Spin size={9} style={{ color: 'inherit' }} />
               </span>
+            ) : unreadCount > 99 ? (
+              <span
+                aria-label={t('projectStatus.unread', { count: unreadCount, ns: 'topic' })}
+                role="img"
+                {...stylex.props(styles.badge, styles.badgeDot)}
+              />
             ) : unreadCount > 0 ? (
-              <span {...stylex.props(styles.badge)}>{unreadCount > 99 ? '99+' : unreadCount}</span>
+              <span {...stylex.props(styles.badge)}>{unreadCount}</span>
             ) : null}
           </span>
         </AgentProfilePopup>
@@ -243,6 +256,7 @@ const AgentItemBody = memo<AgentItemBodyProps>(
       displayTitle,
       name,
       title,
+      t,
       unreadCount,
     ]);
 

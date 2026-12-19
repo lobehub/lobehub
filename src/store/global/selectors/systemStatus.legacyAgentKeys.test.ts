@@ -96,6 +96,8 @@ describe('legacy `private` sidebar key', () => {
         'recents',
         'channels',
         'channels:hidden-by-default',
+        'image',
+        'image:in-more-by-default',
       ]);
       expect(systemStatusSelectors.sidebarExpandedKeys('ws-1')(legacyWorkspace)).toEqual([
         'favorites',

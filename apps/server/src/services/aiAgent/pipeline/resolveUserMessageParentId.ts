@@ -1,5 +1,5 @@
 import type { Message } from '@lobechat/conversation-flow';
-import { parse } from '@lobechat/conversation-flow';
+import { parse, toMessageRowId } from '@lobechat/conversation-flow';
 import debug from 'debug';
 import pMap from 'p-map';
 
@@ -62,22 +62,6 @@ const isSpineCandidate = (message: ConversationMessage, threadId: string | null)
   if ((message.threadId ?? null) !== threadId) return false;
   const isSignal = !!message.metadata && 'signal' in message.metadata;
   return !isSignal || (message.tools?.length ?? 0) > 0;
-};
-
-/**
- * `MessageModel.query` folds message groups into synthetic rows whose id is the
- * group's, not a `messages` row, so it cannot be a `parentId`. Resolve them to the
- * real message the client treats as the tail (`findLastMessageIdRecursive`): the
- * last compare column, or the last compressed message.
- */
-const toMessageRowId = (message: ConversationMessage): string | undefined => {
-  if (message.role === 'compareGroup') {
-    return (message as { children?: { id: string }[] }).children?.at(-1)?.id;
-  }
-  if (message.role === 'compressedGroup') {
-    return (message as { lastMessageId?: string }).lastMessageId;
-  }
-  return message.id;
 };
 
 const isDescendantOrSelf = (
@@ -246,12 +230,13 @@ export interface SelectBranchOfMessageParams {
 export const selectBranchOfMessage = async (
   messageModel: Pick<MessageModel, 'updateMetadata'>,
   { message, messages, threadId }: SelectBranchOfMessageParams,
-): Promise<void> => {
+): Promise<Map<string, number>> => {
+  const unchanged = new Map<string, number>();
   const conversation = [...messages, message];
-  if (collectActiveBranchIds(conversation, threadId).has(message.id)) return;
+  if (collectActiveBranchIds(conversation, threadId).has(message.id)) return unchanged;
 
   const updates = computeBranchSelection(conversation, message.id, threadId);
-  if (updates.size === 0) return;
+  if (updates.size === 0) return unchanged;
 
   const selected = conversation.map((item) =>
     updates.has(item.id)
@@ -260,7 +245,7 @@ export const selectBranchOfMessage = async (
   );
   if (!collectActiveBranchIds(selected, threadId).has(message.id)) {
     log('execAgent: cannot select the branch of user turn %s; leaving selection as is', message.id);
-    return;
+    return unchanged;
   }
 
   await pMap(
@@ -268,6 +253,7 @@ export const selectBranchOfMessage = async (
     ([id, activeBranchIndex]) => messageModel.updateMetadata(id, { activeBranchIndex }),
     { concurrency: 5 },
   );
+  return updates;
 };
 
 export interface UserTurnAnchorParams {
@@ -308,6 +294,12 @@ export const createUserTurnAnchor = (
   let messages: ConversationMessage[] | undefined;
 
   return {
+    /**
+     * The conversation before this turn, as `resolveParentId` read it and with the branch
+     * `selectBranchOf` selected, so the same send need not read the topic again. File URLs are
+     * not resolved. Undefined when the parent came from elsewhere.
+     */
+    getPriorMessages: () => messages,
     resolveParentId: async () => {
       // `parse()` never reads Work summaries, so skip their join on the send path.
       messages = await messageModel.query(
@@ -317,6 +309,9 @@ export const createUserTurnAnchor = (
           skipWorks: true,
           threadId: threadId ?? undefined,
           topicId,
+          // The rest of the run reads this history too; the keys this drops
+          // are ones only the UI renders.
+          viewModelPluginState: true,
         },
         { allowShareVisitor },
       );
@@ -332,12 +327,23 @@ export const createUserTurnAnchor = (
       // Best effort: a failed selection update leaves the turn persisted on the
       // right parent, which switching branches can still reveal.
       try {
-        await selectBranchOfMessage(messageModel, {
+        const selected = await selectBranchOfMessage(messageModel, {
           message: message as ConversationMessage,
           messages,
           threadId,
         });
+        if (selected.size > 0)
+          messages = messages.map((item) =>
+            selected.has(item.id)
+              ? {
+                  ...item,
+                  metadata: { ...item.metadata, activeBranchIndex: selected.get(item.id) },
+                }
+              : item,
+          );
       } catch (error) {
+        // Some rows may have been written: what was read no longer matches them.
+        messages = undefined;
         console.error('[execAgent] Failed to select the branch of the user turn: %O', error);
       }
     },

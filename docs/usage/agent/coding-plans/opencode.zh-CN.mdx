@@ -1,0 +1,102 @@
+---
+title: 在 OpenCode 中使用编程套餐
+description: 在 OpenCode 中使用同一把 LobeHub 编程套餐 API Key 同时配置 Claude（Anthropic Messages）与 Codex（OpenAI Responses）模型。
+tags:
+  - LobeHub
+  - 编程套餐
+  - OpenCode
+  - API Key
+---
+
+# 在 OpenCode 中使用编程套餐
+
+**OpenCode** 支持按 AI SDK 适配器配置自定义 Provider，使用同一把 `lhcp_...` API Key 即可同时调用套餐中的 **Claude Code** 额度（`@ai-sdk/anthropic`）与 **Codex** 额度（`@ai-sdk/openai` Responses API）。
+
+## 前置准备
+
+1. 拥有生效中的 LobeHub 编程套餐，并已创建 API Key（`lhcp_...`）。详见[统一 API Key 接入](/zh/docs/usage/agent/coding-plans/api-key)。
+2. 本地已安装 **OpenCode**。
+
+## 第 1 步：设置 API Key 环境变量
+
+<Tabs items={['macOS / Linux 环境变量', 'Windows PowerShell']}>
+  <Tab>
+    在 `~/.zshrc`（或 `~/.bashrc`）中添加并重新加载：
+
+    ```bash
+    export LOBEHUB_CODING_PLAN_KEY="lhcp_你的_api_key"
+    source ~/.zshrc
+    ```
+  </Tab>
+
+  <Tab>
+    在 PowerShell 中写入持久化环境变量并重新打开终端：
+
+    ```powershell
+    [System.Environment]::SetEnvironmentVariable("LOBEHUB_CODING_PLAN_KEY", "lhcp_你的_api_key", "User")
+    ```
+  </Tab>
+</Tabs>
+
+## 第 2 步：配置 `opencode.json`
+
+编辑全局配置 `~/.config/opencode/opencode.json`（或项目根目录的 `opencode.json`）：
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "lobehub-claude": {
+      "npm": "@ai-sdk/anthropic",
+      "name": "LobeHub Coding Plan (Claude)",
+      "options": {
+        "baseURL": "https://api.lobehub.com/coding/v1",
+        "apiKey": "{env:LOBEHUB_CODING_PLAN_KEY}"
+      },
+      "models": {
+        "claude-sonnet-4-6": {
+          "name": "Claude Sonnet 4.6"
+        },
+        "claude-opus-4-6": {
+          "name": "Claude Opus 4.6"
+        }
+      }
+    },
+    "lobehub-codex": {
+      "npm": "@ai-sdk/openai",
+      "name": "LobeHub Coding Plan (Codex)",
+      "options": {
+        "baseURL": "https://api.lobehub.com/coding/v1",
+        "apiKey": "{env:LOBEHUB_CODING_PLAN_KEY}"
+      },
+      "models": {
+        "gpt-5.3-codex": {
+          "name": "GPT-5.3 Codex"
+        }
+      }
+    }
+  },
+  "model": "lobehub-claude/claude-sonnet-4-6"
+}
+```
+
+<Callout type={'warning'}>
+  - **为什么 OpenCode 中两项都要带 `/v1`**：与 Claude Code 不同，`@ai-sdk/anthropic` 会直接在 `baseURL` 后拼接 `/messages`，而 `@ai-sdk/openai` 会拼接 `/responses`，因此在 OpenCode 中二者均需填写 `https://api.lobehub.com/coding/v1`。
+  - **请勿使用 `@ai-sdk/openai-compatible`**：该适配器调用 `/v1/chat/completions`，编程套餐代理不放行该路径并会返回 `404`。
+</Callout>
+
+## 第 3 步：启动并切换模型
+
+在项目目录中启动 OpenCode：
+
+```bash
+opencode
+```
+
+在界面中输入 `/models`，即可随时在 `lobehub-claude` 与 `lobehub-codex` 模型之间切换。
+
+## 常见问题排查
+
+- **`404 CODING_PLAN_ENDPOINT_NOT_FOUND`**：确认 `baseURL` 为 `https://api.lobehub.com/coding/v1`，且 `npm` 使用的是 `@ai-sdk/anthropic` 或 `@ai-sdk/openai`（而非 `@ai-sdk/openai-compatible`）。
+- **`404 UPSTREAM_MODEL_UNAVAILABLE`**：检查 `models` 下的模型 ID 是否为有效的 Anthropic 或 OpenAI 模型名。
+- **`401 CODING_PLAN_INVALID_KEY`**：确认启动 `opencode` 的终端中已正确导出 `LOBEHUB_CODING_PLAN_KEY`。

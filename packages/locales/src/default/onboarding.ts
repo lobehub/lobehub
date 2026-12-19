@@ -198,5 +198,6 @@ export default {
   'workspaceCreate.limitReached':
     'You have reached the limit of free workspaces. Upgrade an existing one or remove one to create another.',
   'workspaceCreate.placeholder': 'e.g. Acme Design Team',
+  'workspaceCreate.submit': 'Create workspace',
   'workspaceCreate.title': 'What should we call your team?',
 };

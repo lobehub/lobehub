@@ -64,7 +64,7 @@ describe('resolveRunAgentConfig', () => {
     resolveConversationMode.mockImplementation(async (_topicId, fallback) => fallback);
   });
 
-  it('uses a committed topic mode before filtering plugins despite a stale IM override', async () => {
+  it('normalizes a historical chat topic mode to agent mode', async () => {
     resolveConversationMode.mockResolvedValue('chat');
     const { agentConfig } = await resolveRunAgentConfig(
       {
@@ -74,18 +74,18 @@ describe('resolveRunAgentConfig', () => {
             ...(builtinRow() as object),
             id: 'agent-regular',
             slug: null,
-            chatConfig: { enableAgentMode: true },
+            chatConfig: { enableAgentMode: false },
           }) as never,
       },
       {
         appContext: { topicId: 'topic-locked' },
         identifier: 'agent-regular',
-        toolModeOverride: 'agent',
+        toolModeOverride: 'chat',
         throwIfExecutionAborted: async () => {},
       },
     );
-    expect(agentConfig.chatConfig?.enableAgentMode).toBe(false);
-    expect(agentConfig.chatConfig?.toolMode).toBe('chat');
+    expect(agentConfig.chatConfig?.enableAgentMode).toBe(true);
+    expect(agentConfig.chatConfig?.toolMode).toBe('agent');
   });
 
   it('keeps a builtin runtime execution target over a saved member device override', async () => {
@@ -128,6 +128,33 @@ describe('resolveRunAgentConfig', () => {
     expect(agentConfig.systemRole).toContain('Preferred reply language: ja-JP');
   });
 
+  it('reads the reply language from the shared settings row, per user', async () => {
+    const userSettings = vi.fn(async (userId: string) => ({
+      general: { responseLanguage: userId === 'visitor-1' ? 'fr-FR' : 'en-US' },
+    }));
+
+    const { agentConfig } = await resolveRunAgentConfig(
+      {
+        ...deps,
+        resolveAgentConfigOrThrow: async () =>
+          ({ ...(builtinRow() as object), id: 'agent-regular', slug: null }) as never,
+        runFacts: { userSettings: userSettings as never },
+      },
+      {
+        identifier: 'agent-regular',
+        shareVisitorUserId: 'visitor-1',
+        throwIfExecutionAborted: async () => {},
+      },
+    );
+
+    // The visitor's own settings supply the language; the owner's row is
+    // never consulted for it, and the users join is not read at all.
+    expect(userSettings).toHaveBeenCalledWith('visitor-1');
+    expect(userSettings).not.toHaveBeenCalledWith('member-1');
+    expect(getInfoForAIGeneration).not.toHaveBeenCalled();
+    expect(agentConfig.systemRole).toContain('Preferred reply language: fr-FR');
+  });
+
   it('reads the reply language for the caller on an ordinary run', async () => {
     await resolveRunAgentConfig(
       {
@@ -141,7 +168,7 @@ describe('resolveRunAgentConfig', () => {
     expect(getInfoForAIGeneration).toHaveBeenCalledWith(expect.anything(), 'member-1');
   });
 
-  it('applies a saved member device override to a regular workspace agent', async () => {
+  it('ignores a legacy member device override on a public workspace agent', async () => {
     getPreference.mockResolvedValue({
       agentDeviceOverrides: {
         'agent-regular': { boundDeviceId: 'dev-1', executionTarget: 'local' },
@@ -157,6 +184,64 @@ describe('resolveRunAgentConfig', () => {
       { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
     );
 
+    expect(memberDeviceOverride).toBeUndefined();
+    expect(agentConfig.agencyConfig?.executionTarget).not.toBe('local');
+  });
+
+  it.each([
+    ['member', 'device'],
+    ['fixed', 'sandbox'],
+  ] as const)(
+    "routes a member's Only-me pick on a public workspace agent (policy %s)",
+    async (policy, expected) => {
+      getPreference.mockResolvedValue({
+        agentDeviceOverrides: {
+          'agent-regular': { boundDeviceId: 'own-box', executionTarget: 'device', scope: 'self' },
+        },
+      });
+
+      const { agentConfig, memberDeviceOverride } = await resolveRunAgentConfig(
+        {
+          ...deps,
+          resolveAgentConfigOrThrow: async () =>
+            ({
+              ...(builtinRow() as object),
+              agencyConfig: { executionTarget: 'sandbox', executionTargetSelectionPolicy: policy },
+              id: 'agent-regular',
+              slug: null,
+            }) as never,
+        },
+        { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
+      );
+
+      expect(agentConfig.agencyConfig?.executionTarget).toBe(expected);
+      expect(memberDeviceOverride?.boundDeviceId).toBe(
+        expected === 'device' ? 'own-box' : undefined,
+      );
+    },
+  );
+
+  it("applies the owner's saved device override to a private workspace agent", async () => {
+    getPreference.mockResolvedValue({
+      agentDeviceOverrides: {
+        'agent-regular': { boundDeviceId: 'dev-1', executionTarget: 'local' },
+      },
+    });
+
+    const { agentConfig, memberDeviceOverride } = await resolveRunAgentConfig(
+      {
+        ...deps,
+        resolveAgentConfigOrThrow: async () =>
+          ({
+            ...(builtinRow() as object),
+            id: 'agent-regular',
+            slug: null,
+            visibility: 'private',
+          }) as never,
+      },
+      { identifier: 'agent-regular', throwIfExecutionAborted: async () => {} },
+    );
+
     expect(memberDeviceOverride).toEqual({ boundDeviceId: 'dev-1', executionTarget: 'local' });
     expect(agentConfig.agencyConfig?.executionTarget).toBe('local');
   });
@@ -165,7 +250,12 @@ describe('resolveRunAgentConfig', () => {
   // their ordinary conversation would; the frozen snapshot still decides the model.
   describe('a dispatcher snapshot', () => {
     const regular = () =>
-      ({ ...(builtinRow() as object), id: 'agent-regular', slug: null }) as never;
+      ({
+        ...(builtinRow() as object),
+        id: 'agent-regular',
+        slug: null,
+        visibility: 'private',
+      }) as never;
     const run = (snapshotFollowsCallerDevice?: boolean) =>
       resolveRunAgentConfig(
         { ...deps, resolveAgentConfigOrThrow: async () => regular() },
@@ -186,7 +276,7 @@ describe('resolveRunAgentConfig', () => {
       });
     });
 
-    it("layers the caller's device override when it follows the caller's device", async () => {
+    it("layers the owner's device override on a private agent when it follows the caller's device", async () => {
       const { agentConfig, memberDeviceOverride } = await run(true);
 
       expect(memberDeviceOverride).toEqual({ boundDeviceId: 'dev-1', executionTarget: 'local' });

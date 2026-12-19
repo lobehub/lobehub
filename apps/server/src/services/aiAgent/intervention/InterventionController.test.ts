@@ -1,15 +1,19 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { executeToolCall, releaseHeteroSteers, settleAgentRunFee } = vi.hoisted(() => ({
-  executeToolCall: vi.fn(),
-  releaseHeteroSteers: vi.fn(async () => {}),
-  settleAgentRunFee: vi.fn(async () => {}),
-}));
+const { executeToolCall, releaseHeteroSteers, settleAgentRunFee, settleHeteroTrace } = vi.hoisted(
+  () => ({
+    executeToolCall: vi.fn(),
+    releaseHeteroSteers: vi.fn(async () => {}),
+    settleAgentRunFee: vi.fn(async () => {}),
+    settleHeteroTrace: vi.fn(async () => true),
+  }),
+);
 
 vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: { executeToolCall } }));
 vi.mock('@/business/server/agent-run/runFee', () => ({ settleAgentRunFee }));
 vi.mock('../steerQueue/hetero', () => ({ releaseHeteroSteers }));
+vi.mock('@/server/services/heterogeneousAgent/finalizeTrace', () => ({ settleHeteroTrace }));
 
 // eslint-disable-next-line import/first
 import { InterventionController } from './InterventionController';
@@ -53,6 +57,34 @@ describe('InterventionController.interruptTask', () => {
     releaseHeteroSteers.mockReset();
     releaseHeteroSteers.mockImplementation(async () => {});
     settleAgentRunFee.mockClear();
+    settleHeteroTrace.mockClear();
+  });
+
+  it('writes the trace and totals of the device run it stopped', async () => {
+    executeToolCall.mockResolvedValue({ state: { exited: true }, success: true });
+    const { controller, deps } = createController();
+
+    await controller.interruptTask({ operationId: OPERATION_ID, topicId: TOPIC_ID });
+
+    expect(settleHeteroTrace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db: deps.db,
+        keepSources: true,
+        operationId: OPERATION_ID,
+        params: expect.objectContaining({ completionReason: 'interrupted', topicId: TOPIC_ID }),
+        userId: 'user_1',
+      }),
+    );
+  });
+
+  it('leaves the trace to the finish that already settled the run', async () => {
+    executeToolCall.mockResolvedValue({ state: { exited: true }, success: true });
+    const { controller, deps } = createController();
+    deps.agentOperationModel.settleRunning.mockResolvedValue(false);
+
+    await controller.interruptTask({ operationId: OPERATION_ID, topicId: TOPIC_ID });
+
+    expect(settleHeteroTrace).not.toHaveBeenCalled();
   });
 
   it('returns the follow-ups a stopped device CLI run never picked up', async () => {

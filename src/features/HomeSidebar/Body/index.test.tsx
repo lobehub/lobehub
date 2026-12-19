@@ -1,7 +1,10 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CHANNELS_HIDDEN_BY_DEFAULT } from '@/store/global/selectors/systemStatus';
+import {
+  CHANNELS_HIDDEN_BY_DEFAULT,
+  GENERATION_IN_MORE_BY_DEFAULT,
+} from '@/store/global/selectors/systemStatus';
 
 import Body from './index';
 
@@ -71,7 +74,7 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
           data-gap={style?.gap}
           data-testid="sidebar-accordion"
         >
-          <button aria-label="collapse recents" onClick={() => onValueChange?.(['agent'])} />
+          <button aria-label="collapse section" onClick={() => onValueChange?.(['agent'])} />
           {children}
         </div>
       ),
@@ -126,6 +129,17 @@ vi.mock('./Agent', () => ({
   default: ({ itemKey }: { itemKey: string }) => <div data-testid={`sidebar-item-${itemKey}`} />,
 }));
 
+vi.mock('./Projects', () => ({
+  default: ({ itemKey }: { itemKey: string }) => <div data-testid={`sidebar-item-${itemKey}`} />,
+}));
+
+vi.mock('./MoreNavItem', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  default: ({ items }: { items: MockNavItem[] }) => (
+    <div data-testid="sidebar-more">{items.map((item) => item.title).join(',')}</div>
+  ),
+}));
+
 vi.mock('./CustomizeSidebarModal', () => ({
   openCustomizeSidebarModal: vi.fn(),
 }));
@@ -143,8 +157,8 @@ beforeEach(() => {
   };
   mocks.globalState = {
     status: {
-      // Channels shown: the user turned them on after they became hidden by default.
-      hiddenSidebarSections: [CHANNELS_HIDDEN_BY_DEFAULT],
+      // Channels and Generation shown: the user turned them back on after the defaults moved them.
+      hiddenSidebarSections: [CHANNELS_HIDDEN_BY_DEFAULT, GENERATION_IN_MORE_BY_DEFAULT],
       sidebarExpandedKeys: ['recents', 'agent'],
       sidebarItems: ['recents', 'agent'],
     },
@@ -157,23 +171,40 @@ afterEach(() => {
 });
 
 describe('Home sidebar body', () => {
+  /** The accordion group that renders `key`'s section. */
+  const accordionOf = (key: string) =>
+    screen
+      .getByTestId(`sidebar-item-${key}`)
+      .closest<HTMLElement>('[data-testid="sidebar-accordion"]');
+
   it('uses persisted sidebar accordion expanded keys', () => {
     mocks.globalState.status.sidebarExpandedKeys = ['agent'];
 
     render(<Body />);
 
-    expect(screen.getByTestId('sidebar-accordion')).toHaveAttribute(
-      'data-expanded-keys',
-      '["agent"]',
-    );
+    expect(accordionOf('agent')).toHaveAttribute('data-expanded-keys', '["agent"]');
   });
 
   it('persists sidebar accordion expanded changes', () => {
+    mocks.globalState.status.sidebarExpandedKeys = ['project', 'agent'];
+    mocks.globalState.status.sidebarItems = ['recents', 'project', 'agent'];
+
     render(<Body />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'collapse recents' }));
+    fireEvent.click(
+      within(accordionOf('agent')!).getByRole('button', { name: 'collapse section' }),
+    );
 
     expect(mocks.updateSystemStatus).toHaveBeenCalledWith({ sidebarExpandedKeys: ['agent'] });
+  });
+
+  it('keeps Recent out of the collapsible accordion', () => {
+    mocks.globalState.status.sidebarItems = ['recents', 'project', 'agent'];
+
+    render(<Body />);
+
+    expect(accordionOf('recents')).toBeNull();
+    expect(accordionOf('agent')).toContainElement(screen.getByTestId('sidebar-item-project'));
   });
 
   it('renders items strictly in sidebarItems order as one continuous list', () => {
@@ -201,13 +232,14 @@ describe('Home sidebar body', () => {
 
     const children = Array.from(screen.getByTestId('sidebar-body').children);
     // A saved `__spacer__` no longer pushes the links after it to the bottom.
-    expect(children).toHaveLength(5);
+    expect(children).toHaveLength(6);
     expect(children[0]).toHaveTextContent('Pages');
     expect(children[1]).toContainElement(screen.getByTestId('sidebar-item-agent'));
     expect(children[1]).toContainElement(screen.getByTestId('sidebar-channels'));
     expect(children[2]).toHaveTextContent('Image');
     expect(children[3]).toHaveTextContent('Tasks');
     expect(children[4]).toHaveTextContent('Resource');
+    expect(children[5]).toHaveAttribute('data-testid', 'sidebar-more');
   });
 
   it('keeps a top item dragged below the sections in its new position', () => {
@@ -226,6 +258,45 @@ describe('Home sidebar body', () => {
     expect(children[0]).toContainElement(screen.getByTestId('sidebar-channels'));
     expect(children[1]).toHaveTextContent('Image');
     expect(children[2]).toHaveTextContent('Tasks');
+    expect(children[3]).toHaveAttribute('data-testid', 'sidebar-more');
+  });
+
+  it('moves hidden nav links into More, placed after the last nav link', () => {
+    mocks.navLayout = {
+      bottomMenuItems: [
+        { key: 'image', title: 'Generation', url: '/image' },
+        { key: 'community', title: 'Marketplace', url: '/community' },
+      ],
+      topNavItems: [{ key: 'tasks', title: 'Tasks', url: '/tasks' }],
+    };
+    mocks.globalState.status.sidebarItems = ['tasks', 'image', 'community', 'recents', 'agent'];
+    mocks.globalState.status.hiddenSidebarSections = [
+      CHANNELS_HIDDEN_BY_DEFAULT,
+      'image',
+      GENERATION_IN_MORE_BY_DEFAULT,
+    ];
+
+    render(<Body />);
+
+    const children = Array.from(screen.getByTestId('sidebar-body').children);
+
+    expect(children[0]).toHaveTextContent('Tasks');
+    expect(children[1]).toHaveTextContent('Marketplace');
+    expect(children[2]).toHaveAttribute('data-testid', 'sidebar-more');
+    expect(children[2]).toHaveTextContent('Generation');
+    expect(children[3]).toContainElement(screen.getByTestId('sidebar-item-agent'));
+    expect(screen.queryByText('Generation', { selector: '[data-active]' })).toBeNull();
+  });
+
+  it('moves Generation into More for a layout saved before the move', () => {
+    mocks.navLayout.bottomMenuItems = [{ key: 'image', title: 'Generation', url: '/image' }];
+    mocks.globalState.status.sidebarItems = ['image', 'recents', 'agent'];
+    mocks.globalState.status.hiddenSidebarSections = [CHANNELS_HIDDEN_BY_DEFAULT];
+
+    render(<Body />);
+
+    expect(screen.getByTestId('sidebar-more')).toHaveTextContent('Generation');
+    expect(screen.queryByText('Generation', { selector: '[data-active]' })).toBeNull();
   });
 
   it('keeps Channels between adjacent sections in the same spacing group with its own accordion', () => {
@@ -249,7 +320,8 @@ describe('Home sidebar body', () => {
     // Each expanded section spaces itself (`sectionItemClassName`); a group gap would
     // also push apart collapsed headers.
     expect(screen.getByTestId('sidebar-sections')).not.toHaveAttribute('data-gap');
-    expect(screen.getByTestId('sidebar-accordion')).not.toHaveAttribute('data-gap');
+    for (const accordion of screen.getAllByTestId('sidebar-accordion'))
+      expect(accordion).not.toHaveAttribute('data-gap');
   });
 
   it('places Channels where the saved order puts them', () => {
@@ -260,8 +332,8 @@ describe('Home sidebar body', () => {
     const children = Array.from(screen.getByTestId('sidebar-sections').children);
 
     expect(children[0]).toHaveAttribute('data-testid', 'sidebar-channels');
-    expect(children[1]).toContainElement(screen.getByTestId('sidebar-item-recents'));
-    expect(children[1]).toContainElement(screen.getByTestId('sidebar-item-agent'));
+    expect(children[1]).toHaveAttribute('data-testid', 'sidebar-item-recents');
+    expect(children[2]).toContainElement(screen.getByTestId('sidebar-item-agent'));
   });
 
   it('leaves Channels out by default', () => {
@@ -284,16 +356,29 @@ describe('Home sidebar body', () => {
     expect(screen.getByTestId('sidebar-item-agent')).toBeInTheDocument();
   });
 
-  // The Projects entry is keyed `project` like its sidebar layout id, but its page is `/projects`.
-  it('highlights the Projects link on the project list page', () => {
-    mocks.activeTab = 'projects';
+  it('renders Projects as a collapsible section in the accordion, not a link', () => {
     mocks.navLayout.topNavItems = [
       { activeTab: 'projects', key: 'project', title: 'Projects', url: '/projects' },
     ];
-    mocks.globalState.status.sidebarItems = ['project', 'recents', 'agent'];
+    mocks.globalState.status.sidebarItems = ['recents', 'project', 'agent'];
 
     render(<Body />);
 
-    expect(screen.getByText('Projects')).toHaveAttribute('data-active', 'true');
+    expect(accordionOf('project')).toContainElement(screen.getByTestId('sidebar-item-agent'));
+    expect(screen.queryByText('Projects')).toBeNull();
+  });
+
+  // The section is keyed `project` like the nav link, so hiding it still leaves the page in More.
+  it('keeps the project list reachable from More once the section is hidden', () => {
+    mocks.navLayout.topNavItems = [
+      { activeTab: 'projects', key: 'project', title: 'Projects', url: '/projects' },
+    ];
+    mocks.globalState.status.sidebarItems = ['recents', 'project', 'agent'];
+    mocks.globalState.status.hiddenSidebarSections = ['project'];
+
+    render(<Body />);
+
+    expect(screen.queryByTestId('sidebar-item-project')).toBeNull();
+    expect(screen.getByTestId('sidebar-more')).toHaveTextContent('Projects');
   });
 });

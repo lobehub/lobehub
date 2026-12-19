@@ -319,4 +319,15 @@ describe('TopicModel model-pin guards', () => {
       heteroSpeed: 'fast',
     });
   });
+
+  it('reports whether share-visitor topics were opted in', () => {
+    // Default: an ordinary run never touches visitor topics.
+    expect(topicModel.includesShareVisitors).toBe(false);
+    // Agent-share / Channel runs construct the model with the opt-in.
+    expect(
+      new TopicModel(serverDB, userId, undefined, undefined, {
+        includeShareVisitor: true,
+      }).includesShareVisitors,
+    ).toBe(true);
+  });
 });

@@ -15,6 +15,7 @@ import type { AgentRunRequestMessage } from '@lobechat/device-gateway-client';
 import { buildClaudeCodeEntrypointEnv } from '@lobechat/heterogeneous-agents/protocol';
 import { app as electronApp } from 'electron';
 
+import type { GatewayRunSettlement } from './gatewayRunSettlement';
 import type HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
 
 export interface PlatformTaskEntry {
@@ -32,6 +33,8 @@ export interface PlatformTaskEntry {
 }
 
 export interface GatewayAgentRunDeps {
+  /** Records each wrapper so a run its exit leaves open is stopped on the server. */
+  gatewayRuns?: Pick<GatewayRunSettlement, 'exited' | 'spawned'>;
   getServerUrl: () => Promise<string | undefined>;
   heterogeneousAgentCtr: Pick<
     HeterogeneousAgentCtr,
@@ -171,8 +174,11 @@ export const executeGatewayAgentRun = async (
       agentType: request.agentType,
       assistantMessageId: request.assistantMessageId,
       args: request.args,
+      builtinTools: request.builtinTools,
+      callerTools: request.callerTools,
       collaborationMode: request.collaborationMode,
       cwd: request.cwd,
+      denyToolPermissions: request.denyToolPermissions,
       imageList: request.imageList,
       jwt: request.jwt,
       operationId: request.operationId,
@@ -180,6 +186,7 @@ export const executeGatewayAgentRun = async (
       prompt: request.prompt,
       resumeFallbackSystemContext: request.resumeFallbackSystemContext,
       resumeSessionId: request.resumeSessionId,
+      runtimePrompt: request.runtimePrompt,
       serverUrl,
       systemContext: request.systemContext,
       systemPrompt: request.systemPrompt,
@@ -192,14 +199,16 @@ export const executeGatewayAgentRun = async (
         const pid = child.pid;
         if (pid === undefined) return;
         const taskId = request.operationId;
-        platformTasks.set(taskId, {
+        const entry = {
           agentType: request.agentType,
           operationId: request.operationId,
           pid,
           topicId: request.topicId,
           workspaceId: request.ingestWorkspaceId ?? request.workspaceId,
-        });
-        child.once('exit', () => {
+        };
+        platformTasks.set(taskId, entry);
+        deps.gatewayRuns?.spawned(entry);
+        child.once('exit', (code, signal) => {
           // Only clear if this exit belongs to the current entry — a
           // superseding run for the same operationId may have already
           // replaced it.
@@ -207,6 +216,7 @@ export const executeGatewayAgentRun = async (
           if (current?.pid === pid) {
             platformTasks.delete(taskId);
           }
+          deps.gatewayRuns?.exited(taskId, pid, code, signal);
         });
       },
     });

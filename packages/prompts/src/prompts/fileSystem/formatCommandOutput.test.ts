@@ -171,8 +171,6 @@ describe('formatCommandOutput', () => {
 
         Elapsed: 137s
 
-        Full stdout saved to: /tmp/lobehub-shell/sh-197/stdout.log (0 bytes)
-
         (no output yet)"
       `);
     });
@@ -193,8 +191,6 @@ describe('formatCommandOutput', () => {
         "Command completed successfully.
 
         Duration: 282s
-
-        Full stdout saved to: /tmp/lobehub-shell/sh-197/stdout.log (0 bytes)
 
         (no output)"
       `);
@@ -235,8 +231,6 @@ describe('formatCommandOutput', () => {
         "Command was terminated by SIGKILL
 
         Duration: 4s
-
-        Full stdout saved to: /tmp/lobehub-shell/sh-12/stdout.log (0 bytes)
 
         (no output)"
       `);
@@ -295,5 +289,47 @@ describe('formatCommandOutput', () => {
 
     expect(result).toContain('(no output)');
     expect(result).not.toContain('matched no lines');
+  });
+
+  // A 0-byte log is nothing to read; pointing at it only buries the result.
+  it('should hide empty saved logs and keep the non-empty one', () => {
+    const result = formatCommandOutput({
+      exitCode: 1,
+      outputFiles: {
+        stderr: { path: '/tmp/lobehub-shell/sh-1/stderr.log', size: 83, truncated: false },
+        stdout: { path: '/tmp/lobehub-shell/sh-1/stdout.log', size: 0, truncated: false },
+      },
+      running: false,
+      stderr: 'x The term host did not start.',
+      success: true,
+    });
+
+    expect(result).toMatchInlineSnapshot(`
+      "Command failed with exit code 1
+
+      Full stderr saved to: /tmp/lobehub-shell/sh-1/stderr.log (83 bytes)
+
+      Stderr:
+      x The term host did not start."
+    `);
+    expect(result).not.toContain('0 bytes');
+  });
+
+  it('should say no output when both saved logs are empty', () => {
+    const result = formatCommandOutput({
+      exitCode: 0,
+      outputFiles: {
+        stderr: { path: '/tmp/lobehub-shell/sh-2/stderr.log', size: 0, truncated: false },
+        stdout: { path: '/tmp/lobehub-shell/sh-2/stdout.log', size: 0, truncated: false },
+      },
+      running: false,
+      success: true,
+    });
+
+    expect(result).toMatchInlineSnapshot(`
+      "Command completed successfully.
+
+      (no output)"
+    `);
   });
 });

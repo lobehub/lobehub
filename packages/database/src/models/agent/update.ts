@@ -149,25 +149,35 @@ export const update = async (ctx: AgentModelContext, agentId: string, data: Part
   return result;
 };
 
-type AgentNameFields = { name: string | null; slug: string | null; title: string | null };
+type AgentProfileFields = {
+  avatar: string | null;
+  name: string | null;
+  slug: string | null;
+  title: string | null;
+};
 type AgentWrite = PgUpdateSetSource<typeof agents>;
 
 /**
  * Write an Agent's columns, `where` selecting its row in the caller's scope. A write that sets
- * `name` or `title` also returns the name fields the row had before it, read under the row lock,
- * so the caller can report the rename once its transaction commits.
+ * `name`, `title` or `avatar` also returns the profile fields the row had before it, read under the
+ * row lock, so the caller can report the change once its transaction commits.
  */
 const writeAgent = async (
   db: LobeChatDatabase | Transaction,
   where: SQL | undefined,
   data: AgentWrite,
-): Promise<{ previous?: AgentNameFields; result: unknown }> => {
-  if (data.name === undefined && data.title === undefined)
+): Promise<{ previous?: AgentProfileFields; result: unknown }> => {
+  if (data.name === undefined && data.title === undefined && data.avatar === undefined)
     return { result: await db.update(agents).set(data).where(where) };
 
   return db.transaction(async (tx) => {
     const [previous] = await tx
-      .select({ name: agents.name, slug: agents.slug, title: agents.title })
+      .select({
+        avatar: agents.avatar,
+        name: agents.name,
+        slug: agents.slug,
+        title: agents.title,
+      })
       .from(agents)
       .where(where)
       .for('update');
@@ -177,20 +187,21 @@ const writeAgent = async (
 };
 
 /**
- * Tells `onAgentRenamed` about a committed write that changed `name` or `title`. Called after the
- * write's transaction, so the follow-up never holds the Agent row or rolls the rename back.
+ * Tells `onAgentRenamed` about a committed write that changed `name`, `title` or `avatar`. Called
+ * after the write's transaction, so the follow-up never holds the Agent row or rolls the change back.
  */
 const notifyRename = async (
   db: LobeChatDatabase,
   agentId: string,
-  previous: AgentNameFields | undefined,
+  previous: AgentProfileFields | undefined,
   data: AgentWrite,
 ) => {
   if (!previous) return;
-  const renamed =
+  const changed =
     (data.name !== undefined && data.name !== previous.name) ||
-    (data.title !== undefined && data.title !== previous.title);
-  if (!renamed) return;
+    (data.title !== undefined && data.title !== previous.title) ||
+    (data.avatar !== undefined && data.avatar !== previous.avatar);
+  if (!changed) return;
 
   try {
     await onAgentRenamed({ agentId, db, previous });

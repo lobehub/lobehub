@@ -20,7 +20,9 @@ import { BusinessResourceRoutes } from '@/business/client/BusinessDesktopRoutes'
 import FileViewerSkeleton from '@/components/Skeleton/FileViewer';
 import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import ResourceHomeSkeleton from '@/components/Skeleton/ResourceHome';
+import { createResourcePermissionSkeleton } from '@/components/Skeleton/ResourcePermission';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
+import { skillPageRouteMeta } from '@/features/AgentOwnedSkillModal/routeMeta';
 import { artboardPageRouteMeta } from '@/features/Artboard/Library/routeMeta';
 import ResourceCategorySkeleton from '@/features/ResourceHome/Skeleton';
 import {
@@ -31,7 +33,7 @@ import { docsPageLoader } from '@/spa/router/docsPageLoader';
 import { libraryTreeLoader } from '@/spa/router/libraryTreeLoader';
 import { routeMeta } from '@/spa/router/routeMeta';
 import { worksLoader } from '@/spa/router/worksLoader';
-import { dynamicElement, ErrorBoundary } from '@/utils/router';
+import { dynamicElement, dynamicLayout, ErrorBoundary } from '@/utils/router';
 
 // Drive views share the Docs home page: /resource/drive, /resource/drive/images, …
 const resourceDriveRoutes: RouteObject[] = [
@@ -229,7 +231,7 @@ export const resourceRoute: RouteObject = {
           handle: {
             meta: createLibraryRouteMeta({
               icon: LibraryBigIcon,
-              Skeleton: createSurfaceSkeleton('form'),
+              Skeleton: createResourcePermissionSkeleton(true),
             }),
           },
           path: 'permission',
@@ -295,6 +297,28 @@ export const resourceRoute: RouteObject = {
  * (`/resource/artboards`), where a bare `/artboards` lands. Shared by the
  * root, workspace and mobile route trees.
  */
+/**
+ * An agent-owned skill's own page (`/skills/:id`), the link skill authoring
+ * hands out. Its layout owns the sidebar listing every agent's skills (a
+ * drawer on mobile, which reuses this route).
+ */
+export const skillPageRoute: RouteObject = {
+  children: [
+    {
+      element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
+      handle: { meta: skillPageRouteMeta },
+      path: ':id',
+    },
+  ],
+  element: dynamicLayout(
+    () => import('@/routes/(main)/skills/_layout'),
+    'Desktop > Skill > Layout',
+  ),
+  errorElement: <ErrorBoundary />,
+  handle: { meta: routeMeta({ Skeleton: createSurfaceSkeleton('detail') }) },
+  path: 'skills',
+};
+
 export const artboardRoute: RouteObject = {
   children: [
     {

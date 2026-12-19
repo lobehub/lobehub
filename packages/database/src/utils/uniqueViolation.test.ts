@@ -1,7 +1,9 @@
 import { PGlite } from '@electric-sql/pglite';
 import { sql } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { drizzle as nodeDrizzle } from 'drizzle-orm/node-postgres';
 import { integer, pgTable, text } from 'drizzle-orm/pg-core';
+import type { PgliteDatabase } from 'drizzle-orm/pglite';
 import { drizzle as pgliteDrizzle } from 'drizzle-orm/pglite';
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -31,7 +33,7 @@ const catchError = async (run: () => Promise<unknown>) => {
 };
 
 interface DriverHarness {
-  db: ReturnType<typeof pgliteDrizzle> | ReturnType<typeof nodeDrizzle>;
+  db: PgliteDatabase<Record<string, unknown>> | NodePgDatabase<Record<string, unknown>>;
   /** Runs SQL straight on the driver, so its error is not wrapped. */
   raw: (statement: string) => Promise<unknown>;
 }

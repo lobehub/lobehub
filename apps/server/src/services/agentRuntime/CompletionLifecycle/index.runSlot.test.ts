@@ -1,12 +1,14 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { SettleAgentRunFeeParams } from '@/business/server/agent-run/runFee';
+
 import { hookDispatcher } from '../hooks';
 import { CompletionLifecycle } from '.';
 
 const { releaseAgentRunSlot, settleAgentRunFee } = vi.hoisted(() => ({
   releaseAgentRunSlot: vi.fn(),
-  settleAgentRunFee: vi.fn(async () => {}),
+  settleAgentRunFee: vi.fn(async (_params: SettleAgentRunFeeParams) => {}),
 }));
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({ releaseAgentRunSlot }));
@@ -103,7 +105,7 @@ describe('CompletionLifecycle.dispatchHooks — run fee', () => {
         reason,
         userId: 'user-1',
       });
-      expect(settleAgentRunFee.mock.calls[0][0].durationMs).toBeGreaterThanOrEqual(45_000);
+      expect(settleAgentRunFee.mock.calls[0]?.[0].durationMs).toBeGreaterThanOrEqual(45_000);
     },
   );
 

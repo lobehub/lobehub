@@ -104,3 +104,56 @@ describe.each(['runCommand', 'execScript'] as const)('Web Skills %s recreation',
     if (success) expect(result.state).toMatchObject({ sessionExpiredAndRecreated: true });
   });
 });
+
+describe('Web Skills cloud sandbox commands', () => {
+  const context = { agentId: 'agent', messageId: 'message', topicId: 'topic' };
+
+  beforeEach(() => {
+    vi.mocked(cloudSandboxService.callTool).mockReset();
+  });
+
+  it('reports a command that outlived its wait as still running, not as exit 0', async () => {
+    vi.mocked(cloudSandboxService.callTool).mockResolvedValue({
+      result: { commandId: 'cmd-1', running: true, stdout: 'partial' },
+      success: true,
+    } as never);
+
+    const result = await skillsExecutor.invoke(
+      'runCommand',
+      { command: 'sleep 90', description: 'Wait', timeout: 5000 },
+      context,
+    );
+
+    expect(cloudSandboxService.callTool).toHaveBeenCalledWith(
+      'runCommand',
+      expect.objectContaining({ command: 'sleep 90', timeout: 5000 }),
+      { topicId: 'test-topic' },
+    );
+    expect(result.state).toMatchObject({ exitCode: undefined, shellId: 'cmd-1', success: true });
+  });
+
+  it('reads a still-running command by its shell id until it finishes', async () => {
+    vi.mocked(cloudSandboxService.callTool)
+      .mockResolvedValueOnce({
+        result: { output: 'step 1', running: true, success: true },
+        success: true,
+      } as never)
+      .mockResolvedValueOnce({
+        result: { exitCode: 0, output: 'done', running: false },
+        success: true,
+      } as never);
+    const poll = () => skillsExecutor.invoke('getCommandOutput', { shell_id: 'cmd-1' }, context);
+
+    const first = await poll();
+    expect(cloudSandboxService.callTool).toHaveBeenCalledWith(
+      'getCommandOutput',
+      { commandId: 'cmd-1' },
+      { topicId: 'test-topic' },
+    );
+    expect(first.state).toMatchObject({ exitCode: undefined, shellId: 'cmd-1' });
+
+    const second = await poll();
+    expect(second).toMatchObject({ state: { exitCode: 0 }, success: true });
+    expect(second.content).toContain('done');
+  });
+});

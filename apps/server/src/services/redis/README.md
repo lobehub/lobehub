@@ -7,11 +7,14 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   device presence per principal pool (30 seconds) and each agent's quota verdict per caller, agent
   and device (a minute, or until a spent agent's reset, at most ten minutes). Batched reads; a miss or no Redis reads
   as unknown and the caller does the live read.
+- `agentStats.rememberProfile`: an agent's lifetime profile figures (tokens, delivered tasks,
+  mean task time and tokens, daily tokens over the last year) per user, data scope and agent, five
+  minutes. A miss or no Redis runs the aggregate over `agent_operations` directly.
 - `deviceSystemInfo.remember`: principal/device scoped answers, three minute default freshness;
   callers may request a freshness bound through the existing gateway API.
 - `edgeConfig.read`: Edge Config items in the private-network Redis at `INTERNAL_REDIS_URL`, one
   `edge-config:<item>` key of JSON per item (no `REDIS_PREFIX`), read with one MGET. A missing
-  key or invalid JSON reads as not set; a failed read throws, like Vercel Edge Config, and the
+  key or invalid JSON reads as not set; a failed read throws, and the
   store is skipped for five seconds after it. Server code reads it through `EdgeConfig` from
   `@/server/services/edgeConfig`.
 - `ephemeralSandbox`: per user and topic, when the conversation's temporary cloud sandbox was last

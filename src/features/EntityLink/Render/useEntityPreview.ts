@@ -35,8 +35,9 @@ export const toEntityPreviewParams = (
     case 'verify': {
       return { id: reference.runId, type: 'verify' };
     }
-    // No preview service reads artboards yet; the link keeps its own label.
-    case 'artboard':
+    case 'artboard': {
+      return { id: reference.artboardId, type: 'artboard' };
+    }
     case 'route': {
       return null;
     }

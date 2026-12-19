@@ -23,6 +23,9 @@ export {
 export type { RepairOp, TopicDiagnosis, TopicIssue, TopicIssueKind } from './doctor';
 export { diagnoseTopic } from './doctor';
 
+// Which `messages` row a node of a query list stands for when a `parentId` is written
+export { isMessageGroupNode, toMessageRowId } from './messageRowId';
+
 // Context Tree Types - for navigation and context understanding
 export type {
   AssistantGroupNode,

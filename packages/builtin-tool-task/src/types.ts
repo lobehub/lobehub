@@ -40,6 +40,9 @@ export const TaskApiName = {
   /** Configure (or clear) the delivery-acceptance (verify) gate of a task */
   setTaskVerify: 'setTaskVerify',
 
+  /** Report that the current automation tick had nothing to do */
+  skipTaskRun: 'skipTaskRun',
+
   /** Update a task comment */
   updateTaskComment: 'updateTaskComment',
 
@@ -315,6 +318,8 @@ export interface SetTaskScheduleParams {
   identifier: string;
   /** Cap on the number of scheduled executions; null = unlimited. */
   maxExecutions?: number | null;
+  /** Whether a successful scheduled run notifies the owner (default true). Failures always notify. */
+  notifyOnSuccess?: boolean;
   /** Cron expression for scheduled mode. Pass null to clear. */
   schedulePattern?: string | null;
   /** IANA timezone for the cron expression. Pass null to clear. */
@@ -349,6 +354,17 @@ export interface SetTaskVerifyParams {
 export interface SetTaskVerifyState {
   enabled?: boolean | null;
   identifier: string;
+  success: boolean;
+  taskId?: string;
+}
+
+// ==================== skipTaskRun ====================
+
+/** No parameters: it always reports on the run that calls it. */
+export type SkipTaskRunParams = Record<string, never>;
+
+export interface SkipTaskRunState {
+  identifier?: string;
   success: boolean;
   taskId?: string;
 }

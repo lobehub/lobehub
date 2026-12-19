@@ -245,6 +245,40 @@ describe('DeviceGateway', () => {
     });
   });
 
+  describe('readDeviceList', () => {
+    it('answers null, not an empty pool, when the gateway cannot be read', async () => {
+      mockEnv.DEVICE_GATEWAY_URL = 'https://gateway.example.com';
+      mockEnv.DEVICE_GATEWAY_SERVICE_TOKEN = 'token';
+      mockClient.queryDeviceList.mockRejectedValue(new Error('fetch failed'));
+      vi.spyOn(console, 'warn').mockImplementation(function () {});
+
+      expect(await new DeviceGateway().readDeviceList('user-1', 'ws-1')).toBeNull();
+    });
+
+    it('answers null when no gateway is configured', async () => {
+      expect(await new DeviceGateway().readDeviceList('user-1')).toBeNull();
+    });
+
+    it('answers the online devices, empty when none is connected', async () => {
+      mockEnv.DEVICE_GATEWAY_URL = 'https://gateway.example.com';
+      mockEnv.DEVICE_GATEWAY_SERVICE_TOKEN = 'token';
+      mockClient.queryDeviceList.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          connectedAt: Date.parse('2025-01-15T10:30:00Z'),
+          deviceId: 'dev-1',
+          hostname: 'my-laptop',
+          platform: 'darwin',
+        },
+      ]);
+      const gateway = new DeviceGateway();
+
+      expect(await gateway.readDeviceList('user-1')).toEqual([]);
+      expect(await gateway.readDeviceList('user-1')).toEqual([
+        expect.objectContaining({ deviceId: 'dev-1', online: true }),
+      ]);
+    });
+  });
+
   describe('queryDeviceSystemInfo', () => {
     it('should return undefined when not configured', async () => {
       const proxy = new DeviceGateway();

@@ -35,6 +35,9 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   disableContextCaching?: boolean;
 
+  /** Vault keys opted out for this agent. Existing and new credentials default to enabled. */
+  disabledCredentialKeys?: string[];
+
   /**
    * Whether to enable adaptive thinking (Claude Opus 4.6)
    */
@@ -184,7 +187,17 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
   urlContext?: boolean;
 
   useModelBuiltinSearch?: boolean;
+
+  /**
+   * The agent's own word for working (e.g. "Drafting"), shown in place of the default
+   * "Working" wherever its reply in progress is described, such as a Channel's typing line.
+   * Empty or unset keeps the default.
+   */
+  workingStatusText?: string;
 }
+
+/** Longest `workingStatusText` an agent may set; it shares one line with the agent's name. */
+export const WORKING_STATUS_TEXT_MAX_LENGTH = 20;
 
 /**
  * Zod schema for RuntimeEnvConfig
@@ -214,6 +227,7 @@ export const SelfIterationChatConfigSchema = z.object({
 export const AgentChatConfigSchema = z
   .object({
     disableContextCaching: z.boolean().optional(),
+    disabledCredentialKeys: z.array(z.string()).optional(),
     enableAdaptiveThinking: z.boolean().optional(),
     enableAgentMode: z.boolean().optional(),
     toolMode: z.enum(['agent', 'chat', 'custom']).optional(),
@@ -257,6 +271,7 @@ export const AgentChatConfigSchema = z
     topicSources: z.array(z.string()).optional(),
     urlContext: z.boolean().optional(),
     useModelBuiltinSearch: z.boolean().optional(),
+    workingStatusText: z.string().max(WORKING_STATUS_TEXT_MAX_LENGTH).optional(),
   })
   .merge(MemoryChatConfigSchema)
   .merge(SelfIterationChatConfigSchema);

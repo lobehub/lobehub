@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import type { AiModelReasoningConfig, AiModelReasoningEffortSettings } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -112,8 +112,9 @@ describe('useReasoningEffortControl', () => {
     expect(result.current.modeLevels).toEqual(['standard', 'pro']);
   });
 
-  it('writes the model-instance config, and ignores clicks while a write is in flight', () => {
+  it('writes the model-instance config, and sends the last pick made during a write once it settles', () => {
     testState.ai.effort = CLAUDE_EFFORT;
+    testState.ai.reasoningMode = true;
 
     const { result, rerender } = renderHook(() => useReasoningEffortControl('claude', 'anthropic'));
     result.current.select({ reasoningEffort: 'max' });
@@ -124,9 +125,50 @@ describe('useReasoningEffortControl', () => {
 
     testState.ai.updating = true;
     rerender();
-    result.current.select({ reasoningEffort: 'low' });
+    act(() => {
+      result.current.select({ reasoningEffort: 'low' });
+      result.current.select({ reasoningEffort: 'medium' });
+      result.current.select({ reasoningMode: 'pro' });
+    });
 
+    // Held, not sent, while the first write is in flight — but already shown.
     expect(testState.ai.updateModelReasoningConfig).toHaveBeenCalledTimes(1);
+    expect(result.current.effortValue).toBe('medium');
+    expect(result.current.modeValue).toBe('pro');
+
+    testState.ai.updating = false;
+    rerender();
+
+    expect(testState.ai.updateModelReasoningConfig).toHaveBeenCalledTimes(2);
+    expect(testState.ai.updateModelReasoningConfig).toHaveBeenLastCalledWith(
+      'claude',
+      'anthropic',
+      {
+        reasoningEffort: 'medium',
+        reasoningMode: 'pro',
+      },
+    );
+  });
+
+  it('drops a held pick when the model changes before the write settles', () => {
+    testState.ai.effort = CLAUDE_EFFORT;
+    testState.ai.updating = true;
+
+    const { result, rerender } = renderHook(
+      ({ model }) => useReasoningEffortControl(model, 'anthropic'),
+      {
+        initialProps: { model: 'claude' },
+      },
+    );
+    act(() => result.current.select({ reasoningEffort: 'low' }));
+
+    rerender({ model: 'claude-next' });
+    testState.ai.updating = false;
+    rerender({ model: 'claude-next' });
+    // coming back must not revive the pick left behind
+    rerender({ model: 'claude' });
+
+    expect(testState.ai.updateModelReasoningConfig).not.toHaveBeenCalled();
   });
 
   describe('topic scope', () => {

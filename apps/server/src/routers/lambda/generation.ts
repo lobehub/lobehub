@@ -11,7 +11,7 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
 import { type AsyncTaskError } from '@/types/asyncTask';
 import { AsyncTaskStatus } from '@/types/asyncTask';
-import { type Generation } from '@/types/generation';
+import { type Generation, type ImageGenerationLayer } from '@/types/generation';
 
 import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
 
@@ -31,6 +31,8 @@ const generationProcedure = wsCompatProcedure.use(serverDatabase).use(async (opt
 export type GetGenerationStatusResult = {
   error: AsyncTaskError | null;
   generation: Generation | null;
+  /** Original requested model identifier persisted on the async task (e.g. virtual routed model). */
+  requestedModelId?: string;
   status: AsyncTaskStatus;
 };
 
@@ -58,6 +60,15 @@ export const generationRouter = router({
         if (asset.thumbnailUrl) {
           await ctx.fileService.deleteFile(asset.thumbnailUrl);
         }
+
+        // Each layer image is a file of its own and stays in the library like the main file;
+        // only the layer thumbnails belong to the generation
+        const layerKeys = ((asset.layers ?? []) as ImageGenerationLayer[]).flatMap((layer) =>
+          layer.thumbnailUrl ? [layer.thumbnailUrl] : [],
+        );
+        if (layerKeys.length > 0) {
+          await ctx.fileService.deleteFiles(layerKeys);
+        }
       }
 
       return deletedGeneration;
@@ -83,10 +94,18 @@ export const generationRouter = router({
         'generation.task.type': asyncTask.type ?? undefined,
       });
 
-      const { status, error } = asyncTask;
+      const { status, error, metadata } = asyncTask;
+      const persistedRequestedModelId =
+        metadata &&
+        typeof metadata === 'object' &&
+        'requestedModelId' in metadata &&
+        typeof (metadata as { requestedModelId?: unknown }).requestedModelId === 'string'
+          ? (metadata as { requestedModelId: string }).requestedModelId.trim() || undefined
+          : undefined;
       const result: GetGenerationStatusResult = {
         error: null,
         generation: null,
+        ...(persistedRequestedModelId && { requestedModelId: persistedRequestedModelId }),
         status: status as AsyncTaskStatus,
       };
 

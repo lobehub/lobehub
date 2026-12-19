@@ -1,6 +1,6 @@
 'use client';
 
-import { Center, Spin, Text } from '@lobehub/ui';
+import { Center, Text } from '@lobehub/ui';
 import { type ReactElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useParams, useSearchParams } from 'react-router';
@@ -26,12 +26,6 @@ import { useMarkProjectTopicRead } from './useMarkProjectTopicRead';
 import { useProjectDraftStaging } from './useProjectDraftStaging';
 import { useRevalidateWhileUnlisted } from './useRevalidateWhileUnlisted';
 import { useSyncDraftRoute } from './useSyncDraftRoute';
-
-const loading = (
-  <Center height="100%" width="100%">
-    <Spin size="small" />
-  </Center>
-);
 
 /**
  * Route, store and agent wiring for a project conversation, shared by the
@@ -154,7 +148,8 @@ export const useProjectConversation = () => {
     fallback =
       draftAgentParam &&
       (draftDirectoryParam ? !directoriesRequest.hasData : !draftProjectId && !detailSWR.error) ? (
-        loading
+        // The route's conversation skeleton, not a spinner on a blank pane.
+        <ConversationSegmentSkeleton />
       ) : (
         <Navigate replace relative="path" to=".." />
       );

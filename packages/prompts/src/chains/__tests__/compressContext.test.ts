@@ -159,7 +159,9 @@ describe('chainCompressContext', () => {
   it('prepends the existing summary before the new history', () => {
     const content = userContent([msg({ content: 'hi', role: 'user' })], 'earlier summary');
 
-    expect(content.startsWith('Existing conversation summary:\nearlier summary\n\n')).toBe(true);
+    expect(content.startsWith('<existing_summary>\nearlier summary\n</existing_summary>\n\n')).toBe(
+      true,
+    );
     expect(content).toContain('<chat_history>\n<user>hi</user>\n</chat_history>');
   });
 });

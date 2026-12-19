@@ -9,13 +9,19 @@ import { serverDBEnv } from '@/config/db';
 import { FileModel } from '@/database/models/file';
 import { type FileItem } from '@/database/schemas';
 import { appEnv } from '@/envs/app';
+import type { ReadObjectOptions } from '@/server/modules/S3';
 import { TempFileManager } from '@/server/utils/tempFileManager';
 import { isDev } from '@/utils/env';
 
 import { createFileServiceModule } from './impls';
 import type { FileServiceImpl, PreSignedUpload } from './impls/type';
 
-export const getFileProxyUrl = (fileId: string): string => `${appEnv.APP_URL}/f/${fileId}`;
+/**
+ * The public `/f/:id` link for a file. Built on `LOBEHUB_URL` when set (a host that
+ * answers `/f/:id` with the file itself), else on `APP_URL` (a 302 to signed storage).
+ */
+export const getFileProxyUrl = (fileId: string): string =>
+  `${(appEnv.LOBEHUB_URL || appEnv.APP_URL).replace(/\/+$/, '')}/f/${fileId}`;
 
 export interface FileAccessUrlItem {
   fileId?: string | null;
@@ -112,17 +118,23 @@ export class FileService {
   /**
    * Get file content
    */
-  public async getFileContent(key: string, byteLength?: number): Promise<string> {
+  public async getFileContent(
+    key: string,
+    byteLength?: number,
+    options?: ReadObjectOptions,
+  ): Promise<string> {
+    if (options) return this.impl.getFileContent(key, byteLength, options);
     return byteLength === undefined
       ? this.impl.getFileContent(key)
       : this.impl.getFileContent(key, byteLength);
   }
 
   /**
-   * Get file byte array
+   * Get file byte array. `options.maxBytes` refuses larger files before reading
+   * them (FileTooLargeError); files of 64 MiB or more are logged.
    */
-  public async getFileByteArray(key: string): Promise<Uint8Array> {
-    return this.impl.getFileByteArray(key);
+  public async getFileByteArray(key: string, options?: ReadObjectOptions): Promise<Uint8Array> {
+    return options ? this.impl.getFileByteArray(key, options) : this.impl.getFileByteArray(key);
   }
 
   /**
@@ -236,6 +248,19 @@ export class FileService {
     options?: { abortSignal?: AbortSignal; private?: boolean },
   ): Promise<{ key: string }> {
     return this.impl.uploadBuffer(key, buffer, contentType, options);
+  }
+
+  /**
+   * Upload content produced piece by piece (e.g. a large export) without
+   * holding all of it in memory.
+   */
+  public async uploadStream(
+    key: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ): Promise<{ key: string; size: number }> {
+    return this.impl.uploadStream(key, chunks, contentType, options);
   }
 
   private async isStoredFileAvailable(url: string): Promise<boolean> {

@@ -349,6 +349,8 @@ export default {
   'sidebar.coordinatorTag': 'Lead',
   'sidebar.librariesEmpty': 'No knowledge bases are connected yet',
   'sidebar.newConversation': 'New topic',
+  'sidebar.showLess': 'Show less',
+  'sidebar.showMore': 'Show {{count}} more',
   'sidebar.title': 'Projects',
   'sidebar.untitledConversation': 'Untitled topic',
   'review.members.workspaceOnly': 'Project members are available only in a workspace.',
@@ -543,7 +545,10 @@ export default {
   'artboard.finalize.pending.answered':
     'You answered. The agent closes this once it reads your answer, or you can close it yourself.',
   'artboard.finalize.pending.question': 'The agent is waiting for your answer.',
-  'artboard.finalize.pending.round': 'This choice has not been submitted yet.',
+  'artboard.finalize.pending.roundChosen': 'You picked “{{board}}”; submit it to the agent first.',
+  'artboard.finalize.pending.roundRecommended':
+    'Nothing picked yet; submitting takes the recommended “{{board}}”.',
+  'artboard.finalize.pending.roundUndecided': 'Nothing picked yet.',
   'artboard.finalize.pendingTitle_one': '{{count}} open item to settle first',
   'artboard.finalize.pendingTitle_other': '{{count}} open items to settle first',
   'artboard.finalize.success': 'Finalized. {{count}} acceptance checks generated.',

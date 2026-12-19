@@ -89,7 +89,7 @@ describe('TopicModel - Channel run topics', () => {
     await serverDB.delete(users);
   });
 
-  const ids = (rows: { id: string }[]) => rows.map(({ id }) => id).sort();
+  const ids = (rows: { id?: string }[]) => rows.map(({ id }) => id).sort();
 
   it('keeps Channel runs out of agent topic lists, even when the trigger is requested', async () => {
     const model = new TopicModel(serverDB, requesterId, workspaceId);

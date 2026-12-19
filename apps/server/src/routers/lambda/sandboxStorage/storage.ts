@@ -2,7 +2,11 @@ import { z } from 'zod';
 
 import type { WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { router } from '@/libs/trpc/lambda';
-import { readDriveUsage, resolveSandboxSessionConfig } from '@/server/services/sandbox';
+import {
+  readDriveUsage,
+  resolveSandboxSessionConfig,
+  SANDBOX_DRIVE_RETIRED,
+} from '@/server/services/sandbox';
 
 import { entitledProcedure, mapStorageError, storageClaimProcedure } from './procedures';
 import { driveSchema, topicIdSchema } from './schemas';
@@ -42,13 +46,20 @@ export const storageRouter = router({
   resolveSessionPlacement: storageClaimProcedure
     .input(z.object({ topicId: z.string().optional() }))
     .query(async ({ ctx, input }) => {
-      const { claim, cwd, drive, fallback, mode, workingDir } = await resolveSandboxSessionConfig({
-        isShareVisitorRun: false,
-        serverDB: ctx.serverDB,
-        topicId: input.topicId,
-        userId: ctx.userId,
-        workspaceId: ctx.workspaceId ?? undefined,
-      });
+      const { claim, cwd, drive, executionBlocked, fallback, mode, workingDir } =
+        await resolveSandboxSessionConfig({
+          isShareVisitorRun: false,
+          serverDB: ctx.serverDB,
+          topicId: input.topicId,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        });
+
+      // A folder or environment directory picked on a drive that has since
+      // gone read-only. Not `null`: that reads as "no drive, a temporary
+      // sandbox", and the Files panel then listed a sandbox this topic cannot
+      // run in — `listEphemeralSandboxFiles` refuses it.
+      if (executionBlocked) return { blocked: SANDBOX_DRIVE_RETIRED, drive, mode };
 
       // `fallback` says why a folder or environment directory the topic picked
       // is not where this run goes, so the composer can tell the person

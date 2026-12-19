@@ -1,10 +1,11 @@
 'use client';
 
-import { DESKTOP_OIDC_CLIENT_IDS, LOBOT_MOBILE_CLIENT_ID } from '@lobechat/const';
-import { Block, Button, Flexbox, Text } from '@lobehub/ui';
+import { isOAuthApiScope } from '@lobechat/const';
+import { Block, Button, Flexbox, Tag, Text } from '@lobehub/ui';
 import React, { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import BusinessClientAccessPage from '@/business/client/BusinessClientAccessPage';
 import AuthCard from '@/features/AuthCard';
 import type { OidcClientMetadata, OidcInteractionDetailsResponse } from '@/types/oidc';
 
@@ -12,7 +13,10 @@ import OAuthApplicationLogo from '../OAuthApplicationLogo';
 import ThirdPartyNotice from '../ThirdPartyNotice';
 import AccessCodeConsent from './AccessCodeConsent';
 import BuiltinConsent from './BuiltinConsent';
+import { consentViewFor } from './consentView';
+import DesktopConsent from './DesktopConsent';
 import ReviewTarget from './ReviewTarget';
+import { scopeDescriptionKey } from './scopeDescription';
 
 interface ClientProps {
   acceptanceReview?: OidcInteractionDetailsResponse['acceptanceReview'];
@@ -21,6 +25,7 @@ interface ClientProps {
   clientMetadata: OidcClientMetadata;
   redirectUri?: string;
   scopes: string[];
+  signInConfirmed?: boolean;
   uid: string;
 }
 
@@ -28,20 +33,11 @@ interface ClientProps {
  * Get the description for a scope
  */
 function getScopeDescription(scope: string, t: any, reviewKind?: 'acceptance' | 'site'): string {
-  if (scope === 'acceptance:review' && reviewKind === 'site')
-    return t('consent.scope.acceptance-review-site');
-  return t(`consent.scope.${scope.replace(':', '-')}`, scope);
+  return t(scopeDescriptionKey(scope, reviewKind), scope);
 }
 
-const BUILTIN_CLIENTS = new Set([
-  ...DESKTOP_OIDC_CLIENT_IDS,
-  'lobehub-mobile',
-  'lobehub-market',
-  LOBOT_MOBILE_CLIENT_ID,
-]);
-
 const ConsentClient = memo<ClientProps>(
-  ({ acceptanceReview, clientAccess, uid, clientId, scopes, clientMetadata }) => {
+  ({ acceptanceReview, clientAccess, uid, clientId, scopes, clientMetadata, signInConfirmed }) => {
     const { t } = useTranslation('oauth');
 
     const [isLoading, setIsLoading] = useState(false);
@@ -52,11 +48,16 @@ const ConsentClient = memo<ClientProps>(
 
     // Checked before the built-in auto-submit: a gated client must not authorize on mount.
     if (clientAccess?.allowed === false) {
-      return <AccessCodeConsent clientId={clientId} clientMetadata={clientMetadata} uid={uid} />;
+      const pageProps = { clientId, clientMetadata, uid };
+      return (
+        <BusinessClientAccessPage {...pageProps} fallback={<AccessCodeConsent {...pageProps} />} />
+      );
     }
 
-    if (BUILTIN_CLIENTS.has(clientId)) {
-      return <BuiltinConsent uid={uid} />;
+    const view = consentViewFor({ clientId, signInConfirmed });
+    if (view === 'auto') return <BuiltinConsent uid={uid} />;
+    if (view === 'desktop') {
+      return <DesktopConsent clientId={clientId} clientMetadata={clientMetadata} uid={uid} />;
     }
 
     return (
@@ -118,8 +119,19 @@ const ConsentClient = memo<ClientProps>(
           </Text>
           <Flexbox gap={4} style={{ marginTop: 8 }} width={'100%'}>
             {scopes.map((scope) => (
-              <Block key={scope} padding={16} variant={'filled'}>
+              <Block
+                horizontal
+                align={'center'}
+                gap={8}
+                justify={'space-between'}
+                key={scope}
+                padding={16}
+                variant={'filled'}
+              >
                 <Text>{getScopeDescription(scope, t, acceptanceReview?.kind)}</Text>
+                {isOAuthApiScope(scope) && (
+                  <Tag style={{ flex: 'none', fontFamily: 'monospace' }}>{scope}</Tag>
+                )}
               </Block>
             ))}
           </Flexbox>

@@ -2,7 +2,6 @@ import type {
   ActivityMemoryItemSchema,
   AddIdentityActionSchema,
   ContextMemoryItemSchema,
-  ExperienceMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
   UpdateIdentityToolInputSchema,
@@ -13,7 +12,6 @@ import type { z } from 'zod';
 export const MemoryApiName = {
   addActivityMemory: 'addActivityMemory',
   addContextMemory: 'addContextMemory',
-  addExperienceMemory: 'addExperienceMemory',
   addIdentityMemory: 'addIdentityMemory',
   addPreferenceMemory: 'addPreferenceMemory',
   queryTaxonomyOptions: 'queryTaxonomyOptions',
@@ -39,7 +37,6 @@ export const MEMORY_READ_API_NAMES: ReadonlySet<MemoryApiNameType> = new Set([
 export const MEMORY_WRITE_API_NAMES: ReadonlySet<MemoryApiNameType> = new Set([
   MemoryApiName.addActivityMemory,
   MemoryApiName.addContextMemory,
-  MemoryApiName.addExperienceMemory,
   MemoryApiName.addIdentityMemory,
   MemoryApiName.addPreferenceMemory,
   MemoryApiName.removeIdentityMemory,
@@ -75,13 +72,6 @@ export interface AddContextMemoryState {
 export type AddActivityMemoryParams = z.infer<typeof ActivityMemoryItemSchema>;
 export interface AddActivityMemoryState {
   activityId?: string;
-  memoryId?: string;
-}
-
-// Add Experience
-export type AddExperienceMemoryParams = z.infer<typeof ExperienceMemoryItemSchema>;
-export interface AddExperienceMemoryState {
-  experienceId?: string;
   memoryId?: string;
 }
 

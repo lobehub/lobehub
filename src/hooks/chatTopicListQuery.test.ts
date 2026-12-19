@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MAIN_SIDEBAR_EXCLUDE_TRIGGERS, sidebarTopicTriggerFilter } from '@/const/topic';
+import {
+  MAIN_SIDEBAR_EXCLUDE_TRIGGERS,
+  normalizeSidebarTopicSources,
+  type SidebarTopicSource,
+  sidebarTopicTriggerFilter,
+} from '@/const/topic';
 
 import { deriveSidebarTopicListQuery, getSidebarTopicListParams } from './chatTopicListQuery';
 
@@ -92,6 +97,21 @@ describe('deriveSidebarTopicListQuery', () => {
         topicGroupMode: 'byTime',
       }),
     ).toMatchObject({ includeTriggers: ['bot', 'webhook'] });
+  });
+
+  it('leaves the topic list query unchanged when the Channel source is picked', () => {
+    const query = (sources: SidebarTopicSource[]) =>
+      deriveSidebarTopicListQuery({
+        includeCompleted: false,
+        isGroupSession: false,
+        onlyMine: false,
+        sources,
+        topicGroupMode: 'byTime',
+      });
+
+    // Channel runs are read through their own query, never as topic rows.
+    expect(query(['chat', 'channel', 'bot'])).toEqual(query(['chat', 'bot']));
+    expect(query(['channel', 'bot'])).toMatchObject({ includeTriggers: ['bot'] });
   });
 
   it('keeps the system trigger filter for a group session whatever sources are picked', () => {
@@ -247,5 +267,15 @@ describe('getSidebarTopicListParams', () => {
       isInbox: false,
       pageSize: 20,
     });
+  });
+});
+
+describe('normalizeSidebarTopicSources', () => {
+  it('keeps the Channel source next to a topic-list source', () => {
+    expect(normalizeSidebarTopicSources(['bot', 'channel'])).toEqual(['channel', 'bot']);
+  });
+
+  it('falls back to the default when only the Channel source is stored', () => {
+    expect(normalizeSidebarTopicSources(['channel'])).toEqual(['chat', 'bot']);
   });
 });

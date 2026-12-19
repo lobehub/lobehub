@@ -251,28 +251,19 @@ export class StreamEventManager {
   private buildEntry(
     operationId: string,
     event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
-  ): { args: string[]; eventData: StreamEvent } {
-    const eventData: StreamEvent = {
-      ...event,
-      data: stripFinalStateInEventData(event.data, event.type),
+  ): string[] {
+    return [
+      'type',
+      event.type,
+      'stepIndex',
+      event.stepIndex.toString(),
+      'operationId',
       operationId,
-      timestamp: Date.now(),
-    };
-    return {
-      args: [
-        'type',
-        eventData.type,
-        'stepIndex',
-        eventData.stepIndex.toString(),
-        'operationId',
-        eventData.operationId,
-        'data',
-        JSON.stringify(eventData.data),
-        'timestamp',
-        eventData.timestamp.toString(),
-      ],
-      eventData,
-    };
+      'data',
+      JSON.stringify(stripFinalStateInEventData(event.data, event.type)),
+      'timestamp',
+      Date.now().toString(),
+    ];
   }
 
   /**
@@ -293,49 +284,15 @@ export class StreamEventManager {
     operationId: string,
     event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
   ): Promise<string> {
-    const streamKey = `${this.STREAM_PREFIX}:${operationId}`;
-    const { args, eventData } = this.buildEntry(operationId, event);
-
-    try {
-      const xaddStart = Date.now();
-      const eventId = await this.redis.xadd(
-        streamKey,
-        // Retain every event until the stream's inactivity TTL expires.
-        // Count trimming makes a reconnect silently lose earlier output.
-        '*', // Auto-generate ID
-        ...args,
-      );
-      const xaddEnd = Date.now();
-
-      // Set expiration time
-      await this.redis.expire(streamKey, this.STREAM_RETENTION);
-
-      log(
-        'Published event %s for operation %s:%d',
-        eventData.type,
-        operationId,
-        eventData.stepIndex,
-      );
-
-      timing(
-        '[%s:%d] Redis XADD %s at %d, took %dms',
-        operationId,
-        eventData.stepIndex,
-        eventData.type,
-        xaddStart,
-        xaddEnd - xaddStart,
-      );
-
-      return eventId as string;
-    } catch (error) {
-      throw this.scrubPublishError(error);
-    }
+    const [eventId] = await this.publishStreamEvents(operationId, [event]);
+    return eventId;
   }
 
   /**
    * Publish several events of one operation in one round trip: every XADD in
-   * order, then a single EXPIRE. `publishStreamEvent` per event costs two serial
-   * round trips each, 16 for an 8-event ingest batch.
+   * order, then a single EXPIRE. Every event is retained until the stream's
+   * inactivity TTL expires: count trimming would make a reconnect silently lose
+   * earlier output.
    *
    * A plain pipeline, not MULTI: nothing here needs the batch to be atomic. An
    * ingest batch has one writer per operation, and a stream entry that landed
@@ -364,7 +321,7 @@ export class StreamEventManager {
     try {
       const pipeline = this.redis.pipeline();
       for (const event of events) {
-        pipeline.xadd(streamKey, '*', ...this.buildEntry(operationId, event).args);
+        pipeline.xadd(streamKey, '*', ...this.buildEntry(operationId, event));
       }
       pipeline.expire(streamKey, this.STREAM_RETENTION);
 

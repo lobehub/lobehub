@@ -44,7 +44,10 @@ describe('resolveShareVisitorDeviceAccess', () => {
   });
 
   it('denies an unlisted visitor without reading the address book', async () => {
-    const config = { deviceAccess: 'allowlist', deviceAllowUserIds: ['bob'] } as const;
+    const config: ShareDeviceAccessSubject['shareConfig'] = {
+      deviceAccess: 'allowlist',
+      deviceAllowUserIds: ['bob'],
+    };
     expect(await resolveShareVisitorDeviceAccess(db, share(config), 'visitor-1')).toBe(false);
     expect(
       await resolveShareVisitorDeviceAccess(db, share({ deviceAccess: 'allowlist' }), 'visitor-1'),
@@ -53,7 +56,10 @@ describe('resolveShareVisitorDeviceAccess', () => {
   });
 
   it('grants a listed visitor only while they are in the scope address book', async () => {
-    const config = { deviceAccess: 'allowlist', deviceAllowUserIds: ['visitor-1'] } as const;
+    const config: ShareDeviceAccessSubject['shareConfig'] = {
+      deviceAccess: 'allowlist',
+      deviceAllowUserIds: ['visitor-1'],
+    };
 
     filterAddressBookPeople.mockResolvedValue(['visitor-1']);
     expect(await resolveShareVisitorDeviceAccess(db, share(config, 'ws-1'), 'visitor-1')).toBe(
@@ -99,7 +105,10 @@ describe('resolveShareVisitorDeviceAccess', () => {
   });
 
   it('denies a listed contact while contacts are off for the owner', async () => {
-    const config = { deviceAccess: 'allowlist', deviceAllowUserIds: ['visitor-1'] } as const;
+    const config: ShareDeviceAccessSubject['shareConfig'] = {
+      deviceAccess: 'allowlist',
+      deviceAllowUserIds: ['visitor-1'],
+    };
     filterAddressBookPeople.mockResolvedValue(['visitor-1']);
     isChannelEnabled.mockResolvedValue(false);
 

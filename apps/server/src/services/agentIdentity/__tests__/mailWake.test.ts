@@ -516,7 +516,7 @@ describe('mail digest flush', () => {
     // Without collaboration channels nothing is reported to the owner: no report sentence, no hook.
     const [own, , fenced] = prompt.split('\n\n');
     expect(runs[0].params.userInterventionConfig).toEqual({ approvalMode: 'headless' });
-    expect(runs[0].params.exclusivePluginIds).toEqual(['lobe-agent-account']);
+    expect(runs[0].params.exclusivePluginIds).toEqual(['builtin-agent-mail']);
     expect(runs[0].params.hooks).toEqual([]);
     expect(runs[0].params.title).toBe('Agent workloads +1');
     expect(own).toContain('2 messages arrived');

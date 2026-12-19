@@ -1,6 +1,7 @@
 import { selectUserInterventionConfig } from '@lobechat/agent-runtime';
 import type { ExecAgentResult, UserInterventionConfig, UserToolConfig } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import pMap from 'p-map';
 
@@ -21,8 +22,14 @@ import { MessageModel } from '@/database/models/message';
 import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
+import { mapAgentInterventionStateTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
 import type { AiAgentService } from '@/server/services/aiAgent';
 import type { AgentShareGate } from '@/server/services/aiAgent/shareGate';
+import {
+  ForeignLiveRunError,
+  TopicStartReservationError,
+  TopicStartTopicNotFoundError,
+} from '@/server/services/aiAgent/topicStartReservation';
 
 import { mergeContinuationUserInterventionConfig } from './continuationInterventionConfig';
 
@@ -415,6 +422,33 @@ const resolveContinuationUserInterventionConfig = async (
 };
 
 /**
+ * A continuation that could not take over its topic is a state conflict, not a
+ * server fault: another run still drives the conversation (typically the
+ * continuation of an earlier decision in the same batch). Surface it as a
+ * retryable conflict instead of a 500.
+ */
+const mapDispatchError = (error: unknown): unknown => {
+  if (error instanceof TopicStartTopicNotFoundError) {
+    return new TRPCError({ cause: error, code: 'NOT_FOUND', message: 'Topic not found.' });
+  }
+  if (error instanceof TopicStartReservationError) {
+    return new TRPCError({
+      cause: error,
+      code: 'CONFLICT',
+      message: 'The conversation is busy with a running turn. Reload and try again.',
+    });
+  }
+  if (error instanceof ForeignLiveRunError) {
+    return new TRPCError({
+      cause: error,
+      code: 'CONFLICT',
+      message: 'Another member is running this conversation; wait until their turn finishes.',
+    });
+  }
+  return mapAgentInterventionStateTRPCError(error);
+};
+
+/**
  * One dispatch boundary shared by token Review and the active Web source
  * bridge. Both paths arrive here only after Cloud has won the same durable
  * first-winner claim.
@@ -432,6 +466,7 @@ export const dispatchClaimedAgentIntervention = async (
   options: {
     acceptsArtboardWorks?: boolean;
     acceptsFileWorks?: boolean;
+    acceptsImageToolErrorCard?: boolean;
     acceptsMemberRuntimeEnd?: boolean;
   } = {},
 ): Promise<{ execution?: ExecAgentResult; status: AgentInterventionReviewStatus }> => {
@@ -505,6 +540,7 @@ export const dispatchClaimedAgentIntervention = async (
             agentId: runtimeAction.agentId,
             acceptsArtboardWorks: options.acceptsArtboardWorks,
             acceptsFileWorks: options.acceptsFileWorks,
+            acceptsImageToolErrorCard: options.acceptsImageToolErrorCard,
             acceptsMemberRuntimeEnd: options.acceptsMemberRuntimeEnd,
             approvalResolutionRequestId: resolution.resolutionRequestId,
             approvalSourceOperationId: runtimeAction.operationId,
@@ -529,6 +565,7 @@ export const dispatchClaimedAgentIntervention = async (
             agentId: runtimeAction.agentId,
             acceptsArtboardWorks: options.acceptsArtboardWorks,
             acceptsFileWorks: options.acceptsFileWorks,
+            acceptsImageToolErrorCard: options.acceptsImageToolErrorCard,
             acceptsMemberRuntimeEnd: options.acceptsMemberRuntimeEnd,
             approvalResolutionRequestId: resolution.resolutionRequestId,
             approvalSourceOperationId: runtimeAction.operationId,
@@ -582,9 +619,14 @@ export const dispatchClaimedAgentIntervention = async (
       // The prior call may have scheduled the replacement operation and failed
       // while retiring its parked predecessor. Retry that lifecycle transition
       // under the same source identity; never roll back a generic claim after
-      // the tool/result side effect is authoritatively visible.
-      await repairRuntimeActionContinuationAnchor(resolution, ctx);
-      await retireRuntimeActionSourceOperation(runtimeAction, ctx);
+      // the tool/result side effect is authoritatively visible. A repair that
+      // finds another run on the topic is the same state conflict as above.
+      try {
+        await repairRuntimeActionContinuationAnchor(resolution, ctx);
+        await retireRuntimeActionSourceOperation(runtimeAction, ctx);
+      } catch (retryError) {
+        throw mapDispatchError(retryError);
+      }
     } else if (retryProbe.state === 'unclaimed') {
       await rollbackAgentInterventionResolution({
         actorUserId: ctx.userId,
@@ -599,14 +641,14 @@ export const dispatchClaimedAgentIntervention = async (
           rollbackError,
         );
       });
-      throw error;
+      throw mapDispatchError(error);
     } else {
       // `prepared` means this exact request owns the source rows but has not
       // reached a provably started continuation yet. Keep the generic claim so
       // the same id can rebuild/requeue it; rolling back here would let a second
       // actor win against already-settled source messages. `conflict` is also
       // fail-closed and must never reopen the claim.
-      throw error;
+      throw mapDispatchError(error);
     }
   }
 

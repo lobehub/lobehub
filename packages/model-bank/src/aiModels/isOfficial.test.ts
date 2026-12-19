@@ -23,8 +23,13 @@ describe('isOfficial model cards', () => {
     );
   });
 
-  it("mark TypeSafe's own Jev card, the only vendor-priced listing of the decision model", () => {
-    const jev = officialCards.filter((card) => card.id === 'jev-1.14.0');
-    expect(jev.map((card) => `${card.providerId}/${card.type}`)).toEqual(['typesafe/decision']);
+  it("mark TypeSafe's own Jev cards, the only vendor-priced listings of the decision models", () => {
+    const jev = officialCards.filter(
+      (card) => card.id === 'jev-1.16.0' || card.id === 'jev-1.14.0',
+    );
+    expect(jev.map((card) => `${card.providerId}/${card.id}/${card.type}`)).toEqual([
+      'typesafe/jev-1.16.0/decision',
+      'typesafe/jev-1.14.0/decision',
+    ]);
   });
 });

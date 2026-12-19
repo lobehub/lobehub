@@ -158,5 +158,6 @@
   "workspaceCreate.hint": "免费开始。下一步邀请队友，之后再选择套餐。",
   "workspaceCreate.limitReached": "免费 Workspace 数量已达上限，请升级已有的 Workspace 或删除一个后再创建。",
   "workspaceCreate.placeholder": "例如：Acme 设计团队",
+  "workspaceCreate.submit": "创建 Workspace",
   "workspaceCreate.title": "给你的团队起个名字"
 }

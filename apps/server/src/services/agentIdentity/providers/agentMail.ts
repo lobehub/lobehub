@@ -147,14 +147,26 @@ export const createAgentMailProvider = (
       // `clientId` is the mail API's idempotency key: a retry for the same agent
       // and prefix gets the inbox it already opened instead of a second, billable
       // one, while a different prefix is a further mailbox the agent asked for.
-      const inbox = await client.createInbox({
-        clientId: input.prefix ? `${input.agentId}-${input.prefix}` : input.agentId,
-        displayName: input.displayName,
-        endUserId: input.agentId,
-        // The caller's preferred local part. The provider either honours it or
-        // answers with the address it minted — never a silent substitute.
-        username: input.prefix,
-      });
+      const inbox = await client
+        .createInbox({
+          clientId: input.prefix ? `${input.agentId}-${input.prefix}` : input.agentId,
+          displayName: input.displayName,
+          endUserId: input.agentId,
+          // The address belongs to the person, not to the agent that asked for it: a released
+          // handle can be reopened through another agent of the same user, and never by anyone
+          // else.
+          ownerId: input.userId,
+          // The caller's preferred local part. The provider either honours it or
+          // answers with the address it minted — never a silent substitute.
+          username: input.prefix,
+        })
+        .catch((error) => {
+          // A prefix the provider refuses is the caller's to fix, not a broken server: answer it
+          // as the conflict it is, with the provider's own reason, instead of a generic 500.
+          if (error instanceof LobeMailApiError && error.status === 409)
+            throw new AgentAccountError('identifier_taken', error.detail || error.message);
+          throw error;
+        });
       const identity: AgentAccountProvisionResult = {
         identifier: inbox.address,
         metadata: { clientId: inbox.clientId ?? null, inboxId: inbox.id },

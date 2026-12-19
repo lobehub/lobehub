@@ -46,7 +46,7 @@ export interface WorkspaceInstructionsItem {
   content: string;
   /** Absolute path of the file; the working directory or one of its parents. */
   path: string;
-  source: 'AGENTS.md' | 'CLAUDE.md';
+  source: 'AGENTS.md' | 'AGENTS.override.md' | 'CLAUDE.md';
 }
 
 export interface InitWorkspaceResult {
@@ -69,9 +69,10 @@ export interface DiscoverAgentFilesParams {
   path: string;
   /**
    * The run's working directory, where a walk below it stops. A target
-   * outside it is walked up to its own repository root instead.
+   * outside it, or every target when omitted (`lh device exec`, which has no
+   * run), is walked up to its own repository root instead.
    */
-  root: string;
+  root?: string;
 }
 
 /**
@@ -502,6 +503,13 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   /** Delete an installed agent credential and its managed config. Idempotent. */
   removeAgentCredential?: (params: unknown) => Promise<RemoveAgentCredentialResult>;
   resizeTerminal?: (params: ResizeTerminalParams) => Promise<void>;
+  /**
+   * Quit and reopen the app, for a state only a fresh process clears (macOS
+   * keeps refusing local network traffic to a process that was running when
+   * the app's identity changed). Resolves before the app quits so the response
+   * still reaches the caller.
+   */
+  restartApp?: () => Promise<RestartAppResult>;
   restartCli?: (params: DeviceCliRestartParams) => Promise<DeviceCliUpdateState>;
   /** Only `lh connect --managed` has an identity that may redeem a command. */
   runManagedCredentialCommand?: (ticket: string) => Promise<ManagedCredentialCommandResult>;
@@ -684,6 +692,10 @@ export interface AppUpdateState {
 export interface InstallAppUpdateResult {
   /** Version the client restarts into. */
   targetVersion: string;
+}
+
+export interface RestartAppResult {
+  restarting: true;
 }
 
 // ─── Interactive terminal (PTY) ───

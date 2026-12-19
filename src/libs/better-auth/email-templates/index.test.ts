@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getChangeEmailVerificationTemplate,
+  getExistingAccountEmailTemplate,
   getMagicLinkEmailTemplate,
   getResetPasswordEmailTemplate,
   getVerificationEmailTemplate,
@@ -12,6 +13,11 @@ import {
 } from './index';
 
 const templates = [
+  getExistingAccountEmailTemplate({
+    emailVerified: true,
+    locale: 'en-US',
+    signInUrl: 'https://example.com/signin',
+  }),
   getChangeEmailVerificationTemplate({
     expiresInSeconds: 3600,
     url: 'https://example.com/change-email',
@@ -81,6 +87,11 @@ describe('email templates under custom branding', () => {
     const T = await import('./index');
 
     const rendered = [
+      T.getExistingAccountEmailTemplate({
+        emailVerified: false,
+        locale: 'en-US',
+        signInUrl: 'https://x.test',
+      }),
       T.getChangeEmailVerificationTemplate({ expiresInSeconds: 3600, url: 'https://x.test' }),
       T.getMagicLinkEmailTemplate({ expiresInSeconds: 600, url: 'https://x.test' }),
       T.getResetPasswordEmailTemplate({ url: 'https://x.test' }),

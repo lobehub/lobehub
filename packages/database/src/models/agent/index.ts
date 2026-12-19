@@ -61,6 +61,7 @@ export class AgentModel {
 
   listPluginModes = this.withContext(plugins.listPluginModes);
   setPluginMode = this.withContext(plugins.setPluginMode);
+  removePluginFromLibraryAgents = this.withContext(plugins.removePluginFromLibraryAgents);
 
   // **************** Read *************** //
 

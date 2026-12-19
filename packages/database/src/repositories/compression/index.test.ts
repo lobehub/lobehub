@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { MessageGroupType } from '@lobechat/types';
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -57,6 +58,34 @@ describe('CompressionRepository', () => {
       expect(groups[0].content).toBe('This is a summary of the conversation.');
       expect(groups[0].type).toBe(MessageGroupType.Compression);
       expect(groups[0].metadata).toEqual(metadata);
+    });
+
+    it('copies resources and withheld reads into the metadata column the group node exposes', async () => {
+      const resources = { modifiedFiles: ['/repo/a.ts'], urls: ['https://example.com'] };
+      const groupId = await compressionRepo.createCompressionGroup({
+        content: 'summary',
+        messageIds: [],
+        metadata: { originalMessageCount: 2, resources, withheldDocumentReads: ['doc-1'] },
+        topicId,
+      });
+
+      const [row] = await serverDB
+        .select({ metadata: messageGroups.metadata })
+        .from(messageGroups)
+        .where(eq(messageGroups.id, groupId));
+      expect(row.metadata).toEqual({ resources, withheldDocumentReads: ['doc-1'] });
+
+      const plainId = await compressionRepo.createCompressionGroup({
+        content: 'summary',
+        messageIds: [],
+        metadata: { originalMessageCount: 1 },
+        topicId,
+      });
+      const [plain] = await serverDB
+        .select({ metadata: messageGroups.metadata })
+        .from(messageGroups)
+        .where(eq(messageGroups.id, plainId));
+      expect(plain.metadata).toBeNull();
     });
 
     it('should create compression group and mark messages as compressed', async () => {

@@ -61,7 +61,7 @@ vi.mock('@/database/models/verifyRun', () => ({
 vi.mock('@/database/models/file', async (importOriginal) => {
   const actual = await importOriginal<typeof FileModelModule>();
   class FileModel extends actual.FileModel {
-    findById = modelMocks.findFileById as unknown as actual.FileModel['findById'];
+    findById = modelMocks.findFileById as unknown as FileModelModule.FileModel['findById'];
   }
   return { ...actual, FileModel };
 });
@@ -105,6 +105,23 @@ vi.mock('@/server/services/file', () => ({
 
 const createCaller = () => verifyRouter.createCaller({ userId: 'verify-router-test-user' } as any);
 const createPublicCaller = () => verifyRouter.createCaller({} as any);
+
+/** The usage-security refusal the `lobehub` provider throws for a user who has not finished onboarding. */
+const notOnboardedRefusal = () => ({
+  _responseBody: { provider: 'lobehub', reason: 'not_onboarded' },
+  error: { message: 403 },
+  errorType: 403,
+  message: 'Request blocked.',
+  provider: 'lobehub',
+});
+
+const expectSilentHandlerLog = (error: any, path: string) => {
+  const infoSpy = vi.spyOn(console, 'info').mockImplementation(function () {});
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(function () {});
+  createTRPCErrorLogger('/api/trpc')({ error, path, type: 'mutation' });
+  expect(infoSpy).not.toHaveBeenCalled();
+  expect(errorSpy).not.toHaveBeenCalled();
+};
 
 const selectRows = <T>(rows: T[]) => ({
   from: vi.fn(function () {
@@ -273,6 +290,74 @@ describe('verifyRouter', () => {
       expect(modelMocks.generateGoalCriteria).toHaveBeenCalledWith({
         goal: 'Ship a responsive task board',
       });
+    });
+
+    it('maps a not-onboarded refusal to a silent 403 that keeps the reason for the client', async () => {
+      modelMocks.generateGoalCriteria.mockRejectedValueOnce(notOnboardedRefusal());
+
+      const error = await createCaller()
+        .generateGoalCriteria({ goal: 'Ship a responsive task board' })
+        .catch((error) => error);
+
+      expect(error).toMatchObject({ code: 'FORBIDDEN', message: 'Request blocked.' });
+      expectSilentHandlerLog(error, 'verify.generateGoalCriteria');
+    });
+
+    it('keeps a provider auth refusal off the session-expired status', async () => {
+      modelMocks.generateGoalCriteria.mockRejectedValueOnce({ errorType: 'InvalidProviderAPIKey' });
+
+      await expect(
+        createCaller().generateGoalCriteria({ goal: 'Ship a responsive task board' }),
+      ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED', message: 'InvalidProviderAPIKey' });
+    });
+  });
+
+  describe('generateGoalPlan', () => {
+    it('maps a not-onboarded refusal to a silent 403 that keeps the reason for the client', async () => {
+      modelMocks.generateGoalPlan.mockRejectedValueOnce(notOnboardedRefusal());
+
+      const error = await createCaller()
+        .generateGoalPlan({ goal: 'Ship a responsive task board' })
+        .catch((error) => error);
+
+      expect(error).toMatchObject({ code: 'FORBIDDEN', message: 'Request blocked.' });
+      expect(getHTTPStatusCodeFromError(error)).toBe(403);
+      // The lambda errorFormatter forwards `cause.data` as `errorData`; the
+      // create-goal modal reads the block reason from there.
+      expect(error.cause.data).toMatchObject({ _responseBody: { reason: 'not_onboarded' } });
+      expectSilentHandlerLog(error, 'verify.generateGoalPlan');
+    });
+
+    it('maps a budget refusal through its error spec', async () => {
+      modelMocks.generateGoalPlan.mockRejectedValueOnce({
+        errorType: 'InsufficientBudgetForModel',
+      });
+
+      const error = await createCaller()
+        .generateGoalPlan({ goal: 'Ship a responsive task board' })
+        .catch((error) => error);
+
+      expect(error).toMatchObject({ message: 'InsufficientBudgetForModel' });
+      expect(getHTTPStatusCodeFromError(error)).toBeGreaterThanOrEqual(400);
+      expect(getHTTPStatusCodeFromError(error)).toBeLessThan(500);
+    });
+
+    it('keeps an upstream provider fault a 500', async () => {
+      modelMocks.generateGoalPlan.mockRejectedValueOnce({ errorType: 'ProviderBizError' });
+
+      const error = await createCaller()
+        .generateGoalPlan({ goal: 'Ship a responsive task board' })
+        .catch((error) => error);
+
+      expect(getHTTPStatusCodeFromError(error)).toBe(500);
+    });
+
+    it('does not rewrite unrelated generation failures', async () => {
+      modelMocks.generateGoalPlan.mockRejectedValueOnce(new Error('Provider timed out'));
+
+      await expect(
+        createCaller().generateGoalPlan({ goal: 'Ship a responsive task board' }),
+      ).rejects.toThrow('Provider timed out');
     });
 
     it('returns the generated plan from the versioned endpoint', async () => {

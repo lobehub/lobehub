@@ -390,7 +390,12 @@ describe('useConversationScroll — pin behavior', () => {
             displayMessages: [
               { id: userId, role: 'user' },
               role === 'agentCouncil'
-                ? { extra: { parentMessageId: userId }, id: replacementId, role }
+                ? {
+                    // FlatListBuilder attaches parentMessageId on agentCouncil virtual messages at runtime.
+                    extra: { parentMessageId: userId } as unknown as UIChatMessage['extra'],
+                    id: replacementId,
+                    role,
+                  }
                 : { id: replacementId, parentId: userId, role },
             ],
           },

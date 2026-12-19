@@ -101,6 +101,16 @@ export interface ElectronMainStore {
   remoteDebuggingEnabled: boolean;
   shortcuts: Record<string, string>;
   storagePath: string;
+  /**
+   * Device streaming, publisher side: viewer devices allowed to stream this Mac's desktop without
+   * the consent dialog, by device id. Only a SHA-256 of each viewer's credential is kept.
+   */
+  streamingUnattendedViewers: Record<string, { grantedAt: number; hash: string; name: string }>;
+  /**
+   * Device streaming, viewer side: the unattended credential each publisher Mac issued to this
+   * device, by publisher device id, encrypted with safeStorage (base64).
+   */
+  streamingViewerCredentials: Record<string, string>;
   themeMode: 'dark' | 'light' | 'system';
   updateChannel: UpdateChannel;
   /** Shell used for agent command execution on Windows (ignored elsewhere). */

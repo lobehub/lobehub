@@ -2,8 +2,9 @@ import { BrainCircuit, Scale } from 'lucide-react';
 import type { RouteObject } from 'react-router';
 
 import MemorySkeleton from '@/components/Skeleton/Memory';
+import MemoryContextsSkeleton from '@/components/Skeleton/MemoryContexts';
 import MemoryListSkeleton, { MemoryIdentitiesSkeleton } from '@/components/Skeleton/MemoryList';
-import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
+import MemoryRulesSkeleton from '@/components/Skeleton/MemoryRules';
 import { activityListLoader } from '@/spa/router/activityListLoader';
 import { memoryRulesLoader } from '@/spa/router/expertiseLoaders';
 import { identitiesListLoader } from '@/spa/router/identitiesListLoader';
@@ -58,8 +59,8 @@ export const memoryChildren: RouteObject[] = [
     handle: {
       meta: routeMeta({
         icon: BrainCircuit,
-        // The one memory page without its own header.
-        Skeleton: createSurfaceSkeleton('list', false),
+        // The list column and open page the contexts load into; no header.
+        Skeleton: MemoryContextsSkeleton,
         titleKey: 'navigation.memoryContexts',
       }),
     },
@@ -87,7 +88,11 @@ export const memoryChildren: RouteObject[] = [
     ),
     handle: {
       // Same icon the memory sidebar uses, so a desktop tab and the nav item agree.
-      meta: routeMeta({ icon: Scale, titleKey: 'navigation.memoryRules' }),
+      meta: routeMeta({
+        icon: Scale,
+        Skeleton: MemoryRulesSkeleton,
+        titleKey: 'navigation.memoryRules',
+      }),
     },
     loader: memoryRulesLoader,
     path: 'rules',

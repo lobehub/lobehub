@@ -113,7 +113,7 @@ describe('lh acceptance run', () => {
         expect.objectContaining({ acceptanceId: 'acceptance-task', contextRunId: 'plan-run' }),
       );
       expect(result()).toMatchObject({
-        acceptanceUrl: 'https://app.lobehub.com/acceptance/acceptance-task',
+        acceptanceUrl: 'https://lobehub.com/acceptance/acceptance-task',
         missingEvidence: [],
         mode: 'plan-round',
         publicationStatus: 'complete',

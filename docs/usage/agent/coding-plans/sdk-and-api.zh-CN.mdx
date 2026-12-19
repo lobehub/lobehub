@@ -1,0 +1,181 @@
+---
+title: SDK、Amp 与自定义客户端
+description: 使用 Anthropic 官方 SDK、OpenAI 官方 Responses SDK、Amp 模型路由或 cURL 调用 LobeHub 编程套餐统一 API。
+tags:
+  - LobeHub
+  - 编程套餐
+  - Anthropic SDK
+  - OpenAI SDK
+  - Amp
+  - cURL
+---
+
+# SDK、Amp 与自定义客户端
+
+任何支持 **Anthropic Messages API**（`POST /v1/messages`、`POST /v1/messages/count_tokens`）或 **OpenAI Responses API**（`POST /v1/responses`）的客户端或 SDK，都可以使用 LobeHub 编程套餐的统一 API Key（`lhcp_...`）。
+
+## 端点速览
+
+| 协议 | Base URL | 接口路径 | 鉴权请求头 |
+| --- | --- | --- | --- |
+| Anthropic Messages | `https://api.lobehub.com/coding` | `POST /v1/messages`、`POST /v1/messages/count_tokens` | `x-api-key: lhcp_...` 或 `Authorization: Bearer lhcp_...` |
+| OpenAI Responses | `https://api.lobehub.com/coding/v1` | `POST /v1/responses` | `Authorization: Bearer lhcp_...` |
+| 只读模型发现（免费） | `https://api.lobehub.com/coding` 或 `/v1` | `GET /v1/models`、`GET /v1/models/:model`（同时兼容不带 `/v1`） | `x-api-key` / `anthropic-version`（Anthropic 格式）或 `Authorization: Bearer`（OpenAI 格式） |
+
+单次请求体大小上限为 **32 MB**；不支持传统 OpenAI Chat Completions（`POST /v1/chat/completions`）。
+
+## 使用 cURL 快速验证
+
+<Tabs items={['Anthropic Messages', 'OpenAI Responses', 'Token 计数（免费）']}>
+  <Tab>
+    ```bash
+    curl https://api.lobehub.com/coding/v1/messages \
+      -H "content-type: application/json" \
+      -H "anthropic-version: 2023-06-01" \
+      -H "x-api-key: $LOBEHUB_CODING_PLAN_KEY" \
+      -d '{
+        "model": "claude-sonnet-4-6",
+        "max_tokens": 256,
+        "messages": [
+          { "role": "user", "content": "Say hello from LobeHub Coding Plan." }
+        ]
+      }'
+    ```
+  </Tab>
+
+  <Tab>
+    ```bash
+    curl https://api.lobehub.com/coding/v1/responses \
+      -H "content-type: application/json" \
+      -H "authorization: Bearer $LOBEHUB_CODING_PLAN_KEY" \
+      -d '{
+        "model": "gpt-5.3-codex",
+        "input": "Say hello from LobeHub Coding Plan."
+      }'
+    ```
+  </Tab>
+
+  <Tab>
+    `POST /v1/messages/count_tokens` 会透传到 Anthropic 且不消耗套餐额度：
+
+    ```bash
+    curl https://api.lobehub.com/coding/v1/messages/count_tokens \
+      -H "content-type: application/json" \
+      -H "anthropic-version: 2023-06-01" \
+      -H "x-api-key: $LOBEHUB_CODING_PLAN_KEY" \
+      -d '{
+        "model": "claude-sonnet-4-6",
+        "messages": [
+          { "role": "user", "content": "Count the tokens in this message." }
+        ]
+      }'
+    ```
+  </Tab>
+</Tabs>
+
+## Anthropic 官方 SDK
+
+将 `baseURL` / `base_url` 指向 `https://api.lobehub.com/coding`（不要带 `/v1`）：
+
+<Tabs items={['TypeScript', 'Python']}>
+  <Tab>
+    ```ts
+    import Anthropic from '@anthropic-ai/sdk';
+
+    const client = new Anthropic({
+      apiKey: process.env.LOBEHUB_CODING_PLAN_KEY,
+      baseURL: 'https://api.lobehub.com/coding',
+    });
+
+    const message = await client.messages.create({
+      max_tokens: 1024,
+      messages: [{ content: 'Write a hello world in TypeScript.', role: 'user' }],
+      model: 'claude-sonnet-4-6',
+    });
+
+    console.log(message.content);
+    ```
+  </Tab>
+
+  <Tab>
+    ```python
+    import os
+    from anthropic import Anthropic
+
+    client = Anthropic(
+        api_key=os.environ["LOBEHUB_CODING_PLAN_KEY"],
+        base_url="https://api.lobehub.com/coding",
+    )
+
+    message = client.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Write a hello world in Python."}],
+    )
+
+    print(message.content)
+    ```
+  </Tab>
+</Tabs>
+
+## OpenAI 官方 SDK（Responses API）
+
+将 `baseURL` / `base_url` 指向 `https://api.lobehub.com/coding/v1`，并调用 **`client.responses.create(...)`**（请勿调用 `client.chat.completions.create(...)`）：
+
+<Tabs items={['TypeScript', 'Python']}>
+  <Tab>
+    ```ts
+    import OpenAI from 'openai';
+
+    const client = new OpenAI({
+      apiKey: process.env.LOBEHUB_CODING_PLAN_KEY,
+      baseURL: 'https://api.lobehub.com/coding/v1',
+    });
+
+    const response = await client.responses.create({
+      input: 'Write a hello world in TypeScript.',
+      model: 'gpt-5.3-codex',
+    });
+
+    console.log(response.output_text);
+    ```
+  </Tab>
+
+  <Tab>
+    ```python
+    import os
+    from openai import OpenAI
+
+    client = OpenAI(
+        api_key=os.environ["LOBEHUB_CODING_PLAN_KEY"],
+        base_url="https://api.lobehub.com/coding/v1",
+    )
+
+    response = client.responses.create(
+        model="gpt-5.3-codex",
+        input="Write a hello world in Python.",
+    )
+
+    print(response.output_text)
+    ```
+  </Tab>
+</Tabs>
+
+## Amp（Model Routing）
+
+如果你使用 **Amp** 并开启了自定义模型路由，可以用同一把 `lhcp_...` 密钥同时接入以下任一或两种协议：
+
+1. 打开 Amp 的 **Settings → Model Routing**，选择 **Add → Custom URL**。
+2. 按需选择协议与 Base URL：
+   - **Claude 模型**：**API Format** 选择 `anthropic-messages`，**Base URL** 填写 `https://api.lobehub.com/coding`。
+   - **Codex 模型**：**API Format** 选择 `responses`，**Base URL** 填写 `https://api.lobehub.com/coding/v1`。
+3. 在 **API Key** 中填入你的 `lhcp_...` 密钥并配置模型映射。
+
+<Callout type={'warning'}>
+  请勿在 Amp 中选择 `chat-completions`，编程套餐代理不转发 `/v1/chat/completions`。
+</Callout>
+
+## 相关参考
+
+- [统一 API Key 接入总览](/zh/docs/usage/agent/coding-plans/api-key) — Key 管理、工作空间权限与完整错误码说明。
+- [编程套餐总览](/zh/docs/usage/agent/coding-plans) — 额度规则、订阅计费与云端设备说明。

@@ -30,7 +30,11 @@ const sseResponse = (events: object[]) =>
   });
 
 const context: CreateOpenAICompatibleSpeechContext = {
-  handleError: (error: unknown) => ({ error, errorType: 'ProviderBizError', provider: 'openai' }),
+  handleError: (error: unknown) => ({
+    error: error as object,
+    errorType: 'ProviderBizError',
+    provider: 'openai',
+  }),
   logPrefix: 'test',
   provider: 'openai',
   requestModel: 'tts-1',

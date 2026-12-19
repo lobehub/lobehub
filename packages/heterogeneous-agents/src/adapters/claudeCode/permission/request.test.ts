@@ -115,13 +115,19 @@ describe('buildClaudeCodePermissionIntervention', () => {
     expect(intervention.arguments.claudeCodePermission).toMatchObject({
       allowedPrompts: [{ prompt: 'run tests', tool: 'Bash' }],
       kind: 'exitPlan',
-      options: ['approve_bypass', 'approve_accept_edits', 'approve_default', 'keep_planning'],
+      options: [
+        'approve_bypass',
+        'approve_auto',
+        'approve_accept_edits',
+        'approve_default',
+        'keep_planning',
+      ],
       plan: '# Plan\n\n1. Create b.txt',
     });
     expect(intervention.arguments.questions[0].question).toBe('# Plan\n\n1. Create b.txt');
   });
 
-  it('hides "don\'t ask again" as root', () => {
+  it('hides "bypass permissions" as root', () => {
     const intervention = buildClaudeCodePermissionIntervention(
       parseClaudeCodePermissionRequest(exitPlanLine)!,
       { isRoot: true },
@@ -205,6 +211,7 @@ describe('resolveClaudeCodePermissionDecision', () => {
 
   it.each([
     ['approve_bypass', 'bypassPermissions'],
+    ['approve_auto', 'auto'],
     ['approve_accept_edits', 'acceptEdits'],
     ['approve_default', 'default'],
   ])('%s approves the plan and switches to %s', (option, mode) => {
