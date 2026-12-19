@@ -71,6 +71,10 @@ export async function appendCommand(turn: LockedTurn, input: Command, digest: st
     acceptedSeq: seq,
     stopRequested: state.stopRequested || input.kind === 'stop',
     ...(parked && {
+      waitDurationMs:
+        (state.waitDurationMs ?? 0) +
+        Math.max(0, Date.now() - (state.waitStartedAtMs ?? Date.now())),
+      waitStartedAtMs: undefined,
       phase: 'queued' as const,
       claimId: undefined,
       workerId: undefined,

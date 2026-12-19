@@ -50,6 +50,11 @@ const stateSchema = z.object({
   tracePolicy: z.enum(['full', 'off']).default('off'),
   traceSeq: z.number().nonnegative().default(0),
   workerId: z.string().optional(),
+  slotMode: z.enum(['enforced', 'counted', 'exempt']).optional(),
+  slotRenewedAtMs: z.number().optional(),
+  waitStartedAtMs: z.number().optional(),
+  waitDurationMs: z.number().nonnegative().optional(),
+  billingReason: z.string().optional(),
 });
 
 export type LoopState = z.infer<typeof stateSchema>;

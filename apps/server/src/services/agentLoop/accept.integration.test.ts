@@ -6,11 +6,21 @@ import { eq } from 'drizzle-orm';
 import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
-import { holdAgentRunFee, rebindAgentRunFee } from '@/business/server/agent-run/runFee';
+import {
+  acquireAgentRunSlot,
+  releaseAgentRunSlot,
+  renewAgentRunSlot,
+} from '@/business/server/agent-run/runConcurrency';
+import {
+  holdAgentRunFee,
+  rebindAgentRunFee,
+  releaseAgentRunFee,
+  settleAgentRunFee,
+} from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
 import { TopicModel } from '@/database/models/topic';
 import {
+  agentLoopAdmissions,
   agentLoopAttempts,
   agentLoopBranches,
   agentLoopHistory,
@@ -49,13 +59,14 @@ import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 import { acceptLoopTurn } from './accept';
 import { claim, decide, makeReceipt, record, register, verifyGrant } from './actions';
 import { lockAction } from './actionState';
+import { drainAdmissions } from './admission';
 import { finalizeAttempt } from './attempts';
 import { deliverCompletion, openHostHooks } from './hostHooks';
 import { submitCommand } from './inbox';
 import { storePlan } from './plan';
 import { sha256 } from './state';
 import { startSuccessor } from './successor';
-import { readPlan, withLockedTurn } from './transaction';
+import { readPlan, withLockedTurn, writeState } from './transaction';
 import { TurnStore } from './turnStore';
 import { authorizeProjection } from './views';
 import { issueVisitorTicket } from './visitor';
@@ -69,6 +80,7 @@ vi.mock('@/business/server/agent-run/runConcurrency', () => ({
 vi.mock('@/business/server/agent-run/runFee', () => ({
   holdAgentRunFee: vi.fn(),
   rebindAgentRunFee: vi.fn(),
+  releaseAgentRunFee: vi.fn(),
   settleAgentRunFee: vi.fn(),
 }));
 vi.mock('@/server/services/agentSignal', () => ({ enqueueAgentSignalSourceEvent: vi.fn() }));
@@ -141,6 +153,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -196,6 +209,21 @@ describe('admission through the original turn setup', () => {
       await db.select().from(agentOperations).where(eq(agentOperations.userId, userId)),
     ).toHaveLength(0);
     expect(afterUnscoped).not.toHaveBeenCalled();
+    const [grant] = await db
+      .select({ phase: agentLoopAdmissions.phase, holder: agentLoopAdmissions.holderId })
+      .from(agentLoopAdmissions)
+      .where(eq(agentLoopAdmissions.userId, userId));
+    expect(grant.phase).toBe('released');
+    expect(releaseAgentRunFee).toHaveBeenCalledWith(userId, grant.holder);
+    expect(releaseAgentRunSlot).toHaveBeenCalledWith(userId, grant.holder);
+    const retry = await send();
+    expect(await send()).toEqual(retry);
+    expect(holdAgentRunFee).toHaveBeenCalledTimes(2);
+    expect(rebindAgentRunFee).toHaveBeenLastCalledWith(
+      userId,
+      expect.not.stringMatching(grant.holder),
+      retry.operationId,
+    );
   });
 
   it('refuses missing capabilities, incompatible turns and legacy topics before a fee hold', async () => {
@@ -595,6 +623,10 @@ describe('coordinated multi-run turn', () => {
     await commit(2n);
     expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
     expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
+    expect(holdAgentRunFee).toHaveBeenCalledTimes(2);
+    expect(acquireAgentRunSlot).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enforce: false, userId }),
+    );
     const next = (await command('next', 'followUp')).result;
     expect(next.turnId).not.toEqual(turnId);
     const acquired = await store.acquire(acquireRequest(next.turnId, 2n));
@@ -716,5 +748,91 @@ describe('private lifecycle and delayed starts', () => {
     expect((await store.acquire(acquireRequest(operationId))).messages).toMatchObject([
       { role: 'user', content: 'delayed' },
     ]);
+  });
+});
+
+describe('host accounting fences', () => {
+  it('recovers a failed provisional release, fenced by deployment', async () => {
+    vi.mocked(rebindAgentRunFee).mockRejectedValueOnce(new Error('lost Bind response'));
+    vi.mocked(releaseAgentRunFee).mockRejectedValueOnce(new Error('transient outage'));
+    await expect(send()).rejects.toThrow('lost Bind response');
+    const receipts = () =>
+      db
+        .select({ phase: agentLoopAdmissions.phase, lastError: agentLoopAdmissions.lastError })
+        .from(agentLoopAdmissions)
+        .where(eq(agentLoopAdmissions.userId, userId));
+    expect(await receipts()).toEqual([{ phase: 'needs_review', lastError: 'RELEASE_FAILED' }]);
+    await expect(send()).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(holdAgentRunFee).toHaveBeenCalledTimes(1);
+    await db
+      .update(agentLoopAdmissions)
+      .set({ retryAt: new Date(0) })
+      .where(eq(agentLoopAdmissions.userId, userId));
+    await drainAdmissions(db, 'other');
+    expect(releaseAgentRunFee).toHaveBeenCalledTimes(1);
+    await drainAdmissions(db, deployment.LOOP_DEPLOYMENT_ID);
+    expect(await receipts()).toEqual([{ phase: 'released', lastError: null }]);
+    expect(releaseAgentRunFee).toHaveBeenCalledTimes(2);
+    await send();
+    expect(await receipts()).toEqual([{ phase: 'bound', lastError: null }]);
+  });
+
+  it('never releases the holder of an operation that committed before an acknowledgement was lost', async () => {
+    const sent = await send();
+    await db
+      .update(agentLoopAdmissions)
+      .set({ phase: 'preparing', retryAt: new Date(0) })
+      .where(eq(agentLoopAdmissions.userId, userId));
+    await drainAdmissions(db, deployment.LOOP_DEPLOYMENT_ID);
+    expect(releaseAgentRunFee).not.toHaveBeenCalled();
+    expect(releaseAgentRunSlot).not.toHaveBeenCalled();
+    expect(await send()).toEqual(sent);
+    expect(holdAgentRunFee).toHaveBeenCalledTimes(1);
+  });
+
+  it('renews the concurrency holder before its TTL even when the worker lease has not changed', async () => {
+    const { turnId, acquired } = await fixture();
+    await withLockedTurn(db, deployment, turnId, (turn) =>
+      writeState(turn, { ...turn.state, slotRenewedAtMs: Date.now() - 90_000 }),
+    );
+    const sync = create(SyncRequestSchema, {
+      turnId,
+      epoch: 1n,
+      historyRev: acquired.historyRev,
+      workerId: 'worker',
+      lastApplied: 1n,
+      versions: acquired.plan?.versions,
+    });
+    await store.sync(sync);
+    await store.sync(sync);
+    expect(renewAgentRunSlot).toHaveBeenCalledExactlyOnceWith(userId, turnId);
+  });
+
+  it('does not charge user wait time toward the interrupted-run threshold', async () => {
+    const { turnId, dispatch, acquired } = await fixture();
+    await dispatch();
+    await db
+      .update(agentOperations)
+      .set({ startedAt: new Date(Date.now() - 65_000) })
+      .where(eq(agentOperations.id, turnId));
+    await withLockedTurn(db, deployment, turnId, (turn) =>
+      writeState(turn, { ...turn.state, waitDurationMs: 60_000 }),
+    );
+    const result = create(ModelResultSchema, { attemptId: 'model-1', finishReason: 'stopped' });
+    await store.commit(
+      create(CommitRequestSchema, {
+        turnId,
+        epoch: 1n,
+        historyRev: acquired.historyRev,
+        seenSeq: 1n,
+        commitId: 'commit',
+        digest: Buffer.from(sha256(toBinary(ModelResultSchema, result)), 'hex'),
+        delta: { case: 'result', value: result },
+      }),
+    );
+    expect(settleAgentRunFee).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: turnId, reason: 'interrupted' }),
+    );
+    expect(vi.mocked(settleAgentRunFee).mock.calls[0][0].durationMs).toBeLessThan(30_000);
   });
 });

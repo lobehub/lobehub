@@ -110,6 +110,15 @@ export async function writeOutcome(
     finished.pendingCount = count.n;
   }
   if (row.topicId) {
+    finished.billingReason =
+      status === 'done' &&
+      ['max_steps', 'cost_limit', 'tool_call_repeat_limit', 'waiting_for_human'].includes(
+        result.finishReason,
+      )
+        ? result.finishReason
+        : status === 'done' && finished.pendingCount > 0 && !result.outputText
+          ? 'waiting_for_human'
+          : status;
     finished.tailMessageId = await persistHistory(turn, result, plan, evidence, error);
     await new TopicModel(
       db,

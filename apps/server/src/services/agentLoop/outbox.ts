@@ -11,6 +11,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { type LoopDeployment, readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { expireAction } from './actions';
+import { drainAdmissions } from './admission';
 import { acknowledge, deliver, enqueue, scheduleWatch } from './delivery';
 import { deliverCompletion } from './hostHooks';
 import { loopState } from './state';
@@ -124,6 +125,7 @@ export async function drainOutbox(db: LobeChatDatabase, deployment: LoopDeployme
     }
   }
   await drainExpired(db, deployment);
+  await drainAdmissions(db, deployment.LOOP_DEPLOYMENT_ID);
   await drainLoopTraces(db, deployment);
 }
 

@@ -908,6 +908,29 @@ table agent_loop_actions {
   }
 }
 
+table agent_loop_admissions {
+  turn_id text [pk, not null]
+  deployment_id text [not null]
+  user_id text [not null]
+  digest text [not null]
+  holder_id text [not null]
+  policy_version integer [not null, default: 1]
+  slot_mode text [not null]
+  hold_requested boolean [not null]
+  phase text [not null]
+  retry_at "timestamp with time zone" [not null]
+  retries integer [not null, default: 0]
+  last_error text
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    holder_id [name: 'agent_loop_admission_holder', unique]
+    (deployment_id, retry_at) [name: 'agent_loop_admission_cleanup']
+  }
+}
+
 table agent_loop_attempts {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   turn_id text [not null]

@@ -264,3 +264,35 @@ export const agentLoopOutbox = pgTable(
       .where(sql`${t.ackAt} is null`),
   ],
 );
+
+/**
+ * A preparatory row exists before the operation, so it cannot reference
+ * agent_operations. A crashed admission leaves a discoverable provisional
+ * holder. No pricing, credentials or payment details belong in this table.
+ */
+export const agentLoopAdmissions = pgTable(
+  'agent_loop_admissions',
+  {
+    turnId: text('turn_id').primaryKey(),
+    deploymentId: text('deployment_id').notNull(),
+    userId: text('user_id').notNull(),
+    digest: text('digest').notNull(),
+    holderId: text('holder_id').notNull(),
+    policyVersion: integer('policy_version').notNull().default(1),
+    slotMode: text('slot_mode').$type<'counted' | 'enforced' | 'exempt'>().notNull(),
+    holdRequested: boolean('hold_requested').notNull(),
+    phase: text('phase')
+      .$type<'preparing' | 'bound' | 'settled' | 'released' | 'needs_review'>()
+      .notNull(),
+    retryAt: timestamptz('retry_at').notNull(),
+    retries: integer('retries').notNull().default(0),
+    lastError: text('last_error'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('agent_loop_admission_holder').on(t.holderId),
+    index('agent_loop_admission_cleanup')
+      .on(t.deploymentId, t.retryAt)
+      .where(sql`${t.phase} in ('preparing','needs_review')`),
+  ],
+);

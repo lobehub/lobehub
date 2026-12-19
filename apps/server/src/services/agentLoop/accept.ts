@@ -17,23 +17,14 @@ import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { ExecAgentTurnDeps } from '../aiAgent/pipeline/execTurn';
-import {
-  bindRunFee,
-  claimRunFee,
-  type RunFeeClaim,
-  shouldHoldRunFee,
-} from '../aiAgent/pipeline/runFee';
-import {
-  bindRunSlot,
-  claimRunSlot,
-  resolveRunSlotPolicy,
-  type RunSlotClaim,
-} from '../aiAgent/pipeline/runSlot';
+import { type RunFeeClaim, shouldHoldRunFee } from '../aiAgent/pipeline/runFee';
+import { resolveRunSlotPolicy, type RunSlotClaim } from '../aiAgent/pipeline/runSlot';
 import { resolveRunStartingModel } from '../aiAgent/pipeline/topicModelPin';
 import { setupTurn, type TurnSetupInput } from '../aiAgent/pipeline/turnSetup';
 import type { RunFacts } from '../aiAgent/runFacts';
 import { resolveSentAt } from '../aiAgent/sentAt';
 import type { InternalExecAgentParams } from '../aiAgent/types';
+import { withAdmission } from './admission';
 import { deliver, enqueue, scheduleWatch } from './delivery';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { writeOutcome } from './outcome';
@@ -148,300 +139,313 @@ export async function acceptLoopTurn(
     ]),
   );
   const afterCommit: (() => void)[] = [];
-  const accepted = await deps.db.transaction(async (tx) => {
-    // Serialize only this user's command, including its first insert. A retry
-    // observes the existing receipt before touching concurrency or fee holds.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${operationId}, 0))`);
-    const [existing] = await tx
-      .select({
-        metadata: agentOperations.metadata,
-        userId: agentOperations.userId,
-        createdAt: agentOperations.createdAt,
-        topicId: agentOperations.topicId,
-        agentId: agentOperations.agentId,
-        appContext: agentOperations.appContext,
-      })
-      .from(agentOperations)
-      .where(eq(agentOperations.id, operationId));
-    if (existing) {
-      const state = loopState(existing, deployment.LOOP_DEPLOYMENT_ID);
-      if (
-        !state ||
-        existing.userId !== userId ||
-        state.commandDigest !== commandDigest ||
-        !existing.topicId ||
-        !existing.appContext?.sourceMessageId ||
-        existing.agentId !== resolvedAgentId
-      )
-        conflict();
-      return {
-        startPending: false,
-        assistantMessageId: state.assistantMessageId,
-        createdAt: existing.createdAt,
-        topicId: existing.topicId,
-        userMessageId: existing.appContext.sourceMessageId,
-        generation: state.generation,
-        historyRev: state.historyRev,
-        eventId: undefined,
-      };
-    }
-
-    const [owner] = await tx
-      .select({ id: agents.id })
-      .from(agents)
-      .where(
-        and(
-          eq(agents.id, resolvedAgentId),
-          notTrashed(agents.isDeleted),
-          workspaceId
-            ? eq(agents.workspaceId, workspaceId)
-            : and(eq(agents.userId, userId), isNull(agents.workspaceId)),
-        ),
-      );
-    if (!owner) unsupported();
-    const hostContext = await sealHostHooks(operationId, params.hooks);
-
-    const db = tx as unknown as LobeChatDatabase;
-    const options = agentShare ? { includeShareVisitor: true } : undefined;
-    const topicModel = new TopicModel(db, userId, workspaceId, undefined, options);
-    if (appContext?.topicId) {
-      const [bound] = await tx
-        .select({ metadata: topics.metadata })
-        .from(topics)
-        .where(
-          and(
-            eq(topics.id, appContext.topicId),
-            notTrashed(topics.isDeleted),
-            workspaceId
-              ? eq(topics.workspaceId, workspaceId)
-              : and(eq(topics.userId, userId), isNull(topics.workspaceId)),
-            eq(topics.agentId, resolvedAgentId),
-            agentShare ? eq(topics.senderId, agentShare.visitorUserId) : isNull(topics.senderId),
-          ),
-        )
-        .for('update');
-      if (bound?.metadata?.harness !== 'go-v1') unsupported();
-      if (bound.metadata.runningOperation) conflict();
-    }
-    const starting = await resolveRunStartingModel(
-      { topicModel },
-      {
-        agentConfig,
-        modelOverride: params.model,
-        providerOverride: params.provider,
-        resolvedAgentId,
-        topicId: appContext?.topicId,
-      },
-    );
-    await claimRunSlot(runSlot, {
-      policy: resolveRunSlotPolicy(
-        { ...params, parentMessageId: undefined },
-        { agentConfig, workspaceId },
-      ),
-      userId,
-    });
-    await claimRunFee(runFee, {
-      agentShare,
-      hold: shouldHoldRunFee(params, { workspaceId }),
-      model: starting.model,
-      provider: starting.provider,
-      userId,
-    });
-
-    if (params.parentMessageId) {
-      if (!appContext?.topicId) unsupported();
-      const [parent] = await tx
-        .select({ id: messages.id })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.id, params.parentMessageId),
-            notTrashed(messages.isDeleted),
-            eq(messages.topicId, appContext.topicId),
-            workspaceId
-              ? eq(messages.workspaceId, workspaceId)
-              : and(eq(messages.userId, userId), isNull(messages.workspaceId)),
-          ),
-        );
-      if (!parent) unsupported();
-    }
-    const turn = await setupTurn(
-      {
-        afterCommit: (work) => afterCommit.push(work),
-        db,
-        messageModel: new MessageModel(db, userId, workspaceId, undefined, options),
-        workspaceId,
-        runFacts,
-        topicModel,
-        userId,
-      },
-      {
-        agentConfig,
-        agentSlug: input.agentSlug,
-        botContext: params.botContext,
-        botSender: params.botSender,
-        cronJobId: params.cronJobId,
-        externalOrigin: params.externalOrigin,
-        extensions: params.extensions,
-        files: params.files,
-        openedByTopicId: params.openedByTopicId,
-        operationTaskId: input.operationTaskId,
-        appContext,
-        assistantAgentId: input.assistantAgentId,
-        clientIds: params.clientIds,
-        attachedFileIds: params.fileIds,
-        createdThreadId: params.createdThreadId,
-        parentMessageId: params.parentMessageId,
-        requestedDeviceId: params.deviceId,
-        requireDevice: params.requireDevice,
-        selectedSkillIds: params.selectedSkillIds,
-        selectedToolIds: params.selectedToolIds,
-        sourceDeviceId: params.sourceDeviceId,
-        conversationAgentId: input.conversationAgentId,
-        modelOverride: params.model,
-        prompt: params.prompt,
-        providerOverride: params.provider,
-        resolvedAgentId,
-        reusedTopic: starting.topic,
-        runFromHistory: !!params.resume || !!params.suppressUserMessage,
-        resume: params.resume,
-        sentAt: resolveSentAt(
-          () => runFacts.userSettings(agentShare?.visitorUserId),
-          params.sentAt ?? new Date(),
-        ),
-        shareGate,
-        throwIfExecutionAborted: input.throwIfExecutionAborted,
-        title: params.title,
-        trigger: params.trigger,
-        userMessage: params.userMessage,
-      },
-    );
-    const userMessageId = turn.userMessageId ?? params.parentMessageId;
-    if (
-      !userMessageId ||
-      !turn.model ||
-      !turn.provider ||
-      turn.isHeteroAgent ||
-      turn.model !== starting.model ||
-      turn.provider !== starting.provider
-    )
-      unsupported();
-    const branch = await reserveBranch(db, deps, turn.topicId, operationId, appContext?.threadId);
-    const plan = await buildPlan(
-      { ...deps, db },
-      params,
-      input,
-      turn,
-      deployment,
-      branch.generation,
-      commandId,
-    );
-    const startedAt = new Date();
-    const state: LoopState = {
-      agentShare,
-      hasHooks: hostContext ? true : undefined,
-      startPending: params.onOperationCreated || hostContext ? true : undefined,
-      trigger: turn.requestTriggerMetadata.trigger,
-      branchId: branch.id,
-      causeId: commandId,
-      generation: branch.generation,
-      historyRev: branch.historyRev,
-      epoch: 0,
-      acceptedSeq: 1,
-      pendingCount: 0,
-      traceSeq: 0,
-      tracePolicy: plan.tracePolicy === 'full' ? 'full' : 'off',
-      assistantMessageId: turn.assistantMessageId,
-      commandDigest,
+  const slotMode = resolveRunSlotPolicy(
+    { ...params, parentMessageId: undefined },
+    { agentConfig, workspaceId },
+  );
+  const accepted = await withAdmission(
+    deps.db,
+    {
+      slotMode,
+      holdRequested: shouldHoldRunFee(params, { workspaceId }),
       deploymentId: deployment.LOOP_DEPLOYMENT_ID,
-      historyCount: agentConfig.chatConfig?.enableHistoryCount
-        ? agentConfig.chatConfig.historyCount
-        : undefined,
-      pending: true,
-      phase: 'queued',
-    };
-    const [operation] = await tx
-      .insert(agentOperations)
-      .values({
-        agentId: resolvedAgentId,
-        appContext: { scope: appContext?.scope, sourceMessageId: userMessageId },
-        threadId: appContext?.threadId,
-        chatGroupId: appContext?.groupId,
-        workspaceId,
-        id: operationId,
-        metadata: { loop: state },
-        model: turn.model,
-        provider: turn.provider,
-        // In flight, but not owned by the legacy running-operation reaper.
-        startedAt,
-        status: 'idle',
-        topicId: turn.topicId,
-        taskId: input.operationTaskId,
-        trigger: params.trigger,
-        userId,
-      })
-      .returning({ createdAt: agentOperations.createdAt });
-    await storePlan(db, operationId, branch.id, plan, hostContext);
-    const [admitted] = await db
-      .insert(agentLoopInbox)
-      .values({
-        turnId: operationId,
-        scopeKey: scopeKey(deps),
-        commandId,
-        seq: 1,
-        kind: 'start',
-        digest: commandDigest,
-        command: encode(
-          CommandSchema,
-          create(CommandSchema, {
-            seq: 1n,
-            commandId,
-            kind: 'start',
-            actorId: agentShare?.visitorUserId ?? userId,
-            messageId: userMessageId,
-            acceptedAtMs: BigInt(startedAt.getTime()),
-          }),
-        ),
-      })
-      .onConflictDoNothing()
-      .returning({ id: agentLoopInbox.id });
-    if (!admitted) conflict();
-    // Local lifecycle consumers (e.g. task linkage) must finish before a
-    // worker can acquire this turn, even if it finishes in one RPC.
-    if (state.startPending)
-      await scheduleWatch(db, operationId, { ...state, leaseUntilMs: Date.now() + 120_000 });
-    const eventId = state.startPending ? undefined : await enqueue(db, operationId, state, 'start');
-    const [saved] = await topicModel.updateMetadata(
-      turn.topicId,
-      {
-        harness: 'go-v1',
-        runningOperation: {
-          assistantMessageId: turn.assistantMessageId,
-          engine: 'go-v1',
-          generation: branch.generation,
-          turnId: operationId,
-          heteroType: null,
+      digest: commandDigest,
+      turnId: operationId,
+      userId,
+    },
+    (grant) =>
+      deps.db.transaction(async (tx) => {
+        // Serialize only this user's command, including its first insert. A retry
+        // observes the existing receipt before touching concurrency or fee holds.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${operationId}, 0))`);
+        const [existing] = await tx
+          .select({
+            metadata: agentOperations.metadata,
+            userId: agentOperations.userId,
+            createdAt: agentOperations.createdAt,
+            topicId: agentOperations.topicId,
+            agentId: agentOperations.agentId,
+            appContext: agentOperations.appContext,
+          })
+          .from(agentOperations)
+          .where(eq(agentOperations.id, operationId));
+        if (existing) {
+          const state = loopState(existing, deployment.LOOP_DEPLOYMENT_ID);
+          if (
+            !state ||
+            existing.userId !== userId ||
+            state.commandDigest !== commandDigest ||
+            !existing.topicId ||
+            !existing.appContext?.sourceMessageId ||
+            existing.agentId !== resolvedAgentId
+          )
+            conflict();
+          return {
+            startPending: false,
+            assistantMessageId: state.assistantMessageId,
+            createdAt: existing.createdAt,
+            topicId: existing.topicId,
+            userMessageId: existing.appContext.sourceMessageId,
+            generation: state.generation,
+            historyRev: state.historyRev,
+            eventId: undefined,
+          };
+        }
+
+        const [owner] = await tx
+          .select({ id: agents.id })
+          .from(agents)
+          .where(
+            and(
+              eq(agents.id, resolvedAgentId),
+              notTrashed(agents.isDeleted),
+              workspaceId
+                ? eq(agents.workspaceId, workspaceId)
+                : and(eq(agents.userId, userId), isNull(agents.workspaceId)),
+            ),
+          );
+        if (!owner) unsupported();
+        const hostContext = await sealHostHooks(operationId, params.hooks);
+
+        const db = tx as unknown as LobeChatDatabase;
+        const options = agentShare ? { includeShareVisitor: true } : undefined;
+        const topicModel = new TopicModel(db, userId, workspaceId, undefined, options);
+        if (appContext?.topicId) {
+          const [bound] = await tx
+            .select({ metadata: topics.metadata })
+            .from(topics)
+            .where(
+              and(
+                eq(topics.id, appContext.topicId),
+                notTrashed(topics.isDeleted),
+                workspaceId
+                  ? eq(topics.workspaceId, workspaceId)
+                  : and(eq(topics.userId, userId), isNull(topics.workspaceId)),
+                eq(topics.agentId, resolvedAgentId),
+                agentShare
+                  ? eq(topics.senderId, agentShare.visitorUserId)
+                  : isNull(topics.senderId),
+              ),
+            )
+            .for('update');
+          if (bound?.metadata?.harness !== 'go-v1') unsupported();
+          if (bound.metadata.runningOperation) conflict();
+        }
+        const starting = await resolveRunStartingModel(
+          { topicModel },
+          {
+            agentConfig,
+            modelOverride: params.model,
+            providerOverride: params.provider,
+            resolvedAgentId,
+            topicId: appContext?.topicId,
+          },
+        );
+        await grant.reserve(db, starting.model, starting.provider, agentShare);
+        if (params.parentMessageId) {
+          if (!appContext?.topicId) unsupported();
+          const [parent] = await tx
+            .select({ id: messages.id })
+            .from(messages)
+            .where(
+              and(
+                eq(messages.id, params.parentMessageId),
+                notTrashed(messages.isDeleted),
+                eq(messages.topicId, appContext.topicId),
+                workspaceId
+                  ? eq(messages.workspaceId, workspaceId)
+                  : and(eq(messages.userId, userId), isNull(messages.workspaceId)),
+              ),
+            );
+          if (!parent) unsupported();
+        }
+        const turn = await setupTurn(
+          {
+            afterCommit: (work) => afterCommit.push(work),
+            db,
+            messageModel: new MessageModel(db, userId, workspaceId, undefined, options),
+            workspaceId,
+            runFacts,
+            topicModel,
+            userId,
+          },
+          {
+            agentConfig,
+            agentSlug: input.agentSlug,
+            botContext: params.botContext,
+            botSender: params.botSender,
+            cronJobId: params.cronJobId,
+            externalOrigin: params.externalOrigin,
+            extensions: params.extensions,
+            files: params.files,
+            openedByTopicId: params.openedByTopicId,
+            operationTaskId: input.operationTaskId,
+            appContext,
+            assistantAgentId: input.assistantAgentId,
+            clientIds: params.clientIds,
+            attachedFileIds: params.fileIds,
+            createdThreadId: params.createdThreadId,
+            parentMessageId: params.parentMessageId,
+            requestedDeviceId: params.deviceId,
+            requireDevice: params.requireDevice,
+            selectedSkillIds: params.selectedSkillIds,
+            selectedToolIds: params.selectedToolIds,
+            sourceDeviceId: params.sourceDeviceId,
+            conversationAgentId: input.conversationAgentId,
+            modelOverride: params.model,
+            prompt: params.prompt,
+            providerOverride: params.provider,
+            resolvedAgentId,
+            reusedTopic: starting.topic,
+            runFromHistory: !!params.resume || !!params.suppressUserMessage,
+            resume: params.resume,
+            sentAt: resolveSentAt(
+              () => runFacts.userSettings(agentShare?.visitorUserId),
+              params.sentAt ?? new Date(),
+            ),
+            shareGate,
+            throwIfExecutionAborted: input.throwIfExecutionAborted,
+            title: params.title,
+            trigger: params.trigger,
+            userMessage: params.userMessage,
+          },
+        );
+        const userMessageId = turn.userMessageId ?? params.parentMessageId;
+        if (
+          !userMessageId ||
+          !turn.model ||
+          !turn.provider ||
+          turn.isHeteroAgent ||
+          turn.model !== starting.model ||
+          turn.provider !== starting.provider
+        )
+          unsupported();
+        const branch = await reserveBranch(
+          db,
+          deps,
+          turn.topicId,
           operationId,
-          scope: appContext?.scope ?? undefined,
-          startedAt: startedAt.toISOString(),
-        },
-      },
-      { status: 'running' },
-    );
-    if (!saved) conflict();
-    await bindRunSlot(runSlot, userId, operationId);
-    await bindRunFee(runFee, userId, operationId);
-    return {
-      startPending: state.startPending,
-      assistantMessageId: turn.assistantMessageId,
-      createdAt: operation.createdAt,
-      topicId: turn.topicId,
-      userMessageId,
-      generation: branch.generation,
-      historyRev: branch.historyRev,
-      eventId,
-    };
-  });
+          appContext?.threadId,
+        );
+        const plan = await buildPlan(
+          { ...deps, db },
+          params,
+          input,
+          turn,
+          deployment,
+          branch.generation,
+          commandId,
+        );
+        const startedAt = new Date();
+        const state: LoopState = {
+          slotMode,
+          slotRenewedAtMs: slotMode === 'exempt' ? undefined : startedAt.getTime(),
+          agentShare,
+          hasHooks: hostContext ? true : undefined,
+          startPending: params.onOperationCreated || hostContext ? true : undefined,
+          trigger: turn.requestTriggerMetadata.trigger,
+          branchId: branch.id,
+          causeId: commandId,
+          generation: branch.generation,
+          historyRev: branch.historyRev,
+          epoch: 0,
+          acceptedSeq: 1,
+          pendingCount: 0,
+          traceSeq: 0,
+          tracePolicy: plan.tracePolicy === 'full' ? 'full' : 'off',
+          assistantMessageId: turn.assistantMessageId,
+          commandDigest,
+          deploymentId: deployment.LOOP_DEPLOYMENT_ID,
+          historyCount: agentConfig.chatConfig?.enableHistoryCount
+            ? agentConfig.chatConfig.historyCount
+            : undefined,
+          pending: true,
+          phase: 'queued',
+        };
+        const [operation] = await tx
+          .insert(agentOperations)
+          .values({
+            agentId: resolvedAgentId,
+            appContext: { scope: appContext?.scope, sourceMessageId: userMessageId },
+            threadId: appContext?.threadId,
+            chatGroupId: appContext?.groupId,
+            workspaceId,
+            id: operationId,
+            metadata: { loop: state },
+            model: turn.model,
+            provider: turn.provider,
+            // In flight, but not owned by the legacy running-operation reaper.
+            startedAt,
+            status: 'idle',
+            topicId: turn.topicId,
+            taskId: input.operationTaskId,
+            trigger: params.trigger,
+            userId,
+          })
+          .returning({ createdAt: agentOperations.createdAt });
+        await storePlan(db, operationId, branch.id, plan, hostContext);
+        const [admitted] = await db
+          .insert(agentLoopInbox)
+          .values({
+            turnId: operationId,
+            scopeKey: scopeKey(deps),
+            commandId,
+            seq: 1,
+            kind: 'start',
+            digest: commandDigest,
+            command: encode(
+              CommandSchema,
+              create(CommandSchema, {
+                seq: 1n,
+                commandId,
+                kind: 'start',
+                actorId: agentShare?.visitorUserId ?? userId,
+                messageId: userMessageId,
+                acceptedAtMs: BigInt(startedAt.getTime()),
+              }),
+            ),
+          })
+          .onConflictDoNothing()
+          .returning({ id: agentLoopInbox.id });
+        if (!admitted) conflict();
+        // Local lifecycle consumers (e.g. task linkage) must finish before a
+        // worker can acquire this turn, even if it finishes in one RPC.
+        if (state.startPending)
+          await scheduleWatch(db, operationId, { ...state, leaseUntilMs: Date.now() + 120_000 });
+        const eventId = state.startPending
+          ? undefined
+          : await enqueue(db, operationId, state, 'start');
+        const [saved] = await topicModel.updateMetadata(
+          turn.topicId,
+          {
+            harness: 'go-v1',
+            runningOperation: {
+              assistantMessageId: turn.assistantMessageId,
+              engine: 'go-v1',
+              generation: branch.generation,
+              turnId: operationId,
+              heteroType: null,
+              operationId,
+              scope: appContext?.scope ?? undefined,
+              startedAt: startedAt.toISOString(),
+            },
+          },
+          { status: 'running' },
+        );
+        if (!saved) conflict();
+        await grant.bind(db);
+        return {
+          startPending: state.startPending,
+          assistantMessageId: turn.assistantMessageId,
+          createdAt: operation.createdAt,
+          topicId: turn.topicId,
+          userMessageId,
+          generation: branch.generation,
+          historyRev: branch.historyRev,
+          eventId,
+        };
+      }),
+  );
   runSlot.handedOff = true;
   runFee.handedOff = true;
   if (accepted.startPending) {

@@ -75,11 +75,14 @@ export interface RunSlotClaim {
  */
 export const claimRunSlot = async (
   claim: RunSlotClaim,
-  { policy, userId }: { policy: RunSlotPolicy; userId: string },
+  {
+    policy,
+    userId,
+    holderId = `pending_${nanoid()}`,
+  }: { policy: RunSlotPolicy; userId: string; holderId?: string },
 ): Promise<void> => {
   if (policy === 'exempt') return;
 
-  const holderId = `pending_${nanoid()}`;
   const result = await acquireAgentRunSlot({
     enforce: policy === 'enforced',
     holderId,

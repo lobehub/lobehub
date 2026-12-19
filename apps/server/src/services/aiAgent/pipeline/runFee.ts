@@ -66,12 +66,14 @@ export const claimRunFee = async (
   {
     agentShare,
     hold,
+    holderId = `pending_${nanoid()}`,
     model,
     provider,
     userId,
   }: {
     agentShare?: AgentShareVisitorIds;
     hold: boolean;
+    holderId?: string;
     model?: string;
     provider?: string;
     userId: string;
@@ -79,7 +81,6 @@ export const claimRunFee = async (
 ): Promise<void> => {
   if (!hold) return;
 
-  const holderId = `pending_${nanoid()}`;
   await holdAgentRunFee({ ...(agentShare && { agentShare }), holderId, model, provider, userId });
   claim.holderId = holderId;
 };

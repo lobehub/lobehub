@@ -32,6 +32,7 @@ import {
 import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { loadActions } from './actionState';
+import { markSettled } from './admission';
 import { reserveAttempt } from './attempts';
 import { scheduleWatch } from './delivery';
 import { loadSpine } from './history';
@@ -60,6 +61,10 @@ import {
 } from './transaction';
 
 export const abandonmentMs = 60 * 60 * 1000;
+const slotRenewalMs = 75_000;
+function usesSlot({ row, state }: LockedTurn) {
+  return !row.workspaceId && !state.agentShare && state.slotMode !== 'exempt';
+}
 
 async function loadRecovery(turn: LockedTurn) {
   const { db, row, state } = turn;
@@ -149,12 +154,20 @@ export class TurnStore {
       }
       const recovery = plan ? await loadRecovery(turn) : undefined;
       if (fresh) {
-        if (plan && state.epoch > 0 && !row.workspaceId)
-          await acquireAgentRunSlot({
-            enforce: false,
+        if (
+          plan &&
+          usesSlot(turn) &&
+          (state.epoch > 0 ||
+            Date.now() - (state.slotRenewedAtMs ?? row.createdAt.getTime()) >= slotRenewalMs)
+        ) {
+          const slot = await acquireAgentRunSlot({
+            enforce: state.epoch === 0 && state.slotMode === 'enforced',
             holderId: row.id,
             userId: row.userId,
           });
+          if (!slot.acquired) throw new ConnectError('Slot unavailable', Code.ResourceExhausted);
+          state.slotRenewedAtMs = Date.now();
+        }
         await writeState(turn, {
           ...state,
           claimId,
@@ -221,12 +234,21 @@ export class TurnStore {
       }
       if (request.lastApplied < BigInt(state.acceptedSeq))
         response.commands = await readCommands(turn, request.lastApplied);
-      if ((state.leaseUntilMs ?? 0) < Date.now() + leaseMs / 2) {
-        const leaseUntilMs = Date.now() + leaseMs;
-        if (!row.workspaceId) await renewAgentRunSlot(row.userId, row.id);
-        await writeState(turn, { ...state, leaseUntilMs });
+      // The host run slot expires independently of the much longer worker
+      // lease. Do not let a long provider stream disappear from concurrency.
+      const now = Date.now();
+      const renewLease = (state.leaseUntilMs ?? 0) < now + leaseMs / 2;
+      const renewSlot = usesSlot(turn) && now - (state.slotRenewedAtMs ?? 0) >= slotRenewalMs;
+      if (renewSlot) await renewAgentRunSlot(row.userId, row.id);
+      if (renewLease || renewSlot)
+        await writeState(turn, {
+          ...state,
+          ...(renewLease && { leaseUntilMs: now + leaseMs }),
+          ...(renewSlot && { slotRenewedAtMs: now }),
+        });
+      if (renewLease) {
         await scheduleWatch(turn.db, row.id, turn.state);
-        response.leaseUntilMs = BigInt(leaseUntilMs);
+        response.leaseUntilMs = BigInt(now + leaseMs);
       }
       if (response.plan) {
         response.plan.leaseUntilMs = response.leaseUntilMs;
@@ -298,11 +320,12 @@ export class TurnStore {
       await writeState(turn, {
         ...state,
         phase: 'parked',
+        waitStartedAtMs: Date.now(),
         leaseUntilMs: undefined,
         pendingCount: waiting.length,
         traceSeq: Math.max(state.traceSeq, Number(recovery.traceSeq)),
       });
-      await releaseAgentRunSlot(row.userId, row.id);
+      if (usesSlot(turn)) await releaseAgentRunSlot(row.userId, row.id);
       return create(ParkResponseSchema, { acceptedSeq: seenSeq, parked: true });
     });
   }
@@ -364,13 +387,17 @@ export class TurnStore {
     await this.locked(turnId, async (turn) => {
       const { row, state } = turn;
       if (!state.pending || state.phase !== 'committed') return;
-      await releaseAgentRunSlot(row.userId, row.id);
+      if (usesSlot(turn)) await releaseAgentRunSlot(row.userId, row.id);
       await settleAgentRunFee({
-        durationMs: row.processingTimeMs ?? undefined,
+        durationMs:
+          row.processingTimeMs === null
+            ? undefined
+            : Math.max(0, row.processingTimeMs - (state.waitDurationMs ?? 0)),
         operationId: row.id,
-        reason: row.status,
+        reason: state.billingReason ?? row.status,
         userId: row.userId,
       });
+      if (state.branchId) await markSettled(turn.db, row.id);
       await writeState(turn, { ...state, pending: false });
     });
   }
