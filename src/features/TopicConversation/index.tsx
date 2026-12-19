@@ -10,6 +10,7 @@ import AsyncError from '@/components/AsyncError';
 import { RenderProfiler } from '@/components/RenderProfiler';
 import ConversationSegmentSkeleton from '@/components/Skeleton/Conversation/Segment';
 import { useRegisterArtboardTool } from '@/features/Artboard';
+import { useAgentConversationCoordinate } from '@/features/Conversation/useAgentConversationCoordinate';
 import { WorkingOverviewDefaultOpenContext } from '@/features/Conversation/WorkingSidebar/overviewDefault';
 import ConversationWorkspace from '@/features/Conversation/Workspace';
 import { useInitAgentConfig } from '@/hooks/useInitAgentConfig';
@@ -17,7 +18,6 @@ import { useAgentIdStoreSync } from '@/routes/(main)/agent/_layout/useAgentIdSto
 import ChatConversation from '@/routes/(main)/agent/features/Conversation';
 import ChatHydration from '@/routes/(main)/agent/features/Conversation/ChatHydration';
 import ChatHeader from '@/routes/(main)/agent/features/Conversation/Header';
-import { useChatStore } from '@/store/chat';
 
 import { useTopicOwner } from './useTopicOwner';
 
@@ -27,14 +27,16 @@ const getTopicPath = (_agentId: string, topicId: string) => TOPIC_URL(topicId);
 const AgentTopicConversation = memo<{ agentId: string; topicId: string }>(
   ({ agentId, topicId }) => {
     const agent = useInitAgentConfig(agentId);
-    const chatAgentId = useChatStore((s) => s.activeAgentId);
+    // The pane's own conversation coordinate: the global store on web, the tab's
+    // route on Electron, where split panes of different agents share one store.
+    const [paneAgentId] = useAgentConversationCoordinate();
     useAgentIdStoreSync({ activeId: agentId, topicFromPath: topicId });
     useRegisterArtboardTool();
 
     if (agent.error)
       return <AsyncError error={agent.error} variant="page" onRetry={agent.mutate} />;
 
-    const ready = !agent.isLoading && chatAgentId === agentId;
+    const ready = !agent.isLoading && paneAgentId === agentId;
 
     return (
       <RenderProfiler region={'conversation'}>
