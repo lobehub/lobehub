@@ -50,6 +50,7 @@ export enum ModelProvider {
   Moonshot = 'moonshot',
   Nebius = 'nebius',
   NewAPI = 'newapi',
+  NodeHelix = 'nodehelix',
   Novita = 'novita',
   Nvidia = 'nvidia',
   Ollama = 'ollama',

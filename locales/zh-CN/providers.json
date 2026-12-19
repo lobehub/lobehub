@@ -50,6 +50,7 @@
   "moonshot.description": "Moonshot（北京月之暗面科技）推出多款 NLP 模型，适用于内容创作、科研、推荐与医疗分析等场景，具备强大的长文本与复杂生成能力。",
   "nebius.description": "Nebius 通过大规模 GPU 集群与垂直整合的云平台，为全球 AI 创新者提供高性能基础设施。",
   "newapi.description": "一个开源的多 AI 服务聚合与路由平台。",
+  "nodehelix.description": "NodeHelix 是一个 AI 推理网关，提供兼容 OpenAI 与 Anthropic Messages 的 API，支持 DeepSeek、GLM 和 Seed 等模型，采用印尼盾预付费计费。",
   "novita.description": "Novita AI 提供灵活、可靠、性价比高的 LLM 与图像生成 API，支持 Llama 3、Mistral 等模型，适合生成式 AI 初创企业的可扩展开发需求。",
   "nvidia.description": "NVIDIA NIM 提供自托管、GPU 加速的推理微服务容器，适用于云端、数据中心、RTX AI PC 与工作站，支持预训练与自定义模型。",
   "ollama.description": "Ollama 提供涵盖代码生成、数学、多语言处理与对话的模型，支持企业级与本地部署。",

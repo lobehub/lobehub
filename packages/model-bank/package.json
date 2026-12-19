@@ -62,6 +62,7 @@
     "./moonshot": "./src/aiModels/moonshot.ts",
     "./nebius": "./src/aiModels/nebius.ts",
     "./newapi": "./src/aiModels/newapi.ts",
+    "./nodehelix": "./src/aiModels/nodehelix.ts",
     "./novita": "./src/aiModels/novita.ts",
     "./nvidia": "./src/aiModels/nvidia.ts",
     "./ollama": "./src/aiModels/ollama.ts",
