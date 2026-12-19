@@ -1,7 +1,37 @@
+import { PLUGIN_SCHEMA_SEPARATOR } from '@lobechat/const';
+import type { LoopAction } from '@lobechat/types';
 import { nanoid } from 'nanoid';
+import { useEffect, useState } from 'react';
 
 import type { PendingLoopAction } from '@/services/agentLoop';
 import type { ChatStore } from '@/store/chat/store';
+
+/** The target is already visible next to the name. Keep other namespaces intact. */
+export const actionLabel = ({ name, target }: Pick<LoopAction, 'name' | 'target'>) => {
+  const prefix = target + PLUGIN_SCHEMA_SEPARATOR;
+  return target && name.startsWith(prefix) ? name.slice(prefix.length) || name : name;
+};
+
+/** A parked turn has no open socket. Remove expired cards and their container
+ * without polling or keeping a per-card timer alive after navigating away. */
+export const useLiveActions = (actions?: LoopAction[]) => {
+  const [now, setNow] = useState(Date.now);
+  let next = Infinity;
+  const live = (actions ?? []).filter((action) => {
+    if (action.status !== 'pending')
+      return action.status === 'approved' || action.status === 'claimed';
+    if (action.deadlineMs <= now) return false;
+    next = Math.min(next, action.deadlineMs);
+    return true;
+  });
+  useEffect(() => {
+    if (!Number.isFinite(next)) return;
+    const delay = Math.min(2_147_483_647, Math.max(0, next - Date.now()));
+    const timer = window.setTimeout(() => setNow(Date.now()), delay);
+    return () => window.clearTimeout(timer);
+  }, [next, now]);
+  return live;
+};
 
 export const loopForTopic = (
   state: Pick<ChatStore, 'gatewayConnections'>,

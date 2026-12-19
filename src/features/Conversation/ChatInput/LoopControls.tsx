@@ -11,8 +11,8 @@ import { LoopContextTrigger } from '@/features/ChatInput/ActionBar/Token/loopCon
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import { useChatStore } from '@/store/chat';
 
-import LoopApproval from './LoopApproval';
-import { loopForTopic } from './loopRun';
+import LoopApproval, { ActionName } from './LoopApproval';
+import { loopForTopic, useLiveActions } from './loopRun';
 
 const noSubscription = () => () => {};
 const noSnapshot = () => undefined;
@@ -40,12 +40,10 @@ const LoopControls = memo<{ topicId?: string | null; threadId?: string | null }>
       noSnapshot,
     );
     const [busy, setBusy] = useState(false);
+    const actions = useLiveActions(view?.scope === 'owner' ? view.pendingActions : undefined);
     if (!loop || !view) return null;
     const owner = view.scope === 'owner';
     const { context } = view;
-    const actions = owner
-      ? view.pendingActions.filter((a) => ['pending', 'approved', 'claimed'].includes(a.status))
-      : [];
     if (!context && !actions.length && !view.pendingCount && !view.lastCommand) return null;
 
     const submit = async (request: () => Promise<unknown>) => {
@@ -124,8 +122,7 @@ const LoopControls = memo<{ topicId?: string | null; threadId?: string | null }>
           ) : (
             <Flexbox gap={4} key={action.actionId}>
               <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
-                <Text weight={500}>{action.name}</Text>
-                <Text type={'secondary'}>{action.target}</Text>
+                <ActionName action={action} />
                 <Text type={'secondary'}>
                   {view.progress?.get(action.actionId) ?? t('loop.action.inProgress')}
                 </Text>

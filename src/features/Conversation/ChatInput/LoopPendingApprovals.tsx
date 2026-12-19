@@ -13,7 +13,7 @@ import { useChatStore } from '@/store/chat';
 import { followQueuedTurn } from '@/store/chat/slices/agentRun/actions/transports/gateway/loopSession';
 
 import LoopApproval, { watchDecisions } from './LoopApproval';
-import { loopForTopic, resolvedApprovals } from './loopRun';
+import { loopForTopic, resolvedApprovals, useLiveActions } from './loopRun';
 
 /** A pending action is not owned by the current foreground socket. Non-blocking
  * approvals survive completion, navigation, and additional turns on this branch. */
@@ -85,11 +85,13 @@ const LoopPendingApprovals = ({ context }: { context: ConversationContext }) => 
     workspaceId,
     workspaceSlug,
   ]);
-  if (!enabled || !topicId || !snapshot || snapshot.key !== key) return null;
-  const pending = snapshot.items?.filter(
-    ({ action, operationId }) => operationId !== active && action.status === 'pending',
+  const current = snapshot?.key === key ? snapshot : undefined;
+  const pending = useLiveActions(
+    current?.items
+      ?.filter(({ action, operationId }) => operationId !== active && action.status === 'pending')
+      .map(({ action }) => action),
   );
-  if (pending?.length === 0) return null;
+  if (!enabled || !topicId || !current || (current.items && pending.length === 0)) return null;
 
   return (
     <Flexbox
@@ -104,8 +106,8 @@ const LoopPendingApprovals = ({ context }: { context: ConversationContext }) => 
         overflowY: 'auto',
       }}
     >
-      {pending ? (
-        pending.map(({ action }) => (
+      {current.items ? (
+        pending.map((action) => (
           <LoopApproval
             action={action}
             client={client}

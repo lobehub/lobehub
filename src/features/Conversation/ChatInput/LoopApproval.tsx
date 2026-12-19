@@ -3,10 +3,25 @@
 import type { LoopAction } from '@lobechat/types';
 import { Button, Flexbox, Text, toast } from '@lobehub/ui';
 import { nanoid } from 'nanoid';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { type LoopClient, LoopRequestError } from '@/services/agentLoop';
+
+import { actionLabel } from './loopRun';
+
+export const ActionName = ({ action }: { action: LoopAction }) => (
+  <>
+    <Text style={{ overflowWrap: 'anywhere' }} title={action.name} weight={500}>
+      {actionLabel(action)}
+    </Text>
+    {action.target && (
+      <Text style={{ overflowWrap: 'anywhere' }} type={'secondary'}>
+        {action.target}
+      </Text>
+    )}
+  </>
+);
 
 type Decision = 'approve' | 'reject';
 
@@ -34,13 +49,6 @@ interface Props {
 const LoopApproval = ({ action, client, onSettled }: Props) => {
   const { t } = useTranslation(['chat', 'common']);
   const [busy, setBusy] = useState(false);
-  const [expired, setExpired] = useState(() => Date.now() >= action.deadlineMs);
-  useEffect(() => {
-    const delay = action.deadlineMs - Date.now();
-    if (delay > 2147483647) return;
-    const id = window.setTimeout(() => setExpired(true), Math.max(0, delay));
-    return () => window.clearTimeout(id);
-  }, [action.deadlineMs]);
   const [attempts] = useState(() => new Map<Decision, string>());
   const locked = useRef(false);
   const decide = async (decision: Decision) => {
@@ -63,12 +71,10 @@ const LoopApproval = ({ action, client, onSettled }: Props) => {
       onSettled();
     }
   };
-  if (expired) return null;
   return (
     <Flexbox gap={6}>
       <Flexbox horizontal gap={8} wrap={'wrap'}>
-        <Text weight={500}>{action.name}</Text>
-        <Text type={'secondary'}>{action.target}</Text>
+        <ActionName action={action} />
         <Text type={'secondary'}>{t('loop.action.pending')}</Text>
       </Flexbox>
       <pre

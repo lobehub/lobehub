@@ -1,6 +1,61 @@
-import { describe, expect, it, vi } from 'vitest';
+import type { LoopAction } from '@lobechat/types';
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { loopForTopic, resolvedApprovals, sendLoopText } from './loopRun';
+import {
+  actionLabel,
+  loopForTopic,
+  resolvedApprovals,
+  sendLoopText,
+  useLiveActions,
+} from './loopRun';
+
+describe('approval presentation', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const action = (delay: number, status: LoopAction['status'] = 'pending') =>
+    ({ deadlineMs: Date.now() + delay, status }) as LoopAction;
+
+  it('drops only the duplicate target prefix from the displayed name', () => {
+    expect(actionLabel({ name: 'skills____list', target: 'skills' })).toBe('list');
+    expect(actionLabel({ name: 'skills____list', target: 'desktop' })).toBe('skills____list');
+    expect(actionLabel({ name: 'skills____', target: 'skills' })).toBe('skills____');
+  });
+
+  it('expires a parked approval and its last container without another event', () => {
+    vi.useFakeTimers();
+    const first = action(10);
+    const last = action(25);
+    const list = [first, action(-1), action(50, 'completed'), last];
+    const { result, unmount } = renderHook(() => useLiveActions(list));
+    expect(result.current).toEqual([first, last]);
+    act(() => void vi.advanceTimersByTime(10));
+    expect(result.current).toEqual([last]);
+    act(() => void vi.advanceTimersByTime(15));
+    expect(result.current).toEqual([]);
+    unmount();
+  });
+
+  it('reschedules long deadlines, preserves progress, and clears on navigation', () => {
+    vi.useFakeTimers();
+    const far = action(2_147_483_660);
+    const progress = action(1, 'claimed');
+    const { result, rerender, unmount } = renderHook((list: LoopAction[]) => useLiveActions(list), {
+      initialProps: [far, progress],
+    });
+    act(() => void vi.advanceTimersByTime(2_147_483_647));
+    expect(result.current).toEqual([far, progress]);
+    act(() => void vi.advanceTimersByTime(13));
+    expect(result.current).toEqual([progress]);
+    rerender([action(30)]);
+    expect(vi.getTimerCount()).toBe(1);
+    rerender([]);
+    expect(vi.getTimerCount()).toBe(0);
+    unmount();
+  });
+});
 
 const setup = () => {
   const view = { turnId: 'turn', generation: 1, scope: 'owner' };
