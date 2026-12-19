@@ -39,6 +39,8 @@ export interface FtsSearchPageContentResult extends FtsSearchBaseResult {
 export interface FtsSearchAgentResult extends FtsSearchBaseResult {
   avatar: string | null;
   backgroundColor: string | null;
+  /** User-facing display name; lists show it ahead of the role `title` (`agentDisplayName`). */
+  name: string | null;
   slug: string | null;
   tags: string[];
   type: 'agent';

@@ -45,6 +45,7 @@ const RECENCY_CANDIDATE_MULTIPLIER = 4;
  * the weights mirror the Elasticsearch boosts so synthesized scores rank alike.
  */
 const AGENT_FIELDS: PostgresFtsSearchField[] = [
+  { column: agents.name, weight: 5 },
   { column: agents.title, weight: 5 },
   { column: agents.description, weight: 2 },
   { column: agents.slug, weight: 4 },
@@ -72,7 +73,7 @@ const KNOWLEDGE_BASE_FIELDS: PostgresFtsSearchField[] = [
   { column: knowledgeBases.description },
 ];
 
-/** Search agents by title, description, slug, tags, and system role. */
+/** Search agents by display name, title, description, slug, tags, and system role. */
 export async function searchAgents(
   context: PostgresFtsSearchContext,
   query: string,
@@ -110,6 +111,7 @@ export async function searchAgents(
       createdAt: hits.createdAt,
       description: hits.description,
       id: hits.id,
+      name: hits.name,
       score: hits.score,
       slug: hits.slug,
       tags: hits.tags,
@@ -133,6 +135,7 @@ export async function searchAgents(
       createdAt: row.createdAt,
       description: row.description,
       id: row.id,
+      name: row.name,
       relevance: row.relevance,
       slug: row.slug,
       tags: (row.tags as string[]) || [],

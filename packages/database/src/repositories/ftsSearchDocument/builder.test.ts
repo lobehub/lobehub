@@ -41,6 +41,7 @@ const seedFixtures = async () => {
       createdAt,
       description: 'Agent description',
       id: 'agent-1',
+      name: 'Agent name',
       slug: 'agent-slug',
       systemRole: 'Agent system role',
       tags: ['coding', 'search'],

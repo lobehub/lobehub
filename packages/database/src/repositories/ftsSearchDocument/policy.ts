@@ -38,7 +38,7 @@ export const FTS_SEARCH_RETAINED_SOURCE_PROPERTIES = {
 export const FTS_SEARCH_INDEX_POLICY = {
   agents: {
     longTextFields: ['system_role'],
-    queryFields: ['title', 'description', 'slug', 'tags', 'system_role'],
+    queryFields: ['name', 'title', 'description', 'slug', 'tags', 'system_role'],
   },
   chatGroups: {
     indexedOnlyFields: ['content'],

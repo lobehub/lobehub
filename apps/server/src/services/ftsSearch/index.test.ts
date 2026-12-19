@@ -19,6 +19,7 @@ const agentResult: FtsSearchAgentResult = {
   createdAt: new Date('2026-08-26T00:00:00.000Z'),
   description: 'Candidate result',
   id: 'agent-1',
+  name: null,
   relevance: 1,
   slug: null,
   tags: [],

@@ -827,7 +827,7 @@ describe('ElasticsearchFtsSearchBackend', () => {
             must: [
               {
                 multi_match: {
-                  fields: ['title^5', 'slug^4', 'tags^3', 'description^2', 'system_role'],
+                  fields: ['name^5', 'title^5', 'slug^4', 'tags^3', 'description^2', 'system_role'],
                   operator: 'and',
                   query: 'search phrase',
                   type: 'best_fields',
@@ -845,7 +845,7 @@ describe('ElasticsearchFtsSearchBackend', () => {
       index: 'lobehub-dev-agents',
       originalQueryChars: 13,
       pagination: 'bounded',
-      queryFieldCount: 5,
+      queryFieldCount: 6,
       truncated: false,
     });
 

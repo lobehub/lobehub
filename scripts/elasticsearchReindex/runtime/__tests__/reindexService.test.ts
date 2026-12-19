@@ -25,10 +25,8 @@ import type {
 } from '../reindexService';
 import { FtsSearchReindexEntityError, FtsSearchReindexService } from '../reindexService';
 
-/**
- * Every real search entity currently declares schema version 1, so overriding one entity's declared
- * version is the only way to exercise a checkpoint generation that an entity has already left.
- */
+/** Fixtures model a uniform v1 run, so every entity is pinned to v1 before each test (agents is v2);
+ * overriding one entity's declared version exercises a checkpoint generation it has left. */
 const { declaredSchemaVersions } = vi.hoisted(() => ({
   declaredSchemaVersions: new Map<string, number>(),
 }));
@@ -187,6 +185,7 @@ const createDependencies = () => {
 
 beforeEach(() => {
   declaredSchemaVersions.clear();
+  for (const entity of FTS_SEARCH_DOCUMENT_ENTITIES) declaredSchemaVersions.set(entity, 1);
   vi.clearAllMocks();
 });
 
@@ -341,12 +340,12 @@ describe('FtsSearchReindexService', () => {
 
     expect(client.ensureIndex).toHaveBeenCalledTimes(14);
     expect(client.ensureIndex).toHaveBeenCalledWith(
-      'test-agents-v1',
+      'test-topics-v1',
       expect.objectContaining({
         mappings: expect.objectContaining({
           _meta: {
             reindex_run_id: 'run-1',
-            schema_fingerprint: getFtsSearchIndexSchemaFingerprint('agents'),
+            schema_fingerprint: getFtsSearchIndexSchemaFingerprint('topics'),
             schema_version: 1,
           },
         }),

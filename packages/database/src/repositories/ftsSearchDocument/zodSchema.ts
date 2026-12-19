@@ -45,6 +45,7 @@ export const FTS_SEARCH_DOCUMENT_SCHEMAS = {
       ...timestampShape,
       description: nullableString,
       id: z.string(),
+      name: nullableString,
       slug: nullableString,
       system_role: nullableString,
       tags: stringArray,
