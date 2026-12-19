@@ -997,6 +997,7 @@ table agent_loop_inbox {
   kind text [not null]
   digest text [not null]
   command text [not null]
+  agent_sender jsonb
   successor_turn_id text
   created_at "timestamp with time zone" [not null, default: `now()`]
 
@@ -1134,6 +1135,7 @@ table agent_loop_trace_steps {
   digest text [not null]
   object_key text [not null]
   object_offset integer [not null]
+  pool_index jsonb
   size_bytes integer [not null]
   started_at "timestamp with time zone" [not null]
   completed_at "timestamp with time zone" [not null]

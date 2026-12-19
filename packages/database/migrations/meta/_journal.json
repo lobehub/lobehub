@@ -1792,6 +1792,13 @@
       "when": 1797720659584,
       "tag": "0255_agent_loop_plan_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 256,
+      "version": "7",
+      "when": 1797722661904,
+      "tag": "0256_agent_loop_references",
+      "breakpoints": true
     }
   ],
   "version": "6"

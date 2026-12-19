@@ -1,4 +1,4 @@
-import type { ModelUsage } from '@lobechat/types';
+import type { AgentSenderMetadata, ModelUsage } from '@lobechat/types';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -100,6 +100,8 @@ export const agentLoopInbox = pgTable(
     digest: text('digest').notNull(),
     /** Encoded Command, omitting the original prompt already present in messages. */
     command: text('command').notNull(),
+    /** A server-authorized relay display snapshot. Never forwarded in the worker command. */
+    agentSender: jsonb('agent_sender').$type<AgentSenderMetadata>(),
     successorTurnId: text('successor_turn_id'),
     createdAt: createdAt(),
   },

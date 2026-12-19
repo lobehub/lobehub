@@ -1,4 +1,4 @@
-import { index, integer, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { createdAt, timestamps, timestamptz } from './_helpers';
 import { agentOperations } from './agentOperations';
@@ -51,6 +51,8 @@ export const agentLoopTraceSteps = pgTable(
     digest: text('digest').notNull(),
     objectKey: text('object_key').notNull(),
     objectOffset: integer('object_offset').notNull(),
+    /** References to the step's frozen context pool. No expanded request body. */
+    poolIndex: jsonb('pool_index').$type<Record<string, unknown>>(),
     sizeBytes: integer('size_bytes').notNull(),
     startedAt: timestamptz('started_at').notNull(),
     completedAt: timestamptz('completed_at').notNull(),
