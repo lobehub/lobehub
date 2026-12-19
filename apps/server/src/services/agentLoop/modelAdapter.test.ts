@@ -63,7 +63,14 @@ describe('provider stream bridge', () => {
     const frames = await Array.fromAsync(
       streamModel(db, store, input, new AbortController().signal),
     );
-    expect(initModelRuntimeFromDB).toHaveBeenCalledWith(db, 'user', 'provider');
+    expect(initModelRuntimeFromDB).toHaveBeenCalledWith(
+      db,
+      'user',
+      'provider',
+      undefined,
+      undefined,
+      { maxRetries: 0 },
+    );
     expect(chat).toHaveBeenCalledWith(
       expect.objectContaining({
         apiMode: 'chatCompletion',

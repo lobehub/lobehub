@@ -587,6 +587,8 @@ export const initModelRuntimeFromDB = async (
   provider: string,
   workspaceId?: string,
   readProviderConfig?: ProviderConfigReader,
+  /** A durable attempt owns every retry, including SDK and route fallback. */
+  dispatch?: { maxRetries: 0 },
 ): Promise<ModelRuntime> => {
   // 1. Get user's provider configuration from database, or use the caller's
   // shared read of the same provider row.
@@ -650,7 +652,12 @@ export const initModelRuntimeFromDB = async (
   const hooks = mergeModelRuntimeHooks(businessHooks, tracingHooks);
 
   // 6. Initialize ModelRuntime with the payload and hooks
-  return initModelRuntimeWithUserPayload(provider, payload, { userId, workspaceId }, hooks);
+  return initModelRuntimeWithUserPayload(
+    provider,
+    payload,
+    { userId, workspaceId, ...dispatch },
+    hooks,
+  );
 };
 
 /**

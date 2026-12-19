@@ -75,7 +75,7 @@ async function callModel(
   const { provider } = input;
   const scope: [] | [string] = owner.workspaceId ? [owner.workspaceId] : [];
   const [runtime, apiMode, payload] = await Promise.all([
-    initModelRuntimeFromDB(db, userId, provider, ...scope),
+    initModelRuntimeFromDB(db, userId, provider, owner.workspaceId, undefined, { maxRetries: 0 }),
     resolveProviderResponseApiMode(db, userId, provider, ...scope),
     payloadFor(db, owner, input),
   ]);

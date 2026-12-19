@@ -220,7 +220,8 @@ export const createRouterRuntime = ({
 
       try {
         const onAttemptDiscarded = options?.callback?.onAttemptDiscarded;
-        const shouldRetryChatAttempt = params.shouldRetryChatAttempt;
+        const shouldRetryChatAttempt =
+          this._options.maxRetries === 0 ? undefined : params.shouldRetryChatAttempt;
         return await createChatStreamFallbackResponse({
           onDiscarded: onAttemptDiscarded
             ? (result) => {

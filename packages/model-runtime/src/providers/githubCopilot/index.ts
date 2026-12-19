@@ -136,6 +136,7 @@ export interface LobeGithubCopilotAIParams {
    * Bearer token expiration timestamp (ms)
    */
   bearerTokenExpiresAt?: number;
+  maxRetries?: number;
   /**
    * OAuth access token (e.g., GitHub's ghu_xxx)
    */
@@ -147,13 +148,16 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
   private accountChannelId?: Promise<string>;
   private cachedBearerToken?: string;
   private githubToken: string;
+  private readonly singleAttempt: boolean;
 
   constructor({
     apiKey,
     oauthAccessToken,
     bearerToken,
     bearerTokenExpiresAt,
+    maxRetries,
   }: LobeGithubCopilotAIParams = {}) {
+    this.singleAttempt = maxRetries === 0;
     // Priority 1: Use cached bearer token if still valid (refresh 5 minutes early)
     if (bearerToken && bearerTokenExpiresAt && Date.now() < bearerTokenExpiresAt - 300_000) {
       this.cachedBearerToken = bearerToken;
@@ -216,6 +220,7 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
 
       if (model.toLowerCase().includes('claude')) {
         const anthropicClient = new Anthropic({
+          ...(this.singleAttempt && { maxRetries: 0 }),
           apiKey: bearerToken,
           baseURL: this.baseURL,
           defaultHeaders: {
@@ -282,6 +287,7 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
       }
 
       const client = new OpenAI({
+        ...(this.singleAttempt && { maxRetries: 0 }),
         apiKey: bearerToken,
         baseURL: COPILOT_BASE_URL,
         defaultHeaders: {
@@ -518,7 +524,7 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
         const status = error?.status ?? error?.error?.status ?? error?.response?.status;
 
         // 401: Refresh token once (only if we have an exchange credential to fall back to)
-        if (status === 401 && !hasRefreshedAuth && this.githubToken) {
+        if (!this.singleAttempt && status === 401 && !hasRefreshedAuth && this.githubToken) {
           hasRefreshedAuth = true;
           this.cachedBearerToken = undefined;
           tokenManager.invalidate(this.githubToken);
@@ -526,7 +532,7 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
         }
 
         // 429: Rate limit retry with exponential backoff
-        if (status === 429 && rateLimitAttempts < MAX_RATE_LIMIT_RETRIES) {
+        if (!this.singleAttempt && status === 429 && rateLimitAttempts < MAX_RATE_LIMIT_RETRIES) {
           rateLimitAttempts++;
           const retryAfter = this.getRetryAfterMs(error) ?? 1000 * Math.pow(2, rateLimitAttempts);
 
