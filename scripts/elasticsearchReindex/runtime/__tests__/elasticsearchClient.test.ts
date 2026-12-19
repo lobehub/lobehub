@@ -282,7 +282,7 @@ describe('FtsSearchReindexHttpClient', () => {
     });
 
     await expect(client.ensureIndex('lobehub-messages-v1', agentsIndexBody)).rejects.toThrow(
-      'was built from a different v1 mapping than the code declares',
+      `was built from a different v${reindexMeta.schema_version} mapping than the code declares`,
     );
   });
 
@@ -471,6 +471,7 @@ describe('FtsSearchReindexHttpClient', () => {
   });
 
   it('describes generations of an entity whose alias does not exist yet', async () => {
+    const messagesMeta = buildFtsSearchIndexMeta('messages', reindexMeta.reindex_run_id);
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(response([{ index: 'lobehub-messages-v1', status: 'open' }]))
@@ -478,7 +479,7 @@ describe('FtsSearchReindexHttpClient', () => {
       .mockResolvedValueOnce(
         response({
           'lobehub-messages-v1': {
-            mappings: { _meta: reindexMeta, dynamic: 'strict', properties: {} },
+            mappings: { _meta: messagesMeta, dynamic: 'strict', properties: {} },
             settings: { index: { analysis: FTS_SEARCH_INDEX_ANALYSIS } },
           },
         }),
@@ -495,10 +496,10 @@ describe('FtsSearchReindexHttpClient', () => {
         analysis: FTS_SEARCH_INDEX_ANALYSIS,
         index: 'lobehub-messages-v1',
         isWriteIndex: false,
-        mappings: { _meta: reindexMeta, dynamic: 'strict', properties: {} },
-        meta: reindexMeta,
+        mappings: { _meta: messagesMeta, dynamic: 'strict', properties: {} },
+        meta: messagesMeta,
         state: 'open',
-        version: 1,
+        version: messagesMeta.schema_version,
       },
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(3);
