@@ -110,12 +110,25 @@ const PAGE_INFO: string[][] = [
  * arrays over stdin, never through a shell or a command string: agent-browser
  * has no `--` terminator, so text like `--headed` would otherwise parse as a flag.
  */
+const TAB_APIS = new Set(['closeTab', 'listTabs', 'switchTab']);
+
 export const buildAgentBrowserCommands = (
   apiName: string,
   args: Record<string, unknown>,
   screenshotPath: string,
   { fillsSelect = false, platform = process.platform }: AgentBrowserCommandContext = {},
 ): string[][] => {
+  // The headless browser drives one page per topic; tabs are a desktop panel feature.
+  if (
+    TAB_APIS.has(apiName) ||
+    args.newTab === true ||
+    (typeof args.tabId === 'string' && args.tabId !== '' && args.tabId !== 'main')
+  ) {
+    throw new Error(
+      "This device's headless browser has a single page per conversation: tabs (newTab, tabId, listTabs, switchTab, closeTab) are only available in the desktop app. Use navigate on the one page instead.",
+    );
+  }
+
   switch (apiName) {
     case 'navigate': {
       const { url } = args;
