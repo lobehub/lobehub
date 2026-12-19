@@ -1038,6 +1038,36 @@ describe('private lifecycle and delayed starts', () => {
       { role: 'user', content: 'delayed' },
     ]);
   });
+
+  it('charges an independent history retry and never drops a task callback onto a legacy queue', async () => {
+    const root = await fixture();
+    await root.dispatch();
+    await root.commit(1n);
+    const retry = await fixture(false, {
+      appContext: { topicId },
+      clientIds: undefined,
+      commandId: 'history-retry',
+      resume: true,
+      parentMessageId: userMessageId,
+    });
+    await retry.dispatch();
+    await retry.commit(1n);
+    expect(holdAgentRunFee).toHaveBeenCalledTimes(2);
+    expect(acquireAgentRunSlot).toHaveBeenCalledTimes(2);
+    const callback = {
+      appContext: { topicId },
+      clientIds: undefined,
+      commandId: undefined,
+      trigger: RequestTrigger.TaskCallback,
+      interactiveStart: false,
+      parentMessageId: userMessageId,
+      suppressUserMessage: true,
+      loopSource: { kind: 'callback' as const, sourceId: 'task-result-1' },
+    };
+    const first = await send(callback);
+    expect((await send(callback)).operationId).toBe(first.operationId);
+    expect(holdAgentRunFee).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe('host accounting fences', () => {

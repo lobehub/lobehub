@@ -134,6 +134,16 @@ describe('runHeartbeatTick', () => {
     expect(outcome).toEqual({ ran: true, taskIdentifier: 'T-1' });
   });
 
+  it('uses the validated lease token to deduplicate repeated deliveries', async () => {
+    mockSelectTask.mockResolvedValue([baseTask({ context: { scheduler: { tickToken: 'same' } } })]);
+    await runHeartbeatTick(taskId, userId, 'same');
+    expect(mockRunner.runTask).toHaveBeenCalledWith({
+      taskId,
+      trigger: 'heartbeat',
+      automationOccurrence: 'same',
+    });
+  });
+
   it('returns in-flight when runTask raises a CONFLICT', async () => {
     mockSelectTask.mockResolvedValue([baseTask()]);
     mockRunner.runTask.mockRejectedValue(new TRPCError({ code: 'CONFLICT', message: 'busy' }));

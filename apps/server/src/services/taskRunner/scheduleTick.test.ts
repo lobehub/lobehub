@@ -258,5 +258,16 @@ describe('runScheduleTick', () => {
       ).resolves.toEqual({ ran: false, reason: 'schedule-changed' });
       expect(mockRunner.runTask).not.toHaveBeenCalled();
     });
+
+    it('forwards the canonical occurrence to admission for deterministic retries', async () => {
+      mockSelectTask.mockResolvedValue([task]);
+      mockRunner.runTask.mockResolvedValue(undefined);
+      await runScheduleTick(taskId, userId, { occurrence: '2026-09-21T10:15:00+01:00' });
+      expect(mockRunner.runTask).toHaveBeenCalledWith({
+        taskId,
+        trigger: 'schedule',
+        automationOccurrence: '2026-09-21T09:15:00.000Z',
+      });
+    });
   });
 });

@@ -292,7 +292,9 @@ export const runWithTopicStart = async (
   // advance the topic's main spine. They may start while their parent
   // operation owns `runningOperation` (for example callAgent/callSubAgent),
   // so making them wait for the topic-start claim deadlocks the child start.
-  if (!topicId) return run(params);
+  // Go creates its isolation thread inside the admission transaction. Waiting
+  // for the parent to clear the main topic marker here would deadlock it.
+  if (!topicId || params.loopSource?.kind === 'child') return run(params);
   if (params.appContext?.threadId && !isInterventionThreadStart) {
     return startOnThread(deps, params, { threadId: params.appContext.threadId, topicId }, run);
   }

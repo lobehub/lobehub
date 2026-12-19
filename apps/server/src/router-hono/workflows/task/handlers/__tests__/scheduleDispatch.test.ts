@@ -270,7 +270,9 @@ describe('scheduleDispatch', () => {
       mocks.runScheduleTick.mockResolvedValue({ ran: true, taskIdentifier: 'T-1' });
 
       expect(await dispatch(false)).toMatchObject({ dispatched: 1, due: 1 });
-      expect(mocks.runScheduleTick).toHaveBeenCalledWith('task-1', 'user-1');
+      expect(mocks.runScheduleTick).toHaveBeenCalledWith('task-1', 'user-1', {
+        occurrence: '2026-09-21T09:00:00.000Z',
+      });
       expect(mocks.swapDispatchedScheduleOccurrence).toHaveBeenCalledTimes(1);
     });
 

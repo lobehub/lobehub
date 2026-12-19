@@ -117,7 +117,7 @@ export function createTurnFixture({
     options?: Parameters<typeof send>[0],
     waitInTurn = true,
   ) {
-    const { operationId: turnId } = await send(options);
+    const { operationId: turnId, generation } = await send(options);
     if (tool)
       await withLockedTurn(db, deployment, turnId, async (turn) => {
         const plan = await readPlan(turn);
@@ -137,7 +137,7 @@ export function createTurnFixture({
         );
         await storePlan(turn.db, turnId, turn.state.branchId!, plan);
       });
-    const acquired = await store.acquire(acquireRequest(turnId));
+    const acquired = await store.acquire(acquireRequest(turnId, BigInt(generation ?? 1)));
     const request = create(StreamModelRequestSchema, {
       turnId,
       epoch: 1n,

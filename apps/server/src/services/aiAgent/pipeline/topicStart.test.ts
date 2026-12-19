@@ -39,6 +39,23 @@ describe('runWithTopicStart — existing threads', () => {
     run.mockResolvedValue({ operationId: 'op-new' });
   });
 
+  it('lets the Go host atomically create a first child branch while its parent owns the topic', async () => {
+    const child = onThread({
+      appContext: { isolationThread: true, isSubAgent: true, topicId: 'tpc-1' },
+      loopSource: {
+        kind: 'child',
+        parentTurn: 'parent',
+        dispatchId: 'dispatch',
+        sourceId: 'action',
+      },
+    });
+    await expect(runWithTopicStart(createDeps(['parent']), child, run)).resolves.toEqual({
+      operationId: 'op-new',
+    });
+    expect(run).toHaveBeenCalledWith(child);
+    expect(fence.acquire).not.toHaveBeenCalled();
+  });
+
   it('starts a queued follow-up inside the thread fence once no run is live there', async () => {
     const deps = createDeps();
 

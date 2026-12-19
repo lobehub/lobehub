@@ -151,7 +151,13 @@ export async function runScheduleTick(
 
   const runner = new TaskRunnerService(db, userId, wsId);
   try {
-    await runner.runTask({ taskId, trigger: 'schedule' });
+    await runner.runTask({
+      taskId,
+      trigger: 'schedule',
+      ...(options.occurrence && {
+        automationOccurrence: new Date(options.occurrence).toISOString(),
+      }),
+    });
   } catch (e) {
     // Concurrent tick / manual run already running this task — graceful skip.
     if (e instanceof TRPCError && e.code === 'CONFLICT') {

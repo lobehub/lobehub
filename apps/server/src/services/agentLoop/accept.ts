@@ -32,6 +32,7 @@ import { bindChild, constrainChildPlan } from './childPolicy';
 import { createChildThread } from './childThread';
 import { deliver, enqueue, scheduleWatch } from './delivery';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
+import { hostCommandId, hostTurnId } from './identity';
 import { writeOutcome } from './outcome';
 import { buildPlan, reserveBranch, storePlan } from './plan';
 import { resolveRelay } from './sender';
@@ -90,7 +91,7 @@ export async function acceptLoopTurn(
   // A visitor must never reserve (or replay) a command owned by the creator
   // or a different visitor, even when both supply the same optimistic id.
   const commandId = loopSource
-    ? loopSource.kind + ':' + sha256(JSON.stringify([resolvedAgentId, loopSource.sourceId]))
+    ? hostCommandId(loopSource, resolvedAgentId)
     : agentShare && params.commandId
       ? 'share:' + sha256(JSON.stringify([agentShare, params.commandId]))
       : params.commandId;
@@ -119,7 +120,10 @@ export async function acceptLoopTurn(
     params.hooks?.some(
       (hook) => !hook.webhook || !['afterStep', 'onComplete'].includes(hook.type),
     ) ||
-    (params.suppressUserMessage && (loopSource?.kind !== 'scheduled' || !params.parentMessageId)) ||
+    (params.suppressUserMessage &&
+      ((loopSource?.kind !== 'scheduled' && loopSource?.kind !== 'callback') ||
+        !params.parentMessageId)) ||
+    (loopSource?.kind === 'callback' && params.trigger !== RequestTrigger.TaskCallback) ||
     params.resumeApproval ||
     params.resumeApprovals?.length ||
     params.resumeToolResult ||
@@ -137,8 +141,7 @@ export async function acceptLoopTurn(
   )
     unsupported();
 
-  const operationId =
-    'op_go_' + sha256(JSON.stringify([scopeKey(deps), userId, commandId])).slice(0, 32);
+  const operationId = hostTurnId(deps, commandId);
   const commandDigest = sha256(
     JSON.stringify([
       resolvedAgentId,
@@ -169,14 +172,16 @@ export async function acceptLoopTurn(
   );
   const afterCommit: (() => void)[] = [];
   const slotMode = resolveRunSlotPolicy(
-    { ...params, parentMessageId: undefined },
+    { ...params, parentMessageId: undefined, resume: false },
     { agentConfig, workspaceId },
   );
   const accepted = await withAdmission(
     deps.db,
     {
       slotMode,
-      holdRequested: shouldHoldRunFee(params, { workspaceId }),
+      // Approval and steering continuations use the inbox. A direct retry
+      // from history is an independent turn, even with resume=true.
+      holdRequested: shouldHoldRunFee({ ...params, resume: false }, { workspaceId }),
       deploymentId: deployment.LOOP_DEPLOYMENT_ID,
       digest: commandDigest,
       turnId: operationId,

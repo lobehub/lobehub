@@ -262,7 +262,7 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    */
   llmExecutor?: AgentRunLlmExecutor;
   /** Set by the authenticated host entry point only. Never read from an HTTP body. */
-  loopSource?: { kind: 'scheduled' | 'task' | 'bot'; sourceId: string } | ChildSource;
+  loopSource?: { kind: 'scheduled' | 'task' | 'bot' | 'callback'; sourceId: string } | ChildSource;
   /**
    * Explicit server-only opt-in for an unattended topic run to surface in Inbox.
    * Set running atomically with its operation marker before dispatch; existing
