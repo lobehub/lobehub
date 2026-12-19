@@ -56,5 +56,11 @@
       "fingerprint": "df04d074c1f56b5934891b8612b804917c09302a9042015c394216513093d6e9",
       "schemaVersion": 1
     }
+  },
+  "0001-agent-display-name": {
+    "agents": {
+      "fingerprint": "7c25b504b31702050712fa767cb2e90179fa1ccf5f581cf4e7904bc2640ff7a0",
+      "schemaVersion": 2
+    }
   }
 }

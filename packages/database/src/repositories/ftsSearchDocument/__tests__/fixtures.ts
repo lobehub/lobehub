@@ -9,6 +9,7 @@ export const FTS_SEARCH_DOCUMENT_FIXTURES = {
     created_at: createdAt,
     description: 'Agent description',
     id: 'agent-1',
+    name: 'Agent name',
     slug: 'agent-slug',
     system_role: 'Agent system role',
     tags: ['coding', 'search'],

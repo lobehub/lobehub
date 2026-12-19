@@ -635,7 +635,11 @@ describe('ElasticsearchFtsSearchHttpClient', () => {
     await expect(client.assertFtsSearchSyncAliases(['lobehub-agents'])).resolves.toBeUndefined();
     await expect(client.getFtsSearchSyncIndexIdentities(['lobehub-agents'])).resolves.toMatchObject(
       {
-        'lobehub-agents': { indexUuid: null, schemaFingerprint: null, schemaVersion: 1 },
+        'lobehub-agents': {
+          indexUuid: null,
+          schemaFingerprint: null,
+          schemaVersion: getFtsSearchIndexSchemaVersion('agents'),
+        },
       },
     );
   });

@@ -280,9 +280,14 @@ const SearchResults = memo<SearchResultsProps>(
       }
     };
 
+    // Agents go by their display name, like every other agent list; the role title is the fallback.
+    const getTitle = (result: FtsSearchResult) =>
+      result.type === 'agent' ? agentDisplayName(result, t('defaultAgent')) : result.title;
+
     const getItemValue = (result: FtsSearchResult) => {
       const meta = [
         result.type === 'task' ? result.identifier : undefined,
+        result.type === 'agent' ? result.name : undefined,
         result.title,
         result.description,
       ]
@@ -491,10 +496,10 @@ const SearchResults = memo<SearchResultsProps>(
               verticalAlign: 'middle',
             }}
           />
-          {result.title}
+          {getTitle(result)}
         </>
       ) : (
-        result.title
+        getTitle(result)
       );
 
       return (

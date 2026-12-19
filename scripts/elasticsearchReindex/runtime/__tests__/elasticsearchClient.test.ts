@@ -282,7 +282,7 @@ describe('FtsSearchReindexHttpClient', () => {
     });
 
     await expect(client.ensureIndex('lobehub-messages-v1', agentsIndexBody)).rejects.toThrow(
-      'was built from a different v1 mapping than the code declares',
+      `was built from a different v${reindexMeta.schema_version} mapping than the code declares`,
     );
   });
 
@@ -498,7 +498,7 @@ describe('FtsSearchReindexHttpClient', () => {
         mappings: { _meta: reindexMeta, dynamic: 'strict', properties: {} },
         meta: reindexMeta,
         state: 'open',
-        version: 1,
+        version: reindexMeta.schema_version,
       },
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(3);
