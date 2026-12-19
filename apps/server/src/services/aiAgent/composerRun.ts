@@ -33,6 +33,7 @@ export type ComposerRunRequest = Pick<
   | 'existingMessageIds'
   | 'extensions'
   | 'fileIds'
+  | 'historyRev'
   | 'includeFinalState'
   | 'llmExecutor'
   | 'localDeviceId'
@@ -149,6 +150,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     ...(input.clientCapabilities && { clientCapabilities: input.clientCapabilities }),
     clientIds: input.clientIds,
     ...(input.commandId && { commandId: input.commandId }),
+    ...(input.historyRev !== undefined && { historyRev: input.historyRev }),
     clientRunSnapshot: {
       operations: input.clientOperations ?? [],
       replacesOperationId: input.replacesOperationId,
