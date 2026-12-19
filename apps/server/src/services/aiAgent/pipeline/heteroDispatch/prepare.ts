@@ -25,6 +25,7 @@ import {
 import debug from 'debug';
 import pMap from 'p-map';
 
+import { isChannelEnabled } from '@/business/server/channel/featureGate';
 import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { FileService } from '@/server/services/file';
 import { resolveInlineImages } from '@/server/services/file/inlineImages';
@@ -136,6 +137,11 @@ export const prepareHeteroRun = async (
       userMessageMetadata?.externalOrigin
     ),
     channel: isChannelOperation,
+    channelsEnabled:
+      isUserTurn &&
+      !operationTaskId &&
+      !shareGate &&
+      (await isChannelEnabled(deps.userId).catch(() => false)),
     shareVisitor: !!shareGate,
     taskId: operationTaskId,
     userTurn: isUserTurn,

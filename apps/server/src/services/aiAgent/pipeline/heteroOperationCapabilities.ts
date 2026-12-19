@@ -67,6 +67,8 @@ export const heteroOperationCapabilities = (
      */
     agentSent?: boolean;
     channel?: boolean;
+    /** Whether this deployment provides Channels to the requester. */
+    channelsEnabled?: boolean;
     /**
      * A share visitor drives the run. It gets only the run's own callbacks:
      * a goal or acceptance round it created would belong to the creator.
@@ -87,6 +89,7 @@ export const heteroOperationCapabilities = (
     ];
 
   const directUserTurn = !!options.userTurn && !options.channel && !options.taskId;
+  const ownTopicTurn = directUserTurn && !options.agentSent;
   return [
     'caller:act',
     'hetero:ingest',
@@ -96,7 +99,8 @@ export const heteroOperationCapabilities = (
     ...(isGoalPrompt(prompt) || directUserTurn ? (['goal:manage'] as const) : []),
     ...(options.taskId ? (['acceptance:evidence'] as const) : []),
     'tools:exec',
-    ...(directUserTurn && !options.agentSent ? (['channel:post', 'vault:request'] as const) : []),
+    ...(ownTopicTurn && options.channelsEnabled ? (['channel:post'] as const) : []),
+    ...(ownTopicTurn ? (['vault:request'] as const) : []),
     'work:write',
   ];
 };
