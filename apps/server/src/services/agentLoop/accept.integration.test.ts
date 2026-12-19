@@ -35,6 +35,7 @@ import {
   agentOperations,
   agents,
   agentShares,
+  aiModels,
   documents,
   files,
   messagePlugins,
@@ -69,6 +70,7 @@ import { deliverCompletion, openHostHooks } from './hostHooks';
 import { submitCommand } from './inbox';
 import { payloadFor } from './modelInput';
 import { loopOperationStatus } from './operationStatus';
+import { resolveRoute } from './plan';
 import { PlanChanged } from './sources';
 import { sha256 } from './state';
 import { startSuccessor } from './successor';
@@ -179,6 +181,29 @@ afterEach(async () => {
 });
 
 describe('admission through the original turn setup', () => {
+  it('pins deployment overrides to one route while keeping the logical billing model', async () => {
+    await db.insert(aiModels).values({
+      id: 'logical',
+      providerId: 'azure',
+      config: { deploymentName: 'east-deployment' },
+      userId,
+    });
+    const route = await resolveRoute(db, { userId }, 'azure', 'logical', '{"temperature":0}');
+    await db
+      .update(aiModels)
+      .set({ config: { deploymentName: 'west-deployment' } })
+      .where(eq(aiModels.userId, userId));
+    expect(route.model).toBe('logical');
+    expect(JSON.parse(route.optionsJson)).toEqual({
+      deploymentName: 'east-deployment',
+      temperature: 0,
+    });
+    const changed = await resolveRoute(db, { userId }, 'azure', 'logical', route.optionsJson);
+    expect(changed.routeRef).not.toBe(route.routeRef);
+    expect(JSON.parse(changed.optionsJson).deploymentName).toBe('west-deployment');
+    const other = await resolveRoute(db, { userId }, 'openai', 'logical', route.optionsJson);
+    expect(JSON.parse(other.optionsJson)).toEqual({ temperature: 0 });
+  });
   it('joins a concurrent retry while worker capabilities are being checked', async () => {
     vi.mocked(negotiate).mockImplementationOnce(async () => {
       await new Promise((resolve) => setTimeout(resolve, 75));

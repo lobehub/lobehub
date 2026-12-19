@@ -10,6 +10,7 @@ import {
 import { FileService } from '@/server/services/file';
 
 import { attachmentMaterial, readAttachments } from './attachments';
+import { deploymentOptions } from './modelDeployment';
 import { UnsupportedFeature } from './modelEvidence';
 import { invalid, revoked } from './state';
 import type { TurnStore } from './turnStore';
@@ -172,6 +173,7 @@ export async function payloadFor(
   if (selected.length && !supports('tools')) throw new UnsupportedFeature();
   const payload: ChatStreamPayload = {
     ...JSON.parse(plan?.route?.optionsJson || '{}'),
+    ...deploymentOptions(input.provider, owner.modelDeployment),
     messages: [],
     model,
     stream: true,

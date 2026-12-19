@@ -10,8 +10,11 @@ import {
   resolveProviderResponseApiMode,
 } from '@/server/modules/ModelRuntime';
 
+import { deploymentAlias, deploymentOptions } from './modelDeployment';
+
 const parameters = z
   .object({
+    deploymentName: z.string().optional(),
     frequency_penalty: z.number().finite().min(-2).max(2).nullish(),
     max_tokens: z.number().int().positive().nullish(),
     presence_penalty: z.number().finite().min(-2).max(2).nullish(),
@@ -73,6 +76,10 @@ export async function routeFacts(
   const declaredWindow = limits(row?.contextWindowTokens) ?? limits(card?.contextWindowTokens);
   const window = declaredWindow ?? 32768;
   const raw = parameters.parse(JSON.parse(optionsJson));
+  // A switch can carry across sampling parameters, never the previous
+  // endpoint. Freeze this route's alias from its own scoped model row.
+  delete raw.deploymentName;
+  const alias = deploymentAlias(row?.config) ?? deploymentAlias(card?.config);
   const cap = Math.min(limits(card?.maxOutput) ?? window - 1, window - 1);
   const reserved = Math.max(
     1,
@@ -85,7 +92,7 @@ export async function routeFacts(
     windowEstimated: declaredWindow === undefined,
     window,
     reserved,
-    options: JSON.stringify(options),
+    options: JSON.stringify({ ...options, ...deploymentOptions(provider, alias) }),
     protocol: mode ?? 'model-runtime',
   };
 }

@@ -111,6 +111,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
     workspaceId: row.workspaceId ?? undefined,
     plan,
     deploymentId: state.deploymentId,
+    ...(!plan && state.modelDeployment && { modelDeployment: state.modelDeployment }),
   };
 }
 

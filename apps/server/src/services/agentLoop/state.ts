@@ -30,6 +30,7 @@ const stateSchema = z.object({
   historyCount: z.number().optional(),
   historyRev: z.number().int().positive().default(1),
   inputDigest: z.string().optional(),
+  modelDeployment: z.string().optional(),
   leaseUntilMs: z.number().optional(),
   needsReconciliation: z.boolean().optional(),
   pending: z.boolean(),

@@ -1,4 +1,5 @@
 import { create } from '@bufbuild/protobuf';
+import { resolveHistoryCount } from '@lobechat/mecha';
 import { type ChatToolPayload, type ModelUsage } from '@lobechat/types';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
@@ -41,10 +42,10 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
   const head = selectedHead ?? row.appContext?.sourceMessageId;
   if (!row.topicId || !head) fenced();
   const extended = !!state.branchId || !!selectedHead;
-  const limit =
-    state.historyCount === undefined
-      ? 2147483647
-      : Math.max(0, state.historyCount + (selectedHead ? 0 : 1));
+  // A preview head has no new user message yet. A real send includes that
+  // message in addition to the configured number of historical messages.
+  const count = selectedHead ? state.historyCount : resolveHistoryCount(state.historyCount);
+  const limit = Math.max(selectedHead ? 0 : 1, Math.min(2147483647, count ?? 2147483647));
   if (!limit) return [];
   const where = and(scope(turn), eq(messages.topicId, row.topicId), notTrashed(messages.isDeleted));
   const chain = sql`WITH RECURSIVE chain(id,parent_id,depth,path) AS (
