@@ -25,13 +25,16 @@ export const followQueuedTurn = async (
   const visible = () =>
     getActiveWorkspaceId() === workspaceId &&
     (!get().activeTopicId || get().activeTopicId === topicId);
-  for (const wait of [180, 500, 1200, 2800, 5000]) {
+  for (const wait of [180, 500, 1200, 2800, 5000, 10_000, 15_000]) {
     await delay(wait);
     if (!visible()) return;
     if (!successorTurnId) {
       const view = await loop.client.view(operationId);
       if (view.operationId !== operationId || view.scope !== 'owner') return;
-      if (!view.successorTurnId) continue;
+      if (!view.successorTurnId) {
+        if (view.pendingFollowUp === false) return;
+        continue;
+      }
       successorTurnId = view.successorTurnId;
     }
     if (!visible()) return;

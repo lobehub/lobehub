@@ -14,7 +14,14 @@ import { type Plan, ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan
 
 import { attachmentMaterial, readAttachments } from './attachments';
 import { parseUsage, type summarizeAttempts } from './attempts';
+import { composerContent } from './composerContent';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
+import {
+  initialToolContent,
+  projectNotification,
+  restoreNotifications,
+  toolDisplay,
+} from './toolHistory';
 
 type SpineSource = {
   db: LockedTurn['db'];
@@ -66,9 +73,18 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
   let current = byId.get(head);
   if (!current || (!extended && current.role !== 'user')) fenced();
   const history: ModelMessage[] = [];
+  const marked: string[] = [];
+  const render = composerContent(row.userId);
   while (current && history.length < limit) {
     const { id, role, parentId, reasoning, metadata, provider } = current;
     if (!['user', 'assistant', 'tool', 'system'].includes(role)) fenced();
+    if (
+      role === 'assistant' &&
+      metadata &&
+      typeof metadata === 'object' &&
+      'loopNotifications' in metadata
+    )
+      marked.push(id);
     const tools = Array.isArray(current.tools) ? (current.tools as ChatToolPayload[]) : [];
     const routeRef =
       metadata &&
@@ -82,7 +98,12 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
     history.push(
       create(ModelMessageSchema, {
         role,
-        content: current.content ?? '',
+        content:
+          role === 'tool'
+            ? initialToolContent(current.content ?? '', metadata)
+            : role === 'user' && extended
+              ? await render(current.content ?? '', metadata)
+              : (current.content ?? ''),
         ...(extended && {
           id,
           parentId: parentId ?? '',
@@ -123,7 +144,7 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
       if (material) byMessage.get(file.messageId)?.parts.push(material);
     }
   }
-  return history.reverse();
+  return restoreNotifications(db, history.reverse(), marked);
 }
 
 type UsageEvidence = Awaited<ReturnType<typeof summarizeAttempts>>;
@@ -195,7 +216,14 @@ export async function persistHistory(
     .where(where)
     .for('update');
   if (!placeholder) return;
-  const writes = records(result, evidence);
+  const notifications = new Map<number, ModelMessage[]>();
+  const writes = records(result, evidence).filter(({ message, runNo }) => {
+    if (message.role !== 'user' || !message.name) return true;
+    const events = notifications.get(runNo) ?? [];
+    events.push(message);
+    notifications.set(runNo, events);
+    return false;
+  });
   const links: (typeof agentLoopHistory.$inferInsert)[] = [];
   const plugins: (typeof messagePlugins.$inferInsert)[] = [];
   const inserts: (typeof messages.$inferInsert)[] = [];
@@ -231,8 +259,19 @@ export async function persistHistory(
       calls.set(tool.id, tool);
       return tool;
     });
+    const events = role === 'assistant' ? notifications.get(runNo) : undefined;
+    const display = role === 'tool' ? toolDisplay(content) : undefined;
+    const metadata = {
+      loopRoute: message.routeRef || plan?.route?.routeRef,
+      ...(role === 'assistant' &&
+        index === lastAssistant &&
+        state.branchId && { loopHistoryRev: state.historyRev + 1 }),
+      ...(role !== 'user' && { operationId: row.id }),
+      ...(events && { loopNotifications: true }),
+      ...(display?.ack && { loopAck: display.ack }),
+    };
     const values = {
-      content,
+      content: display?.content ?? content,
       createdAt: new Date(placeholder.createdAt.getTime() + index),
       error: index === lastAssistant ? error : null,
       model: role === 'assistant' ? run?.model || row.model : null,
@@ -253,7 +292,7 @@ export async function persistHistory(
           ...values,
           ...(state.branchId && {
             metadata: sql`COALESCE(${messages.metadata},'{}'::jsonb) ||
-        ${JSON.stringify({ loopRoute: message.routeRef || plan?.route?.routeRef, operationId: row.id })}::jsonb`,
+        ${JSON.stringify(metadata)}::jsonb`,
           }),
         })
         .where(where);
@@ -264,10 +303,7 @@ export async function persistHistory(
         ...values,
         id,
         role,
-        metadata: {
-          loopRoute: message.routeRef || plan?.route?.routeRef,
-          ...(role !== 'user' && { operationId: row.id }),
-        },
+        metadata,
       };
       if (first) {
         // A user steer can precede the original placeholder. The FK must
@@ -286,9 +322,13 @@ export async function persistHistory(
         apiName: call?.apiName,
         arguments: call?.arguments,
         type: call?.type,
+        state: display?.state,
+        error: display?.error,
       });
     }
     if (state.branchId) links.push({ logicalId, messageId: id, runNo, turnId: row.id });
+    for (const event of events ?? [])
+      links.push({ logicalId: 'event:' + event.id, messageId: id, runNo, turnId: row.id });
     parentId = id;
   }
   // Bound the number of SQL bind variables for long runs.
@@ -298,5 +338,7 @@ export async function persistHistory(
     await db.insert(messagePlugins).values(plugins.slice(i, i + 500));
   for (let i = 0; i < links.length; i += 500)
     await db.insert(agentLoopHistory).values(links.slice(i, i + 500));
+  for (const events of notifications.values())
+    for (const event of events) await projectNotification(turn, event);
   return parentId;
 }

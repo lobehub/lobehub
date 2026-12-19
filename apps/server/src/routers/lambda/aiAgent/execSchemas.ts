@@ -234,6 +234,8 @@ export const ExecAgentFieldsSchema = z.object({
   autoStart: z.boolean().optional().default(true),
   /** Client-minted row ids, honoured verbatim (see `execAgentClientIdsSchema`). */
   clientIds: execAgentClientIdsSchema,
+  /** Optional optimistic guard for a previously read conversation branch. */
+  historyRev: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   /** Explicit device ID to bind to the topic and activate for this run */
   deviceId: z.string().optional(),
   /**

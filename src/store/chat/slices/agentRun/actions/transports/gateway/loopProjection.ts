@@ -108,7 +108,6 @@ export class LoopProjection {
         return {
           lastCommand: command.data,
           ...(command.data.kind === 'followUp' && { pendingFollowUp: true }),
-          pendingCount: Math.max(0, (this.view.pendingCount ?? 0) - 1),
         };
       }
       case 'history.committed': {

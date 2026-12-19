@@ -1,11 +1,40 @@
 import type { ConnectionStatus } from '@lobechat/agent-gateway-client';
-import type { AgentHarness, ExecAgentResult } from '@lobechat/types';
+import type {
+  AgentHarness,
+  ConversationContext,
+  ExecAgentResult,
+  UIChatMessage,
+} from '@lobechat/types';
 import { nanoid } from 'nanoid';
 
 import { getGatewayServerConfig, operationGatewayUrl } from '@/helpers/gatewayMode';
 import { createLoopClient } from '@/services/agentLoop';
 import { aiAgentService } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
+
+/** The optimistic user and assistant are already in the list at send time.
+ * Only the exact persisted parent can supply the revision that the user saw.
+ * The first message on a new thread also has a parent, but belongs to a
+ * different branch. A missing revision is not the same as revision zero. */
+export const branchPrecondition = (
+  messages:
+    readonly Pick<UIChatMessage, 'id' | 'metadata' | 'role' | 'topicId' | 'threadId'>[] | undefined,
+  context: Pick<ConversationContext, 'isNew' | 'topicId' | 'threadId'>,
+  parentId?: string,
+): { historyRev?: number } => {
+  if (!context.topicId || context.isNew || !parentId) return {};
+  const parent = messages?.findLast((message) => message.id === parentId);
+  if (
+    parent?.role !== 'assistant' ||
+    parent.topicId !== context.topicId ||
+    (parent.threadId ?? null) !== (context.threadId ?? null)
+  )
+    return {};
+  const historyRev = parent.metadata?.loopHistoryRev;
+  return typeof historyRev === 'number' && Number.isSafeInteger(historyRev) && historyRev >= 0
+    ? { historyRev }
+    : {};
+};
 
 export const requireOperationGateway = (
   engine?: AgentHarness,

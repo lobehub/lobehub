@@ -230,6 +230,7 @@ export async function reserveBranch(
   topicId: string,
   turnId: string,
   threadId?: string | null,
+  expectedHistoryRev?: number,
 ) {
   const scope = scopeKey(owner),
     branch = threadId ?? 'main';
@@ -250,6 +251,11 @@ export async function reserveBranch(
     .for('update');
   if (!row || row.activeTurnId)
     throw new TRPCError({ code: 'CONFLICT', message: 'Another turn owns this conversation.' });
+  if (expectedHistoryRev !== undefined && row.historyRev !== expectedHistoryRev)
+    throw new TRPCError({
+      code: 'CONFLICT',
+      message: 'Conversation history changed. Refresh the conversation before sending.',
+    });
   const [next] = await db
     .update(agentLoopBranches)
     .set({

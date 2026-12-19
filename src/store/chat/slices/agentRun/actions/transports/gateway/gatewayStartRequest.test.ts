@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aiAgentService } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
 
-import { refreshOperationTicket, requireOperationGateway } from './gatewayStartRequest';
+import {
+  branchPrecondition,
+  refreshOperationTicket,
+  requireOperationGateway,
+} from './gatewayStartRequest';
 
 vi.mock('@/services/aiAgent', () => ({ aiAgentService: { refreshGatewayToken: vi.fn() } }));
 vi.mock('@/services/shareChat', () => ({ shareChatService: { refreshGatewayToken: vi.fn() } }));
@@ -11,6 +15,41 @@ vi.mock('@/helpers/gatewayMode', () => ({
   getGatewayServerConfig: () => ({}),
   operationGatewayUrl: () => undefined,
 }));
+
+describe('branch history precondition', () => {
+  const context = { topicId: 'topic', threadId: 'thread' };
+  const parent = {
+    ...context,
+    id: 'm1',
+    role: 'assistant' as const,
+    metadata: { loopHistoryRev: 7 },
+  };
+  it('uses only the selected visible parent, including revision zero', () => {
+    const newer = { ...parent, id: 'm2', metadata: { loopHistoryRev: 8 } };
+    expect(branchPrecondition([parent, newer], context, 'm1')).toEqual({ historyRev: 7 });
+    expect(
+      branchPrecondition([{ ...parent, metadata: { loopHistoryRev: 0 } }], context, 'm1'),
+    ).toEqual({ historyRev: 0 });
+  });
+  it('omits revisions for other topics, new branches, legacy rows or missing parents', () => {
+    for (const target of [
+      { ...context, isNew: true },
+      { ...context, threadId: 'other' },
+      { topicId: 'other' },
+      {},
+    ]) {
+      expect(branchPrecondition([parent], target, 'm1')).toEqual({});
+    }
+    expect(branchPrecondition([parent], context, 'other')).toEqual({});
+    expect(branchPrecondition([parent], context)).toEqual({});
+    expect(branchPrecondition([{ ...parent, role: 'user' }], context, 'm1')).toEqual({});
+    for (const value of [undefined, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(
+        branchPrecondition([{ ...parent, metadata: { loopHistoryRev: value } }], context, 'm1'),
+      ).toEqual({});
+    }
+  });
+});
 
 describe('Go visitor routing', () => {
   afterEach(() => vi.clearAllMocks());

@@ -99,13 +99,32 @@ describe('post-completion handoff', () => {
     expect(store.reconnectToGatewayOperation).not.toHaveBeenCalled();
     if (['navigation', 'workspace'].includes(reason)) expect(view).not.toHaveBeenCalled();
   });
+  it('waits for a delayed pending successor without holding a live socket', async () => {
+    const { start, view, store } = setup();
+    for (let n = 0; n < 5; n++)
+      view.mockResolvedValueOnce({ operationId: 'first', scope: 'owner', pendingFollowUp: true });
+    const done = start();
+    await vi.runAllTimersAsync();
+    await done;
+    expect(store.reconnectToGatewayOperation).toHaveBeenCalledOnce();
+    expect(view).toHaveBeenCalledTimes(6);
+  });
+  it('stops immediately if an authoritative reply has no queued input', async () => {
+    const { start, view, store } = setup();
+    view.mockResolvedValue({ operationId: 'first', scope: 'owner', pendingFollowUp: false });
+    const done = start();
+    await vi.runAllTimersAsync();
+    await done;
+    expect(view).toHaveBeenCalledOnce();
+    expect(store.refreshTopicDetail).not.toHaveBeenCalled();
+  });
   it('stops reading the host after the bounded handoff window', async () => {
     const { start, view, store } = setup();
     view.mockResolvedValue({ operationId: 'first', scope: 'owner' });
     const done = start();
     await vi.runAllTimersAsync();
     await done;
-    expect(view).toHaveBeenCalledTimes(5);
+    expect(view).toHaveBeenCalledTimes(7);
     expect(store.refreshTopicDetail).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });

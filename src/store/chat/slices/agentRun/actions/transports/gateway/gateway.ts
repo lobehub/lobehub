@@ -73,6 +73,7 @@ import { createGatewayEventRouter } from './gatewayEventRouter';
 import { retireSupersededOperations } from './gatewayHandoff';
 import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
 import {
+  branchPrecondition,
   interruptGatewayTaskOrThrow,
   refreshOperationTicket,
   requireOperationGateway,
@@ -844,12 +845,7 @@ export class GatewayActionImpl {
       throw abortSignal.reason ?? new DOMException('Aborted', 'AbortError');
     }
 
-    // Agent-share visitor surface: dispatch through the share-authorized mirror.
-    // It accepts only the share-safe subset (prompt / topic / clientIds /
-    // the visitor's share-uploaded fileIds, plus the visitor's own approval
-    // mode and their answers to this run's pending interventions) — everything
-    // else (tools, devices, mentions) is decided server-side by the share
-    // config, never by this client.
+    // The share-authorized mirror receives only visitor input. The host resolves tools and devices.
     const agentShareId = executionContext.agentShareId;
 
     const startRequest = precreatedResult
@@ -872,8 +868,6 @@ export class GatewayActionImpl {
           })
         : aiAgentService.execAgentTask({
             agentId: executionContext.agentId,
-            // Fresh sends only — resume flows never pass this, and the server drops
-            // it defensively on resume-like params anyway.
             clientIds,
             appContext: buildExecAppContext(this.#get, {
               executionContext,
@@ -882,6 +876,11 @@ export class GatewayActionImpl {
               newTopicProject: isCreateNewTopic ? { projectId, projectWorkingDirectoryId } : {},
             }),
             ...desktopDeviceHints,
+            ...branchPrecondition(
+              this.#get().dbMessagesMap?.[messageMapKey(messageContext)],
+              executionContext,
+              clientIds?.userMessageParentId,
+            ),
             clientOperations,
             fileIds,
             replacesOperationId,

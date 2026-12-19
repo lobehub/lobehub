@@ -105,9 +105,8 @@ export async function acceptLoopTurn(
     params.resumeApprovals?.length ||
     params.resumeToolResult ||
     params.steer ||
-    params.userMessage?.metadata?.contextSelections?.length ||
-    params.userMessage?.metadata?.pageSelections?.length ||
-    params.userMessage?.metadata?.localSystemToolSnapshots?.length ||
+    (params.historyRev !== undefined &&
+      (!Number.isSafeInteger(params.historyRev) || params.historyRev < 0)) ||
     (!loopSource &&
       params.trigger !== (agentShare ? RequestTrigger.AgentShare : RequestTrigger.Chat)) ||
     (appContext?.taskId && !input.operationTaskId) ||
@@ -141,6 +140,7 @@ export async function acceptLoopTurn(
       params.selectedSkillIds,
       params.deviceId,
       appContext?.threadId,
+      ...(params.historyRev === undefined ? [] : [params.historyRev]),
     ]),
   );
   const afterCommit: (() => void)[] = [];
@@ -335,6 +335,7 @@ export async function acceptLoopTurn(
           turn.topicId,
           operationId,
           appContext?.threadId,
+          params.historyRev,
         );
         const plan = await buildPlan(
           { ...deps, db },

@@ -40,6 +40,7 @@ const sectionLabels = {
   window: 'loop.context.section.window',
   media_tokens: 'loop.context.section.media_tokens',
   dynamic_tools: 'loop.context.section.dynamic_tools',
+  uncommitted_tail: 'loop.context.section.uncommitted',
 } as const;
 const number = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
 
@@ -87,6 +88,13 @@ const Speed = ({ speed }: { speed: NonNullable<LoopContext['speed']> }) => {
     </Flexbox>
   );
 };
+const usageFields = {
+  totalTokens: 'loop.context.total',
+  cacheRead: 'loop.context.cacheRead',
+  cacheWrite: 'loop.context.cacheWrite',
+  reasoningTokens: 'loop.context.reasoningUsage',
+} as const;
+
 const BudgetCard = ({
   value,
   preview = false,
@@ -103,7 +111,12 @@ const BudgetCard = ({
       : undefined;
     return key ? t(key) : fallback;
   };
-  const uncertain = value.unknown?.includes('window');
+  const uncertain = !value.window || value.unknown?.includes('window');
+  const capacityUncertain = uncertain || value.unknown?.includes('media_tokens') || extraDraft;
+  const stats = Object.entries(usageFields).flatMap(([field, key]) => {
+    const amount = value.usage?.[field];
+    return typeof amount === 'number' ? [t(key, { amount: number(amount) })] : [];
+  });
   const unknown = t('loop.context.unknown');
   const output = value.usage?.outputTokens;
   return (
@@ -121,7 +134,7 @@ const BudgetCard = ({
       <Flexbox horizontal align={'baseline'} gap={8} wrap={'wrap'}>
         <Text fontSize={22} weight={600}>
           {value.estimated ? '≈ ' : ''}
-          {number(value.input)} / {value.window ? number(value.window) : unknown}
+          {number(value.input)} / {uncertain ? unknown : number(value.window)}
         </Text>
         <Text type={'secondary'}>
           {t(value.estimated ? 'loop.context.estimate' : 'loop.context.measured')}
@@ -130,7 +143,7 @@ const BudgetCard = ({
       {preview ? (
         <Text>
           {t('loop.context.capacity', {
-            available: uncertain ? unknown : number(Math.max(0, value.remaining)),
+            available: capacityUncertain ? unknown : number(Math.max(0, value.remaining)),
             reserved: number(value.reserved),
           })}
         </Text>
@@ -138,8 +151,22 @@ const BudgetCard = ({
         <Text>
           {t('loop.context.output', {
             output: typeof output === 'number' ? number(output) : unknown,
-            remaining: value.window ? number(Math.max(0, value.window - value.input)) : unknown,
+            remaining: uncertain ? unknown : number(Math.max(0, value.window - value.input)),
           })}
+        </Text>
+      )}
+      {preview && !uncertain && value.budget !== undefined && (
+        <Text type={'secondary'}>
+          {t('loop.context.inputLimit', { amount: number(value.budget) })}
+        </Text>
+      )}
+      {!preview && stats.length > 0 && <Text type={'secondary'}>{stats.join(' · ')}</Text>}
+      {!preview && value.disposition === 'sent' && !value.usage && (
+        <Text type={'secondary'}>{t('loop.context.missingUsage')}</Text>
+      )}
+      {!!value.media && (
+        <Text type={'secondary'}>
+          {t('loop.context.mediaCount', { amount: number(value.media) })}
         </Text>
       )}
       {!uncertain && preview && value.remaining < 0 && (
@@ -158,6 +185,9 @@ const BudgetCard = ({
             </Text>
           </Flexbox>
         ))}
+      {!preview && value.rawInput !== undefined && value.rawInput !== value.input && (
+        <Text type={'secondary'}>{t('loop.context.raw', { amount: number(value.rawInput) })}</Text>
+      )}
       {!!value.adjustment && (
         <Text type={'secondary'}>
           {t('loop.context.adjustment', { value: number(value.adjustment) })}
@@ -176,7 +206,9 @@ const BudgetCard = ({
       {!!value.unknown?.length && (
         <Text type={'secondary'}>
           {t('loop.context.missing', {
-            items: value.unknown.map((id) => label(id, id)).join(', '),
+            items: [...new Set(value.unknown.map((id) => label(id, t('loop.context.other'))))].join(
+              ', ',
+            ),
           })}
         </Text>
       )}
@@ -185,7 +217,7 @@ const BudgetCard = ({
         {[
           value.attemptId,
           value.estimator,
-          value.sampledAt ? new Date(value.sampledAt).toLocaleString() : undefined,
+          !preview && value.sampledAt ? new Date(value.sampledAt).toLocaleString() : undefined,
         ]
           .filter(Boolean)
           .join(' · ')}
@@ -271,6 +303,7 @@ const LoopContextModal = ({
     if (!agentId || !model || !provider || (scope && scope !== 'owner')) return;
     const controller = new AbortController();
     const complete = (value: LoopBudgetDetails | 'error') => {
+      const receivedAt = Date.now();
       if (!controller.signal.aborted)
         setLoaded((previous) => ({
           key: requestKey,
@@ -279,7 +312,10 @@ const LoopContextModal = ({
             value === 'error'
               ? value
               : confirmedBudget(
-                  value,
+                  {
+                    ...value,
+                    preview: { ...value.preview, sampledAt: value.preview.sampledAt ?? receivedAt },
+                  },
                   previous?.identity === identity && previous.value !== 'error'
                     ? previous.value
                     : undefined,
@@ -321,6 +357,18 @@ const LoopContextModal = ({
           </Flexbox>
         ) : (
           <>
+            <Flexbox horizontal gap={10} justify={'space-between'} wrap={'wrap'}>
+              <Text type={'secondary'}>
+                {t(threadId ? 'loop.context.branch' : 'loop.context.main')}
+              </Text>
+              {result.preview.sampledAt !== undefined && (
+                <Text type={'secondary'}>
+                  {t('loop.context.quickUpdated', {
+                    time: new Date(result.preview.sampledAt).toLocaleTimeString(),
+                  })}
+                </Text>
+              )}
+            </Flexbox>
             <BudgetCard preview extraDraft={extras} value={includeDraft(result.preview, draft)} />
             {result.last ? (
               <BudgetCard value={result.last} />

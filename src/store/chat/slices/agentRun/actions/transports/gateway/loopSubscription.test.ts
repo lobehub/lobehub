@@ -56,6 +56,26 @@ describe('authorized view', () => {
     expect(state.apply(frame({ eventId: 'e6', entityVersion: 3, viewSeq: 6 }))).toBe(true);
     expect(state.view.status).toBe('waiting');
   });
+  it('keeps the committed action count independent of incoming commands', () => {
+    const state = new LoopProjection(base);
+    expect(
+      state.apply(
+        frame({ kind: 'history.committed', payload: { historyRev: 8, pendingCount: 2 } }),
+      ),
+    ).toBe(true);
+    expect(
+      state.apply(
+        frame({
+          kind: 'command.applied',
+          baseRev: 8,
+          viewSeq: 6,
+          eventId: 'e6',
+          payload: { commandId: 'c', seq: 21, kind: 'followUp' },
+        }),
+      ),
+    ).toBe(true);
+    expect(state.view).toMatchObject({ pendingCount: 2, pendingFollowUp: true });
+  });
   it('applies contiguous events, ignoring duplicate identities, versions and older epochs', () => {
     const state = new LoopProjection(base);
     expect(state.apply(frame())).toBe(true);

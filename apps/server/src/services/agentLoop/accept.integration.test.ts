@@ -259,52 +259,64 @@ describe('admission through the original turn setup', () => {
     );
   });
 
-  it('refuses attached content before reserving a text-only turn', async () => {
-    const selection = { id: 'selection', content: 'explain this text' };
-    const attachments = [
-      {
-        contextSelections: [
-          { ...selection, source: 'message', messageId: 'msg_quoted', senderName: 'Author' },
-        ],
-      },
-      { contextSelections: [{ ...selection, source: 'code', filePath: 'local.ts' }] },
-      { contextSelections: [{ ...selection, source: 'page', pageId: 'page' }] },
-      { pageSelections: [{ ...selection, pageId: 'legacy' }] },
-      {
-        localSystemToolSnapshots: [
-          {
-            apiName: 'readFile',
-            arguments: {},
-            capturedAt: '2026-01-01',
-            content: 'snapshot',
-            identifier: 'lobe-local-system',
-            snapshotId: 'snapshot',
-            success: true,
-            toolCallId: 'tool',
-          },
-        ],
-      },
-    ] satisfies Array<
-      NonNullable<NonNullable<Parameters<typeof acceptLoopTurn>[1]['userMessage']>['metadata']>
-    >;
-    for (const metadata of attachments) {
-      await expect(send({ userMessage: { metadata } })).rejects.toMatchObject({
-        code: 'PRECONDITION_FAILED',
-      });
-    }
-    expect(acquireAgentRunSlot).not.toHaveBeenCalled();
-    expect(holdAgentRunFee).not.toHaveBeenCalled();
-    expect(afterUnscoped).not.toHaveBeenCalled();
-    expect(
-      await db.select({ id: messages.id }).from(messages).where(eq(messages.topicId, topicId)),
-    ).toEqual([]);
-    expect(
-      await send({
-        userMessage: {
-          metadata: { contextSelections: [], pageSelections: [], localSystemToolSnapshots: [] },
+  it('keeps each selection attached to its owner without changing stored user text', async () => {
+    const metadata = {
+      contextSelections: [
+        {
+          id: 'quote',
+          source: 'message',
+          messageId: 'msg_quoted',
+          senderName: 'Other <user>',
+          content: 'quoted & text',
         },
-      }),
-    ).toMatchObject({ engine: 'go-v1' });
+        { id: 'code', source: 'code', filePath: 'local.ts', content: 'const x=1' },
+        { id: 'page', source: 'page', pageId: 'page', content: 'primary paragraph' },
+      ],
+      pageSelections: [{ id: 'page', pageId: 'page', content: 'primary paragraph' }],
+      localSystemToolSnapshots: [
+        {
+          apiName: 'readFile',
+          arguments: {},
+          capturedAt: '2026-01-01',
+          content: 'local observation',
+          identifier: 'lobe-local-system',
+          snapshotId: 'snapshot',
+          success: true,
+          toolCallId: 'tool',
+        },
+      ],
+    } satisfies NonNullable<
+      NonNullable<Parameters<typeof acceptLoopTurn>[1]['userMessage']>['metadata']
+    >;
+    const { acquired } = await fixture(false, { userMessage: { metadata } });
+    const [message] = acquired.messages;
+    expect(message.role).toBe('user');
+    expect(message.content).toContain('quoted &amp; text');
+    expect(message.content.indexOf('quoted')).toBeLessThan(message.content.indexOf('user input'));
+    expect(message.content).toContain('const x=1');
+    expect(message.content.split('primary paragraph')).toHaveLength(2);
+    expect(message.content).toContain('local observation');
+    expect(message.toolCalls).toEqual([]);
+    const [row] = await db
+      .select({ content: messages.content })
+      .from(messages)
+      .where(eq(messages.id, userMessageId));
+    expect(row.content).toBe('user input');
+  });
+
+  it('reads older selections even when the normalized array is empty', async () => {
+    const { acquired } = await fixture(false, {
+      userMessage: {
+        metadata: {
+          contextSelections: [],
+          pageSelections: [
+            { id: 'old', pageId: 'legacy', content: 'first paragraph', startLine: 7 },
+          ],
+        },
+      },
+    });
+    expect(acquired.messages[0].content).toContain('first paragraph');
+    expect(acquired.messages[0].content).toContain('lines="7-7"');
   });
 
   it('refuses missing capabilities, incompatible turns and legacy topics before a fee hold', async () => {
@@ -533,6 +545,31 @@ describe('coordinated multi-run turn', () => {
       .from(agentLoopBranches)
       .where(eq(agentLoopBranches.topicId, topicId));
     expect(branch).toMatchObject({ activeTurnId: null, historyRev: 2 });
+  });
+
+  it('fences a stale second window and replays a committed command before testing its revision', async () => {
+    const { dispatch, commit } = await fixture(false, { historyRev: 0 });
+    await dispatch();
+    await commit(1n);
+    const [row] = await db
+      .select({ metadata: messages.metadata })
+      .from(messages)
+      .where(eq(messages.id, assistantMessageId));
+    expect(row.metadata).toMatchObject({ loopHistoryRev: 2 });
+    const next = {
+      appContext: { topicId },
+      commandId: 'next',
+      clientIds: { assistantMessageId: 'msg_reply_next', userMessageId: 'msg_user_next', topicId },
+    };
+    await expect(send({ ...next, historyRev: 1 })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(
+      await db.select({ id: messages.id }).from(messages).where(eq(messages.topicId, topicId)),
+    ).toHaveLength(2);
+    const current = { ...next, commandId: 'current', historyRev: 2 };
+    const accepted = await send(current);
+    expect(accepted.historyRev).toBe(3);
+    expect(await send(current)).toEqual(accepted);
+    await expect(send({ ...current, historyRev: 1 })).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
   async function registerBrowserAction(waitInTurn = true) {
