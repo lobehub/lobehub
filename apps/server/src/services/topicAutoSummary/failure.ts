@@ -26,10 +26,13 @@ const MAX_LOG_MESSAGE_CHARS = 300;
 
 /**
  * Codes outside the auth / quota / config categories that a retry cannot fix
- * either: the chosen model is gone, the local runtime is down, or the topic no
- * longer fits the model's context.
+ * either: the chosen model is gone, the local runtime is down, the topic no
+ * longer fits the model's context, or the provider's content-safety filter
+ * rejected the transcript (the same transcript is rejected again on every
+ * attempt; the normalized error keeps the type but not the 403 status).
  */
 const SETTLED_REQUEST_ERRORS = new Set<string>([
+  AgentRuntimeErrorType.ContentModeration,
   AgentRuntimeErrorType.ExceededContextWindow,
   AgentRuntimeErrorType.ModelNotFound,
   AgentRuntimeErrorType.OllamaServiceUnavailable,

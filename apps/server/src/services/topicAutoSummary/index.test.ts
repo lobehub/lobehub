@@ -180,6 +180,7 @@ describe('TopicAutoSummaryService', () => {
     'InsufficientQuota',
     'ModelNotFound',
     'InsufficientBudgetForModel',
+    'ContentModeration',
   ])(
     'records a %s rejection so the topic is not re-dispatched until a new message',
     async (errorType) => {
