@@ -123,7 +123,10 @@ describe('uploadRouter.createFile pathname ownership', () => {
     mocks.checkHash.mockResolvedValue({ isExist: true, url: 'files/test.txt' });
     const { hash: _hash, ...withoutHash } = upload;
 
-    await expect(caller().createFile(withoutHash)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    // The input refuses a hashless upload before any ownership check runs.
+    await expect(caller().createFile(withoutHash as typeof upload)).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
 
     expect(mocks.create).not.toHaveBeenCalled();
   });
