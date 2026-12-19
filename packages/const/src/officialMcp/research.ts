@@ -82,6 +82,16 @@ export const RESEARCH_SERVERS: OfficialMcpServerType[] = [
     url: 'https://mcp.api.harmonic.ai',
   },
   {
+    auth: 'oauth',
+    author: 'imzala.net',
+    category: 'research',
+    description: 'Search Turkish court decisions, legislation and citation checks in imzala.net',
+    icon: favicon('imzala.net'),
+    identifier: 'imzala',
+    label: 'imzala.net',
+    url: 'https://mcp.imzala.net/mcp',
+  },
+  {
     auth: 'none',
     author: 'Parallel',
     category: 'research',
