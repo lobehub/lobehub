@@ -349,6 +349,10 @@ export const fetchSSE = async (url: string, options: RequestInit & FetchSSEOptio
     },
     onmessage: (ev) => {
       triggerOnMessageHandler = true;
+      // An SSE block can carry a `data` field with an empty value, which is a
+      // message with nothing in it. JSON.parse('') would turn it into a stream
+      // error, so skip it here instead.
+      if (ev.data === '') return;
       let data;
       try {
         data = JSON.parse(ev.data);
