@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   type ChatTopicMetadata,
+  type ExecAgentResult,
   isManagedCloudDevice,
   type ManagedDevicePhase,
 } from '@lobechat/types';
@@ -104,7 +105,7 @@ export const sendToConversation = async (
   // retried append is stored at most once.
   const entryId = randomUUID();
   const loop = topic.metadata?.harness === 'go-v1';
-  let started: { error?: string; operationId?: string; success?: boolean } | undefined;
+  let started: ExecAgentResult | undefined;
   for (let attempt = 0; attempt < MAX_DELIVERY_ATTEMPTS && !started; attempt += 1) {
     if (loop) {
       const current =
@@ -143,11 +144,11 @@ export const sendToConversation = async (
       }
     }
     try {
-      started = (await client.aiAgent.execAgent.mutate({
+      started = await client.aiAgent.execAgent.mutate({
         ...request,
         ...(loop && { clientCapabilities: ['go-v1'], commandId: entryId }),
         supersedeLiveRun: false,
-      } as any)) as typeof started;
+      } as any);
     } catch (error) {
       if ((error as { data?: { code?: string } })?.data?.code !== 'CONFLICT') throw error;
     }

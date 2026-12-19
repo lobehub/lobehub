@@ -1144,10 +1144,9 @@ export class GatewayActionImpl {
       return result;
     }
 
-    // `updateTopicStatus` persists through the owner-scoped `topic.updateTopic`,
-    // which a share visitor may never call — it would only be rejected (and pin
-    // an optimistic write that no owner topic list ever consumes).
-    if (result.topicId && !agentShareId) {
+    // Go records running atomically on admission. An unguarded browser write
+    // arriving after a quick completion would restart the sidebar spinner.
+    if (result.topicId && !agentShareId && result.engine !== 'go-v1') {
       void this.#get().updateTopicStatus?.({
         agentId: messageContext.agentId,
         groupId: messageContext.groupId,

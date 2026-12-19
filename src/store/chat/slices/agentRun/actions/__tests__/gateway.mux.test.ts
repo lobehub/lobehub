@@ -652,6 +652,7 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
       ['go-v1', GO_GATEWAY_URL],
     ] as const)('subscribes as executor on the accepted engine %s', async (engine, gatewayUrl) => {
       const connectToGateway = vi.fn();
+      const updateTopicStatus = vi.fn();
       const { action } = createTestAction({
         associateMessageWithOperation: vi.fn(),
         connectToGateway,
@@ -665,7 +666,7 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
         startOperation: vi.fn(() => ({ operationId: 'gw-op-1' })),
         switchTopic: vi.fn(),
         topicDataMap: {},
-        updateTopicStatus: vi.fn(),
+        updateTopicStatus,
       });
       vi.mocked(aiAgentService.execAgentTask).mockResolvedValue({ ...execResult, engine } as any);
 
@@ -674,6 +675,13 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
         message: 'Hello',
       });
 
+      // A Go run can already be settled when the admission response arrives.
+      // Only the legacy transport writes running independently of admission.
+      if (engine === 'go-v1') expect(updateTopicStatus).not.toHaveBeenCalled();
+      else
+        expect(updateTopicStatus).toHaveBeenCalledWith(
+          expect.objectContaining({ status: 'running' }),
+        );
       expect(connectToGateway).toHaveBeenCalledWith(
         expect.objectContaining({ executor: true, gatewayUrl, operationId: 'server-op-1' }),
       );
