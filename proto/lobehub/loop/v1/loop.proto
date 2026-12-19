@@ -219,6 +219,15 @@ message RunRecord {
   repeated ModelMessage inputs = 14;
 }
 
+// Bound only to a previously dispatched action. Never authorizes new work,
+// reassignment to a replacement device session, or replay of a dispatch.
+message DeviceBinding {
+  string action_id = 1;
+  string gateway_digest = 2;
+  uint64 route_version = 3;
+  uint64 session_epoch = 4;
+}
+
 message RecoveryDelta {
   repeated RunRecord runs = 1;
   repeated ModelMessage pending = 2;
@@ -237,4 +246,5 @@ message RecoveryDelta {
   // is required to transfer execution ownership.
   ProjectionCursor evidence_base = 14;
   uint64 evidence_seq = 15;
+  repeated DeviceBinding device_bindings = 16;
 }
