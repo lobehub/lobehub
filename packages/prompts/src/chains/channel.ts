@@ -89,6 +89,20 @@ const SILENT_REACTION_HINT = `Staying silent is not ignoring: when the message t
  */
 const THREAD_HINT = `You are answering in a Thread: it is already this work's own conversation. Answer here, in as many rounds as it needs; do not open another Thread for it.`;
 
+/** The Thread a request was asked in before it moved to a Thread of its own. */
+export interface ChannelMovedFromThread {
+  threadId: string;
+  title?: string;
+}
+
+/**
+ * A new task asked in a Thread while other work ran there moves to a Thread of its own. Its
+ * history holds the main timeline and the request, not the Thread it left, so the run is told
+ * where it came from and to read that Thread when the request leans on it.
+ */
+const movedThreadHint = ({ threadId, title }: ChannelMovedFromThread) =>
+  `${THREAD_HINT} This request was asked in the Thread ${title?.trim() ? `"${clipLine(title)}" ` : ''}(threadId ${threadId}) while other work ran there, and was moved to this new Thread so it runs on its own. That Thread's discussion is not shown here: when the request refers to something said there, read that Thread's history first.`;
+
 /** What an Agent asked together with others is told, so the answers divide the work. */
 const peersHint = (names: string[]) =>
   `This request also asked ${names.join(', ')} to answer. They answer it in parallel, in the same conversation, and the person reads all the answers together, so a second walk through the whole request is noise. Do not lay out the full picture end to end, even when the request asks for it: answer only the part your own role owns, in depth, and leave the rest to them. Do not describe this division or say what the others will do.`;
@@ -296,6 +310,8 @@ export const buildChannelPrompt = (
     pinnedMessages?: ChannelPromptPinnedMessage[];
     /** A deferred follow-up's view of the primary responder's answer to the same request. */
     primaryReply?: ChannelContextMessage | null;
+    /** The Thread the request was asked in, when it moved from there to the Thread this run is in. */
+    movedFrom?: ChannelMovedFromThread;
     /**
      * The run resumes this member's failed reply to the same request in the same conversation:
      * the request is repeated with a short note to continue, without the context it already has.
@@ -307,6 +323,7 @@ export const buildChannelPrompt = (
   const {
     activeWork = [],
     attachmentLinks = {},
+    movedFrom,
     omitted: omittedCount = 0,
     opening,
     peers = [],
@@ -417,7 +434,18 @@ export const buildChannelPrompt = (
       boundary,
       request?.content ?? '',
     ),
-    ...(manifest.threadId ? [block('channel_thread', {}, boundary, THREAD_HINT)] : []),
+    ...(manifest.threadId
+      ? [
+          block(
+            'channel_thread',
+            {},
+            boundary,
+            movedFrom && movedFrom.threadId !== manifest.threadId
+              ? movedThreadHint(movedFrom)
+              : THREAD_HINT,
+          ),
+        ]
+      : []),
     ...(options.credentials?.keys.length
       ? [block('channel_credentials', {}, boundary, credentialsHint(options.credentials))]
       : []),

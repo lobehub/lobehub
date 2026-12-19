@@ -1,6 +1,10 @@
 export * from './agents';
 export * from './chains';
-export type { ChannelActiveWork, ChannelPromptAttachment } from './chains/channel';
+export type {
+  ChannelActiveWork,
+  ChannelMovedFromThread,
+  ChannelPromptAttachment,
+} from './chains/channel';
 export {
   buildChannelPrompt,
   CHANNEL_CLI_INSTRUCTIONS,
