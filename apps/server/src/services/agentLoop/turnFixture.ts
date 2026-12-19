@@ -1,4 +1,7 @@
 import { create, toBinary } from '@bufbuild/protobuf';
+import { DEFAULT_AGENT_CONFIG } from '@lobechat/const';
+import { RequestTrigger } from '@lobechat/types';
+import { vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -11,7 +14,7 @@ import {
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import type { acceptLoopTurn } from './accept';
+import { acceptLoopTurn } from './accept';
 import { finalizeAttempt } from './attempts';
 import { submitCommand } from './inbox';
 import { storePlan } from './plan';
@@ -19,6 +22,61 @@ import { sha256 } from './state';
 import { readPlan, withLockedTurn } from './transaction';
 import type { TurnStore } from './turnStore';
 
+export function createAdmissionFixture(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  userId: string,
+  agentId: string,
+  topicId: string,
+  userMessageId: string,
+  assistantMessageId: string,
+) {
+  const send = (override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {}) =>
+    acceptLoopTurn(
+      { db, userId } as Parameters<typeof acceptLoopTurn>[0],
+      {
+        agentId,
+        clientCapabilities: ['go-v1'],
+        clientIds: { assistantMessageId, topicId, userMessageId },
+        commandId: 'command',
+        disableTools: true,
+        interactiveStart: true,
+        prompt: 'user input',
+        trigger: RequestTrigger.Chat,
+        ...override,
+      } as Parameters<typeof acceptLoopTurn>[1],
+      {
+        agentConfig: {
+          ...DEFAULT_AGENT_CONFIG,
+          id: agentId,
+          slug: null,
+          userId,
+          visibility: 'private',
+          workspaceId: null,
+          model: 'model',
+          provider: 'provider',
+          chatConfig: {},
+          systemRole: 'role',
+        },
+        assistantAgentId: agentId,
+        conversationAgentId: agentId,
+        deployment,
+        resolvedAgentId: agentId,
+        runFacts: {
+          deviceSystemInfo: vi.fn(),
+          invalidateTopic: vi.fn(),
+          topic: vi.fn(),
+          userSettings: vi.fn(),
+          userPreference: vi.fn(),
+        },
+        runFee: {},
+        runSlot: {},
+        throwIfExecutionAborted: async () => {},
+      },
+    );
+
+  return send;
+}
 export const acquireRequest = (turnId: string, generation = 1n) =>
   create(AcquireRequestSchema, {
     turnId,
@@ -110,7 +168,7 @@ export function createTurnFixture({
         attemptId: 'model-1',
         outputText: 'answer',
         finishReason: 'stop',
-        causeId: 'command',
+        causeId: acquired.plan?.causeId ?? 'command',
         runs: [
           {
             runNo: 1,

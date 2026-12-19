@@ -1,5 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, exists, gt, isNull, sql } from 'drizzle-orm';
 
 import {
   agentLoopInbox,
@@ -7,6 +7,7 @@ import {
   agentOperations,
   agents,
   agentShares,
+  threads,
   topics,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -16,6 +17,7 @@ import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
+import { childThreadScope } from './childThread';
 import { hostSources, PlanChanged, sourceClock } from './sources';
 import {
   decode,
@@ -144,13 +146,25 @@ export async function readCommands({ db, row }: LockedTurn, lastApplied: bigint)
 
 export async function assertStillAuthorized({ db, row, state }: LockedTurn) {
   if (!row.agentId || !row.topicId) revoked();
+  if (state.child && !row.threadId) revoked();
+  const thread = state.child
+    ? exists(
+        db
+          .select({ id: threads.id })
+          .from(threads)
+          .where(
+            and(eq(threads.id, row.threadId!), childThreadScope(row, row.topicId, row.agentId)),
+          ),
+      )
+    : undefined;
   const [binding] = await db
-    .select({ id: topics.id })
+    .select({ id: topics.id, agentId: topics.agentId })
     .from(topics)
-    .innerJoin(agents, eq(agents.id, topics.agentId))
+    .innerJoin(agents, state.child ? eq(agents.id, row.agentId) : eq(agents.id, topics.agentId))
     .where(
       and(
         eq(topics.id, row.topicId),
+        thread,
         eq(agents.id, row.agentId),
         state.agentShare
           ? eq(topics.senderId, state.agentShare.visitorUserId)
@@ -184,6 +198,15 @@ export async function assertStillAuthorized({ db, row, state }: LockedTurn) {
   }
   if (!row.workspaceId) return;
   try {
+    if (state.child && binding.agentId && binding.agentId !== row.agentId) {
+      await assertCanUseWorkspaceAgent({
+        db,
+        userId: row.userId,
+        workspaceId: row.workspaceId,
+        groupId: row.chatGroupId,
+        agentId: binding.agentId,
+      });
+    }
     await assertCanUseWorkspaceAgent({
       db,
       userId: row.userId,

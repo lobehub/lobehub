@@ -10,13 +10,16 @@ import {
 import type { LobeChatDatabase } from '@/database/type';
 import { type LoopDeployment, readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
+import { AiAgentService } from '../aiAgent';
 import { expireAction } from './actions';
 import { drainAdmissions } from './admission';
+import { cancelChildren, cancelExpiredChild, deliverChild, launchChild } from './childRuns';
 import { acknowledge, deliver, enqueue, scheduleWatch } from './delivery';
 import { deliverCompletion } from './hostHooks';
 import { loopState } from './state';
 import { startSuccessor } from './successor';
 import { drainLoopTraces } from './trace';
+import { scheduleArchiveCheck } from './traceArchive/reconcile';
 import { withLockedTurn } from './transaction';
 import { TurnStore } from './turnStore';
 
@@ -110,8 +113,21 @@ export async function drainOutbox(db: LobeChatDatabase, deployment: LoopDeployme
   for (const event of batch) {
     try {
       if (event.kind === 'hook') await deliverCompletion(db, deployment, event.turnId);
-      else if (event.kind === 'settle') await store.settle(event.turnId);
-      else if (event.kind === 'followUp') {
+      else if (event.kind === 'child-start')
+        await launchChild(db, deployment, event.turnId, event.eventId, (scope, params) =>
+          new AiAgentService(db, scope.userId, {
+            workspaceId: scope.workspaceId ?? undefined,
+            withholdGatewayToken: true,
+          }).execAgent(params),
+        );
+      else if (event.kind === 'child-complete') await deliverChild(db, deployment, event.turnId);
+      else if (event.kind === 'child-cancel')
+        await cancelExpiredChild(db, deployment, event.turnId, event.eventId);
+      else if (event.kind === 'cancel-children') await cancelChildren(db, deployment, event.turnId);
+      else if (event.kind === 'settle') {
+        await store.settle(event.turnId);
+        await scheduleArchiveCheck(db, deployment.LOOP_DEPLOYMENT_ID, event.turnId);
+      } else if (event.kind === 'followUp') {
         if (!(await startSuccessor(db, deployment, event.turnId, event.acceptedSeq))) continue;
       } else if (event.kind === 'watch') {
         if (!(await store.expire(event.turnId, event.generation))) continue;

@@ -100,6 +100,7 @@ export async function appendCommand(
         ? 'expire'
         : 'command';
   const eventId = await enqueue(db, row.id, next, kind);
+  if (input.kind === 'stop') await enqueue(db, row.id, next, 'cancel-children');
   return { eventId, result: { acceptedSeq: seq, duplicate: false, turnId: row.id } };
 }
 

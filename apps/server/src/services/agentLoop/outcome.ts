@@ -12,6 +12,7 @@ import {
 import type { ModelResult } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { parseUsage, summarizeAttempts } from './attempts';
+import { finishChildThread } from './childThread';
 import { enqueue } from './delivery';
 import { persistHistory } from './history';
 import { hasServerHook } from './hostHooks';
@@ -122,13 +123,24 @@ export async function writeOutcome(
           ? 'waiting_for_human'
           : status;
     finished.tailMessageId = await persistHistory(turn, result, plan, evidence, error);
-    await new TopicModel(
-      db,
-      row.userId,
-      row.workspaceId ?? undefined,
-      undefined,
-      state.agentShare ? { includeShareVisitor: true } : undefined,
-    ).settleRunningOperation(row.topicId, row.id, stopped ? 'active' : 'unread');
+    if (state.child)
+      await finishChildThread(turn, status, now, plan?.route?.model ?? row.model, {
+        totalLlmCalls: evidence?.attempts.size ?? result.runs.length,
+        totalTokens: usage?.totalTokens ?? 0,
+        totalToolCalls: result.runs.reduce(
+          (n, run) => n + (run.response?.toolCalls.length ?? 0),
+          0,
+        ),
+        totalCost: usage?.cost ?? 0,
+      });
+    else
+      await new TopicModel(
+        db,
+        row.userId,
+        row.workspaceId ?? undefined,
+        undefined,
+        state.agentShare ? { includeShareVisitor: true } : undefined,
+      ).settleRunningOperation(row.topicId, row.id, stopped ? 'active' : 'unread');
   }
   await db
     .update(agentOperations)
@@ -165,6 +177,8 @@ export async function writeOutcome(
       .set({ ackAt: now })
       .where(and(eq(agentLoopOutbox.turnId, row.id), eq(agentLoopOutbox.kind, 'stop')));
   await enqueue(db, row.id, finished, 'settle');
+  if (state.child) await enqueue(db, row.id, finished, 'child-complete');
+  if (state.branchId && (failed || stopped)) await enqueue(db, row.id, finished, 'cancel-children');
   if (state.hasHooks || hasServerHook('onComplete')) await enqueue(db, row.id, finished, 'hook');
   turn.state = finished;
   return finished;

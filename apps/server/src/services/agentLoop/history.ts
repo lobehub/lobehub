@@ -3,7 +3,7 @@ import { resolveHistoryCount } from '@lobechat/mecha';
 import { type ChatToolPayload, type ModelUsage } from '@lobechat/types';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { agentLoopHistory, messagePlugins, messages } from '@/database/schemas';
+import { agentLoopHistory, messagePlugins, messages, threads } from '@/database/schemas';
 import { notTrashed } from '@/database/utils/softDelete';
 import {
   type ModelMessage,
@@ -27,8 +27,8 @@ import {
 type SpineSource = {
   db: LockedTurn['db'];
   row: Pick<LockedTurn['row'], 'topicId' | 'userId' | 'workspaceId'> &
-    Partial<Pick<LockedTurn['row'], 'appContext'>>;
-  state: Pick<LockedTurn['state'], 'agentShare' | 'branchId' | 'historyCount'>;
+    Partial<Pick<LockedTurn['row'], 'appContext' | 'threadId'>>;
+  state: Pick<LockedTurn['state'], 'agentShare' | 'branchId' | 'historyCount' | 'child'>;
 };
 const scope = ({ row }: SpineSource) =>
   row.workspaceId
@@ -47,7 +47,13 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
   const count = selectedHead ? state.historyCount : resolveHistoryCount(state.historyCount);
   const limit = Math.max(selectedHead ? 0 : 1, Math.min(2147483647, count ?? 2147483647));
   if (!limit) return [];
-  const where = and(scope(turn), eq(messages.topicId, row.topicId), notTrashed(messages.isDeleted));
+  if (state.child && !row.threadId) fenced();
+  const where = and(
+    scope(turn),
+    eq(messages.topicId, row.topicId),
+    notTrashed(messages.isDeleted),
+    state.child ? eq(messages.threadId, row.threadId!) : undefined,
+  );
   const chain = sql`WITH RECURSIVE chain(id,parent_id,depth,path) AS (
     SELECT id,parent_id,1,ARRAY[id] FROM ${messages} WHERE ${where} AND id=${head}
     UNION ALL
@@ -337,6 +343,23 @@ export async function persistHistory(
     await db.insert(messages).values(inserts.slice(i, i + 500));
   for (let i = 0; i < plugins.length; i += 500)
     await db.insert(messagePlugins).values(plugins.slice(i, i + 500));
+  // The parent tool row only exists once history commits. Link the child's
+  // thread to it by immutable call id, including for parallel children.
+  for (const plugin of plugins) {
+    if (!plugin.toolCallId || !['callSubAgent', 'callAgent'].includes(plugin.apiName ?? ''))
+      continue;
+    await db
+      .update(threads)
+      .set({ sourceMessageId: plugin.id })
+      .where(
+        and(
+          eq(threads.topicId, row.topicId),
+          eq(threads.userId, row.userId),
+          sql`${threads.metadata}->>'loopParentTurn'=${row.id}`,
+          sql`${threads.metadata}->>'sourceToolCallId'=${plugin.toolCallId}`,
+        ),
+      );
+  }
   for (let i = 0; i < links.length; i += 500)
     await db.insert(agentLoopHistory).values(links.slice(i, i + 500));
   for (const events of notifications.values())

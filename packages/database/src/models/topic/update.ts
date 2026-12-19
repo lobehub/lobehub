@@ -148,6 +148,19 @@ export const update = async (
       and(
         eq(topics.id, id),
         ctx.ownership(),
+        // A late renderer (including clients without runOperationId) cannot
+        // bring a sealed Go conversation back to running. A new admission
+        // writes the live pointer and status atomically via updateMetadata.
+        data.status === 'running'
+          ? sql`(${topics.metadata}->>'harness' is distinct from 'go-v1'
+              or (${topics.metadata}->'runningOperation'->>'engine' = 'go-v1'
+                and ${topics.metadata}->'runningOperation'->>'operationId' is not null
+                and ${
+                  options.runOperationId
+                    ? sql`${topics.metadata}->'runningOperation'->>'operationId' = ${options.runOperationId}`
+                    : sql`true`
+                }))`
+          : undefined,
         options.runOperationId
           ? sql`coalesce(${topics.metadata}->>'lastSettledOperationId', '') <> ${options.runOperationId}`
           : undefined,

@@ -27,6 +27,7 @@ import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { checkParents, validateGroup } from './actionDependencies';
 import { asAction, lockAction, type StoredAction } from './actionState';
+import { enqueueChild } from './delivery';
 import { appendCommand, replay, scheduleCommand } from './inbox';
 import {
   assertEpoch,
@@ -425,6 +426,9 @@ export async function expireAction(turn: LockedTurn, ids: string[], parkDeadline
       ),
     )
     .returning();
+  for (const action of expired)
+    if (action.executor === 'child' && action.dispatchedAt)
+      await enqueueChild(turn, action.id, true);
   if (state.phase === 'committed') return;
   for (const action of expired) {
     const command = create(CommandSchema, {

@@ -138,12 +138,15 @@ export function projectTools(
       (!deviceId || !deployment.LOOP_DEVICE_GATEWAY_URL || !deployment.LOOP_DEVICE_RECEIPT_TOKEN)
     )
       return [];
-    const executor = device
-      ? 'device'
-      : discovery.toolExecutorMap[identifier] === 'client' || source === 'client'
-        ? 'browser'
-        : identifier === 'lobe-agent' && ['callAgent', 'callSubAgent'].includes(apiName)
-          ? 'child'
+    const child =
+      (identifier === 'lobe-agent' && ['callSubAgent', 'cancelSubAgent'].includes(apiName)) ||
+      (identifier === 'lobe-agent-management' && apiName === 'callAgent');
+    const executor = child
+      ? 'child'
+      : device
+        ? 'device'
+        : discovery.toolExecutorMap[identifier] === 'client' || source === 'client'
+          ? 'browser'
           : source === 'mcp'
             ? 'mcp'
             : source === 'composio' || source === 'lobehubSkill'
@@ -170,8 +173,8 @@ export function projectTools(
       schemaJson,
       scopes: [source ?? 'builtin', binding.type],
       target,
-      timeoutMs: 120000n,
-      waitInTurn: device || executor === 'browser',
+      timeoutMs: child ? 1_800_000n : 120000n,
+      waitInTurn: child || device || executor === 'browser',
     };
     return [create(ToolDefinitionSchema, { ...definition, version: version(definition) })];
   });
@@ -331,6 +334,7 @@ export async function buildPlan(
   deployment: LoopDeployment,
   generation: number,
   causeId: string,
+  supported?: readonly string[],
 ) {
   const [stored] = await deps.db
     .select({
@@ -346,6 +350,7 @@ export async function buildPlan(
   if (!stored) revoked();
   const sources = hostSources.parse({
     additionalPluginIds: params.additionalPluginIds,
+    canUseChildren: supported?.includes('child.v1') ?? false,
     canUseDevice: turn.canUseDevice,
     deviceAccessReason: turn.deviceAccessReason,
     deviceId: turn.effectiveRequestedDeviceId ?? turn.topicBoundDeviceId ?? undefined,
@@ -364,7 +369,14 @@ export async function buildPlan(
     taskId: input.operationTaskId,
     version: 1,
   });
-  const { tools, materials } = await projectSources(deps, params, input, turn, deployment);
+  const { tools: projected, materials } = await projectSources(
+    deps,
+    params,
+    input,
+    turn,
+    deployment,
+  );
+  const tools = projected.filter((tool) => tool.executor !== 'child' || sources.canUseChildren);
   const { agentConfig } = input;
   const { temperature, top_p, frequency_penalty, presence_penalty, max_tokens } =
     agentConfig.params ?? {};
@@ -381,6 +393,7 @@ export async function buildPlan(
     ...(params.shareGate ? ['visitor.v1'] : []),
     ...(tools.length ? ['actions.v1', 'tools.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
+    ...(tools.some((tool) => tool.executor === 'child') ? ['child.v1'] : []),
     ...(tracePolicy === 'full' ? ['trace.v1'] : []),
   ];
   const plan = create(PlanSchema, {

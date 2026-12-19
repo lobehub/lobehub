@@ -8,6 +8,8 @@ import { z } from 'zod';
 import type { LobeChatDatabase } from '@/database/type';
 import { ConflictDetailSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
+import { childLinkSchema } from './childTypes';
+
 /** The head holds only ownership, revision counters and identifiers. Large
  * plans, checkpoints, commands and diagnostics are stored independently. */
 const stateSchema = z.object({
@@ -16,6 +18,7 @@ const stateSchema = z.object({
   attemptId: z.string().optional(),
   branchId: z.string().optional(),
   causeId: z.string().optional(),
+  child: childLinkSchema.optional(),
   claimId: z.string().optional(),
   commandDigest: z.string(),
   commitDigest: z.string().optional(),

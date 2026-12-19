@@ -22,9 +22,11 @@ import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
 import { resolveEffectiveShareToolGrants } from '../aiAgent/shareGate/grants';
 import { makeReceipt, receive, verifyGrant } from './actions';
 import { lockAction } from './actionState';
+import { cancelNamedChild } from './childRuns';
+import { enqueueChild } from './delivery';
 import { assertEpoch, decode, encode, fenced, reused, revoked } from './state';
 import { ToolProgress } from './toolProgress';
-import { assertStillAuthorized, readCurrentPlan, withLockedTurn } from './transaction';
+import { assertStillAuthorized, readCurrentPlan, readTurn, withLockedTurn } from './transaction';
 
 async function begin(db: LobeChatDatabase, config: LoopDeployment, request: InvokeToolRequest) {
   return withLockedTurn(db, config, request.turnId, async (turn) => {
@@ -52,6 +54,7 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
       tool.executor === 'browser' ||
       tool.executor !== stored.executor ||
       tool.version !== request.definitionVersion ||
+      tool.version !== proposal.definitionVersion ||
       request.target !== tool.target ||
       stored.dispatchId !== request.dispatchId ||
       !request.call ||
@@ -92,7 +95,10 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
       .update(agentLoopActions)
       .set({ dispatchedAt: new Date() })
       .where(eq(agentLoopActions.id, stored.id));
+    const startChild = tool.executor === 'child' && tool.apiName !== 'cancelSubAgent';
+    if (startChild) await enqueueChild(turn, stored.id);
     return {
+      startChild,
       call: proposal.call,
       deadline: stored.expiresAt.getTime(),
       tool,
@@ -114,12 +120,20 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
 
 async function execute(
   db: LobeChatDatabase,
+  config: LoopDeployment,
   input: Awaited<ReturnType<typeof begin>>,
   signal: AbortSignal,
   progress: ToolProgress,
 ) {
   const { run, tool, call } = input;
   signal.throwIfAborted();
+  if (tool.executor === 'child') {
+    const id = JSON.parse(call.argumentsJson)?.subAgentId;
+    if (typeof id !== 'string' || !id || tool.apiName !== 'cancelSubAgent') revoked();
+    const parent = await readTurn(db, config, run.operationId);
+    await cancelNamedChild(db, config, parent, id);
+    return { success: true, content: 'The child was asked to stop.' };
+  }
   if (tool.executor === 'mcp' || tool.executor === 'plugin') {
     // Re-resolve scoped connector credentials in the host. Neither the Plan
     // nor the worker receives a private MCP endpoint, access token or headers.
@@ -182,6 +196,11 @@ export async function* invokeTool(
   signal.throwIfAborted();
   const input = await begin(db, config, request);
   const { actionId, dispatchId } = request;
+  if (input.startChild) {
+    yield create(InvokeToolResponseSchema, { accepted: true, dispatchId, seq: 1n });
+    yield create(InvokeToolResponseSchema, { accepted: true, complete: true, dispatchId, seq: 2n });
+    return;
+  }
   const started = Date.now();
   const timeout = AbortSignal.timeout(Math.max(1, Math.min(input.deadline - started, 2147483647)));
   const controller = AbortSignal.any([signal, timeout]);
@@ -189,7 +208,7 @@ export async function* invokeTool(
   const finished = (async () => {
     let receipt;
     try {
-      const result = await execute(db, input, controller, progress);
+      const result = await execute(db, config, input, controller, progress);
       receipt = makeReceipt(
         actionId,
         dispatchId,

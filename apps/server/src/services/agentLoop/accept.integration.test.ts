@@ -1,7 +1,6 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { PolicyLoad } from '@lobechat/agent-templates';
-import { DEFAULT_AGENT_CONFIG } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { jwtVerify } from 'jose';
@@ -61,7 +60,7 @@ import {
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
-import { acceptLoopTurn } from './accept';
+import type { acceptLoopTurn } from './accept';
 import { claim, decide, makeReceipt, record, register, verifyGrant } from './actions';
 import { lockAction } from './actionState';
 import { drainAdmissions } from './admission';
@@ -75,7 +74,7 @@ import { PlanChanged } from './sources';
 import { sha256 } from './state';
 import { startSuccessor } from './successor';
 import { withLockedTurn, writeState } from './transaction';
-import { acquireRequest, createTurnFixture } from './turnFixture';
+import { acquireRequest, createAdmissionFixture, createTurnFixture } from './turnFixture';
 import { TurnStore } from './turnStore';
 import { authorizeProjection, pendingActions, snapshot } from './views';
 import { issueVisitorTicket } from './visitor';
@@ -124,49 +123,15 @@ const deployment = {
   LOOP_WORKER_URL: 'http://localhost:10002',
 };
 const store = new TurnStore(db, deployment);
-const send = (override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {}) =>
-  acceptLoopTurn(
-    { db, userId } as Parameters<typeof acceptLoopTurn>[0],
-    {
-      agentId,
-      clientCapabilities: ['go-v1'],
-      clientIds: { assistantMessageId, topicId, userMessageId },
-      commandId: 'command',
-      disableTools: true,
-      interactiveStart: true,
-      prompt: 'user input',
-      trigger: RequestTrigger.Chat,
-      ...override,
-    } as Parameters<typeof acceptLoopTurn>[1],
-    {
-      agentConfig: {
-        ...DEFAULT_AGENT_CONFIG,
-        id: agentId,
-        slug: null,
-        userId,
-        visibility: 'private',
-        workspaceId: null,
-        model: 'model',
-        provider: 'provider',
-        chatConfig: {},
-        systemRole: 'role',
-      },
-      assistantAgentId: agentId,
-      conversationAgentId: agentId,
-      deployment,
-      resolvedAgentId: agentId,
-      runFacts: {
-        deviceSystemInfo: vi.fn(),
-        invalidateTopic: vi.fn(),
-        topic: vi.fn(),
-        userSettings: vi.fn(),
-        userPreference: vi.fn(),
-      },
-      runFee: {},
-      runSlot: {},
-      throwIfExecutionAborted: async () => {},
-    },
-  );
+const send = createAdmissionFixture(
+  db,
+  deployment,
+  userId,
+  agentId,
+  topicId,
+  userMessageId,
+  assistantMessageId,
+);
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -569,6 +534,14 @@ describe('coordinated multi-run turn', () => {
       currentState: { status: 'done', stepCount: 1, usage: { llm: { tokens: { total: 5 } } } },
     });
     expect(await commit(2n)).toEqual(receipt);
+    const topicModel = new TopicModel(db, userId);
+    expect(await topicModel.update(topicId, { status: 'running' })).toEqual([]);
+    expect(
+      await topicModel.update(topicId, { status: 'running' }, { runOperationId: 'delayed-legacy' }),
+    ).toEqual([]);
+    const settled = await topicModel.findById(topicId);
+    expect(settled?.status).not.toBe('running');
+    expect(settled?.metadata?.runningOperation).toBeNull();
     expect(
       await db.select().from(agentLoopAttempts).where(eq(agentLoopAttempts.turnId, turnId)),
     ).toHaveLength(1);

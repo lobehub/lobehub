@@ -1,0 +1,314 @@
+import { create } from '@bufbuild/protobuf';
+import { Code } from '@connectrpc/connect';
+import { ThreadStatus } from '@lobechat/types';
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
+import { holdAgentRunFee } from '@/business/server/agent-run/runFee';
+import { getTestDB } from '@/database/core/getTestDB';
+import {
+  agentLoopAdmissions,
+  agentLoopOutbox,
+  agentLoopReceipts,
+  agentOperations,
+  agents,
+  threads,
+  topics,
+  users,
+} from '@/database/schemas';
+import {
+  ClaimRequestSchema,
+  InvokeToolRequestSchema,
+  RegisterRequestSchema,
+} from '@/server/modules/AgentLoop/proto/action_pb';
+import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+
+import { claim, register } from './actions';
+import { lockAction } from './actionState';
+import { childInvocation } from './childPolicy';
+import { cancelChildren, cancelNamedChild, deliverChild, launchChild } from './childRuns';
+import { childStartPrefix } from './delivery';
+import { submitCommand } from './inbox';
+import { storePlan } from './plan';
+import { sha256 } from './state';
+import { invokeTool } from './toolAdapter';
+import { readPlan, readTurn, withLockedTurn } from './transaction';
+import { createAdmissionFixture, createTurnFixture } from './turnFixture';
+import { TurnStore } from './turnStore';
+
+vi.mock('@/business/server/agent-run/runConcurrency', () => ({
+  acquireAgentRunSlot: vi.fn(async () => ({ acquired: true })),
+  rebindAgentRunSlot: vi.fn(),
+  releaseAgentRunSlot: vi.fn(),
+  renewAgentRunSlot: vi.fn(),
+}));
+vi.mock('@/business/server/agent-run/runFee', () => ({
+  holdAgentRunFee: vi.fn(),
+  rebindAgentRunFee: vi.fn(),
+  releaseAgentRunFee: vi.fn(),
+  settleAgentRunFee: vi.fn(),
+}));
+vi.mock('./capabilities', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  negotiate: vi.fn(async () => [
+    'turn.v1',
+    'sync.v1',
+    'park.v1',
+    'view.v1',
+    'switch.v1',
+    'context.v1',
+    'trace.v1',
+    'actions.v1',
+    'tools.v1',
+    'child.v1',
+  ]),
+}));
+vi.mock('@/server/services/agentSignal', () => ({ enqueueAgentSignalSourceEvent: vi.fn() }));
+vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));
+
+const db = await getTestDB();
+const userId = 'loop-child-user',
+  agentId = 'agt_loop_child',
+  topicId = 'tpc_loop_child';
+const deployment = {
+  LOOP_DEPLOYMENT_ID: 'test',
+  LOOP_ENABLED_AGENTS: [agentId],
+  LOOP_ENABLED_USERS: [userId],
+  LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
+  LOOP_GATEWAY_URL: 'http://localhost:10001',
+  LOOP_SERVICE_TOKEN: 's'.repeat(32),
+  LOOP_WORKER_URL: 'http://localhost:10002',
+};
+const store = new TurnStore(db, deployment);
+const send = createAdmissionFixture(
+  db,
+  deployment,
+  userId,
+  agentId,
+  topicId,
+  'msg_parent_user',
+  'msg_parent_assistant',
+);
+const fixture = createTurnFixture({ db, userId, deployment, store, send });
+const actionId = 'child-action',
+  dispatchId = 'child-dispatch',
+  target = 'lobe-agent';
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({ id: agentId, userId });
+});
+afterEach(async () => {
+  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
+  await db.delete(users).where(eq(users.id, userId));
+});
+
+async function dispatchChild(runInBackground = false) {
+  const root = await fixture();
+  const { turnId } = root;
+  await root.dispatch();
+  const versions = await withLockedTurn(db, deployment, turnId, async (turn) => {
+    const plan = await readPlan(turn);
+    plan.tools.push(
+      create(ToolDefinitionSchema, {
+        name: 'child',
+        namespace: target,
+        apiName: 'callSubAgent',
+        executor: 'child',
+        version: 1n,
+        target,
+        waitInTurn: true,
+        timeoutMs: 60000n,
+        schemaJson: '{"type":"object"}',
+      }),
+    );
+    await storePlan(turn.db, turnId, turn.state.branchId!, plan);
+    return plan.versions;
+  });
+  const argumentsJson = JSON.stringify({
+    instruction: 'child task',
+    inheritMessages: true,
+    runInBackground,
+  });
+  const call = { id: 'source-call', name: 'child', argumentsJson };
+  const argsDigest = Buffer.from(sha256(argumentsJson), 'hex');
+  await withLockedTurn(db, deployment, turnId, (turn) =>
+    register(
+      turn,
+      create(RegisterRequestSchema, {
+        turnId,
+        epoch: 1n,
+        versions,
+        registrationId: 'reg-child',
+        proposals: [
+          {
+            actionId,
+            originTurn: turnId,
+            ownerTurn: turnId,
+            target,
+            runNo: 1,
+            deadlineMs: BigInt(Date.now() + 120000),
+            definitionVersion: 1n,
+            dispatchId,
+            argsDigest,
+            call,
+          },
+        ],
+      }),
+    ),
+  );
+  const grant = await withLockedTurn(db, deployment, turnId, (turn) =>
+    claim(
+      turn,
+      deployment,
+      create(ClaimRequestSchema, {
+        turnId,
+        epoch: 1n,
+        claimId: 'claim-child',
+        actionId,
+        version: 1n,
+        executor: 'child',
+        target,
+        argsDigest,
+      }),
+    ),
+  );
+  const request = create(InvokeToolRequestSchema, {
+    epoch: 1n,
+    actionId,
+    dispatchId,
+    turnId,
+    target,
+    call,
+    definitionVersion: 1n,
+    grant: grant.grant,
+  });
+  const invoke = async () => {
+    const frames = [];
+    for await (const frame of invokeTool(db, deployment, request, new AbortController().signal))
+      frames.push(frame);
+    return frames;
+  };
+  const frames = await invoke();
+  expect(frames).toMatchObject([
+    { seq: 1n, accepted: true },
+    { seq: 2n, complete: true },
+  ]);
+  expect(frames[1].receipt).toBeUndefined();
+  await expect(invoke()).rejects.toMatchObject({ code: Code.AlreadyExists });
+  const [event] = await db
+    .select({ id: agentLoopOutbox.eventId })
+    .from(agentLoopOutbox)
+    .where(eq(agentLoopOutbox.eventId, childStartPrefix + actionId));
+  expect(event.id).toEqual(childStartPrefix + actionId);
+  const source = { kind: 'child' as const, sourceId: actionId, parentTurn: turnId, dispatchId };
+  const run = async () => {
+    let params: Parameters<typeof send>[0];
+    const exec: Parameters<typeof launchChild>[4] = async (scope, input) => {
+      expect(scope.userId).toBe(userId);
+      params = { ...input, clientIds: undefined, commandId: undefined, interactiveStart: false };
+      return send(params);
+    };
+    await launchChild(db, deployment, turnId, event.id, exec);
+    expect(params).toBeDefined();
+    const retry = vi.fn(exec);
+    await launchChild(db, deployment, turnId, event.id, retry);
+    expect(retry).not.toHaveBeenCalled();
+    return fixture(false, params);
+  };
+  return { source, turnId, run, root };
+}
+
+describe('child operation admission and delivery', () => {
+  it('binds an isolated branch to the original owner and never charges a second root hold', async () => {
+    const { turnId, run } = await dispatchChild();
+    const child = await run();
+    expect(child.acquired.plan?.budget).toMatchObject({
+      depth: 1,
+      parentTurn: turnId,
+      maxRuns: 100,
+    });
+    expect(child.acquired.messages.map((message) => message.content)).toEqual(['child task']);
+    expect(
+      child.acquired.plan?.materials.find((item) => item.id === 'parent-context')?.text,
+    ).toContain('user input');
+    const [op] = await db
+      .select({ parent: agentOperations.parentOperationId, threadId: agentOperations.threadId })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, child.turnId));
+    expect(op).toMatchObject({ parent: turnId, threadId: expect.any(String) });
+    expect(holdAgentRunFee).toHaveBeenCalledTimes(1);
+    expect(acquireAgentRunSlot).toHaveBeenCalledTimes(1);
+    await child.dispatch();
+    await child.commit(1n);
+    await deliverChild(db, deployment, child.turnId);
+    await deliverChild(db, deployment, child.turnId);
+    const [topic] = await db
+      .select({ metadata: topics.metadata })
+      .from(topics)
+      .where(eq(topics.id, topicId));
+    expect(topic.metadata?.runningOperation?.operationId).toBe(turnId);
+    const [thread] = await db
+      .select({ status: threads.status })
+      .from(threads)
+      .where(eq(threads.id, op.threadId!));
+    expect(thread.status).toBe(ThreadStatus.Completed);
+    expect((await readTurn(db, deployment, turnId)).state.acceptedSeq).toBe(2);
+    expect(
+      await db
+        .select({ id: agentLoopReceipts.actionId })
+        .from(agentLoopReceipts)
+        .where(eq(agentLoopReceipts.actionId, actionId)),
+    ).toHaveLength(1);
+    expect(await lockAction(await readTurn(db, deployment, turnId), actionId)).toMatchObject({
+      status: 'completed',
+      waitInTurn: true,
+    });
+  });
+  it('detaches a background child once and forwards cancellation down the same tenant chain', async () => {
+    const { turnId, run } = await dispatchChild(true);
+    const child = await run();
+    const parent = await readTurn(db, deployment, turnId);
+    expect(parent.state.acceptedSeq).toBe(2);
+    expect(await lockAction(parent, actionId)).toMatchObject({
+      status: 'claimed',
+      waitInTurn: false,
+    });
+    await expect(cancelNamedChild(db, deployment, parent, 'invalid-child')).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    await withLockedTurn(db, deployment, turnId, (turn) =>
+      submitCommand(turn, { kind: 'stop', commandId: 'stop-parent' }, userId),
+    );
+    await cancelChildren(db, deployment, turnId);
+    await cancelChildren(db, deployment, turnId);
+    expect((await readTurn(db, deployment, child.turnId)).state).toMatchObject({
+      stopRequested: true,
+      acceptedSeq: 2,
+    });
+  });
+  it('rejects a forged parent, mismatched dispatch and exhausted ancestry', async () => {
+    await expect(send({ parentOperationId: 'op_go_forged' })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
+    await expect(send({ appContext: { isSubAgent: true } })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
+    expect(holdAgentRunFee).not.toHaveBeenCalled();
+    const { turnId, source } = await dispatchChild();
+    await expect(
+      childInvocation(db, deployment, { ...source, dispatchId: 'bad' }),
+    ).rejects.toMatchObject({ code: Code.FailedPrecondition });
+    await withLockedTurn(db, deployment, turnId, async (turn) => {
+      const plan = await readPlan(turn);
+      plan.budget!.depth = plan.budget!.maxDepth;
+      await storePlan(turn.db, turnId, turn.state.branchId!, plan);
+    });
+    await expect(childInvocation(db, deployment, source)).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+  });
+});

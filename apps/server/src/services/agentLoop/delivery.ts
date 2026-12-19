@@ -8,7 +8,27 @@ import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ViewService } from '@/server/modules/AgentLoop/proto/control_pb';
 import { ContextService, DispatchService } from '@/server/modules/AgentLoop/proto/loop_pb';
 
-import { finalEventId, type LoopState } from './state';
+import { finalEventId, type LockedTurn, type LoopState } from './state';
+
+export const childStartPrefix = 'child-start:';
+export const childCancelPrefix = 'child-cancel:';
+
+/** The dispatch and its recovery intent are written together. A child never
+ * requires a streaming model or tool connection to stay open. */
+export async function enqueueChild(turn: LockedTurn, actionId: string, cancel = false) {
+  const { db, row, state } = turn;
+  await db
+    .insert(agentLoopOutbox)
+    .values({
+      acceptedSeq: state.acceptedSeq,
+      deploymentId: state.deploymentId,
+      eventId: (cancel ? childCancelPrefix : childStartPrefix) + actionId,
+      generation: state.generation,
+      kind: cancel ? 'child-cancel' : 'child-start',
+      turnId: row.id,
+    })
+    .onConflictDoNothing();
+}
 
 export type OutboxEvent = {
   id: string;
@@ -20,6 +40,10 @@ export type OutboxEvent = {
     | 'resume'
     | 'final'
     | 'expire'
+    | 'child-start'
+    | 'child-complete'
+    | 'child-cancel'
+    | 'cancel-children'
     | 'settle'
     | 'hook'
     | 'followUp'
@@ -126,6 +150,10 @@ export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, 
   if (
     !event ||
     event.kind === 'hook' ||
+    event.kind === 'child-start' ||
+    event.kind === 'child-complete' ||
+    event.kind === 'child-cancel' ||
+    event.kind === 'cancel-children' ||
     event.kind === 'watch' ||
     event.kind === 'settle' ||
     event.kind === 'followUp'

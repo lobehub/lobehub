@@ -1,0 +1,321 @@
+import { Code, ConnectError } from '@connectrpc/connect';
+import { RequestTrigger } from '@lobechat/types';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+
+import { agentLoopActions, agentOperations, messages, threads } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+
+import type { InternalExecAgentParams } from '../aiAgent/types';
+import { makeReceipt, record } from './actions';
+import { lockAction } from './actionState';
+import { childInvocation, sameScope } from './childPolicy';
+import type { ChildSource } from './childTypes';
+import { childCancelPrefix, childStartPrefix } from './delivery';
+import { submitCommand } from './inbox';
+import { fenced, type LockedTurn, revoked, type Scope } from './state';
+import { assertStillAuthorized, readTurn, withLockedTurn } from './transaction';
+
+type Execute = (scope: Scope, params: InternalExecAgentParams) => Promise<{ operationId: string }>;
+
+async function childOf(db: LobeChatDatabase, parent: LockedTurn, id: string) {
+  const [child] = await db
+    .select({ id: agentOperations.id })
+    .from(agentOperations)
+    .where(
+      and(
+        eq(agentOperations.parentOperationId, parent.row.id),
+        eq(agentOperations.userId, parent.row.userId),
+        sql`${agentOperations.metadata}->'loop'->'child'->>'actionId'=${id}`,
+        sql`${agentOperations.metadata}->'loop'->>'deploymentId'=${parent.state.deploymentId}`,
+      ),
+    )
+    .limit(1);
+  return child;
+}
+
+async function complete(
+  parent: LockedTurn,
+  source: ChildSource,
+  status: 'completed' | 'failed' | 'cancelled',
+  content: string,
+  operationId?: string,
+  threadId?: string | null,
+) {
+  const action = await lockAction(parent, source.sourceId);
+  if (action.dispatchId !== source.dispatchId || action.executor !== 'child') revoked();
+  if (action.status !== 'claimed' || !action.dispatchedAt) return;
+  const result = JSON.stringify({
+    success: status === 'completed',
+    content,
+    subAgentId: threadId ?? source.sourceId,
+    operationId,
+  });
+  await record(
+    parent,
+    action,
+    makeReceipt(
+      action.id,
+      action.dispatchId,
+      'child:' + action.dispatchId,
+      status,
+      result,
+      action.dispatchedAt.getTime(),
+      Date.now(),
+    ),
+  );
+}
+
+export async function launchChild(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  parentId: string,
+  eventId: string,
+  exec: Execute,
+) {
+  if (!eventId.startsWith(childStartPrefix)) fenced();
+  const actionId = eventId.slice(childStartPrefix.length);
+  const parent = await readTurn(db, deployment, parentId);
+  const action = await lockAction(parent, actionId);
+  if (action.status !== 'claimed' || (await childOf(db, parent, actionId))) return;
+  const source: ChildSource = {
+    kind: 'child',
+    sourceId: actionId,
+    parentTurn: parentId,
+    dispatchId: action.dispatchId,
+  };
+  try {
+    const { args, target, maxRuns, deadlineMs, topicId, selector } = await childInvocation(
+      db,
+      deployment,
+      source,
+    );
+    let threadId: string | undefined;
+    if (args.subAgentId) {
+      const prior = await resolvePriorChild(db, deployment, parent, args.subAgentId);
+      if (prior.row.agentId !== target) revoked();
+      if (prior.state.phase !== 'committed') {
+        await withLockedTurn(db, deployment, prior.row.id, (turn) =>
+          submitCommand(
+            turn,
+            {
+              kind: 'steer',
+              commandId: 'child-steer:' + actionId,
+              text: args.instruction,
+            },
+            parent.row.userId,
+          ),
+        );
+        await withLockedTurn(db, deployment, parentId, (turn) =>
+          complete(
+            turn,
+            source,
+            'completed',
+            'The running child received the new instruction.',
+            prior.row.id,
+            prior.row.threadId,
+          ),
+        );
+        return;
+      }
+      threadId = prior.row.threadId ?? undefined;
+    }
+    await exec(parent.row, {
+      ...selector,
+      agentId: target,
+      appContext: { isSubAgent: true, isolationThread: true, topicId, threadId },
+      loopSource: source,
+      parentOperationId: parentId,
+      prompt: args.instruction,
+      title: args.description,
+      trigger: parent.state.trigger ?? RequestTrigger.Chat,
+      maxSteps: maxRuns,
+      timeLimitMs: deadlineMs - Date.now(),
+    });
+  } catch (error) {
+    // A lost admission acknowledgement is not a failed child. Its own outbox
+    // will deliver the authoritative terminal receipt.
+    if (await childOf(db, parent, actionId)) return;
+    if (
+      error instanceof ConnectError &&
+      [Code.Unavailable, Code.DeadlineExceeded].includes(error.code)
+    )
+      throw error;
+    await withLockedTurn(db, deployment, parentId, (turn) =>
+      complete(
+        turn,
+        source,
+        'failed',
+        'The child could not be admitted with the current permissions, depth, or budget.',
+      ),
+    );
+  }
+}
+
+export async function deliverChild(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  turnId: string,
+) {
+  const turn = await readTurn(db, deployment, turnId);
+  const { row, state } = turn;
+  const child = state.child;
+  if (!child || state.phase !== 'committed') fenced();
+  const source: ChildSource = {
+    kind: 'child',
+    sourceId: child.actionId,
+    dispatchId: child.dispatchId,
+    parentTurn: child.parentTurn,
+  };
+  await withLockedTurn(db, deployment, child.parentTurn, async (parent) => {
+    if (!sameScope(parent.row, row)) revoked();
+    const linked = await childOf(parent.db, parent, child.actionId);
+    if (linked?.id !== row.id) revoked();
+    const [current] = await parent.db
+      .select({ owner: agentLoopActions.ownerTurn })
+      .from(agentLoopActions)
+      .where(eq(agentLoopActions.id, child.actionId));
+    if (current?.owner !== parent.row.id) return;
+    try {
+      await assertStillAuthorized(parent);
+      await assertStillAuthorized({ ...turn, db: parent.db });
+    } catch (error) {
+      if (!(error instanceof ConnectError) || error.code !== Code.PermissionDenied) throw error;
+      return complete(
+        parent,
+        source,
+        'failed',
+        'The child result is no longer authorized.',
+        row.id,
+      );
+    }
+    if (row.status !== 'done' || !row.topicId)
+      return complete(
+        parent,
+        source,
+        row.status === 'interrupted' ? 'cancelled' : 'failed',
+        'The child stopped without a final answer.',
+        row.id,
+      );
+    const [answer] = await parent.db
+      .select({ content: messages.content })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.id, state.tailMessageId ?? state.assistantMessageId),
+          eq(messages.topicId, row.topicId),
+          eq(messages.role, 'assistant'),
+        ),
+      );
+    if (!answer)
+      return complete(parent, source, 'failed', 'The child answer is unavailable.', row.id);
+    const text = answer.content ?? '';
+    return complete(
+      parent,
+      source,
+      'completed',
+      text.length > 65536 ? text.slice(0, 65536) + '\n[Child answer truncated.]' : text,
+      row.id,
+      row.threadId,
+    );
+  });
+}
+
+/** Continuations and cancellation address only a sibling of this direct
+ * parent, including a previous turn on the same authenticated branch. */
+async function resolvePriorChild(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  parent: LockedTurn,
+  actionId: string,
+) {
+  const [linked] = await db
+    .select({ operationId: sql<string>`${threads.metadata}->>'operationId'` })
+    .from(threads)
+    .where(
+      and(
+        eq(threads.id, actionId),
+        eq(threads.topicId, parent.row.topicId!),
+        eq(threads.userId, parent.row.userId),
+      ),
+    );
+  if (linked?.operationId) {
+    const existing = await readTurn(db, deployment, linked.operationId);
+    if (!existing.state.child || existing.row.threadId !== actionId) revoked();
+    actionId = existing.state.child.actionId;
+  }
+  const [stored] = await db
+    .select({ owner: agentLoopActions.originTurn })
+    .from(agentLoopActions)
+    .where(eq(agentLoopActions.id, actionId));
+  if (!stored) revoked();
+  const original =
+    stored.owner === parent.row.id ? parent : await readTurn(db, deployment, stored.owner);
+  if (
+    !sameScope(parent.row, original.row) ||
+    parent.state.branchId !== original.state.branchId ||
+    parent.row.agentId !== original.row.agentId
+  )
+    revoked();
+  const child = await childOf(db, original, actionId);
+  if (!child) revoked();
+  const turn = await readTurn(db, deployment, child.id);
+  if (!sameScope(parent.row, turn.row)) revoked();
+  await assertStillAuthorized(turn);
+  return turn;
+}
+
+export async function cancelNamedChild(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  parent: LockedTurn,
+  actionId: string,
+) {
+  const child = await resolvePriorChild(db, deployment, parent, actionId);
+  await cancelChild(db, deployment, child.row.id, parent.row.userId);
+}
+
+async function cancelChild(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  id: string,
+  userId: string,
+) {
+  await withLockedTurn(db, deployment, id, async (child) => {
+    if (child.row.userId !== userId) revoked();
+    if (child.state.phase === 'committed' || child.state.stopRequested) return;
+    await submitCommand(child, { kind: 'stop', commandId: 'cancel-child:' + id }, userId);
+  });
+}
+
+export async function cancelChildren(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  parentId: string,
+) {
+  const parent = await readTurn(db, deployment, parentId);
+  const children = await db
+    .select({ id: agentOperations.id })
+    .from(agentOperations)
+    .where(
+      and(
+        eq(agentOperations.parentOperationId, parentId),
+        eq(agentOperations.userId, parent.row.userId),
+        sql`${agentOperations.metadata}->'loop'->>'deploymentId'=${deployment.LOOP_DEPLOYMENT_ID}`,
+        inArray(agentOperations.status, ['idle', 'running']),
+      ),
+    );
+  for (const child of children) await cancelChild(db, deployment, child.id, parent.row.userId);
+}
+
+export async function cancelExpiredChild(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  parentId: string,
+  eventId: string,
+) {
+  if (!eventId.startsWith(childCancelPrefix)) fenced();
+  const parent = await readTurn(db, deployment, parentId);
+  const child = await childOf(db, parent, eventId.slice(childCancelPrefix.length));
+  if (child) await cancelChild(db, deployment, child.id, parent.row.userId);
+}

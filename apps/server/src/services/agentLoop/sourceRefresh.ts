@@ -20,6 +20,7 @@ import type { InternalExecAgentParams } from '../aiAgent/types';
 import { ComposioService } from '../composio';
 import { MarketService } from '../market';
 import { expireAction } from './actions';
+import { lockChildApprovals } from './childPolicy';
 import { type PlanDeps, projectSources, storePlan } from './plan';
 import { type HostSources, recordPlanChange, version } from './sources';
 import { decode, type LockedTurn, revoked } from './state';
@@ -171,15 +172,20 @@ export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) 
   if (!changed || !sources) return previous;
   const { db, row, state } = turn;
   if (!state.branchId || !previous.versions || !previous.route) revoked();
-  const { materials, tools } = await reproject(turn, deployment, previous, sources);
+  const { materials, tools: projected } = await reproject(turn, deployment, previous, sources);
+  const tools = projected.filter((tool) => tool.executor !== 'child' || sources.canUseChildren);
+  if (turn.state.child) lockChildApprovals(tools);
+  const inherited = previous.materials.find((item) => item.id === 'parent-context');
+  if (turn.state.child && inherited) materials.push(inherited);
   const plan = clone(PlanSchema, previous);
   plan.tools = tools;
   plan.materials = materials;
   const features = previous.features.filter(
-    (f) => !['tools.v1', 'actions.v1', 'device.v1'].includes(f),
+    (f) => !['tools.v1', 'actions.v1', 'device.v1', 'child.v1'].includes(f),
   );
   if (tools.length) features.push('actions.v1', 'tools.v1');
   if (tools.some((tool) => tool.executor === 'device')) features.push('device.v1');
+  if (tools.some((tool) => tool.executor === 'child')) features.push('child.v1');
   plan.features = features;
   plan.versions = {
     ...previous.versions,

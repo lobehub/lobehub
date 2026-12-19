@@ -399,7 +399,11 @@ export const execAgentTurn = async (
       !!shareGate ||
       !!params.loopSource) &&
     agentConfig.chatConfig?.newTopicHarness === 'go-v1';
-  if (existingTopic?.metadata?.harness === 'go-v1' || selected) {
+  if (
+    params.loopSource?.kind === 'child' ||
+    existingTopic?.metadata?.harness === 'go-v1' ||
+    selected
+  ) {
     return acceptLoopTurn(
       deps,
       { ...params, shareGate },

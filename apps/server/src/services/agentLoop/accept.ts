@@ -28,6 +28,8 @@ import type { InternalExecAgentParams } from '../aiAgent/types';
 import { withAdmission } from './admission';
 import { verifyFiles } from './attachments';
 import { negotiate, requireFeatures } from './capabilities';
+import { bindChild, constrainChildPlan } from './childPolicy';
+import { createChildThread } from './childThread';
 import { deliver, enqueue, scheduleWatch } from './delivery';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { writeOutcome } from './outcome';
@@ -78,7 +80,8 @@ export async function acceptLoopTurn(
 ): Promise<ExecAgentResult> {
   const { userId, workspaceId } = deps;
   const { agentConfig, resolvedAgentId, runFacts, runFee, runSlot } = input;
-  const { appContext, shareGate, loopSource } = params;
+  const { shareGate, loopSource } = params;
+  let { appContext } = params;
   const agentShare = shareGate && {
     agentId: shareGate.agentId,
     shareId: shareGate.shareId,
@@ -103,6 +106,14 @@ export async function acceptLoopTurn(
     (!loopSource && !params.clientCapabilities?.includes('go-v1')) ||
     (!params.interactiveStart && !agentShare && !loopSource && !cli && !batch) ||
     (loopSource && (!loopSource.sourceId || agentShare)) ||
+    (loopSource?.kind === 'child'
+      ? params.parentOperationId !== loopSource.parentTurn ||
+        !appContext?.isSubAgent ||
+        !appContext.isolationThread ||
+        !appContext.topicId
+      : !!params.parentOperationId || !!appContext?.isSubAgent || !!appContext?.isolationThread) ||
+    appContext?.orchestrationRole === 'member' ||
+    params.approvalResolutionRequestId ||
     params.autoStart === false ||
     (agentShare && agentShare.agentId !== resolvedAgentId) ||
     params.hooks?.some(
@@ -133,6 +144,7 @@ export async function acceptLoopTurn(
       resolvedAgentId,
       agentShare,
       loopSource?.kind,
+      ...(loopSource?.kind === 'child' ? [loopSource.parentTurn, loopSource.dispatchId] : []),
       input.operationTaskId,
       params.trigger,
       params.instructions,
@@ -227,6 +239,29 @@ export async function acceptLoopTurn(
         const hostContext = await sealHostHooks(operationId, params.hooks);
 
         const db = tx as unknown as LobeChatDatabase;
+        const child =
+          loopSource?.kind === 'child'
+            ? await bindChild(
+                db,
+                deployment,
+                loopSource,
+                { userId, workspaceId },
+                resolvedAgentId,
+                params.prompt,
+              )
+            : undefined;
+        if (child) {
+          if (
+            appContext?.topicId !== child.topicId ||
+            child.selector?.model !== params.model ||
+            child.selector?.provider !== params.provider
+          )
+            unsupported();
+          appContext = {
+            ...appContext,
+            threadId: await createChildThread(db, child, operationId, appContext.threadId),
+          };
+        }
         const agentSender = agentShare
           ? undefined
           : (params.agentSender ??
@@ -250,7 +285,7 @@ export async function acceptLoopTurn(
                 workspaceId
                   ? eq(topics.workspaceId, workspaceId)
                   : and(eq(topics.userId, userId), isNull(topics.workspaceId)),
-                eq(topics.agentId, resolvedAgentId),
+                child ? undefined : eq(topics.agentId, resolvedAgentId),
                 agentShare
                   ? eq(topics.senderId, agentShare.visitorUserId)
                   : isNull(topics.senderId),
@@ -258,7 +293,7 @@ export async function acceptLoopTurn(
             )
             .for('update');
           if (bound?.metadata?.harness !== 'go-v1') unsupported();
-          if (bound.metadata.runningOperation) conflict();
+          if (!child && bound.metadata.runningOperation) conflict();
         }
         const starting = await resolveRunStartingModel(
           { topicModel },
@@ -362,13 +397,15 @@ export async function acceptLoopTurn(
         );
         const { plan, sources } = await buildPlan(
           { ...deps, db },
-          params,
+          child ? { ...params, appContext } : params,
           input,
           turn,
           deployment,
           branch.generation,
           commandId,
+          child?.child.virtual ? supported?.filter((feature) => feature !== 'child.v1') : supported,
         );
+        if (child) await constrainChildPlan(plan, child);
         if (supported) requireFeatures(supported, plan.features);
         const startedAt = new Date();
         const state: LoopState = {
@@ -380,6 +417,7 @@ export async function acceptLoopTurn(
           trigger: turn.requestTriggerMetadata.trigger,
           branchId: branch.id,
           causeId: commandId,
+          child: child?.child,
           generation: branch.generation,
           historyRev: branch.historyRev,
           epoch: 0,
@@ -406,6 +444,7 @@ export async function acceptLoopTurn(
             workspaceId,
             id: operationId,
             metadata: { loop: state },
+            parentOperationId: child?.child.parentTurn,
             model: turn.model,
             provider: turn.provider,
             // In flight, but not owned by the legacy running-operation reaper.
@@ -449,24 +488,26 @@ export async function acceptLoopTurn(
         const eventId = state.startPending
           ? undefined
           : await enqueue(db, operationId, state, 'start');
-        const [saved] = await topicModel.updateMetadata(
-          turn.topicId,
-          {
-            harness: 'go-v1',
-            runningOperation: {
-              assistantMessageId: turn.assistantMessageId,
-              engine: 'go-v1',
-              generation: branch.generation,
-              turnId: operationId,
-              heteroType: null,
-              operationId,
-              scope: appContext?.scope ?? undefined,
-              startedAt: startedAt.toISOString(),
+        if (!child) {
+          const [saved] = await topicModel.updateMetadata(
+            turn.topicId,
+            {
+              harness: 'go-v1',
+              runningOperation: {
+                assistantMessageId: turn.assistantMessageId,
+                engine: 'go-v1',
+                generation: branch.generation,
+                turnId: operationId,
+                heteroType: null,
+                operationId,
+                scope: appContext?.scope ?? undefined,
+                startedAt: startedAt.toISOString(),
+              },
             },
-          },
-          { status: 'running' },
-        );
-        if (!saved) conflict();
+            { status: 'running' },
+          );
+          if (!saved) conflict();
+        }
         await grant.bind(db);
         return {
           startPending: state.startPending,
