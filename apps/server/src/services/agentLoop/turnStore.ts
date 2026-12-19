@@ -109,8 +109,10 @@ async function writeOutcome(
   receipt: { commitDigest: string; commitId: string },
 ) {
   const usage = parseUsage(result.usage);
-  const failed = !!result.errorMessage || ['error', 'interrupted'].includes(result.finishReason);
-  const status = failed ? 'error' : 'done';
+  const stopped = state.stopRequested;
+  const failed =
+    !stopped && (!!result.errorMessage || ['error', 'interrupted'].includes(result.finishReason));
+  const status = stopped ? 'interrupted' : failed ? 'error' : 'done';
   const error = failed
     ? {
         message:
@@ -125,8 +127,10 @@ async function writeOutcome(
     ...state,
     ...receipt,
     attemptId: result.attemptId,
-    finishReason: result.finishReason,
-    needsReconciliation: result.finishReason === 'interrupted' && state.phase === 'dispatched',
+    finishReason: stopped ? 'stopped' : result.finishReason,
+    needsReconciliation:
+      (result.finishReason === 'interrupted' || (!!stopped && !usage)) &&
+      state.phase === 'dispatched',
     phase: 'committed',
     systemRole: undefined,
   };
@@ -153,7 +157,11 @@ async function writeOutcome(
           isNull(messages.workspaceId),
         ),
       );
-    await new TopicModel(db, row.userId).settleRunningOperation(row.topicId, row.id, 'unread');
+    await new TopicModel(db, row.userId).settleRunningOperation(
+      row.topicId,
+      row.id,
+      stopped ? 'active' : 'unread',
+    );
   }
   await db
     .update(agentOperations)
@@ -168,7 +176,7 @@ async function writeOutcome(
         Math.max(0, now.getTime() - (row.startedAt ?? row.createdAt).getTime()),
       ),
       status,
-      stepCount: 1,
+      stepCount: state.phase === 'dispatched' ? 1 : 0,
       totalCost: usage?.cost,
       totalInputTokens: usage?.totalInputTokens,
       totalOutputTokens: usage?.totalOutputTokens,
@@ -206,12 +214,39 @@ export class TurnStore {
           userId: agentOperations.userId,
         })
         .from(agentOperations)
-        .where(eq(agentOperations.id, turnId))
+        .where(and(eq(agentOperations.id, turnId), isNull(agentOperations.workspaceId)))
         .for('update');
       const state = row && loopState(row, this.deployment.LOOP_DEPLOYMENT_ID);
       if (!state) throw new ConnectError('Turn not found', Code.NotFound);
       return callback({ db: tx as unknown as LobeChatDatabase, row, state });
     });
+  }
+
+  /** Serialize Stop with both the dispatch fence and the worker's commit.
+   * A pre-dispatch stop settles here. A dispatched attempt must supply its
+   * partial result and usage (or be reconciled on expiry). */
+  async stop(turnId: string, userId: string, topicId?: string) {
+    const claimId = await this.locked(turnId, async (turn) => {
+      const { row, state } = turn;
+      if (row.userId !== userId || (topicId && row.topicId !== topicId)) fenced();
+      if (state.phase === 'committed') return;
+      const stopped = { ...state, stopRequested: true };
+      if (state.phase === 'dispatched') {
+        if (!state.claimId) fenced();
+        if (!state.stopRequested) await writeState(turn, stopped);
+        return state.claimId;
+      }
+      const result = create(ModelResultSchema, {
+        attemptId: state.claimId ? attemptIdFor(state.claimId) : undefined,
+        finishReason: 'stopped',
+      });
+      await writeOutcome({ ...turn, state: stopped }, result, {
+        commitDigest: sha256(toBinary(ModelResultSchema, result)),
+        commitId: 'stop-before-dispatch',
+      });
+    });
+    if (!claimId) await this.settle(turnId);
+    return claimId;
   }
 
   async acquire(request: AcquireRequest) {
@@ -303,6 +338,18 @@ export class TurnStore {
     await this.locked(turnId, async (turn) => {
       const { row, state } = turn;
       if (state.phase === 'committed') {
+        // A worker can already have announced start when a pre-dispatch
+        // stop wins. Acknowledge its fenced interruption without a write.
+        if (
+          state.commitId === 'stop-before-dispatch' &&
+          state.claimId &&
+          result.attemptId === attemptIdFor(state.claimId) &&
+          result.finishReason === 'interrupted' &&
+          !result.outputText &&
+          !result.usage &&
+          !result.reasoning
+        )
+          return;
         if (state.commitId !== commitId || state.commitDigest !== commitDigest) fenced();
         return;
       }

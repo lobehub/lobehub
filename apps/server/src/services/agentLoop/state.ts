@@ -22,6 +22,8 @@ const stateSchema = z.object({
   needsReconciliation: z.boolean().optional(),
   pending: z.boolean(),
   phase: z.enum(['queued', 'claimed', 'dispatched', 'committed']),
+  retryAfterMs: z.number().optional(),
+  stopRequested: z.boolean().optional(),
   systemRole: z.string().optional(),
   workerId: z.string().optional(),
 });

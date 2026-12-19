@@ -1,6 +1,6 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
@@ -15,7 +15,7 @@ import {
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 
-import { drainOutbox } from './outbox';
+import { claimBatch, drainOutbox } from './outbox';
 import { loopState, sha256 } from './state';
 import { TurnStore } from './turnStore';
 
@@ -129,12 +129,77 @@ beforeEach(async () => {
   });
 });
 
+const retryIds = Array.from({ length: 32 }, (_, i) => 'stale-' + i);
 afterEach(async () => {
-  await db.delete(agentOperations).where(eq(agentOperations.id, 'turn'));
+  await db.delete(agentOperations).where(inArray(agentOperations.id, ['turn', ...retryIds]));
   await db.delete(users).where(eq(users.id, 'user'));
 });
 
 describe('durable single-model turn', () => {
+  it.each([false, true])(
+    'settles an authorized pre-dispatch stop once (claimed = %s)',
+    async (claimed) => {
+      if (claimed) await store.acquire(acquire);
+      await expect(store.stop('turn', 'foreign')).rejects.toMatchObject({
+        code: Code.FailedPrecondition,
+      });
+      await expect(store.stop('turn', 'user', 'wrong')).rejects.toMatchObject({
+        code: Code.FailedPrecondition,
+      });
+      expect(await store.stop('turn', 'user', 'topic')).toBeUndefined();
+      await store.stop('turn', 'user');
+      if (claimed) await store.commit(commit(true));
+      expect((await store.acquire(acquire)).settled).toBe(true);
+      await expect(store.dispatch(dispatch)).rejects.toMatchObject({ code: Code.AlreadyExists });
+      expect(await operation()).toMatchObject({ status: 'interrupted', llmCalls: 0, stepCount: 0 });
+      expect(releaseAgentRunSlot).toHaveBeenCalledTimes(1);
+      expect(settleAgentRunFee).toHaveBeenCalledTimes(1);
+    },
+  );
+  it('retains provider usage even if a completion races a durable stop', async () => {
+    await store.acquire(acquire);
+    await store.dispatch(dispatch);
+    expect(await store.stop('turn', 'user')).toBe('one');
+    expect(await store.stop('turn', 'user')).toBe('one');
+    expect(loopState(await operation(), 'loop-test')).toMatchObject({
+      stopRequested: true,
+      pending: true,
+    });
+    await store.commit(commit());
+    await store.commit(commit());
+    expect(await operation()).toMatchObject({ status: 'interrupted', llmCalls: 1, totalTokens: 3 });
+    expect(loopState(await operation(), 'loop-test')).toMatchObject({
+      finishReason: 'stopped',
+      pending: false,
+    });
+    expect(releaseAgentRunSlot).toHaveBeenCalledTimes(1);
+  });
+  it('advances beyond 32 unclaimable rows and never extends their expiry age', async () => {
+    const now = Date.now();
+    const old = new Date(now - 125000);
+    const { metadata } = await operation();
+    await db.insert(agentOperations).values(
+      retryIds.map((id) => ({
+        id,
+        metadata,
+        userId: 'user',
+        status: 'idle' as const,
+        updatedAt: old,
+      })),
+    );
+    await db
+      .update(agentOperations)
+      .set({ updatedAt: new Date(now - 60000) })
+      .where(eq(agentOperations.id, 'turn'));
+    const first = await claimBatch(db, deployment, now);
+    expect(first).toHaveLength(32);
+    expect(first.every((item) => item.id.startsWith('stale-'))).toBe(true);
+    const second = await claimBatch(db, deployment, now + 16000);
+    expect(second[0].id).toBe('turn');
+    expect(second[1].updatedAt.getTime()).toBe(old.getTime());
+    expect((await claimBatch(db, deployment, now + 16000)).map((r) => r.id)).toHaveLength(1);
+  });
+
   it('fences ownership, the selected branch, and duplicate dispatch before any provider call', async () => {
     const other = new TurnStore(db, { ...deployment, LOOP_DEPLOYMENT_ID: 'other' });
     await expect(other.acquire(acquire)).rejects.toMatchObject({ code: Code.NotFound });
