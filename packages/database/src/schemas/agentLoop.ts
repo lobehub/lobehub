@@ -53,10 +53,38 @@ export const agentLoopPlans = pgTable(
     plan: text('plan').notNull(),
     /** Authenticated encryption under the host vault key. Never sent to workers. */
     hostContext: text('host_context'),
+    /** Revision fences and scoped discovery options. This is never sent to a worker. */
+    hostSources: jsonb('host_sources').$type<Record<string, unknown>>(),
     digest: text('digest').notNull(),
     ...timestamps,
   },
   (t) => [uniqueIndex('agent_loop_plan_cause').on(t.branchId, t.causeId)],
+);
+
+/** Only changed identities and hashes are logged. Plan bodies stay in the
+ * current row so a revoked skill, credential or document is never replayed. */
+export const agentLoopPlanChanges = pgTable(
+  'agent_loop_plan_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    turnId: turnReference(),
+    revision: text('revision').notNull(),
+    previousRevision: text('previous_revision'),
+    anchor: integer('anchor').notNull(),
+    policyVersion: text('policy_version').notNull(),
+    changes: jsonb('changes')
+      .$type<
+        Array<{
+          source: 'tool' | 'material';
+          op: 'add' | 'remove' | 'replace';
+          key: string;
+          version: string;
+        }>
+      >()
+      .notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('agent_loop_plan_change_revision').on(t.turnId, t.revision)],
 );
 
 /** Durable commands. Sequence and idempotency key have independent uniqueness constraints. */

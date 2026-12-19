@@ -1026,12 +1026,28 @@ table agent_loop_outbox {
   }
 }
 
+table agent_loop_plan_changes {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  turn_id text [not null]
+  revision text [not null]
+  previous_revision text
+  anchor integer [not null]
+  policy_version text [not null]
+  changes jsonb [not null]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (turn_id, revision) [name: 'agent_loop_plan_change_revision', unique]
+  }
+}
+
 table agent_loop_plans {
   turn_id text [pk, not null]
   branch_id uuid [not null]
   cause_id text [not null]
   plan text [not null]
   host_context text
+  host_sources jsonb
   digest text [not null]
   accessed_at "timestamp with time zone" [not null, default: `now()`]
   created_at "timestamp with time zone" [not null, default: `now()`]
