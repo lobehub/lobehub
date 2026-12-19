@@ -1,4 +1,4 @@
-import { LobeBase, providerMappings } from '@lobehub/icons';
+import { LobeBase, providerMappings, Spark } from '@lobehub/icons';
 
 /**
  * Brands @lobehub/icons ships artwork for but does not map to a provider id yet
@@ -7,7 +7,10 @@ import { LobeBase, providerMappings } from '@lobehub/icons';
  * the id it must resolve and is skipped once the package maps that id itself;
  * drop the entry after the installed release does.
  */
-const LOCAL_PROVIDER_MAPPINGS = [{ Icon: LobeBase, keywords: ['lobebase'], probe: 'lobebase' }];
+const LOCAL_PROVIDER_MAPPINGS = [
+  { Icon: LobeBase, keywords: ['lobebase'], probe: 'lobebase' },
+  { Icon: Spark, keywords: ['sparkmaas'], probe: 'sparkmaas' },
+];
 
 let registered = false;
 

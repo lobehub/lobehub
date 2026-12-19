@@ -67,6 +67,25 @@ describe('model provider predicates', () => {
 });
 
 describe('isProviderFetchOnClient', () => {
+  it('registers SparkMaaS next to Spark and keeps requests on the server', () => {
+    const providers = getDefaultModelProviderList();
+    const index = providers.findIndex((provider) => provider.id === 'sparkmaas');
+    expect(index).toBeGreaterThan(0);
+    expect(providers[index - 1].id).toBe('spark');
+    expect(providers[index]).toMatchObject({
+      checkModel: 'spark-x2.6-4b',
+      name: 'SparkMaaS',
+      settings: { sdkType: 'openai', showModelFetcher: false },
+    });
+    expect(isProviderDisableBrowserRequest('sparkmaas')).toBe(true);
+    expect(
+      isProviderFetchOnClient('sparkmaas', {
+        fetchOnClient: true,
+        keyVaults: { apiKey: 'synthetic' },
+      }),
+    ).toBe(false);
+  });
+
   it('runs a local provider on the device unless fetchOnClient says otherwise', () => {
     expect(isProviderFetchOnClient('lmstudio', undefined)).toBe(true);
     expect(isProviderFetchOnClient('ollama', { keyVaults: {} })).toBe(true);

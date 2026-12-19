@@ -16,6 +16,7 @@ interface TesstProviderParams {
   Runtime: any;
   test?: {
     skipAPICall?: boolean;
+    skipDebug?: boolean;
     skipErrorHandle?: boolean;
     useResponsesAPI?: boolean;
   };
@@ -311,7 +312,7 @@ export const testProvider = ({
         });
       }
 
-      describe('DEBUG', () => {
+      describe.skipIf(test.skipDebug)('DEBUG', () => {
         it(`should call debugStream and return StreamingTextResponse when ${chatDebugEnv} is 1`, async () => {
           // Arrange
           const mockProdStream = new ReadableStream() as any; // Mocked prod stream

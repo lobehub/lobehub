@@ -70,6 +70,7 @@ import Search1APIProvider from './search1api';
 import SenseNovaProvider from './sensenova';
 import SiliconCloudProvider from './siliconcloud';
 import SparkProvider from './spark';
+import { SparkMaaSProviderCard } from './sparkmaas';
 import StepfunProvider from './stepfun';
 import StraicoProvider from './straico';
 import StreamLakeProvider from './streamlake';
@@ -137,6 +138,7 @@ export const LOBE_DEFAULT_MODEL_LIST: ChatModelCard[] = [
   GiteeAIProvider.chatModels,
   UpstageProvider.chatModels,
   SparkProvider.chatModels,
+  SparkMaaSProviderCard.chatModels,
   Ai21Provider.chatModels,
   HunyuanProvider.chatModels,
   WenxinProvider.chatModels,
@@ -212,6 +214,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   SiliconCloudProvider,
   ZeroOneProvider,
   SparkProvider,
+  SparkMaaSProviderCard,
   SenseNovaProvider,
   StepfunProvider,
   BaichuanProvider,
@@ -396,6 +399,7 @@ export { default as Search1APIProviderCard } from './search1api';
 export { default as SenseNovaProviderCard } from './sensenova';
 export { default as SiliconCloudProviderCard } from './siliconcloud';
 export { default as SparkProviderCard } from './spark';
+export { SparkMaaSProviderCard } from './sparkmaas';
 export { default as StepfunProviderCard } from './stepfun';
 export { default as StraicoProviderCard } from './straico';
 export { default as StreamLakeProviderCard } from './streamlake';
