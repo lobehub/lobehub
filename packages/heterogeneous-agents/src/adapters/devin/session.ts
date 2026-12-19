@@ -44,6 +44,7 @@ export type DevinAcpPromptBlock = TraeAcpPromptBlock;
 
 interface DevinAcpInitializeResult {
   agentCapabilities?: {
+    _meta?: { 'cognition.ai/midTurnPrompts'?: boolean };
     loadSession?: boolean;
     promptCapabilities?: { image?: boolean };
   };
@@ -60,6 +61,7 @@ interface DevinAcpSetConfigOptionResult {
 }
 
 interface DevinAcpPromptResult {
+  _meta?: { 'cognition.ai/userMessageId'?: string };
   stopReason?: string;
   /** ACP experimental `Usage` from `session/prompt` result. */
   usage?: unknown;
@@ -140,6 +142,11 @@ export class DevinAcpSession extends AcpAgentSession<
 > {
   private acceptUpdates = false;
   private modeReasserted = false;
+  private prompting = false;
+  private midTurnPrompts = false;
+  private readonly turnMessageIds = new Set<string>();
+  private readonly written = new Set<string>();
+  private readonly steers = new Map<string, Promise<DevinAcpPromptResult | undefined>>();
 
   constructor(options: DevinAcpSessionOptions) {
     super(options, {
@@ -152,6 +159,62 @@ export class DevinAcpSession extends AcpAgentSession<
 
   get sessionId(): string | undefined {
     return this.acpSessionId;
+  }
+
+  get supportsSteer(): boolean {
+    return this.midTurnPrompts;
+  }
+
+  /** Devin accepts another prompt on the same session without a session/cancel. */
+  steer(prompt: DevinAcpPromptBlock[], uuid: string): boolean {
+    const sessionId = this.acpSessionId;
+    if (
+      !sessionId ||
+      !this.midTurnPrompts ||
+      !this.prompting ||
+      this.closedByHost ||
+      this.options.askUserBridge?.pendingCount ||
+      !uuid ||
+      this.steers.has(uuid) ||
+      !prompt.length ||
+      prompt.some((block) => block.type !== 'text')
+    )
+      return false;
+
+    const response = this.client
+      .request<DevinAcpPromptResult>('session/prompt', { prompt, sessionId }, false, () =>
+        this.written.add(uuid),
+      )
+      .catch((error) => {
+        // A refused prompt stays unconfirmed so the caller can requeue it. When
+        // Devin merged the request, closing the client also rejects its orphan RPC.
+        this.written.delete(uuid);
+        if (error instanceof AcpRpcResponseError) {
+          this.steers.delete(uuid);
+          console.warn('[DevinAcpSession] Mid-turn prompt refused', error.rpcError.code);
+        }
+        return undefined;
+      });
+    this.steers.set(uuid, response);
+    return true;
+  }
+
+  override interrupt(): void {
+    this.prompting = false;
+    this.written.clear();
+    super.interrupt();
+  }
+
+  // Devin has no read receipt. Report flushed prompts in stdout order before
+  // the next model step, keeping progress from the running tool on its own step.
+  private async replayWritten(): Promise<void> {
+    if (!this.written.size) return;
+    // A new write can flush while the pipeline awaits IPC. It belongs to the next update.
+    const batch = [...this.written];
+    this.written.clear();
+    for (const uuid of batch) {
+      await this.pushToPipeline({ type: 'devin_user_message', uuid });
+    }
   }
 
   protected buildInitializeParams(): unknown {
@@ -178,6 +241,8 @@ export class DevinAcpSession extends AcpAgentSession<
   }
 
   protected async establishSession(initialized: DevinAcpInitializeResult): Promise<string> {
+    this.midTurnPrompts =
+      initialized.agentCapabilities?._meta?.['cognition.ai/midTurnPrompts'] === true;
     if (
       this.options.prompt.some((block) => block.type === 'image') &&
       initialized.agentCapabilities?.promptCapabilities?.image !== true
@@ -215,6 +280,7 @@ export class DevinAcpSession extends AcpAgentSession<
 
   protected onBeforePrompt(): void {
     this.acceptUpdates = true;
+    this.prompting = true;
   }
 
   protected buildPromptParams(sessionId: string): unknown {
@@ -222,16 +288,36 @@ export class DevinAcpSession extends AcpAgentSession<
   }
 
   protected override async settlePrompt(result: unknown): Promise<void> {
+    this.prompting = false;
     await this.client.drain();
-    const promptResult = isRecord(result) ? result : undefined;
+    let last: DevinAcpPromptResult = isRecord(result) ? result : {};
+    // Older Devin versions reply only to the first RPC for merged prompts.
+    // Match distinct turn IDs, including the final ID when its stats are absent.
+    // Newer versions may also reply to each RPC with the same usage.
+    const finalId = last._meta?.['cognition.ai/userMessageId'];
+    if (typeof finalId === 'string') this.turnMessageIds.add(finalId);
+    let absorbed = Math.max(0, this.turnMessageIds.size - 1);
+    for (const response of this.steers.values()) {
+      if (last.stopReason === 'cancelled' || this.closedByHost) break;
+      if (absorbed > 0) {
+        absorbed -= 1;
+        continue;
+      }
+      const next = await response;
+      // A lost transport during a distinct follow-up is a run failure.
+      await this.client.drain();
+      if (next) last = next;
+    }
+    if (last.stopReason !== 'cancelled') await this.replayWritten();
     await this.pushToPipeline({
-      stopReason: (promptResult as DevinAcpPromptResult | undefined)?.stopReason,
+      stopReason: last.stopReason,
       type: 'devin_prompt_completed',
-      usage: (promptResult as DevinAcpPromptResult | undefined)?.usage,
+      usage: last.usage,
     });
   }
 
   protected async onRunFailure(error: Error): Promise<void> {
+    this.prompting = false;
     await this.pushToPipeline({ message: error.message, type: 'devin_error' });
     await this.emitEvents(await this.pipeline.flush());
   }
@@ -242,11 +328,26 @@ export class DevinAcpSession extends AcpAgentSession<
   }
 
   protected async handleAgentMessage(message: AcpRpcMessage): Promise<void> {
-    if (!this.acceptUpdates || message.method !== 'session/update') return;
+    if (!this.acceptUpdates) return;
     const params = isRecord(message.params) ? message.params : undefined;
-    if (!isRecord(params?.update)) return;
+    if (message.method === '_cognition.ai/turn_stats' && params?.sessionId === this.acpSessionId) {
+      if (typeof params?.turnClientMessageId === 'string') {
+        this.turnMessageIds.add(params.turnClientMessageId);
+        this.prompting = false;
+      }
+      return;
+    }
+    if (message.method !== 'session/update' || !isRecord(params?.update)) return;
 
     const update = this.normalizeSessionUpdate(params.update);
+    if (
+      (!params.sessionId || params.sessionId === this.acpSessionId) &&
+      (update.sessionUpdate === 'agent_message_chunk' ||
+        update.sessionUpdate === 'agent_thought_chunk' ||
+        update.sessionUpdate === 'tool_call')
+    ) {
+      await this.replayWritten();
+    }
     if (update.sessionUpdate === 'config_option_update') {
       const model = this.resolveCurrentModel(update.configOptions);
       if (model) {

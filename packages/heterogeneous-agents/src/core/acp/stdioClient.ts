@@ -147,6 +147,7 @@ export class AcpStdioClient {
     method: string,
     params?: unknown,
     timeoutMs: number | false = this.options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
+    onWritten?: () => void,
   ): Promise<T> {
     if (this.fatalError) throw this.fatalError;
     if (this.closed) throw new Error('ACP stdio client is closed');
@@ -169,7 +170,7 @@ export class AcpStdioClient {
         pending.timeout.unref?.();
       }
       this.pendingRequests.set(String(id), pending);
-      this.writeRpc({ id, method, params });
+      this.writeRpc({ id, method, params }, onWritten);
     });
   }
 
@@ -290,8 +291,16 @@ export class AcpStdioClient {
     }
   }
 
-  private writeRpc(message: Record<string, unknown>): void {
-    this.child?.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  private writeRpc(message: Record<string, unknown>, onWritten?: () => void): void {
+    const line = JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n';
+    if (!onWritten) {
+      this.child?.stdin?.write(line);
+      return;
+    }
+    this.child?.stdin?.write(line, (error) => {
+      if (error) this.fail(error);
+      else if (!this.closed && !this.fatalError) onWritten();
+    });
   }
 
   private fail(error: Error): void {

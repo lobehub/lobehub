@@ -102,6 +102,7 @@ describe('supportsLocalSteer', () => {
   it.each([
     ['claude-code', {}, true],
     ['pi', {}, true],
+    ['devin', {}, true],
     ['codex', { codexAppServer: true }, true],
     ['codex', {}, false],
     ['copilot', {}, false],
