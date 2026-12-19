@@ -1,0 +1,191 @@
+import { create } from '@bufbuild/protobuf';
+import { Code } from '@connectrpc/connect';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { LobeChatDatabase } from '@/database/type';
+import { StreamModelRequestSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+
+import {
+  type AttemptBoundary,
+  classifyFailure,
+  evidenceFor,
+  UnsupportedFeature,
+} from './modelEvidence';
+import { expandPrefix, payloadFor, rememberPrefix } from './modelInput';
+import { capabilitiesFor } from './modelRoute';
+
+const fixture = () => {
+  const plan = create(PlanSchema, {
+    route: { model: 'a', provider: 'b', capabilities: ['text', 'tools'], routeRef: 'original' },
+    tools: [
+      { name: 'read', description: 'read safely', version: 2n, schemaJson: '{"type":"object"}' },
+      { name: 'write', version: 1n, schemaJson: '{}' },
+    ],
+  });
+  const input = create(StreamModelRequestSchema, {
+    model: 'a',
+    provider: 'b',
+    planDigest: 'old',
+    epoch: 1n,
+    turnId: 'turn',
+    messages: [{ role: 'user', content: 'first' }],
+    plan: {
+      tools: [
+        { name: 'read', description: 'replacement', version: 2n, schemaJson: '{"ignored":true}' },
+      ],
+    },
+  });
+  const owner = {
+    agentId: 'agent',
+    topicId: 'topic',
+    operationId: 'turn',
+    userId: 'user',
+    deploymentId: 'deploy',
+    workspaceId: undefined,
+    plan,
+    trigger: undefined,
+    agentShare: undefined,
+  };
+  return { db: {} as LobeChatDatabase, owner, input };
+};
+
+describe('frozen provider requests', () => {
+  it('uses the selected subset and the trusted definitions', async () => {
+    const { db, owner, input } = fixture();
+    expect((await payloadFor(db, owner, input)).tools).toEqual([
+      {
+        type: 'function',
+        function: { name: 'read', description: 'read safely', parameters: { type: 'object' } },
+      },
+    ]);
+    input.plan!.tools[0].version = 7n;
+    await expect(payloadFor(db, owner, input)).rejects.toMatchObject({
+      code: Code.InvalidArgument,
+    });
+    input.plan!.tools[0].version = 2n;
+    input.plan!.tools.push(input.plan!.tools[0]);
+    await expect(payloadFor(db, owner, input)).rejects.toMatchObject({
+      code: Code.InvalidArgument,
+    });
+    input.plan!.tools = [];
+    expect((await payloadFor(db, owner, input)).tools).toBeUndefined();
+    input.plan!.tools = owner.plan.tools;
+    owner.plan.route!.capabilities = ['text'];
+    await expect(payloadFor(db, owner, input)).rejects.toBeInstanceOf(UnsupportedFeature);
+  });
+
+  it('never replays a signature from another route', async () => {
+    const { db, owner, input } = fixture();
+    input.messages[0].reasoning = 'reason';
+    input.messages[0].signature = 'signed';
+    input.messages[0].provider = input.provider;
+    input.messages[0].routeRef = 'another';
+    owner.plan.route!.capabilities.push('signatures', 'reasoning');
+    expect((await payloadFor(db, owner, input)).messages[0].reasoning?.signature).toBeUndefined();
+    input.messages[0].routeRef = owner.plan.route!.routeRef;
+    expect((await payloadFor(db, owner, input)).messages[0].reasoning?.signature).toBe('signed');
+  });
+
+  it('preserves explicit negatives and never invents abilities for a custom endpoint', () => {
+    expect(capabilitiesFor('custom', 'a', {})).toEqual(['text']);
+    expect(
+      capabilitiesFor('custom', 'a', { vision: false }, { vision: true, functionCall: true }),
+    ).toEqual(['text']);
+    expect(
+      capabilitiesFor(
+        'google',
+        'gemini-3',
+        {},
+        {
+          vision: true,
+          functionCall: true,
+          files: true,
+          audio: true,
+          video: true,
+          reasoning: true,
+        },
+      ),
+    ).toEqual(['text', 'tools', 'reasoning', 'image', 'audio', 'video', 'files', 'signatures']);
+  });
+
+  it('rejects stale or oversized prefixes and isolates turn and epoch caches', () => {
+    vi.useFakeTimers();
+    try {
+      const { input } = fixture();
+      rememberPrefix(input);
+      const delta = create(StreamModelRequestSchema, {
+        turnId: input.turnId,
+        epoch: input.epoch,
+        retainPrefix: 1,
+        baseDigest: 'old',
+        planDigest: 'next',
+        messages: [{ role: 'assistant', content: 'second' }],
+      });
+      expect(expandPrefix(delta)?.messages.map((item) => item.content)).toEqual([
+        'first',
+        'second',
+      ]);
+      for (const mismatch of [
+        { baseDigest: 'else' },
+        { retainPrefix: 2 },
+        { epoch: 2n },
+        { turnId: 'other' },
+      ])
+        expect(expandPrefix({ ...delta, ...mismatch })).toBeUndefined();
+      vi.advanceTimersByTime(121_000);
+      expect(expandPrefix(delta)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('provider boundary evidence', () => {
+  const start: AttemptBoundary = {
+    called: false,
+    diagnostics: {},
+    digest: 'digest',
+    output: false,
+    trace: true,
+  };
+  it('permits repairs only before send or on an explicit rejection', () => {
+    expect(classifyFailure(start, new UnsupportedFeature())).toEqual({
+      disposition: 'not_sent',
+      errorClass: 'unsupported_feature',
+    });
+    const sent = { ...start, called: true };
+    expect(classifyFailure(sent, { status: 400, code: 'context_length_exceeded' })).toEqual({
+      disposition: 'rejected',
+      errorClass: 'context_length_exceeded',
+    });
+    expect(classifyFailure(sent, { status: 429 })).toEqual({
+      disposition: 'rejected',
+      errorClass: 'rate_limited',
+    });
+    expect(classifyFailure({ ...sent, output: true }, { status: 429 }).disposition).toBe('unknown');
+    expect(classifyFailure(sent, new Error('network error')).disposition).toBe('unknown');
+  });
+  it('keeps provider diagnostics private even in a full trace', () => {
+    const secret = 'example-secret-never-emit';
+    const evidence = evidenceFor({
+      ...start,
+      called: true,
+      diagnostics: {
+        providerRequest: {
+          apiMode: 'native',
+          sentAt: 1001,
+          payload: { authorization: secret },
+          endpoint: secret,
+        },
+      },
+      payload: {
+        model: 'a',
+        messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: secret } }] }],
+      },
+    });
+    expect(evidence).toMatchObject({ protocol: 'native', dispatchedAtMs: 1001n, digest: 'digest' });
+    expect(evidence.requestJson).toContain('attachment');
+    expect(evidence.requestJson + evidence.mappingJson).not.toContain(secret);
+  });
+});

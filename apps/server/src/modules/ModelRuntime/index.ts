@@ -728,7 +728,7 @@ const getEnabledServerChatModels = async (provider: ModelProvider) => {
   return providerConfig.serverModelLists.filter((model) => model.enabled && model.type === 'chat');
 };
 
-const findEnabledServerChatModel = async (provider: string, model: string) => {
+export const findEnabledServerChatModel = async (provider: string, model: string) => {
   if (!Object.values(ModelProvider).includes(provider as ModelProvider)) {
     throw new Error('Deployment-level custom providers are not supported for server agents');
   }

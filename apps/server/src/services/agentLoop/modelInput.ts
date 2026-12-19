@@ -14,6 +14,7 @@ import {
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { FileService } from '@/server/services/file';
 
+import { UnsupportedFeature } from './modelEvidence';
 import { invalid } from './state';
 import type { TurnStore } from './turnStore';
 
@@ -122,6 +123,18 @@ export async function payloadFor(
 ): Promise<ChatStreamPayload> {
   const { plan } = owner;
   const { model, systemRole } = input;
+  // Requested names and versions select a subset. The model only sees the
+  // trusted definitions from the stored plan, never worker-supplied schemas.
+  const requested = input.plan?.tools ?? [];
+  const available = new Map(plan?.tools.map((tool) => [tool.name, tool]));
+  const selected = requested.map((item) => {
+    const tool = available.get(item.name);
+    if (!tool || tool.version !== item.version) invalid();
+    available.delete(item.name);
+    return tool;
+  });
+  const supports = (feature: string) => !plan || plan.route?.capabilities.includes(feature);
+  if (selected.length && !supports('tools')) throw new UnsupportedFeature();
   const payload: ChatStreamPayload = {
     ...JSON.parse(plan?.route?.optionsJson || '{}'),
     messages: [],
@@ -134,8 +147,13 @@ export async function payloadFor(
     const { role, content, toolCalls, toolCallId, reasoning, signature } = item;
     if (role !== 'user' && role !== 'assistant' && role !== 'system' && role !== 'tool') invalid();
     const scoped =
-      plan?.route && item.provider === input.provider && item.routeRef === plan.route.routeRef;
+      supports('signatures') &&
+      plan?.route &&
+      item.provider === input.provider &&
+      item.routeRef === plan.route.routeRef;
     const message: ChatStreamPayload['messages'][number] = { role, content };
+    if ((toolCallId || toolCalls.length || role === 'tool') && !supports('tools'))
+      throw new UnsupportedFeature();
     if (toolCallId) message.tool_call_id = toolCallId;
     if (toolCalls.length)
       message.tool_calls = toolCalls.map((call) => ({
@@ -144,7 +162,7 @@ export async function payloadFor(
         type: 'function',
         thoughtSignature: scoped && call.signature ? call.signature : undefined,
       }));
-    if (reasoning || signature)
+    if ((reasoning && supports('reasoning')) || (signature && scoped))
       message.reasoning = {
         content: reasoning,
         signature: scoped && signature ? signature : undefined,
@@ -159,6 +177,15 @@ export async function payloadFor(
         const file = attached.get(part.attachmentRef);
         if (!file) {
           if (part.required) invalid();
+          continue;
+        }
+        const media = file.mime.split('/')[0];
+        if (['image', 'video', 'audio'].includes(media) && !supports(media)) {
+          if (part.required) throw new UnsupportedFeature();
+          message.content.push({
+            type: 'text',
+            text: '[Attached ' + media + ': ' + file.name + ']',
+          });
           continue;
         }
         if (file.mime.startsWith('image/'))
@@ -186,8 +213,8 @@ export async function payloadFor(
     }
     payload.messages.push(message);
   }
-  if (plan?.tools.length)
-    payload.tools = plan.tools.map((tool) => ({
+  if (selected.length)
+    payload.tools = selected.map((tool) => ({
       type: 'function',
       function: {
         name: tool.name,

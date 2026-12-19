@@ -24,6 +24,7 @@ import type { TurnSetupResult } from '../aiAgent/pipeline/turnSetup';
 import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import type { Acceptance } from './accept';
+import { routeFacts } from './modelRoute';
 import { encode, type LockedTurn, revoked, scopeKey, sha256 } from './state';
 
 export const version = (value: unknown) =>
@@ -41,23 +42,17 @@ export async function resolveRoute(
   model: string,
   optionsJson = '{}',
 ) {
-  const row = await new AiModelModel(
-    db,
-    owner.userId,
-    owner.workspaceId ?? undefined,
-  ).findByIdAndProvider(model, provider);
-  const routeRef = sha256(JSON.stringify([scopeKey(owner), provider, model, optionsJson]));
-  const limit = row?.contextWindowTokens;
-  const window = limit && limit > 0 ? limit : 32768;
+  const facts = await routeFacts(db, owner, provider, model, optionsJson);
+  const routeRef = sha256(JSON.stringify([scopeKey(owner), provider, model, facts]));
   return create(RouteSchema, {
     authorizationRef: sha256(JSON.stringify([owner.userId, routeRef])),
-    capabilities: ['text', 'tools', 'reasoning'],
-    contextWindow: BigInt(window),
+    capabilities: facts.capabilities,
+    contextWindow: BigInt(facts.window),
     model,
-    optionsJson,
-    protocol: 'model-runtime',
+    optionsJson: facts.options,
+    protocol: facts.protocol,
     provider,
-    reservedOutput: BigInt(Math.min(4096, Math.floor(window / 2))),
+    reservedOutput: BigInt(facts.reserved),
     routeRef,
   });
 }
@@ -330,7 +325,7 @@ export async function buildPlan(
       policy: BigInt(stored.updatedAt.getTime()),
       tools: version(tools.map((item) => item.version.toString())),
       instructions: version(role),
-      capabilities: version(features),
+      capabilities: version([features, route.capabilities]),
       authorization: version(route.authorizationRef),
       route: version(route.routeRef),
     },
@@ -364,9 +359,10 @@ export async function switchRoute(turn: LockedTurn, plan: Plan, model: string, p
   if (!available?.enabled) {
     await resolveServerModel(provider, model).catch(() => revoked());
   }
-  const route = await resolveRoute(db, row, provider, model);
+  const route = await resolveRoute(db, row, provider, model, plan.route?.optionsJson);
   plan.route = route;
   plan.versions.route = version(route.routeRef);
   plan.versions.authorization = version(route.authorizationRef);
+  plan.versions.capabilities = version([plan.features, route.capabilities]);
   await storePlan(db, row.id, turn.state.branchId, plan);
 }

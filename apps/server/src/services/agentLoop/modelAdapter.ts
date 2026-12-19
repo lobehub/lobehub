@@ -10,13 +10,14 @@ import {
   StreamModelResponseSchema,
   TokenUsageSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
-import { RequestEvidenceSchema, ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import {
   initModelRuntimeFromDB,
   resolveProviderResponseApiMode,
 } from '@/server/modules/ModelRuntime';
 
 import { finalizeAttempt } from './attempts';
+import { type AttemptBoundary, classifyFailure, evidenceFor } from './modelEvidence';
 import { expandPrefix, payloadFor, rememberPrefix } from './modelInput';
 import type { TurnStore } from './turnStore';
 
@@ -67,6 +68,7 @@ async function callModel(
   input: StreamModelRequest,
   signal: AbortSignal,
   emit: (frame: Frame) => Promise<void>,
+  boundary: AttemptBoundary,
 ) {
   const { userId, agentId, operationId, topicId } = owner;
   const { provider } = input;
@@ -76,63 +78,50 @@ async function callModel(
     resolveProviderResponseApiMode(db, userId, provider, ...scope),
     payloadFor(db, owner, input),
   ]);
-  // Do not copy signed attachment URLs or provider-specific credentials into trace evidence.
-  const requestJson =
-    owner.plan?.tracePolicy === 'full'
-      ? JSON.stringify({
-          ...payload,
-          messages: payload.messages.map((item) => ({
-            ...item,
-            content:
-              typeof item.content === 'string'
-                ? item.content
-                : item.content.map((part) =>
-                    part.type === 'text' ? part : { type: part.type, ref: 'attachment' },
-                  ),
-          })),
-        })
-      : '';
-  const evidence = create(RequestEvidenceSchema, {
-    digest: input.planDigest,
-    dispatchedAtMs: BigInt(Date.now()),
-    disposition: 'sent',
-    encodedBytes: BigInt(Buffer.byteLength(JSON.stringify(payload))),
-    protocol: apiMode || 'chatCompletion',
-    mappingJson: JSON.stringify({
-      route: owner.plan?.route?.routeRef,
-      roles: payload.messages.map((item) => item.role),
-    }),
-    requestJson,
-  });
+  boundary.payload = payload;
+  boundary.protocol = apiMode ?? 'chatCompletion';
   let calls: OnFinishData['toolsCalling'];
   let completion: OnFinishData | undefined;
   let failed = false;
+  let failure: unknown;
   let streamedText = false;
   let streamedReasoning = false;
   signal.throwIfAborted();
+  boundary.startedAt = Date.now();
+  boundary.called = true;
   const response = await runtime.chat(
     { ...payload, apiMode },
     {
+      diagnostics: boundary.diagnostics,
       callback: {
         onCompletion: async (data) => {
           completion = data;
-          if (data.error) failed = true;
+          if (data.error) {
+            failed = true;
+            failure = data.error;
+          }
+          if (data.usage || data.text || data.reasoning?.content || data.toolsCalling?.length)
+            boundary.output = true;
           if (data.toolsCalling?.length) calls = data.toolsCalling;
         },
         onToolsCalling: ({ toolsCalling }) => {
           calls = toolsCalling;
+          if (toolsCalling.length) boundary.output = true;
         },
-        onError: async () => {
+        onError: async (error: unknown) => {
+          failure = error;
           failed = true;
         },
         onText: async (text) => {
           if (!text) return;
           streamedText = true;
+          boundary.output = true;
           await emit({ textDelta: text });
         },
         onThinking: async (reasoning) => {
           if (!reasoning) return;
           streamedReasoning = true;
+          boundary.output = true;
           await emit({ reasoningDelta: reasoning });
         },
       },
@@ -163,7 +152,10 @@ async function callModel(
   await consumeStreamUntilDone(response);
   signal.throwIfAborted();
   if (failed || !completion || (!streamedText && !completion.text && !calls?.length)) {
-    evidence.errorClass = failed ? 'provider_error' : 'empty';
+    const evidence = evidenceFor(
+      boundary,
+      failed ? classifyFailure(boundary, failure) : { errorClass: 'empty', disposition: 'unknown' },
+    );
     await emit({
       complete: true,
       errorMessage: 'Model request failed',
@@ -176,7 +168,8 @@ async function callModel(
   if (!streamedReasoning && completion.reasoning?.content)
     await emit({ reasoningDelta: completion.reasoning.content });
   if (!streamedText && completion.text) await emit({ textDelta: completion.text });
-  evidence.upstreamId = completion.routeAttempt?.requestId ?? '';
+  const evidence = evidenceFor(boundary);
+  evidence.upstreamId = completion.routeAttempt?.requestId ?? evidence.upstreamId;
   await emit({
     complete: true,
     evidence,
@@ -250,19 +243,23 @@ export async function* streamModel(
     void reader.cancel().catch(() => {});
   };
   cancellation.addEventListener('abort', cancel, { once: true });
-  const producer = callModel(db, owner, input, cancellation, emit)
-    .catch(async () => {
+  const boundary: AttemptBoundary = {
+    called: false,
+    diagnostics: {},
+    digest: input.planDigest,
+    output: false,
+    route: owner.plan?.route?.routeRef,
+    trace: owner.plan?.tracePolicy === 'full',
+  };
+  const producer = callModel(db, owner, input, cancellation, emit, boundary)
+    .catch(async (error: unknown) => {
       if (finished) return;
       if (!cancellation.aborted)
         await emit({
           complete: true,
           errorMessage: 'Model request failed',
           finishReason: 'error',
-          evidence: create(RequestEvidenceSchema, {
-            digest: input.planDigest,
-            disposition: 'unknown',
-            errorClass: 'provider_error',
-          }),
+          evidence: evidenceFor(boundary, classifyFailure(boundary, error)),
         });
       else if (owner.plan) await finalizeAttempt(db, input, 'unknown');
     })
