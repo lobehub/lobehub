@@ -25,6 +25,7 @@ import type { MessageModel } from '@/database/models/message';
 import type { PluginModel } from '@/database/models/plugin';
 import type { TopicModel } from '@/database/models/topic';
 import { appEnv } from '@/envs/app';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
@@ -378,6 +379,35 @@ export const execAgentTurn = async (
         workspaceId: deps.workspaceId,
       })
     : undefined;
+
+  // Read an existing topic from the same user-scoped facts as its model pin.
+  // A bound topic stays bound even if its deployment goes offline.
+  const requestedTopicId = appContext?.topicId;
+  const existingTopic = requestedTopicId
+    ? await runFacts.topic(requestedTopicId, () => deps.topicModel.findById(requestedTopicId))
+    : undefined;
+  const deployment = readLoopDeployment();
+  const selected =
+    !existingTopic &&
+    params.interactiveStart &&
+    !deps.workspaceId &&
+    deployment?.LOOP_ENABLED_USERS.includes(deps.userId) &&
+    deployment.LOOP_ENABLED_AGENTS.includes(resolvedAgentId);
+  if (existingTopic?.metadata?.harness === 'go-v1' || selected) {
+    const { acceptLoopTurn } = await import('@/server/services/agentLoop/accept');
+    return acceptLoopTurn(deps, params, {
+      agentConfig,
+      agentSlug,
+      assistantAgentId,
+      conversationAgentId,
+      deployment,
+      resolvedAgentId,
+      runFacts,
+      runFee,
+      runSlot,
+      throwIfExecutionAborted,
+    });
+  }
 
   // Before the turn writes any row: a refused send leaves nothing behind.
   await claimRunSlot(runSlot, {

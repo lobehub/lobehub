@@ -160,6 +160,7 @@ function createFakeMux(): GatewayMuxClient & Emitter {
 }
 
 const GATEWAY_URL = 'https://gateway.test.com';
+const GO_GATEWAY_URL = 'https://go.test.com';
 
 function createTestAction(overrides: Record<string, any> = {}) {
   const state: Record<string, any> = {
@@ -219,6 +220,26 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
   });
 
   describe('connectToGateway', () => {
+    it('keeps Go on v2 across failures even when the legacy deployment is v1', () => {
+      mockServer.agentGatewayProtocol = 1;
+      const { action, mux, muxClient, v1Client } = createTestAction();
+
+      action.connectToGateway({
+        engine: 'go-v1',
+        gatewayUrl: GO_GATEWAY_URL,
+        operationId: 'op-go',
+        token: '',
+        topicId: 'topic-1',
+      });
+      mux.emit('unavailable');
+
+      expect(action.resolveGatewayMux).toHaveBeenCalledWith(
+        expect.objectContaining({ engine: 'go-v1', gatewayUrl: GO_GATEWAY_URL }),
+      );
+      expect(muxClient.connect).toHaveBeenCalledTimes(1);
+      expect(v1Client.connect).not.toHaveBeenCalled();
+    });
+
     it('adapts the operation on the identity mux instead of dialing a v1 socket', () => {
       const { action, mux, muxClient, state, v1Client } = createTestAction();
 
@@ -619,13 +640,17 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
             serverConfig: {
               agentGatewayProtocol: mockServer.agentGatewayProtocol,
               agentGatewayUrl: GATEWAY_URL,
+              goAgentGatewayUrl: GO_GATEWAY_URL,
             },
           }),
         },
       };
     });
 
-    it('executeGatewayAgent subscribes as executor (this tab started the run)', async () => {
+    it.each([
+      [undefined, GATEWAY_URL],
+      ['go-v1', GO_GATEWAY_URL],
+    ] as const)('subscribes as executor on the accepted engine %s', async (engine, gatewayUrl) => {
       const connectToGateway = vi.fn();
       const { action } = createTestAction({
         associateMessageWithOperation: vi.fn(),
@@ -642,7 +667,7 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
         topicDataMap: {},
         updateTopicStatus: vi.fn(),
       });
-      vi.mocked(aiAgentService.execAgentTask).mockResolvedValue(execResult as any);
+      vi.mocked(aiAgentService.execAgentTask).mockResolvedValue({ ...execResult, engine } as any);
 
       await action.executeGatewayAgent({
         context: { agentId: 'agent-1', scope: 'main', threadId: null, topicId: 'topic-1' },
@@ -650,11 +675,14 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
       });
 
       expect(connectToGateway).toHaveBeenCalledWith(
-        expect.objectContaining({ executor: true, operationId: 'server-op-1' }),
+        expect.objectContaining({ executor: true, gatewayUrl, operationId: 'server-op-1' }),
       );
     });
 
-    it('reconnectToGatewayOperation subscribes as a passive viewer', async () => {
+    it.each([
+      [undefined, GATEWAY_URL],
+      ['go-v1', GO_GATEWAY_URL],
+    ] as const)('resumes a %s operation as a passive viewer', async (engine, gatewayUrl) => {
       const connectToGateway = vi.fn();
       const { action } = createTestAction({
         activeAgentId: 'agent-1',
@@ -666,17 +694,19 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
         topicDataMap: {},
       });
       vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValue({
+        engine,
         token: 'fresh-token',
       } as any);
 
       await action.reconnectToGatewayOperation({
         assistantMessageId: 'ast-1',
+        engine,
         operationId: 'server-op-1',
         topicId: 'topic-1',
       });
 
       expect(connectToGateway).toHaveBeenCalledWith(
-        expect.objectContaining({ executor: false, operationId: 'server-op-1' }),
+        expect.objectContaining({ executor: false, gatewayUrl, operationId: 'server-op-1' }),
       );
     });
 

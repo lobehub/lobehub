@@ -418,6 +418,9 @@ export class ConversationLifecycleActionImpl {
     // Runtime selection uses the switcher's per-user device override (a private
     // workspace-local pick is safe to run in-process on this member's desktop);
     // an existing conversation then stays on the machine it already ran on.
+    const boundTopic = context.topicId
+      ? topicSelectors.getTopicById(context.topicId)(this.#get())
+      : undefined;
     const topicBinding = applyTopicDeviceBinding(
       {
         agencyConfig: resolveAgentAgencyConfig(agentConfig?.agencyConfig, deviceOverride, {
@@ -427,20 +430,18 @@ export class ConversationLifecycleActionImpl {
         }),
         workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
       },
-      getTopicBoundDeviceId(
-        context.topicId ? topicSelectors.getTopicById(context.topicId)(this.#get()) : undefined,
-        agentId,
-      ),
+      getTopicBoundDeviceId(boundTopic, agentId),
       getElectronStoreState().gatewayDeviceInfo?.deviceId,
     );
     const { workspaceScoped } = topicBinding;
     let { agencyConfig } = topicBinding;
     const isGatewayMode =
-      this.#get().isGatewayModeEnabled(agentId) || pageConversationNeedsGateway(context);
+      this.#get().isGatewayModeEnabled(agentId, context.topicId) ||
+      pageConversationNeedsGateway(context);
     const pendingDirectory = this.#get().pendingNewTopicDirectory;
     const projectRun = await resolveSendProjectRun({
       agencyConfig,
-      boundTopic: topicSelectors.getTopicById(context.topicId ?? '')(this.#get()), // none: no id
+      boundTopic,
       context,
       directMentionRoute: !!directMentionRoute && !(agentId === ownerAgentId && firstSendWorktree),
       isGatewayMode,

@@ -99,7 +99,7 @@ export const shouldUseConfiguredGatewayResume = async (
     ),
     getElectronStoreState().gatewayDeviceInfo?.deviceId,
   );
-  const isGatewayMode = get().isGatewayModeEnabled(agentId);
+  const isGatewayMode = get().isGatewayModeEnabled(agentId, context.topicId);
   const heterogeneousProvider =
     agencyConfig?.heterogeneousProvider ??
     (!isGatewayMode && isHeterogeneousAgentModelId(agentConfig?.model)

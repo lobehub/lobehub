@@ -40,6 +40,7 @@ import {
   assertCanViewTopicTargets,
 } from './_helpers/conversationResourceGuard';
 import { getMessagesPageSizeSchema } from './_helpers/getMessagesPageSize';
+import { assertLegacyMessageTargets } from './_helpers/legacyTurnGuard';
 import {
   assertCanViewMessageFilters,
   filterViewableMessageRows,
@@ -242,12 +243,11 @@ export const messageRouter = router({
       // Creates carry no message id, but they DO name a topic: refuse to
       // append creator rows into a visitor transcript (the workspace guard
       // above is a no-op in personal mode, where every share lives).
-      await assertCreatorTopicTargets(
-        guardCtx(ctx),
-        operations.flatMap((op) =>
-          op.type === 'createMessage' && op.message.topicId ? [op.message.topicId] : [],
-        ),
+      const createdTopicIds = operations.flatMap((op) =>
+        op.type === 'createMessage' && op.message.topicId ? [op.message.topicId] : [],
       );
+      await assertCreatorTopicTargets(guardCtx(ctx), createdTopicIds);
+      await assertLegacyMessageTargets(guardCtx(ctx), createdTopicIds);
 
       return ctx.messageService.batchMutate(operations);
     }),
@@ -399,6 +399,7 @@ export const messageRouter = router({
         // Visitor topics carry the creator's userId, so ownership alone would
         // let the creator write into a visitor's private transcript.
         await assertCreatorTopicTargets(guardCtx(ctx), [input.topicId]);
+        await assertLegacyMessageTargets(guardCtx(ctx), [input.topicId]);
       }
 
       // Create message with the resolved agentId. The input is passthrough, so

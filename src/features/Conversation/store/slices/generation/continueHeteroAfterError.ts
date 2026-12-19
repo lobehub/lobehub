@@ -47,7 +47,7 @@ export const continueHeteroAfterError = async (
     boundDeviceId: agencyConfig?.boundDeviceId,
     executionTarget: agencyConfig?.executionTarget,
     heterogeneousProvider,
-    isGatewayMode: chatStore.isGatewayModeEnabled(context.agentId),
+    isGatewayMode: chatStore.isGatewayModeEnabled(context.agentId, context.topicId),
     isWorkspaceAgent,
     workspaceScoped,
   });

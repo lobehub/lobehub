@@ -1,0 +1,153 @@
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import type { ChatMethodOptions, ChatStreamPayload } from '@lobechat/model-runtime';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { LobeChatDatabase } from '@/database/type';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import {
+  AcquireRequestSchema,
+  AcquireResponseSchema,
+  StreamModelRequestSchema,
+} from '@/server/modules/AgentLoop/proto/loop_pb';
+import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+
+import { streamModel } from './modelAdapter';
+import { createLoopHandlers } from './rpc';
+import { TurnStore } from './turnStore';
+
+const chat = vi.hoisted(() =>
+  vi.fn<(payload: ChatStreamPayload, options: ChatMethodOptions) => Promise<void>>(),
+);
+vi.mock('@/server/modules/ModelRuntime', () => ({
+  initModelRuntimeFromDB: vi.fn(async () => ({ chat })),
+  resolveProviderResponseApiMode: vi.fn(async () => 'chatCompletion'),
+}));
+vi.mock('@lobechat/model-runtime', () => ({ consumeStreamUntilDone: vi.fn() }));
+vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn() }));
+
+const db = {} as LobeChatDatabase;
+const input = create(StreamModelRequestSchema, {
+  attemptId: 'attempt-claim',
+  epoch: 1n,
+  messages: [{ role: 'user', content: 'question' }],
+  model: 'model',
+  provider: 'provider',
+  systemRole: 'system',
+  turnId: 'turn',
+});
+const owner = { agentId: 'agent', operationId: 'turn', topicId: 'topic', userId: 'user' };
+const store = { dispatch: vi.fn(async () => owner) } as unknown as TurnStore;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  chat.mockReset();
+});
+
+describe('provider stream bridge', () => {
+  it('reuses the scoped runtime and emits exactly one ordered terminal usage frame', async () => {
+    chat.mockImplementation(async (_request, { callback }) => {
+      await callback?.onThinking?.('thought');
+      await callback?.onText?.('text');
+      await callback?.onCompletion?.({
+        text: 'text',
+        usage: { totalInputTokens: 0, totalOutputTokens: 2, totalTokens: 2 },
+        finishReason: 'stop',
+      });
+    });
+    const frames = await Array.fromAsync(
+      streamModel(db, store, input, new AbortController().signal),
+    );
+    expect(initModelRuntimeFromDB).toHaveBeenCalledWith(db, 'user', 'provider');
+    expect(chat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiMode: 'chatCompletion',
+        messages: [
+          { role: 'system', content: 'system' },
+          { role: 'user', content: 'question' },
+        ],
+        model: 'model',
+        stream: true,
+      }),
+      expect.objectContaining({
+        metadata: {
+          billingAgentId: 'agent',
+          operationId: 'turn',
+          topicId: 'topic',
+          trigger: 'chat',
+        },
+        user: 'user',
+      }),
+    );
+    expect(frames).toMatchObject([
+      { seq: 1n, reasoningDelta: 'thought', complete: false },
+      { seq: 2n, textDelta: 'text', complete: false },
+      {
+        seq: 3n,
+        complete: true,
+        finishReason: 'stop',
+        usage: { inputTokens: 0n, outputTokens: 2n, totalTokens: 2n },
+      },
+    ]);
+    expect(frames.every((frame) => frame.attemptId === 'attempt-claim')).toBe(true);
+  });
+
+  it('does not expose a provider exception or issue a second call', async () => {
+    chat.mockRejectedValueOnce(new Error('secret provider context'));
+    const frames = await Array.fromAsync(
+      streamModel(db, store, input, new AbortController().signal),
+    );
+    expect(frames).toMatchObject([
+      { seq: 1n, complete: true, errorMessage: 'Model request failed', finishReason: 'error' },
+    ]);
+    expect(chat).toHaveBeenCalledTimes(1);
+  });
+
+  it('aborts the scoped provider when a consumer disconnects', async () => {
+    chat.mockImplementation(async (_request, { callback, signal }) => {
+      await callback?.onText?.('first');
+      if (!signal?.aborted)
+        await new Promise<void>((resolve) =>
+          signal?.addEventListener('abort', () => resolve(), { once: true }),
+        );
+    });
+    const stream = streamModel(db, store, input, new AbortController().signal);
+    expect((await stream.next()).value).toMatchObject({ textDelta: 'first' });
+    await stream.return();
+    expect(chat.mock.calls[0][1].signal?.aborted).toBe(true);
+  });
+});
+
+describe('binary Connect transport', () => {
+  it('uses the generated service path and hides infrastructure errors', async () => {
+    const handlers = createLoopHandlers(db, {} as LoopDeployment);
+    const path = '/lobehub.loop.v1.TurnService/Acquire';
+    const request = () =>
+      new Request('http://localhost' + path, {
+        body: Buffer.from(
+          toBinary(AcquireRequestSchema, create(AcquireRequestSchema, { turnId: 'turn' })),
+        ),
+        headers: { 'Content-Type': 'application/proto', 'Connect-Protocol-Version': '1' },
+        method: 'POST',
+      });
+    const method = handlers.get(path)!;
+    const acquire = vi
+      .spyOn(TurnStore.prototype, 'acquire')
+      .mockResolvedValueOnce(create(AcquireResponseSchema, { turnId: 'turn', settled: true }))
+      .mockRejectedValueOnce(new Error('billing secret'));
+    try {
+      const response = await method(request());
+      expect(response.status).toBe(200);
+      expect(
+        fromBinary(AcquireResponseSchema, new Uint8Array(await response.arrayBuffer())),
+      ).toMatchObject({ turnId: 'turn', settled: true });
+      const failed = await method(request());
+      expect(failed.status).toBe(503);
+      expect(await failed.json()).toEqual({
+        code: 'unavailable',
+        message: 'Agent service unavailable',
+      });
+    } finally {
+      acquire.mockRestore();
+    }
+  });
+});

@@ -239,6 +239,10 @@ export interface GlobalServerConfig {
    * counts it as this app when it recognizes file links.
    */
   fileLinkOrigin?: string;
+  /** Agent defaults available to this user while testing new go-v1 topics. */
+  goAgentGatewayAgentIds?: string[];
+  /** Public v2 endpoint of the independent Go gateway. */
+  goAgentGatewayUrl?: string;
   image?: PartialDeep<UserImageConfig>;
   /**
    * Whether the server can relay an LLM call to a browser tab (Agent Gateway

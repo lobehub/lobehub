@@ -159,6 +159,10 @@ export const ExecAgentExtensionsSchema = z
  */
 export const ExecAgentFieldsSchema = z.object({
   includeFinalState: z.boolean().optional(),
+  /** Stable across retries of one send. Never used as an authorization token. */
+  commandId: z.string().min(1).max(128).optional(),
+  /** Negotiation only. The server owns the topic's execution engine. */
+  clientCapabilities: z.array(z.string().min(1).max(64)).max(32).optional(),
   /**
    * Gateway stream features the calling client handles. `member_runtime_end`:
    * a group member's terminal arrives on the supervisor's channel under that

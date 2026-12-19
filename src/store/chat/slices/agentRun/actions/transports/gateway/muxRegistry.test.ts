@@ -68,6 +68,19 @@ describe('muxRegistry', () => {
     expect(shareChatService.issueGatewayUserToken).not.toHaveBeenCalled();
   });
 
+  it('isolates Go credentials from legacy even behind the same reverse proxy', async () => {
+    const identity = { engine: 'go-v1' as const, gatewayUrl: GATEWAY_URL };
+    const go = getGatewayMux(identity);
+    expect(go).not.toBe(getGatewayMux({ gatewayUrl: GATEWAY_URL }));
+    expect(getGatewayMux(identity)).toBe(go);
+    expect(aiAgentService.issueGatewayUserToken).not.toHaveBeenCalled();
+
+    void go.connect().catch(() => {});
+    await flushMicrotasks();
+    expect(aiAgentService.issueGatewayUserToken).toHaveBeenCalledWith('go-v1');
+    expect(shareChatService.issueGatewayUserToken).not.toHaveBeenCalled();
+  });
+
   it('mints a share-scoped token for a share visitor mux', async () => {
     const share = getGatewayMux({ agentShareId: 'share-1', gatewayUrl: GATEWAY_URL });
     void share.connect().catch(() => {});

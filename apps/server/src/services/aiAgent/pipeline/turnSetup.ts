@@ -58,6 +58,8 @@ const traceTurnStage = createStageTracer('turn_setup');
 const openTurnStage = openStageMark('turn_setup');
 
 export interface TurnSetupDeps {
+  /** Defer side effects when acceptance is part of a larger transaction. */
+  afterCommit?: (work: () => void) => void;
   db: LobeChatDatabase;
   messageModel: MessageModel;
   /** The turn's shared facts; the signal enqueue reuses its preference read. */
@@ -930,6 +932,12 @@ export const setupTurn = async (
       // seeding the agent's chat model would leak it into the model tag. A normal
       // run seeds model + provider as usual.
       const assistantParentId = userMessageRecord?.id ?? batchApprovalAnchorId ?? parentMessageId;
+      // PostgreSQL NOW() is transaction-wide. For an atomic pair the history
+      // cursor must sort the reply after its parent even if its ID sorts first.
+      const replyAt =
+        deps.afterCommit && userMessageRecord
+          ? new Date(userMessageRecord.createdAt).getTime() + 1
+          : undefined;
       const existingContinuationAssistant = continuationAssistantId
         ? await deps.messageModel.findById(continuationAssistantId)
         : undefined;
@@ -954,6 +962,7 @@ export const setupTurn = async (
           {
             agentId: assistantAgentId,
             content: LOADING_FLAT,
+            ...(replyAt !== undefined && { createdAt: replyAt, updatedAt: replyAt }),
             // Stamp groupId so the assistant turn is visible in the group read path
             // (MessageModel.query filters group chats by messages.groupId).
             groupId: appContext?.groupId ?? undefined,
@@ -1009,43 +1018,47 @@ export const setupTurn = async (
     !shareGate &&
     !shouldSuppressSignal({ appContext, slug: agentSlug ?? undefined })
   ) {
-    void enqueueAgentSignalSourceEvent(
-      {
-        payload: {
+    const enqueue = () => {
+      void enqueueAgentSignalSourceEvent(
+        {
+          payload: {
+            agentId: resolvedAgentId,
+            // Lets the feedback classifier skip a first message: nothing came before
+            // it in the topic, so it cannot be feedback on an earlier reply.
+            ...(!userMessageRecord.parentId && !appContext?.threadId
+              ? { isConversationRoot: true }
+              : {}),
+            message: prompt,
+            messageId: userMessageRecord.id,
+            threadId: appContext?.threadId ?? undefined,
+            topicId,
+            trigger,
+          },
+          sourceId: userMessageRecord.id,
+          sourceType: 'agent.user.message',
+        },
+        {
           agentId: resolvedAgentId,
-          // Lets the feedback classifier skip a first message: nothing came before
-          // it in the topic, so it cannot be feedback on an earlier reply.
-          ...(!userMessageRecord.parentId && !appContext?.threadId
-            ? { isConversationRoot: true }
-            : {}),
-          message: prompt,
-          messageId: userMessageRecord.id,
-          threadId: appContext?.threadId ?? undefined,
-          topicId,
-          trigger,
+          userId: deps.userId,
         },
-        sourceId: userMessageRecord.id,
-        sourceType: 'agent.user.message',
-      },
-      {
-        agentId: resolvedAgentId,
-        userId: deps.userId,
-      },
-      {
-        // The agent row this turn already loaded, and the preference read it
-        // already shares: the enqueue re-checks both against them instead
-        // of reading the rows again.
-        knownAgent: {
-          id: resolvedAgentId,
-          userId: agentConfig.userId,
-          visibility: agentConfig.visibility,
-          workspaceId: agentConfig.workspaceId,
+        {
+          // The agent row this turn already loaded, and the preference read it
+          // already shares: the enqueue re-checks both against them instead
+          // of reading the rows again.
+          knownAgent: {
+            id: resolvedAgentId,
+            userId: agentConfig.userId,
+            visibility: agentConfig.visibility,
+            workspaceId: agentConfig.workspaceId,
+          },
+          userPreference: deps.runFacts?.userPreference(),
         },
-        userPreference: deps.runFacts?.userPreference(),
-      },
-    ).catch((error) => {
-      log('execAgent: failed to enqueue user message Agent Signal source event: %O', error);
-    });
+      ).catch((error) => {
+        log('execAgent: failed to enqueue user message Agent Signal source event: %O', error);
+      });
+    };
+    if (deps.afterCommit) deps.afterCommit(enqueue);
+    else enqueue();
   }
 
   return {

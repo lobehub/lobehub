@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { router } from '@/libs/trpc/lambda';
 import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
+import { issueLoopGatewayTicket } from '@/server/modules/AgentLoop/configuration';
 import { isOperationOwnedByAnotherUser } from '@/server/routers/lambda/_helpers/operationReadGuard';
 
 import { LlmExecutorSchema } from './execSchemas';
@@ -51,11 +52,16 @@ export const gatewayRelayRouter = router({
    * `refreshGatewayToken`: the JWT it returns passes `oidcAuth` as ordinary
    * non-API-key auth, so a scoped key must never be able to mint one.
    */
-  issueGatewayUserToken: aiAgentProcedure.query(async ({ ctx }) => {
-    const token = await signUserJWT(ctx.userId);
+  issueGatewayUserToken: aiAgentProcedure
+    .input(z.object({ engine: z.enum(['legacy', 'go-v1']) }).optional())
+    .query(async ({ ctx, input }) => {
+      const token =
+        input?.engine === 'go-v1'
+          ? await issueLoopGatewayTicket(ctx.userId)
+          : await signUserJWT(ctx.userId);
 
-    return { token };
-  }),
+      return { token };
+    }),
   /**
    * Refresh Gateway JWT token for an existing operation.
    * Used when reconnecting after page reload (original token expired).
@@ -107,8 +113,9 @@ export const gatewayRelayRouter = router({
         });
       }
 
-      const token = await signUserJWT(ctx.userId);
-
-      return { token };
+      if (runningOperation.engine === 'go-v1') {
+        return { engine: 'go-v1' as const, token: await issueLoopGatewayTicket(ctx.userId) };
+      }
+      return { token: await signUserJWT(ctx.userId) };
     }),
 });

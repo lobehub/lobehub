@@ -1,4 +1,5 @@
 import { GatewayMuxClient } from '@lobechat/agent-gateway-client';
+import type { AgentHarness } from '@lobechat/types';
 
 import { getLlmRelayClientId } from '@/services/llmRelay/clientId';
 import { shareChatService } from '@/services/shareChat';
@@ -10,6 +11,8 @@ export interface GatewayMuxIdentity {
    * with the owner-scoped socket of the same page.
    */
   agentShareId?: string;
+  /** Isolate credentials even when a reverse proxy fronts both engines. */
+  engine?: AgentHarness;
   /** Gateway URL base (e.g. https://agent-gateway.lobehub.com). */
   gatewayUrl: string;
 }
@@ -25,8 +28,8 @@ const registry = new Map<string, GatewayMuxClient>();
  */
 const unavailableIdentities = new Set<string>();
 
-const identityKey = ({ agentShareId, gatewayUrl }: GatewayMuxIdentity): string =>
-  `${gatewayUrl}|${agentShareId ?? 'owner'}`;
+const identityKey = ({ agentShareId, engine = 'legacy', gatewayUrl }: GatewayMuxIdentity): string =>
+  JSON.stringify([engine, gatewayUrl, agentShareId]);
 
 /**
  * `getToken` is invoked before EVERY dial (initial connect, backoff retry,
@@ -35,25 +38,25 @@ const identityKey = ({ agentShareId, gatewayUrl }: GatewayMuxIdentity): string =
  * to the share.
  */
 const buildGetToken =
-  ({ agentShareId }: GatewayMuxIdentity): (() => Promise<string>) =>
+  ({ agentShareId, engine }: GatewayMuxIdentity): (() => Promise<string>) =>
   async () => {
-    const { token } = agentShareId
-      ? await shareChatService.issueGatewayUserToken(agentShareId)
-      : await // Lazy: the agent service pulls the model-bank catalog and the relay
-        // through this module, which every realtime-aware page imports.
-        (
-          await import('@/services/aiAgent')
-        ).aiAgentService.issueGatewayUserToken();
+    if (agentShareId) {
+      if (engine === 'go-v1') throw new Error('Agent shares cannot use the Go gateway');
+      return (await shareChatService.issueGatewayUserToken(agentShareId)).token;
+    }
+    // Lazy: aiAgent pulls in the model catalog and the relay.
+    const { aiAgentService } = await import('@/services/aiAgent');
+    const { token } =
+      engine === 'go-v1'
+        ? await aiAgentService.issueGatewayUserToken(engine)
+        : await aiAgentService.issueGatewayUserToken();
     return token;
   };
 
 /**
- * One `GatewayMuxClient` per `${gatewayUrl}|${agentShareId ?? 'owner'}` for
- * the lifetime of the page. Every operation on the same identity multiplexes
- * over that single socket (protocol v2). The socket is dialed on app entry by
- * `warmupGatewayMux` (or lazily on the first `subscribe` if that never ran)
- * and is kept up across runs — `keepAlive` so a drop is redialed even while
- * nothing is subscribed.
+ * A mux is shared by operations on one engine, gateway and identity. Only the
+ * legacy realtime feed is page-scoped. Go dials on the first subscription and
+ * closes on idle after the last one leaves.
  */
 export const getGatewayMux = (identity: GatewayMuxIdentity): GatewayMuxClient => {
   const key = identityKey(identity);
@@ -65,7 +68,7 @@ export const getGatewayMux = (identity: GatewayMuxIdentity): GatewayMuxClient =>
       ...(!identity.agentShareId && { clientId: getLlmRelayClientId() }),
       gatewayUrl: identity.gatewayUrl,
       getToken: buildGetToken(identity),
-      keepAlive: true,
+      keepAlive: identity.engine !== 'go-v1',
     });
     registry.set(key, mux);
   }

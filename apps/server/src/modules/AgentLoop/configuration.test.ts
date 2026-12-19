@@ -1,0 +1,74 @@
+import { Hono } from 'hono';
+import { jwtVerify } from 'jose';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { agentLoop } from '@/server/router-hono/agentLoop';
+
+import { getLoopClientConfig, issueLoopGatewayTicket, readLoopDeployment } from './configuration';
+
+const env = {
+  APP_URL: 'http://localhost:3010',
+  LOOP_DEPLOYMENT_ID: 'local',
+  LOOP_ENABLED_AGENTS: 'a, b,a',
+  LOOP_ENABLED_USERS: 'alice',
+  LOOP_GATEWAY_JWT_SECRET: 't'.repeat(32),
+  LOOP_GATEWAY_URL: 'http://localhost:8001/',
+  LOOP_SERVICE_TOKEN: 's'.repeat(32),
+  LOOP_WORKER_URL: 'http://localhost:8002/',
+};
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe('Go deployment policy', () => {
+  it.each([
+    { LOOP_DEPLOYMENT_ID: '' },
+    { LOOP_ENABLED_AGENTS: ' , ' },
+    { LOOP_ENABLED_USERS: '' },
+    { LOOP_SERVICE_TOKEN: 'wrong' },
+    { LOOP_GATEWAY_JWT_SECRET: env.LOOP_SERVICE_TOKEN },
+    { LOOP_GATEWAY_URL: 'https://token@localhost' },
+    { LOOP_WORKER_URL: 'http://localhost?token=bad' },
+    { LOOP_WORKER_URL: 'file:///socket' },
+    { LOOP_GATEWAY_URL: 'javascript:alert(1)' },
+  ])('keeps incomplete or invalid deployments off (%j)', (change) => {
+    expect(readLoopDeployment({ ...env, ...change })).toBeUndefined();
+  });
+
+  it('issues only an actor-bound, short-lived gateway ticket', async () => {
+    const deployment = readLoopDeployment(env)!;
+    expect(deployment.LOOP_ENABLED_AGENTS).toEqual(['a', 'b']);
+    expect(deployment.LOOP_GATEWAY_URL).toBe('http://localhost:8001');
+    expect(await getLoopClientConfig('bob', deployment)).toEqual({});
+    await expect(issueLoopGatewayTicket('bob', deployment)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    const ticket = await issueLoopGatewayTicket('alice', deployment);
+    const { payload } = await jwtVerify(
+      ticket,
+      new TextEncoder().encode(env.LOOP_GATEWAY_JWT_SECRET),
+      {
+        algorithms: ['HS256'],
+        audience: 'urn:lobehub:loop:gateway',
+        issuer: 'urn:lobehub:loop',
+        subject: 'alice',
+      },
+    );
+    expect(payload.exp! - payload.iat!).toBe(300);
+    expect(payload).not.toHaveProperty('LOOP_SERVICE_TOKEN');
+  });
+
+  it('rejects unauthorized RPC calls before parsing or loading the service', async () => {
+    const app = new Hono().post('/*', agentLoop);
+    const call = (token: string) =>
+      app.request('/lobehub.loop.v1.TurnService/Acquire', {
+        body: 'intentionally invalid',
+        headers: { Authorization: 'Bearer ' + token },
+        method: 'POST',
+      });
+    vi.stubEnv('LOOP_DEPLOYMENT_ID', '');
+    expect((await call(env.LOOP_SERVICE_TOKEN)).status).toBe(404);
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    expect((await call('')).status).toBe(401);
+    expect((await call(env.LOOP_GATEWAY_JWT_SECRET)).status).toBe(401);
+  });
+});

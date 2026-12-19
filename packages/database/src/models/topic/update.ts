@@ -14,6 +14,7 @@ export const resolveConversationMode = async (
   ctx: TopicModelContext,
   id: string,
   _fallback: ConversationMode,
+  validate?: (metadata: ChatTopicMetadata | null) => void,
 ): Promise<ConversationMode> =>
   ctx.db.transaction(async (tx): Promise<ConversationMode> => {
     const scope = and(eq(topics.id, id), ctx.ownership());
@@ -23,6 +24,7 @@ export const resolveConversationMode = async (
       .where(scope)
       .for('update');
     if (!topic) throw new Error('Conversation topic is unavailable');
+    validate?.(topic.metadata ?? null);
     if (topic.metadata?.conversationMode === 'agent') return 'agent';
     if (topic.metadata?.conversationMode === 'chat') {
       await tx
@@ -59,11 +61,17 @@ const replaceMetadataKeepingOwnedWorktrees = (
   next: ChatTopicMetadata | null | undefined,
   existing: ChatTopicMetadata | null | undefined,
 ) => {
-  if (!next && !existing?.conversationMode && !existing?.lastSettledOperationId) return next;
-  const { conversationMode: _ignoredMode, ...writable } = next ?? {};
+  // Compare against the current row, not the preceding read. A stale client
+  // snapshot must not detach a topic from its engine or erase the live turn.
+  const loopOwnership = sql`case when ${topics.metadata}->>'harness' = 'go-v1'
+    then jsonb_build_object('harness', 'go-v1', 'runningOperation', ${topics.metadata}->'runningOperation')
+    else null end`;
+  if (!next && !existing?.conversationMode && !existing?.lastSettledOperationId)
+    return loopOwnership;
+  const { conversationMode: _ignoredMode, harness: _ignoredHarness, ...writable } = next ?? {};
   // A legacy topic's claim lives only in the markers this snapshot replaces.
   const claimed = withOwnedWorktreeClaim({ ...writable, ...carriedOwnedWorktrees(existing) });
-  return sql`${JSON.stringify(claimed)}::jsonb || case when coalesce(jsonb_exists(${topics.metadata}, 'ownedWorktrees'), false) then jsonb_build_object('ownedWorktrees', ${topics.metadata} -> 'ownedWorktrees') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'conversationMode'), false) then jsonb_build_object('conversationMode', ${topics.metadata} -> 'conversationMode') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'lastSettledOperationId'), false) then jsonb_build_object('lastSettledOperationId', ${topics.metadata} -> 'lastSettledOperationId') else '{}'::jsonb end`;
+  return sql`${JSON.stringify(claimed)}::jsonb || case when coalesce(jsonb_exists(${topics.metadata}, 'ownedWorktrees'), false) then jsonb_build_object('ownedWorktrees', ${topics.metadata} -> 'ownedWorktrees') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'conversationMode'), false) then jsonb_build_object('conversationMode', ${topics.metadata} -> 'conversationMode') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'lastSettledOperationId'), false) then jsonb_build_object('lastSettledOperationId', ${topics.metadata} -> 'lastSettledOperationId') else '{}'::jsonb end || coalesce(${loopOwnership}, '{}'::jsonb)`;
 };
 
 const readMetadata = async (ctx: TopicModelContext, id: string) => {
@@ -262,6 +270,10 @@ export const updateMetadata = async (
     const mergedMetadata = withOwnedWorktreeClaim({
       ...existing.metadata,
       ...writable,
+      ...(existing.metadata?.harness === 'go-v1' && { harness: 'go-v1' }),
+      ...(existing.metadata?.runningOperation?.engine === 'go-v1' && {
+        runningOperation: existing.metadata.runningOperation,
+      }),
       ...(mergedOnboardingSession && { onboardingSession: mergedOnboardingSession }),
       // Server-owned: a patch never replaces it (see `./ownedWorktree`), and a
       // legacy topic's claim is resolved from its old markers first.
