@@ -719,6 +719,7 @@ export const TaskRunStartedSchema = z
     autoStarted: z.boolean(),
     createdAt: dateTimeSchema,
     createdThreadId: z.string().optional(),
+    engine: z.enum(['legacy', 'go-v1']).optional(),
     error: z.string().optional(),
     errorData: z
       .object({
@@ -747,6 +748,7 @@ export const TaskRunStartedSchema = z
     timestamp: dateTimeSchema,
     token: z.string().optional(),
     topicId: z.string(),
+    turnId: z.string().min(1).optional(),
     userMessageId: z.string(),
   } satisfies Record<keyof ExecAgentResult | 'taskId' | 'taskIdentifier', z.ZodType>)
   .strict()
