@@ -1,0 +1,138 @@
+import { z } from 'zod';
+
+const seq = z.number().int().nonnegative();
+const id = z.string().min(1).max(512);
+const status = z.enum([
+  'pending',
+  'approved',
+  'rejected',
+  'claimed',
+  'completed',
+  'cancelled',
+  'expired',
+  'failed',
+  'unknown',
+]);
+
+/** An authorized projection. Grants and transport credentials never enter the store. */
+export const loopActionSchema = z.object({
+  actionId: id,
+  argsDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  arguments: z.string(),
+  callId: id,
+  deadlineMs: seq,
+  executor: z.string(),
+  name: id,
+  result: z.unknown().optional(),
+  status,
+  target: z.string(),
+  version: seq,
+});
+export type LoopAction = z.infer<typeof loopActionSchema>;
+
+export const loopContextSchema = z.object({
+  estimated: z.boolean(),
+  input: seq,
+  model: id,
+  provider: id,
+  remaining: z.number().int(),
+  reserved: seq,
+  sections: z.array(z.object({ estimated: z.boolean(), id, label: z.string(), tokens: seq })),
+  usage: z.record(z.string(), z.unknown()).optional(),
+  window: seq,
+});
+export type LoopContext = z.infer<typeof loopContextSchema>;
+
+const viewVersions = {
+  epoch: seq,
+  generation: seq,
+  scope: id,
+  viewSeq: seq,
+};
+export const loopViewSnapshotSchema = z.object({
+  ...viewVersions,
+  attemptId: z.string().optional(),
+  context: loopContextSchema.optional(),
+  historyRev: seq,
+  messageId: z.string(),
+  operationId: id,
+  pendingActions: z.array(loopActionSchema),
+  status: id,
+  text: z.string(),
+  turnId: id,
+});
+export type LoopViewSnapshot = z.infer<typeof loopViewSnapshotSchema>;
+
+/** viewSeq belongs to the authorized view. It is unrelated to the socket's replay cursor. */
+export const loopViewEventSchema = z.object({
+  ...viewVersions,
+  baseRev: seq,
+  entity: id,
+  entityVersion: seq,
+  eventId: id,
+  kind: z.enum([
+    'action.updated',
+    'action.progress',
+    'context.updated',
+    'turn.updated',
+    'result.available',
+    'history.committed',
+  ]),
+  payload: z.unknown(),
+  turn: id,
+});
+export type LoopViewEvent = z.infer<typeof loopViewEventSchema>;
+
+const commandIdentity = { commandId: z.string().min(1).max(128), generation: seq.optional() };
+export const loopCommandInputSchema = z.discriminatedUnion('kind', [
+  z.object({ ...commandIdentity, kind: z.literal('stop') }),
+  z.object({ ...commandIdentity, kind: z.enum(['steer', 'followUp']), text: z.string().min(1) }),
+  z.object({ ...commandIdentity, kind: z.literal('switch'), model: id, provider: id }),
+]);
+export type LoopCommandInput = z.infer<typeof loopCommandInputSchema>;
+export const loopCommandResultSchema = z.object({
+  acceptedSeq: seq,
+  duplicate: z.boolean(),
+  turnId: id,
+});
+export type LoopCommandResult = z.infer<typeof loopCommandResultSchema>;
+
+export const loopActionDecisionSchema = z.object({
+  commandId: commandIdentity.commandId,
+  decision: z.enum(['approve', 'reject']),
+  text: z.string().optional(),
+  version: seq,
+});
+export type LoopActionDecision = z.infer<typeof loopActionDecisionSchema>;
+export const loopActionClaimInputSchema = z.object({
+  argsDigest: loopActionSchema.shape.argsDigest,
+  claimId: id,
+  target: z.string(),
+  version: seq,
+});
+export type LoopActionClaimInput = z.infer<typeof loopActionClaimInputSchema>;
+export const loopActionClaimResultSchema = z.object({
+  alreadyDispatched: z.boolean(),
+  dispatchId: id,
+  expiresAtMs: seq,
+  grant: z.string(),
+});
+export type LoopActionClaimResult = z.infer<typeof loopActionClaimResultSchema>;
+
+export const loopReceiptInputSchema = z.object({
+  dispatchId: id,
+  finishedAtMs: seq,
+  grant: z.string().min(1),
+  receiptId: id,
+  resultJson: z.string(),
+  startedAtMs: seq,
+  status: z.enum(['completed', 'failed', 'cancelled', 'unknown']),
+});
+export type LoopReceiptInput = z.infer<typeof loopReceiptInputSchema>;
+export const loopReceiptResultSchema = z.object({
+  acceptedSeq: seq,
+  duplicate: z.boolean(),
+  ownerTurn: id,
+  version: seq,
+});
+export type LoopReceiptResult = z.infer<typeof loopReceiptResultSchema>;

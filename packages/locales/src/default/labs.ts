@@ -34,6 +34,9 @@ export default {
   'features.deviceTunnel.desc':
     'Give a port on the working device a link, so a dev server running there can be opened from here. The link only works for people who can reach that device.',
   'features.deviceTunnel.title': 'Remote port links',
+  'features.harnessSettings.desc':
+    'Show agent and topic execution settings. Hiding these controls keeps any settings you have saved.',
+  'features.harnessSettings.title': 'New agent harness',
   'features.imessage.desc':
     'Connect agents to iMessage through the local LobeHub Desktop BlueBubbles bridge.',
   'features.imessage.title': 'iMessage channel',

@@ -1,6 +1,7 @@
 import type { ChatTopic, ConversationContext } from '@lobechat/types';
 
-import { getGatewayServerConfig, routesThroughGo } from '@/helpers/gatewayMode';
+import { usesGoHarness } from '@/helpers/agentHarness';
+import { getGatewayServerConfig } from '@/helpers/gatewayMode';
 import { topicService } from '@/services/topic';
 import { topicSelectors } from '@/store/chat/selectors';
 import type { ChatStore } from '@/store/chat/store';
@@ -27,7 +28,6 @@ export const resolveSendHarness = async (get: () => ChatStore, context: Conversa
     if (!boundTopic) return { boundTopic, go: false, unavailable: true };
   }
 
-  const go =
-    !agentShareId && routesThroughGo(config, agentId, topicId, boundTopic?.metadata?.harness);
+  const go = !agentShareId && usesGoHarness(agentId, topicId, boundTopic?.metadata?.harness);
   return { boundTopic, go, unavailable: go && !config?.goAgentGatewayUrl };
 };

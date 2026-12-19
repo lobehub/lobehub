@@ -494,12 +494,14 @@ export interface ChatTopicMetadata {
       deviceUserId?: string;
       deviceWorkspaceId?: string;
       engine?: AgentHarness;
+      generation?: number;
       heteroType?: string | null;
       hooks?: SerializedAgentHook[];
       operationId: string;
       orchestrationRole?: 'supervisor' | 'member';
       scope?: string;
       threadId?: string | null;
+      turnId?: string;
     }>;
     /** Device selected for a notify-based platform task. */
     deviceId?: string;
@@ -509,6 +511,7 @@ export interface ChatTopicMetadata {
     deviceWorkspaceId?: string;
     /** Owner of this operation, even after the topic's harness changes. */
     engine?: AgentHarness;
+    generation?: number;
     /** Notify-based platform type used to select the cancellation protocol. */
     heteroType?: string | null;
     /**
@@ -540,6 +543,7 @@ export interface ChatTopicMetadata {
      */
     startedAt?: string;
     threadId?: string | null;
+    turnId?: string;
   } | null;
   /**
    * When the current run claimed this topic, as an ISO string. Stamped by the
@@ -840,6 +844,8 @@ export const parseTopicScheduledRun = (raw: unknown): TopicScheduledRun | null =
 
 export const chatTopicMetadataUpdateSchema = z.object({
   boundDeviceId: z.string().optional(),
+  /** A topic may opt in exactly once. No update can undo the binding. */
+  harness: z.literal('go-v1').optional(),
   heteroEffort: z
     .custom<HeterogeneousReasoningEffort>((value) => typeof value === 'string')
     .optional(),

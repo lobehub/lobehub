@@ -2053,6 +2053,8 @@
   "settingAgent.modelPolicy.title": "Model",
   "settingAgent.name.placeholder": "Enter agent name",
   "settingAgent.name.title": "Name",
+  "settingAgent.newTopicHarness.desc": "This applies to everyone who starts a new topic with this agent. Existing topics keep their current harness.",
+  "settingAgent.newTopicHarness.title": "Use the new harness for new topics",
   "settingAgent.personalName.label": "Name",
   "settingAgent.personalName.pickFailed": "Could not save the name, please try again",
   "settingAgent.personalName.pickForMe": "Name it for me",

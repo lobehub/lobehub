@@ -7,7 +7,7 @@ import {
   resolveClaudeCodeEntrypoint,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
-import { Alert, Button, Flexbox, Switch, Text } from '@lobehub/ui';
+import { Alert, Button, Flexbox, Switch, Text, toast } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
 import { ChevronDown } from 'lucide-react';
@@ -26,6 +26,7 @@ import HeteroDefaultSelection, {
 import ReasoningEffortSelect from '@/features/ModelSelect/ReasoningEffortSelect';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
+import { useHarnessSettings } from '@/hooks/useHarnessSettings';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
@@ -53,6 +54,8 @@ const EngineEditor = memo(() => {
   );
   const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
+  const showHarness = useHarnessSettings(agentId);
+  const [savingHarness, setSavingHarness] = useState(false);
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
   const heterogeneousProvider = config?.agencyConfig?.heterogeneousProvider;
   const driverName = heterogeneousProvider
@@ -234,6 +237,36 @@ const EngineEditor = memo(() => {
                         ),
                         desc: t('settingAgent.reasoning.desc'),
                         label: t('settingAgent.reasoning.title'),
+                        layout: 'horizontal' as const,
+                        minWidth: undefined,
+                      },
+                    ]
+                  : []),
+                ...(showHarness
+                  ? [
+                      {
+                        children: (
+                          <Switch
+                            aria-label={t('settingAgent.newTopicHarness.title')}
+                            checked={config?.chatConfig?.newTopicHarness === 'go-v1'}
+                            disabled={!canEdit || savingHarness}
+                            onChange={async (checked) => {
+                              if (!canEdit || savingHarness) return;
+                              setSavingHarness(true);
+                              try {
+                                await updateAgentConfigById(agentId, {
+                                  chatConfig: { newTopicHarness: checked ? 'go-v1' : 'legacy' },
+                                });
+                              } catch {
+                                toast.error(t('operationFailed', { ns: 'common' }));
+                              } finally {
+                                setSavingHarness(false);
+                              }
+                            }}
+                          />
+                        ),
+                        desc: t('settingAgent.newTopicHarness.desc'),
+                        label: t('settingAgent.newTopicHarness.title'),
                         layout: 'horizontal' as const,
                         minWidth: undefined,
                       },

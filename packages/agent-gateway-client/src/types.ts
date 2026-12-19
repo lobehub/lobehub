@@ -101,6 +101,8 @@ export type AgentStreamEventType =
    * no content is carried in the event itself (DB is the source of truth).
    */
   | 'notify_update'
+  /** Scope-versioned projection from a Go-owned turn. */
+  | 'loop_view'
   | 'error';
 
 export interface AgentStreamEvent {

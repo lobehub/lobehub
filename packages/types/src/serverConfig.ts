@@ -239,7 +239,7 @@ export interface GlobalServerConfig {
    * counts it as this app when it recognizes file links.
    */
   fileLinkOrigin?: string;
-  /** Agent defaults available to this user while testing new go-v1 topics. */
+  /** Agent IDs this user may configure. Never use this for execution routing. */
   goAgentGatewayAgentIds?: string[];
   /** Public v2 endpoint of the independent Go gateway. */
   goAgentGatewayUrl?: string;

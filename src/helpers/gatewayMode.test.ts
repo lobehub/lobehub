@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as serverConfigStore from '@/store/serverConfig';
 
-import { operationGatewayUrl, resolveGatewayModeEnabled, routesThroughGo } from './gatewayMode';
+import {
+  canConfigureHarness,
+  operationGatewayUrl,
+  resolveGatewayModeEnabled,
+  routesThroughGo,
+} from './gatewayMode';
 
 const mockServerConfig = (serverConfig?: {
   agentGatewayUrl?: string;
@@ -37,16 +42,22 @@ describe('Go execution routing', () => {
     goAgentGatewayUrl: 'https://go.example',
   };
 
-  it('uses the rollout for new topics only', () => {
-    expect(routesThroughGo(config, 'agent-1', null, undefined)).toBe(true);
-    expect(routesThroughGo(config, 'agent-2', null, undefined)).toBe(false);
-    expect(routesThroughGo(config, 'agent-1', 'old', undefined)).toBe(false);
-    expect(routesThroughGo(config, 'agent-1', 'old', 'legacy')).toBe(false);
+  it('limits who can edit the setting independently of execution', () => {
+    expect(canConfigureHarness(config, 'agent-1')).toBe(true);
+    expect(canConfigureHarness(config, 'agent-2')).toBe(false);
+    expect(canConfigureHarness(undefined, 'agent-1')).toBe(false);
+  });
+
+  it('uses the agent default only for new topics', () => {
+    expect(routesThroughGo(null, undefined, undefined)).toBe(false);
+    expect(routesThroughGo(null, undefined, 'go-v1')).toBe(true);
+    expect(routesThroughGo('old', undefined, 'go-v1')).toBe(false);
+    expect(routesThroughGo('old', 'legacy', 'go-v1')).toBe(false);
   });
 
   it('a topic binding survives rollout changes and endpoint removal', () => {
-    expect(routesThroughGo(config, 'agent-2', 'bound', 'go-v1')).toBe(true);
-    expect(routesThroughGo(undefined, 'agent-2', 'bound', 'go-v1')).toBe(true);
+    expect(routesThroughGo('bound', 'go-v1', 'legacy')).toBe(true);
+    expect(routesThroughGo('bound', 'go-v1', undefined)).toBe(true);
   });
 
   it('never falls back to a different gateway', () => {

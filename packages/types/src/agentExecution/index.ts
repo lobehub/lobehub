@@ -12,6 +12,7 @@ import type { ChatTopic, ChatTopicBotContext } from '../topic';
 
 export * from './credentialFacts';
 export * from './initRequest';
+export * from './loop';
 export * from './modelFacts';
 
 /**
@@ -378,6 +379,8 @@ export interface ExecAgentParams {
    * use the internal `files` param instead.
    */
   fileIds?: string[];
+  /** Last committed history revision known to this client. */
+  historyRev?: number;
   /** Opt into runtime state snapshots on step_complete events. Defaults to false. */
   includeFinalState?: boolean;
   /** Additional system instructions appended after the agent's own system role */
@@ -509,6 +512,8 @@ export interface ExecAgentResult {
   error?: string;
   /** Structured availability context when a device dispatch failed before acceptance. */
   errorData?: DeviceUnavailableErrorData;
+  /** Commands target this accepted generation, even if the topic is switched. */
+  generation?: number;
   /**
    * The run continues a group member's approved tool under the supervisor's
    * run (the supervisor keeps the topic and its stream). Explicit, because the
@@ -521,6 +526,7 @@ export interface ExecAgentResult {
    * talking to an older server that did not yet return this discriminator.
    */
   heteroType?: string | null;
+  historyRev?: number;
   /**
    * With `groupMemberContinuation`: the member's continuation operation. The
    * client-facing `operationId` then names the supervisor's run, so a client

@@ -298,6 +298,8 @@ export const UserLabSchema = z.object({
    * (its ids and the client environment) to the support team
    */
   enableTopicBugReport: z.boolean().optional(),
+  /** Show configuration controls only. Execution follows the shared agent and topic. */
+  showHarnessSettings: z.boolean().optional(),
   /** @deprecated Legacy client preference. Goals are available to everyone. */
   enableGoals: z.boolean().optional(),
   /** @deprecated Legacy alias for the Goals lab preference. */

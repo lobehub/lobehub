@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as gatewayMode from '@/helpers/gatewayMode';
 import { topicService } from '@/services/topic';
+import * as agentStore from '@/store/agent';
 import type { ChatStore } from '@/store/chat/store';
 
 import { resolveSendHarness } from './sendHarness';
@@ -18,6 +19,19 @@ const store = (topic?: ChatTopic) => () =>
 
 describe('resolveSendHarness', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it('keeps the saved agent default for members without permission to configure it', async () => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue({
+      goAgentGatewayUrl: goConfig.goAgentGatewayUrl,
+    } as GlobalServerConfig);
+    vi.spyOn(agentStore, 'getAgentStoreState').mockReturnValue({
+      agentMap: { a: { chatConfig: { newTopicHarness: 'go-v1' } } },
+    } as unknown as ReturnType<typeof agentStore.getAgentStoreState>);
+    expect(await resolveSendHarness(store(), { ...context, topicId: null })).toMatchObject({
+      go: true,
+      unavailable: false,
+    });
+  });
 
   it('resolves a deep link before choosing an execution transport', async () => {
     vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(goConfig);

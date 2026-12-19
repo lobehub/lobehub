@@ -251,6 +251,7 @@ export const AgentChatConfigSchema = z
     imageAspectRatio2: z.string().optional(),
     imageResolution: z.enum(['1K', '2K', '4K', '8K']).optional(),
     imageResolution2: z.enum(['512', '1K', '2K', '4K']).optional(),
+    newTopicHarness: z.enum(['legacy', 'go-v1']).optional(),
     runtimeEnv: RuntimeEnvConfigSchema.optional(),
     preserveThinking: z.boolean().optional(),
     reasoningBudgetToken: z.number().optional(),

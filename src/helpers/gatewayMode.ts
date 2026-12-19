@@ -18,21 +18,18 @@ type GatewayConfig = Pick<
   'agentGatewayUrl' | 'goAgentGatewayAgentIds' | 'goAgentGatewayUrl'
 >;
 
-/**
- * Existing topics only follow their own binding. The rollout list advertises
- * which agents create go-v1 topics for this user, never a client override.
- * A bound topic must go through server admission even during a gateway outage.
- */
-export const routesThroughGo = (
+export const canConfigureHarness = (
   config: GatewayConfig | undefined,
   agentId: string | undefined,
+): boolean =>
+  !!agentId && !!config?.goAgentGatewayUrl && !!config.goAgentGatewayAgentIds?.includes(agentId);
+
+/** Existing topics never inherit a later change to the agent's default. */
+export const routesThroughGo = (
   topicId: string | null | undefined,
   harness: AgentHarness | undefined,
-): boolean => {
-  if (topicId) return harness === 'go-v1';
-
-  return !!agentId && !!config?.goAgentGatewayAgentIds?.includes(agentId);
-};
+  newTopicHarness: AgentHarness | undefined,
+): boolean => (topicId ? harness : newTopicHarness) === 'go-v1';
 
 /** A live operation keeps its accepted owner across topic upgrades. */
 export const operationGatewayUrl = (

@@ -22,11 +22,11 @@ import type {
   ExecAgentResult,
 } from '@lobechat/types';
 
+import { usesGoHarness } from '@/helpers/agentHarness';
 import {
   getGatewayServerConfig,
   operationGatewayUrl,
   resolveGatewayModeEnabled,
-  routesThroughGo,
 } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
 import { trackProductUsageEvent } from '@/libs/analytics/productUsageEvent';
@@ -871,8 +871,7 @@ export class GatewayActionImpl {
 
   isGatewayModeEnabled = (agentId?: string, topicId?: string | null): boolean =>
     resolveGatewayModeEnabled() ||
-    routesThroughGo(
-      getGatewayServerConfig(),
+    usesGoHarness(
       agentId,
       topicId,
       topicId ? topicSelectors.getTopicById(topicId)(this.#get())?.metadata?.harness : undefined,

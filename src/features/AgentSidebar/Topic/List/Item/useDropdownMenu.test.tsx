@@ -84,7 +84,15 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
   useActiveWorkspaceSlug: () => workspaceMock.slug,
 }));
 
-const labState = vi.hoisted(() => ({ enableTopicBugReport: false }));
+const labState = vi.hoisted(() => ({ enableTopicBugReport: false, showHarnessSettings: false }));
+const harnessFixture = vi.hoisted(() => ({ bound: false }));
+vi.mock('@/helpers/gatewayMode', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getGatewayServerConfig: () => ({
+    goAgentGatewayAgentIds: ['agent-1'],
+    goAgentGatewayUrl: 'https://gateway.test',
+  }),
+}));
 const bugReportTargetMock = vi.hoisted(() => vi.fn());
 vi.mock('@/business/client/hooks/useTopicBugReportMenuItem', () => ({
   useTopicBugReportMenuItem: (target: unknown) => {
@@ -98,6 +106,7 @@ vi.mock('@/store/user', () => ({
 vi.mock('@/store/user/selectors', () => ({
   labPreferSelectors: {
     enableTopicBugReport: (state: typeof labState) => state.enableTopicBugReport,
+    showHarnessSettings: (state: typeof labState) => state.showHarnessSettings,
   },
 }));
 
@@ -150,6 +159,10 @@ vi.mock('@/store/chat', () => ({
       favoriteTopic: favoriteMock,
       markTopicCompleted: completeMock,
       removeTopic: removeMock,
+      topicDataMap: {},
+      topicDetailMap: {
+        'topic-1': { metadata: { harness: harnessFixture.bound ? 'go-v1' : undefined } },
+      },
       unmarkTopicCompleted: completeMock,
       updateTopicTitle: vi.fn(),
     }),
@@ -181,6 +194,8 @@ describe('useTopicItemDropdownMenu', () => {
     workspaceMock.id = null;
     workspaceMock.slug = null;
     labState.enableTopicBugReport = false;
+    labState.showHarnessSettings = false;
+    harnessFixture.bound = false;
     agentMapFixture.value = {};
   });
 
@@ -427,6 +442,23 @@ describe('useTopicItemDropdownMenu', () => {
       'delete',
     ]);
     expect(getMenuItem(items, 'share')).toMatchObject({ label: 'shareModal.title' });
+  });
+
+  it('exposes the irreversible topic upgrade only in Labs for authorized agents', () => {
+    const { result, rerender } = renderHook(() =>
+      useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic 1' }),
+    );
+    const item = () => getMenuItem(result.current.dropdownMenu(), 'newHarness');
+    expect(item()).toBeUndefined();
+    labState.showHarnessSettings = true;
+    rerender();
+    expect(item()).toMatchObject({ disabled: false, label: 'actions.useNewHarness' });
+    harnessFixture.bound = true;
+    rerender();
+    expect(item()).toMatchObject({ disabled: true, label: 'actions.usingNewHarness' });
+    scopeFixture.enabled = true;
+    rerender();
+    expect(item()).toBeUndefined();
   });
 
   it('puts Report Bug next to the message chain check when the lab is on', () => {
