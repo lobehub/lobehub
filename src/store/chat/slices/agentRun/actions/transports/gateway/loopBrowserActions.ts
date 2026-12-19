@@ -20,6 +20,7 @@ export const bindBrowserActions = (
   autoExecute = true,
 ) => {
   const seen = new Set<string>();
+  const claims = new Map<string, string>();
   const delivering = new Set<string>();
   const pending = new Map<string, LoopReceiptInput>();
   const deliver = async (actionId: string) => {
@@ -29,12 +30,12 @@ export const bindBrowserActions = (
     try {
       await loop.client.receipt(actionId, receipt);
       pending.delete(actionId);
-      loop.refresh();
     } finally {
       delivering.delete(actionId);
+      loop.refresh();
     }
   };
-  const dispatch = async (action: LoopAction) => {
+  const dispatch = async (action: LoopAction, manual = false) => {
     if (
       action.deadlineMs <= Date.now() ||
       action.executor !== 'browser' ||
@@ -43,17 +44,21 @@ export const bindBrowserActions = (
       return;
     const key = action.actionId;
     if (seen.has(key)) return;
+    if (!manual && claims.has(key)) return;
     seen.add(key);
+    const claimId = claims.get(key) ?? nanoid();
+    claims.set(key, claimId);
     const claim = await loop.client
       .claim(action.actionId, {
         argsDigest: action.argsDigest,
-        claimId: nanoid(),
+        claimId,
         target: action.target,
         version: action.version,
       })
       .catch((error) => {
         // The server might already have granted a claim. Re-read the authoritative
-        // state before ever attempting another dispatch for this action.
+        // state before offering a manual retry with the same claim ID.
+        seen.delete(key);
         loop.refresh();
         throw error;
       });
@@ -114,19 +119,31 @@ export const bindBrowserActions = (
     pending.set(key, receipt);
     await deliver(key);
   };
+  loop.browserAction = (id) => {
+    if (delivering.has(id)) return;
+    if (pending.has(id)) return 'retryReceipt';
+    if (
+      !seen.has(id) &&
+      loop
+        .getSnapshot()
+        ?.pendingActions.some(
+          (a) => a.actionId === id && a.status === 'approved' && a.deadlineMs > Date.now(),
+        )
+    )
+      return 'execute';
+  };
   loop.executeHere = async (actionId) => {
     const view = loop.getSnapshot();
     const action = view?.pendingActions.find((item) => item.actionId === actionId);
     if (!action || view?.scope !== 'owner') return;
     if (pending.has(actionId)) return deliver(actionId);
-    await dispatch(action);
+    await dispatch(action, true);
   };
   const observe = () => {
     const view = loop.getSnapshot();
     if (view?.scope !== 'owner') return;
     for (const action of view.pendingActions) {
-      if (pending.has(action.actionId)) void deliver(action.actionId).catch(() => {});
-      else if (autoExecute && action.status === 'approved' && action.executor === 'browser')
+      if (autoExecute && action.status === 'approved' && action.executor === 'browser')
         void dispatch(action).catch(() => {});
     }
   };

@@ -1,0 +1,71 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { loopForTopic, resolvedApprovals, sendLoopText } from './loopRun';
+
+const setup = () => {
+  const view = { turnId: 'turn', generation: 1, scope: 'owner' };
+  const command = vi.fn();
+  const refresh = vi.fn();
+  const loop = { client: { command }, getSnapshot: () => view, refresh } as unknown as Parameters<
+    typeof sendLoopText
+  >[0];
+  return { command, loop, refresh, view };
+};
+
+describe('live composer commands', () => {
+  it('follows a settled approval once across tabs and excludes current, pending or expired decisions', () => {
+    const entry = (operationId: string, actionId: string, offset = 10000) =>
+      ({
+        operationId,
+        action: { actionId, deadlineMs: Date.now() + offset, status: 'pending' },
+      }) as Parameters<typeof resolvedApprovals>[1][number];
+    const pending = entry('open', 'x');
+    const before = [
+      entry('approved', 'a'),
+      entry('approved', 'b'),
+      pending,
+      entry('expired', 'z', -1),
+      entry('active', 'y'),
+    ];
+    expect([...resolvedApprovals(before, [pending], 'active')]).toEqual(['approved']);
+    expect([...resolvedApprovals(undefined, [pending], 'active')]).toEqual([]);
+  });
+  it('never sends a command or shows a live budget from another branch', () => {
+    const loop = { topicId: 'topic', threadId: 'branch' };
+    const state = { gatewayConnections: { one: { getLoop: () => loop } } } as unknown as Parameters<
+      typeof loopForTopic
+    >[0];
+    expect(loopForTopic(state, 'topic', 'branch')).toBe(loop);
+    expect(loopForTopic(state, 'topic')).toBeUndefined();
+    expect(loopForTopic(state, 'other', 'branch')).toBeUndefined();
+    expect(loopForTopic(state, 'topic', 'other')).toBeUndefined();
+  });
+  it('retains a command ID across an uncertain response, then allocates a new ID for a new send', async () => {
+    const { command, loop, refresh } = setup();
+    command.mockRejectedValueOnce(new TypeError('offline'));
+    const send = () => sendLoopText(loop, 'steer', 'test');
+    await expect(send()).rejects.toThrow('offline');
+    await expect(send()).resolves.toBe(true);
+    await send();
+    expect(command.mock.calls[1]).toEqual(command.mock.calls[0]);
+    expect(command.mock.calls[2][1].commandId).not.toBe(command.mock.calls[0][1].commandId);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('cannot replay a command under another generation or act as an observer', async () => {
+    const { command, loop, view } = setup();
+    command.mockRejectedValueOnce(new Error('stale'));
+    await expect(sendLoopText(loop, 'followUp', 'next')).rejects.toThrow('stale');
+    view.generation = 2;
+    await sendLoopText(loop, 'followUp', 'next');
+    expect(command.mock.calls[1][1].commandId).not.toBe(command.mock.calls[0][1].commandId);
+    expect(command.mock.calls[1][1]).toMatchObject({
+      generation: 2,
+      kind: 'followUp',
+      text: 'next',
+    });
+    view.scope = 'workspace';
+    await expect(sendLoopText(loop, 'followUp', 'next')).resolves.toBe(false);
+    expect(command).toHaveBeenCalledTimes(2);
+  });
+});

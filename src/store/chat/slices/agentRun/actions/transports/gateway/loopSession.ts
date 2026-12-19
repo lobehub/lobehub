@@ -1,0 +1,102 @@
+import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
+import type { ChatTopic, ConversationContext } from '@lobechat/types';
+import { delay } from 'es-toolkit';
+
+import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import type { ChatStore } from '@/store/chat/store';
+
+import type { ConnectGatewayParams } from './gatewayConnection';
+import { bindBrowserActions } from './loopBrowserActions';
+import { LoopSubscription } from './loopSubscription';
+
+/** A follow-up is accepted into the current inbox, then started in a separate
+ * operation by the outbox. Discover that handoff without keeping a socket
+ * around after the first operation has stopped. */
+export const followQueuedTurn = async (
+  get: () => ChatStore,
+  loop: Pick<LoopSubscription, 'client' | 'operationId' | 'topicId'>,
+  context: Partial<ConversationContext>,
+  workspaceId: string | null,
+  successorTurnId?: string,
+) => {
+  const { agentId, workspaceSlug } = context;
+  if (!agentId) return;
+  const { operationId, topicId } = loop;
+  const visible = () =>
+    getActiveWorkspaceId() === workspaceId &&
+    (!get().activeTopicId || get().activeTopicId === topicId);
+  for (const wait of [180, 500, 1200, 2800, 5000]) {
+    await delay(wait);
+    if (!visible()) return;
+    if (!successorTurnId) {
+      const view = await loop.client.view(operationId);
+      if (view.operationId !== operationId || view.scope !== 'owner') return;
+      if (!view.successorTurnId) continue;
+      successorTurnId = view.successorTurnId;
+    }
+    if (!visible()) return;
+    const topic = (await get().refreshTopicDetail(topicId, true)) as ChatTopic | undefined;
+    if (!visible()) return;
+    const meta = topic?.metadata ?? get().topicDetailMap?.[topicId]?.metadata;
+    const running = meta?.runningOperation;
+    // An immediate successor may already be complete before its socket opens.
+    if (
+      running?.operationId === operationId ||
+      (!running && meta?.lastSettledOperationId === operationId)
+    )
+      continue;
+    await get().refreshMessages({ agentId, topicId });
+    if (
+      !visible() ||
+      !running ||
+      running.engine !== 'go-v1' ||
+      (running.threadId ?? null) !== (context.threadId ?? null) ||
+      (running.turnId ?? running.operationId) !== successorTurnId
+    )
+      return;
+    await get().reconnectToGatewayOperation({
+      ...running,
+      agentId,
+      topicId,
+      workspaceSlug,
+    });
+    return;
+  }
+};
+
+export const createLoopSession = (
+  get: () => ChatStore,
+  params: ConnectGatewayParams,
+  emit: (event: AgentStreamEvent) => void,
+) => {
+  const { localOperationId, observer, operationId, topicId } = params;
+  const context = localOperationId ? get().operations?.[localOperationId]?.context : undefined;
+  const workspaceId = getActiveWorkspaceId();
+  let handedOff = false;
+  const loop = new LoopSubscription(
+    operationId,
+    topicId,
+    (event) => {
+      const view = loop.getSnapshot();
+      if (
+        !observer &&
+        !handedOff &&
+        view?.scope === 'owner' &&
+        (view.pendingFollowUp || view.successorTurnId) &&
+        event.type === 'agent_runtime_end' &&
+        (!event.operationId || event.operationId === operationId)
+      ) {
+        handedOff = true;
+        void followQueuedTurn(get, loop, context ?? {}, workspaceId, view.successorTurnId).catch(
+          () => {},
+        );
+      }
+      emit(event);
+    },
+    undefined,
+    context?.threadId,
+  );
+  if (!observer)
+    bindBrowserActions(loop, get().internal_executeClientTool, localOperationId, !!params.executor);
+  return loop;
+};

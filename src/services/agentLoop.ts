@@ -4,19 +4,36 @@ import {
   loopActionClaimResultSchema,
   type LoopActionDecision,
   loopActionDecisionSchema,
+  loopActionSchema,
   type LoopCommandInput,
   loopCommandInputSchema,
   loopCommandResultSchema,
+  loopContextSchema,
+  loopContextSummarySchema,
   type LoopReceiptInput,
   loopReceiptInputSchema,
   loopReceiptResultSchema,
   loopViewSnapshotSchema,
 } from '@lobechat/types';
-import type { z } from 'zod';
+import { z } from 'zod';
 
 import { getBusinessTrpcHeaders } from '@/business/client/trpc-headers';
 
 import { createHeaderWithAuth } from './_auth';
+
+const pendingActionSchema = z.object({
+  items: z.array(z.object({ action: loopActionSchema, operationId: z.string().min(1) })),
+});
+
+export type PendingLoopAction = z.infer<typeof pendingActionSchema>['items'][number];
+
+export interface LoopPreviewQuery {
+  agentId: string;
+  model: string;
+  provider: string;
+  threadId?: string | null;
+  topicId?: string | null;
+}
 
 export class LoopRequestError extends Error {
   constructor(public readonly status: number) {
@@ -60,6 +77,11 @@ export const createLoopClient = (workspaceId?: string | null) => {
     return schema.parse(await response.json());
   };
   return {
+    actions: (topicId: string, threadId?: string | null, signal?: AbortSignal) => {
+      const query = new URLSearchParams({ topicId });
+      if (threadId) query.set('threadId', threadId);
+      return request(`actions?${query.toString()}`, pendingActionSchema, undefined, signal);
+    },
     claim: (actionId: string, input: LoopActionClaimInput, signal?: AbortSignal) =>
       request(
         `actions/${encodeURIComponent(actionId)}/claim`,
@@ -74,6 +96,23 @@ export const createLoopClient = (workspaceId?: string | null) => {
         loopCommandInputSchema.parse(input),
         signal,
       ),
+    context: (operationId: string, signal?: AbortSignal) =>
+      request(
+        `context/${encodeURIComponent(operationId)}`,
+        loopContextSummarySchema,
+        undefined,
+        signal,
+      ),
+    preview: (
+      { agentId, model, provider, topicId, threadId }: LoopPreviewQuery,
+      signal?: AbortSignal,
+    ) => {
+      // Explicit allowlist: the unsent prompt and attachment contents stay in the editor.
+      const query = new URLSearchParams({ agentId, model, provider });
+      if (topicId) query.set('topicId', topicId);
+      if (threadId) query.set('threadId', threadId);
+      return request(`context?${query.toString()}`, loopContextSchema, undefined, signal);
+    },
     decide: (actionId: string, input: LoopActionDecision, signal?: AbortSignal) =>
       request(
         `actions/${encodeURIComponent(actionId)}/decision`,

@@ -52,9 +52,13 @@ export const loopContextSchema = z.object({
   sections: z.array(z.object({ estimated: z.boolean(), id, label: z.string(), tokens: seq })),
   speed: z
     .object({
+      firstKind: z.enum(['reasoning', 'text', 'tool']).optional(),
       firstTokenMs: seq.optional(),
-      tokensPerSecond: z.number().nonnegative().optional(),
+      overallTokensPerSecond: z.number().nonnegative().optional(),
+      partial: z.boolean().optional(),
       source: z.string(),
+      tokensPerSecond: z.number().nonnegative().optional(),
+      visibleMs: seq.optional(),
     })
     .optional(),
   unknown: z.array(z.string()).optional(),

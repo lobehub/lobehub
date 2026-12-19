@@ -19,6 +19,7 @@ import { agentSkillService } from '@/services/skill';
 import { useAgentStore } from '@/store/agent';
 import { useToolStore } from '@/store/tool';
 
+import { LoopContextTrigger } from '../../ActionBar/Token/loopContextTrigger';
 import { useSlashActionItems } from './useSlashActionItems';
 
 vi.mock('@/features/ChatInput/store', () => ({
@@ -79,6 +80,26 @@ describe('useSlashActionItems · agent-document skills', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
+  });
+
+  it('opens the Loop context reader without inserting a compression command', async () => {
+    listDocuments().mockResolvedValue([]);
+    const open = vi.fn();
+    const { result } = renderHook(() => useSlashActionItems(), {
+      wrapper: ({ children }: PropsWithChildren) =>
+        createElement(
+          wrapper,
+          null,
+          createElement(LoopContextTrigger.Provider, { value: open }, children),
+        ),
+    });
+    const items = await querySlashItems(result.current);
+    const command = items.find((item) => 'key' in item && item.key === 'context');
+    if (!command || !('onSelect' in command)) throw new Error('Missing context command');
+    const dispatchCommand = vi.fn();
+    command?.onSelect?.({ dispatchCommand } as any, 'context');
+    expect(open).toHaveBeenCalledOnce();
+    expect(dispatchCommand).not.toHaveBeenCalled();
   });
 
   it('lists the agent’s skill bundles with their display title', async () => {

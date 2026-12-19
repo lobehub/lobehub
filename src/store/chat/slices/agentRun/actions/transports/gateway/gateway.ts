@@ -79,8 +79,7 @@ import {
   waitForGatewayConnected,
 } from './gatewayStartRequest';
 import { resolveInitialTopicMetadata } from './initialTopicMetadata';
-import { bindBrowserActions } from './loopBrowserActions';
-import { LoopSubscription } from './loopSubscription';
+import { createLoopSession } from './loopSession';
 import {
   type GatewayMuxIdentity,
   getGatewayMux,
@@ -446,19 +445,8 @@ export class GatewayActionImpl {
 
     const eventBuffer = createGatewayEventBuffer((event) => onEvent?.(event));
     const loop =
-      go && !agentShareId
-        ? new LoopSubscription(operationId, topicId, eventBuffer.push)
-        : undefined;
-    if (loop) {
-      client.on('connected', loop.refresh);
-      if (!params.observer)
-        bindBrowserActions(
-          loop,
-          this.#get().internal_executeClientTool,
-          localOperationId,
-          !!executor,
-        );
-    }
+      go && !agentShareId ? createLoopSession(this.#get, params, eventBuffer.push) : undefined;
+    if (loop) client.on('connected', loop.refresh);
 
     // Track connection in store
     this.#set(

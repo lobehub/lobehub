@@ -23,6 +23,7 @@ const stale = (a: LoopViewSnapshot, b: LoopViewSnapshot) => {
  * A gap invalidates this view alone and never the operation's socket cursor.
  */
 export class LoopSubscription {
+  browserAction?: (actionId: string) => 'execute' | 'retryReceipt' | undefined;
   executeHere?: (actionId: string) => Promise<void>;
   #projection?: LoopProjection;
   readonly #listeners = new Set<() => void>();
@@ -39,6 +40,7 @@ export class LoopSubscription {
     readonly topicId: string,
     readonly emit: (event: AgentStreamEvent) => void,
     readonly client: LoopClient = createLoopClient(getActiveWorkspaceId()),
+    readonly threadId?: string | null,
   ) {}
 
   getSnapshot = (): LoopView | undefined => this.#projection?.view;
@@ -50,6 +52,7 @@ export class LoopSubscription {
   };
   dispose = () => {
     this.executeHere = undefined;
+    this.browserAction = undefined;
     this.#abort.abort();
     clearTimeout(this.#retry);
     this.#pending = [];

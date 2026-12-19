@@ -33,6 +33,59 @@ describe('loop control client', () => {
     },
   );
 
+  it('uses read-only, branch-scoped context endpoints and strips any draft text', async () => {
+    const preview = {
+      estimated: true,
+      model: 'm/1',
+      provider: 'p',
+      window: 100,
+      input: 12,
+      remaining: 78,
+      reserved: 10,
+      sections: [],
+    };
+    const summary = { operationId: 'op/1', turnId: 't', generation: 1, historyRev: 5, preview };
+    fetchMock
+      .mockResolvedValueOnce(Response.json(preview))
+      .mockResolvedValueOnce(Response.json(summary));
+    const client = createLoopClient('workspace');
+    const input = {
+      agentId: 'a',
+      model: 'm/1',
+      provider: 'p',
+      threadId: 'thread',
+      topicId: 'topic',
+      draft: 'private',
+    };
+    await expect(client.preview(input)).resolves.toEqual(preview);
+    await expect(client.context('op/1')).resolves.toEqual(summary);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      '/api/loop/v1/context?agentId=a&model=m%2F1&provider=p&topicId=topic&threadId=thread',
+    );
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/loop/v1/context/op%2F1');
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init).toMatchObject({ method: 'GET', cache: 'no-store', body: undefined });
+      expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe('workspace');
+    }
+  });
+
+  it('reads pending approvals only under the requested branch with no private payload', async () => {
+    const client = createLoopClient('w');
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ items: [], private: 'do not retain' }))
+      .mockResolvedValueOnce(
+        Response.json({ items: [{ operationId: 'other', action: { actionId: 'incomplete' } }] }),
+      );
+    await expect(client.actions('t/1', 'b?2')).resolves.toEqual({ items: [] });
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/loop/v1/actions?topicId=t%2F1&threadId=b%3F2');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      method: 'GET',
+      cache: 'no-store',
+      body: undefined,
+    });
+    await expect(client.actions('topic')).rejects.toThrow();
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/loop/v1/actions?topicId=topic');
+  });
   it('reuses the exact command after an ambiguous network response', async () => {
     fetchMock
       .mockRejectedValueOnce(new TypeError('connection closed'))

@@ -107,6 +107,7 @@ export class LoopProjection {
         if (this.view.lastCommand && command.data.seq <= this.view.lastCommand.seq) return {};
         return {
           lastCommand: command.data,
+          ...(command.data.kind === 'followUp' && { pendingFollowUp: true }),
           pendingCount: Math.max(0, (this.view.pendingCount ?? 0) - 1),
         };
       }

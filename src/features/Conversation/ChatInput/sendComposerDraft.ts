@@ -167,7 +167,7 @@ export const sendComposerDraft = async (
       return;
     }
 
-    const loop = loopForTopic(chatState, sendContext.topicId);
+    const loop = loopForTopic(chatState, sendContext.topicId, sendContext.threadId);
     if (loop) {
       if (
         currentIsUploading ||
