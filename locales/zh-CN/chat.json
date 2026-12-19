@@ -2432,6 +2432,8 @@
   "resources.visibility.workspace": "工作区",
   "response.contentSafetyNotice": "这次回复受到内容安全限制。若频繁发生，你可能暂时无法使用此模型。",
   "roleAndArchive": "助理档案与记录",
+  "runHarness.unavailable": "暂时无法连接此话题的执行服务，请稍后重试。",
+  "runHarness.unsupported": "此话题目前仅支持直接发送文本消息。",
   "runtimeEnv.mode.cloud": "云端沙箱",
   "runtimeEnv.mode.cloudDesc": "在安全的云端沙箱中运行",
   "runtimeEnv.mode.local": "本地",

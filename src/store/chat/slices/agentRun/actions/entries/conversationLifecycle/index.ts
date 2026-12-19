@@ -137,6 +137,7 @@ import { findRunningBlockingOp } from './queueBlockingOp';
 import { resolveSendProjectRun, resolveSendRunCwd, type SourceTopicDirectory } from './runCwd';
 import { getSendConversationMode } from './sendConversationMode';
 import { showSendErrorInContext } from './sendErrorNotice';
+import { resolveSendHarness } from './sendHarness';
 import { submitFirstSendWorktree } from './submitFirstSendWorktree';
 
 /**
@@ -415,12 +416,52 @@ export class ConversationLifecycleActionImpl {
           { ...agent, selectionPolicy: agentConfig?.agencyConfig?.executionTargetSelectionPolicy },
         )
       : undefined;
-    // Runtime selection uses the switcher's per-user device override (a private
-    // workspace-local pick is safe to run in-process on this member's desktop);
-    // an existing conversation then stays on the machine it already ran on.
-    const boundTopic = context.topicId
-      ? topicSelectors.getTopicById(context.topicId)(this.#get())
-      : undefined;
+    // /newTopic changes the owner before runtime selection.
+    const commandOverrides: CommandSendOverrides = processCommands({
+      message,
+      editorData,
+      files,
+      onlyAddUserMessage,
+      context,
+      messages: inputMessages,
+      parentId: inputParentId,
+      pageSelections,
+      contextSelections,
+    });
+
+    // /compact — directly compress context without sending any message
+    if (commandOverrides.triggerCompression) {
+      const compressContext = { ...context };
+      if (
+        compressContext.topicId &&
+        !hasRunningCompressionOperation(Object.values(this.#get().operations), compressContext)
+      ) {
+        await this.executeCompression(compressContext, '');
+      }
+      return;
+    }
+
+    // /newTopic — force a fresh topic regardless of current context
+    let forceNewTopicFromExisting = false;
+    if (commandOverrides.forceNewTopic) {
+      const hasFile = files && files.length > 0;
+      if (!hasNonActionContent(editorData) && !hasFile) {
+        await this.#get().switchTopic(null);
+        return;
+      }
+
+      if (context.topicId) {
+        const originalTopic = topicSelectors.getTopicById(context.topicId)(this.#get());
+        const topicTitle = originalTopic?.title || '';
+        const referTag = `<refer_topic name="${topicTitle}" id="${context.topicId}" />`;
+        message = `${referTag}\n${message}`;
+        editorData = injectReferTopicNode(editorData, context.topicId, topicTitle);
+        forceNewTopicFromExisting = true;
+      }
+      context = { ...context, topicId: undefined };
+    }
+
+    const { boundTopic, go, unavailable } = await resolveSendHarness(this.#get, context);
     const topicBinding = applyTopicDeviceBinding(
       {
         agencyConfig: resolveAgentAgencyConfig(agentConfig?.agencyConfig, deviceOverride, {
@@ -436,6 +477,7 @@ export class ConversationLifecycleActionImpl {
     const { workspaceScoped } = topicBinding;
     let { agencyConfig } = topicBinding;
     const isGatewayMode =
+      go ||
       this.#get().isGatewayModeEnabled(agentId, context.topicId) ||
       pageConversationNeedsGateway(context);
     const pendingDirectory = this.#get().pendingNewTopicDirectory;
@@ -476,56 +518,17 @@ export class ConversationLifecycleActionImpl {
       workspaceScoped,
     });
 
-    // ── Command Bus: extract and process built-in commands from editorData ──
-    const commandOverrides: CommandSendOverrides = processCommands({
-      message,
-      editorData,
-      files,
-      onlyAddUserMessage,
-      context,
-      messages: inputMessages,
-      parentId: inputParentId,
-      pageSelections,
-      contextSelections,
-    });
-
-    // /compact — directly compress context without sending any message
-    if (commandOverrides.triggerCompression) {
-      const compressContext = { ...context };
-      if (
-        compressContext.topicId &&
-        !hasRunningCompressionOperation(Object.values(this.#get().operations), compressContext)
-      ) {
-        await this.executeCompression(compressContext, '');
-      }
-      return;
+    if (
+      unavailable ||
+      (go && (directMentionRoute || runtimeType !== 'gateway' || onlyAddUserMessage))
+    ) {
+      const key = unavailable ? 'runHarness.unavailable' : 'runHarness.unsupported';
+      showSendErrorInContext(this.#get(), context, t(key, { ns: 'chat' }));
+      if (inputEditorData) targetInputEditor?.setJSONState(inputEditorData);
+      else targetInputEditor?.setDocument('markdown', message);
+      return void onPreflightFailure?.();
     }
 
-    // /newTopic — force a fresh topic regardless of current context
-    let forceNewTopicFromExisting = false;
-    if (commandOverrides.forceNewTopic) {
-      const hasFile = files && files.length > 0;
-      // If no message content besides the action tag and no files, just navigate to a new topic without sending
-      if (!hasNonActionContent(editorData) && !hasFile) {
-        await this.#get().switchTopic(null);
-        return;
-      }
-
-      if (context.topicId) {
-        const originalTopic = topicSelectors.getTopicById(context.topicId)(this.#get());
-        const topicTitle = originalTopic?.title || '';
-        // Inject referTopic into content for LLM context
-        const referTag = `<refer_topic name="${topicTitle}" id="${context.topicId}" />`;
-        message = `${referTag}\n${message}`;
-        // Inject refer-topic node into editorData for rich text display
-        editorData = injectReferTopicNode(editorData, context.topicId, topicTitle);
-        forceNewTopicFromExisting = true;
-      }
-      context = { ...context, topicId: undefined };
-    }
-
-    // When creating new thread, override threadId to undefined (server will create it)
-    // Check if current agentId is the supervisor agent of the group
     let isGroupSupervisor = false;
     if (context.groupId) {
       const group = agentGroupByIdSelectors.groupById(context.groupId)(getChatGroupStoreState());
@@ -537,10 +540,7 @@ export class ConversationLifecycleActionImpl {
 
     const activePageDocumentId = await preparePageConversation(context);
 
-    // Whether this send has to create the topic. From here on this flag — NOT
-    // `!operationContext.topicId` — is the "new topic" test: the conversation
-    // adopts its client-minted topic id below, so the context CARRIES a topicId
-    // for a topic that does not exist on the server yet.
+    // Decide before the optimistic topic gets its client-minted ID.
     const willCreateNewTopic = !context.topicId;
 
     // The optimistic topic, its messages and the server share one final id.
@@ -657,7 +657,8 @@ export class ConversationLifecycleActionImpl {
       !onlyAddUserMessage &&
       canQueueOnServer(this.#get, key, {
         context: operationContext,
-        isGatewayRun: runtimeType === 'gateway' && !directMentionRoute && !willCreateNewTopic,
+        isGatewayRun:
+          !go && runtimeType === 'gateway' && !directMentionRoute && !willCreateNewTopic,
       });
     /** This send as a queued message. */
     const toQueuedMessage = (): QueuedMessage => ({
@@ -1040,10 +1041,7 @@ export class ConversationLifecycleActionImpl {
     const existingTopic = await resolveExistingTopicForRun({
       fetchTopicDetail: (id) => topicService.getTopicDetail(id),
       isHetero: !!heterogeneousProvider,
-      storeTopic:
-        operationContext.topicId && !willCreateNewTopic
-          ? topicSelectors.getTopicById(operationContext.topicId)(this.#get())
-          : undefined,
+      storeTopic: boundTopic,
       topicId: willCreateNewTopic ? undefined : operationContext.topicId,
     });
     const currentDeviceId = await getElectronStoreState().resolveGatewayDeviceId();
@@ -1115,10 +1113,7 @@ export class ConversationLifecycleActionImpl {
           }
         : workingDirectoryMetadata;
 
-    // The sidebar row was already inserted (title + model) before the awaits
-    // above; the cwd/repos metadata only resolves here, so patch it on now.
-    // `optimisticTopic` keeps carrying the full snapshot for the resolve /
-    // rollback helpers below.
+    // Keep the resolved cwd/repos metadata on the optimistic row for rollback.
     const optimisticTopic: OptimisticTopicPlaceholder | undefined = mintedTopicId
       ? {
           id: mintedTopicId,

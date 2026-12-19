@@ -2115,6 +2115,8 @@ export default {
   'chatMode.select': 'Switch mode',
   'chatMode.locked':
     'The mode is fixed after the first message. Start a new topic to choose another mode.',
+  'runHarness.unavailable': 'Couldn’t reach this topic’s execution service. Try again later.',
+  'runHarness.unsupported': 'This topic currently supports direct text messages only.',
   'runtimeEnv.mode.cloud': 'Cloud sandbox',
   'runtimeEnv.mode.cloudDesc': 'Run in a secure cloud sandbox',
   'runtimeEnv.mode.local': 'Local',
