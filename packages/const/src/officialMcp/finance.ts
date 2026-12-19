@@ -113,6 +113,16 @@ export const FINANCE_SERVERS: OfficialMcpServerType[] = [
   },
   {
     auth: 'oauth',
+    author: 'imzala.net',
+    category: 'finance',
+    description: 'Search Turkish GIB tax rulings, tax statutes and statutory tax calculators in imzala',
+    icon: favicon('musavir.imzala.net'),
+    identifier: 'imzala-musavir',
+    label: 'imzala Mali Müşavir',
+    url: 'https://mcp.imzala.net/musavir/mcp',
+  },
+  {
+    auth: 'oauth',
     author: 'Kensho',
     category: 'finance',
     description: 'Query S&P Global financial data through Kensho',
