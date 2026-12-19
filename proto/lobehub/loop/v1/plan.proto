@@ -100,6 +100,9 @@ message Plan {
   int64 lease_until_ms = 11;
   string group_id = 12;
   string thread_id = 13;
+  // Only the host can supply the one authorized action for an external
+  // executor. It is never selected by a model or a client-supplied tool.
+  ToolCall delegated_call = 14;
 }
 
 // An opaque content address of an ordered, sanitized adapter projection.
