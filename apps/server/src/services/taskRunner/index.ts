@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { AcceptanceEvidenceIdentifier } from '@lobechat/builtin-tool-acceptance-evidence';
 import { BriefIdentifier } from '@lobechat/builtin-tool-brief';
 import { INBOX_SESSION_ID } from '@lobechat/const';
@@ -436,6 +438,7 @@ export class TaskRunnerService {
       log('runTask: %s (continue=%s, model=%s)', taskIdentifier, continueTopicId, model);
 
       const result = await aiAgentService.execAgent({
+        loopSource: { kind: 'task', sourceId: JSON.stringify([task.id, trigger, randomUUID()]) },
         // What started this run, on the operation itself: a tool deciding whether
         // an unattended run is the owner's own automation reads it from there.
         onOperationCreated: async (operationId) => {

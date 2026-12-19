@@ -48,6 +48,7 @@ export async function resolveRoute(
     authorizationRef: sha256(JSON.stringify([owner.userId, routeRef])),
     capabilities: facts.capabilities,
     contextWindow: BigInt(facts.window),
+    windowEstimated: facts.windowEstimated,
     model,
     optionsJson: facts.options,
     protocol: facts.protocol,
@@ -171,6 +172,8 @@ async function discover(
     },
     {
       additionalPluginIds: params.additionalPluginIds,
+      botContext: params.botContext,
+      discordContext: params.discordContext,
       agentSlug: input.agentSlug,
       attachedFileIds: params.fileIds,
       disabledPluginIds: [...disabledPluginIds, ...settings.uninstalledBuiltinIds],
@@ -287,7 +290,7 @@ export async function buildPlan(
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
     ...(tracePolicy === 'full' ? ['trace.v1'] : []),
   ];
-  const role = agentConfig.systemRole;
+  const role = [agentConfig.systemRole, params.instructions].filter(Boolean).join('\n\n');
   const [stored] = await deps.db
     .select({ updatedAt: agents.updatedAt })
     .from(agents)
@@ -337,11 +340,19 @@ export async function storePlan(
   turnId: string,
   branchId: string,
   plan: Plan,
+  hostContext?: string,
 ) {
   const encoded = encode(PlanSchema, plan);
   await db
     .insert(agentLoopPlans)
-    .values({ turnId, branchId, causeId: plan.causeId, plan: encoded, digest: sha256(encoded) })
+    .values({
+      turnId,
+      branchId,
+      causeId: plan.causeId,
+      plan: encoded,
+      digest: sha256(encoded),
+      hostContext,
+    })
     .onConflictDoUpdate({
       target: agentLoopPlans.turnId,
       set: { plan: encoded, digest: sha256(encoded) },

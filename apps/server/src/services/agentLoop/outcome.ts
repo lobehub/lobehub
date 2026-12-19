@@ -13,6 +13,7 @@ import type { ModelResult } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { parseUsage, summarizeAttempts } from './attempts';
 import { enqueue } from './delivery';
 import { persistHistory } from './history';
+import { hasServerHook } from './hostHooks';
 import { conflict, invalid, type LockedTurn, type LoopState } from './state';
 import { scheduleFollowUps } from './successor';
 import { readPlan } from './transaction';
@@ -148,6 +149,7 @@ export async function writeOutcome(
     await enqueue(db, row.id, finished, 'final');
   }
   await enqueue(db, row.id, finished, 'settle');
+  if (state.hasHooks || hasServerHook('onComplete')) await enqueue(db, row.id, finished, 'hook');
   turn.state = finished;
   return finished;
 }

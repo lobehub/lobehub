@@ -103,6 +103,7 @@ export class TurnStore {
         return create(AcquireResponseSchema, { settled: true, turnId });
       if (
         generation !== BigInt(state.generation) ||
+        state.startPending ||
         row.status !== 'idle' ||
         !row.topicId ||
         !row.agentId ||
@@ -383,7 +384,10 @@ export class TurnStore {
         (generation && state.generation !== generation)
       )
         return true;
-      if ((state.leaseUntilMs ?? row.updatedAt.getTime() + abandonmentMs) > Date.now())
+      if (
+        (state.leaseUntilMs ??
+          row.updatedAt.getTime() + (state.startPending ? 120_000 : abandonmentMs)) > Date.now()
+      )
         return false;
       const result = create(ModelResultSchema, {
         attemptId: state.attemptId,

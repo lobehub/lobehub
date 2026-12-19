@@ -14,6 +14,8 @@ import {
   agentLoopAttempts,
   agentLoopBranches,
   agentLoopHistory,
+  agentLoopOutbox,
+  agentLoopPlans,
   agentLoopReceipts,
   agentOperations,
   agents,
@@ -41,12 +43,14 @@ import {
   assertLegacyMessageTargets,
   assertLegacyTopic,
 } from '@/server/routers/lambda/_helpers/legacyTurnGuard';
+import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { acceptLoopTurn } from './accept';
 import { claim, decide, makeReceipt, record, register, verifyGrant } from './actions';
 import { lockAction } from './actionState';
 import { finalizeAttempt } from './attempts';
+import { deliverCompletion, openHostHooks } from './hostHooks';
 import { submitCommand } from './inbox';
 import { storePlan } from './plan';
 import { sha256 } from './state';
@@ -299,8 +303,8 @@ describe('share projection', () => {
   });
 });
 
-async function fixture(tool = false) {
-  const { operationId: turnId } = await send();
+async function fixture(tool = false, options?: Parameters<typeof send>[0]) {
+  const { operationId: turnId } = await send(options);
   if (tool)
     await withLockedTurn(db, deployment, turnId, async (turn) => {
       const plan = await readPlan(turn);
@@ -596,5 +600,121 @@ describe('coordinated multi-run turn', () => {
     const acquired = await store.acquire(acquireRequest(next.turnId, 2n));
     expect(acquired.messages.map((item) => item.content)).toEqual(['user input', 'answer', 'next']);
     expect(acquired.plan?.causeId).toBe('next');
+  });
+});
+
+describe('private lifecycle and delayed starts', () => {
+  it('links the host before dispatch and encrypts the callback outside the worker plan', async () => {
+    vi.stubEnv('KEY_VAULTS_SECRET', Buffer.alloc(32, 42).toString('base64'));
+    const marker = 'test-private-delivery';
+    const callback = vi.spyOn(hookDispatcher, 'dispatch').mockResolvedValue(undefined);
+    try {
+      const onOperationCreated = vi.fn(async (id: string) => {
+        await expect(store.acquire(acquireRequest(id))).rejects.toMatchObject({
+          code: Code.FailedPrecondition,
+        });
+      });
+      const { turnId, acquired, dispatch, commit } = await fixture(false, {
+        hooks: [
+          {
+            type: 'onComplete',
+            id: 'task',
+            webhook: {
+              url: '/api/workflows/task/on-topic-complete',
+              body: { key: marker },
+              delivery: 'qstash',
+              fallback: 'none',
+            },
+          },
+        ],
+        onOperationCreated,
+      });
+      expect(onOperationCreated).toHaveBeenCalledTimes(1);
+      expect(acquired.plan?.route?.windowEstimated).toBe(true);
+      const [saved] = await db
+        .select({ encrypted: agentLoopPlans.hostContext, plan: agentLoopPlans.plan })
+        .from(agentLoopPlans)
+        .where(eq(agentLoopPlans.turnId, turnId));
+      expect(saved.encrypted).toBeTruthy();
+      expect(saved.encrypted).not.toContain(marker);
+      expect(Buffer.from(saved.plan, 'base64').toString('utf8')).not.toContain(marker);
+      expect(await openHostHooks(turnId, saved.encrypted!)).toMatchObject([
+        { id: 'task', webhook: { body: { key: marker } } },
+      ]);
+      await expect(openHostHooks('other', saved.encrypted!)).rejects.toMatchObject({
+        code: Code.PermissionDenied,
+      });
+      await dispatch();
+      await commit(1n);
+      await commit(1n);
+      const effects = await db
+        .select({ kind: agentLoopOutbox.kind })
+        .from(agentLoopOutbox)
+        .where(eq(agentLoopOutbox.turnId, turnId));
+      expect(effects.filter((effect) => effect.kind === 'hook')).toHaveLength(1);
+      await deliverCompletion(db, deployment, turnId);
+      expect(callback).toHaveBeenCalledWith(
+        turnId,
+        'onComplete',
+        expect.objectContaining({ status: 'done', lastAssistantContent: 'answer', totalTokens: 5 }),
+        expect.arrayContaining([expect.objectContaining({ id: 'task' })]),
+      );
+    } finally {
+      callback.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+  it('does not wake a turn after a rejected startup callback', async () => {
+    await expect(
+      send({
+        onOperationCreated: async () => {
+          throw new Error('host denied');
+        },
+      }),
+    ).rejects.toThrow('host denied');
+    const [stored] = await db
+      .select({ id: agentOperations.id, status: agentOperations.status })
+      .from(agentOperations)
+      .where(eq(agentOperations.userId, userId));
+    expect(stored.status).toBe('error');
+    const effects = await db
+      .select({ kind: agentLoopOutbox.kind })
+      .from(agentLoopOutbox)
+      .where(eq(agentLoopOutbox.turnId, stored.id));
+    expect(effects.map((event) => event.kind)).not.toContain('start');
+  });
+  it('admits a delayed send from the persisted user row with exactly one placeholder', async () => {
+    await db
+      .insert(topics)
+      .values({ id: topicId, userId, agentId, metadata: { harness: 'go-v1' } });
+    await db
+      .insert(messages)
+      .values({ id: userMessageId, topicId, userId, agentId, role: 'user', content: 'delayed' });
+    const options = {
+      appContext: { topicId },
+      interactiveStart: false,
+      commandId: undefined,
+      clientIds: undefined,
+      clientCapabilities: undefined,
+      trigger: RequestTrigger.Scheduled,
+      loopSource: { kind: 'scheduled' as const, sourceId: userMessageId },
+      parentMessageId: userMessageId,
+      suppressUserMessage: true,
+      prompt: 'delayed',
+    };
+    const { operationId } = await send(options);
+    expect((await send(options)).operationId).toBe(operationId);
+    const pair = await db
+      .select({ role: messages.role, parentId: messages.parentId })
+      .from(messages)
+      .where(eq(messages.topicId, topicId))
+      .orderBy(messages.createdAt);
+    expect(pair).toEqual([
+      { role: 'user', parentId: null },
+      { role: 'assistant', parentId: userMessageId },
+    ]);
+    expect((await store.acquire(acquireRequest(operationId))).messages).toMatchObject([
+      { role: 'user', content: 'delayed' },
+    ]);
   });
 });

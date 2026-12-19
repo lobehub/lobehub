@@ -146,3 +146,29 @@ export async function stopLoopTurn(
   scheduleCommand(db, deployment, accepted?.eventId);
   return { success: true, operationId: turnId };
 }
+
+/** Internal services can only interrupt turns owned by their authenticated
+ * principal. Workspace management and visitor requests have dedicated guards. */
+export async function stopOwnedTurn(
+  db: LobeChatDatabase,
+  turnId: string,
+  owner: { userId: string; workspaceId?: string },
+  scope: { topicId?: string; threadId?: string },
+) {
+  const deployment = requireLoopDeployment();
+  const accepted = await withLockedTurn(db, deployment, turnId, async (turn) => {
+    const { row, state } = turn;
+    if (
+      row.userId !== owner.userId ||
+      (row.workspaceId ?? undefined) !== owner.workspaceId ||
+      state.agentShare ||
+      (scope.topicId && scope.topicId !== row.topicId) ||
+      (scope.threadId && scope.threadId !== row.threadId)
+    )
+      fenced();
+    if (state.phase === 'committed' || state.stopRequested) return;
+    return submitCommand(turn, { commandId: 'stop:' + turnId, kind: 'stop' }, owner.userId);
+  });
+  scheduleCommand(db, deployment, accepted?.eventId);
+  return { success: true, operationId: turnId };
+}

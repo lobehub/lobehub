@@ -70,7 +70,8 @@ export async function routeFacts(
   ]);
   const card = server ?? bank.find((item) => item.id === model && item.providerId === provider);
   const capabilities = capabilitiesFor(provider, model, row?.abilities, card?.abilities, mode);
-  const window = limits(row?.contextWindowTokens) ?? limits(card?.contextWindowTokens) ?? 32768;
+  const declaredWindow = limits(row?.contextWindowTokens) ?? limits(card?.contextWindowTokens);
+  const window = declaredWindow ?? 32768;
   const raw = parameters.parse(JSON.parse(optionsJson));
   const cap = Math.min(limits(card?.maxOutput) ?? window - 1, window - 1);
   const reserved = Math.max(
@@ -81,6 +82,7 @@ export async function routeFacts(
   if (raw.max_tokens) options.max_tokens = reserved;
   return {
     capabilities,
+    windowEstimated: declaredWindow === undefined,
     window,
     reserved,
     options: JSON.stringify(options),

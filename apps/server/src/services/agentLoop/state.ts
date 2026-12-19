@@ -25,6 +25,8 @@ const stateSchema = z.object({
   epoch: z.number().int().nonnegative().default(0),
   finishReason: z.string().optional(),
   generation: z.number().int().positive().default(1),
+  hasHooks: z.boolean().optional(),
+  startPending: z.boolean().optional(),
   historyCount: z.number().optional(),
   historyRev: z.number().int().positive().default(1),
   inputDigest: z.string().optional(),

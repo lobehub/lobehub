@@ -17,6 +17,7 @@ import {
 } from '@/server/modules/ModelRuntime';
 
 import { finalizeAttempt } from './attempts';
+import { notifyStep } from './hostHooks';
 import { type AttemptBoundary, classifyFailure, evidenceFor } from './modelEvidence';
 import { expandPrefix, payloadFor, rememberPrefix } from './modelInput';
 import type { TurnStore } from './turnStore';
@@ -170,6 +171,24 @@ async function callModel(
   if (!streamedText && completion.text) await emit({ textDelta: completion.text });
   const evidence = evidenceFor(boundary);
   evidence.upstreamId = completion.routeAttempt?.requestId ?? evidence.upstreamId;
+  // Progress hooks are notifications. A failed delivery must not reclassify
+  // a completed provider request or permit another billable attempt.
+  await notifyStep(db, !!owner.hasHooks, {
+    agentId,
+    userId,
+    operationId,
+    topicId,
+    content: completion.text,
+    reasoning: completion.reasoning?.content,
+    shouldContinue: !!calls?.length,
+    toolsCalling: calls,
+    executionTimeMs: Date.now() - boundary.startedAt,
+    totalTokens: completion.usage?.totalTokens,
+    stepCost: completion.usage?.cost,
+    stepType: 'call_llm',
+    stepIndex: input.runNo,
+    totalSteps: input.runNo,
+  }).catch(() => console.warn('[AgentLoop] Progress delivery failed', { operationId }));
   await emit({
     complete: true,
     evidence,

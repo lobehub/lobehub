@@ -44,6 +44,7 @@ import { TopicRepository } from '@/database/repositories/topic';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { AgentService } from '@/server/services/agent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { stopOwnedTurn } from '@/server/services/agentLoop/inbox';
 import type {
   AgentExecutionParams,
   AgentExecutionResult,
@@ -1025,6 +1026,13 @@ export class AiAgentService {
     success: boolean;
     threadId?: string;
   }> {
+    if (params.operationId?.startsWith('op_go_'))
+      return stopOwnedTurn(
+        this.db,
+        params.operationId,
+        { userId: this.userId, workspaceId: this.workspaceId },
+        params,
+      );
     return this.interventionController.interruptTask(params);
   }
 

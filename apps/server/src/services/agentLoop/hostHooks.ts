@@ -1,0 +1,136 @@
+import { serializedAgentHookSchema } from '@lobechat/types';
+import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
+
+import { agentLoopPlans, agentOperations, messages } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import { notTrashed } from '@/database/utils/softDelete';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import {
+  type AgentHook,
+  type AgentHookEvent,
+  HookDispatcher,
+  hookDispatcher,
+} from '@/server/services/agentRuntime/hooks';
+import { getServerHooks } from '@/server/services/agentRuntime/hooks/serverHooks';
+import { isQueueAgentRuntimeEnabled } from '@/server/services/queue/impls';
+
+import { revoked } from './state';
+import { readTurn } from './transaction';
+
+const envelope = z.object({
+  hooks: z.array(serializedAgentHookSchema),
+  turnId: z.string(),
+  version: z.literal(1),
+});
+
+/** Keep operational URLs, templates and delivery credentials out of Plan,
+ * trace, operation metadata, and the wake/commit protocol. Bind ciphertext to
+ * the turn so swapping two valid envelopes cannot redirect a completion. */
+export async function sealHostHooks(turnId: string, hooks?: AgentHook[]) {
+  if (!hooks?.length) return;
+  const validator = new HookDispatcher();
+  validator.register(turnId, hooks);
+  const serial = validator.getSerializedHooks(turnId);
+  if (!serial || serial.length !== hooks.length)
+    throw new Error('Agent callbacks must have a durable webhook');
+  const vault = await KeyVaultsGateKeeper.initWithEnvKey();
+  return vault.encrypt(JSON.stringify(envelope.parse({ turnId, version: 1, hooks: serial })));
+}
+
+export async function openHostHooks(turnId: string, sealed: string) {
+  const vault = await KeyVaultsGateKeeper.initWithEnvKey();
+  const { wasAuthentic, plaintext } = await vault.decrypt(sealed);
+  if (!wasAuthentic || !plaintext) revoked();
+  const decoded = envelope.parse(JSON.parse(plaintext));
+  if (decoded.turnId !== turnId) revoked();
+  return decoded.hooks;
+}
+
+export async function readHostHooks(db: LobeChatDatabase, turnId: string) {
+  const [stored] = await db
+    .select({ sealed: agentLoopPlans.hostContext })
+    .from(agentLoopPlans)
+    .where(eq(agentLoopPlans.turnId, turnId));
+  if (!stored?.sealed) revoked();
+  return openHostHooks(turnId, stored.sealed);
+}
+
+export function registerLocalHooks(turnId: string, hooks?: AgentHook[]) {
+  if (hooks?.length && !isQueueAgentRuntimeEnabled() && !hookDispatcher.hasHooks(turnId))
+    hookDispatcher.register(turnId, hooks);
+}
+
+export const hasServerHook = (type: AgentHook['type']) =>
+  getServerHooks().some((hook) => hook.type === type);
+
+export async function notifyStep(db: LobeChatDatabase, hasHooks: boolean, event: AgentHookEvent) {
+  if (!hasHooks && !hasServerHook('afterStep')) return;
+  const hooks = hasHooks ? await readHostHooks(db, event.operationId) : undefined;
+  await hookDispatcher.dispatch(event.operationId, 'afterStep', event, hooks);
+}
+
+/** A terminal callback is a durable outbox effect. The committed history
+ * projection supplies the result. Retries neither re-run the model nor
+ * serialize the entire conversation into an auxiliary webhook payload. */
+export async function deliverCompletion(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  turnId: string,
+) {
+  const { state, row } = await readTurn(db, deployment, turnId);
+  if (state.phase !== 'committed' || !row.agentId || !row.topicId) revoked();
+  const hooks = state.hasHooks ? await readHostHooks(db, turnId) : undefined;
+  const [final] = await db
+    .select({
+      content: messages.content,
+      llmCalls: agentOperations.llmCalls,
+      toolCalls: agentOperations.toolCalls,
+      totalCost: agentOperations.totalCost,
+      totalTokens: agentOperations.totalTokens,
+      steps: agentOperations.stepCount,
+    })
+    .from(agentOperations)
+    .leftJoin(
+      messages,
+      and(
+        eq(messages.id, state.tailMessageId ?? state.assistantMessageId),
+        eq(messages.topicId, row.topicId),
+        eq(messages.role, 'assistant'),
+        notTrashed(messages.isDeleted),
+      ),
+    )
+    .where(eq(agentOperations.id, turnId));
+  if (!final) revoked();
+  await hookDispatcher.dispatch(
+    turnId,
+    'onComplete',
+    {
+      agentId: row.agentId,
+      operationId: row.id,
+      userId: row.userId,
+      topicId: row.topicId,
+      status: row.status,
+      reason:
+        row.status === 'done' &&
+        state.finishReason &&
+        ['max_steps', 'cost_limit'].includes(state.finishReason)
+          ? state.finishReason
+          : row.status,
+      errorMessage: row.status === 'error' ? 'Agent execution failed' : undefined,
+      lastAssistantContent: final.content ?? undefined,
+      llmCalls: final.llmCalls ?? undefined,
+      duration: row.processingTimeMs ?? undefined,
+      elapsedMs: row.processingTimeMs ?? undefined,
+      totalTokens: final.totalTokens ?? undefined,
+      cost: final.totalCost ?? undefined,
+      totalCost: final.totalCost ?? undefined,
+      toolCalls: final.toolCalls ?? undefined,
+      steps: final.steps ?? undefined,
+      totalSteps: final.steps ?? undefined,
+    },
+    hooks,
+  );
+  hookDispatcher.unregister(turnId);
+}

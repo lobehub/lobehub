@@ -12,6 +12,7 @@ import { type LoopDeployment, readLoopDeployment } from '@/server/modules/AgentL
 
 import { expireAction } from './actions';
 import { acknowledge, deliver, enqueue, scheduleWatch } from './delivery';
+import { deliverCompletion } from './hostHooks';
 import { loopState } from './state';
 import { startSuccessor } from './successor';
 import { drainLoopTraces } from './trace';
@@ -107,7 +108,8 @@ export async function drainOutbox(db: LobeChatDatabase, deployment: LoopDeployme
   const batch = await claimBatch(db, deployment.LOOP_DEPLOYMENT_ID);
   for (const event of batch) {
     try {
-      if (event.kind === 'settle') await store.settle(event.turnId);
+      if (event.kind === 'hook') await deliverCompletion(db, deployment, event.turnId);
+      else if (event.kind === 'settle') await store.settle(event.turnId);
       else if (event.kind === 'followUp') {
         if (!(await startSuccessor(db, deployment, event.turnId, event.acceptedSeq))) continue;
       } else if (event.kind === 'watch') {

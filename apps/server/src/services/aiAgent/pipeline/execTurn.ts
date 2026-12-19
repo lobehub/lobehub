@@ -389,13 +389,14 @@ export const execAgentTurn = async (
     : undefined;
   const selected =
     !existingTopic &&
-    (params.interactiveStart || !!shareGate) &&
+    (params.interactiveStart || !!shareGate || !!params.loopSource) &&
     agentConfig.chatConfig?.newTopicHarness === 'go-v1';
   if (existingTopic?.metadata?.harness === 'go-v1' || selected) {
     return acceptLoopTurn(
       deps,
       { ...params, shareGate },
       {
+        operationTaskId,
         agentConfig,
         agentSlug,
         assistantAgentId,

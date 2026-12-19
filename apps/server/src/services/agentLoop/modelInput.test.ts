@@ -40,6 +40,7 @@ const fixture = () => {
     agentId: 'agent',
     topicId: 'topic',
     operationId: 'turn',
+    hasHooks: undefined,
     userId: 'user',
     deploymentId: 'deploy',
     workspaceId: undefined,

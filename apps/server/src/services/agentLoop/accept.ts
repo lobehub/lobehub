@@ -13,6 +13,7 @@ import {
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { ExecAgentTurnDeps } from '../aiAgent/pipeline/execTurn';
@@ -33,9 +34,12 @@ import { setupTurn, type TurnSetupInput } from '../aiAgent/pipeline/turnSetup';
 import type { RunFacts } from '../aiAgent/runFacts';
 import { resolveSentAt } from '../aiAgent/sentAt';
 import type { InternalExecAgentParams } from '../aiAgent/types';
-import { deliver, enqueue } from './delivery';
+import { deliver, enqueue, scheduleWatch } from './delivery';
+import { registerLocalHooks, sealHostHooks } from './hostHooks';
+import { writeOutcome } from './outcome';
 import { buildPlan, reserveBranch, storePlan } from './plan';
 import { encode, type LoopState, loopState, scopeKey, sha256 } from './state';
+import { withLockedTurn, writeState } from './transaction';
 
 export type Acceptance = Pick<
   TurnSetupInput,
@@ -47,6 +51,7 @@ export type Acceptance = Pick<
   | 'throwIfExecutionAborted'
 > & {
   autoSkillIds?: string[];
+  operationTaskId?: string;
   disabledPluginIds?: string[];
   deployment?: LoopDeployment;
   runFacts: RunFacts;
@@ -78,7 +83,7 @@ export async function acceptLoopTurn(
 ): Promise<ExecAgentResult> {
   const { userId, workspaceId } = deps;
   const { agentConfig, resolvedAgentId, runFacts, runFee, runSlot } = input;
-  const { appContext, shareGate } = params;
+  const { appContext, shareGate, loopSource } = params;
   const agentShare = shareGate && {
     agentId: shareGate.agentId,
     shareId: shareGate.shareId,
@@ -86,27 +91,31 @@ export async function acceptLoopTurn(
   };
   // A visitor must never reserve (or replay) a command owned by the creator
   // or a different visitor, even when both supply the same optimistic id.
-  const commandId =
-    agentShare && params.commandId
+  const commandId = loopSource
+    ? loopSource.kind + ':' + sha256(JSON.stringify([resolvedAgentId, loopSource.sourceId]))
+    : agentShare && params.commandId
       ? 'share:' + sha256(JSON.stringify([agentShare, params.commandId]))
       : params.commandId;
   const deployment = requireLoopDeployment(input.deployment);
   if (
     !commandId ||
-    !params.clientCapabilities?.includes('go-v1') ||
-    (!params.interactiveStart && !agentShare) ||
+    (!loopSource && !params.clientCapabilities?.includes('go-v1')) ||
+    (!params.interactiveStart && !agentShare && !loopSource) ||
+    (loopSource && (!loopSource.sourceId || agentShare)) ||
     params.autoStart === false ||
     (agentShare && agentShare.agentId !== resolvedAgentId) ||
-    params.hooks ||
-    params.onOperationCreated ||
-    params.suppressUserMessage ||
+    params.hooks?.some(
+      (hook) => !hook.webhook || !['afterStep', 'onComplete'].includes(hook.type),
+    ) ||
+    (params.suppressUserMessage && (loopSource?.kind !== 'scheduled' || !params.parentMessageId)) ||
     params.resumeApproval ||
     params.resumeApprovals?.length ||
     params.resumeToolResult ||
     params.steer ||
-    params.trigger !== (agentShare ? RequestTrigger.AgentShare : RequestTrigger.Chat) ||
-    appContext?.taskId ||
-    params.files?.length ||
+    (!loopSource &&
+      params.trigger !== (agentShare ? RequestTrigger.AgentShare : RequestTrigger.Chat)) ||
+    (appContext?.taskId && !input.operationTaskId) ||
+    (params.files?.length && loopSource?.kind !== 'bot') ||
     agentConfig.agencyConfig?.heterogeneousProvider ||
     input.conversationAgentId !== resolvedAgentId ||
     input.assistantAgentId !== resolvedAgentId
@@ -119,6 +128,10 @@ export async function acceptLoopTurn(
     JSON.stringify([
       resolvedAgentId,
       agentShare,
+      loopSource?.kind,
+      input.operationTaskId,
+      params.trigger,
+      params.instructions,
       appContext?.topicId,
       params.prompt,
       params.model,
@@ -162,6 +175,7 @@ export async function acceptLoopTurn(
       )
         conflict();
       return {
+        startPending: false,
         assistantMessageId: state.assistantMessageId,
         createdAt: existing.createdAt,
         topicId: existing.topicId,
@@ -185,6 +199,7 @@ export async function acceptLoopTurn(
         ),
       );
     if (!owner) unsupported();
+    const hostContext = await sealHostHooks(operationId, params.hooks);
 
     const db = tx as unknown as LobeChatDatabase;
     const options = agentShare ? { includeShareVisitor: true } : undefined;
@@ -263,6 +278,14 @@ export async function acceptLoopTurn(
       {
         agentConfig,
         agentSlug: input.agentSlug,
+        botContext: params.botContext,
+        botSender: params.botSender,
+        cronJobId: params.cronJobId,
+        externalOrigin: params.externalOrigin,
+        extensions: params.extensions,
+        files: params.files,
+        openedByTopicId: params.openedByTopicId,
+        operationTaskId: input.operationTaskId,
         appContext,
         assistantAgentId: input.assistantAgentId,
         clientIds: params.clientIds,
@@ -280,7 +303,7 @@ export async function acceptLoopTurn(
         providerOverride: params.provider,
         resolvedAgentId,
         reusedTopic: starting.topic,
-        runFromHistory: !!params.parentMessageId,
+        runFromHistory: !!params.resume || !!params.suppressUserMessage,
         resume: params.resume,
         sentAt: resolveSentAt(
           () => runFacts.userSettings(agentShare?.visitorUserId),
@@ -316,6 +339,8 @@ export async function acceptLoopTurn(
     const startedAt = new Date();
     const state: LoopState = {
       agentShare,
+      hasHooks: hostContext ? true : undefined,
+      startPending: params.onOperationCreated || hostContext ? true : undefined,
       trigger: turn.requestTriggerMetadata.trigger,
       branchId: branch.id,
       causeId: commandId,
@@ -351,11 +376,12 @@ export async function acceptLoopTurn(
         startedAt,
         status: 'idle',
         topicId: turn.topicId,
+        taskId: input.operationTaskId,
         trigger: params.trigger,
         userId,
       })
       .returning({ createdAt: agentOperations.createdAt });
-    await storePlan(db, operationId, branch.id, plan);
+    await storePlan(db, operationId, branch.id, plan, hostContext);
     const [admitted] = await db
       .insert(agentLoopInbox)
       .values({
@@ -380,7 +406,11 @@ export async function acceptLoopTurn(
       .onConflictDoNothing()
       .returning({ id: agentLoopInbox.id });
     if (!admitted) conflict();
-    const eventId = await enqueue(db, operationId, state, 'start');
+    // Local lifecycle consumers (e.g. task linkage) must finish before a
+    // worker can acquire this turn, even if it finishes in one RPC.
+    if (state.startPending)
+      await scheduleWatch(db, operationId, { ...state, leaseUntilMs: Date.now() + 120_000 });
+    const eventId = state.startPending ? undefined : await enqueue(db, operationId, state, 'start');
     const [saved] = await topicModel.updateMetadata(
       turn.topicId,
       {
@@ -402,6 +432,7 @@ export async function acceptLoopTurn(
     await bindRunSlot(runSlot, userId, operationId);
     await bindRunFee(runFee, userId, operationId);
     return {
+      startPending: state.startPending,
       assistantMessageId: turn.assistantMessageId,
       createdAt: operation.createdAt,
       topicId: turn.topicId,
@@ -413,6 +444,30 @@ export async function acceptLoopTurn(
   });
   runSlot.handedOff = true;
   runFee.handedOff = true;
+  if (accepted.startPending) {
+    try {
+      registerLocalHooks(operationId, params.hooks);
+      await params.onOperationCreated?.(operationId);
+      accepted.eventId = await withLockedTurn(deps.db, deployment, operationId, async (turn) => {
+        if (!turn.state.startPending || turn.state.phase !== 'queued') conflict();
+        await writeState(turn, { ...turn.state, startPending: undefined });
+        return enqueue(turn.db, operationId, turn.state, 'start');
+      });
+    } catch (error) {
+      await withLockedTurn(deps.db, deployment, operationId, async (turn) => {
+        if (!turn.state.startPending || turn.state.phase !== 'queued') return;
+        await writeOutcome(
+          turn,
+          create(ModelResultSchema, {
+            errorMessage: 'Host callback failed',
+            finishReason: 'error',
+          }),
+          { commitDigest: sha256(operationId), commitId: 'host-start-failed' },
+        );
+      });
+      throw error;
+    }
+  }
   if (accepted.eventId) afterUnscoped(() => deliver(deps.db, deployment, accepted.eventId!));
   for (const work of afterCommit) afterUnscoped(work);
   return {
