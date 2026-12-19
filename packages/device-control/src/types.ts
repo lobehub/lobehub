@@ -503,6 +503,13 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   /** Delete an installed agent credential and its managed config. Idempotent. */
   removeAgentCredential?: (params: unknown) => Promise<RemoveAgentCredentialResult>;
   resizeTerminal?: (params: ResizeTerminalParams) => Promise<void>;
+  /**
+   * Quit and reopen the app, for a state only a fresh process clears (macOS
+   * keeps refusing local network traffic to a process that was running when
+   * the app's identity changed). Resolves before the app quits so the response
+   * still reaches the caller.
+   */
+  restartApp?: () => Promise<RestartAppResult>;
   restartCli?: (params: DeviceCliRestartParams) => Promise<DeviceCliUpdateState>;
   /** Only `lh connect --managed` has an identity that may redeem a command. */
   runManagedCredentialCommand?: (ticket: string) => Promise<ManagedCredentialCommandResult>;
@@ -685,6 +692,10 @@ export interface AppUpdateState {
 export interface InstallAppUpdateResult {
   /** Version the client restarts into. */
   targetVersion: string;
+}
+
+export interface RestartAppResult {
+  restarting: true;
 }
 
 // ─── Interactive terminal (PTY) ───

@@ -74,9 +74,35 @@ const reachesMainReducer = (event: AgentStreamEvent): boolean =>
     (isPermissionModeReport(event.data) || isCollaborationModeReport(event.data))
   );
 
+/**
+ * Events whose reducers can read or mutate a tool row.
+ *
+ * Pure text/reasoning and metadata batches only need the assistant projection.
+ * Tool-facing and terminal batches refresh the full index first so approval
+ * writes, old-row edits and another replica's tool rows are always visible.
+ */
+const needsToolMessageIndex = (event: AgentStreamEvent): boolean => {
+  if (event.type === 'stream_chunk') {
+    return event.data?.chunkType === 'tool_state' || event.data?.chunkType === 'tools_calling';
+  }
+
+  return (
+    event.type === 'tool_result' ||
+    event.type === 'agent_intervention_request' ||
+    event.type === 'agent_intervention_response' ||
+    event.type === 'background_task' ||
+    event.type === 'agent_runtime_end' ||
+    event.type === 'error'
+  );
+};
+
 /** Subagent turns live in their thread; only main-agent step boundaries name a main assistant. */
 const isMainStreamStart = (event: AgentStreamEvent): boolean =>
   event.type === 'stream_start' && getEventScope(event).kind === 'main';
+
+/** Events that need the latest durable main-chain parent before reduction. */
+const needsSpineMessage = (event: AgentStreamEvent): boolean =>
+  isSteerReplay(event) || (isMainStreamStart(event) && !!event.data?.newStep);
 
 /** `parentToolCallId`s of the subagent runs a batch writes to. */
 const subagentParentsOf = (events: AgentStreamEvent[]): Set<string> => {
@@ -160,12 +186,16 @@ export class HeterogeneousPersistenceHandler {
     operationId: string;
     topicId: string;
   }): Promise<HeterogeneousIngestOutcome> {
-    const state = await loadOrCreateState(
+    const refreshSpine = params.events.some(needsSpineMessage);
+    const loaded = await loadOrCreateState(
       this.deps,
       params.operationId,
       params.topicId,
       params.assistantMessageId,
+      { refreshSpine },
     );
+    const state = loaded.state;
+    let rehydratedAssistantId = loaded.rehydratedAssistantId;
     const batchMaxStepIndex = Math.max(...params.events.map((event) => event.stepIndex));
 
     // A different Lambda may have already processed `stream_start { newStep }`
@@ -174,13 +204,22 @@ export class HeterogeneousPersistenceHandler {
     // keep appending later-step chunks to the PREVIOUS assistant row. Only resync
     // when the incoming batch advances beyond the step this instance has seen.
     if (batchMaxStepIndex > state.lastStepIndex) {
-      await syncAssistantPointerForAdvancedStep(this.deps, state);
+      rehydratedAssistantId =
+        (await syncAssistantPointerForAdvancedStep(this.deps, state, refreshSpine)) ??
+        rehydratedAssistantId;
     }
 
     const subagentParents = subagentParentsOf(params.events);
 
-    await refreshToolMessageIndex(this.deps, state);
-    await refreshMainStateFromDb(this.deps, state);
+    // Cold creation and an advanced-step pointer sync already restore both
+    // projections. Warm text/reasoning batches only need the assistant row;
+    // defer the topic-wide tool scan until a reducer can actually use it.
+    if (rehydratedAssistantId !== state.main.currentAssistantId) {
+      if (params.events.some(needsToolMessageIndex)) {
+        await refreshToolMessageIndex(this.deps, state);
+      }
+      await refreshMainStateFromDb(this.deps, state, refreshSpine);
+    }
     await refreshSubagentRunsFromDb(this.deps, state, subagentParents);
     // Only a batch that opens a signal turn needs the tool anchor; skip the
     // lookup for the rest. Re-read it even when warm: another replica may have
@@ -373,6 +412,7 @@ export class HeterogeneousPersistenceHandler {
     topicId?: string;
   }): Promise<void> {
     let state = operationStates.get(params.operationId);
+    let rehydratedAssistantId: string | undefined;
 
     // A run that died before producing any stream event has no state — but its
     // terminal error must still land on the assistant message HERE, before the
@@ -383,13 +423,15 @@ export class HeterogeneousPersistenceHandler {
     // a stale/mismatched operation stays a no-op.
     if (!state && params.topicId) {
       try {
-        state = await loadOrCreateState(
+        const loaded = await loadOrCreateState(
           this.deps,
           params.operationId,
           params.topicId,
           params.assistantMessageId,
-          true,
+          { allowMissingRunningOperation: true, refreshSpine: false },
         );
+        state = loaded.state;
+        rehydratedAssistantId = loaded.rehydratedAssistantId;
       } catch (error) {
         log(
           'finish bootstrap failed op=%s topic=%s err=%O',
@@ -406,7 +448,9 @@ export class HeterogeneousPersistenceHandler {
       // A producer may finish without ingesting its final stream event. Close
       // its pending questions before the caller publishes runtime_end. Refresh
       // only the intervention projection: finish must not flush stale text.
-      await refreshToolMessageIndex(this.deps, state);
+      if (rehydratedAssistantId !== state.main.currentAssistantId) {
+        await refreshToolMessageIndex(this.deps, state);
+      }
       const terminal = reduceMainAgent(
         state.main,
         { type: 'agent_runtime_end' },

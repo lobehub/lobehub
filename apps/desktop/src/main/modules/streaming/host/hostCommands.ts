@@ -1,0 +1,39 @@
+import type { IceServerInput } from '../transport/iceServers';
+import type { SignalMessage } from '../transport/signaling';
+
+export type PublishingSource =
+  { kind: 'display' } | { kind: 'simulator'; name: string } | { kind: 'window'; name: string };
+
+/** Commands the main process sends to the stream host utility process over its parentPort. */
+export type HostCommand =
+  | { type: 'attach-viewer' }
+  /** Publisher and viewer in one process over localhost (M0 harness). */
+  | { type: 'start-loopback' }
+  /** One end of a real session; signaling flows through the main process and Device Gateway. */
+  | {
+      iceServers: IceServerInput[];
+      role: 'publisher' | 'viewer';
+      type: 'start';
+      /** Viewer role: the credential this publisher issued earlier, presented in the hello. */
+      unattendedCredential?: string;
+    }
+  | { message: SignalMessage; type: 'signal' }
+  /** The main process's answer to a `consent-request`. */
+  | { credential?: string; granted: boolean; requestId: number; type: 'consent-result' }
+  /** Ends the host; a viewer window is told `reason` first. */
+  | { reason?: string; type: 'stop' };
+
+/** Events the stream host sends back to the main process. */
+export type HostEvent =
+  | { message: SignalMessage; type: 'signal' }
+  /** The PeerConnection state (`connected`, `disconnected`, `failed`, `closed`, …). */
+  | { state: string; type: 'peer-state' }
+  /** Publisher role: the viewer chose the desktop; may this Mac's user be streamed? */
+  | { credential?: string; requestId: number; type: 'consent-request'; viewerName: string }
+  /** Publisher role: who is watching and what, for the streaming indicator. */
+  | { source?: PublishingSource; type: 'publishing'; viewerName: string }
+  | { type: 'local-network-blocked' }
+  /** Viewer role: the publisher allowed this device unattended access; keep the credential. */
+  | { credential: string; type: 'unattended-credential' }
+  /** Synthesized by the main process when the utility process exits (crash or `stop`). */
+  | { code: number; type: 'exited' };

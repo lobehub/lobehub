@@ -102,6 +102,26 @@ describe('createGatewayConnectedHandler', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('stops the runs a quit or crash left unsettled on every connection', async () => {
+    const sweepOrphanRuns = vi.fn().mockRejectedValue(new Error('offline'));
+    const logger = { warn: vi.fn() };
+    const handler = createGatewayConnectedHandler({
+      getServerAuth: async () => ({ serverUrl: 'https://s.test', token: 't' }),
+      gateway,
+      logger,
+      heterogeneousAgentCtr: agentCtr(),
+      sweepOrphanRuns,
+    });
+
+    await handler({ deviceId: 'dev-1' });
+    await handler({ deviceId: 'dev-ws', workspaceId: 'ws-1' });
+
+    expect(sweepOrphanRuns).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() =>
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('offline')),
+    );
+  });
+
   it('calls nothing while the desktop is signed out', async () => {
     const handler = createGatewayConnectedHandler({
       getServerAuth: async () => null,

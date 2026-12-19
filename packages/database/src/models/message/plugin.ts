@@ -200,10 +200,10 @@ export class MessagePluginStore extends MessageScope {
    * `listMessagePluginsByTopic`, without the payloads the index never reads.
    *
    * The heterogeneous persistence handler rebuilds its toolCallId → message id
-   * map and pending-intervention state from this on every event batch, so it
-   * runs once per batch over the whole topic. Full plugin rows there returned
-   * every tool's arguments and state each time (≈3.6 MB per call on busy
-   * topics). This projection keeps only:
+   * map and pending-intervention state from this before tool-facing/terminal
+   * batches and on cold replicas. Full plugin rows there returned every tool's
+   * arguments and state each time (≈3.6 MB per call on busy topics). This
+   * projection keeps only:
    * - `state`: just `interventionStateKey`, absent when the row has none;
    * - `arguments`: only on rows carrying that key, the only rows rebuilt into
    *   intervention requests;

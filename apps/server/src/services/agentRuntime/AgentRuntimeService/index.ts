@@ -2,7 +2,6 @@ import type { Agent, GeneralAgentConfig } from '@lobechat/agent-runtime';
 import { selectOperationToolSet } from '@lobechat/agent-runtime';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import type { LobeAgentConfig } from '@lobechat/types';
-import debug from 'debug';
 import urlJoin from 'url-join';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -45,6 +44,7 @@ import {
   revertClientWaitResumeWithRetry,
   updateAssistantRowWithRetry,
 } from './clientLlmWait';
+import { DEFERRED_SHELL_MISS_GRACE_MS, DEFERRED_SHELL_MISS_TTL_SECONDS } from './constants';
 import { createOperation } from './createOperation';
 import { executeStep } from './executeStep/index';
 import { executeSync } from './executeSync';
@@ -78,6 +78,7 @@ import {
 import {
   acceptsArtboardWorks,
   acceptsFileWorks,
+  acceptsImageToolErrorCard,
   acceptsMemberRuntimeEnd,
   controlCompletedToolResult,
   getOperationEditingGroupId,
@@ -120,12 +121,6 @@ import type {
   MethodArgs,
 } from './types';
 import { createStepLockOwner } from './utils';
-
-if (process.env.VERCEL) {
-  // Route debug output to stdout (`console.info`) instead of stderr, which
-  // Vercel would otherwise surface as error-level logs.
-  debug.log = console.info.bind(console);
-}
 
 export { createEvalToolGateHook, EVAL_TOOL_BLOCKED_ERROR } from './evalToolGateHook';
 export type { AgentRuntimeDelegate, AgentRuntimeServiceOptions } from './types';
@@ -359,6 +354,7 @@ export class AgentRuntimeService {
       },
       acceptsArtboardWorks: (...args) => self.acceptsArtboardWorks(...args),
       acceptsFileWorks: (...args) => self.acceptsFileWorks(...args),
+      acceptsImageToolErrorCard: (...args) => self.acceptsImageToolErrorCard(...args),
       acceptsMemberRuntimeEnd: (...args) => self.acceptsMemberRuntimeEnd(...args),
       allPendingToolsFulfilled: (...args) => self.allPendingToolsFulfilled(...args),
       buildShareAbortResult: (...args) => self.buildShareAbortResult(...args),
@@ -452,6 +448,10 @@ export class AgentRuntimeService {
 
   acceptsFileWorks(...args: MethodArgs<typeof acceptsFileWorks>) {
     return acceptsFileWorks(this.context, ...args);
+  }
+
+  acceptsImageToolErrorCard(...args: MethodArgs<typeof acceptsImageToolErrorCard>) {
+    return acceptsImageToolErrorCard(this.context, ...args);
   }
 
   acceptsMemberRuntimeEnd(...args: MethodArgs<typeof acceptsMemberRuntimeEnd>) {
@@ -611,21 +611,41 @@ export class AgentRuntimeService {
    *   Redis was failing (`tryClaimStep` fails open and takes no lock). That step
    *   still refreshes the durable lease, so a fresh lease keeps the wait open; a
    *   dead step's lease goes stale within `OPERATION_LEASE_STALE_MS`.
+   *
+   * A running step is evidence about the run, not about this call: the step
+   * that dispatched the command may have moved on without parking it (its
+   * `runCommand` reply never made it back, or the park was skipped), and every
+   * later step — an inline loop holds the lock across steps — kept the answer
+   * `awaiting` until the delivery expired. So the wait is also bounded per call:
+   * past {@link DEFERRED_SHELL_MISS_GRACE_MS} from the first miss it is
+   * `wait_expired`.
    */
-  async checkDeferredShellWait(operationId: string): Promise<DeferredShellWait> {
+  async checkDeferredShellWait(
+    operationId: string,
+    toolCallId: string,
+  ): Promise<DeferredShellWait> {
     const status = await this.coordinator.loadAgentStatus(operationId);
     if (!status) return 'operation_gone';
     if (status === 'done' || status === 'error' || status === 'interrupted') {
       return 'operation_ended';
     }
-    if (await this.coordinator.isStepLockHeld(operationId)) return 'awaiting';
-    if (status !== 'running') return 'no_step_in_flight';
 
-    const row = await this.agentOperationModel.findById(operationId);
-    // Server-run steps only: a heterogeneous run never parks a device shell.
-    const leaseFresh =
-      row?.status === 'running' && row.updatedAt instanceof Date && isOperationLeaseFresh(row);
-    return leaseFresh ? 'awaiting' : 'no_step_in_flight';
+    let stepInFlight = await this.coordinator.isStepLockHeld(operationId);
+    if (!stepInFlight) {
+      if (status !== 'running') return 'no_step_in_flight';
+      const row = await this.agentOperationModel.findById(operationId);
+      // Server-run steps only: a heterogeneous run never parks a device shell.
+      stepInFlight =
+        row?.status === 'running' && row.updatedAt instanceof Date && isOperationLeaseFresh(row);
+      if (!stepInFlight) return 'no_step_in_flight';
+    }
+
+    const firstMissAt = await this.coordinator.noteDeferredShellMiss(
+      operationId,
+      toolCallId,
+      DEFERRED_SHELL_MISS_TTL_SECONDS,
+    );
+    return Date.now() - firstMissAt > DEFERRED_SHELL_MISS_GRACE_MS ? 'wait_expired' : 'awaiting';
   }
 
   private maybeScheduleAsyncToolVerify(...args: MethodArgs<typeof maybeScheduleAsyncToolVerify>) {

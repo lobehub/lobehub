@@ -43,6 +43,22 @@ interface SkillsListProps {
 
 const COMPACT_CHEVRON_SLOT = 16;
 
+/**
+ * Trailing row buttons (preview, delete, a menu) for `renderSkillExtra`: shown
+ * while the row is hovered or focused on pointer devices, always on touch, and
+ * their clicks stay off the row so they never select or open the skill.
+ */
+export const SkillRowActions = ({ children }: { children: React.ReactNode }) => (
+  // lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps button clicks off the row
+  <span
+    data-skill-row-actions
+    style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
+    onClick={(event) => event.stopPropagation()}
+  >
+    {children}
+  </span>
+);
+
 const styles = createStaticStyles(({ css, cssVar }) => ({
   chevron: css`
     flex-shrink: 0;
@@ -90,6 +106,19 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     &:hover {
       color: ${cssVar.colorText};
       background: ${cssVar.colorFillTertiary};
+    }
+
+    @media (hover: hover) {
+      & [data-skill-row-actions] {
+        opacity: 0;
+        transition: opacity ${cssVar.motionDurationFast} ${cssVar.motionEaseInOut};
+      }
+
+      &:hover [data-skill-row-actions],
+      &:focus-within [data-skill-row-actions],
+      & [data-skill-row-actions]:has([aria-expanded='true']) {
+        opacity: 1;
+      }
     }
   `,
   itemIcon: css`

@@ -281,6 +281,28 @@ describe('AI Agent Router Integration Tests', () => {
       expect(createOperationCalls()).toEqual([false, false]);
     });
 
+    it.each([
+      [undefined, false],
+      [['file_works'], false],
+      [['image_tool_error_card'], true],
+    ])(
+      'forwards image_tool_error_card opt-in on single and batch runs: %j',
+      async (streamFeatures, accepted) => {
+        const { AgentRuntimeService } = await import('@/server/services/agentRuntime');
+        const caller = aiAgentRouter.createCaller(createTestContext());
+        vi.mocked(AgentRuntimeService).mockClear();
+        await caller.execAgent({ agentId: testAgentId, prompt: 'single', streamFeatures });
+        await caller.execAgents({
+          tasks: [{ agentId: testAgentId, prompt: 'batch', streamFeatures }],
+        });
+        const capabilities = vi
+          .mocked(AgentRuntimeService)
+          .mock.results.flatMap((result) => (result.value as any).createOperation.mock.calls)
+          .map(([params]) => params.acceptsImageToolErrorCard);
+        expect(capabilities).toEqual([accepted, accepted]);
+      },
+    );
+
     // Answering the same finished run twice concurrently: both sends resolve the
     // row as ownable and dispatch, but only the first can reopen it — the second
     // gets `already-running`. Its completion hook would otherwise settle a row it

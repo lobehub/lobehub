@@ -13,6 +13,7 @@ import { updaterConfig } from '@/modules/updater/configs';
 import { createRemoteAppUpdateDeps } from '@/modules/updater/remoteUpdate';
 import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { createLogger } from '@/utils/logger';
+import { relaunchApp } from '@/utils/relaunchApp';
 
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
 import LocalFileCtr from './LocalFileCtr';
@@ -77,6 +78,7 @@ export const createDesktopDeviceControlDeps = (app: App): DeviceControlDeps => {
       currentVersion: electronApp.getVersion(),
       enabled: updaterConfig.enableAppUpdate,
       getUpdater: () => app.getUpdaterManager(),
+      relaunch: () => relaunchApp(app),
     }),
     ...getRemoteTerminalDeps(),
   };

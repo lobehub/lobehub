@@ -76,7 +76,14 @@ export interface DeviceSystemInfo {
 // ─── WebSocket Protocol Messages (mirrors the device-gateway service's types) ───
 
 // Client → Server
+/** What this client can do beyond tool calls, declared in the auth message. */
+export interface DeviceCapabilities {
+  /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */
+  streaming?: { desktop: boolean; simulator: boolean };
+}
+
 export interface AuthMessage {
+  capabilities?: DeviceCapabilities;
   clientVersion?: string;
   serverUrl?: string;
   token: string;
@@ -675,9 +682,45 @@ export interface AgentRunAckMessage {
   type: 'agent_run_ack';
 }
 
+// ─── Device streaming signaling ───
+
+export type StreamSignalKind = 'answer' | 'candidate' | 'close' | 'offer' | 'open' | 'reject';
+
+export interface StreamIceServer {
+  credential?: string;
+  urls: string | string[];
+  username?: string;
+}
+
+/** Device → gateway: relayed to `targetDeviceId` of the same personal account. */
+export interface StreamSignalMessage {
+  kind: StreamSignalKind;
+  payload?: unknown;
+  sessionId: string;
+  targetDeviceId: string;
+  type: 'stream_signal';
+}
+
+/**
+ * Gateway → device. `fromDeviceId` is stamped by the gateway from the sender's connection. `open`
+ * and `ice_servers` carry TURN credentials; `reject` may come from the gateway itself with
+ * `payload.reason`.
+ */
+export interface StreamSignalDeliveryMessage {
+  fromDeviceId: string;
+  iceServers?: StreamIceServer[];
+  kind: StreamSignalKind | 'ice_servers';
+  payload?: unknown;
+  /** On `open` and `ice_servers`: the account gets no relay, so only a direct connection can work. */
+  relayUnavailable?: boolean;
+  sessionId: string;
+  type: 'stream_signal';
+}
+
 export type ClientMessage =
   | AgentRunAckMessage
   | AuthMessage
+  | StreamSignalMessage
   | DeviceMetricsMessage
   | HeartbeatMessage
   | MessageApiResponseMessage
@@ -696,6 +739,7 @@ export type ServerMessage =
   | HeartbeatAckMessage
   | MessageApiRequestMessage
   | RpcRequestMessage
+  | StreamSignalDeliveryMessage
   | SystemInfoRequestMessage
   | ToolCallCompletionAckMessage
   | ToolCallRequestMessage
@@ -724,6 +768,7 @@ export interface GatewayClientEvents {
   replaced: () => void;
   rpc_request: (request: RpcRequestMessage) => void;
   status_changed: (status: ConnectionStatus) => void;
+  stream_signal: (message: StreamSignalDeliveryMessage) => void;
   system_info_request: (request: SystemInfoRequestMessage) => void;
   tool_call_request: (request: ToolCallRequestMessage) => void;
 }

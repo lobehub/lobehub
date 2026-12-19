@@ -3317,6 +3317,8 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.confirm.upgrade':
     'Upgrade to {{plan}} now. The unused part of your current plan is credited.',
   'workspace.billingPage.unifiedPlans.cta.renewalTarget': 'Starts at renewal',
+  'workspace.billingPage.unifiedPlans.legacy.desc':
+    'Your legacy plan keeps its price. You can upgrade to a higher new plan at any time and pay only the difference for the rest of this period; what you have used this period is not deducted.',
   'workspace.billingPage.unifiedPlans.legacy.early':
     'You can upgrade now from the cards below. A lower plan or a monthly cycle starts at renewal.',
   'workspace.billingPage.unifiedPlans.legacy.ends':

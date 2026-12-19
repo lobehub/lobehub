@@ -167,7 +167,12 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             agentId: context.agentId,
           };
           const lhEnv = buildDeviceLhEnv({
+            agentId: context.agentId,
+            deviceId: context.activeDeviceId,
+            model: context.model,
             operationId: context.operationId,
+            provider: context.provider,
+            topicId: context.topicId,
             workspaceId: await getContentWorkspaceId(),
           });
           if (lhEnv) finalArgs = { ...finalArgs, env: { ...lhEnv, ...finalArgs.env } };

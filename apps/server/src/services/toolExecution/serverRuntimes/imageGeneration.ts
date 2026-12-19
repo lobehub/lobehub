@@ -3,6 +3,7 @@ import { ImageGenerationIdentifier } from '@lobechat/builtin-tool-image-generati
 import { ImageGenerationExecutionRuntime } from '@lobechat/builtin-tool-image-generation/executionRuntime';
 import type { AiProviderModelListItem, ModelParamsSchema } from 'model-bank';
 
+import { isBusinessRoutedImageModel } from '@/business/server/image-generation/resolveImageModel';
 import { aiModelRouter } from '@/server/routers/lambda/aiModel';
 import { aiProviderRouter } from '@/server/routers/lambda/aiProvider';
 import { generationRouter } from '@/server/routers/lambda/generation';
@@ -59,6 +60,8 @@ export const imageGenerationRuntime: ServerRuntimeRegistration = {
           generationId,
         };
       },
+      isServerRoutedModel: isBusinessRoutedImageModel,
+      stopOnTerminalAccountError: context.acceptsImageToolErrorCard === true,
       listImageModels: async ({ provider, limit }) => {
         const runtimeState = await aiProviderCaller.getAiProviderRuntimeState({});
         const enabledProviders = provider

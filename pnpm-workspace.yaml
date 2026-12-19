@@ -71,7 +71,6 @@ allowBuilds:
   '@google/genai': true
   '@lobehub/editor': true
   '@sentry/cli': true
-  '@vercel/speed-insights': true
   core-js: false
   electron-sparkle-updater: false
   es5-ext: false
@@ -106,6 +105,10 @@ overrides:
   # paragraph. The CJK extension is written against the 2.2 attention API and keeps it.
   mdast-util-to-markdown: 2.1.2
   'mdast-util-to-markdown-cjk-friendly>mdast-util-to-markdown': ^2.2.0
+  # 2.3.5 pulls mdast-util-to-markdown-cjk-friendly 1.0.3, which turned
+  # mdast-util-to-markdown into a peer: the override above no longer reaches it,
+  # it binds to the root 2.1.2 and throws "Expected a handler with the attention API".
+  remark-cjk-friendly: 2.3.4
   # Keep the coupled core/autolink patches applied without a root lockfile.
   micromark: 4.0.3
   micromark-extension-gfm-autolink-literal: 2.1.0

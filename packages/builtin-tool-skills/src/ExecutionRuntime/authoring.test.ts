@@ -65,6 +65,7 @@ describe('SkillAuthoringRuntime', () => {
         description: 'Weekly report',
         files: [{ content: 'print(1)', path: 'scripts/collect.py' }],
         name: 'weekly-report',
+        note: 'first version',
         origin: { agentId: 'agent-1', kind: 'agent', operationId: 'op-1' },
       });
       expect(result.success).toBe(true);
@@ -91,6 +92,36 @@ describe('SkillAuthoringRuntime', () => {
       expect(service.createSkill).toHaveBeenCalledWith(
         expect.objectContaining({ origin: { agentId: 'agent-1', kind: 'agent' } }),
       );
+    });
+
+    it('names the missing required arguments instead of failing on them', async () => {
+      const service = createService();
+      const runtime = new SkillAuthoringRuntime(service);
+
+      const result = await runtime.createSkill(
+        { body: '## Steps', description: '   ', note: 'first version' } as never,
+        context,
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.error.type).toBe('INVALID');
+      expect(result.content).toContain('Pass name, description:');
+      expect(result.content).not.toContain('trim');
+      expect(service.createSkill).not.toHaveBeenCalled();
+    });
+
+    it('treats a non-string name as missing', async () => {
+      const service = createService();
+      const runtime = new SkillAuthoringRuntime(service);
+
+      const result = await runtime.createSkill(
+        { body: 'b', description: 'd', name: 42, note: 'why' } as never,
+        context,
+      );
+
+      expect(result.error.type).toBe('INVALID');
+      expect(result.content).toContain('Pass name:');
+      expect(service.createSkill).not.toHaveBeenCalled();
     });
 
     it('refuses without an agent in context', async () => {

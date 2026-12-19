@@ -14992,6 +14992,8 @@ components:
               type: boolean
             enableDeviceTunnel:
               type: boolean
+            enableDeviceStreaming:
+              type: boolean
         lastWorkspaceId:
           type:
             - string
@@ -78387,6 +78389,8 @@ paths:
                         enableTopicAcceptance:
                           type: boolean
                         enableDeviceTunnel:
+                          type: boolean
+                        enableDeviceStreaming:
                           type: boolean
                     lastWorkspaceId:
                       type:

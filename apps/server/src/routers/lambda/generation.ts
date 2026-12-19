@@ -31,6 +31,8 @@ const generationProcedure = wsCompatProcedure.use(serverDatabase).use(async (opt
 export type GetGenerationStatusResult = {
   error: AsyncTaskError | null;
   generation: Generation | null;
+  /** Original requested model identifier persisted on the async task (e.g. virtual routed model). */
+  requestedModelId?: string;
   status: AsyncTaskStatus;
 };
 
@@ -92,10 +94,18 @@ export const generationRouter = router({
         'generation.task.type': asyncTask.type ?? undefined,
       });
 
-      const { status, error } = asyncTask;
+      const { status, error, metadata } = asyncTask;
+      const persistedRequestedModelId =
+        metadata &&
+        typeof metadata === 'object' &&
+        'requestedModelId' in metadata &&
+        typeof (metadata as { requestedModelId?: unknown }).requestedModelId === 'string'
+          ? (metadata as { requestedModelId: string }).requestedModelId.trim() || undefined
+          : undefined;
       const result: GetGenerationStatusResult = {
         error: null,
         generation: null,
+        ...(persistedRequestedModelId && { requestedModelId: persistedRequestedModelId }),
         status: status as AsyncTaskStatus,
       };
 

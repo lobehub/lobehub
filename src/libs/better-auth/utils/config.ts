@@ -83,7 +83,7 @@ export const getPasskeyOrigins = () => {
 };
 
 /**
- * Build trusted origins with Vercel-aware defaults and optional additions.
+ * Build trusted origins with defaults and optional additions.
  * AUTH_TRUSTED_ORIGINS keeps its replacement semantics, while
  * AUTH_ADDITIONAL_TRUSTED_ORIGINS is merged into either the override or the defaults.
  */
@@ -97,8 +97,6 @@ export const getTrustedOrigins = (enabledSSOProviders: string[]) => {
 
   const defaults = [
     normalizeOrigin(appEnv.APP_URL),
-    normalizeOrigin(process.env.VERCEL_URL),
-    normalizeOrigin(process.env.VERCEL_BRANCH_URL),
     MOBILE_APP_SCHEME,
     // Add expo URL in development
     ...(isDev ? [EXPO_DEV_SCHEME] : []),
