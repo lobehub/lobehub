@@ -392,6 +392,9 @@ export const createLambdaContext = async (request: Request): Promise<LambdaConte
           payload: tokenInfo.tokenData,
           ...tokenInfo.tokenData, // Spread payload into oidcAuth
           ...operationClaims,
+          ...(tokenInfo.tokenData.purpose === 'cli-sandbox' && {
+            channel_post_operation_id: tokenInfo.payload.channel_post_operation_id,
+          }),
           sub: tokenInfo.userId, // Use tokenData as payload
         };
         userId = tokenInfo.userId;
