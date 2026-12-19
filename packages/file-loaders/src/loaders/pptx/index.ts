@@ -9,6 +9,17 @@ import { extractFiles, parseString } from '../../utils/parser-utils';
 const log = debug('file-loaders:pptx');
 
 /**
+ * Whether a ZIP entry is a slide part (`ppt/slides/slideN.xml`).
+ *
+ * Deliberately stateless: a `g`-flagged regex keeps `lastIndex` between `test()`
+ * calls, so when slide parts are stored next to each other (as PowerPoint writes
+ * them) every second slide was silently dropped.
+ * @see https://github.com/lobehub/lobehub/issues/19981
+ */
+export const isSlidePart = (fileName: string): boolean =>
+  /^ppt\/slides\/slide\d+\.xml$/.test(fileName);
+
+/**
  * Represents a loader for PPTX files using extracted utility functions.
  *
  * This loader reads a PPTX file, extracts text content from each slide,
@@ -30,14 +41,11 @@ export class PptxLoader implements FileLoaderInterface {
 
     try {
       // --- File Extraction Step ---
-      const slidesRegex = /ppt\/slides\/slide\d+\.xml/g;
       const slideNumberRegex = /slide(\d+)\.xml/;
 
       log('Extracting slide XML files from PPTX');
       // Extract only slide XML files
-      const slideFiles: ExtractedFile[] = await extractFiles(filePath, (fileName) =>
-        slidesRegex.test(fileName),
-      );
+      const slideFiles: ExtractedFile[] = await extractFiles(filePath, isSlidePart);
       log('Extracted slide files:', slideFiles.length);
 
       // --- Validation Step ---

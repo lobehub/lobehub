@@ -1,7 +1,7 @@
 // @vitest-environment node
 import path from 'node:path';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FileLoaderInterface } from '../../types';
 import { PptxLoader } from './index';
@@ -37,6 +37,34 @@ describe('PptxLoader', () => {
     const content = await loader.aggregateContent(pages);
     // Default aggregation joins slide contents with newlines
     expect(content).toMatchSnapshot('aggregated_content');
+  });
+
+  // https://github.com/lobehub/lobehub/issues/19981
+  // PowerPoint stores the slide parts next to each other (slide1.xml, slide2.xml, …
+  // and only then their _rels). A stateful slide filter skipped every second one.
+  it('should load every slide when the slide parts are stored consecutively', async () => {
+    const pages = await loader.loadPages(fixturePath('consecutive-slides.pptx'));
+
+    expect(pages.map((page) => page.metadata.slideNumber)).toEqual([1, 2, 3, 4]);
+    expect(pages.map((page) => page.metadata.pageCount)).toEqual([4, 4, 4, 4]);
+    expect(pages.map((page) => page.pageContent)).toEqual([
+      'Hello\nPage1',
+      'Word\nPage2',
+      'Third\nPage3',
+      'Fourth\nPage4',
+    ]);
+  });
+
+  it('should load both malformed slides of the corrupted fixture before giving up', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await loader.loadPages(fixturePath('corrupted-slides.pptx'));
+
+    const failedSlides = errorSpy.mock.calls
+      .map(([message]) => String(message).match(/ppt\/slides\/slide\d+\.xml/)?.[0])
+      .filter(Boolean)
+      .sort();
+    expect(failedSlides).toEqual(['ppt/slides/slide1.xml', 'ppt/slides/slide2.xml']);
+    errorSpy.mockRestore();
   });
 
   it('should handle file read errors in loadPages', async () => {
