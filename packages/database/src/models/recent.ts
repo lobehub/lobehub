@@ -1,4 +1,3 @@
-import { CUSTOM_DOCUMENT_FILE_TYPE } from '@lobechat/const';
 import type { ChatTopicStatus, TaskStatus } from '@lobechat/types';
 import { and, desc, eq, inArray, isNotNull, isNull, ne, not, or, sql } from 'drizzle-orm';
 import { type AnyPgColumn, unionAll } from 'drizzle-orm/pg-core';
@@ -18,9 +17,6 @@ import { notShareVisitorTopic } from '../utils/shareVisitor';
 import { notTrashed } from '../utils/softDelete';
 import { CHANNEL_TOPIC_TRIGGER } from '../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../utils/workspace';
-
-/** Feeds with the sidebar's interactive-chat rules; `sidebarTopic` leaves pages out. */
-export type RecentSidebarFeed = 'sidebar' | 'sidebarTopic';
 
 export interface RecentDbItem {
   description?: string | null;
@@ -102,11 +98,8 @@ export class RecentModel {
 
   queryRecent = async (
     limit: number = 10,
-    /**
-     * `sidebar`: interactive chats and pages; `sidebarTopic`: the same chats
-     * without pages (the home sidebar's Recent section).
-     */
-    types?: RecentDbItem['type'][] | RecentSidebarFeed,
+    /** `sidebar`: the home sidebar's Recent — interactive chats (topics) only. */
+    types?: RecentDbItem['type'][] | 'sidebar',
     withTopicPreview?: boolean,
     mineOnly?: boolean,
     /**
@@ -123,17 +116,13 @@ export class RecentModel {
     const scope = { userId: this.userId, workspaceId: this.workspaceId };
     // Keep a chat reachable while it runs or has unread replies. Home and the tray
     // leave those conversations to Inbox.
-    const sidebar = types === 'sidebar' || types === 'sidebarTopic';
+    const sidebar = types === 'sidebar';
     const excludedTopicStatuses = sidebar
       ? TOPIC_ARCHIVED_STATUSES
       : excludeArchived
         ? [...TOPIC_INBOX_STATUSES, ...TOPIC_ARCHIVED_STATUSES]
         : TOPIC_INBOX_STATUSES;
-    const requestedTypes =
-      types &&
-      new Set(
-        types === 'sidebar' ? ['topic', 'document'] : types === 'sidebarTopic' ? ['topic'] : types,
-      );
+    const requestedTypes = types && new Set(sidebar ? ['topic'] : types);
 
     // `tasks` uses `createdByUserId` instead of `userId`, so apply the
     // workspace-aware predicate inline.
@@ -242,12 +231,7 @@ export class RecentModel {
               mineDocumentWhere,
               not(inArray(documents.sourceType, TOOL_DOCUMENT_SOURCE_TYPES)),
               isNull(documents.knowledgeBaseId),
-              sidebar
-                ? and(
-                    eq(documents.fileType, CUSTOM_DOCUMENT_FILE_TYPE),
-                    isNull(documents.createdByAgentId),
-                  )
-                : ne(documents.fileType, DOCUMENT_FOLDER_TYPE),
+              ne(documents.fileType, DOCUMENT_FOLDER_TYPE),
             ),
       );
 

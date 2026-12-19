@@ -132,7 +132,7 @@ describe('useAgentConversationCoordinate (desktop)', () => {
     route.search = new URLSearchParams();
     useHomeStore.setState({
       recentListMap: {
-        'sidebarTopic/any/limit:11': [
+        'sidebar/any/limit:11': [
           {
             agentId: 'agent-recent',
             id: 'tpc_2',
