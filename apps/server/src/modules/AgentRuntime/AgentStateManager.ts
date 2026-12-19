@@ -310,6 +310,7 @@ export class AgentStateManager {
   private readonly INTERRUPT_PREFIX = 'agent_runtime_interrupt';
   private readonly QUEUED_MESSAGES_PREFIX = 'agent_runtime_queued_messages';
   private readonly INLINE_RESUME_PREFIX = 'agent_runtime_inline_resume';
+  private readonly DEFERRED_SHELL_MISS_PREFIX = 'agent_runtime_deferred_shell_miss';
   private readonly DEFAULT_TTL = 2 * 3600; // 2h
   /**
    * Step results saved here and not loaded back yet. The inline step loop loads each step's state
@@ -1112,6 +1113,28 @@ export class AgentStateManager {
     } catch (error) {
       console.error('Failed to read step lock:', error);
       return true;
+    }
+  }
+
+  /**
+   * Fail-open: on a Redis error the miss counts as the first one, which keeps
+   * the completion asking for a resend — the behaviour before this bound.
+   */
+  async noteDeferredShellMiss(
+    operationId: string,
+    toolCallId: string,
+    ttlSeconds: number,
+  ): Promise<number> {
+    const now = Date.now();
+    const key = `${this.DEFERRED_SHELL_MISS_PREFIX}:${operationId}:${toolCallId}`;
+    try {
+      const set = await this.redis.set(key, String(now), 'EX', ttlSeconds, 'NX');
+      if (set === 'OK') return now;
+      const first = Number(await this.redis.get(key));
+      return Number.isFinite(first) && first > 0 ? first : now;
+    } catch (error) {
+      console.error('Failed to record deferred shell miss:', error);
+      return now;
     }
   }
 

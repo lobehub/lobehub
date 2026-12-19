@@ -115,8 +115,10 @@ export async function deviceToolCompletion(c: Context): Promise<Response> {
       // The park writes the placeholder right after the device's `runCommand`
       // reply returns, so a command that ends at once can report first. Ask for
       // a resend instead of acknowledging away the only copy of the answer.
-      // Only reached while a step that can still park this call is running
-      // (see `checkDeferredShellWait`), so the resends end with that step.
+      // Only reached while a step that can still park this call is running,
+      // and for at most `DEFERRED_SHELL_MISS_GRACE_MS` per call (see
+      // `checkDeferredShellWait`): past it the answer is `not_awaiting` →
+      // 404, so a call no step parked stops being resent.
       logUndelivered(503, operationId, toolCallId, outcome.reason);
       return c.json({ error: 'Placeholder is not ready', retryable: true }, 503);
     }
@@ -132,8 +134,9 @@ export async function deviceToolCompletion(c: Context): Promise<Response> {
     if (!outcome.handled && outcome.reason === 'not_awaiting') {
       // No placeholder, and nothing can write one any more: the run is gone or
       // over, or no step is running that could park this call (it never parked,
-      // or died mid-park). Permanent, like `placeholder_gone` — a 503 here kept
-      // the device resending until expiry.
+      // or died mid-park), or steps keep running but none parked this call in
+      // the grace window (`wait_expired`). Permanent, like `placeholder_gone` —
+      // a 503 here kept the device resending until expiry.
       logUndelivered(404, operationId, toolCallId, `${outcome.reason}:${outcome.wait}`);
       return c.json(
         {
