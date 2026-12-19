@@ -241,3 +241,90 @@ describe('resolveHeteroResumeWithCarryover', () => {
     expect(resolve(moved, 'claude-code', 'native:v1:other').resumeSessionId).toBeUndefined();
   });
 });
+
+describe('resolveHeteroResumeWithCarryover after a directory switch on the same machine', () => {
+  const nativeKey = 'native:v1:claude-code';
+  // Ran in /repo, then the picker switched the topic to /worktree-b: the live
+  // session id is cleared, the per-cwd map keeps /repo's session.
+  const switched: ChatTopicMetadata = {
+    heteroSessionBindingKeyByWorkingDirectory: { '/repo': nativeKey },
+    heteroSessionIdByWorkingDirectory: { '/repo': 'session-repo' },
+    workingDirectory: '/worktree-b',
+  };
+  const resolve = (
+    metadata: ChatTopicMetadata,
+    agentType: string | undefined,
+    cwd = '/worktree-b',
+    currentBindingKey = nativeKey,
+  ) => resolveHeteroResumeWithCarryover(metadata, cwd, { agentType, currentBindingKey });
+
+  it('resumes Claude Code from the session of the directory it left', () => {
+    expect(resolve(switched, 'claude-code')).toEqual({
+      cwdChanged: false,
+      resumeBindingKey: nativeKey,
+      resumeSessionId: 'session-repo',
+    });
+  });
+
+  it('resumes Claude Code from a legacy session pinned to another directory', () => {
+    const legacy: ChatTopicMetadata = {
+      heteroSessionId: 'session-legacy',
+      workingDirectory: '/repo',
+    };
+
+    expect(resolve(legacy, 'claude-code')).toEqual({
+      cwdChanged: false,
+      resumeSessionId: 'session-legacy',
+    });
+  });
+
+  it('resumes the Codex thread of the directory it left in the new one', () => {
+    const codexKey = 'native:v1:codex';
+    const metadata: ChatTopicMetadata = {
+      heteroSessionBindingKeyByWorkingDirectory: { '/repo': codexKey },
+      heteroSessionIdByWorkingDirectory: { '/repo': 'thread-repo' },
+      workingDirectory: '/worktree-b',
+    };
+
+    expect(resolve(metadata, 'codex', '/worktree-b', codexKey)).toEqual({
+      cwdChanged: false,
+      resumeBindingKey: codexKey,
+      resumeSessionId: 'thread-repo',
+    });
+    expect(
+      resolve(metadata, 'codex', '/worktree-b', 'native:v1:other').resumeSessionId,
+    ).toBeUndefined();
+  });
+
+  it('starts other agents fresh without reporting a cwd reset', () => {
+    const legacy: ChatTopicMetadata = { heteroSessionId: 'thread-a', workingDirectory: '/repo' };
+
+    expect(resolve(legacy, 'opencode')).toEqual({
+      cwdChanged: false,
+      reason: 'cwd_changed',
+      resumeSessionId: undefined,
+    });
+  });
+
+  it('keeps the directory its own session when it has one', () => {
+    const metadata: ChatTopicMetadata = {
+      ...switched,
+      heteroSessionIdByWorkingDirectory: {
+        '/repo': 'session-repo',
+        '/worktree-b': 'session-b',
+      },
+    };
+
+    expect(resolve(metadata, 'claude-code').resumeSessionId).toBe('session-b');
+  });
+
+  it('starts fresh when the auth binding changed since the session was made', () => {
+    expect(
+      resolve(switched, 'claude-code', '/worktree-b', 'native:v1:other').resumeSessionId,
+    ).toBeUndefined();
+  });
+
+  it('only looks elsewhere when an agent is about to run', () => {
+    expect(resolve(switched, undefined).resumeSessionId).toBeUndefined();
+  });
+});
