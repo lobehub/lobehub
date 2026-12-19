@@ -9,6 +9,7 @@ export default {
     'Optional · Up to 5 files, 4 MB total. Attachments are sent to the support team.',
   'reportProblem.attachments.add': 'Add attachments',
   'reportProblem.attachments.trigger': 'Paste, drop, or click to add files',
+  'standalone.notFound': 'This topic does not exist, or you do not have access',
   'actions.addNewTopic': 'Start new topic',
   'actions.addNewTopicInProject': 'Start new topic in {{directory}}',
   'actions.autoRename': 'Smart rename',
