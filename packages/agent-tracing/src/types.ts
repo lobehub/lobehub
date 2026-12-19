@@ -21,6 +21,8 @@ export interface ExecutionSnapshot {
     | 'waiting_for_human';
   error?: { type: string; message: string };
   externalRetryCount?: number;
+  /** Immutable coverage of a segmented recording. Only final exports may be cached. */
+  loop?: { covered: number; engine: 'go-v1'; state: string; version: number };
   model?: string;
   operationId: string;
   provider?: string;

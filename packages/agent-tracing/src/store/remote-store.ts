@@ -53,7 +53,10 @@ export function parseOperationId(opId: string): {
 }
 
 export function isOperationId(input: string): boolean {
-  return input.startsWith('op_') && input.includes('_agt_') && input.includes('_tpc_');
+  return (
+    /^op_go_[0-9a-f]{32}$/.test(input) ||
+    (input.startsWith('op_') && input.includes('_agt_') && input.includes('_tpc_'))
+  );
 }
 
 export function buildRemoteUrl(baseUrl: string, opId: string): string | null {
@@ -139,7 +142,7 @@ export class RemoteSnapshotStore {
     // Download. New uploads are zstd-compressed (`.json.zst`) but objects from
     // before the rollout remain at the legacy `.json` key, so try the primary
     // URL first and fall back to the legacy sibling on any non-OK response.
-    console.error(`↓ Downloading: ${url}`);
+    console.error(`↓ Downloading: ${operationId}`);
     let res = await fetch(url);
     if (!res.ok && url.endsWith(ZSTD_SUFFIX)) {
       const legacyUrl = url.slice(0, -ZSTD_SUFFIX.length) + LEGACY_SUFFIX;
@@ -148,13 +151,21 @@ export class RemoteSnapshotStore {
       if (legacyRes.ok) res = legacyRes;
     }
     if (!res.ok) {
-      throw new Error(`Failed to fetch snapshot: ${res.status} ${res.statusText}\n  URL: ${url}`);
+      throw new Error(
+        `Failed to fetch snapshot for ${operationId}: ${res.status} ${res.statusText}`,
+      );
     }
     // Sniff the zstd frame magic so the body is decoded by content, not URL
     // suffix — keeps legacy `.json` snapshots working alongside compressed ones.
     const body = Buffer.from(await res.arrayBuffer());
     const decoded = isZstdFrame(body) ? await decompressZstd(body) : body;
     const snapshot = JSON.parse(decoded.toString('utf8')) as ExecutionSnapshot;
+
+    if (operationId.startsWith('op_go_')) {
+      if (snapshot.operationId !== operationId)
+        throw new Error('Downloaded trace belongs to a different operation');
+      if (snapshot.loop?.state !== 'ready') return snapshot;
+    }
 
     // Cache locally as plain JSON for easy inspection.
     await fs.mkdir(this.cacheDir, { recursive: true });

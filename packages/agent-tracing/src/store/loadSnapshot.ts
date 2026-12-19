@@ -100,6 +100,8 @@ export async function loadSnapshot(
 
     const signedUrl = await resolveDownloadUrl?.(target);
     if (signedUrl) return remote.fetch(signedUrl, target);
+    // An opaque id carries no public storage location or authority to read one.
+    if (target.startsWith('op_go_')) return;
 
     const baseUrl = await loadBaseUrl(rootDir);
     if (!baseUrl) throw new MissingTracingBaseUrlError(target);

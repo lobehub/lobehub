@@ -21,6 +21,8 @@ const DEFAULT_LIMIT = 10;
  * declares its own row types).
  */
 interface TopicOperation {
+  archiveState?: string;
+  coveredSteps?: number;
   createdAt: Date | string | null;
   hasTrace: boolean;
   id: string;
@@ -54,7 +56,11 @@ const listByTopic = async (topicId: string, limit: number, json?: boolean) => {
     (data as TopicOperation[]).map((operation) => [
       operation.id,
       operation.status,
-      operation.hasTrace ? pc.green('yes') : pc.dim('—'),
+      operation.archiveState
+        ? `${operation.archiveState} (${operation.coveredSteps ?? 0})`
+        : operation.hasTrace
+          ? pc.green('yes')
+          : pc.dim('—'),
       operation.model ?? '-',
       operation.stepCount == null ? '-' : String(operation.stepCount),
       operation.createdAt ? timeAgo(operation.createdAt) : '-',

@@ -2,6 +2,7 @@
 export interface AgentTurnHead {
   agentId: string | null;
   appContext: { sourceMessageId?: string } | null;
+  chatGroupId: string | null;
   createdAt: Date;
   id: string;
   metadata: Record<string, unknown> | null;
@@ -10,9 +11,11 @@ export interface AgentTurnHead {
   provider: string | null;
   startedAt: Date | null;
   status: AgentOperationStatus;
+  threadId: string | null;
   topicId: string | null;
   updatedAt: Date;
   userId: string;
+  workspaceId: string | null;
 }
 
 export type AgentOperationStatus =
@@ -77,3 +80,35 @@ export type AgentOperationCompletionReason =
   | 'waiting_for_async_tool'
   | 'waiting_for_client'
   | 'waiting_for_human';
+
+/** Private archive cursors carry no model inputs or execution credentials. */
+export interface AgentTraceArchive {
+  cause: string | null;
+  coveredSeq: number;
+  deploymentId: string;
+  epoch: number;
+  expectedSeq: number | null;
+  expiresAt: Date;
+  exportKey: string | null;
+  missingReason: string | null;
+  operationId: string;
+  receivedSeq: number;
+  retryAt: Date | null;
+  revision: number;
+  state: string;
+}
+
+export interface AgentTraceSegmentEntry {
+  digest: string;
+  objectOffset: number;
+  sizeBytes: number;
+}
+
+export interface AgentTraceOperation extends AgentTurnHead {
+  completedAt: Date | null;
+  completionReason: AgentOperationCompletionReason | null;
+  error: Record<string, unknown> | null;
+  totalCost: number | null;
+  totalTokens: number | null;
+  traceS3Key: string | null;
+}

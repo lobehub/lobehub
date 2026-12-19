@@ -165,3 +165,22 @@ describe('agentTraceRouter', () => {
     });
   });
 });
+
+describe('versioned trace projection authorization', () => {
+  it.each(['getTraceStep', 'getTraceIndex'] as const)(
+    'requires current topic access for %s',
+    async (method) => {
+      vi.clearAllMocks();
+      const caller = createCaller(
+        await createContextInner({ userId: 'user-1', workspaceId: 'workspace-1' }),
+      );
+      mocks.findOwnOperationById.mockResolvedValue({ id: 'op-go', topicId: 'tpc_private' });
+      mocks.assertCanViewTopicTargets.mockRejectedValue(forbidden());
+      const input = { operationId: 'op-go', version: 1, stepIndex: 0 };
+      await expect(caller[method](input)).rejects.toThrow(
+        'You do not have permission to view this topic',
+      );
+      expect(mocks.createPreSignedUrlForPreview).not.toHaveBeenCalled();
+    },
+  );
+});
