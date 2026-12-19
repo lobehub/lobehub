@@ -26,6 +26,7 @@ import { claim, decide, makeReceipt, record, verifyGrant } from './actions';
 import { actionOwner, lockAction } from './actionState';
 import { contextSummary } from './contextSummary';
 import { scheduleCommand, submitCommand } from './inbox';
+import { contextQuery, previewContext } from './previewContext';
 import { revoked } from './state';
 import { readPlan, readTurn, withLockedTurn } from './transaction';
 import { authorizeProjection, snapshot } from './views';
@@ -46,6 +47,9 @@ export const ticket = z.discriminatedUnion('kind', [
 /** REST is a compact JSON facade. The same authentication, workspace,
  * API-key scope and RBAC middleware as the main application runs here. */
 export const loopApi = router({
+  previewContext: aiAgentBaseProcedure
+    .input(contextQuery)
+    .query(({ ctx, input }) => previewContext(ctx.serverDB, requireLoopDeployment(), ctx, input)),
   contextSummary: aiAgentBaseProcedure.input(id).query(async ({ ctx, input }) => {
     const config = requireLoopDeployment();
     const turn = await readTurn(ctx.serverDB, config, input);

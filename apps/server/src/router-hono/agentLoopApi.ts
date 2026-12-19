@@ -15,6 +15,7 @@ import { makeReceipt, record } from '@/server/services/agentLoop/actions';
 import { asAction, lockAction } from '@/server/services/agentLoop/actionState';
 import { loopApi, ticket } from '@/server/services/agentLoop/api';
 import { appendCommand, replay, scheduleCommand } from '@/server/services/agentLoop/inbox';
+import { contextQuery } from '@/server/services/agentLoop/previewContext';
 import { fenced, revoked, sha256 } from '@/server/services/agentLoop/state';
 import { withLockedTurn } from '@/server/services/agentLoop/transaction';
 
@@ -180,6 +181,9 @@ async function caller(c: Context) {
 
 app.get('/views/:operationId', async (c) =>
   c.json(await (await caller(c)).view(c.req.param('operationId'))),
+);
+app.get('/context', async (c) =>
+  c.json(await (await caller(c)).previewContext(contextQuery.parse(c.req.query()))),
 );
 app.get('/context/:operationId', async (c) =>
   c.json(await (await caller(c)).contextSummary(c.req.param('operationId'))),

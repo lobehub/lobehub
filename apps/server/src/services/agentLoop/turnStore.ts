@@ -344,6 +344,17 @@ export class TurnStore {
       const { row, state } = turn;
       if (state.phase === 'committed') {
         if (
+          !state.branchId &&
+          state.commitId === 'stop-before-dispatch' &&
+          state.claimId &&
+          result.attemptId === attemptIdFor(state.claimId) &&
+          result.finishReason === 'interrupted' &&
+          !result.outputText &&
+          !result.usage &&
+          !result.reasoning
+        )
+          return state;
+        if (
           state.commitId !== commitId ||
           state.commitDigest !== commitDigest ||
           epoch !== BigInt(state.epoch) ||
@@ -377,7 +388,7 @@ export class TurnStore {
     await this.settle(turnId);
     return create(CommitResponseSchema, {
       committedRevision: BigInt(committed.historyRev),
-      finalEventId: finalEventId(turnId),
+      finalEventId: committed.branchId ? finalEventId(turnId) : turnId + ':2',
       pendingCount: BigInt(committed.pendingCount),
       epoch: BigInt(committed.epoch),
     });

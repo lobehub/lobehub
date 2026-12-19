@@ -148,7 +148,10 @@ async function adoptPending(db: LobeChatDatabase, deployment: LoopDeployment) {
     if (!state) continue;
     if (state.phase === 'committed') await enqueue(db, row.id, state, 'settle');
     else if (state.phase === 'queued') await enqueue(db, row.id, state, 'start');
-    else await scheduleWatch(db, row.id, state);
+    else {
+      if (state.stopRequested && state.claimId) await enqueue(db, row.id, state, 'stop');
+      await scheduleWatch(db, row.id, state);
+    }
   }
 }
 

@@ -5,6 +5,7 @@ import { TopicModel } from '@/database/models/topic';
 import {
   agentLoopActions,
   agentLoopBranches,
+  agentLoopOutbox,
   agentLoopWaits,
   agentOperations,
 } from '@/database/schemas';
@@ -55,12 +56,13 @@ export async function writeOutcome(
     ...receipt,
     attemptId: result.attemptId || state.attemptId,
     contextJson,
-    finishReason: result.finishReason,
+    finishReason: stopped ? 'stopped' : result.finishReason,
     historyRev: state.historyRev + 1,
     leaseUntilMs: undefined,
     needsReconciliation:
       evidence?.needsReconciliation ??
-      (result.finishReason === 'interrupted' && state.phase === 'dispatched'),
+      ((result.finishReason === 'interrupted' || (stopped && !usage)) &&
+        state.phase === 'dispatched'),
     phase: 'committed',
     sealedSeq: state.acceptedSeq,
     systemRole: undefined,
@@ -126,7 +128,7 @@ export async function writeOutcome(
       row.workspaceId ?? undefined,
       undefined,
       state.agentShare ? { includeShareVisitor: true } : undefined,
-    ).settleRunningOperation(row.topicId, row.id, 'unread');
+    ).settleRunningOperation(row.topicId, row.id, stopped ? 'active' : 'unread');
   }
   await db
     .update(agentOperations)
@@ -143,7 +145,7 @@ export async function writeOutcome(
         Math.max(0, now.getTime() - (row.startedAt ?? row.createdAt).getTime()),
       ),
       status,
-      stepCount: Math.max(1, result.runs.length),
+      stepCount: state.branchId ? result.runs.length : state.phase === 'dispatched' ? 1 : 0,
       toolCalls: result.runs.reduce((n, run) => n + (run.response?.toolCalls.length ?? 0), 0),
       totalCost: usage?.cost,
       totalInputTokens: usage?.totalInputTokens,
@@ -157,6 +159,11 @@ export async function writeOutcome(
     await scheduleFollowUps({ ...turn, state: finished });
     await enqueue(db, row.id, finished, 'final');
   }
+  if (!state.branchId && stopped)
+    await db
+      .update(agentLoopOutbox)
+      .set({ ackAt: now })
+      .where(and(eq(agentLoopOutbox.turnId, row.id), eq(agentLoopOutbox.kind, 'stop')));
   await enqueue(db, row.id, finished, 'settle');
   if (state.hasHooks || hasServerHook('onComplete')) await enqueue(db, row.id, finished, 'hook');
   turn.state = finished;

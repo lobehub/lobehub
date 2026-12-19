@@ -238,6 +238,7 @@ export const agentLoopOutbox = pgTable(
     kind: text('kind')
       .$type<
         | 'start'
+        | 'stop'
         | 'command'
         | 'receipt'
         | 'resume'

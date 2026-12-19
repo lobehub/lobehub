@@ -9,11 +9,13 @@ import {
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
 import { type Command, CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { deliver, enqueue } from './delivery';
+import { writeOutcome } from './outcome';
 import { switchRoute } from './plan';
-import { encode, fenced, type LockedTurn, reused, scopeKey, sha256 } from './state';
+import { attemptIdFor, encode, fenced, type LockedTurn, reused, scopeKey, sha256 } from './state';
 import { queueSuccessor } from './successor';
 import { assertStillAuthorized, readPlan, withLockedTurn, writeState } from './transaction';
 
@@ -96,6 +98,30 @@ export async function appendCommand(turn: LockedTurn, input: Command, digest: st
 
 export async function submitCommand(turn: LockedTurn, input: LoopCommandInput, actorId: string) {
   const { row, state } = turn;
+  // A single-model worker has no inbox/Sync protocol. Incrementing its
+  // cursor would fence its final Commit forever during a rolling upgrade.
+  if (!state.branchId) {
+    if (input.kind !== 'stop' || row.workspaceId || row.userId !== actorId) fenced();
+    const duplicate = !!state.stopRequested || state.phase === 'committed';
+    const result = { acceptedSeq: state.acceptedSeq, duplicate, turnId: row.id };
+    if (duplicate) return { eventId: undefined, result };
+    const stopped = { ...state, stopRequested: true };
+    if (state.phase === 'dispatched') {
+      if (!state.claimId) fenced();
+      await writeState(turn, stopped);
+      return { eventId: await enqueue(turn.db, row.id, stopped, 'stop'), result };
+    }
+    turn.state = stopped;
+    await writeOutcome(
+      turn,
+      create(ModelResultSchema, {
+        attemptId: state.claimId ? attemptIdFor(state.claimId) : undefined,
+        finishReason: 'stopped',
+      }),
+      { commitId: 'stop-before-dispatch', commitDigest: sha256(input.commandId) },
+    );
+    return { eventId: undefined, result };
+  }
   const digest = sha256(JSON.stringify([input, actorId]));
   const prior = await replay(turn, input.commandId, digest);
   if (prior) return { eventId: undefined, result: prior };

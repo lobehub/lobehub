@@ -6,7 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
+import {
+  agentLoopOutbox,
+  agentOperations,
+  agents,
+  messages,
+  topics,
+  users,
+} from '@/database/schemas';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
   AcquireRequestSchema,
@@ -15,8 +22,10 @@ import {
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 
+import { submitCommand } from './inbox';
 import { drainOutbox } from './outbox';
 import { loopState, sha256 } from './state';
+import { withLockedTurn } from './transaction';
 import { TurnStore } from './turnStore';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({ releaseAgentRunSlot: vi.fn() }));
@@ -135,6 +144,46 @@ afterEach(async () => {
 });
 
 describe('durable single-model turn', () => {
+  const stop = (actor = 'user') =>
+    withLockedTurn(db, deployment, 'turn', (turn) =>
+      submitCommand(turn, { kind: 'stop', commandId: 'stop:turn' }, actor),
+    );
+  it('keeps a live pre-upgrade attempt on its original generation and cursor', async () => {
+    await store.acquire(acquire);
+    await store.dispatch(dispatch);
+    // Only a first-generation worker has an implicit epoch/revision.
+    const oldState = { ...loopState(await operation(), 'loop-test') };
+    delete oldState.epoch;
+    delete oldState.historyRev;
+    await db
+      .update(agentOperations)
+      .set({ metadata: { loop: oldState } })
+      .where(eq(agentOperations.id, 'turn'));
+    await expect(stop('other')).rejects.toMatchObject({ code: Code.FailedPrecondition });
+    expect(await stop()).toMatchObject({ eventId: 'turn:stop:one', result: { acceptedSeq: 1 } });
+    expect((await stop()).result.duplicate).toBe(true);
+    expect(await store.commit(commit())).toMatchObject({
+      finalEventId: 'turn:2',
+      committedRevision: 2n,
+    });
+    await store.commit(commit());
+    expect(await operation()).toMatchObject({ status: 'interrupted', totalTokens: 3, llmCalls: 1 });
+    const [event] = await db
+      .select({ ackAt: agentLoopOutbox.ackAt })
+      .from(agentLoopOutbox)
+      .where(eq(agentLoopOutbox.eventId, 'turn:stop:one'));
+    expect(event.ackAt).not.toBeNull();
+    expect(releaseAgentRunSlot).toHaveBeenCalledTimes(1);
+  });
+  it.each([true, false])('fences an old stop before dispatch, claimed=%s', async (claimed) => {
+    if (claimed) await store.acquire(acquire);
+    await stop();
+    if (claimed) await store.commit(commit(true));
+    await store.settle('turn');
+    expect(await operation()).toMatchObject({ status: 'interrupted', llmCalls: 0, stepCount: 0 });
+    expect((await store.acquire(acquire)).settled).toBe(true);
+    expect(releaseAgentRunSlot).toHaveBeenCalledTimes(1);
+  });
   it('fences ownership, the selected branch, and duplicate dispatch before any provider call', async () => {
     const other = new TurnStore(db, { ...deployment, LOOP_DEPLOYMENT_ID: 'other' });
     await expect(other.acquire(acquire)).rejects.toMatchObject({ code: Code.NotFound });

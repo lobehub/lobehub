@@ -14,6 +14,7 @@ export type OutboxEvent = {
   id: string;
   kind:
     | 'start'
+    | 'stop'
     | 'command'
     | 'receipt'
     | 'resume'
@@ -57,7 +58,11 @@ export async function enqueue(
   seq = state.acceptedSeq,
 ) {
   const eventId =
-    kind === 'final' ? finalEventId(turnId) : [turnId, kind, state.generation, seq].join(':');
+    kind === 'stop'
+      ? [turnId, 'stop', state.claimId].join(':')
+      : kind === 'final'
+        ? finalEventId(turnId)
+        : [turnId, kind, state.generation, seq].join(':');
   await db
     .insert(agentLoopOutbox)
     .values({

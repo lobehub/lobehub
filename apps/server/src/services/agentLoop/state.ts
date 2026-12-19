@@ -62,7 +62,18 @@ export type LockedTurn = { db: LobeChatDatabase; row: AgentTurnHead; state: Loop
 export type Scope = { userId: string; workspaceId?: string | null };
 export function loopState(row: Pick<AgentTurnHead, 'metadata'>, deploymentId: string) {
   const state = stateSchema.safeParse(row.metadata?.loop);
-  return state.success && state.data.deploymentId === deploymentId ? state.data : undefined;
+  if (!state.success || state.data.deploymentId !== deploymentId) return;
+  // A single-model owner always acquired epoch 1. Its earlier journal
+  // omitted counters that were constants on that protocol.
+  const data = state.data;
+  if (!data.branchId && data.claimId && data.epoch === 0) {
+    data.epoch = 1;
+    if (data.phase === 'committed') {
+      data.sealedSeq = 1;
+      data.historyRev = 2;
+    }
+  }
+  return data;
 }
 
 export const sha256 = (value: string | Uint8Array) =>

@@ -31,18 +31,29 @@ import {
 import { parseUsage, type summarizeAttempts } from './attempts';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
 
-const scope = ({ row }: LockedTurn) =>
+type SpineSource = {
+  db: LockedTurn['db'];
+  row: Pick<LockedTurn['row'], 'topicId' | 'userId' | 'workspaceId'> &
+    Partial<Pick<LockedTurn['row'], 'appContext'>>;
+  state: Pick<LockedTurn['state'], 'agentShare' | 'branchId' | 'historyCount'>;
+};
+const scope = ({ row }: SpineSource) =>
   row.workspaceId
     ? eq(messages.workspaceId, row.workspaceId)
     : and(eq(messages.userId, row.userId), isNull(messages.workspaceId));
 
 /** Walk the chosen parent chain in the database. In particular, sibling
  * regenerations and other workspace topics never enter the model request. */
-export async function loadSpine(turn: LockedTurn, plan?: Plan, selectedHead?: string) {
+export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: string) {
   const { db, row, state } = turn;
   const head = selectedHead ?? row.appContext?.sourceMessageId;
   if (!row.topicId || !head) fenced();
-  const limit = state.historyCount === undefined ? 2147483647 : Math.max(1, state.historyCount + 1);
+  const extended = !!state.branchId || !!selectedHead;
+  const limit =
+    state.historyCount === undefined
+      ? 2147483647
+      : Math.max(0, state.historyCount + (selectedHead ? 0 : 1));
+  if (!limit) return [];
   const where = and(scope(turn), eq(messages.topicId, row.topicId), notTrashed(messages.isDeleted));
   const chain = sql`WITH RECURSIVE chain(id,parent_id,depth,path) AS (
     SELECT id,parent_id,1,ARRAY[id] FROM ${messages} WHERE ${where} AND id=${head}
@@ -68,7 +79,7 @@ export async function loadSpine(turn: LockedTurn, plan?: Plan, selectedHead?: st
     .where(and(where, sql`${messages.id} IN (${chain})`));
   const byId = new Map(rows.map((item) => [item.id, item]));
   let current = byId.get(head);
-  if (!current || (!state.branchId && current.role !== 'user')) fenced();
+  if (!current || (!extended && current.role !== 'user')) fenced();
   const history: ModelMessage[] = [];
   while (current && history.length < limit) {
     const { id, role, parentId, reasoning, metadata, provider } = current;
@@ -87,7 +98,7 @@ export async function loadSpine(turn: LockedTurn, plan?: Plan, selectedHead?: st
       create(ModelMessageSchema, {
         role,
         content: current.content ?? '',
-        ...(state.branchId && {
+        ...(extended && {
           id,
           parentId: parentId ?? '',
           provider: provider ?? '',
@@ -115,7 +126,7 @@ export async function loadSpine(turn: LockedTurn, plan?: Plan, selectedHead?: st
     current = byId.get(parentId);
     if (!current) fenced();
   }
-  if (state.branchId && history.length) {
+  if (extended && history.length) {
     const attached = await db
       .select({
         id: files.id,
