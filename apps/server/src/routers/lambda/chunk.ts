@@ -93,12 +93,20 @@ export const chunkRouter = router({
       try {
         await service.getFileMetadata(key);
       } catch (error) {
-        if (error instanceof Error && ['NotFound', 'NoSuchKey'].includes(error.name)) {
+        // S3 may report a missing preview as 403 without ListBucket permission.
+        const status = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata
+          ?.httpStatusCode;
+        const forbidden = status === 403;
+        if (
+          forbidden ||
+          (error instanceof Error && ['NotFound', 'NoSuchKey'].includes(error.name))
+        ) {
           // Browsers also label TypeScript as video/mp2t. A queued parse task
           // alone cannot tell us whether a video preview is expected.
-          if (!input.includeStatus || file.size < 377) return null;
+          if ((!input.includeStatus && !forbidden) || file.size < 377) return null;
           const header = await service.getFileByteArray(file.url, 377);
           if (!isTransportStreamHeader(header)) return null;
+          if (forbidden) throw error;
 
           if (file.chunkTaskId) {
             const task = await ctx.asyncTaskModel.findById(file.chunkTaskId);

@@ -159,6 +159,38 @@ describe('chunkRouter.getFileContents — ID branching', () => {
     expect(await caller.getVideoPreview(input)).toBeNull();
   });
 
+  it('falls back to code on a preview HEAD 403 but preserves video and source errors', async () => {
+    fileModelMock.findById.mockResolvedValue({
+      fileType: 'video/mp2t',
+      name: 'example.ts',
+      size: 4096,
+      url: 'example.ts',
+    });
+    const denied = Object.assign(new Error('Preview denied'), {
+      $metadata: { httpStatusCode: 403 },
+    });
+    const video = new Uint8Array(377);
+    video[0] = video[188] = video[376] = 0x47;
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(Buffer.from('export const x = 1;'.padEnd(377)))
+      .mockResolvedValueOnce(video)
+      .mockRejectedValueOnce(new Error('Source denied'));
+    vi.mocked(FileService).mockImplementation(function () {
+      return {
+        getFileByteArray: read,
+        getFileMetadata: vi.fn().mockRejectedValue(denied),
+      } as unknown as FileService;
+    });
+
+    const caller = chunkRouter.createCaller(mockCtx);
+    const input = { id: 'example', includeStatus: true };
+    await expect(caller.getVideoPreview(input)).resolves.toBeNull();
+    expect(read).toHaveBeenCalledWith('example.ts', 377);
+    await expect(caller.getVideoPreview(input)).rejects.toThrow('Preview denied');
+    await expect(caller.getVideoPreview(input)).rejects.toThrow('Source denied');
+  });
+
   it('signs only the private derivative of the current file', async () => {
     fileModelMock.findById.mockResolvedValue({
       fileType: 'video/mp2t',
