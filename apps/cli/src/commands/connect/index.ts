@@ -15,7 +15,6 @@ import {
   type IssueLoopDeviceTicket,
   requestLoopTicket,
 } from '@lobechat/device-gateway-client';
-import { listHeterogeneousAgentModels } from '@lobechat/heterogeneous-agents/models';
 import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { type Command, Option } from 'commander';
 
@@ -48,6 +47,7 @@ import { createOrphanRunSweeper } from '../../daemon/orphanRuns';
 import { listTasks } from '../../daemon/taskRegistry';
 import { ActivityReporter } from '../../device/activityHook';
 import { createAgentCredentialDeps } from '../../device/agentCredentials';
+import { listDeviceAgentModels } from '../../device/agentModels';
 import { createLoginReporters } from '../../device/loginReporters';
 import { createManagedCommandDeps } from '../../device/managedCredentialCommand';
 import { interruptManagedRun } from '../../device/managedInterruptRun';
@@ -635,11 +635,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     getCliUpdateState: maintenance.getState,
     getLocalFilePreview: defaultGetLocalFilePreview,
     getProjectFileIndex: defaultGetProjectFileIndex,
-    listHeterogeneousAgentModels: (params) =>
-      listHeterogeneousAgentModels({
-        ...params,
-        env: { ...process.env, ...params.env },
-      }),
+    listHeterogeneousAgentModels: listDeviceAgentModels,
     // A server that can't reach an MCP server itself lists its tools here
     listMcpTools: listDeviceMcpTools,
     // ...and reads the MCP Apps view of a result its call produced here

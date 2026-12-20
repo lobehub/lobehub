@@ -1,4 +1,9 @@
-import type { TopicTranscript } from './atif';
+import type { TopicTranscriptMessage } from '@lobechat/types';
+
+interface ExportInput {
+  items: TopicTranscriptMessage[];
+  topic: { id: string; title?: string | null };
+}
 
 const string = (value: unknown) => (typeof value === 'string' ? value : undefined);
 const index = (value: unknown) =>
@@ -10,7 +15,7 @@ const index = (value: unknown) =>
  * Never spread raw metadata, provider reasoning, tool arguments, errors or
  * file records into a portable file.
  */
-export function toTopicJson({ topic, items }: TopicTranscript) {
+export function toTopicJson({ topic, items }: ExportInput) {
   return {
     topic: { id: topic.id, title: topic.title },
     messages: items.map((row) => {
