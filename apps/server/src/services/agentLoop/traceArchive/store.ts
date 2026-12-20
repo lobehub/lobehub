@@ -53,8 +53,18 @@ async function owner(
   lock: boolean,
 ) {
   if (!request.operationId || request.turnId !== request.operationId || !request.epoch) invalid();
+  // Neither permission check needs usage, errors, app context or the
+  // potentially large prompt and view fields embedded in the operation.
   const lookup = db
-    .select()
+    .select({
+      completedAt: agentOperations.completedAt,
+      createdAt: agentOperations.createdAt,
+      metadata: sql<Record<string, unknown>>`jsonb_build_object('loop',
+        case when jsonb_typeof(${agentOperations.metadata}->'loop') = 'object'
+        then (${agentOperations.metadata}->'loop') - 'contextJson' - 'systemRole' end)`,
+      userId: agentOperations.userId,
+      workspaceId: agentOperations.workspaceId,
+    })
     .from(agentOperations)
     .where(eq(agentOperations.id, request.operationId));
   const [row] = lock ? await lookup.for('share') : await lookup;

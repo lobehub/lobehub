@@ -44,7 +44,7 @@ export async function readPool(
   return pool;
 }
 
-const columns = {
+export const segmentColumns = {
   digest: steps.digest,
   objectKey: steps.objectKey,
   objectOffset: steps.objectOffset,
@@ -64,12 +64,12 @@ export async function frozenSteps(
   // Only keep the selected segments. A 500-step prefix may involve hundreds
   // of other segments, all of which can be released immediately after use.
   const load = async (seqs: number[], visit: (seq: number, step: Step) => void, pin = false) => {
-    type Entry = Pick<typeof steps.$inferSelect, keyof typeof columns>;
+    type Entry = Pick<typeof steps.$inferSelect, keyof typeof segmentColumns>;
     const groups = new Map<string, Entry[]>();
     for (let offset = 0; offset < seqs.length; offset += 512) {
       const ids = seqs.slice(offset, offset + 512);
       const entries = await db
-        .select(columns)
+        .select(segmentColumns)
         .from(steps)
         .where(and(eq(steps.operationId, operationId), inArray(steps.seq, ids)));
       if (entries.length !== ids.length) throw new PoolIntegrityError();

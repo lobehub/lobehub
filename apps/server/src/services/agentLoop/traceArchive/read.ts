@@ -11,7 +11,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { FileS3 } from '@/server/modules/S3';
 
 import { archiveRoot, readSegment, selectStep, type TraceObjects } from './codec';
-import { frozenSteps } from './resolve';
+import { frozenSteps, segmentColumns } from './resolve';
 
 export type TraceQuery = {
   operationId: string;
@@ -131,7 +131,9 @@ export async function* streamSteps(
   let next = 1;
   while (next <= covered) {
     const page = await db
-      .select()
+      // Export reads the original payload directly, without fetching the
+      // context directory or the unused per-step timing and action fields.
+      .select(segmentColumns)
       .from(steps)
       .where(and(eq(steps.operationId, operationId), gte(steps.seq, next), lte(steps.seq, covered)))
       .orderBy(asc(steps.seq))
