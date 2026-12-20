@@ -75,6 +75,17 @@ export interface McpCallOptions extends McpSessionOptions {
   timeoutMs?: number;
 }
 
+/** A verified refusal before tools/call. Network or tool failures never
+ * constitute proof that the device did not execute the request. */
+export class DeviceMcpPreflightError extends Error {
+  readonly reason: 'readOnly' | 'schema' | 'unavailable';
+
+  constructor(reason: DeviceMcpPreflightError['reason']) {
+    super('MCP tool unavailable for this device.');
+    this.reason = reason;
+  }
+}
+
 export interface McpToolOutput {
   content: string;
   error?: { message: string; name: string };
@@ -614,15 +625,16 @@ export class DeviceMcpRuntime {
         try {
           const listed = await client.listTools();
           const matches = listed.filter((item) => item.name === toolName);
+          const [tool] = matches;
+          if (!tool || matches.length !== 1 || (await client.isToolHiddenFromModel(toolName)))
+            throw new DeviceMcpPreflightError('unavailable');
           if (
-            matches.length !== 1 ||
             !options.singleDispatch.expectedSchema ||
-            (options.singleDispatch.requireReadOnly &&
-              !isDeclaredMcpReadOnly(matches[0].annotations)) ||
-            !isDeepStrictEqual(matches[0].inputSchema, options.singleDispatch.expectedSchema) ||
-            (await client.isToolHiddenFromModel(toolName))
+            !isDeepStrictEqual(tool.inputSchema, options.singleDispatch.expectedSchema)
           )
-            throw new Error('MCP tool unavailable for this device.');
+            throw new DeviceMcpPreflightError('schema');
+          if (options.singleDispatch.requireReadOnly && !isDeclaredMcpReadOnly(tool.annotations))
+            throw new DeviceMcpPreflightError('readOnly');
           options.singleDispatch.signal?.throwIfAborted();
           return await this.callOnClient(client, params, toolName, args, options);
         } finally {

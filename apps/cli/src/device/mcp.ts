@@ -8,6 +8,7 @@ import type {
 } from '@lobechat/device-control';
 import type { GatewayMcpParams } from '@lobechat/device-gateway-client';
 import type {
+  DeviceMcpPreflightError,
   DeviceMcpRuntime,
   McpCallOptions,
   MCPClientParams,
@@ -46,6 +47,7 @@ export interface DeviceMcpCall {
 export interface DeviceMcpCallResult {
   content: string;
   error?: string;
+  preflightFailure?: DeviceMcpPreflightError['reason'];
   state?: unknown;
   success: boolean;
   toolReportedError?: boolean;
@@ -215,6 +217,12 @@ export async function executeDeviceMcpCall(
       success: result.success,
     };
   } catch (error) {
+    if (call.singleDispatch && runtimeInstance) {
+      // Match the local class, never a remote error's name or message.
+      const { DeviceMcpPreflightError } = await import('@lobechat/device-mcp');
+      if (error instanceof DeviceMcpPreflightError)
+        return { content: '', preflightFailure: error.reason, success: false };
+    }
     const message = error instanceof Error ? error.message : String(error);
     return { content: message, error: message, state: undefined, success: false };
   }

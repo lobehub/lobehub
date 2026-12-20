@@ -182,7 +182,11 @@ describe.each(['sse', 'streamable'] as const)('durable device HTTP %s', (transpo
       try {
         if (fault === 'read')
           await expect(endpoint.invoke(true)).resolves.toMatchObject({ success: true });
-        else await expect(endpoint.invoke(true)).rejects.toThrow('unavailable');
+        else
+          await expect(endpoint.invoke(true)).rejects.toMatchObject({
+            message: expect.stringContaining('unavailable'),
+            reason: 'readOnly',
+          });
         expect(endpoint.seen.filter((method) => method === 'tools/call')).toHaveLength(
           fault === 'read' ? 1 : 0,
         );
@@ -231,7 +235,10 @@ describe.each(['sse', 'streamable'] as const)('durable device HTTP %s', (transpo
     async (fault) => {
       const endpoint = await localEndpoint(transport, fault);
       try {
-        await expect(endpoint.invoke()).rejects.toThrow();
+        const rejected = expect(endpoint.invoke()).rejects;
+        if (fault === 'changed') await rejected.toMatchObject({ reason: 'schema' });
+        else if (fault === 'visibility') await rejected.toMatchObject({ reason: 'unavailable' });
+        else await rejected.toThrow();
         expect(endpoint.seen).not.toContain('redirect');
         expect(endpoint.seen.filter((x) => x === 'tools/call')).toHaveLength(
           fault === 'disconnect' ? 1 : 0,

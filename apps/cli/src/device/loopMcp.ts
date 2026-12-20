@@ -6,8 +6,29 @@ import {
 import { z } from 'zod';
 
 import type { resolveToken } from '../auth/resolveToken';
-import { executeDeviceMcpCall } from './mcp';
+import { type DeviceMcpCallResult, executeDeviceMcpCall } from './mcp';
 import { trustedMcpRoots } from './mcpRoots';
+
+function failureMessage(output: DeviceMcpCallResult) {
+  if (output.success)
+    return 'Device MCP result exceeded the authorized budget. Do not repeat the tool.';
+  switch (output.preflightFailure) {
+    case 'schema': {
+      return 'Device MCP input schema changed. The tool did not run. Review the new parameters before approving a new request.';
+    }
+    case 'readOnly': {
+      return 'The device no longer declares this MCP tool read-only. The tool did not run. Review its permissions before requesting approval.';
+    }
+    case 'unavailable': {
+      return 'Device MCP tool is no longer available. The tool did not run. Refresh the tool list before requesting approval.';
+    }
+    default: {
+      return output.toolReportedError
+        ? 'Device MCP tool reported an error.'
+        : 'Device MCP completion was not confirmed. Do not repeat the tool automatically.';
+    }
+  }
+}
 
 const id = z.string().min(1).max(512);
 const ticket = z
@@ -145,14 +166,7 @@ export async function runDeviceMcp(request: ToolCallRequestMessage, options: Opt
     const result =
       output.success && Buffer.byteLength(output.content) <= 256 * 1024
         ? { success: true, content: output.content }
-        : {
-            success: false,
-            content: output.success
-              ? 'Device MCP result exceeded the authorized budget. Do not repeat the tool.'
-              : output.toolReportedError
-                ? 'Device MCP tool reported an error.'
-                : 'Device MCP completion was not confirmed. Do not repeat the tool automatically.',
-          };
+        : { success: false, content: failureMessage(output) };
     if (waiting)
       await client.reportToolCallCompletion({
         operationId,
