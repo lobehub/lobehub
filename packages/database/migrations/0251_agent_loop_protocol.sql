@@ -219,6 +219,18 @@ CREATE TABLE IF NOT EXISTS "agent_loop_code_calls" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "agent_loop_result_objects" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"receipt_id" uuid,
+	"deployment_id" text NOT NULL,
+	"scope" text NOT NULL,
+	"digest" text NOT NULL,
+	"size" integer NOT NULL,
+	"attempts" integer DEFAULT 0 NOT NULL,
+	"next_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"ready_at" timestamp with time zone,
+	"retire_at" timestamp with time zone
+);--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_tool_sessions" (
 	"action_id" text PRIMARY KEY NOT NULL,
 	"deployment_id" text NOT NULL,
@@ -335,6 +347,9 @@ DO $$ BEGIN
   ALTER TABLE "agent_loop_code_calls" ADD CONSTRAINT "agent_loop_code_calls_parent_action_id_agent_loop_actions_id_fk" FOREIGN KEY ("parent_action_id") REFERENCES "public"."agent_loop_actions"("id") ON DELETE cascade ON UPDATE no action;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
 DO $$ BEGIN
+  ALTER TABLE "agent_loop_result_objects" ADD CONSTRAINT "agent_loop_result_objects_receipt_id_agent_loop_receipts_id_fk" FOREIGN KEY ("receipt_id") REFERENCES "public"."agent_loop_receipts"("id") ON DELETE set null ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
   ALTER TABLE "agent_loop_tool_sessions" ADD CONSTRAINT "agent_loop_tool_sessions_action_id_agent_loop_actions_id_fk" FOREIGN KEY ("action_id") REFERENCES "public"."agent_loop_actions"("id") ON DELETE cascade ON UPDATE no action;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
 DO $$ BEGIN
@@ -375,6 +390,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_wait_active" ON "agent_loop_waits"
 CREATE INDEX IF NOT EXISTS "agent_loop_wait_due" ON "agent_loop_waits" USING btree ("deployment_id","deadline") WHERE "agent_loop_waits"."active";--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_code_position" ON "agent_loop_code_calls" USING btree ("parent_action_id","position");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_tool_due" ON "agent_loop_tool_sessions" USING btree ("deployment_id","next_due") WHERE "agent_loop_tool_sessions"."next_due" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_result_receipt" ON "agent_loop_result_objects" USING btree ("receipt_id");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "agent_loop_result_due" ON "agent_loop_result_objects" USING btree ("deployment_id","next_at","id") WHERE "agent_loop_result_objects"."ready_at" is null OR "agent_loop_result_objects"."receipt_id" is null;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_trace_archives_expiry_idx" ON "agent_loop_trace_archives" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_trace_archives_updated_idx" ON "agent_loop_trace_archives" USING btree ("deployment_id","updated_at","operation_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_trace_archives_retry_idx" ON "agent_loop_trace_archives" USING btree ("deployment_id","retry_at");--> statement-breakpoint

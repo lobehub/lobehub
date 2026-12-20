@@ -270,6 +270,31 @@ export const agentLoopReceipts = pgTable(
   ],
 );
 
+/** Optional cold copies of sealed tool results. The FK outlives a deletion as
+ * a null tombstone so an unbound PUT is always discoverable and collectable.
+ * No user-controlled object keys or URLs are stored. */
+export const agentLoopResultObjects = pgTable(
+  'agent_loop_result_objects',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    receiptId: uuid('receipt_id').references(() => agentLoopReceipts.id, { onDelete: 'set null' }),
+    deploymentId: text('deployment_id').notNull(),
+    scope: text('scope').notNull(),
+    digest: text('digest').notNull(),
+    size: integer('size').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    nextAt: timestamptz('next_at').notNull().defaultNow(),
+    readyAt: timestamptz('ready_at'),
+    retireAt: timestamptz('retire_at'),
+  },
+  (t) => [
+    uniqueIndex('agent_loop_result_receipt').on(t.receiptId),
+    index('agent_loop_result_due')
+      .on(t.deploymentId, t.nextAt, t.id)
+      .where(sql`${t.readyAt} is null OR ${t.receiptId} is null`),
+  ],
+);
+
 /** Strict accounting mode. A compact attempt fence is durable before the provider is contacted. */
 export const agentLoopAttempts = pgTable(
   'agent_loop_attempts',

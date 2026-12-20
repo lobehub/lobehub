@@ -1119,6 +1119,24 @@ table agent_loop_receipts {
   }
 }
 
+table agent_loop_result_objects {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  receipt_id uuid
+  deployment_id text [not null]
+  scope text [not null]
+  digest text [not null]
+  size integer [not null]
+  attempts integer [not null, default: 0]
+  next_at "timestamp with time zone" [not null, default: `now()`]
+  ready_at "timestamp with time zone"
+  retire_at "timestamp with time zone"
+
+  indexes {
+    receipt_id [name: 'agent_loop_result_receipt', unique]
+    (deployment_id, next_at, id) [name: 'agent_loop_result_due']
+  }
+}
+
 table agent_loop_waits {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   turn_id text [not null]
