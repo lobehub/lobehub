@@ -163,6 +163,18 @@ async function expire(db: LobeChatDatabase, objects: TraceObjects, archive: Agen
   // A partial export and a PUT interrupted before index publication have
   // no row in the step index. Sweep one page under the confirmed owner only.
   // Keep the expired archive until all deletes have been acknowledged.
+  if (await purgeTracePage(objects, root))
+    await db.delete(archives).where(and(expired, eq(archives.state, 'expired')));
+}
+
+/** A permanent workspace deletion may have removed both database rows.
+ * In that case the trigger preserves only the hashed tenant/operation path. */
+export async function purgeTracePage(
+  objects: Pick<TraceObjects, 'listFileKeys' | 'deleteFile'>,
+  root: string,
+) {
+  if (!/^agent-traces\/v1\/[a-f0-9]{64}\/[a-f0-9]{64}\/$/.test(root))
+    throw new Error('Invalid archive prefix');
   const keys = await objects.listFileKeys(root, 65);
   const owned = keys
     .filter(
@@ -173,8 +185,7 @@ async function expire(db: LobeChatDatabase, objects: TraceObjects, archive: Agen
     .slice(0, 64);
   for (let i = 0; i < owned.length; i += 4)
     await Promise.all(owned.slice(i, i + 4).map((key) => objects.deleteFile(key)));
-  if (keys.length < 65)
-    await db.delete(archives).where(and(expired, eq(archives.state, 'expired')));
+  return keys.length < 65;
 }
 
 export async function drainArchives(

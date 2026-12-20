@@ -1,6 +1,7 @@
 import type {
   AgentSenderMetadata,
   LoopAttemptTiming,
+  LoopCleanupKind,
   LoopExternalUsage,
   LoopViewSnapshot,
   ModelUsage,
@@ -395,6 +396,32 @@ export const agentLoopOutbox = pgTable(
       .on(t.deploymentId, t.nextAt)
       .where(sql`${t.ackAt} is null`),
   ],
+);
+
+/** Minimal work that must survive the deletion of its originating operation.
+ * No FK to the retired workspace, account or operation. Trace jobs have only
+ * a hashed storage prefix. Billing identities live only until acknowledgement. */
+export const agentLoopCleanup = pgTable(
+  'agent_loop_cleanup',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    deploymentId: text('deployment_id').notNull(),
+    kind: text('kind').$type<LoopCleanupKind>().notNull(),
+    tracePrefix: text('trace_prefix'),
+    recheckAt: timestamptz('recheck_at'),
+    turnId: text('turn_id'),
+    userId: text('user_id'),
+    workspaceId: text('workspace_id'),
+    releaseSlot: boolean('release_slot'),
+    reason: text('reason'),
+    durationMs: integer('duration_ms'),
+    externalUsage: jsonb('external_usage').$type<LoopExternalUsage>(),
+    sourceSeq: integer('source_seq'),
+    occurredAt: timestamptz('occurred_at'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAt: timestamptz('next_at').notNull().defaultNow(),
+  },
+  (t) => [index('agent_loop_cleanup_due').on(t.deploymentId, t.kind, t.nextAt, t.id)],
 );
 
 /**

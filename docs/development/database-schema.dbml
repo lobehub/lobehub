@@ -984,6 +984,29 @@ table agent_loop_branches {
   }
 }
 
+table agent_loop_cleanup {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  deployment_id text [not null]
+  kind text [not null]
+  trace_prefix text
+  recheck_at "timestamp with time zone"
+  turn_id text
+  user_id text
+  workspace_id text
+  release_slot boolean
+  reason text
+  duration_ms integer
+  external_usage jsonb
+  source_seq integer
+  occurred_at "timestamp with time zone"
+  attempts integer [not null, default: 0]
+  next_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (deployment_id, kind, next_at, id) [name: 'agent_loop_cleanup_due']
+  }
+}
+
 table agent_loop_external_events {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   turn_id text [not null]

@@ -13,7 +13,7 @@ import { type Scope, sha256 } from '../state';
 
 export type Store = Pick<FileS3, 'getFileByteArray' | 'uploadBuffer' | 'deleteFile'>;
 export type Job = typeof agentLoopResultObjects.$inferSelect;
-export type Owner = Scope & { topicId?: string | null };
+export type Owner = Scope & { sourceDeletedAt?: Date | null; topicId?: string | null };
 
 export const maxBytes = 8 * 1024 * 1024;
 const compress = promisify(zstdCompress);

@@ -26,7 +26,8 @@ export const reportLoopWebhookToChannel = async (
 
 export type LoopUsageConsumer = (
   turn: HeteroTurnUsage,
-  observation: { occurredAt: Date; sourceSeq: number },
+  // Only the durable cleanup consumer sets retired after permanent operation deletion.
+  observation: { occurredAt: Date; sourceSeq: number; retired?: true },
 ) => Promise<void>;
 
 /** No external metering in the standalone build. Existing unacknowledged

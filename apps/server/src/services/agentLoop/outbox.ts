@@ -14,6 +14,7 @@ import { AiAgentService } from '../aiAgent';
 import { expireAction } from './actions';
 import { drainAdmissions } from './admission';
 import { cancelChildren, cancelExpiredChild, deliverChild, launchChild } from './childRuns';
+import { startDeletedTurnCleanup } from './cleanup';
 import { acknowledge, deliver, enqueue, scheduleWatch } from './delivery';
 import { deliverExternalUsage } from './external/usage';
 import { deliverCompletion } from './hostHooks';
@@ -197,6 +198,7 @@ export async function startLoopOutbox(env: Record<string, string | undefined>) {
   const db = await getServerDB();
   if (started) return;
   started = true;
+  startDeletedTurnCleanup(db, deployment.LOOP_DEPLOYMENT_ID);
   startResultStorage(db, deployment.LOOP_DEPLOYMENT_ID);
   let adopted = false;
   const run = async () => {

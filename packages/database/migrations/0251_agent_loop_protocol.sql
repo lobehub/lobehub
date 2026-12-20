@@ -82,6 +82,25 @@ CREATE TABLE IF NOT EXISTS "agent_loop_branches" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "agent_loop_cleanup" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"deployment_id" text NOT NULL,
+	"kind" text NOT NULL,
+	"trace_prefix" text,
+	"recheck_at" timestamp with time zone,
+	"turn_id" text,
+	"user_id" text,
+	"workspace_id" text,
+	"release_slot" boolean,
+	"reason" text,
+	"duration_ms" integer,
+	"external_usage" jsonb,
+	"source_seq" integer,
+	"occurred_at" timestamp with time zone,
+	"attempts" integer DEFAULT 0 NOT NULL,
+	"next_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_external_events" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"turn_id" text NOT NULL,
@@ -371,6 +390,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_attempt_key" ON "agent_loop_attemp
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_attempt_request" ON "agent_loop_attempts" USING btree ("turn_id","request_key");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_attempt_pending" ON "agent_loop_attempts" USING btree ("status","created_at") WHERE "agent_loop_attempts"."status" in ('dispatched','unknown');--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_branch_key" ON "agent_loop_branches" USING btree ("topic_id","scope_key","branch");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "agent_loop_cleanup_due" ON "agent_loop_cleanup" USING btree ("deployment_id","kind","next_at","id");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_external_seq" ON "agent_loop_external_events" USING btree ("turn_id","source_seq");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_external_event" ON "agent_loop_external_events" USING btree ("turn_id","event_key");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_external_session" ON "agent_loop_external_sessions" USING btree ("session_id");--> statement-breakpoint
@@ -397,31 +417,115 @@ CREATE INDEX IF NOT EXISTS "agent_loop_trace_archives_updated_idx" ON "agent_loo
 CREATE INDEX IF NOT EXISTS "agent_loop_trace_archives_retry_idx" ON "agent_loop_trace_archives" USING btree ("deployment_id","retry_at");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_trace_steps_op_seq_idx" ON "agent_loop_trace_steps" USING btree ("operation_id","seq");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_trace_versions_op_rev_idx" ON "agent_loop_trace_versions" USING btree ("operation_id","revision");--> statement-breakpoint
--- FK actions clear source IDs so the audit and usage row can outlive a conversation.
--- Distinguish a purge from a legitimate unlink while the source is still present.
--- Restrict the trigger to the three FK columns. Ordinary runtime updates never invoke it.
+
+-- Source rows may be restored from the trash. Only a permanent removal
+-- invalidates an operation, its diagnostic archive and private result copies.
 CREATE OR REPLACE FUNCTION "retire_deleted_operation_source"() RETURNS trigger AS $$
 BEGIN
-  IF (OLD.topic_id IS NOT NULL AND NEW.topic_id IS NULL AND NOT EXISTS (
+  IF NEW.source_deleted_at IS NOT NULL
+     OR (OLD.topic_id IS NOT NULL AND NEW.topic_id IS NULL AND NOT EXISTS (
         SELECT 1 FROM topics WHERE id = OLD.topic_id))
      OR (OLD.thread_id IS NOT NULL AND NEW.thread_id IS NULL AND NOT EXISTS (
         SELECT 1 FROM threads WHERE id = OLD.thread_id))
      OR (OLD.agent_id IS NOT NULL AND NEW.agent_id IS NULL AND NOT EXISTS (
         SELECT 1 FROM agents WHERE id = OLD.agent_id)) THEN
     NEW.source_deleted_at := now();
-    -- Keep the archive index until its normal cleanup has acknowledged object deletion.
-    UPDATE agent_loop_trace_archives SET expires_at = NEW.source_deleted_at
-      WHERE operation_id = OLD.id AND expires_at > NEW.source_deleted_at;
+    IF coalesce(OLD.metadata->'loop'->>'deploymentId', '') <> '' THEN
+      UPDATE agent_loop_trace_archives SET expires_at = NEW.source_deleted_at
+        WHERE operation_id = OLD.id AND expires_at > NEW.source_deleted_at;
+      -- Only the owner can resolve a result. A successor that took ownership
+      -- of an earlier action keeps its own reference until its source expires.
+      UPDATE agent_loop_result_objects o SET receipt_id = NULL, next_at = now()
+        FROM agent_loop_receipts r JOIN agent_loop_actions a ON a.id = r.action_id
+        WHERE a.owner_turn = OLD.id AND r.id = o.receipt_id;
+    END IF;
   END IF;
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;--> statement-breakpoint
 DROP TRIGGER IF EXISTS "retire_deleted_operation_source" ON "agent_operations";--> statement-breakpoint
 CREATE TRIGGER "retire_deleted_operation_source"
-  BEFORE UPDATE OF topic_id, thread_id, agent_id ON "agent_operations"
+  BEFORE UPDATE OF topic_id, thread_id, agent_id, source_deleted_at ON "agent_operations"
   FOR EACH ROW
   WHEN (OLD.source_deleted_at IS NULL AND (
+    NEW.source_deleted_at IS NOT NULL OR
     (OLD.topic_id IS NOT NULL AND NEW.topic_id IS NULL) OR
     (OLD.thread_id IS NOT NULL AND NEW.thread_id IS NULL) OR
     (OLD.agent_id IS NOT NULL AND NEW.agent_id IS NULL)))
-  EXECUTE FUNCTION "retire_deleted_operation_source"();
+  EXECUTE FUNCTION "retire_deleted_operation_source"();--> statement-breakpoint
+
+-- Operations intentionally keep an audit owner without a user FK. Private
+-- copies still retire when that account disappears from a surviving workspace.
+CREATE OR REPLACE FUNCTION "retire_loop_account"() RETURNS trigger AS $$
+BEGIN
+  UPDATE agent_operations SET source_deleted_at = now()
+    WHERE user_id = OLD.id AND source_deleted_at IS NULL
+      AND coalesce(metadata->'loop'->>'deploymentId', '') <> '';
+  RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;--> statement-breakpoint
+DROP TRIGGER IF EXISTS "retire_loop_account" ON "users";--> statement-breakpoint
+CREATE TRIGGER "retire_loop_account" AFTER DELETE ON "users"
+  FOR EACH ROW EXECUTE FUNCTION "retire_loop_account"();--> statement-breakpoint
+
+-- A workspace cascade removes the operation AND its ordinary outbox. Capture
+-- only obligations which have not been acknowledged, before child FK actions.
+-- The row lock serializes with settlement and the producer's usage transaction.
+CREATE OR REPLACE FUNCTION "retire_loop_operation"() RETURNS trigger AS $$
+DECLARE
+  state jsonb := OLD.metadata->'loop';
+  deployment text := state->>'deploymentId';
+  tenant text;
+  finished boolean := coalesce(state->>'phase', '') = 'committed';
+  cutoff numeric := floor(extract(epoch from clock_timestamp()) * 1000);
+  origin numeric := floor(extract(epoch from coalesce(OLD.started_at, OLD.created_at)) * 1000);
+  elapsed numeric;
+BEGIN
+  IF coalesce(deployment, '') = '' THEN RETURN OLD; END IF;
+  IF state->>'tracePolicy' = 'full' OR EXISTS (
+      SELECT 1 FROM agent_loop_trace_archives WHERE operation_id = OLD.id) THEN
+    -- Match archiveRoot(JSON.stringify([workspaceId,userId]), operationId)
+    -- exactly, including JSON escapes. Only the two digests survive.
+    tenant := '[' || coalesce(to_json(OLD.workspace_id)::text, 'null')
+      || ',' || to_json(OLD.user_id)::text || ']';
+    INSERT INTO agent_loop_cleanup(deployment_id,kind,trace_prefix,recheck_at)
+    VALUES (deployment,'trace','agent-traces/v1/'
+      || encode(sha256(convert_to(tenant,'UTF8')),'hex') || '/'
+      || encode(sha256(convert_to(OLD.id,'UTF8')),'hex') || '/', now() + interval '24 hours');
+  END IF;
+
+  IF state->>'pending' = 'true' THEN
+    -- The normal settlement subtracts parked time. Do the same for a run
+    -- interrupted by the deletion itself, including its currently open wait.
+    IF finished THEN
+      elapsed := OLD.processing_time_ms;
+    ELSE
+      elapsed := least(cutoff, coalesce((state->>'waitStartedAtMs')::numeric,cutoff)) - origin;
+    END IF;
+    IF elapsed IS NOT NULL THEN
+      elapsed := greatest(0,least(2147483647,elapsed) - coalesce((state->>'waitDurationMs')::numeric,0));
+    END IF;
+    INSERT INTO agent_loop_cleanup(deployment_id,kind,turn_id,user_id,release_slot,reason,duration_ms)
+    VALUES (deployment,'settle',OLD.id,OLD.user_id,
+      OLD.workspace_id IS NULL AND NOT jsonb_exists(state,'agentShare')
+        AND coalesce(state->>'slotMode','') <> 'exempt',
+      CASE WHEN finished THEN coalesce(state->>'billingReason',OLD.status) ELSE 'interrupted' END,
+      elapsed::integer);
+  END IF;
+
+  INSERT INTO agent_loop_cleanup(deployment_id,kind,turn_id,user_id,workspace_id,external_usage,source_seq,occurred_at)
+    SELECT deployment,'external-usage',OLD.id,OLD.user_id,OLD.workspace_id,
+      e.external_usage,e.accepted_seq,e.created_at
+    FROM agent_loop_outbox e
+    WHERE e.turn_id = OLD.id AND e.deployment_id = deployment
+      AND e.kind = 'external-usage' AND e.ack_at IS NULL AND e.external_usage IS NOT NULL;
+
+  DELETE FROM agent_loop_admissions
+    WHERE turn_id = OLD.id AND deployment_id = deployment AND phase IN ('bound','settled');
+  RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;--> statement-breakpoint
+DROP TRIGGER IF EXISTS "retire_loop_operation" ON "agent_operations";--> statement-breakpoint
+CREATE TRIGGER "retire_loop_operation" BEFORE DELETE ON "agent_operations"
+  FOR EACH ROW WHEN (coalesce(jsonb_exists(OLD.metadata,'loop'), false))
+  EXECUTE FUNCTION "retire_loop_operation"();

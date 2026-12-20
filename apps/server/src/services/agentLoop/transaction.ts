@@ -52,6 +52,7 @@ export async function readTurn(
       model: agentOperations.model,
       processingTimeMs: agentOperations.processingTimeMs,
       provider: agentOperations.provider,
+      sourceDeletedAt: agentOperations.sourceDeletedAt,
       startedAt: agentOperations.startedAt,
       status: agentOperations.status,
       threadId: agentOperations.threadId,
@@ -179,7 +180,7 @@ export async function readCommands({ db, row }: LockedTurn, lastApplied: bigint)
 }
 
 export async function assertStillAuthorized({ db, row, state }: LockedTurn) {
-  if (!row.agentId || !row.topicId) revoked();
+  if (row.sourceDeletedAt || !row.agentId || !row.topicId) revoked();
   if (state.child && !row.threadId) revoked();
   const thread = row.threadId
     ? exists(

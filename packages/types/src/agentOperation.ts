@@ -14,6 +14,9 @@ export interface LoopExternalUsage {
   };
 }
 
+/** Pending cleanup after permanent operation removal. */
+export type LoopCleanupKind = 'trace' | 'settle' | 'external-usage';
+
 /** Host-owned projection used when an independent worker acquires a turn. */
 export interface AgentTurnHead {
   agentId: string | null;
@@ -25,6 +28,7 @@ export interface AgentTurnHead {
   model: string | null;
   processingTimeMs: number | null;
   provider: string | null;
+  sourceDeletedAt?: Date | null;
   startedAt: Date | null;
   status: AgentOperationStatus;
   threadId: string | null;

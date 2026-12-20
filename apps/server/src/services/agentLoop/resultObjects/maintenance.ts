@@ -13,13 +13,14 @@ import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { FileS3 } from '@/server/modules/S3';
 import { hostPhase, objectIo } from '@/server/utils/loopHostObservation';
 
+import { cleanupBatchSize, startCleanupPoll } from '../cleanupSchedule';
 import { decode, encode, scopeKey } from '../state';
 import { type Job, objectKey, persistObject, type Store, unavailable } from './codec';
 import { resultThreshold } from './queue';
 
 // Lease only the small locator. Result bytes and all storage traffic stay
 // outside the claim transaction, and competing servers skip busy jobs.
-async function claim(db: LobeChatDatabase, deployment: string) {
+async function claim(db: LobeChatDatabase, deployment: string, retiredOnly: boolean) {
   return db.transaction(async (tx) => {
     const rows = await tx
       .select({ id: objects.id })
@@ -27,13 +28,15 @@ async function claim(db: LobeChatDatabase, deployment: string) {
       .where(
         and(
           eq(objects.deploymentId, deployment),
-          or(isNull(objects.readyAt), isNull(objects.receiptId)),
+          retiredOnly
+            ? isNull(objects.receiptId)
+            : or(isNull(objects.readyAt), isNull(objects.receiptId)),
           lte(objects.nextAt, sql`now()`),
           or(isNull(objects.retireAt), lte(objects.retireAt, sql`now()`)),
         ),
       )
       .orderBy(asc(objects.nextAt), asc(objects.id))
-      .limit(8)
+      .limit(cleanupBatchSize)
       .for('update', { skipLocked: true });
     if (!rows.length) return [];
     return tx
@@ -94,6 +97,7 @@ async function archive(db: LobeChatDatabase, job: Job, store: Store) {
     .where(
       and(
         eq(receipts.id, receiptId),
+        isNull(operations.sourceDeletedAt),
         eq(receipts.dispatchId, actions.dispatchId),
         sql`${operations.metadata}->'loop'->>'deploymentId'=${job.deploymentId}`,
         sql`${operations.metadata}->'loop'->>'phase'='committed'`,
@@ -182,9 +186,14 @@ async function archive(db: LobeChatDatabase, job: Job, store: Store) {
   });
 }
 
-export async function drainResultObjects(db: LobeChatDatabase, deployment: string, store?: Store) {
-  const jobs = await claim(db, deployment);
-  if (!jobs.length) return;
+export async function drainResultObjects(
+  db: LobeChatDatabase,
+  deployment: string,
+  store?: Store,
+  retiredOnly = false,
+) {
+  const jobs = await claim(db, deployment, retiredOnly);
+  if (!jobs.length) return false;
   const storage = store ?? new FileS3();
   for (const job of jobs) {
     try {
@@ -193,19 +202,14 @@ export async function drainResultObjects(db: LobeChatDatabase, deployment: strin
       console.warn('[AgentLoop] Tool result storage deferred', { attempt: job.attempts });
     }
   }
+  return jobs.length === cleanupBatchSize;
 }
 
 // A slow object store must never stall admission, settlement or the outbox.
 export function startResultStorage(db: LobeChatDatabase, deployment: string) {
-  if (resultThreshold() === undefined) return;
-  const run = async () => {
-    try {
-      await drainResultObjects(db, deployment);
-    } catch {
-      console.warn('[AgentLoop] Tool result maintenance deferred');
-    } finally {
-      setTimeout(run, 30_000).unref();
-    }
-  };
-  void run();
+  // Disabling new uploads must never strand already retired objects.
+  startCleanupPoll(
+    () => drainResultObjects(db, deployment, undefined, resultThreshold() === undefined),
+    () => console.warn('[AgentLoop] Tool result maintenance deferred'),
+  );
 }

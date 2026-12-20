@@ -28,7 +28,7 @@ export async function writeReceipt(
 ) {
   const threshold = resultThreshold();
   const size = threshold ? Buffer.byteLength(receipt.resultJson) : 0;
-  if (!threshold || size < threshold || size > maxBytes) {
+  if (owner.sourceDeletedAt || !threshold || size < threshold || size > maxBytes) {
     await db.insert(receipts).values(data);
     return;
   }

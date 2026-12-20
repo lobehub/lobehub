@@ -108,6 +108,26 @@ export async function deliverExternalUsage(
     .innerJoin(agentOperations, eq(agentOperations.id, outbox.turnId))
     .where(pending);
   if (!accepted) return;
+  await deliverAcceptedUsage(accepted, event.acceptedSeq);
+  await db
+    .update(outbox)
+    .set({ ackAt: sql`now()`, externalUsage: null })
+    .where(pending);
+}
+
+/** Both the original outbox and a raced operation deletion preserve this
+ * exact producer identity, sequence and initial acceptance time. */
+export async function deliverAcceptedUsage(
+  accepted: {
+    userId: string;
+    workspaceId: string | null;
+    operationId: string;
+    externalUsage: LoopExternalUsage | null;
+    occurredAt: Date;
+  },
+  sourceSeq: number,
+  retired?: true,
+) {
   if (!deliverHeteroTurnUsage || !accepted.externalUsage) {
     throw new Error('External usage consumer unavailable');
   }
@@ -118,12 +138,8 @@ export async function deliverExternalUsage(
       userId: accepted.userId,
       workspaceId: accepted.workspaceId ?? undefined,
     },
-    { sourceSeq: event.acceptedSeq, occurredAt: accepted.occurredAt },
+    { sourceSeq, occurredAt: accepted.occurredAt, ...(retired ? { retired } : {}) },
   );
-  await db
-    .update(outbox)
-    .set({ ackAt: sql`now()`, externalUsage: null })
-    .where(pending);
 }
 
 /** The first attempt is best-effort. A stopped host or a failed consumer
