@@ -19,18 +19,28 @@ import {
   users,
 } from '@/database/schemas';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
-import { ModelMessageSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
+import {
+  ModelMessageSchema,
+  StreamModelRequestSchema,
+} from '@/server/modules/AgentLoop/proto/loop_pb';
 import { RouteSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 
+import { ClientRelayUnavailable, rethrowLoopAdmissionError } from './admissionError';
 import { streamModel } from './modelAdapter';
 import { payloadFor, releasePrefix } from './modelInput';
 import { resolveRoute, storePlan } from './plan';
 import { forgetPlan, planProjection } from './planProjection';
 import { PlanChanged } from './sources';
-import { readPlan, withLockedTurn } from './transaction';
-import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
+import { attemptIdFor } from './state';
+import { readPlan, withLockedTurn, writeState } from './transaction';
+import {
+  acquireRequest,
+  createAdmissionFixture,
+  createTurnFixture,
+  workerProfile,
+} from './turnFixture';
 import { TurnStore } from './turnStore';
 
 vi.mock('./capabilities', async (importOriginal) => ({
@@ -48,6 +58,11 @@ vi.mock('./capabilities', async (importOriginal) => ({
   ),
 }));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));
+const relay = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@/server/featureFlags', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getServerFeatureFlagsStateFromRuntimeConfig: async () => ({ enableLlmRelay: relay.enabled }),
+}));
 
 const db = await getTestDB();
 const userId = 'loop-channel-user';
@@ -85,6 +100,7 @@ async function seal(apiKey = credential, baseURL = endpoint) {
 }
 
 beforeEach(async () => {
+  relay.enabled = false;
   vi.stubEnv('KEY_VAULTS_SECRET', randomBytes(32).toString('base64'));
   await db.insert(users).values({ id: userId });
   await db.insert(agents).values({ id: agentId, userId });
@@ -107,6 +123,89 @@ afterEach(async () => {
 });
 
 describe('provider channel isolation', () => {
+  it('declines client-only relay before accepting a turn or creating a billable attempt', async () => {
+    relay.enabled = true;
+    await db.update(aiProviders).set({ fetchOnClient: true }).where(eq(aiProviders.userId, userId));
+    const error = await send()
+      .then(() => undefined)
+      .catch(rethrowLoopAdmissionError)
+      .catch((reason: Error & { code: string }) => reason);
+    expect(error?.code).toBe('PRECONDITION_FAILED');
+    expect(error?.message.includes('server-side model')).toBe(true);
+    expect([credential, endpoint].some((secret) => error?.message.includes(secret))).toBe(false);
+    const rows = await db
+      .select({ id: agentOperations.id })
+      .from(agentOperations)
+      .where(eq(agentOperations.userId, userId));
+    expect(rows).toHaveLength(0);
+  });
+
+  it('checks relay eligibility again before dispatch even when only the user flag changed', async () => {
+    await db.update(aiProviders).set({ fetchOnClient: true }).where(eq(aiProviders.userId, userId));
+    const { request, turnId } = await fixture();
+    relay.enabled = true;
+    await expect(
+      streamModel(db, store, request, new AbortController().signal).next(),
+    ).rejects.toMatchObject({ rawMessage: 'CLIENT_RELAY_UNAVAILABLE' });
+    const rows = await db
+      .select({ id: agentLoopAttempts.id })
+      .from(agentLoopAttempts)
+      .where(eq(agentLoopAttempts.turnId, turnId));
+    expect(rows).toHaveLength(0);
+  });
+
+  it('does not bypass relay eligibility while draining a turn accepted without a plan', async () => {
+    const { operationId: turnId } = await send();
+    await withLockedTurn(db, deployment, turnId, (turn) =>
+      writeState(turn, { ...turn.state, branchId: undefined }),
+    );
+    const claim = acquireRequest(turnId);
+    const acquired = await store.acquire(claim);
+    expect(acquired.plan).toBeUndefined();
+    const request = create(StreamModelRequestSchema, {
+      attemptId: attemptIdFor(claim.claimId),
+      epoch: acquired.epoch,
+      messages: acquired.messages,
+      model: acquired.model,
+      provider: acquired.provider,
+      systemRole: acquired.systemRole,
+      turnId,
+    });
+    await db.update(aiProviders).set({ fetchOnClient: true }).where(eq(aiProviders.userId, userId));
+    relay.enabled = true;
+    const blocked = await store.dispatch(request).then(
+      () => false,
+      (error) => error instanceof ClientRelayUnavailable,
+    );
+    expect(blocked).toBe(true);
+    await withLockedTurn(db, deployment, turnId, async (turn) => {
+      expect(turn.state.phase).toBe('claimed');
+    });
+  });
+
+  it('applies the shared client defaults to endpoint-only channels and configured local proxies', async () => {
+    relay.enabled = true;
+    await db
+      .update(aiProviders)
+      .set({ fetchOnClient: false, keyVaults: await seal('') })
+      .where(eq(aiProviders.userId, userId));
+    const blocked = (id: string, shareVisitor = false) =>
+      resolveRoute(db, { userId, shareVisitor }, id, model).then(
+        () => false,
+        (error) => {
+          if (!(error instanceof ClientRelayUnavailable)) throw error;
+          return true;
+        },
+      );
+    expect(await blocked(provider)).toBe(true);
+    expect(await blocked(provider, true)).toBe(false);
+    vi.stubEnv('OLLAMA_PROXY_URL', '');
+    expect(await blocked('ollama')).toBe(true);
+    vi.stubEnv('OLLAMA_PROXY_URL', endpoint);
+    expect(await blocked('ollama')).toBe(false);
+    expect(await blocked('lobehub')).toBe(false);
+  });
+
   it.each([false, true])(
     'compares consecutive successful provider calls after explicit rejection=%s without persisting private wire data',
     async (rejectSampling) => {

@@ -1,12 +1,14 @@
+import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { isRecord } from '@lobechat/utils/object';
 import { and, eq, sql } from 'drizzle-orm';
-import type { ModelAbilities } from 'model-bank';
+import { type ModelAbilities, ModelProvider } from 'model-bank';
 import { z } from 'zod';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { aiModels, aiProviders } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
+import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import {
   findEnabledServerChatModel,
   inspectModelChannel,
@@ -14,7 +16,11 @@ import {
   resolveProviderResponseApiMode,
 } from '@/server/modules/ModelRuntime';
 
+import { ClientRelayUnavailable } from './admissionError';
 import { deploymentAlias, deploymentOptions } from './modelDeployment';
+import type { Scope } from './state';
+
+export type RouteScope = Scope & { shareVisitor?: boolean };
 
 const parameters = z
   .object({
@@ -67,7 +73,7 @@ export function capabilitiesFor(
  * Keep the reader local to this dispatch, never inside a Plan or evidence. */
 export async function readModelChannel(
   db: LobeChatDatabase,
-  owner: { userId: string; workspaceId?: string | null },
+  owner: RouteScope,
   provider: string,
   model: string,
 ) {
@@ -77,6 +83,7 @@ export async function readModelChannel(
       provider: {
         id: aiProviders._id,
         config: aiProviders.config,
+        fetchOnClient: aiProviders.fetchOnClient,
         keyVaults: aiProviders.keyVaults,
         settings: aiProviders.settings,
       },
@@ -115,12 +122,23 @@ export async function readModelChannel(
     row.modelRevision,
   ]);
   const channel = await inspectModelChannel(provider, scope.userId, snapshot, revision);
+  // Shared visitors and platform providers always run server-side. On a
+  // client-only route, a browser tool claim cannot authorize an LLM relay.
+  // Check at admission and again immediately before reserving an attempt.
+  if (
+    channel.clientRequested &&
+    !owner.shareVisitor &&
+    provider !== BRANDING_PROVIDER &&
+    provider !== ModelProvider.LobeHub &&
+    (await getServerFeatureFlagsStateFromRuntimeConfig(scope.userId)).enableLlmRelay
+  )
+    throw new ClientRelayUnavailable();
   return { ...channel, read, row: row.model };
 }
 
 export async function routeFacts(
   db: LobeChatDatabase,
-  owner: { userId: string; workspaceId?: string | null },
+  owner: RouteScope,
   provider: string,
   model: string,
   optionsJson: string,

@@ -32,7 +32,7 @@ import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { loopDeviceDiscovery, type projectDeviceLookup } from './deviceDiscovery';
 import type { prepareExternal } from './external/plan';
 import { buildMaterials, scopedDocuments } from './materials';
-import { routeFacts } from './modelRoute';
+import { routeFacts, type RouteScope } from './modelRoute';
 import { toolAnchorFeature, toolAnchorMode } from './modelToolChanges';
 import {
   bindToolGrants,
@@ -97,7 +97,7 @@ type Ownership = { userId: string; workspaceId?: string | null };
 
 export async function resolveRoute(
   db: LobeChatDatabase,
-  owner: Ownership,
+  owner: RouteScope,
   provider: string,
   model: string,
   optionsJson = '{}',
@@ -502,7 +502,7 @@ export async function buildPlan(
     external?.route ??
     (await resolveRoute(
       deps.db,
-      deps,
+      { userId: deps.userId, workspaceId: deps.workspaceId, shareVisitor: !!params.shareGate },
       turn.provider,
       turn.model,
       JSON.stringify({ temperature, top_p, frequency_penalty, presence_penalty, max_tokens }),
@@ -597,7 +597,13 @@ export async function switchRoute(turn: LockedTurn, plan: Plan, model: string, p
   if (!available?.enabled) {
     await resolveServerModel(provider, model).catch(() => revoked());
   }
-  const route = await resolveRoute(db, row, provider, model, plan.route?.optionsJson);
+  const route = await resolveRoute(
+    db,
+    { userId: row.userId, workspaceId: row.workspaceId, shareVisitor: !!turn.state.agentShare },
+    provider,
+    model,
+    plan.route?.optionsJson,
+  );
   plan.route = route;
   plan.versions.route = version(route.routeRef);
   plan.versions.authorization = version(route.authorizationRef);

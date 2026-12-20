@@ -34,13 +34,14 @@ import { safeParseJSON } from '@lobechat/utils';
 import type { AiFullModelCard } from 'model-bank';
 import { isAiModelVisible, ModelProvider } from 'model-bank';
 import { AiProviderBaseURLSchema } from 'model-bank/aiProvider';
-import { getDefaultModelProviderList } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList, isProviderFetchOnClient } from 'model-bank/modelProviders';
 
 import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AiProviderModel } from '@/database/models/aiProvider';
 import { type LobeChatDatabase } from '@/database/type';
 import { getLLMConfig } from '@/envs/llm';
 import { getServerAiProviderConfig } from '@/server/globalConfig';
+import { getServerFetchOnClientOverride } from '@/server/globalConfig/serverFetchOnClient';
 import { createLLMGenerationTracingHook } from '@/server/services/llmGenerationTracing/hook';
 import { ensureFreshOAuthToken } from '@/server/services/oauthDeviceFlow/refresh';
 
@@ -563,6 +564,7 @@ export const initModelRuntimeWithUserPayload = (
  */
 export interface ProviderConfigSnapshot {
   config?: AiProviderConfig | null;
+  fetchOnClient?: boolean | null;
   keyVaults?: string | null;
   settings?: AiProviderSettings | null;
 }
@@ -617,7 +619,13 @@ export async function inspectModelChannel(
       ]),
     )
     .digest('hex');
-  return { binding, replay };
+  // Match the existing relay decision using the very same decrypted row as
+  // the channel binding. Expose no credentials or endpoint to the caller.
+  const clientRequested = isProviderFetchOnClient(provider, {
+    fetchOnClient: snapshot?.fetchOnClient ?? getServerFetchOnClientOverride(provider),
+    keyVaults: vault as ProviderKeyVaults,
+  });
+  return { binding, clientRequested, replay };
 }
 
 /**

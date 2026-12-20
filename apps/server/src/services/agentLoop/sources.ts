@@ -1,4 +1,4 @@
-import { Code, ConnectError } from '@connectrpc/connect';
+import { Code } from '@connectrpc/connect';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -6,6 +6,7 @@ import { agentLoopPlanChanges } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { LoopHostError } from './admissionError';
 import { sha256 } from './state';
 
 const ids = z.array(z.string()).optional();
@@ -58,7 +59,7 @@ export const hostSources = z.object({
 });
 export type HostSources = z.infer<typeof hostSources>;
 
-export class PlanChanged extends ConnectError {
+export class PlanChanged extends LoopHostError {
   constructor() {
     super('The authorized input plan changed.', Code.FailedPrecondition);
   }

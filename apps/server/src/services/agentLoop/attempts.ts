@@ -61,7 +61,12 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
   if (row.status !== 'idle' || !row.topicId || !row.agentId || state.stopRequested) fenced();
   await assertStillAuthorized(turn);
   const plan = state.branchId ? await readCurrentPlan(turn) : undefined;
-  let channel: Awaited<ReturnType<typeof readModelChannel>> | undefined;
+  const owner = {
+    userId: row.userId,
+    workspaceId: row.workspaceId,
+    shareVisitor: !!state.agentShare,
+  };
+  let channel: Awaited<ReturnType<typeof readModelChannel>>;
   if (plan) {
     const { route, versions, budget } = plan;
     if (
@@ -86,7 +91,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
       fenced();
     if (encode(VersionsSchema, versions) !== encode(VersionsSchema, input.plan.versions))
       throw new PlanChanged();
-    channel = await readModelChannel(db, row, route.provider, route.model);
+    channel = await readModelChannel(db, owner, route.provider, route.model);
     if (channel.binding !== route.authorizationRef) {
       // Reauthorize the same logical model on the new channel. Commit its
       // revision before notifying the worker, without reserving an attempt.
@@ -128,6 +133,8 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
     turn.state = { ...state, ...patch };
   } else {
     if (state.inputDigest !== sha256(toBinary(StreamModelRequestSchema, input))) fenced();
+    // A queued first-generation turn also needs today's execution-site check.
+    channel = await readModelChannel(db, owner, input.provider, input.model);
     await writeState(turn, { ...state, attemptId: input.attemptId, phase: 'dispatched' });
   }
   return {
@@ -141,7 +148,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
     userId: row.userId,
     workspaceId: row.workspaceId ?? undefined,
     plan,
-    ...(channel && { readProviderConfig: channel.read }),
+    readProviderConfig: channel.read,
     deploymentId: state.deploymentId,
     ...(!plan && state.modelDeployment && { modelDeployment: state.modelDeployment }),
   };
