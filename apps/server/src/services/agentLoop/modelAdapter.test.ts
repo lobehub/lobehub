@@ -9,7 +9,10 @@ import {
   AcquireResponseSchema,
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import {
+  initModelRuntimeFromDB,
+  resolveProviderResponseApiMode,
+} from '@/server/modules/ModelRuntime';
 
 import { streamModel } from './modelAdapter';
 import { createLoopHandlers } from './rpc';
@@ -51,6 +54,31 @@ beforeEach(() => {
 });
 
 describe('provider stream bridge', () => {
+  it.each([
+    { configured: undefined, native: undefined, expected: '' },
+    { configured: 'responses', native: undefined, expected: 'responses' },
+    { configured: 'chatCompletion', native: 'responses', expected: 'responses' },
+  ] as const)(
+    'records protocol $expected with configured $configured and observed $native',
+    async ({ configured, expected, native }) => {
+      vi.mocked(resolveProviderResponseApiMode).mockResolvedValueOnce(configured);
+      chat.mockImplementation(async (_request, { callback, diagnostics }) => {
+        if (native && diagnostics) {
+          diagnostics.providerRequest = { apiMode: native, payload: {}, sentAt: 123 };
+        }
+        await callback?.onCompletion?.({ text: 'answer', finishReason: 'stop' });
+      });
+      const frames = await Array.fromAsync(
+        streamModel(db, store, input, new AbortController().signal),
+      );
+      expect(chat.mock.calls[0][0].apiMode).toBe(configured);
+      expect(frames.at(-1)?.evidence).toMatchObject({
+        dispatchedAtMs: native ? 123n : 0n,
+        protocol: expected,
+      });
+    },
+  );
+
   it.each(['azure', 'spark', 'volcengine', 'openai'])(
     'keeps deployment mapping scoped to %s',
     async (provider) => {

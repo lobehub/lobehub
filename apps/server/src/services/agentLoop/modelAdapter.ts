@@ -106,7 +106,9 @@ async function callModel(
   const changes = await ToolChanges.prepare(input, owner, payload, priorTools(input));
   const native = new NativePolicy(payload, changes);
   boundary.native = native;
-  boundary.protocol = apiMode ?? 'chatCompletion';
+  // With no explicit preference the SDK chooses per model. Keep that unknown
+  // unless the provider diagnostics actually identify the outgoing protocol.
+  boundary.protocol = apiMode;
   let calls: OnFinishData['toolsCalling'];
   let completion: OnFinishData | undefined;
   let failed = false;
