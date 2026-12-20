@@ -13,7 +13,20 @@ const mocks = vi.hoisted(() => ({
   assertCanViewTopicTargets: vi.fn(),
   createPreSignedUrlForPreview: vi.fn(),
   findOwnOperationById: vi.fn(),
+  archiveSummaries: vi.fn(),
+  exportTrace: vi.fn(),
+  publication: vi.fn(),
   listByTopic: vi.fn(),
+}));
+
+vi.mock('@/server/services/agentLoop/traceArchive/export', () => ({
+  exportTrace: mocks.exportTrace,
+}));
+vi.mock('@/server/services/agentLoop/traceArchive/read', () => ({
+  publication: mocks.publication,
+}));
+vi.mock('@/server/services/agentLoop/traceArchive/store', () => ({
+  archiveSummaries: mocks.archiveSummaries,
 }));
 
 vi.mock('./_helpers/conversationResourceGuard', () => ({
@@ -55,6 +68,7 @@ describe('agentTraceRouter', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mocks.archiveSummaries.mockResolvedValue(new Map());
     mocks.assertCanViewTopicTargets.mockReset().mockResolvedValue([]);
     mocks.assertCanViewConversationTargets.mockReset().mockResolvedValue([]);
     ctx = await createContextInner({ userId: 'user-1', workspaceId: 'workspace-1' });
@@ -95,6 +109,75 @@ describe('agentTraceRouter', () => {
       await expect(router.getOperationTiming({ operationId: 'op-a' })).rejects.toMatchObject({
         code: 'FORBIDDEN',
       });
+    });
+  });
+
+  describe('old CLI downloads', () => {
+    const id = 'op_go_' + 'e'.repeat(32);
+    const operation = { id, agentId: 'agt_a', topicId: 'tpc_b', metadata: { loop: {} } };
+    const trace = { version: 3, state: 'ready', covered: 1 };
+    const list = async (caller = router) => {
+      const { data } = await caller.listOperations({ topicId: 'tpc_b' });
+      return (data[0] as { legacyTraceId?: string }).legacyTraceId;
+    };
+    beforeEach(() => {
+      mocks.listByTopic.mockResolvedValue([{ id, agentId: operation.agentId }]);
+      mocks.archiveSummaries.mockResolvedValue(new Map([[id, trace]]));
+      mocks.findOwnOperationById.mockResolvedValue(operation);
+      mocks.publication.mockResolvedValue(trace);
+      mocks.exportTrace.mockResolvedValue('export');
+      mocks.createPreSignedUrlForPreview.mockResolvedValue('signed');
+    });
+
+    it('resolves the listed id only for a freshly authorized signed download', async () => {
+      const legacy = await list();
+      expect(legacy).toMatch(/^op_go_[a-f0-9]{32}_agt_a_tpc_b_v3_[a-f0-9]+$/);
+      await expect(router.getSnapshotUrl({ operationId: legacy! })).resolves.toMatchObject({
+        data: { operationId: id, url: 'signed' },
+      });
+      expect(mocks.findOwnOperationById).toHaveBeenCalledWith(id);
+      expect(mocks.exportTrace).toHaveBeenCalledWith(mockServerDB, operation, expect.anything(), 3);
+      mocks.assertCanViewTopicTargets.mockRejectedValueOnce(forbidden());
+      await expect(router.getSnapshotUrl({ operationId: legacy! })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      expect(mocks.exportTrace).toHaveBeenCalledOnce();
+    });
+
+    it('binds client cache names to the viewer, workspace and publication', async () => {
+      const first = await list();
+      for (const [userId, workspaceId] of [
+        ['user-2', 'workspace-1'],
+        ['user-1', 'workspace-2'],
+      ]) {
+        const other = createCaller(await createContextInner({ userId, workspaceId }));
+        expect(await list(other)).not.toBe(first);
+        await expect(other.getSnapshotUrl({ operationId: first! })).rejects.toMatchObject({
+          code: 'NOT_FOUND',
+        });
+      }
+      for (const bad of [
+        first!.replace('_v3', ''),
+        first!.replace('agt_a', 'agt_b'),
+        first!.replace('tpc_b', 'tpc_c'),
+        first!.replace('_v3', '_v4'),
+      ]) {
+        await expect(router.getSnapshotUrl({ operationId: bad })).rejects.toMatchObject({
+          code: 'NOT_FOUND',
+        });
+      }
+      mocks.publication.mockResolvedValueOnce({ ...trace, version: 4 });
+      await expect(router.getSnapshotUrl({ operationId: first! })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      mocks.publication.mockResolvedValueOnce({ ...trace, state: 'expired' });
+      await expect(router.getSnapshotUrl({ operationId: first! })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      mocks.archiveSummaries.mockResolvedValueOnce(new Map([[id, { ...trace, state: 'expired' }]]));
+      expect(await list()).toBeUndefined();
+      expect(mocks.exportTrace).not.toHaveBeenCalled();
+      expect(mocks.createPreSignedUrlForPreview).not.toHaveBeenCalled();
     });
   });
 

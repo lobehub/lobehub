@@ -9,6 +9,10 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileS3 } from '@/server/modules/S3';
 import { operationTiming } from '@/server/services/agentLoop/operationTiming';
 import { exportTrace } from '@/server/services/agentLoop/traceArchive/export';
+import {
+  legacyTraceId,
+  legacyTraceOperation,
+} from '@/server/services/agentLoop/traceArchive/legacyId';
 import { byMessage } from '@/server/services/agentLoop/traceArchive/lookup';
 import { publication, traceIndex, traceStep } from '@/server/services/agentLoop/traceArchive/read';
 import { archiveSummaries } from '@/server/services/agentLoop/traceArchive/store';
@@ -50,16 +54,20 @@ const agentTraceProcedure = wsCompatProcedure.use(serverDatabase).use(async (opt
 const operationInput = z.object({ operationId: z.string().min(1).max(256) });
 const traceInput = operationInput.extend({ version: z.number().int().positive().optional() });
 
-const scopedOperation = agentTraceProcedure
-  .input(operationInput)
-  .use(async ({ ctx, input, next }) => {
-    const operation = await ctx.agentOperationModel.findOwnOperationById(input.operationId);
-    if (!operation) throw new TRPCError({ code: 'NOT_FOUND', message: 'Operation not found' });
+const notFound = () => new TRPCError({ code: 'NOT_FOUND', message: 'Operation not found' });
+const scopeOperation = (allowLegacyId = false) =>
+  agentTraceProcedure.input(operationInput).use(async ({ ctx, input, next }) => {
+    const canonical = allowLegacyId ? legacyTraceOperation(input.operationId) : undefined;
+    const operation = await ctx.agentOperationModel.findOwnOperationById(
+      canonical ?? input.operationId,
+    );
+    if (!operation || (canonical && !operation.metadata?.loop)) throw notFound();
     if (operation.topicId) await assertCanViewTopicTargets(guardCtx(ctx), [operation.topicId]);
     else if (operation.agentId)
       await assertCanViewConversationTargets(guardCtx(ctx), [{ agentId: operation.agentId }]);
-    return next({ ctx: { operation } });
+    return next({ ctx: { operation, legacyId: canonical ? input.operationId : undefined } });
   });
+const scopedOperation = scopeOperation();
 
 export const agentTraceRouter = router({
   getOperationTiming: scopedOperation
@@ -118,12 +126,17 @@ export const agentTraceRouter = router({
    * through superjson would serialize the whole thing twice on the server.
    * The client downloads and decompresses it directly instead.
    */
-  getSnapshotUrl: scopedOperation.query(async ({ ctx }) => {
+  getSnapshotUrl: scopeOperation(true).query(async ({ ctx }) => {
     try {
       const { operation } = ctx;
       let key = operation.traceS3Key;
       if (operation.metadata?.loop) {
         const version = await publication(ctx.serverDB, { operationId: operation.id });
+        if (
+          ctx.legacyId &&
+          ctx.legacyId !== legacyTraceId(ctx, operation, operation.topicId, version)
+        )
+          throw notFound();
         if (!version.covered || !['ready', 'recording'].includes(version.state)) {
           throw new TRPCError({
             code: 'PRECONDITION_FAILED',
@@ -260,6 +273,7 @@ export const agentTraceRouter = router({
             return {
               ...operation,
               archiveState: trace.state,
+              legacyTraceId: legacyTraceId(ctx, operation, input.topicId, trace),
               coveredSteps: trace.covered,
               traceVersion: trace.version,
               hasTrace: trace.covered > 0 && ['recording', 'ready'].includes(trace.state),

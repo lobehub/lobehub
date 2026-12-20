@@ -75,6 +75,7 @@ describe.skipIf(!phase)('Go-only upgrade with a fixed host and CLI', () => {
     gateway.on('tool_call_request', async (request) => {
       const { toolCall, operationId } = request;
       if (
+        !operationId ||
         toolCall.identifier !== 'lobe-heterogeneous-agent' ||
         toolCall.apiName !== 'runAgent' ||
         !toolCall.arguments.includes(marker)
