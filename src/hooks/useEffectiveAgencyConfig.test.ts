@@ -46,6 +46,8 @@ const topicState = vi.hoisted(() => ({
         agentId?: string;
         metadata?: {
           boundDeviceId?: string;
+          harness?: 'go-v1';
+          runningOperation?: { engine?: 'go-v1' };
           projectSandboxFallback?: boolean;
           workingDirectory?: string;
         };
@@ -489,6 +491,22 @@ describe('useEffectiveAgencyConfig', () => {
     });
     const setDevices = (devices: ReturnType<typeof device>[]) =>
       useDeviceStore.setState({ deviceListMap: { [DEVICE_LIST_KEY]: devices as any } });
+
+    it('keeps the old device until a live legacy operation settles on an upgraded topic', () => {
+      setupStores({ agencyConfig: {} });
+      topicState.topic = { metadata: { harness: 'go-v1', runningOperation: {} } };
+      useDeviceStore.setState({
+        deviceListMap: {
+          [DEVICE_LIST_KEY]: [device('old')] as any,
+          'go-v1': [device('new')] as any,
+        },
+      });
+      const { result, rerender } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+      expect(result.current.agencyConfig?.boundDeviceId).toBe('old');
+      topicState.topic = { metadata: { harness: 'go-v1' } };
+      rerender();
+      expect(result.current.agencyConfig?.boundDeviceId).toBe('new');
+    });
 
     it("binds a personal agent with no stored target to the user's only online own device", () => {
       setupStores({ agencyConfig: {} });

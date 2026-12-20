@@ -21,6 +21,7 @@ import { ComposioService } from '../composio';
 import { MarketService } from '../market';
 import { expireAction } from './actions';
 import { lockChildApprovals } from './childPolicy';
+import { directoryFeature } from './deviceDirectory';
 import { type PlanDeps, projectSources, storePlan } from './plan';
 import { bindToolGrants, type HostSources, recordPlanChange, version } from './sources';
 import { decode, type LockedTurn, revoked } from './state';
@@ -143,6 +144,7 @@ async function reproject(
     deployment,
     plan.gateway,
     sources.canUseSharedDevice,
+    sources.canBindDirectory,
   );
 }
 
@@ -178,7 +180,12 @@ export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) 
   if (previous.delegatedCall) return previous;
   const { db, row, state } = turn;
   if (!state.branchId || !previous.versions || !previous.route) revoked();
-  const { materials, tools: projected } = await reproject(turn, deployment, previous, sources);
+  const {
+    materials,
+    tools: projected,
+    deviceDirectory,
+  } = await reproject(turn, deployment, previous, sources);
+  sources.deviceDirectory = deviceDirectory;
   const tools = projected.filter(
     (tool) =>
       (tool.executor !== 'child' || sources.canUseChildren) &&
@@ -202,11 +209,13 @@ export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) 
         'code.v1',
         'mcp.device.v1',
         workspaceDeviceFeature,
+        directoryFeature,
       ].includes(f),
   );
   if (tools.length) features.push('actions.v1', 'tools.v1');
   if (tools.some((tool) => tool.executor === 'device')) features.push('device.v1');
   if (tools.some((tool) => !!tool.deviceOwnerId)) features.push(workspaceDeviceFeature);
+  if (deviceDirectory) features.push(directoryFeature);
   if (tools.some((tool) => tool.executor === 'child')) features.push('child.v1');
   if (tools.some((tool) => tool.executor === 'code')) features.push('code.v1');
   if (tools.some((tool) => tool.scopes[2] === 'mcp.device.v1')) features.push('mcp.device.v1');

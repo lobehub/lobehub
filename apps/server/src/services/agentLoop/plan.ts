@@ -28,6 +28,7 @@ import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import type { Acceptance } from './accept';
 import { includeCodeMode } from './code/definition';
+import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { loopDeviceDiscovery, type projectDeviceLookup } from './deviceDiscovery';
 import type { prepareExternal } from './external/plan';
 import { buildMaterials, scopedDocuments } from './materials';
@@ -226,6 +227,7 @@ export async function projectSources(
   deployment: LoopDeployment,
   gateway?: GatewayRoute,
   canUseSharedDevice = false,
+  canBindDirectory = false,
 ) {
   const deps = {
     ...inputDeps,
@@ -245,7 +247,7 @@ export async function projectSources(
         message: 'Device tools are disabled for this run.',
       });
     const materials = await buildMaterials(deps, params, input, turn, settings);
-    return { tools: [], materials };
+    return { tools: [], materials, deviceDirectory: undefined };
   }
   const policy = {
     canUseDevice: turn.canUseDevice && !params.shareGate,
@@ -329,6 +331,14 @@ export async function projectSources(
   ).filter((tool) => {
     if (tool.scopes[2] === 'mcp.device.v1') return deviceDiscovery.mcp.has(tool.target);
     if (tool.executor !== 'device') return true;
+    if (tool.namespace === 'lobe-local-system' && !canBindDirectory) {
+      if (params.requireDevice)
+        throw new TRPCError({
+          code: 'PRECONDITION_FAILED',
+          message: 'This worker cannot apply device directory policies.',
+        });
+      return false;
+    }
     const grant = deviceDiscovery.shared.get(tool.target);
     if (!bindWorkspaceDevice(tool, grant)) return false;
     if (grant) tool.version = version([tool.version, grant]);
@@ -346,7 +356,15 @@ export async function projectSources(
       )
     : includeCodeMode(projected, agentConfig.chatConfig?.enableCodeMode === true);
   const materials = await buildMaterials(deps, params, input, turn, settings, result);
-  return { tools, materials };
+  const deviceDirectory = await bindDeviceDirectory(
+    deps,
+    input,
+    turn,
+    tools,
+    materials,
+    result.executionPlan?.target === 'local',
+  );
+  return { tools, materials, deviceDirectory };
 }
 
 export async function reserveBranch(
@@ -421,6 +439,7 @@ export async function buildPlan(
     additionalPluginIds: params.additionalPluginIds,
     canUseChildren: supported?.includes('child.v1') ?? false,
     canUseDeviceMcp: supported?.includes('mcp.device.v1') ?? false,
+    canBindDirectory: supported?.includes(directoryFeature) ?? false,
     canUseSharedDevice: supported?.includes(workspaceDeviceFeature) ?? false,
     canUseCode: supported?.includes('code.v1') ?? false,
     canUseDevice: turn.canUseDevice,
@@ -441,8 +460,12 @@ export async function buildPlan(
     taskId: input.operationTaskId,
     version: 1,
   });
-  const { tools: projected, materials } = external
-    ? { tools: [external.tool], materials: [] }
+  const {
+    tools: projected,
+    materials,
+    deviceDirectory,
+  } = external
+    ? { tools: [external.tool], materials: [], deviceDirectory: undefined }
     : await projectSources(
         deps,
         params,
@@ -451,7 +474,9 @@ export async function buildPlan(
         deployment,
         gateway,
         sources.canUseSharedDevice,
+        sources.canBindDirectory,
       );
+  sources.deviceDirectory = deviceDirectory;
   const tools = projected.filter(
     (tool) =>
       (tool.executor !== 'child' || sources.canUseChildren) &&
@@ -485,6 +510,7 @@ export async function buildPlan(
       : []),
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
     ...(tools.some((tool) => !!tool.deviceOwnerId) ? [workspaceDeviceFeature] : []),
+    ...(deviceDirectory ? [directoryFeature] : []),
     ...(tools.some((tool) => tool.scopes[2] === 'mcp.device.v1') ? ['mcp.device.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'child') ? ['child.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'code') ? ['code.v1'] : []),

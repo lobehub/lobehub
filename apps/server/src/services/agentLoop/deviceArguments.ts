@@ -1,0 +1,110 @@
+import {
+  LocalSystemApiName,
+  LocalSystemIdentifier,
+  LocalSystemManifest,
+} from '@lobechat/builtin-tool-local-system';
+import { isRecord } from '@lobechat/utils/object';
+
+import type { Proposal } from '@/server/modules/AgentLoop/proto/action_pb';
+import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { buildDeviceLhEnv } from '@/server/services/toolExecution/preprocessLhCommand';
+import { WORKING_DIR_ARG } from '@/server/services/toolExecution/serverRuntimes/directoryArgument';
+
+import { type DeviceDirectory, directoryFeature } from './deviceDirectory';
+import { withinDirectory } from './devicePaths';
+import { invalid, type LockedTurn, revoked } from './state';
+import { grantableDeviceTool } from './workspaceDevice';
+
+const fileOps: Partial<Record<string, string>> = {
+  [LocalSystemApiName.readFile]: 'path',
+  [LocalSystemApiName.writeFile]: 'path',
+  [LocalSystemApiName.editFile]: 'file_path',
+};
+
+/** Restrict every path-bearing argument, including both sides of moves.
+ * Relative paths are made absolute on the host so a daemon default cannot
+ * silently redirect a request. A command still requires explicit approval. */
+function scopeArguments(api: string, args: Record<string, unknown>, root: string) {
+  const field = fileOps[api];
+  if (field) args[field] = withinDirectory(root, args[field]);
+  if (api === LocalSystemApiName.moveFiles) {
+    if (!Array.isArray(args.items)) invalid();
+    args.items = args.items.map((item) => {
+      if (!isRecord(item)) invalid();
+      return {
+        oldPath: withinDirectory(root, item.oldPath),
+        newPath: withinDirectory(root, item.newPath),
+      };
+    });
+  }
+  if (api === LocalSystemApiName.globFiles) withinDirectory(root, args.pattern);
+  if (api === LocalSystemApiName.grepContent && args.glob !== undefined)
+    withinDirectory(root, args.glob);
+  const key = WORKING_DIR_ARG[api];
+  if (key === 'cwd') args.cwd = root;
+  if (key === 'scope') args.scope = withinDirectory(root, args.scope ?? '.');
+}
+
+export function deviceArguments(
+  turn: LockedTurn,
+  plan: Plan,
+  directory: DeviceDirectory | undefined,
+  proposal: Proposal,
+) {
+  const call = proposal.call;
+  const tool = plan.tools.find((item) => item.name === call?.name);
+  if (!tool || !call) revoked();
+  if (tool.namespace !== LocalSystemIdentifier || tool.scopes[2] === 'mcp.device.v1') return;
+  if (
+    !grantableDeviceTool(tool) ||
+    !plan.features.includes(directoryFeature) ||
+    !directory ||
+    turn.state.agentShare ||
+    turn.state.external ||
+    (tool.deviceOwnerId || turn.row.userId) !== directory.ownerId ||
+    proposal.deviceOwnerId !== tool.deviceOwnerId ||
+    proposal.target !== directory.deviceId ||
+    tool.target !== directory.deviceId ||
+    tool.version !== proposal.definitionVersion
+  )
+    revoked();
+  const api = tool.apiName;
+  const schema = LocalSystemManifest.api.find((item) => item.name === api)?.parameters;
+  const input: unknown = JSON.parse(call.argumentsJson);
+  if (!schema?.properties || !isRecord(input)) invalid();
+  // No host field, hidden scan request, credential, sandbox switch or cwd
+  // may enter the wire from the model's extensible JSON object.
+  const args = Object.fromEntries(
+    Object.entries(input).filter(([key]) => Object.hasOwn(schema.properties!, key)),
+  );
+  if (directory.path) scopeArguments(api, args, directory.path);
+  if (api === LocalSystemApiName.runCommand) {
+    if (
+      Object.hasOwn(input, 'credentialKey') ||
+      !tool.approvalRequired ||
+      typeof args.command !== 'string'
+    )
+      revoked();
+    const { agentId, topicId, workspaceId, id: operationId } = turn.row;
+    if (!agentId || !topicId) revoked();
+    const env = buildDeviceLhEnv({
+      agentId,
+      topicId,
+      operationId,
+      workspaceId: workspaceId ?? undefined,
+      deviceId: directory.deviceId,
+      model: plan.route?.model,
+      provider: plan.route?.provider,
+    });
+    Object.assign(args, {
+      agentId,
+      topicId,
+      sandbox: directory.sandbox,
+      ...(directory.sandbox && { sandboxNetwork: directory.sandboxNetwork }),
+      env: { ...(isRecord(args.env) ? args.env : {}), ...env },
+    });
+  }
+  const wire = JSON.stringify(args);
+  if (Buffer.byteLength(wire) > 256 * 1024) invalid();
+  return wire;
+}

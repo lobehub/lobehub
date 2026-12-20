@@ -18,6 +18,7 @@ import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
 import { childThreadScope } from './childThread';
+import { directoryStamp } from './deviceDirectory';
 import { planProjection } from './planProjection';
 import { hostSources, PlanChanged, sourceClock } from './sources';
 import {
@@ -106,10 +107,18 @@ export async function readPlanBundle(turn: LockedTurn) {
   const { db, row, state } = turn;
   const body = planProjection(turn);
   if (!row.agentId) revoked();
+  const directory = sql`${agentLoopPlans.hostSources}->'deviceDirectory'`;
+  const stamp = directoryStamp(
+    row.topicId,
+    row.workspaceId,
+    sql`${directory}->>'ownerId'`,
+    sql`${directory}->>'deviceId'`,
+  );
   const [stored] = await db
     .select({
       ...body.fields,
       sources: agentLoopPlans.hostSources,
+      directoryRevision: sql<string | null>`case when ${directory} is not null then ${stamp} end`,
       clock: sourceClock(row.userId, row.agentId, row.workspaceId, state.agentShare?.shareId),
     })
     .from(agentLoopPlans)
@@ -122,14 +131,23 @@ export async function readPlanBundle(turn: LockedTurn) {
     sources,
     snapshot,
     clock: stored.clock,
-    changed: !!sources && sources.snapshot !== snapshot,
+    changed:
+      !!sources &&
+      (sources.snapshot !== snapshot ||
+        (!!sources.deviceDirectory &&
+          (!stored.directoryRevision ||
+            sha256(stored.directoryRevision) !== sources.deviceDirectory.revision))),
   };
 }
 
+export async function readCurrentPlanBundle(turn: LockedTurn) {
+  const bundle = await readPlanBundle(turn);
+  if (bundle.changed) throw new PlanChanged();
+  return bundle;
+}
+
 export async function readCurrentPlan(turn: LockedTurn) {
-  const { changed, plan } = await readPlanBundle(turn);
-  if (changed) throw new PlanChanged();
-  return plan;
+  return (await readCurrentPlanBundle(turn)).plan;
 }
 
 export async function readCommands({ db, row }: LockedTurn, lastApplied: bigint) {

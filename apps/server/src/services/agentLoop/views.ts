@@ -23,7 +23,8 @@ import { pendingCodeCalls } from './code/ledger';
 import { viewService } from './delivery';
 import { externalHead } from './external/terminal';
 import { type LockedTurn, revoked, type Scope } from './state';
-import { assertStillAuthorized, readTurn } from './transaction';
+import { assertStillAuthorized, readPlanBundle, readTurn } from './transaction';
+import { grantableDeviceTool } from './workspaceDevice';
 
 /** Membership is checked for the caller and the owner of the operation.
  * A workspace observer does not inherit access to private runtime material. */
@@ -44,7 +45,24 @@ export async function authorizeProjection(turn: LockedTurn, caller: Scope, write
 /** Non-blocking approvals can outlive both the original turn and the next
  * foreground send. Resolve the current owner before exposing any arguments. */
 async function ownerActions(turn: LockedTurn) {
-  const actions = (await loadActions(turn, true)).map(projectAction);
+  const stored = await loadActions(turn, true);
+  const actions = stored.map(projectAction);
+  if (actions.some((action) => action.executor === 'device')) {
+    const { plan, sources, changed } = await readPlanBundle(turn);
+    const directory = sources?.deviceDirectory;
+    if (!changed && directory)
+      for (const [index, action] of actions.entries()) {
+        const definition = plan.tools.find((item) => item.name === action.name);
+        if (
+          action.executor === 'device' &&
+          action.target === directory.deviceId &&
+          definition &&
+          grantableDeviceTool(definition) &&
+          definition.version === stored[index].proposal?.definitionVersion
+        )
+          action.workingDirectory = directory.path ?? null;
+      }
+  }
   const claimed = actions
     .filter((a) => a.status === 'claimed' && ['mcp', 'plugin', 'code'].includes(a.executor))
     .map((a) => a.actionId);

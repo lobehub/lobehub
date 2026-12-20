@@ -36,6 +36,14 @@ describe('useBoundDevice', () => {
     expect(useDeviceList).toHaveBeenCalledWith({ refreshInterval: 0 });
   });
 
+  it('chooses the Go gateway only for a Go-bound device', () => {
+    renderHook(() => useBoundDevice('dev-1', true, 'go-v1'));
+    expect(useDeviceList).toHaveBeenCalledWith({
+      engine: 'go-v1',
+      refreshInterval: PRESENCE_REFRESH_INTERVAL_MS,
+    });
+  });
+
   it('resolves the bound device from the list', () => {
     const { result } = renderHook(() => useBoundDevice('dev-2', true));
 

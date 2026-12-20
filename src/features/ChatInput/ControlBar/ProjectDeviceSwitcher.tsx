@@ -26,6 +26,7 @@ import { openAddDirectoryModal } from '@/features/Projects/WorkingDirectories/Ad
 import { useProjectExecutionEnvironments } from '@/features/Projects/WorkingDirectories/useProjectExecutionEnvironments';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { type OwnDeviceNotice, ownDeviceNoticeKey } from '@/helpers/agentOwnDevice';
+import { useDeviceEngine } from '@/hooks/useLoopBinding';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useDeviceList } from '@/store/device';
@@ -35,6 +36,7 @@ import {
   useProjectEnvironments,
 } from '@/store/projectWorkingDirectory';
 
+import { useTopicId } from '../hooks/useTopicId';
 import DeviceDetailPopover from './DeviceDetailPopover';
 import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import OptionRow from './OptionRow';
@@ -148,7 +150,9 @@ const ProjectDeviceSwitcher = ({
   // Without a project this would read the scope-wide list, so it is ignored.
   const [scopedEnvironment] = useProjectEnvironments(projectId);
   const projectEnvironment = projectId ? scopedEnvironment : undefined;
-  const { data: devices } = useDeviceList();
+  const topicId = useTopicId();
+  const engine = useDeviceEngine(agentId, topicId);
+  const { data: devices } = useDeviceList({ engine });
   const load = useDeviceLoad(devices?.find((d) => d.deviceId === directory?.deviceId));
   // The shared row, not the topic-pinned effective config: a fixed target is
   // the author's setting, and it is what the server checks the move against.

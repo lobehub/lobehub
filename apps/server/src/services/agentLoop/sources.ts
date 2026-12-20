@@ -14,6 +14,17 @@ export const hostSources = z.object({
   canUseChildren: z.boolean().optional(),
   canUseCode: z.boolean().optional(),
   canUseDeviceMcp: z.boolean().optional(),
+  canBindDirectory: z.boolean().optional(),
+  deviceDirectory: z
+    .object({
+      deviceId: z.string().min(1),
+      ownerId: z.string().min(1),
+      path: z.string().min(1).optional(),
+      revision: z.string().length(64),
+      sandbox: z.boolean(),
+      sandboxNetwork: z.boolean(),
+    })
+    .optional(),
   canUseSharedDevice: z.boolean().optional(),
   canUseDevice: z.boolean(),
   deviceAccessReason: z.enum([

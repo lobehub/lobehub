@@ -81,6 +81,28 @@ describe('resolveProjectDirectoryRun — an agent on its own device', () => {
     expect('ownDeviceFallback' in result && result.ownDeviceFallback).toBeFalsy();
   });
 
+  it('uses only the selected gateway to decide whether a device is offline', async () => {
+    const id = 'dev-1';
+    useDeviceStore.setState({
+      deviceListMap: {
+        'all': [{ deviceId: id, online: false }],
+        'go-v1': [{ deviceId: id, online: true }],
+      },
+    } as never);
+    const params = {
+      agencyConfig: { boundDeviceId: id, executionTarget: 'device', ...cursor },
+      boundDirectoryId: undefined,
+      isGatewayMode: true,
+      staged: { agentId: 'agt', auto: true, projectId: 'prj' },
+    };
+    await expect(resolveProjectDirectoryRun({ ...params, go: true })).resolves.toMatchObject({
+      agencyConfig: { executionTarget: 'device' },
+    });
+    await expect(resolveProjectDirectoryRun(params)).rejects.toEqual(
+      new OwnDeviceUnavailableError('offline'),
+    );
+  });
+
   it('runs Claude Code in the sandbox while its device is offline, saying why', async () => {
     seed([directory('dir-own', 'dev-1')]);
     setOnline([], ['dev-1']);

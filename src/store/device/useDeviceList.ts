@@ -5,7 +5,8 @@ import { useCallback } from 'react';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 
-import { deviceSelectors } from './selectors';
+import type { DeviceListParams } from './projection';
+import { deviceSelectors, loopDeviceSelectors } from './selectors';
 import { useDeviceStore } from './store';
 
 export interface DeviceListResult {
@@ -30,7 +31,7 @@ export interface DeviceListResult {
  * The device list, read from the device store's replica. ALWAYS use this (or
  * `useFetchDevices` + `deviceSelectors`) for any surface that lists or
  * resolves devices — never `lambdaQuery.device.listDevices` or a second fetch.
- * One request per scope feeds every reader, and the replica is partitioned by
+ * One request per scope and gateway feeds all its readers, and the replica is partitioned by
  * user + workspace, so switching workspaces never serves the previous pool.
  *
  * A reload paints the persisted copy first. Its rows carry `onlineUnknown`
@@ -42,22 +43,24 @@ export interface DeviceListResult {
  * (desktop always queries — it lists the local device's registered cwd).
  * A live surface that must track presence passes its own `refreshInterval`.
  */
-export const useDeviceList = (config?: { refreshInterval?: number }): DeviceListResult => {
+export const useDeviceList = (
+  config?: DeviceListParams & { refreshInterval?: number },
+): DeviceListResult => {
   const isLogin = useUserStore(authSelectors.isLogin);
   const enabled = isLogin || isDesktop;
   const { error, isValidating } = useDeviceStore((s) => s.useFetchDevices)(enabled, config);
-  const isLoaded = useDeviceStore(deviceSelectors.isDeviceListLoaded);
-  const isConfirmed = useDeviceStore(deviceSelectors.isDeviceListConfirmed);
-  const devices = useDeviceStore(deviceSelectors.deviceList);
-  const refreshDevices = useDeviceStore((s) => s.refreshDevices);
+  const loop = config?.engine === 'go-v1';
+  const selectors = loop ? loopDeviceSelectors : deviceSelectors;
+  const isLoaded = useDeviceStore(selectors.isDeviceListLoaded);
+  const isConfirmed = useDeviceStore(selectors.isDeviceListConfirmed);
+  const devices = useDeviceStore(selectors.deviceList);
+  const refreshDevices = useDeviceStore((s) => (loop ? s.refreshLoopDevices : s.refreshDevices));
 
   const mutate = useCallback(async () => {
     await refreshDevices();
     const state = useDeviceStore.getState();
-    return deviceSelectors.isDeviceListLoaded(state)
-      ? deviceSelectors.deviceList(state)
-      : undefined;
-  }, [refreshDevices]);
+    return selectors.isDeviceListLoaded(state) ? selectors.deviceList(state) : undefined;
+  }, [refreshDevices, selectors]);
 
   // A restored empty list says nothing about the server: keep it pending so no
   // surface renders onboarding off it, and a failed refresh still surfaces its

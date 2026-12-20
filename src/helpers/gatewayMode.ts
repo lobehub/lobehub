@@ -24,12 +24,7 @@ export const canConfigureHarness = (
 ): boolean =>
   !!agentId && !!config?.goAgentGatewayUrl && !!config.goAgentGatewayAgentIds?.includes(agentId);
 
-/** Existing topics never inherit a later change to the agent's default. */
-export const routesThroughGo = (
-  topicId: string | null | undefined,
-  harness: AgentHarness | undefined,
-  newTopicHarness: AgentHarness | undefined,
-): boolean => (topicId ? harness : newTopicHarness) === 'go-v1';
+export { routesThroughGo } from './topicHarness';
 
 /** A live operation keeps its accepted owner across topic upgrades. */
 export const operationGatewayUrl = (

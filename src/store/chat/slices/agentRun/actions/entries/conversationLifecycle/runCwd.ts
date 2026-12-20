@@ -22,7 +22,7 @@ import { resolveExecutionTarget, resolveToolMode } from '@/helpers/executionTarg
 import { globalAgentContextManager } from '@/helpers/GlobalAgentContextManager';
 import { deviceService } from '@/services/device';
 import type { PendingNewTopicDirectory } from '@/store/chat/slices/topic/initialState';
-import { deviceSelectors, getDeviceStoreState } from '@/store/device';
+import { deviceSelectors, getDeviceStoreState, loopDeviceSelectors } from '@/store/device';
 import { ensureElectronIpc } from '@/utils/electron/ipc';
 
 import { resolveProjectDirectoryRun } from '../resolveProjectDirectoryRun';
@@ -36,6 +36,7 @@ export type SourceTopicDirectory = Pick<
 /** The machine a run's cwd lives on, and the execution target that picked it. */
 export interface RunMachine {
   deviceId?: string;
+  go?: boolean;
   target?: string;
 }
 
@@ -54,7 +55,9 @@ const isKnownMissingDirectory = async (path: string, machine: RunMachine): Promi
     const stat =
       isDesktop && machine.target === 'local'
         ? await ensureElectronIpc().workspace.statPath({ path })
-        : machine.deviceId
+        : // A Go-bound path must never be probed via the old device gateway.
+          // The authorized device checks it when the action is dispatched.
+          machine.deviceId && !machine.go
           ? await deviceService.statPath(machine.deviceId, path)
           : null;
     return !!stat && (!stat.exists || !stat.isDirectory);
@@ -81,6 +84,7 @@ const resolveProjectRun = async <T extends { boundDeviceId?: string }>(params: {
   boundTopic: Pick<ChatTopic, 'metadata' | 'projectId' | 'projectWorkingDirectoryId'> | undefined;
   context: ConversationContext;
   directMentionRoute: boolean;
+  go?: boolean;
   isGatewayMode: boolean;
   ownerAgentId: string;
   pendingDirectory: PendingNewTopicDirectory | undefined;
@@ -99,6 +103,7 @@ const resolveProjectRun = async <T extends { boundDeviceId?: string }>(params: {
       projectSandboxFallback: boundTopic.metadata?.projectSandboxFallback,
       projectWorkingDirectoryId: boundTopic.projectWorkingDirectoryId,
     },
+    go: params.go,
     isGatewayMode: params.isGatewayMode,
     staged:
       createsTopic && !context.isolatedTopic && pendingDirectory?.agentId === ownerAgentId
@@ -215,6 +220,7 @@ export const resolveSendRunCwd = async ({
   currentDeviceId,
   draftWorkingDirectory,
   existingTopic,
+  go,
   heterogeneousProvider,
   inheritedTopic,
   isGatewayMode,
@@ -227,6 +233,7 @@ export const resolveSendRunCwd = async ({
   currentDeviceId: string | undefined;
   draftWorkingDirectory?: WorkingDirConfig;
   existingTopic: Pick<ChatTopic, 'metadata'> | undefined;
+  go?: boolean;
   heterogeneousProvider: HeterogeneousProviderConfig | undefined;
   inheritedTopic: SourceTopicDirectory | undefined;
   isGatewayMode: boolean;
@@ -280,8 +287,9 @@ export const resolveSendRunCwd = async ({
     ? {
         agencyConfig,
         currentDeviceId,
-        deviceDefaultCwd:
-          deviceSelectors.getDeviceDefaultCwd(runCwdDeviceId)(getDeviceStoreState()),
+        deviceDefaultCwd: (go ? loopDeviceSelectors : deviceSelectors).getDeviceDefaultCwd(
+          runCwdDeviceId,
+        )(getDeviceStoreState()),
         fallback: heteroCwdContext?.desktopPath ?? heteroCwdContext?.homePath,
         legacyAgentWorkingDirectory,
         // A project's staged directory, not the agent default, is the new topic's cwd.
@@ -314,7 +322,7 @@ export const resolveSendRunCwd = async ({
     inheritedTopic:
       !draftWorkingDirectory && !stagedDirectoryPath && resolvesRunCwd ? inheritedTopic : undefined,
     resolvePath: resolveWorkingDirPath,
-    runMachine: { deviceId: runCwdDeviceId, target: runEffectiveTarget },
+    runMachine: { deviceId: runCwdDeviceId, go, target: runEffectiveTarget },
   });
 
   return { runCwdDeviceId, runEffectiveTarget, workingDirectory, workingDirectoryConfig };

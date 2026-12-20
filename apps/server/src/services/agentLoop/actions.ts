@@ -28,6 +28,7 @@ import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { checkParents, validateGroup } from './actionDependencies';
 import { asAction, lockAction, type StoredAction } from './actionState';
 import { enqueueChild } from './delivery';
+import { deviceArguments } from './deviceArguments';
 import { verifyDelegation } from './external/plan';
 import { validateExternalReceipt } from './external/terminal';
 import { appendCommand, replay, scheduleCommand } from './inbox';
@@ -43,7 +44,7 @@ import {
   sha256,
 } from './state';
 import { queueSuccessor } from './successor';
-import { assertStillAuthorized, readCurrentPlan, withLockedTurn } from './transaction';
+import { assertStillAuthorized, readCurrentPlanBundle, withLockedTurn } from './transaction';
 import {
   assertWorkspaceDeviceGrant,
   grantableDeviceTool,
@@ -118,7 +119,7 @@ export async function register(turn: LockedTurn, request: RegisterRequest) {
   }
   if (state.stopRequested) fenced();
   await assertStillAuthorized(turn);
-  const plan = await readCurrentPlan(turn);
+  const { plan, sources } = await readCurrentPlanBundle(turn);
   if (state.external) {
     if (
       proposals.length !== 1 ||
@@ -177,6 +178,7 @@ export async function register(turn: LockedTurn, request: RegisterRequest) {
     )
       revoked();
     parseArgs(call.argumentsJson, tool.schemaJson);
+    if (tool.executor === 'device') deviceArguments(turn, plan, sources?.deviceDirectory, proposal);
     return {
       deadline: new Date(Number(deadlineMs)),
       dispatchId,
@@ -222,7 +224,7 @@ export async function claim(
   if (!request.claimId || request.claimId.length > 512) invalid();
   const stored = await lockAction(turn, request.actionId);
   const proposal = decode(ProposalSchema, stored.proposal);
-  const plan = await readCurrentPlan(turn);
+  const { plan, sources } = await readCurrentPlanBundle(turn);
   const definition = plan.tools.find((item) => item.name === proposal.call?.name);
   if (state.external) verifyDelegation(plan, row.id, proposal.call);
   if (
@@ -261,6 +263,10 @@ export async function claim(
       dispatchId: stored.dispatchId,
       expiresAtMs: BigInt(action.expiresAt!.getTime()),
       grant: grantFor(config, action),
+      deviceArgumentsJson:
+        stored.executor === 'device' && !duplicate
+          ? deviceArguments(turn, plan, sources?.deviceDirectory, proposal)
+          : undefined,
     });
   const now = new Date();
   if (stored.claimId) {
@@ -310,6 +316,16 @@ export async function decide(
   if (state.stopRequested) fenced();
   await assertStillAuthorized(turn);
   const action = await lockAction(turn, actionId);
+  if (action.executor === 'device' && input.decision === 'approve') {
+    const { plan, sources } = await readCurrentPlanBundle(turn);
+    const proposal = decode(ProposalSchema, action.proposal);
+    deviceArguments(turn, plan, sources?.deviceDirectory, proposal);
+    if (proposal.deviceOwnerId) {
+      const definition = plan.tools.find((item) => item.name === proposal.call?.name);
+      if (!definition) revoked();
+      await assertWorkspaceDeviceGrant(db, turn.row, definition, proposal);
+    }
+  }
   if (
     action.status !== 'pending' ||
     action.version !== input.version ||

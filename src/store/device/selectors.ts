@@ -11,27 +11,39 @@ import { resolveSoleOwnDeviceId } from '@/helpers/executionTarget';
 
 import type { DeviceState } from './initialState';
 import {
-  DEVICE_LIST_KEY,
+  deviceListKey,
+  type DeviceListParams,
   deviceMetricSeriesKey,
   type DeviceMetricSeriesParams,
 } from './projection';
 
 const EMPTY_DEVICES: DeviceListItem[] = [];
 
-const deviceList = (s: DeviceState): DeviceListItem[] =>
-  s.deviceListMap[DEVICE_LIST_KEY] ?? EMPTY_DEVICES;
+const listSelectors = (params: DeviceListParams) => {
+  const key = deviceListKey(params);
+  const deviceList = (s: DeviceState): DeviceListItem[] => s.deviceListMap[key] ?? EMPTY_DEVICES;
+  return {
+    deviceList,
+    getDeviceDefaultCwd: (id: string | undefined) => (s: DeviceState) =>
+      id
+        ? (deviceList(s).find((item) => item.deviceId === id)?.defaultCwd ?? undefined)
+        : undefined,
+    soleOwnDeviceId: (s: DeviceState) => resolveOwnDevice(deviceList(s)),
+    /** A persisted copy has unknown presence and may have stale working directories. */
+    isDeviceListConfirmed: (s: DeviceState) =>
+      s.deviceListReplica.entries[key]?.source === 'server',
+    isDeviceListLoaded: (s: DeviceState) => s.deviceListMap[key] !== undefined,
+  };
+};
 
-/** The list is on screen — from the persisted copy or the server. */
-const isDeviceListLoaded = (s: DeviceState): boolean =>
-  s.deviceListMap[DEVICE_LIST_KEY] !== undefined;
-
-/**
- * The list was confirmed by the server this session. A persisted copy holds
- * stale `workingDirs` and unknown presence, so writes that merge into a device
- * row wait for this.
- */
-const isDeviceListConfirmed = (s: DeviceState): boolean =>
-  s.deviceListReplica.entries[DEVICE_LIST_KEY]?.source === 'server';
+const {
+  deviceList,
+  getDeviceDefaultCwd,
+  isDeviceListConfirmed,
+  isDeviceListLoaded,
+  soleOwnDeviceId,
+} = listSelectors({});
+export const loopDeviceSelectors = listSelectors({ engine: 'go-v1' });
 
 /**
  * The user's only own online device, when exactly one is online — the web
@@ -40,9 +52,9 @@ const isDeviceListConfirmed = (s: DeviceState): boolean =>
  * devices. A row from the persisted copy has unknown presence (`online` is
  * `false` until the server confirms it), so it never counts.
  */
-const soleOwnDeviceId = (s: DeviceState): string | undefined =>
+const resolveOwnDevice = (devices: DeviceListItem[]): string | undefined =>
   resolveSoleOwnDeviceId(
-    deviceList(s).map((device) => ({
+    devices.map((device) => ({
       deviceId: device.deviceId,
       managed: isManagedCloudDevice(device),
       online: device.online && !device.onlineUnknown,
@@ -113,12 +125,6 @@ const isDeviceKnownOffline =
     const device = getDeviceById(deviceId)(s);
     return !!device && !device.online && !device.onlineUnknown;
   };
-
-/** A device's user-configured default working directory (per-device fallback cwd). */
-const getDeviceDefaultCwd =
-  (deviceId: string | undefined) =>
-  (s: DeviceState): string | undefined =>
-    getDeviceById(deviceId)(s)?.defaultCwd ?? undefined;
 
 /** A device's recent working dirs (also the cache for workspace-init / repoType). */
 const getDeviceWorkingDirs = (deviceId: string | undefined) => (s: DeviceState) =>

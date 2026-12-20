@@ -11,6 +11,7 @@ import {
   isExecutionDirectoryAvailable,
   useProjectExecutionEnvironments,
 } from '@/features/Projects/WorkingDirectories/useProjectExecutionEnvironments';
+import { useDeviceEngine } from '@/hooks/useLoopBinding';
 import { useChatStore } from '@/store/chat';
 import { useDeviceList } from '@/store/device';
 
@@ -28,7 +29,8 @@ import { useDeviceList } from '@/store/device';
  */
 export const useBlankProjectAuto = (agentId: string, projectId: string | undefined) => {
   const { ordered } = useProjectExecutionEnvironments(projectId, !!projectId);
-  const { data: devices } = useDeviceList();
+  const engine = useDeviceEngine(agentId, null);
+  const { data: devices } = useDeviceList({ engine });
   const fixedDeviceId = useAgentFixedDeviceId(agentId);
   const { loading: ownDeviceLoading, ownDevice } = useAgentOwnDevice(agentId);
   // The staged draft is global; only this project's draft is this composer's

@@ -9,7 +9,7 @@ import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
-import { deviceSelectors, useDeviceStore } from '@/store/device';
+import { deviceSelectors, loopDeviceSelectors, useDeviceStore } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
@@ -46,12 +46,15 @@ export const useEffectiveWorkingDirectory = (
   // Devices live behind an authed lambda procedure, so only fetch once signed in
   // (desktop always fetches — it relies on the local device's saved cwd).
   const isLogin = useUserStore(authSelectors.isLogin);
-  useDeviceStore((s) => s.useFetchDevices)(isLogin || isDesktop);
-
   // Effective config = shared row + this member's device override,
   // so `resolveTargetDeviceId` targets the device THIS member's run goes to —
   // not whichever machine landed on the workspace-shared row.
-  const { agencyConfig, workspaceScoped } = useEffectiveAgencyConfig(agentId, { topicId });
+  const {
+    agencyConfig,
+    deviceEngine: engine,
+    workspaceScoped,
+  } = useEffectiveAgencyConfig(agentId, { topicId });
+  useDeviceStore((s) => s.useFetchDevices)(isLogin || isDesktop, { engine });
   const legacyAgentWorkingDirectory = useAgentStore((s) =>
     agentId ? s.localAgentWorkingDirectoryMap[agentId] : undefined,
   );
@@ -69,7 +72,8 @@ export const useEffectiveWorkingDirectory = (
   const targetDeviceId = resolveTargetDeviceId(agencyConfig, currentDeviceId, {
     workspaceScoped,
   });
-  const deviceDefaultCwd = useDeviceStore(deviceSelectors.getDeviceDefaultCwd(targetDeviceId));
+  const list = engine ? loopDeviceSelectors : deviceSelectors;
+  const deviceDefaultCwd = useDeviceStore(list.getDeviceDefaultCwd(targetDeviceId));
 
   // Home is the last-resort default, desktop-only (matches the legacy selector).
   const ctx = isDesktop && homeFallback ? globalAgentContextManager.getContext() : undefined;

@@ -81,8 +81,42 @@ describe('useDeviceList', () => {
 
   afterEach(async () => {
     await deviceListResource.storage!.remove({ queryKey: ROW_KEY, scope });
+    await deviceListResource.storage!.remove({
+      queryKey: deviceListResource.storageKey({ engine: 'go-v1' }),
+      scope,
+    });
     vi.restoreAllMocks();
     vi.clearAllMocks();
+  });
+
+  it('keeps two gateway sessions independent on the same registered device', async () => {
+    const offline = device('dev', { channels: [], online: false });
+    const online = device('dev');
+    vi.mocked(deviceService.listDevices)
+      .mockResolvedValueOnce([offline])
+      .mockResolvedValueOnce([online]);
+    const { result } = renderHook(
+      () => ({
+        legacy: useDeviceList(),
+        loop: useDeviceList({ engine: 'go-v1' }),
+        same: useDeviceList({ engine: 'go-v1' }),
+      }),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.loop.data).toEqual([online]);
+      expect(result.current.same.isConfirmed).toBe(true);
+      expect(result.current.legacy.data).toEqual([offline]);
+    });
+    expect(deviceService.listDevices).toHaveBeenCalledTimes(2);
+    expect(deviceService.listDevices).toHaveBeenCalledWith('go-v1');
+    vi.mocked(deviceService.listDevices).mockResolvedValueOnce([offline]);
+    await act(async () => {
+      expect(await result.current.loop.mutate()).toEqual([offline]);
+    });
+    expect(deviceService.listDevices).toHaveBeenLastCalledWith('go-v1');
+    expect(deviceService.listDevices).toHaveBeenCalledTimes(3);
+    expect(result.current.same.data).toEqual([offline]);
   });
 
   it('shares one request with the device store instead of fetching the list twice', async () => {

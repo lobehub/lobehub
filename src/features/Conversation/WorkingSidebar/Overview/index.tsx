@@ -28,6 +28,7 @@ import WorktreeSwitcher from '@/features/ChatInput/ControlBar/WorktreeSwitcher';
 import { getAllWorkSummaries } from '@/features/Conversation/store/slices/data/workSummaries';
 import type { TopicPullRequestView } from '@/features/TopicPullRequests/pullRequestView';
 import WorkSummaryCard from '@/features/Work/WorkSummaryCard';
+import { useDeviceEngine } from '@/hooks/useLoopBinding';
 import { gitService } from '@/services/git';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
@@ -132,6 +133,7 @@ const Overview = memo<OverviewProps>(
     const isHetero = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
     const tunnelsEnabled = useUserStore(labPreferSelectors.enableDeviceTunnel);
     const topicId = useChatStore((s) => s.activeTopicId);
+    const engine = useDeviceEngine(agentId, topicId);
     const topicStatus = useChatStore((s) => topicSelectors.currentActiveTopic(s)?.status);
     const topicMetadata = useChatStore((s) => topicSelectors.currentActiveTopic(s)?.metadata);
     const threadId = useChatStore((s) => s.activeThreadId);
@@ -510,7 +512,9 @@ const Overview = memo<OverviewProps>(
         )}
 
         {/* The bound machine's live state, as its device card shows it. */}
-        {statusDeviceId && <DeviceStatusSection active={active} deviceId={statusDeviceId} />}
+        {statusDeviceId && (
+          <DeviceStatusSection active={active} deviceId={statusDeviceId} engine={engine} />
+        )}
         {deviceId && hasWorkspace && (
           <AppleProjectSection
             active={active}
