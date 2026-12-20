@@ -9,6 +9,7 @@ import {
   agentLoopOutbox,
   agentOperations,
   agents,
+  messages,
   users,
 } from '@/database/schemas';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
@@ -19,6 +20,7 @@ import {
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 
+import { submitCommand } from './inbox';
 import { sharedLeaseMs } from './leaseTransfer';
 import { sha256 } from './state';
 import { withLockedTurn, writeState } from './transaction';
@@ -230,6 +232,84 @@ describe('lease ownership across worker processes', () => {
       await db.select().from(agentLoopAttempts).where(eq(agentLoopAttempts.turnId, id)),
     ).toHaveLength(1);
   });
+  it.each(['acquire', 'sync', 'commit'] as const)(
+    'closes the turn on revocation during %s without reviving a transferred claim',
+    async (at) => {
+      const first = await store.acquire(claim(1));
+      await reserve(first);
+      await expire();
+      await store.expire(id, 1);
+      const owner = at === 'acquire' ? undefined : await store.acquire(claim(2));
+      if (at === 'commit') await store.sync(sync(owner!, true));
+      await db.update(agents).set({ isDeleted: true }).where(eq(agents.id, agentId));
+      if (at === 'acquire') await expect(store.acquire(claim(2))).rejects.toThrow('REVOKED');
+      if (at === 'sync') {
+        expect(await store.sync(sync(owner!, true))).toMatchObject({
+          revoked: true,
+          leaseUntilMs: 0n,
+          commands: [],
+        });
+      }
+      if (at === 'commit')
+        await expect(interrupt(owner!, 'late result')).rejects.toThrow('REVOKED');
+      expect(await state()).toMatchObject({
+        phase: 'committed',
+        pending: false,
+        stopRequested: true,
+        finishReason: 'stopped',
+        accessRevoked: true,
+        needsReconciliation: true,
+      });
+      expect(await pending('watch')).toHaveLength(0);
+      await db.update(agents).set({ isDeleted: false }).where(eq(agents.id, agentId));
+      await expect(store.acquire(claim(2))).resolves.toMatchObject({ settled: true });
+      if (owner) await expect(reserve(owner)).rejects.toThrow('KEY_REUSED');
+      const [answer] = await db
+        .select({ text: messages.content })
+        .from(messages)
+        .where(eq(messages.id, first.assistantMessageId));
+      expect(answer?.text ?? '').toBe('');
+      expect(
+        await db.select().from(agentLoopAttempts).where(eq(agentLoopAttempts.turnId, id)),
+      ).toHaveLength(1);
+    },
+  );
+
+  it('applies a user stop that arrives while the new owner is importing the checkpoint', async () => {
+    await store.acquire(claim(1));
+    await expire();
+    await store.expire(id, 1);
+    const next = await store.acquire(claim(2));
+    await withLockedTurn(db, deployment, id, (turn) =>
+      submitCommand(turn, { commandId: 'transfer-stop', kind: 'stop' }, userId),
+    );
+    const ack = await store.sync(sync(next, true));
+    expect(ack.commands).toMatchObject([{ seq: 2n, kind: 'stop' }]);
+    await expect(reserve(next)).rejects.toThrow('STALE_EPOCH');
+    const result = create(ModelResultSchema, { finishReason: 'stopped' });
+    await store.commit(
+      create(CommitRequestSchema, {
+        turnId: id,
+        epoch: next.epoch,
+        historyRev: next.historyRev,
+        seenSeq: ack.acceptedSeq,
+        commitId: 'stop',
+        digest: Buffer.from(sha256(toBinary(ModelResultSchema, result)), 'hex'),
+        delta: { case: 'result', value: result },
+      }),
+    );
+    expect(await state()).toMatchObject({
+      phase: 'committed',
+      finishReason: 'stopped',
+      sealedSeq: 2,
+      pending: false,
+    });
+    expect(await pending('watch')).toHaveLength(0);
+    expect(
+      await db.select().from(agentLoopAttempts).where(eq(agentLoopAttempts.turnId, id)),
+    ).toHaveLength(0);
+  });
+
   it('recovers an unclaimed wake and bounds repeated losses', async () => {
     await expire();
     await store.expire(id, 1);

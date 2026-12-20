@@ -47,7 +47,7 @@ import {
   transferExpired,
 } from './leaseTransfer';
 import { releasePrefix } from './modelInput';
-import { writeOutcome } from './outcome';
+import { closeIfRevoked, writeOutcome } from './outcome';
 import { forgetPlan } from './planProjection';
 import { refreshPlan } from './sourceRefresh';
 import { PlanChanged } from './sources';
@@ -63,6 +63,7 @@ import {
   invalid,
   type LockedTurn,
   reused,
+  revoked,
   sha256,
 } from './state';
 import { assertStillAuthorized, readCommands, withLockedTurn, writeState } from './transaction';
@@ -137,7 +138,8 @@ export class TurnStore {
           (state.leaseUntilMs && state.leaseUntilMs <= Date.now()))
       )
         fenced();
-      await assertStillAuthorized(turn);
+      if (!fresh) await assertStillAuthorized(turn);
+      else if (await closeIfRevoked(turn)) return;
       const plan = state.branchId
         ? await hostPhase('plan.refresh', () => refreshPlan(turn, this.deployment))
         : undefined;
@@ -240,12 +242,16 @@ export class TurnStore {
         workspaceId: row.workspaceId ?? undefined,
       });
     });
+    if (!acquired) {
+      await this.settle(turnId);
+      revoked();
+    }
     if (firstClaim) hostSpan('turn.accept_claim', firstClaim.accepted, firstClaim.claimed);
     return acquired;
   }
 
   async sync(request: SyncRequest) {
-    return this.locked(request.turnId, async (turn) => {
+    const result = await this.locked(request.turnId, async (turn) => {
       const { row } = turn;
       let { state } = turn;
       assertEpoch(state, request.epoch, 'sync');
@@ -257,11 +263,9 @@ export class TurnStore {
         historyRev: BigInt(state.historyRev),
         leaseUntilMs: BigInt(state.leaseUntilMs ?? 0),
       });
-      try {
-        await assertStillAuthorized(turn);
-      } catch (error) {
-        if (!(error instanceof ConnectError) || error.code !== Code.PermissionDenied) throw error;
+      if (await closeIfRevoked(turn)) {
         response.revoked = true;
+        response.leaseUntilMs = 0n;
         return response;
       }
       if (request.transfer) await acknowledgeTransfer(turn, request.transfer);
@@ -303,6 +307,11 @@ export class TurnStore {
       }
       return response;
     });
+    if (result.revoked) {
+      releasePrefix(request);
+      await this.settle(request.turnId);
+    }
+    return result;
   }
 
   async park(request: ParkRequest) {
@@ -328,7 +337,7 @@ export class TurnStore {
     }
     if (checkpoint.historyRev !== historyRev) invalid();
     const digest = sha256(toBinary(ParkRequestSchema, request));
-    return this.locked(turnId, async (turn) => {
+    const parked = await this.locked(turnId, async (turn) => {
       const { row, state, db } = turn;
       const [prior] = await db
         .select({ digest: agentLoopWaits.digest })
@@ -341,6 +350,7 @@ export class TurnStore {
       assertEpoch(state, epoch);
       assertRevision(state, historyRev, seenSeq);
       if (state.stopRequested || !state.branchId) fenced();
+      if (await closeIfRevoked(turn)) return;
       const waiting = await db
         .select({ id: agentLoopActions.id })
         .from(agentLoopActions)
@@ -383,6 +393,12 @@ export class TurnStore {
       releasePrefix(request);
       return create(ParkResponseSchema, { acceptedSeq: seenSeq, parked: true });
     });
+    if (!parked) {
+      releasePrefix(request);
+      await this.settle(turnId);
+      revoked();
+    }
+    return parked;
   }
 
   async dispatch(input: StreamModelRequest) {
@@ -449,10 +465,15 @@ export class TurnStore {
         )
           fenced();
       } else if (result.causeId && result.causeId !== state.causeId) fenced();
+      if (state.branchId && (await closeIfRevoked(turn))) return;
       startedAtMs = (row.startedAt ?? row.createdAt).getTime();
       return writeOutcome(turn, result, { commitDigest, commitId });
     });
     releasePrefix(request);
+    if (!committed) {
+      await this.settle(turnId);
+      revoked();
+    }
     if (startedAtMs !== undefined) {
       hostSpan('turn.wall', startedAtMs, Date.now());
       hostSpan('turn.wait', 0, committed.waitDurationMs);

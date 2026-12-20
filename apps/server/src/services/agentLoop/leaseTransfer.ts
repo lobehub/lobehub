@@ -45,8 +45,8 @@ export function previousOwner(state: LoopState) {
   });
 }
 
-// Retire the precise deadline in the transaction that parks or seals the
-// owner. A sweeper already holding a copy still checks the generation.
+// The locked turn cannot have a future lease yet. Retire all pending
+// deadlines, including one from a sweep whose acknowledgement was lost.
 export function retireLease({ db, row, state }: LockedTurn) {
   return db.$with('retired_lease').as(
     db
@@ -55,7 +55,8 @@ export function retireLease({ db, row, state }: LockedTurn) {
       .where(
         and(
           eq(agentLoopOutbox.deploymentId, state.deploymentId),
-          eq(agentLoopOutbox.eventId, row.id + ':watch:' + state.generation),
+          eq(agentLoopOutbox.turnId, row.id),
+          eq(agentLoopOutbox.kind, 'watch'),
           isNull(agentLoopOutbox.ackAt),
         ),
       )

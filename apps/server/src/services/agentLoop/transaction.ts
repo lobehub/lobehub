@@ -1,4 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { TRPCError } from '@trpc/server';
 import { and, eq, exists, gt, isNull, sql } from 'drizzle-orm';
 
 import {
@@ -215,7 +216,13 @@ export async function assertStillAuthorized({ db, row, state }: LockedTurn) {
       groupId: row.chatGroupId,
       agentId: row.agentId,
     });
-  } catch {
-    revoked();
+  } catch (error) {
+    // A database outage blocks access but does not revoke the grant.
+    if (
+      error instanceof TRPCError &&
+      ['FORBIDDEN', 'NOT_FOUND', 'UNAUTHORIZED'].includes(error.code)
+    )
+      revoked();
+    throw error;
   }
 }

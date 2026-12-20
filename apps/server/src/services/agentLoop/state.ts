@@ -69,6 +69,7 @@ const stateSchema = z.object({
     .optional(),
   trigger: z.enum(RequestTrigger).optional(),
   sealedSeq: z.number().optional(),
+  accessRevoked: z.boolean().optional(),
   stopRequested: z.boolean().optional(),
   tailMessageId: z.string().optional(),
   systemRole: z.string().optional(),

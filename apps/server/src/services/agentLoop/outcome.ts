@@ -1,3 +1,5 @@
+import { create, toBinary } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
 import { type LoopContext, loopContextSchema } from '@lobechat/types';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
@@ -9,7 +11,7 @@ import {
   agentLoopWaits,
   agentOperations,
 } from '@/database/schemas';
-import type { ModelResult } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { type ModelResult, ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { parseUsage, summarizeAttempts } from './attempts';
 import { budgetFeedback } from './budgetFeedback';
@@ -20,9 +22,9 @@ import { persistHistory } from './history';
 import { hasServerHook } from './hostHooks';
 import { retireLease } from './leaseTransfer';
 import { forgetPlan } from './planProjection';
-import { conflict, invalid, type LockedTurn, type LoopState } from './state';
+import { conflict, invalid, type LockedTurn, type LoopState, sha256 } from './state';
 import { scheduleFollowUps } from './successor';
-import { readPlan } from './transaction';
+import { assertStillAuthorized, readPlan } from './transaction';
 
 function failureMessage(state: LoopState, reason: string, context?: LoopContext) {
   if (state.external) return 'External agent execution failed.';
@@ -40,6 +42,30 @@ function failureMessage(state: LoopState, reason: string, context?: LoopContext)
       return 'Model request failed.';
     }
   }
+}
+
+// Caller holds the operation lock. Losing permission anywhere between
+// Acquire and the final write must not expose the uncommitted output, accept
+// a transfer receipt or leave a live lease waiting for another owner.
+export async function closeIfRevoked(turn: LockedTurn) {
+  try {
+    await assertStillAuthorized(turn);
+    return false;
+  } catch (error) {
+    if (
+      !turn.state.branchId ||
+      !(error instanceof ConnectError) ||
+      error.code !== Code.PermissionDenied
+    )
+      throw error;
+  }
+  turn.state = { ...turn.state, accessRevoked: true, stopRequested: true };
+  const result = create(ModelResultSchema, { finishReason: 'stopped' });
+  await writeOutcome(turn, result, {
+    commitId: 'access-revoked',
+    commitDigest: sha256(toBinary(ModelResultSchema, result)),
+  });
+  return true;
 }
 
 export async function writeOutcome(
@@ -199,7 +225,7 @@ export async function writeOutcome(
     })
     .where(eq(agentOperations.id, row.id));
   if (state.branchId) {
-    await scheduleFollowUps({ ...turn, state: finished });
+    if (!state.accessRevoked) await scheduleFollowUps({ ...turn, state: finished });
     await enqueue(db, row.id, finished, 'final');
   }
   if (!state.branchId && stopped)
