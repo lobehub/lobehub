@@ -14,7 +14,6 @@ import { messageService } from '@/services/message';
 import { topicService } from '@/services/topic';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
-import { selectRuntimeType } from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
 import {
   parseMentionedAgentsFromEditorData,
   parseSelectedSkillsFromEditorData,
@@ -32,13 +31,9 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { type Store as ConversationStore } from '../../action';
 import { dataSelectors } from '../data/selectors';
 import { continueHeteroAfterError } from './continueHeteroAfterError';
+import { generationTarget } from './generationTarget';
 import { MAX_HETERO_AUTO_RETRIES } from './heteroRetryConfig';
-import {
-  ensureEffectiveAgencyAccess,
-  getEffectiveAgencyConfig,
-  runHeterogeneousFromExistingMessage,
-  settleGenerationEntry,
-} from './heteroRun';
+import { runHeterogeneousFromExistingMessage, settleGenerationEntry } from './heteroRun';
 
 const buildRetryInitialContext = (editorData: Record<string, any> | null | undefined) => {
   const normalizedEditorData = editorData ?? undefined;
@@ -169,6 +164,13 @@ const regenerateUserMessageFromSource = async (
       }
     }
 
+    const target = await generationTarget(context);
+    if (!target) {
+      chatStore.completeOperation(operationId);
+      return;
+    }
+    const { runtimeType, heterogeneousProvider } = target;
+
     // If the user hit Stop during the preflight awaits above, stopGenerating has
     // already cancelled this interim op (cancelOperation flips its status but
     // keeps the record). Bail out before switching branches or starting a run —
@@ -196,23 +198,6 @@ const regenerateUserMessageFromSource = async (
     // already switched, which is harmless — no assistant turn has started yet.
     const postSwitchOp = operationSelectors.getOperationById(operationId)(useChatStore.getState());
     if (postSwitchOp && postSwitchOp.status !== 'running') return;
-
-    await ensureEffectiveAgencyAccess(context.agentId);
-    const { agencyConfig, isWorkspaceAgent, workspaceScoped } = getEffectiveAgencyConfig(
-      context.agentId,
-      context.topicId
-        ? topicSelectors.getTopicById(context.topicId)(useChatStore.getState())
-        : undefined,
-    );
-    const heterogeneousProvider = agencyConfig?.heterogeneousProvider;
-    const runtimeType = selectRuntimeType({
-      boundDeviceId: agencyConfig?.boundDeviceId,
-      executionTarget: agencyConfig?.executionTarget,
-      heterogeneousProvider,
-      isGatewayMode: chatStore.isGatewayModeEnabled(context.agentId, context.topicId),
-      isWorkspaceAgent,
-      workspaceScoped,
-    });
 
     // ── Gateway mode: trigger server-side regeneration ──
     if (runtimeType === 'gateway') {
@@ -334,6 +319,9 @@ const editCodexUserMessage = async (
   if (!context.agentId || !context.topicId)
     throw new Error(t('messageAction.codexEdit.sourceUnavailable', { ns: 'chat' }));
 
+  // A delegated prompt is immutable. Stop before making a legacy Codex
+  // session copy that could be resumed by this desktop.
+  if (!(await generationTarget(context))) return;
   let branch = edit.preparedTopic;
   if (branch?.sourceMessageId !== messageId || branch.sourceTopicId !== context.topicId) {
     const created = await topicService
@@ -694,21 +682,9 @@ export const generationSlice: StateCreator<
       if (shouldProceed === false) return false;
     }
 
-    await ensureEffectiveAgencyAccess(context.agentId);
-    const { agencyConfig, isWorkspaceAgent, workspaceScoped } = getEffectiveAgencyConfig(
-      context.agentId,
-      context.topicId
-        ? topicSelectors.getTopicById(context.topicId)(useChatStore.getState())
-        : undefined,
-    );
-    const runtimeType = selectRuntimeType({
-      boundDeviceId: agencyConfig?.boundDeviceId,
-      executionTarget: agencyConfig?.executionTarget,
-      heterogeneousProvider: agencyConfig?.heterogeneousProvider,
-      isGatewayMode: chatStore.isGatewayModeEnabled(context.agentId, context.topicId),
-      isWorkspaceAgent,
-      workspaceScoped,
-    });
+    const target = await generationTarget(context);
+    if (!target) return false;
+    const { runtimeType } = target;
 
     // Hetero CLIs (CC / Codex) have no "continue a cut-off response" primitive
     // — each prompt is a fresh user turn from their perspective. Bail out
@@ -844,6 +820,12 @@ export const generationSlice: StateCreator<
     });
 
     try {
+      // Refuse an unavailable or unsupported engine before mutating history.
+      // Re-resolve after deletion in case the topic was upgraded meanwhile.
+      if (!(await generationTarget(context))) {
+        chatStore.completeOperation(operationId);
+        return;
+      }
       // IMPORTANT: Delete first, then regenerate
       // If we regenerate first, it switches to a new branch, causing the original
       // message to no longer appear in displayMessages. Then deleteMessage cannot
@@ -880,6 +862,10 @@ export const generationSlice: StateCreator<
     });
 
     try {
+      if (!(await generationTarget(context))) {
+        chatStore.completeOperation(operationId);
+        return;
+      }
       // Resend then delete
       await get().resendThreadMessage(messageId);
 
