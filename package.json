@@ -354,6 +354,7 @@
     "@lobehub/ui": "^6.29.2",
     "@modelcontextprotocol/client": "~2.4.0",
     "@modelcontextprotocol/ext-apps": "^2.0.3",
+    "@modelcontextprotocol/ext-tasks": "0.2.3",
     "@neondatabase/serverless": "^1.1.0",
     "@opentelemetry/auto-instrumentations-node": "^0.76.0",
     "@opentelemetry/exporter-jaeger": "^2.10.0",
