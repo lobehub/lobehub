@@ -1,12 +1,34 @@
+import type { ChatTopicMetadata } from '@lobechat/types';
 import { runTimedSinkStage as runTimedStage } from '@lobechat/utils';
+import { and, eq, sql } from 'drizzle-orm';
 
-import { type TopicItem, topics } from '../../schemas';
+import { agents, type TopicItem, topics } from '../../schemas';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
-import { buildWorkspacePayload } from '../../utils/workspace';
+import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import type { TopicModelContext } from './context';
 import { withOwnedWorktreeClaim } from './ownedWorktree';
 import type { CreateTopicParams, ModelTimingContext } from './types';
 import { withCurrentReasoningPin } from './update';
+
+/** Read the visible Agent's default in the INSERT snapshot. Every caller gets
+ * one binding per new topic, including mixed-agent batches, without another
+ * round trip. A missing default leaves legacy metadata (including NULL) alone.
+ * Only server-owned topic fields may be supplied as the seed. */
+export function newTopicMetadata(
+  scope: Pick<TopicModelContext, 'userId' | 'workspaceId'>,
+  agentId?: string | null,
+  metadata?: ChatTopicMetadata,
+) {
+  if (!agentId || metadata?.harness === 'go-v1') return metadata;
+  const binding = sql<ChatTopicMetadata | null>`(
+    select '{"harness":"go-v1"}'::jsonb from ${agents}
+    where ${and(eq(agents.id, agentId), buildWorkspaceWhere(scope, agents))}
+      and ${agents.chatConfig}->>'newTopicHarness' = 'go-v1'
+  )`;
+  return metadata
+    ? sql<ChatTopicMetadata>`${JSON.stringify(metadata)}::jsonb || coalesce(${binding}, '{}'::jsonb)`
+    : binding;
+}
 
 /**
  * Inserts one topic row. Re-parenting existing messages onto the new topic is
@@ -22,20 +44,20 @@ export const create = async (
   // The type rejects a literal `messages` key; this also catches a widened
   // `CreateTopicParams` value so a missed caller fails instead of silently
   // dropping the re-parenting.
-  const { messages: messageIds, ...params } = topicParams as CreateTopicParams;
+  const { creationContext, messages: messageIds, ...params } = topicParams as CreateTopicParams;
   if (messageIds && messageIds.length > 0) {
     throw new Error(
       'TopicModel.create does not re-parent messages; use TopicRepository.create instead',
     );
   }
 
+  const metadata =
+    params.metadata && withOwnedWorktreeClaim(withCurrentReasoningPin(params.metadata, params));
   const insertData = buildWorkspacePayload(
     { userId: ctx.userId, workspaceId: ctx.workspaceId },
     {
       ...params,
-      ...(params.metadata && {
-        metadata: withOwnedWorktreeClaim(withCurrentReasoningPin(params.metadata, params)),
-      }),
+      metadata: creationContext ? metadata : newTopicMetadata(ctx, params.agentId, metadata),
       agentId: params.agentId || null,
       groupId: params.groupId || null,
       id,
@@ -79,6 +101,7 @@ export const batchInsert = async (
             favorite: params.favorite,
             groupId: params.sessionId ? null : params.groupId,
             id: params.id || ctx.genId(),
+            metadata: newTopicMetadata(ctx, params.agentId),
             sessionId: params.groupId ? null : params.sessionId,
             title: params.title,
             trigger: params.trigger,

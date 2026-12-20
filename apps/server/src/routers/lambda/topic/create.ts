@@ -214,21 +214,15 @@ export const createRouter = router({
       )
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Project not found' });
 
-      const newHarness = resolved.agentId
-        ? (await ctx.agentModel.getAgentToolPolicy(resolved.agentId))?.chatConfig?.newTopicHarness
-        : undefined;
-      const metadata =
-        newHarness === 'go-v1' ? { ...rest.metadata, harness: 'go-v1' as const } : rest.metadata;
       const data = await ctx.topicRepo.create({
         ...rest,
-        ...(metadata && { metadata }),
         ...(!directory && projectId && { projectId }),
         agentId: resolved.agentId,
         sessionId: resolved.sessionId,
         ...(directory
           ? {
               metadata: {
-                ...metadata,
+                ...rest.metadata,
                 boundDeviceId: directory.deviceId,
                 workingDirectory: directory.path,
                 workingDirectoryConfig: { path: directory.path },

@@ -120,6 +120,7 @@ describe('aiChatRouter', () => {
 
     expect(mockCreateTopic).toHaveBeenCalledWith(
       {
+        creationContext: 'admitted-turn',
         messages: ['a', 'b'],
         sessionId: 's1',
         title: 'T',
@@ -630,6 +631,7 @@ describe('aiChatRouter', () => {
     // Topic created first
     expect(mockCreateTopic).toHaveBeenCalledWith(
       {
+        creationContext: 'admitted-turn',
         messages: undefined,
         sessionId: 's1',
         title: 'New Topic',

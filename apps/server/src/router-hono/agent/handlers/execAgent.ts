@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import type { Context } from 'hono';
 
@@ -59,6 +60,8 @@ export async function execAgent(c: Context): Promise<Response> {
     return c.json({ ...result, executionTime });
   } catch (error) {
     const executionTime = Date.now() - startTime;
+    if (error instanceof TRPCError && error.code === 'PRECONDITION_FAILED')
+      return c.json({ error: error.message, executionTime }, 412);
     const message = error instanceof Error ? error.message : 'unknown error';
     console.error('[exec] Error in agent execution: %O', error);
     return c.json({ error: message, executionTime }, 500);

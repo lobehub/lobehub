@@ -286,6 +286,7 @@ export const aiChatRouter = router({
           () => {
             const payload = {
               agentId: input.agentId,
+              creationContext: 'admitted-turn' as const,
               groupId: input.groupId,
               messages: input.newTopic!.topicMessageIds,
               metadata: input.newTopic!.metadata,

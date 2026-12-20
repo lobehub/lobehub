@@ -392,14 +392,26 @@ export const execAgentTurn = async (
   const existingTopic = requestedTopicId
     ? await runFacts.topic(requestedTopicId, () => deps.topicModel.findById(requestedTopicId))
     : undefined;
+  // The Agent chooses the engine before protocol negotiation. A client
+  // missing Go capabilities (including a non-superseding composer send)
+  // must be refused by admission, never silently sent to the legacy queue.
+  // A child, evaluator or internal supervision run is not a new user chat.
+  const opensConversation =
+    params.interactiveStart !== undefined ||
+    params.batchStart ||
+    !!shareGate ||
+    !!params.loopSource ||
+    (!params.parentOperationId &&
+      !appContext?.isSubAgent &&
+      !evalContext &&
+      !evalRuntime &&
+      (trigger === undefined ||
+        trigger === RequestTrigger.Chat ||
+        trigger === RequestTrigger.Cli ||
+        trigger === RequestTrigger.Api ||
+        trigger === RequestTrigger.Openapi));
   const selected =
-    !existingTopic &&
-    (params.interactiveStart ||
-      params.batchStart ||
-      params.trigger === RequestTrigger.Cli ||
-      !!shareGate ||
-      !!params.loopSource) &&
-    agentConfig.chatConfig?.newTopicHarness === 'go-v1';
+    !existingTopic && opensConversation && agentConfig.chatConfig?.newTopicHarness === 'go-v1';
   if (
     params.loopSource?.kind === 'child' ||
     existingTopic?.metadata?.harness === 'go-v1' ||

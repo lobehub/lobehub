@@ -543,6 +543,7 @@ export const setupTurn = async (
       // (sidebar row, message bucket). Absent → the model mints one as before.
       const newTopicParams = {
         agentId: resolvedAgentId,
+        creationContext: 'admitted-turn' as const,
         // Persist the group association when running inside a group conversation.
         // Without it the topic is created group-less and only shows under the
         // member agent's topic list — never in the group sidebar (which queries

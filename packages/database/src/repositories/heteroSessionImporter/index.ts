@@ -8,9 +8,11 @@ import { and, count, eq, inArray, isNotNull, like, or, sql } from 'drizzle-orm';
 
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 
+import { newTopicMetadata } from '../../models/topic/create';
 import { agents, messagePlugins, messages, threads, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { idGenerator } from '../../utils/idGenerator';
+import { importedMessageMetadata } from '../../utils/importedMessageMetadata';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
 /** topic clientId convention of an imported session: `<source>-session-<sessionId>` */
@@ -79,7 +81,7 @@ export class HeteroSessionImporterRepo {
     const [agent] = await this.db
       .select({ agencyConfig: agents.agencyConfig })
       .from(agents)
-      .where(eq(agents.id, agentId));
+      .where(and(eq(agents.id, agentId), this.scopeWhere(agents)));
 
     return agent?.agencyConfig?.heterogeneousProvider?.type ?? null;
   };
@@ -122,9 +124,24 @@ export class HeteroSessionImporterRepo {
 
       // 1. find or create the topic by clientId within the active scope
       const [existingTopic] = await tx
-        .select({ id: topics.id, isDeleted: topics.isDeleted, metadata: topics.metadata })
+        .select({
+          agentId: topics.agentId,
+          id: topics.id,
+          isDeleted: topics.isDeleted,
+          senderId: topics.senderId,
+        })
         .from(topics)
-        .where(and(eq(topics.clientId, session.topicClientId), this.identityScopeWhere(topics)));
+        .where(
+          and(
+            eq(topics.clientId, session.topicClientId),
+            eq(topics.userId, this.userId),
+            this.identityScopeWhere(topics),
+          ),
+        )
+        .for('update');
+      if (existingTopic && (existingTopic.agentId !== agentId || existingTopic.senderId)) {
+        throw new Error('Session does not belong to the selected agent');
+      }
 
       // the user deleted the imported topic: honor that instead of reviving it
       // or failing every later sync — report it as skipped
@@ -164,7 +181,9 @@ export class HeteroSessionImporterRepo {
         if (Object.keys(metadataPatch).length > 0)
           await tx
             .update(topics)
-            .set({ metadata: { ...existingTopic.metadata, ...metadataPatch } })
+            .set({
+              metadata: sql`coalesce(${topics.metadata}, '{}'::jsonb) || ${JSON.stringify(metadataPatch)}::jsonb`,
+            })
             .where(eq(topics.id, topicId));
       } else {
         topicId = idGenerator('topics');
@@ -173,7 +192,23 @@ export class HeteroSessionImporterRepo {
           clientId: session.topicClientId,
           groupId: groupId || null,
           id: topicId,
-          metadata: { ...session.metadata, ...metadataPatch },
+          // Reconstruct transcript identifiers from the normalized source.
+          // The optional metadata bag cannot authorize a live operation, a
+          // device, credentials or the choice of execution engine.
+          metadata: newTopicMetadata(
+            { userId: this.userId, workspaceId: this.workspaceId },
+            agentId,
+            {
+              ...metadataPatch,
+              heteroSessionId: session.sessionId,
+              ...(session.workingDirectory && {
+                heteroSessionIdByWorkingDirectory: {
+                  [session.workingDirectory]: session.sessionId,
+                },
+              }),
+              importedFrom: session.source + '-local',
+            },
+          ),
           // An imported CLI session has no pinned model — the transcript's own
           // records carry it per message — but the runtime is known, and a topic
           // left with a NULL provider reads as "not a hetero session" to every
@@ -310,7 +345,7 @@ export class HeteroSessionImporterRepo {
         content: m.content,
         createdAt: timestamp,
         id: clientIdToDbId.get(m.clientId)!,
-        metadata: m.metadata ?? null,
+        metadata: importedMessageMetadata(m.metadata),
         model: m.model ?? null,
         parentId: m.parentClientId ? (clientIdToDbId.get(m.parentClientId) ?? null) : null,
         provider: m.provider ?? null,

@@ -1,5 +1,6 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 
+import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
@@ -8,6 +9,10 @@ import type {
   StreamChunkData,
   StreamEvent,
 } from '@/server/modules/AgentRuntime/StreamEventManager';
+import {
+  assertLegacyNewTopic,
+  assertLegacyTopic,
+} from '@/server/routers/lambda/_helpers/legacyTurnGuard';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
@@ -330,7 +335,10 @@ export class ResponsesService extends BaseService {
    * guard still has to pass, so a colleague's private conversation cannot be
    * pulled into context or written back.
    */
-  async assertRunAuthorized(params: CreateResponseRequest): Promise<void> {
+  async assertRunAuthorized(
+    params: CreateResponseRequest,
+    options?: { beforeStream?: boolean },
+  ): Promise<void> {
     const permission = await this.resolveOperationPermission('MESSAGE_CREATE');
     if (!permission.isPermitted) {
       throw this.createAuthorizationError(
@@ -341,11 +349,12 @@ export class ResponsesService extends BaseService {
     const previousTopicId = params.previous_response_id
       ? this.extractTopicIdFromResponseId(params.previous_response_id)
       : null;
+    let previousTopic: Awaited<ReturnType<TopicModel['findById']>>;
     if (previousTopicId) {
-      const topic = await new TopicModel(this.db, this.userId, this.workspaceId).findById(
+      previousTopic = await new TopicModel(this.db, this.userId, this.workspaceId).findById(
         previousTopicId,
       );
-      if (!topic) {
+      if (!previousTopic) {
         throw this.createNotFoundError('The previous response was not found');
       }
     }
@@ -385,8 +394,19 @@ export class ResponsesService extends BaseService {
           userId: this.userId,
           workspaceId: this.workspaceId,
         });
+        // A legacy operation can finish after a one-way topic upgrade.
+        return;
       }
     }
+
+    if (previousTopic) assertLegacyTopic(previousTopic.metadata);
+    else if (options?.beforeStream)
+      // Fail before SSE commits HTTP 200. execTurn rechecks the resolved
+      // configuration for non-streamed requests and changes during admission.
+      await assertLegacyNewTopic(
+        new AgentModel(this.db, this.userId, this.workspaceId),
+        params.model,
+      );
   }
 
   /**

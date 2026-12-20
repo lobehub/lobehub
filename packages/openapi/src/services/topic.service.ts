@@ -2,10 +2,12 @@ import { TRPCError } from '@trpc/server';
 import { and, count, desc, eq, ilike, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
+import { newTopicMetadata } from '@/database/models/topic/create';
 import { agentsToSessions, messages, topics, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { idGenerator } from '@/database/utils/idGenerator';
 import {
+  assertCanUseConversationTargets,
   assertCanUseTopicTargets,
   canViewTopic,
   createConversationViewFilter,
@@ -254,6 +256,7 @@ export class TopicService extends BaseService {
         throw this.createAuthorizationError(permissionResult.message || '无权创建话题');
       }
 
+      await assertCanUseConversationTargets(this.guardCtx, [{ agentId, groupId }]);
       const [newTopic] = await this.db
         .insert(topics)
         .values({
@@ -262,6 +265,7 @@ export class TopicService extends BaseService {
           favorite: favorite ?? false,
           groupId: groupId ?? null,
           id: idGenerator('topics'),
+          metadata: newTopicMetadata(this.guardCtx, agentId),
           sessionId: effectiveSessionId,
           title,
           ...this.buildWorkspacePayload({}),
@@ -270,6 +274,7 @@ export class TopicService extends BaseService {
 
       return this.getWrittenTopic(newTopic.id);
     } catch (error) {
+      if (error instanceof TRPCError) throw error;
       this.handleServiceError(error, '创建话题');
     }
   }

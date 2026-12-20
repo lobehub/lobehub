@@ -35,6 +35,14 @@ export function assertLegacyTopic(metadata?: ChatTopicMetadata | null, pending?:
   if (metadata?.harness === 'go-v1') requiresGateway(pending);
 }
 
+/** Use the operation's owner, even after its topic was upgraded. */
+export function assertLegacyOperation(operation: {
+  id: string;
+  metadata?: Record<string, unknown> | null;
+}) {
+  if (operation.metadata?.loop || operation.id.startsWith('op_go_')) requiresGateway();
+}
+
 export async function assertLegacyNewTopic(
   agentModel: Pick<AgentModel, 'getAgentToolPolicy'>,
   agentId?: string | null,

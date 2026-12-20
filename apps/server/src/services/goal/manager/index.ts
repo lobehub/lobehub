@@ -604,6 +604,7 @@ export class GoalManagerService {
                 title: `Goal management: ${goal.title}`,
                 // Read from the goal page's supervision panel; keeps the planning
                 // conversation out of the agent's chat sidebar and Recent.
+                creationContext: 'goal-supervision',
                 trigger: TopicTrigger.GoalSupervision,
               })
             ).id;
