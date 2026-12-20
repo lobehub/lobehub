@@ -202,7 +202,13 @@ const connectorOAuthCallback = async (req: RouteRequest) => {
 
     // The stored client belongs to the authorization server saved with it. A
     // flow started against another server (the config changed since) restarts.
-    if (oidc.issuer && !isSameAuthorizationServer(oidc.issuer, payload.authorizationServerUrl)) {
+    if (
+      (oidc.issuer && !isSameAuthorizationServer(oidc.issuer, payload.authorizationServerUrl)) ||
+      (payload.binding &&
+        (payload.binding.clientId !== oidc.clientId ||
+          payload.binding.resource !== connector.mcpServerUrl ||
+          payload.authorizationServerUrl !== oidc.issuer))
+    ) {
       return renderFailure('connector_config_changed');
     }
 
@@ -228,7 +234,7 @@ const connectorOAuthCallback = async (req: RouteRequest) => {
       clientSecret: oidc.clientSecret,
     });
 
-    if (authMethod)
+    if (authMethod && !payload.binding)
       await connectorModel.update(payload.connectorId, {
         oidcConfig: { ...oidc, tokenEndpointAuthMethod: authMethod },
       });
@@ -243,6 +249,9 @@ const connectorOAuthCallback = async (req: RouteRequest) => {
       ? undefined
       : (await connectorLinkModel.listByConnectorIds([payload.connectorId]))[0];
     const authorization = await connectorLinkModel.applyAuthorization(payload.connectorId, {
+      ...(payload.binding && {
+        request: { ...payload.binding, issuer: payload.authorizationServerUrl, authMethod },
+      }),
       target:
         payload.linkTarget ??
         (earliestLink ? { kind: 'existing', linkId: earliestLink.id } : { kind: 'new' }),

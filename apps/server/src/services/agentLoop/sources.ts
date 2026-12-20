@@ -64,6 +64,11 @@ export function sourceClock(
   const tools = workspaceId
     ? sql`workspace_id=${workspaceId}`
     : sql`user_id=${userId} and workspace_id is null`;
+  // Workspace agents can explicitly use the caller's own personal connectors.
+  // Include only those personal grants, never a colleague's private ones.
+  const connectors = workspaceId
+    ? sql`(${tools} or (user_id=${userId} and workspace_id is null))`
+    : tools;
   return sql<string>`jsonb_build_object('grants', jsonb_build_array(
     (select xmin::text from agents where id=${agentId}),
     (select xmin::text from user_settings where id=${userId}),
@@ -76,8 +81,8 @@ export function sourceClock(
     (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(s.xmin::text::bigint)) from agent_skill_bindings a
       join agent_skills s on s.id=a.skill_id where a.agent_id=${agentId}),
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from agent_skills where ${tools}),
-    (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_connectors where ${tools}),
-    (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_connector_tools where ${tools}),
+    (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_connectors where ${connectors}),
+    (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_connector_tools where ${connectors}),
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_installed_plugins where user_id=${userId})
   )::text, 'instructions', jsonb_build_array(
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_memory_persona_documents where user_id=${userId}),

@@ -1045,15 +1045,16 @@ export class ConnectorModel {
         }
       }
       if (
-        !('credentials' in normalized) &&
+        normalized.credentials === undefined &&
         current.credentials &&
         ((normalized.mcpServerUrl !== undefined &&
           normalized.mcpServerUrl !== current.mcpServerUrl) ||
           (normalized.oidcConfig !== undefined &&
-            normalized.oidcConfig?.clientId !== current.oidcConfig?.clientId)) &&
+            (normalized.oidcConfig?.clientId !== current.oidcConfig?.clientId ||
+              normalized.oidcConfig?.issuer !== current.oidcConfig?.issuer))) &&
         (await isStoredOAuth(current.credentials, gateKeeper))
       ) {
-        // OAuth tokens belong to the server and client that issued them: a new
+        // OAuth tokens belong to the resource, issuer and client. Changing
         // one ends every account. Static credentials stay with the connector.
         normalized.credentials = null;
         normalized.tokenExpiresAt = null;
