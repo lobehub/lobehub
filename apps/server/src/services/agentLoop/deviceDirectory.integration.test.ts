@@ -120,6 +120,7 @@ afterEach(async () => {
 async function setup(
   apiName = 'readFile',
   args: Record<string, unknown> = { path: 'docs/info.txt', cwd: '/not-authorized' },
+  directories = new Set([deviceId]),
 ) {
   const { turnId, dispatch } = await fixture();
   await dispatch();
@@ -157,6 +158,7 @@ async function setup(
       plan.tools,
       plan.materials,
       true,
+      directories,
     );
     expect(sources.deviceDirectory?.path).toBe(path);
     expect(plan.materials.at(-1)).toMatchObject({
@@ -236,10 +238,16 @@ describe('authorized directory and approval', () => {
     expect(JSON.parse(result.deviceArgumentsJson!)).toEqual({
       cwd: path,
       path: path + '/docs/info.txt',
+      __loopDirectory: { root: path, path },
     });
     const replay = await claimOnce();
     expect(replay.alreadyDispatched).toBe(true);
     expect(replay.deviceArgumentsJson).toBeUndefined();
+  });
+  it('requires directory capability before proposing work on a bound root', async () => {
+    await expect(setup('readFile', { path: 'note.txt' }, new Set())).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
   });
   it.each([true, false])(
     'blocks a directory change before dispatch (approved=%s)',

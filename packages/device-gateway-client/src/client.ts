@@ -135,6 +135,8 @@ export interface GatewayClientOptions {
   /** Explicit Go mode. Never dials with the regular personal/workspace credential. */
   issueLoopTicket?: IssueLoopDeviceTicket;
   logger?: GatewayClientLogger;
+  /** Rejects scoped file operations when the device path no longer matches the granted directory. */
+  loopDirectoryV1?: boolean;
   /**
    * Platform reported in the handshake. Defaults to `process.platform`; pass an
    * explicit value when it is wrong for the device (e.g. `android` on an Android
@@ -211,7 +213,7 @@ export class GatewayClient extends EventEmitter {
   private gatewayUrl: string;
   private getToken?: GatewayClientOptions['getToken'];
   private issueLoopTicket?: IssueLoopDeviceTicket;
-  private readonly terminalRpc: boolean;
+  private readonly loopCapabilities?: DeviceCapabilities;
   private platform: string;
   private token: string;
   private tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -227,7 +229,12 @@ export class GatewayClient extends EventEmitter {
   constructor(options: GatewayClientOptions) {
     super();
     this.issueLoopTicket = options.issueLoopTicket;
-    this.terminalRpc = !!this.issueLoopTicket && options.terminalRpc === true;
+    if (this.issueLoopTicket && (options.terminalRpc || options.loopDirectoryV1)) {
+      this.loopCapabilities = {
+        ...(options.terminalRpc && { terminalRpc: true }),
+        ...(options.loopDirectoryV1 && { loopDirectoryV1: true }),
+      };
+    }
     this.token = this.issueLoopTicket ? '' : options.token;
     this.tokenType = this.issueLoopTicket ? 'jwt' : options.tokenType;
     this.clientVersion = options.clientVersion;
@@ -594,8 +601,8 @@ export class GatewayClient extends EventEmitter {
     // Send token as first message instead of in URL
     this.sendMessage({
       // Streaming capabilities may be refreshed independently between connects.
-      capabilities: this.terminalRpc
-        ? { ...this.capabilities, terminalRpc: true }
+      capabilities: this.loopCapabilities
+        ? { ...this.capabilities, ...this.loopCapabilities }
         : this.capabilities,
       ...(this.clientVersion ? { clientVersion: this.clientVersion } : {}),
       serverUrl: this.serverUrl,

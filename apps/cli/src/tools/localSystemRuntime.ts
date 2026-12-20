@@ -4,6 +4,7 @@ import type {
   SearchFilesParams,
 } from '@lobechat/local-file-shell';
 import { createFileSearchModule } from '@lobechat/local-file-shell';
+import { withDeviceDirectory } from '@lobechat/local-file-shell/file';
 import { type ILocalSystemService, LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 
 import { CLI_DISPLAY_NAME } from '../constants/identity';
@@ -112,5 +113,7 @@ export async function runLocalSystemTool(
   // `trustArgsCwd` — args reach the CLI only after the server runtime has
   // stripped any inbound `cwd` and re-injected the device-bound one, so the
   // `cwd` in `args` here is server-controlled rather than model-chosen.
-  return runtime.executeToolCall(apiName, args, { trustArgsCwd: true });
+  return withDeviceDirectory(apiName, args, (checked) =>
+    runtime.executeToolCall(apiName, checked, { trustArgsCwd: true }),
+  );
 }

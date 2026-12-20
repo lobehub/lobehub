@@ -30,6 +30,7 @@ import {
   resolveExternalAgentPresetRuntime,
 } from '@lobechat/heterogeneous-agents/scanHost';
 import { waitForExternalAgentPid } from '@lobechat/heterogeneous-agents/startedPid';
+import { withDeviceDirectory } from '@lobechat/local-file-shell/file';
 import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managedProcess';
 
@@ -463,16 +464,13 @@ export default class GatewayConnectionCtr extends ControllerModule {
       };
     }
 
-    // Local-system tools: one dispatch through the shared runtime entry, which
-    // owns legacy alias normalization and IPC field mapping. The server runtime
-    // already stripped any model-supplied `cwd` and injected the device-bound
-    // `cwd`/`scope` into `args` (see its `WORKING_DIR_ARG` map), so the values
-    // here are server-controlled — `trustArgsCwd` lets them ride through to the
-    // IPC layer instead of being dropped like the previous per-tool switch did.
-    const localSystemOutput = await this.getLocalSystemRuntime().executeToolCall(
+    // The host supplies cwd or scope. Validate the physical directory on
+    // this device before the runtime maps tool arguments to IPC methods.
+    const localSystemOutput = await withDeviceDirectory(
       apiName,
       (args ?? {}) as Record<string, unknown>,
-      { trustArgsCwd: true },
+      (checked) =>
+        this.getLocalSystemRuntime().executeToolCall(apiName, checked, { trustArgsCwd: true }),
     );
     if (localSystemOutput) return localSystemOutput;
 

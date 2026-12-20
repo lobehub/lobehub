@@ -1,3 +1,4 @@
+export { withDeviceDirectory } from '../deviceDirectory';
 export { copyLocalFiles, getCopyName } from './copy';
 export { createLocalDirectory, createLocalFile } from './create';
 export { editLocalFile } from './edit';

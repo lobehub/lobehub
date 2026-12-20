@@ -1,5 +1,6 @@
 import fg from 'fast-glob';
 
+import { directoryGlobOptions } from '../deviceDirectory';
 import type { GlobFilesParams, GlobFilesResult } from '../types';
 import { expandTilde } from './expandTilde';
 import { hasHiddenSegment } from './hasHiddenSegment';
@@ -33,6 +34,7 @@ export async function globLocalFiles({
   try {
     const wantsHidden = hasHiddenSegment(pattern);
     const files = await fg(pattern, {
+      ...directoryGlobOptions(),
       cwd: searchRoot || process.cwd(),
       dot: wantsHidden,
       ignore: ['**/node_modules/**', '**/.git/**'],

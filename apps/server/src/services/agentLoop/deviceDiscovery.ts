@@ -15,6 +15,7 @@ import { type WorkspaceDeviceGrant, workspaceDeviceGrant } from './workspaceDevi
 const deviceCapabilities = z
   .object({
     loopMcpV1: z.boolean().optional(),
+    loopDirectoryV1: z.boolean().optional(),
     loopPtyV1: z.enum(['cli', 'cli-dev', 'desktop', 'desktop-dev']).optional(),
     streaming: z.object({ desktop: z.boolean(), simulator: z.boolean() }).optional(),
   })
@@ -83,10 +84,12 @@ export function loopDeviceDiscovery(
     gateway.deviceRouteVersion > 0n
   );
   const mcp = new Set<string>();
+  const directories = new Set<string>();
   const shared = new Map<string, WorkspaceDeviceGrant>();
   async function read(): Promise<DevicePool> {
     shared.clear();
     mcp.clear();
+    directories.clear();
     const empty = { online: [], sleepingCloud: [] };
     if (!configured || !policy.canUseDevice || !gateway) return empty;
     if (!policy.requestedId && (policy.target === 'none' || policy.target === 'sandbox'))
@@ -130,12 +133,12 @@ export function loopDeviceDiscovery(
       userId,
       targetUser,
       workspaceId,
-      grant ? undefined : { mcp },
+      { directories, mcp: grant ? undefined : mcp },
     );
     if (grant && online.length) shared.set(online[0].deviceId, grant);
     return { online, sleepingCloud: [], soleOwnDeviceId: resolveSoleOwnDeviceId(online) };
   }
-  return { configured, read, mcp, shared };
+  return { configured, read, mcp, shared, directories };
 }
 
 export type RegisteredDevice = Pick<
@@ -159,7 +162,7 @@ export async function registeredPresence(
   viewer: string,
   targetUser: string,
   workspaceId?: string,
-  projection?: { mcp?: Set<string>; picker?: boolean },
+  projection?: { directories?: Set<string>; mcp?: Set<string>; picker?: boolean },
 ) {
   if (
     candidates.some(
@@ -193,6 +196,7 @@ export async function registeredPresence(
       seen.add(item.deviceId);
       const caps = deviceCapabilities.safeParse(JSON.parse(item.capabilitiesJson));
       if (!caps.success) throw conflict();
+      if (caps.data.loopDirectoryV1) projection?.directories?.add(item.deviceId);
       if (caps.data.loopMcpV1) projection?.mcp?.add(item.deviceId);
       const channel = projection?.picker && caps.data.loopPtyV1;
       online.push({

@@ -14,6 +14,7 @@ const directory: DeviceDirectory = {
   deviceId: 'target',
   ownerId: 'owner',
   path: '/work/checked',
+  registeredRoot: '/work',
   revision: 'a'.repeat(64),
   sandbox: false,
   sandboxNetwork: false,
@@ -43,7 +44,11 @@ function wire(apiName: string, args: unknown, path = directory.path) {
     definitionVersion: 1n,
     call: { name: 'local', argumentsJson: JSON.stringify(args) },
   });
-  return JSON.parse(deviceArguments(turn, plan, { ...directory, path }, proposal)!);
+  const { __loopDirectory, ...result } = JSON.parse(
+    deviceArguments(turn, plan, { ...directory, path }, proposal)!,
+  );
+  expect(__loopDirectory).toEqual({ path, root: directory.registeredRoot });
+  return result;
 }
 describe('directory-bound device arguments', () => {
   it('normalizes absolute roots using the device platform', () => {
@@ -103,7 +108,13 @@ describe('directory-bound device arguments', () => {
     expect(() => wire('editFile', { file_path: '../outside' })).toThrow();
     expect(() => wire('runCommand', { command: 'pwd', credentialKey: 'not-authorized' })).toThrow();
     expect(
-      wire('readFile', { path: 'note', cwd: '/etc', sandbox: false, other: 'private' }),
+      wire('readFile', {
+        path: 'note',
+        cwd: '/etc',
+        sandbox: false,
+        other: 'private',
+        __loopDirectory: { root: '/', path: '/' },
+      }),
     ).toEqual({ cwd: directory.path, path: '/work/checked/note' });
   });
 });

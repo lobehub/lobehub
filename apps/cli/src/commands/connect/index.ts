@@ -509,6 +509,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     : undefined;
   const client = new GatewayClient({
     issueLoopTicket,
+    loopDirectoryV1: !!issueLoopTicket && !options.externalOnly,
     terminalRpc: !!issueLoopTicket && !options.externalOnly,
     channel,
     clientVersion: cliVersion,
@@ -824,6 +825,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
 
     const wsClient = new GatewayClient({
       issueLoopTicket,
+      loopDirectoryV1: !!issueLoopTicket && !options.externalOnly,
       terminalRpc: !!issueLoopTicket && !options.externalOnly,
       channel,
       clientVersion: cliVersion,

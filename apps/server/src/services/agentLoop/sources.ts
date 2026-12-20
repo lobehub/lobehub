@@ -20,6 +20,7 @@ export const hostSources = z.object({
       deviceId: z.string().min(1),
       ownerId: z.string().min(1),
       path: z.string().min(1).optional(),
+      registeredRoot: z.string().min(1).optional(),
       revision: z.string().length(64),
       sandbox: z.boolean(),
       sandboxNetwork: z.boolean(),

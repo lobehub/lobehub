@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { getWorkingDirEffectivePath } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
@@ -58,6 +59,7 @@ export async function bindDeviceDirectory(
   tools: ToolDefinition[],
   materials: Material[],
   local: boolean,
+  directories: ReadonlySet<string>,
 ): Promise<DeviceDirectory | undefined> {
   const fileTools = tools.filter(grantableDeviceTool);
   if (!fileTools.length) return;
@@ -126,12 +128,25 @@ export async function bindDeviceDirectory(
           getWorkingDirEffectivePath(entry),
         ]),
       ];
-  if (path && !roots.some((root) => !!root && containsDevicePath(root, path))) revoked();
+  const registeredRoot = path
+    ? roots
+        .flatMap((root) =>
+          root && containsDevicePath(root, path) ? [canonicalDeviceRoot(root)] : [],
+        )
+        .sort((a, b) => b.length - a.length)[0]
+    : undefined;
+  if (path && !registeredRoot) revoked();
+  if (path && !directories.has(deviceId))
+    throw new TRPCError({
+      code: 'PRECONDITION_FAILED',
+      message: 'This device cannot enforce the working directory. Update the client and reconnect.',
+    });
   const sandbox = local && isLocalSandboxEnabled(agencyConfig, 'local');
   const grant: DeviceDirectory = {
     deviceId,
     ownerId,
     path,
+    registeredRoot,
     revision: sha256(binding.stamp),
     sandbox,
     sandboxNetwork: sandbox && agencyConfig?.localSandboxNetwork === true,

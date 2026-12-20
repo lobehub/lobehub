@@ -363,6 +363,7 @@ export async function projectSources(
     tools,
     materials,
     result.executionPlan?.target === 'local',
+    deviceDiscovery.directories,
   );
   return { tools, materials, deviceDirectory };
 }

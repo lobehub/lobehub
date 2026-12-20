@@ -77,7 +77,13 @@ export function deviceArguments(
   const args = Object.fromEntries(
     Object.entries(input).filter(([key]) => Object.hasOwn(schema.properties!, key)),
   );
-  if (directory.path) scopeArguments(api, args, directory.path);
+  if (directory.path) {
+    if (!directory.registeredRoot) revoked();
+    scopeArguments(api, args, directory.path);
+    // The endpoint checks the physical path against the enrolled root and
+    // the narrower approval scope. Only a claim can supply this envelope.
+    args.__loopDirectory = { root: directory.registeredRoot, path: directory.path };
+  }
   if (api === LocalSystemApiName.runCommand) {
     if (
       Object.hasOwn(input, 'credentialKey') ||

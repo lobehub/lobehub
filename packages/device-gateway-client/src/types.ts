@@ -78,6 +78,8 @@ export interface DeviceSystemInfo {
 // Client → Server
 /** What this client can do beyond tool calls, declared in the auth message. */
 export interface DeviceCapabilities {
+  /** Enforces a bound working directory on the executing device. */
+  loopDirectoryV1?: boolean;
   /** Redeems a durable MCP invocation at the authenticated host. */
   loopMcpV1?: boolean;
   /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */

@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import fg from 'fast-glob';
 
+import { assertDeviceSearchResult, directoryGlobOptions } from '../deviceDirectory';
 import { expandTilde } from '../file/expandTilde';
 import { isMissingPath } from '../file/isMissingPath';
 import { createLogger } from '../logger';
@@ -249,6 +250,7 @@ export abstract class BaseContentSearch {
       }
 
       filesToSearch = await fg(globPattern, {
+        ...directoryGlobOptions(),
         absolute: true,
         cwd: searchPath,
         dot: true,
@@ -277,6 +279,7 @@ export abstract class BaseContentSearch {
         const fileStats = await stat(filePath);
         if (!fileStats.isFile()) continue;
 
+        await assertDeviceSearchResult(filePath);
         const content = await readFile(filePath, 'utf8');
         const lines = content.split('\n');
 
