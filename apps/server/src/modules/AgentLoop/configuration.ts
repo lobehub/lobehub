@@ -66,6 +66,14 @@ export type LoopDeployment = z.infer<typeof deploymentSchema>;
 export function readLoopDeployment(env: Record<string, string | undefined> = process.env) {
   if (!env.LOOP_DEPLOYMENT_ID || !isLoopDeploymentAllowed(env.APP_URL)) return;
   const result = deploymentSchema.safeParse(env);
+  // A shared callback cannot tell a legacy sender from the Go gateway
+  // if both have been provisioned with the same secret.
+  if (
+    result.success &&
+    result.data.LOOP_DEVICE_RECEIPT_TOKEN &&
+    result.data.LOOP_DEVICE_RECEIPT_TOKEN === env.DEVICE_GATEWAY_SERVICE_TOKEN
+  )
+    return;
   return result.success ? result.data : undefined;
 }
 

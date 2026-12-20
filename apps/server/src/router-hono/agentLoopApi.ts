@@ -9,7 +9,7 @@ import { z } from 'zod';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import { createLambdaContext } from '@/libs/trpc/lambda/context';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { type LoopDeployment, readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { makeReceipt, record } from '@/server/services/agentLoop/actions';
 import { asAction, lockAction } from '@/server/services/agentLoop/actionState';
@@ -24,6 +24,7 @@ import {
 import { withLockedTurn } from '@/server/services/agentLoop/transaction';
 import { receiptSubject } from '@/server/services/agentLoop/workspaceDevice';
 
+import { deviceGatewayServiceAuth } from './agent/middlewares/deviceGatewayServiceAuth';
 import { observeLoopBrowserTiming } from './lifecycle/metrics/loopBrowser';
 import { noStore } from './middlewares/noStore';
 
@@ -73,7 +74,7 @@ const deviceResult = z.object({
   engine: z.literal('go-v1'),
   actionId: z.string().min(1),
   dispatchId: z.string().min(1),
-  operationId: z.string().min(1),
+  operationId: z.string().startsWith('op_go_').min(7),
   toolCallId: z.string().min(1),
   userId: z.string().min(1),
   workspaceId: z.string().optional(),
@@ -87,9 +88,19 @@ const deviceResult = z.object({
   }),
 });
 
-export const loopDeviceReceipt: MiddlewareHandler = async (c, next) => {
-  const config = readLoopDeployment();
-  if (!config || !authenticated(c, config.LOOP_DEVICE_RECEIPT_TOKEN)) return next();
+// Select the credential before parsing the body. A Go callback terminates
+// here. Only the legacy authenticator may advance to the legacy handler.
+export function deviceReceiptAuth(): MiddlewareHandler {
+  const authenticateLegacy = deviceGatewayServiceAuth();
+  return async (c, next) => {
+    const config = readLoopDeployment();
+    if (config && authenticated(c, config.LOOP_DEVICE_RECEIPT_TOKEN))
+      return acceptLoopReceipt(c, config);
+    return authenticateLegacy(c, next);
+  };
+}
+
+async function acceptLoopReceipt(c: Context, config: LoopDeployment) {
   try {
     const input = deviceResult.parse(await c.req.json());
     const db = await getServerDB();
@@ -128,7 +139,7 @@ export const loopDeviceReceipt: MiddlewareHandler = async (c, next) => {
   } catch (error) {
     return failure(error, c);
   }
-};
+}
 
 const adminInput = z.object({
   deploymentId: z.string().min(1),
