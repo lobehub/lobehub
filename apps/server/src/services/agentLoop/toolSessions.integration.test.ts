@@ -24,6 +24,7 @@ import { challenge, startDurableServer, task } from '@/libs/mcp/__tests__/fixtur
 import {
   ClaimRequestSchema,
   InvokeToolRequestSchema,
+  ReceiptSchema,
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
@@ -35,12 +36,13 @@ import { codeName, includeCodeMode } from './code/definition';
 import { codeHistory, decideProxy, proxyId } from './code/ledger';
 import { resumeCode } from './code/run';
 import { persistHistory } from './history';
+import { submitCommand } from './inbox';
 import { storePlan } from './plan';
-import { sha256 } from './state';
+import { decode, sha256 } from './state';
 import { invokeTool } from './toolAdapter';
 import { getLoopAppState } from './toolSessions/appAccess';
 import { deviceMcpProof, redeemDeviceMcp } from './toolSessions/device';
-import { resumeSession } from './toolSessions/resume';
+import { cancelToolSessions, drainToolSessions, resumeSession } from './toolSessions/resume';
 import { answerInput, getInput } from './toolSessions/state';
 import { readPlan, withLockedTurn } from './transaction';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
@@ -109,11 +111,14 @@ const actionId = 'mcp-action',
   dispatchId = 'mcp-dispatch',
   target = 'mcp-local';
 let server: Awaited<ReturnType<typeof startDurableServer>>;
+let beforeRead: ((method: string) => Promise<void>) | undefined;
 vi.mock('@/libs/mcp/ssrf', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   mcpSsrfSafeFetch: async (url: string | URL, init: RequestInit) => {
     if (String(url) !== server.url) throw new Error('Only local test MCP traffic is allowed.');
-    return fetch(url, init);
+    const result = await fetch(url, init);
+    if (beforeRead && typeof init.body === 'string') await beforeRead(JSON.parse(init.body).method);
+    return result;
   },
 }));
 
@@ -124,6 +129,7 @@ beforeEach(async () => {
   await db.insert(agents).values({ id: agentId, userId, plugins: [target] });
 });
 afterEach(async () => {
+  beforeRead = undefined;
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await server?.close();
@@ -291,10 +297,14 @@ async function session() {
 }
 async function receipt() {
   const [result] = await db
-    .select({ id: agentLoopReceipts.actionId })
+    .select({
+      id: agentLoopReceipts.actionId,
+      body: agentLoopReceipts.receipt,
+      seq: agentLoopReceipts.acceptedSeq,
+    })
     .from(agentLoopReceipts)
     .where(eq(agentLoopReceipts.actionId, actionId));
-  return result;
+  return result && { id: result.id, seq: result.seq, value: decode(ReceiptSchema, result.body) };
 }
 async function due(owner: string) {
   const { version } = await session();
@@ -430,6 +440,163 @@ describe('Durable private MCP continuation', () => {
     await due(turnId);
     expect((await session()).phase).toBe('closed');
     expect(server.requests.filter((r) => r.method === 'tools/call')).toHaveLength(2);
+  });
+  it.each([
+    ['tasks/get', 'other host'],
+    ['tasks/update', 'other host'],
+    ['tasks/update', 'same host'],
+    ['tasks/update', 'revoked'],
+  ])(
+    'Stop cancels an authorized private task once while %s awaits a reply (%s)',
+    async (blocked, host) => {
+      const created = new Date().toISOString();
+      server = await startDurableServer(({ method }) => {
+        if (method === 'tools/call') return { resultType: 'task', ...task('working', created) };
+        if (blocked === 'tasks/get' && method === blocked)
+          return {
+            ...task('completed', created),
+            result: { resultType: 'complete', content: [{ type: 'text', text: 'late-success' }] },
+          };
+        if (method === 'tasks/get')
+          return { ...task('input_required', created), inputRequests: { prompt: challenge() } };
+        if (method === 'tasks/cancel') return task('cancelled', created);
+        return {};
+      }, true);
+      const { turnId } = await start();
+      if (blocked === 'tasks/update') {
+        await due(turnId);
+        await answerInput(db, deployment, { userId }, actionId, {
+          ...response,
+          version: (await session()).version,
+        });
+      }
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let waiting = false;
+      beforeRead = async (method) => {
+        if (method !== blocked) return;
+        waiting = true;
+        await gate;
+      };
+      const local = host === 'same host';
+      const running = local ? drainToolSessions(db, deployment) : due(turnId);
+      let stoppedAt = 0;
+      try {
+        await vi.waitFor(() => expect(waiting).toBe(true), { timeout: 5000 });
+        expect((await session()).phase).toBe(blocked === 'tasks/update' ? 'executing' : 'reading');
+        if (host === 'revoked')
+          await db.delete(userConnectors).where(eq(userConnectors.userId, userId));
+        const stopped = await withLockedTurn(db, deployment, turnId, (turn) =>
+          submitCommand(turn, { kind: 'stop', commandId: 'stop-in-flight' }, userId),
+        );
+        stoppedAt = stopped.result.acceptedSeq;
+        await cancelToolSessions(db, turnId);
+        if (local) {
+          await vi.waitFor(
+            async () => {
+              await drainToolSessions(db, deployment);
+              expect(server.requests.some(({ method }) => method === 'tasks/cancel')).toBe(true);
+            },
+            { timeout: 5000 },
+          );
+        } else {
+          const job = { owner: turnId, actionId, version: (await session()).version };
+          await Promise.all([
+            resumeSession(db, deployment, job),
+            resumeSession(db, deployment, job),
+          ]);
+        }
+        const cancellations = server.requests.filter(({ method }) => method === 'tasks/cancel');
+        expect(cancellations).toHaveLength(host === 'revoked' ? 0 : 1);
+        if (host !== 'revoked')
+          expect(cancellations[0].params).toMatchObject({
+            taskId: task('working', created).taskId,
+          });
+        expect(JSON.stringify(cancellations)).not.toContain('private-answer');
+      } finally {
+        release();
+        await running;
+      }
+      expect(await session()).toMatchObject({ phase: 'closed', checkpoint: null });
+      if (blocked === 'tasks/get') {
+        expect(await receipt()).toMatchObject({
+          seq: stoppedAt,
+          value: {
+            actionId,
+            dispatchId,
+            status: 'completed',
+            resultJson: expect.stringContaining('late-success'),
+          },
+        });
+        await withLockedTurn(db, deployment, turnId, async ({ state }) => {
+          expect(state).toMatchObject({ stopRequested: true, acceptedSeq: stoppedAt });
+        });
+      } else expect(await receipt()).toBeUndefined();
+      expect(server.requests.filter(({ method }) => method === 'tools/call')).toHaveLength(1);
+      expect(server.requests.filter(({ method }) => method === 'tasks/update')).toHaveLength(
+        blocked === 'tasks/update' ? 1 : 0,
+      );
+    },
+  );
+  it('does not cancel a handle that expired while reauthorizing the connector', async () => {
+    const created = new Date().toISOString();
+    server = await startDurableServer(
+      () => ({ resultType: 'task', ...task('working', created) }),
+      true,
+    );
+    const { turnId } = await start();
+    await withLockedTurn(db, deployment, turnId, (turn) =>
+      submitCommand(turn, { kind: 'stop', commandId: 'stop-before-expiry' }, userId),
+    );
+    const clock = vi.spyOn(Date, 'now');
+    let expired = false;
+    beforeRead = async (method) => {
+      if (method !== 'tools/list') return;
+      expired = true;
+      clock.mockReturnValue(Date.parse(created) + 121_000);
+    };
+    try {
+      await due(turnId);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(expired).toBe(true);
+    expect(await session()).toMatchObject({ phase: 'closed', checkpoint: null });
+    expect(server.requests.filter(({ method }) => method.startsWith('tasks/'))).toHaveLength(0);
+    expect(server.requests.filter(({ method }) => method === 'tools/call')).toHaveLength(1);
+  });
+  it('does not replay the task or its private answer when the original handle expires', async () => {
+    const created = new Date().toISOString();
+    let updated = false;
+    server = await startDurableServer(({ method }) => {
+      if (method === 'tools/call') return { resultType: 'task', ...task('working', created) };
+      if (method === 'tasks/update') {
+        updated = true;
+        return {};
+      }
+      if (!updated)
+        return { ...task('input_required', created), inputRequests: { prompt: challenge() } };
+      return { ...task('working', created), ttlMs: 0 };
+    }, true);
+    const { turnId } = await start();
+    await due(turnId);
+    await answerInput(db, deployment, { userId }, actionId, {
+      ...response,
+      version: (await session()).version,
+    });
+    await due(turnId);
+    expect(await session()).toMatchObject({ phase: 'closed', checkpoint: null });
+    expect(await receipt()).toMatchObject({
+      id: actionId,
+      value: { status: 'unknown', resultJson: expect.stringContaining('task expired') },
+    });
+    expect(
+      server.requests
+        .map(({ method }) => method)
+        .filter((method) => method.startsWith('tasks/') || method === 'tools/call'),
+    ).toEqual(['tools/call', 'tasks/get', 'tasks/update', 'tasks/get']);
   });
   it('restores the remote task on a new connection and revokes it after uninstall', async () => {
     const created = new Date().toISOString();

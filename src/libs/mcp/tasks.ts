@@ -26,7 +26,7 @@ import {
 } from '@modelcontextprotocol/ext-tasks/core/v2';
 
 import type { McpDispatch } from './catalog';
-import { type McpInteraction, McpSuspended, type RemoteTask } from './continuation';
+import { type McpInteraction, McpSuspended, McpTaskExpired, type RemoteTask } from './continuation';
 import type { ToolCallResult } from './types';
 
 export const mcpTasksExtension = 'io.modelcontextprotocol/tasks';
@@ -130,7 +130,7 @@ function taskTime(
     (remote?.updatedAt !== undefined && updatedAt < remote.updatedAt)
   )
     throw new Error('MCP task identity or time changed');
-  if (expiresAt <= Date.now()) throw new Error('MCP task expired');
+  if (expiresAt <= Date.now()) throw new McpTaskExpired();
   return { createdAt, updatedAt, expiresAt };
 }
 function deadline(task: { createdAt: string; ttlMs: number | null }, remote?: RemoteTask) {
@@ -174,11 +174,11 @@ export async function callWithTasks(
     if (port.taskCapabilities.generation !== 'v2') throw new Error('MCP task negotiation changed');
     if (remote) {
       const { taskId } = remote;
+      if (remote.expiresAt <= Date.now()) throw new McpTaskExpired();
       if (resume.cancel) {
         CancelTaskResultV2Schema.parse(await request('tasks/cancel', { taskId }));
         return { content: [], isError: true };
       }
-      if (remote.expiresAt <= Date.now()) throw new Error('MCP task expired');
       if (resume.continuation) {
         UpdateTaskResultV2Schema.parse(
           await request('tasks/update', {
@@ -186,6 +186,7 @@ export async function callWithTasks(
             inputResponses: resume.continuation.inputResponses,
           }),
         );
+        if (remote.expiresAt <= Date.now()) throw new McpTaskExpired();
       }
       if (remote.status === 'input_required' && !resume.continuation)
         throw new Error('Missing MCP task input');

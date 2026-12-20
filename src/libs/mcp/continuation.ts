@@ -42,3 +42,10 @@ export class McpSuspended extends Error {
     super('External tool is awaiting the host');
   }
 }
+
+/** The remote handle has expired. The tool may already have run. */
+export class McpTaskExpired extends Error {
+  constructor() {
+    super('MCP task expired');
+  }
+}
