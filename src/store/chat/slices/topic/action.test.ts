@@ -759,7 +759,7 @@ describe('topic action', () => {
     });
   });
 
-  describe('updateTopicReasoningConfig', () => {
+  describe('topic configuration', () => {
     const KEY = topicMapKey({ agentId: 'agent-1' });
     const seedTopic = () => {
       const timestamp = Date.now();
@@ -789,6 +789,28 @@ describe('topic action', () => {
         });
       });
     };
+
+    it('routes through the new harness only after the irreversible upgrade succeeds', async () => {
+      seedTopic();
+      const current = () => useChatStore.getState().topicDataMap[KEY]?.items[0].metadata;
+      const request = vi.spyOn(topicService, 'updateTopicMetadata').mockImplementationOnce(() => {
+        expect(current()?.harness).toBeUndefined();
+        throw new Error('refused');
+      });
+      const upgrade = () =>
+        useChatStore.getState().updateTopicMetadata('topic-1', { harness: 'go-v1' });
+      await expect(upgrade()).rejects.toThrow('refused');
+      expect(current()?.harness).toBeUndefined();
+      request.mockResolvedValueOnce([]);
+      vi.spyOn(useChatStore.getState(), 'refreshTopic').mockRejectedValueOnce(
+        new Error('refresh failed'),
+      );
+      await act(upgrade);
+      expect(current()).toMatchObject({
+        harness: 'go-v1',
+        reasoningConfig: { reasoningEffort: 'low' },
+      });
+    });
 
     it('keeps a persisted effort when only the follow-up refresh fails', async () => {
       seedTopic();

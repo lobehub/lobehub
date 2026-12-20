@@ -899,8 +899,13 @@ export class AgentSliceActionImpl {
     const mergedData = this.#mergeLatestAgencyConfigPatch(id, data, replaceWorkingDirDeviceIds);
     const scope = getCacheScope();
 
-    // 1. Optimistic update (instant UI feedback)
-    internal_dispatchAgentMap(id, mergedData, { replaceWorkingDirDeviceIds });
+    // Switching the next topic's engine or enabling script execution must
+    // wait for authorization. Other form edits retain their optimistic UI.
+    const requiresConfirmation =
+      data.chatConfig?.newTopicHarness !== undefined ||
+      data.chatConfig?.enableCodeMode !== undefined;
+    if (!requiresConfirmation)
+      internal_dispatchAgentMap(id, mergedData, { replaceWorkingDirDeviceIds });
     updateSaveStatus('saving');
 
     try {
@@ -920,6 +925,12 @@ export class AgentSliceActionImpl {
             signal,
           )
         : await agentService.updateAgentConfig(id, mergedData, signal, replaceWorkingDirDeviceIds);
+
+      if (requiresConfirmation) {
+        if (!result?.success) throw new Error('The agent settings were not saved.');
+        if (!result.agent)
+          internal_dispatchAgentMap(id, mergedData, { replaceWorkingDirDeviceIds });
+      }
 
       // 3. Apply returned data, then invalidate the SWR key for later subscribers.
       if (result?.success && result.agent) {

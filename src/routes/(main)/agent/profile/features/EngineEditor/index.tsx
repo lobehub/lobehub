@@ -56,18 +56,22 @@ const EngineEditor = memo(() => {
   const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const showHarness = useHarnessSettings(agentId);
-  const [savingHarness, setSavingHarness] = useState(false);
+  const [savingHarness, setSavingHarness] = useState<'newTopicHarness' | 'enableCodeMode'>();
   const saveHarness = async (
     chatConfig: Pick<LobeAgentChatConfig, 'newTopicHarness' | 'enableCodeMode'>,
   ) => {
     if (!canEdit || savingHarness) return;
-    setSavingHarness(true);
+    setSavingHarness(chatConfig.newTopicHarness ? 'newTopicHarness' : 'enableCodeMode');
     try {
-      await updateAgentConfigById(agentId, { chatConfig });
+      await updateAgentConfigById(
+        agentId,
+        { chatConfig },
+        { rethrow: true, showErrorMessage: false },
+      );
     } catch {
       toast.error(t('operationFailed', { ns: 'common' }));
     } finally {
-      setSavingHarness(false);
+      setSavingHarness(undefined);
     }
   };
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
@@ -104,7 +108,8 @@ const EngineEditor = memo(() => {
           <Switch
             aria-label={t('settingAgent.newTopicHarness.title')}
             checked={config?.chatConfig?.newTopicHarness === 'go-v1'}
-            disabled={!canEdit || savingHarness}
+            disabled={!canEdit || !!savingHarness}
+            loading={savingHarness === 'newTopicHarness'}
             onChange={(checked) => saveHarness({ newTopicHarness: checked ? 'go-v1' : 'legacy' })}
           />
         </Flexbox>
@@ -118,7 +123,8 @@ const EngineEditor = memo(() => {
           <Switch
             aria-label={t('settingAgent.codeMode.title')}
             checked={config?.chatConfig?.enableCodeMode === true}
-            disabled={!canEdit || savingHarness}
+            disabled={!canEdit || !!savingHarness}
+            loading={savingHarness === 'enableCodeMode'}
             onChange={(checked) => saveHarness({ enableCodeMode: checked })}
           />
         </Flexbox>

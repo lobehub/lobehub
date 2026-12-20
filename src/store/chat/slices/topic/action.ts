@@ -558,8 +558,18 @@ export class ChatTopicActionImpl {
 
   updateTopicMetadata = async (id: string, metadata: UpdateTopicMetadataInput): Promise<void> => {
     const topic = topicSelectors.getTopicById(id)(this.#get());
-    if (!topic) {
+    // A new engine binding is permanent. Do not route sends through it
+    // until the host has acknowledged this branch and its edit permissions.
+    if (!topic || metadata.harness === 'go-v1') {
       await topicService.updateTopicMetadata(id, metadata);
+      const latest = topicSelectors.getTopicById(id)(this.#get());
+      if (metadata.harness === 'go-v1' && latest) {
+        this.#get().internal_dispatchTopic({
+          type: 'updateTopic',
+          id,
+          value: { metadata: { ...latest.metadata, ...metadata } },
+        });
+      }
       await this.#get()
         .refreshTopic()
         .catch(() => undefined);

@@ -362,7 +362,7 @@ export const useTopicItemDropdownMenu = ({
         sfSymbol: 'stethoscope',
       },
       ...(enableTopicBugReport && bugReportItem ? [bugReportItem] : []),
-      ...(showHarness && !isHeterogeneous
+      ...(showHarness
         ? [
             {
               disabled: !canEditTopic || alreadyUpgraded,
@@ -439,7 +439,6 @@ export const useTopicItemDropdownMenu = ({
     bugReportItem,
     enableTopicBugReport,
     showHarness,
-    isHeterogeneous,
     alreadyUpgraded,
     autoRename,
     duplicateTopic,

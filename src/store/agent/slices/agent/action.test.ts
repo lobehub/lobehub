@@ -692,6 +692,37 @@ describe('AgentSlice Actions', () => {
   });
 
   describe('optimisticUpdateAgentConfig', () => {
+    it.each([{ newTopicHarness: 'go-v1' as const }, { enableCodeMode: true }])(
+      'requires a confirmed write before switching the engine or enabling code: %j',
+      async (chatConfig) => {
+        useAgentStore.setState({
+          agentMap: {
+            'agent-1': { chatConfig: { newTopicHarness: 'legacy', enableCodeMode: false } },
+          },
+        });
+        const confirmed = useAgentStore.getState().agentMap['agent-1']?.chatConfig;
+        const request = vi
+          .mocked(agentService.updateAgentConfig)
+          .mockImplementationOnce(async () => {
+            expect(useAgentStore.getState().agentMap['agent-1']?.chatConfig).toEqual(confirmed);
+            throw new Error('denied');
+          });
+        await expect(
+          useAgentStore
+            .getState()
+            .updateAgentConfigById(
+              'agent-1',
+              { chatConfig },
+              { rethrow: true, showErrorMessage: false },
+            ),
+        ).rejects.toThrow('denied');
+        expect(useAgentStore.getState().agentMap['agent-1']?.chatConfig).toEqual(confirmed);
+        request.mockResolvedValueOnce({ success: true });
+        await useAgentStore.getState().updateAgentConfigById('agent-1', { chatConfig });
+        expect(useAgentStore.getState().agentMap['agent-1']?.chatConfig).toMatchObject(chatConfig);
+      },
+    );
+
     it.each([
       { executionTarget: 'sandbox' as const },
       { heterogeneousProvider: { apiConfig: { model: 'new-model', providerId: 'openai' } } },

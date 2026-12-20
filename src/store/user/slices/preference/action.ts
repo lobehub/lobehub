@@ -89,12 +89,21 @@ export class PreferenceActionImpl {
   };
 
   updatePreference = async (preference: Partial<UserPreference>, action?: any): Promise<void> => {
-    const nextPreference = merge(this.#get().preference, preference);
+    const previous = this.#get().preference;
+    const nextPreference = merge(previous, preference);
     const userId = this.#get().user?.id;
 
     this.#set({ preference: nextPreference }, false, action || n('updatePreference'));
 
-    await userService.updatePreference(nextPreference);
+    try {
+      await userService.updatePreference(nextPreference);
+    } catch (error) {
+      // Leave a newer edit or a different account untouched.
+      const current = this.#get();
+      if (current.preference === nextPreference && current.user?.id === userId)
+        this.#set({ preference: previous }, false, n('rollbackPreference'));
+      throw error;
+    }
 
     writeUserDisplaySnapshot(userId, {
       preference: nextPreference,

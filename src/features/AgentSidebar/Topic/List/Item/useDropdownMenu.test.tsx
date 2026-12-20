@@ -86,12 +86,15 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
 
 const labState = vi.hoisted(() => ({ enableTopicBugReport: false, showHarnessSettings: false }));
 const harnessFixture = vi.hoisted(() => ({ bound: false }));
-vi.mock('@/helpers/gatewayMode', async (importOriginal) => ({
+vi.mock('@/store/serverConfig', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  getGatewayServerConfig: () => ({
-    goAgentGatewayAgentIds: ['agent-1'],
-    goAgentGatewayUrl: 'https://gateway.test',
-  }),
+  useServerConfigStore: (select: (state: object) => unknown) =>
+    select({
+      serverConfig: {
+        goAgentGatewayAgentIds: ['agent-1'],
+        goAgentGatewayUrl: 'https://gateway.test',
+      },
+    }),
 }));
 const bugReportTargetMock = vi.hoisted(() => vi.fn());
 vi.mock('@/business/client/hooks/useTopicBugReportMenuItem', () => ({
@@ -453,6 +456,15 @@ describe('useTopicItemDropdownMenu', () => {
     labState.showHarnessSettings = true;
     rerender();
     expect(item()).toMatchObject({ disabled: false, label: 'actions.useNewHarness' });
+    agentMapFixture.value = {
+      'agent-1': { agencyConfig: { heterogeneousProvider: { type: 'codex' } } },
+    };
+    rerender();
+    expect(item()).toMatchObject({ disabled: false, label: 'actions.useNewHarness' });
+    permissionMock.edit_own_content = false;
+    rerender();
+    expect(item()).toMatchObject({ disabled: true });
+    permissionMock.edit_own_content = true;
     harnessFixture.bound = true;
     rerender();
     expect(item()).toMatchObject({ disabled: true, label: 'actions.usingNewHarness' });

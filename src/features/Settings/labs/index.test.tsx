@@ -73,6 +73,14 @@ afterEach(() => {
 });
 
 describe('Labs settings page', () => {
+  it('gives the harness visibility switch its own accessible name and description', () => {
+    renderPage();
+    const toggle = screen.getByRole('switch', { name: 'features.harnessSettings.title' });
+    expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'features.harnessSettings.desc',
+    );
+  });
+
   it('explains that Labs features are experimental in a banner, not the header subtitle', () => {
     renderPage();
 

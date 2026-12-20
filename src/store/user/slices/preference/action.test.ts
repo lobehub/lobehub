@@ -32,6 +32,28 @@ describe('createPreferenceSlice', () => {
   });
 
   describe('updateLab', () => {
+    it('restores the previous visibility on failure unless a newer preference has replaced it', async () => {
+      const prior = useUserStore.getState().preference;
+      const save = vi
+        .spyOn(userService, 'updatePreference')
+        .mockRejectedValueOnce(new Error('denied'));
+      await expect(
+        useUserStore.getState().updateLab({ showHarnessSettings: true }),
+      ).rejects.toThrow('denied');
+      expect(useUserStore.getState().preference).toEqual(prior);
+      const late = Promise.withResolvers<void>();
+      save.mockReturnValueOnce(late.promise);
+      const pending = useUserStore.getState().updateLab({ showHarnessSettings: true });
+      const latest = {
+        ...prior,
+        lab: { ...prior.lab, enableProjects: true, showHarnessSettings: false },
+      };
+      useUserStore.setState({ preference: latest });
+      late.reject(new Error('late'));
+      await expect(pending).rejects.toThrow('late');
+      expect(useUserStore.getState().preference).toEqual(latest);
+    });
+
     it('preserves other saved preferences when updating a lab', async () => {
       const updatePreferenceSpy = vi
         .spyOn(userService, 'updatePreference')
