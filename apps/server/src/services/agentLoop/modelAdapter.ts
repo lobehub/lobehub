@@ -65,6 +65,7 @@ function toUsage(usage?: ModelUsage) {
 }
 
 type Owner = Awaited<ReturnType<TurnStore['dispatch']>>;
+type Attempt = AttemptBoundary & { usage?: ModelUsage; upstreamId?: string };
 type Frame = Partial<
   Pick<
     StreamModelResponse,
@@ -86,7 +87,7 @@ async function callModel(
   input: StreamModelRequest,
   signal: AbortSignal,
   emit: (frame: Frame) => Promise<void>,
-  boundary: AttemptBoundary,
+  boundary: Attempt,
   timing: LoopAttemptTiming,
 ) {
   const { userId, agentId, operationId, topicId } = owner;
@@ -115,6 +116,18 @@ async function callModel(
   let failure: unknown;
   let streamedText = false;
   let streamedReasoning = false;
+  // The provider can report usage before a failed trailer, or repeat only
+  // part of it on completion. These are cumulative snapshots for one
+  // reserved attempt. Billing and settlement stay in the runtime hooks.
+  const noteUsage = (snapshot: ModelUsage) => {
+    boundary.output = true;
+    timing.usageAtMs ??= Date.now();
+    const fields = Object.entries(ModelUsageSchema.parse(snapshot));
+    boundary.usage = {
+      ...boundary.usage,
+      ...Object.fromEntries(fields.filter(([, value]) => value !== undefined)),
+    };
+  };
   signal.throwIfAborted();
   boundary.startedAt = Date.now();
   boundary.called = true;
@@ -126,15 +139,17 @@ async function callModel(
       beforeProviderRequest: native.validate,
       callback: {
         onProviderAction: native.providerAction,
+        onUsage: noteUsage,
         onCompletion: async (data) => {
           completion = data;
-          if (data.usage) timing.usageAtMs ??= Date.now();
+          boundary.upstreamId = data.routeAttempt?.requestId ?? boundary.upstreamId;
+          if (data.usage) noteUsage(data.usage);
           if (data.toolsCalling?.length && !calls?.length) noteOutput(timing, 'tool');
           if (data.error) {
             failed = true;
             failure = data.error;
           }
-          if (data.usage || data.text || data.reasoning?.content || data.toolsCalling?.length)
+          if (data.text || data.reasoning?.content || data.toolsCalling?.length)
             boundary.output = true;
           if (data.toolsCalling?.length) calls = data.toolsCalling;
         },
@@ -207,7 +222,6 @@ async function callModel(
       complete: true,
       errorMessage: 'Model request failed',
       finishReason: 'error',
-      usage: toUsage(completion?.usage),
       evidence,
     });
     return;
@@ -221,7 +235,6 @@ async function callModel(
     await emit({ textDelta: completion.text });
   }
   const evidence = evidenceFor(boundary);
-  evidence.upstreamId = completion.routeAttempt?.requestId ?? evidence.upstreamId;
   // Progress hooks are notifications. A failed delivery must not reclassify
   // a completed provider request or permit another billable attempt.
   const data = {
@@ -234,8 +247,8 @@ async function callModel(
     shouldContinue: !!calls?.length,
     toolsCalling: calls,
     executionTimeMs: Date.now() - boundary.startedAt,
-    totalTokens: completion.usage?.totalTokens,
-    stepCost: completion.usage?.cost,
+    totalTokens: boundary.usage?.totalTokens,
+    stepCost: boundary.usage?.cost,
     stepType: 'call_llm',
     stepIndex: input.runNo,
     totalSteps: input.runNo,
@@ -265,7 +278,6 @@ async function callModel(
         signature: call.thoughtSignature,
       }),
     ),
-    usage: toUsage(completion.usage),
   });
 }
 
@@ -331,14 +343,20 @@ export async function* streamModel(
         db,
         input,
         status,
-        frame?.usage,
-        frame?.evidence?.upstreamId,
+        frame?.usage ?? toUsage(boundary.usage),
+        boundary.upstreamId ??
+          frame?.evidence?.upstreamId ??
+          boundary.diagnostics.providerResponse?.requestId,
         clocks,
-        frame?.evidence?.disposition,
+        frame?.evidence?.disposition ?? 'unknown',
       ),
     );
   };
   const emit = async (frame: Frame) => {
+    if (frame.complete) {
+      frame.usage = toUsage(boundary.usage);
+      if (frame.evidence && boundary.upstreamId) frame.evidence.upstreamId = boundary.upstreamId;
+    }
     if (frame.complete && owner.plan) {
       await finish(
         frame.evidence?.disposition === 'unknown'
@@ -368,7 +386,7 @@ export async function* streamModel(
     void reader.cancel().catch(() => {});
   };
   cancellation.addEventListener('abort', cancel, { once: true });
-  const boundary: AttemptBoundary = {
+  const boundary: Attempt = {
     comparison: comparePrefix(input, owner),
     base:
       input.acceptEvidenceDelta && owner.plan?.tracePolicy === 'full'
