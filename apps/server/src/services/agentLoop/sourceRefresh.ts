@@ -25,6 +25,7 @@ import { type PlanDeps, projectSources, storePlan } from './plan';
 import { bindToolGrants, type HostSources, recordPlanChange, version } from './sources';
 import { decode, type LockedTurn, revoked } from './state';
 import { readPlanBundle } from './transaction';
+import { workspaceDeviceFeature } from './workspaceDevice';
 
 /** The original user, workspace, branch and visitor are fenced before each
  * refresh. Recreate short-lived service objects and credentials from that
@@ -141,6 +142,7 @@ async function reproject(
     },
     deployment,
     plan.gateway,
+    sources.canUseSharedDevice,
   );
 }
 
@@ -192,10 +194,19 @@ export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) 
   plan.materials = materials;
   const features = previous.features.filter(
     (f) =>
-      !['tools.v1', 'actions.v1', 'device.v1', 'child.v1', 'code.v1', 'mcp.device.v1'].includes(f),
+      ![
+        'tools.v1',
+        'actions.v1',
+        'device.v1',
+        'child.v1',
+        'code.v1',
+        'mcp.device.v1',
+        workspaceDeviceFeature,
+      ].includes(f),
   );
   if (tools.length) features.push('actions.v1', 'tools.v1');
   if (tools.some((tool) => tool.executor === 'device')) features.push('device.v1');
+  if (tools.some((tool) => !!tool.deviceOwnerId)) features.push(workspaceDeviceFeature);
   if (tools.some((tool) => tool.executor === 'child')) features.push('child.v1');
   if (tools.some((tool) => tool.executor === 'code')) features.push('code.v1');
   if (tools.some((tool) => tool.scopes[2] === 'mcp.device.v1')) features.push('mcp.device.v1');

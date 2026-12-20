@@ -14,6 +14,7 @@ export const hostSources = z.object({
   canUseChildren: z.boolean().optional(),
   canUseCode: z.boolean().optional(),
   canUseDeviceMcp: z.boolean().optional(),
+  canUseSharedDevice: z.boolean().optional(),
   canUseDevice: z.boolean(),
   deviceAccessReason: z.enum([
     'first-party',

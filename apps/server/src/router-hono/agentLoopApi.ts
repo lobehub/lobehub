@@ -18,6 +18,7 @@ import { appendCommand, replay, scheduleCommand } from '@/server/services/agentL
 import { contextQuery } from '@/server/services/agentLoop/previewContext';
 import { fenced, revoked, sha256 } from '@/server/services/agentLoop/state';
 import { withLockedTurn } from '@/server/services/agentLoop/transaction';
+import { receiptSubject } from '@/server/services/agentLoop/workspaceDevice';
 
 import { observeLoopBrowserTiming } from './lifecycle/metrics/loopBrowser';
 import { noStore } from './middlewares/noStore';
@@ -94,7 +95,7 @@ export const loopDeviceReceipt: MiddlewareHandler = async (c, next) => {
       const proposal = asAction(stored).proposal;
       if (
         stored.executor !== 'device' ||
-        row.userId !== input.userId ||
+        receiptSubject(row, proposal) !== input.userId ||
         row.workspaceId !== (input.workspaceId ?? null) ||
         input.deviceId !== proposal?.target ||
         input.toolCallId !== proposal?.call?.id

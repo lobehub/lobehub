@@ -70,7 +70,15 @@ describe('host to worker negotiation', () => {
             protocol: mode === 'old' ? 'v0' : input.protocol,
             version: 1n,
             supported:
-              mode === 'missing' ? ['turn.v1'] : [...input.required, 'device.v1', 'hetero.v1'],
+              mode === 'missing'
+                ? ['turn.v1']
+                : [
+                    ...input.required,
+                    'device.v1',
+                    'hetero.v1',
+                    'workspace-device.v1',
+                    'mcp.device.v1',
+                  ],
           }),
         ),
       );

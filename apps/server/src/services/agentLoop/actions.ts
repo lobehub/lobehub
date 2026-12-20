@@ -44,6 +44,11 @@ import {
 } from './state';
 import { queueSuccessor } from './successor';
 import { assertStillAuthorized, readCurrentPlan, withLockedTurn } from './transaction';
+import {
+  assertWorkspaceDeviceGrant,
+  grantableDeviceTool,
+  workspaceDeviceFeature,
+} from './workspaceDevice';
 
 export function parseArgs(value: string, schema: string) {
   try {
@@ -153,7 +158,24 @@ export async function register(turn: LockedTurn, request: RegisterRequest) {
     )
       invalid();
     const tool = plan.tools.find((item) => item.name === call.name);
-    if (!tool || tool.target !== proposal.target || tool.version !== definitionVersion) revoked();
+    if (
+      !tool ||
+      tool.target !== proposal.target ||
+      tool.version !== definitionVersion ||
+      proposal.deviceOwnerId !== tool.deviceOwnerId
+    )
+      revoked();
+    if (
+      proposal.deviceOwnerId &&
+      (!row.workspaceId ||
+        state.external ||
+        state.agentShare ||
+        proposal.deviceOwnerId === row.userId ||
+        !plan.features.includes(workspaceDeviceFeature) ||
+        !tool.deviceGrantRevision ||
+        !grantableDeviceTool(tool))
+    )
+      revoked();
     parseArgs(call.argumentsJson, tool.schemaJson);
     return {
       deadline: new Date(Number(deadlineMs)),
@@ -206,6 +228,7 @@ export async function claim(
   if (
     !definition ||
     definition.version !== proposal.definitionVersion ||
+    definition.deviceOwnerId !== proposal.deviceOwnerId ||
     request.executor !== stored.executor ||
     request.target !== proposal.target ||
     !Buffer.from(proposal.argsDigest).equals(request.argsDigest)
@@ -218,11 +241,17 @@ export async function claim(
       ? await device.findWorkspaceDeviceById(proposal.target)
       : await device.findPersonalByDeviceId(proposal.target);
     if (!visible || !config.LOOP_DEVICE_RECEIPT_TOKEN || !config.LOOP_DEVICE_GATEWAY_URL) revoked();
-    if (
-      (state.external || definition.scopes[2] === 'mcp.device.v1') &&
-      visible.userId !== row.userId
-    )
-      revoked();
+    if (proposal.deviceOwnerId) {
+      if (
+        !plan.features.includes(workspaceDeviceFeature) ||
+        state.external ||
+        state.agentShare ||
+        visible.userId !== proposal.deviceOwnerId ||
+        visible.visibility !== 'public'
+      )
+        revoked();
+      await assertWorkspaceDeviceGrant(db, row, definition, proposal);
+    } else if (visible.userId !== row.userId || definition.deviceGrantRevision) revoked();
   }
   const claimDigest = sha256(toBinary(ClaimRequestSchema, request));
   const response = (action: StoredAction, duplicate: boolean) =>

@@ -10,6 +10,7 @@ import type { GatewayRoute } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import type { DevicePool } from '../aiAgent/pipeline/toolDiscovery/reads';
 import { viewService } from './delivery';
+import { type WorkspaceDeviceGrant, workspaceDeviceGrant } from './workspaceDevice';
 
 const deviceCapabilities = z
   .object({
@@ -21,6 +22,7 @@ const deviceCapabilities = z
 type Owner = { db: LobeChatDatabase; userId: string; workspaceId?: string };
 type DevicePolicy = {
   canUseDevice: boolean;
+  canUseSharedDevice?: boolean;
   requestedId?: string;
   target?: string;
 };
@@ -49,7 +51,10 @@ export function loopDeviceDiscovery(
     gateway.deviceRouteVersion > 0n
   );
   const mcp = new Set<string>();
+  const shared = new Map<string, WorkspaceDeviceGrant>();
   async function read(): Promise<DevicePool> {
+    shared.clear();
+    mcp.clear();
     const empty = { online: [], sleepingCloud: [] };
     if (!configured || !policy.canUseDevice || !gateway) return empty;
     if (!policy.requestedId && (policy.target === 'none' || policy.target === 'sandbox'))
@@ -65,11 +70,25 @@ export function loopDeviceDiscovery(
       : workspaceId
         ? await registry.queryWorkspaceDevices()
         : await registry.queryPersonal();
+    // Never auto-select a colleague's device. Shared selection requires an
+    // explicit binding and a negotiated worker, and never enables MCP.
+    const selected = registered[0];
+    const grant =
+      policy.canUseSharedDevice &&
+      workspaceId &&
+      id &&
+      selected?.userId &&
+      selected.userId !== userId &&
+      selected.workspaceId === workspaceId &&
+      selected.visibility === 'public'
+        ? await workspaceDeviceGrant(db, { userId, workspaceId }, id)
+        : undefined;
+    const targetUser = grant?.deviceOwnerId ?? userId;
     const candidates = registered
       .filter((device) => !!device)
       .filter(
         (device) =>
-          device.userId === userId && (device.workspaceId ?? null) === (workspaceId ?? null),
+          device.userId === targetUser && (device.workspaceId ?? null) === (workspaceId ?? null),
       );
     if (!candidates.length) return empty;
     const client = viewService(deployment);
@@ -78,7 +97,7 @@ export function loopDeviceDiscovery(
     for (let first = 0; first < candidates.length; first += 64) {
       const page = new Map(candidates.slice(first, first + 64).map((row) => [row.deviceId, row]));
       const reply = await client.listDevices(
-        { userId, workspaceId: workspaceId ?? '', deviceIds: [...page.keys()] },
+        { userId: targetUser, workspaceId: workspaceId ?? '', deviceIds: [...page.keys()] },
         { timeoutMs: 3500 },
       );
       for (const item of reply.items) {
@@ -95,14 +114,15 @@ export function loopDeviceDiscovery(
         seen.add(item.deviceId);
         const caps = deviceCapabilities.safeParse(JSON.parse(item.capabilitiesJson));
         if (!caps.success) throw conflict();
-        if (caps.data.loopMcpV1) mcp.add(item.deviceId);
+        if (grant) shared.set(item.deviceId, grant);
+        else if (caps.data.loopMcpV1) mcp.add(item.deviceId);
         online.push({
           deviceId: row.deviceId,
           friendlyName: row.friendlyName ?? null,
           hostname: row.hostname ?? '',
           lastSeen: row.lastSeenAt.toISOString(),
           online: true,
-          ownedByCaller: true,
+          ownedByCaller: !grant,
           platform: item.platform || row.platform || '',
           scope: workspaceId ? 'workspace' : 'personal',
         });
@@ -110,5 +130,5 @@ export function loopDeviceDiscovery(
     }
     return { online, sleepingCloud: [], soleOwnDeviceId: resolveSoleOwnDeviceId(online) };
   }
-  return { configured, read, mcp };
+  return { configured, read, mcp, shared };
 }

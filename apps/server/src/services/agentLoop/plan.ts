@@ -42,6 +42,7 @@ import {
   version,
 } from './sources';
 import { encode, type LockedTurn, revoked, scopeKey, sha256 } from './state';
+import { bindWorkspaceDevice, workspaceDeviceFeature } from './workspaceDevice';
 
 export { version } from './sources';
 export type PlanDeps = Pick<
@@ -205,6 +206,7 @@ export async function projectSources(
   turn: PlanTurn,
   deployment: LoopDeployment,
   gateway?: GatewayRoute,
+  canUseSharedDevice = false,
 ) {
   const deps = {
     ...inputDeps,
@@ -228,6 +230,7 @@ export async function projectSources(
   }
   const deviceDiscovery = loopDeviceDiscovery(deps, deployment, gateway, {
     canUseDevice: turn.canUseDevice && !params.shareGate,
+    canUseSharedDevice: canUseSharedDevice && !params.shareGate,
     requestedId:
       turn.effectiveRequestedDeviceId ??
       turn.topicBoundDeviceId ??
@@ -302,7 +305,14 @@ export async function projectSources(
     result.activeDeviceId,
     turn.canUseDevice,
     deps.workspaceId,
-  ).filter((tool) => tool.scopes[2] !== 'mcp.device.v1' || deviceDiscovery.mcp.has(tool.target));
+  ).filter((tool) => {
+    if (tool.scopes[2] === 'mcp.device.v1') return deviceDiscovery.mcp.has(tool.target);
+    if (tool.executor !== 'device') return true;
+    const grant = deviceDiscovery.shared.get(tool.target);
+    if (!bindWorkspaceDevice(tool, grant)) return false;
+    if (grant) tool.version = version([tool.version, grant]);
+    return true;
+  });
   // A visitor cannot exercise a creator's browser, credentials or private
   // execution environment. Only granted, automatic, read-only builtins run.
   const tools = params.shareGate
@@ -390,6 +400,7 @@ export async function buildPlan(
     additionalPluginIds: params.additionalPluginIds,
     canUseChildren: supported?.includes('child.v1') ?? false,
     canUseDeviceMcp: supported?.includes('mcp.device.v1') ?? false,
+    canUseSharedDevice: supported?.includes(workspaceDeviceFeature) ?? false,
     canUseCode: supported?.includes('code.v1') ?? false,
     canUseDevice: turn.canUseDevice,
     deviceAccessReason: turn.deviceAccessReason,
@@ -411,7 +422,15 @@ export async function buildPlan(
   });
   const { tools: projected, materials } = external
     ? { tools: [external.tool], materials: [] }
-    : await projectSources(deps, params, input, turn, deployment, gateway);
+    : await projectSources(
+        deps,
+        params,
+        input,
+        turn,
+        deployment,
+        gateway,
+        sources.canUseSharedDevice,
+      );
   const tools = projected.filter(
     (tool) =>
       (tool.executor !== 'child' || sources.canUseChildren) &&
@@ -438,6 +457,7 @@ export async function buildPlan(
     ...(params.shareGate ? ['visitor.v1'] : []),
     ...(tools.length ? ['actions.v1', 'tools.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
+    ...(tools.some((tool) => !!tool.deviceOwnerId) ? [workspaceDeviceFeature] : []),
     ...(tools.some((tool) => tool.scopes[2] === 'mcp.device.v1') ? ['mcp.device.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'child') ? ['child.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'code') ? ['code.v1'] : []),
